@@ -1400,56 +1400,402 @@
   color: #6b675f;
   margin: 0 0 12px;
 }
-[data-landing] .days {
+/* #4820 — the month calendar (BookingMonthPicker) and the grouped times.
+   Two columns (320 px calendar, times beside it) when the panel's content is
+   540 px or wider; stacked below that and always in the embedded card. */
+[data-landing] .sched .panel,
+[data-landing] .embedded-scheduler > .panel {
+  container-type: inline-size;
+  container-name: panel;
+}
+[data-landing] .sched .panel {
+  padding: clamp(16px, 4cqi, 32px);
+}
+[data-landing] .pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+@container panel (min-width: 540px) {
+  [data-landing] .sched .pick {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+  [data-landing] .sched .times [data-schedule-slots] {
+    max-height: 420px;
+    overflow: auto;
+  }
+}
+[data-landing] .calh {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 2px 2px 4px;
-  margin: 0 -2px 24px;
-  scroll-snap-type: x proximity;
-  overscroll-behavior-x: contain;
+  min-height: 44px;
+  margin-bottom: 10px;
 }
-[data-landing] .days::-webkit-scrollbar {
-  display: none;
+[data-landing] .cal .month {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 28px;
+  line-height: 1.05;
+  margin: 0;
 }
-[data-landing] .days button {
-  flex: none;
-  width: 72px;
-  min-height: 72px;
-  border-radius: 16px;
+[data-landing] .calnav {
+  display: flex;
+  gap: 6px;
+}
+[data-landing] .nb {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
   border: 1px solid var(--line);
   background: #fff;
-  padding: 10px 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  transition: background 0.15s;
+}
+[data-landing] .nb:hover:not(:disabled) {
+  background: #efede8;
+}
+[data-landing] .nb:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+[data-landing] .nb svg {
+  width: 18px;
+  height: 18px;
+}
+[data-landing] .ms {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  font-size: 12px;
-  color: #6b675f;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+  margin: 0 -2px 12px;
+  scroll-snap-type: x proximity;
+}
+[data-landing] .ms::-webkit-scrollbar {
+  display: none;
+}
+[data-landing] .ms button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  font-size: 13px;
+  color: #5f5b54;
   scroll-snap-align: start;
 }
-[data-landing] .days button b {
-  font-size: 17px;
-  font-weight: 600;
+[data-landing] .ms button.has {
   color: var(--ink);
+  background: #fff;
 }
-[data-landing] .days button.on {
+[data-landing] .ms button.on {
   background: var(--ink);
-  border-color: var(--ink);
-  color: rgba(255, 255, 255, 0.78);
-}
-[data-landing] .days button.on b {
   color: #fff;
+  border-color: var(--ink);
+}
+[data-landing] .ms button:focus-visible,
+[data-landing] .cal .d:focus-visible,
+[data-landing] .nb:focus-visible,
+[data-landing] .slots button:focus-visible,
+[data-landing] .gx:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(235, 120, 37, 0.28);
+}
+[data-landing] table.g {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+[data-landing] table.g th {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b675f;
+  padding: 4px 0 6px;
+  text-align: center;
+}
+[data-landing] table.g td {
+  padding: 0;
+  height: 48px;
+  text-align: center;
+}
+[data-landing] .cal .d {
+  width: 100%;
+  height: 48px;
+  border-radius: 16px;
+  border: 2px solid transparent;
+  background: transparent;
+  background-clip: padding-box;
+  font-size: 15px;
+  color: #9a958c;
+  position: relative;
+  display: grid;
+  place-items: center;
+  transition: background 0.12s, color 0.12s;
+}
+[data-landing] .cal .d.open {
+  background-color: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-weight: 600;
+}
+[data-landing] .cal .d.open:hover {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+[data-landing] .cal .d.open::after {
+  content: '';
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+[data-landing] .cal .d.on {
+  background-color: var(--ink);
+  color: #fff;
+  box-shadow: none;
+}
+[data-landing] .cal span.d {
+  cursor: default;
+}
+[data-landing] .cal span.d.today {
+  box-shadow: inset 0 0 0 1.5px var(--stone);
+  color: #6b675f;
+}
+[data-landing] .calf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+[data-landing] .cal .tz {
+  font-size: 13px;
+  color: #5f5b54;
+  margin: 0;
+}
+[data-landing] .cal .cal-last {
+  margin-top: 8px;
+}
+[data-landing] .tg {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #6b675f;
+  margin: 14px 0 8px;
+}
+[data-landing] [data-schedule-slots] > div:first-child .tg {
+  margin-top: 0;
+}
+[data-landing] .empt {
+  border: 1px dashed rgba(17, 17, 16, 0.2);
+  border-radius: 18px;
+  padding: 22px 18px;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+[data-landing] .empt h3 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.1;
+  margin: 0;
+}
+[data-landing] .empt p {
+  margin: 0;
+  font-size: 14px;
+}
+[data-landing] .sched-skel .sk {
+  background: linear-gradient(90deg, #e9e6df 0%, #f1efea 50%, #e9e6df 100%);
+  background-size: 200% 100%;
+  animation: sched-shimmer 1.4s linear infinite;
+  border-radius: 12px;
+}
+[data-landing] .sched-skel .sk-title {
+  height: 28px;
+  width: 55%;
+  margin-bottom: 14px;
+}
+[data-landing] .sched-skel .sk-pills {
+  height: 36px;
+  margin-bottom: 12px;
+}
+[data-landing] .sched-skel .sk-head {
+  height: 14px;
+  width: 70%;
+  margin-bottom: 14px;
+}
+[data-landing] .skg {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+[data-landing] .skg .sk {
+  height: 48px;
+  border-radius: 14px;
+}
+[data-landing] .sks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-landing] .sks .sk {
+  height: 44px;
+}
+@keyframes sched-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+[data-landing] .cal .slide-n {
+  animation: sched-slide-n 0.22s var(--out);
+}
+[data-landing] .cal .slide-p {
+  animation: sched-slide-p 0.22s var(--out);
+}
+[data-landing] .times .fade {
+  animation: sched-fade 0.18s var(--out);
+}
+@keyframes sched-slide-n {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+@keyframes sched-slide-p {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+@keyframes sched-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* #4820 guests: "Add people to the invite", up to 5 rows. */
+[data-landing] .gst {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+[data-landing] .gst legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 2px;
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 10.5px;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #6b675f;
+}
+[data-landing] .gst legend .opt {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--sans);
+  font-size: 12px;
+}
+[data-landing] .ghint,
+[data-landing] .gcap {
+  margin: 0;
+  font-size: 13px;
+  color: #5f5b54;
+}
+[data-landing] .gr {
+  display: grid;
+  gap: 6px;
+}
+[data-landing] .grow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 50px;
+  gap: 8px;
+  align-items: end;
+}
+[data-landing] .gx {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #fff;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  transition: border-color 0.15s;
+}
+[data-landing] .gx:hover {
+  border-color: var(--ink);
+}
+[data-landing] .gx svg {
+  width: 18px;
+  height: 18px;
+}
+[data-landing] .gst .gl {
+  margin: 0;
+  font-size: 14px;
+}
+[data-landing] .gst .gl:focus {
+  outline: none;
+}
+[data-landing] .gst-wrap > .btn,
+[data-landing] .gst > .btn {
+  justify-self: start;
+}
+[data-landing] .sform {
+  margin-top: 22px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
 }
 [data-landing] .slots {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  max-height: 236px;
-  overflow: auto;
   padding: 2px;
+}
+@container panel (min-width: 540px) {
+  [data-landing] .sched .slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-landing] .cal .slide-n,
+  [data-landing] .cal .slide-p,
+  [data-landing] .times .fade,
+  [data-landing] .sched-skel .sk {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  [data-landing] .cal .d.open::after {
+    background: CanvasText;
+  }
+  [data-landing] .cal .d.on {
+    outline: 2px solid Highlight;
+  }
 }
 [data-landing] .slots button {
   min-height: 44px;

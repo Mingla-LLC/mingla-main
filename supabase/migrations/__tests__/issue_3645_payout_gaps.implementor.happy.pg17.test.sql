@@ -62,8 +62,13 @@ DECLARE
   v_group2 uuid := '3645a000-0000-4000-8000-000000000021';
   v_attempt2 uuid := '3645a000-0000-4000-8000-000000000022';
   v_ref text;
-  v_now timestamptz := timestamptz '2026-12-10 12:00:00+00';
-  v_collected timestamptz := timestamptz '2026-12-08 12:00:00+00';
+  -- [TEST-MOD] #4820 CI fix: relative to the real clock (was 2026-12-10 /
+  -- 2026-12-08 fixed). issue_3645_resolve_installment_attempt stamps
+  -- succeeded_at with the real now(), and the sweep needs succeeded_at + 1 day
+  -- <= p_mature_by, so a fixed "now" stopped holding after 9 Dec 2026 12:00 UTC.
+  -- The gaps are kept: collected two days before the sweep's now.
+  v_now timestamptz := date_trunc('minute', now()) + interval '2 days';
+  v_collected timestamptz := date_trunc('minute', now());
   v_rows record;
   v_count integer;
   r jsonb;

@@ -436,7 +436,7 @@ describe("#3802 P-7: the menu each role sees", () => {
       // #4130: the merge with #3872 puts the Creator Program pages (Creators,
       // Gigs, Mingla Locals, Disputes) right under Hosts and creators; owner
       // and admin open them by default, so they see them here.
-      assert.deepEqual(outreach.items.map((i) => `${i.id}:${i.label}:${i.icon}`), ["outreach:Hosts and creators:Handshake", "program-creators:Creators:BadgeCheck", "program-gigs:Gigs:Clapperboard", "program-locals:Mingla Locals:MapPin", "program-disputes:Disputes:Scale", "inbound:Leads:Inbox", "forms:Forms:FileText", "content-calendar:Calendar:CalendarClock", "team-dashboard:Team dashboard:BarChart3"]);
+      assert.deepEqual(outreach.items.map((i) => `${i.id}:${i.label}:${i.icon}`), ["outreach:Hosts and creators:Handshake", "program-creators:Creators:BadgeCheck", "program-gigs:Gigs:Clapperboard", "program-locals:Mingla Locals:MapPin", "program-disputes:Disputes:Scale", "inbound:Leads:Inbox", "forms:Forms:FileText", "content-calendar:Calendar:CalendarClock", "booking:Booking:CalendarCog" /* [TEST-MOD] #4820 */, "team-dashboard:Team dashboard:BarChart3"]);
     }
     assert.ok(ids(owner).includes("admin"));
     // #4130 (Seth): Team and roles is the owner's again; an admin sees Careers.

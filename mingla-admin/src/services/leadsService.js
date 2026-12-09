@@ -14,6 +14,9 @@ async function rpc(name, args = {}) {
 export const listLeads = (filter, after = null, limit = 50) =>
   rpc("admin_leads_list", { p_filter: filter || {}, p_after: after, p_limit: limit });
 
+/** #4820: the guest addresses invited at booking for one call (Leads permission; 42501 otherwise). */
+export const getCallGuests = (bookingId) => rpc("admin_book_call_guests", { p_booking_id: bookingId });
+
 /** One lead: { lead, events, emails, crm, can }. */
 export const getLead = (id) => rpc("admin_lead_get", { p_id: id });
 

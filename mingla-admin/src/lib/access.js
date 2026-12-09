@@ -204,7 +204,18 @@ export function canOpenOwnPage(access, pageId) {
   return additional.some((area) => access.areas.includes(area));
 }
 
+/**
+ * #4820: pages for owners and admins only. Founding partners hold
+ * admin_console too, so the default area rule would let them in; these pages
+ * also check the role (the server checks the same: scheduler_settings_can_edit).
+ */
+export const OWNER_ADMIN_PAGES = Object.freeze(["booking"]);
+const OWNER_ADMIN_ROLES = Object.freeze(["owner", "admin"]);
+
 export function canOpenPage(access, pageId) {
+  if (typeof pageId === "string" && OWNER_ADMIN_PAGES.includes(pageId)) {
+    return canOpenOwnPage(access, pageId) && OWNER_ADMIN_ROLES.includes(access.role);
+  }
   if (typeof pageId === "string" && Object.hasOwn(PAGE_ACCESS_UNION, pageId)) {
     return PAGE_ACCESS_UNION[pageId].some((oldId) => canOpenOwnPage(access, oldId));
   }

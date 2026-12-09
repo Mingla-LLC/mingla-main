@@ -105,6 +105,13 @@ export const DAY_READ_TIMEOUT_MS = 2_500;
  * Each scheduler day's booked minutes between `fromMs` and `toMs` (the
  * database widens the range to whole days). null when it cannot be read: the
  * caller shows every slot and the booking step still enforces the cap.
+ *
+ * #4820: booking_day_minutes refuses a range over 93 days, so a longer window
+ * is read in back-to-back pieces of at most 92 days, in parallel, each with
+ * the same timeout. Pieces overlap by a day at their edges (the database
+ * widens each one), so the pieces are merged by taking the LARGER value per
+ * day: that is the complete count, and adding them would count calls twice.
+ * If any piece fails, the whole read is null (fail open, as before).
  */
 export async function fetchBookedByDay(
   schedulerKey: string,
@@ -113,24 +120,38 @@ export async function fetchBookedByDay(
   config: CapConfig,
 ): Promise<BookedByDay | null> {
   if (!config.supabaseUrl || !config.serviceKey) return null;
-  const { ok, data } = await rpc(
-    "booking_day_minutes",
-    {
-      p_scheduler_key: schedulerKey,
-      p_from: new Date(fromMs).toISOString(),
-      p_to: new Date(Math.min(toMs, fromMs + MAX_RANGE_MS)).toISOString(),
-    },
-    config,
-    DAY_READ_TIMEOUT_MS,
-  );
-  if (!ok || !data || typeof data !== "object" || Array.isArray(data)) {
-    console.error(
-      "[growth-tools-book] DAILY CAP READ FAILED for scheduler",
-      schedulerKey,
-    );
-    return null;
+  const pieces: Array<[number, number]> = [];
+  for (let start = fromMs; start < toMs; start += MAX_RANGE_MS) {
+    pieces.push([start, Math.min(toMs, start + MAX_RANGE_MS)]);
   }
-  return data as BookedByDay;
+  if (pieces.length === 0) pieces.push([fromMs, fromMs + 1]);
+  const answers = await Promise.all(pieces.map(([from, to]) =>
+    rpc(
+      "booking_day_minutes",
+      {
+        p_scheduler_key: schedulerKey,
+        p_from: new Date(from).toISOString(),
+        p_to: new Date(to).toISOString(),
+      },
+      config,
+      DAY_READ_TIMEOUT_MS,
+    )
+  ));
+  const merged: BookedByDay = {};
+  for (const { ok, data } of answers) {
+    if (!ok || !data || typeof data !== "object" || Array.isArray(data)) {
+      console.error(
+        "[growth-tools-book] DAILY CAP READ FAILED for scheduler",
+        schedulerKey,
+      );
+      return null;
+    }
+    for (const [day, minutes] of Object.entries(data as BookedByDay)) {
+      const v = bookedMinutesOn({ [day]: minutes }, day);
+      merged[day] = Math.max(merged[day] ?? 0, v);
+    }
+  }
+  return merged;
 }
 
 /**

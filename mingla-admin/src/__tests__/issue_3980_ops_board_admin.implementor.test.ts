@@ -64,6 +64,8 @@ Deno.test("#3980 the Pipeline menu: To review, Work board, Agent log, Calendar, 
       "inbound:Leads:Inbox",
       "forms:Forms:FileText",
       "content-calendar:Calendar:CalendarClock",
+      // [TEST-MOD] #4820: Outreach › Booking, right after Calendar.
+      "booking:Booking:CalendarCog",
       "team-dashboard:Team dashboard:BarChart3",
     ],
   );
