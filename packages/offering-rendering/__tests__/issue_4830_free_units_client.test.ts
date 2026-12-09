@@ -1,0 +1,120 @@
+// MINGLA-INVARIANT: I-FREE-UNITS-SERVER-OWNED | issue #4830 | Clients never compute free tickets: no buy/get arithmetic in packages/offering-rendering, app-mobile/src or mingla-business/src services; the quote line's `free` object (from issue_4830_free_units) is decoded as sent, and a malformed one reads as no offer.
+// issue #4830 slice 2 — the client side of the free-ticket contract.
+//
+// 1. decodeTicketQuoteFree accepts the server's object exactly and refuses
+//    anything malformed (null = show no offer, never a guess).
+// 2. Gate 2 of I-FREE-UNITS-SERVER-OWNED: a source scan finds no buy/get
+//    arithmetic (floor(paid / buy) * get, paid % buy, buy - …) on the clients.
+//
+// FAILS-ON-REVERT: drop the `r.quantity > r.earnedQty` or reason checks from
+// decodeTicketQuoteFree -> "malformed" fails; add `Math.floor(qty / free.buy)`
+// to any scanned client file -> the scan fails.
+
+import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+
+import { decodeTicketQuoteFree } from "../discountQuote.ts";
+
+const good = {
+  quantity: 1,
+  earnedQty: 1,
+  offerName: "Buy 2, get 1 free",
+  buy: 2,
+  get: 1,
+  addForNext: 2,
+  nextFreeQty: 1,
+  blocked: false,
+  reason: "none",
+  outsideCapacity: false,
+};
+
+Deno.test("#4830 decodeTicketQuoteFree reads the server object as sent", () => {
+  assertEquals(decodeTicketQuoteFree(good), good);
+  assertEquals(
+    decodeTicketQuoteFree({ ...good, quantity: 0, reason: "buyer_cap" })?.reason,
+    "buyer_cap",
+  );
+  assertEquals(
+    decodeTicketQuoteFree({ ...good, quantity: 0, blocked: true, reason: "capacity" })
+      ?.blocked,
+    true,
+  );
+});
+
+Deno.test("#4830 decodeTicketQuoteFree refuses malformed input", () => {
+  const bad: unknown[] = [
+    null,
+    undefined,
+    "free",
+    [],
+    { ...good, quantity: -1 },
+    { ...good, quantity: 1.5 },
+    { ...good, quantity: 3, earnedQty: 1 },
+    { ...good, buy: 0 },
+    { ...good, get: 0 },
+    { ...good, reason: "because" },
+    { ...good, blocked: "no" },
+    { ...good, offerName: 7 },
+    { ...good, addForNext: undefined },
+    { ...good, outsideCapacity: undefined },
+  ];
+  for (const raw of bad) assertEquals(decodeTicketQuoteFree(raw), null, JSON.stringify(raw));
+});
+
+// Buy/get arithmetic shapes the scan refuses (self-tested below).
+const ARITHMETIC = [
+  /\b(?:buy|buyQty|buy_qty)\s*[%*/-]\s*[\w(]/,
+  /[\w)]\s*[%*/]\s*(?:free\.)?(?:buy|buyQty|buy_qty|get|getQty|get_qty)\b/,
+  /Math\.floor\([^)]*\b(?:buy|buyQty|buy_qty)\b/,
+];
+const hasArithmetic = (src: string): boolean =>
+  ARITHMETIC.some((re) => re.test(src));
+
+Deno.test("#4830 the arithmetic scan catches the shapes it guards", () => {
+  assertEquals(hasArithmetic("const n = Math.floor(qty / free.buy) * free.get;"), true);
+  assertEquals(hasArithmetic("const left = paid % buy;"), true);
+  assertEquals(hasArithmetic("const add = buyQty - (paid % buyQty);"), true);
+  assertEquals(hasArithmetic("const add = line.free.addForNext;"), false);
+  assertEquals(hasArithmetic('label = `Buy ${free.buy}, get ${free.get} free`;'), false);
+});
+
+async function* sourceFiles(dir: URL): AsyncGenerator<URL> {
+  for await (const entry of Deno.readDir(dir)) {
+    if (entry.name === "node_modules" || entry.name === "__tests__" || entry.name.startsWith(".")) {
+      continue;
+    }
+    const child = new URL(entry.name + (entry.isDirectory ? "/" : ""), dir);
+    if (entry.isDirectory) yield* sourceFiles(child);
+    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) yield child;
+  }
+}
+
+Deno.test("#4830 no client computes free tickets (I-FREE-UNITS-SERVER-OWNED gate 2)", async () => {
+  const root = new URL("../../../", import.meta.url);
+  const dirs = [
+    "packages/offering-rendering/",
+    "app-mobile/src/",
+    "mingla-business/src/services/",
+  ];
+  const offenders: string[] = [];
+  for (const rel of dirs) {
+    for await (const file of sourceFiles(new URL(rel, root))) {
+      const src = await Deno.readTextFile(file);
+      // Only files that talk about the offer can hold offer arithmetic.
+      if (!/\b(?:free|buyQty|getQty|buy_x_get_y)\b/.test(src)) continue;
+      for (const raw of src.split("\n")) {
+        if (/^\s*(?:\/\/|\/\*|\*)/.test(raw)) continue;
+        // Strings, template text and trailing comments are not arithmetic.
+        const line = raw
+          .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`/g, '""')
+          .replace(/\/\/.*$/, "")
+          .replace(/\/\*.*?\*\//g, "");
+        if (hasArithmetic(line) && /\b(?:free|offer)\b/i.test(src)) {
+          if (/\bbuy\b|\bbuyQty\b|\bbuy_qty\b|\bgetQty\b|\bget_qty\b|free\.get\b/.test(line)) {
+            offenders.push(`${file.pathname.split("/").slice(-3).join("/")}: ${line.trim()}`);
+          }
+        }
+      }
+    }
+  }
+  assertEquals(offenders, []);
+});
