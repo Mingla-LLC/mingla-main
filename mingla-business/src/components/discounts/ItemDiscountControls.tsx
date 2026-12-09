@@ -21,6 +21,10 @@ import {
   space,
   type,
 } from "../../constants/designSystem";
+import {
+  discountWriteHostCopy,
+  SALE_WRITE_FALLBACK_HOST_COPY,
+} from "@mingla/offering-rendering/discountWriteRefusalCopy";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
 import type {
   BrandDiscount,
@@ -442,8 +446,17 @@ export const ItemDiscountControls: React.FC<ItemDiscountControlsProps> = ({
         </View>
       ) : null}
       {saleMutation.isError ? (
-        <Text style={styles.error}>
-          Couldn’t save this sale. Check the price and try again.
+        // #4830 Bug A: show the writer's real refusal (shared with the
+        // discount editor and Ari), never a fixed line that blames the price.
+        <Text style={styles.error} testID={`${testID}-sale-error`}>
+          {discountWriteHostCopy(
+            saleMutation.error instanceof Error &&
+              "detail" in saleMutation.error &&
+              typeof saleMutation.error.detail === "string"
+              ? saleMutation.error.detail
+              : null,
+            SALE_WRITE_FALLBACK_HOST_COPY,
+          )}
         </Text>
       ) : null}
       {saved ? <Text style={styles.saved}>Sale settings saved.</Text> : null}
