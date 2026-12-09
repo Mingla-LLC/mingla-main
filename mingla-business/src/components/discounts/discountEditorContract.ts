@@ -32,6 +32,8 @@ export const DISCOUNT_KIND_DESCRIPTIONS: Readonly<
   code: "Buyers enter a code at checkout.",
   automatic: "The best eligible deal is applied automatically.",
   sale_price: "Show a lower price on selected items.",
+  // #4830 — offers are made on the ticket editor, never in this picker.
+  buy_x_get_y: "Give free tickets with paid ones.",
 });
 
 // #4624: the scope options and labels live in a tiny module of their own so the

@@ -6,6 +6,7 @@ import type { PublicMenuGroup } from "@mingla/brand-rendering";
 // dependency graph. It also means the ten service suites that partially mock
 // the barrel keep working untouched — a mock is not a reason to change a
 // module's public API, and it is certainly not a reason to edit ten tests.
+import { decodePublicTicketOffer } from "@mingla/offering-rendering/ticketOffer";
 import { extractPublicEventLocation } from "@mingla/offering-rendering/publicEventLocation";
 // issue #3284 — the three-state refund-terms reader, by the SAME deep specifier and
 // for the same reason: it is pure, and a partial barrel mock cannot blank it.
@@ -1613,16 +1614,21 @@ const fetchTickets = async (
   // the web public page shows what the buyer actually pays, not the base price.
   const [remainingById, allInById] = await Promise.all([
     fetchTicketTypesRemaining(eventId),
-    fetchTierAllInCents(eventId),
+    fetchTierPricingCents(eventId),
   ]);
   return stubs.map((s) => {
-    const allInCents = allInById.get(s.id);
+    const allInCents = allInById.get(s.id)?.allInCents;
     const priceAllInGbp = s.isFree
       ? null
       : typeof allInCents === "number"
         ? allInCents / 100
         : (s.priceGbp ?? null);
-    const withAllIn: PublicTicketTypeRecord = { ...s, priceAllInGbp };
+    // #4830 — the tier's offer comes from the same server read (one owner).
+    const withAllIn: PublicTicketTypeRecord = {
+      ...s,
+      priceAllInGbp,
+      offer: allInById.get(s.id)?.offer ?? null,
+    };
     if (withAllIn.isUnlimited) return withAllIn;
     const remaining = remainingById.get(withAllIn.id);
     if (remaining === undefined) return withAllIn;
@@ -1787,6 +1793,7 @@ const directBundleTicketToStub = (
     saleName: asStringOrNull(ticket.saleName),
     saleRemaining:
       typeof ticket.saleRemaining === "number" ? ticket.saleRemaining : null,
+    offer: decodePublicTicketOffer(ticket.offer),
     currency: asStringOrNull(ticket.currency) ?? fallbackCurrency,
     capacity: isUnlimited
       ? null

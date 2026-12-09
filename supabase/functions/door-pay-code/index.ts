@@ -239,6 +239,11 @@ async function handleQuote(
     feeCents: quote.money.feeCents,
     totalCents: quote.money.totalCents,
     currency: quote.money.currency,
+    // #4830 pass 1c: the server's per-line prices and free tickets, so the
+    // Host door screen renders server values only.
+    listSubtotalCents: quote.listSubtotalCents,
+    discountCents: quote.discountCents,
+    lines: quote.lines,
   });
 }
 

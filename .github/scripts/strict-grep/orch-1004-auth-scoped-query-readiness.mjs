@@ -112,6 +112,15 @@ const AUTH_SCOPED_HOOK_FILES = [
   // #4063 — door-sale history is brand/event scoped and must wait for the
   // restored host session before it calls the protected RPC.
   "useEventDoorSales.ts",
+  // #4830 — offer free tickets, offer usage, refund preview, Guests footer and
+  // the paid/free split: order-manager RPCs (auth.uid()). Fold isAuthReady.
+  "useEventFreeTickets.ts",
+  "useEventTicketSplit.ts",
+  // #4830 page-size pass — split out of useEventFreeTickets.ts and
+  // useEventDoorSales.ts beside their only screens (same RPCs, same gating).
+  "useEventOfferUsage.ts",
+  "useRefundFreePreview.ts",
+  "useDoorCashQuote.ts",
   // #4271 — the host's door pay code screen hooks, split out of
   // useEventDoorSales.ts (door_pay_codes RLS + host RPCs). Folds isAuthReady.
   "useDoorPayCodes.ts",

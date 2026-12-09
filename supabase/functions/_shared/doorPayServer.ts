@@ -18,7 +18,44 @@ export interface PricedLine {
   ticketTypeId: string;
   name: string;
   quantity: number;
+  /** Net per ticket after the online engine's discounts (#4830 pass 1c). */
   unitCents: number;
+  listUnitCents?: number;
+  lineNetCents?: number;
+  discountCents?: number;
+  discounts?: unknown[];
+  /** #4830: the server's free tickets for this line (display only, £0). */
+  freeQuantity?: number;
+  offerDiscountId?: string;
+  free?: Record<string, unknown>;
+}
+
+/**
+ * #4830 pass 1c — check and hold a Tap to Pay intent's free tickets under the
+ * offer lock, after the intent row is written and before any PaymentIntent
+ * exists. Under "block" with no room the intent is closed and the sale is
+ * refused with offer_free_no_room, so no card is charged for it.
+ */
+export async function holdDoorTapFree(
+  supabase: Client,
+  intentId: string,
+): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  const { error } = await supabase.rpc("issue_4830_door_tap_hold", {
+    p_intent_id: intentId,
+  });
+  if (!error) return { ok: true };
+  const mapped = doorErrorFromDb(error.message);
+  const { error: closeError } = await supabase.from("door_tap_intents")
+    .update({ status: "cancelled", updated_at: new Date().toISOString() })
+    .eq("id", intentId)
+    .is("stripe_payment_intent_id", null);
+  if (closeError) {
+    console.error("[door-pay] tap hold close failed", closeError.message);
+  }
+  if (mapped.error === "server_error") {
+    console.error("[door-pay] tap hold failed", error.message);
+  }
+  return { ok: false, error: mapped.error, status: mapped.status };
 }
 
 export async function canTakeDoorPayment(
@@ -134,6 +171,8 @@ export async function quoteDoorSale(
   | {
     ok: true;
     brandId: string;
+    listSubtotalCents: number;
+    discountCents: number;
     lines: PricedLine[];
     money: ReturnType<typeof computeDoorMoney>;
     provider: "stripe" | "paystack";
@@ -160,8 +199,13 @@ export async function quoteDoorSale(
       status: 400,
     };
   }
+  // #4830 pass 1c: subtotalCents is the net after the online engine's
+  // discounts (sale price, automatic, the offer's combine switches), so every
+  // fee below is computed on what the guest actually pays for tickets.
   const priced = quote as {
     brandId: string;
+    listSubtotalCents?: number;
+    discountCents?: number;
     subtotalCents: number;
     lines: PricedLine[];
   };
@@ -188,6 +232,8 @@ export async function quoteDoorSale(
   return {
     ok: true,
     brandId: priced.brandId,
+    listSubtotalCents: Number(priced.listSubtotalCents ?? priced.subtotalCents),
+    discountCents: Number(priced.discountCents ?? 0),
     lines: priced.lines,
     money,
     provider: loaded.provider,

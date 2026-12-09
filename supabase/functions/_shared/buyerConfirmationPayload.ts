@@ -16,7 +16,7 @@ export interface BuyerConfirmationTicket {
 
 export interface BuyerConfirmationReceipt {
   /** issue #4522 E-8 — `addOn: true` marks an add-on line (not a place). */
-  lines: Array<{ qty: number; name: string; amountCents: number; addOn?: true }>;
+  lines: Array<{ qty: number; name: string; amountCents: number; addOn?: true; free?: true }>;
   discountLines: Array<{ label: string; amountCents: number }>;
   feesAndTaxCents: number;
   paidCents: number;
@@ -168,6 +168,8 @@ interface LineRow {
   list_unit_price_cents: number | string | null;
   total_cents: number | string | null;
   discount_cents: number | string | null;
+  /** #4830 — set on a Buy X, get Y free line (always £0). */
+  free_with_line_item_id?: string | null;
   ticket_types:
     | { name?: string | null }
     | Array<{ name?: string | null }>
@@ -416,10 +418,17 @@ function receiptLines(
   rows: readonly LineRow[],
 ): BuyerConfirmationReceipt["lines"] {
   const grouped = new Map<string, { qty: number; amountCents: number }>();
+  // #4830 — free tickets (Buy X, get Y free) get their own £0 line, after
+  // the paid lines, and never fold into a paid line's quantity.
+  const free = new Map<string, number>();
   for (const row of rows) {
     const name = joinedName(row.ticket_types, "Ticket");
     const qty = Math.max(Math.round(Number(row.quantity ?? 0)), 0);
     if (qty === 0) continue;
+    if (typeof row.free_with_line_item_id === "string" && row.free_with_line_item_id.length > 0) {
+      free.set(name, (free.get(name) ?? 0) + qty);
+      continue;
+    }
     const chargedPlusDiscount =
       safeCents(row.total_cents) + safeCents(row.discount_cents);
     const listUnit = safeCents(row.list_unit_price_cents);
@@ -433,7 +442,15 @@ function receiptLines(
     current.amountCents += amountCents;
     grouped.set(name, current);
   }
-  return [...grouped.entries()].map(([name, value]) => ({ name, ...value }));
+  return [
+    ...[...grouped.entries()].map(([name, value]) => ({ name, ...value })),
+    ...[...free.entries()].map(([name, qty]) => ({
+      name,
+      qty,
+      amountCents: 0,
+      free: true as const,
+    })),
+  ];
 }
 
 function discountLines(
@@ -500,7 +517,7 @@ export async function buildBuyerConfirmationPayload(
       client
         .from("order_line_items")
         .select(
-          "quantity, unit_price_cents, list_unit_price_cents, total_cents, discount_cents, ticket_types(name)",
+          "quantity, unit_price_cents, list_unit_price_cents, total_cents, discount_cents, free_with_line_item_id, ticket_types(name)",
         )
         .eq("order_id", orderId)
         .order("id", { ascending: true }),

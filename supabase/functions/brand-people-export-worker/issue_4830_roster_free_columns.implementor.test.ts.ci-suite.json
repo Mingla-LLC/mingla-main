@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/brand-people-export-worker/issue_4830_roster_free_columns.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4830-roster-free-columns",
+  "profile": "deno-2-unit"
+}

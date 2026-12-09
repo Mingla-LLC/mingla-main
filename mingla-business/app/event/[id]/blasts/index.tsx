@@ -26,6 +26,7 @@
 import React, { useCallback, useMemo } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -48,9 +49,15 @@ import { useEventAudienceCount } from "../../../../src/hooks/marketing/useEventA
 import {
   eventCardLabel,
   eventHeaderCounts,
-  eventZeroReachCaption,
-  pendingReviewNote,
 } from "../../../../src/features/marketing/eventAudienceCopy";
+import {
+  BOOK_REVIEW_ROUTE,
+  REVIEW_IN_BOOK_LABEL,
+  beingAddedFooter,
+  eventBlastsCaption,
+  realReviewFooter,
+} from "../../../../src/features/marketing/eventBlastsNotes";
+import { useCurrentBrandStore } from "../../../../src/store/currentBrandStore";
 import type { BlastAudienceKind } from "../../../../src/components/marketing/BlastCustomersCta";
 
 export default function EventBlastsRoute(): React.ReactElement {
@@ -83,15 +90,27 @@ export default function EventBlastsRoute(): React.ReactElement {
   // Fix pass 3: the roster is the count's own list (same owner, same de-dup).
   const roster = count?.roster;
   const isRsvpEvent = countQuery.eventType === "rsvp";
+  // #4828 — a guest still being added counts as a guest here; reach says "yet".
   const headerCounts = useMemo(() => {
     if (count === undefined) return null;
-    return eventHeaderCounts(count.shape, count.peopleCount, count.reachableEmail);
+    return eventHeaderCounts(
+      count.shape,
+      count.peopleCount + count.addingCount,
+      count.reachableEmail,
+      count.addingCount,
+    );
   }, [count]);
-  const pendingNote = count === undefined ? null : pendingReviewNote(count.pendingReviewCount);
-  const zeroCaption =
-    count !== undefined && count.reachableEmail === 0 && count.peopleCount > 0
-      ? eventZeroReachCaption(count.shape)
-      : null;
+  const addingFooter = count === undefined ? null : beingAddedFooter(count);
+  const pendingNote = count === undefined ? null : realReviewFooter(count);
+  const zeroCaption = count === undefined ? null : eventBlastsCaption(count);
+  // The review queue lives in People and reads the current brand: point it at
+  // this event's brand before opening it.
+  const setCurrentBrandId = useCurrentBrandStore((s) => s.setCurrentBrandId);
+  const reviewBrandId = count?.brandId ?? null;
+  const handleReviewInBook = useCallback((): void => {
+    if (reviewBrandId !== null) setCurrentBrandId(reviewBrandId);
+    router.push(BOOK_REVIEW_ROUTE as never);
+  }, [reviewBrandId, router, setCurrentBrandId]);
 
   if (
     countQuery.isLoading && count === undefined && !countQuery.isError
@@ -200,12 +219,32 @@ export default function EventBlastsRoute(): React.ReactElement {
                 <BuyerRow key={buyer.contact_key} buyer={buyer} />
               ))
             : null}
+          {addingFooter !== null ? (
+            <>
+              <View style={styles.cardDivider} />
+              <Text style={styles.pendingNote} testID="event-blasts-being-added">
+                {addingFooter}
+              </Text>
+            </>
+          ) : null}
           {pendingNote !== null ? (
             <>
               <View style={styles.cardDivider} />
-              <Text style={styles.pendingNote} testID="event-blasts-pending-review">
-                {pendingNote}
-              </Text>
+              <View style={styles.reviewRow}>
+                <Text style={styles.reviewNote} testID="event-blasts-pending-review">
+                  {pendingNote}
+                </Text>
+                <Pressable
+                  onPress={handleReviewInBook}
+                  accessibilityRole="link"
+                  accessibilityLabel={REVIEW_IN_BOOK_LABEL}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.reviewLink, pressed && styles.reviewLinkPressed]}
+                  testID="event-blasts-review-in-book"
+                >
+                  <Text style={styles.reviewLinkText}>{REVIEW_IN_BOOK_LABEL}</Text>
+                </Pressable>
+              </View>
             </>
           ) : null}
         </GlassCard>
@@ -271,6 +310,30 @@ const styles = StyleSheet.create({
     color: color.text3,
     paddingHorizontal: space[4],
     paddingVertical: space[3],
+  },
+  // #4828 — the real-review sentence with its "Review in Book" link.
+  reviewRow: {
+    paddingHorizontal: space[4],
+    paddingVertical: space[3],
+    gap: space[2],
+  },
+  reviewNote: {
+    ...type.small,
+    color: color.text3,
+  },
+  reviewLink: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  reviewLinkPressed: {
+    opacity: 0.6,
+  },
+  reviewLinkText: {
+    ...type.small,
+    fontWeight: "600",
+    color: color.text1,
+    textDecorationLine: "underline",
   },
   cardDivider: {
     height: StyleSheet.hairlineWidth,

@@ -78,6 +78,7 @@ import type {
   PurchaseTicket,
 } from "../../../src/services/purchasesService";
 import {
+  purchaseFreeLineText,
   takeBackTicket,
   TicketTransferError,
 } from "../../../src/services/purchasesService";
@@ -1212,28 +1213,45 @@ export default function PurchaseDetailRoute(): React.ReactElement {
             {order?.lineItems.length ? (
               <View style={styles.detailCard}>
                 <Text style={styles.sectionTitle}>{t("ticket.receipt")}</Text>
-                {order.lineItems.map((line, index) => (
-                  <View
-                    key={line.id}
-                    style={[
-                      styles.detailRow,
-                      index < order.lineItems.length - 1 &&
-                        styles.detailDivider,
-                    ]}
-                  >
-                    <Text style={styles.detailLabel}>
-                      {line.quantity} ×{" "}
-                      {line.ticketTypeName ?? t("ticket.ticket")}
-                    </Text>
-                    <Text style={styles.detailValue}>
-                      {moneyOrFree(
-                        line.totalCents,
-                        item.currency ?? "USD",
-                        t("ticket.free"),
+                {order.lineItems.map((line, index) => {
+                  // #4830 — an offer's free tickets: their own row at zero in
+                  // the order's currency, never the word "Free" as a price.
+                  const freeText = purchaseFreeLineText(line, order.lineItems);
+                  return (
+                    <View
+                      key={line.id}
+                      style={[
+                        styles.detailRow,
+                        index < order.lineItems.length - 1 &&
+                          styles.detailDivider,
+                      ]}
+                      testID={freeText !== null ? "issue-4830-purchase-free-line" : undefined}
+                    >
+                      {freeText !== null ? (
+                        <View style={styles.freeLineLabel}>
+                          <Text style={styles.detailLabel}>{freeText.label}</Text>
+                          {freeText.subline !== null ? (
+                            <Text style={styles.freeLineSubline}>{freeText.subline}</Text>
+                          ) : null}
+                        </View>
+                      ) : (
+                        <Text style={styles.detailLabel}>
+                          {line.quantity} ×{" "}
+                          {line.ticketTypeName ?? t("ticket.ticket")}
+                        </Text>
                       )}
-                    </Text>
-                  </View>
-                ))}
+                      <Text style={styles.detailValue}>
+                        {freeText !== null
+                          ? (purchaseMoneyText(0, item.currency ?? "USD") ?? "—")
+                          : moneyOrFree(
+                              line.totalCents,
+                              item.currency ?? "USD",
+                              t("ticket.free"),
+                            )}
+                      </Text>
+                    </View>
+                  );
+                })}
                 {order.discountCents > 0 ? (
                   <View style={styles.detailRow}>
                     <Text style={styles.detailLabel}>
@@ -1672,6 +1690,8 @@ const styles = StyleSheet.create({
     borderBottomColor: "rgba(255,255,255,0.08)",
   },
   detailLabel: { flex: 1, color: "rgba(255,255,255,0.55)", fontSize: 13 },
+  freeLineLabel: { flex: 1 },
+  freeLineSubline: { color: "rgba(255,255,255,0.45)", fontSize: 12, marginTop: 2 },
   detailValue: {
     flex: 1.45,
     color: "#fff",

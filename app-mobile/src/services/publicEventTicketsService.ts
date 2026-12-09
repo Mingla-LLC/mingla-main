@@ -13,6 +13,7 @@
  */
 
 import { supabase } from "./supabase";
+import { decodePublicTicketOffer } from "@mingla/offering-rendering/ticketOffer";
 import type { PublicTicketProps } from "@mingla/offering-rendering";
 
 interface TicketTypeRow {
@@ -85,6 +86,8 @@ interface TierAllInRow {
   sale_ends_at: string | null;
   sale_name: string | null;
   sale_remaining: number | null;
+  /** #4830: display-only offer; decoded as sent. */
+  offer?: unknown;
 }
 
 export const fetchPublicEventTickets = async (
@@ -161,6 +164,7 @@ export const fetchPublicEventTickets = async (
     ticket.saleEndsAt = sale?.sale_ends_at ?? null;
     ticket.saleName = sale?.sale_name ?? null;
     ticket.saleRemaining = sale?.sale_remaining ?? null;
+    ticket.offer = decodePublicTicketOffer(sale?.offer);
     return ticket;
   });
 };

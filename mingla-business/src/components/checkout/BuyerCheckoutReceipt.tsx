@@ -57,17 +57,35 @@ export function BuyerCheckoutReceipt({
       </View>
 
       <View style={styles.divider} />
-      {receipt.lines.map((line, index) => (
-        <View key={`${line.name}:${index}`} style={styles.line}>
-          <Text style={styles.qty}>{line.qty}×</Text>
-          <Text style={styles.name} numberOfLines={1}>
-            {line.name}
-          </Text>
-          <Text style={styles.amount}>
-            {money(line.amountCents, receipt.currency)}
-          </Text>
-        </View>
-      ))}
+      {receipt.lines.map((line, index) =>
+        line.free === true ? (
+          // #4830 — "Free × 1 · £0.00" on its own line, in the order's
+          // currency (never the word "Free" in the price column).
+          <View
+            key={`free:${line.name}:${index}`}
+            style={styles.line}
+            testID="issue-4830-receipt-free-line"
+          >
+            <Text style={styles.qty}>{line.qty}×</Text>
+            <Text style={styles.name} numberOfLines={1}>
+              Free · {line.name}, with your paid tickets
+            </Text>
+            <Text style={styles.amount}>
+              {formatCurrency(0, receipt.currency)}
+            </Text>
+          </View>
+        ) : (
+          <View key={`${line.name}:${index}`} style={styles.line}>
+            <Text style={styles.qty}>{line.qty}×</Text>
+            <Text style={styles.name} numberOfLines={1}>
+              {line.name}
+            </Text>
+            <Text style={styles.amount}>
+              {money(line.amountCents, receipt.currency)}
+            </Text>
+          </View>
+        ),
+      )}
       {receipt.discountLines.map((line, index) => (
         <View key={`${line.label}:${index}`} style={styles.totalRow}>
           <Text style={styles.totalLabel}>{line.label}</Text>

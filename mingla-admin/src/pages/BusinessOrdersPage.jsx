@@ -441,7 +441,18 @@ function buildOrderSections(bundle, onViewSubscriber, money, addOns, tripBalance
         lineItems.length === 0
           ? [noneField("No line items")]
           : lineItems.map((li, i) =>
-              field(li.ticket_type_name || `Item ${i + 1}`, li, (item) => (
+              // #4830: an offer's free line is read-only, "Free × N — £0.00",
+              // at the server's line total in the order's currency.
+              li.free_with_line_item_id
+                ? field(`Free × ${li.quantity}`, li, (item) => (
+                    <span className="flex flex-wrap items-center gap-2" data-testid="issue-4830-admin-free-line">
+                      <span className="text-[var(--color-text-tertiary)]">
+                        With paid {lineItems.find((p) => p.order_line_item_id === item.free_with_line_item_id)?.ticket_type_name || "tickets"}
+                      </span>
+                      <span className="font-medium">{formatMoney(item.total_cents, order.currency)}</span>
+                    </span>
+                  ))
+                : field(li.ticket_type_name || `Item ${i + 1}`, li, (item) => (
                 <span className="flex flex-wrap items-center gap-2">
                   <span>×{item.quantity}</span>
                   {item.list_unit_price_cents > item.unit_price_cents && (
@@ -584,7 +595,9 @@ function RefundModal({ onClose, order, lineItems, addOnLines, onRefunded, onNoti
   const [addOnQtys, setAddOnQtys] = useState({});
   const [idempotencyKey, setIdempotencyKey] = useState(createAdminRefundIdempotencyKey);
 
-  const rows = (lineItems || []).map((li) => {
+  // #4830: a free line is never refunded on its own (the server refuses it);
+  // its tickets follow what the buyer keeps.
+  const rows = (lineItems || []).filter((li) => !li.free_with_line_item_id).map((li) => {
     const remaining = Math.max(0, (li.quantity ?? 0) - (li.refunded_quantity ?? 0));
     const qty = qtys[li.order_line_item_id] ?? 0;
     return {

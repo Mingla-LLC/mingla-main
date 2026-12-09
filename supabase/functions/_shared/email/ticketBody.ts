@@ -104,9 +104,17 @@ function renderDateLine(event: TicketBodyInput["event"]): string {
 function renderLineItems(order: TicketBodyInput["order"]): string {
   const rows = order.lineItems
     .map((item) => {
-      const qtyName = `${item.quantity}× ${item.ticketName}`;
-      const unit = formatMoneyOrFree(item.unitPriceCents, order.currency);
-      const lineTotal = formatMoneyOrFree(item.totalCents, order.currency);
+      // #4830 — a free line reads "Free × N" at 0 in the order's currency
+      // (formatMoneyFromCents, never formatMoneyOrFree).
+      const qtyName = item.free === true
+        ? `Free × ${item.quantity}`
+        : `${item.quantity}× ${item.ticketName}`;
+      const unit = item.free === true
+        ? formatMoneyFromCents(0, order.currency)
+        : formatMoneyOrFree(item.unitPriceCents, order.currency);
+      const lineTotal = item.free === true
+        ? formatMoneyFromCents(0, order.currency)
+        : formatMoneyOrFree(item.totalCents, order.currency);
       return `<tr>
       <td style="padding:10px 0;font-size:14px;color:${BRAND_INK};border-bottom:1px solid ${BRAND_BORDER};">${
         escapeHtml(
@@ -342,12 +350,14 @@ export function renderTicketBody(
     "",
     ...input.order.lineItems.map(
       (li) =>
-        `${li.quantity}× ${li.ticketName} — ${
-          formatMoneyOrFree(
-            li.totalCents,
-            input.order.currency,
-          )
-        }`,
+        li.free === true
+          ? `Free × ${li.quantity} — ${formatMoneyFromCents(0, input.order.currency)}`
+          : `${li.quantity}× ${li.ticketName} — ${
+            formatMoneyOrFree(
+              li.totalCents,
+              input.order.currency,
+            )
+          }`,
     ),
     `Total: ${totalText}`,
     vatNoteText,

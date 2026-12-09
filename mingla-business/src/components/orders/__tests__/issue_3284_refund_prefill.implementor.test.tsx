@@ -54,6 +54,16 @@ jest.mock("../../../hooks/useCurrentBrandRole", () => ({
 // [TEST-MOD-APPROVED #3872] Refund money now comes from the server preview.
 // This suite is about policy captions and the final wire payload, so provide a
 // settled preview matching the frozen order fixture.
+// #4830: the free-ticket outcome read (this order has no free line).
+jest.mock("../../../hooks/useRefundFreePreview", () => ({
+  useRefundFreePreview: () => ({
+    data: [],
+    isPending: false,
+    isFetching: false,
+    isDebouncing: false,
+    isError: false,
+  }),
+}));
 jest.mock("../../../hooks/useRefundPreview", () => ({
   useRefundPreview: () => ({
     data: {

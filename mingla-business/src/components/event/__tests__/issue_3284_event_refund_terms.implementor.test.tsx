@@ -162,7 +162,8 @@ jest.mock("../../../hooks/useEventOrders", () => ({
   useEventHasWebPurchases: () => false,
 }));
 const mockSoldCtx = { soldCountByTier: { "ticket-ga": 3 }, soldCountForEvent: 3 };
-jest.mock("../../../services/eventOrdersService", () => ({
+// #4830 page-size pass: EditPublishedScreen reads the aggregates module.
+jest.mock("../../../services/eventOrdersAggregates", () => ({
   buildSoldCountContextFromOrders: () => mockSoldCtx,
 }));
 jest.mock("../../../services/orderRefundService", () => ({

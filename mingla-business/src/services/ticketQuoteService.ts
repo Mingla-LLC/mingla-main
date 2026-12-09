@@ -3,6 +3,7 @@ import {
   decodeInstallmentChargeSchedule,
   installmentPlanBuyerTotal,
 } from "@mingla/offering-rendering/discountQuote";
+import { withDecodedFree } from "@mingla/offering-rendering/ticketOffer";
 import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
 
 import type {
@@ -130,8 +131,10 @@ export const quoteTicketCheckout = async (
     quote.buyerTotalCents,
     schedule,
   );
+  // #4830: each line's `free` is read exactly as the server sent it; a
+  // malformed one reads as no offer (never a guess).
   return {
-    ...quote,
+    ...withDecodedFree(quote),
     ...(schedule === undefined
       ? { installmentChargeSchedule: undefined }
       : { installmentChargeSchedule: schedule }),

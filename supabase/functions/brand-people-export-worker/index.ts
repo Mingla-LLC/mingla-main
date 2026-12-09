@@ -114,7 +114,7 @@ export async function rosterFormAnswers(service: any, jobId: string): Promise<{
   }
   const value = data as { columns?: unknown; rows?: unknown };
   const columns = Array.isArray(value.columns) ? value.columns : [];
-  const used = new Set<string>(BRAND_BOOK_COLUMNS);
+  const used = new Set<string>([...BRAND_BOOK_COLUMNS, ...ROSTER_FREE_COLUMNS]);
   const headerByKey = new Map<string, string>();
   for (const column of columns) {
     const key = (column as { key?: unknown })?.key;
@@ -144,6 +144,48 @@ export async function rosterFormAnswers(service: any, jobId: string): Promise<{
     byPerson.set(personId, out);
   }
   return { headers: [...headerByKey.values()], byPerson };
+}
+
+/**
+ * #4830 F4: the guest roster CSV gains "Free" and "Outside capacity" — the
+ * offer's free tickets each person holds for the event, and how many of them
+ * sit outside capacity — from issue_4830_roster_export_free. Same rule as the
+ * Host's own CSV (guestCsvExport.ts). A person with none reads 0. A failed
+ * read fails the export rather than shipping a CSV with guessed counts.
+ */
+export const ROSTER_FREE_COLUMNS = ["Free", "Outside capacity"] as const;
+
+// deno-lint-ignore no-explicit-any -- Edge client has no generated database types.
+export async function rosterFreeTickets(service: any, jobId: string): Promise<
+  Map<string, Record<string, string>>
+> {
+  const { data, error } = await service.rpc("issue_4830_roster_export_free", {
+    p_job_id: jobId,
+  });
+  if (
+    error || data === null || typeof data !== "object" || Array.isArray(data)
+  ) {
+    throw new Error("export_free_tickets_failed");
+  }
+  const count = (value: unknown): string => {
+    const n = typeof value === "number" ? value : Number(value);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new Error("export_free_tickets_failed");
+    }
+    return String(n);
+  };
+  const byPerson = new Map<string, Record<string, string>>();
+  for (const [personId, entry] of Object.entries(data as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error("export_free_tickets_failed");
+    }
+    const e = entry as { free?: unknown; outside_capacity?: unknown };
+    byPerson.set(personId, {
+      [ROSTER_FREE_COLUMNS[0]]: count(e.free),
+      [ROSTER_FREE_COLUMNS[1]]: count(e.outside_capacity),
+    });
+  }
+  return byPerson;
 }
 
 // deno-lint-ignore no-explicit-any -- Edge client has no generated database types.
@@ -311,15 +353,23 @@ export async function handleExportWorkerRequest(
     if (heartbeatError || heartbeat !== true) {
       throw new Error("export_lease_unproven");
     }
-    const answers = job.export_kind === "offering_guest_roster"
+    const roster = job.export_kind === "offering_guest_roster";
+    const answers = roster
       ? await rosterFormAnswers(service, job.id)
       : { headers: [] as string[], byPerson: new Map() };
+    const free = roster
+      ? await rosterFreeTickets(service, job.id)
+      : new Map<string, Record<string, string>>();
+    const noFree = { [ROSTER_FREE_COLUMNS[0]]: "0", [ROSTER_FREE_COLUMNS[1]]: "0" };
     const csv = csvFromRows(
-      answers.headers.length === 0 ? rows : rows.map((row) => ({
+      !roster ? rows : rows.map((row) => ({
         ...row,
+        ...(free.get(String(row.personId ?? "")) ?? noFree),
         ...(answers.byPerson.get(String(row.personId ?? "")) ?? {}),
       })),
-      [...BRAND_BOOK_COLUMNS, ...answers.headers],
+      roster
+        ? [...BRAND_BOOK_COLUMNS, ...ROSTER_FREE_COLUMNS, ...answers.headers]
+        : [...BRAND_BOOK_COLUMNS],
     );
     const bytes = new TextEncoder().encode(csv);
     const checksum = await sha256Hex(bytes);

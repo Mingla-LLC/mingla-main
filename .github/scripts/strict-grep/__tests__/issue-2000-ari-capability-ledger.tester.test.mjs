@@ -72,6 +72,9 @@ const LEDGER_PATH = path.join(ROOT, "docs/contracts/ari-capability-ledger.json")
 // [TEST-MOD-APPROVED #1984] get_listing_conversion + get_reservation_metrics
 // (126→128 tools / 138→140 capabilities). registered_unverified 125→127.
 // [TEST-MOD-APPROVED #3697] Host Ads tools (128→133 / 140→145). registered_unverified 127→132.
+// [TEST-MOD-APPROVED #4830] getEventOrderRevenue moved to eventOrdersAggregates.ts
+// (lazy-load split); only that one source path changes. sourceRefDigest re-derived
+// (restoring the old path reproduces the previous pin exactly); counts unchanged.
 // [TEST-MOD-APPROVED #3872] Discount list/create/pause tools
 // (133→136 / 145→148). registered_unverified 132→135.
 // [TEST-MOD-APPROVED #3872] R2 referral list/create/invite and R3 guarded gig
@@ -337,7 +340,7 @@ const EXPECTED = Object.freeze({
   idDigest: "5d5518f6765d0c83d953f9b9ce45829bd9daca0ed883500a39e18acfe6ca4a1b",
   statusDigest: "2149e0651f4ee8a04379d9a9743ee0a0db83d937d866fb336a78d6c9e7c66611",
   mappingDigest: "2da848f3bfd04c87135f7d87e7c8fd98e0afba5de518b5a531704c42a4740e90",
-  sourceRefDigest: "7d5dedb842b28064d05d08da25a77137384b248dce73ce83f01613dea1ae4615",
+  sourceRefDigest: "41dd7922f4ebc93e06f10bcb2444fd00d05d2ad3f42a977d49fa4c2b7ac0e30a",
 });
 
 function readLedger() {

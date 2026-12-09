@@ -7,6 +7,7 @@
 // If the underlying schema changes (e.g., M0 adds events.event_type), this
 // file updates once; both apps' type-checkers immediately flag any drift.
 
+import type { PublicTicketOffer } from "./ticketOffer";
 import type { ComponentType } from "react";
 import type { ScrollViewProps } from "react-native";
 
@@ -75,6 +76,8 @@ export interface PublicTicketProps {
   saleEndsAt?: string | null;
   saleName?: string | null;
   saleRemaining?: number | null;
+  /** #4830: display-only Buy X, get Y offer (pg_public_event_tier_pricing.offer). */
+  offer?: PublicTicketOffer | null;
   currency: string | null;
   isFree: boolean;
   isUnlimited: boolean;

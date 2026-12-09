@@ -17,6 +17,8 @@
  * Per Cycle 9 spec §3.A.2.
  */
 
+import { useEventTicketSplit } from "../../../src/hooks/useEventTicketSplit";
+import { useEventOfferUsage } from "../../../src/hooks/useEventOfferUsage";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -120,6 +122,13 @@ import {
   duplicateBusinessEventAsDraft,
   unpublishBusinessEventToDraft,
 } from "../../../src/services/businessEvents";
+
+// #4557 — who can see this event, under the date; loads on demand.
+// Declared here, not in a shared wrapper: a wrapper both screens import would
+// be hoisted into the eager web boot chunk.
+const VisibilityControl = React.lazy(
+  () => import("../../../src/components/event/OfferingVisibilityControl"),
+);
 
 // #4420 — the manage menu opens on intent. The Hub events list already loads it
 // with import(); a static import here made it reachable from two chunks, so
@@ -562,6 +571,14 @@ export default function EventDetailScreen(): React.ReactElement {
   }, [event, isServerBackedEvent, router, showToast]);
 
   const eventOrdersQuery = useEventOrders(event?.id ?? null);
+  // #4830 — "12 of 50 free tickets given" per ticket, from the server.
+  const offerUsageQuery = useEventOfferUsage(
+    isServerBackedEvent ? (event?.id ?? null) : null,
+  );
+  // #4830 — the server's paid/free split per ticket ("2 paid, 1 free").
+  const ticketSplitQuery = useEventTicketSplit(
+    isServerBackedEvent ? (event?.id ?? null) : null,
+  );
   const allOrderEntries = eventOrdersQuery.data ?? [];
   const ordersReady =
     eventOrdersQuery.status === "ready" ||
@@ -1030,6 +1047,20 @@ export default function EventDetailScreen(): React.ReactElement {
                       .filter((part) => typeof part === "string" && part.length > 0)
                       .join(" · ")}
                   </Text>
+                  {/* #4557 — a ticketed event's visibility (trips and
+                      experiences have their own screens and owners). */}
+                  {event.event_type === undefined || event.event_type === "event" ? (
+                    <React.Suspense fallback={null}>
+                      <VisibilityControl
+                        kind="event"
+                        event={event}
+                        phase={status}
+                        canEdit={canEditEvent}
+                        onToast={showToast}
+                        testID="event-visibility"
+                      />
+                    </React.Suspense>
+                  ) : null}
                 </View>
               </GlassCard>
 
@@ -1335,6 +1366,8 @@ export default function EventDetailScreen(): React.ReactElement {
                         }
                         capacityPerNight={capacityPerNight || ticket.validDayIds != null}
                         busiestLabel={capacityPerNight ? "busiest night" : "busiest date"}
+                        split={ticketSplitQuery.data?.get(ticket.id) ?? null}
+                        offerUsage={offerUsageQuery.data?.get(ticket.id) ?? null}
                       />
                     ))}
                 </View>

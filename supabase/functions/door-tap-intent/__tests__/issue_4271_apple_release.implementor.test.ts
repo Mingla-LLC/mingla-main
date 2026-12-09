@@ -69,6 +69,10 @@ function makeDb(
         };
       }
       if (name === "resolve_event_pricing_inputs") return { data: [PRICING_ROW], error: null };
+      // #4830 pass 1c: the intent's free tickets are held before the charge.
+      if (name === "issue_4830_door_tap_hold") {
+        return { data: { lines: [], held: false }, error: null };
+      }
       return { data: null, error: { message: `unexpected rpc ${name}` } };
     },
   );

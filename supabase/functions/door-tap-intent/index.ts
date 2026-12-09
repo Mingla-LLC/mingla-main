@@ -40,6 +40,7 @@ import { resolveBuyerPhone } from "../_shared/buyerPhone.ts";
 import {
   canTakeBrandDoorPayment,
   canTakeDoorPayment,
+  holdDoorTapFree,
   loadDoorPricing,
   quoteDoorSale,
   tapToPayReleased,
@@ -246,7 +247,8 @@ async function handleCreate(
   // An earlier attempt stored the intent but never reached Stripe: re-price it.
   const { data: intent, error: intentError } = existing
     ? await supabase.from("door_tap_intents")
-      .update({ ...intentRow, updated_at: new Date().toISOString() })
+      // #4830: a retry after a refused hold re-opens the uncharged intent.
+      .update({ ...intentRow, status: "created", updated_at: new Date().toISOString() })
       .eq("id", existing.id)
       .is("stripe_payment_intent_id", null)
       .select("id")
@@ -259,6 +261,11 @@ async function handleCreate(
     console.error("[door-tap-intent] intent insert failed", intentError?.message);
     return jsonResponse({ error: "server_error" }, 500);
   }
+
+  // #4830: the offer's free tickets are checked and held under the offer lock
+  // before any charge exists (block with no room refuses here, uncharged).
+  const held = await holdDoorTapFree(supabase, intent.id);
+  if (!held.ok) return jsonResponse({ error: held.error }, held.status);
 
   const piBody: Record<string, unknown> = {
     amount: quote.money.totalCents,

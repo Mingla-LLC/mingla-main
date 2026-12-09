@@ -615,7 +615,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 When-save single owner: listed 20290107003281 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its drift guard compares with the 20280228003281 body, skipped there), and registered its implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
 // #4814 shared card: listed 20290108004814 in the #1857, #1931 and #2117 lanes and registered its SQL suite and sidecar in the #1931 and #2117 inventories; mingla-business package authority re-banked for qrcode; re-sealed on top of origin/main 31b827fe03 (Seth approved 8 Dec 2026).
 // #4820 booking window, guests and Outreach Booking: listed 20290108004820, 20290108014820, 20290108024820 and the forward PT409 fix 20290108034820 in the #1857, #1931 and #2117 lanes, skipped all four by exact filename in both filtered replays (they extend booking_scheduler_profiles, book_call_leads and functions only the skipped #4640/#4743/#4810 migrations create), and registered the five #4820 pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "14d1ccf221db16c57d6b42706601243702930be28a2780e2368c71c21eddd6bc";
+// #4557 / #4828 visibility and guest adding: listed 20290109004828 in the #1857, #1931 and #2117 lanes and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed on top of origin/main d82a578e15 (for Seth's review in the PR).
+// #4830 Buy X, get Y: listed the seven 20290110*4830 migrations in the #1857, #1931 and #2117 lanes, registered the ten #4830 pg17 suites and sidecars in the #1931 and #2117 inventories, and skipped the #4830 migrations by exact filename in the filtered #1931 and #2117 replays; re-sealed on top of origin/main 5c1eb64bc1.
+export const BOOTSTRAP_SHA256 = "f4ff36022cff831c984d3bd4d0c79e47c343d787048b4a85521ef2c9cf1b3227";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

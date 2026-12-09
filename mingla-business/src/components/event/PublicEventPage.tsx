@@ -323,6 +323,14 @@ const mapTicket = (t: TicketStub): PublicTicketProps => ({
   description: t.description ?? null,
   priceGbp: t.priceGbp ?? null,
   priceAllInGbp: t.priceAllInGbp ?? null,
+  // issue #3872 / #4830 — the server-owned sale price and Buy X, get Y offer ride
+  // through from the same tier payload; absent or null renders nothing.
+  salePriceGbp: t.salePriceGbp ?? null,
+  saleAllInGbp: t.saleAllInGbp ?? null,
+  saleEndsAt: t.saleEndsAt ?? null,
+  saleName: t.saleName ?? null,
+  saleRemaining: t.saleRemaining ?? null,
+  offer: t.offer ?? null,
   currency: t.currency ?? null,
   isFree: t.isFree,
   isUnlimited: t.isUnlimited,

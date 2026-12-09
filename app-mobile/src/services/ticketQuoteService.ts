@@ -5,6 +5,7 @@ import {
 } from "@mingla/offering-rendering/discountQuote";
 
 import { supabase } from "./supabase";
+import { withDecodedFree } from "@mingla/offering-rendering/ticketOffer";
 import { extrasRefusalIn } from "@mingla/offering-rendering/ticketExtrasRefusal";
 import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimum";
 import { extractFunctionErrorFields } from "../utils/edgeFunctionError";
@@ -93,8 +94,9 @@ export const quoteTicketCheckout = async (
   // issue #3645 — the server's own provider floor, read strictly: a malformed
   // value is dropped (never guessed), so the cart never shows a made-up amount.
   const providerMinimum = decodeProviderMinimum(data.providerMinimum);
+  // #4830: each line's `free` is read exactly as sent; malformed reads as none.
   return {
-    ...data,
+    ...withDecodedFree(data),
     ...(schedule === undefined
       ? { installmentChargeSchedule: undefined }
       : { installmentChargeSchedule: schedule }),

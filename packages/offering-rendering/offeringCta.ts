@@ -12,9 +12,9 @@
 // (`resolveOfferingCta`); the inline row keeps its per-tier label by reusing the
 // shared sub-predicates exported here.
 
-import { withCurrencyGlyph } from "./currencyGlyph";
+import { withCurrencyGlyph } from "./currencyGlyph.ts";
 // #3645 — a price never shows a single decimal digit (one shared rule).
-import { priceDecimals } from "./priceDecimals";
+import { priceDecimals } from "./priceDecimals.ts";
 import type { PublicEventProps, PublicTicketProps } from "./types";
 
 /** A single ticket's per-tier sale-state sub-predicates (shared with the row). */
@@ -23,11 +23,63 @@ export const ticketSaleEnded = (ticket: PublicTicketProps): boolean =>
   Number.isFinite(new Date(ticket.saleEndAt).getTime()) &&
   new Date(ticket.saleEndAt).getTime() <= Date.now();
 
+/**
+ * #4830 Bug B — a ticket whose sales have not opened yet. True only when
+ * `saleStartAt` parses and is later than now (a start 1 s ago is on sale).
+ * The tier card, the Host preview and the page-level pre-sale variant read
+ * this one predicate, so "On sale soon" never disagrees between them.
+ */
+export const ticketSaleNotStarted = (
+  ticket: { saleStartAt: string | null },
+  nowMs: number = Date.now(),
+): boolean => {
+  if (ticket.saleStartAt === null) return false;
+  const startMs = new Date(ticket.saleStartAt).getTime();
+  return Number.isFinite(startMs) && startMs > nowMs;
+};
+
+/** #4830 Bug B — the pre-sale words, shared by the tier card and the bar. */
+export const PRE_SALE_STATE_WORD = "On sale soon";
+
 export const ticketIsSoldOut = (ticket: PublicTicketProps): boolean =>
   !ticket.isUnlimited && (ticket.capacity ?? 0) === 0;
 
 export const ticketIsDoorOnly = (ticket: PublicTicketProps): boolean =>
   ticket.availableAt === "door";
+
+/**
+ * A tier is sellable (quantity-pickable) when it has no blocking sub-state.
+ * #4830 Bug B: a tier whose sales have not opened is not sellable.
+ */
+export const ticketIsSellable = (t: PublicTicketProps): boolean =>
+  t.visibility !== "hidden" &&
+  t.visibility !== "disabled" &&
+  !ticketIsSoldOut(t) &&
+  !ticketIsDoorOnly(t) &&
+  !ticketSaleEnded(t) &&
+  !ticketSaleNotStarted(t);
+
+/**
+ * The tier card's state word (null = show the availability caption).
+ * #4830 Bug B: a pre-sale tier reads "On sale soon", never "N available".
+ */
+export const ticketStateWord = (
+  ticket: PublicTicketProps,
+  offChosenDays: boolean,
+): string | null =>
+  offChosenDays
+    ? "Not on your days"
+    : ticketSaleEnded(ticket)
+      ? "Sales ended"
+      : ticket.visibility === "disabled"
+        ? "Sales paused"
+        : ticketIsDoorOnly(ticket)
+          ? "Pay at the door"
+          : ticketIsSoldOut(ticket)
+            ? "Sold out"
+            : ticketSaleNotStarted(ticket)
+              ? PRE_SALE_STATE_WORD
+              : null;
 
 /** The page-level offering variant (matches PublicEventPage's `Variant`). */
 export type OfferingVariant =
@@ -68,11 +120,7 @@ export const computeOfferingVariant = (
   if (requiresPassword && !passwordUnlocked) return "password-gate";
   const allPreSale =
     visibleTickets.length > 0 &&
-    visibleTickets.every(
-      (t) =>
-        t.saleStartAt !== null &&
-        new Date(t.saleStartAt).getTime() > Date.now(),
-    );
+    visibleTickets.every((t) => ticketSaleNotStarted(t));
   if (allPreSale) return "pre-sale";
   const allSoldOut =
     visibleTickets.length > 0 &&
@@ -207,7 +255,7 @@ export const resolveOfferingCta = (
   if (variant === "pre-sale") {
     return {
       kind: "unavailable",
-      title: "On sale soon",
+      title: PRE_SALE_STATE_WORD,
       subline: null,
       tappable: false,
     };

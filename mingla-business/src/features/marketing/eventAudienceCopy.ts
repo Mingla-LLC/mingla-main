@@ -81,9 +81,9 @@ const EVENT_NOUN: Record<EventAudienceShape, string> = {
 /** The Blasts screen card label: GUESTS, BUYERS or PEOPLE. */
 export const eventCardLabel = (shape: EventAudienceShape): string => EVENT_CARD_LABEL[shape];
 
-/** The Blasts screen header: "{n} guests · {m} reachable". */
-export function eventHeaderCounts(shape: EventAudienceShape, people: number, reachable: number): string {
-  return `${eventAudienceCount(shape, people)} · ${reachable} reachable`;
+/** The Blasts screen header: "{n} guests · {m} reachable" ("reachable yet" while #4828 guests are being added). */
+export function eventHeaderCounts(shape: EventAudienceShape, people: number, reachable: number, adding = 0): string {
+  return `${eventAudienceCount(shape, people)} · ${reachable} reachable${adding > 0 ? " yet" : ""}`;
 }
 
 /** The picker row name: "Guests of {title}" / "Buyers of {title}" / "People at {title}". */
@@ -104,7 +104,13 @@ export function eventZeroReachCaption(shape: EventAudienceShape): string {
   return `No one here can get email yet. ${EVENT_NOUN[shape]} who opted out or have no email are left out.`;
 }
 
-/** Going guests the Book cannot message until the host reviews a duplicate. */
+/** #4828 — going guests the Book job is still adding: "1 new guest is still being added." */
+export function addingNote(count: number): string | null {
+  if (count <= 0) return null;
+  return count === 1 ? "1 new guest is still being added." : `${count} new guests are still being added.`;
+}
+
+/** Going guests the Book cannot message until the host reviews a real duplicate (#4828). */
 export function pendingReviewNote(count: number): string | null {
   if (count <= 0) return null;
   return `${count} ${count === 1 ? "guest" : "guests"} waiting on a duplicate check in your Book won't get this until you review them.`;

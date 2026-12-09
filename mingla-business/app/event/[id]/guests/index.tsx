@@ -48,6 +48,14 @@ import type {
 } from "../../../../src/types/doorSales";
 import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
 import { useGuestRosterAccess } from "../../../../src/hooks/useGuestRoster";
+import {
+  useEventFreeTickets,
+  useEventGuestCapacity,
+} from "../../../../src/hooks/useEventFreeTickets";
+import {
+  guestFreeTag,
+  guestsCapacityFooter,
+} from "../../../../src/services/eventFreeTicketsDisplay";
 import { useEventGuestList } from "../../../../src/hooks/useEventOrders";
 import { useEventDoorSales } from "../../../../src/hooks/useEventDoorSales";
 import { PAYMENT_METHOD_PILLS } from "../../../../src/utils/paymentMethodLabels";
@@ -295,6 +303,11 @@ export default function EventGuestsListRoute(): React.ReactElement {
     typeof eventId === "string" ? eventId : null,
   );
   const allDoorEntries = doorSalesRead.data ?? [];
+  // #4830 — the offer's free tickets per order (Free tag, CSV columns).
+  const freeTicketsRead = useEventFreeTickets(typeof eventId === "string" ? eventId : null);
+  // #4830 F4 — places used and free guests outside capacity (footer).
+  const guestCapacityRead = useEventGuestCapacity(typeof eventId === "string" ? eventId : null);
+  const capacityFooter = guestsCapacityFooter(guestCapacityRead.data);
 
   // issue #2160 — the event payload, for its occurrences. Same query key the
   // rest of the app already uses, so this is a cache hit in practice.
@@ -478,6 +491,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
         // label map the chips render from, so the file can never disagree with
         // the screen.
         dayLabels,
+        freeByOrderId: freeTicketsRead.data,
       });
       if (result.method === "downloaded") {
         showToast(
@@ -492,7 +506,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
     } catch (_err) {
       showToast("Couldn't export. Tap to try again.");
     }
-  }, [event, merged, showToast, headcountLabelForCount]);
+  }, [event, merged, showToast, headcountLabelForCount, freeTicketsRead.data]);
 
   const handleAddSuccess = useCallback(
     (result: AddCompGuestSuccess): void => {
@@ -971,9 +985,15 @@ export default function EventGuestsListRoute(): React.ReactElement {
                 row={row}
                 plusOneCount={row.kind === "order" ? plusOneCountByLead.get(row.id) ?? 0 : 0}
                 timeZone={event?.timezone ?? null}
+                freeTag={guestFreeTag(freeTicketsRead.data?.get(row.id))}
                 onPress={() => handleOpenRow(row)}
               />
             ))}
+            {capacityFooter !== null ? (
+              <Text style={styles.capacityFooter} testID="guests-capacity-footer">
+                {capacityFooter}
+              </Text>
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -1004,6 +1024,8 @@ interface GuestRowCardProps {
   plusOneCount: number;
   /** issue #3281 — the offering's zone, for the guest's booked start. */
   timeZone: string | null;
+  /** #4830 — "Free" or "Free · outside capacity" from the server; null otherwise. */
+  freeTag: string | null;
   onPress: () => void;
 }
 
@@ -1030,6 +1052,7 @@ const GuestRowCard: React.FC<GuestRowCardProps> = ({
   row,
   plusOneCount,
   timeZone,
+  freeTag,
   onPress,
 }) => {
   const isOrder = row.kind === "order";
@@ -1121,7 +1144,7 @@ const GuestRowCard: React.FC<GuestRowCardProps> = ({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={a11yLabel}
+      accessibilityLabel={freeTag !== null ? `${a11yLabel}, ${freeTag}` : a11yLabel}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
       <View
@@ -1144,6 +1167,9 @@ const GuestRowCard: React.FC<GuestRowCardProps> = ({
         <View style={styles.rowPills}>
           {kindPillNode}
           {checkInPillNode}
+          {freeTag !== null ? (
+            <Pill variant="muted" testID={`guest-free-tag-${row.id}`}>{freeTag}</Pill>
+          ) : null}
         </View>
       </View>
     </Pressable>
@@ -1215,6 +1241,12 @@ const styles = StyleSheet.create({
     color: color.textSelectedMeta,
   },
   dayChipLabelActive: { color: color.textStrong },
+  capacityFooter: {
+    color: color.text3,
+    fontSize: 13,
+    paddingHorizontal: space[1],
+    paddingTop: space[1],
+  },
   emptyHost: {
     paddingTop: space[7],
   },

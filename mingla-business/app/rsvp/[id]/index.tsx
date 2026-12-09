@@ -73,6 +73,13 @@ import { isScannerOnlyRank } from "../../../src/utils/navTabGate";
 import { LazyRsvpLifecycleDialogs } from "../../../src/components/rsvp/LazyRsvpLifecycleDialogs";
 import { canPerformAction } from "../../../src/utils/permissionGates";
 
+// #4557 — who can see this RSVP, under the date; loads on demand.
+// Declared here, not in a shared wrapper: a wrapper both screens import would
+// be hoisted into the eager web boot chunk.
+const VisibilityControl = React.lazy(
+  () => import("../../../src/components/event/OfferingVisibilityControl"),
+);
+
 // ----- Status derivation (mirrors event/[id]/index.tsx) ---------------
 type EventStatus = "live" | "upcoming" | "past";
 
@@ -206,6 +213,10 @@ export default function RsvpDetailScreen(): React.ReactElement {
   // cancelled status, exactly as the event dashboard does.
   const handleRsvpCancelled = useCallback((message: string): void => {
     setLifecycleDialog(null);
+    setToast({ visible: true, message });
+  }, []);
+  // #4557 — the visibility sheet's confirmation, raised once the sheet has gone.
+  const showRsvpToast = useCallback((message: string): void => {
     setToast({ visible: true, message });
   }, []);
   const { isWideDesktop } = useResponsiveLayout();
@@ -473,6 +484,18 @@ export default function RsvpDetailScreen(): React.ReactElement {
               ? ` · ${event.venueName}`
               : ""
           }`}
+          below={
+            <React.Suspense fallback={null}>
+              <VisibilityControl
+                kind="rsvp"
+                event={event}
+                phase={status}
+                canEdit={canManageLifecycle}
+                onToast={showRsvpToast}
+                testID="rsvp-visibility"
+              />
+            </React.Suspense>
+          }
         />
 
         {isWideDesktop ? null : goingCard}

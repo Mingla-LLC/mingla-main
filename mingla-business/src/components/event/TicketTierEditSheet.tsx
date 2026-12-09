@@ -80,6 +80,11 @@ const TicketLinksSheet = React.lazy(() =>
   })),
 );
 
+const TicketOfferSection = React.lazy(() =>
+  import("../discounts/TicketOfferControls").then((module) => ({
+    default: module.TicketOfferSection,
+  })),
+);
 const ItemDiscountControls = React.lazy(() =>
   import("../discounts/ItemDiscountControls").then((module) => ({
     default: module.ItemDiscountControls,
@@ -1348,6 +1353,27 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
                 countLimit
                 testID="ticket-tier-discount-controls"
               />
+              {/* #4830 — Buy X, get Y free, under the sale price; dark until
+                  the buy_x_get_y_enabled flag is on (SC-2.11). */}
+              <TicketOfferSection
+                brandId={brandId!}
+                ticketTypeId={initial!.id}
+                ticketName={initial!.name}
+                currency={priceCurrency}
+                eventId={eventId}
+              />
+            </React.Suspense>
+          ) : canShowTicketTierDiscountControls({
+              hasPersistedTier: true,
+              privateLinksEnabled,
+              hasEventId: eventId !== null,
+              hasBrandId: brandId !== undefined,
+              canEditPrice,
+              isFree,
+            }) ? (
+            // #4830 D-4 — a never-saved ticket explains instead of hiding.
+            <React.Suspense fallback={null}>
+              <TicketOfferSection unsaved />
             </React.Suspense>
           ) : null}
 
