@@ -1360,6 +1360,7 @@ export const TicketTierEditSheet: React.FC<TicketTierEditSheetProps> = ({
                 ticketTypeId={initial!.id}
                 ticketName={initial!.name}
                 currency={priceCurrency}
+                eventId={eventId}
               />
             </React.Suspense>
           ) : canShowTicketTierDiscountControls({

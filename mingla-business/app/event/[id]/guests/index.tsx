@@ -48,8 +48,14 @@ import type {
 } from "../../../../src/types/doorSales";
 import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
 import { useGuestRosterAccess } from "../../../../src/hooks/useGuestRoster";
-import { useEventFreeTickets } from "../../../../src/hooks/useEventFreeTickets";
-import { guestFreeTag } from "../../../../src/services/eventFreeTicketsService";
+import {
+  useEventFreeTickets,
+  useEventGuestCapacity,
+} from "../../../../src/hooks/useEventFreeTickets";
+import {
+  guestFreeTag,
+  guestsCapacityFooter,
+} from "../../../../src/services/eventFreeTicketsService";
 import { useEventGuestList } from "../../../../src/hooks/useEventOrders";
 import { useEventDoorSales } from "../../../../src/hooks/useEventDoorSales";
 import { PAYMENT_METHOD_PILLS } from "../../../../src/utils/paymentMethodLabels";
@@ -299,6 +305,9 @@ export default function EventGuestsListRoute(): React.ReactElement {
   const allDoorEntries = doorSalesRead.data ?? [];
   // #4830 — the offer's free tickets per order (Free tag, CSV columns).
   const freeTicketsRead = useEventFreeTickets(typeof eventId === "string" ? eventId : null);
+  // #4830 F4 — places used and free guests outside capacity (footer).
+  const guestCapacityRead = useEventGuestCapacity(typeof eventId === "string" ? eventId : null);
+  const capacityFooter = guestsCapacityFooter(guestCapacityRead.data);
 
   // issue #2160 — the event payload, for its occurrences. Same query key the
   // rest of the app already uses, so this is a cache hit in practice.
@@ -980,6 +989,11 @@ export default function EventGuestsListRoute(): React.ReactElement {
                 onPress={() => handleOpenRow(row)}
               />
             ))}
+            {capacityFooter !== null ? (
+              <Text style={styles.capacityFooter} testID="guests-capacity-footer">
+                {capacityFooter}
+              </Text>
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -1227,6 +1241,12 @@ const styles = StyleSheet.create({
     color: color.textSelectedMeta,
   },
   dayChipLabelActive: { color: color.textStrong },
+  capacityFooter: {
+    color: color.text3,
+    fontSize: 13,
+    paddingHorizontal: space[1],
+    paddingTop: space[1],
+  },
   emptyHost: {
     paddingTop: space[7],
   },

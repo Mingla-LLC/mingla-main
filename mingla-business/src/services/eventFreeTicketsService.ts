@@ -114,6 +114,59 @@ export const freeGivenLine = (usage: OfferUsage | null | undefined): string | nu
   return `${usage.freeGiven} free ticket${usage.freeGiven === 1 ? "" : "s"} given`;
 };
 
+/** #4830 F4 — the Guests footer numbers (issue_4830_event_guest_capacity). */
+export interface EventGuestCapacity {
+  guests: number;
+  placesUsed: number;
+  /** null when a ticket is unlimited or capacity is per night / per date. */
+  placesTotal: number | null;
+  freeOutsideCapacity: number;
+  freeTotal: number;
+}
+
+export const fetchEventGuestCapacity = async (eventId: string): Promise<EventGuestCapacity> => {
+  const { data, error } = await supabase.rpc("issue_4830_event_guest_capacity", {
+    p_event_id: eventId,
+  });
+  if (error !== null) throw new Error(error.message);
+  const raw = (data ?? {}) as Record<string, unknown>;
+  return {
+    guests: whole(raw.guests),
+    placesUsed: whole(raw.places_used),
+    placesTotal: raw.places_total == null ? null : whole(raw.places_total),
+    freeOutsideCapacity: whole(raw.free_outside_capacity),
+    freeTotal: whole(raw.free_total),
+  };
+};
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Guests footer: "3 guests. 2 of 500 places used; 1 free guest outside
+ * capacity." Shown only when the event has free tickets, so every other event
+ * reads exactly as today (flag off: SC-2.11).
+ */
+export const guestsCapacityFooter = (
+  capacity: EventGuestCapacity | null | undefined,
+): string | null => {
+  if (capacity == null || capacity.freeTotal === 0) return null;
+  const places =
+    capacity.placesTotal !== null
+      ? `${capacity.placesUsed} of ${capacity.placesTotal} places used`
+      : `${plural(capacity.placesUsed, "place", "places")} used`;
+  const outside =
+    capacity.freeOutsideCapacity > 0
+      ? `; ${plural(capacity.freeOutsideCapacity, "free guest", "free guests")} outside capacity`
+      : "";
+  return `${plural(capacity.guests, "guest", "guests")}. ${places}${outside}.`;
+};
+
+/** The Ended record's "12 of 50 free tickets given" for that exact offer; null otherwise. */
+export const endedOfferGivenLine = (
+  usage: OfferUsage | null | undefined,
+  discountId: string,
+): string | null => (usage != null && usage.discountId === discountId ? freeGivenLine(usage) : null);
+
 export interface RefundFreeOutcome {
   orderLineItemId: string;
   quantity: number;

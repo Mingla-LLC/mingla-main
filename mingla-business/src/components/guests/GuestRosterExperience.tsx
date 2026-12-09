@@ -42,8 +42,8 @@ import { GlassCard } from "../ui/GlassCard";
 import { IconChrome } from "../ui/IconChrome";
 import { Input } from "../ui/Input";
 import { Pill, type PillVariant } from "../ui/Pill";
-import { useEventFreeTickets } from "../../hooks/useEventFreeTickets";
-import { guestFreeTagForOrders } from "../../services/eventFreeTicketsService";
+import { useEventFreeTickets, useEventGuestCapacity } from "../../hooks/useEventFreeTickets";
+import { guestFreeTagForOrders, guestsCapacityFooter } from "../../services/eventFreeTicketsService";
 import { Sheet } from "../ui/Sheet";
 import { bookedStartLine, formatBookedStart } from "../../utils/bookedStart";
 
@@ -364,6 +364,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   const accountInvitedCount = useOfferingAccountInvites(eventId).data?.counts.invited ?? 0;
   // #4830 — the offer's free tickets per order, for each guest's Free tag.
   const freeTickets = useEventFreeTickets(eventId);
+  // #4830 F4 — "3 guests. 2 of 500 places used; 1 free guest outside capacity."
+  const capacityFooter = guestsCapacityFooter(useEventGuestCapacity(eventId).data);
   const filtering = search.trim().length > 0 || filter !== "all";
 
   useEffect(() => {
@@ -568,6 +570,9 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
                 <Button variant="secondary" label={query.isFetchingNextPage ? "Loading more guests" : "Load more guests"}
                   disabled={query.isFetchingNextPage} onPress={loadMore} />
               </View>
+            ) : null}
+            {capacityFooter !== null ? (
+              <Text style={styles.detailMuted} testID="guest-roster-capacity-footer">{capacityFooter}</Text>
             ) : null}
           </View>
         )}

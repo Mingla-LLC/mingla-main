@@ -36,6 +36,9 @@ import {
 } from "./offerEditorCopy";
 
 const loadDiscountService = () => import("../../services/discountService");
+const loadFreeTicketsService = () => import("../../services/eventFreeTicketsService");
+// Same key as useEventOfferUsage (eventFreeTicketsKeys.offerUsage): one cache entry.
+const offerUsageKey = (eventId: string) => ["event-free-tickets", "offer-usage", eventId] as const;
 const DISCOUNT_QUERY_ROOT = "brand-discounts";
 const discountListKey = (brandId: string, state: "live" | "scheduled" | "ended") =>
   [DISCOUNT_QUERY_ROOT, "list", brandId, state] as const;
@@ -53,6 +56,8 @@ export interface TicketOfferControlsProps {
   ticketTypeId: string;
   ticketName: string;
   currency?: string | null;
+  /** #4830 F4 — the ticket's event, for the Ended record's free tickets given. */
+  eventId?: string | null;
   testID?: string;
 }
 
@@ -195,6 +200,7 @@ export const TicketOfferControls: React.FC<TicketOfferControlsProps> = ({
   ticketTypeId,
   ticketName,
   currency,
+  eventId = null,
   testID = "ticket-offer-controls",
 }) => {
   const providedClient = useContext(QueryClientContext);
@@ -220,6 +226,23 @@ export const TicketOfferControls: React.FC<TicketOfferControlsProps> = ({
     () => (ended.data ?? []).find((row) => isThisOffer(row, ticketTypeId)) ?? null,
     [ended.data, ticketTypeId],
   );
+  // #4830 F4 — the Ended record's "12 of 50 free tickets given" for that exact
+  // offer, read from the server (issue_4830_event_offer_usage). Keyed under
+  // the offer-usage root, so its invalidation refreshes this line too.
+  const endedGiven = useQuery(
+    {
+      queryKey: [...offerUsageKey(eventId ?? "none"), "ended", lastEnded?.id ?? "none"] as const,
+      queryFn: async (): Promise<string | null> => {
+        const service = await loadFreeTicketsService();
+        const byTicket = await service.fetchEventOfferUsage(eventId as string);
+        return service.endedOfferGivenLine(byTicket.get(ticketTypeId), (lastEnded as BrandDiscount).id);
+      },
+      enabled: hasQueryClient && eventId !== null && lastEnded !== null,
+      staleTime: 30_000,
+    },
+    client,
+  );
+  const endedGivenLine = endedGiven.data ?? null;
 
   const [on, setOn] = useState(false);
   const [buy, setBuy] = useState(2);
@@ -380,6 +403,11 @@ export const TicketOfferControls: React.FC<TicketOfferControlsProps> = ({
           {lastEnded.endsAt !== null ? `${formatEnded(lastEnded.endsAt)} ` : ""}
           {OFFER_COPY.endedBody}
         </Text>
+        {endedGivenLine !== null ? (
+          <Text style={styles.help} testID={`${testID}-ended-given`}>
+            {endedGivenLine}
+          </Text>
+        ) : null}
         <Button
           label={OFFER_COPY.runAgain}
           variant="secondary"

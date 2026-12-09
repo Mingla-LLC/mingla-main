@@ -3,8 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   fetchEventFreeTickets,
+  fetchEventGuestCapacity,
   fetchEventOfferUsage,
   fetchRefundFreePreview,
+  type EventGuestCapacity,
   type OfferUsage,
   type OrderFreeTickets,
   type RefundFreeOutcome,
@@ -14,6 +16,8 @@ export const eventFreeTicketsKeys = {
   all: ["event-free-tickets"] as const,
   byEvent: (eventId: string) => [...eventFreeTicketsKeys.all, "event", eventId] as const,
   offerUsage: (eventId: string) => [...eventFreeTicketsKeys.all, "offer-usage", eventId] as const,
+  guestCapacity: (eventId: string) =>
+    [...eventFreeTicketsKeys.all, "guest-capacity", eventId] as const,
   refundPreview: (orderId: string, linesKey: string) =>
     [...eventFreeTicketsKeys.all, "refund-preview", orderId, linesKey] as const,
 };
@@ -37,6 +41,18 @@ export function useEventOfferUsage(
   return useQuery({
     queryKey: eventFreeTicketsKeys.offerUsage(eventId ?? "none"),
     queryFn: () => fetchEventOfferUsage(eventId as string),
+    enabled: eventId !== null,
+    staleTime: 30_000,
+  });
+}
+
+/** #4830 F4 — the Guests footer numbers from the server. */
+export function useEventGuestCapacity(
+  eventId: string | null,
+): UseQueryResult<EventGuestCapacity> {
+  return useQuery({
+    queryKey: eventFreeTicketsKeys.guestCapacity(eventId ?? "none"),
+    queryFn: () => fetchEventGuestCapacity(eventId as string),
     enabled: eventId !== null,
     staleTime: 30_000,
   });

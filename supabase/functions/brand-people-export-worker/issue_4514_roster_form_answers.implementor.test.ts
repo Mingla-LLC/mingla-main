@@ -67,6 +67,10 @@ function service(kind: "offering_guest_roster" | "brand_book", feed: {
       if (name === "brand_form_roster_export_answers") {
         return Promise.resolve(feed);
       }
+      // #4830: the roster export also reads each person's free tickets.
+      if (name === "issue_4830_roster_export_free") {
+        return Promise.resolve({ data: {}, error: null });
+      }
       if (name === "biz_retry_or_fail_brand_people_export") {
         failedWith = String(
           args.p_safe_error_code ?? args.p_error_code ?? "failed",
