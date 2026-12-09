@@ -14,6 +14,10 @@ import {
   space,
 } from "../../constants/designSystem";
 import type { TicketStub } from "../../store/draftEventStore";
+import {
+  paidFreeLine,
+  type EventTicketSplit,
+} from "../../services/eventTicketSplitService";
 import { formatCurrency, currencyCodeOrNull } from "../../utils/currency";
 
 interface EventDetailTicketTypeRowProps {
@@ -29,6 +33,8 @@ interface EventDetailTicketTypeRowProps {
   capacityPerNight?: boolean;
   /** issue #3281 — a listed ticket counts dates, not nights. */
   busiestLabel?: string;
+  /** #4830 — the server's paid/free split for this ticket; null when absent. */
+  split?: EventTicketSplit | null;
 }
 
 const EventDetailTicketTypeRowInner: React.FC<EventDetailTicketTypeRowProps> = ({
@@ -37,6 +43,7 @@ const EventDetailTicketTypeRowInner: React.FC<EventDetailTicketTypeRowProps> = (
   capacityTestID,
   capacityPerNight = false,
   busiestLabel = "busiest night",
+  split = null,
 }) => {
   const sold = soldCount;
   const cap = ticket.isUnlimited
@@ -52,8 +59,12 @@ const EventDetailTicketTypeRowInner: React.FC<EventDetailTicketTypeRowProps> = (
     : ticketCode !== null
       ? formatCurrency(ticket.priceGbp ?? 0, ticketCode)
       : "—";
+  // #4830 — with free tickets outside capacity the row counts paid places.
+  const outside = split !== null && split.freeOutsideCapacityQty > 0;
   const capText = sold === null
     ? "—"
+    : outside && !ticket.isUnlimited && !capacityPerNight && split !== null
+      ? `Paid ${split.paidQty} / ${cap}`
     : ticket.isUnlimited
       ? capacityPerNight ? `${sold} sold ${busiestLabel}` : `${sold} sold`
       : capacityPerNight ? `${sold} / ${cap} ${busiestLabel}` : `${sold} / ${cap}`;
@@ -65,6 +76,11 @@ const EventDetailTicketTypeRowInner: React.FC<EventDetailTicketTypeRowProps> = (
           {ticket.name}
         </Text>
         <Text style={styles.price}>{priceText}</Text>
+        {paidFreeLine(split) !== null ? (
+          <Text style={styles.price} testID="issue-4830-paid-free">
+            {paidFreeLine(split)}
+          </Text>
+        ) : null}
       </View>
       <View style={styles.right}>
         {isSoldOut ? (

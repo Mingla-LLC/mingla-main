@@ -2857,7 +2857,6 @@ export const getPublicTripById = async (
         saleEndsAt: pricingById.get(t.ticket_type_id)?.saleEndsAt ?? null,
         saleName: pricingById.get(t.ticket_type_id)?.saleName ?? null,
         saleRemaining: pricingById.get(t.ticket_type_id)?.saleRemaining ?? null,
-        offer: pricingById.get(t.ticket_type_id)?.offer ?? null,
       };
     }),
     inclusions: inclusions.map((i): TripInclusion => ({

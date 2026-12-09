@@ -52,6 +52,8 @@ interface DoorSaleLineRow {
   unit_price_cents: number;
   total_cents: number;
   list_unit_price_cents: number | null;
+  /** #4830: set on the offer's free line. */
+  free_with_line_item_id?: string | null;
   ticket_types: { name: string; is_free: boolean } | { name: string; is_free: boolean }[] | null;
 }
 
@@ -103,13 +105,16 @@ const mapDoorSale = (row: DoorSaleRow): DoorSaleRecord => {
   const event = objectOrFirst(row.events);
   const lines: DoorSaleLine[] = (row.order_line_items ?? []).map((line) => {
     const tier = objectOrFirst(line.ticket_types);
-    const unit = centsToMajor(line.list_unit_price_cents ?? line.unit_price_cents);
+    // #4830 — door sales now price through the online engine, so the line's
+    // server net unit is what was charged; a free line is free per line.
+    const unit = centsToMajor(line.unit_price_cents);
     return {
       ticketTypeId: line.ticket_type_id,
       ticketNameAtSale: tier?.name ?? "Ticket",
       unitPriceGbpAtSale: unit,
       unitPriceAtSale: unit,
-      isFreeAtSale: tier?.is_free === true || unit === 0,
+      isFreeAtSale:
+        (line.free_with_line_item_id ?? null) !== null || tier?.is_free === true || unit === 0,
       quantity: line.quantity,
       // Door refunds are amount-based and deliberately do not rewrite the
       // already-used tickets. Aggregate refund truth lives on the order.
@@ -221,7 +226,7 @@ export async function fetchEventDoorSales(eventId: string): Promise<DoorSaleReco
       buyer_total_cents,total_cents,stripe_application_fee_amount_cents,payment_card_brand,payment_card_last4,currency,created_by_scanner_id,created_at,
       payment_status,refunded_amount_cents,metadata,
       events!inner(brand_id),
-      order_line_items(id,ticket_type_id,quantity,unit_price_cents,total_cents,list_unit_price_cents,ticket_types(name,is_free)),
+      order_line_items(id,ticket_type_id,quantity,unit_price_cents,total_cents,list_unit_price_cents,free_with_line_item_id,ticket_types(name,is_free)),
       refunds(id,amount_cents,reason,created_at,status,application_fee_refunded_cents)
     `)
     .eq("event_id", eventId)
@@ -254,5 +259,51 @@ export async function refundDoorSale(input: {
     amountCents: Number(result.amountCents ?? 0),
     refundedAmountCents: Number(result.refundedAmountCents ?? 0),
     status: result.status === "refunded" ? "refunded" : "partial_refund",
+  };
+}
+
+/**
+ * Issue #4830 — the server's door cash / manual quote (biz_door_sale_quote):
+ * the same engine and offer the sale is recorded with. The door screen shows
+ * these numbers; it never multiplies a tier price.
+ */
+export interface DoorCashQuote {
+  currency: string;
+  totalCents: number;
+  /** Free tickets the offer adds, per line, as the server sent them. */
+  freeByTicketTypeId: Record<string, number>;
+  freeBlocked: boolean;
+}
+
+export async function quoteDoorCash(input: {
+  eventId: string;
+  eventDateId: string | null;
+  lines: Array<{ ticketTypeId: string; quantity: number }>;
+}): Promise<DoorCashQuote> {
+  const { data, error } = await supabase.rpc("biz_door_sale_quote", {
+    p_event_id: input.eventId,
+    p_event_date_id: input.eventDateId,
+    p_lines: input.lines
+      .filter((line) => line.quantity > 0)
+      .map((line) => ({ ticketTypeId: line.ticketTypeId, quantity: line.quantity })),
+  });
+  if (error !== null) throw new DoorSaleError(error.message);
+  const row = (data ?? {}) as Record<string, unknown>;
+  const freeByTicketTypeId: Record<string, number> = {};
+  let freeBlocked = false;
+  for (const line of (Array.isArray(row.lines) ? row.lines : []) as Array<
+    Record<string, unknown>
+  >) {
+    const free = line.free as { quantity?: unknown; blocked?: unknown } | undefined;
+    if (typeof line.ticketTypeId === "string" && typeof free?.quantity === "number") {
+      freeByTicketTypeId[line.ticketTypeId] = free.quantity;
+    }
+    if (free?.blocked === true) freeBlocked = true;
+  }
+  return {
+    currency: String(row.currency ?? ""),
+    totalCents: Number(row.totalCents ?? 0),
+    freeByTicketTypeId,
+    freeBlocked,
   };
 }

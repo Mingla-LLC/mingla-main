@@ -26,6 +26,8 @@ interface OrderLineItemRow {
   list_unit_price_cents?: number | null;
   discount_cents?: number | null;
   total_cents: number;
+  /** #4830: set on a free line (the paid line it came with); null otherwise. */
+  free_with_line_item_id?: string | null;
   ticket_types: { name: string; is_free: boolean } | null;
 }
 
@@ -292,6 +294,7 @@ const ORDERS_SELECT_TAIL = `
         list_unit_price_cents,
         discount_cents,
         total_cents,
+        free_with_line_item_id,
         ticket_types (name, is_free)
       ),
       refunds (
@@ -477,7 +480,13 @@ export const mapEventOrderRows = (rows: OrderRow[]): OrderRecord[] => {
             (line.list_unit_price_cents ?? line.unit_price_cents) / 100,
           discountCents: line.discount_cents ?? 0,
           unitPriceAtPurchase: line.unit_price_cents / 100,
-          isFreeAtPurchase: line.ticket_types?.is_free ?? line.unit_price_cents === 0,
+          // #4830 — decided per line: a free line from an offer is free even
+          // though its ticket type is priced.
+          isFreeAtPurchase:
+            (line.free_with_line_item_id ?? null) !== null ||
+            (line.ticket_types?.is_free ?? line.unit_price_cents === 0),
+          freeWithOrderLineItemId: line.free_with_line_item_id ?? null,
+          lineTotalCents: line.total_cents,
           quantity: line.quantity,
           refundedQuantity: refundedQty,
           refundedAmountGbp: refundedAmountCents / 100,

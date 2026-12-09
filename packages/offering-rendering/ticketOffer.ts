@@ -103,10 +103,7 @@ export function freeHint(
   if (options.loading === true) return { text: "Checking free tickets…", tone: "neutral" };
   if (free == null || free.reason === "ended") return null;
   if (free.blocked) {
-    return {
-      text: "Not enough room for the free tickets. Change the number of tickets.",
-      tone: "error",
-    };
+    return { text: OFFER_FREE_NO_ROOM_COPY, tone: "error" };
   }
   if (free.reason === "buyer_cap" && free.quantity === 0) {
     return { text: "You’ve had your free ticket on this offer.", tone: "neutral" };
@@ -180,11 +177,13 @@ export function freeShortfallNotice(quote: TicketQuote | null | undefined): stri
   return `No free ticket with this order: not enough places left. You can still buy ${short.quantity} paid.`;
 }
 
+/** offer_free_no_room, in the buyer's and the door's words. */
+export const OFFER_FREE_NO_ROOM_COPY =
+  "Not enough room for the free tickets. Change the number of tickets.";
+
 /** The blocked box above Pay (offer_free_no_room), or null. */
 export const freeBlockedNotice = (quote: TicketQuote | null | undefined): string | null =>
-  quoteFreeBlocked(quote)
-    ? "Not enough room for the free tickets. Change the number of tickets."
-    : null;
+  quoteFreeBlocked(quote) ? OFFER_FREE_NO_ROOM_COPY : null;
 
 /** The offer name a refused code (offer_exclusive) names, from the quote. */
 export const quoteOfferName = (quote: TicketQuote | null | undefined): string | null =>

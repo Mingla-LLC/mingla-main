@@ -98,10 +98,12 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
       setSubmitError(null);
       setReasonErrorShown(false);
       setPerLineRefund(
-        sale.lines.map((l) => ({
-          ticketTypeId: l.ticketTypeId,
-          selectedQty: 0,
-        })),
+        sale.lines
+          .filter((l) => !l.isFreeAtSale)
+          .map((l) => ({
+            ticketTypeId: l.ticketTypeId,
+            selectedQty: 0,
+          })),
       );
     }
   }, [visible, sale.lines]);
@@ -109,7 +111,9 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
   // Lines that still have refundable quantity remaining
   const refundableLines = useMemo(
     () =>
-      sale.lines.filter((l) => l.quantity - l.refundedQuantity > 0),
+      // #4830 — an offer's free line (same ticket type, £0) is never picked;
+      // its tickets follow the paid ones on the server.
+      sale.lines.filter((l) => l.quantity - l.refundedQuantity > 0 && !l.isFreeAtSale),
     [sale.lines],
   );
 
@@ -117,7 +121,9 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
   const refundTotalGbp = useMemo<number>(() => {
     let sum = 0;
     for (const p of perLineRefund) {
-      const line = sale.lines.find((l) => l.ticketTypeId === p.ticketTypeId);
+      const line = sale.lines.find(
+        (l) => l.ticketTypeId === p.ticketTypeId && !l.isFreeAtSale,
+      );
       if (line === undefined) continue;
       sum += p.selectedQty * line.unitPriceGbpAtSale;
     }
