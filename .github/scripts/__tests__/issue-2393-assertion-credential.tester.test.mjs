@@ -63,6 +63,31 @@ WHERE brand_id='87300000-0000-4000-8000-000000000010'
     "",
     "#3355 Organiser Terms fixture setup",
   );
+  // #4828 adds a going and approved RSVP to the Book straight away; this suite
+  // models the state before the ingest job runs, so it switches those triggers
+  // off inside its own transaction. That block is the only other allowlisted
+  // change.
+  reconstructed.issue873 = replaceExactly(
+    reconstructed.issue873,
+    `-- #4828: this suite models RSVPs before the Book ingest job runs (its fixtures
+-- build source links by hand). The #4828 triggers add a going and approved RSVP
+-- to the Book immediately, so they are switched off for this transaction only
+-- (ROLLBACK restores them). Instant adding is proven in
+-- issue_4828_rsvp_book_add_and_honest_pending.implementor.pg17.test.sql.
+DO $issue_4828_off$
+DECLARE v_trigger text;
+BEGIN
+  FOREACH v_trigger IN ARRAY ARRAY['issue_4828_event_rsvp_book_now_ins','issue_4828_event_rsvp_book_now_upd'] LOOP
+    IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.event_rsvps'::regclass AND tgname=v_trigger) THEN
+      EXECUTE format('ALTER TABLE public.event_rsvps DISABLE TRIGGER %I',v_trigger);
+    END IF;
+  END LOOP;
+END;
+$issue_4828_off$;
+`,
+    "",
+    "#4828 trigger switch-off fixture setup",
+  );
   reconstructed.orch1270 = replaceExactly(
     files.orch1270,
     `'ADV2','email', '{"kind":"email","subject":"ORCH-1270 double-send fixture","body_html":"ORCH-1270 double-send fixture"}', 'sending'`,
