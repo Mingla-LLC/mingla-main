@@ -239,7 +239,8 @@ ON CONFLICT (flag_key) DO NOTHING;
 -- ---------------------------------------------------------------------------
 -- 5. issue_4830_free_units: the only place free tickets are computed.
 -- ---------------------------------------------------------------------------
--- Invariant I-FREE-UNITS-SERVER-OWNED (declared in __tests__/issue_4830_bxgy_checkout.implementor.happy.pg17.test.sql).
+-- Invariant I-FREE-UNITS-SERVER-OWNED (declared in packages/offering-rendering/__tests__/issue_4830_free_units_client.test.ts; the tampered-quote case is T2 in __tests__/issue_4830_bxgy_checkout.implementor.happy.pg17.test.sql).
+-- Server side of it: only issue_4830_free_units computes free tickets, addForNext and nextFreeQty; quotes, sessions and the door read it and clients render its numbers.
 CREATE OR REPLACE FUNCTION public.issue_4830_free_units(
   p_ticket_type_id uuid,
   p_paid_qty integer,

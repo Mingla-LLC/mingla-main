@@ -18,7 +18,6 @@
 --   T11 public payload carries the display-only offer (freeLeft).
 --   T12 review fix 2: paid_net_cents is net of refunds.
 --   T13 flag off: no free object, no free items, codes apply as before.
--- MINGLA-INVARIANT: I-FREE-UNITS-SERVER-OWNED | issue #4830 | Only issue_4830_free_units computes free tickets, addForNext and nextFreeQty; quotes, sessions and the door read it and clients render its numbers (gates: the tampered-quote pg17 test and the client no-arithmetic test).
 -- MINGLA-INVARIANT: I-PAID-LINE-NEVER-NEGATIVE | issue #4830 | Every engine line's net per unit and per line is >= 0 and its applied discounts add up exactly to list minus net; issue_4830_assert_line raises discount_line_negative otherwise (called on every line by issue_3872_discount_apply).
 -- MINGLA-INVARIANT: I-FREE-CAP-NEVER-EXCEEDED | issue #4830 | Issued free tickets never exceed brand_discounts.free_total_cap: session create counts issued + held under the offer row lock, and finalize re-checks a lapsed hold (T8 here; the probe in the slice 2 delta).
 -- FAILS-ON-REVERT: drop the v_day branch in issue_4830_free_units -> T7
