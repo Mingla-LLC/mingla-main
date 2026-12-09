@@ -128,13 +128,32 @@ function runOrch1063SingleModalInstanceTest() {
   assert.match(modalProps, /navigationTotal=/, "T-4 unified modal must keep the review navigationTotal prop");
   assert.match(modalProps, /canAccessCurated=/, "T-4 unified modal must keep canAccessCurated");
   assert.match(modalProps, /onPaywallRequired=/, "T-4 unified modal must keep onPaywallRequired");
+
+  // ── T-5 (#4832, I-4832-NO-UNMOUNT-WHILE-PRESENTED): the same rule for every
+  // other mount. The shared-card arrival host renders its ExpandedCardModal
+  // unconditionally (no `return null` before it), is mounted unconditionally in
+  // app/index.tsx, and ExpandedCardModal renders from its retained target, so a
+  // parent clearing the card cannot unmount a presented window.
+  const arrival = readSource("src/components/share/SharedCardArrivalHost.tsx");
+  const arrivalBody = arrival.slice(arrival.indexOf("export default function SharedCardArrivalHost("));
+  const arrivalModal = arrivalBody.indexOf("<ExpandedCardModal");
+  assert.notEqual(arrivalModal, -1, "T-5 SharedCardArrivalHost renders ExpandedCardModal");
+  assert.equal(countOccurrences(arrivalBody, "<ExpandedCardModal"), 1, "T-5 exactly one arrival card mount");
+  assert.ok(!/return null/.test(arrivalBody.slice(0, arrivalModal)), "T-5 SharedCardArrivalHost never returns null before its ExpandedCardModal");
+  const index = readSource("app/index.tsx");
+  const hostMount = index.indexOf("<SharedCardArrivalHost");
+  assert.notEqual(hostMount, -1, "T-5 app/index.tsx mounts SharedCardArrivalHost");
+  assert.ok(!/\?\s*\(\s*<ErrorBoundary>\s*$/.test(index.slice(Math.max(0, hostMount - 200), hostMount).trimEnd()), "T-5 the arrival host is not mounted behind a condition");
+  assert.match(index.slice(hostMount, index.indexOf("/>", hostMount)), /ready=\{canReplayDeferredLink\(/, "T-5 readiness gates the work inside the host, not its mount");
+  const modal = readSource("src/components/ExpandedCardModal.tsx");
+  assert.match(modal, /const \{ value: target, retaining: retainingTarget \} = useRetainedWhilePresented\(targetProp, surfaceId\);/, "T-5 ExpandedCardModal renders from the retained target");
 }
 
 if (require.main === module) {
   try {
     runOrch1063SingleModalInstanceTest();
     console.log(
-      "PASS T-0..T-4 ORCH-1063 single stable overlay mount (ExpandedCardModal/DismissedCardsSheet/CustomPaywallScreen rendered exactly once, outside the deck-state switch)"
+      "PASS T-0..T-5 ORCH-1063 single stable overlay mount (ExpandedCardModal/DismissedCardsSheet/CustomPaywallScreen rendered exactly once, outside the deck-state switch)"
     );
   } catch (error) {
     console.error(error);

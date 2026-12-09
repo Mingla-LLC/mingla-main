@@ -147,21 +147,4 @@ describe("#4832 pre-warm reuse through the real call path", () => {
     const controller = readFileSync(join(__dirname, "../../../services/contentShareController.ts"), "utf8");
     expect(controller).toMatch(/openUnifiedContentShare\(\{\s*\.\.\.expandedCardContentShareRequest\(card\), producerSurface,/);
   });
-
-  it("P3: when the share sheet's window closes, the deck resets its swipe stage (no swallowed first swipe)", () => {
-    const { subscribeContentShareSheetClosed, notifyContentShareSheetClosed } = require("../../../services/contentShareController");
-    const reset = jest.fn();
-    const unsubscribe = subscribeContentShareSheetClosed(reset);
-    notifyContentShareSheetClosed();
-    expect(reset).toHaveBeenCalledTimes(1);
-    unsubscribe();
-    notifyContentShareSheetClosed();
-    expect(reset).toHaveBeenCalledTimes(1);
-
-    const provider = readFileSync(join(__dirname, "../UnifiedShareProvider.tsx"), "utf8");
-    const dismiss = provider.slice(provider.indexOf("const handleNativeDismiss"), provider.indexOf("const handleSheetChange"));
-    expect(dismiss).toContain("notifyContentShareSheetClosed();");
-    const deck = readFileSync(join(__dirname, "../../SwipeableCards.tsx"), "utf8");
-    expect(deck).toMatch(/subscribeContentShareSheetClosed\(\(\) => \{\s*invalidateDeckSwipe\('share-sheet-closed'\);/);
-  });
 });

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { create } from 'zustand';
 
 /**
@@ -165,6 +166,23 @@ export const useNativeSurfaceStore = create<NativeSurfaceState>((set, get) => {
     },
   };
 });
+
+/**
+ * #4832 R-2 (I-4832-NO-UNMOUNT-WHILE-PRESENTED) — keep rendering the last
+ * non-null `value` while `surfaceId` still has an entry (any phase), so a parent
+ * that clears its card in the same commit as `visible=false` cannot unmount a
+ * presented RN Modal. Dropped once the entry is removed (native dismiss or
+ * watchdog). The same object reference is returned, so memoised children do not
+ * re-render. `retaining` is true while the parent has already let go.
+ */
+export function useRetainedWhilePresented<T>(value: T | null | undefined, surfaceId: string): { value: T | null; retaining: boolean } {
+  const registered = useNativeSurfaceStore((s) => hasSurfaceEntry(s, surfaceId));
+  const lastRef = useRef<T | null>(value ?? null);
+  if (value !== null && value !== undefined) lastRef.current = value;
+  else if (!registered) lastRef.current = null;
+  const current = value ?? lastRef.current;
+  return { value: current, retaining: (value === null || value === undefined) && current !== null };
+}
 
 /** React: does a native surface cover the deck right now? */
 export const useIsDeckCovered = (): boolean => useNativeSurfaceStore(isDeckCovered);

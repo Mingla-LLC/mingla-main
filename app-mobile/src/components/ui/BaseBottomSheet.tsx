@@ -520,6 +520,31 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   // #4473 — the index gorhom last reported (see the Android keyboard restore).
   const lastIndexRef = useRef(0);
 
+  // #4832 R-1 (I-4832-CLOSE-RELEASES-DECK-AT-START): a pan-down or backdrop
+  // close on a wrapInRNModal sheet asks the parent to close when the close
+  // animation STARTS, so visible=false commits at finger-up and the window
+  // leaves at once instead of after the 280 ms timing animation. One onClose
+  // per open cycle: the index -1 change that follows does not call it again.
+  // (Declared above the center-dialog early return, so hook order is stable.)
+  const generatedSurfaceId = useId();
+  const surfaceIdProp = props.variant === 'center-dialog' ? undefined : props.surfaceId;
+  const wrapsInRNModal = props.variant !== 'center-dialog' && props.wrapInRNModal === true;
+  const surfaceId = surfaceIdProp ?? `sheet:${generatedSurfaceId}`;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const closeRequestedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (visible) closeRequestedRef.current = false;
+  }, [visible]);
+  const handleSheetAnimate = useCallback(
+    (_fromIndex: number, toIndex: number) => {
+      if (!wrapsInRNModal || toIndex !== -1 || !visibleRef.current || closeRequestedRef.current) return;
+      closeRequestedRef.current = true;
+      onClose();
+    },
+    [onClose, wrapsInRNModal],
+  );
+
   // ── center-dialog: NOT gorhom (SPEC §3.1 / §5.4). Wave A ships the typed
   // prop + a faithful RN-Modal centered card. Visual chrome from
   // glass.centerDialog. First real consumers are Wave-B confirm dialogs.
@@ -551,7 +576,6 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     onNativeShow,
     onNativeDismiss,
     androidPostCommitNativeShow = false,
-    surfaceId: surfaceIdProp,
     coverWhileHidden = false,
     tabBarAware = false,
     hidesBottomNav = false,
@@ -674,28 +698,6 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     }, SHEET_OPEN_WATCHDOG_MS);
     return () => clearTimeout(timer);
   }, [visible, wrapInRNModal, enableDynamicSizing]);
-
-  // #4832 R-1 (I-4832-CLOSE-RELEASES-DECK-AT-START): a pan-down or backdrop
-  // close on a wrapInRNModal sheet asks the parent to close when the close
-  // animation STARTS, so visible=false commits at finger-up and the window
-  // leaves at once instead of after the 280 ms timing animation. One onClose
-  // per open cycle: the index -1 change that follows does not call it again.
-  const generatedSurfaceId = useId();
-  const surfaceId = surfaceIdProp ?? `sheet:${generatedSurfaceId}`;
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
-  const closeRequestedRef = useRef(false);
-  useLayoutEffect(() => {
-    if (visible) closeRequestedRef.current = false;
-  }, [visible]);
-  const handleSheetAnimate = useCallback(
-    (_fromIndex: number, toIndex: number) => {
-      if (!wrapInRNModal || toIndex !== -1 || !visibleRef.current || closeRequestedRef.current) return;
-      closeRequestedRef.current = true;
-      onClose();
-    },
-    [onClose, wrapInRNModal],
-  );
 
   const handleSheetChange = useCallback(
     (index: number) => {

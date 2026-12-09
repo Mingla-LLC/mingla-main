@@ -123,6 +123,15 @@ module.exports = {
     "**/__tests__/issue_4832_share_prewarm.test.ts",
     "**/__tests__/issue_4832_share_sheet_compact.test.tsx",
     "**/__tests__/issue_4832_prewarm_reuse.test.tsx",
+    // issue #4832 rework 3 — one touch owner: the deck takes the first swipe
+    // after a sheet closes; presented cards are never unmounted; Share opens
+    // idempotently; the shared-card arrival waits its turn.
+    "**/__tests__/issue_4832_native_surface_owner.test.ts",
+    "**/__tests__/issue_4832_modal_never_unmounted_visible.test.tsx",
+    "**/__tests__/issue_4832_expanded_retained_target.test.tsx",
+    "**/__tests__/issue_4832_share_open_idempotent.test.tsx",
+    "**/__tests__/issue_4832_content_share_origin.test.ts",
+    "**/__tests__/issue_4832_deck_cover_gate.test.ts",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

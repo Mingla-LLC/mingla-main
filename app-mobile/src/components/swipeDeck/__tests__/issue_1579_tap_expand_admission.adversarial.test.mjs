@@ -341,6 +341,8 @@ function makeLiveController(sourceOverride = null) {
     canAdmitDeckTapExpand,
     shouldReleaseUnactivatedPress,
     nextDeckGestureEpoch,
+    // #4832: the deck-cover gate (I-4832-ONE-TOUCH-OWNER); an uncovered deck here.
+    isCovered: () => false,
   };
   const envNames = Object.keys(env);
   const envValues = envNames.map((k) => env[k]);
@@ -815,7 +817,9 @@ test('A-3 the same fuzz properties FAIL on the pre-#1579 source shape', () => {
   // wiring, and the IDLE-only gate on tap expand.
   const preFix = controllerSource
     .replace(
+      // #4832: the tap gates now start with the deck-cover check (isCovered()).
       '    if (\n'
+        + '      isCovered() ||\n'
         + '      !canAdmitDeckTapExpand(phaseRef.current, panActivatedRef.current) ||\n'
         + '      !activeCardIdRef.current\n'
         + '    ) {',

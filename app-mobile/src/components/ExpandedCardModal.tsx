@@ -135,7 +135,7 @@ import { CalendarService } from "../services/calendarService";
 import { supabase } from "../services/supabase";
 import { useAppStore } from "../store/appStore";
 import { usePlaceReviewSuspendsHost } from "../store/placeReviewRequestStore";
-import { hasSurfaceEntry, useNativeSurfaceStore } from "../store/nativeSurfaceStore";
+import { useRetainedWhilePresented } from "../store/nativeSurfaceStore";
 import { toastManager } from "./ui/Toast";
 import { useUserLocation } from "../hooks/useUserLocation";
 import {
@@ -564,12 +564,7 @@ export default function ExpandedCardModal({
   // it once the entry is removed. Retained and hidden, every callback is inert.
   const generatedSurfaceId = useId();
   const surfaceId = surfaceIdProp ?? `expanded:${generatedSurfaceId}`;
-  const surfaceRegistered = useNativeSurfaceStore((s) => hasSurfaceEntry(s, surfaceId));
-  const lastTargetRef = useRef<ExpandedCardModalProps['target']>(targetProp ?? null);
-  if (targetProp) lastTargetRef.current = targetProp;
-  else if (!surfaceRegistered) lastTargetRef.current = null;
-  const target = targetProp ?? lastTargetRef.current;
-  const retainingTarget = !targetProp && target !== null && target !== undefined;
+  const { value: target, retaining: retainingTarget } = useRetainedWhilePresented(targetProp, surfaceId);
   const callbacksInert = retainingTarget && !visible;
   const onClose = useMemo(() => (callbacksInert ? () => undefined : onCloseProp), [callbacksInert, onCloseProp]);
   const onSave = useMemo<typeof onSaveProp>(() => (callbacksInert ? () => undefined : onSaveProp), [callbacksInert, onSaveProp]);

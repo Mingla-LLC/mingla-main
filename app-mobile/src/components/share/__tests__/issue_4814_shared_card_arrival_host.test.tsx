@@ -10,6 +10,15 @@
  *   throw     → alert "Couldn't open the card" with Try again (retries)
  *   close     → clear(); the deck is never touched
  *
+ * #4832 R-6 — the host is one stable mount and a managed surface:
+ *   close     → the card stays rendered with visible=false; clear() only after
+ *               its window has natively gone (entry removed)
+ *   slot      → with another card on screen, a resolved arrival waits
+ *               (visible=false) until that window has gone, then presents
+ *   ready     → ready=false resolves nothing (the link stays pending)
+ *   refused   → not shown within the timeout: "Couldn't open the card" with
+ *               Try again (no re-fetch) / Cancel
+ *
  * Runs under app-mobile/jest.issue2774.render.cjs.
  * FAILS-ON-REVERT: drop `sharedFrom={loaded.sharedFrom}` or the
  * `result === null` gone branch in SharedCardArrivalHost and the matching
@@ -26,14 +35,32 @@ let mockResolve: (code: string) => Promise<unknown> = async () => null;
 const mockModalProps: Array<Record<string, unknown>> = [];
 const mockToast = { info: jest.fn(), success: jest.fn(), error: jest.fn(), show: jest.fn() };
 
+/** #4832: when false, the mocked card's window never reports a native show (iOS refused it). */
+const mockPresent = { autoShow: true };
+// The card stands in for ExpandedCardModal + its adapter: it registers in the
+// one touch owner like the real native window does (request on open, show,
+// closing on close; the test delivers the native dismiss itself).
 jest.mock("../../ExpandedCardModal", () => {
   const R = jest.requireActual("react");
+  const surfaces = jest.requireActual("../../../store/nativeSurfaceStore");
   return {
     __esModule: true,
     default: (p: Record<string, unknown>) => {
       mockModalProps.push(p);
+      const was = R.useRef(false);
+      R.useLayoutEffect(() => {
+        const store = surfaces.useNativeSurfaceStore.getState();
+        const id = p.surfaceId as string;
+        if (p.visible && !was.current) {
+          store.request(id);
+          if (mockPresent.autoShow) store.markShown(id);
+        } else if (!p.visible && was.current) {
+          store.markHidden(id, false);
+        }
+        was.current = Boolean(p.visible);
+      }, [p.visible]);
       const from = p.sharedFrom as { firstName: string } | null;
-      return R.createElement("ExpandedCardModal", { testID: "expanded-card" }, from ? `From ${from.firstName}` : "no-from");
+      return p.target ? R.createElement("ExpandedCardModal", { testID: "expanded-card" }, from ? `From ${from.firstName}` : "no-from") : null;
     },
   };
 });
@@ -52,6 +79,10 @@ const RN = require("react-native");
 const SharedCardArrivalHost = require("../SharedCardArrivalHost").default;
 const { useSharedCardArrivalStore } = require("../../../store/sharedCardArrivalStore");
 const { mixpanelService } = require("../../../services/mixpanelService");
+const { NATIVE_SURFACE_TIMEOUT_MS, resetNativeSurfaceStoreForTests, surfacePhaseOf, useNativeSurfaceStore } = require("../../../store/nativeSurfaceStore");
+const surfaces = () => useNativeSurfaceStore.getState();
+const lastProps = () => mockModalProps[mockModalProps.length - 1];
+const nativeDismiss = async (id = "expanded:arrival") => { await TestRenderer.act(async () => { surfaces().markDismissed(id, false); }); };
 
 const CODE = "Aa0Bb1Cc2Dd3Ee4F";
 const card = { id: "place-1", title: "Lantern Room", category: "bar", image: null };
@@ -66,10 +97,10 @@ const flush = async () => {
     await TestRenderer.act(async () => { await Promise.resolve(); });
   }
 };
-const mount = async () => {
+const mount = async (ready = true) => {
   let root: Renderer | null = null;
   await TestRenderer.act(async () => {
-    root = TestRenderer.create(<SharedCardArrivalHost userId="viewer-1" onShowDeck={onShowDeck} />);
+    root = TestRenderer.create(<SharedCardArrivalHost ready={ready} userId="viewer-1" onShowDeck={onShowDeck} />);
   });
   mounted.push(root!);
   return root!;
@@ -91,6 +122,8 @@ let alertSpy: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
   mockModalProps.length = 0;
+  mockPresent.autoShow = true;
+  resetNativeSurfaceStoreForTests();
   useSharedCardArrivalStore.getState().clear();
   alertSpy = jest.spyOn(RN.Alert, "alert").mockImplementation(() => undefined);
 });
@@ -100,16 +133,19 @@ afterEach(() => {
 });
 
 describe("#4814 SharedCardArrivalHost", () => {
-  it("renders nothing with no arrival", async () => {
+  it("renders nothing visible with no arrival (the card mount is stable, hidden)", async () => {
     const root = await mount();
     expect(root.toJSON()).toBeNull();
+    expect(lastProps().visible).toBe(false);
+    expect(lastProps().target).toBeNull();
+    expect(lastProps().surfaceId).toBe("expanded:arrival");
   });
 
   it("shows the deck, then the expanded card with the From row", async () => {
     mockResolve = resolved();
     const root = await mount();
     await arrive("direct");
-    expect(onShowDeck).toHaveBeenCalledTimes(1);
+    expect(onShowDeck).toHaveBeenCalled();
     const last = mockModalProps[mockModalProps.length - 1];
     expect(last.visible).toBe(true);
     expect(last.target).toEqual({ kind: "nightOut", data: { ...card, adapted: true } });
@@ -157,7 +193,7 @@ describe("#4814 SharedCardArrivalHost", () => {
     expect(buttons.map((b) => b.text)).toEqual(["OK"]);
     await TestRenderer.act(async () => { buttons[0].onPress?.(); });
     expect(useSharedCardArrivalStore.getState().pending).toBeNull();
-    expect(mockModalProps).toHaveLength(0);
+    expect(mockModalProps.every((props) => props.visible === false)).toBe(true);
   });
 
   it("a failed read shows retry; Try again reads again", async () => {
@@ -176,14 +212,65 @@ describe("#4814 SharedCardArrivalHost", () => {
     warn.mockRestore();
   });
 
-  it("closing the card clears the arrival and touches nothing else", async () => {
+  it("#4832 closing keeps the card rendered (visible=false) and clears the arrival only after the native dismiss", async () => {
     mockResolve = resolved();
     const root = await mount();
     await arrive("direct");
-    const onClose = mockModalProps[mockModalProps.length - 1].onClose as () => void;
+    const showDeckCalls = onShowDeck.mock.calls.length;
+    const onClose = lastProps().onClose as () => void;
     await TestRenderer.act(async () => { onClose(); });
+    expect(lastProps().visible).toBe(false);
+    expect(lastProps().target).not.toBeNull();
+    expect(surfacePhaseOf(surfaces(), "expanded:arrival")).toBe("closing");
+    expect(useSharedCardArrivalStore.getState().pending).not.toBeNull();
+    await nativeDismiss();
     expect(useSharedCardArrivalStore.getState().pending).toBeNull();
     expect(root.toJSON()).toBeNull();
-    expect(onShowDeck).toHaveBeenCalledTimes(1);
+    expect(onShowDeck).toHaveBeenCalledTimes(showDeckCalls);
+  });
+
+  it("#4832 a resolved arrival waits while another card's window is up, then presents", async () => {
+    mockResolve = resolved();
+    await TestRenderer.act(async () => { surfaces().request("expanded:deck"); surfaces().markShown("expanded:deck"); });
+    await mount();
+    await arrive("direct");
+    expect(lastProps().visible).toBe(false);
+    expect(lastProps().target).not.toBeNull();
+    await TestRenderer.act(async () => { surfaces().markHidden("expanded:deck", false); });
+    expect(lastProps().visible).toBe(false);
+    await nativeDismiss("expanded:deck");
+    expect(lastProps().visible).toBe(true);
+  });
+
+  it("#4832 ready=false resolves nothing; the link stays pending until the app is ready", async () => {
+    let calls = 0;
+    mockResolve = async () => { calls += 1; return resolved()(); };
+    await mount(false);
+    await arrive("direct");
+    expect(calls).toBe(0);
+    expect(lastProps().visible).toBe(false);
+    expect(useSharedCardArrivalStore.getState().pending).not.toBeNull();
+  });
+
+  it("#4832 a refused presentation shows Couldn't open the card with Try again (no re-fetch)", async () => {
+    let calls = 0;
+    mockResolve = async () => { calls += 1; return resolved()(); };
+    mockPresent.autoShow = false;
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    await mount();
+    await arrive("direct");
+    expect(lastProps().visible).toBe(true);
+    await wait(NATIVE_SURFACE_TIMEOUT_MS + 50);
+    expect(lastProps().visible).toBe(false);
+    expect(alertSpy).toHaveBeenCalledWith("Couldn't open the card", "Check your connection, then try again.", expect.any(Array));
+    const buttons = alertSpy.mock.calls[alertSpy.mock.calls.length - 1][2] as Array<{ text: string; onPress?: () => void }>;
+    expect(buttons.map((b) => b.text)).toEqual(["Cancel", "Try again"]);
+    mockPresent.autoShow = true;
+    await TestRenderer.act(async () => { surfaces().remove("expanded:arrival"); });
+    await TestRenderer.act(async () => { buttons[1].onPress?.(); });
+    await flush();
+    expect(lastProps().visible).toBe(true);
+    expect(calls).toBe(1);
+    warn.mockRestore();
   });
 });

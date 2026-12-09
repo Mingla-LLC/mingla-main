@@ -32,7 +32,8 @@ const source = fs.readFileSync(path.join(ROOT, PROVIDER), "utf8");
 
 /** Lifts `openContentShare`'s body out of the component and strips its types. */
 function extractOpen() {
-  const start = source.indexOf("const openContentShare = useCallback((nextInput: OpenContentShareInput): void => {");
+  // [TEST-MOD-APPROVED #4832] openContentShare returns what it did and never throws.
+  const start = source.indexOf("const openContentShare = useCallback((nextInput: OpenContentShareInput): OpenContentShareResult => {");
   assert.notEqual(start, -1, "openContentShare is no longer where it was");
   // [TEST-MOD-APPROVED #4265] the tail gained `flushAfterOpen` (results wait for the
   // open animation) and recipients load through one React Query, so
@@ -41,7 +42,7 @@ function extractOpen() {
   assert.notEqual(end, -1, "openContentShare's dependency tail is no longer where it was");
   const body = source
     .slice(start, end)
-    .replace("const openContentShare = useCallback((nextInput: OpenContentShareInput): void => {", "return function openContentShare(nextInput) {")
+    .replace("const openContentShare = useCallback((nextInput: OpenContentShareInput): OpenContentShareResult => {", "return function openContentShare(nextInput) {")
     + "}";
   assert.match(body, /setVisible\(true\)/, "the extraction lost the open call");
   assert.match(body, /loadShare\(nextInput, token\)/, "the extraction lost the preparation call");
@@ -89,6 +90,11 @@ function runOpen({ resolveLoaders = true } = {}) {
     networkAutoRetried: ref(false),
     readinessFlight: ref(null),
     presentationRequestedAt: ref(0),
+    // [TEST-MOD-APPROVED #4832] the share sheet covers the deck from the open
+    // commit (one touch owner), recorded like the other calls.
+    contentShareRequestKey: (...args) => JSON.stringify(args),
+    useNativeSurfaceStore: { getState: () => ({ request: record("nativeSurface.request") }) },
+    SHARE_SHEET_SURFACE_ID: "share-sheet",
   };
   // every remaining setter the body touches, recorded rather than stubbed away
   for (const setter of [

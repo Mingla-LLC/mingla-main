@@ -46,7 +46,7 @@ describe("#4814 From row on ExpandedCardModal", () => {
     // Rework P1-1: the sender's name is off by default, so the toast layer
     // must not depend on it.
     expect(src).toContain("overlay={sharedArrival || sharedFrom ? <ToastContainer /> : undefined}");
-    expect(src).toMatch(/sharedFrom = null,\s*sharedArrival = false,\s*\}: ExpandedCardModalProps\)/);
+    expect(src).toMatch(/sharedFrom = null,\s*sharedArrival = false,\s*surfaceId: surfaceIdProp,\s*\}: ExpandedCardModalProps & \{/);
     expect(types).toMatch(/sharedArrival\?: boolean;/);
     expect(src.match(/<ToastContainer \/>/g)).toHaveLength(1);
   });
