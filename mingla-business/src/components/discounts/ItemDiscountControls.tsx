@@ -164,6 +164,8 @@ export const ItemDiscountControls: React.FC<ItemDiscountControlsProps> = ({
     <T,>(set: (value: T) => void) =>
     (value: T): void => {
       setTouched(true);
+      // #4830 F7 — an edit makes the last "saved" line stale.
+      setSaved(false);
       set(value);
     };
   useUnsavedChangesGuard({
