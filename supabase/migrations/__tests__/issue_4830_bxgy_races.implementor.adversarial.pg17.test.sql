@@ -9,9 +9,13 @@
 --       the waiting session sees it ended and refuses checkout_quote_changed;
 --       ended between session and finalize: the live hold is honoured.
 -- MINGLA-INVARIANT: I-FREE-CAP-NEVER-EXCEEDED | issue #4830 | Two concurrent session creates against free_total_cap=1 hold exactly one free unit (R4a/R4b, real connections); the offer row lock serialises them.
--- FAILS-ON-REVERT: drop `FOR UPDATE OF d` from issue_4830_free_units -> the
--- second connection no longer waits (R4a/R8 busy check) and both hold a free
--- unit.
+-- Session creates on one event are also serialised by the event row lock
+-- (biz_ticket_checkout_create_session), so R4a/R4b/R8 prove the outcomes
+-- under real concurrency; R2 is the case only the offer row lock serialises.
+-- FAILS-ON-REVERT: drop the offer row locks (session create's C-4
+-- `FOR UPDATE OF d` and issue_4830_free_units' `FOR UPDATE OF d`) -> R2
+-- fails (B does not wait and sells against the ended offer); drop the held
+-- sessions from issue_4830_free_units' offer-cap count -> R4a fails.
 \set ON_ERROR_STOP on
 \getenv issue4830_dblink_password PGPASSWORD
 SET issue_4830.dblink_password TO :'issue4830_dblink_password';
@@ -170,8 +174,29 @@ BEGIN
 END
 $r2b$;
 
--- Cleanup: the flags and helpers this suite committed.
+-- Cleanup: everything this suite committed (fixtures, orders, helpers, flag).
+BEGIN;
+DELETE FROM public.ticket_event_dates WHERE ticket_id IN (SELECT id FROM public.tickets WHERE event_id='48305000-0000-4000-8200-000000000001');
+DELETE FROM public.tickets WHERE event_id='48305000-0000-4000-8200-000000000001';
+DELETE FROM public.order_discount_lines WHERE order_id IN (SELECT id FROM public.orders WHERE event_id='48305000-0000-4000-8200-000000000001');
+DELETE FROM public.order_line_items WHERE order_id IN (SELECT id FROM public.orders WHERE event_id='48305000-0000-4000-8200-000000000001');
+DELETE FROM public.discount_uses WHERE brand_id='48305000-0000-4000-8100-000000000001';
+UPDATE public.ticket_checkout_sessions SET order_id=NULL WHERE event_id='48305000-0000-4000-8200-000000000001';
+DELETE FROM public.orders WHERE event_id='48305000-0000-4000-8200-000000000001';
+DELETE FROM public.ticket_checkout_session_items WHERE checkout_session_id IN (SELECT id FROM public.ticket_checkout_sessions WHERE event_id='48305000-0000-4000-8200-000000000001');
+DELETE FROM public.ticket_checkout_sessions WHERE event_id='48305000-0000-4000-8200-000000000001';
+DELETE FROM public.brand_discount_targets WHERE discount_id IN (SELECT id FROM public.brand_discounts WHERE brand_id='48305000-0000-4000-8100-000000000001');
+DELETE FROM public.brand_discounts WHERE brand_id='48305000-0000-4000-8100-000000000001';
+DELETE FROM public.ticket_types WHERE event_id='48305000-0000-4000-8200-000000000001';
+DELETE FROM public.event_dates WHERE event_id='48305000-0000-4000-8200-000000000001';
+DELETE FROM public.events WHERE id='48305000-0000-4000-8200-000000000001';
+DELETE FROM public.program_brand_rollouts WHERE brand_id='48305000-0000-4000-8100-000000000001';
+DELETE FROM public.stripe_connect_accounts WHERE brand_id='48305000-0000-4000-8100-000000000001';
+DELETE FROM public.brands WHERE id='48305000-0000-4000-8100-000000000001';
+DELETE FROM public.creator_accounts WHERE id='48305000-0000-4000-8000-000000000001';
+DELETE FROM auth.users WHERE id='48305000-0000-4000-8000-000000000001';
+DROP FUNCTION IF EXISTS public.issue_4830_race_pair(text,text);
+DROP FUNCTION IF EXISTS public.issue_4830_race_session(integer,text,text,text);
+DROP FUNCTION IF EXISTS public.issue_4830_race_try(text);
 UPDATE public.feature_flags SET is_enabled=false WHERE flag_key='buy_x_get_y_enabled';
-DROP FUNCTION public.issue_4830_race_pair(text,text);
-DROP FUNCTION public.issue_4830_race_session(integer,text,text,text);
-DROP FUNCTION public.issue_4830_race_try(text);
+COMMIT;
