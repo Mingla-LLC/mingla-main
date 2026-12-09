@@ -34,7 +34,7 @@ function place(id: string, overrides: Row = {}): Row {
   };
 }
 
-function fakeDb(rows: Row[], link: Row | null = null) {
+function fakeDb(rows: Row[], link: Row | null = null, savedCard: Row | null = null) {
   const rpcs: string[] = [];
   const db = {
     rpcs,
@@ -50,6 +50,7 @@ function fakeDb(rows: Row[], link: Row | null = null) {
         maybeSingle: () => {
           if (table === "content_share_links") return Promise.resolve({ data: link, error: null });
           if (table === "profiles") return Promise.resolve({ data: null, error: null });
+          if (table === "saved_card") return Promise.resolve({ data: savedCard, error: null });
           if (table === "place_pool") {
             const match = rows.find((row) => filters.every(([column, value]) => row[column] === value));
             return Promise.resolve({ data: match ?? null, error: null });
@@ -210,4 +211,57 @@ Deno.test("#4832 E2 contentShare.ts has exactly one is_servable comparison (rule
   assert(/export function isPlaceShareServable\([^)]*\)[^{]*\{\s*return row\?\.is_active === true && row\?\.is_servable === true && row\?\.serving_hold !== true;/.test(source));
   const edge = await Deno.readTextFile(new URL("../../shared-card/index.ts", import.meta.url));
   assertEquals((edge.match(/is_servable\s*(?:[!=]==|[!=]=)/g) ?? []).length, 0, "the legacy branch asks the shared predicate");
+});
+
+Deno.test("#4832 rework: a SAVED place card carrying an http website (and other stale optional copy) shares; the website is dropped", async () => {
+  const row = place("ChIJ-saved", { website: "https://pool.example/" });
+  const noSite = place("ChIJ-saved-nosite", { website: "http://pool-http.example/" });
+  const saved = {
+    id: "10000000-0000-0000-0000-000000004832", profile_id: USER, experience_id: "ChIJ-saved", title: "Saved", category: "bar", image_url: null,
+    card_data: {
+      id: "ChIJ-saved", placeId: "ChIJ-saved", cardType: "single", title: "Saved\nplace", description: "Line one\nLine two",
+      website: "http://saved.example/", phone: "+1 555 0100", rating: "4.9", countryCode: "ng",
+      images: ["https://not-allowed.example/x.jpg", ALLOWED_PHOTO], openingHours: { surprise: true },
+    },
+  };
+  const db = fakeDb([row], null, saved);
+  const calls: Array<{ name: string; args: Row }> = [];
+  const rpc = db.rpc.bind(db);
+  const capturing = Object.assign(db, { rpc(name: string, args: Row = {}) { calls.push({ name, args }); return rpc(name); } });
+  const { result, warns } = await captureLogs(() => createContentShareV1(capturing, USER, {
+    contract: "content_share_v1", kind: "place",
+    identity: { sourceScope: "solo", sourceRecordId: saved.id, placePoolId: row.id },
+  }));
+  assertEquals(result.status, 201, JSON.stringify(result.body) + warns.join("\n"));
+  const snapshot = calls.find((call) => call.name.startsWith("upsert"))!.args.p_native_snapshot as Row;
+  assertEquals(snapshot.website, "https://pool.example/", "the stale http copy is dropped; the place's current https site (served truth) is used");
+  assertEquals(JSON.stringify(snapshot).includes("saved.example"), false, "the http website never reaches the recipient");
+  assertEquals(snapshot.title, "Saved place");
+  assertEquals(snapshot.description, "Line one Line two");
+  assertEquals(snapshot.images, [ALLOWED_PHOTO]);
+  assertEquals(snapshot.countryCode, "NG");
+  assertEquals("rating" in snapshot && snapshot.rating === "4.9", false);
+
+  // And with no https site anywhere, the snapshot simply has no website.
+  const db2 = fakeDb([noSite], null, { ...saved, experience_id: "ChIJ-saved-nosite", card_data: { ...saved.card_data, id: "ChIJ-saved-nosite", placeId: "ChIJ-saved-nosite" } });
+  const calls2: Array<{ name: string; args: Row }> = [];
+  const rpc2 = db2.rpc.bind(db2);
+  const capturing2 = Object.assign(db2, { rpc(name: string, args: Row = {}) { calls2.push({ name, args }); return rpc2(name); } });
+  const second = await createContentShareV1(capturing2, USER, {
+    contract: "content_share_v1", kind: "place", identity: { sourceScope: "solo", sourceRecordId: saved.id, placePoolId: noSite.id },
+  });
+  assertEquals(second.status, 201);
+  assertEquals("website" in (calls2.find((call) => call.name.startsWith("upsert"))!.args.p_native_snapshot as Row), false);
+});
+
+Deno.test("#4832 rework: a credential-bearing or javascript: website on a SAVED CURATED card still rejects (authored tamper signal)", async () => {
+  const { buildNativeContentCardSnapshot } = await import("../contentShare.ts");
+  const curated = (website: string) => ({ card_data: { id: "plan", cardType: "curated", title: "Plan", website,
+    stops: [{ stopNumber: 1, placeId: "a", placeName: "A" }, { stopNumber: 2, placeId: "b", placeName: "B" }] } });
+  assertEquals(buildNativeContentCardSnapshot("curated", curated("http://plain.example/")).website, undefined, "plain http is dropped");
+  for (const hostile of ["javascript:alert(1)", "https://user:pass@example.com/", "http://user:pass@example.com/"]) {
+    let threw = false;
+    try { buildNativeContentCardSnapshot("curated", curated(hostile)); } catch (error) { threw = (error as Error).message === "invalid_native_snapshot"; }
+    assert(threw, `${hostile} must still reject`);
+  }
 });

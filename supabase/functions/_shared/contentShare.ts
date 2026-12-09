@@ -473,10 +473,19 @@ const nativeImages = (values: unknown, maxItems: number): string[] => {
     const url = publicMediaUrl(candidate); if (!url) throw new Error("invalid_native_snapshot"); return url;
   });
 };
+/** #4832 — an optional website: a credential-free http:// one is dropped (the
+ * #1719 https-only outbound rule still holds for what recipients receive); only
+ * credentials in the URL, a non-http(s) scheme or an unparseable value reject,
+ * the tamper signal kept for user-authored saved curated data. */
 const nativeExternalUrl = (value: unknown): string | undefined => {
   if (value === undefined || value === null || value === "") return undefined;
-  const candidate=nativeText(value,2048,true)!; const url=publicExternalUrl(candidate);
-  if (!url) throw new Error("invalid_native_snapshot"); return url;
+  const candidate=nativeText(value,2048,true)!;
+  let url: URL;
+  try { url = new URL(candidate); } catch { throw new Error("invalid_native_snapshot"); }
+  if (url.username || url.password) throw new Error("invalid_native_snapshot");
+  if (url.protocol === "http:") return undefined;
+  if (url.protocol !== "https:") throw new Error("invalid_native_snapshot");
+  return url.toString();
 };
 const nativeStrings = (value: unknown, max: number, maxItems: number): string[] | undefined => {
   if (value === undefined || value === null) return undefined;
@@ -710,6 +719,69 @@ const loadRehydratedSavedCuratedCard = async (db:QueryClient,sourceRow:RecordLik
   assertSavedCuratedStopsServable(savedStops,rows);
   return rehydrateSavedCuratedCardRow(sourceRow,rows.map((row:RecordLike)=>normaliseInto(row,dropped)));
 };
+
+const SAVED_PLACE_TEXT_LIMITS: Record<string, number> = {
+  title: 160, name: 160, category: 80, categoryIcon: 120, description: 1200, fullDescription: 16000, address: 500,
+  priceRange: 80, phone: 80, tagline: 500, categoryLabel: 160, pairingKey: 160, experienceType: 120, tip: 2000,
+  priceRangeStatus: 32, sourceCurrencyCode: 3, displayCurrencyCode: 3, fxSnapshotId: 128, fxProvider: 80,
+  fxProviderUpdatedAt: 80, fxFreshness: 32,
+};
+const SAVED_PLACE_NUMBER_RULES: Record<string, (value: unknown) => unknown> = {
+  rating: (value) => nativeRating(value), reviewCount: (value) => nativeCount(value), lat: (value) => nativeLatitude(value),
+  lng: (value) => nativeLongitude(value), utcOffsetMinutes: (value) => nativeUtcOffsetMinutes(value),
+  totalPriceMin: (value) => nativeMoney(value), totalPriceMax: (value) => nativeMoney(value),
+  estimatedDurationMinutes: (value) => nativePositiveInteger(value), sourceMinMinor: (value) => nativeMinorMoney(value),
+  sourceMaxMinor: (value) => nativeMinorMoney(value), displayMinMinor: (value) => nativeMinorMoney(value),
+  displayMaxMinor: (value) => nativeMinorMoney(value), sourceMinorUnitExponent: (value) => nativeNumberInRange(value, 0, 6, true),
+  displayMinorUnitExponent: (value) => nativeNumberInRange(value, 0, 6, true), priceIsApproximate: (value) => nativeBoolean(value),
+  totalPriceOpenEnded: (value) => nativeBoolean(value), socialStats: (value) => nativeSocialStats(value),
+  openingHours: (value) => nativeHours(value), countryCode: (value) => nativeCountryCode(value),
+  highlights: (value) => nativeStrings(value, 240, 5), tags: (value) => nativeStrings(value, 120, 10),
+  shoppingList: (value) => nativeStrings(value, 500, 12),
+};
+
+/**
+ * #4832 — a saved single place card's own copy of public details is optional
+ * display data. Each optional field is cleaned (text) or dropped when the
+ * strict snapshot validator would refuse it, so a stale http website, a line
+ * break or an old photo URL never fails the share. Shape (unknown keys, wrong
+ * cardType) and identity stay fatal. `dropped` lists field names only.
+ */
+export function normaliseSavedPlaceCardForShare(card: RecordLike): { card: RecordLike; dropped: string[] } {
+  const out: RecordLike = { ...card };
+  const dropped: string[] = [];
+  const drop = (key: string) => { delete out[key]; if (!dropped.includes(key)) dropped.push(key); };
+  for (const [key, max] of Object.entries(SAVED_PLACE_TEXT_LIMITS)) {
+    if (out[key] === undefined || out[key] === null || out[key] === "") continue;
+    const cleaned = key === "phone" ? shareText(out[key], Number.MAX_SAFE_INTEGER) : shareText(out[key], max);
+    if (cleaned === undefined || Array.from(cleaned).length > max) drop(key); else out[key] = cleaned;
+  }
+  for (const [key, check] of Object.entries(SAVED_PLACE_NUMBER_RULES)) {
+    if (out[key] === undefined || out[key] === null) continue;
+    if (key === "countryCode" && typeof out[key] === "string") out[key] = out[key].trim().toUpperCase();
+    try { check(out[key]); } catch { drop(key); }
+  }
+  for (const key of ["website", "websiteUri"]) {
+    if (out[key] === undefined || out[key] === null || out[key] === "") continue;
+    const kept = shareHttpsWebsite(out[key]);
+    if (kept) out[key] = kept; else drop(key);
+  }
+  if (out.image !== undefined && out.image !== null && out.image !== "") {
+    const kept = typeof out.image === "string" ? publicMediaUrl(out.image) : null;
+    if (kept) out.image = kept; else drop("image");
+  }
+  if (out.images !== undefined && out.images !== null) {
+    const raw = Array.isArray(out.images) ? out.images : [];
+    const kept: string[] = [];
+    for (const value of raw) {
+      const url = typeof value === "string" ? publicMediaUrl(value) : null;
+      if (url && !kept.includes(url)) kept.push(url);
+    }
+    if (kept.length !== raw.length || kept.length > 6 || !Array.isArray(out.images)) drop("images");
+    if (kept.length > 0) out.images = kept.slice(0, 6); else delete out.images;
+  }
+  return { card: out, dropped };
+}
 
 /** #4832 — normalise one served place_pool row and record what was dropped. */
 function normaliseInto(row: RecordLike, dropped: string[]): RecordLike {
@@ -1047,8 +1119,16 @@ export async function loadAuthoritativeContentShare(
       assertNativeSourceIdentity("place", sourceCardRow, rawRow);
     }
     const row = normaliseInto(rawRow, dropped);
+    let savedCard: RecordLike | null = null;
+    if (sourceCardRow) {
+      const rawCard = sourceCardRow.card_data && typeof sourceCardRow.card_data === "object" && !Array.isArray(sourceCardRow.card_data)
+        ? sourceCardRow.card_data : {};
+      const softened = normaliseSavedPlaceCardForShare(rawCard);
+      for (const field of softened.dropped) if (!dropped.includes(field)) dropped.push(field);
+      savedCard = softened.card;
+    }
     const nativeSnapshot = buildNativeSnapshotWithinSize("place", sourceCardRow
-      ? { ...row, ...(sourceCardRow.card_data || {}), id: sourceCardRow.card_data?.id || row.id }
+      ? { ...row, ...(savedCard || {}), id: sourceCardRow.card_data?.id || row.id }
       : row);
     return { ...mapAuthoritativeShareFacts(kind, { row }), nativeSnapshot, nativePreview: nativePreview(nativeSnapshot),
       sourceKey: sourceCardRow ? `place:${sourceScope}:${sourceRecordId}` : `place:${row.id}`,
