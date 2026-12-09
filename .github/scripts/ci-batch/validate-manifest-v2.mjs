@@ -871,7 +871,8 @@ export function phase3dContractDigest(manifest) {
 // #4810 call panel person_id: re-sealed after registering 20290106004810 and its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #3281 When-save single owner: re-sealed after registering 20290107003281 and its two pg17 suites; MANIFEST.json phase3eContractSha256 matches.
 // #4814 shared card: re-sealed after registering 20290108004814 in the #1857, #1931 and #2117 lanes and its SQL suite and sidecar in the #1931 and #2117 inventories (on top of origin/main 31b827fe03); MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "94f77682f78f353a6c5e70862eaa8b8b28bc71ae042c19ee06e1a1540ac75b2c";
+// #4820: re-sealed after registering 20290108004820, 20290108014820, 20290108024820 and 20290108034820 (skipped in both filtered replays) and the five #4820 pg17 suites; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "6a8915e4126f3db346ab79efa923b2fe199057f7f57312530fa2ac683fd1159a";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

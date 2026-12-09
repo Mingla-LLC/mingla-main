@@ -184,7 +184,7 @@ describe("#4820 PANEL", () => {
     assert.match(body, /Nothing was added\./);
   });
   it("a stale save shows the reload line; a server field marks that field; off asks first", () => {
-    assert.match(panel, /err\?\.code === "40001"\) \{\s*setStale\(true\);/);
+    assert.match(panel, /err\?\.code === "PT409"\) \{\s*setStale\(true\);/);
     assert.match(panel, /Someone else changed this\. Reload to see it\./);
     assert.match(panel, /err\?\.code === "22023" && err\.field\) \{\s*const field = SERVER_FIELD\[err\.field\] \|\| err\.field;\s*setErrors\(\{ \[field\]: serverWords\(err\) \}\);\s*focusField\(field\);/);
     assert.match(panel, /if \(card\.enabled !== false && draft\.enabled === false\) \{ setConfirmOff\(true\); return; \}/);

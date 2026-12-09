@@ -12,7 +12,7 @@
 --   GET     three cards (host-demo, creator-call, local-call) with today's
 --           values; eligible teammates are only people who can take calls.
 --   SAVE    a valid save changes only the keys sent and writes one audit row
---           with each field's from and to; a stale save is 40001; every
+--           with each field's from and to; a stale save is PT409 (#4134, 20290108034820); every
 --           invalid value (SC-26/SC-32, T-R9, T-R14) is 22023 with the field
 --           in DETAIL and changes nothing and audits nothing.
 --   TEAM    add (audited), refusals (cannot take calls, duplicate, primary,
@@ -181,8 +181,8 @@ begin
   perform pg_temp.lk('T-R14', 'calls at the same time 6 is refused', pg_temp.save('owner', 'host-demo', '{"max_concurrent_calls":6}'), 'ERR:22023:max_concurrent_calls:%');
   perform pg_temp.lk('GUARD', 'a partner cannot save', pg_temp.save('partner', 'host-demo', '{"lookahead_days":30}'), 'ERR:42501:%');
   perform pg_temp.lk('GUARD', 'an area-only teammate cannot save', pg_temp.save('growth', 'host-demo', '{"lookahead_days":30}'), 'ERR:42501:%');
-  perform pg_temp.lk('SAVE', 'a stale save is 40001', pg_temp.as_('owner',
-    $q$select public.admin_scheduler_settings_save('host-demo', '{"lookahead_days":30}', '2020-01-01T00:00:00Z')::text$q$), 'ERR:40001:%Someone else changed this%');
+  perform pg_temp.lk('SAVE', 'a stale save is PT409 (never 40001, #4134)', pg_temp.as_('owner',
+    $q$select public.admin_scheduler_settings_save('host-demo', '{"lookahead_days":30}', '2020-01-01T00:00:00Z')::text$q$), 'ERR:PT409:%Someone else changed this%');
   -- The 30-minute row above was the one accepted save in this block; undo it to compare.
   perform pg_temp.chk('SAVE', 'the one valid save (length 30) changed only the length',
     (select duration_minutes::text || '|' || (availability - 'booker_window' = v_before - 'booker_window')::text from public.booking_scheduler_profiles where key = 'host-demo'),

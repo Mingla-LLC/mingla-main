@@ -27,7 +27,7 @@ async function rpc(name, args = {}) {
 /** { schedulers: [card], eligible_teammates: [{ email, name }] } */
 export const getSchedulerSettings = () => rpc("admin_scheduler_settings_get");
 
-/** Saves the changed keys; returns the scheduler card. 40001 = someone else saved first. */
+/** Saves the changed keys; returns the scheduler card. PT409 = someone else saved first (#4134: never 40001). */
 export const saveSchedulerSettings = (key, settings, expectedUpdatedAt) =>
   rpc("admin_scheduler_settings_save", { p_key: key, p_settings: settings, p_expected_updated_at: expectedUpdatedAt });
 

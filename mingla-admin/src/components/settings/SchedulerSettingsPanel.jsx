@@ -102,7 +102,7 @@ export function SchedulerCard({ card: initial, eligible = [], onReload }) {
       setJustSaved(true);
       addToast({ variant: "success", title: next.enabled === false ? `${card.name} saved: off` : `${card.name} saved` });
     } catch (err) {
-      if (err?.code === "40001") {
+      if (err?.code === "PT409") {
         setStale(true);
       } else if (err?.code === "22023" && err.field) {
         const field = SERVER_FIELD[err.field] || err.field;
