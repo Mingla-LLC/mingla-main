@@ -710,7 +710,7 @@ GRANT EXECUTE ON FUNCTION public.booking_slot_release(uuid) TO service_role;
 -- ---------------------------------------------------------------------------
 -- 8. The after-form scheduler carries the new settings and teammates.
 -- ---------------------------------------------------------------------------
-CREATE FUNCTION pg_temp.issue_4820_patch(p_sig regprocedure, p_old text, p_new text)
+CREATE FUNCTION pg_temp.issue_4820_settings_patch(p_sig regprocedure, p_old text, p_new text)
 RETURNS void
 LANGUAGE plpgsql
 AS $patch$
@@ -726,7 +726,7 @@ BEGIN
 END;
 $patch$;
 
-SELECT pg_temp.issue_4820_patch(
+SELECT pg_temp.issue_4820_settings_patch(
   'public.booking_handoff_claim(text, text)'::regprocedure,
   $old$'availability',s.availability),$old$,
   $new$'availability',s.availability,
