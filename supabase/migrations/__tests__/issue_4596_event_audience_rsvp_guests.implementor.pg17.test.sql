@@ -209,8 +209,10 @@ BEGIN
     r IS NOT NULL AND r ->> 'eventType' = 'rsvp' AND (r ->> 'guestCount')::integer = 3
     AND r ->> 'name' = 'Guests of Rooftop RSVP'
     AND (r ->> 'buyerCount')::integer = 0 AND (r ->> 'peopleCount')::integer = 3, COALESCE(r::text, d::text));
-  PERFORM pg_temp.chk('D6 unlinked, detached, merged and deleted going guests are pending review',
-    (r ->> 'pendingReviewCount')::integer = 4, COALESCE(r::text, ''));
+  -- #4828: "pending review" now means an open duplicate review in the Book.
+  -- These four have none and no queued Book work, so they are neither.
+  PERFORM pg_temp.chk('D6 unlinked, detached, merged and deleted going guests with no open review are not pending review',
+    (r ->> 'pendingReviewCount')::integer = 0 AND (r ->> 'addingCount')::integer = 0, COALESCE(r::text, ''));
   SELECT x INTO r FROM jsonb_array_elements(d) x WHERE x ->> 'eventId' = pg_temp.u('e3')::text;
   PERFORM pg_temp.chk('mixed event: 2 buyers, 2 guests, 3 people',
     (r ->> 'buyerCount')::integer = 2 AND (r ->> 'guestCount')::integer = 2 AND (r ->> 'peopleCount')::integer = 3,
@@ -380,19 +382,20 @@ BEGIN
   rows := r -> 'rows';
   PERFORM pg_temp.chk('FP3 mixed roster lists all 3 people the count includes',
     jsonb_array_length(rows) = 3
-    AND (SELECT count(*) FROM jsonb_array_elements(rows) x WHERE x ->> 'role' <> 'pending')
+    AND (SELECT count(*) FROM jsonb_array_elements(rows) x WHERE x ->> 'role' NOT IN ('pending', 'adding', 'outside'))
         = (public.issue_4273_source_totals(b, pg_temp.ev('e3')) ->> 'peopleCount')::integer, rows::text);
   PERFORM pg_temp.chk('FP3 the shared person is both, with their buyer line',
     rows @> '[{"name":"Mix Shared","role":"both","orderCount":1,"totalSpendMinor":1000}]'::jsonb, rows::text);
   PERFORM pg_temp.chk('FP3 a guest-only row carries no order or money',
     rows @> '[{"name":"Mix Guest Only","role":"guest","orderCount":null,"totalSpendMinor":null,"currency":null}]'::jsonb, rows::text);
   rows := public.biz_marketing_event_roster_v1(m, b, pg_temp.u('e1')) -> 'rows';
-  PERFORM pg_temp.chk('FP3 RSVP roster: 3 guests then 4 pending going guests',
+  -- #4828: no open review and no queued Book work: outside the Book, not pending.
+  PERFORM pg_temp.chk('FP3 RSVP roster: 3 guests then 4 going guests outside the Book',
     (SELECT count(*) FROM jsonb_array_elements(rows) x WHERE x ->> 'role' = 'guest') = 3
-    AND (SELECT count(*) FROM jsonb_array_elements(rows) x WHERE x ->> 'role' = 'pending') = 4, rows::text);
+    AND (SELECT count(*) FROM jsonb_array_elements(rows) x WHERE x ->> 'role' = 'outside') = 4, rows::text);
   PERFORM pg_temp.chk('FP3 a pending guest is never marketing OK',
     NOT EXISTS (SELECT 1 FROM jsonb_array_elements(rows) x
-                 WHERE x ->> 'role' = 'pending' AND ((x ->> 'emailOk')::boolean OR (x ->> 'smsOk')::boolean)), rows::text);
+                 WHERE x ->> 'role' IN ('pending', 'adding', 'outside') AND ((x ->> 'emailOk')::boolean OR (x ->> 'smsOk')::boolean)), rows::text);
   PERFORM pg_temp.chk('FP3 consent is the Book''s decision (unsubscribed guest refused, others allowed)',
     rows @> '[{"name":"Bo Unsub","emailOk":false,"emailRefused":true},{"name":"Ada Guest","emailOk":true,"smsOk":true}]'::jsonb,
     rows::text);
