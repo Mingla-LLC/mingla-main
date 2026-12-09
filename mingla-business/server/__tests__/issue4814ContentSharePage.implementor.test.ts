@@ -15,7 +15,7 @@ import { describe, expect, it } from "@jest/globals";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const sp = require("../socialPreview") as {
   renderContentShareHtml: (share: Record<string, unknown>, install: unknown, sharedBy: { firstName: string; avatarUrl: string | null } | null, friendDiscount: boolean) => string;
-  renderContentShareGoneHtml: () => string;
+  renderContentShareGoneHtml: (userAgent?: string) => string;
   renderContentShareUnavailableHtml: (code: string) => string;
 };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -156,5 +156,90 @@ describe("#4814 gone and unavailable", () => {
     const down = sp.renderContentShareUnavailableHtml(CODE);
     expect(down).toContain("This card can&#39;t load right now");
     expect(down).toContain(`href="/s/${CODE}">Try again</a>`);
+  });
+});
+
+// #4814 — Android's Instagram in-app browser never hands https links to apps, so
+// on Android the button is an intent link (installed: opens Mingla; else: the
+// same OneLink). FAILS-ON-REVERT: drop the userAgent branch and every Android
+// case below gets the plain OneLink; drop the vary header and the Vary case fails.
+describe("#4814 Android intent link", () => {
+  const ANDROID_IG = "Mozilla/5.0 (Linux; Android 13; SM-A725F Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.230 Mobile Safari/537.36 Instagram 320.0.0.34.109 Android (33/13; 450dpi; 1080x2186; samsung; SM-A725F; a72q; qcom; en_US; 570127450)";
+  const IPHONE_IG = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21C62 Instagram 320.0.0.34.109 (iPhone14,5; iOS 17_2; en_US; en-US; scale=3.00; 1170x2532; 570127450)";
+  const DESKTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+  const unesc = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const hrefs = (html: string) => [...html.matchAll(/<a [^>]*data-share-install[^>]*href="([^"]*)"/g)].map((m) => unesc(m[1]));
+  const plain = (referral?: string) => `https://go.usemingla.com/w36m?pid=content_share&deep_link_value=content_share&deep_link_sub1=${CODE}${referral ? `&af_sub1=${referral}` : ""}`;
+  const render = (ua: string | undefined, referral = "friend-77") =>
+    (sp.renderContentShareHtml as unknown as (...a: unknown[]) => string)(place(), { referralCode: referral }, null, false, ua);
+
+  it("Android Instagram gets the intent href: package pinned, fallback decodes to the exact OneLink with af_sub1", () => {
+    const found = hrefs(render(ANDROID_IG));
+    expect(found.length).toBeGreaterThanOrEqual(2);
+    for (const href of found) {
+      expect(href.startsWith(`intent://usemingla.com/s/${CODE}#Intent;scheme=https;package=com.mingla.app.v2;S.browser_fallback_url=`)).toBe(true);
+      expect(href.endsWith(";end")).toBe(true);
+      const fallback = href.split("S.browser_fallback_url=")[1].slice(0, -";end".length);
+      expect(fallback).not.toMatch(/[;&?=:/]/);
+      expect(decodeURIComponent(fallback)).toBe(plain("friend-77"));
+    }
+  });
+
+  it("iPhone Instagram, desktop and unknown UAs keep the plain OneLink", () => {
+    for (const ua of [IPHONE_IG, DESKTOP, undefined, ""]) {
+      const html = render(ua);
+      expect(hrefs(html).every((h) => h === plain("friend-77"))).toBe(true);
+      expect(html).not.toContain("intent://");
+    }
+  });
+
+  it("keeps the QR on the OneLink, the install hook, the beacon and the privacy strip on Android", () => {
+    const html = render(ANDROID_IG);
+    expect(html).toContain("data-share-install");
+    expect(html).toContain("share_install_cta_opened");
+    expect(html).toContain("/api/content-share-analytics");
+    expect(html).toContain('<button type="button" class="mps');
+    expect(html).toContain("Open in Mingla");
+    expect(html).toContain("deck-qr-panel");
+    expect(html).not.toContain("<svg><title>intent");
+  });
+
+  it("the gone page on Android launches the app, with the OneLink as fallback; others keep the OneLink", () => {
+    const goneHref = (html: string) => unesc(html.match(/<a href="([^"]*)">Open Mingla<\/a>/)![1]);
+    const href = goneHref(sp.renderContentShareGoneHtml(ANDROID_IG));
+    expect(href).toBe("intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.mingla.app.v2;S.browser_fallback_url=" + encodeURIComponent("https://go.usemingla.com/w36m?pid=content_share") + ";end");
+    expect(goneHref(sp.renderContentShareGoneHtml(IPHONE_IG))).toBe("https://go.usemingla.com/w36m?pid=content_share");
+    expect(goneHref(sp.renderContentShareGoneHtml())).toBe("https://go.usemingla.com/w36m?pid=content_share");
+  });
+
+  it("the handler reads the User-Agent for live and gone cards and sends Vary: User-Agent with no-store kept", async () => {
+    const call = async (result: Record<string, unknown>, ua: string) => {
+      const res = { statusCode: 0, headers: {} as Record<string, string>, body: "", setHeader(k: string, v: string) { this.headers[k.toLowerCase()] = v; }, end(b: string) { this.body = b; } };
+      const handler = createContentShareHandler(async () => result);
+      const prev = process.env.SHARED_CARD_PROXY_SECRET;
+      process.env.SHARED_CARD_PROXY_SECRET = "s";
+      await handler({ query: { code: CODE }, headers: { "x-mingla-shared-card-proxy": "s", "user-agent": ua } }, res);
+      process.env.SHARED_CARD_PROXY_SECRET = prev;
+      return res;
+    };
+    const live = await call({ status: 200, contentShare: place() }, ANDROID_IG);
+    expect(live.headers.vary).toBe("User-Agent");
+    expect(live.headers["cache-control"]).toContain("no-store");
+    expect(live.body).toContain("intent://usemingla.com/s/" + CODE);
+    const ios = await call({ status: 200, contentShare: place() }, IPHONE_IG);
+    expect(ios.body).not.toContain("intent://");
+    const gone = await call({ status: 410, contentShare: null }, ANDROID_IG);
+    expect(gone.headers.vary).toBe("User-Agent");
+    expect(gone.body).toContain("intent:#Intent;action=android.intent.action.MAIN");
+  });
+
+  it("hostile code or referral values cannot break out of the href or inject HTML", () => {
+    const evil = "x\"><script>alert(1)</script>";
+    const html = (sp.renderContentShareHtml as unknown as (...a: unknown[]) => string)(place({ shortCode: `${CODE.slice(0, 15)}"` }), { referralCode: evil }, null, false, ANDROID_IG);
+    expect(html).not.toContain("<script>alert(1)");
+    expect(html).not.toMatch(/href="[^"]*"[^>]*"><script/);
+    for (const href of hrefs(html)) expect(href.includes("\"")).toBe(false);
+    const ok = render(ANDROID_IG, "a\"b");
+    expect(hrefs(ok).every((h) => !h.includes("\"") && !h.includes("<"))).toBe(true);
   });
 });
