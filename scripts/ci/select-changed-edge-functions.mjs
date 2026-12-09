@@ -37,6 +37,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadEffectiveFunctionPolicy } from "../../.github/scripts/ci-discovery/function-policy.mjs";
+import { readExpectedDigests } from "../secrets/governed-bundle-digest-store.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(SCRIPT_DIR, "..", "..");
@@ -209,22 +210,15 @@ export function parseDispatchSelection(raw, { deployable } = {}) {
 }
 
 /**
- * Functions the normal deploy lane structurally cannot ship.
+ * Functions that declare `required_bundle_fields` (a governed secret bundle).
  *
- * `scripts/deploy-supabase-functions.sh` runs
- * `preflight-function-secret-readiness.mjs`, whose CLI entry supplies NO
- * receipts, so any selected function carrying `required_bundle_fields` dies on
- * `bundle_receipt_missing_or_ambiguous` — after the preflight has already
- * reached production to list secrets. Naming them here keeps them out of the
- * selection BEFORE it touches production and says which lane owns them.
- *
- * #3113 changed WHERE that refusal lands, never how strict it is. Until #3113 a
- * governed function in the selection killed the workflow, which red `main` every
- * time a governed function changed and blocked every merge in the repository for
- * a lane behaving exactly as designed — the governed lane (#2241) deploys these,
- * so this lane was never going to. Now `partitionGovernedSelection` subtracts
- * them from the deploy set and `governedLaneNotice` reports it loudly. They are
- * still never deployed here.
+ * #4835: these used to be subtracted from the deploy set and reported with a
+ * green NOTICE (#3113), because the normal lane had no way to prove the bundle
+ * (it carries no same-process receipt). Two merges looked deployed and were
+ * not (#4743 on 5 Dec, #4827 on 9 Dec). The normal lane now proves a bundle by
+ * comparing the live SHA-256 digest with the one in the expected-digest store
+ * (`scripts/secrets/governed-bundle-digest-store.mjs`), so a governed function is deployed
+ * here whenever every bundle it needs has a recorded digest.
  */
 export function governedBundleFunctions(selected, { root = REPO_ROOT, contract = null } = {}) {
   const source = contract ??
@@ -235,25 +229,71 @@ export function governedBundleFunctions(selected, { root = REPO_ROOT, contract =
     .sort();
 }
 
-/**
- * Issue #3113 — split a selection into what this lane may deploy and what it
- * structurally may not.
- *
- * `governedBundleFunctions` above answers "which of these are governed". This
- * answers "so what does this lane actually deploy", and it is the ONLY place
- * that decides. The governed half is REMOVED from the deploy set here and is
- * never written to the selection file or the step outputs, so the guarantee the
- * pre-#3113 hard failure provided — a governed function is never deployed by the
- * normal lane — is unchanged in strength and merely enforced by subtraction
- * instead of by killing the run.
- */
-export function partitionGovernedSelection(selected, { root = REPO_ROOT, contract = null } = {}) {
-  const governed = governedBundleFunctions(selected, { root, contract });
-  const blocked = new Set(governed);
-  return { deploy: selected.filter((name) => !blocked.has(name)), governed };
+/** The bundle names that have a recorded digest. Unreadable means none. */
+export function recordedDigestBundles({ digests = null } = {}) {
+  let source = digests;
+  if (source === null) {
+    try {
+      source = readExpectedDigests();
+    } catch {
+      return new Set();
+    }
+  }
+  const bundles = source?.bundles;
+  if (bundles === null || typeof bundles !== "object") return new Set();
+  return new Set(
+    Object.entries(bundles)
+      .filter(([, record]) => /^[0-9a-f]{64}$/.test(String(record?.sha256 ?? "")))
+      .map(([name]) => name),
+  );
 }
 
-export const GOVERNED_NOTICE_CODE = "governed_bundle_lane_required";
+/**
+ * Governed Sites functions stay with their own governed lane (#2830, AGENTS.md
+ * standing hold #3381). The automatic lane never deploys a governed
+ * `brand-site-*` function, even with a recorded digest; it is blocked (red).
+ */
+export const SITES_HELD_PREFIX = "brand-site-";
+
+/**
+ * Issue #4835 — split a selection into what this lane deploys and what it
+ * may not. This is the ONLY place that decides.
+ *
+ *   deploy   — every selected function this lane deploys, governed or not.
+ *   governed — the governed subset of `deploy`; the wrapper watches these after
+ *              deploy and rolls them back if the watch fails.
+ *   blocked  — `{ name, reason }` for every selected function this lane will
+ *              NOT deploy. Any entry turns the run red: there is no green skip.
+ */
+export function partitionGovernedSelection(selected, {
+  root = REPO_ROOT,
+  contract = null,
+  digests = null,
+} = {}) {
+  const source = contract ?? loadEffectiveFunctionPolicy({ root }).contract;
+  const governedAll = governedBundleFunctions(selected, { root, contract: source });
+  const recorded = recordedDigestBundles({ digests });
+  const blocked = [];
+  for (const name of governedAll) {
+    if (name.startsWith(SITES_HELD_PREFIX)) {
+      blocked.push({ name, reason: "sites_hold_3381" });
+      continue;
+    }
+    const bundles = Object.keys(source.functions?.[name]?.required_bundle_fields ?? {});
+    const missing = bundles.filter((bundle) => !recorded.has(bundle)).sort();
+    if (missing.length > 0) {
+      blocked.push({ name, reason: `no_recorded_digest:${missing.join(",")}` });
+    }
+  }
+  const blockedNames = new Set(blocked.map((entry) => entry.name));
+  return {
+    deploy: selected.filter((name) => !blockedNames.has(name)),
+    governed: governedAll.filter((name) => !blockedNames.has(name)),
+    blocked,
+  };
+}
+
+export const GOVERNED_NOTICE_CODE = "governed_function_not_deployed";
 export const GOVERNED_CLEAR_CODE = "governed_bundle_lane_not_required";
 
 /** GitHub's workflow-command escaping. A raw newline would truncate the annotation. */
@@ -261,90 +301,73 @@ function escapeAnnotation(value) {
   return String(value).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 }
 
+function blockedAdvice(reason) {
+  if (reason === "sites_hold_3381") {
+    return "Sites functions are held (#3381): deploy through the Sites governed lane and tell Seth";
+  }
+  return "record the bundle's digest by setting it through scripts/secrets/set-governed-secret-bundle.mjs " +
+    "(governed lane) so its digest is recorded, then re-run with workflow_dispatch";
+}
+
 /**
- * Issue #3113 — the lane's verdict on governed functions, as text.
- *
- * This is emitted on EVERY run, governed or not, because the failure mode this
- * function exists to prevent is not a wrong answer, it is NO answer. #2113's
- * bug class is a check that reports success without checking, and turning the
- * pre-#3113 red into a pass is exactly the shape that produces one. So:
- *
- *   - the clear case and the skipped case are DIFFERENT codes, not the same
- *     line with a different number, and both carry the denominator
- *     `<governed> of <selected>`;
- *   - the skipped case names every function, one per line, and repeats the
- *     names inside a `::warning::` annotation so the run page shows it without
- *     anyone opening the log;
- *   - the skipped case states, in the notice itself, that this run has NOT
- *     established whether those functions are already deployed. It cannot:
- *     the only source of a live function version is a production read behind a
- *     credential this step deliberately does not carry. Saying "deployed by the
- *     governed lane" here would be an assumption printed as a fact.
- *
- * Throws `governed_notice_incomplete` if the text it produced fails to name a
- * governed function. The caller treats that as the pre-#3113 hard failure, so
- * the notice cannot degrade into silence — the worst case is the red we started
- * with, never a quiet skip.
+ * Issue #4835 — the lane's verdict, emitted on EVERY run with a denominator.
+ * The clear verdict and the blocked verdict carry different codes; the
+ * blocked verdict is a FAIL that names every function and why, on the run page
+ * as well as in the log.
  */
-export function formatGovernedNotice({ selected = [], governed = [], deploy = [], reason = "" } = {}) {
+export function formatGovernedNotice({
+  selected = [],
+  governed = [],
+  blocked = [],
+  deploy = [],
+  reason = "",
+} = {}) {
   const total = selected.length;
   const lines = [];
   let annotation = null;
   let summary = null;
 
-  if (governed.length === 0) {
+  if (governed.length > 0) {
+    lines.push(
+      `PASS select: ${governed.length} of ${total} selected function(s) need governed ` +
+        "bundles and are deployed here once each live bundle digest equals the recorded one",
+    );
+    for (const name of governed) lines.push(`- ${name}`);
+  }
+  if (blocked.length === 0) {
     lines.push(
       `PASS select: ${GOVERNED_CLEAR_CODE} — 0 of ${total} selected function(s) ` +
-        "declare required_bundle_fields; this lane deploys all of them",
+        "are held back; this lane deploys all of them",
     );
     return { code: GOVERNED_CLEAR_CODE, lines, annotation, summary };
   }
 
   lines.push(
-    `NOTICE select: ${GOVERNED_NOTICE_CODE} — ${governed.length} of ${total} ` +
-      `selected function(s) are NOT deployed by this lane (${reason})`,
+    `FAIL select: ${GOVERNED_NOTICE_CODE} — ${blocked.length} of ${total} ` +
+      `selected function(s) are NOT deployed by this run (${reason}); the run will end red`,
   );
-  for (const name of governed) lines.push(`- ${name}`);
-  lines.push(
-    "- these functions declare required_bundle_fields, and the normal deploy lane " +
-      "supplies no bundle receipts, so preflight-function-secret-readiness.mjs would " +
-      "fail with bundle_receipt_missing_or_ambiguous AFTER reaching production. They " +
-      "are deployed by the governed lane instead: scripts/deploy-supabase-functions.sh " +
-      "with the governed bundle inputs (--ad-input / --delivery-input) per #2241.",
-  );
-  lines.push(
-    "- this run has NOT established whether they are already deployed, and does not " +
-      "assume it. The only source of a live function version is a production read " +
-      "behind a credential this step does not carry. Read it before assuming: " +
-      "GET https://api.supabase.com/v1/projects/<ref>/functions",
-  );
+  for (const entry of blocked) lines.push(`- ${entry.name} (${entry.reason}): ${blockedAdvice(entry.reason)}`);
   lines.push(
     `NOTICE select: ${deploy.length} of ${total} selected function(s) remain for this ` +
       "lane to deploy",
   );
 
   annotation =
-    `::warning title=Governed edge functions were not deployed by this lane::` +
+    `::error title=Edge functions were not deployed::` +
     escapeAnnotation(
-      `${governed.length} of ${total} selected function(s) need the #2241 governed ` +
-        `bundle lane and were skipped here: ${governed.join(", ")}. ` +
-        "Deployment of these is NOT verified by this run.",
+      `${blocked.length} of ${total} selected function(s) were not deployed: ` +
+        `${blocked.map((entry) => `${entry.name} (${entry.reason})`).join(", ")}.`,
     );
 
   summary = [
-    "### Governed edge functions were not deployed by this lane",
+    "### Edge functions were not deployed",
     "",
-    `${governed.length} of ${total} selected function(s) declare ` +
-      "`required_bundle_fields` and are deployed by the #2241 governed lane " +
-      "(`--ad-input` / `--delivery-input`), not here:",
+    `${blocked.length} of ${total} selected function(s) were NOT deployed by this run, ` +
+      "so the run ends red:",
     "",
-    ...governed.map((name) => `- \`${name}\``),
+    ...blocked.map((entry) => `- \`${entry.name}\` (${entry.reason}): ${blockedAdvice(entry.reason)}`),
     "",
     `${deploy.length} of ${total} selected function(s) remain for this lane to deploy.`,
-    "",
-    "This run has NOT established whether the skipped functions are already " +
-      "deployed. Read the live versions before assuming: " +
-      "`GET https://api.supabase.com/v1/projects/<ref>/functions`",
     "",
   ].join("\n");
 
@@ -352,20 +375,16 @@ export function formatGovernedNotice({ selected = [], governed = [], deploy = []
 }
 
 /**
- * `formatGovernedNotice` with its own output CHECKED before anyone can print it.
- *
- * The formatter is injectable for exactly one reason: without it this guard is
- * unfalsifiable. The real formatter names every governed function by
- * construction, so no input can make the check fire, and a check no input can
- * fail is the #2113 bug class wearing the uniform of a safety net. Passing a
- * formatter that drops the names is how the throwing branch is proven to exist.
+ * `formatGovernedNotice` with its own output CHECKED before anyone can print
+ * it: every blocked function must be named. The formatter is injectable so the
+ * throwing branch can be proven to exist.
  */
 export function governedLaneNotice(input = {}, { format = formatGovernedNotice } = {}) {
-  const governed = input.governed ?? [];
+  const blocked = (input.blocked ?? []).map((entry) => entry.name);
   const notice = format(input);
-  if (governed.length === 0) return notice;
+  if (blocked.length === 0) return notice;
   const text = [...(notice.lines ?? []), notice.annotation ?? "", notice.summary ?? ""].join("\n");
-  const unnamed = governed.filter((name) => !text.includes(name));
+  const unnamed = blocked.filter((name) => !text.includes(name));
   if (unnamed.length > 0) throw new SelectionError("governed_notice_incomplete", unnamed);
   if ((notice.lines ?? []).length === 0) {
     throw new SelectionError("governed_notice_incomplete", ["(empty notice)"]);
@@ -571,132 +590,88 @@ export function runSelfTest() {
     "every governed function is a deployable directory",
   );
 
-  // ---- #3113: a governed function is subtracted, never deployed, never silent.
+  // ---- #4835: governed functions deploy when their bundle digest is recorded;
+  // anything selected and not deployed is named and blocked (red), never skipped.
   const mixed = {
     functions: {
       alpha: { required_bundle_fields: {} },
       beta: { required_bundle_fields: { AD_CONVERSION_TOKENS: ["X"] } },
-      gamma: { required_bundle_fields: {} },
+      gamma: { required_bundle_fields: { GOOGLE_CALENDAR_KEYS: ["calendar_client_id"] } },
+      "brand-site-x": { required_bundle_fields: { GOOGLE_CALENDAR_KEYS: ["y"] } },
     },
   };
-
-  const mixedSplit = partitionGovernedSelection(["alpha", "beta", "gamma"], { contract: mixed });
+  const digests = { bundles: { GOOGLE_CALENDAR_KEYS: { sha256: "a".repeat(64) } } };
+  const mixedSplit = partitionGovernedSelection(["alpha", "beta", "brand-site-x", "gamma"], {
+    contract: mixed,
+    digests,
+  });
   checks += assertOk(
     JSON.stringify(mixedSplit.deploy) === '["alpha","gamma"]',
-    "a mixed selection still deploys the ungoverned functions",
+    "a governed function with a recorded digest is deployed",
   );
   checks += assertOk(
-    JSON.stringify(mixedSplit.governed) === '["beta"]' &&
-      !mixedSplit.deploy.includes("beta"),
-    "the governed function is subtracted from the deploy set",
+    JSON.stringify(mixedSplit.governed) === '["gamma"]',
+    "the deployed governed functions are reported for the post-deploy watch",
   );
-
-  const onlySplit = partitionGovernedSelection(["beta"], { contract: mixed });
   checks += assertOk(
-    onlySplit.deploy.length === 0 && JSON.stringify(onlySplit.governed) === '["beta"]',
-    "a governed-only selection leaves this lane nothing to deploy",
+    JSON.stringify(mixedSplit.blocked) ===
+      '[{"name":"beta","reason":"no_recorded_digest:AD_CONVERSION_TOKENS"},' +
+        '{"name":"brand-site-x","reason":"sites_hold_3381"}]',
+    "a missing digest and the Sites hold both block, with the reason",
   );
-
-  // Every governed function in the real contract is subtracted from a selection
-  // of the real deployable set. This is the guarantee the pre-#3113 hard failure
-  // provided, asserted against the repository rather than a fixture.
-  const everySplit = partitionGovernedSelection([...realDeployable].sort(), {
+  checks += assertOk(
+    partitionGovernedSelection(["gamma"], { contract: mixed, digests: { bundles: {} } })
+      .blocked.length === 1,
+    "no recorded digest means not deployed",
+  );
+  const realSplit = partitionGovernedSelection([...realDeployable].sort(), {
     contract: realContract,
   });
   checks += assertOk(
-    realGoverned.every((name) => !everySplit.deploy.includes(name)),
-    "no governed function in the real contract can reach this lane's deploy set",
-  );
-  checks += assertOk(
-    everySplit.deploy.length + everySplit.governed.length === realDeployable.size,
+    realSplit.deploy.length + realSplit.blocked.length === realDeployable.size,
     "the partition is total: nothing is invented and nothing is lost",
   );
+  checks += assertOk(
+    realSplit.deploy.includes("growth-tools-book") &&
+      realSplit.governed.includes("growth-tools-book"),
+    "growth-tools-book is deployed by the automatic lane",
+  );
+  checks += assertOk(
+    realSplit.governed.every((name) => !name.startsWith(SITES_HELD_PREFIX)),
+    "no governed brand-site-* function reaches the automatic deploy set",
+  );
 
-  // The two verdicts are DIFFERENT text, both carry a denominator, and the
-  // skipped one names its functions. A notice that cannot be told apart from
-  // "all clear" is the silence #3113 exists to prevent.
-  const clear = governedLaneNotice({ selected: ["alpha", "gamma"], governed: [], deploy: ["alpha", "gamma"] });
-  const skipped = governedLaneNotice({
-    selected: ["alpha", "beta", "gamma"],
-    governed: ["beta"],
-    deploy: ["alpha", "gamma"],
+  const clear = governedLaneNotice({ selected: ["alpha"], governed: [], blocked: [], deploy: ["alpha"] });
+  const red = governedLaneNotice({
+    selected: ["alpha", "beta"],
+    governed: [],
+    blocked: [{ name: "beta", reason: "no_recorded_digest:AD_CONVERSION_TOKENS" }],
+    deploy: ["alpha"],
     reason: "push aaaaaaaaa..bbbbbbbbb",
   });
   checks += assertOk(clear.code === GOVERNED_CLEAR_CODE, "the clear verdict has its own code");
-  checks += assertOk(skipped.code === GOVERNED_NOTICE_CODE, "the skipped verdict has its own code");
+  checks += assertOk(red.code === GOVERNED_NOTICE_CODE, "the blocked verdict has its own code");
   checks += assertOk(
-    clear.lines.join("\n") !== skipped.lines.join("\n"),
-    "the two verdicts are distinguishable in the output",
+    red.lines.join("\n").includes("FAIL select") && red.lines.join("\n").includes("1 of 2"),
+    "the blocked verdict is a FAIL with a denominator",
   );
   checks += assertOk(
-    clear.lines.join("\n").includes("0 of 2"),
-    "the clear verdict carries a denominator",
-  );
-  checks += assertOk(
-    skipped.lines.join("\n").includes("1 of 3") &&
-      skipped.lines.join("\n").includes("2 of 3"),
-    "the skipped verdict carries both denominators",
-  );
-  checks += assertOk(
-    skipped.lines.some((line) => line.includes("beta")),
-    "the skipped verdict names the function it skipped",
-  );
-  checks += assertOk(
-    skipped.lines.length > 0 && skipped.annotation !== null && skipped.summary !== null,
-    "the skipped verdict is never empty and reaches the run page, not only the log",
-  );
-  checks += assertOk(
-    skipped.annotation.startsWith("::warning") && skipped.annotation.includes("beta"),
-    "the annotation names the skipped function",
-  );
-  checks += assertOk(
-    !skipped.annotation.includes("\n"),
-    "a raw newline would truncate the annotation",
-  );
-  checks += assertOk(
-    /NOT established/.test(skipped.lines.join("\n")),
-    "the notice states that deployment is not established rather than implying coverage",
-  );
-  checks += assertOk(
-    clear.annotation === null && clear.summary === null,
-    "the clear verdict raises no annotation",
+    red.annotation.startsWith("::error") && red.annotation.includes("beta") &&
+      !red.annotation.includes("\n"),
+    "the blocked verdict raises an error annotation naming the function",
   );
 
-  // The anti-silence guard, proven by EXECUTING its throwing branch. A formatter
-  // that drops the names is the exact regression a future edit could introduce;
-  // the guard must refuse it rather than print an unnamed skip.
   let noticeCode = null;
   try {
-    governedLaneNotice({ selected: ["alpha", "beta"], governed: ["beta"], deploy: ["alpha"] }, {
-      format: () => ({ code: GOVERNED_NOTICE_CODE, lines: ["NOTICE select: 1 of 2"], annotation: null, summary: null }),
+    governedLaneNotice({ selected: ["beta"], blocked: [{ name: "beta", reason: "x" }], deploy: [] }, {
+      format: () => ({ code: GOVERNED_NOTICE_CODE, lines: ["FAIL select: 1 of 1"], annotation: null, summary: null }),
     });
   } catch (error) {
     noticeCode = error.code;
   }
   checks += assertOk(
     noticeCode === "governed_notice_incomplete",
-    "a notice that does not name a skipped function is refused",
-  );
-
-  let emptyCode = null;
-  try {
-    governedLaneNotice({ selected: ["beta"], governed: ["beta"], deploy: [] }, {
-      format: () => ({ code: GOVERNED_NOTICE_CODE, lines: [], annotation: "beta", summary: "beta" }),
-    });
-  } catch (error) {
-    emptyCode = error.code;
-  }
-  checks += assertOk(
-    emptyCode === "governed_notice_incomplete",
-    "an empty notice is refused even when the names appear elsewhere",
-  );
-
-  // The real formatter passes its own guard — the guard is not merely throwable,
-  // it is satisfied by production output.
-  checks += assertOk(
-    governedLaneNotice({ selected: ["alpha", "beta"], governed: ["beta"], deploy: ["alpha"] })
-      .code === GOVERNED_NOTICE_CODE,
-    "the real notice satisfies the anti-silence guard",
+    "a notice that does not name a blocked function is refused",
   );
 
   console.log(`select-changed-edge-functions self-test: PASS (${checks} assertions)`);
@@ -734,51 +709,35 @@ function main() {
     console.log(`NOTE select: ${name} changed but has no index.ts entrypoint; not deployable`);
   }
 
-  // #3113 — the governed half is SUBTRACTED from the deploy set here. Everything
-  // downstream (the selection file, the step outputs, the deploy step) reads
-  // `deploy`, never `selection.functions`, so a governed function has no path to
-  // this lane's `--function` arguments at all.
-  const { deploy, governed } = partitionGovernedSelection(selection.functions);
+  // #4835 — one partition decides everything downstream. Governed functions
+  // whose bundles have a recorded digest are deployed (the preflight compares
+  // the live digest before any deploy). Anything selected but blocked is named
+  // here and reported through `blocked_count`, which the workflow's last step
+  // turns into a red run once the rest has deployed. There is no green skip.
+  const { deploy, governed, blocked } = partitionGovernedSelection(selection.functions);
 
-  // An explicit `workflow_dispatch` list is NOT converted to a notice. A push is
-  // the repository telling the lane what changed, and the lane skipping what it
-  // structurally cannot ship carries no action for anyone — that is the whole of
-  // #3113. A dispatch is a HUMAN naming a function they want deployed, and the
-  // honest answer to "deploy this one" is a refusal they can read, not a pass
-  // with a note. "Explicit means explicit" cuts both ways.
-  if (governed.length > 0 && selection.event === "workflow_dispatch") {
+  // A dispatch is a HUMAN naming functions; a blocked one is refused up front.
+  if (blocked.length > 0 && selection.event === "workflow_dispatch") {
     console.error(`FAIL select: ${GOVERNED_NOTICE_CODE}`);
-    for (const name of governed) console.error(`- ${name}`);
-    console.error(
-      "- these functions declare required_bundle_fields, and the normal deploy lane " +
-        "supplies no bundle receipts, so preflight-function-secret-readiness.mjs would " +
-        "fail with bundle_receipt_missing_or_ambiguous AFTER reaching production. " +
-        "Deploy them through scripts/deploy-supabase-functions.sh with the governed " +
-        "bundle inputs (--ad-input / --delivery-input) per #2241.",
-    );
+    for (const entry of blocked) console.error(`- ${entry.name} (${entry.reason})`);
     process.exitCode = 1;
     return;
   }
 
-  // The notice is emitted on EVERY run, with a denominator, and the two verdicts
-  // carry different codes. If it cannot be built, or it fails to name a function
-  // it is skipping, we fall back to the pre-#3113 hard failure rather than let a
-  // skipped deploy pass quietly — a red is recoverable, silence is not.
+  // If the notice cannot be built or fails to name a blocked function, fail
+  // now rather than let a run end without saying what it did not deploy.
   let notice;
   try {
     notice = governedLaneNotice({
       selected: selection.functions,
       governed,
+      blocked,
       deploy,
       reason: selection.reason,
     });
   } catch (error) {
     console.error(`FAIL select: ${error?.code ?? "governed_notice_unavailable"}`);
-    for (const name of governed) console.error(`- ${name}`);
-    console.error(
-      "- the governed-lane notice could not be produced, so this run cannot report " +
-        "which functions it is skipping. Failing rather than skipping silently.",
-    );
+    for (const entry of blocked) console.error(`- ${entry.name}`);
     process.exitCode = 1;
     return;
   }
@@ -795,20 +754,23 @@ function main() {
     (process.env.RUNNER_TEMP ? join(process.env.RUNNER_TEMP, "edge-deploy-functions") : null);
   if (listPath) {
     writeFileSync(listPath, `${deploy.join("\n")}\n`, "utf8");
+    // The governed subset, for the wrapper's post-deploy watch and rollback.
+    writeFileSync(`${listPath}.governed`, `${governed.join("\n")}\n`, "utf8");
   }
   if (process.env.GITHUB_OUTPUT) {
     writeFileSync(
       process.env.GITHUB_OUTPUT,
       `count=${deploy.length}\nfunctions=${deploy.join(" ")}\n` +
-        `governed_count=${governed.length}\ngoverned=${governed.join(" ")}\n`,
+        `governed_count=${governed.length}\ngoverned=${governed.join(" ")}\n` +
+        `blocked_count=${blocked.length}\nblocked=${blocked.map((entry) => entry.name).join(" ")}\n`,
       { encoding: "utf8", flag: "a" },
     );
   }
   if (deploy.length === 0) {
     console.log(
-      governed.length > 0
-        ? `PASS select: nothing for this lane to deploy (${selection.reason}); ` +
-          `${governed.length} governed function(s) named above need the #2241 governed lane`
+      blocked.length > 0
+        ? `FAIL select: nothing for this lane to deploy (${selection.reason}); ` +
+          `${blocked.length} selected function(s) named above were not deployed`
         : `PASS select: no edge-function bundle changed (${selection.reason}); nothing to deploy`,
     );
     return;

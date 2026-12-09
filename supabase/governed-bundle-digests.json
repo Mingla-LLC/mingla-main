@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "project_ref": "gqnoajqerqhnvulmnyvv",
+  "about": "#4835: SHA-256 digest of each validated governed bundle, as Supabase reports it. Written by scripts/secrets/set-governed-secret-bundle.mjs when it sets a bundle; the automatic edge deploy requires the live digest to equal this before deploying a function that needs the bundle. Read and written only through scripts/secrets/governed-bundle-digest-store.mjs. A bundle absent here is not deployed automatically and turns the deploy run red.",
+  "bundles": {
+    "AD_CONVERSION_TOKENS": {
+      "sha256": "a4c55fcf1b1128d75dcb910ad0d9034bf0ce9768cedde1cfdf04fdccf7134124",
+      "field_names": [
+        "ATTENDANCE_CLAIM_PEPPER",
+        "BRAND_PERSON_ERASURE_CHALLENGE_SECRET",
+        "CREATOR_BUNNY_ACCOUNT_API_KEY",
+        "CREATOR_BUNNY_STORAGE_CAP_BYTES",
+        "CREATOR_BUNNY_STREAM_API_KEY",
+        "CREATOR_BUNNY_STREAM_CDN_HOSTNAME",
+        "CREATOR_BUNNY_STREAM_LIBRARY_ID",
+        "CREATOR_BUNNY_STREAM_TOKEN_KEY",
+        "CREATOR_BUNNY_STREAM_WEBHOOK_KEY",
+        "CREATOR_BUNNY_TRAFFIC_CAP_BYTES",
+        "MARKETING_REVALIDATE_SECRET",
+        "META_COMPETITOR_ACCESS_TOKEN",
+        "META_COMPETITOR_IG_USER_ID",
+        "RESEND_WEBHOOK_SECRET"
+      ],
+      "recorded_at": "2026-12-09T00:00:00.000Z",
+      "seeded_from": "live digest of the value set 2026-11-30; field_names are the fields the current function contract requires (not value-verified; the next governed set replaces this record)"
+    },
+    "GOOGLE_CALENDAR_KEYS": {
+      "sha256": "8d74a02f30daff3ea572cd7c32d73c865ef6c5c08f993be8cc7b284a6f2e511c",
+      "field_names": [
+        "calendar_client_id",
+        "calendar_client_secret",
+        "calendar_refresh_token",
+        "drive_storage.client_email",
+        "drive_storage.data_room_folder_id",
+        "drive_storage.host_details_folder_id",
+        "drive_storage.private_key",
+        "drive_storage.shared_drive_id"
+      ],
+      "recorded_at": "2026-12-09T00:00:00.000Z",
+      "seeded_from": "live digest of the value set 2026-11-30; field_names from the governed Google bundle validator (growth-tools-book v321 verified live 2026-12-09)"
+    },
+    "MINGLA_DELIVERY_FLAGS_JSON": {
+      "sha256": "a5d260eed08f92115e12e3c72edcc469d2a8194a9aa385e8b656d5dbe2f26e41",
+      "field_names": [
+        "checkout_revocation_execute"
+      ],
+      "recorded_at": "2026-12-09T00:00:00.000Z",
+      "seeded_from": "live digest of the value set 2026-10-24; field_names are the fields the current function contract requires (not value-verified; the next governed set replaces this record)"
+    }
+  }
+}

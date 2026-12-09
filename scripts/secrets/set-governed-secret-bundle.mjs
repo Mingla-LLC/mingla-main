@@ -7,12 +7,19 @@
  * deploy authority.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { verifyProductionAuthority } from "../ops/verify-production-supabase-authority.mjs";
+import { listLiveSecrets } from "./preflight-function-secret-readiness.mjs";
+import {
+  DEFAULT_DIGEST_STORE,
+  DigestStoreError,
+  writeExpectedDigest,
+} from "./governed-bundle-digest-store.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SCRIPT_DIR, "..", "..");
@@ -590,12 +597,28 @@ export function serializeDotenvAssignment(name, value) {
   return `${name}="${encoded}"\n`;
 }
 
+/**
+ * #4835 — record the validated bundle's confirmed digest in the expected-digest
+ * store (governed-bundle-digest-store.mjs owns where that is). Never printed.
+ */
+export function recordBundleDigest(options) {
+  try {
+    writeExpectedDigest(options);
+  } catch (error) {
+    if (error instanceof DigestStoreError) {
+      throw new BundleSetterError(error.code, error.details);
+    }
+    throw new BundleSetterError("bundle_digest_record_failed");
+  }
+}
+
 /** Apply exactly one already-prepared existing secret via stdin, never argv. */
 export function applyPreparedGovernedBundle({
   prepared,
   projectRef,
   liveNames,
   spawn = spawnSync,
+  digestsPath = DEFAULT_DIGEST_STORE,
 }) {
   verifyProductionAuthority({ targetRef: projectRef });
   if (!Array.isArray(liveNames) || !liveNames.includes(prepared.bundleName)) {
@@ -603,12 +626,10 @@ export function applyPreparedGovernedBundle({
       prepared.bundleName,
     ]);
   }
-  const dotenv = serializeDotenvAssignment(
-    prepared.bundleName,
-    prepared.bundleName === "GOOGLE_CALENDAR_KEYS"
-      ? serializeGoogleCredentialBundle(prepared.bundleObject)
-      : JSON.stringify(prepared.bundleObject),
-  );
+  const serialized = prepared.bundleName === "GOOGLE_CALENDAR_KEYS"
+    ? serializeGoogleCredentialBundle(prepared.bundleObject)
+    : JSON.stringify(prepared.bundleObject);
+  const dotenv = serializeDotenvAssignment(prepared.bundleName, serialized);
   const result = spawn(
     "supabase",
     [
@@ -628,6 +649,33 @@ export function applyPreparedGovernedBundle({
   if (result.status !== 0) {
     throw new BundleSetterError("bundle_set_failed", [prepared.bundleName]);
   }
+  // #4835: read the digest Supabase now reports and require it to equal the
+  // SHA-256 of exactly what was sent. Only then is it recorded, so the digest
+  // manifest can never name a value this process did not validate and set.
+  const expectedDigest = createHash("sha256").update(serialized, "utf8")
+    .digest("hex");
+  let liveDigest;
+  try {
+    liveDigest = listLiveSecrets({ projectRef, spawn }).digests.get(
+      prepared.bundleName,
+    );
+  } catch {
+    throw new BundleSetterError("bundle_digest_readback_failed", [
+      prepared.bundleName,
+    ]);
+  }
+  if (liveDigest !== expectedDigest) {
+    throw new BundleSetterError("bundle_digest_readback_mismatch", [
+      prepared.bundleName,
+    ]);
+  }
+  recordBundleDigest({
+    bundleName: prepared.bundleName,
+    sha256: expectedDigest,
+    fieldNames: prepared.fieldNames,
+    projectRef,
+    path: digestsPath,
+  });
   return {
     bundleName: prepared.bundleName,
     fieldNames: prepared.fieldNames,

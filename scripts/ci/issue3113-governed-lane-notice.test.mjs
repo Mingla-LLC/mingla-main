@@ -1,37 +1,21 @@
 #!/usr/bin/env node
 /**
- * Issue #3113 — a governed edge function changing must not red `main`, and the
- * fact that it needs the #2241 governed lane must reach a human who can act.
+ * [TEST-MOD-APPROVED #4835] Issue #3113 → #4835 — the edge deploy lane's verdict
+ * on governed functions (those declaring `required_bundle_fields`).
  *
- * BEFORE THIS FIX, `scripts/ci/select-changed-edge-functions.mjs` exited 1 the
- * moment its selection contained any function declaring `required_bundle_fields`.
- * The refusal to DEPLOY those functions through the normal lane was, and remains,
- * correct: `preflight-function-secret-readiness.mjs` supplies no bundle receipts
- * from the CLI entry, so the deploy would die on
- * `bundle_receipt_missing_or_ambiguous` AFTER reaching production. What was wrong
- * was killing the workflow for it. Those functions are deployed by the governed
- * lane by design, so the normal lane was never going to ship them — and a red
- * `main` blocks every merge in the repository, for a lane behaving exactly as
- * specified. On 2026-09-03 that red blocked two open pull requests.
+ * #3113 made the lane SKIP governed functions with a green NOTICE. Twice (#4743
+ * on 5 Dec, #4827 on 9 Dec) a merged growth-tools-book change looked deployed
+ * and was not. #4835 replaces the skip:
  *
- * These assertions are the fence around the dangerous half of that fix. Turning a
- * failure into a non-failure is the exact shape of the #2113 "check that carries
- * no information" bug class, so every assertion below is about the two things
- * that must NOT have been traded away:
+ *   1. a governed function whose every bundle has a recorded digest in
+ *      `supabase/governed-bundle-digests.json` is DEPLOYED by this lane (the
+ *      preflight compares the live digest first) and handed to the wrapper as
+ *      `--governed` so it is watched and rolled back on a failed watch;
+ *   2. a governed function this lane will not deploy (no recorded digest, or a
+ *      governed Sites function under the #3381 hold) is named, and the run ends
+ *      RED — the rest still deploy first. There is no green skip.
  *
- *   1. a governed function still never reaches this lane's `--function`
- *      arguments — proven by running the selector AND then feeding its real
- *      output through the deploy step's own shell, against a recorder;
- *   2. the skip is never silent — the "no governed functions selected" and
- *      "governed functions selected and skipped" verdicts are different text,
- *      both carry a denominator, and the second names every function.
- *
- * The selector's changed set is driven through a `git` shim on PATH rather than
- * through real history, because the lane that runs this file checks out at
- * depth 1 and could not resolve a historical range. Case 5 replays the COMPLETE
- * 80-path changed set of `d3e3457c016728f895245378bd25b20efc4c9dad` — the commit
- * whose run produced the red this issue exists to remove — so the regression is
- * pinned to the event, not to a paraphrase of it.
+ * The file keeps its #3113 name because the #2948 lane runs it by path.
  */
 
 import assert from "node:assert/strict";
@@ -127,6 +111,7 @@ async function runSelector(changedPaths, overrides = {}) {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
     selection: await read(selectionPath),
+    governedFile: await read(`${selectionPath}.governed`),
     summary: await read(summaryPath),
     outputs,
   };
@@ -137,124 +122,87 @@ function selectedNames(selection) {
   return String(selection ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
+
+function outputList(value) {
+  return String(value ?? "").split(" ").filter(Boolean);
+}
+
+check("the contract declares governed functions at all", () => {
+  assert.ok(governedInContract.length > 0, "with no governed function this suite asserts nothing");
+});
+
 // ---------------------------------------------------------------------------
-// 1. A MIXED selection: the governed half is skipped and named, the ungoverned
-//    half still deploys, and the run exits zero.
+// 1. growth-tools-book (GOOGLE_CALENDAR_KEYS, digest recorded) DEPLOYS.
 // ---------------------------------------------------------------------------
 
-const mixed = await runSelector([
-  "supabase/functions/brand-site-control/index.ts",
+const booking = await runSelector([
+  "supabase/functions/growth-tools-book/index.ts",
   "supabase/functions/weather/index.ts",
 ]);
 
-check("a mixed selection exits zero instead of redding main", () => {
-  assert.equal(mixed.status, 0, mixed.stderr || mixed.stdout);
+check("a governed function with a recorded digest is in the deploy selection", () => {
+  assert.equal(booking.status, 0, booking.stderr || booking.stdout);
+  assert.deepEqual(selectedNames(booking.selection), ["growth-tools-book", "weather"]);
+  assert.equal(booking.outputs.count, "2");
+  assert.equal(booking.outputs.governed, "growth-tools-book");
+  assert.equal(booking.outputs.blocked_count, "0");
 });
 
-check("a mixed selection still deploys the ungoverned function", () => {
-  assert.deepEqual(selectedNames(mixed.selection), ["weather"]);
-  assert.equal(mixed.outputs.count, "1");
-  assert.equal(mixed.outputs.functions, "weather");
+check("the governed subset is written for the wrapper's watch and rollback", () => {
+  assert.deepEqual(selectedNames(booking.governedFile), ["growth-tools-book"]);
 });
 
-check("the governed function is absent from every value the deploy step reads", () => {
-  assert.ok(!selectedNames(mixed.selection).includes("brand-site-control"));
-  assert.ok(!mixed.outputs.functions.split(" ").includes("brand-site-control"));
-  assert.equal(mixed.outputs.governed, "brand-site-control");
-  assert.equal(mixed.outputs.governed_count, "1");
-});
-
-check("a mixed selection names the skipped function, loudly", () => {
-  assert.match(mixed.stdout, /NOTICE select: governed_bundle_lane_required/);
-  assert.match(mixed.stdout, /^- brand-site-control$/m);
-  assert.match(mixed.stdout, /::warning title=[^\n]*brand-site-control/);
-  assert.match(String(mixed.summary), /brand-site-control/);
+check("a deployed governed function produces no FAIL and no error annotation", () => {
+  assert.doesNotMatch(booking.stdout, /FAIL select/);
+  assert.doesNotMatch(booking.stdout, /::error/);
+  assert.match(booking.stdout, /PASS select: governed_bundle_lane_not_required/);
 });
 
 // ---------------------------------------------------------------------------
-// 2. A GOVERNED-ONLY selection: exit zero, notice emitted, nothing deployed.
+// 2. An AD_CONVERSION_TOKENS function (digest recorded) also deploys. The
+//    missing-digest refusal is proven by the selector self-test (fixture
+//    store) and by issue_4835_governed_digest_deploy.test.mjs (preflight).
 // ---------------------------------------------------------------------------
 
-const governedOnly = await runSelector([
+const adFunction = await runSelector([
+  "supabase/functions/resend-webhook/index.ts",
+  "supabase/functions/weather/index.ts",
+]);
+
+check("an AD-bundle governed function with a recorded digest deploys", () => {
+  assert.equal(adFunction.status, 0, adFunction.stderr);
+  assert.deepEqual(selectedNames(adFunction.selection), ["resend-webhook", "weather"]);
+  assert.equal(adFunction.outputs.governed, "resend-webhook");
+  assert.equal(adFunction.outputs.blocked_count, "0");
+});
+
+// ---------------------------------------------------------------------------
+// 3. Governed Sites functions stay held (#3381) and are red, never deployed.
+// ---------------------------------------------------------------------------
+
+const sites = await runSelector([
   "supabase/functions/brand-site-cms-callback/index.ts",
   "supabase/functions/brand-site-control/index.ts",
 ]);
 
-check("a governed-only selection exits zero", () => {
-  assert.equal(governedOnly.status, 0, governedOnly.stderr || governedOnly.stdout);
+check("governed Sites functions never reach the deploy selection", () => {
+  assert.equal(sites.status, 0, "the selector reports; the workflow's last step turns it red");
+  assert.deepEqual(selectedNames(sites.selection), []);
+  assert.equal(sites.outputs.count, "0");
+  assert.equal(sites.outputs.blocked_count, "2");
+  assert.match(sites.stdout, /brand-site-control \(sites_hold_3381\)/);
+  assert.match(sites.stdout, /FAIL select: nothing for this lane to deploy/);
 });
 
-check("a governed-only selection deploys nothing at all", () => {
-  assert.deepEqual(selectedNames(governedOnly.selection), []);
-  assert.equal(governedOnly.outputs.count, "0");
-  assert.equal(governedOnly.outputs.functions, "");
-});
-
-check("a governed-only selection still names both functions", () => {
-  assert.match(governedOnly.stdout, /NOTICE select: governed_bundle_lane_required/);
-  assert.match(governedOnly.stdout, /^- brand-site-cms-callback$/m);
-  assert.match(governedOnly.stdout, /^- brand-site-control$/m);
-});
-
-check("the notice carries a denominator on both halves", () => {
-  assert.match(governedOnly.stdout, /2 of 2 selected function\(s\) are NOT deployed/);
-  assert.match(governedOnly.stdout, /0 of 2 selected function\(s\) remain for this lane/);
-});
-
-check("the notice does not claim the skipped functions were deployed", () => {
-  assert.match(governedOnly.stdout, /has NOT established whether they are already deployed/);
-  assert.doesNotMatch(governedOnly.stdout, /already deployed by the governed lane/);
-});
-
-check("the notice names the lane that does own them", () => {
-  assert.match(governedOnly.stdout, /--ad-input/);
-  assert.match(governedOnly.stdout, /--delivery-input/);
-  assert.match(governedOnly.stdout, /#2241/);
+check("a blocked function is a FAIL naming it, the reason and the hold", () => {
+  assert.match(sites.stdout, /FAIL select: governed_function_not_deployed — 2 of 2/);
+  assert.match(sites.stdout, /held \(#3381\)/);
+  assert.match(sites.stdout, /::error title=[^\n]*brand-site-control/);
+  assert.match(String(sites.summary), /brand-site-cms-callback/);
 });
 
 // ---------------------------------------------------------------------------
-// 3. An UNGOVERNED-ONLY selection is unchanged, and a selection with NO governed
-//    function is visibly different from one that skipped some.
-// ---------------------------------------------------------------------------
-
-const ungovernedOnly = await runSelector(["supabase/functions/weather/index.ts"]);
-const nothingChanged = await runSelector(["docs/anything.md", "README.md"]);
-
-check("an ungoverned-only selection is unchanged", () => {
-  assert.equal(ungovernedOnly.status, 0, ungovernedOnly.stderr);
-  assert.deepEqual(selectedNames(ungovernedOnly.selection), ["weather"]);
-  assert.equal(ungovernedOnly.outputs.count, "1");
-  assert.match(ungovernedOnly.stdout, /PASS select: 1 function\(s\) to deploy/);
-});
-
-check("no governed function selected is a DIFFERENT verdict from some skipped", () => {
-  assert.match(
-    ungovernedOnly.stdout,
-    /PASS select: governed_bundle_lane_not_required — 0 of 1 selected function\(s\)/,
-  );
-  assert.doesNotMatch(ungovernedOnly.stdout, /governed_bundle_lane_required —/);
-  assert.doesNotMatch(ungovernedOnly.stdout, /::warning/);
-  assert.notEqual(ungovernedOnly.stdout, governedOnly.stdout);
-});
-
-check("the clear verdict is emitted even when nothing was selected at all", () => {
-  assert.equal(nothingChanged.status, 0, nothingChanged.stderr);
-  assert.match(
-    nothingChanged.stdout,
-    /PASS select: governed_bundle_lane_not_required — 0 of 0 selected function\(s\)/,
-  );
-  assert.doesNotMatch(nothingChanged.stdout, /::warning/);
-});
-
-check("the clear verdict raises no step summary, the skipped one does", () => {
-  assert.equal(String(ungovernedOnly.summary), "");
-  assert.equal(String(nothingChanged.summary), "");
-  assert.ok(String(governedOnly.summary).length > 0);
-});
-
-// ---------------------------------------------------------------------------
-// 4. The guarantee the old failure provided: no governed function in the real
-//    contract can reach this lane, even when every one of them changes at once.
+// 4. Every governed function at once: partition is total and nothing is silent.
 // ---------------------------------------------------------------------------
 
 const everyGoverned = await runSelector([
@@ -262,167 +210,71 @@ const everyGoverned = await runSelector([
   "supabase/functions/weather/index.ts",
 ]);
 
-check("the contract declares governed functions at all", () => {
-  assert.ok(
-    governedInContract.length > 0,
-    "with no governed function this whole suite would assert nothing",
-  );
-});
-
-check("not one governed function reaches the selection, all at once", () => {
-  assert.equal(everyGoverned.status, 0, everyGoverned.stderr);
-  const names = selectedNames(everyGoverned.selection);
+check("every governed function is either deployed or named as blocked", () => {
+  const deployed = new Set(selectedNames(everyGoverned.selection));
+  const blocked = new Set(outputList(everyGoverned.outputs.blocked));
   for (const name of governedInContract) {
-    assert.ok(!names.includes(name), `${name} must never be deployed by this lane`);
-    assert.ok(!everyGoverned.outputs.functions.split(" ").includes(name));
+    assert.ok(deployed.has(name) !== blocked.has(name), `${name} must be exactly one of deployed or blocked`);
+    if (blocked.has(name)) {
+      assert.match(everyGoverned.stdout, new RegExp(`^- ${name} \\(`, "m"), `${name} blocked without being named`);
+    }
   }
-  assert.ok(names.includes("weather"), "the ungoverned function must still deploy");
+  assert.ok(deployed.has("weather"));
+  assert.equal(everyGoverned.outputs.blocked_count, String(blocked.size));
 });
 
-check("every skipped function is named, one per line", () => {
-  for (const name of governedInContract) {
-    assert.match(
-      everyGoverned.stdout,
-      new RegExp(`^- ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
-      `${name} was skipped without being named`,
-    );
+check("no governed brand-site-* function is ever deployed", () => {
+  for (const name of selectedNames(everyGoverned.selection)) {
+    assert.ok(!(name.startsWith("brand-site-") && governedInContract.includes(name)), name);
   }
-  assert.equal(
-    everyGoverned.outputs.governed_count,
-    String(governedInContract.length),
-    "the denominator must match the contract, not a hand-kept list",
-  );
 });
 
 // ---------------------------------------------------------------------------
-// 5. The exact event that produced the red: the COMPLETE changed set of
-//    d3e3457c016728f895245378bd25b20efc4c9dad, replayed.
+// 5. Clear verdicts.
 // ---------------------------------------------------------------------------
 
-const d3e3457c0Changed = [
-  ".github/scripts/strict-grep/issue-2830-sites-foundation.mjs",
-  "mingla-business/app/brand/[id]/website.tsx",
-  "mingla-business/app/brand/[id]/website/ari.tsx",
-  "mingla-business/src/components/sites/BrandWebsiteView.tsx",
-  "mingla-business/src/components/sites/__tests__/BrandWebsiteProvisioning.issue2830.test.tsx",
-  "mingla-business/src/components/sites/__tests__/BrandWebsitePublicationFailure.issue2830.test.tsx",
-  "mingla-business/src/components/sites/__tests__/websiteDesktopLayout.issue2830.test.tsx",
-  "mingla-business/src/screens/ari/AriChatScreen.tsx",
-  "mingla-business/src/sites/__tests__/websiteExternalOpen.issue2830.happy.test.ts",
-  "mingla-business/src/sites/__tests__/websiteExternalOpen.issue2830.tester_adversarial.test.ts",
-  "mingla-business/src/sites/contracts.ts",
-  "mingla-business/src/sites/websiteExternalOpen.ts",
-  "mingla-site-cms/src/app/(payload)/studio.css",
-  "mingla-site-cms/src/blocks/restaurantBlocks.ts",
-  "mingla-site-cms/src/collections/Media.ts",
-  "mingla-site-cms/src/collections/SiteSettings.ts",
-  "mingla-site-cms/src/components/PreviewChrome.tsx",
-  "mingla-site-cms/src/components/studioExperience.issue2830.test.ts",
-  "mingla-site-cms/src/endpoints/oneRenderer.issue2830.test.ts",
-  "mingla-site-cms/src/endpoints/sitesEndpoints.ts",
-  "mingla-site-cms/src/lib/artifactBuilder.ts",
-  "mingla-site-cms/src/lib/fontPairings.issue2830.test.ts",
-  "mingla-site-cms/src/lib/fontPairings.ts",
-  "mingla-site-cms/src/lib/gateway.ts",
-  "mingla-site-cms/src/lib/importMapSynchronization.issue3026.test.ts",
-  "mingla-site-cms/src/lib/mediaPipeline.ts",
-  "mingla-site-cms/src/lib/menuAuthority.issue2830.test.ts",
-  "mingla-site-cms/src/payload-types.ts",
-  "mingla-sites/next.config.ts",
-  "mingla-sites/public/fonts/OFL.txt",
-  "mingla-sites/public/fonts/README.md",
-  "mingla-sites/public/fonts/oswald-400-latin-ext.woff2",
-  "mingla-sites/public/fonts/oswald-400-latin.woff2",
-  "mingla-sites/public/fonts/oswald-600-latin-ext.woff2",
-  "mingla-sites/public/fonts/oswald-600-latin.woff2",
-  "mingla-sites/public/fonts/playfair-display-400-latin-ext.woff2",
-  "mingla-sites/public/fonts/playfair-display-400-latin.woff2",
-  "mingla-sites/public/fonts/playfair-display-700-latin-ext.woff2",
-  "mingla-sites/public/fonts/playfair-display-700-latin.woff2",
-  "mingla-sites/public/fonts/plus-jakarta-sans-400-latin-ext.woff2",
-  "mingla-sites/public/fonts/plus-jakarta-sans-400-latin.woff2",
-  "mingla-sites/public/fonts/plus-jakarta-sans-600-latin-ext.woff2",
-  "mingla-sites/public/fonts/plus-jakarta-sans-600-latin.woff2",
-  "mingla-sites/public/fonts/plus-jakarta-sans-800-latin-ext.woff2",
-  "mingla-sites/public/fonts/plus-jakarta-sans-800-latin.woff2",
-  "mingla-sites/src/app/[slug]/page.tsx",
-  "mingla-sites/src/app/api/order/route.ts",
-  "mingla-sites/src/app/media/[mediaId]/[width]/route.ts",
-  "mingla-sites/src/app/page.tsx",
-  "mingla-sites/src/app/preview/page.tsx",
-  "mingla-sites/src/app/serverPricedOrder.issue2830.test.ts",
-  "mingla-sites/src/app/sitemap.ts",
-  "mingla-sites/src/app/styles.css",
-  "mingla-sites/src/components/HeroVideo.tsx",
-  "mingla-sites/src/components/MenuCart.tsx",
-  "mingla-sites/src/components/ReelVideo.tsx",
-  "mingla-sites/src/components/RestaurantV1.tsx",
-  "mingla-sites/src/components/RevealOnScroll.tsx",
-  "mingla-sites/src/components/SiteTheme.tsx",
-  "mingla-sites/src/components/gogiShapedRender.issue2830.test.tsx",
-  "mingla-sites/src/components/heroVideo.issue2830.test.tsx",
-  "mingla-sites/src/components/menuBoard.issue2830.test.tsx",
-  "mingla-sites/src/components/onePagePerRoute.issue2830.test.ts",
-  "mingla-sites/src/components/publicTemplateNameLeak.issue2830.test.ts",
-  "mingla-sites/src/components/renderedPage.issue2830.test.tsx",
-  "mingla-sites/src/components/restaurantVisualContract.issue2830.test.ts",
-  "mingla-sites/src/components/siteTheme.issue2830.test.tsx",
-  "mingla-sites/src/contracts/artifact.ts",
-  "mingla-sites/src/contracts/fontPairings.ts",
-  "mingla-sites/src/lib/origins.ts",
-  "mingla-sites/src/lib/pageRouting.issue2830.test.ts",
-  "mingla-sites/src/lib/pageRouting.ts",
-  "mingla-sites/src/lib/previewArtifact.issue2830.test.ts",
-  "mingla-sites/src/lib/previewArtifact.ts",
-  "mingla-sites/src/previewFraming.issue2830.test.ts",
-  "scripts/sites/gogi-pilot/__tests__/seed-gogi-pilot.issue2830-parity.test.mjs",
-  "scripts/sites/gogi-pilot/seed-gogi-pilot.mjs",
-  "supabase/functions/brand-site-cms-callback/index.ts",
-  "supabase/functions/brand-site-control/index.ts",
-  "supabase/migrations/20270617002830_issue_2830_brand_site_menu_projection.sql",
-];
+const ungovernedOnly = await runSelector(["supabase/functions/weather/index.ts"]);
+const nothingChanged = await runSelector(["docs/anything.md"]);
 
-const replay = await runSelector(d3e3457c0Changed);
-
-check("the commit that red main now exits zero", () => {
-  assert.equal(replay.status, 0, replay.stderr || replay.stdout);
+check("an ungoverned-only selection is clear and unblocked", () => {
+  assert.equal(ungovernedOnly.status, 0);
+  assert.deepEqual(selectedNames(ungovernedOnly.selection), ["weather"]);
+  assert.equal(ungovernedOnly.outputs.blocked_count, "0");
+  assert.match(ungovernedOnly.stdout, /PASS select: governed_bundle_lane_not_required — 0 of 1/);
 });
 
-check("the commit that red main names both governed functions", () => {
-  assert.match(replay.stdout, /^- brand-site-cms-callback$/m);
-  assert.match(replay.stdout, /^- brand-site-control$/m);
-  assert.match(replay.stdout, /2 of 2 selected function\(s\) are NOT deployed/);
-});
-
-check("the commit that red main deploys nothing through this lane", () => {
-  assert.deepEqual(selectedNames(replay.selection), []);
-  assert.equal(replay.outputs.count, "0");
+check("the clear verdict is emitted even when nothing was selected", () => {
+  assert.equal(nothingChanged.status, 0);
+  assert.match(nothingChanged.stdout, /governed_bundle_lane_not_required — 0 of 0/);
+  assert.equal(nothingChanged.outputs.count, "0");
 });
 
 // ---------------------------------------------------------------------------
-// 6. An EXPLICIT dispatch naming a governed function still fails. A push is the
-//    repository reporting what changed; a dispatch is a person asking for a
-//    deploy, and the honest answer to "deploy this one" is a refusal they can
-//    read, not a pass with a note attached.
+// 6. Dispatch: a blocked function is refused; a digest-backed one is accepted.
 // ---------------------------------------------------------------------------
 
-const dispatch = await runSelector([], {
+const dispatchBlocked = await runSelector([], {
   MINGLA_DEPLOY_EVENT: "workflow_dispatch",
   MINGLA_DEPLOY_DISPATCH_FUNCTIONS: "brand-site-control weather",
 });
+check("an explicit dispatch naming a blocked function is refused", () => {
+  assert.equal(dispatchBlocked.status, 1);
+  assert.match(dispatchBlocked.stderr, /FAIL select: governed_function_not_deployed/);
+  assert.match(dispatchBlocked.stderr, /^- brand-site-control \(sites_hold_3381\)$/m);
+  assert.equal(dispatchBlocked.selection, null, "a refused dispatch writes no selection file");
+});
 
-check("an explicit dispatch naming a governed function is still refused", () => {
-  assert.equal(dispatch.status, 1);
-  assert.match(dispatch.stderr, /FAIL select: governed_bundle_lane_required/);
-  assert.match(dispatch.stderr, /^- brand-site-control$/m);
-  assert.equal(dispatch.selection, null, "a refused dispatch writes no selection file");
+const dispatchBooking = await runSelector([], {
+  MINGLA_DEPLOY_EVENT: "workflow_dispatch",
+  MINGLA_DEPLOY_DISPATCH_FUNCTIONS: "growth-tools-book",
+});
+check("an explicit dispatch of growth-tools-book is accepted", () => {
+  assert.equal(dispatchBooking.status, 0, dispatchBooking.stderr);
+  assert.deepEqual(selectedNames(dispatchBooking.selection), ["growth-tools-book"]);
 });
 
 // ---------------------------------------------------------------------------
-// 7. End to end: the selector's REAL output, fed through the deploy step's OWN
-//    shell against a recorder. This is the load-bearing proof of requirement 2 —
-//    not that the selection file looks right, but that the command the lane
-//    builds from it cannot name a governed function.
+// 7. End to end through the workflow's OWN shell against a recorder.
 // ---------------------------------------------------------------------------
 
 /**
@@ -467,27 +319,46 @@ function deployRunBlock(source) {
   return body.join("\n");
 }
 
-async function executeDeployStepWith(selectionText) {
-  const root = await mkdtemp(join(tmpdir(), "mingla-3113-deploy-"));
+function stepRunBlock(source, stepName) {
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => line.includes(`- name: ${stepName}`));
+  assert.notEqual(start, -1, `${stepName} must exist`);
+  let index = start + 1;
+  while (index < lines.length && !/^\s*run:\s*\|\s*$/.test(lines[index])) index += 1;
+  const indent = lines[index].match(/^\s*/)[0].length + 2;
+  const body = [];
+  for (index += 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.trim() === "") {
+      body.push("");
+      continue;
+    }
+    if (line.match(/^\s*/)[0].length < indent) break;
+    body.push(line.slice(indent));
+  }
+  return body.join("\n");
+}
+
+async function executeDeployStepWith(result) {
+  const root = await mkdtemp(join(tmpdir(), "mingla-4835-deploy-"));
   const argvPath = join(root, "argv.txt");
-  const wrapperDir = join(root, "scripts");
-  await writeFile(join(root, "step.sh"), deployRunBlock(deployLaneSource()));
   const { mkdir } = await import("node:fs/promises");
-  await mkdir(wrapperDir, { recursive: true });
-  const wrapper = join(wrapperDir, "deploy-supabase-functions.sh");
-  await writeFile(
-    wrapper,
-    `#!/usr/bin/env bash\nset -u\nprintf '%s\\n' "$@" > "${argvPath}"\n`,
-  );
+  await mkdir(join(root, "scripts"), { recursive: true });
+  await writeFile(join(root, "step.sh"), deployRunBlock(deployLaneSource()));
+  const wrapper = join(root, "scripts", "deploy-supabase-functions.sh");
+  await writeFile(wrapper, `#!/usr/bin/env bash\nset -u\nprintf '%s\\n' "$@" > "${argvPath}"\n`);
   await chmod(wrapper, 0o755);
   const selectionPath = join(root, "edge-deploy-functions");
-  await writeFile(selectionPath, selectionText ?? "");
-  const result = spawnSync("bash", [join(root, "step.sh")], {
+  await writeFile(selectionPath, result.selection ?? "");
+  await writeFile(`${selectionPath}.governed`, result.governedFile ?? "\n");
+  const run = spawnSync("bash", [join(root, "step.sh")], {
     cwd: root,
     encoding: "utf8",
     env: {
       ...process.env,
       MINGLA_DEPLOY_SELECTION_PATH: selectionPath,
+      MINGLA_DEPLOY_EVENT: "push",
+      MINGLA_DEPLOY_BEFORE: "1".repeat(40),
       GITHUB_SHA: "0".repeat(40),
       SUPABASE_PROJECT_ID: "gqnoajqerqhnvulmnyvv",
     },
@@ -498,59 +369,49 @@ async function executeDeployStepWith(selectionText) {
   } catch {
     argv = [];
   }
-  return { result, argv };
+  return { run, argv };
 }
 
-const mixedDeploy = await executeDeployStepWith(mixed.selection);
-check("the deploy command built from a mixed selection names only the ungoverned function", () => {
-  assert.deepEqual(mixedDeploy.argv, [
-    "--merged-commit",
-    "0".repeat(40),
-    "--function",
-    "weather",
+const bookingDeploy = await executeDeployStepWith(booking);
+check("growth-tools-book reaches the wrapper as --function AND --governed, with a rollback commit", () => {
+  assert.equal(bookingDeploy.run.status, 0, bookingDeploy.run.stderr);
+  assert.deepEqual(bookingDeploy.argv, [
+    "--merged-commit", "0".repeat(40),
+    "--function", "growth-tools-book",
+    "--function", "weather",
+    "--governed", "growth-tools-book",
+    "--rollback-commit", "1".repeat(40),
   ]);
-  assert.ok(!mixedDeploy.argv.includes("brand-site-control"));
 });
 
-const everyGovernedDeploy = await executeDeployStepWith(everyGoverned.selection);
-check("no governed function can appear in the deploy command, ever", () => {
-  for (const name of governedInContract) {
-    assert.ok(
-      !everyGovernedDeploy.argv.includes(name),
-      `${name} reached the deploy command`,
-    );
-  }
-  assert.ok(everyGovernedDeploy.argv.includes("weather"));
+const mixedSites = await runSelector([
+  "supabase/functions/brand-site-control/index.ts",
+  "supabase/functions/weather/index.ts",
+]);
+const mixedSitesDeploy = await executeDeployStepWith(mixedSites);
+check("a blocked function never reaches the wrapper; the rest still deploy", () => {
+  assert.ok(!mixedSitesDeploy.argv.includes("brand-site-control"));
+  assert.ok(mixedSitesDeploy.argv.includes("weather"));
+  assert.equal(mixedSites.outputs.blocked, "brand-site-control");
 });
 
-const governedOnlyDeploy = await executeDeployStepWith(governedOnly.selection);
-check("a governed-only selection cannot reach the wrapper at all", () => {
-  assert.deepEqual(governedOnlyDeploy.argv, [], "the wrapper must not be invoked");
-  assert.notEqual(
-    governedOnlyDeploy.result.status,
-    0,
-    "an empty selection reaching the deploy step is still a contradiction; the " +
-      "lane's own count != '0' condition is what keeps it from getting there",
+check("the workflow ends red whenever a selected function was blocked", () => {
+  const source = deployLaneSource();
+  assert.match(
+    source,
+    /- name: Fail when a selected function was not deployed\n\s+[\s\S]*?if: always\(\) && steps\.select\.outputs\.blocked_count != '' && steps\.select\.outputs\.blocked_count != '0'/,
   );
+  const block = stepRunBlock(source, "Fail when a selected function was not deployed");
+  const run = spawnSync("bash", ["-c", block], {
+    encoding: "utf8",
+    env: { ...process.env, BLOCKED: "resend-webhook" },
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /NOT deployed by this run: resend-webhook/);
 });
-
-check("the count output is what keeps the empty selection out of the deploy step", () => {
-  assert.equal(
-    governedOnly.outputs.count,
-    "0",
-    "count must be 0 so the deploy step's own condition skips it",
-  );
-});
-
-// ---------------------------------------------------------------------------
-// 8. The selector's own extended self-test still passes.
-// ---------------------------------------------------------------------------
 
 check("the selector self-test passes", () => {
-  const result = spawnSync("node", [selectorPath, "--self-test"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
+  const result = spawnSync("node", [selectorPath, "--self-test"], { cwd: repoRoot, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(result.stdout, /self-test: PASS/);
 });

@@ -93,7 +93,10 @@ function runBlockFor(stepName) {
 // 1. The workflow's own deploy command, EXECUTED against a recorder.
 // ---------------------------------------------------------------------------
 
-async function executeDeployStep(selection) {
+// [TEST-MOD-APPROVED #4835] the step now also reads the selector's governed
+// list and passes a rollback commit; the harness supplies both.
+const BEFORE_SHA = "fedcba9876543210fedcba9876543210fedcba98";
+async function executeDeployStep(selection, governed = "\n") {
   const root = await mkdtemp(join(tmpdir(), "mingla-2948-"));
   await mkdir(join(root, "scripts"), { recursive: true });
   const argvPath = join(root, "argv.txt");
@@ -104,6 +107,7 @@ async function executeDeployStep(selection) {
   await chmod(join(root, wrapperPath), 0o755);
   const selectionPath = join(root, "edge-deploy-functions");
   await writeFile(selectionPath, selection);
+  await writeFile(`${selectionPath}.governed`, governed);
   const scriptPath = join(root, "step.sh");
   await writeFile(scriptPath, runBlockFor("Deploy the selected edge functions"));
   const result = spawnSync("bash", [scriptPath], {
@@ -112,6 +116,8 @@ async function executeDeployStep(selection) {
     env: {
       ...process.env,
       MINGLA_DEPLOY_SELECTION_PATH: selectionPath,
+      MINGLA_DEPLOY_EVENT: "push",
+      MINGLA_DEPLOY_BEFORE: BEFORE_SHA,
       GITHUB_SHA: "0123456789abcdef0123456789abcdef01234567",
       SUPABASE_PROJECT_ID: "gqnoajqerqhnvulmnyvv",
     },
@@ -135,6 +141,21 @@ check("the deploy step passes an explicit --function for every selected name", (
     "weather",
     "--function",
     "stripe-mode",
+    "--rollback-commit",
+    BEFORE_SHA,
+  ]);
+});
+
+const withGoverned = await executeDeployStep("weather\ngrowth-tools-book\n", "growth-tools-book\n");
+check("#4835: governed functions are passed for the post-deploy watch and rollback", () => {
+  assert.equal(withGoverned.result.status, 0, withGoverned.result.stderr);
+  assert.deepEqual(withGoverned.argv.slice(-6), [
+    "--function",
+    "growth-tools-book",
+    "--governed",
+    "growth-tools-book",
+    "--rollback-commit",
+    BEFORE_SHA,
   ]);
 });
 
