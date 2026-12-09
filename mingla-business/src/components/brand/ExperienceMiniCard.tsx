@@ -7,7 +7,7 @@ import {
   space,
 } from "../../constants/designSystem";
 import type { PublicExperienceCard } from "../../services/publicEventsService";
-import { formatCurrencyRound } from "../../utils/currency";
+import { formatPrice } from "../../utils/currency";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 
 interface ExperienceMiniCardProps {
@@ -38,7 +38,7 @@ export const ExperienceMiniCard: React.FC<ExperienceMiniCardProps> = ({
   const priceLabel =
     experience.isFree || experience.priceFromMinorUnits === null
       ? "Free"
-      : `From ${formatCurrencyRound(
+      : `From ${formatPrice(
           experience.priceFromMinorUnits / 100,
           experience.currency,
         )}`;
