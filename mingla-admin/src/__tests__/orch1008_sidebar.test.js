@@ -66,6 +66,7 @@ const EXPECTED_IDS = [
   "outreach",
   "inbound",
   "content-calendar",
+  "booking", // [TEST-MOD] #4820: Outreach › Booking, after Calendar
   "team-dashboard",
   // Support ([TEST-MOD #4420] Community retired)
   "support",

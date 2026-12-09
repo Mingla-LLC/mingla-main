@@ -614,7 +614,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4810 call panel person_id: listed 20290106004810 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its anchor comes from #4571 W4, skipped there), and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed (Seth approved 7 Dec).
 // #3281 When-save single owner: listed 20290107003281 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its drift guard compares with the 20280228003281 body, skipped there), and registered its implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
 // #4814 shared card: listed 20290108004814 in the #1857, #1931 and #2117 lanes and registered its SQL suite and sidecar in the #1931 and #2117 inventories; mingla-business package authority re-banked for qrcode; re-sealed on top of origin/main 31b827fe03 (Seth approved 8 Dec 2026).
-export const BOOTSTRAP_SHA256 = "247834d014a44dde41fc40cf2900f4bab7bad4f8767817e6203919f380f87fae";
+// #4820 booking window, guests and Outreach Booking: listed 20290108004820, 20290108014820, 20290108024820 and the forward PT409 fix 20290108034820 in the #1857, #1931 and #2117 lanes, skipped all four by exact filename in both filtered replays (they extend booking_scheduler_profiles, book_call_leads and functions only the skipped #4640/#4743/#4810 migrations create), and registered the five #4820 pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "14d1ccf221db16c57d6b42706601243702930be28a2780e2368c71c21eddd6bc";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

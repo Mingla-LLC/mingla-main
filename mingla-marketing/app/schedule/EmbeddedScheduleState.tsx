@@ -24,7 +24,7 @@ export type EmbeddedScheduleStateProps =
   | { kind: 'security'; name: string; email: string; phone: string; onEmail: (value: string) => void; onPhone: (value: string) => void }
   | { kind: 'unavailable'; firstName: string; phone: string; summary: EmbeddedSummaryData; onRetry: () => void }
   | { kind: 'confirming'; title: string; summary: EmbeddedSummaryData }
-  | { kind: 'done'; icon: ReactNode; firstName: string; when: string; durationMinutes: number; email: string; phone: string; headingRef: React.RefObject<HTMLHeadingElement | null>; audience?: 'host' | 'creator' | 'local'; formIcp?: string; handoffIcp?: string }
+  | { kind: 'done'; icon: ReactNode; firstName: string; when: string; durationMinutes: number; email: string; phone: string; guestLine?: string | null; headingRef: React.RefObject<HTMLHeadingElement | null>; audience?: 'host' | 'creator' | 'local'; formIcp?: string; handoffIcp?: string }
 
 function Summary({ summary }: { summary: EmbeddedSummaryData }) {
   return (
@@ -98,7 +98,7 @@ export function EmbeddedScheduleState(props: EmbeddedScheduleStateProps) {
       <div className="tick" aria-hidden="true">{props.icon}</div>
       <h2 className="h3" ref={props.headingRef} tabIndex={-1}>You’re booked, {props.firstName}.</h2>
       <p className="booked-when">{props.when} · {props.durationMinutes} minutes on Google Meet.</p>
-      <p className="muted">We sent the invite to <b>{props.email}</b>. Kunle will call <b>{props.phone}</b> before the demo to confirm. Reminders arrive a day, two hours and 15 minutes before.</p>
+      <p className="muted">We sent the invite to <b>{props.email}</b>.{props.guestLine ? ` ${props.guestLine}` : ''} Kunle will call <b>{props.phone}</b> before the demo to confirm. Reminders arrive a day, two hours and 15 minutes before.</p>
       <p className="muted">Need another time? Use the link in your invite.</p>
       {props.audience === undefined || props.audience === 'host' ? (
         <BookedNudge light type={embeddedBusinessType(props.formIcp, props.handoffIcp)} qr={<ComputerQr value={HOST_GET_URL} />} />

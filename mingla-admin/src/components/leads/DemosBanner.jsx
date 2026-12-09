@@ -8,8 +8,13 @@ import { AlertCard } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { demoInboxCount } from "../../services/crmService";
 import { bannerWords } from "./demoLinkModel";
+import { useAuth } from "../../context/AuthContext";
+import { canOpenPage } from "../../lib/access";
 
 export function DemosBanner() {
+  // #4820: owners and admins also get the Booking settings link.
+  const { access } = useAuth();
+  const canBooking = canOpenPage(access, "booking");
   const [state, setState] = useState({ status: "loading", count: 0 });
   const load = useCallback(async () => {
     setState((s) => ({ ...s, status: "loading" }));
@@ -40,6 +45,7 @@ export function DemosBanner() {
         <p className="text-[12.5px]">They came in from the scheduler, and Mingla could not be sure which host they belong to.</p>
       </div>
       <a href="#/inbound" className="inline-flex min-h-11 items-center rounded-lg border border-current px-3 text-[13px] font-semibold hover:opacity-80">Review demo bookings</a>
+      {canBooking && <a href="#/booking" data-booking-settings-link="" className="inline-flex min-h-11 items-center whitespace-nowrap text-[13px] font-semibold underline hover:opacity-80">Booking settings</a>}
     </div>
   );
 }

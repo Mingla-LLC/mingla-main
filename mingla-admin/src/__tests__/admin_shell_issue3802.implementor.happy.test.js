@@ -62,7 +62,7 @@ const MENU = [
   // #4255 W4: Notifications left the menu for Messages in the top bar.
   ["Home", ["overview", "messages", "work-board"]],
   // #4130 + #3872: the four Creator Program pages sit under Hosts and creators.
-  ["Outreach", ["outreach", "program-creators", "program-gigs", "program-locals", "program-disputes", "inbound", "forms", "content-calendar", "team-dashboard"]], // #4452 §7.0: + Forms
+  ["Outreach", ["outreach", "program-creators", "program-gigs", "program-locals", "program-disputes", "inbound", "forms", "content-calendar", "booking", "team-dashboard"]] /* [TEST-MOD] #4820: + Booking */, // #4452 §7.0: + Forms
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work, support roles in Team and roles.
   // #4383: what we tell hosts and explorers, each its own screen.
   // [TEST-MOD #4420] Roadmap retired; the Feature guide is its own screen, last in the group.
@@ -83,7 +83,7 @@ const LABELS = {
   outreach: "Hosts and creators",
   // #4130 + #3872: the Creator Program pages keep their #3872 labels.
   "program-creators": "Creators", "program-gigs": "Gigs", "program-locals": "Mingla Locals", "program-disputes": "Disputes",
-  inbound: "Leads", forms: "Forms", "content-calendar": "Calendar", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads
+  inbound: "Leads", forms: "Forms", "content-calendar": "Calendar", booking: "Booking", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads
   communications: "Overview", push: "Push", announcements: "Announcements", email: "Email", blog: "Blog", links: "Links page", "brand-groups": "Brand groups", "feature-guide": "Feature guide", "website-pages": "Website pages",
   people: "People", brands: "Brands", claims: "Venue claims", "business-offerings": "Offerings",
   "mingla-money": "Mingla money", "business-payments": "Payments", "business-orders": "Orders", "business-money-ledger": "Money ledger",
@@ -157,7 +157,7 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // #4517: + Messages (menu entry under Dashboard; its top-bar button opens the same page).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(ids.length, 43); // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
+    assert.equal(ids.length, 44); // [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("the menu plus governed Ads deep links are the app's pages (the role Home aside)", () => {
     const pagesBlock = APP.match(/const PAGES = \{([\s\S]*?)\n\};/);
@@ -438,7 +438,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
   const MIGRATED = [
     "AdEnginePage.jsx", "AdminPage.jsx", "AgentPage.jsx", "BetaLeadsPage.jsx", "BrandSitesPage.jsx", "BrandsConsolePage.jsx",
     "BusinessMoneyLedgerPage.jsx", "BusinessOrdersPage.jsx", "BusinessPaymentsPage.jsx", "CampaignBuilderPage.jsx",
-    "CampaignsPage.jsx", "CareersPage.jsx", "ClaimsPage.jsx", /* [TEST-MOD #4677] SupportPage.jsx retired (Support lives in Work) */ "ContentCalendarPage.jsx", "DataRoomPage.jsx", /* [TEST-MOD #4794] DraftsPage.jsx retired (drafts are shown in chat) */ "EmailPage.jsx", "FormsPage.jsx", "WebsitePagesPage.jsx",
+    "CampaignsPage.jsx", "BookingSettingsPage.jsx" /* [TEST-MOD] #4820 */, "CareersPage.jsx", "ClaimsPage.jsx", /* [TEST-MOD #4677] SupportPage.jsx retired (Support lives in Work) */ "ContentCalendarPage.jsx", "DataRoomPage.jsx", /* [TEST-MOD #4794] DraftsPage.jsx retired (drafts are shown in chat) */ "EmailPage.jsx", "FormsPage.jsx", "WebsitePagesPage.jsx",
     // [TEST-MOD-APPROVED #3980] the Work board and Agent log draw the one header.
     "WorkBoardPage.jsx", "AgentLogPage.jsx",
     "GuidePage.jsx", "LaunchCitiesPage.jsx", "OfferingsConsolePage.jsx", "OverviewPage.jsx", "PeopleConsolePage.jsx", "PipelinePage.jsx",
@@ -504,7 +504,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 51); // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4452: + Forms and Website pages; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4794: - Drafts
+    assert.equal(MIGRATED.length, 52); // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4452: + Forms and Website pages; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4794: - Drafts
     assert.equal(FOLLOW_UP.length, 0);
   });
 
@@ -656,7 +656,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 51); // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4452: + Forms, Website pages; #4794: - Drafts
+    assert.equal(MIGRATED.length, 52); // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4452: + Forms, Website pages; #4794: - Drafts
     for (const file of MIGRATED) {
       const without = pageReturns(file).filter((r) => !r.hasHeader);
       assert.equal(

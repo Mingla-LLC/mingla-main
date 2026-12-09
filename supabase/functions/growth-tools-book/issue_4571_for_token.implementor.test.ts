@@ -122,6 +122,13 @@ async function withStub(
       return ok({ ok: true, capped: true });
     }
     if (url.endsWith("/rest/v1/rpc/booking_cap_release")) return ok(true);
+    // [TEST-MOD] #4820: a missing profile row no longer falls back to the
+    // built-in profile (only a failed read does), so the read fails here.
+    if (url.includes("/rest/v1/booking_scheduler_profiles")) {
+      return Promise.resolve(
+        new Response('{"message":"down"}', { status: 503 }),
+      );
+    }
     if (url.startsWith(`${SUPABASE}/`)) return ok([]);
     throw new Error(`unexpected fetch in test: ${url}`);
   }) as typeof fetch;

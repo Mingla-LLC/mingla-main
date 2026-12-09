@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4820",
+  "suite": {
+    "id": "issue-4820-marketing-booking-calendar",
+    "class": "node22-noinstall",
+    "originPaths": [
+      "mingla-marketing/app/**",
+      "mingla-marketing/components/**",
+      "mingla-marketing/lib/**"
+    ],
+    "steps": [
+      {
+        "name": "Marketing #4820: the month calendar reads the whole booking window",
+        "cwd": "mingla-marketing",
+        "run": "node --test lib/__tests__/issue-4820-booking-calendar.implementor.test.mjs",
+        "commandId": "assert:issue-4820-marketing-booking-calendar:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test lib/__tests__/issue-4820-booking-calendar.implementor.test.mjs"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit for #4820."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4820",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "node22-noinstall",
+    "cwd": "mingla-marketing",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-marketing/lib/__tests__/issue-4820-booking-calendar.implementor.test.mjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: node22-noinstall",
+    "timingSeconds": {
+      "p50": 1,
+      "p95": 3,
+      "evidence": "Local targeted run 2026-12-08"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell runs the reviewed #4820 assertions as a self-registering suite.",
+    "timeoutSeconds": 60
+  }
+}

@@ -36,6 +36,68 @@ export async function fetchBookingSlots(schedulerKey: string): Promise<
 }
 
 /**
+ * #4820 — the whole booking window (up to 180 days) as a compact list of
+ * start times (`shape: "compact"`): `{tz, duration_minutes, horizon_end,
+ * starts: epoch seconds, ascending, truncated}`. Each time lasts
+ * `duration_minutes`. An older function that does not know `shape` answers
+ * the legacy `{slots:[{start,end}]}` body, which is accepted with
+ * `horizonEnd: null`, so a deploy in either order is safe. Anything else is
+ * `server`. `fetchBookingSlots` above stays as it was for the form
+ * success-screen chips.
+ */
+export async function fetchBookingCalendar(schedulerKey: string): Promise<
+  | { ok: true; slots: BookingSlot[]; durationMinutes: number; horizonEnd: string | null; truncated: boolean }
+  | { ok: false; error: GrowthToolsError }
+> {
+  let timeZone: string | undefined
+  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { timeZone = undefined }
+  const result = await postGrowthTools('growth-tools-book', {
+    action: 'slots',
+    scheduler_key: schedulerKey,
+    shape: 'compact',
+    ...(timeZone ? { time_zone: timeZone } : {}),
+  })
+  if (!result.ok) return result
+  return parseBookingCalendar(result.body)
+}
+
+/** #4820: the compact (or legacy) slots body, checked. Pure, for the tests. */
+export function parseBookingCalendar(body: unknown):
+  | { ok: true; slots: BookingSlot[]; durationMinutes: number; horizonEnd: string | null; truncated: boolean }
+  | { ok: false; error: GrowthToolsError } {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'server' }
+  const b = body as { starts?: unknown; slots?: unknown; duration_minutes?: unknown; horizon_end?: unknown; truncated?: unknown }
+  const raw = Number(b.duration_minutes)
+  const durationMinutes = Number.isInteger(raw) && raw > 0 ? raw : 20
+  if (Array.isArray(b.starts)) {
+    const starts = b.starts
+    let previous = -Infinity
+    for (const s of starts) {
+      if (typeof s !== 'number' || !Number.isFinite(s) || s <= previous) return { ok: false, error: 'server' }
+      previous = s
+    }
+    const horizon = typeof b.horizon_end === 'string' && Number.isFinite(Date.parse(b.horizon_end)) ? b.horizon_end : null
+    return {
+      ok: true,
+      durationMinutes,
+      horizonEnd: horizon,
+      truncated: b.truncated === true,
+      slots: (starts as number[]).map((s) => ({
+        start: new Date(s * 1000).toISOString(),
+        end: new Date((s + durationMinutes * 60) * 1000).toISOString(),
+      })),
+    }
+  }
+  if (Array.isArray(b.slots)) {
+    const slots = b.slots.filter((s): s is BookingSlot =>
+      !!s && typeof s === 'object' && typeof (s as BookingSlot).start === 'string' && Number.isFinite(Date.parse((s as BookingSlot).start)) && typeof (s as BookingSlot).end === 'string')
+    if (slots.length !== b.slots.length) return { ok: false, error: 'server' }
+    return { ok: true, slots, durationMinutes, horizonEnd: null, truncated: false }
+  }
+  return { ok: false, error: 'server' }
+}
+
+/**
  * Book a call: creates the event + Meet link and emails the invite.
  *
  * #4339 §6 — `icp`, `social_platform` and `social_handle` are required (the
@@ -97,6 +159,12 @@ export interface BookCallExtras {
   ad?: MarketingAdContext
   scheduler_key?: string
   handoff_token?: string
+  /**
+   * #4820 — up to 5 guests (trimmed, lower-case, no empty rows; see
+   * guestPayload). Sent only when there are guests, so an older function
+   * never sees the key.
+   */
+  guest_emails?: string[]
 }
 
 const SCHEDULE_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -119,6 +187,8 @@ export async function bookCall(input: BookCallInput & BookCallExtras): Promise<
       goal_event_id: string | null
       /** #4640: a safe repeat of an already-confirmed form booking. */
       replay: boolean
+      /** #4820: how many guests were invited (never their addresses). */
+      guests: number
     }
   | { ok: false; error: GrowthToolsError; field?: string }
 > {
@@ -131,7 +201,11 @@ export async function bookCall(input: BookCallInput & BookCallExtras): Promise<
       result.body && typeof result.body === 'object' && 'field' in result.body
         ? (result.body as { field?: unknown }).field
         : undefined
-    return { ok: false, error: result.error, ...(typeof field === 'string' ? { field } : {}) }
+    // #4820: a switched-off scheduler (503 booking_closed) shows the same
+    // "find a time by email" state as an unconfigured one.
+    const closed =
+      result.body && typeof result.body === 'object' && (result.body as { error?: unknown }).error === 'booking_closed'
+    return { ok: false, error: closed ? 'booking_unconfigured' : result.error, ...(typeof field === 'string' ? { field } : {}) }
   }
   const b = result.body as
     | { ok?: boolean; event_url?: string | null; meet_url?: string | null; start?: string }
@@ -149,6 +223,7 @@ export async function bookCall(input: BookCallInput & BookCallExtras): Promise<
       ? (b as { goal_event_id: string }).goal_event_id
       : null,
     replay: (b as { replay?: unknown }).replay === true,
+    guests: typeof (b as { guests?: unknown }).guests === 'number' ? (b as { guests: number }).guests : 0,
   }
 }
 

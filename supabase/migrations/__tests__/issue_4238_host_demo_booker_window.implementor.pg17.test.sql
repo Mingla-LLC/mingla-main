@@ -1,5 +1,5 @@
 -- MINGLA-INVARIANT: I-4238-PUBLIC-FORM-ICP-ONLY | issue #4238 | site_public_form exposes after_submit.icp (an allowed ICP value only) and never after_submit.booking_defaults.
--- MINGLA-INVARIANT: I-4238-HOST-DEMO-BOOKER-WINDOW | issue #4238 | The host demo scheduler offers and accepts only times inside 11:00-20:00 in the booker's own time zone and at most 14 days ahead; availability.booker_window is absent or two integer minutes 0 <= start < end <= 1440.
+-- MINGLA-INVARIANT: I-4238-HOST-DEMO-BOOKER-WINDOW | issue #4238 | The host demo scheduler offers and accepts only times inside 11:00-20:00 in the booker's own time zone and at most 14 days ahead (#4820: 180 days, Seth 8 Dec 2026); availability.booker_window is absent or two integer minutes 0 <= start < end <= 1440.
 \set ON_ERROR_STOP on
 -- #4238 wave 2: the host demo's booker window (executable pg17 proof after the
 -- full replay). The edge-side enforcement is proven by
@@ -18,10 +18,11 @@ DECLARE a jsonb;
 BEGIN
   SELECT availability INTO a FROM public.booking_scheduler_profiles WHERE key = 'host-demo';
   PERFORM pg_temp.b_assert(a->'booker_window' = '{"start_minute":660,"end_minute":1200}'::jsonb, 'host-demo has the 11:00-20:00 booker window');
-  PERFORM pg_temp.b_assert((a->>'lookahead_days')::int = 14, 'host-demo looks 14 days ahead');
+  -- [TEST-MOD] #4820: every scheduler looks 180 days ahead (20290108004820).
+  PERFORM pg_temp.b_assert((a->>'lookahead_days')::int = 180, 'host-demo looks 180 days ahead');
   PERFORM pg_temp.b_assert((a->>'start_minute')::int = 300 AND (a->>'end_minute')::int = 1200 AND (a->>'min_notice_minutes')::int = 720
-                           AND (a->>'max_open_days')::int = 31 AND a->'weekdays' = '[1,2,3,4,5]'::jsonb, 'host-demo keeps its other availability');
-  PERFORM pg_temp.b_assert((SELECT bool_and(NOT (availability ? 'booker_window') AND (availability->>'lookahead_days')::int = 45)
+                           AND (a->>'max_open_days')::int = 120 /* [TEST-MOD] #4820 */ AND a->'weekdays' = '[1,2,3,4,5]'::jsonb, 'host-demo keeps its other availability');
+  PERFORM pg_temp.b_assert((SELECT bool_and(NOT (availability ? 'booker_window') AND (availability->>'lookahead_days')::int = 180 /* [TEST-MOD] #4820 */)
                               FROM public.booking_scheduler_profiles WHERE key IN ('creator-call','local-call')), 'creator-call and local-call are unchanged');
   PERFORM pg_temp.b_assert(EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'booking_scheduler_profiles_booker_window'), 'the named check exists');
 END $t$;

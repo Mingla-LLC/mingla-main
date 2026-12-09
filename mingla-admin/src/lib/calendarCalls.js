@@ -357,3 +357,31 @@ export function meetWindowPlan({ availWidth, availHeight, availLeft = 0, availTo
     admin: { left: left + half, top, width: half, height: availHeight },
   };
 }
+
+/**
+ * #4820: the call panel's "Invited at booking" section from the call's
+ * guest_count and the admin_book_call_guests read.
+ *   - no guests: not shown;
+ *   - loading, error (with Try again), ready (each address);
+ *   - count_only: the reader cannot see Leads (42501), so only the number.
+ */
+export function guestCountLine(n) {
+  return n === 1
+    ? "1 guest invited. Their emails are for teammates who can see Leads."
+    : `${n} guests invited. Their emails are for teammates who can see Leads.`;
+}
+
+export function callGuestsView(count, read) {
+  const n = Number(count) || 0;
+  if (n <= 0) return { show: false, state: "none", guests: [], countLine: "" };
+  const base = { show: true, guests: [], countLine: guestCountLine(n) };
+  if (read?.status === "error") {
+    const text = `${read.error?.code || ""} ${read.error?.message || ""}`;
+    return { ...base, state: /42501|not_authorized/.test(text) ? "count_only" : "error" };
+  }
+  if (read?.status === "ready" || read?.status === "refreshing") {
+    const guests = Array.isArray(read.data) ? read.data.filter((g) => typeof g === "string" && g) : [];
+    return guests.length ? { ...base, state: "ready", guests } : { ...base, state: "count_only" };
+  }
+  return { ...base, state: "loading" };
+}

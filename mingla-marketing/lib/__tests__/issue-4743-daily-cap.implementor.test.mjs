@@ -37,7 +37,8 @@ test('DC-2 /schedule: day-full words, the time cleared, openings reloaded, the h
   const src = read('app/schedule/ScheduleClient.tsx')
   // booking-call.ts pulls in page components, so its words are read from source.
   assert.match(read('lib/booking-call.ts'), /export const DAY_FULL = 'That day just filled up\. Pick another day\.'/)
-  assert.match(src, /import \{ DAY_FULL, bookCall, fetchBookingSlots, scheduleTokenFrom, type BookingSlot \} from '@\/lib\/booking-call'/)
+  // [TEST-MOD] #4820: the page reads the whole window through fetchBookingCalendar.
+  assert.match(src, /import \{ DAY_FULL, bookCall, fetchBookingCalendar, scheduleTokenFrom, type BookingSlot \} from '@\/lib\/booking-call'/)
   const start = src.indexOf("if (res.error === 'daily_cap_reached') {")
   assert.ok(start > 0, 'the page has its own daily_cap_reached branch')
   const branch = src.slice(start, src.indexOf('return\n', start))

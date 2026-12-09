@@ -201,7 +201,9 @@ Deno.test("#3802 Wave 2: route, CRM access, RPC boundary and responsive controls
   const inboundAt = outreach.findIndex((item: { id: string }) => item.id === "inbound");
   assertEquals(outreach[inboundAt + 1]?.id, "forms");
   assertEquals(calendarAt, inboundAt + 2);
-  assertEquals(outreach[calendarAt + 1]?.id, "team-dashboard");
+  // [TEST-MOD] #4820: Outreach › Booking sits right after Calendar.
+  assertEquals(outreach[calendarAt + 1]?.id, "booking");
+  assertEquals(outreach[calendarAt + 2]?.id, "team-dashboard");
   assertEquals(
     [...SERVICE.matchAll(/call\("(content_calendar_[a-z_]+)"/g)].map((match) =>
       match[1]
