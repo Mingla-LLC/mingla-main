@@ -150,7 +150,7 @@ AS $function$
              OR (t->>'targetKind' IN ('ticket_type','menu_item') AND t->>'targetId'=l->>'itemId'))));
 $function$;
 
--- MINGLA-INVARIANT: I-PAID-LINE-NEVER-NEGATIVE | issue #4830 | Every engine line's net per unit and per line is >= 0 and its applied discounts add up exactly to list minus net; issue_4830_assert_line raises discount_line_negative otherwise (called on every line by issue_3872_discount_apply).
+-- Invariant I-PAID-LINE-NEVER-NEGATIVE (declared in __tests__/issue_4830_bxgy_checkout.implementor.happy.pg17.test.sql).
 CREATE OR REPLACE FUNCTION public.issue_4830_assert_line(p_line jsonb)
 RETURNS void
 LANGUAGE plpgsql
@@ -342,7 +342,7 @@ BEGIN
 END;
 $function$;
 
--- MINGLA-INVARIANT: I-FREE-NEVER-EXCEEDS-EARNED | issue #4830 | After any refund or cancellation the valid free tickets on a free line never exceed floor(kept paid / buy) x get; issue_4830_reconcile_free cancels the excess (never a scanned ticket) from the tickets status trigger.
+-- Invariant I-FREE-NEVER-EXCEEDS-EARNED (declared in __tests__/issue_4830_host_reads.implementor.pg17.test.sql).
 CREATE OR REPLACE FUNCTION public.issue_4830_reconcile_free(p_order_id uuid)
 RETURNS integer
 LANGUAGE plpgsql

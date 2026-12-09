@@ -15,6 +15,8 @@
 --   P8 a true intent->capture race: counted mode, the room is sold between
 --      intent and capture -> paid minted, free_shortfall = 1.
 --   P9 pg_public_event_tier_pricing carries the offer (anon), NULL without.
+-- MINGLA-INVARIANT: I-DOOR-PRICES-LIKE-ONLINE | issue #4830 | A door quote, door sale and Tap to Pay intent price each ticket through issue_3872_discount_candidates + issue_3872_discount_apply with the offer's combine switches, exactly as issue_3872_ticket_quote does; gate: issue_4830_door_pricing_tap.implementor.pg17.test.sql P1-P4.
+-- MINGLA-INVARIANT: I-TAP-FREE-CHECKED-BEFORE-CHARGE | issue #4830 | A Tap to Pay intent's free tickets are computed under the offer lock and held before the PaymentIntent exists; block refuses offer_free_no_room with nothing charged; biz_door_tap_record records free_shortfall only for capacity or cap taken between intent and capture; gate: issue_4830_door_pricing_tap.implementor.pg17.test.sql P5-P8.
 -- FAILS-ON-REVERT: issue_4271_door_quote_lines without issue_4830_door_price
 -- -> P1; biz_door_sale_record at list -> P2; free_units without
 -- issue_4830_door_tap_held -> P5; tier pricing without `offer` -> P9.

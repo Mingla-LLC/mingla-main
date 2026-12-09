@@ -8,6 +8,7 @@
 --   W2  allow_paid offer: the re-check passes; finalize issues the 2 paid
 --       tickets, no free ticket, and records free_shortfall 1 on the paid line.
 --   W3  outside-capacity offer: unchanged; authorised, 2 paid + 1 free minted.
+-- MINGLA-INVARIANT: I-4830-COUNTED-SESSION-SUM | issue #4830 | The pre-payment and finalize re-check sums a session's in-capacity units per ticket (and per night) — paid plus counted free — before comparing with the places left; allow_paid free units are cut at finalize with free_shortfall, block free units refuse the sale; gate: issue_4830_rework2.implementor.pg17.test.sql W1-W3.
 -- FAILS ON REVERT: restore the per-line "+ i.quantity" in
 -- issue_1930_ticket_session_authorized -> W1 fails (authorised); drop the
 -- "#4830 rework 2" trim from issue_4830_finalize_order_lines -> W2 fails

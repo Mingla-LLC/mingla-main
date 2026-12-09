@@ -88,7 +88,7 @@ AS $function$
        + public.issue_4830_door_tap_held(p_discount_id);
 $function$;
 
--- MINGLA-INVARIANT: I-DOOR-PRICES-LIKE-ONLINE | issue #4830 | A door quote, door sale and Tap to Pay intent price each ticket through issue_3872_discount_candidates + issue_3872_discount_apply with the offer's combine switches, exactly as issue_3872_ticket_quote does; gate: issue_4830_door_pricing_tap.implementor.pg17.test.sql P1-P4.
+-- Invariant I-DOOR-PRICES-LIKE-ONLINE (declared in __tests__/issue_4830_door_pricing_tap.implementor.pg17.test.sql).
 -- p_lines: [{ticketTypeId, quantity, ...}] already validated by the caller
 -- (tier on the event, sellable at the door). Extra keys on a line are kept.
 CREATE OR REPLACE FUNCTION public.issue_4830_door_price(p_event_id uuid, p_lines jsonb, p_buyer jsonb, p_at timestamptz)
@@ -169,7 +169,7 @@ AS $function$
   ON CONFLICT DO NOTHING;
 $function$;
 
--- MINGLA-INVARIANT: I-TAP-FREE-CHECKED-BEFORE-CHARGE | issue #4830 | A Tap to Pay intent's free tickets are computed under the offer lock and held before the PaymentIntent exists; block refuses offer_free_no_room with nothing charged; biz_door_tap_record records free_shortfall only for capacity or cap taken between intent and capture; gate: issue_4830_door_pricing_tap.implementor.pg17.test.sql P5-P8.
+-- Invariant I-TAP-FREE-CHECKED-BEFORE-CHARGE (declared in __tests__/issue_4830_door_pricing_tap.implementor.pg17.test.sql).
 -- Called by door-tap-intent after the intent row is written and before the
 -- PaymentIntent is created. Returns the intent's lines with the held counts.
 CREATE OR REPLACE FUNCTION public.issue_4830_door_tap_hold(p_intent_id uuid)

@@ -87,7 +87,7 @@ ALTER TABLE public.brand_discounts DROP CONSTRAINT bd_code_shape;
 ALTER TABLE public.brand_discounts ADD CONSTRAINT bd_code_shape CHECK (
   (kind = ANY (ARRAY['code','voucher']) AND code IS NOT NULL AND code ~ '^[A-Z0-9]{4,16}$')
   OR (kind = ANY (ARRAY['automatic','sale_price','buy_x_get_y']) AND code IS NULL));
--- MINGLA-INVARIANT: I-4830-BXGY-SHAPE | issue #4830 | A buy_x_get_y discount is free_units on one item scope with buy/get and every offer setting set, and no value, currency, code, schedule or ticket count; every other kind has every offer column NULL.
+-- Invariant I-4830-BXGY-SHAPE (declared in __tests__/issue_4830_bxgy_core.implementor.happy.pg17.test.sql).
 ALTER TABLE public.brand_discounts ADD CONSTRAINT bd_bxgy_shape CHECK (
   (kind = 'buy_x_get_y' AND value_type = 'free_units' AND scope_kind = 'items'
     AND buy_qty IS NOT NULL AND get_qty IS NOT NULL
@@ -113,7 +113,7 @@ ALTER TABLE public.order_line_items
   ADD COLUMN free_with_line_item_id uuid REFERENCES public.order_line_items(id),
   ADD COLUMN offer_discount_id uuid REFERENCES public.brand_discounts(id),
   ADD COLUMN free_shortfall integer NOT NULL DEFAULT 0 CHECK (free_shortfall >= 0);
--- MINGLA-INVARIANT: I-FREE-LINE-ZERO-LINKED | issue #4830 | A free order line costs 0 (unit, total, discount and list prices) and is linked to a paid line of the same ticket type on the same order (ol_free_shape + issue_4830_free_line_guard).
+-- Invariant I-FREE-LINE-ZERO-LINKED (declared in __tests__/issue_4830_bxgy_core.implementor.happy.pg17.test.sql).
 ALTER TABLE public.order_line_items ADD CONSTRAINT ol_free_shape CHECK (
   (free_with_line_item_id IS NULL) = (offer_discount_id IS NULL)
   AND (free_with_line_item_id IS NULL OR (
@@ -190,7 +190,7 @@ ALTER TABLE public.tickets
 CREATE INDEX IF NOT EXISTS tickets_order_line_item_idx
   ON public.tickets (order_line_item_id) WHERE order_line_item_id IS NOT NULL;
 
--- MINGLA-INVARIANT: I-OUTSIDE-CAPACITY-ONLY-FREE | issue #4830 | tickets.outside_capacity is true only on a ticket of a free line (free_with_line_item_id set); issue_4830_outside_capacity_guard refuses anything else.
+-- Invariant I-OUTSIDE-CAPACITY-ONLY-FREE (declared in __tests__/issue_4830_bxgy_core.implementor.happy.pg17.test.sql).
 CREATE OR REPLACE FUNCTION public.issue_4830_outside_capacity_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -239,7 +239,7 @@ ON CONFLICT (flag_key) DO NOTHING;
 -- ---------------------------------------------------------------------------
 -- 5. issue_4830_free_units: the only place free tickets are computed.
 -- ---------------------------------------------------------------------------
--- MINGLA-INVARIANT: I-FREE-UNITS-SERVER-OWNED | issue #4830 | Only issue_4830_free_units computes free tickets, addForNext and nextFreeQty; quotes, sessions and the door read it and clients render its numbers (gates: the tampered-quote pg17 test and the client no-arithmetic test).
+-- Invariant I-FREE-UNITS-SERVER-OWNED (declared in __tests__/issue_4830_bxgy_checkout.implementor.happy.pg17.test.sql).
 CREATE OR REPLACE FUNCTION public.issue_4830_free_units(
   p_ticket_type_id uuid,
   p_paid_qty integer,

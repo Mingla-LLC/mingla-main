@@ -26,7 +26,7 @@ BEGIN;
 -- A refund voids only valid paid tickets, so the planned void is clamped to
 -- the line's valid paid tickets, exactly as the refund commit does.
 -- ---------------------------------------------------------------------------
--- MINGLA-INVARIANT: I-FREE-PLAN-ONE-OWNER | issue #4830 | issue_4830_reconcile_free and issue_4830_refund_free_preview both read issue_4830_free_plan; gate: issue_4830_host_reads.implementor.pg17.test.sql H2-H4.
+-- Invariant I-FREE-PLAN-ONE-OWNER (declared in __tests__/issue_4830_host_reads.implementor.pg17.test.sql).
 CREATE OR REPLACE FUNCTION public.issue_4830_free_plan(p_order_id uuid, p_paid_refund jsonb DEFAULT '{}'::jsonb)
 RETURNS TABLE (free_line_id uuid, paid_line_id uuid, have_qty integer, allowed_qty integer,
                cancel_ticket_ids uuid[], scanned_kept_qty integer)
@@ -72,7 +72,7 @@ BEGIN
 END;
 $function$;
 
--- MINGLA-INVARIANT: I-FREE-NEVER-EXCEEDS-EARNED | issue #4830 | After any refund or cancellation the valid free tickets on a free line never exceed floor(kept paid / buy) x get; issue_4830_reconcile_free applies issue_4830_free_plan (never a scanned ticket) from the tickets status trigger.
+-- Invariant I-FREE-NEVER-EXCEEDS-EARNED (declared in __tests__/issue_4830_host_reads.implementor.pg17.test.sql).
 CREATE OR REPLACE FUNCTION public.issue_4830_reconcile_free(p_order_id uuid)
 RETURNS integer
 LANGUAGE plpgsql

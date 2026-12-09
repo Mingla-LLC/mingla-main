@@ -8,7 +8,7 @@
 --   R2  the offer ends (host, another connection) between quote and session:
 --       the waiting session sees it ended and refuses checkout_quote_changed;
 --       ended between session and finalize: the live hold is honoured.
--- MINGLA-INVARIANT: I-FREE-CAP-NEVER-EXCEEDED | issue #4830 | Two concurrent session creates against free_total_cap=1 hold exactly one free unit (R4a/R4b, real connections); the offer row lock serialises them.
+-- Proves I-FREE-CAP-NEVER-EXCEEDED (declared in issue_4830_bxgy_checkout.implementor.happy.pg17.test.sql) under real concurrency: Two concurrent session creates against free_total_cap=1 hold exactly one free unit (R4a/R4b, real connections); the offer row lock serialises them.
 -- Session creates on one event are also serialised by the event row lock
 -- (biz_ticket_checkout_create_session), so R4a/R4b/R8 prove the outcomes
 -- under real concurrency; R2 is the case only the offer row lock serialises.

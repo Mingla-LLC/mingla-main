@@ -12,6 +12,8 @@
 --   H6 issue_4830_door_refund_quote: the amount is the server's line amount;
 --      a free line, an over-quantity and an outsider are refused.
 --   H7 admin_get_order marks the free line with free_with_line_item_id.
+-- MINGLA-INVARIANT: I-FREE-PLAN-ONE-OWNER | issue #4830 | issue_4830_reconcile_free and issue_4830_refund_free_preview both read issue_4830_free_plan; gate: issue_4830_host_reads.implementor.pg17.test.sql H2-H4.
+-- MINGLA-INVARIANT: I-FREE-NEVER-EXCEEDS-EARNED | issue #4830 | After any refund or cancellation the valid free tickets on a free line never exceed floor(kept paid / buy) x get; issue_4830_reconcile_free applies issue_4830_free_plan (never a scanned ticket) from the tickets status trigger.
 -- FAILS-ON-REVERT: drop the p_paid_refund term in issue_4830_free_plan -> H2;
 -- drop the outside_capacity filter -> H1; drop the used-ticket rule -> H3;
 -- return free_given as 0 -> H5; door quote without the line owner -> H6;

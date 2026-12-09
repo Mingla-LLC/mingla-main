@@ -8,6 +8,9 @@
 --     and the counters ignoring outside-capacity tickets;
 --   * the quote digest covers the free count (a tampered freeQty changes it)
 --     and is unchanged when no offer is in the cart.
+-- MINGLA-INVARIANT: I-4830-BXGY-SHAPE | issue #4830 | A buy_x_get_y discount is free_units on one item scope with buy/get and every offer setting set, and no value, currency, code, schedule or ticket count; every other kind has every offer column NULL.
+-- MINGLA-INVARIANT: I-FREE-LINE-ZERO-LINKED | issue #4830 | A free order line costs 0 (unit, total, discount and list prices) and is linked to a paid line of the same ticket type on the same order (ol_free_shape + issue_4830_free_line_guard).
+-- MINGLA-INVARIANT: I-OUTSIDE-CAPACITY-ONLY-FREE | issue #4830 | tickets.outside_capacity is true only on a ticket of a free line (free_with_line_item_id set); issue_4830_outside_capacity_guard refuses anything else.
 -- MINGLA-INVARIANT: I-PAID-NEVER-EXCEEDS-CAPACITY | issue #4830 | Counted tickets (NOT outside_capacity) per ticket type never exceed quantity_total: issue_2491_derived_sold/held and the per-date and public counters ignore outside-capacity rows, so free tickets in mode U never take a paid seat.
 -- FAILS-ON-REVERT: drop `AND NOT t.outside_capacity` from issue_2491_derived_sold
 -- -> "derived_sold ignores outside-capacity tickets" fails; drop the per-buyer

@@ -40,7 +40,7 @@ BEGIN
 END;
 $drift$;
 
--- MINGLA-INVARIANT: I-4830-COUNTED-SESSION-SUM | issue #4830 | The pre-payment and finalize re-check sums a session's in-capacity units per ticket (and per night) — paid plus counted free — before comparing with the places left; allow_paid free units are cut at finalize with free_shortfall, block free units refuse the sale; gate: issue_4830_rework2.implementor.pg17.test.sql W1-W3.
+-- Invariant I-4830-COUNTED-SESSION-SUM (declared in __tests__/issue_4830_rework2.implementor.pg17.test.sql).
 CREATE OR REPLACE FUNCTION public.issue_4830_session_capacity_qty(
   p_session_id uuid, p_ticket_type_id uuid, p_event_date_id uuid, p_include_allow_paid_free boolean)
 RETURNS integer
