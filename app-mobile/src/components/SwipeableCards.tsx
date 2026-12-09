@@ -135,12 +135,11 @@ import { useAppStore } from "../store/appStore";
 import { useUserPreferences } from "../hooks/useUserPreferences";
 import { deckSwipeStateStorageKeys, noteDeckTopCardId } from "../utils/deckSnapshot";
 import ExpandedCardModal from "./ExpandedCardModal";
-import { openExpandedCardContentShare } from "../services/contentShareController";
+import { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare } from "../services/contentShareController";
 // #1669 [expanded-card-one-producer]: the deck's producer, which delegates to
 // the ONE canonical mapper. The deck no longer hand-writes the object.
 import { recommendationToExpandedCardData } from "./utils/recommendationToExpandedCardData";
 import { ExpandedCardData } from "../types/expandedCardTypes";
-import { contentShareRequestForCard, shareDateTimePreferences } from "./ShareModal";
 import { prewarmContentShare } from "../services/contentSharePrewarm";
 import { CuratedExperienceSwipeCard } from "./CuratedExperienceSwipeCard";
 import type { CuratedExperienceCard } from "../types/curatedExperience";
@@ -2637,12 +2636,18 @@ export default function SwipeableCards({
       lastPrewarmedShareRef.current = null;
       return;
     }
-    const request = contentShareRequestForCard(selectedCardForExpansion, shareDateTimePreferences(userPreferences));
+    // The exact request the expanded card's Share sends (same capture, same mapping).
+    let request: ReturnType<typeof expandedCardContentShareRequest>;
+    try {
+      request = expandedCardContentShareRequest(captureExpandedShareCard(selectedCardForExpansion, userPreferences));
+    } catch {
+      return; // no shareable identity on this card; nothing to pre-warm
+    }
     const requestKey = JSON.stringify([request.kind, request.identity, request.messageContext]);
     // One pre-warm per expansion, however often the preferences object re-renders.
     if (lastPrewarmedShareRef.current === requestKey) return;
     lastPrewarmedShareRef.current = requestKey;
-    void prewarmContentShare(request.kind, request.identity, request.messageContext).then((outcome) => {
+    void prewarmContentShare(request.kind, request.identity, request.messageContext ?? {}).then((outcome) => {
       if (__DEV__) console.info("[content-share] prewarm", { outcome });
     });
   }, [expandedBrandExperience, isExpandedModalVisible, selectedCardForExpansion, userPreferences]);

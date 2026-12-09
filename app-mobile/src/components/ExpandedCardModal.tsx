@@ -147,6 +147,7 @@ import {
   type SharePresentationObservation,
 } from "./share/UnifiedShareProvider";
 import { trackContentShareEvent } from "../services/contentShareAdapter";
+import { captureExpandedShareCard } from "../services/contentShareController";
 // #4347 wave 2 — the expanded single place, gallery first.
 import { useReducedMotion } from "react-native-reanimated";
 import { PlaceGallery } from "./expandedCard/PlaceGallery";
@@ -866,21 +867,9 @@ export default function ExpandedCardModal({
   const admitExpandedShare = useCallback((cardToCapture: ExpandedCardData): void => {
     if (shareHandoffPhaseRef.current !== 'idle') return;
 
-    const planningPreference = cardToCapture.shareMessageContext?.planningPreference ?? {
-      timeOfDay: userPreferences?.timeOfDay ?? 'Afternoon',
-      dayOfWeek: userPreferences?.dayOfWeek ?? 'Weekend',
-      planningTimeframe: userPreferences?.planningTimeframe ?? 'This month',
-    };
-    const shareMessageContext = Object.freeze({
-      ...cardToCapture.shareMessageContext,
-      planningPreference: typeof planningPreference === 'string'
-        ? planningPreference
-        : Object.freeze({ ...planningPreference }),
-    });
-    const captured: ExpandedCardData = Object.freeze({
-      ...cardToCapture,
-      shareMessageContext,
-    });
+    // #4832: the same capture the deck uses to pre-warm, so the request keys
+    // match (shareMessageContext / planningPreference frozen at admission).
+    const captured: ExpandedCardData = captureExpandedShareCard(cardToCapture, userPreferences);
 
     shareHandoffGeneration.current += 1;
     const generation = shareHandoffGeneration.current;
