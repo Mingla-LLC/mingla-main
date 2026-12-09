@@ -358,15 +358,17 @@ export interface BuyerConsentSummary {
   sms_marketing_ok: boolean;
   unsubscribed_brand_scope: boolean;
   unsubscribed_global_scope: boolean;
-  /** #4596 — a going guest the Book cannot message until a duplicate check is reviewed. */
+  /** #4596 / #4828 — a going guest held by a REAL open duplicate review in the Book. */
   pending_review?: boolean;
+  /** #4828 — a going guest the Book job is still adding (ready in a few minutes). */
+  being_added?: boolean;
 }
 
 /**
  * #4596 — who a row is in an event audience. A guest (or pending guest) has no
  * order, so their row never shows order or money figures.
  */
-export type EventAudienceRole = "buyer" | "guest" | "both" | "pending";
+export type EventAudienceRole = "buyer" | "guest" | "both" | "pending" | "adding";
 
 export interface BuyerRowData {
   /** Stable identity — buyer email is canonical for Phase A. */

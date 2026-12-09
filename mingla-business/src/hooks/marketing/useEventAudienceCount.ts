@@ -28,6 +28,14 @@ import {
 } from "../../features/marketing/eventAudienceCopy";
 
 const STALE_TIME_MS = 60 * 1000;
+/**
+ * #4828 — while any going guest is still being added to the Book, check again
+ * every 30 s; once nobody is being added, stop.
+ */
+export const BEING_ADDED_REFETCH_MS = 30 * 1000;
+export function eventAudienceRefetchInterval(data: EventAudienceCount | undefined): number | false {
+  return data !== undefined && data.addingCount > 0 ? BEING_ADDED_REFETCH_MS : false;
+}
 
 export const eventAudienceKeys = {
   all: ["marketing", "event-audience"] as const,
@@ -59,13 +67,15 @@ export interface EventAudienceCount {
   peopleCount: number;
   buyerCount: number;
   guestCount: number;
-  /** Going guests waiting on a duplicate check in the Book. */
+  /** Going guests held by a real open duplicate review in the Book (#4828). */
   pendingReviewCount: number;
+  /** #4828 — going guests the Book job is still adding (ready in a few minutes). */
+  addingCount: number;
   /** How many the email method can reach now (the composer's basis). */
   reachableEmail: number;
   /**
    * Fix pass 3 — the names behind the count, from the same owner: every
-   * person counted plus going guests waiting on a duplicate check.
+   * person counted plus going guests being added or held for a review.
    */
   roster: BuyerRowData[];
 }
@@ -121,6 +131,7 @@ export async function loadEventAudienceCount(
     buyerCount: facts.buyerCount,
     guestCount: facts.guestCount,
     pendingReviewCount: row?.pendingReviewCount ?? 0,
+    addingCount: row?.addingCount ?? 0,
     reachableEmail: reach.reachable_email,
     roster,
   };
@@ -143,6 +154,7 @@ export function useEventAudienceCount(
     queryFn: () => loadEventAudienceCount(actorId as string, eventId as string),
     enabled,
     staleTime: STALE_TIME_MS,
+    refetchInterval: (q) => eventAudienceRefetchInterval(q.state.data),
   });
   const typeQuery = useQuery<string | null>({
     queryKey: enabled ? eventAudienceKeys.type(eventId as string) : eventAudienceKeys.all,
