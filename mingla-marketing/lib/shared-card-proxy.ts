@@ -102,11 +102,18 @@ export async function proxySharedCard(
   let upstream: Response
   const expectedEtag = surface === 'content-image' ? `"content-share-${shareId}-v${version}-r2-jpeg"` : ''
   const requestEtag = request.headers.get('if-none-match') === expectedEtag ? expectedEtag : ''
+  // #4814: the shared-card page picks an Android app link from the visitor's
+  // browser, so only that surface passes the user agent through (capped length).
+  const userAgent = surface === 'content-page' ? (request.headers.get('user-agent') || '').slice(0, 512) : ''
   try {
     const fetchOptions: RequestInit = {
       method: 'GET',
       redirect: 'manual',
-      headers: { [DOWNSTREAM_PROXY_HEADER]: secret, ...(requestEtag ? { 'if-none-match': requestEtag } : {}) },
+      headers: {
+        [DOWNSTREAM_PROXY_HEADER]: secret,
+        ...(requestEtag ? { 'if-none-match': requestEtag } : {}),
+        ...(userAgent ? { 'user-agent': userAgent } : {}),
+      },
     }
     if (surface !== 'content-image') fetchOptions.cache = 'no-store'
     upstream = await fetchImpl(`${BUSINESS_ORIGIN}${upstreamPath(surface, shareId, version)}`, fetchOptions)
