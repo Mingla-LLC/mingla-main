@@ -441,7 +441,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                 <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
                   <View style={styles.lineCol}>
                     <Text style={styles.lineName} numberOfLines={1}>
-                      Free × {line.quantity}
+                      {`Free × ${line.quantity}`}
                     </Text>
                     <Text style={styles.lineSubline}>
                       Cancelled with the paid tickets, not refundable.
@@ -535,7 +535,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                 <View key={refundLineKey(line)} style={styles.lineRow} testID="issue-4830-refund-free-line">
                   <View style={styles.lineCol}>
                     <Text style={styles.lineName} numberOfLines={1}>
-                      Free × {line.quantity}
+                      {`Free × ${line.quantity}`}
                     </Text>
                     <Text style={styles.lineSubline}>
                       Free tickets follow the paid tickets kept. Scanned ones are kept.

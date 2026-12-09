@@ -2809,7 +2809,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
                     style={styles.breakdownRow}
                     testID="issue-4830-cart-free-row"
                   >
-                    <Text style={styles.breakdownLabel}>Free × {free.quantity}</Text>
+                    <Text style={styles.breakdownLabel}>{`Free × ${free.quantity}`}</Text>
                     <Text style={styles.breakdownValue}>
                       {formatCentsCurrency(0, quote.currency)}
                     </Text>

@@ -90,14 +90,22 @@ async function* sourceFiles(dir: URL): AsyncGenerator<URL> {
 
 Deno.test("#4830 no client computes free tickets (I-FREE-UNITS-SERVER-OWNED gate 2)", async () => {
   const root = new URL("../../../", import.meta.url);
+  // Pass 2 widened the scan to every Host and buyer-web source (components,
+  // screens, hooks, utils), not only services.
   const dirs = [
     "packages/offering-rendering/",
     "app-mobile/src/",
-    "mingla-business/src/services/",
+    "mingla-business/src/",
+    "mingla-business/app/",
   ];
+  // The one named exemption: the Host editor restates the host's own rule
+  // ("Buy 2, get 1 free. Buy 4, get 2 free.") from the numbers being typed.
+  // It never decides a buyer's free tickets.
+  const EXEMPT = new Set(["mingla-business/src/components/discounts/offerEditorCopy.ts"]);
   const offenders: string[] = [];
   for (const rel of dirs) {
     for await (const file of sourceFiles(new URL(rel, root))) {
+      if (EXEMPT.has(file.pathname.slice(root.pathname.length))) continue;
       const src = await Deno.readTextFile(file);
       // Only files that talk about the offer can hold offer arithmetic.
       if (!/\b(?:free|buyQty|getQty|buy_x_get_y)\b/.test(src)) continue;
@@ -117,4 +125,19 @@ Deno.test("#4830 no client computes free tickets (I-FREE-UNITS-SERVER-OWNED gate
     }
   }
   assertEquals(offenders, []);
+});
+
+// Pass 2: the device-side money sums the spec (§2.2) replaced stay gone.
+Deno.test("#4830 §2.2 client money sums read the server", async () => {
+  const root = new URL("../../../", import.meta.url);
+  const read = (rel: string) => Deno.readTextFile(new URL(rel, root));
+  const cart = await read("app-mobile/src/hooks/useTicketCart.ts");
+  assertEquals(/unitPriceCents\s*\*\s*\w*\.?quantity/.test(cart), false, "Explorer cart multiplies a price");
+  const door = await read("mingla-business/src/components/door/DoorModeScreen.tsx");
+  assertEquals(/doorTierUnitPrice\(tier\)\s*\*/.test(door), false, "door screen sums tier prices");
+  assertEquals(door.includes("useDoorCashQuote("), true, "door cash reads biz_door_sale_quote");
+  const refund = await read("mingla-business/src/services/orderRefundService.ts");
+  assertEquals(refund.includes("freeWithOrderLineItemId"), true, "bulk refund sends a free line");
+  const detail = await read("mingla-business/app/event/[id]/orders/[oid]/index.tsx");
+  assertEquals(detail.includes("line.lineTotalCents"), true, "order detail derives line totals");
 });

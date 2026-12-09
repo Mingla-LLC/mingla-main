@@ -149,6 +149,8 @@ export interface BuyerConfirmationReceipt {
     amountCents: number;
     /** issue #4522 E-8 — an add-on line (not a place). */
     addOn?: true;
+    /** #4830 — the offer's free tickets, always at zero. */
+    free?: true;
   }[];
   discountLines: {
     label: string;

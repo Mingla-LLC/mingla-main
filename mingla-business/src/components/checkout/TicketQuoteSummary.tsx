@@ -99,7 +99,7 @@ export const TicketQuoteSummary: React.FC<TicketQuoteSummaryProps> = ({
           style={styles.row}
           testID="issue-4830-free-row"
         >
-          <Text style={labelStyle}>Free × {free.quantity}</Text>
+          <Text style={labelStyle}>{`Free × ${free.quantity}`}</Text>
           <Text style={valueStyle}>{formatQuoteMoney(0, quote.currency)}</Text>
         </View>
       ))}

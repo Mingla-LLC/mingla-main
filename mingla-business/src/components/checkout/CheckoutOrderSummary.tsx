@@ -154,7 +154,7 @@ function QuoteLines(): React.ReactElement | null {
           testID="issue-4830-summary-free-line"
         >
           <Text style={styles.lineName} numberOfLines={1}>
-            Free × {free.quantity}
+            {`Free × ${free.quantity}`}
           </Text>
           {currency.length > 0 ? (
             <Text style={styles.lineAmount}>{formatCurrency(0, currency, true)}</Text>
