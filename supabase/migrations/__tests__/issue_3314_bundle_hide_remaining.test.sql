@@ -348,10 +348,16 @@ BEGIN
   -- (hunks declared in issue_3281_b3_reemit_hunks.ts); md5 1618f8ee62fad8b38da890b13968d472 ->
   -- f8fb56055d8ac10ded7d1f44b8423a21; H-07c 06076c7b3a8acd24de76c50c43303e29 ->
   -- 4a56544fde199a2ea3b7421d0265ce35. Every #3314 hunk is unchanged (H-07a).
-  PERFORM pg_temp.h3314_assert(md5(v_src) = 'f8fb56055d8ac10ded7d1f44b8423a21',
-    'H-07b the installed body is byte-identical to 20271124003281 (md5 ' || md5(v_src) || ')');
+  -- [TEST-MOD-APPROVED #4830] 20290110054830 (s2e, applied to production) re-emits
+  -- the bundle with one added line: the per-date held count skips outside-capacity
+  -- holds (`AND NOT i.outside_capacity  -- #4830 C-3`). No key, value order or
+  -- #3314 hunk changes. md5 f8fb56055d8ac10ded7d1f44b8423a21 ->
+  -- 7b8b96d0e86f0c4afa8e2eb91d1157f9; H-07c 4a56544fde199a2ea3b7421d0265ce35 ->
+  -- ccbb866b5c61dbc5dc29a989ccb04a14. Every #3314 hunk is unchanged (H-07a).
+  PERFORM pg_temp.h3314_assert(md5(v_src) = '7b8b96d0e86f0c4afa8e2eb91d1157f9',
+    'H-07b the installed body is byte-identical to 20290110054830 (md5 ' || md5(v_src) || ')');
   -- Keep the CTE projection: #3281 schedule sold-out/placesLeft still read it.
-  PERFORM pg_temp.h3314_assert(md5(replace(v_src, v_key_hunk, '')) = '4a56544fde199a2ea3b7421d0265ce35',
+  PERFORM pg_temp.h3314_assert(md5(replace(v_src, v_key_hunk, '')) = 'ccbb866b5c61dbc5dc29a989ccb04a14',
     'H-07c removing only the hideRemainingCount key gives the #3281 comparison body (md5 '
       || md5(replace(v_src, v_key_hunk, '')) || ')');
   v_before_src := replace(v_wrapper_src, v_key_hunk, '');
