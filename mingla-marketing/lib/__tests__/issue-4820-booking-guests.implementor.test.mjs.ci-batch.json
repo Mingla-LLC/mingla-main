@@ -24,7 +24,7 @@
             "node --test lib/__tests__/issue-4820-booking-guests.implementor.test.mjs"
           ]
         },
-        "exceptionRationale": "New self-registering execution for #4820."
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit for #4820."
       }
     ],
     "lifecycle": "batched-active",
