@@ -61,6 +61,15 @@ import {
 } from "@mingla/offering-rendering";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 import { discountReasonCopy } from "@mingla/offering-rendering/discountReasonCopy";
+import {
+  freeBlockedNotice,
+  freeHint,
+  freeShortfallNotice,
+  freeSummaryHead,
+  quoteFreeBlocked,
+  quoteFreeLines,
+  quoteOfferName,
+} from "@mingla/offering-rendering/ticketOffer";
 // Issue #4624 item 1 — sale and ticket-capped code notices (CartDiscountNotices.tsx).
 import { CartDiscountNotices } from "./CartDiscountNotices";
 import {
@@ -904,6 +913,25 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
   const quoteIsLoading =
     quoteLines.length > 0 && (quoteIsDebouncing || quoteQuery.isFetching);
   const quoteIsReady = quote !== null && !quoteIsLoading && !quoteQuery.isError;
+  // #4830 — light haptic when the server adds free tickets; warning when the
+  // quote comes back blocked. Reads the server's numbers only.
+  const serverFreeCount = quoteFreeLines(quote).reduce(
+    (sum, row) => sum + row.free.quantity,
+    0,
+  );
+  const serverFreeBlocked = quoteFreeBlocked(quote);
+  const lastFreeCountRef = React.useRef(0);
+  useEffect(() => {
+    if (serverFreeCount > lastFreeCountRef.current) {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    lastFreeCountRef.current = serverFreeCount;
+  }, [serverFreeCount]);
+  useEffect(() => {
+    if (serverFreeBlocked) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    }
+  }, [serverFreeBlocked]);
   const isFreeQuote = quoteIsReady && quote.buyerTotalCents === 0;
   // #4174 — "Due today" is a pay-over-time line only. The server marks a plan
   // quote with a non-null `installmentSchedule` (Stripe and Paystack) and, on
@@ -1381,13 +1409,16 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
     !contactValidation.isValid ||
     !termsAccepted ||
     !quoteIsReady ||
+    // #4830 — the server holds the purchase while the offer has no room.
+    quoteFreeBlocked(quote) ||
     !questionsReady;
   const ctaPressDisabled =
     isSubmitting ||
     !signedInBuyer ||
     dayTruthUnavailable ||
     (!missingRequiredDay && totals.isEmpty) ||
-    !quoteIsReady;
+    !quoteIsReady ||
+    quoteFreeBlocked(quote);
 
   // issue #2265 — the pending vocabulary. The old treatment was a bare spinner
   // (and, on the screen's fallback CTA, nothing at all but `disabled`), which is
@@ -1446,7 +1477,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
             codeOutcome.required === null || quote === null
               ? undefined
               : formatCentsCurrency(codeOutcome.required, quote.currency),
-          with: codeOutcome.with ?? undefined,
+          with: codeOutcome.with ?? quoteOfferName(quote) ?? undefined,
           defaultValue: discountReasonCopy({
             reason: codeOutcome.reason,
             code: discountCode.trim().toUpperCase(),
@@ -1454,7 +1485,7 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
               codeOutcome.required === null || quote === null
                 ? null
                 : formatCentsCurrency(codeOutcome.required, quote.currency),
-            withName: codeOutcome.with,
+            withName: codeOutcome.with ?? quoteOfferName(quote),
           }),
         })
       : codeOutcome?.status === "applied" && codeOutcome.replaced.length > 0
@@ -1671,6 +1702,15 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
       installmentNote={installmentNoteByTicketId?.[ticket.id] ?? null}
       allowUnboundedNameWrap={multiDaySelection !== null}
       hideRemainingCount={hideRemainingCount}
+      offer={ticket.offer ?? null}
+      freeHint={
+        ticket.offer == null
+          ? null
+          : freeHint(
+              quote?.lines.find((line) => line.ticketTypeId === ticket.id)?.free ?? null,
+              { loading: quoteIsLoading && quantity > 0 },
+            )
+      }
     />
   );
   // issue #3281 — one ticket's extras, revealed once its line has a ticket.
@@ -2263,6 +2303,14 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
               }}
             />
           ) : null}
+          {/* #4830 — near full: the server's shortfall or block, above Pay. */}
+          {(freeBlockedNotice(quote) ?? freeShortfallNotice(quote)) !== null ? (
+            <View style={styles.saleNotice} testID="issue-4830-cart-free-notice">
+              <Text style={styles.saleNoticeText} accessibilityRole="alert">
+                {freeBlockedNotice(quote) ?? freeShortfallNotice(quote)}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {/* #3859 — purchase terms only; Explorer marketing has no cart toggle. */}
@@ -2678,6 +2726,11 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
                     </Text>
                   </View>
                 ))}
+                {freeSummaryHead(quote) !== null ? (
+                  <Text style={styles.breakdownLabel} testID="issue-4830-cart-free-head">
+                    {freeSummaryHead(quote)}
+                  </Text>
+                ) : null}
                 {quote.discounts.map((discount) => (
                   <View key={discount.discountId} style={styles.breakdownRow}>
                     <Text style={styles.breakdownDiscountLabel}>
@@ -2689,6 +2742,19 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
                         discount.amountMinor,
                         quote.currency,
                       )}
+                    </Text>
+                  </View>
+                ))}
+                {/* #4830 — the server's free tickets, each at zero. */}
+                {quoteFreeLines(quote).map(({ line, free }) => (
+                  <View
+                    key={`free-${line.ticketTypeId}`}
+                    style={styles.breakdownRow}
+                    testID="issue-4830-cart-free-row"
+                  >
+                    <Text style={styles.breakdownLabel}>{`Free × ${free.quantity}`}</Text>
+                    <Text style={styles.breakdownValue}>
+                      {formatCentsCurrency(0, quote.currency)}
                     </Text>
                   </View>
                 ))}

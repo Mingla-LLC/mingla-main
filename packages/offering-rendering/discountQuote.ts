@@ -2,8 +2,8 @@
  * Issue #3872 — the client-safe shape returned by ticket-checkout-create in
  * mode quote and inside a checkout_review_required refusal.
  *
- * This module is types only. Clients render server values and never recompute
- * a discounted checkout total.
+ * Types plus pure decoders. Clients render server values and never recompute
+ * a discounted checkout total or a free-ticket count.
  */
 
 import type { TicketQuotePlanV2 } from "./ticketQuotePlanV2Contract";
@@ -19,7 +19,9 @@ export type DiscountCodeReason =
   | "queue"
   | "not_applicable"
   | "min_subtotal"
-  | "incompatible_better_automatic";
+  | "incompatible_better_automatic"
+  /** #4830: the ticket's Buy X, get Y offer doesn't combine with codes. */
+  | "offer_exclusive";
 
 export interface TicketQuoteDiscount {
   discountId: string;
@@ -32,9 +34,38 @@ export interface TicketQuoteDiscount {
   limited?: boolean;
 }
 
+/** #4830: why the server gave fewer free tickets than earned (or none). */
+export type TicketQuoteFreeReason =
+  | "none"
+  | "not_enough_paid"
+  | "buyer_cap"
+  | "offer_cap"
+  | "capacity"
+  | "ended";
+
+/**
+ * #4830 Buy X, get Y free — the server's free tickets for one paid line
+ * (issue_4830_free_units). Clients render these numbers, including the
+ * "Add N more to get M free" hint, and never compute any of them
+ * (I-FREE-UNITS-SERVER-OWNED).
+ */
+export interface TicketQuoteFree {
+  quantity: number;
+  earnedQty: number;
+  offerName: string;
+  buy: number;
+  get: number;
+  addForNext: number;
+  nextFreeQty: number;
+  blocked: boolean;
+  reason: TicketQuoteFreeReason;
+  outsideCapacity: boolean;
+}
+
 export interface TicketQuoteLine {
   ticketTypeId: string;
   ticketName: string;
+  /** Paid tickets on this line (free ones are in `free.quantity`). */
   quantity: number;
   listUnitCents: number;
   netUnitCents: number;
@@ -42,6 +73,59 @@ export interface TicketQuoteLine {
   lineNetCents: number;
   discountCents: number;
   discounts: TicketQuoteDiscount[];
+  /** #4830: present only when a live offer covers this ticket. */
+  free?: TicketQuoteFree;
+}
+
+const FREE_REASONS: ReadonlySet<string> = new Set([
+  "none",
+  "not_enough_paid",
+  "buyer_cap",
+  "offer_cap",
+  "capacity",
+  "ended",
+]);
+
+const wholeAtLeastZero = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+/**
+ * #4830: read a quote line's `free` object exactly as the server sent it.
+ * Anything malformed reads as null (show no offer) rather than a guess.
+ */
+export function decodeTicketQuoteFree(raw: unknown): TicketQuoteFree | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (
+    !wholeAtLeastZero(r.quantity) ||
+    !wholeAtLeastZero(r.earnedQty) ||
+    !wholeAtLeastZero(r.buy) ||
+    !wholeAtLeastZero(r.get) ||
+    !wholeAtLeastZero(r.addForNext) ||
+    !wholeAtLeastZero(r.nextFreeQty) ||
+    r.buy < 1 ||
+    r.get < 1 ||
+    typeof r.offerName !== "string" ||
+    typeof r.blocked !== "boolean" ||
+    typeof r.outsideCapacity !== "boolean" ||
+    typeof r.reason !== "string" ||
+    !FREE_REASONS.has(r.reason) ||
+    r.quantity > r.earnedQty
+  ) {
+    return null;
+  }
+  return {
+    quantity: r.quantity,
+    earnedQty: r.earnedQty,
+    offerName: r.offerName,
+    buy: r.buy,
+    get: r.get,
+    addForNext: r.addForNext,
+    nextFreeQty: r.nextFreeQty,
+    blocked: r.blocked,
+    reason: r.reason as TicketQuoteFreeReason,
+    outsideCapacity: r.outsideCapacity,
+  };
 }
 
 export interface TicketQuoteCodeOutcome {

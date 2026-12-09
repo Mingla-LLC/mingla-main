@@ -5,6 +5,7 @@ import {
 } from "@mingla/offering-rendering/discountQuote";
 
 import { supabase } from "./supabase";
+import { withDecodedFree } from "@mingla/offering-rendering/ticketOffer";
 import { extrasRefusalIn } from "@mingla/offering-rendering/ticketExtrasRefusal";
 import { extractFunctionErrorFields } from "../utils/edgeFunctionError";
 
@@ -89,8 +90,9 @@ export const quoteTicketCheckout = async (
     data.buyerTotalCents,
     schedule,
   );
+  // #4830: each line's `free` is read exactly as sent; malformed reads as none.
   return {
-    ...data,
+    ...withDecodedFree(data),
     ...(schedule === undefined
       ? { installmentChargeSchedule: undefined }
       : { installmentChargeSchedule: schedule }),

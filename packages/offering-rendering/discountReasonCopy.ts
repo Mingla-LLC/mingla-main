@@ -29,5 +29,7 @@ export const discountReasonCopy = ({
       return `Add ${required ?? "more"} more to use ${code}.`;
     case "incompatible_better_automatic":
       return `${code} can't be combined with ${withName ?? "this offer"} — you already have the better price.`;
+    case "offer_exclusive":
+      return `This code can’t be used with ${withName ?? "this offer"}.`;
   }
 };

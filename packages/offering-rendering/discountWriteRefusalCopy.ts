@@ -137,6 +137,22 @@ export const DISCOUNT_WRITE_REFUSALS: Readonly<
     ari:
       "I couldn't find that discount any more. It may have been deleted. Nothing was saved.",
   },
+  // #4830: Buy X, get Y free offers (issue_3872_upsert_discount refusals).
+  offer_overlap: {
+    host: "This ticket already has an offer in that time window.",
+    ari:
+      "That ticket already has a buy-and-get-free offer in that window. End it first or pick other dates. Nothing was saved.",
+  },
+  offer_needs_paid_ticket: {
+    host: "Offers need a paid ticket. Set a price first.",
+    ari:
+      "A buy-and-get-free offer needs a paid ticket. Set a price on the ticket first, then ask me again. Nothing was saved.",
+  },
+  offer_shape_invalid: {
+    host: "Buy and get must each be between 1 and 50.",
+    ari:
+      "Buy and get must each be between 1 and 50, and any limits must be 1 or more. Tell me the numbers again. Nothing was saved.",
+  },
   invalid_input: {
     host:
       "A date or listing in this discount isn't valid. Check the fields and try again.",
@@ -159,10 +175,19 @@ export const DISCOUNT_WRITE_REFUSAL_COPY: Readonly<Record<string, string>> =
 export const DISCOUNT_WRITE_FALLBACK_HOST_COPY =
   "Couldn't save this discount. Check the fields and try again.";
 
-/** The editor's inline error for a writer `detail` (unknown → generic). */
-export function discountWriteHostCopy(detail: unknown): string {
+/** #4830: the sale-price control's fallback (never blames the price). */
+export const SALE_WRITE_FALLBACK_HOST_COPY = "Couldn't save this sale. Try again.";
+
+/**
+ * The editor's inline error for a writer `detail` (unknown → `fallback`,
+ * the generic discount line by default).
+ */
+export function discountWriteHostCopy(
+  detail: unknown,
+  fallback: string = DISCOUNT_WRITE_FALLBACK_HOST_COPY,
+): string {
   return typeof detail === "string" &&
       Object.prototype.hasOwnProperty.call(DISCOUNT_WRITE_REFUSALS, detail)
     ? DISCOUNT_WRITE_REFUSALS[detail].host
-    : DISCOUNT_WRITE_FALLBACK_HOST_COPY;
+    : fallback;
 }

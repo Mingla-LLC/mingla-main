@@ -51,6 +51,27 @@ export interface PurchaseLineItem {
   discountCents: number;
   totalCents: number;
   ticketTypeName: string | null;
+  /** #4830 — set on a Buy X, get Y offer's free line: the paid line it came with. */
+  freeWithLineItemId: string | null;
+}
+
+/**
+ * #4830 — a free line's receipt row: "Free × 1", "Standard, with your 2 paid".
+ * Every number is the server's line quantity; null for a paid line.
+ */
+export function purchaseFreeLineText(
+  line: PurchaseLineItem,
+  lines: readonly PurchaseLineItem[],
+): { label: string; subline: string | null } | null {
+  if (line.freeWithLineItemId === null) return null;
+  const paid = lines.find((candidate) => candidate.id === line.freeWithLineItemId);
+  return {
+    label: `Free × ${line.quantity}`,
+    subline:
+      paid === undefined
+        ? null
+        : `${paid.ticketTypeName ?? line.ticketTypeName ?? "Ticket"}, with your ${paid.quantity} paid`,
+  };
 }
 
 export interface PurchaseOrderRecord extends PurchaseOrderSource {
@@ -152,6 +173,7 @@ interface RawOrder {
     list_unit_price_cents: number | null;
     discount_cents: number | null;
     total_cents: number;
+    free_with_line_item_id?: string | null;
     ticket_type: { name: string | null } | null;
   }> | null;
 }
@@ -191,7 +213,8 @@ export async function fetchMyOrders(
       ),
       order_line_items:order_line_items (
         id, quantity, unit_price_cents, list_unit_price_cents,
-        discount_cents, total_cents, ticket_type:ticket_types ( name )
+        discount_cents, total_cents, free_with_line_item_id,
+        ticket_type:ticket_types ( name )
       )
     `,
     )
@@ -303,6 +326,7 @@ export async function fetchMyOrders(
         discountCents: money(line.discount_cents),
         totalCents: line.total_cents,
         ticketTypeName: line.ticket_type?.name ?? null,
+        freeWithLineItemId: line.free_with_line_item_id ?? null,
       }),
     );
     return windows.map((window): PurchaseOrderRecord => {
