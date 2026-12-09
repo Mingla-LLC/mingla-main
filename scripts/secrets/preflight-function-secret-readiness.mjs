@@ -4,6 +4,12 @@
  *
  * Live CLI output is captured and immediately reduced to public names. This
  * module never emits values, metadata, hashes, prefixes, suffixes, or lengths.
+ *
+ * #4835: the normal (automatic) lane proves a governed bundle is the validated
+ * one by comparing Supabase's per-secret SHA-256 digest with the digest that
+ * `set-governed-secret-bundle.mjs` recorded in the expected-digest store
+ * (`governed-bundle-digest-store.mjs`) when it set the bundle. The live
+ * digest is compared in memory and never printed; failures name the bundle only.
  */
 
 import { readFileSync } from "node:fs";
@@ -11,6 +17,10 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadEffectiveFunctionPolicy } from "../../.github/scripts/ci-discovery/function-policy.mjs";
+import {
+  DEFAULT_DIGEST_STORE,
+  readExpectedDigests,
+} from "./governed-bundle-digest-store.mjs";
 
 import { verifyProductionAuthority } from "../ops/verify-production-supabase-authority.mjs";
 import {
@@ -21,6 +31,7 @@ import {
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SCRIPT_DIR, "..", "..");
 const SAFE_NAME = /^(?:[A-Z][A-Z0-9_]*|app\.qr_token_pepper)$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 export class ReadinessError extends Error {
   constructor(code, details = []) {
@@ -41,10 +52,12 @@ function exactSet(left, right) {
 }
 
 /**
- * Reduce the captured Supabase JSON to names before the caller can use it.
- * Accepted shapes cover current CLI array output and its documented wrapper.
+ * Reduce the captured Supabase JSON to names and per-name SHA-256 digests
+ * before the caller can use it. Accepted shapes cover current CLI array output
+ * and its documented wrapper. A digest that is not 64 lowercase hex is dropped,
+ * so a governed bundle with an unreadable digest fails closed downstream.
  */
-export function reduceLiveSecretNames(rawJson) {
+export function reduceLiveSecrets(rawJson) {
   let parsed;
   try {
     parsed = JSON.parse(rawJson);
@@ -58,17 +71,26 @@ export function reduceLiveSecretNames(rawJson) {
     : null;
   if (records === null) throw new ReadinessError("secret_list_shape_invalid");
   const names = [];
+  const digests = new Map();
   for (const record of records) {
     const name = typeof record === "string" ? record : record?.name;
     if (typeof name !== "string" || !SAFE_NAME.test(name)) {
       throw new ReadinessError("secret_list_name_invalid");
     }
     names.push(name);
+    const digest = typeof record === "string" ? null : record?.value;
+    if (typeof digest === "string" && SHA256_HEX.test(digest)) {
+      digests.set(name, digest);
+    }
   }
-  return sortedUnique(names);
+  return { names: sortedUnique(names), digests };
 }
 
-export function listLiveSecretNames({
+export function reduceLiveSecretNames(rawJson) {
+  return reduceLiveSecrets(rawJson).names;
+}
+
+export function listLiveSecrets({
   projectRef,
   spawn = spawnSync,
 } = {}) {
@@ -87,7 +109,11 @@ export function listLiveSecretNames({
   }
   if (result?.error) throw new ReadinessError("secret_list_spawn_failed");
   if (result.status !== 0) throw new ReadinessError("secret_list_failed");
-  return reduceLiveSecretNames(result.stdout);
+  return reduceLiveSecrets(result.stdout);
+}
+
+export function listLiveSecretNames(options = {}) {
+  return listLiveSecrets(options).names;
 }
 
 function atStage(code, operation) {
@@ -138,6 +164,58 @@ function receiptForBundle(receipts, bundleName, acceptedKinds) {
     ]);
   }
   return matches[0];
+}
+
+/**
+ * #4835 — the automatic lane's proof that a governed bundle is the validated
+ * one. The recorded digest (committed, written by the bundle setter) must be
+ * well formed, recorded for this project, list every field the selected
+ * functions need, and equal the live digest Supabase reports. Every other
+ * outcome is a refusal that names the bundle and never the digest.
+ */
+export function assertBundleDigest({
+  bundleName,
+  requiredFields,
+  recordedDigests,
+  liveDigests,
+  projectRef,
+}) {
+  if (
+    recordedDigests === null || typeof recordedDigests !== "object" ||
+    recordedDigests.schema_version !== 1 ||
+    recordedDigests.bundles === null ||
+    typeof recordedDigests.bundles !== "object"
+  ) throw new ReadinessError("bundle_digest_manifest_invalid");
+  if (recordedDigests.project_ref !== projectRef) {
+    throw new ReadinessError("bundle_digest_wrong_project", [projectRef]);
+  }
+  const record = Object.hasOwn(recordedDigests.bundles, bundleName)
+    ? recordedDigests.bundles[bundleName]
+    : null;
+  if (record === null || typeof record !== "object") {
+    throw new ReadinessError("bundle_digest_not_recorded", [bundleName]);
+  }
+  if (
+    typeof record.sha256 !== "string" || !SHA256_HEX.test(record.sha256) ||
+    !Array.isArray(record.field_names)
+  ) throw new ReadinessError("bundle_digest_record_invalid", [bundleName]);
+  const missingFields = [...requiredFields].filter((field) =>
+    !record.field_names.includes(field)
+  );
+  if (missingFields.length > 0) {
+    throw new ReadinessError(
+      "recorded_bundle_field_missing",
+      missingFields.map((field) => `${bundleName}.${field}`),
+    );
+  }
+  const live = liveDigests instanceof Map ? liveDigests.get(bundleName) : null;
+  if (typeof live !== "string" || !SHA256_HEX.test(live)) {
+    throw new ReadinessError("live_bundle_digest_unreadable", [bundleName]);
+  }
+  if (live !== record.sha256) {
+    throw new ReadinessError("bundle_digest_mismatch", [bundleName]);
+  }
+  return true;
 }
 
 /**
@@ -216,6 +294,8 @@ export function evaluateFunctionReadiness({
   receipts = [],
   expectedReceiptFields = {},
   verifyReceiptSet = null,
+  liveDigests = null,
+  recordedDigests = null,
 }) {
   if (!Array.isArray(selectedFunctions) || selectedFunctions.length === 0) {
     throw new ReadinessError("explicit_function_selection_required");
@@ -249,9 +329,26 @@ export function evaluateFunctionReadiness({
   }
 
   const receiptsToVerify = [];
+  // #4835: with no same-process receipts at all, the normal lane is the
+  // automatic deploy on merge. It proves each bundle by digest instead. A lane
+  // that supplies receipts (the #2241 governed lane, remediation) keeps the
+  // receipt proof unchanged; remediation never accepts the digest path.
+  const digestLane = mode === "normal" && receipts.length === 0;
+  let bundleDigestsVerified = 0;
   for (
     const [bundleName, requiredFields] of requirements.requiredBundleFields
   ) {
+    if (digestLane) {
+      assertBundleDigest({
+        bundleName,
+        requiredFields,
+        recordedDigests,
+        liveDigests,
+        projectRef,
+      });
+      bundleDigestsVerified += 1;
+      continue;
+    }
     const acceptedKinds = mode === "issue-2241-remediation" &&
         bundleName === "MINGLA_DELIVERY_FLAGS_JSON"
       ? ["prepared_transition", "applied_bundle"]
@@ -322,6 +419,7 @@ export function evaluateFunctionReadiness({
     verifyReceiptSet(receiptsToVerify);
   }
   return {
+    bundle_digests_verified: bundleDigestsVerified,
     bundle_receipts: receiptsToVerify.length,
     live_user_managed_count: liveUserManaged.length,
     selected_functions: selected,
@@ -337,8 +435,10 @@ export function runFunctionReadinessPreflight({
   expectedReceiptFields = {},
   verifyReceiptSet = null,
   liveNames = null,
+  liveDigests = null,
   contractPath = DEFAULT_CONTRACT,
   manifestPath = DEFAULT_MANIFEST,
+  bundleDigestsPath = DEFAULT_DIGEST_STORE,
   spawn = spawnSync,
 } = {}) {
   atStage(
@@ -354,14 +454,24 @@ export function runFunctionReadinessPreflight({
     "secret_manifest_load_failed",
     () => JSON.parse(readFileSync(manifestPath, "utf8")),
   );
-  const names = liveNames ?? atStage(
-    "live_secret_names_failed",
-    () => listLiveSecretNames({ projectRef, spawn }),
-  );
+  // A caller that already holds live names (the governed lane) proves bundles
+  // by receipt and does not need digests; otherwise read both in one call.
+  const live = liveNames === null
+    ? atStage(
+      "live_secret_names_failed",
+      () => listLiveSecrets({ projectRef, spawn }),
+    )
+    : { names: liveNames, digests: liveDigests };
+  const recordedDigests = receipts.length === 0
+    ? atStage(
+      "bundle_digest_manifest_load_failed",
+      () => readExpectedDigests({ path: bundleDigestsPath }),
+    )
+    : null;
   return atStage("readiness_evaluation_failed", () => evaluateFunctionReadiness({
     contract,
     manifest,
-    liveNames: names,
+    liveNames: live.names,
     selectedFunctions,
     projectRef,
     mergedCommit,
@@ -369,6 +479,8 @@ export function runFunctionReadinessPreflight({
     receipts,
     expectedReceiptFields,
     verifyReceiptSet,
+    liveDigests: live.digests,
+    recordedDigests,
   }));
 }
 
@@ -397,7 +509,8 @@ function main() {
     });
     console.log(
       `PASS function-secret-readiness functions=${result.selected_functions.length} ` +
-        `live_names=${result.live_user_managed_count}`,
+        `live_names=${result.live_user_managed_count} ` +
+        `bundle_digests_verified=${result.bundle_digests_verified}`,
     );
   } catch (error) {
     const code = error instanceof ReadinessError
