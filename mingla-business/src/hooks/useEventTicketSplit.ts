@@ -1,5 +1,7 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
+import { useAuth } from "../context/AuthContext";
+
 import {
   fetchEventTicketSplit,
   type EventTicketSplit,
@@ -14,10 +16,11 @@ export const eventTicketSplitKeys = {
 export function useEventTicketSplit(
   eventId: string | null,
 ): UseQueryResult<Map<string, EventTicketSplit>> {
+  const { isAuthReady } = useAuth();
   return useQuery({
     queryKey: eventTicketSplitKeys.detail(eventId ?? "none"),
     queryFn: () => fetchEventTicketSplit(eventId as string),
-    enabled: eventId !== null,
+    enabled: isAuthReady && eventId !== null,
     staleTime: 30_000,
   });
 }

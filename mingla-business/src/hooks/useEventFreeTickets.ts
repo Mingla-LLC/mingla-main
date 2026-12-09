@@ -1,6 +1,8 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
+import { useAuth } from "../context/AuthContext";
+
 import {
   fetchEventFreeTickets,
   fetchEventGuestCapacity,
@@ -26,10 +28,11 @@ export const eventFreeTicketsKeys = {
 export function useEventFreeTickets(
   eventId: string | null,
 ): UseQueryResult<Map<string, OrderFreeTickets>> {
+  const { isAuthReady } = useAuth();
   return useQuery({
     queryKey: eventFreeTicketsKeys.byEvent(eventId ?? "none"),
     queryFn: () => fetchEventFreeTickets(eventId as string),
-    enabled: eventId !== null,
+    enabled: isAuthReady && eventId !== null,
     staleTime: 30_000,
   });
 }
@@ -38,10 +41,11 @@ export function useEventFreeTickets(
 export function useEventOfferUsage(
   eventId: string | null,
 ): UseQueryResult<Map<string, OfferUsage>> {
+  const { isAuthReady } = useAuth();
   return useQuery({
     queryKey: eventFreeTicketsKeys.offerUsage(eventId ?? "none"),
     queryFn: () => fetchEventOfferUsage(eventId as string),
-    enabled: eventId !== null,
+    enabled: isAuthReady && eventId !== null,
     staleTime: 30_000,
   });
 }
@@ -50,10 +54,11 @@ export function useEventOfferUsage(
 export function useEventGuestCapacity(
   eventId: string | null,
 ): UseQueryResult<EventGuestCapacity> {
+  const { isAuthReady } = useAuth();
   return useQuery({
     queryKey: eventFreeTicketsKeys.guestCapacity(eventId ?? "none"),
     queryFn: () => fetchEventGuestCapacity(eventId as string),
-    enabled: eventId !== null,
+    enabled: isAuthReady && eventId !== null,
     staleTime: 30_000,
   });
 }
@@ -68,6 +73,7 @@ export function useRefundFreePreview(
   lines: Array<{ orderLineItemId: string; quantity: number }>,
   hasFreeLines: boolean,
 ): UseQueryResult<RefundFreeOutcome[], Error> & { isDebouncing: boolean } {
+  const { isAuthReady } = useAuth();
   const immediateKey = JSON.stringify(lines);
   const [debouncedKey, setDebouncedKey] = useState(immediateKey);
   useEffect(() => {
@@ -81,6 +87,7 @@ export function useRefundFreePreview(
   const query = useQuery<RefundFreeOutcome[], Error>({
     queryKey: eventFreeTicketsKeys.refundPreview(orderId ?? "disabled", debouncedKey),
     enabled:
+      isAuthReady &&
       orderId !== null &&
       hasFreeLines &&
       debouncedLines.every((line) => line.orderLineItemId.length > 0 && line.quantity > 0),

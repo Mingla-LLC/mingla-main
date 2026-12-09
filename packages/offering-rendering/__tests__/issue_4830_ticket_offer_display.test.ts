@@ -117,3 +117,11 @@ Deno.test("#4830 a code the offer excludes names the offer", () => {
     "This code can’t be used with Buy 2, get 1 free.",
   );
 });
+
+// #4830 rework 1: a quote without a lines array passes through instead of
+// throwing (the #3281 experience add-on picker's reader double crashed here).
+// FAILS ON REVERT: drop the Array.isArray guard in withDecodedFree.
+Deno.test("withDecodedFree: a quote with no lines array is returned unchanged", () => {
+  const bare = { totalMinor: 0 } as unknown as Parameters<typeof withDecodedFree>[0];
+  assertEquals(withDecodedFree(bare), bare);
+});

@@ -74,6 +74,9 @@ export function offerBadgeSubline(offer: PublicTicketOffer): string | null {
 
 /** Decodes every quote line's `free` in place; malformed reads as absent. */
 export function withDecodedFree(quote: TicketQuote): TicketQuote {
+  // A quote without a lines array (an older reader, a test double) has no
+  // free rows to decode; pass it through unchanged instead of throwing.
+  if (!Array.isArray(quote.lines)) return quote;
   return {
     ...quote,
     lines: quote.lines.map((line): TicketQuoteLine => {
