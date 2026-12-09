@@ -199,7 +199,11 @@ const HARD_CEILING = {
   // d30d5dfaff (bot PR #4790) measured 2,969,046 B, so baseline + the 12,000 B
   // per-PR allowance (2,981,046 B) had passed the ceiling and no record could
   // merge (Seth approved in chat, toward #3643).
-  common: { raw: 2_982_000, brotli: 607_000 },
+  // 2026-12-08 — __common raw 2_982_000 → 2_987_000: the record of main at
+  // 7cf7982830 (bot PR #4824) measured 2,970,045 B, so baseline + the 12,000 B
+  // per-PR allowance (2,982,045 B) had passed the ceiling and no record could
+  // merge (Seth approved in chat, toward #3493).
+  common: { raw: 2_987_000, brotli: 607_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.
@@ -217,7 +221,11 @@ const HARD_CEILING = {
   // d30d5dfaff (bot PR #4790) measured 4,011,025 B, so baseline + the 25,000 B
   // per-PR allowance (4,036,025 B) had passed the ceiling (Seth approved in
   // chat, toward #3643).
-  eager: { raw: 4_037_000, brotli: 848_000 },
+  // 2026-12-08 — eager raw 4_037_000 → 4_042_000: the record of main at
+  // 7cf7982830 (bot PR #4824) measured 4,012,024 B, so baseline + the 25,000 B
+  // per-PR allowance (4,037,024 B) had passed the ceiling (Seth approved in
+  // chat, toward #3493).
+  eager: { raw: 4_042_000, brotli: 848_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
