@@ -55,7 +55,7 @@ import {
 import {
   guestFreeTag,
   guestsCapacityFooter,
-} from "../../../../src/services/eventFreeTicketsService";
+} from "../../../../src/services/eventFreeTicketsDisplay";
 import { useEventGuestList } from "../../../../src/hooks/useEventOrders";
 import { useEventDoorSales } from "../../../../src/hooks/useEventDoorSales";
 import { PAYMENT_METHOD_PILLS } from "../../../../src/utils/paymentMethodLabels";

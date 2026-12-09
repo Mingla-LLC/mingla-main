@@ -61,8 +61,8 @@ import {
 } from "../../utils/refundPolicyPrefill";
 import { randomId } from "../../utils/randomId";
 import { useRefundPreview } from "../../hooks/useRefundPreview";
-import { useRefundFreePreview } from "../../hooks/useEventFreeTickets";
-import { refundFreeRows } from "../../services/eventFreeTicketsService";
+import { useRefundFreePreview } from "../../hooks/useRefundFreePreview";
+import { refundFreeRows } from "../../services/eventFreeTicketsDisplay";
 import { canSubmitRefundPreview } from "../discounts/refundDiscountContract";
 import {
   refundReasonHelper,

@@ -8,7 +8,6 @@ import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
-import { fetchEventDoorSales } from "../services/doorSalesService";
 import type { DoorSaleRecord } from "../types/doorSales";
 import { doorTodaySummary } from "../utils/homeTakePayment";
 import { doorSaleKeys } from "./useEventDoorSales";
@@ -24,7 +23,10 @@ export function useDoorTodaySummary(eventIds: readonly string[]): {
   const results = useQueries({
     queries: eventIds.map((eventId) => ({
       queryKey: doorSaleKeys.byEvent(eventId),
-      queryFn: () => fetchEventDoorSales(eventId),
+      // #4830 page-size pass — the door sales read loads on first use (out of
+      // the eager web __common chunk); a failed load rejects like a read error.
+      queryFn: async () =>
+        (await import("../services/doorSalesService")).fetchEventDoorSales(eventId),
       enabled: isAuthReady,
       staleTime: 10_000,
     })),

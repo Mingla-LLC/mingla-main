@@ -121,7 +121,7 @@ jest.mock("../../../hooks/useEventDoorSales", () => ({
   }),
 }));
 // #4830: the refund sheet reads the server's free-ticket outcomes (none here).
-jest.mock("../../../hooks/useEventFreeTickets", () => ({
+jest.mock("../../../hooks/useRefundFreePreview", () => ({
   useRefundFreePreview: () => ({
     data: [],
     isPending: false,

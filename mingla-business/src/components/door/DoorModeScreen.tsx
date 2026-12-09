@@ -62,16 +62,16 @@ import { useEventDateKeys } from "../../hooks/useEventDateKeys";
 import {
   useCanTakeDoorPayment,
   useCreateDoorPayCode,
-  useDoorCashQuote,
   useDoorPayCodeQuote,
   useEventDoorSales,
   useRecordDoorSale,
 } from "../../hooks/useEventDoorSales";
+import { useDoorCashQuote } from "../../hooks/useDoorCashQuote";
 import { useManagedEventRoute } from "../../hooks/useManagedEventRoute";
 import { useTapToPayAvailability } from "../../hooks/useTapToPayAvailability";
 import { useNetInfoSafe } from "../../lib/netinfoSafe";
 import { DoorPayCodeError } from "../../services/doorPayCodeService";
-import { DoorSaleError } from "../../services/doorSalesService";
+import { DoorSaleError } from "../../services/doorSaleErrors";
 import { postHogService } from "../../services/postHogService";
 import { buildTapReceiptText } from "../../services/terminal/tapReceipt";
 import { parseTapToPayDraft, type TapToPayDraft } from "../../services/terminal/tapToPayDraft";

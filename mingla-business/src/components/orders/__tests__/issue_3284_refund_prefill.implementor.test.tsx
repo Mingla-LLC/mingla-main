@@ -55,7 +55,7 @@ jest.mock("../../../hooks/useCurrentBrandRole", () => ({
 // This suite is about policy captions and the final wire payload, so provide a
 // settled preview matching the frozen order fixture.
 // #4830: the free-ticket outcome read (this order has no free line).
-jest.mock("../../../hooks/useEventFreeTickets", () => ({
+jest.mock("../../../hooks/useRefundFreePreview", () => ({
   useRefundFreePreview: () => ({
     data: [],
     isPending: false,

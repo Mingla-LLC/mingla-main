@@ -9,14 +9,18 @@ import {
   quoteDoorPayCode,
   type CreateDoorPayCodeInput,
 } from "../services/doorPayCodeService";
-import {
-  fetchEventDoorSales,
-  quoteDoorCash,
-  quoteDoorRefund,
-  recordDoorSale,
-  refundDoorSale,
-  type RecordDoorSaleInput,
-} from "../services/doorSalesService";
+import type { RecordDoorSaleInput } from "../services/doorSalesService";
+
+// #4830 page-size pass — the door sale reads and writes, and the door refund
+// quote read, load on first use (out of the eager web __common chunk). The
+// door cash quote hook lives in useDoorCashQuote.ts, beside its only screen.
+// A query or mutation stays pending while its module loads; a failed load
+// rejects it, which the door screens already show as their error state.
+const loadDoorSalesService = () => import("../services/doorSalesService");
+const loadDoorQuoteService = () => import("../services/doorQuoteService");
+type RefundDoorSaleInput = Parameters<
+  typeof import("../services/doorSalesService").refundDoorSale
+>[0];
 
 export const doorSaleKeys = {
   all: ["door-sales"] as const,
@@ -33,7 +37,8 @@ export function useDoorRefundQuote(
   const linesKey = JSON.stringify(lines);
   return useQuery({
     queryKey: doorSaleKeys.refundQuote(orderId ?? "none", linesKey),
-    queryFn: () => quoteDoorRefund({ orderId: orderId as string, lines }),
+    queryFn: async () =>
+      (await loadDoorQuoteService()).quoteDoorRefund({ orderId: orderId as string, lines }),
     enabled:
       orderId !== null &&
       lines.length > 0 &&
@@ -47,7 +52,7 @@ export function useEventDoorSales(eventId: string | null) {
   const { isAuthReady } = useAuth();
   return useQuery({
     queryKey: doorSaleKeys.byEvent(eventId ?? ""),
-    queryFn: () => fetchEventDoorSales(eventId!),
+    queryFn: async () => (await loadDoorSalesService()).fetchEventDoorSales(eventId!),
     enabled: isAuthReady && eventId !== null && eventId.length > 0,
     staleTime: 10_000,
   });
@@ -56,7 +61,8 @@ export function useEventDoorSales(eventId: string | null) {
 export function useRecordDoorSale(eventId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: RecordDoorSaleInput) => recordDoorSale(input),
+    mutationFn: async (input: RecordDoorSaleInput) =>
+      (await loadDoorSalesService()).recordDoorSale(input),
     onSuccess: () => {
       if (eventId !== null) {
         void queryClient.invalidateQueries({ queryKey: doorSaleKeys.byEvent(eventId) });
@@ -68,7 +74,8 @@ export function useRecordDoorSale(eventId: string | null) {
 export function useRefundDoorSale(eventId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: refundDoorSale,
+    mutationFn: async (input: RefundDoorSaleInput) =>
+      (await loadDoorSalesService()).refundDoorSale(input),
     onSuccess: () => {
       if (eventId !== null) {
         void queryClient.invalidateQueries({ queryKey: doorSaleKeys.byEvent(eventId) });
@@ -136,40 +143,6 @@ export function useDoorPayCodeQuote(input: {
   });
 }
 
-
-
-export const doorCashQuoteKeys = {
-  all: ["door-cash-quote"] as const,
-  quote: (eventId: string, eventDateId: string | null, basket: string) =>
-    [...doorCashQuoteKeys.all, eventId, eventDateId ?? "", basket] as const,
-};
-
-/** #4830 — the server's door cash / manual total and free tickets. */
-export function useDoorCashQuote(input: {
-  eventId: string | null;
-  eventDateId: string | null;
-  lines: { ticketTypeId: string; quantity: number }[];
-  enabled: boolean;
-}) {
-  const { isAuthReady } = useAuth();
-  const lines = input.lines.filter((line) => line.quantity > 0);
-  const basket = doorBasketKey(lines);
-  return useQuery({
-    queryKey: doorCashQuoteKeys.quote(input.eventId ?? "", input.eventDateId, basket),
-    queryFn: () =>
-      quoteDoorCash({
-        eventId: input.eventId as string,
-        eventDateId: input.eventDateId,
-        lines,
-      }),
-    enabled:
-      input.enabled && isAuthReady && input.eventId !== null && input.eventId.length > 0 &&
-      basket.length > 0,
-    staleTime: 30_000,
-    retry: 1,
-  });
-}
-
 export function useCanTakeDoorPayment(eventId: string | null) {
   const { isAuthReady } = useAuth();
   return useQuery({
@@ -179,8 +152,6 @@ export function useCanTakeDoorPayment(eventId: string | null) {
     staleTime: 60_000,
   });
 }
-
-
 
 export function useCreateDoorPayCode(eventId: string | null) {
   const queryClient = useQueryClient();
@@ -199,6 +170,4 @@ export function useCreateDoorPayCode(eventId: string | null) {
     },
   });
 }
-
-
 

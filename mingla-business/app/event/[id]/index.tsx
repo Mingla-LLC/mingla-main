@@ -18,7 +18,7 @@
  */
 
 import { useEventTicketSplit } from "../../../src/hooks/useEventTicketSplit";
-import { useEventOfferUsage } from "../../../src/hooks/useEventFreeTickets";
+import { useEventOfferUsage } from "../../../src/hooks/useEventOfferUsage";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,

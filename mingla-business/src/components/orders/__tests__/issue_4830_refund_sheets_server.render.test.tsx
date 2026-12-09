@@ -113,7 +113,7 @@ jest.mock("../../../hooks/useEventDoorSales", () => ({
 }));
 // #4830: the refund sheet reads the server's free-ticket outcomes (none here).
 let mockFreeOutcomes: unknown[] = [];
-jest.mock("../../../hooks/useEventFreeTickets", () => ({
+jest.mock("../../../hooks/useRefundFreePreview", () => ({
   useRefundFreePreview: () => ({
     data: mockFreeOutcomes,
     isPending: false,

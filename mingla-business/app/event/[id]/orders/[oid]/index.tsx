@@ -74,7 +74,7 @@ import { deriveActionFlags } from "../../../../../src/utils/orderRefundActions";
 import { LazyDoorRefundSheet } from "../../../../../src/components/door/LazyDoorRefundSheet";
 import { useEventDoorSales } from "../../../../../src/hooks/useEventDoorSales";
 import { useEventFreeTickets } from "../../../../../src/hooks/useEventFreeTickets";
-import { orderFreeLineCapacitySuffix } from "../../../../../src/services/eventFreeTicketsService";
+import { orderFreeLineCapacitySuffix } from "../../../../../src/services/eventFreeTicketsDisplay";
 import type { DoorSaleRecord } from "../../../../../src/types/doorSales";
 import { newUuid } from "../../../../../src/lib/secureId";
 

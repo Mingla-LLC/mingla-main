@@ -1,17 +1,16 @@
 import { supabase } from "./supabase";
+import type { EventTicketSplit } from "./eventFreeTicketsDisplay";
+
+// #4830 page-size pass — the type and paidFreeLine live in
+// eventFreeTicketsDisplay.ts; this file keeps only the server read, which
+// useEventTicketSplit loads on first use.
+export { paidFreeLine, type EventTicketSplit } from "./eventFreeTicketsDisplay";
 
 /**
  * Issue #4830 — the server's per-ticket split of valid tickets into paid and
  * free (issue_4830_event_ticket_split, order managers only). The Host shows
  * "N paid, M free" from these numbers and never derives them from lines.
  */
-export interface EventTicketSplit {
-  paidQty: number;
-  freeQty: number;
-  freeOutsideCapacityQty: number;
-  paidNetCents: number;
-}
-
 const whole = (value: unknown): number => {
   const n = typeof value === "string" ? Number(value) : value;
   return typeof n === "number" && Number.isFinite(n) ? n : 0;
@@ -36,7 +35,3 @@ export const fetchEventTicketSplit = async (
   }
   return map;
 };
-
-/** "2 paid, 1 free" — only when the server reports free tickets. */
-export const paidFreeLine = (split: EventTicketSplit | null | undefined): string | null =>
-  split == null || split.freeQty === 0 ? null : `${split.paidQty} paid, ${split.freeQty} free`;

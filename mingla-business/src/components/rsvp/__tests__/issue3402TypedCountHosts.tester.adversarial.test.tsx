@@ -94,7 +94,7 @@ function loadHost(mode: "create" | "edit"): React.ComponentType<any> {
     if (name.endsWith("/rsvpRpcFailure")) return {};
     // #3645 — pure, so it is supplied REAL: the order of "save, then publish".
     if (name.endsWith("/rsvpPublishWithoutChipIns")) return jest.requireActual("../../../utils/rsvpPublishWithoutChipIns");
-    if (name.endsWith("/eventOrdersService")) return { buildSoldCountContextFromOrders: () => ({ soldCountByTier: {}, capacityFloorByTier: {}, soldCountForEvent: 0 }) };
+    if (name.endsWith("/eventOrdersService") || name.endsWith("/eventOrdersAggregates")) return { buildSoldCountContextFromOrders: () => ({ soldCountByTier: {}, capacityFloorByTier: {}, soldCountForEvent: 0 }) };
     if (name.endsWith("/perNightCapacity")) return { isPerNightCapacity: () => false };
     if (name.endsWith("/useEventOrders")) return { useEventReconciliation: () => ({ data: [], status: "ready" }), useEventHasWebPurchases: () => ({ data: false }) };
     if (name.endsWith("/useBusinessEvents")) return { businessEventKeys: { detail: (id: string) => [id], list: (id: string) => [id] } };

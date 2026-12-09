@@ -43,7 +43,7 @@ import { IconChrome } from "../ui/IconChrome";
 import { Input } from "../ui/Input";
 import { Pill, type PillVariant } from "../ui/Pill";
 import { useEventFreeTickets, useEventGuestCapacity } from "../../hooks/useEventFreeTickets";
-import { guestFreeTagForOrders, guestsCapacityFooter } from "../../services/eventFreeTicketsService";
+import { guestFreeTagForOrders, guestsCapacityFooter } from "../../services/eventFreeTicketsDisplay";
 import { Sheet } from "../ui/Sheet";
 import { bookedStartLine, formatBookedStart } from "../../utils/bookedStart";
 

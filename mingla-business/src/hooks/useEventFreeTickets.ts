@@ -1,20 +1,20 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "../context/AuthContext";
 
-import {
-  fetchEventFreeTickets,
-  fetchEventGuestCapacity,
-  fetchEventOfferUsage,
-  fetchRefundFreePreview,
-  type EventGuestCapacity,
-  type OfferUsage,
-  type OrderFreeTickets,
-  type RefundFreeOutcome,
-} from "../services/eventFreeTicketsService";
+import type {
+  EventGuestCapacity,
+  OrderFreeTickets,
+} from "../services/eventFreeTicketsDisplay";
 
 import { eventFreeTicketsKeys } from "./eventFreeTicketsKeys";
+
+// #4830 page-size pass — the RPC readers load on first use, so host-only
+// server reads stay out of the eager web __common chunk. A failed chunk load
+// rejects the query like any other read error (the screens' error states).
+// useEventOfferUsage and useRefundFreePreview live in their own files, beside
+// their only screens (event detail Sales, the refund sheet).
+const loadFreeTicketsService = () => import("../services/eventFreeTicketsService");
 
 export { eventFreeTicketsKeys };
 
@@ -25,20 +25,8 @@ export function useEventFreeTickets(
   const { isAuthReady } = useAuth();
   return useQuery({
     queryKey: eventFreeTicketsKeys.byEvent(eventId ?? "none"),
-    queryFn: () => fetchEventFreeTickets(eventId as string),
-    enabled: isAuthReady && eventId !== null,
-    staleTime: 30_000,
-  });
-}
-
-/** #4830 — per ticket type, the latest offer's free tickets given. */
-export function useEventOfferUsage(
-  eventId: string | null,
-): UseQueryResult<Map<string, OfferUsage>> {
-  const { isAuthReady } = useAuth();
-  return useQuery({
-    queryKey: eventFreeTicketsKeys.offerUsage(eventId ?? "none"),
-    queryFn: () => fetchEventOfferUsage(eventId as string),
+    queryFn: async () =>
+      (await loadFreeTicketsService()).fetchEventFreeTickets(eventId as string),
     enabled: isAuthReady && eventId !== null,
     staleTime: 30_000,
   });
@@ -51,43 +39,10 @@ export function useEventGuestCapacity(
   const { isAuthReady } = useAuth();
   return useQuery({
     queryKey: eventFreeTicketsKeys.guestCapacity(eventId ?? "none"),
-    queryFn: () => fetchEventGuestCapacity(eventId as string),
+    queryFn: async () =>
+      (await loadFreeTicketsService()).fetchEventGuestCapacity(eventId as string),
     enabled: isAuthReady && eventId !== null,
     staleTime: 30_000,
   });
 }
 
-/**
- * #4830 — what a refund of these lines does to the order's free tickets
- * (D-2), from the server's own plan. Debounced like useRefundPreview; off
- * when the order has no free line.
- */
-export function useRefundFreePreview(
-  orderId: string | null,
-  lines: Array<{ orderLineItemId: string; quantity: number }>,
-  hasFreeLines: boolean,
-): UseQueryResult<RefundFreeOutcome[], Error> & { isDebouncing: boolean } {
-  const { isAuthReady } = useAuth();
-  const immediateKey = JSON.stringify(lines);
-  const [debouncedKey, setDebouncedKey] = useState(immediateKey);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedKey(immediateKey), 250);
-    return () => clearTimeout(timer);
-  }, [immediateKey]);
-  const debouncedLines = useMemo(
-    () => JSON.parse(debouncedKey) as Array<{ orderLineItemId: string; quantity: number }>,
-    [debouncedKey],
-  );
-  const query = useQuery<RefundFreeOutcome[], Error>({
-    queryKey: eventFreeTicketsKeys.refundPreview(orderId ?? "disabled", debouncedKey),
-    enabled:
-      isAuthReady &&
-      orderId !== null &&
-      hasFreeLines &&
-      debouncedLines.every((line) => line.orderLineItemId.length > 0 && line.quantity > 0),
-    staleTime: 0,
-    retry: false,
-    queryFn: () => fetchRefundFreePreview(orderId as string, debouncedLines),
-  });
-  return { ...query, isDebouncing: immediateKey !== debouncedKey };
-}

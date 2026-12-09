@@ -15,13 +15,11 @@ import {
 } from "../../constants/designSystem";
 import type { TicketStub } from "../../store/draftEventStore";
 import {
+  freeGivenLine,
   paidFreeLine,
   type EventTicketSplit,
-} from "../../services/eventTicketSplitService";
-import {
-  freeGivenLine,
   type OfferUsage,
-} from "../../services/eventFreeTicketsService";
+} from "../../services/eventFreeTicketsDisplay";
 import { formatCurrency, currencyCodeOrNull } from "../../utils/currency";
 
 interface EventDetailTicketTypeRowProps {
