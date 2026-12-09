@@ -262,7 +262,9 @@ BEGIN
   sm := public.biz_marketing_combined_audience_reach_v1(o, b, pg_temp.ev('e2'), 'sms');
   SELECT string_agg(x.normalized_contact || '=' || x.allowed, ',' ORDER BY x.normalized_contact) INTO d
     FROM public.issue_4273_decided_people(o, b, pg_temp.ev('e2'), 'email') x;
-  PERFORM pg_temp.chk('C2 email reach does not grow by any opted-out guest', em = em_before, em_before || ' -> ' || em || ' ' || COALESCE(d, ''));
+  -- Of the three, only Stop Phone's email is not opted out: email reach grows by
+  -- exactly that one, never by the unsubscribed two.
+  PERFORM pg_temp.chk('C2 email reach grows only by the guest whose email is not opted out', em = em_before + 1, em_before || ' -> ' || em || ' ' || COALESCE(d, ''));
   PERFORM pg_temp.chk('C2 the brand and global unsubscribes are decided not allowed',
     d LIKE '%g21@example.test=false%' AND d LIKE '%g22@example.test=false%', COALESCE(d, ''));
   PERFORM pg_temp.chk('C2 the STOPped phone is not SMS reachable',

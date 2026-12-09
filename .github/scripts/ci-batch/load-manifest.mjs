@@ -614,7 +614,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4810 call panel person_id: listed 20290106004810 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its anchor comes from #4571 W4, skipped there), and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed (Seth approved 7 Dec).
 // #3281 When-save single owner: listed 20290107003281 in the #1857, #1931 and #2117 lanes, skipped it by exact filename in both filtered replays (its drift guard compares with the 20280228003281 body, skipped there), and registered its implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
 // #4814 shared card: listed 20290108004814 in the #1857, #1931 and #2117 lanes and registered its SQL suite and sidecar in the #1931 and #2117 inventories; mingla-business package authority re-banked for qrcode; re-sealed on top of origin/main 31b827fe03 (Seth approved 8 Dec 2026).
-export const BOOTSTRAP_SHA256 = "247834d014a44dde41fc40cf2900f4bab7bad4f8767817e6203919f380f87fae";
+// #4557 / #4828 visibility and guest adding: listed 20290109004828 in the #1857, #1931 and #2117 lanes and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed on top of origin/main d82a578e15 (for Seth's review in the PR).
+export const BOOTSTRAP_SHA256 = "bad9a662405bd2c3faa58367ecf51aff2595d27475bebeba9ba7f604cf91dd46";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
