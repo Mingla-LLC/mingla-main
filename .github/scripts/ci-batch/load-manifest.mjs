@@ -621,7 +621,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 item 7 roster booked start: listed 20290111013281 after 20290111004599 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it drift-guards the #4134 roster bodies and reads orders.booked_start_at), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #3281 roster cursor zone: listed 20290111023281 after 20290111013281 in the #1857, #1931 and #2117 lanes and skipped it in the filtered pre-#1931 replay (it drift-guards the 20290111013281 roster list body); re-sealed.
 // #4844 gig due time zone: listed 20290112014844 after 20290111023281 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it replaces gig_save over tables only skipped migrations shape), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "cfc2a623c2fb25c45873299189f09ced6791a2f931027079ea66ec76f5a0d173";
+// #4842 creator bank first currency: listed 20290111054842 and 20290111064842 after 20290111023281 and before 20290112014844 in the #1857, #1931 and #2117 lanes, skipped both in the filtered pre-#1931 replay (they redefine creator and gig functions over tables only the skipped #3872/#4402 migrations shape), and registered the implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "84f23ec3eee57c1e7b78e9071fedeb9c8fa73f1109866b647187f133383466bb";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
