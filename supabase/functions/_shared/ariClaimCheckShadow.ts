@@ -19,7 +19,7 @@
 //
 // #4599 rework (gate P3): the cap is a hard 20 under concurrency. Each
 // attempt first claims a slot with the atomic ari_claim_shadow_slot RPC
-// (migration 20290111034599); no slot, no call. A claim that fails or cannot
+// (migration 20290113024599); no slot, no call. A claim that fails or cannot
 // be read stops the shadow (fail closed).
 
 import type { GeminiContentMessage } from "./agentGemini.ts";
