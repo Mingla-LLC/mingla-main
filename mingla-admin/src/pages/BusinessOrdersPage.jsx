@@ -22,6 +22,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { listOrders, getOrder, getOrdersOverview, getOrderAddOnLines, getTripOrderBalance } from "../services/adminMoneyService";
 import { overpaymentRows } from "../lib/orderOverpayments";
+import { orderPaymentMethodLabel } from "../lib/orderPaymentMethodLabel";
 import { tripOrderBalanceView } from "../lib/tripOrderBalance";
 import { addOnRows, addOnLinesBody, addOnSummary, planRemovalNotice, SPREAD_ADD_ON_NOTE } from "../lib/orderAddOnRefunds";
 import { formatMoneyMinorWhole } from "../lib/moneyFormat";
@@ -395,7 +396,7 @@ function buildOrderSections(bundle, onViewSubscriber, money, addOns, tripBalance
         field("App fee", null, () =>
           order.stripe_application_fee_amount_cents != null ? formatMoney(order.stripe_application_fee_amount_cents, order.currency) : "—",
         ),
-        field("Payment method", order.payment_method),
+        field("Payment method", orderPaymentMethodLabel(order)),
         field("Payment reference", order.stripe_payment_intent_id, (v) => <span className="font-mono text-xs break-all">{v}</span>),
         field("Charge id", order.stripe_charge_id, (v) => <span className="font-mono text-xs break-all">{v}</span>),
         field("Created", order.created_at, (v) => formatDateTime(v)),

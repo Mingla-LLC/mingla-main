@@ -23,7 +23,10 @@ import { csvCell, csvTextCell } from "./csvCell";
 import type { LiveEvent } from "../store/liveEventStore";
 import type { OrderRecord } from "../store/orderStore";
 import { isCompOrder } from "./compOrders";
-import { PAYMENT_METHOD_LABELS } from "./paymentMethodLabels";
+import {
+  PAYMENT_METHOD_LABELS,
+  orderPaymentMethodLabel,
+} from "./paymentMethodLabels";
 import { doorSaleMoney } from "./moneySummary";
 import { isDoorOrder } from "./isDoorOrder";
 import type { ReconciliationSummary } from "./reconciliation";
@@ -307,7 +310,7 @@ export const serializeGuestsToCsv = (
         orderTicketSummary(o.lines),
         String(orderQuantity(o.lines)),
         orderStatusLabel(o.status),
-        o.paymentMethod,
+        orderPaymentMethodLabel(o),
         o.id,
         formatYmd(o.paidAt),
         "",

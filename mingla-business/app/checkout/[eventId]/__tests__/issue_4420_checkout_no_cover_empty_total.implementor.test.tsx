@@ -202,8 +202,13 @@ jest.mock("../../../../src/components/ui/EmptyState", () => ({
 jest.mock("../../../../src/components/ui/Button", () => {
   const { Pressable } = require("react-native");
   return {
-    Button: (props: { label: string; onPress?: () => void }) => (
-      <Pressable accessibilityLabel={props.label} onPress={props.onPress} />
+    Button: (props: { label: string; onPress?: () => void; disabled?: boolean }) => (
+      <Pressable
+        testID={`btn-${props.label}`}
+        accessibilityLabel={props.label}
+        accessibilityState={{ disabled: props.disabled === true }}
+        onPress={props.onPress}
+      />
     ),
   };
 });
@@ -217,7 +222,11 @@ jest.mock("../../../../src/components/waitlist/JoinWaitlistSheet", () => ({
   JoinWaitlistSheet: () => null,
 }));
 
-import { CartProvider } from "../../../../src/components/checkout/CartContext";
+import {
+  CartProvider,
+  useCart,
+  type CartContextValue,
+} from "../../../../src/components/checkout/CartContext";
 import { checkoutCoverFallbackStops } from "../../../../src/components/checkout/CheckoutCoverFallback";
 import { formatCurrency } from "../../../../src/utils/currency";
 import CartScreen from "../index";
@@ -309,5 +318,116 @@ describe("#4420 checkout with no cover and an empty cart", () => {
     expect(second).toMatch(/^rgba\(51, ?102, ?153, ?0\.72\)$/);
     const graphite = checkoutCoverFallbackStops(null);
     expect(graphite).toHaveLength(2);
+  });
+});
+
+/**
+ * #4830 — while the server quote loads, step 1's Total reads "Updating…",
+ * never a fabricated zero; a failed quote reads "—"; Fees & tax waits for the
+ * quote; Continue stays disabled until the quote is ready.
+ *
+ * FAILS-ON-REVERT: drop the isPending / isUnavailable branches from the Total
+ * cell in app/checkout/[eventId]/index.tsx and QP-1 / QP-3 go red.
+ */
+describe("#4830 step 1 Total while the quote loads", () => {
+  let cart: CartContextValue | null = null;
+  const Probe: React.FC = () => {
+    cart = useCart();
+    return null;
+  };
+  const QUOTE = {
+    kind: "quote",
+    currency: "USD",
+    lines: [],
+    listSubtotalCents: 20000,
+    discountCents: 0,
+    netSubtotalCents: 20000,
+    dueTodayNetCents: 20000,
+    dueTodayListCents: 20000,
+    installmentSchedule: null,
+    discounts: [],
+    codeOutcome: { status: "none", reason: null, required: null, with: null, replaced: [] },
+    notices: [],
+    quoteDigest: "d",
+    quoteListDigest: "l",
+    feesCents: 1000,
+    taxCents: 0,
+    buyerTotalCents: 21000,
+    calculationId: "calc-4830",
+    subtotalCents: 20000,
+    totalCents: 21000,
+  } as never;
+
+  const mountWithLines = async (): Promise<Renderer> => {
+    let tree!: Renderer;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <CartProvider>
+          <Probe />
+          <CartScreen />
+        </CartProvider>,
+      );
+    });
+    await act(async () =>
+      cart!.setLineQuantity({
+        ticketTypeId: PAID_TIER.id,
+        ticketName: PAID_TIER.name,
+        unitPrice: 10000,
+        currency: "USD",
+        isFree: false,
+        quantity: 2,
+      }),
+    );
+    return tree;
+  };
+  const continueDisabled = (tree: Renderer): boolean => {
+    const btn = all(tree).find((n) => n.props.testID === "btn-Continue");
+    return (btn?.props.accessibilityState as { disabled?: boolean } | undefined)?.disabled === true;
+  };
+
+  beforeEach(() => {
+    checkoutTerminalSource = CHECKOUT_TERMINAL_SOURCE;
+    routeParams = { eventId: EVENT_ID };
+    publicEventData = {
+      event: USD_EVENT,
+      brand: { displayName: "Capture Co", theme: null },
+      occurrences: [],
+      multiDatePricingMode: "per_day",
+    };
+  });
+
+  test("QP-1 a pending quote reads Updating…, never a zero, and Continue is disabled", async () => {
+    const tree = await mountWithLines();
+    // Before the quote controller runs (idle) and while it fetches (loading).
+    expect(textContent(tree.toJSON())).toContain("TotalUpdating…");
+    await act(async () => cart!.setQuoteState(null, "loading"));
+    expect(cart!.quoteStatus).toBe("loading");
+    const text = textContent(tree.toJSON());
+    expect(text).toContain("TotalUpdating…");
+    expect(text).not.toContain(formatCurrency(0, "USD"));
+    expect(text).not.toContain("Fees & tax");
+    expect(continueDisabled(tree)).toBe(true);
+    await act(async () => tree.unmount());
+  });
+
+  test("QP-2 a landed quote shows the all-in total, Fees & tax, and enables Continue", async () => {
+    const tree = await mountWithLines();
+    await act(async () => cart!.setQuoteState(QUOTE, "ready"));
+    const text = textContent(tree.toJSON());
+    expect(text).toContain(`Total${formatCurrency(210, "USD")}`);
+    expect(text).toContain("Fees & tax");
+    expect(text).not.toContain("Updating…");
+    expect(continueDisabled(tree)).toBe(false);
+    await act(async () => tree.unmount());
+  });
+
+  test("QP-3 a failed quote reads a dash, never a zero", async () => {
+    const tree = await mountWithLines();
+    await act(async () => cart!.setQuoteState(null, "error"));
+    const text = textContent(tree.toJSON());
+    expect(text).toContain("Total—");
+    expect(text).not.toContain(formatCurrency(0, "USD"));
+    expect(continueDisabled(tree)).toBe(true);
+    await act(async () => tree.unmount());
   });
 });
