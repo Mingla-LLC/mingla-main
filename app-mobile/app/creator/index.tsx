@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { creatorProgramService, setupChecks } from '../../src/services/creatorProgramService';
 import { creatorGigsService, type CreatorHomeContract, type PublicGig } from '../../src/services/creatorGigsService';
 import { programErrorText } from '../../src/services/programResult';
+import { payoutCountry, payoutService } from '../../src/services/payoutService';
+import { boardPayoutLine } from '../../src/components/creator/ratesCurrency';
 import {
   CLOSED_CONTRACT_STATES, FORMAT_INFO, creatorOwnsNextStep, creatorStateWords, deliverablesLabel, formatDateRange, payUpToText,
   formatDue, formatMoney, formatName, formatShortDate, nicheLabel, setupMinutesLeft, videoDueText,
@@ -40,6 +42,9 @@ export default function CreatorHubScreen(): React.ReactElement {
   const profile = useQuery({ queryKey: ['creator', 'own-profile'], queryFn: () => creatorProgramService.ownProfile(), enabled: Boolean(status.data?.profile) });
   const home = useQuery({ queryKey: ['creator', 'home'], queryFn: () => creatorGigsService.home(), enabled: Boolean(status.data?.profile) });
   const earnings = useQuery({ queryKey: ['creator', 'earnings'], queryFn: () => creatorGigsService.earningsSummary(), enabled: Boolean(status.data?.profile), retry: 0 });
+  // #4842 M1: the board only lists gigs this bank can receive; a Nigerian bank gets a line saying why.
+  const payout = useQuery({ queryKey: ['creator', 'payout'], queryFn: () => payoutService.status(), retry: 0 });
+  const payoutLine = boardPayoutLine(payout.data?.connected ? payoutCountry(payout.data.countryCode) : null);
   const cities = useQuery({ queryKey: ['creator', 'cities'], queryFn: () => creatorProgramService.cities(), staleTime: 10 * 60_000 });
   const homeCity = profile.data?.home_city_id ?? null;
   const effectiveCity = cityId ?? homeCity;
@@ -109,7 +114,7 @@ export default function CreatorHubScreen(): React.ReactElement {
   >
     {!status.data?.profile ? <ProgramCard tone="highlight">
       <Text style={s.h1}>Get paid to make videos for hosts</Text>
-      <Text style={s.copy}>Set up once: your profile, rates, a showcase video, one social account, payout and the agreement. Hosts see you when all six are done.</Text>
+      <Text style={s.copy}>Set up once: your bank, profile, rates, a showcase video, one social account and the agreement. Hosts see you when all six are done.</Text>
       <Text style={s.small}>About {setupMinutesLeft(6)} minutes</Text>
       <ProgramButton label="Start setup" onPress={() => router.push('/creator/setup' as never)} />
     </ProgramCard> : <>
@@ -173,6 +178,7 @@ export default function CreatorHubScreen(): React.ReactElement {
           : gigs.length === 0 ? <ProgramEmpty title={savedOnly ? 'No saved gigs' : 'Nothing matches yet'} text={savedOnly ? 'Tap the bookmark on a gig to keep it here.' : 'Try another city or format. New gigs show up as hosts post them.'} />
           : gigs.map((gig) => <GigCard key={gig.id} gig={gig} saved={gig.saved ?? savedIds.has(gig.id)} saving={savingId === gig.id}
             onSave={() => void toggleSave(gig)} onPress={() => router.push(`/creator/gig/${gig.id}` as never)} />)}
+        {!savedOnly && payoutLine && !board.isLoading && !board.isError ? <Text style={s.small}>{payoutLine}</Text> : null}
       </> : null}
 
       {tab === 'interest' ? (interests.length === 0 ? <ProgramEmpty title="No interest sent" text="When you send interest on a gig, it waits here until the host answers." />

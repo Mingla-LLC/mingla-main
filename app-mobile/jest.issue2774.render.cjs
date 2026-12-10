@@ -356,5 +356,9 @@ module.exports = {
     "**/__tests__/issue_3645_ticket_quote_provider_minimum.implementor.test.ts",
     "**/__tests__/issue_3645_cart_provider_minimum.implementor.render.test.tsx",
     "**/__tests__/issue_3645_native_provider_minimum.implementor.test.ts",
+    // issue #4842 — the bank comes first and sets the rates' currency: setup
+    // order, no currency chips, the no-bank notice, reprice rows, the refusal
+    // words, and a gig the bank can't receive (M2).
+    "**/__tests__/issue_4842_bank_first_currency.implementor.render.test.tsx",
   ],
 };

@@ -12,7 +12,8 @@
 export const SETUP_CHECKLIST_HREF = '/creator/setup';
 export const CREATOR_HOME_HREF = '/creator';
 
-const SETUP_STEP_KEYS = ['profile', 'rates', 'showcase', 'socials', 'payout', 'agreement'];
+// #4842: same order as setupNav SETUP_STEPS and creator_setup_status().
+const SETUP_STEP_KEYS = ['payout', 'profile', 'rates', 'showcase', 'socials', 'agreement'];
 
 export type ProgramNav =
   | { kind: 'back' }

@@ -10,6 +10,11 @@ export type PromoteListing = {
   /** First date as local "YYYY-MM-DD" in the event's timezone (events only). */
   startDay: string | null;
   cityName: string | null;
+  /**
+   * #4844 — the event's own zone (`events.timezone`), the first zone the
+   * server's issue_4844_listing_zone reads; null for venues.
+   */
+  timezone: string | null;
 };
 
 export type ProgramCity = { id: string; name: string };
@@ -49,6 +54,7 @@ export async function fetchPromoteListing(
       title: String(data?.name ?? "Your venue"),
       startDay: null,
       cityName: null,
+      timezone: null,
     };
   }
   const [event, dates, view] = await Promise.all([
@@ -92,6 +98,10 @@ export async function fetchPromoteListing(
       typeof view.data?.city === "string" &&
       view.data.city.trim().length > 0
         ? view.data.city
+        : null,
+    timezone:
+      typeof event.data?.timezone === "string" && event.data.timezone.length > 0
+        ? event.data.timezone
         : null,
   };
 }

@@ -24,7 +24,8 @@ INSERT INTO auth.users(id,email) VALUES
  ('44029000-0000-4000-8000-0000000000a1','t4402-admin@mingla.test');
 INSERT INTO public.profiles(id,display_name) VALUES ('44029000-0000-4000-8000-0000000000c1','C'),('44029000-0000-4000-8000-0000000000a1','A');
 INSERT INTO public.admin_users(email,status) VALUES('t4402-admin@mingla.test','active');
-INSERT INTO public.payee_accounts(user_id,paystack_recipient_code,paystack_status) VALUES('44029000-0000-4000-8000-0000000000c1','RCP_t4402','verified');
+-- #4842: a verified Nigerian bank names its country and currency (as in production); rates are priced in it.
+INSERT INTO public.payee_accounts(user_id,paystack_recipient_code,paystack_status,paystack_country,paystack_currency) VALUES('44029000-0000-4000-8000-0000000000c1','RCP_t4402','verified','NG','NGN');
 INSERT INTO public.creator_media_jobs(client_operation_id,owner_kind,owner_id,purpose,bunny_video_id,status,duration_s,width,height,ready_at)
  VALUES (gen_random_uuid(),'creator','44029000-0000-4000-8000-0000000000c1','showcase','t4402-v','ready',12,720,1280,now());
 INSERT INTO public.creator_profiles(creator_account_id,display_name,date_of_birth) VALUES('44029000-0000-4000-8000-0000000000c1','T Creator','1990-01-01');
