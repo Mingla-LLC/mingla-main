@@ -74,6 +74,7 @@ import {
   shortDate,
   toIsoDay,
   wholeCurrencyToMinor,
+  zoneLabel,
 } from "../../../utils/creatorProgramFormat";
 import { formatCurrencyRound } from "../../../utils/currency";
 import { blastHubHref } from "../../../components/marketing/marketingSubNavTabs";
@@ -433,6 +434,12 @@ export default function GigBriefEditor(): React.ReactElement {
       shootTime: mode === "day" ? current.shootTime : "",
     }));
 
+  // #4844 — the zone the server reads typed times in (issue_4844_listing_zone):
+  // the event's zone for an event listing, then the brand's default zone, then UTC.
+  const timesZone =
+    (listing?.kind === "event" ? listing.timezone : null) ||
+    brand?.defaultTimezone ||
+    "UTC";
   const listingChip = listing
     ? [listing.title, listing.startDay ? shortDate(listing.startDay) : null]
         .filter(Boolean)
@@ -659,6 +666,7 @@ export default function GigBriefEditor(): React.ReactElement {
             />
           </View>
           <FieldError message={errors.videoDue} />
+          <Muted>{`Times are ${zoneLabel(timesZone)}.`}</Muted>
 
           <View style={styles.labelRow}>
             <SectionLabel>Shoot</SectionLabel>
