@@ -343,7 +343,7 @@ describe("#3281 item 7 GuestRosterExperience booked start sort", () => {
   const press = (tree: TestTree, label: string): void => {
     const [node] = tree.root.findAll((n: TestInstance) => n.props.accessibilityLabel === label && typeof n.props.onPress === "function");
     expect(node).toBeDefined();
-    act(() => node.props.onPress());
+    act(() => node.props.onPress?.());
   };
   const sortLabels = (tree: TestTree): string[] =>
     tree.root.findAll((n: TestInstance) => typeof n.props.accessibilityLabel === "string"

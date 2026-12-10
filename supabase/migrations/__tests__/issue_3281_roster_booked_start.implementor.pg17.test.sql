@@ -1,10 +1,12 @@
 -- MINGLA-INVARIANT: I-ROSTER-BOOKED-START-SERVER | issue #3281 | biz_guest_roster_list returns each row's booked starts from paid orders only, sorts by the earliest one (none last) with an exact signed cursor, and matches a time- or date-shaped search in the offering's own zone (UTC when the zone is missing or unknown) without changing any other sort, search or page; the guest roster export accepts the sort and applies the same search, and the brand book refuses it.
 -- issue #3281 item 7 — booked starts on the server guest roster
--- (20290111013281_issue_3281_roster_booked_start.sql).
+-- (20290111013281_issue_3281_roster_booked_start.sql, and the cursor zone fix
+-- 20290111023281_issue_3281_roster_cursor_zone.sql).
 -- Run after the full migration chain on PostgreSQL 17.
 --
 --   B-00  replaying the migration on a database that already has it is refused
---         by the drift guard and changes nothing, grants included (atomic)
+--         by the drift guard and changes nothing, grants included (atomic);
+--         the same for the cursor zone migration
 --   B-01  helper grants, settings and the #4134 anchors
 --   B-02  bookedStarts: paid orders only, distinct, ascending, [] when none
 --   B-03  search by time and date in the offering's zone; names and bare words
@@ -14,7 +16,8 @@
 --         microseconds kept, guests with no start last
 --   B-06  paging at limits 1, 2 and 4 equals one page; the no-start boundary
 --         carries 'infinity'; forged, malformed and cross-sort cursors refused;
---         a booked start changed between pages makes the cursor stale
+--         a booked start or (for a booked-time search) the zone changed between
+--         pages makes the cursor stale
 --   B-07  the four older sorts answer exactly as the #4134 body did (old-body
 --         oracle over filters, searches and every page), minus bookedStarts
 --   B-08  export: roster accepts booked_start, its rows search like the list
@@ -66,6 +69,36 @@ BEGIN
 END;
 $b00$;
 REVOKE EXECUTE ON FUNCTION public.issue_3281_booked_start_query(text) FROM authenticated;
+DROP TABLE t3281_md5;
+
+-- B-00b the cursor zone migration refuses a second run the same way.
+CREATE TEMP TABLE t3281_md5 AS
+SELECT md5(pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure)) AS def_md5;
+\set t3281_drift_zone `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql`
+\set LAST_ERROR_MESSAGE ''
+\set ON_ERROR_STOP off
+:t3281_drift_zone
+\set ON_ERROR_STOP on
+SELECT set_config('t3281.last_error', :'LAST_ERROR_MESSAGE', false);
+\set ON_ERROR_STOP off
+\ir ../20290111023281_issue_3281_roster_cursor_zone.sql
+\set ON_ERROR_STOP on
+DO $b00b$
+BEGIN
+  IF current_setting('t3281.last_error') NOT LIKE 'issue #3281 roster cursor zone drift: public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer) expected 9e6e6fd7962124105931ba48d19854ca, got %' THEN
+    RAISE EXCEPTION 'B-00b FAIL: second run was not refused by the drift guard: %', current_setting('t3281.last_error');
+  END IF;
+  IF (SELECT def_md5 FROM t3281_md5) IS DISTINCT FROM
+     md5(pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure)) THEN
+    RAISE EXCEPTION 'B-00b FAIL: a refused second run changed the roster list';
+  END IF;
+  IF strpos(pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure),
+       '||CASE WHEN v_tz IS NOT NULL THEN '':tz:''||v_tz ELSE '''' END')=0 THEN
+    RAISE EXCEPTION 'B-00b FAIL: the zone is not in queryHash';
+  END IF;
+  RAISE NOTICE 'B-00b PASS: the cursor zone migration is applied and refuses a second run';
+END;
+$b00b$;
 DROP TABLE t3281_md5;
 
 -- The #4134 section B body, renamed, as the oracle for B-07.
@@ -550,6 +583,16 @@ BEGIN
   PERFORM pg_temp.t3281_refused('B-06 sort space',
     format('SELECT public.biz_guest_roster_list(%L,''all'',NULL,''booked_start '',NULL,2)','32810000-0000-4000-8000-000000000021'),
     '22023','guest_roster_filter_invalid');
+  -- A zone edit between pages of a booked-time search makes its cursor stale
+  -- (the change triggers do not watch events); a plain search's cursor is not.
+  v:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000021','dec 10','booked_start',NULL,2);
+  v_bad:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000021','guest','booked_start',NULL,2)->'nextCursor';
+  UPDATE public.events SET timezone='America/New_York' WHERE id='32810000-0000-4000-8000-000000000021';
+  PERFORM pg_temp.t3281_refused('B-06 zone edit',
+    format('SELECT public.biz_guest_roster_list(%L,''all'',''dec 10'',''booked_start'',%L,2)','32810000-0000-4000-8000-000000000021',v->'nextCursor'),
+    'PT409','guest_roster_cursor_stale');
+  PERFORM public.biz_guest_roster_list('32810000-0000-4000-8000-000000000021','all','guest','booked_start',v_bad,2);
+  UPDATE public.events SET timezone='America/Los_Angeles' WHERE id='32810000-0000-4000-8000-000000000021';
   -- A booked start changed between pages makes the cursor stale.
   UPDATE public.orders SET booked_start_at='2026-12-10T15:00:00Z' WHERE id='32810000-0000-4000-8000-000000000100';
   PERFORM pg_temp.t3281_refused('B-06 changed start',

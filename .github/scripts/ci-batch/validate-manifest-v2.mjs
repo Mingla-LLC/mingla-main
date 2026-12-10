@@ -876,7 +876,8 @@ export function phase3dContractDigest(manifest) {
 // #4830 Buy X, get Y: re-sealed after registering the seven 20290110*4830 migrations in the #1857, #1931 and #2117 lanes, the ten #4830 pg17 suites and sidecars in the #1931 and #2117 inventories, and skipping the #4830 migrations by exact filename in the filtered #1931 (all seven) and #2117 (S2-S2f) replays; MANIFEST.json phase3eContractSha256 matches.
 // #4599 Ari routing pilot: re-sealed after listing migration 20290111004599, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #3281 item 7 roster booked start: re-sealed after listing migration 20290111013281, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "2ac2b546e02853248e899a8c81cc771d37cb6fc4d74bccc7bc0eb0b685d2ad2d";
+// #3281 roster cursor zone: re-sealed after listing migration 20290111023281 after 20290111013281 and skipping it in the filtered pre-#1931 replay; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "87cbbf9b0aeab7d89a7a766255af01d53054332806ec2cf99bef6abac360879a";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
