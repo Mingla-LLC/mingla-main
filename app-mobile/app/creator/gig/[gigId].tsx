@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../../src/services/supabase';
 import { creatorProgramService } from '../../../src/services/creatorProgramService';
 import { creatorGigsService } from '../../../src/services/creatorGigsService';
-import { ProgramActionError, programErrorText } from '../../../src/services/programResult';
+import { ProgramActionError, programErrorMessage, programErrorText } from '../../../src/services/programResult';
 import {
   currencySymbol, deliverablesLabel, formatDateRange, formatInfo, formatMoney, formatName, interestPricePrefill, overPayUpToNote, payUpToText,
   formatInZone, groupMoneyTyping, isBelowMinFee, minFeeError, minFeeHint, moneyInputValue, parseMoneyInput, salesShareText, usageLabel, videoDueText,
@@ -50,7 +50,8 @@ export default function CreatorGigScreen(): React.ReactElement {
   useRefreshOnFocus(() => { void queryClient.invalidateQueries({ queryKey: ['creator'] }, JOIN_IN_FLIGHT); });
 
   const g = gig.data;
-  const packages = (setup.data?.packages ?? []).filter((p) => p.active);
+  // #4842: a rate in another currency than the bank's can't be booked until it is repriced.
+  const packages = (setup.data?.packages ?? []).filter((p) => p.active && !p.needs_reprice);
   const pkg = g ? packages.find((p) => p.format_key === g.format_key) ?? packages[0] : undefined;
   const verified = setup.data?.verification === 'verified';
   const myInterest = home.data?.interests.find((i) => i.gig_id === gigId) ?? null;
@@ -119,6 +120,8 @@ export default function CreatorGigScreen(): React.ReactElement {
   const generalError = error && !noteError && !priceError ? error : null;
   const overPayNote = pkg && !priceError ? overPayUpToNote(parseMoneyInput(price, pkg.currency), pkg.currency, g) : null;
 
+  // #4842 M2: an old link or notification can open a gig this creator's bank can't receive. Say so up front.
+  const unpayable = g.can_be_paid === false;
   const footer = alreadySent
     ? <View style={{ gap: 8 }}>
       <ProgramButton label={myInterest ? `Interest sent · ${formatMoney(myInterest.quote_minor, myInterest.currency)}` : 'Interest sent'} icon="checkmark" disabled onPress={() => undefined} />
@@ -128,6 +131,8 @@ export default function CreatorGigScreen(): React.ReactElement {
       </View> : null}
       {withdrawError ? <ProgramNotice tone="error" text={withdrawError} /> : null}
     </View>
+    : unpayable
+      ? <ProgramButton label="Back to gigs" variant="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/creator' as never))} />
     : verified
       ? <ProgramButton label="I’m interested" disabled={g.slots_left <= 0 || !pkg} onPress={() => openSheet('send')} />
       : <ProgramButton label="Finish setup to send interest" onPress={() => router.push('/creator/setup' as never)} />;
@@ -165,7 +170,8 @@ export default function CreatorGigScreen(): React.ReactElement {
       <ProgramRow title="Spots left" value={String(g.slots_left)} chevron={false} isLast />
     </ProgramCard>
     {g.rights_model === 'creator_v1_perpetual' ? <ProgramNotice text="You keep copyright. Once your full Creator fee is released, Mingla and the paying Host may reuse, edit and advertise with the approved video worldwide without another usage fee. Ads from your own social account still need separate platform permission." /> : null}
-    {!verified ? <ProgramNotice text="Browse now. Sending interest unlocks when setup is done." /> : !pkg ? <ProgramNotice tone="warning" text="Set a rate for this format first, then send interest." /> : null}
+    {unpayable ? <ProgramNotice tone="warning" text={programErrorMessage('gig_cannot_be_paid', { currency: g.currency ?? null })} />
+      : !verified ? <ProgramNotice text="Browse now. Sending interest unlocks when setup is done." /> : !pkg ? <ProgramNotice tone="warning" text="Set a rate for this format first, then send interest." /> : null}
 
     <ProgramSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} title={sheetMode === 'change' ? 'Change your price' : 'Your price for this gig'} snapPoints={['80%']} busy={busy}
       footer={<ProgramButton label={sheetMode === 'change' ? 'Save new price' : 'Send interest'} busy={busy} disabled={!price.trim()} onPress={() => void send()} />}>

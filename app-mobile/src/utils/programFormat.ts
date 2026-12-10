@@ -628,7 +628,8 @@ export function moneyStateHint(state: MoneyState): string {
 
 // ── Setup checks ───────────────────────────────────────────────────────────
 
-export const SETUP_CHECK_ORDER = ['profile', 'rates', 'showcase', 'socials', 'payout', 'agreement'] as const;
+// #4842: the bank comes first (same order as setupNav SETUP_STEPS).
+export const SETUP_CHECK_ORDER = ['payout', 'profile', 'rates', 'showcase', 'socials', 'agreement'] as const;
 export type SetupCheckKey = (typeof SETUP_CHECK_ORDER)[number];
 const CHECK_TITLES: Record<SetupCheckKey, string> = {
   profile: 'Profile', rates: 'Rates', showcase: 'Showcase video', socials: 'Verify a social account', payout: 'Payout account', agreement: 'Agreement',

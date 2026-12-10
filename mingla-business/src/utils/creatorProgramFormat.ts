@@ -920,18 +920,34 @@ const ERROR_WORDS: Record<string, string> = {
   fee_below_minimum: "That fee is below the minimum creator fee.",
 };
 
+/** #4842: the server raises `creator_cannot_be_paid:<CUR>` when a gig's currency can't reach the creator's bank. */
+function payableWords(raw: string | null): string | null {
+  const match = raw ? /^creator_cannot_be_paid(?::([A-Z]{3}))?$/.exec(raw.trim()) : null;
+  if (!match) return null;
+  return `This creator can't be paid in ${match[1] ?? "this gig's currency"}.`;
+}
+
 /** Turn a thrown error or `{ok:false,error}` code into words a host can act on. */
 export function programErrorMessage(
   error: unknown,
   fallback = "Something went wrong. Try again.",
 ): string {
+  const payable = payableWords(programErrorRaw(error));
+  if (payable) return payable;
   const code = programErrorCode(error);
   if (code && ERROR_WORDS[code]) return ERROR_WORDS[code];
   return fallback;
 }
 
 export function programErrorCode(error: unknown): string | null {
-  const raw =
+  const raw = programErrorRaw(error);
+  if (!raw) return null;
+  const match = /^([a-z][a-z0-9_]*)(?::|$)/.exec(raw.trim());
+  return match ? match[1] : null;
+}
+
+function programErrorRaw(error: unknown): string | null {
+  return (
     typeof error === "string"
       ? error
       : error &&
@@ -944,10 +960,8 @@ export function programErrorCode(error: unknown): string | null {
             "error" in error &&
             typeof (error as { error: unknown }).error === "string"
           ? (error as { error: string }).error
-          : null;
-  if (!raw) return null;
-  const match = /^([a-z][a-z0-9_]*)(?::|$)/.exec(raw.trim());
-  return match ? match[1] : null;
+          : null
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -1091,3 +1091,10 @@ export function errorCode(cause) {
 export function isMissingFunction(cause) {
   return cause?.code === "PGRST202" || cause?.code === "42883";
 }
+
+// #4842: a rate whose currency isn't the bank's is hidden from hosts until the creator reprices it.
+export function packageStatus(p) {
+  if (!p.active) return { variant: "default", label: "Off" };
+  if (p.needs_reprice) return { variant: "warning", label: p.bank_currency ? `Needs reprice (bank pays ${p.bank_currency})` : "Needs reprice (no bank)" };
+  return { variant: "success", label: "Active" };
+}
