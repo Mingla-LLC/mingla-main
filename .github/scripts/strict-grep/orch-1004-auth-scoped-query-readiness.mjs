@@ -193,6 +193,9 @@ const AUTH_SCOPED_HOOK_FILES = [
   //    probe and roster query fold isAuthReady into enabled so a cold web
   //    session cannot cache an RLS-empty/forbidden result as guest truth.
   "useGuestRoster.ts",
+  // #3281 — the live guest roster list (biz_guest_roster_list, auth.uid()),
+  // split from useGuestRoster.ts; folds isAuthReady into enabled.
+  "useGuestRosterList.ts",
   // ── ORCH-1202 DELTA-2 (17) — already correctly gated (isAuthReady or the
   //    SESSION_GATE_EQUIVALENT pattern), registered now so a future edit that
   //    silently drops the gate is caught by CI (the per-file checkHook).

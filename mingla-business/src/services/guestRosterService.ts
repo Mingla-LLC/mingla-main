@@ -12,9 +12,20 @@ export interface GuestRosterListInput {
   filter: GuestRosterFilter;
   search: string;
   sort: GuestRosterSort;
+  /**
+   * issue #3281 — one day of a multi-day event (event_dates.id), or null for
+   * every day. Sent inside p_filter as "<filter>|day=<id>", the form
+   * biz_guest_roster_list (20290113003281) reads; the day is then part of the
+   * cursor's query hash, so a cursor never crosses days.
+   */
+  dayId?: string | null;
   cursor?: Record<string, unknown> | null;
   limit?: number;
 }
+
+/** issue #3281 — the p_filter value for a status filter plus an optional day. */
+export const guestRosterFilterParam = (filter: GuestRosterFilter, dayId?: string | null): string =>
+  typeof dayId === "string" && dayId.length > 0 ? `${filter}|day=${dayId}` : filter;
 
 export interface GuestRosterAccess {
   enabled: boolean;
@@ -45,7 +56,7 @@ const asObject = (value: unknown): Record<string, unknown> => {
 export async function fetchGuestRoster(input: GuestRosterListInput): Promise<GuestRosterPage> {
   const { data, error } = await supabase.rpc("biz_guest_roster_list", {
     p_event_id: input.eventId,
-    p_filter: input.filter,
+    p_filter: guestRosterFilterParam(input.filter, input.dayId),
     p_search: input.search.trim().length > 0 ? input.search.trim() : null,
     p_sort: input.sort,
     p_cursor: input.cursor ?? null,
@@ -75,13 +86,15 @@ export async function requestGuestRosterExport(input: {
   filter: GuestRosterFilter;
   search: string;
   sort: GuestRosterSort;
+  /** issue #3281 — the day chip the host is on; the file follows it. */
+  dayId?: string | null;
   clientRequestId: string;
 }): Promise<Record<string, unknown>> {
   const { data, error } = await supabase.functions.invoke("brand-people-export", {
     body: {
       scope: "offering_guest_roster",
       eventId: input.eventId,
-      filter: input.filter,
+      filter: guestRosterFilterParam(input.filter, input.dayId),
       search: input.search.trim().length > 0 ? input.search.trim() : null,
       sort: input.sort,
       filterSnapshot: {},

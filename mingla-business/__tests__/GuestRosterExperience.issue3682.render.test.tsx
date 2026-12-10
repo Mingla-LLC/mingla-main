@@ -63,7 +63,8 @@ jest.mock("../src/hooks/useEventFreeTickets", () => ({
 jest.mock("../src/hooks/useOfferingAccountInvites", () => ({
   useOfferingAccountInvites: () => ({ data: mockAccountInvites.data }),
 }));
-jest.mock("../src/hooks/useGuestRoster", () => ({
+// [TEST-MOD #3281] the component reads the list hook from useGuestRosterList.
+jest.mock("../src/hooks/useGuestRosterList", () => ({
   useGuestRoster: () => mockQuery,
 }));
 jest.mock("../src/services/guestRosterService", () => ({

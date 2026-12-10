@@ -620,8 +620,13 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4599 Ari routing pilot: listed 20290111004599 after 20290110064830 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (which already skips #4637), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #3281 item 7 roster booked start: listed 20290111013281 after 20290111004599 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it drift-guards the #4134 roster bodies and reads orders.booked_start_at), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #3281 roster cursor zone: listed 20290111023281 after 20290111013281 in the #1857, #1931 and #2117 lanes and skipped it in the filtered pre-#1931 replay (it drift-guards the 20290111013281 roster list body); re-sealed.
+// #3281 all-brand roster: listed 20290111033281 and 20290111043281 after 20290111023281 in the #1857, #1931 and #2117 lanes, skipped both in the filtered pre-#1931 replay (they drift-guard the live rollout and roster bodies), and registered the roster parity pg17 suite and sidecar in the #1931 and #2117 lanes; re-sealed.
+// #3281 all-brand roster: skipped 20290111043281 in the #2117 filtered replay (it re-emits the roster projection, which reads ticket_type_links, and drift-guards the S2e capacity reader, both skipped there); re-sealed.
+// #3281 rework: the GA migration renamed 20290111033281 -> 20290112003281 (never applied; file order = apply order, 20290111043281 first) in the #1857, #1931 and #2117 lanes and the filtered pre-#1931 replay skip, and registered the tester's roster parity adversarial suite in the #1931 and #2117 lanes; re-sealed.
+// #3281 retest P2-1: roster parity 20290111043281 -> 20290113003281 and GA 20290112003281 -> 20290113013281 (never applied; after production's 20290112014844, order kept) in the #1857, #1931 and #2117 lanes and the filtered-replay skips; re-sealed.
 // #4599 Ari shadow slots: listed 20290113024599 after 20290111023281 in the #1857, #1931 and #2117 lanes (a new table and function; the filtered pre-#1931 replay applies it, nothing it depends on is skipped) and its pg17 suite in the #1931 and #2117 lanes; re-sealed.
-export const BOOTSTRAP_SHA256 = "9d10e6adb31a4a8e027492a4f8dea44e9d36b06a577b03cdf31a0a808fe604bb";
+// #3281 merge of origin/main 90c1f396a3 (#4846): roster parity 20290113003281 and GA 20290113013281 listed before Ari 20290113024599 (version order) in the #1857, #1931 and #2117 lanes, every suite and filtered-replay skip kept; re-sealed.
+export const BOOTSTRAP_SHA256 = "631b6042cc023090f627884e6c92b5e2cd63414a1a9fce477dbf3aa530a83335";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
