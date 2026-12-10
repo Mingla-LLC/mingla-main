@@ -152,13 +152,22 @@ function runOrch1063SingleModalInstanceTest() {
   assert.match(index, /usePublishSharedCardArrivalShell\(\{\s*ready: canReplayDeferredLink\(/, "T-5 readiness gates the work inside the host, not its mount");
   const modal = readSource("src/components/ExpandedCardModal.tsx");
   assert.match(modal, /const \{ value: target, retaining: retainingTarget \} = useRetainedWhilePresented\(targetProp, surfaceId\);/, "T-5 ExpandedCardModal renders from the retained target");
+
+  // ── T-6 (#4832, I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the same rule for
+  // every native window in the app. A native-surface component behind a JSX
+  // condition must be on the gate's allowlist with a reason (retained, latched
+  // or provably stable); the gate also proves it still catches a bad mount.
+  const gate = require("./issue_4832_native_surface_mount_gate.cjs");
+  assert.equal(gate.selfCheck().length, 2, "T-6 the gate flags a reintroduced `cond && <ExpandedCardModal>` and `cond ? <PreferencesSheet> : null`");
+  const problems = gate.runNativeSurfaceMountGate();
+  assert.deepEqual(problems, [], `T-6 native-surface mounts behind a condition:\n  ${problems.join("\n  ")}`);
 }
 
 if (require.main === module) {
   try {
     runOrch1063SingleModalInstanceTest();
     console.log(
-      "PASS T-0..T-5 ORCH-1063 single stable overlay mount (ExpandedCardModal/DismissedCardsSheet/CustomPaywallScreen rendered exactly once, outside the deck-state switch)"
+      "PASS T-0..T-6 ORCH-1063 single stable overlay mount (ExpandedCardModal/DismissedCardsSheet/CustomPaywallScreen rendered exactly once, outside the deck-state switch)"
     );
   } catch (error) {
     console.error(error);

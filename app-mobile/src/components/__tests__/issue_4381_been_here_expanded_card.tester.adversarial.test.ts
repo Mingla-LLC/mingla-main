@@ -156,12 +156,18 @@ async function loadPromptWiring() {
   assert(visible, "the mount has a visible= expression");
   const shown = /onNativeShow=\{(\w+)\}/.exec(element);
   const dismissed = /onNativeDismiss=\{(\w+)\}/.exec(element);
-  const visibleOf = new Function(
+  // #4832: the mount is retained while its window is up, so `visible` also
+  // carries the render policy; this harness models no attendance claim.
+  const visibleWithPolicy = new Function(
     "voluntaryPlaceReview",
     "voluntaryPromptPresentable",
     "showReviewModal",
+    "reviewModalPolicy",
+    "activeReviewTarget",
     `return (${visible[1]});`,
   );
+  const visibleOf = (voluntary: unknown, presentable: unknown, scheduled: unknown) =>
+    visibleWithPolicy(voluntary, presentable, scheduled, { render: true }, voluntary);
   return {
     feed: feed[1],
     presentable: presentable?.[1] ?? null,

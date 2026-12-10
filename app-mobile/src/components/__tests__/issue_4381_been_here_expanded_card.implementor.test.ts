@@ -117,7 +117,8 @@ Deno.test("#4381 the single prompt presents only when no other window holds the 
   assert(/const voluntaryPlaceReview = usePlaceReviewDisplayRequest\(\);/.test(index), "the mount renders the display request");
   assert(/const voluntaryPromptPresentable = usePlaceReviewPromptPresentable\(\);/.test(index), "and reads presentability");
   assert(
-    /visible=\{voluntaryPlaceReview \? voluntaryPromptPresentable : showReviewModal\}/.test(index),
+    // #4832: the retained mount also closes when the render policy stops rendering.
+    /visible=\{\s*reviewModalPolicy\.render &&\s*activeReviewTarget !== null &&\s*\(voluntaryPlaceReview \? voluntaryPromptPresentable : showReviewModal\)\s*\}/.test(index),
     "the voluntary prompt is visible only while presentable; the scheduled path is unchanged",
   );
   assert(/onNativeShow=\{markPlaceReviewPromptShown\}/.test(index), "the prompt's native show is reported");
