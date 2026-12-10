@@ -321,10 +321,14 @@ test("R4 is forward-only: the same new function in a migration before the anchor
   assert.doesNotMatch(out, /biz_publish_stay/);
 });
 
-test("R4 on the real tree: passes today with no exemption, and a new function with a list turns it red", (t) => {
+test("R4 on the real tree: passes today with only the #4842 payout-country exemption, and a new function with a list turns it red", (t) => {
   const today = runGate(REAL_MIGRATIONS);
   assert.equal(today.code, 0, today.out);
-  assert.match(today.out, /R4 totals: \d+ function definition\(s\) judged, 0 exemption\(s\) honoured/);
+  // #4842: issue_4842_payout_country_currency maps a payout country to its bank's
+  // currency (a country-to-currency map, not an allow-list) and is the one
+  // exemption on the real tree. Any other exemption must be reviewed here.
+  assert.match(today.out, /R4 totals: \d+ function definition\(s\) judged, 1 exemption\(s\) honoured/);
+  assert.match(today.out, /exemption honoured: public\.issue_4842_payout_country_currency @ 20290111054842_issue_4842_creator_bank_first_currency\.sql/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "issue-3645-currency-gate-r4-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
