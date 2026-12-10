@@ -93,7 +93,7 @@ const FEED = {
   columns: [
     { key: "1:q1", header: "Would you like to perform?" },
     { key: "1:q2", header: "What will you do?" },
-    { key: "2:q2", header: "name" }, // collides with a roster column: made unique
+    { key: "2:q2", header: "Name" }, // collides with a roster column: made unique
   ],
   rows: { "p-wes": { "1:q1": "Yes", "1:q2": "Juggle", "2:q2": "=cmd" } },
 };
@@ -117,11 +117,11 @@ Deno.test("T-W3-CSV: a guest roster export gains one column per question, with e
   const res = await run(s);
   assertEquals(res.status, 200);
   const [header, ...lines] = s.csv().trim().split("\r\n");
-  const wes = lines.find((l) => l.startsWith(`"p-wes"`)) ?? "";
-  const val = lines.find((l) => l.startsWith(`"p-val"`)) ?? "";
+  const wes = lines.find((l) => l.startsWith(`"Wes Answer"`)) ?? "";
+  const val = lines.find((l) => l.startsWith(`"Val Waiting"`)) ?? "";
   assert(
     header.endsWith(
-      `"Would you like to perform?","What will you do?","name (2)"`,
+      `"Would you like to perform?","What will you do?","Name (2)"`,
     ),
     header,
   );

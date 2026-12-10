@@ -17,6 +17,33 @@ const BRAND_BOOK_COLUMNS = [
 ] as const;
 const ALLOWED_COLUMNS = new Set<string>(BRAND_BOOK_COLUMNS);
 
+/**
+ * #3281: the guest roster file's columns, in order: [row key, CSV header].
+ * biz_offering_guest_roster_export_rows (20290111043281) emits these keys plus
+ * personId, which keys the Free and form-answer columns and is not printed.
+ * Before this the roster rows were validated against the brand book's keys,
+ * which they never carry, so every roster export failed with
+ * export_provider_rows_invalid.
+ */
+export const ROSTER_COLUMNS = [
+  ["name", "Name"],
+  ["contact", "Contact"],
+  ["status", "Status"],
+  ["invitation", "Invitation"],
+  ["partySize", "Party size"],
+  ["tickets", "Tickets"],
+  ["checkedIn", "Checked in"],
+  ["paymentMethod", "Payment method"],
+  ["bookedStart", "Booked start"],
+  ["day", "Day"],
+  ["lastActivityAt", "Last activity"],
+] as const;
+const ROSTER_HEADERS = ROSTER_COLUMNS.map(([, header]) => header);
+const ROSTER_ALLOWED = new Set<string>([
+  "personId",
+  ...ROSTER_COLUMNS.map(([key]) => key),
+]);
+
 interface ExportClaim {
   id: string;
   brand_id: string;
@@ -73,7 +100,10 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
     );
 }
 
-function validateRows(value: unknown): Record<string, unknown>[] {
+function validateRows(
+  value: unknown,
+  allowed: ReadonlySet<string> = ALLOWED_COLUMNS,
+): Record<string, unknown>[] {
   if (!Array.isArray(value)) throw new Error("export_provider_rows_invalid");
   const rows = value.map((entry) => {
     const row = (entry as { row_data?: unknown })?.row_data;
@@ -81,7 +111,7 @@ function validateRows(value: unknown): Record<string, unknown>[] {
       throw new Error("export_provider_rows_invalid");
     }
     for (const key of Object.keys(row)) {
-      if (!ALLOWED_COLUMNS.has(key)) {
+      if (!allowed.has(key)) {
         throw new Error("export_provider_rows_invalid");
       }
     }
@@ -114,7 +144,10 @@ export async function rosterFormAnswers(service: any, jobId: string): Promise<{
   }
   const value = data as { columns?: unknown; rows?: unknown };
   const columns = Array.isArray(value.columns) ? value.columns : [];
-  const used = new Set<string>([...BRAND_BOOK_COLUMNS, ...ROSTER_FREE_COLUMNS]);
+  const used = new Set<string>([
+    ...ROSTER_HEADERS,
+    ...ROSTER_FREE_COLUMNS,
+  ]);
   const headerByKey = new Map<string, string>();
   for (const column of columns) {
     const key = (column as { key?: unknown })?.key;
@@ -342,7 +375,11 @@ export async function handleExportWorkerRequest(
       }
       return response({ claimed: 1, ready: 0, failed: 1, expired });
     }
-    const rows = validateRows(providerRows);
+    const roster = job.export_kind === "offering_guest_roster";
+    const rows = validateRows(
+      providerRows,
+      roster ? ROSTER_ALLOWED : ALLOWED_COLUMNS,
+    );
     const { data: heartbeat, error: heartbeatError } = await service.rpc(
       "biz_heartbeat_brand_people_export",
       {
@@ -353,7 +390,6 @@ export async function handleExportWorkerRequest(
     if (heartbeatError || heartbeat !== true) {
       throw new Error("export_lease_unproven");
     }
-    const roster = job.export_kind === "offering_guest_roster";
     const answers = roster
       ? await rosterFormAnswers(service, job.id)
       : { headers: [] as string[], byPerson: new Map() };
@@ -363,12 +399,14 @@ export async function handleExportWorkerRequest(
     const noFree = { [ROSTER_FREE_COLUMNS[0]]: "0", [ROSTER_FREE_COLUMNS[1]]: "0" };
     const csv = csvFromRows(
       !roster ? rows : rows.map((row) => ({
-        ...row,
+        ...Object.fromEntries(
+          ROSTER_COLUMNS.map(([key, header]) => [header, row[key]]),
+        ),
         ...(free.get(String(row.personId ?? "")) ?? noFree),
         ...(answers.byPerson.get(String(row.personId ?? "")) ?? {}),
       })),
       roster
-        ? [...BRAND_BOOK_COLUMNS, ...ROSTER_FREE_COLUMNS, ...answers.headers]
+        ? [...ROSTER_HEADERS, ...ROSTER_FREE_COLUMNS, ...answers.headers]
         : [...BRAND_BOOK_COLUMNS],
     );
     const bytes = new TextEncoder().encode(csv);
