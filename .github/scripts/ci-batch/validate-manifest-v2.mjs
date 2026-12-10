@@ -878,7 +878,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 item 7 roster booked start: re-sealed after listing migration 20290111013281, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #3281 roster cursor zone: re-sealed after listing migration 20290111023281 after 20290111013281 and skipping it in the filtered pre-#1931 replay; MANIFEST.json phase3eContractSha256 matches.
 // #3281 all-brand roster: re-sealed after listing migrations 20290111033281 and 20290111043281 after 20290111023281, skipping both in the filtered pre-#1931 replay and registering the roster parity pg17 suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "8e46a6a57f6511179cad78ba93abb2ba3a06c204d433ee0814439a10f2483499";
+// #3281 all-brand roster: re-sealed after skipping 20290111043281 in the #2117 filtered replay; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "2e863e32cd28bd4b8c7e47cf6484c9a19809fe1015b39ecc07ac940784614585";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

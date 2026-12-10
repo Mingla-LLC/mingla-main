@@ -621,7 +621,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 item 7 roster booked start: listed 20290111013281 after 20290111004599 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it drift-guards the #4134 roster bodies and reads orders.booked_start_at), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #3281 roster cursor zone: listed 20290111023281 after 20290111013281 in the #1857, #1931 and #2117 lanes and skipped it in the filtered pre-#1931 replay (it drift-guards the 20290111013281 roster list body); re-sealed.
 // #3281 all-brand roster: listed 20290111033281 and 20290111043281 after 20290111023281 in the #1857, #1931 and #2117 lanes, skipped both in the filtered pre-#1931 replay (they drift-guard the live rollout and roster bodies), and registered the roster parity pg17 suite and sidecar in the #1931 and #2117 lanes; re-sealed.
-export const BOOTSTRAP_SHA256 = "0ca45a96e1dc838d3258788bb58180304df3fb7905efb97c0b4f43a7b47e0966";
+// #3281 all-brand roster: skipped 20290111043281 in the #2117 filtered replay (it re-emits the roster projection, which reads ticket_type_links, and drift-guards the S2e capacity reader, both skipped there); re-sealed.
+export const BOOTSTRAP_SHA256 = "23d144c7853aca12e93a920294e285474df92fa861464e2750c6ee8324e64c69";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
