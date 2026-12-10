@@ -85,7 +85,9 @@ import {
 } from "../_shared/ariDifficultyRouting.ts";
 import {
   ariClaimCheckChain,
+  ariClaimCheckShadowTarget,
   ariModelChain,
+  type AriModelRouting,
   ariModelRoutingWithinBudget,
 } from "../_shared/ariModelRouting.ts";
 import type { AiProvider } from "../_shared/aiModels.ts";
@@ -477,7 +479,15 @@ import {
   REPLY_EMPTY_AFTER_CHECK,
   replyClaimsMemorySave,
   verifyAriTruthClaims,
+  withUnverifiedLine,
 } from "../_shared/ariClaimCheck.ts";
+import {
+  ARI_SHADOW_HEALTH_TAG,
+  type AriShadowRequest,
+  runAriClaimCheckShadow,
+} from "../_shared/ariClaimCheckShadow.ts";
+import { callAmazonStructured } from "../_shared/ariAmazon.ts";
+import { ariProviderApiKey } from "../_shared/ariProviderCommon.ts";
 import { objectStatusReadPlan } from "../_shared/ariStatusRead.ts";
 import {
   DISCOUNT_PROPOSAL_REFUSED_CODE,
@@ -913,6 +923,41 @@ async function appendActivity(args: {
     }
   }
   return error === null;
+}
+
+/**
+ * #4599 W2 (spec §6): the Ergo shadow claim check, in the background so the
+ * host's turn never waits on it. Pilot turns only (the routing row lists an
+ * Amazon claim_check model with a key); stops after 20 recorded attempts.
+ */
+function scheduleClaimCheckShadow(
+  routing: AriModelRouting | null | undefined,
+  request: AriShadowRequest,
+): void {
+  const target = ariClaimCheckShadowTarget(routing);
+  if (!target) return;
+  scheduleAriBackground(async () => {
+    const outcome = await runAriClaimCheckShadow(target, request, {
+      countAttempts: async () => {
+        const { count, error } = await buildServiceClient()
+          .from("api_health_observations")
+          .select("id", { count: "exact", head: true })
+          .eq("service_key", "amazon")
+          .like("error_text", `${ARI_SHADOW_HEALTH_TAG}%`);
+        if (error) throw new Error(error.message);
+        return count ?? 0;
+      },
+      call: async (shadowTarget, shadowRequest) =>
+        await callAmazonStructured({
+          apiKey: ariProviderApiKey("amazon") ?? "",
+          healthTag: ARI_SHADOW_HEALTH_TAG,
+        }, { ...shadowRequest, model: shadowTarget.model }),
+    });
+    console.info(
+      "[agent-chat] claim check shadow",
+      JSON.stringify({ fn: "agent-chat", issue: "4599", outcome }),
+    );
+  });
 }
 
 function scheduleAriBackground(work: () => Promise<void>): void {
@@ -10446,8 +10491,16 @@ async function guardReplyClaimsChecked(args: {
     // The tool the host asked for names what "nothing saved" may be about.
     ...(target ? { askedKinds: new Set([claimKindOfTool(target)]) } : {}),
     timeoutMs: ARI_TURN_DEADLINE_MS - (Date.now() - args.turnStartedAt),
-    call: async (request) =>
-      (await meteredModelCall(
+    call: async (request) => {
+      // #4599 W2 (spec §6): on pilot turns Ergo answers the same request in
+      // the background, measured and never used (ariClaimCheckShadow.ts).
+      scheduleClaimCheckShadow(args.meter.modelRoutingForTurn(), {
+        systemPrompt: request.systemPrompt,
+        contents: request.contents,
+        responseSchema: request.schema,
+        maxOutputTokens: 512,
+      });
+      return (await meteredModelCall(
         args.meter,
         () =>
           callGeminiStructured({
@@ -10462,13 +10515,17 @@ async function guardReplyClaimsChecked(args: {
               args.meter.modelRoutingForTurn(),
               args.meter.latestAnswerProvider(),
             ),
+            // #4599 W2: one other model, then Gemini with a reserved share.
+            jobKind: "claim_check",
           }),
-      )).value,
+      )).value;
+    },
   });
   args.meter.addPhase("claim_check", check.elapsedMs);
   // #4599 W1 (spec §6/§8): a check that fell back did not verify the reply.
   // Recorded on every brand's turn; nothing the host sees changes here.
-  if (ariClaimCheckUnverified(check)) {
+  const unverified = ariClaimCheckUnverified(check);
+  if (unverified) {
     noteAriRuntimeQualitySignal("claim_check_unverified");
   }
   console.info(
@@ -10498,6 +10555,8 @@ async function guardReplyClaimsChecked(args: {
         state.toolName,
       )
     ),
+    // #4599 W2: an unfinished check holds counts to this turn's reads too.
+    unverified,
   });
   if (truth.replacements.length > 0) {
     console.info(
@@ -10509,7 +10568,9 @@ async function guardReplyClaimsChecked(args: {
       }),
     );
   }
-  check.text = preserveSafety(truth.text);
+  // #4599 W2 (I-ARI-CLAIM-CHECK-NEVER-SILENT): every brand's host is told
+  // when figures or a status could not be double-checked in time.
+  check.text = withUnverifiedLine(preserveSafety(truth.text), unverified);
   // #3355 final fix (P3): to the host as "you", and no invented steps.
   // #3355 rework 9 (fix 7): no screen path the App Map does not know.
   return guardReplyNavigation(

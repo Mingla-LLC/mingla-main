@@ -27,7 +27,11 @@ import type {
 } from "./agentGemini.ts";
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
-import { ariAbortCode } from "./ariModelDeadline.ts";
+import {
+  ARI_CUTOFF_HEALTH_MARKER,
+  ariAbortCode,
+  ariCutoffHealthError,
+} from "./ariModelDeadline.ts";
 import {
   ariAttemptController,
   ariProviderEffort,
@@ -320,7 +324,9 @@ export async function callAnthropicAri(
       false,
       Date.now() - started,
       error instanceof Anthropic.APIError ? error.status : undefined,
-      abortCode ? { code: abortCode } : error instanceof Anthropic.APIError
+      abortCode
+        ? { code: abortCode, text: ARI_CUTOFF_HEALTH_MARKER }
+        : error instanceof Anthropic.APIError
         ? {
           code: String(error.type ?? error.status ?? ""),
           text: error.message,
@@ -432,7 +438,7 @@ export async function callAnthropicStructured(
       Date.now() - started,
       error instanceof Anthropic.APIError ? error.status : undefined,
       // #4599 W1: a cut-off check says why it stopped.
-      args.signal?.aborted ? { code: ariAbortCode(args.signal) } : undefined,
+      args.signal?.aborted ? ariCutoffHealthError(args.signal) : undefined,
     );
     wrapError(error, args.signal);
   }

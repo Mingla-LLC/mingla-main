@@ -18,7 +18,7 @@ import type {
 } from "./agentGemini.ts";
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
-import { ariAbortCode } from "./ariModelDeadline.ts";
+import { ariCutoffHealthError } from "./ariModelDeadline.ts";
 import {
   ariAttemptController,
   ariProviderEffort,
@@ -286,9 +286,13 @@ async function postResponses(
   } catch (error) {
     if (signal?.aborted) {
       // #4599 W1: a cut-off attempt is a failed call in API Health too.
-      void recordApiCall("openai", false, Date.now() - started, undefined, {
-        code: ariAbortCode(signal),
-      });
+      void recordApiCall(
+        "openai",
+        false,
+        Date.now() - started,
+        undefined,
+        ariCutoffHealthError(signal),
+      );
       throw signal.reason ?? error;
     }
     void recordApiCall("openai", false, Date.now() - started);

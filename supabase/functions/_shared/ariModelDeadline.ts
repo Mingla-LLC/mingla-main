@@ -102,3 +102,22 @@ export function ariAbortCode(signal: AbortSignal): AriAbortCode {
     ? "timeout"
     : "aborted";
 }
+
+/**
+ * #4599 W2: the API Health marker on every Ari model attempt that Ari itself
+ * cut off. api-health-probe leaves rows carrying it out of the generic fail
+ * rate (a Stop or a planned failover is not an outage), while other callers'
+ * timeouts on the same service (growth tools on Gemini) keep counting.
+ */
+export const ARI_CUTOFF_HEALTH_MARKER = "ari_cutoff";
+
+/** The API Health error for a cut-off attempt: its code and the marker. */
+export function ariCutoffHealthError(
+  signal: AbortSignal,
+  tag?: string,
+): { code: AriAbortCode; text: string } {
+  return {
+    code: ariAbortCode(signal),
+    text: tag ? `${tag} ${ARI_CUTOFF_HEALTH_MARKER}` : ARI_CUTOFF_HEALTH_MARKER,
+  };
+}

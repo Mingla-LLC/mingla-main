@@ -4422,11 +4422,52 @@ function capabilityTruth(
  * declared beside their tests. This pass is deterministic and adds no model
  * call: it replaces only the sentence that violates a rule.
  */
+/**
+ * #4599 W2 (spec §6, I-ARI-CLAIM-CHECK-NEVER-SILENT): the line every brand's
+ * host sees when the claim check could not finish and the reply states a
+ * figure or a saved object's status.
+ */
+export const ARI_CLAIM_CHECK_UNVERIFIED_LINE =
+  "I couldn't double-check these figures in time, so treat them as a first look.";
+
+/** A count of things ("11 tickets", "sold 11"), never a time or a date. */
+const COUNT_FIGURE =
+  /\b(\d[\d,]*)\s+(?:[a-z-]+\s+)?(?:tickets?|orders?|guests?|attendees?|sales|rsvps?|people|buyers?|bookings?|reservations?|events?|check-?ins?|seats?|spots?|places?|rooms?)\b|\b(?:sold|made|booked|has|have|had)\s+(\d[\d,]*)\b(?!\s*(?:%|am|pm|:|days?|hours?|weeks?|months?|minutes?))/gi;
+/** The status of a saved object a host could act on. */
+const SAVED_STATUS =
+  /\b(?:published|unpublished|is live|went live|draft|cancell?ed|sold out|on sale|paused|scheduled|refunded|paid out|pending)\b/i;
+
+/**
+ * #4599 W2: an unverified reply that still states a figure or a status ends
+ * with ARI_CLAIM_CHECK_UNVERIFIED_LINE (once). Anything else is unchanged.
+ */
+export function withUnverifiedLine(text: string, unverified: boolean): string {
+  if (!unverified || !statesFigureOrStatus(text)) return text;
+  if (text.includes(ARI_CLAIM_CHECK_UNVERIFIED_LINE)) return text;
+  return `${text.trimEnd()}\n\n${ARI_CLAIM_CHECK_UNVERIFIED_LINE}`;
+}
+
+/** A reply that states money, a count or a saved object's status. */
+export function statesFigureOrStatus(text: string): boolean {
+  MONEY_OR_PERCENT.lastIndex = 0;
+  COUNT_FIGURE.lastIndex = 0;
+  const found = MONEY_OR_PERCENT.test(text) || COUNT_FIGURE.test(text) ||
+    SAVED_STATUS.test(text);
+  MONEY_OR_PERCENT.lastIndex = 0;
+  COUNT_FIGURE.lastIndex = 0;
+  return found;
+}
+
 export function verifyAriTruthClaims(args: {
   text: string;
   ownerTexts: readonly string[];
   observations: readonly AriTruthObservation[];
   teamOrSupportReceipt?: boolean;
+  /**
+   * #4599 W2: the claim check did not finish. Counts are then held to this
+   * turn's reads and the host's words, the same as money already is.
+   */
+  unverified?: boolean;
 }): AriTruthVerification {
   const replacements: Array<{ reason: string; sentence: string }> = [];
   const settings = eventSettingsResult(args.observations);
@@ -4594,6 +4635,16 @@ export function verifyAriTruthClaims(args: {
       ) {
         next = "I don't have a confirmed figure for that, so I've left it out.";
         reason = "unsupported_money_figure";
+      }
+    }
+    if (!reason && args.unverified) {
+      // #4599 W2: with no finished check, a count no read returned goes.
+      const counts = [...next.matchAll(COUNT_FIGURE)].map((match) =>
+        Number((match[1] ?? match[2] ?? "").replace(/,/g, ""))
+      ).filter((value) => Number.isFinite(value));
+      if (counts.some((value) => !approximatelyIn(value, supported))) {
+        next = "I don't have a confirmed figure for that, so I've left it out.";
+        reason = "unverified_count_figure";
       }
     }
     if (reason) replacements.push({ reason, sentence });

@@ -142,7 +142,7 @@ Deno.test("#4599 W1: agent-chat passes each read lane's reads to the recorder", 
   assert(/guidedSetup: Boolean\(args\.flowArtefact\)/.test(SOURCE));
   // A claim check that fell back is recorded on every brand's turn.
   assert(
-    /if \(ariClaimCheckUnverified\(check\)\) \{\s*noteAriRuntimeQualitySignal\("claim_check_unverified"\);/
+    /const unverified = ariClaimCheckUnverified\(check\);\s*if \(unverified\) \{\s*noteAriRuntimeQualitySignal\("claim_check_unverified"\);/
       .test(SOURCE),
   );
 });

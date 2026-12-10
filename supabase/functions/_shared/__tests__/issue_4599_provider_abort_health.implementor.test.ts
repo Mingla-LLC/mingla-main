@@ -21,6 +21,7 @@ import {
 import { ARI_GEMINI_DEFAULT_TARGET } from "../ariModelRouting.ts";
 import { callOpenAIStructured } from "../ariOpenAI.ts";
 import { setAriProviderCredentialsForTest } from "../ariProviderCommon.ts";
+import { captureHealthRows } from "./_ariHealthCapture.ts";
 
 const OPENAI = { provider: "openai" as const, model: "gpt-6.2-sol" };
 const ERGO = { provider: "amazon" as const, model: "ergo-1.0" };
@@ -364,4 +365,104 @@ Deno.test("#4599 W1 rework: Stop from the caller during a Claude attempt is stil
     },
   );
   assertEquals(lines.map((line) => line.errorCode), ["aborted"]);
+});
+
+// ── #4599 W2: Gemini's own cut-offs are recorded, marked ──────────────────
+
+Deno.test("#4599 W2: a cut-off Ari Gemini call is a marked API Health row", async () => {
+  Deno.env.set("GEMINI_API_KEY_ARI", "test-gemini-key");
+  const original = globalThis.fetch;
+  const rows = await captureHealthRows(async () => {
+    const inner = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("generativelanguage")) return hangs(init?.signal);
+      return inner(input, init);
+    }) as typeof fetch;
+    try {
+      // The claim check / intent read path.
+      await assertRejects(() =>
+        callGeminiStructured({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          responseSchema: SCHEMA,
+          signal: AbortSignal.timeout(10),
+        })
+      );
+      // The answer path.
+      await assertRejects(() =>
+        callGemini({
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+          signal: AbortSignal.timeout(10),
+        })
+      );
+    } finally {
+      globalThis.fetch = inner;
+    }
+  });
+  globalThis.fetch = original;
+  const gemini = rows.filter((row) => row.service_key === "gemini");
+  assertEquals(gemini.length, 2);
+  for (const row of gemini) {
+    assertEquals(row.ok, false);
+    assertEquals(row.error_code, "timeout");
+    assertEquals(row.error_text, "ari_cutoff");
+  }
+});
+
+Deno.test("#4599 W2: every provider's cut-off row carries the Ari marker", async () => {
+  const rows = await captureHealthRows(async () => {
+    const inner = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("http://health.test")) return inner(input, init);
+      return hangs(
+        init?.signal ?? (input instanceof Request ? input.signal : undefined),
+      );
+    }) as typeof fetch;
+    try {
+      for (
+        const call of [
+          () =>
+            callAmazonStructured({ apiKey: "k" }, {
+              model: "ergo-1.0",
+              systemPrompt: "s",
+              contents: USER_ONLY,
+              responseSchema: SCHEMA,
+              signal: AbortSignal.timeout(10),
+            }),
+          () =>
+            callOpenAIStructured({ apiKey: "k" }, {
+              model: "gpt-6.2-sol",
+              systemPrompt: "s",
+              contents: USER_ONLY,
+              responseSchema: SCHEMA,
+              signal: AbortSignal.timeout(10),
+            }),
+          () =>
+            callAnthropicStructured({ apiKey: "k" }, {
+              model: "claude-haiku-5-5",
+              systemPrompt: "s",
+              contents: USER_ONLY,
+              responseSchema: SCHEMA,
+              signal: AbortSignal.timeout(10),
+            }),
+        ]
+      ) {
+        await assertRejects(call);
+      }
+    } finally {
+      globalThis.fetch = inner;
+    }
+  });
+  assertEquals(
+    rows.map((row) => [row.service_key, row.error_code, row.error_text]),
+    [
+      ["amazon", "timeout", "ari_cutoff"],
+      ["openai", "timeout", "ari_cutoff"],
+      ["anthropic", "timeout", "ari_cutoff"],
+    ],
+  );
 });

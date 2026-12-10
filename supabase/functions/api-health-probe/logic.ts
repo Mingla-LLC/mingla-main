@@ -1113,20 +1113,17 @@ export function mvRefreshNearLimit(
   return health.max_seconds >= health.interval_seconds * MV_REFRESH_WARN_FRACTION;
 }
 
-// ── #4599 W1 rework (P2-1): Ari's cut-off model attempts are not outages ──
-// agent-chat records an Ergo, OpenAI or Claude attempt that Ari itself cut
-// off (its time share ran out: "timeout"; the job's budget ran out:
-// "deadline"; the host pressed Stop: "aborted") as ok=false with no HTTP
-// status. Those rows say Ari stopped waiting, not that the provider failed,
-// so they never count toward the generic fail rate. Only these three Ari
-// providers and only status-less rows: Gemini's own "timeout" rows (growth
-// tools) and every HTTP error, 5xx and depletion keep counting, and the rows
-// still reach matchClassBDepletion unchanged.
-export const ARI_ROUTED_PROVIDER_SERVICES: ReadonlySet<string> = new Set([
-  "amazon",
-  "openai",
-  "anthropic",
-]);
+// ── #4599 (W1 rework P2-1, W2): Ari's cut-off model attempts are not outages ──
+// agent-chat records every Ari model attempt it cut off itself (Gemini,
+// Ergo, OpenAI or Claude: its time share ran out, "timeout"; the job's budget
+// ran out, "deadline"; the host pressed Stop, "aborted") as ok=false with the
+// marker ARI_CUTOFF_HEALTH_MARKER in error_text (_shared/ariModelDeadline.ts).
+// Those rows say Ari stopped waiting, not that the provider failed, so they
+// never count toward the generic fail rate. Rows without the marker (the
+// growth tools' own Gemini timeouts, HTTP errors, 5xx, depletion) keep
+// counting exactly as before, and every row still reaches
+// matchClassBDepletion unchanged.
+export const ARI_CUTOFF_HEALTH_MARKER = "ari_cutoff";
 export const ARI_CUT_OFF_CODES: ReadonlySet<string> = new Set([
   "timeout",
   "deadline",
@@ -1138,12 +1135,12 @@ export interface PassiveObservation {
   ok: boolean;
   http_status: number | null;
   error_code: string | null;
+  error_text?: string | null;
 }
 
 export function isAriCutOffObservation(row: PassiveObservation): boolean {
-  return !row.ok && row.http_status === null &&
-    ARI_ROUTED_PROVIDER_SERVICES.has(row.service_key) &&
-    ARI_CUT_OFF_CODES.has(row.error_code ?? "");
+  return !row.ok && ARI_CUT_OFF_CODES.has(row.error_code ?? "") &&
+    (row.error_text ?? "").split(/\s+/).includes(ARI_CUTOFF_HEALTH_MARKER);
 }
 
 /** Success/failure tallies per service for the generic passive fail rate. */

@@ -19,6 +19,7 @@ import {
 import {
   ARI_MODEL_CALL_MAX_MS,
   ariAbortCode,
+  ariCutoffHealthError,
   ariSignalDeadline,
   linkAriSignal,
   markAriSignalDeadline,
@@ -832,6 +833,7 @@ async function callGeminiDirect(args: AriModelCallArgs): Promise<GeminiResult> {
   };
 
   let attempt = 0;
+  let cutoffRecorded = false;
   let lastFinishReason = "";
   let streaming = Boolean(args.onTextChunk);
   let streamFallbackUsed = false;
@@ -872,6 +874,19 @@ async function callGeminiDirect(args: AriModelCallArgs): Promise<GeminiResult> {
         signal,
       });
     } catch (error) {
+      // #4599 W2: an Ari Gemini attempt that was cut off (a time share, the
+      // job's deadline, Stop) is a failed call in API Health, marked so the
+      // probe never reads it as a Gemini outage. Recorded once per call.
+      if (signal?.aborted && !cutoffRecorded) {
+        cutoffRecorded = true;
+        void recordApiCall(
+          "gemini",
+          false,
+          Date.now() - _t0,
+          undefined,
+          ariCutoffHealthError(signal),
+        );
+      }
       if (canFallbackToBlocking()) {
         beginBlockingFallback();
         continue;
@@ -1142,6 +1157,33 @@ function attemptSignal(
     : timeout;
 }
 
+/** #4599 W2 (spec §6): what the claim check keeps for its Gemini slot. */
+export const ARI_CLAIM_CHECK_GEMINI_RESERVE_MS = 1_500;
+
+/**
+ * #4599 W2 (spec §6): the claim check's two-slot plan. The first model gets
+ * the job's time less ARI_CLAIM_CHECK_GEMINI_RESERVE_MS (about 2,500 ms of a
+ * 4-second check) instead of an equal share; the Gemini model at the end
+ * gets everything left. Null means skip: under a second would be left.
+ */
+function claimCheckAttemptSignal(
+  parent: AbortSignal | undefined,
+  index: number,
+  total: number,
+): AbortSignal | undefined | null {
+  if (index === total - 1) return parent;
+  const deadline = ariSignalDeadline(parent);
+  const share = deadline === undefined
+    ? ARI_PROVIDER_ATTEMPT_MAX_MS
+    : deadline - Date.now() - ARI_CLAIM_CHECK_GEMINI_RESERVE_MS;
+  const capMs = Math.min(ARI_PROVIDER_ATTEMPT_MAX_MS, Math.floor(share));
+  if (capMs < ARI_PROVIDER_ATTEMPT_MIN_MS) return null;
+  const timeout = AbortSignal.timeout(capMs);
+  return parent
+    ? linkAriSignal(AbortSignal.any([parent, timeout]), parent)
+    : timeout;
+}
+
 /**
  * The chain as the router runs it: every non-Gemini model in its order, then
  * the turn's configured Gemini model when it differs from the pinned one
@@ -1370,6 +1412,11 @@ export interface AriStructuredCallArgs {
   maxOutputTokens?: number;
   /** Ari multi-model: the ordered models for this job (intent, claim check). */
   modelChain?: readonly AriModelTarget[];
+  /**
+   * #4599 W2: "claim_check" runs the two-slot plan (one other model, then
+   * Gemini with a reserved share). Every other job splits time equally.
+   */
+  jobKind?: "claim_check";
 }
 
 export async function callGeminiStructured(
@@ -1383,10 +1430,17 @@ export async function callGeminiStructured(
     return await callGeminiStructuredDirect(args);
   }
   const parent = args.signal;
-  const targets = eligibleTargets(routedOrder(chain, undefined), {
+  const claimCheck = args.jobKind === "claim_check";
+  let targets = eligibleTargets(routedOrder(chain, undefined), {
     forced: false,
     mimeTypes: inlineMimeTypes(args.contents),
   });
+  if (claimCheck && targets.length > 2) {
+    for (const middle of targets.slice(1, -1)) {
+      logSkip(middle, "claim_check_two_slot");
+    }
+    targets = [targets[0], targets[targets.length - 1]];
+  }
   const spent: GeminiUsage[] = [];
   let lastError: unknown = null;
   for (const [index, target] of targets.entries()) {
@@ -1394,7 +1448,9 @@ export async function callGeminiStructured(
       throw withSpentUsage(parent.reason ?? lastError, spent);
     }
     const last = index === targets.length - 1;
-    const signal = attemptSignal(parent, index, targets.length);
+    const signal = claimCheck
+      ? claimCheckAttemptSignal(parent, index, targets.length)
+      : attemptSignal(parent, index, targets.length);
     if (signal === null) {
       logSkip(target, "no_time");
       continue;
@@ -1466,12 +1522,28 @@ async function callGeminiStructuredDirect(
     },
   };
   const started = Date.now();
-  const response = await fetch(`${geminiGenerateContentUrl()}?key=${apiKey}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(requestBody),
-    ...(args.signal ? { signal: args.signal } : {}),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${geminiGenerateContentUrl()}?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestBody),
+      ...(args.signal ? { signal: args.signal } : {}),
+    });
+  } catch (error) {
+    // #4599 W2: a cut-off Ari check (intent read, claim check) is recorded,
+    // marked so the probe never reads it as a Gemini outage.
+    if (args.signal?.aborted) {
+      void recordApiCall(
+        "gemini",
+        false,
+        Date.now() - started,
+        undefined,
+        ariCutoffHealthError(args.signal),
+      );
+    }
+    throw error;
+  }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     void recordApiCall(

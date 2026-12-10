@@ -193,17 +193,16 @@ Deno.test("#4599 claim check: cross-provider, and a provider with no key is skip
     ariRolloutConfigForBrand(SEEDED, [pilotRow()], HARMATTAN),
   ).models;
   const all = () => true;
-  // Claude wrote the answer: Ergo checks first.
-  assertEquals(
-    ariClaimCheckChain(routing, "anthropic", all),
-    BALANCED.claim_check,
-  );
-  // GPT wrote the deep answer (Claude failed over): GPT is never its own checker.
-  assertEquals(ariClaimCheckChain(routing, "openai", all), [
-    t("amazon", "ergo-1.0"),
+  // #4599 W2: Ergo is off the live claim check (it runs only as a measured
+  // shadow). Claude wrote the answer: GPT-6.2 Sol checks, then Gemini.
+  assertEquals(ariClaimCheckChain(routing, "anthropic", all), [
+    t("openai", "gpt-6.2-sol"),
     GEMINI,
   ]);
-  // No Bedrock key: Ergo is skipped and GPT-6.2 Sol checks.
+  // GPT wrote the deep answer (Claude failed over): GPT is never its own
+  // checker and Ergo is off the live chain, so Gemini checks alone.
+  assertEquals(ariClaimCheckChain(routing, "openai", all), undefined);
+  // No Bedrock key: no change, Ergo was not on the live chain anyway.
   const noAmazon = (target: AriModelTarget) => target.provider !== "amazon";
   assertEquals(ariClaimCheckChain(routing, "anthropic", noAmazon), [
     t("openai", "gpt-6.2-sol"),
