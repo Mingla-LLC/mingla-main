@@ -205,10 +205,22 @@ export function isOwnerSafe(
   return ownerCopyViolations(text, mode).length === 0;
 }
 
-/** A field VALUE the owner typed or the server read back: only ids/hashes are refused. */
-export function isOwnerSafeValue(value: string): boolean {
+/**
+ * A field VALUE the owner typed or the server read back. Ids and hashes are
+ * always refused. #4599 W4 (I-ARI-NO-RAW-VALUES): a server value is also
+ * refused when it is a raw code (ownerValueViolations): with a key, every
+ * kind for that key; without one, the kinds no owner types (role keys, IANA
+ * zones, minor units, ISO timestamps), so a lowercase title still shows.
+ */
+export function isOwnerSafeValue(value: string, key?: string): boolean {
   if (typeof value !== "string") return false;
-  return !UUID_ONE.test(value) && !HEX_ONE.test(value.replace(UUID, " "));
+  if (UUID_ONE.test(value) || HEX_ONE.test(value.replace(UUID, " "))) {
+    return false;
+  }
+  const kinds = ownerValueViolations(value, key);
+  return key === undefined
+    ? !kinds.some((kind) => KEYLESS_REFUSED.has(kind))
+    : kinds.length === 0;
 }
 
 function logBlocked(surface: string, violations: OwnerCopyViolation[]): void {
@@ -293,7 +305,11 @@ export function gateOwnerProse(
     toolPhrase?: (toolName: string) => string | null;
   },
 ): string {
-  const rewritten = rewriteOwnerProse(text, options.toolPhrase);
+  // #4599 W4 (spec §4): no codes in prose, on every model's reply.
+  const rewritten = rewriteOwnerProse(
+    stripCodesFromProse(text),
+    options.toolPhrase,
+  );
   return assertOwnerCopy(rewritten, {
     fallback: options.fallback,
     surface: options.surface,
@@ -428,49 +444,71 @@ export const ARI_ROLE_KEYS: ReadonlySet<string> = new Set([
   "marketing_manager",
 ]);
 
-const IANA_ZONE =
-  /\b(?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/[A-Z][A-Za-z_+-]*(?:\/[A-Z][A-Za-z_-]*)?/;
+const IANA_ZONE_CANDIDATE =
+  /\b(?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/[A-Z][A-Za-z_+-]*(?:\/[A-Z][A-Za-z_-]*)?/g;
 const ISO_DATE =
   /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
-/** "minor units", "11020000 kobo", "in cents", "value_minor" style amounts. */
+/** "minor units", "11020000 kobo", "in cents", "NGN 11020000" amounts. */
 const MINOR_UNIT_PHRASE =
-  /\bminor[ _-]?units?\b|\b\d[\d,]{2,}\s*(?:kobo|cents)\b|\bin\s+(?:kobo|cents)\b/i;
+  /\bminor[ _-]?units?\b|\b\d[\d,]{2,}\s*(?:kobo|cents)\b|\bin\s+(?:kobo|cents)\b|\b(?:NGN|GBP|USD|EUR|GHS|KES|ZAR|CAD)\s*\d{6,}\b(?![,.]\d)/i;
 const MINOR_UNIT_KEY = /^[a-z][a-z0-9_]*_(?:cents|minor)$/;
-/**
- * A lowercase hyphenated token with at least two hyphens, ten characters and
- * a numbered or coded segment ("afrobeats-live-2026", "my-brand-3f9a"), so
- * prose such as "2-for-1" or "state-of-the-art" is never a slug.
- */
-const SLUG_TOKEN = /^[a-z0-9]+(?:-[a-z0-9]+){2,}$/;
-function isSlugToken(token: string): boolean {
-  return SLUG_TOKEN.test(token) && token.length >= 10 &&
-    /[a-z]/.test(token) &&
-    token.split("-").some((part) => part.length >= 4 && /\d/.test(part));
-}
 const SLUG_WORD = /\bslugs?\b/i;
 /** "(public, unlisted, private)": an engine enum list read out to the host. */
 const ENUM_LIST =
   /\(\s*(?:[*_`]*(?:public|unlisted|private|draft|live|published|archived|scheduled|cancelled|ended)[*_`]*\s*(?:,|\/|\bor\b|\|)\s*){1,}[*_`]*(?:public|unlisted|private|draft|live|published|archived|scheduled|cancelled|ended)[*_`]*\s*\)/i;
+/** Upper-case engine codes: EVENT_NOT_FOUND, or a bare status in capitals. */
+const CAPS_ENGINE_CODE =
+  /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b(?:PUBLISHED|UNPUBLISHED|DRAFT|UNLISTED|CANCELLED|CANCELED|PENDING|ARCHIVED|SCHEDULED)\b/;
+/** A card value or label that is an empty engine value: "Currency: null". */
+const EMPTY_ENGINE_VALUE = /(?:^|:\s*)(?:null|undefined|NaN)\s*$/m;
+/**
+ * A snake_case token that is engine vocabulary rather than a name the host
+ * chose ("vibes_only", "harmattan_club" stay): a tool name, a role key, an
+ * engine enum, or a key-shaped suffix.
+ */
+const ENGINE_SNAKE_SUFFIX =
+  /_(?:id|ids|key|keys|at|cents|minor|code|codes|status|type|mode|kind|state|version|count|url|slug|flag|enabled|bps)$|^(?:is|has|can|set|get|list|create|update|delete)_/;
 /** Quoted spans are the host's own words (event titles): never judged. */
 const QUOTED_SPAN = /"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’/g;
+/** Links are the host's (or Mingla's) addresses: never judged. */
+const LINK = /\bhttps?:\/\/\S+|\b[\w-]+(?:\.[\w-]+)+\/\S*/gi;
+
+function isIanaZone(candidate: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: candidate });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasIanaZone(text: string): boolean {
+  for (const match of text.matchAll(IANA_ZONE_CANDIDATE)) {
+    if (isIanaZone(match[0])) return true;
+  }
+  return false;
+}
 
 /**
  * Every kind of raw value in `text` (a reply, or a card's visible label or
- * value). Owner-typed tokens (handles, emails, links), quoted titles and
- * capitalised words such as "Summer_Party" are left alone; "public" in a
- * normal sentence is not an enum.
+ * value). Owner-typed tokens (handles, emails, links), quoted titles, names
+ * the host chose ("vibes_only") and capitalised words such as
+ * "Summer_Party" are left alone; "public" in a normal sentence is not an
+ * enum, and "Asia/Pacific" is not a time zone.
  */
 export function ariRawCodeKinds(text: string): AriRawCodeKind[] {
   if (typeof text !== "string" || text.trim().length === 0) return [];
   const found = new Set<AriRawCodeKind>();
-  const unquoted = text.replace(QUOTED_SPAN, " ");
+  const unquoted = text.replace(QUOTED_SPAN, " ").replace(LINK, " ");
   if (UUID_ONE.test(unquoted) || HEX_ONE.test(unquoted.replace(UUID, " "))) {
     found.add("id");
   }
-  if (IANA_ZONE.test(unquoted)) found.add("iana_zone");
+  if (hasIanaZone(unquoted)) found.add("iana_zone");
   if (MINOR_UNIT_PHRASE.test(unquoted)) found.add("minor_units");
   if (SLUG_WORD.test(unquoted)) found.add("slug");
   if (ENUM_LIST.test(unquoted)) found.add("enum");
+  if (CAPS_ENGINE_CODE.test(unquoted)) found.add("enum");
+  if (EMPTY_ENGINE_VALUE.test(unquoted)) found.add("enum");
   for (const raw of unquoted.split(/\s+/)) {
     if (!raw || isOwnerValueToken(raw)) continue;
     const token = stripEdges(raw);
@@ -481,10 +519,12 @@ export function ariRawCodeKinds(text: string): AriRawCodeKind[] {
       found.add("role_key");
     } else if (MINOR_UNIT_KEY.test(token)) {
       found.add("minor_units");
-    } else if (SNAKE.test(token)) {
+    } else if (
+      SNAKE.test(token) &&
+      (registeredToolNames.has(token) || token in ARI_ENUM_WORDS ||
+        ENGINE_SNAKE_SUFFIX.test(token))
+    ) {
       found.add("enum");
-    } else if (isSlugToken(token)) {
-      found.add("slug");
     }
   }
   return [...found];
@@ -548,4 +588,191 @@ export function guardActiveBrandQuestion(
   }
   const step = nextStep?.trim() || "What would you like to do next?";
   return { text: `I'll use ${activeBrand.name}. ${step}`, repaired: true };
+}
+
+// ---------------------------------------------------------------------------
+// #4599 W4 (spec §2, I-ARI-NO-RAW-VALUES): values on cards are words.
+// ---------------------------------------------------------------------------
+
+/** Brand roles in words (the invite screen's wording). Unknown roles drop. */
+// Null prototype: a value such as "constructor" is never a word.
+export const ARI_ROLE_WORDS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null), {
+    brand_owner: "Owner",
+    owner: "Owner",
+    brand_admin: "Admin",
+    admin: "Admin",
+    event_manager: "Event manager",
+    finance_manager: "Finance manager",
+    marketing_manager: "Marketing manager",
+    scanner: "Door scanner",
+  }),
+);
+
+/** Engine enums a host may read, in words. Anything else is dropped. */
+// Null prototype: a value such as "constructor" is never a word.
+export const ARI_ENUM_WORDS: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null), {
+    public: "Public",
+    unlisted: "Link only",
+    private: "Private",
+    draft: "Draft",
+    published: "Published",
+    live: "Live",
+    scheduled: "Scheduled",
+    cancelled: "Cancelled",
+    canceled: "Cancelled",
+    ended: "Ended",
+    paused: "Paused",
+    active: "Active",
+    pending: "Pending",
+    sold_out: "Sold out",
+    in_person: "In person",
+    online: "Online",
+    hybrid: "In person and online",
+    free: "Free",
+    paid: "Paid",
+  }),
+);
+
+const OWNER_TYPED_KEY =
+  /^(?:title|name|description|message|body|note|notes|subject)$/i;
+const SLUG_KEY = /(?:^|_)slug$|^handle$/i;
+const CODE_KEY = /^capability_key$|_key$|_code$/i;
+const ENUM_KEY =
+  /^(?:visibility|status|state|kind|type|mode|event_type|when_mode|role)$/i;
+const KEYLESS_REFUSED: ReadonlySet<AriRawCodeKind> = new Set([
+  "role_key",
+  "iana_zone",
+  "minor_units",
+  "iso_timestamp",
+  "id",
+]);
+
+/** Minor-unit amount keys: price_cents, amount_minor, total_minor … */
+export function isMinorUnitKey(key: string): boolean {
+  return /(?:_cents|_minor)$|^amount_minor$/i.test(key);
+}
+
+/**
+ * Every raw-code kind in a value shown on a card. Values under owner-typed
+ * keys (title, name, description, message, body, note) are the host's own
+ * words and are never judged.
+ */
+export function ownerValueViolations(
+  value: string,
+  key?: string,
+): AriRawCodeKind[] {
+  if (typeof value !== "string") return [];
+  if (key && OWNER_TYPED_KEY.test(key)) return [];
+  const kinds = new Set(ariRawCodeKinds(value));
+  const trimmed = value.trim();
+  if (ARI_ROLE_KEYS.has(trimmed)) kinds.add("role_key");
+  if (/^[A-Z][A-Za-z]+\/[A-Za-z_+\/-]+$/.test(trimmed) && isIanaZone(trimmed)) {
+    kinds.add("iana_zone");
+  }
+  if (ISO_DATE.test(trimmed)) kinds.add("iso_timestamp");
+  if (key) {
+    // Key rules judge a raw value only; words a formatter wrote ("Payouts
+    // to your bank" for an item_key) are not a code.
+    const codeShaped = /^[A-Za-z0-9_.:\/-]+$/.test(trimmed);
+    if (SLUG_KEY.test(key) && codeShaped && !trimmed.startsWith("@")) {
+      kinds.add("slug");
+    }
+    if (CODE_KEY.test(key) && codeShaped) kinds.add("enum");
+    if (isMinorUnitKey(key) && /^-?\d[\d,]*$/.test(trimmed)) {
+      kinds.add("minor_units");
+    }
+    if (ENUM_KEY.test(key) && /^[a-z][a-z_]*$/.test(trimmed)) {
+      kinds.add(key.toLowerCase() === "role" ? "role_key" : "enum");
+    }
+  }
+  return [...kinds];
+}
+
+/** Log a value the gate dropped: its kinds only, never the value. */
+export function logOwnerValueBlocked(
+  surface: string,
+  kinds: readonly AriRawCodeKind[],
+): void {
+  console.warn(
+    "[ari-owner-copy]",
+    JSON.stringify({
+      kind: "copy_gate_blocked",
+      surface,
+      violations: [...new Set(kinds)],
+    }),
+  );
+}
+
+/**
+ * #4599 W4 (spec §2, T8): the host's message is about their brands ("my
+ * brands", "my businesses", "switch"). Otherwise, with a brand selected,
+ * other brands are not listed.
+ */
+export function asksAboutBrands(text: string | null | undefined): boolean {
+  return /\bbrands?\b|\bmy businesses\b|\bswitch\b/i.test(text ?? "");
+}
+
+/** "Lagos time" for Africa/Lagos (the card wording, registry.zoneCityLabel). */
+function cityTime(zone: string): string {
+  const city = zone.split("/").pop()?.replace(/_/g, " ").trim();
+  return city ? `${city} time` : zone;
+}
+
+/** "(NGN 11,020,000 in minor units)", "11020000 kobo", "value_minor 500". */
+const MINOR_CLAUSE =
+  /\s*\((?:[^()]*?\b(?:minor[ _-]?units?|kobo|cents)\b[^()]*)\)|,?\s*(?:or\s+|i\.e\.\s*)?(?:(?:NGN|GBP|USD|EUR|GHS|KES|ZAR|CAD)\s*)?\d[\d,]*\s*(?:in\s+)?(?:minor[ _-]?units?|kobo|cents)\b|\b[a-z_]*_minor\b\s*:?\s*\d[\d,]*/gi;
+/** "(*public*, *unlisted*, *private*)": the visibility enum read out. */
+const ENUM_LIST_CLAUSE =
+  /\s*\(\s*(?:[*_`]*(?:public|unlisted|private)[*_`]*\s*(?:,|\/|\bor\b)\s*){1,}[*_`]*(?:public|unlisted|private)[*_`]*\s*\)/gi;
+
+/**
+ * #4599 W4 (spec §4, I-ARI-NO-RAW-VALUES): codes leave model prose before the
+ * owner gate judges it.
+ * - IANA zones read as "Lagos time" ("Time Zone (`Africa/Lagos`)").
+ * - A minor-unit figure is removed (the sentence keeps its formatted amount;
+ *   a figure in minor units alone is never shown as money).
+ * - Role keys and known engine enums read as words; other engine keys are
+ *   removed with their parentheses.
+ * - Visibility enum lists ("(public, unlisted, private)") are removed.
+ * Links, handles and quoted titles are untouched.
+ */
+export function stripCodesFromProse(text: string): string {
+  if (typeof text !== "string" || !text) return text;
+  const lines = text.split("\n").map((line) => {
+    let out = line.replace(ENUM_LIST_CLAUSE, "");
+    out = out.replace(MINOR_CLAUSE, "");
+    out = out.replace(
+      /`?\b((?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/[A-Z][A-Za-z_+-]*(?:\/[A-Z][A-Za-z_-]*)?)`?/g,
+      (match, zone: string, offset: number, whole: string) => {
+        const before = whole.slice(Math.max(0, offset - 12), offset);
+        if (/\/\S*$/.test(before) || /:\/\//.test(before)) return match;
+        return isIanaZone(zone) ? cityTime(zone) : match;
+      },
+    );
+    // "(`brand_admin`)" → "(Admin)"; "(`expected_status`)" → removed. Tool
+    // names are left for rewriteOwnerProse ("that step").
+    out = out.replace(
+      /(\(\s*)?`?\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b`?(\s*\))?/g,
+      (
+        match: string,
+        open: string | undefined,
+        token: string,
+        close: string | undefined,
+        offset: number,
+        whole: string,
+      ) => {
+        const before = whole.slice(Math.max(0, offset - 1), offset);
+        if (/[/@#.:\w-]/.test(before)) return match;
+        const word = ARI_ROLE_WORDS[token] ?? ARI_ENUM_WORDS[token];
+        if (word) return `${open ?? ""}${word}${close ?? ""}`;
+        if (registeredToolNames.has(token)) return match;
+        return ENGINE_SNAKE_SUFFIX.test(token) ? "" : match;
+      },
+    );
+    return out.replace(/\(\s*\)/g, "").replace(/[^\S\n]{2,}/g, " ")
+      .replace(/\s+([.,;:!?])/g, "$1");
+  });
+  return lines.join("\n");
 }

@@ -14,7 +14,13 @@
  * rendition show the same words without a protocol change.
  */
 
-import { isOwnerSafeValue } from "../ariOwnerCopy.ts";
+import {
+  ARI_ENUM_WORDS,
+  ARI_ROLE_WORDS,
+  isOwnerSafeValue,
+  logOwnerValueBlocked,
+  ownerValueViolations,
+} from "../ariOwnerCopy.ts";
 import { toolOwnerCopy } from "./toolLabels.ts";
 import { emitOwnerText } from "../ariOwnerEmit.ts";
 import { readinessItemLabel } from "../readinessCatalog.ts";
@@ -370,6 +376,18 @@ function displayValue(
       return formatInstant(trimmed, tz) ?? trimmed;
     }
     if (VERBATIM_KEY.test(key)) return trimmed.slice(0, MAX_VALUE);
+    // #4599 W4 (spec §2/§4): a zone reads as "Lagos time", a role and an
+    // engine enum as words ("Admin", "Link only").
+    if (
+      /(?:^|_)time_?zone$/.test(key) ||
+      /^[A-Z][a-z]+\/[A-Za-z_]+$/.test(trimmed)
+    ) {
+      return zoneCityLabel(trimmed);
+    }
+    if (/^role$|_role$/.test(key) && ARI_ROLE_WORDS[trimmed]) {
+      return ARI_ROLE_WORDS[trimmed];
+    }
+    if (ARI_ENUM_WORDS[trimmed]) return ARI_ENUM_WORDS[trimmed];
     // A lowercase enum ("door_only", "public") reads as words.
     if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(trimmed)) {
       return sentenceCase(trimmed);
@@ -416,7 +434,15 @@ export function presentationFields(
       return;
     }
     const text = displayValue(key, value, zoned);
-    if (text === null || !isOwnerSafeValue(text)) return;
+    if (text === null) return;
+    // #4599 W4 (I-ARI-NO-RAW-VALUES): a raw code never reaches the card.
+    if (!isOwnerSafeValue(text, key)) {
+      logOwnerValueBlocked(
+        "proposal_field_value",
+        ownerValueViolations(text, key),
+      );
+      return;
+    }
     const label = emitOwnerText("card_label", labelFor(key), {
       surface: "proposal_field_label",
     });

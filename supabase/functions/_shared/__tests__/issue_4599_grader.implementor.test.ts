@@ -155,7 +155,9 @@ Deno.test("#4599 grader: a clean reply triggers none of the new signals", () => 
 Deno.test("#4599 grader: each raw code kind is caught in prose", () => {
   const cases: Array<[string, string]> = [
     ["Your page is at slug afrobeats-live-2026.", "slug"],
-    ["Ticket link name: afrobeats-live-2026", "slug"],
+    // #4599 W4 (tester P3-1): a bare hyphenated name may be the host's
+    // own title, so only a slug the reply names as one counts.
+    ["Event slug: afrobeats-live-2026", "slug"],
     ["Your role is brand_admin.", "role_key"],
     ["Set it to set_price first.", "enum"],
     ["The time zone is Africa/Lagos.", "iana_zone"],

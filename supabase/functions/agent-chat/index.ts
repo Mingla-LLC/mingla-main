@@ -7092,6 +7092,12 @@ ${boundedAgentContext}
             tool.name,
             loopResult.toolCall.args,
             userClient,
+            // #4599 W4: the host's own words decide whether a zone was named.
+            ownerMessagesForProposal({
+              history,
+              toolName: tool.name,
+              current: semanticMessage,
+            }),
           );
           // #3355 P6 follow-up: the server writes the owner note's words.
           proposalStage = "bind_owner_note";
@@ -7204,6 +7210,12 @@ ${boundedAgentContext}
                 tool.name,
                 itemArgs,
                 userClient,
+                // #4599 W4: the host's own words decide whether a zone was named.
+                ownerMessagesForProposal({
+                  history,
+                  toolName: tool.name,
+                  current: semanticMessage,
+                }),
               );
               itemArgs = await bindOwnerNoteProposal(
                 tool.name,
@@ -7543,6 +7555,9 @@ ${boundedAgentContext}
           loopAnswerRead
         ? buildToolReadRendition({
           toolName: loopAnswerRead.tool,
+          // #4599 W4: other brands are listed only when the host asks.
+          activeBrandId: activeBrand?.id ?? null,
+          hostMessage: semanticMessage,
           result: loopAnswerRead.result,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
@@ -7684,6 +7699,7 @@ ${boundedAgentContext}
         startFlowHint: turnRoute.startFlowHint,
       })
       ? ariDirectReadCall({
+        text: semanticMessage,
         target: turnRoute.targetTool,
         brandId: activeBrand?.id ?? null,
         eventId: namedOffering?.id ?? null,
@@ -7866,6 +7882,9 @@ ${boundedAgentContext}
         });
         const directRendition = buildToolReadRendition({
           toolName: directTool.name,
+          // #4599 W4: other brands are listed only when the host asks.
+          activeBrandId: activeBrand?.id ?? null,
+          hostMessage: semanticMessage,
           result: directResult,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
@@ -8089,6 +8108,9 @@ ${boundedAgentContext}
           : null;
         const rendition = buildToolReadRendition({
           toolName: "get_event_settings",
+          // #4599 W4: other brands are listed only when the host asks.
+          activeBrandId: activeBrand?.id ?? null,
+          hostMessage: semanticMessage,
           result: settings,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
@@ -9530,6 +9552,9 @@ ${boundedAgentContext}
             : { result: repairRead.result };
           const rendition = answeringRead && buildToolReadRendition({
             toolName: answeringRead.tool,
+            // #4599 W4: other brands are listed only when the host asks.
+            activeBrandId: activeBrand?.id ?? null,
+            hostMessage: semanticMessage,
             result: answeringRead.result,
             eventTitles: turnEventTitles,
             capabilities: ariUiCapabilities,
@@ -9829,6 +9854,12 @@ ${boundedAgentContext}
           tool.name,
           gemini.toolCall.args,
           userClient,
+          // #4599 W4: the host's own words decide whether a zone was named.
+          ownerMessagesForProposal({
+            history,
+            toolName: tool.name,
+            current: semanticMessage,
+          }),
         );
         // #3355 P6 follow-up: the server writes the owner note's words.
         gemini.toolCall.args = await bindOwnerNoteProposal(
@@ -9931,6 +9962,12 @@ ${boundedAgentContext}
               tool.name,
               itemArgs,
               userClient,
+              // #4599 W4: the host's own words decide whether a zone was named.
+              ownerMessagesForProposal({
+                history,
+                toolName: tool.name,
+                current: semanticMessage,
+              }),
             );
             itemArgs = await bindOwnerNoteProposal(
               tool.name,

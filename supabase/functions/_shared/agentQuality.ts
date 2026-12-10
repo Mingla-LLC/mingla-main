@@ -98,17 +98,31 @@ export function hasAriMarkdown(text: string): boolean {
 
 const LIST_LINE = /^\s*(?:\d{1,2}[.)]|[-*•])\s+(.+)$/;
 
+/** Offers Ari makes ("Want me to draft a post?") are not form fields. */
+const OFFER_LEAD =
+  /^(?:\*\*)?(?:want me to|should i|shall i|would you like me to|do you want me to|i can|can i|happy to|let me|or i can)\b/i;
+/** Field names a create form asks for (tester P3-2: "- Event name"). */
+const FIELD_NAME =
+  /^(?:(?:the\s+)?(?:event|trip|experience|venue|brand|ticket)\s+)?(?:name|title|date|dates|start(?:\s+(?:date|time))?|end(?:\s+(?:date|time))?|time|times|time ?zone|venue|location|address|city|price|prices|capacity|description|visibility|category|hours|duration|currency|tickets?(?:\s+types?)?)$/i;
+
 /** A list item that asks for a field rather than stating something. */
 function asksForField(item: string): boolean {
   const trimmed = item.trim();
+  if (OFFER_LEAD.test(trimmed)) return false;
+  const plain = trimmed.replace(/[*_`]/g, "").trim();
   return trimmed.includes("?") || /\be\.g\./i.test(trimmed) ||
     /^\*\*[^*]+\*\*\s*:?\s*$/.test(trimmed) ||
-    /^\*\*[^*]+:\*\*\s*$/.test(trimmed);
+    /^\*\*[^*]+:\*\*\s*$/.test(trimmed) ||
+    // "1. Event name:" — a label waiting for its value.
+    /^[^:]{1,40}:\s*$/.test(plain) ||
+    // "- Event name" — a bare field name.
+    FIELD_NAME.test(plain.replace(/[:.]$/, "").trim());
 }
 
 /**
  * #4599 W1 (spec §8, group B): three or more list lines that each ask for a
- * field — a form in prose instead of a draft or the guided setup.
+ * field — a form in prose instead of a draft or the guided setup. Offers
+ * ("Want me to…?", "Should I…?") are not fields.
  */
 export function isAriFormReply(text: string): boolean {
   let fields = 0;

@@ -2,6 +2,9 @@
 // read; the answer call sees its result. It cannot choose or execute a write.
 
 import { classifyOfferingIntent, hasCreateCue } from "./ariFlows/index.ts";
+import { asksAboutBrands } from "./ariOwnerCopy.ts";
+
+export { asksAboutBrands };
 
 export const ARI_DIRECT_READ_TOOLS = [
   "list_events",
@@ -47,6 +50,8 @@ export function ariDirectReadCall(args: {
   target: string | null;
   brandId: string | null;
   eventId?: string | null;
+  /** #4599 W4: the host's message, for the list_brands rule. */
+  text?: string;
 }): { name: AriDirectReadTool; args: Record<string, unknown> } | null {
   if (
     !(ARI_DIRECT_READ_TOOLS as readonly string[]).includes(args.target ?? "")
@@ -54,7 +59,11 @@ export function ariDirectReadCall(args: {
     return null;
   }
   const target = args.target as AriDirectReadTool;
-  if (target === "list_brands") return { name: target, args: { limit: 20 } };
+  if (target === "list_brands") {
+    // #4599 W4: with a brand selected, list the others only when asked.
+    if (args.brandId && !asksAboutBrands(args.text)) return null;
+    return { name: target, args: { limit: 20 } };
+  }
   if (target === "get_event_settings") {
     return args.eventId
       ? { name: target, args: { event_id: args.eventId } }

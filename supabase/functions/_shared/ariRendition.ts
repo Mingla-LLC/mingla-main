@@ -6,7 +6,16 @@
 // selects short presentation-safe facts and never turns result data into an
 // executable action.
 
-import { isOwnerSafe, isOwnerSafeValue } from "./ariOwnerCopy.ts";
+import {
+  ARI_ENUM_WORDS,
+  ARI_ROLE_KEYS,
+  ARI_ROLE_WORDS,
+  asksAboutBrands,
+  isMinorUnitKey,
+  isOwnerSafe,
+  isOwnerSafeValue,
+  ownerValueViolations,
+} from "./ariOwnerCopy.ts";
 import { emitOwnerText } from "./ariOwnerEmit.ts";
 import { eventSettingsEvidence } from "./ariAnswerShape.ts";
 import {
@@ -19,7 +28,9 @@ import {
   buildProposalDiffBlocks,
   buildProposalPresentation,
   buildProposalPreviewBlock,
+  formatInstant,
   receiptTitle,
+  zoneCityLabel,
 } from "./ariPresentation/registry.ts";
 
 export const ARI_RENDITION_SCHEMA_VERSION = 2 as const;
@@ -290,27 +301,121 @@ function humanize(value: string): string {
   );
 }
 
-function safePrimitive(key: string, value: unknown): string | null {
+/** #4599 W4: what a generic card knows when it formats a value. */
+interface CardValueContext {
+  /** The brand's currency, for a row with none of its own. */
+  currency: string | null;
+  /** The row the value sits on (its currency, its time zone). */
+  row?: Record<string, unknown> | null;
+}
+
+function rowCurrency(ctx: CardValueContext | undefined): string | null {
+  for (const key of ["currency", "currency_code", "default_currency"]) {
+    const value = ctx?.row?.[key];
+    if (typeof value === "string" && /^[A-Za-z]{3}$/.test(value)) {
+      return value.toUpperCase();
+    }
+  }
+  return ctx?.currency && /^[A-Za-z]{3}$/.test(ctx.currency)
+    ? ctx.currency.toUpperCase()
+    : null;
+}
+
+function rowTimezone(ctx: CardValueContext | undefined): string | null {
+  for (const key of ["timezone", "default_timezone", "time_zone"]) {
+    const value = ctx?.row?.[key];
+    if (typeof value === "string" && value.includes("/")) return value;
+  }
+  return null;
+}
+
+/** "Price Cents" → "Price"; "Amount Minor" → "Amount". */
+function cardLabel(key: string): string {
+  return humanize(
+    key.replace(/_(?:cents|minor)$/i, "").replace(/^amount_minor$/i, "amount"),
+  );
+}
+
+const ISO_VALUE =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * #4599 W4 (spec §2, I-ARI-NO-RAW-VALUES): a generic card shows a value only
+ * after it is put into words; anything still raw is dropped.
+ * - slugs, handles and system keys or codes are dropped;
+ * - minor-unit amounts show as money in the row's or brand's currency;
+ * - IANA zones show as "Lagos time"; ISO dates in the row's zone;
+ * - role keys and engine enums show as words, or are dropped.
+ */
+function safePrimitive(
+  key: string,
+  value: unknown,
+  ctx?: CardValueContext,
+): string | null {
   if (
     SENSITIVE_KEY.test(key) || IDENTIFIER_KEY.test(key) ||
     INTERNAL_METADATA_KEY.test(key) || PLUMBING_KEY.test(key) ||
-    /(url|link|source)$/i.test(key)
+    /(url|link|source)$/i.test(key) ||
+    /(?:^|_)slug$|^capability_key$|_key$|_code$/i.test(key) ||
+    // A handle shows only as the @handle a person uses.
+    (/^handle$/i.test(key) &&
+      !(typeof value === "string" && value.startsWith("@")))
   ) return null;
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (isMinorUnitKey(key)) {
+      const currency = rowCurrency(ctx);
+      return currency
+        ? formatCurrencyMinor(value, currency, "en", "narrowSymbol")
+        : null;
+    }
+    return String(value);
+  }
   const text = boundedText(value, 220);
-  return text !== null && isOwnerSafeValue(text) ? text : null;
+  if (text === null) return null;
+  if (isMinorUnitKey(key)) {
+    const currency = rowCurrency(ctx);
+    const minor = Number(text.replace(/,/g, ""));
+    return currency && Number.isFinite(minor)
+      ? formatCurrencyMinor(minor, currency, "en", "narrowSymbol")
+      : null;
+  }
+  if (/^[A-Z][A-Za-z]+\/[A-Za-z_+\/-]+$/.test(text)) {
+    return ownerValueViolations(text).includes("iana_zone")
+      ? zoneCityLabel(text)
+      : text;
+  }
+  if (ISO_VALUE.test(text)) return formatInstant(text, rowTimezone(ctx));
+  if (/^role$|_role$/i.test(key) || ARI_ROLE_KEYS.has(text)) {
+    return ARI_ROLE_WORDS[text] ?? null;
+  }
+  if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(text)) {
+    return ARI_ENUM_WORDS[text] ?? null;
+  }
+  if (
+    /^(?:visibility|status|state|kind|type|mode|event_type|when_mode)$/i
+      .test(key) && /^[a-z]+$/.test(text)
+  ) return ARI_ENUM_WORDS[text] ?? null;
+  return isOwnerSafeValue(text, key) ? text : null;
 }
 
-function safeRows(value: unknown): { label: string; value: string }[] {
+function safeRows(
+  value: unknown,
+  currency: string | null = null,
+): { label: string; value: string }[] {
   const source = record(value);
   if (!source) return [];
   const rows: { label: string; value: string }[] = [];
-  const visit = (prefix: string, entry: unknown, depth: number): void => {
+  const visit = (
+    prefix: string,
+    entry: unknown,
+    depth: number,
+    row: Record<string, unknown>,
+  ): void => {
     if (rows.length >= MAX_ROWS) return;
-    const primitive = safePrimitive(prefix, entry);
+    const primitive = safePrimitive(prefix, entry, { currency, row });
     if (primitive !== null) {
-      const label = humanize(prefix);
+      const label = cardLabel(prefix);
       if (isOwnerSafe(label, "label")) rows.push({ label, value: primitive });
       return;
     }
@@ -319,18 +424,25 @@ function safeRows(value: unknown): { label: string; value: string }[] {
     if (!nested) return;
     for (const [key, child] of Object.entries(nested)) {
       if (rows.length >= MAX_ROWS) break;
-      visit(key, child, depth + 1);
+      visit(key, child, depth + 1, nested);
     }
   };
-  for (const [key, entry] of Object.entries(source)) visit(key, entry, 0);
+  for (const [key, entry] of Object.entries(source)) {
+    visit(key, entry, 0, source);
+  }
   return rows;
 }
 
-function safeList(value: unknown): string[] {
+function safeList(value: unknown, currency: string | null = null): string[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, MAX_ROWS).map((item) => {
-    if (typeof item === "string") return boundedText(item, 220);
-    const rows = safeRows(item);
+    if (typeof item === "string") {
+      const text = boundedText(item, 220);
+      return text !== null && isOwnerSafeValue(text) ? text : null;
+    }
+    // The first three FORMATTED fields: a dropped value never lets another
+    // raw field into the line.
+    const rows = safeRows(item, currency);
     return rows.length > 0
       ? rows.slice(0, 3).map((row) => `${row.label}: ${row.value}`).join(" · ")
       : null;
@@ -597,7 +709,10 @@ function parallelRows(result: unknown): unknown[] {
   return [];
 }
 
-function tableBlock(result: unknown): Record<string, unknown> | null {
+function tableBlock(
+  result: unknown,
+  currency: string | null = null,
+): Record<string, unknown> | null {
   const rows = parallelRows(result).slice(0, 20);
   if (rows.length < 2) return null;
   const objects = rows.map(record);
@@ -610,18 +725,20 @@ function tableBlock(result: unknown): Record<string, unknown> | null {
     !SENSITIVE_KEY.test(key) && !IDENTIFIER_KEY.test(key) &&
     !INTERNAL_METADATA_KEY.test(key) && !PLUMBING_KEY.test(key)
   ).filter((key) =>
-    objects.some((row) => safePrimitive(key, row?.[key]) !== null)
+    objects.some((row) =>
+      safePrimitive(key, row?.[key], { currency, row }) !== null
+    )
   ).slice(0, 6);
   if (candidateKeys.length < 2) return null;
   const columns = candidateKeys.map((key) => ({
     id: key,
-    label: humanize(key),
+    label: cardLabel(key),
   }));
   const tableRows = objects.flatMap((row, index) => {
     if (!row) return [];
     const cells: Record<string, string> = {};
     for (const key of candidateKeys) {
-      const value = safePrimitive(key, row[key]);
+      const value = safePrimitive(key, row[key], { currency, row });
       if (value === null) return [];
       cells[key] = value;
     }
@@ -632,10 +749,13 @@ function tableBlock(result: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function listBlock(result: unknown): Record<string, unknown> | null {
+function listBlock(
+  result: unknown,
+  currency: string | null = null,
+): Record<string, unknown> | null {
   const rows = parallelRows(result);
   if (rows.length < 3) return null;
-  const visible = safeList(rows.slice(0, 12));
+  const visible = safeList(rows.slice(0, 12), currency);
   if (visible.length < 3) return null;
   if (rows.length > 12) visible.push(`and ${rows.length - 12} more`);
   return {
@@ -710,11 +830,11 @@ function shapedReadBlocks(args: {
       return block ? { shape, blocks: [block] } : null;
     }
     if (shape === "table") {
-      const block = tableBlock(args.result);
+      const block = tableBlock(args.result, args.currency);
       return block ? { shape, blocks: [block] } : null;
     }
     if (shape === "list") {
-      const block = listBlock(args.result);
+      const block = listBlock(args.result, args.currency);
       return block ? { shape, blocks: [block] } : null;
     }
     if (shape === "checklist") {
@@ -772,9 +892,10 @@ function findHttpsSources(
 function resultBlocks(
   result: unknown,
   isResearch: boolean,
+  currency: string | null = null,
 ): Record<string, unknown>[] {
   const blocks: Record<string, unknown>[] = [];
-  const rows = safeRows(result);
+  const rows = safeRows(result, currency);
   if (rows.length > 0) {
     blocks.push({ type: "key_value", version: 1, id: "facts", rows });
   }
@@ -782,7 +903,7 @@ function resultBlocks(
   if (top) {
     for (const [key, value] of Object.entries(top)) {
       if (blocks.length >= MAX_BLOCKS - 2) break;
-      const items = safeList(value);
+      const items = safeList(value, currency);
       if (items.length > 0) {
         blocks.push({
           type: "list",
@@ -1058,9 +1179,13 @@ function eventReceiptPresentation(args: {
   if (!title) return null;
   const businessDraft = record(record(event.theme)?.business_draft);
   const when = record(businessDraft?.when);
-  const timezone = receiptScalar(
-    when?.timezone ?? event.timezone ?? args.toolArgs?.timezone,
-  );
+  // #4599 W4: the zone is an input to the schedule's words, never shown, so
+  // it is read raw here (the value gate refuses a raw zone on a card).
+  const rawZone = when?.timezone ?? event.timezone ?? args.toolArgs?.timezone;
+  const timezone = typeof rawZone === "string" &&
+      /^[A-Za-z_]+\/[A-Za-z_+\/-]+$|^UTC$/.test(rawZone.trim())
+    ? rawZone.trim()
+    : null;
   const schedule = formatEventSchedule(
     args.toolArgs?.start_at,
     args.toolArgs?.end_at,
@@ -1219,6 +1344,56 @@ export function isEmptyListResult(result: unknown): boolean {
   return sawCollection;
 }
 
+function currencySymbol(code: unknown): string | null {
+  if (typeof code !== "string" || !/^[A-Za-z]{3}$/.test(code)) return null;
+  try {
+    return new Intl.NumberFormat("en", {
+      style: "currency",
+      currency: code.toUpperCase(),
+      currencyDisplay: "narrowSymbol",
+    }).formatToParts(0).find((part) => part.type === "currency")?.value ??
+      null;
+  } catch {
+    return null;
+  }
+}
+
+/** #4599 W4: "Harmattan Club · Admin · ₦" per brand; no slug, no raw role. */
+function listBrandsCard(result: unknown): AriRenditionV2 | null {
+  const brands = record(result)?.brands;
+  if (!Array.isArray(brands)) return null;
+  const items = brands.slice(0, MAX_ROWS).flatMap((entry) => {
+    const brand = record(entry);
+    const nested = record(brand?.brand);
+    const name = boundedText(brand?.name ?? nested?.name, 120);
+    if (!name || !isOwnerSafeValue(name, "name")) return [];
+    const role = typeof brand?.role === "string"
+      ? ARI_ROLE_WORDS[brand.role] ?? null
+      : null;
+    const symbol = currencySymbol(
+      brand?.default_currency ?? nested?.default_currency,
+    );
+    return [[name, role, symbol].filter(Boolean).join(" · ")];
+  });
+  if (items.length === 0) return null;
+  return {
+    schema_version: 2,
+    rendition_id: stableRenditionId("read", "list_brands"),
+    kind: "result",
+    eyebrow: "Mingla workspace",
+    title: READ_TITLES.list_brands.title,
+    body: READ_TITLES.list_brands.body,
+    state: "ready",
+    blocks: [{
+      type: "list",
+      version: 1,
+      id: "read-brands",
+      style: "bullet",
+      items,
+    }],
+  };
+}
+
 export function buildToolReadRendition(args: {
   toolName: string;
   result: unknown;
@@ -1236,6 +1411,9 @@ export function buildToolReadRendition(args: {
   now?: Date;
   /** #4599: event titles by id; a sales card is titled only from these. */
   eventTitles?: ReadonlyMap<string, string>;
+  /** #4599 W4: the conversation's active brand and the host's message. */
+  activeBrandId?: string | null;
+  hostMessage?: string;
 }): AriRenditionV2 | null {
   if (!canRenderAriV2(args.capabilities, args.envValue)) return null;
   // Toolset negotiation and capability search are private reasoning steps. A
@@ -1275,6 +1453,13 @@ export function buildToolReadRendition(args: {
       state: "ready",
       blocks: websiteState.blocks,
     };
+  }
+  // #4599 W4 (spec §2): the brands card. With a brand selected it shows
+  // only when the host asked about brands; each row is the name, the role in
+  // words and the currency symbol, never a slug.
+  if (args.toolName === "list_brands") {
+    if (args.activeBrandId && !asksAboutBrands(args.hostMessage)) return null;
+    return listBrandsCard(args.result);
   }
   // #4599: a list read that returned nothing is said in prose; a card titled
   // "Here are the events Ari found" over zero rows claims a find that did
@@ -1323,7 +1508,7 @@ export function buildToolReadRendition(args: {
     // #4599: a read never carries a decorative graphic.
     blocks: args.shapesEnabled
       ? shaped?.blocks ?? []
-      : resultBlocks(args.result, research),
+      : resultBlocks(args.result, research, args.currency ?? null),
   };
 }
 

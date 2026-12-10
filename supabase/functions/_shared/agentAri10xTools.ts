@@ -1645,7 +1645,20 @@ function validIanaTimezone(value: unknown): value is string {
 const TIMEZONE_BOUND_TOOLS: ReadonlySet<string> = new Set([
   "create_event",
   "create_trip",
+  // #4599 W4: the RSVP draft takes the brand's zone too (group C).
+  "create_rsvp",
 ]);
+
+/**
+ * #4599 W4: the host named a time zone in their own words ("Lagos time",
+ * "Europe/London", "GMT", "time zone").
+ */
+export function hostNamedTimezone(texts: readonly string[]): boolean {
+  return texts.some((text) =>
+    /\b(?:time ?zone|timezone|gmt|utc|bst|wat|cat|eat|est|edt|pst|pdt|cet|cest)\b|\b[A-Z][a-z]+\/[A-Z][A-Za-z_]+\b|\b[A-Z][a-z]+(?:\s[A-Z][a-z]+)?\stime\b/
+      .test(text)
+  );
+}
 
 /**
  * #3355 P6 (D-27): Ari never proposes an offering with an empty time zone.
@@ -1657,9 +1670,18 @@ export async function bindProposalTimezone(
   toolName: string,
   args: Record<string, unknown>,
   client: SupabaseClient,
+  /**
+   * #4599 W4 (Seth amended #3355 P7): the host's recent messages. A zone the
+   * model supplied that the host never named, and that differs from the
+   * brand's saved zone, is replaced by the brand's zone. Unset: as before.
+   */
+  hostTexts?: readonly string[],
 ): Promise<Record<string, unknown>> {
   if (!TIMEZONE_BOUND_TOOLS.has(toolName)) return args;
-  if (validIanaTimezone(args.timezone)) return args;
+  const given = validIanaTimezone(args.timezone)
+    ? String(args.timezone).trim()
+    : null;
+  if (given && (!hostTexts || hostNamedTimezone(hostTexts))) return args;
   if (!isUuid(args.brand_id)) return args;
   const { data } = await client.from("brands")
     .select("default_timezone,country_code")
@@ -1670,6 +1692,10 @@ export async function bindProposalTimezone(
   const timezone = validIanaTimezone(brand.default_timezone)
     ? String(brand.default_timezone).trim()
     : marketDefaultTimezone(brand.country_code);
+  // A model zone with no brand zone to compare: kept, never guessed over.
+  if (given) {
+    return timezone && timezone !== given ? { ...args, timezone } : args;
+  }
   if (!timezone) {
     throw new ToolError(
       "TIMEZONE_NEEDED",
