@@ -624,7 +624,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 all-brand roster: skipped 20290111043281 in the #2117 filtered replay (it re-emits the roster projection, which reads ticket_type_links, and drift-guards the S2e capacity reader, both skipped there); re-sealed.
 // #3281 rework: the GA migration renamed 20290111033281 -> 20290112003281 (never applied; file order = apply order, 20290111043281 first) in the #1857, #1931 and #2117 lanes and the filtered pre-#1931 replay skip, and registered the tester's roster parity adversarial suite in the #1931 and #2117 lanes; re-sealed.
 // #3281 retest P2-1: roster parity 20290111043281 -> 20290113003281 and GA 20290112003281 -> 20290113013281 (never applied; after production's 20290112014844, order kept) in the #1857, #1931 and #2117 lanes and the filtered-replay skips; re-sealed.
-export const BOOTSTRAP_SHA256 = "2aa91bfe4b49c0f1b3368e7533b9a4cbfc7cf39f78e08cb7aca483c7a8d31970";
+// #4599 Ari shadow slots: listed 20290113024599 after 20290111023281 in the #1857, #1931 and #2117 lanes (a new table and function; the filtered pre-#1931 replay applies it, nothing it depends on is skipped) and its pg17 suite in the #1931 and #2117 lanes; re-sealed.
+// #3281 merge of origin/main 90c1f396a3 (#4846): roster parity 20290113003281 and GA 20290113013281 listed before Ari 20290113024599 (version order) in the #1857, #1931 and #2117 lanes, every suite and filtered-replay skip kept; re-sealed.
+export const BOOTSTRAP_SHA256 = "631b6042cc023090f627884e6c92b5e2cd63414a1a9fce477dbf3aa530a83335";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

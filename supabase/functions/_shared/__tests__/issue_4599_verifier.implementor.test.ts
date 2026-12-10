@@ -29,9 +29,11 @@ const settings = (overrides: Record<string, unknown> = {}) => ({
 });
 
 Deno.test("#4599 V1 requires and obeys the event settings read", () => {
+  // #4599 W3 (spec §5): the unread claim is removed; the "not checked" line
+  // is said only when the host asked about that capability.
   const unread = verifyAriTruthClaims({
     text: "Cash at the door is supported for this event.",
-    ownerTexts: [],
+    ownerTexts: ["can guests pay cash at the door?"],
     observations: [],
   });
   assertEquals(
@@ -39,6 +41,17 @@ Deno.test("#4599 V1 requires and obeys the event settings read", () => {
     "I haven't checked this event's settings for that yet.",
   );
   assertEquals(unread.replacements[0]?.reason, "event_settings_not_read");
+  const unasked = verifyAriTruthClaims({
+    text: "Cash at the door is supported for this event.",
+    ownerTexts: [],
+    observations: [],
+  });
+  // Nothing else was said: the reply is never left empty.
+  assertEquals(
+    unasked.text,
+    "I haven't checked this event's settings for that yet.",
+  );
+  assertEquals(unasked.replacements[0]?.reason, "event_settings_not_read");
 
   const off = verifyAriTruthClaims({
     text: "Cash at the door is supported for this event.",
@@ -699,4 +712,56 @@ Deno.test("#4599 the capacity repairs leave true sentences without a sellable fi
       assertNotMatch(checked.text, /−/);
     }
   }
+});
+
+// ── #4599 W3 (spec §5): no stray "settings" sentence ───────────────────────
+
+Deno.test("#4599 W3: a sales answer that mentions refunds is never replaced", () => {
+  const reply =
+    "It has sold 11 tickets and made ₦110,200, with no refunds on this event.";
+  const checked = verifyAriTruthClaims({
+    text: reply,
+    ownerTexts: [
+      "How many tickets has Afrobeats Live sold, and how much has it made?",
+    ],
+    observations: [{
+      tool: "get_event_sales",
+      result: { sold: 11, revenue: 110200 },
+    }],
+  });
+  assertEquals(checked.text, reply);
+  assertEquals(checked.replacements, []);
+  for (
+    const sentence of [
+      "Transfers on Friday are handled at the box office.",
+      "Refunds aren't available for this event.",
+      "There are no door sales.",
+    ]
+  ) {
+    const out = verifyAriTruthClaims({
+      text: sentence,
+      ownerTexts: ["How is it going?"],
+      observations: [],
+    });
+    assertEquals(out.text, sentence, sentence);
+  }
+});
+
+Deno.test("#4599 W3: an unread capability claim says 'not checked' only when the host asked", () => {
+  const asked = verifyAriTruthClaims({
+    text: "You can pay at the door.",
+    ownerTexts: ["can guests pay at the door?"],
+    observations: [],
+  });
+  assertEquals(
+    asked.text,
+    "I haven't checked this event's settings for that yet.",
+  );
+  const unasked = verifyAriTruthClaims({
+    text: "It sold 11 tickets. Door sales are on.",
+    ownerTexts: ["how many tickets has it sold?"],
+    observations: [{ tool: "get_event_sales", result: { sold: 11 } }],
+  });
+  assertEquals(unasked.text, "It sold 11 tickets.");
+  assertEquals(unasked.replacements[0]?.reason, "event_settings_not_read");
 });

@@ -4,6 +4,7 @@
 
 import type { GeminiError, GeminiUsage } from "./agentGemini.ts";
 import type { AiProvider } from "./aiModels.ts";
+import { linkAriSignal } from "./ariModelDeadline.ts";
 
 export type AriProviderErrorKind = GeminiError["kind"] | "refusal";
 
@@ -237,7 +238,9 @@ export function ariAttemptController(parent: AbortSignal | undefined): {
 } {
   const local = new AbortController();
   return {
-    signal: parent ? AbortSignal.any([parent, local.signal]) : local.signal,
+    signal: parent
+      ? linkAriSignal(AbortSignal.any([parent, local.signal]), parent)
+      : local.signal,
     abort: (reason) => {
       if (!local.signal.aborted) local.abort(reason);
     },

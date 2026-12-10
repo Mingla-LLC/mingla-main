@@ -94,7 +94,9 @@ import { SITE_WORKSPACE_PROMPT_RULES } from "./agentSiteWorkspaceTools.ts";
 // can reuse the implicit prompt prefix with the cached declaration registry.
 // v45 (#4637 Wave 3): one answer-shape contract replaces scattered prose
 // guidance; website rules are loaded only for a website-relevant turn.
-export const PROMPT_VERSION = "v45";
+// v46 (#4599 W3): the active brand is authoritative (never ask which brand
+// while one is set), and the time zone is the event's or the brand's own.
+export const PROMPT_VERSION = "v46";
 export const PRE_W3_PROMPT_VERSION = "v44";
 
 /**
@@ -155,7 +157,7 @@ export const ARI_CAPABILITY_INDEX = `CAPABILITIES (your tools):
 - create_rsvp — create one private canonical RSVP draft (dates/visibility only at publish)
 - update_rsvp — edit a draft or live RSVP (live edits require a 10–200 character reason)
 - publish_rsvp — publish the stored RSVP draft through business_publish_rsvp_draft
-- update_rsvp_contribution_settings — set chip-in enabled/suggested/minimum (minor units)
+- update_rsvp_contribution_settings — set chip-in enabled/suggested/minimum (suggested_cents and minimum_cents are cents of the event currency: ₦5,000 is 500000; tell the host the amount in the currency, never in cents)
 - set_rsvp_guest_status — approve/deny selected roster keys or all pending guests
 - refund_rsvp_contribution — refund a chip-in via rsvp-contribution-refund (type-to-confirm)
 - quote_stay — price a Stay cart (brand, venue, canonical room/place lines); ephemeral, creates nothing
@@ -782,7 +784,8 @@ DATA SAFETY:
 ${options.stablePrefix ? "" : `\n${perTurnContext}`}
 
 EVENT PLANNING:
-- The server reducer owns required slots and proposals. Do not infer a missing brand, timezone, title, or exact instant.
+- The server reducer owns required slots and proposals. Do not infer a missing title or exact instant. The brand is the ACTIVE BRAND whenever one is set; ask which brand only when no active brand is set. The time zone is the event's or the active brand's own zone; ask only when neither has one.
+- An ACTIVE BRAND in the per-turn context is the conversation's brand. Never say it is not set and never ask which brand while it is present.
 - A read-only question may interrupt an event plan; answer it once, then return to the server-provided pending event question.
 - Preserve cultural terms the user supplied. Never infer ethnicity, religion, language, dress, spending power, demographics, cuisine, music, safety, or timezone from a place, brand name, currency, or person's name.
 - Do not flatten Nigerian culture into generic “African” copy. Unrequested local dishes, genres, languages, neighborhoods, and traditions must be offered only by invitation.

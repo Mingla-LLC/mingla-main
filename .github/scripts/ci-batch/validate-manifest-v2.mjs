@@ -881,7 +881,9 @@ export function phase3dContractDigest(manifest) {
 // #3281 all-brand roster: re-sealed after skipping 20290111043281 in the #2117 filtered replay; MANIFEST.json phase3eContractSha256 matches.
 // #3281 rework: re-sealed after renaming the GA migration to 20290112003281 (applied last, after 20290111043281) and registering the tester's roster parity adversarial suite; MANIFEST.json phase3eContractSha256 matches.
 // #3281 retest P2-1: re-sealed after renumbering the roster migrations to 20290113003281 (parity) and 20290113013281 (GA), after production's 20290112014844; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "fedcd4dfb680b2e22eb59e76fca9f111134d66b1517fbddb99e523078e5f8cfb";
+// #4599 Ari shadow slots: re-sealed after listing migration 20290113024599 after 20290111023281 in the #1857, #1931 and #2117 lanes and its pg17 suite in the #1931 and #2117 lanes; MANIFEST.json phase3eContractSha256 matches.
+// #3281 merge of origin/main 90c1f396a3 (#4846): re-sealed with 20290113003281, 20290113013281 and 20290113024599 in version order in each lane; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "d161024fe7bb7fa67e25c60b8c984bb7fd156fee762022264eeaf662be981852";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

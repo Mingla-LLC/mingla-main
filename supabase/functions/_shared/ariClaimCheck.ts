@@ -4131,8 +4131,48 @@ export interface AriTruthVerification {
 
 const EVENT_CAPABILITY_CLAIM =
   /\b(?:door sales?|at the door|transfers?|deposits?|instalments?|installments?|payment plans?|refunds?)\b/i;
-const POSITIVE_CAPABILITY =
-  /\b(?:available|enabled|supported|switched on|on|works?|accept(?:ed|s)?|allow(?:ed|s)?)\b/i;
+// #4599 W3 (spec §5): a sentence claims an event capability only when the
+// capability is the subject or object of a positive verb in the same clause
+// ("you can pay at the door", "instalments are available", "the event
+// accepts transfers", "door sales are on"). A negated clause ("no refunds on
+// this event") or one stating a count or money figure is not such a claim.
+const CAPABILITY_NOUN =
+  "(?:door sales?|at the door|ticket transfers?|transfers?|transfer (?:their |your )?tickets?|deposits?|instal?lments?|payment plans?|refunds?)";
+const CAPABILITY_CLAIM_SHAPES: readonly RegExp[] = [
+  new RegExp(
+    String
+      .raw`\b${CAPABILITY_NOUN}\b[^,;]{0,30}?\b(?:is|are)\s+(?:now\s+|also\s+)?(?:available|enabled|supported|allowed|accepted|switched on|turned on|on)\b`,
+    "i",
+  ),
+  new RegExp(
+    String
+      .raw`\b(?:you|guests?|buyers?|people|attendees?|they|customers?)\s+can\s+(?:also\s+)?[^,;]{0,40}?\b${CAPABILITY_NOUN}`,
+    "i",
+  ),
+  new RegExp(
+    String
+      .raw`\b(?:accepts?|allows?|supports?|offers?|takes?|enables?)\s+(?:[a-z]+\s+){0,2}?${CAPABILITY_NOUN}`,
+    "i",
+  ),
+  new RegExp(String.raw`\b${CAPABILITY_NOUN}\b[^,;]{0,30}?\bworks?\b`, "i"),
+];
+const CAPABILITY_NEGATION =
+  /\b(?:no|not|never|without|none|cannot|can't|isn't|aren't|doesn't|don't|won't|unavailable|disabled|off)\b|n't\b/i;
+
+/** #4599 W3: the sentence claims the event offers a capability. */
+export function claimsEventCapability(sentence: string): boolean {
+  for (const clause of sentence.split(/[;,]|\bbut\b/i)) {
+    if (CAPABILITY_NEGATION.test(clause)) continue;
+    MONEY_OR_PERCENT.lastIndex = 0;
+    const figure = MONEY_OR_PERCENT.test(clause) || /\d/.test(clause);
+    MONEY_OR_PERCENT.lastIndex = 0;
+    if (figure) continue;
+    if (CAPABILITY_CLAIM_SHAPES.some((shape) => shape.test(clause))) {
+      return true;
+    }
+  }
+  return false;
+}
 const LEGAL_ENTITLEMENT =
   /\blegally\b|\bentitled to\b|\bby law\b|\blegal (?:obligation|right)\b/i;
 const TEAM_CONTACT_CLAIM =
@@ -4249,6 +4289,68 @@ function finiteNumbers(
     }
   }
   return out;
+}
+
+/**
+ * #4599 rework (gate P1-2): figures a read supports without stating them.
+ * For every array a read returned: its length; per numeric field of its
+ * items, the sum (and the major-unit sum for *_cents / *_minor); per string
+ * field, how many items share each value ("2 drafts"). Nested arrays are
+ * walked the same way, and their item counts and sums are also totalled
+ * across the parent ("45 tickets across your events").
+ */
+function derivedNumbers(
+  value: unknown,
+  out = new Set<number>(),
+  depth = 0,
+): { count: number; sums: Map<string, number> } {
+  const totals = { count: 0, sums: new Map<string, number>() };
+  if (depth > 6) return totals;
+  const add = (map: Map<string, number>, key: string, amount: number) =>
+    map.set(key, (map.get(key) ?? 0) + amount);
+  if (Array.isArray(value)) {
+    out.add(value.length);
+    totals.count = value.length;
+    const sums = new Map<string, number>();
+    const groups = new Map<string, number>();
+    const nestedCounts = new Map<string, number>();
+    for (const item of value) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        derivedNumbers(item, out, depth + 1);
+        continue;
+      }
+      for (
+        const [key, child] of Object.entries(item as Record<string, unknown>)
+      ) {
+        if (typeof child === "number" && Number.isFinite(child)) {
+          add(sums, key, child);
+        } else if (typeof child === "string" && child.length <= 40) {
+          add(groups, `${key}=${child}`, 1);
+        } else if (child && typeof child === "object") {
+          const nested = derivedNumbers(child, out, depth + 1);
+          if (Array.isArray(child)) add(nestedCounts, key, nested.count);
+          for (const [nestedKey, sum] of nested.sums) {
+            add(sums, `${key}.${nestedKey}`, sum);
+          }
+        }
+      }
+    }
+    for (const [key, sum] of sums) {
+      out.add(sum);
+      const leaf = key.split(".").pop() ?? key;
+      if (/_(?:cents?|minor)$/.test(leaf)) out.add(sum / 100);
+    }
+    for (const count of groups.values()) out.add(count);
+    for (const count of nestedCounts.values()) out.add(count);
+    totals.sums = sums;
+    return totals;
+  }
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value as Record<string, unknown>)) {
+      derivedNumbers(child, out, depth + 1);
+    }
+  }
+  return totals;
 }
 
 function stringLeaves(value: unknown, out: string[] = []): string[] {
@@ -4422,11 +4524,52 @@ function capabilityTruth(
  * declared beside their tests. This pass is deterministic and adds no model
  * call: it replaces only the sentence that violates a rule.
  */
+/**
+ * #4599 W2 (spec §6, I-ARI-CLAIM-CHECK-NEVER-SILENT): the line every brand's
+ * host sees when the claim check could not finish and the reply states a
+ * figure or a saved object's status.
+ */
+export const ARI_CLAIM_CHECK_UNVERIFIED_LINE =
+  "I couldn't double-check these figures in time, so treat them as a first look.";
+
+/** A count of things ("11 tickets", "sold 11"), never a time or a date. */
+const COUNT_FIGURE =
+  /\b(\d[\d,]*)\s+(?:[a-z-]+\s+)?(?:tickets?|orders?|guests?|attendees?|sales|rsvps?|people|buyers?|bookings?|reservations?|events?|check-?ins?|seats?|spots?|places?|rooms?)\b|\b(?:sold|made|booked|has|have|had)\s+(\d[\d,]*)\b(?!\s*(?:%|am|pm|:|days?|hours?|weeks?|months?|minutes?))/gi;
+/** The status of a saved object a host could act on. */
+const SAVED_STATUS =
+  /\b(?:published|unpublished|is live|went live|draft|cancell?ed|sold out|on sale|paused|scheduled|refunded|paid out|pending)\b/i;
+
+/**
+ * #4599 W2: an unverified reply that still states a figure or a status ends
+ * with ARI_CLAIM_CHECK_UNVERIFIED_LINE (once). Anything else is unchanged.
+ */
+export function withUnverifiedLine(text: string, unverified: boolean): string {
+  if (!unverified || !statesFigureOrStatus(text)) return text;
+  if (text.includes(ARI_CLAIM_CHECK_UNVERIFIED_LINE)) return text;
+  return `${text.trimEnd()}\n\n${ARI_CLAIM_CHECK_UNVERIFIED_LINE}`;
+}
+
+/** A reply that states money, a count or a saved object's status. */
+export function statesFigureOrStatus(text: string): boolean {
+  MONEY_OR_PERCENT.lastIndex = 0;
+  COUNT_FIGURE.lastIndex = 0;
+  const found = MONEY_OR_PERCENT.test(text) || COUNT_FIGURE.test(text) ||
+    SAVED_STATUS.test(text);
+  MONEY_OR_PERCENT.lastIndex = 0;
+  COUNT_FIGURE.lastIndex = 0;
+  return found;
+}
+
 export function verifyAriTruthClaims(args: {
   text: string;
   ownerTexts: readonly string[];
   observations: readonly AriTruthObservation[];
   teamOrSupportReceipt?: boolean;
+  /**
+   * #4599 W2: the claim check did not finish. Counts are then held to this
+   * turn's reads and the host's words, the same as money already is.
+   */
+  unverified?: boolean;
 }): AriTruthVerification {
   const replacements: Array<{ reason: string; sentence: string }> = [];
   const settings = eventSettingsResult(args.observations);
@@ -4438,7 +4581,10 @@ export function verifyAriTruthClaims(args: {
     }
   }
   for (const observation of args.observations) {
-    if (!observation.error) finiteNumbers(observation.result, "", supported);
+    if (!observation.error) {
+      finiteNumbers(observation.result, "", supported);
+      derivedNumbers(observation.result, supported);
+    }
   }
   addOwnerStatedTicketValue(args.ownerTexts, supported);
   const sourceWords = `${args.ownerTexts.join("\n")}\n${
@@ -4544,12 +4690,14 @@ export function verifyAriTruthClaims(args: {
         paidValue ? `Paid-ticket gross value: ${paidValue}. ` : ""
       }The amount actually owed is unconfirmed until the unresolved obligations are reconciled.`;
       reason = "paid_value_not_owed";
-    } else if (
-      EVENT_CAPABILITY_CLAIM.test(next) && POSITIVE_CAPABILITY.test(next)
-    ) {
+    } else if (claimsEventCapability(next)) {
       const truth = settings ? capabilityTruth(next, settings) : null;
       if (!settings) {
-        next = "I haven't checked this event's settings for that yet.";
+        // #4599 W3 (spec §5): the unread claim goes. The "not checked" line
+        // is said only when the host asked about that capability.
+        next = EVENT_CAPABILITY_CLAIM.test(currentOwner)
+          ? "I haven't checked this event's settings for that yet."
+          : "";
         reason = "event_settings_not_read";
       } else if (truth) {
         next = truth;
@@ -4596,7 +4744,18 @@ export function verifyAriTruthClaims(args: {
         reason = "unsupported_money_figure";
       }
     }
+    if (!reason && args.unverified) {
+      // #4599 W2: with no finished check, a count no read returned goes.
+      const counts = [...next.matchAll(COUNT_FIGURE)].map((match) =>
+        Number((match[1] ?? match[2] ?? "").replace(/,/g, ""))
+      ).filter((value) => Number.isFinite(value));
+      if (counts.some((value) => !approximatelyIn(value, supported))) {
+        next = "I don't have a confirmed figure for that, so I've left it out.";
+        reason = "unverified_count_figure";
+      }
+    }
     if (reason) replacements.push({ reason, sentence });
+    if (!next) continue;
     if (next !== sentence) {
       // Keep the list marker when a list item is replaced.
       const marker = LIST_MARKER.exec(sentence)?.[0] ?? "";
@@ -4606,6 +4765,15 @@ export function verifyAriTruthClaims(args: {
       leads[out.length] = lead;
       out.push(next);
     }
+  }
+  // #4599 W3: a reply that was only an unread capability claim still says
+  // something true rather than nothing.
+  if (
+    out.length === 0 &&
+    replacements.some((item) => item.reason === "event_settings_not_read")
+  ) {
+    leads[0] = "";
+    out.push("I haven't checked this event's settings for that yet.");
   }
   if (
     guestDraft && refundUndecided &&

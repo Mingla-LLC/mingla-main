@@ -3,6 +3,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { sanitizeAriText, sanitizeAriValue } from "./agentSanitization.ts";
+import { ariRawCodeKinds, asksWhichBrand } from "./ariOwnerCopy.ts";
 
 export type AriQualitySignal =
   | "generic_error"
@@ -20,7 +21,15 @@ export type AriQualitySignal =
   | "stream_correction"
   | "action_continuation_failed"
   | "routing_capped"
-  | "answer_shape_repaired";
+  | "answer_shape_repaired"
+  // #4599 W1 (spec §8): the reply contract's breaks.
+  | "raw_code_in_reply"
+  | "raw_code_in_card"
+  | "form_reply"
+  | "brand_question_in_scope"
+  | "claim_check_unverified"
+  | "brand_scope_repaired"
+  | "prose_codes_stripped";
 
 export interface AriQualityInput {
   userId: string;
@@ -59,6 +68,162 @@ export interface AriQualityInput {
   hasSources?: boolean;
   previousUserTexts?: string[];
   runtimeSignals?: readonly AriQualitySignal[];
+  /**
+   * #4599 W1: the visible labels and values of the turn's stored card
+   * (ariRenditionVisibleText), graded like the reply.
+   */
+  renditionText?: readonly string[];
+  /** #4599 W1: the conversation has a brand_id (an active brand). */
+  activeBrandSet?: boolean;
+  /** #4599 W1: the turn is a guided setup step, which may list fields. */
+  guidedSetup?: boolean;
+}
+
+/**
+ * #4599 W1 (spec §8, group F): markdown anywhere in a line — bold, underline
+ * bold, inline code, a heading or a code fence — not only at a line start.
+ * A hashtag ("#AfrobeatsLive") or "#1" is not a heading.
+ */
+const MARKDOWN_PATTERNS: readonly RegExp[] = [
+  /(^|\n)\s*(?:#{1,6}\s|```|\*\*)/,
+  /\*\*[^*\n]+\*\*/,
+  /(^|[^\w])__[^_\n]+__(?!\w)/,
+  /`[^`\n]+`/,
+  /```/,
+  /(?:^|\s)#{2,6}\s+\S/,
+];
+
+export function hasAriMarkdown(text: string): boolean {
+  return MARKDOWN_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+const LIST_LINE = /^\s*(?:\d{1,2}[.)]|[-*•])\s+(.+)$/;
+
+/** Offers Ari makes ("Want me to draft a post?") are not form fields. */
+const OFFER_LEAD =
+  /^(?:\*\*)?(?:want me to|should i|shall i|would you like me to|do you want me to|i can|can i|happy to|let me|or i can)\b/i;
+/** Field names a create form asks for (tester P3-2: "- Event name"). */
+const FIELD_NAME =
+  /^(?:(?:the\s+)?(?:event|trip|experience|venue|brand|ticket)\s+)?(?:name|title|date|dates|start(?:\s+(?:date|time))?|end(?:\s+(?:date|time))?|time|times|time ?zone|venue|location|address|city|price|prices|capacity|description|visibility|category|hours|duration|currency|tickets?(?:\s+types?)?)$/i;
+
+/** A list item that asks for a field rather than stating something. */
+function asksForField(item: string): boolean {
+  const trimmed = item.trim();
+  if (OFFER_LEAD.test(trimmed)) return false;
+  const plain = trimmed.replace(/[*_`]/g, "").trim();
+  return trimmed.includes("?") || /\be\.g\./i.test(trimmed) ||
+    /^\*\*[^*]+\*\*\s*:?\s*$/.test(trimmed) ||
+    /^\*\*[^*]+:\*\*\s*$/.test(trimmed) ||
+    // "1. Event name:" — a label waiting for its value.
+    /^[^:]{1,40}:\s*$/.test(plain) ||
+    // "- Event name" — a bare field name.
+    FIELD_NAME.test(plain.replace(/[:.]$/, "").trim());
+}
+
+/**
+ * #4599 W1 (spec §8, group B): three or more list lines that each ask for a
+ * field — a form in prose instead of a draft or the guided setup. Offers
+ * ("Want me to…?", "Should I…?") are not fields.
+ */
+export function isAriFormReply(text: string): boolean {
+  let fields = 0;
+  for (const line of String(text ?? "").split("\n")) {
+    const item = line.match(LIST_LINE)?.[1];
+    if (item && asksForField(item)) fields += 1;
+  }
+  return fields >= 3;
+}
+
+/** Rendition keys a host reads; ids, routes, kinds and versions are not. */
+const VISIBLE_RENDITION_KEYS = new Set([
+  "eyebrow",
+  "title",
+  "body",
+  "label",
+  "value",
+  "detail",
+  "text",
+  "subtitle",
+  "caption",
+  "description",
+  "prompt",
+  "transition_label",
+  "delta",
+]);
+
+/**
+ * #4599 W1: the words a host can read on a stored card: titles, bodies,
+ * labels and values of every block, list items and table cells. Ids,
+ * routes, actions' payloads and schema fields are never included.
+ */
+export function ariRenditionVisibleText(rendition: unknown): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown, key: string | null, inCells: boolean): void => {
+    if (typeof node === "string") {
+      if (
+        inCells || key === null || VISIBLE_RENDITION_KEYS.has(key) ||
+        key === "items"
+      ) {
+        if (node.trim()) out.push(node);
+      }
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, key, inCells);
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+    for (const [childKey, value] of Object.entries(node)) {
+      if (childKey === "payload" || childKey === "route") continue;
+      walk(value, childKey, inCells || childKey === "cells");
+    }
+  };
+  if (rendition && typeof rendition === "object") {
+    for (const [key, value] of Object.entries(rendition)) {
+      if (key === "rendition_id" || key === "kind") continue;
+      walk(value, key, false);
+    }
+  }
+  return out;
+}
+
+/**
+ * #4599 W1 (spec §6/§8): a claim check that fell back — it timed out, hit the
+ * turn deadline, errored or returned nothing usable — did not verify the
+ * reply. Brand-agnostic: it applies to every brand's turn, pilot or not.
+ */
+export function ariClaimCheckUnverified(check: {
+  source: string;
+  reason: string;
+}): boolean {
+  return check.source === "fallback" &&
+    ["timeout", "deadline", "error", "invalid"].includes(check.reason);
+}
+
+/** One sanitised trace entry, the same shape as an agent-loop observation. */
+export interface AriTraceRead {
+  tool: string;
+  error?: { code?: string | null } | null;
+  elapsedMs?: number;
+}
+
+/**
+ * #4599 W1 (spec §9, R1): the training trace is the agent loop's
+ * observations plus the reads a direct-read or loop_off turn ran itself.
+ */
+export function ariQualityTrace(
+  loopObservations: unknown,
+  reads: readonly AriTraceRead[] = [],
+): unknown[] {
+  return [
+    ...(Array.isArray(loopObservations) ? loopObservations : []),
+    ...reads.map((read) => ({
+      tool: read.tool,
+      outcome: read.error ? "failed" : "completed",
+      error_code: read.error?.code ?? null,
+      elapsed_ms: read.elapsedMs ?? 0,
+    })),
+  ];
 }
 
 function normalized(text: string): string {
@@ -112,8 +277,22 @@ export function detectAriQualitySignals(
   if (asksForBusinessPlan && !asksForListing && answersWithEventIntake) {
     signals.add("intent_mismatch");
   }
-  if (/(^|\n)\s*(?:#{1,6}\s|```|\*\*)/.test(input.assistantText)) {
+  if (hasAriMarkdown(input.assistantText)) {
     signals.add("presentation_defect");
+  }
+  // #4599 W1 (spec §8): raw values, forms and brand questions. The text
+  // detectors are shared with the owner copy gate (ariOwnerCopy.ts).
+  if (ariRawCodeKinds(input.assistantText).length > 0) {
+    signals.add("raw_code_in_reply");
+  }
+  if (
+    (input.renditionText ?? []).some((text) => ariRawCodeKinds(text).length > 0)
+  ) signals.add("raw_code_in_card");
+  if (!input.guidedSetup && isAriFormReply(input.assistantText)) {
+    signals.add("form_reply");
+  }
+  if (input.activeBrandSet && asksWhichBrand(input.assistantText)) {
+    signals.add("brand_question_in_scope");
   }
   if (
     request.length > 12 &&
@@ -141,6 +320,13 @@ const SIGNAL_TITLE: Record<AriQualitySignal, string> = {
   action_continuation_failed: "Ari's action continuation failed",
   routing_capped: "Ari's requested route was budget-capped",
   answer_shape_repaired: "Ari's answer needed a shape repair",
+  raw_code_in_reply: "Ari's reply showed a raw code or value",
+  raw_code_in_card: "Ari's card showed a raw code or value",
+  form_reply: "Ari asked for a form of fields instead of one question",
+  brand_question_in_scope: "Ari asked which brand while one was selected",
+  claim_check_unverified: "Ari's fact check did not finish",
+  brand_scope_repaired: "Ari's brand question needed a repair",
+  prose_codes_stripped: "Ari's reply had engine codes removed",
 };
 
 function stableGapHash(value: string): string {
@@ -198,7 +384,12 @@ export function inferAriCapabilityGap(userText: string): {
 function severityFor(
   signals: readonly AriQualitySignal[],
 ): "low" | "medium" | "high" | "critical" {
-  if (signals.includes("unverified_claim")) return "high";
+  if (
+    signals.includes("unverified_claim") ||
+    signals.includes("claim_check_unverified") ||
+    signals.includes("raw_code_in_card") ||
+    signals.includes("brand_question_in_scope")
+  ) return "high";
   if (
     signals.includes("tool_failure") || signals.includes("repeated_request") ||
     signals.includes("loop_budget_exhausted") ||

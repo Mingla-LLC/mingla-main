@@ -4,10 +4,10 @@
 import { ariRuntimeIdentity } from "../runtime-identity.ts";
 
 const EXPECTED_IDENTITY = {
-  prompt_version: "v45",
+  prompt_version: "v46",
   model_id: "gemini-3.6-flash",
   tool_registry_digest:
-    "6772018291ef92697b13dfc8056193e40151174d7fbb9ee90a6bac60e6b8a42b",
+    "08e35c879fd39dd31be5bd0667ac41bd02cb41e997aed532674f1c4d845f7a1c",
   tool_count: 200,
 };
 

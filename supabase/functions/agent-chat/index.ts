@@ -85,7 +85,9 @@ import {
 } from "../_shared/ariDifficultyRouting.ts";
 import {
   ariClaimCheckChain,
+  ariClaimCheckShadowTarget,
   ariModelChain,
+  type AriModelRouting,
   ariModelRoutingWithinBudget,
 } from "../_shared/ariModelRouting.ts";
 import type { AiProvider } from "../_shared/aiModels.ts";
@@ -122,6 +124,7 @@ import {
   preflightTripPackagePrices,
 } from "../_shared/money/proposeReadiness.ts";
 import {
+  bindActiveBrandArg,
   bindDiscountTargetDefault,
   bindDiscountTicketScope,
   bindOwnerNoteProposal,
@@ -276,7 +279,13 @@ import {
   safeAriCopyFallback,
   softenAriHeadings,
 } from "../_shared/agentCopyLint.ts";
-import { recordAriTrainingTurn } from "../_shared/agentQuality.ts";
+import {
+  ariClaimCheckUnverified,
+  ariQualityTrace,
+  ariRenditionVisibleText,
+  type AriTraceRead,
+  recordAriTrainingTurn,
+} from "../_shared/agentQuality.ts";
 import { buildAgentRunRendition } from "../_shared/agentRenditions.ts";
 import {
   buildBrandLaunchPlan,
@@ -287,9 +296,11 @@ import {
 } from "../_shared/agentLaunchPlan.ts";
 import { sanitizeAriUserFacingDiagnostics } from "../_shared/agentSanitization.ts";
 import {
+  guardActiveBrandQuestion,
   OWNER_PROSE_FALLBACK,
   reconciledApprovalLine,
   speakToHost,
+  stripCodesFromProseCounted,
 } from "../_shared/ariOwnerCopy.ts";
 import { emitOwnerText } from "../_shared/ariOwnerEmit.ts";
 import { buildAriFailureReply } from "../_shared/ariFailureCopy.ts";
@@ -471,7 +482,16 @@ import {
   REPLY_EMPTY_AFTER_CHECK,
   replyClaimsMemorySave,
   verifyAriTruthClaims,
+  withUnverifiedLine,
 } from "../_shared/ariClaimCheck.ts";
+import {
+  ARI_SHADOW_HEALTH_TAG,
+  ARI_SHADOW_SLOT_KEY,
+  type AriShadowRequest,
+  runAriClaimCheckShadow,
+} from "../_shared/ariClaimCheckShadow.ts";
+import { callAmazonStructured } from "../_shared/ariAmazon.ts";
+import { ariProviderApiKey } from "../_shared/ariProviderCommon.ts";
 import { objectStatusReadPlan } from "../_shared/ariStatusRead.ts";
 import {
   DISCOUNT_PROPOSAL_REFUSED_CODE,
@@ -909,6 +929,41 @@ async function appendActivity(args: {
   return error === null;
 }
 
+/**
+ * #4599 W2 (spec §6): the Ergo shadow claim check, in the background so the
+ * host's turn never waits on it. Pilot turns only (the routing row lists an
+ * Amazon claim_check model with a key); stops after 20 recorded attempts.
+ */
+function scheduleClaimCheckShadow(
+  routing: AriModelRouting | null | undefined,
+  request: AriShadowRequest,
+): void {
+  const target = ariClaimCheckShadowTarget(routing);
+  if (!target) return;
+  scheduleAriBackground(async () => {
+    const outcome = await runAriClaimCheckShadow(target, request, {
+      // #4599 rework (gate P3): one atomic slot claim before every call.
+      claimSlot: async () => {
+        const { data, error } = await buildServiceClient().rpc(
+          "ari_claim_shadow_slot",
+          { p_shadow_key: ARI_SHADOW_SLOT_KEY },
+        );
+        if (error) throw new Error(error.message);
+        return typeof data === "number" ? data : null;
+      },
+      call: async (shadowTarget, shadowRequest) =>
+        await callAmazonStructured({
+          apiKey: ariProviderApiKey("amazon") ?? "",
+          healthTag: ARI_SHADOW_HEALTH_TAG,
+        }, { ...shadowRequest, model: shadowTarget.model }),
+    });
+    console.info(
+      "[agent-chat] claim check shadow",
+      JSON.stringify({ fn: "agent-chat", issue: "4599", outcome }),
+    );
+  });
+}
+
 function scheduleAriBackground(work: () => Promise<void>): void {
   const promise = work().catch((error) => {
     logError("agent-chat background housekeeping failed", error, {
@@ -1276,6 +1331,12 @@ async function recordCommittedTraining(args: {
   researchExpected?: boolean;
   hasSources?: boolean;
   capabilityIds?: string[];
+  /** #4599 W1: the stored card's visible words, for the grader. */
+  renditionText?: string[];
+  /** #4599 W1: the conversation has an active brand. */
+  activeBrandSet?: boolean;
+  /** #4599 W1: the turn is a guided setup step. */
+  guidedSetup?: boolean;
 }): Promise<void> {
   const stream = currentAriSseSession();
   const runtimeSignals = new Set(currentAriRuntimeQualitySignals());
@@ -1335,6 +1396,9 @@ async function recordCommittedTraining(args: {
     researchExpected: args.researchExpected,
     hasSources: args.hasSources,
     runtimeSignals: [...runtimeSignals],
+    renditionText: args.renditionText,
+    activeBrandSet: args.activeBrandSet,
+    guidedSetup: args.guidedSetup,
   });
 }
 
@@ -1574,6 +1638,13 @@ type CommitTextTurnArgs = {
   /** #4637 Wave 3: add bounded server-owned suggestions to finished answers. */
   shapesEnabled?: boolean;
   ownerMessage?: string;
+  /** #4599 W3: the conversation's active brand, for the brand guard. */
+  activeBrandName?: string | null;
+  /**
+   * #4599 W1 (R1): reads this turn ran outside the agent loop (direct read,
+   * loop_off reads). They join agent_run observations in the training trace.
+   */
+  traceReads?: AriTraceRead[];
 };
 
 async function commitTextTurnBase(
@@ -1633,9 +1704,31 @@ async function commitTextTurnBase(
       { routes: routeGuard.dropped.slice(0, 4) },
     );
   }
+  // #4599 W3 (spec §3, I-ARI-ACTIVE-BRAND-AUTHORITATIVE): whichever model
+  // wrote it, a reply never asks which brand while one is selected.
+  const brandGuard = legacyText
+    ? { text: routeGuard.text, repaired: false }
+    : guardActiveBrandQuestion(
+      routeGuard.text,
+      enrichedArgs.activeBrandName
+        ? { name: enrichedArgs.activeBrandName }
+        : null,
+      pendingQuestionPrompt(enrichedArgs.nextState),
+    );
+  if (brandGuard.repaired) {
+    noteAriRuntimeQualitySignal("brand_scope_repaired");
+  }
+  // #4599 rework (gate P2-1): the owner gate strips engine codes from every
+  // reply; the turn records it whenever anything was removed.
+  const codeStrip = legacyText
+    ? { text: brandGuard.text, removed: 0 }
+    : stripCodesFromProseCounted(brandGuard.text);
+  if (codeStrip.removed > 0) {
+    noteAriRuntimeQualitySignal("prose_codes_stripped");
+  }
   const args: CommitTextTurnArgs = {
     ...enrichedArgs,
-    text: routeGuard.text,
+    text: codeStrip.text,
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
     flowArtefact: routeGuard.flowArtefact,
@@ -1860,15 +1953,20 @@ async function commitTextTurnBase(
       usage?: { input?: unknown; output?: unknown };
     }
     | undefined;
-  const qualityTrace = Array.isArray(agentRun?.observations)
-    ? agentRun.observations
-    : [];
+  const qualityTrace = ariQualityTrace(agentRun?.observations, args.traceReads);
   const errorCodes = qualityTrace.map((entry) =>
     entry && typeof entry === "object" &&
       typeof (entry as { error_code?: unknown }).error_code === "string"
       ? (entry as { error_code: string }).error_code
       : ""
   ).filter(Boolean);
+  // #4599 W1: the conversation's brand scope is graded too (a "which brand"
+  // question while a brand is selected), so read it with the title.
+  const { data: conversation } = await args.client.from("agent_conversations")
+    .select("title,brand_id")
+    .eq("id", args.conversationId)
+    .eq("user_id", args.userId)
+    .maybeSingle();
   await recordCommittedTraining({
     client: args.client,
     userId: args.userId,
@@ -1877,6 +1975,11 @@ async function commitTextTurnBase(
     assistantMessageId,
     assistantText: publicText,
     toolTrace: qualityTrace,
+    renditionText: ariRenditionVisibleText(
+      (args.structuredData as { rendition?: unknown } | undefined)?.rendition,
+    ),
+    activeBrandSet: typeof conversation?.brand_id === "string",
+    guidedSetup: Boolean(args.flowArtefact),
     errorCodes,
     meter: args.meter,
     promptVersion: ariPromptVersionFor(
@@ -1915,11 +2018,6 @@ async function commitTextTurnBase(
       droppedRoutes: routeGuard.dropped.length,
     }),
   });
-  const { data: conversation } = await args.client.from("agent_conversations")
-    .select("title")
-    .eq("id", args.conversationId)
-    .eq("user_id", args.userId)
-    .maybeSingle();
   emitTaskEvent({
     intent: finalState.active_task?.intent ?? null,
     from: args.previousState.status,
@@ -2339,6 +2437,7 @@ async function handle(req: Request): Promise<Response> {
       ...args,
       brief: args.brief ?? conversationBriefForCommit,
       briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
+      activeBrandName: args.activeBrandName ?? activeBrand?.name ?? null,
       activityDetail: w2ActivityOn,
       pace: turnPace,
       legacyPaceHold: legacyPaceHoldOn,
@@ -6952,6 +7051,13 @@ ${boundedAgentContext}
             // #3355 rework 3b: an unspecified discount target is resolved
             // from the host's words and the brand's listings before #4304
             // refuses.
+            // #4599 W3: the active brand is the write's brand.
+            loopResult.toolCall.args = bindActiveBrandArg(
+              tool.parameters,
+              loopResult.toolCall.args,
+              activeBrand?.id,
+              accessibleBrands.map((brand) => brand.id),
+            );
             loopResult.toolCall.args = await bindDiscountTargetDefault(
               tool.name,
               loopResult.toolCall.args,
@@ -6996,6 +7102,12 @@ ${boundedAgentContext}
             tool.name,
             loopResult.toolCall.args,
             userClient,
+            // #4599 W4: the host's own words decide whether a zone was named.
+            ownerMessagesForProposal({
+              history,
+              toolName: tool.name,
+              current: semanticMessage,
+            }),
           );
           // #3355 P6 follow-up: the server writes the owner note's words.
           proposalStage = "bind_owner_note";
@@ -7084,7 +7196,12 @@ ${boundedAgentContext}
             for (const item of loopBatch.items.slice(1)) {
               let itemArgs = await bindDiscountTargetDefault(
                 tool.name,
-                item.args,
+                bindActiveBrandArg(
+                  tool.parameters,
+                  item.args,
+                  activeBrand?.id,
+                  accessibleBrands.map((brand) => brand.id),
+                ),
                 userClient,
                 semanticMessage,
               );
@@ -7103,6 +7220,12 @@ ${boundedAgentContext}
                 tool.name,
                 itemArgs,
                 userClient,
+                // #4599 W4: the host's own words decide whether a zone was named.
+                ownerMessagesForProposal({
+                  history,
+                  toolName: tool.name,
+                  current: semanticMessage,
+                }),
               );
               itemArgs = await bindOwnerNoteProposal(
                 tool.name,
@@ -7442,6 +7565,9 @@ ${boundedAgentContext}
           loopAnswerRead
         ? buildToolReadRendition({
           toolName: loopAnswerRead.tool,
+          // #4599 W4: other brands are listed only when the host asks.
+          activeBrandId: activeBrand?.id ?? null,
+          hostMessage: semanticMessage,
           result: loopAnswerRead.result,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
@@ -7577,8 +7703,13 @@ ${boundedAgentContext}
         confidence: intentResult.read.confidence,
         difficultyReasons: intentResult.read.difficulty_reasons ?? [],
         deterministicReasons: deterministicDifficulty.reasons,
+        // #4599 W3: a possible write never takes the no-tools lane.
+        text: semanticMessage,
+        wantsAction: intentResult.read.wants_action === true,
+        startFlowHint: turnRoute.startFlowHint,
       })
       ? ariDirectReadCall({
+        text: semanticMessage,
         target: turnRoute.targetTool,
         brandId: activeBrand?.id ?? null,
         eventId: namedOffering?.id ?? null,
@@ -7626,6 +7757,7 @@ ${boundedAgentContext}
         turnMeter.startPhase("tools");
         let directResult: unknown;
         let directEventChoice: string | null = null;
+        const directReadStartedAt = Date.now();
         try {
           directResult = await directTool.executor(
             directRead.args,
@@ -7643,6 +7775,7 @@ ${boundedAgentContext}
         } finally {
           turnMeter.endPhase("tools");
         }
+        const directReadElapsedMs = Date.now() - directReadStartedAt;
         if (directEventChoice !== null) {
           return await commitTextTurn({
             understandFirst,
@@ -7759,6 +7892,9 @@ ${boundedAgentContext}
         });
         const directRendition = buildToolReadRendition({
           toolName: directTool.name,
+          // #4599 W4: other brands are listed only when the host asks.
+          activeBrandId: activeBrand?.id ?? null,
+          hostMessage: semanticMessage,
           result: directResult,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
@@ -7779,6 +7915,11 @@ ${boundedAgentContext}
           previousSummary: conversationSummary,
           text: safeDirectText,
           classification: "direct_read",
+          // #4599 W1 (R1): the read this turn ran is in its training trace.
+          traceReads: [{
+            tool: directTool.name,
+            elapsedMs: directReadElapsedMs,
+          }],
           structuredData: {
             result: directResult,
             ...(directRendition ? { rendition: directRendition } : {}),
@@ -7834,6 +7975,8 @@ ${boundedAgentContext}
         );
       }
       let settingsReadToolName = "list_events";
+      // #4599 W1 (R1): the reads this lane ran, for the training trace.
+      const settingsTraceReads: AriTraceRead[] = [];
       try {
         const runSettingsRead = async (
           toolName: "list_events" | "get_event_settings",
@@ -7874,6 +8017,7 @@ ${boundedAgentContext}
             attemptNumber,
           );
           turnMeter.startPhase("tools");
+          const readStartedAt = Date.now();
           const result = await (async () => {
             try {
               return await readTool.executor(
@@ -7882,10 +8026,25 @@ ${boundedAgentContext}
                 userId,
                 { operationId: null },
               );
+            } catch (readError) {
+              settingsTraceReads.push({
+                tool: toolName,
+                error: {
+                  code: readError instanceof ToolError
+                    ? readError.code
+                    : "READ_FAILED",
+                },
+                elapsedMs: Date.now() - readStartedAt,
+              });
+              throw readError;
             } finally {
               turnMeter.endPhase("tools");
             }
           })();
+          settingsTraceReads.push({
+            tool: toolName,
+            elapsedMs: Date.now() - readStartedAt,
+          });
           const { data: toolMessageId, error: toolMessageError } =
             await serviceClient.rpc("append_agent_chat_tool_result", {
               p_attempt_id: attemptId,
@@ -7944,6 +8103,7 @@ ${boundedAgentContext}
             classification: "event_settings_clarification",
             startedAt: turnStartedAt,
             meter: turnMeter,
+            traceReads: settingsTraceReads,
           });
         }
         const settings = await runSettingsRead("get_event_settings", {
@@ -7958,6 +8118,9 @@ ${boundedAgentContext}
           : null;
         const rendition = buildToolReadRendition({
           toolName: "get_event_settings",
+          // #4599 W4: other brands are listed only when the host asks.
+          activeBrandId: activeBrand?.id ?? null,
+          hostMessage: semanticMessage,
           result: settings,
           capabilities: ariUiCapabilities,
           checkedAt: new Date().toISOString(),
@@ -7984,6 +8147,7 @@ ${boundedAgentContext}
             : "event_settings_read",
           startedAt: turnStartedAt,
           meter: turnMeter,
+          traceReads: settingsTraceReads,
           choices: readInterruption && liveChoices ? liveChoices : undefined,
           structuredData: {
             ...(settings && typeof settings === "object" &&
@@ -8044,6 +8208,7 @@ ${boundedAgentContext}
           classification: "event_settings_read_failed",
           startedAt: turnStartedAt,
           meter: turnMeter,
+          traceReads: settingsTraceReads,
         });
       }
     }
@@ -9397,6 +9562,9 @@ ${boundedAgentContext}
             : { result: repairRead.result };
           const rendition = answeringRead && buildToolReadRendition({
             toolName: answeringRead.tool,
+            // #4599 W4: other brands are listed only when the host asks.
+            activeBrandId: activeBrand?.id ?? null,
+            hostMessage: semanticMessage,
             result: answeringRead.result,
             eventTitles: turnEventTitles,
             capabilities: ariUiCapabilities,
@@ -9427,6 +9595,8 @@ ${boundedAgentContext}
               : "general_read",
             startedAt: turnStartedAt,
             meter: turnMeter,
+            // #4599 W1 (R1): every read this loop_off turn ran.
+            traceReads: turnReads.map((read) => ({ tool: read.tool })),
             choices: readInterruption && liveChoices ? liveChoices : undefined,
             structuredData: {
               ...structuredResult,
@@ -9608,6 +9778,13 @@ ${boundedAgentContext}
         // #3355 ship-prep: as on the loop path, only with the switch on.
         if (understandFirst) {
           // #3355 rework 3b: same unspecified-target bind as the loop path.
+          // #4599 W3: the active brand is the write's brand.
+          gemini.toolCall.args = bindActiveBrandArg(
+            tool.parameters,
+            gemini.toolCall.args,
+            activeBrand?.id,
+            accessibleBrands.map((brand) => brand.id),
+          );
           gemini.toolCall.args = await bindDiscountTargetDefault(
             tool.name,
             gemini.toolCall.args,
@@ -9687,6 +9864,12 @@ ${boundedAgentContext}
           tool.name,
           gemini.toolCall.args,
           userClient,
+          // #4599 W4: the host's own words decide whether a zone was named.
+          ownerMessagesForProposal({
+            history,
+            toolName: tool.name,
+            current: semanticMessage,
+          }),
         );
         // #3355 P6 follow-up: the server writes the owner note's words.
         gemini.toolCall.args = await bindOwnerNoteProposal(
@@ -9765,7 +9948,12 @@ ${boundedAgentContext}
           for (const item of singleBatch.items.slice(1)) {
             let itemArgs = await bindDiscountTargetDefault(
               tool.name,
-              item.args,
+              bindActiveBrandArg(
+                tool.parameters,
+                item.args,
+                activeBrand?.id,
+                accessibleBrands.map((brand) => brand.id),
+              ),
               userClient,
               semanticMessage,
             );
@@ -9784,6 +9972,12 @@ ${boundedAgentContext}
               tool.name,
               itemArgs,
               userClient,
+              // #4599 W4: the host's own words decide whether a zone was named.
+              ownerMessagesForProposal({
+                history,
+                toolName: tool.name,
+                current: semanticMessage,
+              }),
             );
             itemArgs = await bindOwnerNoteProposal(
               tool.name,
@@ -10391,8 +10585,16 @@ async function guardReplyClaimsChecked(args: {
     // The tool the host asked for names what "nothing saved" may be about.
     ...(target ? { askedKinds: new Set([claimKindOfTool(target)]) } : {}),
     timeoutMs: ARI_TURN_DEADLINE_MS - (Date.now() - args.turnStartedAt),
-    call: async (request) =>
-      (await meteredModelCall(
+    call: async (request) => {
+      // #4599 W2 (spec §6): on pilot turns Ergo answers the same request in
+      // the background, measured and never used (ariClaimCheckShadow.ts).
+      scheduleClaimCheckShadow(args.meter.modelRoutingForTurn(), {
+        systemPrompt: request.systemPrompt,
+        contents: request.contents,
+        responseSchema: request.schema,
+        maxOutputTokens: 512,
+      });
+      return (await meteredModelCall(
         args.meter,
         () =>
           callGeminiStructured({
@@ -10407,10 +10609,19 @@ async function guardReplyClaimsChecked(args: {
               args.meter.modelRoutingForTurn(),
               args.meter.latestAnswerProvider(),
             ),
+            // #4599 W2: one other model, then Gemini with a reserved share.
+            jobKind: "claim_check",
           }),
-      )).value,
+      )).value;
+    },
   });
   args.meter.addPhase("claim_check", check.elapsedMs);
+  // #4599 W1 (spec §6/§8): a check that fell back did not verify the reply.
+  // Recorded on every brand's turn; nothing the host sees changes here.
+  const unverified = ariClaimCheckUnverified(check);
+  if (unverified) {
+    noteAriRuntimeQualitySignal("claim_check_unverified");
+  }
   console.info(
     "[agent-chat] claim check",
     JSON.stringify({
@@ -10438,6 +10649,8 @@ async function guardReplyClaimsChecked(args: {
         state.toolName,
       )
     ),
+    // #4599 W2: an unfinished check holds counts to this turn's reads too.
+    unverified,
   });
   if (truth.replacements.length > 0) {
     console.info(
@@ -10449,7 +10662,9 @@ async function guardReplyClaimsChecked(args: {
       }),
     );
   }
-  check.text = preserveSafety(truth.text);
+  // #4599 W2 (I-ARI-CLAIM-CHECK-NEVER-SILENT): every brand's host is told
+  // when figures or a status could not be double-checked in time.
+  check.text = withUnverifiedLine(preserveSafety(truth.text), unverified);
   // #3355 final fix (P3): to the host as "you", and no invented steps.
   // #3355 rework 9 (fix 7): no screen path the App Map does not know.
   return guardReplyNavigation(
