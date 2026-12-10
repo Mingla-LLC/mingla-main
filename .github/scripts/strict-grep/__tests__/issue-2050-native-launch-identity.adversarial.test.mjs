@@ -35,13 +35,22 @@ test("the Host descriptor stays on launch art and never gets squeezed into launc
   assert.notEqual(sha256("mingla-business/assets/images/favicon.png"), splashHash);
 });
 
-test("welcome screens remain regular Mingla and no JS-level duplicate splash is introduced", () => {
+test("welcome screens keep their logos and no JS-level duplicate splash is introduced", () => {
   const explorerWelcome = fs.readFileSync(path.join(
     ROOT, "app-mobile/src/components/signIn/WelcomeScreen.tsx"), "utf8");
   const hostWelcome = fs.readFileSync(path.join(
     ROOT, "mingla-business/src/components/auth/BusinessWelcomeScreen.tsx"), "utf8");
+  const hostLogo = fs.readFileSync(path.join(
+    ROOT, "mingla-business/src/components/ui/HostLogo.tsx"), "utf8");
   assert.match(explorerWelcome, /MINGLA_WORDMARK/);
-  assert.match(hostWelcome, /MINGLA_WORDMARK/);
   assert.doesNotMatch(explorerWelcome, /MINGLA_EXPLORER|splash-icon\.png/);
-  assert.doesNotMatch(hostWelcome, /MINGLA_BUSINESS_LOGO|MINGLA_HOST|splash-icon\.png/);
+  // #4764 Phase 1: the Host sign-in screen now shows the Mingla Host logo
+  // (build contract §3 / F12), drawn only through the shared HostLogo, which
+  // crops the MINGLA_BUSINESS_LOGO master. It is still not launch art: no
+  // splash image and no MINGLA_HOST… identifier anywhere on this path.
+  assert.match(hostWelcome, /import \{ HostLogo \} from "\.\.\/ui\/HostLogo"/);
+  assert.match(hostWelcome, /<HostLogo /);
+  assert.doesNotMatch(hostWelcome, /MINGLA_WORDMARK|MINGLA_BUSINESS_LOGO|MINGLA_HOST|splash-icon\.png/);
+  assert.match(hostLogo, /import \{ MINGLA_BUSINESS_LOGO \} from "@mingla\/brand-assets"/);
+  assert.doesNotMatch(hostLogo, /MINGLA_WORDMARK|MINGLA_HOST|splash-icon\.png/);
 });

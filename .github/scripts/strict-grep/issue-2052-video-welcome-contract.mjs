@@ -12,6 +12,12 @@ const rel = {
   hostOwner: "mingla-business/src/components/auth/BusinessWelcomeScreen.tsx",
   hostNative: "mingla-business/src/components/auth/WelcomeVideoBackground.native.tsx",
   hostWeb: "mingla-business/src/components/auth/WelcomeVideoBackground.web.tsx",
+  // #4764 Phase 1: the Host screen is now a frame plus step files; the logo,
+  // the button order and the dark-theme button colours moved into these.
+  hostLogo: "mingla-business/src/components/ui/HostLogo.tsx",
+  hostChoices: "mingla-business/src/components/auth/welcome/WelcomeChoices.tsx",
+  hostTheme: "mingla-business/src/hooks/useHostTheme.ts",
+  hostCopy: "mingla-business/src/i18n/locales/en/auth.json",
 };
 const assets = {
   explorerPortraitVideo: ["app-mobile/assets/welcome/mingla-welcome-portrait.mp4", "7de5bbf7fe5b67200e446c6fd3bfe3749d67d13f5bb64c0298fc12547f2a24eb"],
@@ -96,49 +102,92 @@ export function checkContract(fixture) {
   requireStyleNeedles(s.explorerOwner, "googleButton", ["backgroundColor: colors.background.primary"], "explorer owner");
   requireStyleNeedles(s.explorerOwner, "termsText", ['color: "#ffffff"', 'textShadowColor: "rgba(0, 0, 0, 0.45)"'], "explorer owner");
 
+  // #4764 Phase 1: the Host sign-in screen was redesigned on purpose (issue
+  // #4764 build contract §3 / F12, and Seth's light/dark decision). It now
+  // shows the Mingla Host logo (HostLogo) on every step instead of the white
+  // Mingla wordmark pill, its words come from en/auth.json, and the button
+  // order and colours live in the step file and theme tokens. What still
+  // holds is pinned as before: the video, the 0.74 veil, white on-video text
+  // with its shadow, the layer order and the keyboard offset.
+  requireNeedles(s.hostCopy, [
+    '"headline": "Great places and experiences deserve to be discovered."',
+    '"apple": "Continue with Apple"',
+    '"google": "Continue with Google"',
+    '"email": "Continue with email"',
+    '"logo": "Mingla Host"',
+  ], "host copy");
   requireNeedles(s.hostOwner, [
-    'const WELCOME_TAGLINE = "Great places and experiences\\ndeserve to be discovered."',
-    '"Great places and experiences deserve to be discovered."',
-    'import { MINGLA_WORDMARK } from "@mingla/brand-assets"',
-    'const WEB_LOGO_SRC = "/brand/mingla-wordmark.png"',
-    "src: WEB_LOGO_SRC",
-    'alt: "Mingla"',
-    'accessibilityLabel="Mingla"',
-    "const WELCOME_LOGO_PILL_WIDTH = 140",
-    "const WELCOME_LOGO_PILL_HEIGHT = 54",
-    "const WELCOME_WORDMARK_WIDTH = 108",
-    "const WELCOME_DESKTOP_PILL_SCALE = 1.2",
-    "const logoHeight = logoWidth * 480 / 1356",
-    'justifyContent: "space-evenly"',
+    'import { HostLogo } from "../ui/HostLogo"',
+    '{authT("headline")}',
     'const WELCOME_VIDEO_VEIL = "rgba(0, 0, 0, 0.74)"',
-    'backgroundColor: WELCOME_VIDEO_VEIL',
-    'backgroundColor: "#ffffff"',
-    'barStyle="light-content"',
-    'color: "#ffffff"',
-    'textShadowColor: "rgba(0, 0, 0, 0.45)"',
-    '<AppleLogo size={22} color="#111827" />',
-    'accessibilityLabel="Continue with Apple"',
-    'accessibilityLabel="Continue with Google"',
-    'accessibilityLabel="Continue with Email"',
-    'setMode("email-input")',
-    'setMode("otp-input")',
-    'setMode("otp-verifying")',
+    'const ON_VIDEO_TEXT = "#ffffff"',
+    'const ON_VIDEO_SHADOW = "rgba(0, 0, 0, 0.45)"',
+    'barStyle={phone ? "light-content" : theme.statusBar}',
+    "<WelcomeVideoBackground />",
+    "<WelcomeChoices",
+    "platform={Platform.OS}",
+    "<WelcomeEmailStep",
+    "<WelcomeCodeStep",
     "keyboardPad > 0 ? keyboardPad + 42 : 0",
+    'const TERMS_URL = "https://usemingla.com/terms-of-service"',
+    'const PRIVACY_URL = "https://usemingla.com/privacy-policy"',
   ], "host owner");
-  forbidNeedles(s.hostOwner, ["Image.resolveAssetSource", "MINGLA_BUSINESS_LOGO", "mingla-business-logo.png", "HEADLINE_WORDS", "List experiences", "LinearGradient"], "host owner");
-  requireStyleNeedles(s.hostOwner, "logoContainer", ['backgroundColor: "#ffffff"', "borderRadius: 999"], "host owner");
-  requireStyleNeedles(s.hostOwner, "tagline", ['color: "#ffffff"', 'textShadowColor: "rgba(0, 0, 0, 0.45)"'], "host owner");
-  requireStyleNeedles(s.hostOwner, "appleButton", ['backgroundColor: "#ffffff"'], "host owner");
-  requireStyleNeedles(s.hostOwner, "appleButtonText", ["color: color.ink"], "host owner");
-  // #4420 Graphite Glass: Google and Email are the dark control material with
-  // light text (the approved mockup). Only their colours changed; Apple keeps
-  // its required white button and #111827 mark above, and the video, veil,
-  // logo pill and on-video text legibility stay pinned as before.
-  requireStyleNeedles(s.hostOwner, "googleButton", ["backgroundColor: materials.control.glassFill", "borderColor: edge.control.borderColor"], "host owner");
-  requireStyleNeedles(s.hostOwner, "googleButtonText", ["color: color.text1"], "host owner");
-  requireStyleNeedles(s.hostOwner, "emailButton", ["backgroundColor: materials.control.glassFill", "borderColor: edge.control.borderColor"], "host owner");
-  requireStyleNeedles(s.hostOwner, "emailButtonText", ["color: color.text1"], "host owner");
-  requireStyleNeedles(s.hostOwner, "termsText", ['color: "#ffffff"', 'textShadowColor: "rgba(0, 0, 0, 0.45)"'], "host owner");
+  // #4764 Phase 1: the logo is the Host logo, drawn only through HostLogo; the
+  // Mingla wordmark (and any second copy of the Host logo source) is gone.
+  forbidNeedles(s.hostOwner, [
+    "Image.resolveAssetSource",
+    "MINGLA_WORDMARK",
+    "mingla-wordmark",
+    "MINGLA_BUSINESS_LOGO",
+    "mingla-business-logo",
+    "@mingla/brand-assets",
+    "Alert.alert",
+    "HEADLINE_WORDS",
+    "List experiences",
+    "LinearGradient",
+  ], "host owner");
+  // #4764 Phase 1: one logo per layout branch (phone and panel), each drawn
+  // unconditionally — never inside a step conditional — so it shows on every
+  // step (choices, email and code).
+  const hostLogoLines = s.hostOwner.split("\n").filter((line) => line.includes("<HostLogo"));
+  assert.equal(hostLogoLines.length, 2, "host owner: HostLogo must render in both layout branches");
+  for (const line of hostLogoLines) {
+    assert.match(line, /^\s*<HostLogo width=\{logoWidth\} testID="welcome-logo" \/>\s*$/, "host owner: HostLogo must render on every step");
+  }
+  // Each logo is the first child of its brand container, so no step
+  // conditional can sit between the container and the logo.
+  assert.match(s.hostOwner, /<View style=\{styles\.phoneBrand\}>\s*\n\s*<HostLogo /, "host owner: phone logo must be the brand row's first child");
+  assert.match(s.hostOwner, /<View style=\{styles\.panelCentre\}>\s*\n\s*<HostLogo /, "host owner: panel logo must be the panel's first child");
+  requireStyleNeedles(s.hostOwner, "videoVeil", ["backgroundColor: WELCOME_VIDEO_VEIL"], "host owner");
+  requireStyleNeedles(s.hostOwner, "headline", ["color: ON_VIDEO_TEXT", "textShadowColor: ON_VIDEO_SHADOW"], "host owner");
+  requireNeedles(s.hostLogo, [
+    'import { MINGLA_BUSINESS_LOGO } from "@mingla/brand-assets"',
+    'const LOGO_WEB_SOURCE = { uri: "/brand/mingla-business-logo.svg" }',
+    "source={useWeb ? LOGO_WEB_SOURCE : MINGLA_BUSINESS_LOGO}",
+    'accessibilityLabel="Mingla Host"',
+  ], "host logo");
+  forbidNeedles(s.hostLogo, ["MINGLA_WORDMARK"], "host logo");
+  // #4764 Phase 1 (F7): the white (primary) button is the first choice —
+  // Apple on iPhone and web, Google on Android, which has no Apple button.
+  requireNeedles(s.hostChoices, [
+    'platform === "android" ? ["google", "email"] : ["apple", "google", "email"]',
+    "const order = choiceOrderFor(platform)",
+    'const variant = index === 0 ? "primary" : "secondary"',
+    "<AppleLogo size={22} color={ink} />",
+    'label={authT("choices.email")}',
+  ], "host choices");
+  // #4764 Phase 1: on the dark theme (phones today) the primary button keeps
+  // the old Apple look — white fill, ink text; the others stay the Graphite
+  // Glass control material with light text (#4420).
+  const darkTheme = s.hostTheme.match(/export const DARK_THEME: HostTheme = \{([\s\S]*?)\n\};/);
+  assert.ok(darkTheme, "host theme: missing DARK_THEME");
+  requireNeedles(darkTheme[1], [
+    "primaryFill: color.paper",
+    "primaryText: color.ink",
+    "secondaryFill: materials.control.glassFill",
+    "secondaryBorder: edge.control.borderColor",
+    "secondaryText: color.text1",
+  ], "host dark theme");
 
   const backgroundCommon = [
     "useVideoPlayer(null",
@@ -166,7 +215,23 @@ export function checkContract(fixture) {
   ];
   requireNeedles(s.explorerBackground, [...backgroundCommon, ...nativeLifecycle, "PORTRAIT_VIDEO", "PORTRAIT_POSTER", '"textureView"', "eligibleRef.current = reduceMotion === false && isActive && !failed", "!eligibleRef.current"], "explorer background");
   requireNeedles(s.hostNative, [...backgroundCommon, ...nativeLifecycle, "PORTRAIT_VIDEO", "PORTRAIT_POSTER", '"textureView"', "eligibleRef.current = reduceMotion === false && isActive && !failed", "!eligibleRef.current"], "host native background");
-  requireNeedles(s.hostWeb, [...backgroundCommon, "LANDSCAPE_VIDEO", "LANDSCAPE_POSTER", "saveData", "matchMedia", "onConnectionChange", "playsInline", "eligibleRef.current = !reduceMotion && !saveData && isActive && !failed", "!eligibleRef.current"], "host web background");
+  // #4764 Phase 1 (F10): web now plays the upright (portrait) cut when the
+  // window is taller than wide, and the landscape cut otherwise, so both
+  // sources must be present and chosen from the CSS orientation query.
+  requireNeedles(s.hostWeb, [
+    'require("../../../assets/welcome/mingla-welcome-portrait.mp4")',
+    'require("../../../assets/welcome/mingla-welcome-portrait-poster.jpg")',
+    'require("../../../assets/welcome/mingla-welcome-landscape.mp4")',
+    'require("../../../assets/welcome/mingla-welcome-landscape-poster.jpg")',
+    'const UPRIGHT_QUERY = "(orientation: portrait)"',
+    "window.matchMedia(UPRIGHT_QUERY)",
+    "const video = upright ? PORTRAIT_VIDEO : LANDSCAPE_VIDEO",
+    "const poster = upright ? PORTRAIT_POSTER : LANDSCAPE_POSTER",
+    "player.replaceAsync(video)",
+    "<Image source={poster}",
+    "loadedRef.current === video",
+  ], "host web orientation");
+  requireNeedles(s.hostWeb, [...backgroundCommon, "LANDSCAPE_VIDEO", "LANDSCAPE_POSTER", "PORTRAIT_VIDEO", "PORTRAIT_POSTER", "saveData", "matchMedia", "onConnectionChange", "playsInline", "eligibleRef.current = !reduceMotion && !saveData && isActive && !failed", "!eligibleRef.current"], "host web background");
   requireNeedles(s.hostWeb, ['const MEDIA_FILL_STYLE = { width: "100%", height: "100%" } as const'], "host web background");
   assert.equal(
     s.hostWeb.split("style={[StyleSheet.absoluteFill, MEDIA_FILL_STYLE]}").length - 1,
@@ -181,7 +246,6 @@ export function checkContract(fixture) {
   assert.equal(hostWebReveal[2].trim(), "opacity", "host web reveal callback must not capture eligibility state");
   forbidNeedles(s.explorerBackground, ["landscape"], "explorer background orientation");
   forbidNeedles(s.hostNative, ["landscape"], "host native orientation");
-  forbidNeedles(s.hostWeb, ["portrait"], "host web orientation");
   forbidNeedles(s.hostOwner, ["mingla-welcome-portrait", "mingla-welcome-landscape"], "host owner orientation isolation");
 
   for (const key of ["explorerBackground", "hostNative", "hostWeb"]) {
@@ -212,10 +276,27 @@ function selfTest() {
   const good = readLive();
   checkContract(good);
   expectMutationToFail(good, (x) => { x.source.explorerOwner = x.source.explorerOwner.replace("Places, plans, and experiences\\nworth showing up for", "Dates and hangouts"); }, "copy/gradient family");
-  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace(/MINGLA_WORDMARK/g, "MINGLA_BUSINESS_LOGO"); }, "logo family");
-  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace(/(appleButton:\s*\{[\s\S]*?)backgroundColor: "#ffffff"/, '$1backgroundColor: "#000000"'); }, "capsule/button contrast family");
+  // #4764 Phase 1: the logo family now guards the Host logo (HostLogo) on
+  // every step; going back to the Mingla wordmark, or showing the logo on the
+  // first step only, must fail.
+  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace('<HostLogo width={logoWidth} testID="welcome-logo" />', '<Image source={MINGLA_WORDMARK} accessibilityLabel="Mingla" />'); }, "logo family");
+  expectMutationToFail(good, (x) => { x.source.hostOwner = `import { MINGLA_WORDMARK } from "@mingla/brand-assets";\n${x.source.hostOwner}`; }, "logo family (wordmark import)");
+  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace(/(<View style=\{styles\.phoneBrand\}>\s*\n)(\s*)(<HostLogo [^\n]*)/, '$1$2{step === "choices" ? (\n$2$3\n$2) : null}'); }, "logo on every step family");
+  expectMutationToFail(good, (x) => { x.source.hostLogo = x.source.hostLogo.replace('"/brand/mingla-business-logo.svg"', '"/brand/mingla-wordmark.png"'); }, "host logo web source family");
+  // #4764 Phase 1: the white primary button is a theme token now (dark
+  // theme: paper fill, ink text), not an appleButton style.
+  expectMutationToFail(good, (x) => { x.source.hostTheme = x.source.hostTheme.replace(/(DARK_THEME: HostTheme = \{[\s\S]*?)primaryFill: color\.paper/, "$1primaryFill: color.card"); }, "capsule/button contrast family");
+  expectMutationToFail(good, (x) => { x.source.hostChoices = x.source.hostChoices.replace('platform === "android" ? ["google", "email"] : ["apple", "google", "email"]', 'platform === "android" ? ["email", "google"] : ["google", "apple", "email"]'); }, "button order family");
   expectMutationToFail(good, (x) => { x.source.hostNative = x.source.hostNative.replace(/portrait/g, "landscape"); }, "orientation family");
-  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace(/(googleButtonText:\s*\{[\s\S]*?)color: color\.text1/, "$1color: color.ink"); }, "dark button text legibility family");
+  // #4764 Phase 1 (F10): web must keep both cuts and pick by orientation.
+  expectMutationToFail(good, (x) => { x.source.hostWeb = x.source.hostWeb.replace("const video = upright ? PORTRAIT_VIDEO : LANDSCAPE_VIDEO", "const video = LANDSCAPE_VIDEO"); }, "web upright video family");
+  expectMutationToFail(good, (x) => { x.source.hostWeb = x.source.hostWeb.replace(/portrait/g, "landscape"); }, "web orientation family");
+  // #4764 Phase 1: the dark Google/email button text is the secondaryText token.
+  expectMutationToFail(good, (x) => { x.source.hostTheme = x.source.hostTheme.replace(/(DARK_THEME: HostTheme = \{[\s\S]*?)secondaryText: color\.text1/, "$1secondaryText: color.ink"); }, "dark button text legibility family");
+  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace("color: ON_VIDEO_TEXT", "color: theme.text1"); }, "on-video text legibility family");
+  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace("keyboardPad > 0 ? keyboardPad + 42 : 0", "keyboardPad"); }, "keyboard offset family");
+  expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace(/(\s*)<WelcomeVideoBackground \/>(\s*)(<View pointerEvents="none" style=\{styles\.videoVeil\} \/>)/, "$1$3$2<WelcomeVideoBackground />"); }, "layer order family");
+  expectMutationToFail(good, (x) => { x.source.hostCopy = x.source.hostCopy.replace("Great places and experiences deserve to be discovered.", "Dates and hangouts"); }, "host copy family");
   expectMutationToFail(good, (x) => { x.source.hostOwner = x.source.hostOwner.replace("rgba(0, 0, 0, 0.74)", "rgba(255, 255, 255, 0.64)"); }, "overlay family");
   expectMutationToFail(good, (x) => { x.source.hostWeb = x.source.hostWeb.replace("status === \"error\"", "status === \"never\""); }, "error fallback family");
   expectMutationToFail(good, (x) => { x.source.hostNative = x.source.hostNative.replace("eligibleRef.current = reduceMotion === false", "eligibleRef.current = true || reduceMotion === false"); }, "reduced motion family");
@@ -223,7 +304,7 @@ function selfTest() {
   expectMutationToFail(good, (x) => { x.source.hostWeb = x.source.hostWeb.replace("if (!eligibleRef.current) return;", "if (failed || reduceMotion || saveData || !isActive) return;").replace("}, [opacity]);", "}, [failed, isActive, opacity, reduceMotion, saveData]);"); }, "host web retained reveal callback family");
   expectMutationToFail(good, (x) => { x.source.hostWeb = x.source.hostWeb.replace('width: "100%"', 'width: "auto"'); }, "host web responsive media fill family");
   expectMutationToFail(good, (x) => { x.assetBytes.hostLandscapeVideo = Buffer.from(x.assetBytes.hostLandscapeVideo); x.assetBytes.hostLandscapeVideo[100] ^= 1; }, "asset family");
-  process.stdout.write("issue-2052 self-test: 1 GOOD + 12 BAD fixtures passed\n");
+  process.stdout.write("issue-2052 self-test: 1 GOOD + 22 BAD fixtures passed\n");
 }
 
 if (process.argv.includes("--self-test")) selfTest();

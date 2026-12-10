@@ -229,7 +229,12 @@ scripts/issue-1880/expanded-share-handoff.tester.adversarial.test.mjs 77a2d8b08e
 // issue-1027-keyboard-and-datetime-tests [7] watches the new path in place of the
 // deleted one. One originPaths entry changed; ids, order, commands and every
 // other seal are unchanged.
-const PHASE2_SUITES_SHA256 = "352d2fc5863b178d3fb15fa586d086745090d3c82307b50f1f503c4f04820b6b";
+// [TEST-MOD-APPROVED #4764] mingla-business/src/constants/authFailureCopy.ts was
+// deleted (the Host sign-in shows inline notices, not native Alerts), so
+// issue-1881-business-signin-transient-failure-tests watches its replacement
+// mingla-business/src/utils/authFlowError.ts in its place. One originPaths
+// entry changed; ids, order, commands and every other seal are unchanged.
+const PHASE2_SUITES_SHA256 = "677df3a8ea4a0092d7c4f203a16f9bd4a2ded4885532f22f92e7b46fa106c778";
 const PHASE2_COMMANDS_SHA256 = "bb9c0e598a08ab91d8714ec2db80100c8b4d966d980a3cc290c3bcad93990a3f";
 const PROVIDER_REF_COUNTS_SHA256 = "394b2a8ad3c984b0c4278f8e4a469f34f25b936fdf1fc346eebb1f4fa8ecd5b6";
 

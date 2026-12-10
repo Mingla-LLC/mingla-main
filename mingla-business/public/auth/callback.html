@@ -108,11 +108,43 @@
         // to "/" (the real BusinessWelcomeScreen) after a brief moment so the
         // message is readable but no manual action is required.
         var REDIRECT_AFTER_ERROR_MS = 2500;
-        function recoverToSignIn() {
+        // #4764 F6 / F11 — the sign-in screen says why it came back
+        // (sessionStorage RETURN_KEY = cancelled|failed, a fixed list; see
+        // src/components/auth/welcome/oauthReturn.ts), and a sign-in started
+        // from /auth?next=… resumes there. The stored next is the raw value
+        // /auth captured (src/utils/authNextHandoff.ts); /auth re-checks it
+        // against the allowlist before it goes anywhere.
+        var NEXT_KEY = "mingla.biz.auth.next";
+        var RETURN_KEY = "mingla.biz.auth.return";
+        function takeStoredNext() {
+          try {
+            var value = window.sessionStorage.getItem(NEXT_KEY);
+            window.sessionStorage.removeItem(NEXT_KEY);
+            return typeof value === "string" && value.charAt(0) === "/" ? value : null;
+          } catch (_error) {
+            return null;
+          }
+        }
+        function signInScreen(authError) {
+          try {
+            window.sessionStorage.setItem(RETURN_KEY, authError);
+          } catch (_error) {
+            // No storage: sign-in still opens, just without the note.
+          }
+          var next = takeStoredNext();
+          return next ? "/auth?next=" + encodeURIComponent(next) : "/";
+        }
+        function authErrorFor(params) {
+          return params.error === "access_denied" ? "cancelled" : "failed";
+        }
+        function recoverToSignIn(authError) {
           if (action) action.style.display = "block";
+          var destination = signInScreen(authError);
+          var retry = document.getElementById("retry");
+          if (retry) retry.setAttribute("href", destination);
           window.setTimeout(function () {
-            window.location.replace("/");
-          }, REDIRECT_AFTER_ERROR_MS);
+            window.location.replace(destination);
+          }, authError === "cancelled" ? 0 : REDIRECT_AFTER_ERROR_MS);
         }
 
         function parseParams(value) {
@@ -201,9 +233,11 @@
           var params = readCallbackParams();
 
           if (params.error || params.error_description || params.error_code) {
-            throw new Error(
+            var failure = new Error(
               params.error_description || params.error || "The sign-in was cancelled.",
             );
+            failure.authError = authErrorFor(params);
+            throw failure;
           }
 
           var accessToken = params.access_token;
@@ -245,6 +279,11 @@
           // real app), which client-side routes a signed-in user to the real
           // home. This static callback page solves a real OAuth/App-Links token
           // handoff issue, so it stays — only its post-handoff target simplifies.
+          var resume = takeStoredNext();
+          if (resume) {
+            window.location.replace("/auth?next=" + encodeURIComponent(resume));
+            return;
+          }
           window.location.replace("/");
         }
 
@@ -256,7 +295,7 @@
               " Taking you back to sign in…",
           );
           // ORCH-1102 — actionable recovery instead of a dead end.
-          recoverToSignIn();
+          recoverToSignIn((error && error.authError) || "failed");
         });
       })();
     </script>

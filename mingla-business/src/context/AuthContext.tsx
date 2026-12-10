@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState, Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import {
   GoogleSignin,
@@ -82,7 +82,11 @@ import { creatorAccountKeys } from "../hooks/creatorAccountKeys";
 // the full 7s ceiling; on timeout it throws → existing fail-OPEN catch keeps
 // the user signed in.
 import { withTimeout, AUTH_PROBE_TIMEOUT_MS } from "../utils/withTimeout";
-import { resolveAuthFailureCopy } from "../constants/authFailureCopy";
+import {
+  AuthFlowError,
+  classifySendCodeError,
+  classifyVerifyCodeError,
+} from "../utils/authFlowError";
 
 // ORCH-0887-A [Auth getSession Promise.race timeout] — close indefinite
 // loader hang on business-web. SPEC §2.1: constant inline at top of
@@ -406,7 +410,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // (no refetch storm, no #185 re-render loop — matches the sibling ref-guards).
   const reconciledAuthScopedForUserRef = useRef<string | null>(null);
   // #1881 [business transient sign-in failure] — bounds token-exchange retry
-  // work to this provider lifetime and suppresses only stale user Alerts.
+  // work to this provider lifetime (a retry abandoned this way returns
+  // `cancelled`, so a stale failure is never shown).
   const authLifetimeActiveRef = useRef(true);
 
   useEffect(() => {
@@ -990,7 +995,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       });
       if (error) {
-        return { error: new Error(error.message) };
+        return { error: new AuthFlowError("provider_failed", error.message, { cause: error }) };
       }
       // Browser navigates away to Google — control does not return here.
       return { error: null };
@@ -1003,11 +1008,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       if (!webClientId) {
-        Alert.alert(
-          "Configuration error",
-          "Google Sign-In is not configured. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID."
-        );
-        return { error: new Error("Google Sign-In not configured") };
+        // #4764 — this used to be a native Alert; with the inline note it
+        // would be a quiet "not available", so a build shipped without the
+        // client id must reach engineering instead.
+        const notConfigured = new AuthFlowError("provider_unavailable", "Google Sign-In not configured");
+        reportNonFatal("auth.signInWithGoogle.native", notConfigured, {
+          provider: "google",
+          code: "not_configured",
+          platform: Platform.OS,
+          osVersion: String(Platform.Version),
+          webClientIdSuffix: "unset",
+        }, ["auth-signin", "google", "not_configured"]);
+        return { error: notConfigured };
       }
 
       if (Platform.OS === "android") {
@@ -1039,7 +1051,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // the exact class of bug #1038 was.
       const signInResult = await GoogleSignin.signIn();
       if (signInResult?.type === "cancelled") {
-        return { error: new Error("Sign-in cancelled") };
+        return { error: new AuthFlowError("cancelled", "Sign-in cancelled") };
       }
 
       const tokens = await GoogleSignin.getTokens();
@@ -1181,18 +1193,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (code === statusCodes.SIGN_IN_CANCELLED) {
-        return { error: e };
+        return { error: new AuthFlowError("cancelled", e.message, { cause: e }) };
       }
       if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-        Alert.alert(
-          "Google Play Services",
-          "Google Play Services is required. Install or update it from the Play Store."
-        );
-        return { error: e };
+        return { error: new AuthFlowError("provider_unavailable", e.message, { cause: e }) };
       }
 
+      // The app went to the background mid-retry: the person left, so say
+      // nothing worse than "cancelled".
       if (retryAbandoned) {
-        return { error: e };
+        return { error: new AuthFlowError("cancelled", e.message, { cause: e }) };
       }
 
       const failure = classifyAuthFailure(
@@ -1202,28 +1212,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         e.message,
         Platform.OS,
       );
-      const titleKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_failed_title"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_title"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_title"
-              : "auth:welcome.sign_in_failed_title";
-      const bodyKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_permanent_body"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_body"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_body"
-              : "auth:welcome.sign_in_failed_body";
-      Alert.alert(
-        resolveAuthFailureCopy(titleKey),
-        resolveAuthFailureCopy(bodyKey),
-        [{ text: resolveAuthFailureCopy("auth:welcome.sign_in_failed_ok") }],
-      );
-      return { error: e };
+      // #4764 F5 — no native Alert: the welcome screen shows one inline note
+      // on every platform, chosen from this code.
+      return {
+        error: new AuthFlowError(
+          failure === "permanent"
+            ? "provider_failed"
+            : transportRetryAttempts > 0
+              ? "retry_exhausted"
+              : failure === "transient-transport-offline"
+                ? "offline"
+                : "provider_failed",
+          e.message,
+          { cause: e },
+        ),
+      };
     }
   }, []);
 
@@ -1240,7 +1243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       });
       if (error) {
-        return { error: new Error(error.message) };
+        return { error: new AuthFlowError("provider_failed", error.message, { cause: error }) };
       }
       return { error: null };
     }
@@ -1252,14 +1255,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       if (Platform.OS !== "ios") {
-        Alert.alert("Not available", "Apple Sign-In is only available on iOS.");
-        return { error: new Error("Apple only on iOS") };
+        return { error: new AuthFlowError("provider_unavailable", "Apple only on iOS") };
       }
 
       const available = await AppleAuthentication.isAvailableAsync();
       if (!available) {
-        Alert.alert("Not available", "Apple Sign-In is not available on this device.");
-        return { error: new Error("Apple not available") };
+        return { error: new AuthFlowError("provider_unavailable", "Apple not available") };
       }
 
       const credential = await AppleAuthentication.signInAsync({
@@ -1331,9 +1332,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // actually sees that code and the exclusion is provable. The exclusion set
       // exists so user cancellations cannot drown the signal, and
       // shouldReportAuthFailure's `typeof code !== "string"` guard MUST run first
-      // (a codeless "Failed to create session" is the #1038 class). Additive
-      // ONLY — the Alert, its copy, the branch order and the return value are
-      // unchanged, and reportNonFatal cannot throw or block.
+      // (a codeless "Failed to create session" is the #1038 class). The branch
+      // order is unchanged, and reportNonFatal cannot throw or block. (#4764 F5:
+      // the returns below carry a code instead of showing a native Alert.)
       if (shouldReportAuthFailure(code)) {
         const reportCode =
           typeof code === "string" || typeof code === "number"
@@ -1360,10 +1361,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       }
       if (code === "ERR_REQUEST_CANCELED") {
-        return { error: e };
+        return { error: new AuthFlowError("cancelled", e.message, { cause: e }) };
       }
       if (retryAbandoned) {
-        return { error: e };
+        return { error: new AuthFlowError("cancelled", e.message, { cause: e }) };
       }
 
       const failure = classifyAuthFailure(
@@ -1373,28 +1374,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         e.message,
         Platform.OS,
       );
-      const titleKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_failed_title"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_title"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_title"
-              : "auth:welcome.sign_in_failed_title";
-      const bodyKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_permanent_body"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_body"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_body"
-              : "auth:welcome.sign_in_failed_body";
-      Alert.alert(
-        resolveAuthFailureCopy(titleKey),
-        resolveAuthFailureCopy(bodyKey),
-        [{ text: resolveAuthFailureCopy("auth:welcome.sign_in_failed_ok") }],
-      );
-      return { error: e };
+      // #4764 F5 — no native Alert: the welcome screen shows one inline note
+      // on every platform, chosen from this code.
+      return {
+        error: new AuthFlowError(
+          failure === "permanent"
+            ? "provider_failed"
+            : transportRetryAttempts > 0
+              ? "retry_exhausted"
+              : failure === "transient-transport-offline"
+                ? "offline"
+                : "provider_failed",
+          e.message,
+          { cause: e },
+        ),
+      };
     }
   }, []);
 
@@ -1407,11 +1401,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (email: string): Promise<{ error: Error | null }> => {
       const trimmed = email.trim().toLowerCase();
       if (!trimmed) {
-        return { error: new Error("Enter your email address.") };
+        return { error: new AuthFlowError("email_empty", "Enter your email address.") };
       }
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(trimmed)) {
-        return { error: new Error("That doesn't look like a valid email.") };
+        return { error: new AuthFlowError("email_invalid", "That doesn't look like a valid email.") };
       }
       // ORCH-1220 — reviewer bypass: SKIP the real OTP send so NO email goes
       // out. Return success so the UI advances to the 6-digit code-entry screen
@@ -1428,19 +1422,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       });
       if (error) {
-        // Surface rate-limit error explicitly per D-CYCLE15-FOR-6 + DEC-097
-        // D-15-8 ("Too many attempts. Wait a minute before trying again.").
-        if (
-          error.message.toLowerCase().includes("rate limit") ||
-          error.message.toLowerCase().includes("too many")
-        ) {
-          return {
-            error: new Error(
-              "Too many attempts. Wait a minute before trying again.",
-            ),
-          };
-        }
-        return { error: new Error(error.message) };
+        // #4764 F4 — keep the reason as a code (Supabase's own code first) so
+        // the screen can say it; the message stays the old sentence.
+        const reason = classifySendCodeError(error);
+        return {
+          error: new AuthFlowError(
+            reason,
+            reason === "rate_limited"
+              ? "Too many attempts. Wait a minute before trying again."
+              : error.message,
+            { cause: error },
+          ),
+        };
       }
       return { error: null };
     },
@@ -1479,7 +1472,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ?.refresh_token;
           if (fnError || !accessToken || !refreshToken) {
             return {
-              error: new Error(
+              error: new AuthFlowError(
+                "code_rejected",
                 "That code didn't match or has expired. Try again.",
               ),
             };
@@ -1490,7 +1484,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
           if (setError) {
             return {
-              error: new Error(
+              error: new AuthFlowError(
+                "code_rejected",
                 "That code didn't match or has expired. Try again.",
               ),
             };
@@ -1509,7 +1504,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { error: null };
         } catch {
           return {
-            error: new Error(
+            error: new AuthFlowError(
+              "code_rejected",
               "That code didn't match or has expired. Try again.",
             ),
           };
@@ -1517,7 +1513,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (!/^\d{6}$/.test(trimmedCode)) {
         return {
-          error: new Error("Enter the 6-digit code from your email."),
+          error: new AuthFlowError("code_format", "Enter the 6-digit code from your email."),
         };
       }
       const { error } = await supabase.auth.verifyOtp({
@@ -1526,15 +1522,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         type: "email",
       });
       if (error) {
-        const msg = error.message.toLowerCase();
-        if (msg.includes("expired") || msg.includes("invalid")) {
-          return {
-            error: new Error(
-              "That code didn't match or has expired. Try again.",
-            ),
-          };
-        }
-        return { error: new Error(error.message) };
+        // #4764 F3/F4 — Supabase answers `otp_expired` for a wrong code AND an
+        // expired one; the screen decides which to say from the send time.
+        const reason = classifyVerifyCodeError(error);
+        return {
+          error: new AuthFlowError(
+            reason,
+            reason === "code_rejected"
+              ? "That code didn't match or has expired. Try again."
+              : error.message,
+            { cause: error },
+          ),
+        };
       }
       return { error: null };
     },

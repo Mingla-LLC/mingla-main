@@ -56,6 +56,11 @@ jest.mock("expo-video", () => ({
 
 jest.mock("../../../../assets/welcome/mingla-welcome-landscape.mp4", () => 2073);
 jest.mock("../../../../assets/welcome/mingla-welcome-landscape-poster.jpg", () => 2074);
+// #4764 Phase 1 (F10): the web background also requires the upright cut.
+jest.mock("../../../../assets/welcome/mingla-welcome-portrait.mp4", () => 4764);
+jest.mock("../../../../assets/welcome/mingla-welcome-portrait-poster.jpg", () => 4765);
+
+let upright = false;
 
 import { WelcomeVideoBackground } from "../WelcomeVideoBackground.web";
 
@@ -64,8 +69,9 @@ describe("issue #2073 Host web responsive media coverage", () => {
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
-        matchMedia: () => ({
-          matches: false,
+        // #4764 Phase 1 (F10): answer the orientation query per test.
+        matchMedia: (query: string) => ({
+          matches: query === "(orientation: portrait)" ? upright : false,
           addEventListener: jest.fn(),
           removeEventListener: jest.fn(),
         }),
@@ -88,9 +94,35 @@ describe("issue #2073 Host web responsive media coverage", () => {
       { position: "absolute", inset: 0 },
       { width: "100%", height: "100%" },
     ];
+    // #4764 Phase 1 (F10): a window wider than tall keeps the landscape poster.
+    expect(tree!.root.findByType("Image").props.source).toBe(2074);
     expect(tree!.root.findByType("Image").props.style).toEqual(fullParentStyle);
     expect(tree!.root.findByType("VideoView").props.style).toEqual(fullParentStyle);
     expect(tree!.root.findByType("Image").props.resizeMode).toBe("cover");
     expect(tree!.root.findByType("VideoView").props.contentFit).toBe("cover");
+  });
+
+  // #4764 Phase 1 (F10): an upright window shows the portrait poster with the
+  // same full-parent fill and cover fit — never a measured or boxed size.
+  test("an upright window fills the parent with the portrait poster the same way", async () => {
+    upright = true;
+    let tree: TestRenderer.ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = TestRenderer.create(<WelcomeVideoBackground />);
+        await Promise.resolve();
+      });
+      const fullParentStyle = [
+        { position: "absolute", inset: 0 },
+        { width: "100%", height: "100%" },
+      ];
+      const poster = tree!.root.findByType("Image");
+      expect(poster.props.source).toBe(4765);
+      expect(poster.props.style).toEqual(fullParentStyle);
+      expect(poster.props.resizeMode).toBe("cover");
+      expect(tree!.root.findByType("VideoView").props.style).toEqual(fullParentStyle);
+    } finally {
+      upright = false;
+    }
   });
 });

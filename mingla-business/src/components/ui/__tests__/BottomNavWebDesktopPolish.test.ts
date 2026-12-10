@@ -16,10 +16,22 @@ describe("BottomNav.web desktop rail polish", () => {
   );
 
   it("uses the official Mingla Host logo instead of a temporary letter mark", () => {
-    expect(source).toContain("MINGLA_BUSINESS_LOGO");
-    expect(source).toContain("<Image");
-    expect(source).not.toContain("LinearGradient");
-    expect(source).not.toContain("brandMarkLetter");
+    // #4764 Phase 1: the logo moved into the shared HostLogo (the sign-in
+    // screen uses it too); the sidebar draws it in both the rail and the
+    // expanded sidebar, and HostLogo draws the MINGLA_BUSINESS_LOGO master.
+    const hostLogo = fs.readFileSync(path.join(root, "src/components/ui/HostLogo.tsx"), "utf8");
+    expect(source).toContain('import { HostLogo } from "./HostLogo";');
+    expect(source).toContain("logo={<HostLogo width={LOGO_WIDTH_RAIL}");
+    expect(source).toMatch(/<HostLogo width=\{LOGO_WIDTH_SIDEBAR\}/);
+    // One home for the logo source: not redrawn in the sidebar.
+    expect(source).not.toContain("MINGLA_BUSINESS_LOGO");
+    expect(hostLogo).toContain('import { MINGLA_BUSINESS_LOGO } from "@mingla/brand-assets";');
+    expect(hostLogo).toContain("<Image");
+    expect(hostLogo).toContain("source={useWeb ? LOGO_WEB_SOURCE : MINGLA_BUSINESS_LOGO}");
+    for (const file of [source, hostLogo]) {
+      expect(file).not.toContain("LinearGradient");
+      expect(file).not.toContain("brandMarkLetter");
+    }
   });
 
   it("keeps the selected rail state restrained and glass-like", () => {

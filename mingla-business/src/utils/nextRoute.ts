@@ -103,6 +103,27 @@ const PUBLIC_OFFERING_NEXT_ROUTE_PREFIXES: readonly string[] = [
  */
 const ARI_NEXT_ROUTE_EXACT: readonly string[] = ["/ari"] as const;
 
+/**
+ * #4764 F11 — two routes that already send `/auth?next=` and were dropped:
+ * a stay group (`/stay/<groupId>`) and a referral link
+ * (`/join/referral/<token>`, the accept-brand-invitation precedent). EXACTLY
+ * one non-empty segment after the head, so `/stay/pay/<token>` (a payment
+ * link authorised by the token in its URL) and anything deeper never match,
+ * and neither does `/join` or an empty referral token. Same validator, not
+ * exported (the #2101 rule).
+ */
+const ONE_SEGMENT_NEXT_ROUTES: ReadonlyArray<{ head: string; reserved: readonly string[] }> = [
+  { head: "/stay", reserved: ["pay"] },
+  { head: "/join/referral", reserved: [] },
+] as const;
+
+const isOneSegmentRoute = (path: string): boolean =>
+  ONE_SEGMENT_NEXT_ROUTES.some(({ head, reserved }) => {
+    if (!path.startsWith(`${head}/`)) return false;
+    const rest = path.slice(head.length + 1);
+    return rest !== "" && !rest.includes("/") && !reserved.includes(rest);
+  });
+
 /** Bound the surface — nothing legitimate is anywhere near this long. */
 const MAX_NEXT_LENGTH = 2048;
 
@@ -190,6 +211,7 @@ const isAllowlistedPath = (path: string): boolean => {
     ...PUBLIC_OFFERING_NEXT_ROUTE_PREFIXES,
   ];
   if (ARI_NEXT_ROUTE_EXACT.includes(normalized)) return true;
+  if (isOneSegmentRoute(normalized)) return true;
   return authorized.some((prefix) => {
     const base = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
     return normalized === base || normalized.startsWith(`${base}/`);
@@ -247,4 +269,15 @@ export const sanitizeNextRoute = (
   // Return the RAW (validated) value — it preserves the token's own encoding,
   // which the decoded form would corrupt.
   return value;
+};
+
+/**
+ * #4764 F11 — where the web auth gate sends a signed-out visitor: `/auth` with
+ * the page they asked for as `next` when that page is allowlisted, otherwise
+ * null (the caller keeps today's "/"). `/auth` is a sign-in route, so this
+ * never loops.
+ */
+export const signInResumeTarget = (pathname: string | null | undefined): string | null => {
+  const safe = sanitizeNextRoute(pathname ?? null);
+  return safe === null ? null : `/auth?next=${encodeURIComponent(safe)}`;
 };

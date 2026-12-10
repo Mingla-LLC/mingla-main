@@ -12,6 +12,10 @@ import { useVideoPlayer, VideoView } from "expo-video";
 
 const LANDSCAPE_VIDEO = require("../../../assets/welcome/mingla-welcome-landscape.mp4");
 const LANDSCAPE_POSTER = require("../../../assets/welcome/mingla-welcome-landscape-poster.jpg");
+// #4764 F10 — a window taller than wide (a phone browser) plays the upright cut.
+const PORTRAIT_VIDEO = require("../../../assets/welcome/mingla-welcome-portrait.mp4");
+const PORTRAIT_POSTER = require("../../../assets/welcome/mingla-welcome-portrait-poster.jpg");
+const UPRIGHT_QUERY = "(orientation: portrait)";
 const MEDIA_FILL_STYLE = { width: "100%", height: "100%" } as const;
 
 type NetworkInformation = {
@@ -36,11 +40,19 @@ export function WelcomeVideoBackground() {
     motionQuery?.matches ?? true,
   );
   const [saveData, setSaveData] = useState(Boolean(connection?.saveData));
+  // Read from CSS (matchMedia), not the RN window size: the media fills the
+  // pane with CSS and must never measure itself (#2073).
+  const uprightQuery = useRef(
+    typeof window === "undefined" ? null : window.matchMedia(UPRIGHT_QUERY),
+  ).current;
+  const [upright, setUpright] = useState(uprightQuery?.matches === true);
+  const video = upright ? PORTRAIT_VIDEO : LANDSCAPE_VIDEO;
+  const poster = upright ? PORTRAIT_POSTER : LANDSCAPE_POSTER;
   const reduceMotion = accessibilityReduceMotion !== false || browserReduceMotion;
   const [isActive, setIsActive] = useState(AppState.currentState === "active");
   const [failed, setFailed] = useState(false);
   const mountedRef = useRef(true);
-  const loadedRef = useRef(false);
+  const loadedRef = useRef<unknown>(null);
   const eligibleRef = useRef(false);
   const warnedRef = useRef(false);
   const opacity = useRef(new Animated.Value(0)).current;
@@ -76,7 +88,9 @@ export function WelcomeVideoBackground() {
     );
     const onMotionChange = (event: MediaQueryListEvent) => setBrowserReduceMotion(event.matches);
     const onConnectionChange = () => setSaveData(Boolean(connection?.saveData));
+    const onUprightChange = (event: MediaQueryListEvent) => setUpright(event.matches);
     motionQuery?.addEventListener("change", onMotionChange);
+    uprightQuery?.addEventListener("change", onUprightChange);
     connection?.addEventListener?.("change", onConnectionChange);
     const appSubscription = AppState.addEventListener("change", (next) => {
       setIsActive(next === "active");
@@ -85,11 +99,12 @@ export function WelcomeVideoBackground() {
       mountedRef.current = false;
       accessibilitySubscription.remove();
       motionQuery?.removeEventListener("change", onMotionChange);
+      uprightQuery?.removeEventListener("change", onUprightChange);
       connection?.removeEventListener?.("change", onConnectionChange);
       appSubscription.remove();
       opacity.stopAnimation();
     };
-  }, [connection, motionQuery, opacity]);
+  }, [connection, motionQuery, opacity, uprightQuery]);
 
   useEffect(() => {
     const subscription = player.addListener("statusChange", ({ status }) => {
@@ -106,16 +121,17 @@ export function WelcomeVideoBackground() {
       try { player.pause(); } catch { /* poster remains available */ }
       return;
     }
-    if (loadedRef.current) {
+    if (loadedRef.current === video) {
       try { player.play(); } catch { failSafely("playback"); }
       return;
     }
-    loadedRef.current = true;
-    void player.replaceAsync(LANDSCAPE_VIDEO).then(() => {
+    // First load, or the window turned: swap the source once.
+    loadedRef.current = video;
+    void player.replaceAsync(video).then(() => {
       if (!mountedRef.current || !eligibleRef.current) return;
       try { player.play(); } catch { failSafely("playback"); }
     }).catch(() => failSafely("load"));
-  }, [failed, failSafely, isActive, opacity, player, reduceMotion, saveData]);
+  }, [failed, failSafely, isActive, opacity, player, reduceMotion, saveData, video]);
 
   const revealVideo = useCallback(() => {
     if (!eligibleRef.current) return;
@@ -129,7 +145,7 @@ export function WelcomeVideoBackground() {
 
   return (
     <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
-      <Image source={LANDSCAPE_POSTER} resizeMode="cover" accessible={false} style={[StyleSheet.absoluteFill, MEDIA_FILL_STYLE]} />
+      <Image source={poster} resizeMode="cover" accessible={false} style={[StyleSheet.absoluteFill, MEDIA_FILL_STYLE]} />
       <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
         <VideoView
           player={player}

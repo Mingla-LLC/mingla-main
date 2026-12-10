@@ -182,6 +182,18 @@ const palette = {
     selectedFill: "#e5eefc",
     link: "#1d4ed8",
   },
+  // #4764 Phase 1 — the light Host theme (paper), first used by sign-in.
+  // Status colours on paper reuse paperStatus.
+  paperUi: {
+    canvas: "#f6f5f2",
+    card: "#ffffff",
+    text1: "#111110",
+    text2: "#5f5b53",
+    text3: "#8a857b",
+    line: "rgba(17, 17, 16, 0.16)",
+    dangerFill: "#fdf0ef",
+    successFill: "#e8f3ec",
+  },
   // react-native-keyboard-controller toolbar (system appearance).
   keyboardToolbar: {
     lightDisabled: "#b0bec5",
@@ -281,6 +293,8 @@ export const color = {
   linkUnderline: palette.w["40"],
   /** Text and status colours for a paper (light) surface. */
   onPaper: palette.paperStatus,
+  /** #4764 — surfaces and text of the light Host theme. */
+  paperUi: palette.paperUi,
   /** The native keyboard toolbar's own light / dark surfaces. */
   keyboardToolbar: palette.keyboardToolbar,
   /** Opaque status tints (Android, Reduce Transparency): the tint pre-composited over the canvas. */

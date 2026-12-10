@@ -13,6 +13,8 @@ const timing = jest.fn((value: { setValue: (next: number) => void }, config: { t
 let resolveAccessibilityMotion: ((enabled: boolean) => void) | undefined;
 let retainedFirstFrame: (() => void) | undefined;
 let latestFirstFrame: (() => void) | undefined;
+let upright = false;
+const mediaListeners: Record<string, (event: { matches: boolean }) => void> = {};
 
 jest.mock("react-native", () => {
   const ReactLocal = require("react");
@@ -67,6 +69,10 @@ jest.mock("expo-video", () => ({
 
 jest.mock("../../../../assets/welcome/mingla-welcome-landscape.mp4", () => 2071);
 jest.mock("../../../../assets/welcome/mingla-welcome-landscape-poster.jpg", () => 2072);
+// #4764 Phase 1 (F10): the web background now also requires the upright cut,
+// played when the window is taller than wide.
+jest.mock("../../../../assets/welcome/mingla-welcome-portrait.mp4", () => 4764);
+jest.mock("../../../../assets/welcome/mingla-welcome-portrait-poster.jpg", () => 4765);
 
 import { WelcomeVideoBackground } from "../WelcomeVideoBackground.web";
 
@@ -82,9 +88,13 @@ describe("issue #2071 Host web retained first-frame callback", () => {
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
-        matchMedia: () => ({
-          matches: false,
-          addEventListener: jest.fn(),
+        // #4764 Phase 1 (F10): answer per query, so a test can make the
+        // window upright and turn it ("(orientation: portrait)").
+        matchMedia: (query: string) => ({
+          matches: query === "(orientation: portrait)" ? upright : false,
+          addEventListener: (_type: string, listener: (event: { matches: boolean }) => void) => {
+            mediaListeners[query] = listener;
+          },
           removeEventListener: jest.fn(),
         }),
       },
@@ -100,6 +110,8 @@ describe("issue #2071 Host web retained first-frame callback", () => {
     resolveAccessibilityMotion = undefined;
     retainedFirstFrame = undefined;
     latestFirstFrame = undefined;
+    upright = false;
+    for (const key of Object.keys(mediaListeners)) delete mediaListeners[key];
   });
 
   test("the initially retained callback reveals after eligibility resolves", async () => {
@@ -129,5 +141,27 @@ describe("issue #2071 Host web retained first-frame callback", () => {
     );
     const videoWrapper = tree!.root.findByType("Animated.View");
     expect(videoWrapper.props.style[1].opacity.value).toBe(1);
+  });
+
+  // #4764 Phase 1 (F10): an upright browser window plays the portrait cut,
+  // and the same retained first-frame callback still reveals it.
+  test("an upright window loads the portrait cut and the retained callback reveals it", async () => {
+    upright = true;
+    let tree: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(<WelcomeVideoBackground />);
+    });
+    expect(tree!.root.findByType("Image").props.source).toBe(4765);
+    await act(async () => {
+      resolveAccessibilityMotion?.(false);
+    });
+    await flush();
+
+    expect(replaceAsync).toHaveBeenCalledTimes(1);
+    expect(replaceAsync).toHaveBeenCalledWith(4764);
+    expect(play).toHaveBeenCalledTimes(1);
+    act(() => retainedFirstFrame?.());
+    expect(latestFirstFrame).toBe(retainedFirstFrame);
+    expect(tree!.root.findByType("Animated.View").props.style[1].opacity.value).toBe(1);
   });
 });
