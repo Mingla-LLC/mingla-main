@@ -21,6 +21,8 @@
 --   P-04  days: the legacy rule per row, invalid day filters refused (22023),
 --         paging under a day equals one page, a cursor never crosses days
 --         (PT409), per-day pass counts in the summary
+--   P-06  the Guests footer (issue_4830_event_guest_capacity) counts by the
+--         same rule and agrees with the roster's summary.guests
 --   P-05  export rows: the worker's columns; "All 2 dates", one day's label
 --         in en-GB short form; "Cash"; status words; unlinked rows still
 --         left out (decision for Seth on #3281)
@@ -37,7 +39,8 @@ SELECT s AS sig, md5(pg_get_functiondef(s::regprocedure)) AS def_md5
     'public.biz_offering_guest_roster_export_rows(uuid)',
     'public.biz_guest_roster_rollout(uuid)',
     'public.issue_3281_roster_order_facts(uuid)',
-    'public.issue_3281_roster_day_labels(uuid)']) s;
+    'public.issue_3281_roster_day_labels(uuid)',
+    'public.issue_4830_event_guest_capacity(uuid)']) s;
 -- The drift guard alone (read from the migration file) names the moved body.
 \set t3281p_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290111043281_issue_3281_roster_parity.sql`
 \set LAST_ERROR_MESSAGE ''
@@ -434,5 +437,26 @@ BEGIN
   RAISE NOTICE 'P-05 PASS: export rows carry the worker''s columns, day and payment method';
 END;
 $p05$;
+
+-------------------------------------------------------------------------------
+-- P-06 the Guests footer follows the guest-count rule (#4830).
+-------------------------------------------------------------------------------
+DO $p06$
+DECLARE v jsonb;
+BEGIN
+  v:=public.issue_4830_event_guest_capacity('32820000-0000-4000-8000-000000000021');
+  -- Ann 2 (one free, outside capacity) + Ben 2 + Cat 1 + walk-up 1 + Tia 1 = 7.
+  -- Never the refunded door sales' 3 tickets left valid/used, Rex's refund or
+  -- Quin's pending order.
+  IF (v->>'guests')::integer<>7 OR (v->>'places_used')::integer<>6
+     OR (v->>'free_outside_capacity')::integer<>1 OR (v->>'free_total')::integer<>1 THEN
+    RAISE EXCEPTION 'P-06 FAIL: footer %',v;
+  END IF;
+  IF (v->>'guests')::integer<>(public.biz_guest_roster_list('32820000-0000-4000-8000-000000000021','all',NULL,'name_asc',NULL,100)->'summary'->>'guests')::integer THEN
+    RAISE EXCEPTION 'P-06 FAIL: the footer and the roster summary disagree';
+  END IF;
+  RAISE NOTICE 'P-06 PASS: the footer counts guests by the rule and agrees with the roster';
+END;
+$p06$;
 
 ROLLBACK;

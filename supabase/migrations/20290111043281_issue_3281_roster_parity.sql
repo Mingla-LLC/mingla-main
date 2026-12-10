@@ -30,7 +30,9 @@
 --    left valid or used (two refunded door sales in production) is never
 --    checked in. A row's activeTickets keeps #873's meaning (valid or used on
 --    a paid order), so a buyer's transferred ticket still reads as transfer
---    history on their row.
+--    history on their row. The Guests footer (issue_4830_event_guest_capacity,
+--    #4830) follows the same rule: a ticket on a refunded or unpaid order is
+--    never a guest or a place used.
 -- 3. Export. The roster export rows now carry the columns the worker writes
 --    (status and invitation as words, party size, tickets, checked in,
 --    payment method, booked start in the offering's zone, and "Day": "All N
@@ -62,7 +64,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.biz_guest_roster_project(uuid)','070083313332f58596539309dab2864f'),
     ('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)','06c9be78250a5faa3692cb998f7cce72'),
-    ('public.biz_offering_guest_roster_export_rows(uuid)','6fda366bfae78bda6b554705b4f6dd1e')
+    ('public.biz_offering_guest_roster_export_rows(uuid)','6fda366bfae78bda6b554705b4f6dd1e'),
+    ('public.issue_4830_event_guest_capacity(uuid)','b4296ca934d7fafaabea1952e582b4e5')
   ) v(sig,expected_md5) LOOP
     SELECT md5(pg_get_functiondef(r.sig::regprocedure)) INTO v_actual;
     IF v_actual IS DISTINCT FROM r.expected_md5 THEN
@@ -734,6 +737,52 @@ BEGIN
 END;
 $function$;
 
+-- ---------------------------------------------------------------------------
+-- 5. The Guests footer (#4830): the guest-count rule.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.issue_4830_event_guest_capacity(p_event_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_per_occurrence boolean;
+  v_out jsonb;
+BEGIN
+  IF NOT public.biz_can_manage_orders_for_event(p_event_id, auth.uid()) THEN
+    RAISE EXCEPTION 'insufficient_permission' USING ERRCODE = '42501';
+  END IF;
+  v_per_occurrence := COALESCE(
+    (public.issue_3313_event_day_choice(p_event_id) ->> 'perOccurrenceCapacity')::boolean, false);
+  SELECT jsonb_build_object(
+    'guests', COALESCE(count(tk.id), 0),
+    'places_used', COALESCE(count(tk.id) FILTER (WHERE NOT tk.outside_capacity), 0),
+    'free_outside_capacity', COALESCE(count(tk.id) FILTER (WHERE tk.outside_capacity), 0),
+    'free_total', COALESCE(count(tk.id) FILTER (WHERE fl.id IS NOT NULL), 0))
+    INTO v_out
+    FROM public.ticket_types tt
+    JOIN public.tickets tk
+      ON tk.ticket_type_id = tt.id AND tk.status IN ('valid','used','transferred')
+    -- #3281 roster parity: the guest-count rule (#4830) -- a live ticket counts
+    -- only on a paid or partly refunded order, so a refunded door sale whose
+    -- tickets were left valid is never a guest or a place used.
+    JOIN public.orders guest_order
+      ON guest_order.id = tk.order_id AND guest_order.payment_status IN ('paid','partial_refund')
+    LEFT JOIN public.order_line_items fl
+      ON fl.id = tk.order_line_item_id AND fl.free_with_line_item_id IS NOT NULL
+   WHERE tt.event_id = p_event_id AND tt.deleted_at IS NULL;
+  RETURN v_out || jsonb_build_object('places_total', (
+    SELECT CASE
+      WHEN v_per_occurrence OR count(*) = 0
+        OR bool_or(COALESCE(tt.is_unlimited, false) OR tt.quantity_total IS NULL
+                   OR tt.valid_occurrence_keys IS NOT NULL)
+      THEN NULL ELSE sum(tt.quantity_total)::integer END
+      FROM public.ticket_types tt
+     WHERE tt.event_id = p_event_id AND tt.deleted_at IS NULL));
+END;
+$function$;
+
 DO $postcondition$
 DECLARE v_caller regprocedure; v_helper regprocedure;
   v_list text:=pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure);
@@ -758,7 +807,10 @@ BEGIN
      OR NOT has_function_privilege('authenticated','public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)','EXECUTE')
      OR has_function_privilege('authenticated','public.biz_guest_roster_project(uuid)','EXECUTE')
      OR has_function_privilege('authenticated','public.biz_offering_guest_roster_export_rows(uuid)','EXECUTE')
-     OR NOT has_function_privilege('service_role','public.biz_offering_guest_roster_export_rows(uuid)','EXECUTE') THEN
+     OR NOT has_function_privilege('service_role','public.biz_offering_guest_roster_export_rows(uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.issue_4830_event_guest_capacity(uuid)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.issue_4830_event_guest_capacity(uuid)','EXECUTE')
+     OR strpos(pg_get_functiondef('public.issue_4830_event_guest_capacity(uuid)'::regprocedure),'guest_order.payment_status')=0 THEN
     RAISE EXCEPTION 'issue #3281 roster parity postcondition failed';
   END IF;
 END;
