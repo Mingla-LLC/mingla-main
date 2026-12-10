@@ -798,6 +798,19 @@ export default function ExpandedCardModal({
     onClose();
   }, [browserUrl, curatedLightbox.visible, isSchedulePickerOpen, onClose, ticketBrowserUrl, selectedVenueExperience, isReserveSheetOpen, placeReviewOpen]);
 
+  // #4832 rework 7 (Seth's pick A): the card closes instantly on X, swipe-down
+  // and Android back. The root sheet hides its own window in a commit of the
+  // sheet alone, then this card's onClose runs (the parent's heavier render)
+  // on the next macrotask. Only while a close would be accepted: during a
+  // share handoff or with a child surface up the old path runs unchanged.
+  const rootInstantCloseRef = useRef<((after: () => void) => void) | null>(null);
+  const instantCloseAllowed = shareHandoffPhase === 'idle' && !anyChildModalOpen;
+  const closeFromUser = useCallback((): void => {
+    const closeNow = rootInstantCloseRef.current;
+    if (closeNow) closeNow(onClose);
+    else onClose();
+  }, [onClose]);
+
   const focusShareControl = useCallback((): void => {
     const nativeNode = findNodeHandle(shareControlRef.current);
     if (nativeNode !== null) AccessibilityInfo.setAccessibilityFocus(nativeNode);
@@ -1871,7 +1884,7 @@ export default function ExpandedCardModal({
   const reviewNavHeader =
     hasNavigation && navigationTotal != null && navigationIndex != null ? (
       <>
-        <ExpandedCardHeader onClose={onClose} />
+        <ExpandedCardHeader onClose={closeFromUser} />
         <View style={styles.reviewNavBar}>
           <TouchableOpacity
             onPress={onNavigatePrevious}
@@ -1916,6 +1929,8 @@ export default function ExpandedCardModal({
         // it keeps covering the deck; only a real close uncovers it.
         coverWhileHidden={visible && !retainingTarget && anyChildModalOpen}
         onClose={handleRootSheetClose}
+        instantClose={instantCloseAllowed}
+        instantCloseRef={rootInstantCloseRef}
         onNativeShow={handleRootNativeShow}
         onNativeDismiss={handleRootNativeDismiss}
         androidPostCommitNativeShow={shareHandoffPhase === 'expanded_restoring'}
@@ -2010,12 +2025,12 @@ export default function ExpandedCardModal({
                 variant="pinned"
                 card={actionCard}
                 onSave={onSave}
-                onClose={onClose}
+                onClose={closeFromUser}
                 isSaved={isSaved}
                 userPreferences={userPreferences}
                 currentMode={currentMode}
                 onCardRemoved={onCardRemoved}
-                onScheduleSuccess={() => onClose()}
+                onScheduleSuccess={() => closeFromUser()}
                 onSchedulePickerModalVisibilityChange={setIsSchedulePickerOpen}
                 onPaywallRequired={onPaywallRequired}
                 canAccessCurated={canAccessCurated}
@@ -2112,12 +2127,12 @@ export default function ExpandedCardModal({
                 variant="pinned"
                 card={actionCard}
                 onSave={onSave}
-                onClose={onClose}
+                onClose={closeFromUser}
                 isSaved={isSaved}
                 userPreferences={userPreferences}
                 currentMode={currentMode}
                 onCardRemoved={onCardRemoved}
-                onScheduleSuccess={() => onClose()}
+                onScheduleSuccess={() => closeFromUser()}
                 onSchedulePickerModalVisibilityChange={setIsSchedulePickerOpen}
                 onPaywallRequired={onPaywallRequired}
                 canAccessCurated={canAccessCurated}
@@ -2204,7 +2219,7 @@ export default function ExpandedCardModal({
                   onShare={admitExpandedShare}
                   shareBusy={shareHandoffBusy}
                   shareControlRef={shareControlRef}
-                  onClose={onClose}
+                  onClose={closeFromUser}
                   onOpenBrowser={(url, title) => {
                     setBrowserUrl(url);
                     setBrowserTitle(title);
@@ -2264,7 +2279,7 @@ export default function ExpandedCardModal({
                 suppliesPurposeLine={suppliesPurposeLine}
                 reducedMotion={reducedMotion}
                 active={visible && !anyChildModalOpen}
-                onClose={onClose}
+                onClose={closeFromUser}
                 closeLabel={t('common:close', { defaultValue: 'Close' })}
                 onOpenLightbox={(images, initialIndex) =>
                   setCuratedLightbox({ visible: true, images, initialIndex })
@@ -2302,7 +2317,7 @@ export default function ExpandedCardModal({
               title={card.title}
               reducedMotion={reducedMotion}
               active={visible && !anyChildModalOpen}
-              onClose={onClose}
+              onClose={closeFromUser}
               closeLabel={t('common:close', { defaultValue: 'Close' })}
               onOpen={(uri, shown) => {
                 // #4347 rework — from the media STILL in the gallery (failed photos gone).

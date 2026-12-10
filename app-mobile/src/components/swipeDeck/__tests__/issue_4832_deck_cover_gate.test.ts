@@ -163,7 +163,7 @@ describe("#4832 a covered deck rejects every input", () => {
     expect(gate).toMatch(/const covered = useIsDeckCovered\(\);/);
     expect(gate).toMatch(/pointerEvents=\{covered \? 'none' : 'auto'\}/);
     expect(deck).toMatch(/effectiveUIState\.type !== 'LOADED' \|\|\s*isDeckCovered\(useNativeSurfaceStore\.getState\(\)\) \|\|\s*showPaywall/);
-    expect(deck).toMatch(/if \(covered\) \{\s*invalidateDeckSwipe\('deck-surface-replacement'\);/);
+    expect(deck).toMatch(/if \(covered && !isDeckCovered\(previous\)\) invalidateDeckSwipe\('deck-surface-replacement'\);/);
     // The rework-2 deck reset is gone (R-5).
     expect(deck).not.toMatch(/subscribeContentShareSheetClosed|share-sheet-closed/);
   });

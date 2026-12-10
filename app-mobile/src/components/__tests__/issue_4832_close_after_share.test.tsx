@@ -163,11 +163,11 @@ describe("#4832 rework 6: closing a card that was shared from", () => {
     TestRenderer.act(() => { (root as unknown as Renderer).unmount(); });
   });
 
-  it("SwipeableCards reads the cover from the store (no deck re-render) and treats a cover change as deck interaction", () => {
+  it("SwipeableCards reads the cover from the store (no deck re-render) and invalidates on cover", () => {
     const deck = fs.readFileSync(path.join(__dirname, "..", "SwipeableCards.tsx"), "utf8");
     expect(deck).not.toMatch(/useIsDeckCovered\(\)/);
     expect(deck).toMatch(/<DeckTouchGate style=\{styles\.safeArea\}>/);
-    expect(deck).toMatch(/useNativeSurfaceStore\.subscribe\(\(state, previous\) => \{\s*const covered = isDeckCovered\(state\);\s*if \(covered === isDeckCovered\(previous\)\) return;\s*lastDeckInteractionAtRef\.current = Date\.now\(\);/);
+    expect(deck).toMatch(/useNativeSurfaceStore\.subscribe\(\(state, previous\) => \{\s*const covered = isDeckCovered\(state\);\s*if \(covered && !isDeckCovered\(previous\)\) invalidateDeckSwipe\('deck-surface-replacement'\);/);
   });
 });
 
@@ -229,3 +229,81 @@ describe("#4832 rework 6: navigation waits for a closing window", () => {
     }
   });
 });
+
+describe("#4832 rework 7 (Seth's pick A): the opened card closes instantly", () => {
+  beforeEach(() => {
+    store.resetNativeSurfaceStoreForTests();
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  type HostProps = { visible: boolean; instant: boolean; onClose: () => void; closeRef?: React.MutableRefObject<((after: () => void) => void) | null> };
+  function Host({ visible, instant, onClose, closeRef }: HostProps): React.ReactElement {
+    return React.createElement(BaseBottomSheet, {
+      visible, surfaceId: CARD, wrapInRNModal: true, instantClose: instant, instantCloseRef: closeRef,
+      onClose, snapPoints: ["90%"],
+    }, React.createElement(RN.Text, null, "card"));
+  }
+  const open = (props: HostProps): Renderer => {
+    let r: Renderer | null = null;
+    TestRenderer.act(() => { r = TestRenderer.create(React.createElement(Host, props)); });
+    TestRenderer.act(() => { (modals.modal.onShow as () => void)(); });
+    return r as unknown as Renderer;
+  };
+
+  it("Android back / swipe-down: the window goes in the sheet's own commit; the parent's close runs on the next macrotask", () => {
+    const parentClose = jest.fn();
+    const r = open({ visible: true, instant: true, onClose: parentClose });
+    TestRenderer.act(() => { (modals.modal.onRequestClose as () => void)(); });
+    expect(modals.modal.visible).toBe(false);
+    expect(store.surfacePhaseOf(store.useNativeSurfaceStore.getState(), CARD)).toBe("closing");
+    expect(store.isDeckCovered(store.useNativeSurfaceStore.getState())).toBe(false);
+    expect(parentClose).not.toHaveBeenCalled();
+    TestRenderer.act(() => { jest.advanceTimersByTime(0); });
+    expect(parentClose).toHaveBeenCalledTimes(1);
+    TestRenderer.act(() => { r.update(React.createElement(Host, { visible: false, instant: true, onClose: parentClose })); });
+    TestRenderer.act(() => { (modals.modal.onDismiss as () => void)(); });
+    TestRenderer.act(() => { jest.advanceTimersByTime(2000); });
+    expect(modals.modal.visible).toBe(false);
+    expect(parentClose).toHaveBeenCalledTimes(1);
+    TestRenderer.act(() => { r.unmount(); });
+  });
+
+  it("the card's own X (instantCloseRef) hides the window first, then runs the card's close", () => {
+    const closeRef: React.MutableRefObject<((after: () => void) => void) | null> = { current: null };
+    const parentClose = jest.fn();
+    const r = open({ visible: true, instant: true, onClose: () => undefined, closeRef });
+    expect(typeof closeRef.current).toBe("function");
+    TestRenderer.act(() => { closeRef.current?.(parentClose); });
+    expect(modals.modal.visible).toBe(false);
+    expect(parentClose).not.toHaveBeenCalled();
+    TestRenderer.act(() => { jest.advanceTimersByTime(0); });
+    expect(parentClose).toHaveBeenCalledTimes(1);
+    TestRenderer.act(() => { r.unmount(); });
+  });
+
+  it("a parent that refuses the close gets its sheet back; with instantClose off nothing hides early", () => {
+    const r = open({ visible: true, instant: true, onClose: () => undefined });
+    TestRenderer.act(() => { (modals.modal.onRequestClose as () => void)(); });
+    expect(modals.modal.visible).toBe(false);
+    TestRenderer.act(() => { jest.advanceTimersByTime(0); });
+    TestRenderer.act(() => { jest.advanceTimersByTime(1000); });
+    expect(modals.modal.visible).toBe(true);
+    TestRenderer.act(() => { r.update(React.createElement(Host, { visible: true, instant: false, onClose: () => undefined })); });
+    TestRenderer.act(() => { (modals.modal.onRequestClose as () => void)(); });
+    expect(modals.modal.visible).toBe(true);
+    TestRenderer.act(() => { r.unmount(); });
+  });
+
+  it("ExpandedCardModal routes X, swipe-down and back through the instant close while a close would be accepted; the picker sheet mounts on first use", () => {
+    const modal = fs.readFileSync(path.join(__dirname, "..", "ExpandedCardModal.tsx"), "utf8");
+    expect(modal).toMatch(/const instantCloseAllowed = shareHandoffPhase === 'idle' && !anyChildModalOpen;/);
+    expect(modal).toMatch(/instantClose=\{instantCloseAllowed\}\s+instantCloseRef=\{rootInstantCloseRef\}/);
+    expect(modal).toMatch(/<ExpandedCardHeader onClose=\{closeFromUser\} \/>/);
+    expect(modal).not.toMatch(/<PlaceGallery[\s\S]{0,400}?onClose=\{onClose\}/);
+    const actions = fs.readFileSync(path.join(__dirname, "..", "expandedCard", "ActionButtons.tsx"), "utf8");
+    expect(actions).toMatch(/const pickerMounted = useLatchedValue\(showDateTimePicker \? true : null\);/);
+    expect(actions).toMatch(/\{pickerMounted \? \(\s*<BaseBottomSheet\s+visible=\{showDateTimePicker\}/);
+  });
+});
+

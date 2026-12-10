@@ -310,6 +310,23 @@ interface BaseBottomSheetSheetProps extends BaseBottomSheetCommonProps {
    * touch-capturing footprint over the sheet). Painted AFTER `{sheet}` → above it.
    */
   overlay?: ReactNode;
+  /**
+   * #4832 rework 7 (Seth's pick A) — the user's close (pan-down, backdrop,
+   * Android back, and a caller's own close control through `instantCloseRef`)
+   * removes this sheet's RN-Modal window at once, in a commit of this sheet
+   * alone: no slide-out, and the parent's (heavier) onClose runs on the next
+   * macrotask, after the window is already on its way out. Only read with
+   * `wrapInRNModal`. Pass false while the parent would refuse a close (it
+   * swallows onClose), so the sheet never hides under a parent that keeps it
+   * open.
+   */
+  instantClose?: boolean;
+  /**
+   * #4832 rework 7 — filled with this sheet's instant close while it is
+   * mounted: `instantCloseRef.current?.(after)` hides the window now and runs
+   * `after` (the caller's close) next. Null when instant close is off.
+   */
+  instantCloseRef?: React.MutableRefObject<((after: () => void) => void) | null>;
 }
 
 interface BaseBottomSheetCenterDialogProps extends BaseBottomSheetCommonProps {
@@ -511,8 +528,50 @@ function useEffectiveBackdropOpacity(
  */
 export const SHEET_OPEN_WATCHDOG_MS = 2000;
 
+/** #4832 rework 7: how long a parent has to commit visible=false after an instant close before the sheet comes back. */
+export const INSTANT_CLOSE_REFUSAL_MS = 1000;
+
 function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactElement | null {
-  const { visible, onClose, onChange, children, accessibilityLabel } = props;
+  const { visible: visibleProp, onClose: onCloseProp, onChange, children, accessibilityLabel } = props;
+  // #4832 rework 7 (pick A): a user close hides the window in this sheet's own
+  // commit; `visible` below is what the window and the store see.
+  const [hiddenByUser, setHiddenByUser] = React.useState(false);
+  useLayoutEffect(() => {
+    if (!visibleProp) setHiddenByUser(false);
+  }, [visibleProp]);
+  const visible = visibleProp && !hiddenByUser;
+  const instantCloseEnabled =
+    props.variant !== 'center-dialog' && props.wrapInRNModal === true && props.instantClose === true;
+  const visiblePropRef = useRef(visibleProp);
+  visiblePropRef.current = visibleProp;
+  const closeInstantlyThen = useCallback((after: () => void): void => {
+    setHiddenByUser(true);
+    setTimeout(() => {
+      after();
+      // A parent that kept the sheet open after all (it refused the close)
+      // gets it back rather than a sheet hidden under an open state.
+      setTimeout(() => {
+        if (visiblePropRef.current) setHiddenByUser(false);
+      }, INSTANT_CLOSE_REFUSAL_MS);
+    }, 0);
+  }, []);
+  const onClose = useCallback((): void => {
+    if (instantCloseEnabled && visibleProp) {
+      closeRequestedRef.current = true;
+      closeInstantlyThen(onCloseProp);
+      return;
+    }
+    onCloseProp();
+  }, [closeInstantlyThen, instantCloseEnabled, onCloseProp, visibleProp]);
+  const instantCloseRef = props.variant === 'center-dialog' ? undefined : props.instantCloseRef;
+  if (instantCloseRef) {
+    instantCloseRef.current = instantCloseEnabled && visibleProp
+      ? (after: () => void) => {
+        closeRequestedRef.current = true;
+        closeInstantlyThen(after);
+      }
+      : null;
+  }
   const theme: BaseBottomSheetTheme = props.theme ?? 'light';
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();

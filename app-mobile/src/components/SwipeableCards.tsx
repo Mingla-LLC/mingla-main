@@ -1170,7 +1170,7 @@ export default function SwipeableCards({
   // #4832 rework 6: this component does NOT subscribe to it. Re-rendering the
   // whole deck to flip one pointerEvents value put a second full SwipeableCards
   // render between a close and the deck taking touch; DeckTouchGate (below)
-  // re-renders alone, and the invalidation/quiet-window effects subscribe.
+  // re-renders alone, and the invalidation effect subscribes.
   const [selectedCardForExpansion, setSelectedCardForExpansion] =
     useState<ExpandedCardData | null>(null);
   // ORCH-1065: brand experiences expand to the business-event sheet (NOT the
@@ -2046,22 +2046,17 @@ export default function SwipeableCards({
     deckStageRef.current?.invalidate(reason);
   }, []);
 
-  // #4832 rework 6: a cover change is read from the store without re-rendering
-  // the deck. Covering invalidates any lease (as before). Either change also
-  // counts as deck interaction, so deferred deck work (post-swipe saves and
-  // analytics, persistence) never starts in the quiet window right after a
-  // window closes, when the person's next swipe lands.
+  // #4832 rework 6/7: a cover change is read from the store without
+  // re-rendering the deck; covering invalidates any lease (as before).
+  // Measured on an iOS Release simulator (rework 7): with the cover read in
+  // SwipeableCards' own render, a deck swipe 150 ms after a card close landed
+  // 1/20 (X) and 0/20 (swipe-down); with DeckTouchGate, 20/20 and 19/20. The
+  // rework-6 "cover change resets the deck's quiet window" part showed no
+  // measurable effect and was removed.
   useEffect(() => useNativeSurfaceStore.subscribe((state, previous) => {
     const covered = isDeckCovered(state);
-    if (covered === isDeckCovered(previous)) return;
-    lastDeckInteractionAtRef.current = Date.now();
-    if (covered) {
-      invalidateDeckSwipe('deck-surface-replacement');
-      return;
-    }
-    scheduleQuietPostSwipeDrain();
-    scheduleQuietPersistenceDrain();
-  }), [invalidateDeckSwipe, scheduleQuietPersistenceDrain, scheduleQuietPostSwipeDrain]);
+    if (covered && !isDeckCovered(previous)) invalidateDeckSwipe('deck-surface-replacement');
+  }), [invalidateDeckSwipe]);
 
   const heroDecodeTarget = useMemo(
     () => getDeckHeroDecodeTarget(heroLayout.width, heroLayout.height, PixelRatio.get()),

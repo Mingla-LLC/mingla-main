@@ -54,6 +54,7 @@ const NATIVE_SURFACE_MOUNT_ALLOWLIST = [
   { file: "src/components/purchases/VenuePurchaseDetail.tsx", component: "DoorModeModal", condition: "doorPass !== null", reason: LATCHED },
   { file: "src/components/purchases/VenuePurchaseDetail.tsx", component: "DoorModeModal", condition: "memberDoorPass !== null", reason: LATCHED },
   { file: "src/screens/Event/ConsumerEventDetailScreen.tsx", component: "RsvpPassSheet", condition: "guestPassRow !== null", reason: LATCHED },
+  { file: "src/components/expandedCard/ActionButtons.tsx", component: "BaseBottomSheet", condition: "pickerMounted", reason: LATCHED },
   { file: "src/components/ProfilePage.tsx", component: "AccountSettings", condition: "accountSettingsOpenedRef.current", reason: "Latched (ORCH-0991): the ref turns true on first open and never back, so the sheet stays mounted for the life of ProfilePage." },
   { file: "src/components/ProfilePage.tsx", component: "BillingSheet", condition: "billingSheetOpenedRef.current", reason: "Latched (ORCH-0991): the ref turns true on first open and never back, so the sheet stays mounted for the life of ProfilePage." },
 
