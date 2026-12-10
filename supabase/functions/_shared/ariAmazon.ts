@@ -29,6 +29,7 @@ import type {
 } from "./agentGemini.ts";
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
+import { ariAbortCode } from "./ariModelDeadline.ts";
 import {
   ariAttemptController,
   ariProviderEffort,
@@ -217,7 +218,13 @@ async function postChat(
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
+    if (signal?.aborted) {
+      // #4599 W1: a cut-off attempt is a failed call in API Health too.
+      void recordApiCall("amazon", false, Date.now() - started, undefined, {
+        code: ariAbortCode(signal),
+      });
+      throw signal.reason ?? error;
+    }
     void recordApiCall("amazon", false, Date.now() - started);
     throw ariProviderError("amazon", "http", "Amazon Ergo request failed", {
       detail: error instanceof Error ? error.message.slice(0, 500) : "",
@@ -239,7 +246,16 @@ async function postChat(
   try {
     payload = await response.json() as ChatCompletion;
   } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
+    if (signal?.aborted) {
+      void recordApiCall(
+        "amazon",
+        false,
+        Date.now() - started,
+        response.status,
+        { code: ariAbortCode(signal) },
+      );
+      throw signal.reason ?? error;
+    }
     void recordApiCall("amazon", false, Date.now() - started, response.status);
     throw ariProviderError(
       "amazon",

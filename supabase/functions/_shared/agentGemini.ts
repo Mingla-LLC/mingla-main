@@ -18,7 +18,9 @@ import {
 } from "./geminiModel.ts";
 import {
   ARI_MODEL_CALL_MAX_MS,
+  ariAbortCode,
   ariSignalDeadline,
+  linkAriSignal,
   markAriSignalDeadline,
 } from "./ariModelDeadline.ts";
 // Ari multi-model — the per-job model chain, the other providers' adapters.
@@ -1135,7 +1137,9 @@ function attemptSignal(
   const capMs = Math.min(ARI_PROVIDER_ATTEMPT_MAX_MS, share);
   if (capMs < ARI_PROVIDER_ATTEMPT_MIN_MS) return null;
   const timeout = AbortSignal.timeout(capMs);
-  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+  return parent
+    ? linkAriSignal(AbortSignal.any([parent, timeout]), parent)
+    : timeout;
 }
 
 /**
@@ -1186,13 +1190,29 @@ function remembering<A extends unknown[]>(
   };
 }
 
+/**
+ * #4599 W1: what ended a failed model attempt. The provider's own error kind
+ * when it has one; otherwise why the attempt's signal fired (timeout,
+ * deadline, aborted), and "unknown" when it did not fire. Never absent.
+ */
+export function ariRouteErrorKind(
+  error: unknown,
+  signal: AbortSignal | undefined,
+): string {
+  const kind = (error as { kind?: unknown } | null | undefined)?.kind;
+  if (kind) return String(kind);
+  if (signal?.aborted) return ariAbortCode(signal);
+  return "unknown";
+}
+
 function logRoute(
   target: AriModelTarget,
-  outcome: "answered" | "failed_over",
+  outcome: "answered" | "failed_over" | "failed",
   startedAt: number,
   error?: unknown,
+  errorKind?: string,
 ): void {
-  const err = error as { kind?: unknown; status?: unknown } | undefined;
+  const err = error as { status?: unknown } | undefined;
   console.info(
     "[agentGemini] model route",
     JSON.stringify({
@@ -1201,7 +1221,9 @@ function logRoute(
       model: target.model,
       outcome,
       ms: Date.now() - startedAt,
-      ...(err?.kind ? { error_kind: String(err.kind) } : {}),
+      ...(outcome === "answered"
+        ? {}
+        : { error_kind: errorKind ?? ariRouteErrorKind(error, undefined) }),
       ...(typeof err?.status === "number" ? { status: err.status } : {}),
     }),
   );
@@ -1301,15 +1323,24 @@ async function callAriModelChain(
       if (billed) spent.push(billed);
       // The caller's own Stop or ownership check failed: end the call.
       if (callerFailed.length > 0) {
+        logRoute(target, "failed", startedAt, error, "aborted");
         throw withSpentUsage(callerFailed[0].error, spent);
       }
-      if (parent.aborted) throw withSpentUsage(parent.reason ?? error, spent);
+      const errorKind = ariRouteErrorKind(error, signal);
+      if (parent.aborted) {
+        logRoute(target, "failed", startedAt, error, errorKind);
+        throw withSpentUsage(parent.reason ?? error, spent);
+      }
       if ((error as { kind?: unknown })?.kind === "schema") {
+        logRoute(target, "failed", startedAt, error, errorKind);
         throw withSpentUsage(error, spent);
       }
-      if (last) throw withSpentUsage(error, spent);
+      if (last) {
+        logRoute(target, "failed", startedAt, error, errorKind);
+        throw withSpentUsage(error, spent);
+      }
       lastError = error;
-      logRoute(target, "failed_over", startedAt, error);
+      logRoute(target, "failed_over", startedAt, error, errorKind);
       // Words this provider already streamed belong to an answer that will
       // not be finished; the next provider starts the draft over.
       if (streamed) await args.onStreamRetry?.();
@@ -1393,10 +1424,16 @@ export async function callGeminiStructured(
     } catch (error) {
       const billed = billedUsage(error);
       if (billed) spent.push(billed);
-      if (parent?.aborted) throw withSpentUsage(parent.reason ?? error, spent);
-      if (last) throw withSpentUsage(error, spent);
+      const errorKind = ariRouteErrorKind(error, signal);
+      if (parent?.aborted || last) {
+        logRoute(target, "failed", startedAt, error, errorKind);
+        throw withSpentUsage(
+          parent?.aborted ? parent.reason ?? error : error,
+          spent,
+        );
+      }
       lastError = error;
-      logRoute(target, "failed_over", startedAt, error);
+      logRoute(target, "failed_over", startedAt, error, errorKind);
     }
   }
   throw withSpentUsage(

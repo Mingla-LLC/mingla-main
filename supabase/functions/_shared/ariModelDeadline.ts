@@ -60,3 +60,45 @@ export function ariSignalDeadline(
 ): number | undefined {
   return signal ? signalDeadlines.get(signal) : undefined;
 }
+
+// #4599 W1 (I-ARI-PROVIDER-ABORT-RECORDED): why a cut-off model attempt
+// stopped, for API Health and the model-route log. A router or adapter links
+// each signal it composes to the signal it came from, so the code can tell
+// the attempt's own time cap from the job's deadline and from a Stop.
+const signalParents = new WeakMap<AbortSignal, AbortSignal>();
+
+/** Record that `child` was composed from `parent`; returns `child`. */
+export function linkAriSignal(
+  child: AbortSignal,
+  parent: AbortSignal | undefined,
+): AbortSignal {
+  if (parent && parent !== child) signalParents.set(child, parent);
+  return child;
+}
+
+export type AriAbortCode = "timeout" | "deadline" | "aborted";
+
+/**
+ * Why an aborted `signal` fired:
+ * - "deadline": the job's own deadline signal (one marked with
+ *   markAriSignalDeadline: the turn, intent or claim-check budget) fired;
+ * - "timeout": a time cap fired, such as a router's per-model share;
+ * - "aborted": anything else, such as the host's Stop or a lost attempt.
+ */
+export function ariAbortCode(signal: AbortSignal): AriAbortCode {
+  const reason = signal.reason;
+  let current: AbortSignal | undefined = signal;
+  while (current) {
+    if (
+      signalDeadlines.has(current) && current.aborted &&
+      current.reason === reason
+    ) return "deadline";
+    const parent = signalParents.get(current);
+    current = parent && parent.aborted && parent.reason === reason
+      ? parent
+      : undefined;
+  }
+  return reason instanceof DOMException && reason.name === "TimeoutError"
+    ? "timeout"
+    : "aborted";
+}

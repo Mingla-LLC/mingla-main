@@ -27,6 +27,7 @@ import type {
 } from "./agentGemini.ts";
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
+import { ariAbortCode } from "./ariModelDeadline.ts";
 import {
   ariAttemptController,
   ariProviderEffort,
@@ -283,6 +284,16 @@ export async function callAnthropicAri(
       );
     }
   } catch (error) {
+    // #4599 W1: why a cut-off attempt stopped, read before this catch aborts
+    // the attempt itself. Already aborted: a time cap, the job's deadline or
+    // Stop. Not aborted and not an SDK error: the caller's own Stop or
+    // ownership callback failed.
+    const abortCode = attempt.signal.aborted
+      ? ariAbortCode(attempt.signal)
+      : error instanceof Anthropic.AnthropicError ||
+          (error instanceof Error && "kind" in error)
+      ? undefined
+      : "aborted";
     attempt.abort(error);
     // The abandoned stream settles as aborted; nothing may be left unhandled.
     stream?.finalMessage().catch(() => undefined);
@@ -291,7 +302,7 @@ export async function callAnthropicAri(
       false,
       Date.now() - started,
       error instanceof Anthropic.APIError ? error.status : undefined,
-      error instanceof Anthropic.APIError
+      abortCode ? { code: abortCode } : error instanceof Anthropic.APIError
         ? {
           code: String(error.type ?? error.status ?? ""),
           text: error.message,
@@ -399,6 +410,8 @@ export async function callAnthropicStructured(
       false,
       Date.now() - started,
       error instanceof Anthropic.APIError ? error.status : undefined,
+      // #4599 W1: a cut-off check says why it stopped.
+      args.signal?.aborted ? { code: ariAbortCode(args.signal) } : undefined,
     );
     wrapError(error, args.signal);
   }
