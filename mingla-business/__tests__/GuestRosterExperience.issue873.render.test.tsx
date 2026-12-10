@@ -79,8 +79,14 @@ resetMockQuery();
 jest.mock("../src/hooks/useOfferingAccountInvites", () => ({
   useOfferingAccountInvites: () => ({ data: undefined }),
 }));
+// [TEST-MOD #3281] item 7: the hook's input is recorded so the sort sent to the
+// server can be checked; what it returns is unchanged.
+const mockRosterInputs: Array<Record<string, unknown>> = [];
 jest.mock("../src/hooks/useGuestRoster", () => ({
-  useGuestRoster: () => mockQuery,
+  useGuestRoster: (input: Record<string, unknown>) => {
+    mockRosterInputs.push(input);
+    return mockQuery;
+  },
 }));
 jest.mock("../src/services/guestRosterService", () => ({
   createGuestRosterRequestId: () => "87300000-0000-4000-8000-000000000099",
@@ -290,5 +296,91 @@ describe("#3281 GuestRosterExperience booked start", () => {
     const roster = screen.slice(screen.indexOf("<GuestRosterExperience"), screen.indexOf("/>", screen.indexOf("<GuestRosterExperience")));
     expect(roster).toContain("timeZone={event?.timezone ?? null}");
     expect(roster).toContain('showBookedStarts={event?.event_type === "experience"}');
+  });
+});
+
+// [TEST-MOD #3281] item 7: on an open-hours experience the server sorts and
+// searches by booked start; other offerings never see the sort.
+describe("#3281 item 7 GuestRosterExperience booked start sort", () => {
+  beforeEach(() => {
+    resetMockQuery();
+    mockRosterInputs.splice(0);
+  });
+  afterEach(() => {
+    act(() => {
+      renderedTrees.splice(0).forEach((tree) => tree.unmount());
+    });
+  });
+
+  const renderWith = (showBookedStarts: boolean | undefined, onExport = jest.fn()): TestTree => {
+    let tree!: TestTree;
+    act(() => {
+      tree = testRenderer.create(
+        <GuestRosterExperience eventId="event-873" onBack={jest.fn()} onOpenOrder={jest.fn()} onExport={onExport}
+          timeZone="UTC" showBookedStarts={showBookedStarts} />,
+      );
+    });
+    renderedTrees.push(tree);
+    return tree;
+  };
+  const press = (tree: TestTree, label: string): void => {
+    const [node] = tree.root.findAll((n: TestInstance) => n.props.accessibilityLabel === label && typeof n.props.onPress === "function");
+    expect(node).toBeDefined();
+    act(() => node.props.onPress());
+  };
+  const sortLabels = (tree: TestTree): string[] =>
+    tree.root.findAll((n: TestInstance) => typeof n.props.accessibilityLabel === "string"
+      && n.props.accessibilityLabel.startsWith("Sort guests by ") && typeof n.props.onPress === "function")
+      .map((n: TestInstance) => n.props.accessibilityLabel as string);
+
+  test("an experience offers Booked start; pressing it asks the server for booked_start and exports it", () => {
+    const onExport = jest.fn();
+    const tree = renderWith(true, onExport);
+    press(tree, "Filter and sort guests");
+    expect(sortLabels(tree)).toContain("Sort guests by Booked start");
+    press(tree, "Sort guests by Booked start");
+    expect(mockRosterInputs[mockRosterInputs.length - 1]).toMatchObject({ sort: "booked_start" });
+    expect(mockRosterInputs[mockRosterInputs.length - 1]).not.toHaveProperty("bookedStarts");
+    press(tree, "Export current guest roster");
+    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ sort: "booked_start" }));
+  });
+
+  test("other offerings never offer or send the booked start sort", () => {
+    for (const shown of [false, undefined]) {
+      const tree = renderWith(shown);
+      press(tree, "Filter and sort guests");
+      expect(sortLabels(tree)).not.toContain("Sort guests by Booked start");
+      expect(sortLabels(tree)).toHaveLength(4);
+      expect(mockRosterInputs.every((input) => input.sort !== "booked_start")).toBe(true);
+    }
+  });
+
+  test("losing the experience flag falls back to action priority, never a refused sort", () => {
+    let tree!: TestTree;
+    const props = { eventId: "event-873", onBack: jest.fn(), onOpenOrder: jest.fn(), onExport: jest.fn(), timeZone: "UTC" };
+    act(() => {
+      tree = testRenderer.create(<GuestRosterExperience {...props} showBookedStarts />);
+    });
+    renderedTrees.push(tree);
+    press(tree, "Filter and sort guests");
+    press(tree, "Sort guests by Booked start");
+    act(() => {
+      tree.update(<GuestRosterExperience {...props} showBookedStarts={false} />);
+    });
+    expect(mockRosterInputs[mockRosterInputs.length - 1]).toMatchObject({ sort: "action_priority" });
+  });
+
+  test("an experience's search says it finds a booked time or date", () => {
+    const tree = renderWith(true);
+    press(tree, "Search guests");
+    const [input] = tree.root.findAll((n: TestInstance) => n.type === "TextInput");
+    expect(input.props.placeholder).toBe("Name, contact, order, or booked time (7:30 pm, Dec 10)");
+  });
+
+  test("other offerings keep the old search hint", () => {
+    const tree = renderWith(false);
+    press(tree, "Search guests");
+    const [input] = tree.root.findAll((n: TestInstance) => n.type === "TextInput");
+    expect(input.props.placeholder).toBe("Name, permitted contact, or order reference");
   });
 });

@@ -52,7 +52,9 @@ export type GuestRosterSort =
   | "action_priority"
   | "name_asc"
   | "name_desc"
-  | "recent_first";
+  | "recent_first"
+  /** issue #3281 item 7 — earliest booked start first, guests with none last. */
+  | "booked_start";
 
 export interface GuestRosterChannelAttempt {
   channel: "email" | "sms" | "push";
@@ -87,9 +89,9 @@ export interface GuestRosterRow {
   rsvpApprovalStatus: "pending" | "approved" | "denied" | null;
   orderIds: string[];
   /**
-   * issue #3281 — the guest-chosen start(s) of this person's orders
-   * (orders.booked_start_at), distinct and in order; absent when none or
-   * when the read failed. Attached by guestRosterService.withBookedStarts.
+   * issue #3281 — the guest-chosen start(s) of this person's paid orders
+   * (orders.booked_start_at), distinct and in order, from biz_guest_roster_list
+   * itself; [] when none. Optional: a server without #3281 item 7 omits it.
    */
   bookedStarts?: string[];
   latestActivityAt: string;

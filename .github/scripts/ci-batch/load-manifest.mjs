@@ -618,7 +618,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4557 / #4828 visibility and guest adding: listed 20290109004828 in the #1857, #1931 and #2117 lanes and registered its implementor pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed on top of origin/main d82a578e15 (for Seth's review in the PR).
 // #4830 Buy X, get Y: listed the seven 20290110*4830 migrations in the #1857, #1931 and #2117 lanes, registered the ten #4830 pg17 suites and sidecars in the #1931 and #2117 inventories, and skipped the #4830 migrations by exact filename in the filtered #1931 and #2117 replays; re-sealed on top of origin/main 5c1eb64bc1.
 // #4599 Ari routing pilot: listed 20290111004599 after 20290110064830 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (which already skips #4637), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "c2defc78b210ea0dbacf843f7f590c5758ce4d1a206632a9a20baa051fc84d9b";
+// #3281 item 7 roster booked start: listed 20290111013281 after 20290111004599 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it drift-guards the #4134 roster bodies and reads orders.booked_start_at), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "10990175dcfae7f0d5758bbcecbc5b13daf82212fea2b5db6b5403fe2a98a224";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
