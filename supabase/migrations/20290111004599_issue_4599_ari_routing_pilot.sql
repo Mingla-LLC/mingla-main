@@ -17,42 +17,68 @@
 -- Every chain ends on the pinned Gemini model (_shared/ariModelRouting.ts), so
 -- a provider outage, refusal or missing key falls back to today's path. A
 -- provider with no key in ARI_MODEL_KEYS is skipped silently: acceptance is
--- the read-back query on #4599 (Harmattan turns priced '+ai-models-…'), not
--- this file running.
+-- the READ-BACK below (Harmattan turns priced '+ai-models-…'), not this file
+-- running.
 --
 -- What else this switches on for that brand (#4637 slice 4, the same row):
 -- difficulty tiers, the deep tier (at most 20 deep turns a day) and the spend
 -- guard. daily_budget_micros (20,000,000 = $20) is ONE platform-wide budget
--- over routed turns, checked when a turn starts (soft cap; spend read is
--- cached 60 s). When it is used up, turns go back to Gemini at the quick
--- tier; the brand is never locked out.
+-- per UTC day over routed turns, checked when a turn starts (a soft cap: the
+-- spend read is cached 60 s and a turn in flight finishes). When it is used
+-- up, turns go back to Gemini at the quick tier; the brand is never locked
+-- out.
 --
 -- Every other brand: unchanged. The rollout stays at 0 %, and only the brand
 -- listed in audience.brand_ids is covered (_shared/ariRollout.ts).
 --
--- KILL SWITCH. Admin > Ari Improvement Lab, this rollout ("Pilot 0%"):
--- press Pause (Resume brings it back) or Rollback (final). NEVER press
--- "Expand": expanding a pilot carries these models to that share of ALL
--- brands. The same off switch in SQL (service role). Either takes up to
--- 15 s (agent-chat caches the rollout per isolate), plus up to 60 s for the
--- cached spend total:
+-- KILL SWITCH. Preferred, because it is audited: Admin > Ari Improvement Lab,
+-- this rollout ("Pilot 0%"): press Pause (Resume brings it back) or Rollback
+-- (final). NEVER press "Expand": expanding a pilot carries these models to
+-- that share of ALL brands. The same pause in SQL (service role; it never
+-- touches a rolled-back pilot, which the Lab could otherwise resume). Either
+-- takes effect within 15 s (agent-chat caches the rollout per isolate):
 --
 --   UPDATE public.ari_rollouts r SET status = 'paused', updated_at = now()
 --     FROM public.ari_runtime_versions v
 --    WHERE r.runtime_version_id = v.id
 --      AND v.version_key = 'ari-4637-w2-routing'
+--      AND r.rollout_key = 'issue-4637-default'
+--      AND r.status IN ('pilot', 'expanding', 'active')
+--   RETURNING r.id, r.status;
+--
+-- READ-BACK (service role; the apply path does not show NOTICEs).
+-- 1. The switch: expect pilot, 0, the brand id and the models; version pilot.
+--
+--   SELECT r.status, r.rollout_percent, r.audience, v.status AS version_status
+--     FROM public.ari_rollouts r
+--     JOIN public.ari_runtime_versions v ON v.id = r.runtime_version_id
+--    WHERE v.version_key = 'ari-4637-w2-routing'
 --      AND r.rollout_key = 'issue-4637-default';
+--
+-- 2. After a few Harmattan Club Ari turns: 'covered' proves the switch reaches
+--    the brand; 'multi_model' proves a non-Gemini model answered (keys work).
+--    Covered but no multi_model turns means a key is missing or failing.
+--
+--   SELECT count(*) FILTER (WHERE 'ari-4637-w2-routing' = ANY (t.runtime_keys)) AS covered,
+--          count(*) FILTER (WHERE t.pricing_version LIKE '%ai-models-%') AS multi_model,
+--          sum(t.estimated_cost_micros) AS cost_micros
+--     FROM public.ari_training_turns t
+--     JOIN public.agent_conversations c ON c.id = t.source_conversation_id
+--     JOIN public.brands b ON b.id = c.brand_id
+--    WHERE lower(b.slug) = 'harmattanclub' AND b.deleted_at IS NULL
+--      AND t.created_at >= now() - interval '1 day';
 --
 -- Never edit or revert this file; change the pilot through the Lab or a later
 -- migration with the same guards.
 --
--- ENVIRONMENTS. A database with no brands at all (CI replay, a local reset)
--- changes nothing and says so in a NOTICE. A database with brands but no
--- active 'harmattanclub' brand refuses. Where the brand exists the state
+-- ENVIRONMENTS. A database with no active 'harmattanclub' brand (CI replay, a
+-- local reset, staging, a branch) changes nothing and says so in a NOTICE,
+-- so it never blocks the migrations after it there; in production the
+-- READ-BACK above is what proves the switch. Where the brand exists the state
 -- guard must pass or nothing is applied: the version and rollout exactly as
 -- 20281207034637 seeded them, nothing else live for that version. Applied by
--- Seth with the guarded exact-file helper; the read-back NOTICE names the
--- brand and the rollout it switched.
+-- Seth with the guarded exact-file helper, which records it in the migration
+-- ledger (a later db push would otherwise re-run it and be refused).
 --
 -- No grants change; both tables stay service-role only. Static SQL; one DO
 -- block, so a refusal leaves nothing behind.
@@ -85,14 +111,8 @@ BEGIN
    WHERE lower(b.slug) = 'harmattanclub' AND b.deleted_at IS NULL;
 
   IF v_brand_ids IS NULL THEN
-    -- A replay (CI, a local reset) holds no brands at all: nothing to pilot.
-    -- A database WITH brands but no Harmattan Club is a wrong target or a
-    -- wrong slug: refuse, so a silent no-op never passes for a switch-on.
-    IF NOT EXISTS (SELECT 1 FROM public.brands) THEN
-      RAISE NOTICE 'issue #4599 routing pilot: no brands here (a replay); nothing changed';
-      RETURN;
-    END IF;
-    RAISE EXCEPTION 'issue #4599 routing pilot: no active brand with slug harmattanclub';
+    RAISE NOTICE 'issue #4599 routing pilot: no active brand with slug harmattanclub here; nothing changed';
+    RETURN;
   END IF;
   IF cardinality(v_brand_ids) <> 1 THEN
     RAISE EXCEPTION 'issue #4599 routing pilot: slug harmattanclub matches % brands', cardinality(v_brand_ids);

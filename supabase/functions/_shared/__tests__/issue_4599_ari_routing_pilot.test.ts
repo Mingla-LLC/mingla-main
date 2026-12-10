@@ -9,6 +9,7 @@ import {
   assertEquals,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { aiModelSpec } from "../aiModels.ts";
+import { BEDROCK_CHAT_COMPLETIONS_URL, bedrockModelId } from "../ariAmazon.ts";
 import { ariRoutingConfig } from "../ariDifficultyRouting.ts";
 import {
   ARI_GEMINI_DEFAULT_TARGET,
@@ -220,8 +221,10 @@ Deno.test("#4599 the migration's guards and kill switch stay in the file", () =>
     const needle of [
       "lower(b.slug) = 'harmattanclub' AND b.deleted_at IS NULL",
       "nothing changed",
-    "IF NOT EXISTS (SELECT 1 FROM public.brands)",
-    "no active brand with slug harmattanclub",
+      "no active brand with slug harmattanclub here; nothing changed",
+      "AND r.status IN ('pilot', 'expanding', 'active')",
+      "'ari-4637-w2-routing' = ANY (t.runtime_keys)",
+      "t.pricing_version LIKE '%ai-models-%'",
       "matches % brands",
       "is not the seeded candidate",
       "is not the seeded draft",
@@ -240,4 +243,14 @@ Deno.test("#4599 the migration's guards and kill switch stay in the file", () =>
   );
   assert(seeded, "the seeded-config guard must stay in the file");
   assertEquals(JSON.parse(seeded[1]), SEEDED);
+});
+
+Deno.test("#4599 Ergo is called in the region it was verified in", () => {
+  // Ergo heads the pilot's claim_check chain, so a region the account has no
+  // access in would cost every claim check a failed call before GPT-6.2 Sol.
+  assertEquals(
+    BEDROCK_CHAT_COMPLETIONS_URL,
+    "https://bedrock-runtime.us-east-2.amazonaws.com/openai/v1/chat/completions",
+  );
+  assertEquals(bedrockModelId("ergo-1.0"), "us.amazon.ergo-1.0");
 });
