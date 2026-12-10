@@ -95,6 +95,8 @@ export interface OrderRow {
   payment_method: string;
   /** issue #4271 — set on every door sale, including card money at the door. */
   door_payment_method?: string | null;
+  /** #4830 — the provider-reported instrument (Stripe PM type / Paystack channel). */
+  stripe_payment_method_type?: string | null;
   payment_status: string;
   confirmed_at: string | null;
   booked_start_at?: string | null;
@@ -176,6 +178,24 @@ const mapRefundRow = (row: RefundRow): RefundRecord => {
   };
 };
 
+/**
+ * #4830 — the instrument the provider reported. `card_present` (Tap to Pay)
+ * is a card; unknown values read "other" (shown as Card); null stays null.
+ */
+export const paymentInstrumentFromRow = (
+  type: string | null | undefined,
+): OrderRecord["paymentInstrument"] => {
+  if (type === null || type === undefined || type === "") return null;
+  if (type === "card_present") return "card";
+  return type === "card" ||
+    type === "bank_transfer" ||
+    type === "bank" ||
+    type === "ussd" ||
+    type === "direct_debit"
+    ? type
+    : "other";
+};
+
 export const paymentMethodFromRow = (
   method: string,
   doorMethod?: string | null,
@@ -246,6 +266,7 @@ const ORDERS_SELECT_HEAD = `
       currency,
       payment_method,
       door_payment_method,
+      stripe_payment_method_type,
       payment_status,
       confirmed_at,
       booked_start_at,`;
@@ -495,6 +516,7 @@ export const mapEventOrderRows = (rows: OrderRow[]): OrderRecord[] => {
         order.order_line_items.every((line) => line.total_cents === 0)
           ? "free"
           : paymentMethodFromRow(order.payment_method, order.door_payment_method),
+      paymentInstrument: paymentInstrumentFromRow(order.stripe_payment_method_type),
       paidAt: order.confirmed_at ?? order.created_at,
       status: statusFromPayment(order.payment_status),
       refundedAmountGbp: refundedAmountMajor,

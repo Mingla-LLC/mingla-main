@@ -960,6 +960,14 @@ export interface CartQuoteTotals {
   totalQuantity: number;
   isFree: boolean;
   isEmpty: boolean;
+  /**
+   * #4830 — the cart has lines but the server quote has not landed yet. The
+   * numeric fields above read 0 here, so a Total must show "Updating…", never
+   * a fabricated zero.
+   */
+  isPending: boolean;
+  /** #4830 — the cart has lines and the quote failed: show "—", never a zero. */
+  isUnavailable: boolean;
 }
 
 export const useCartQuoteTotals = (): CartQuoteTotals => {
@@ -990,6 +998,9 @@ export const useCartQuoteTotals = (): CartQuoteTotals => {
       isFree:
         !isEmpty && quoteStatus === "ready" && quote?.buyerTotalCents === 0,
       isEmpty,
+      isPending:
+        !isEmpty && (quoteStatus === "loading" || quoteStatus === "idle"),
+      isUnavailable: !isEmpty && quoteStatus === "error",
     };
   }, [lines, quote, quoteStatus]);
 };

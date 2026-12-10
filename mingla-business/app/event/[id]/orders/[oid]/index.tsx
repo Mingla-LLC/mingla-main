@@ -15,7 +15,6 @@
  * Per Cycle 9c spec §3.4.2 + §3.4.4 + §3.4.5.
  */
 
-import { TAP_TO_PAY_SHORT } from "../../../../../src/constants/tapToPayName";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -31,7 +30,6 @@ import type {
   OrderStatus,
   RefundRecord,
 } from "../../../../../src/store/orderStore";
-import type { CheckoutPaymentMethod } from "../../../../../src/components/checkout/CartContext";
 import { useManagedEventRoute } from "../../../../../src/hooks/useManagedEventRoute";
 import { formatCurrency } from "../../../../../src/utils/currency";
 import { deferAfterDismiss } from "../../../../../src/utils/deferAfterDismiss";
@@ -77,23 +75,10 @@ import { useEventFreeTickets } from "../../../../../src/hooks/useEventFreeTicket
 import { orderFreeLineCapacitySuffix } from "../../../../../src/services/eventFreeTicketsDisplay";
 import type { DoorSaleRecord } from "../../../../../src/types/doorSales";
 import { newUuid } from "../../../../../src/lib/secureId";
+import { orderPaymentMethodLabel } from "../../../../../src/utils/paymentMethodLabels";
 
 const loadDiscountService = () =>
   import("../../../../../src/services/discountService");
-
-const PAYMENT_METHOD_LABEL: Record<CheckoutPaymentMethod, string> = {
-  card: "Card",
-  apple_pay: "Apple Pay",
-  google_pay: "Google Pay",
-  free: "Free",
-  // Door methods. issue #4271 — card money taken at the door (Buyer's phone,
-  // Tap to Pay) IS an online order and is refunded to the card from here.
-  cash: "Cash",
-  manual: "Manual",
-  card_reader: "Card reader",
-  pay_code: "Buyer's phone (door)",
-  tap_to_pay: `${TAP_TO_PAY_SHORT} (door)`,
-};
 
 const getInitials = (name: string): string => {
   const parts = name
@@ -804,7 +789,14 @@ export default function OrderDetailRoute(): React.ReactElement {
           )}
           <DetailRow
             label="Method"
-            value={PAYMENT_METHOD_LABEL[order.paymentMethod]}
+            value={
+              // #4830 — one shared label (instrument-aware); card money taken
+              // at the door keeps its "(door)" marker here.
+              order.paymentMethod === "pay_code" ||
+              order.paymentMethod === "tap_to_pay"
+                ? `${orderPaymentMethodLabel(order)} (door)`
+                : orderPaymentMethodLabel(order)
+            }
             last
           />
         </GlassCard>

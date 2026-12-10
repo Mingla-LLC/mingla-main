@@ -363,3 +363,50 @@ describe("#3281 — the experience cart offers its add-ons", () => {
     tree.unmount();
   });
 });
+
+/**
+ * #4830 — step 1's Total reads "Updating…" while the server quote loads and
+ * "—" when it fails, never a fabricated zero, and Fees & tax waits for the
+ * quote. FAILS-ON-REVERT: drop the isPending / isUnavailable branches from
+ * the Total cell in app/checkout-experience/[experienceEventId]/index.tsx -> red.
+ */
+describe("#4830 — experience step 1 Total while the quote loads", () => {
+  const json = (tree: Renderer): string =>
+    JSON.stringify((tree as unknown as { toJSON: () => unknown }).toJSON());
+
+  test("pending reads Updating…, error reads a dash, never $0.00", async () => {
+    let tree!: Renderer;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <CartProvider>
+          <Probe />
+          <ExperienceCartScreen />
+        </CartProvider>,
+      );
+    });
+    await act(async () =>
+      cart!.setLineQuantity({
+        ticketTypeId: TICKET_ID,
+        ticketName: "Spot",
+        unitPrice: 2500,
+        currency: "USD",
+        isFree: false,
+        quantity: 2,
+      }),
+    );
+    // The quote controller marks the cart loading while it fetches.
+    await act(async () => cart!.setQuoteState(null, "loading"));
+    expect(cart!.quoteStatus).toBe("loading");
+    let text = json(tree);
+    expect(text).toContain('"Updating…"');
+    expect(text).not.toContain("$0.00");
+    expect(text).not.toContain("Fees &");
+
+    await act(async () => cart!.setQuoteState(null, "error"));
+    text = json(tree);
+    expect(text).not.toContain('"Updating…"');
+    expect(text).toContain('"—"');
+    expect(text).not.toContain("$0.00");
+    tree.unmount();
+  });
+});
