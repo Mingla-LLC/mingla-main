@@ -660,14 +660,17 @@ BEGIN
     'all',NULL,'booked_start','{}',gen_random_uuid())->>'jobId')::uuid;
   SELECT array_agg(r.row_data->>'name' ORDER BY n) INTO v_export
     FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY r(row_data,n);
+  -- 20290111043281 (#3281, Seth's decision 1a): the export carries every
+  -- rostered guest, not only linked people, in the list's order.
   SELECT array_agg(x->>'displayName' ORDER BY n) INTO v_list
     FROM jsonb_array_elements(pg_temp.t3281_list('32810000-0000-4000-8000-000000000021','','booked_start')->'rows')
-      WITH ORDINALITY a(x,n) WHERE (x->>'isExportable')::boolean;
-  IF v_export IS DISTINCT FROM ARRAY['Ida Linked','Hal Linked'] THEN
-    RAISE EXCEPTION 'B-08 FAIL: export booked_start order %',v_export;
+      WITH ORDINALITY a(x,n);
+  IF v_export IS DISTINCT FROM v_list THEN
+    RAISE EXCEPTION 'B-08 FAIL: export booked_start order % against list %',v_export,v_list;
   END IF;
-  IF v_list IS DISTINCT FROM ARRAY['Ida Linked','Hal Linked'] THEN
-    RAISE EXCEPTION 'B-08 FAIL: list exportable order %',v_list;
+  IF v_list IS DISTINCT FROM ARRAY['Cy Guest','Dee Guest','Ida Linked','Ada Guest','ada guest','Bea Guest','Hal Linked',
+       'Eve Guest','Fay Guest','Gus Guest'] THEN
+    RAISE EXCEPTION 'B-08 FAIL: list booked_start order %',v_list;
   END IF;
   -- Search: "5pm" finds Hal only, in both.
   v_job:=(public.biz_export_brand_people('offering_guest_roster','32810000-0000-4000-8000-000000000021',
@@ -684,7 +687,12 @@ BEGIN
     'all',NULL,'name_desc','{}',gen_random_uuid())->>'jobId')::uuid;
   SELECT array_agg(r.row_data->>'name' ORDER BY n) INTO v_export
     FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY r(row_data,n);
-  IF v_export IS DISTINCT FROM ARRAY['Ida Linked','Hal Linked'] THEN RAISE EXCEPTION 'B-08 FAIL: name_desc export %',v_export; END IF;
+  SELECT array_agg(x->>'displayName' ORDER BY n) INTO v_list
+    FROM jsonb_array_elements(pg_temp.t3281_list('32810000-0000-4000-8000-000000000021','','name_desc')->'rows')
+      WITH ORDINALITY a(x,n);
+  IF v_export IS DISTINCT FROM v_list OR cardinality(v_export)<>10 THEN
+    RAISE EXCEPTION 'B-08 FAIL: name_desc export % against list %',v_export,v_list;
+  END IF;
   RAISE NOTICE 'B-08 PASS: export rows search like the list and keep its order; brand book refuses';
 END;
 $b08$;
@@ -752,8 +760,8 @@ BEGIN
   v_job:=(public.biz_export_brand_people('offering_guest_roster',e4,'all',NULL,'booked_start','{}',gen_random_uuid())->>'jobId')::uuid;
   SELECT array_agg(x.row_data->>'name' ORDER BY n) INTO v_export
     FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY x(row_data,n);
-  IF v_export IS DISTINCT FROM ARRAY['Lou Linked','Joy Linked','Jo Linked','Kim Linked','Gil Linked'] THEN
-    RAISE EXCEPTION 'B-09 FAIL: E4 export order %',v_export;
+  IF v_export IS DISTINCT FROM ARRAY(SELECT x->>'displayName' FROM jsonb_array_elements(v->'rows') WITH ORDINALITY a(x,n) ORDER BY n) THEN
+    RAISE EXCEPTION 'B-09 FAIL: E4 export order % against the list',v_export;
   END IF;
   -- A filter and a booked search together pick the same guests as the list.
   v_job:=(public.biz_export_brand_people('offering_guest_roster',e4,'confirmed','dec 15','booked_start','{}',gen_random_uuid())->>'jobId')::uuid;
@@ -761,8 +769,9 @@ BEGIN
     FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY x(row_data,n);
   SELECT array_agg(x->>'displayName' ORDER BY n) INTO v_list
     FROM jsonb_array_elements(pg_temp.t3281_list(e4,'dec 15','booked_start',NULL,100,'confirmed')->'rows')
-      WITH ORDINALITY a(x,n) WHERE (x->>'isExportable')::boolean;
-  IF v_export IS DISTINCT FROM v_list OR v_export IS DISTINCT FROM ARRAY['Lou Linked','Joy Linked','Jo Linked','Kim Linked'] THEN
+      WITH ORDINALITY a(x,n);
+  IF v_export IS DISTINCT FROM v_list
+     OR NOT v_export @> ARRAY['Lou Linked','Joy Linked','Jo Linked','Kim Linked'] THEN
     RAISE EXCEPTION 'B-09 FAIL: export confirmed + dec 15 % against list %',v_export,v_list;
   END IF;
   RAISE NOTICE 'B-09 PASS: paid and partial refunds only; clock edges; order, paging and export on E4';

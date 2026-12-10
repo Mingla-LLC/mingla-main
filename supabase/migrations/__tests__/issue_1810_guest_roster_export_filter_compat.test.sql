@@ -60,6 +60,11 @@ BEGIN
     INTO v_definition;
   -- [TEST-MOD-APPROVED #1858] #873 replaced the retired provider stub. Preserve
   -- this boundary as a positive assertion over its projected, exportable rows.
+  -- #3281 (Seth, decision 1a): the export rows reach the projection through
+  -- issue_3281_roster_export_matches, and isExportable now gates contact only.
+  IF position('issue_3281_roster_export_matches' IN v_definition)>0 THEN
+    v_definition:=v_definition||pg_get_functiondef('public.issue_3281_roster_export_matches(uuid)'::regprocedure);
+  END IF;
   IF position('biz_guest_roster_project' IN v_definition)=0
      OR position('isExportable' IN v_definition)=0
      OR position('export_provider_not_ready' IN v_definition)>0 THEN

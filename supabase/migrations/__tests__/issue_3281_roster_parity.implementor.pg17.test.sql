@@ -23,6 +23,8 @@
 --         (PT409), per-day pass counts in the summary
 --   P-06  the Guests footer (issue_4830_event_guest_capacity) counts by the
 --         same rule and agrees with the roster's summary.guests
+--   P-08  production's flags before the GA migration: a dark brand keeps the
+--         legacy screen and footer; the QA brand reads, cannot export
 --   P-07  the #4843 live case: a refunded cash door sale (2 used tickets)
 --         plus 2 guest-list guests is 2 guests everywhere
 --   P-05  export rows (decision 1a): every rostered guest is in the file,
@@ -562,5 +564,53 @@ BEGIN
   RAISE NOTICE 'P-07 PASS: the #4843 live case counts 2 guests everywhere';
 END;
 $p07$;
+
+-------------------------------------------------------------------------------
+-- P-08 20290111043281 before 20290112003281 (tester P1-1): production's
+-- flags today (read on; single, bulk and export off). A dark brand keeps the
+-- legacy screen (access off, the roster refuses), its Guests footer still
+-- works; the internal QA brand (internal_read) reads the roster through the
+-- call today's Host builds make, and cannot export.
+-------------------------------------------------------------------------------
+DO $p08$
+DECLARE v jsonb; v_err text;
+BEGIN
+  UPDATE public.feature_flags SET is_enabled=(flag_key='guest_roster_read_enabled')
+  WHERE flag_key IN ('guest_roster_read_enabled','guest_roster_single_actions_enabled',
+    'guest_roster_bulk_actions_enabled','guest_roster_export_enabled');
+  -- Dark (what every brand is until the GA migration): legacy screen.
+  INSERT INTO public.guest_roster_brand_rollouts(brand_id,phase) VALUES ('32820000-0000-4000-8000-000000000010','dark')
+  ON CONFLICT (brand_id) DO UPDATE SET phase='dark';
+  IF (public.biz_guest_roster_access('32820000-0000-4000-8000-000000000021')->>'enabled')::boolean THEN
+    RAISE EXCEPTION 'P-08 FAIL: a dark brand is offered the roster';
+  END IF;
+  BEGIN
+    PERFORM public.biz_guest_roster_list('32820000-0000-4000-8000-000000000021','all',NULL,'action_priority',NULL,50);
+    RAISE EXCEPTION 'P-08 FAIL: a dark brand read the roster';
+  EXCEPTION WHEN SQLSTATE '42501' THEN GET STACKED DIAGNOSTICS v_err=MESSAGE_TEXT;
+    IF v_err<>'guest_roster_disabled' THEN RAISE; END IF;
+  END;
+  v:=public.issue_4830_event_guest_capacity('32820000-0000-4000-8000-000000000021');
+  IF (v->>'guests')::integer<>7 THEN RAISE EXCEPTION 'P-08 FAIL: the legacy footer on a dark brand %',v; END IF;
+  -- The internal QA brand: today's Host call (six arguments, no day).
+  UPDATE public.guest_roster_brand_rollouts SET phase='internal_read' WHERE brand_id='32820000-0000-4000-8000-000000000010';
+  IF NOT (public.biz_guest_roster_access('32820000-0000-4000-8000-000000000021')->>'enabled')::boolean THEN
+    RAISE EXCEPTION 'P-08 FAIL: the QA brand lost the roster';
+  END IF;
+  v:=public.biz_guest_roster_list('32820000-0000-4000-8000-000000000021','all',NULL,'action_priority',NULL,50);
+  IF jsonb_array_length(v->'rows')<>9 OR (v->>'canExport')::boolean OR (v->>'canBulkActions')::boolean
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(v->'rows') x WHERE (x->>'canRemind')::boolean OR (x->>'canRetry')::boolean) THEN
+    RAISE EXCEPTION 'P-08 FAIL: the QA brand roster %',v;
+  END IF;
+  BEGIN
+    PERFORM public.biz_export_brand_people('offering_guest_roster','32820000-0000-4000-8000-000000000021','all',NULL,
+      'name_asc','{}'::jsonb,gen_random_uuid(),NULL);
+    RAISE EXCEPTION 'P-08 FAIL: export while the export flag is off';
+  EXCEPTION WHEN SQLSTATE '42501' THEN GET STACKED DIAGNOSTICS v_err=MESSAGE_TEXT;
+    IF v_err<>'guest_roster_export_disabled' THEN RAISE; END IF;
+  END;
+  RAISE NOTICE 'P-08 PASS: with production''s flags a dark brand keeps the legacy screen and the QA brand reads without export';
+END;
+$p08$;
 
 ROLLBACK;
