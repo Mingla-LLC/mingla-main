@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-ROSTER-GA-AND-PARITY | issue #3281 | a live brand with no guest_roster_brand_rollouts row reads as 'ga' (an explicit row, 'dark' included, wins; a deleted or unknown brand is 'dark'); an unlinked order on the server roster reads its commerce truth (a paid door sale is a confirmed "Walk-up" with its payment method), rows carry their door payment methods and event days, '<filter>|day=<uuid>' keeps the rows on that day by the legacy rule, the summary counts live passes per day, and the roster export rows carry the worker's columns, day and payment method included.
+-- MINGLA-INVARIANT: I-ROSTER-GA-AND-PARITY | issue #3281 | guests are live tickets (valid, used or transferred) on paid or partly refunded orders, door sales once through their order; a live brand with no guest_roster_brand_rollouts row reads as 'ga' (an explicit row, 'dark' included, wins; a deleted or unknown brand is 'dark'); an unlinked order on the server roster reads its commerce truth (a paid door sale is a confirmed "Walk-up" with its payment method), rows carry their door payment methods and event days, '<filter>|day=<uuid>' keeps the rows on that day by the legacy rule, the summary counts live passes per day, and the roster export rows carry the worker's columns, day and payment method included.
 -- issue #3281 — the server guest roster on for every brand:
 --   20290111033281_issue_3281_guest_roster_ga.sql  (no row means 'ga')
 --   20290111043281_issue_3281_roster_parity.sql    (door sales, days, export)
@@ -12,7 +12,10 @@
 --         'dark'; flags off still mean off
 --   P-02  door sales: a nameless cash sale is "Walk-up", bought_ticket, CASH,
 --         and counts as confirmed; a refunded unlinked order reads refunded;
---         a pending one stays unlinked_guest
+--         a pending one stays unlinked_guest; the guest-count rule (#4830):
+--         summary.guests counts live tickets on paid orders only, so two
+--         refunded door sales whose tickets were left valid/used count
+--         nowhere (not active, not checked in, not a guest)
 --   P-03  #4830 free tickets (a free line, outside capacity) still show and
 --         count as active tickets on their order's row
 --   P-04  days: the legacy rule per row, invalid day filters refused (22023),
@@ -35,12 +38,18 @@ SELECT s AS sig, md5(pg_get_functiondef(s::regprocedure)) AS def_md5
     'public.biz_guest_roster_rollout(uuid)',
     'public.issue_3281_roster_order_facts(uuid)',
     'public.issue_3281_roster_day_labels(uuid)']) s;
-GRANT EXECUTE ON FUNCTION public.issue_3281_roster_order_facts(uuid) TO authenticated;
+-- The drift guard alone (read from the migration file) names the moved body.
+\set t3281p_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290111043281_issue_3281_roster_parity.sql`
 \set LAST_ERROR_MESSAGE ''
+\set ON_ERROR_STOP off
+:t3281p_drift
+\set ON_ERROR_STOP on
+SELECT set_config('t3281p.last_error', :'LAST_ERROR_MESSAGE', false);
+-- The whole file: refused, and a grant it would revoke survives (atomic).
+GRANT EXECUTE ON FUNCTION public.issue_3281_roster_order_facts(uuid) TO authenticated;
 \set ON_ERROR_STOP off
 \ir ../20290111043281_issue_3281_roster_parity.sql
 \set ON_ERROR_STOP on
-SELECT set_config('t3281p.last_error', :'LAST_ERROR_MESSAGE', false);
 DO $p00$
 BEGIN
   IF current_setting('t3281p.last_error') NOT LIKE 'issue #3281 roster parity drift: public.biz_guest_roster_project(uuid) expected 070083313332f58596539309dab2864f, got %' THEN
@@ -55,11 +64,15 @@ BEGIN
 END;
 $p00$;
 REVOKE EXECUTE ON FUNCTION public.issue_3281_roster_order_facts(uuid) FROM authenticated;
+\set t3281p_ga_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290111033281_issue_3281_guest_roster_ga.sql`
 \set LAST_ERROR_MESSAGE ''
+\set ON_ERROR_STOP off
+:t3281p_ga_drift
+\set ON_ERROR_STOP on
+SELECT set_config('t3281p.last_error', :'LAST_ERROR_MESSAGE', false);
 \set ON_ERROR_STOP off
 \ir ../20290111033281_issue_3281_guest_roster_ga.sql
 \set ON_ERROR_STOP on
-SELECT set_config('t3281p.last_error', :'LAST_ERROR_MESSAGE', false);
 DO $p00b$
 BEGIN
   IF current_setting('t3281p.last_error') <> 'issue_3281_roster_ga_rollout_body_drift' THEN
@@ -166,10 +179,11 @@ CREATE FUNCTION pg_temp.t3282_order(p_id uuid,p_name text,p_status text,p_days u
 RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE i integer; v_ticket uuid;
 BEGIN
-  INSERT INTO public.orders(id,event_id,buyer_email,buyer_name,total_cents,currency,payment_status,source,door_payment_method)
+  INSERT INTO public.orders(id,event_id,buyer_email,buyer_name,buyer_phone_e164,total_cents,currency,payment_status,source,door_payment_method)
   VALUES (p_id,'32820000-0000-4000-8000-000000000021',
     CASE WHEN p_name IS NULL THEN NULL ELSE lower(replace(p_name,' ','.'))||'@example.test' END,p_name,
-    1000,'GBP',p_status,CASE WHEN p_door IS NULL THEN 'online' ELSE 'door_sale' END,p_door);
+    CASE WHEN p_door IS NULL THEN '+447700903281' END,
+    1000,'GBP',p_status,CASE WHEN p_door IS NULL THEN 'online_checkout' ELSE 'door_sale' END,p_door);
   FOR i IN 1..p_tickets LOOP
     v_ticket:=gen_random_uuid();
     INSERT INTO public.tickets(id,order_id,ticket_type_id,event_id,attendee_name,qr_code,status,used_at)
@@ -186,7 +200,8 @@ $fn$;
 --  R  refunded online, day 1      Q  pending online, day 2
 --  X  REFUNDED cash door sale whose 3 tickets were left valid/used (the
 --     production finding on #3281; the door refund path is #4271's)
---  T  online, day 1, its one ticket transferred (a live guest by the rule)
+--  T  online, day 1, its one ticket transferred: a guest by the count rule,
+--     transfer history on its row (#873)
 SELECT pg_temp.t3282_order('32820000-0000-4000-8000-000000000101','Ann Dayone','paid',ARRAY['32820000-0000-4000-8000-0000000000d1']::uuid[]);
 SELECT pg_temp.t3282_order('32820000-0000-4000-8000-000000000102','Ben Bothdays','paid',
   ARRAY['32820000-0000-4000-8000-0000000000d1','32820000-0000-4000-8000-0000000000d2']::uuid[],NULL,2);
@@ -201,9 +216,13 @@ SELECT pg_temp.t3282_order('32820000-0000-4000-8000-000000000109','Tia Transfer'
 -- #4830: Ann's order gains the offer's free line, its ticket outside capacity.
 INSERT INTO public.order_line_items(id,order_id,ticket_type_id,quantity,unit_price_cents,total_cents) VALUES
   ('32820000-0000-4000-8000-000000000201','32820000-0000-4000-8000-000000000101','32820000-0000-4000-8000-000000000031',1,1000,1000);
-INSERT INTO public.order_line_items(id,order_id,ticket_type_id,quantity,unit_price_cents,total_cents,free_with_line_item_id) VALUES
+INSERT INTO public.brand_discounts(id,brand_id,kind,name,value_type,scope_kind,created_by,buy_qty,get_qty,combines_with,
+  combine_with_sale_price,combine_with_codes,combine_with_automatic,free_counts_toward_capacity,near_full_behaviour)
+VALUES ('32820000-0000-4000-8000-000000000210','32820000-0000-4000-8000-000000000010','buy_x_get_y','Bring a friend',
+  'free_units','items','32820000-0000-4000-8000-000000000001',1,1,'any',true,true,true,false,'allow_paid');
+INSERT INTO public.order_line_items(id,order_id,ticket_type_id,quantity,unit_price_cents,total_cents,free_with_line_item_id,offer_discount_id) VALUES
   ('32820000-0000-4000-8000-000000000202','32820000-0000-4000-8000-000000000101','32820000-0000-4000-8000-000000000031',1,0,0,
-   '32820000-0000-4000-8000-000000000201');
+   '32820000-0000-4000-8000-000000000201','32820000-0000-4000-8000-000000000210');
 INSERT INTO public.tickets(id,order_id,order_line_item_id,ticket_type_id,event_id,attendee_name,qr_code,status,outside_capacity)
 VALUES ('32820000-0000-4000-8000-000000000301','32820000-0000-4000-8000-000000000101','32820000-0000-4000-8000-000000000202',
   '32820000-0000-4000-8000-000000000031','32820000-0000-4000-8000-000000000021','Ann Dayone','qr-3282-free','valid',true);
@@ -257,9 +276,9 @@ BEGIN
     RAISE EXCEPTION 'P-02 FAIL: an online row has a payment method';
   END IF;
   s:=public.biz_guest_roster_list('32820000-0000-4000-8000-000000000021','all',NULL,'name_asc',NULL,100)->'summary';
-  -- Confirmed: Ann, Ben, Cat, Tia (transferred) and the walk-up; never the
-  -- refunds (Rex, the two refunded door sales) or the pending order.
-  IF (s->>'all')::integer<>9 OR (s->>'confirmed')::integer<>5 THEN
+  -- Confirmed: Ann, Ben, Cat and the walk-up; never the refunds (Rex, the two
+  -- refunded door sales), the pending order or Tia's transfer history.
+  IF (s->>'all')::integer<>9 OR (s->>'confirmed')::integer<>4 THEN
     RAISE EXCEPTION 'P-02 FAIL: summary %',s;
   END IF;
   -- The guest-count rule: live tickets on paid orders. Ann 2 (one free) +
@@ -277,8 +296,8 @@ BEGIN
     RAISE EXCEPTION 'P-02 FAIL: a nameless manual door sale';
   END IF;
   r:=v->'order:32820000-0000-4000-8000-000000000109';
-  IF r->>'primaryStatus'<>'bought_ticket' OR (r->'party'->>'activeTickets')::integer<>1 OR (r->'party'->>'size')::integer<>1 THEN
-    RAISE EXCEPTION 'P-02 FAIL: a transferred ticket on a paid order is a guest: %',r;
+  IF r->>'primaryStatus'<>'transferred' OR (r->'party'->>'transferredTickets')::integer<>1 THEN
+    RAISE EXCEPTION 'P-02 FAIL: a transferred ticket keeps its #873 transfer history: %',r;
   END IF;
   IF NOT ('Walk-up'=ANY(pg_temp.t3282_names('confirmed'))) THEN
     RAISE EXCEPTION 'P-02 FAIL: the walk-up is not under Confirmed';

@@ -48,7 +48,7 @@ const mockRosterCalls: RosterInput[] = [];
 const mockLoadMore = jest.fn(() => Promise.resolve());
 let mockRows: unknown[] = [];
 let mockHasNextPage = false;
-jest.mock("../../../hooks/useGuestRoster", () => ({
+jest.mock("../../../hooks/useGuestRosterList", () => ({
   useGuestRoster: (input: RosterInput) => {
     mockRosterCalls.push(input);
     return {

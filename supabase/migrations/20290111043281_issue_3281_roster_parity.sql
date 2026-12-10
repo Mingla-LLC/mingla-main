@@ -24,10 +24,13 @@
 -- 2b. The guest-count rule (#4830, approved by Seth): a guest is a live ticket
 --    (valid, used or transferred) on a paid or partly refunded order, of any
 --    kind; a door sale counts once, through its order, never again from
---    door_sales_ledger. Rows count activeTickets and checkedIn by it (a
---    ticket on a refunded order is never active or checked in, even when its
---    own status was left valid), and the summary gains guests (the event's
---    total) and days (the same per event day).
+--    door_sales_ledger. The summary gains guests (the event's total) and days
+--    (the same per event day). A row's checkedIn now counts only live tickets
+--    on paid or partly refunded orders, so a refunded order whose tickets were
+--    left valid or used (two refunded door sales in production) is never
+--    checked in. A row's activeTickets keeps #873's meaning (valid or used on
+--    a paid order), so a buyer's transferred ticket still reads as transfer
+--    history on their row.
 -- 3. Export. The roster export rows now carry the columns the worker writes
 --    (status and invitation as words, party size, tickets, checked in,
 --    payment method, booked start in the offering's zone, and "Day": "All N
@@ -215,10 +218,8 @@ WITH event_row AS (
       )
     )
     SELECT array_agg(DISTINCT t.linked_order_id ORDER BY t.linked_order_id) AS order_ids,
-      -- #3281 roster parity: the guest-count rule (#4830): a live ticket is
-      -- valid, used or transferred, on a paid or partly refunded order.
-      count(t.id) FILTER (WHERE o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used','transferred'))::integer AS active_tickets,
-      count(t.id) FILTER (WHERE o.source='comp' AND o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used','transferred'))::integer AS comp_active_tickets,
+      count(t.id) FILTER (WHERE o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used'))::integer AS active_tickets,
+      count(t.id) FILTER (WHERE o.source='comp' AND o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used'))::integer AS comp_active_tickets,
       count(t.id) FILTER (WHERE t.status='refunded')::integer AS refunded_tickets,
       count(t.id) FILTER (WHERE t.status='transferred')::integer AS transferred_tickets,
       -- #3281 roster parity: only a live ticket on a paid order is a guest let in.
@@ -303,7 +304,7 @@ WITH event_row AS (
     'avatarUrl',c.avatar_url,'contactLabel',c.contact_label,
     'primaryStatus',c.primary_status,'invitationStatus',c.invitation_status,
     'invitationLabel',NULL,'attempts',c.attempts,
-    'party',jsonb_build_object('size',GREATEST(1,c.rsvp_party_size,c.active_tickets+c.refunded_tickets), -- #3281 roster parity: transferred is in active
+    'party',jsonb_build_object('size',GREATEST(1,c.rsvp_party_size,c.active_tickets+c.refunded_tickets+c.transferred_tickets),
       'activeTickets',c.active_tickets,'refundedTickets',c.refunded_tickets,
       'transferredTickets',c.transferred_tickets,'checkedIn',c.checked_in),
     'rsvpId',c.rsvp_id,'rsvpStatus',c.rsvp_status,'rsvpApprovalStatus',c.approval_status,
@@ -341,14 +342,14 @@ WITH event_row AS (
     'rosterKey','order:'||o.id::text,'personId',NULL,'displayName',COALESCE(NULLIF(btrim(o.buyer_name),''),
       CASE WHEN o.door_payment_method IS NOT NULL THEN 'Walk-up' ELSE 'Unlinked guest' END),
     'avatarUrl',NULL,'contactLabel',NULL,'primaryStatus',CASE
-      WHEN count(t.id) FILTER (WHERE o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used','transferred'))>0 THEN 'bought_ticket'
+      WHEN count(t.id) FILTER (WHERE o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used'))>0 THEN 'bought_ticket'
       WHEN o.payment_status IN ('refunded','partial_refund') OR COALESCE(bool_or(t.status='refunded'),false) THEN 'refunded'
       WHEN o.payment_status='cancelled' OR COALESCE(bool_or(t.status='void'),false) THEN 'cancelled'
       WHEN COALESCE(bool_or(t.status='transferred'),false) THEN 'transferred'
       ELSE 'unlinked_guest' END,'invitationStatus','none',
     'invitationLabel',NULL,'attempts','[]'::jsonb,
-    -- #3281 roster parity: the guest-count rule, as for a linked person.
-    'party',jsonb_build_object('size',GREATEST(1,count(t.id)),'activeTickets',count(t.id) FILTER (WHERE o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used','transferred')),
+    -- #3281 roster parity: a ticket on a refunded order is never checked in.
+    'party',jsonb_build_object('size',GREATEST(1,count(t.id)),'activeTickets',count(t.id) FILTER (WHERE o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used')),
       'refundedTickets',count(t.id) FILTER (WHERE t.status='refunded'),'transferredTickets',count(t.id) FILTER (WHERE t.status='transferred'),
       'checkedIn',count(t.id) FILTER (WHERE (t.status='used' OR t.used_at IS NOT NULL)
         AND o.payment_status IN ('paid','partial_refund') AND t.status IN ('valid','used','transferred'))),

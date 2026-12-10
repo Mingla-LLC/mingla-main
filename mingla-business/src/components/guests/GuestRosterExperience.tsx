@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { radius as radiusTokens, space, color } from "../../constants/designSystem";
 import { AccountInviteSummaryCard } from "./AccountInviteSummaryCard";
-import { useGuestRoster } from "../../hooks/useGuestRoster";
+import { useGuestRoster } from "../../hooks/useGuestRosterList";
 import { useOfferingAccountInvites } from "../../hooks/useOfferingAccountInvites";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import type {
