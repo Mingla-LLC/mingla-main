@@ -154,6 +154,9 @@ BEGIN
   PERFORM pg_temp.act(v_gb);
   v_answer := public.gig_interest_send(v_gig_usd, v_pkg_gb, 30000, NULL);
   IF (v_answer->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'I a UK bank on a USD gig: %', v_answer; END IF;
+  -- #4842 I3: the quote is in the gig's currency (USD), never the GBP rate's.
+  IF (SELECT x->>'currency' FROM jsonb_array_elements(public.gig_creator_home()->'interests') x WHERE (x->>'gig_id')::uuid = v_gig_usd) IS DISTINCT FROM 'USD' THEN
+    RAISE EXCEPTION 'I3 interest list currency: %', public.gig_creator_home()->'interests'; END IF;
 
   -- ── M3. applicants: a legacy interest from a creator the gig can't pay is hidden ──
   INSERT INTO public.gig_interest(gig_id, creator_account_id, package_id, quoted_minor) VALUES (v_gig_usd, v_ng, v_pkg_ng_ngn, 20000);

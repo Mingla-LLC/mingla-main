@@ -32,6 +32,7 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
 const mockSavePackage = jest.fn();
+const mockSendInterest = jest.fn();
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace, back: mockBack, canGoBack: () => true }),
@@ -56,7 +57,7 @@ jest.mock("../../../services/creatorProgramService", () => ({
 }));
 
 jest.mock("../../../services/creatorGigsService", () => ({
-  creatorGigsService: { detail: jest.fn(), home: jest.fn(), saveGig: jest.fn(), sendInterest: jest.fn(), changeInterestPrice: jest.fn(), withdrawInterest: jest.fn() },
+  creatorGigsService: { detail: jest.fn(), home: jest.fn(), saveGig: jest.fn(), sendInterest: (...args: unknown[]) => mockSendInterest(...args), changeInterestPrice: jest.fn(), withdrawInterest: jest.fn() },
 }));
 
 jest.mock("../../../services/payoutService", () => ({
@@ -65,6 +66,11 @@ jest.mock("../../../services/payoutService", () => ({
     code === "NG" ? { code: "NG", name: "Nigeria", currency: "NGN" }
       : code === "GB" ? { code: "GB", name: "United Kingdom", currency: "GBP" } : null,
 }));
+
+jest.mock("react-native", () => {
+  const actual = jest.requireActual("react-native");
+  return { ...actual, Alert: { alert: jest.fn() } };
+});
 
 jest.mock("../../programs/ProgramPickers", () => {
   const ReactActual = jest.requireActual("react");
@@ -227,5 +233,34 @@ describe("#4842 M2 a gig the bank can't receive", () => {
     mockQueries["creator/home"] = ok({ interests: [], saved: [] });
     const r = await mount(React.createElement(CreatorGigScreen));
     expect(all(only(r.root, "ScreenFooter"), "ProgramButton").map((b) => b.props.label)).toEqual(["I’m interested"]);
+  });
+
+  it("I1-I4: a GBP rate on a USD gig is typed, checked and sent in USD, and starts empty", async () => {
+    mockSendInterest.mockReset(); mockSendInterest.mockResolvedValue({ ok: true });
+    mockQueries["creator/gig/gig-1"] = ok({ ...gig, currency: "USD", pay_up_to_minor: 50000, can_be_paid: true });
+    mockQueries["creator/status"] = ok({ profile: true, verification: "verified", packages: [{ ...usdRate, id: "pkg-gbp", format_key: "night_out", price_minor: 30000, currency: "GBP", needs_reprice: false }] });
+    mockQueries["creator/home"] = ok({ interests: [], saved: [] });
+    const r = await mount(React.createElement(CreatorGigScreen));
+    await act(async () => { button(only(r.root, "ScreenFooter"), "I’m interested").props.onPress(); });
+    const field = all(only(r.root, "Sheet"), "ProgramField").find((f) => f.props.label === "Your price") as Instance;
+    expect(field.props.prefix).toBe("$");
+    expect(field.props.suffix).toBe("USD");
+    expect(field.props.value).toBe("");
+    expect(field.props.hint).toContain("Your saved rate is £300. This gig pays in USD.");
+    await act(async () => { field.props.onChangeText("250"); });
+    await act(async () => { button(only(r.root, "SheetFooter"), "Send interest").props.onPress(); await new Promise((res) => setTimeout(res, 0)); });
+    expect(mockSendInterest).toHaveBeenCalledWith("gig-1", "pkg-gbp", 25000, "");
+  });
+
+  it("I2: a rate in the gig's currency still prefills", async () => {
+    mockQueries["creator/gig/gig-1"] = ok({ ...gig, currency: "GBP", pay_up_to_minor: 40000, can_be_paid: true });
+    mockQueries["creator/status"] = ok({ profile: true, verification: "verified", packages: [{ ...usdRate, id: "pkg-gbp", format_key: "night_out", price_minor: 30000, currency: "GBP", needs_reprice: false }] });
+    mockQueries["creator/home"] = ok({ interests: [], saved: [] });
+    const r = await mount(React.createElement(CreatorGigScreen));
+    await act(async () => { button(only(r.root, "ScreenFooter"), "I’m interested").props.onPress(); });
+    const field = all(only(r.root, "Sheet"), "ProgramField").find((f) => f.props.label === "Your price") as Instance;
+    expect(field.props.suffix).toBe("GBP");
+    expect(field.props.value).not.toBe("");
+    expect(field.props.hint).not.toContain("This gig pays in");
   });
 });

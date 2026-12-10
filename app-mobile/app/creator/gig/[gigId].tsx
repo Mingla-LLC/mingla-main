@@ -58,6 +58,10 @@ export default function CreatorGigScreen(): React.ReactElement {
   const alreadySent = sent || Boolean(myInterest);
   const canEditInterest = Boolean(myInterest && ['sent', 'shortlisted'].includes(myInterest.status));
   const saved = Boolean(g?.saved ?? home.data?.saved?.some((x) => x.id === gigId));
+  // #4842 I1: the server reads the quote in the gig's currency, so the sheet types, checks and shows it in that currency.
+  const quoteCurrency = (g?.currency ?? pkg?.currency ?? '').toUpperCase();
+  // #4842 I2: the saved rate prefills only when it is in the gig's currency.
+  const rateMatchesGig = Boolean(pkg && quoteCurrency && pkg.currency.toUpperCase() === quoteCurrency);
 
   const toggleSave = async (): Promise<void> => {
     if (!g) return;
@@ -70,8 +74,8 @@ export default function CreatorGigScreen(): React.ReactElement {
   const openSheet = (mode: 'send' | 'change' = 'send'): void => {
     // The saved rate, or what the gig pays when the rate is higher; a change starts from the price already sent.
     setSheetMode(mode);
-    setPrice(mode === 'change' && myInterest ? moneyInputValue(myInterest.quote_minor, myInterest.currency)
-      : pkg && g ? moneyInputValue(interestPricePrefill(pkg.price_minor, pkg.currency, g), pkg.currency) : '');
+    setPrice(mode === 'change' && myInterest ? moneyInputValue(myInterest.quote_minor, quoteCurrency)
+      : pkg && g && rateMatchesGig ? moneyInputValue(interestPricePrefill(pkg.price_minor, pkg.currency, g), quoteCurrency) : '');
     setNote(mode === 'change' ? myInterest?.note ?? '' : '');
     setError(null); setSheetOpen(true);
   };
@@ -90,9 +94,9 @@ export default function CreatorGigScreen(): React.ReactElement {
 
   const send = async (): Promise<void> => {
     if (!g || !pkg) return;
-    const minor = parseMoneyInput(price, pkg.currency);
+    const minor = parseMoneyInput(price, quoteCurrency);
     if (minor === null) { setError(new ProgramActionError('invalid_price', { field: 'price' })); return; }
-    if (isBelowMinFee(minor, pkg.currency)) { setError(new ProgramActionError('fee_below_minimum', { field: 'price', message: minFeeError(pkg.currency) })); return; }
+    if (isBelowMinFee(minor, quoteCurrency)) { setError(new ProgramActionError('fee_below_minimum', { field: 'price', message: minFeeError(quoteCurrency) })); return; }
     setBusy(true); setError(null);
     try {
       if (sheetMode === 'change') await creatorGigsService.changeInterestPrice(g.id, pkg.id, minor, note);
@@ -103,7 +107,7 @@ export default function CreatorGigScreen(): React.ReactElement {
     } catch (e) {
       // ok:false (note_not_anonymous, payout_rail_mismatch, creator_not_ready, gig_full, already_interested) lands here, never as success.
       const failure = e instanceof ProgramActionError ? e : new ProgramActionError('unknown_error');
-      setError(failure.code === 'fee_below_minimum' ? new ProgramActionError('fee_below_minimum', { field: 'price', message: minFeeError(pkg.currency) || failure.message }) : failure);
+      setError(failure.code === 'fee_below_minimum' ? new ProgramActionError('fee_below_minimum', { field: 'price', message: minFeeError(quoteCurrency) || failure.message }) : failure);
     } finally { setBusy(false); }
   };
 
@@ -118,13 +122,13 @@ export default function CreatorGigScreen(): React.ReactElement {
   const noteError = error?.code === 'note_not_anonymous' ? error.message : null;
   const priceError = error?.field === 'price' || error?.code === 'invalid_price' ? error.message : null;
   const generalError = error && !noteError && !priceError ? error : null;
-  const overPayNote = pkg && !priceError ? overPayUpToNote(parseMoneyInput(price, pkg.currency), pkg.currency, g) : null;
+  const overPayNote = pkg && !priceError ? overPayUpToNote(parseMoneyInput(price, quoteCurrency), quoteCurrency, g) : null;
 
   // #4842 M2: an old link or notification can open a gig this creator's bank can't receive. Say so up front.
   const unpayable = g.can_be_paid === false;
   const footer = alreadySent
     ? <View style={{ gap: 8 }}>
-      <ProgramButton label={myInterest ? `Interest sent · ${formatMoney(myInterest.quote_minor, myInterest.currency)}` : 'Interest sent'} icon="checkmark" disabled onPress={() => undefined} />
+      <ProgramButton label={myInterest ? `Interest sent · ${formatMoney(myInterest.quote_minor, quoteCurrency)}` : 'Interest sent'} icon="checkmark" disabled onPress={() => undefined} />
       {canEditInterest && pkg ? <View style={styles.two}>
         <ProgramButton label="Change price" variant="secondary" style={s.flex} disabled={withdrawing} onPress={() => openSheet('change')} />
         <ProgramButton label="Withdraw interest" variant="ghost" style={s.flex} busy={withdrawing} onPress={withdraw} />
@@ -176,9 +180,9 @@ export default function CreatorGigScreen(): React.ReactElement {
     <ProgramSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} title={sheetMode === 'change' ? 'Change your price' : 'Your price for this gig'} snapPoints={['80%']} busy={busy}
       footer={<ProgramButton label={sheetMode === 'change' ? 'Save new price' : 'Send interest'} busy={busy} disabled={!price.trim()} onPress={() => void send()} />}>
       {pkg ? <>
-        <ProgramField inSheet label="Your price" prefix={currencySymbol(pkg.currency)} suffix={pkg.currency} value={price}
+        <ProgramField inSheet label="Your price" prefix={currencySymbol(quoteCurrency)} suffix={quoteCurrency} value={price}
           onChangeText={(v) => { setPrice(groupMoneyTyping(v)); if (error?.field === 'price' || error?.code === 'invalid_price') setError(null); }}
-          keyboardType="decimal-pad" error={priceError} hint={`${minFeeHint(pkg.currency, null)} Your saved rate is ${formatMoney(pkg.price_minor, pkg.currency)}.`.trim()} />
+          keyboardType="decimal-pad" error={priceError} hint={`${minFeeHint(quoteCurrency, null)} Your saved rate is ${formatMoney(pkg.price_minor, pkg.currency)}.${rateMatchesGig ? '' : ` This gig pays in ${quoteCurrency}.`}`.trim()} />
         {overPayNote ? <Text style={s.small}>{overPayNote}</Text> : null}
         <ProgramField inSheet label="One-line pitch (optional)" value={note} onChangeText={(v) => { setNote(v); if (noteError) setError(null); }} multiline
           counter={{ max: 280 }} maxLength={280} placeholder="Why you’re a good fit" error={noteError} />
