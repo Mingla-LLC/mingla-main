@@ -1,10 +1,10 @@
--- MINGLA-INVARIANT: I-ROSTER-BOOKED-START-SERVER | issue #3281 | biz_guest_roster_list returns each row's booked starts from paid orders only, sorts by the earliest one (none last) with an exact signed cursor, and matches a time- or date-shaped search in the offering's own zone (UTC when the zone is missing or unknown) without changing any other sort, search or page; the guest roster export accepts and applies the same sort and search, and the brand book refuses it.
+-- MINGLA-INVARIANT: I-ROSTER-BOOKED-START-SERVER | issue #3281 | biz_guest_roster_list returns each row's booked starts from paid orders only, sorts by the earliest one (none last) with an exact signed cursor, and matches a time- or date-shaped search in the offering's own zone (UTC when the zone is missing or unknown) without changing any other sort, search or page; the guest roster export accepts the sort and applies the same search, and the brand book refuses it.
 -- issue #3281 item 7 — booked starts on the server guest roster
 -- (20290111013281_issue_3281_roster_booked_start.sql).
 -- Run after the full migration chain on PostgreSQL 17.
 --
 --   B-00  replaying the migration on a database that already has it is refused
---         by the drift guard and changes nothing
+--         by the drift guard and changes nothing, grants included (atomic)
 --   B-01  helper grants, settings and the #4134 anchors
 --   B-02  bookedStarts: paid orders only, distinct, ascending, [] when none
 --   B-03  search by time and date in the offering's zone; names and bare words
@@ -17,8 +17,13 @@
 --         a booked start changed between pages makes the cursor stale
 --   B-07  the four older sorts answer exactly as the #4134 body did (old-body
 --         oracle over filters, searches and every page), minus bookedStarts
---   B-08  export: roster accepts booked_start and orders and searches like the
---         list; brand book refuses it
+--   B-08  export: roster accepts booked_start, its rows search like the list
+--         and keep the list's order; brand book refuses it
+--   B-09  E4: partial refunds count, pending, failed and cancelled never do;
+--         midnight, morning against evening, 24-hour, a year; a start between
+--         another guest's two starts; microsecond order; export with a filter
+--   B-10  a read-only call as authenticated: the helpers run as the owner and
+--         the zone check works without writing
 \set ON_ERROR_STOP on
 
 -------------------------------------------------------------------------------
@@ -41,6 +46,8 @@ SELECT s AS sig, md5(pg_get_functiondef(s::regprocedure)) AS def_md5
 \set ON_ERROR_STOP on
 SELECT set_config('t3281.last_error', :'LAST_ERROR_MESSAGE', false);
 -- The whole file: refused (its first error aborts its own transaction) and nothing changes.
+-- A grant the file would revoke proves the refusal is atomic, not just idempotent.
+GRANT EXECUTE ON FUNCTION public.issue_3281_booked_start_query(text) TO authenticated;
 \set ON_ERROR_STOP off
 \ir ../20290111013281_issue_3281_roster_booked_start.sql
 \set ON_ERROR_STOP on
@@ -52,9 +59,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM t3281_md5 t WHERE md5(pg_get_functiondef(t.sig::regprocedure)) IS DISTINCT FROM t.def_md5) THEN
     RAISE EXCEPTION 'B-00 FAIL: a refused second run changed a definition';
   END IF;
+  IF NOT has_function_privilege('authenticated','public.issue_3281_booked_start_query(text)','EXECUTE') THEN
+    RAISE EXCEPTION 'B-00 FAIL: a refused second run still revoked a grant (not atomic)';
+  END IF;
   RAISE NOTICE 'B-00 PASS: a second run is refused whole';
 END;
 $b00$;
+REVOKE EXECUTE ON FUNCTION public.issue_3281_booked_start_query(text) FROM authenticated;
 DROP TABLE t3281_md5;
 
 -- The #4134 section B body, renamed, as the oracle for B-07.
@@ -75,7 +86,11 @@ BEGIN
                             'public.issue_3281_booked_start_matches(timestamp with time zone,text,jsonb)'::regprocedure,
                             'public.issue_3281_offering_time_zone(uuid)'::regprocedure) LOOP
     IF has_function_privilege('anon', r.oid, 'EXECUTE') OR has_function_privilege('authenticated', r.oid, 'EXECUTE')
-       OR has_function_privilege('public', r.oid, 'EXECUTE') OR NOT has_function_privilege('service_role', r.oid, 'EXECUTE') THEN
+       OR has_function_privilege('public', r.oid, 'EXECUTE') OR has_function_privilege('service_role', r.oid, 'EXECUTE')
+       OR NOT has_function_privilege((SELECT p.proowner FROM pg_proc p
+            WHERE p.oid='public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure), r.oid, 'EXECUTE')
+       OR NOT has_function_privilege((SELECT p.proowner FROM pg_proc p
+            WHERE p.oid='public.biz_offering_guest_roster_export_rows(uuid)'::regprocedure), r.oid, 'EXECUTE') THEN
       RAISE EXCEPTION 'B-01 FAIL: % grants drifted', r.oid::regprocedure;
     END IF;
     IF r.prosecdef OR r.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp'] THEN
@@ -100,16 +115,23 @@ DO $b01b$
 DECLARE c record; v jsonb;
 BEGIN
   FOR c IN SELECT * FROM (VALUES
-    ('7:30 pm','{"ampm":"pm","day":null,"dow":null,"hour":7,"minute":30,"month":null}'),
-    ('19:30','{"ampm":null,"day":null,"dow":null,"hour":19,"minute":30,"month":null}'),
-    ('10 dec','{"ampm":null,"day":10,"dow":null,"hour":null,"minute":null,"month":12}'),
-    ('thu dec 10 7pm','{"ampm":"pm","day":10,"dow":"thu","hour":7,"minute":null,"month":12}')
+    ('7:30 pm','{"ampm":"pm","day":null,"dow":null,"hour":7,"minute":30,"month":null,"year":null}'),
+    ('19:30','{"ampm":null,"day":null,"dow":null,"hour":19,"minute":30,"month":null,"year":null}'),
+    ('10 dec','{"ampm":null,"day":10,"dow":null,"hour":null,"minute":null,"month":12,"year":null}'),
+    ('thu dec 10 7pm','{"ampm":"pm","day":10,"dow":"thu","hour":7,"minute":null,"month":12,"year":null}'),
+    ('7.30pm','{"ampm":"pm","day":null,"dow":null,"hour":7,"minute":30,"month":null,"year":null}'),
+    ('7:30p.m.','{"ampm":"pm","day":null,"dow":null,"hour":7,"minute":30,"month":null,"year":null}'),
+    ('7p.m.','{"ampm":"pm","day":null,"dow":null,"hour":7,"minute":null,"month":null,"year":null}'),
+    ('Dec 10, 2026','{"ampm":null,"day":10,"dow":null,"hour":null,"minute":null,"month":12,"year":2026}'),
+    ('wednesday september 9 2026 12am','{"ampm":"am","day":9,"dow":"wed","hour":12,"minute":null,"month":9,"year":2026}'),
+    ('Tues, Sept 8','{"ampm":null,"day":8,"dow":"tue","hour":null,"minute":null,"month":9,"year":null}')
   ) t(q,expected) LOOP
     v:=public.issue_3281_booked_start_query(c.q);
     IF v IS DISTINCT FROM c.expected::jsonb THEN RAISE EXCEPTION 'B-01b FAIL: % read as %',c.q,v; END IF;
   END LOOP;
   FOR c IN SELECT * FROM unnest(ARRAY['','  ','sat','thursday','dec','mar','am','pm','30','7','7 30','dec 32','0 dec',
-      '13pm','0am','24:00','7:60','ada','amara','sat 7','x7pm',NULL]) q LOOP
+      '13pm','0am','24:00','7:60','ada','amara','sat 7','x7pm','decimal 10','mayor 5','wedding 7pm','marching 3',
+      'dec 10 7','dec 10 20261',chr(65303)||':30 pm',chr(1639)||':30 pm',NULL]) q LOOP
     IF public.issue_3281_booked_start_query(c.q) IS NOT NULL THEN
       RAISE EXCEPTION 'B-01b FAIL: % should not read as a time or date: %',c.q,public.issue_3281_booked_start_query(c.q);
     END IF;
@@ -148,14 +170,15 @@ SELECT e.id,'32810000-0000-4000-8000-000000000010','32810000-0000-4000-8000-0000
 FROM (VALUES
   ('32810000-0000-4000-8000-000000000021'::uuid,'Issue 3281 LA','issue-3281-roster-la','America/Los_Angeles'),
   ('32810000-0000-4000-8000-000000000022'::uuid,'Issue 3281 Bogus','issue-3281-roster-bogus','Bogus/Zone'),
-  ('32810000-0000-4000-8000-000000000023'::uuid,'Issue 3281 NY','issue-3281-roster-ny','America/New_York')
+  ('32810000-0000-4000-8000-000000000023'::uuid,'Issue 3281 NY','issue-3281-roster-ny','America/New_York'),
+  ('32810000-0000-4000-8000-000000000024'::uuid,'Issue 3281 LA two','issue-3281-roster-la-two','America/Los_Angeles')
 ) e(id,title,slug,tz);
 UPDATE public.brand_team_members SET mingla_tos_version_accepted='1.0',mingla_tos_accepted_at=now()
 WHERE brand_id='32810000-0000-4000-8000-000000000010';
 INSERT INTO public.ticket_types(id,event_id,name,price_cents,currency,is_unlimited)
 SELECT ('32810000-0000-4000-8000-00000000003'||n)::uuid,e,'General',1000,'USD',true
 FROM (VALUES (1,'32810000-0000-4000-8000-000000000021'::uuid),(2,'32810000-0000-4000-8000-000000000022'::uuid),
-             (3,'32810000-0000-4000-8000-000000000023'::uuid)) v(n,e);
+             (3,'32810000-0000-4000-8000-000000000023'::uuid),(4,'32810000-0000-4000-8000-000000000024'::uuid)) v(n,e);
 
 CREATE FUNCTION pg_temp.t3281_order(p_id uuid,p_event uuid,p_name text,p_start timestamptz,p_status text)
 RETURNS void LANGUAGE sql AS $fn$
@@ -195,7 +218,42 @@ FROM (VALUES
   ('32810000-0000-4000-8000-000000000304'::uuid,'Sol Spring','2027-03-14T06:30:00Z')              -- 01:30 EST
 ) o(id,name,start_at);
 
+-- E4 (LA, Dec 15 2026 local unless noted):
+--   Mia 08:00Z = 00:00 (midnight)        Mo  15:30Z = 07:30        Eva 03:30Z Dec 16 = 19:30
+--   Pia 19:00Z = 11:00, partial refund   Pen / Fen / Cat 19:00Z: pending / failed / cancelled
+--   Cal 20:00:00Z = 12:00 noon           Ann 1 µs after Cal (sorts after Cal, before by name)
+--   Lou (linked) paid 09:00Z Dec 15 and Dec 16 (01:00), plus pending 05:00Z and
+--       cancelled 05:00Z Dec 14 that never count
+--   Joy (linked) 21:00Z, between Lou's two starts
+--   Kim, Jo (linked) both 22:00Z; Kim's key sorts first, Jo's name does
+--   Gil (linked) no start
+SELECT pg_temp.t3281_order(o.id,'32810000-0000-4000-8000-000000000024',o.name,o.start_at,o.status)
+FROM (VALUES
+  ('32810000-0000-4000-8000-000000000401'::uuid,'Mia Guest','2026-12-15T08:00:00Z'::timestamptz,'paid'),
+  ('32810000-0000-4000-8000-000000000402'::uuid,'Mo Guest','2026-12-15T15:30:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000403'::uuid,'Pia Guest','2026-12-15T19:00:00Z','partial_refund'),
+  ('32810000-0000-4000-8000-000000000404'::uuid,'Pen Guest','2026-12-15T19:00:00Z','pending'),
+  ('32810000-0000-4000-8000-000000000405'::uuid,'Fen Guest','2026-12-15T19:00:00Z','failed'),
+  ('32810000-0000-4000-8000-000000000409'::uuid,'Cat Guest','2026-12-15T19:00:00Z','cancelled'),
+  ('32810000-0000-4000-8000-000000000406'::uuid,'Cal Guest','2026-12-15T20:00:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000407'::uuid,'Ann Guest','2026-12-15T20:00:00.000001Z','paid'),
+  ('32810000-0000-4000-8000-000000000408'::uuid,'Eva Guest','2026-12-16T03:30:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000411'::uuid,'Lou Linked','2026-12-15T09:00:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000412'::uuid,'Lou Linked','2026-12-16T09:00:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000417'::uuid,'Lou Linked','2026-12-15T05:00:00Z','pending'),
+  ('32810000-0000-4000-8000-000000000418'::uuid,'Lou Linked','2026-12-14T05:00:00Z','cancelled'),
+  ('32810000-0000-4000-8000-000000000413'::uuid,'Joy Linked','2026-12-15T21:00:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000414'::uuid,'Kim Linked','2026-12-15T22:00:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000415'::uuid,'Jo Linked','2026-12-15T22:00:00Z','paid'),
+  ('32810000-0000-4000-8000-000000000416'::uuid,'Gil Linked',NULL,'paid')
+) o(id,name,start_at,status);
+
 INSERT INTO public.brand_people(id,brand_id,display_name) VALUES
+  ('32810000-0000-4000-8000-000000000601','32810000-0000-4000-8000-000000000010','Lou Linked'),
+  ('32810000-0000-4000-8000-000000000602','32810000-0000-4000-8000-000000000010','Joy Linked'),
+  ('32810000-0000-4000-8000-000000000603','32810000-0000-4000-8000-000000000010','Kim Linked'),
+  ('32810000-0000-4000-8000-000000000604','32810000-0000-4000-8000-000000000010','Jo Linked'),
+  ('32810000-0000-4000-8000-000000000605','32810000-0000-4000-8000-000000000010','Gil Linked'),
   ('32810000-0000-4000-8000-000000000501','32810000-0000-4000-8000-000000000010','Hal Linked'),
   ('32810000-0000-4000-8000-000000000502','32810000-0000-4000-8000-000000000010','Ida Linked');
 INSERT INTO public.brand_person_contact_methods(id,brand_id,brand_person_id,channel,normalized_value,
@@ -204,6 +262,12 @@ INSERT INTO public.brand_person_contact_methods(id,brand_id,brand_person_id,chan
    'email','hal.linked@example.test','brand_owned',true,true,true),
   ('32810000-0000-4000-8000-000000000512','32810000-0000-4000-8000-000000000010','32810000-0000-4000-8000-000000000502',
    'email','ida.linked@example.test','brand_owned',true,true,true);
+INSERT INTO public.brand_person_contact_methods(id,brand_id,brand_person_id,channel,normalized_value,
+  provenance_scope,is_exportable,suppression_eligible,is_primary)
+SELECT ('32810000-0000-4000-8000-00000000061'||n)::uuid,'32810000-0000-4000-8000-000000000010',
+  ('32810000-0000-4000-8000-00000000060'||n)::uuid,'email',e,'brand_owned',true,true,true
+FROM (VALUES (1,'lou.linked@example.test'),(2,'joy.linked@example.test'),(3,'kim.linked@example.test'),
+             (4,'jo.linked@example.test'),(5,'gil.linked@example.test')) c(n,e);
 INSERT INTO public.brand_person_source_links(brand_id,brand_person_id,source_kind,source_id,link_method,source_occurred_at)
 SELECT '32810000-0000-4000-8000-000000000010',l.person,'order',l.order_id,'manual_resolution',now()
 FROM (VALUES
@@ -211,7 +275,15 @@ FROM (VALUES
   ('32810000-0000-4000-8000-000000000501','32810000-0000-4000-8000-000000000112'),
   ('32810000-0000-4000-8000-000000000501','32810000-0000-4000-8000-000000000113'),
   ('32810000-0000-4000-8000-000000000501','32810000-0000-4000-8000-000000000114'),
-  ('32810000-0000-4000-8000-000000000502','32810000-0000-4000-8000-000000000121')
+  ('32810000-0000-4000-8000-000000000502','32810000-0000-4000-8000-000000000121'),
+  ('32810000-0000-4000-8000-000000000601','32810000-0000-4000-8000-000000000411'),
+  ('32810000-0000-4000-8000-000000000601','32810000-0000-4000-8000-000000000412'),
+  ('32810000-0000-4000-8000-000000000601','32810000-0000-4000-8000-000000000417'),
+  ('32810000-0000-4000-8000-000000000601','32810000-0000-4000-8000-000000000418'),
+  ('32810000-0000-4000-8000-000000000602','32810000-0000-4000-8000-000000000413'),
+  ('32810000-0000-4000-8000-000000000603','32810000-0000-4000-8000-000000000414'),
+  ('32810000-0000-4000-8000-000000000604','32810000-0000-4000-8000-000000000415'),
+  ('32810000-0000-4000-8000-000000000605','32810000-0000-4000-8000-000000000416')
 ) l(person,order_id);
 
 INSERT INTO public.guest_roster_brand_rollouts(brand_id,phase)
@@ -356,7 +428,7 @@ $b03$;
 -- B-04 time zones.
 -------------------------------------------------------------------------------
 DO $b04$
-DECLARE v jsonb;
+DECLARE v jsonb; v_zone text;
 BEGIN
   -- 'Bogus/Zone' reads as UTC, never an error.
   v:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000022','3:30 am','booked_start');
@@ -369,6 +441,21 @@ BEGIN
   UPDATE public.events SET timezone='  ' WHERE id='32810000-0000-4000-8000-000000000022';
   v:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000022','3:30 am','booked_start');
   IF pg_temp.t3281_names(v)<>'Zed Bogus' THEN RAISE EXCEPTION 'B-04 FAIL: blank zone not UTC: %',v; END IF;
+  -- Bare offsets read as UTC: PostgreSQL would flip their sign, the app shows UTC.
+  FOREACH v_zone IN ARRAY ARRAY['UTC+3','GMT+5','+05:30','-03','EST5EDT,M3.2.0,M11.1.0'] LOOP
+    UPDATE public.events SET timezone=v_zone WHERE id='32810000-0000-4000-8000-000000000022';
+    IF public.issue_3281_offering_time_zone('32810000-0000-4000-8000-000000000022')<>'UTC' THEN
+      RAISE EXCEPTION 'B-04 FAIL: % should resolve to UTC, got %',v_zone,
+        public.issue_3281_offering_time_zone('32810000-0000-4000-8000-000000000022');
+    END IF;
+    v:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000022','3:30 am','booked_start');
+    IF pg_temp.t3281_names(v)<>'Zed Bogus' THEN RAISE EXCEPTION 'B-04 FAIL: % not read as UTC: %',v_zone,v; END IF;
+  END LOOP;
+  -- An IANA Etc zone keeps its (IANA, POSIX-signed) meaning: Etc/GMT+5 is UTC-5.
+  UPDATE public.events SET timezone='Etc/GMT+5' WHERE id='32810000-0000-4000-8000-000000000022';
+  v:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000022','dec 10 10:30 pm','booked_start');
+  IF pg_temp.t3281_names(v)<>'Zed Bogus' THEN RAISE EXCEPTION 'B-04 FAIL: Etc/GMT+5 not UTC-5: %',v; END IF;
+  UPDATE public.events SET timezone='Bogus/Zone' WHERE id='32810000-0000-4000-8000-000000000022';
   -- New York, fall back: 01:30 happens twice; both match, sorted by instant.
   v:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000023','1:30 am','booked_start');
   IF pg_temp.t3281_names(v)<>'Nia Edt,Ned Est,Sol Spring' THEN
@@ -484,7 +571,8 @@ DO $b07$
 DECLARE v_event uuid; v_sort text; v_filter text; v_search text; v_limit integer;
   v_new jsonb; v_old jsonb; v_cursor_new jsonb; v_cursor_old jsonb; v_pages integer; v_checked integer:=0;
 BEGIN
-  FOREACH v_event IN ARRAY ARRAY['32810000-0000-4000-8000-000000000021','32810000-0000-4000-8000-000000000023']::uuid[] LOOP
+  FOREACH v_event IN ARRAY ARRAY['32810000-0000-4000-8000-000000000021','32810000-0000-4000-8000-000000000023',
+      '32810000-0000-4000-8000-000000000024']::uuid[] LOOP
   FOREACH v_sort IN ARRAY ARRAY['action_priority','name_asc','name_desc','recent_first'] LOOP
   FOREACH v_filter IN ARRAY ARRAY['all','confirmed','needs_attention','ticketed'] LOOP
   FOREACH v_search IN ARRAY ARRAY['','guest','hal.linked','32810000-0000-4000-8000-000000000101','dec','sat','thu'] LOOP
@@ -551,8 +639,124 @@ BEGIN
   SELECT array_agg(r.row_data->>'name' ORDER BY n) INTO v_export
     FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY r(row_data,n);
   IF v_export IS DISTINCT FROM ARRAY['Ida Linked','Hal Linked'] THEN RAISE EXCEPTION 'B-08 FAIL: name_desc export %',v_export; END IF;
-  RAISE NOTICE 'B-08 PASS: export sorts and searches booked starts like the list; brand book refuses';
+  RAISE NOTICE 'B-08 PASS: export rows search like the list and keep its order; brand book refuses';
 END;
 $b08$;
+
+-------------------------------------------------------------------------------
+-- B-09 E4: which orders count, clock edges, order and export.
+-------------------------------------------------------------------------------
+DO $b09$
+DECLARE v jsonb; r jsonb; c record; v_export text[]; v_list text[]; v_one text[]; v_job uuid; v_lim integer;
+  e4 constant uuid:='32810000-0000-4000-8000-000000000024';
+BEGIN
+  v:=pg_temp.t3281_list(e4,'','name_asc');
+  SELECT x INTO r FROM jsonb_array_elements(v->'rows') x WHERE x->>'displayName'='Pia Guest';
+  IF r->'bookedStarts'<>'["2026-12-15T19:00:00+00:00"]'::jsonb THEN
+    RAISE EXCEPTION 'B-09 FAIL: a partial refund''s start should show: %',r;
+  END IF;
+  SELECT x INTO r FROM jsonb_array_elements(v->'rows') x WHERE x->>'displayName'='Lou Linked';
+  IF r->'bookedStarts'<>'["2026-12-15T09:00:00+00:00","2026-12-16T09:00:00+00:00"]'::jsonb THEN
+    RAISE EXCEPTION 'B-09 FAIL: Lou should hold only the two paid starts: %',r->'bookedStarts';
+  END IF;
+  FOR r IN SELECT x FROM jsonb_array_elements(v->'rows') x WHERE x->>'displayName' IN ('Pen Guest','Fen Guest','Cat Guest','Gil Linked') LOOP
+    IF r->'bookedStarts'<>'[]'::jsonb THEN
+      RAISE EXCEPTION 'B-09 FAIL: % (pending, failed, cancelled or none) should have no start: %',r->>'displayName',r->'bookedStarts';
+    END IF;
+  END LOOP;
+
+  FOR c IN SELECT * FROM (VALUES
+    ('11am','Pia Guest'),
+    ('12am','Mia Guest'),
+    ('12:00 am','Mia Guest'),
+    ('12pm','Ann Guest,Cal Guest'),
+    ('1am','Lou Linked'),
+    ('7:30','Eva Guest,Mo Guest'),
+    ('7:30 am','Mo Guest'),
+    ('7:30 pm','Eva Guest'),
+    ('19:30','Eva Guest'),
+    ('07:30','Eva Guest,Mo Guest'),
+    ('dec 16','Lou Linked'),
+    ('dec 15 2026','Ann Guest,Cal Guest,Eva Guest,Jo Linked,Joy Linked,Kim Linked,Lou Linked,Mia Guest,Mo Guest,Pia Guest'),
+    ('dec 15 2027',''),
+    ('Tue, Dec 15, 2026, 7:30 AM','Mo Guest'),
+    ('decimal 15','')
+  ) t(q,expected) LOOP
+    v:=pg_temp.t3281_list(e4,c.q,'name_asc');
+    IF pg_temp.t3281_names(v)<>c.expected THEN
+      RAISE EXCEPTION 'B-09 FAIL: search % expected [%] got [%]',c.q,c.expected,pg_temp.t3281_names(v);
+    END IF;
+  END LOOP;
+
+  -- Earliest paid start first: Joy (between Lou's two starts) comes after Lou;
+  -- Cal before Ann by one microsecond; Jo before Kim by name though Kim's key
+  -- sorts first; no-start guests last by name.
+  v:=pg_temp.t3281_list(e4,'','booked_start');
+  IF pg_temp.t3281_names(v)<>'Mia Guest,Lou Linked,Mo Guest,Pia Guest,Cal Guest,Ann Guest,Joy Linked,Jo Linked,Kim Linked,Eva Guest,Cat Guest,Fen Guest,Gil Linked,Pen Guest' THEN
+    RAISE EXCEPTION 'B-09 FAIL: E4 booked_start order: %',pg_temp.t3281_names(v);
+  END IF;
+  v_one:=pg_temp.t3281_keys(v);
+  FOREACH v_lim IN ARRAY ARRAY[1,3] LOOP
+    IF pg_temp.t3281_walk(e4,'','booked_start',v_lim)<>v_one THEN
+      RAISE EXCEPTION 'B-09 FAIL: E4 paging at % differs from one page',v_lim;
+    END IF;
+  END LOOP;
+
+  -- Export rows keep the list's order (the worker re-sorts the file by person).
+  v_job:=(public.biz_export_brand_people('offering_guest_roster',e4,'all',NULL,'booked_start','{}',gen_random_uuid())->>'jobId')::uuid;
+  SELECT array_agg(x.row_data->>'name' ORDER BY n) INTO v_export
+    FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY x(row_data,n);
+  IF v_export IS DISTINCT FROM ARRAY['Lou Linked','Joy Linked','Jo Linked','Kim Linked','Gil Linked'] THEN
+    RAISE EXCEPTION 'B-09 FAIL: E4 export order %',v_export;
+  END IF;
+  -- A filter and a booked search together pick the same guests as the list.
+  v_job:=(public.biz_export_brand_people('offering_guest_roster',e4,'confirmed','dec 15','booked_start','{}',gen_random_uuid())->>'jobId')::uuid;
+  SELECT array_agg(x.row_data->>'name' ORDER BY n) INTO v_export
+    FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY x(row_data,n);
+  SELECT array_agg(x->>'displayName' ORDER BY n) INTO v_list
+    FROM jsonb_array_elements(pg_temp.t3281_list(e4,'dec 15','booked_start',NULL,100,'confirmed')->'rows')
+      WITH ORDINALITY a(x,n) WHERE (x->>'isExportable')::boolean;
+  IF v_export IS DISTINCT FROM v_list OR v_export IS DISTINCT FROM ARRAY['Lou Linked','Joy Linked','Jo Linked','Kim Linked'] THEN
+    RAISE EXCEPTION 'B-09 FAIL: export confirmed + dec 15 % against list %',v_export,v_list;
+  END IF;
+  RAISE NOTICE 'B-09 PASS: paid and partial refunds only; clock edges; order, paging and export on E4';
+END;
+$b09$;
+
+-------------------------------------------------------------------------------
+-- B-10 read-only, as authenticated (as PostgREST calls it).
+-------------------------------------------------------------------------------
+SET LOCAL ROLE authenticated;
+SET LOCAL transaction_read_only = on;
+DO $b10$
+DECLARE v jsonb; v_cursor jsonb; v_keys text[]:='{}'; v_one text[]; v_guard integer:=0;
+BEGIN
+  IF current_setting('transaction_read_only')<>'on' OR current_user<>'authenticated' THEN
+    RAISE EXCEPTION 'B-10 FAIL: not read-only as authenticated';
+  END IF;
+  -- An unknown zone (the resolver's exception path) and a booked search.
+  v:=public.biz_guest_roster_list('32810000-0000-4000-8000-000000000022','all','3:30 am','booked_start',NULL,10);
+  IF jsonb_array_length(v->'rows')<>1 OR v->'rows'->0->>'displayName'<>'Zed Bogus' THEN
+    RAISE EXCEPTION 'B-10 FAIL: read-only booked search %',v;
+  END IF;
+  v_one:=ARRAY(SELECT x->>'rosterKey' FROM jsonb_array_elements(
+    public.biz_guest_roster_list('32810000-0000-4000-8000-000000000021','all','dec 10','booked_start',NULL,100)->'rows') x);
+  LOOP
+    v:=public.biz_guest_roster_list('32810000-0000-4000-8000-000000000021','all','dec 10','booked_start',v_cursor,2);
+    v_keys:=v_keys||ARRAY(SELECT x->>'rosterKey' FROM jsonb_array_elements(v->'rows') x);
+    v_cursor:=v->'nextCursor';
+    EXIT WHEN v_cursor IS NULL OR v_cursor='null'::jsonb;
+    v_guard:=v_guard+1; IF v_guard>20 THEN RAISE EXCEPTION 'B-10 walk did not end'; END IF;
+  END LOOP;
+  IF v_keys<>v_one OR cardinality(v_one)<>6 THEN RAISE EXCEPTION 'B-10 FAIL: read-only walk % against %',v_keys,v_one; END IF;
+  -- The helpers themselves stay closed to this role.
+  BEGIN
+    PERFORM public.issue_3281_booked_start_query('7pm');
+    RAISE EXCEPTION 'B-10 FAIL: authenticated called a helper directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RAISE NOTICE 'B-10 PASS: read-only as authenticated; helpers run as the owner only';
+END;
+$b10$;
 
 ROLLBACK;

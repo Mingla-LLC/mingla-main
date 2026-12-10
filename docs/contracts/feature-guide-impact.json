@@ -1802,7 +1802,8 @@
         "mingla-business/src/components/guests/AddCompGuestSheet.tsx",
         "mingla-business/src/components/guests/TicketLinkRequestsSheet.tsx",
         "mingla-business/src/components/guests/TicketLinksSheet.tsx",
-        "supabase/migrations/20281127004573_issue_4573_form_request_safeupdate.sql"
+        "supabase/migrations/20281127004573_issue_4573_form_request_safeupdate.sql",
+        "supabase/migrations/20290111013281_issue_3281_roster_booked_start.sql"
       ]
     },
     {

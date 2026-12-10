@@ -16,14 +16,19 @@
 --   * Search: when the text is shaped like a time or date ("7:30 pm", "7pm",
 --     "19:30", "dec 10", "10 dec", "Thu, Dec 10, 7:30 PM", "Booked for …"),
 --     it also matches guests booked then, read in the offering's own time zone
---     (events.timezone; NULL or unknown reads as UTC, as the app does). An hour
---     without minutes ("7pm") matches the whole hour; a 1-12 hour without am/pm
---     ("7:30") matches morning and evening. A bare word or number ("mar", "sat",
---     "30") is never a time, so name and phone search behave as before. Words
---     are English; the app shows the same line in the reader's locale.
+--     (events.timezone; NULL, blank, unknown or a bare offset such as "UTC+3"
+--     reads as UTC, as the app does). An hour without minutes ("7pm") matches
+--     the whole hour; a 1-12 hour without am/pm ("7:30") matches morning and
+--     evening; a year ("Dec 10, 2026") must match too. Month and weekday names
+--     are matched as whole English words, so a bare word or number ("mar",
+--     "sat", "30", "decimal 10") is never a time, and name and phone search
+--     behave as before. The app shows the same line in the reader's locale.
 --   * The guest roster export (biz_export_brand_people + its rows) accepts
---     'booked_start' for offering_guest_roster only and searches and orders the
---     same way. The export columns do not change.
+--     'booked_start' for offering_guest_roster only, so exporting while that
+--     sort is chosen works, and its rows match the same booked time search.
+--     The export worker writes the file ordered by person for every sort, so
+--     the rows' ORDER BY (kept beside the other sorts) does not reach the file.
+--     The export columns do not change.
 -- Bodies are re-emitted verbatim from the database the migration chain builds
 -- (pg_get_functiondef), behind an md5 drift guard, with only the hunks marked
 -- "#3281 item 7" added. biz_guest_roster_list is the #4134 definition; its PT409
@@ -35,6 +40,9 @@
 -- (true). The Host web build that sends sort 'booked_start' ships only after.
 -- Older Host native builds keep their own booked-start read and never send the
 -- new sort; the extra field and the wider search are harmless to them.
+-- The postcondition refuses the whole migration unless the roster functions'
+-- owner can run every helper. Rollback order: revert the Host web build first
+-- (it has no fallback for the sort), then restore the previous bodies.
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -56,12 +64,13 @@ END;
 $drift$;
 
 -- ---------------------------------------------------------------------------
--- 1. Helpers. Not SECURITY DEFINER: they run as the definer of the roster
---    functions that call them. Nobody else may call them.
+-- 1. Helpers. Not SECURITY DEFINER: only the roster functions call them, as
+--    the roster functions' owner (the postcondition checks it may). No client
+--    role, service_role included, may call them directly.
 -- ---------------------------------------------------------------------------
 
 -- The search, read as a booked time or date, or NULL when it is not one.
--- Returns {dow, month, day, hour, minute, ampm}; absent parts are NULL.
+-- Returns {dow, year, month, day, hour, minute, ampm}; absent parts are NULL.
 CREATE OR REPLACE FUNCTION public.issue_3281_booked_start_query(p_search text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -74,20 +83,22 @@ BEGIN
   s:=lower(p_search);
   -- The app's line uses narrow and plain no-break spaces ("7:30 PM").
   s:=regexp_replace(s,E'[\\s\\u00a0\\u202f]+',' ','g');
-  s:=regexp_replace(s,'(\d)\.(\d\d)\M','\1:\2','g');          -- 7.30 pm
-  s:=regexp_replace(s,'\m([ap])\. ?m\.?','\1m','g');           -- p.m. / p. m.
+  s:=regexp_replace(s,'([0-9])\.([0-9][0-9])(?![0-9])','\1:\2','g');  -- 7.30 pm, 7.30pm
+  s:=regexp_replace(s,'(?<![a-z])([ap])\. ?m\.?','\1m','g');         -- p.m., p. m., 7p.m.
   s:=regexp_replace(s,'[,.]',' ','g');
   s:=btrim(regexp_replace(s,' +',' ','g'));
   s:=regexp_replace(s,'^booked for ','');
+  -- Whole English names only ("dec", "december"; never "decimal"), ASCII digits.
   m:=regexp_match(s,
-    '^(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]* )?'
-    '(?:(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})'
-    '|(\d{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)(?: |$))?'
-    '(?:(\d{1,2})(?::(\d\d))? ?(am|pm)?)?$');
+    '^(?:(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?) )?'
+    '(?:(?:(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) ([0-9]{1,2})'
+    '|([0-9]{1,2}) (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?))'
+    '(?: ([0-9]{4}))?(?: |$))?'
+    '(?:([0-9]{1,2})(?::([0-9]{2}))? ?(am|pm)?)?$');
   IF m IS NULL THEN RETURN NULL; END IF;
-  v_mon:=COALESCE(m[2],m[5]);
+  v_mon:=left(COALESCE(m[2],m[5]),3);
   v_day:=COALESCE(m[3],m[4])::integer;
-  v_hour:=m[6]::integer; v_min:=m[7]::integer; v_ampm:=m[8];
+  v_hour:=m[7]::integer; v_min:=m[8]::integer; v_ampm:=m[9];
   IF v_mon IS NULL AND v_hour IS NULL THEN RETURN NULL; END IF;       -- a weekday alone is a name
   IF v_day IS NOT NULL AND v_day NOT BETWEEN 1 AND 31 THEN RETURN NULL; END IF;
   IF v_hour IS NOT NULL AND (
@@ -96,7 +107,7 @@ BEGIN
     OR (v_ampm IS NOT NULL AND v_hour NOT BETWEEN 1 AND 12)) THEN
     RETURN NULL;
   END IF;
-  RETURN jsonb_build_object('dow',m[1],
+  RETURN jsonb_build_object('dow',left(m[1],3),'year',m[6]::integer,
     'month',array_position(ARRAY['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'],v_mon),
     'day',v_day,'hour',v_hour,'minute',v_min,'ampm',v_ampm);
 END;
@@ -111,6 +122,7 @@ CREATE OR REPLACE FUNCTION public.issue_3281_booked_start_matches(p_start timest
 AS $function$
   SELECT COALESCE((
     SELECT (q.dow IS NULL OR to_char(t.l,'dy')=q.dow)
+       AND (q.year IS NULL OR extract(year FROM t.l)=q.year)
        AND (q.month IS NULL OR extract(month FROM t.l)=q.month)
        AND (q.day IS NULL OR extract(day FROM t.l)=q.day)
        AND (q.minute IS NULL OR extract(minute FROM t.l)=q.minute)
@@ -120,12 +132,14 @@ AS $function$
              WHEN q.hour BETWEEN 1 AND 12 THEN extract(hour FROM t.l)::integer%12=q.hour%12
              ELSE extract(hour FROM t.l)=q.hour END)
     FROM (SELECT p_start AT TIME ZONE COALESCE(p_tz,'UTC') AS l) t,
-         jsonb_to_record(p_query) AS q(dow text,month integer,day integer,hour integer,minute integer,ampm text)
+         jsonb_to_record(p_query) AS q(dow text,year integer,month integer,day integer,hour integer,minute integer,ampm text)
     WHERE p_start IS NOT NULL AND p_query IS NOT NULL),false)
 $function$;
 
--- The offering's time zone, as the app reads it: NULL, blank or unknown is UTC.
--- Resolved once per call, never per row.
+-- The offering's time zone, as the app reads it: NULL, blank, unknown, or not
+-- shaped like a zone name ("UTC+3", "+05:30": PostgreSQL reads those POSIX
+-- offsets with the opposite sign to the app) is UTC. Resolved once per call,
+-- never per row.
 CREATE OR REPLACE FUNCTION public.issue_3281_offering_time_zone(p_event_id uuid)
  RETURNS text
  LANGUAGE plpgsql
@@ -135,7 +149,7 @@ AS $function$
 DECLARE v_tz text;
 BEGIN
   SELECT e.timezone INTO v_tz FROM public.events e WHERE e.id=p_event_id;
-  IF v_tz IS NULL OR btrim(v_tz)='' THEN RETURN 'UTC'; END IF;
+  IF v_tz IS NULL OR v_tz !~ '^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$' THEN RETURN 'UTC'; END IF;
   PERFORM now() AT TIME ZONE v_tz;
   RETURN v_tz;
 EXCEPTION WHEN invalid_parameter_value THEN
@@ -143,12 +157,9 @@ EXCEPTION WHEN invalid_parameter_value THEN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.issue_3281_booked_start_query(text) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.issue_3281_booked_start_matches(timestamp with time zone,text,jsonb) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.issue_3281_offering_time_zone(uuid) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.issue_3281_booked_start_query(text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.issue_3281_booked_start_matches(timestamp with time zone,text,jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.issue_3281_offering_time_zone(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_3281_booked_start_query(text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.issue_3281_booked_start_matches(timestamp with time zone,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.issue_3281_offering_time_zone(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- ---------------------------------------------------------------------------
 -- 2. biz_guest_roster_list (the #4134 body + bookedStarts, booked_start sort,
@@ -483,13 +494,26 @@ $function$
 ;
 
 DO $postcondition$
+DECLARE v_caller regprocedure; v_helper regprocedure;
 BEGIN
+  -- The roster functions run as their owner, which must be able to call every helper.
+  FOREACH v_caller IN ARRAY ARRAY['public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)',
+      'public.biz_offering_guest_roster_export_rows(uuid)']::regprocedure[] LOOP
+    FOREACH v_helper IN ARRAY ARRAY['public.issue_3281_booked_start_query(text)',
+        'public.issue_3281_booked_start_matches(timestamp with time zone,text,jsonb)',
+        'public.issue_3281_offering_time_zone(uuid)']::regprocedure[] LOOP
+      IF NOT has_function_privilege((SELECT p.proowner FROM pg_proc p WHERE p.oid=v_caller),v_helper,'EXECUTE') THEN
+        RAISE EXCEPTION 'issue #3281 roster booked start postcondition failed: the owner of % cannot run %',v_caller,v_helper;
+      END IF;
+    END LOOP;
+  END LOOP;
   IF strpos(pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure),
        'EXCEPTION WHEN serialization_failure OR SQLSTATE ''PT409'' THEN RAISE;')=0
      OR strpos(pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure),'booked_start')=0
      OR has_function_privilege('authenticated','public.issue_3281_booked_start_matches(timestamp with time zone,text,jsonb)','EXECUTE')
      OR has_function_privilege('anon','public.issue_3281_booked_start_query(text)','EXECUTE')
      OR has_function_privilege('authenticated','public.issue_3281_offering_time_zone(uuid)','EXECUTE')
+     OR has_function_privilege('service_role','public.issue_3281_booked_start_query(text)','EXECUTE')
      OR NOT has_function_privilege('authenticated','public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)','EXECUTE') THEN
     RAISE EXCEPTION 'issue #3281 roster booked start postcondition failed';
   END IF;

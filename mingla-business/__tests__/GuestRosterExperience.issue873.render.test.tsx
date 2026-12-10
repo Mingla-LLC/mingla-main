@@ -278,6 +278,23 @@ describe("#3281 GuestRosterExperience booked start", () => {
     expect(byTestID(renderIn("Africa/Lagos"), "guest-roster-booked-start")).toEqual([]);
   });
 
+  // [TEST-MOD #3281 item 7] the server now sends [] for a guest with no start.
+  test("the server's empty list shows no line", () => {
+    withStarts([]);
+    expect(byTestID(renderIn("Africa/Lagos"), "guest-roster-booked-start")).toEqual([]);
+  });
+
+  // The server writes starts as PostgreSQL does: "+00:00" and microseconds.
+  // The line follows the server's rows whatever showBookedStarts says (only
+  // open-hours experiences have booked starts); these renders pass none.
+  test("a server-shaped start with microseconds renders", () => {
+    withStarts(["2026-12-10T17:00:00.000001+00:00"]);
+    const [line] = byTestID(renderIn("America/Los_Angeles"), "guest-roster-booked-start");
+    expect(line).toMatch(/^Booked for /);
+    expect(line).toMatch(/(9:00|09:00)/);
+    expect(line).toMatch(/10/);
+  });
+
   test("an unknown zone shows UTC, never the phone's zone", () => {
     withStarts(["2026-11-14T18:30:00Z"]);
     const [line] = byTestID(renderIn(null), "guest-roster-booked-start");
