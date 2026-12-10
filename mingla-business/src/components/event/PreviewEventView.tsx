@@ -296,11 +296,16 @@ export const PreviewEventView: React.FC<PreviewEventViewProps> = ({
                       isMultiDate && draft.multiDates !== null
                         ? draft.multiDates[i]
                         : null;
+                    // issue #3281 — a cancelled date is labelled and has no edit.
+                    const cancelled = entry?.cancelled === true;
                     return (
                       <View key={i} style={styles.expandedDateRow}>
-                        <Text style={styles.expandedDateText}>{label}</Text>
+                        <Text style={styles.expandedDateText}>
+                          {cancelled ? `${label} · cancelled` : label}
+                        </Text>
                         {isMultiDate &&
                         entry !== null &&
+                        !cancelled &&
                         onEditMultiDateOverride !== undefined ? (
                           <Pressable
                             onPress={() => onEditMultiDateOverride(entry.id)}

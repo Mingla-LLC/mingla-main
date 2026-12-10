@@ -28,7 +28,9 @@ Deno.test("A-1 the itinerary dot is the stop's position in the list", () => {
 });
 
 Deno.test("A-2 the phone-web glass header band is opaque", () => {
-  const shell = read("../ParallaxCoverShell.tsx");
+  // [TEST-MOD-APPROVED #3281] the band moved from the shell to the shared
+  // OfferingPremiumHeader (the shell mounts it).
+  const shell = read("../OfferingPremiumHeader.tsx");
   assertStringIncludes(shell, 'Platform.OS === "web" ? (isDesktop ? (headerBlurred ? 0.72 : 0.78) : 1)');
   // #4490: the phone-web branch is opaque even when the glass material asks
   // for blur, because phone web never applies the blur (desktopBlur(0)).

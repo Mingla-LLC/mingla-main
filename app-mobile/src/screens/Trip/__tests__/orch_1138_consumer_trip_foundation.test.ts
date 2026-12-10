@@ -63,7 +63,9 @@ ok(
   // than mounting ParallaxCoverShell as the gorhom scroll host (which nested the
   // scroll inside a <View> → device scroll-freeze). It still consumes the SAME
   // shared package so parity holds.
-  /import\s*\{[\s\S]*?OfferingChrome[\s\S]*?\}\s*from\s*["']@mingla\/offering-rendering["']/.test(
+  // [TEST-MOD-APPROVED #3281] the chrome is the shared glass header
+  // (OfferingChrome inside OfferingPremiumHeader), deep-imported.
+  /import\s*\{[\s\S]*?OfferingPremiumHeader[\s\S]*?\}\s*from\s*["']@mingla\/offering-rendering\/OfferingPremiumHeader["']/.test(
     screenSrc,
   ) &&
     /ChipGroup/.test(screenSrc) &&
@@ -87,7 +89,7 @@ ok(
   /backgroundColor:\s*palette\.page,\s*borderColor:\s*palette\.panelBorder/.test(
     screenSrc,
   ) &&
-    /<OfferingChrome[\s\S]*?palette=\{palette\}/.test(screenSrc),
+    /<OfferingPremiumHeader[\s\S]*?palette=\{palette\}/.test(screenSrc),
   "the populated body composes the themed seam + chrome fed the resolved brand palette",
 );
 ok(
@@ -326,7 +328,7 @@ ok(
     read("../mingla-business/src/components/trip/TripPreview.tsx"),
   ) &&
     /from\s*["']@mingla\/offering-rendering["']/.test(screenSrc) &&
-    /OfferingChrome/.test(screenSrc) &&
+    /OfferingPremiumHeader/.test(screenSrc) &&
     /CountAwareGallery/.test(screenSrc),
   "the DRAFT I-PROPOSED-TRIP-PAGE-SHARED-FOUNDATION-ALL-SURFACES — consumer + business both consume the shared offering-rendering foundation",
 );

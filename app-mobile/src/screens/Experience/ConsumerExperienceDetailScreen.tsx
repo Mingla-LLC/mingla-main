@@ -148,6 +148,7 @@ import { useTranslation } from "react-i18next";
 // no login; the travel figure is haversine and is labelled as an estimate.
 import { weatherService, type WeatherData } from "../../services/weatherService";
 import { onTheNightFacts } from "./onTheNight";
+import { experienceBarKicker } from "./experienceBarKicker";
 import { shareContent } from "../../services/contentShareAdapter";
 import { useRecommendationsOptional } from "../../contexts/RecommendationsContext";
 import { glass } from "../../constants/designSystem";
@@ -166,6 +167,10 @@ import type { BusinessEventCard } from "../../types/mergedDiscover";
 import { CircleAlert } from "lucide-react-native";
 import { AccentLucideIcon } from "@mingla/offering-rendering/LucideIcons";
 import { themeFontFace } from "@mingla/offering-rendering/themeAccentStyle";
+// #3281 — the glass header that turns solid once the cover scrolls away (deep
+// paths, so the suites that mock the barrel stay untouched).
+import { OfferingPremiumHeader } from "@mingla/offering-rendering/OfferingPremiumHeader";
+import { usePremiumHeaderSolid } from "@mingla/offering-rendering/usePremiumHeaderSolid";
 // issue #3281 S2 — each ticket/package/option's add-ons (flag-gated, off by default).
 import {
   publicAddOnsPickSlot,
@@ -410,6 +415,10 @@ export default function ConsumerExperienceDetailScreen({
   const motionSheetTop = useRef(new Animated.Value(100000)).current;
   const motionSpacerH = useRef(0);
   const motionScrollY = useRef(0);
+  // #3281 — the header turns solid (page-colour band, plain icons, title)
+  // once the cover has scrolled away, as on the web page.
+  const header = usePremiumHeaderSolid({ safeAreaTop: insets.top, seam: SEAM });
+  const { onCoverHeight, onViewportHeight, onContentHeight, onScrollY } = header;
   const syncMotionSheetTop = useCallback((): void => {
     if (motionSpacerH.current > 0) {
       motionSheetTop.setValue(motionSpacerH.current - SEAM - motionScrollY.current);
@@ -419,20 +428,26 @@ export default function ConsumerExperienceDetailScreen({
     (e: LayoutChangeEvent): void => {
       motionSpacerH.current = e.nativeEvent.layout.height;
       syncMotionSheetTop();
+      onCoverHeight(e.nativeEvent.layout.height);
     },
-    [syncMotionSheetTop],
+    [syncMotionSheetTop, onCoverHeight],
   );
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
       motionScrollY.current = e.nativeEvent.contentOffset.y;
       syncMotionSheetTop();
       setScrollY(e.nativeEvent.contentOffset.y);
+      onScrollY(e.nativeEvent.contentOffset.y);
     },
-    [syncMotionSheetTop],
+    [syncMotionSheetTop, onScrollY],
   );
   const handleScrollLayout = useCallback((e: LayoutChangeEvent): void => {
     setViewportH(e.nativeEvent.layout.height);
-  }, []);
+    onViewportHeight(e.nativeEvent.layout.height);
+  }, [onViewportHeight]);
+  const handleContentSize = useCallback((_w: number, h: number): void => {
+    onContentHeight(h);
+  }, [onContentHeight]);
 
   const eventId = seed?.eventId ?? null;
   const ticketsQuery = usePublicEventTickets(eventId);
@@ -1433,28 +1448,16 @@ export default function ConsumerExperienceDetailScreen({
   // #4347 — the host's price, converted for THIS viewer. The bar's price stays
   // the host's own money (what checkout charges); when the viewer's currency
   // differs, the kicker says "≈ $74 · charged in naira at checkout". Consumer
-  // side only: the shared body and the web /exp page are unchanged.
-  const convertedPrice =
-    offeringCta.kind === "buy" && sellableTicket !== undefined && !sellableTicket.isFree
-      ? formatDisplayPrice({
-          min:
-            typeof sellableTicket.priceAllInGbp === "number" && sellableTicket.priceAllInGbp > 0
-              ? sellableTicket.priceAllInGbp
-              : sellableTicket.priceGbp ?? Number.NaN,
-          sourceCurrency: sellableTicket.currency ?? seed?.currency ?? "",
-          viewerCurrency: profile?.currency ?? null,
-        })
-      : null;
-  const barKicker =
-    convertedPrice !== null && convertedPrice.isApprox
-      ? t("cards:price.charged_in_at_checkout", {
-          defaultValue: "≈ {{amount}} · charged in {{currency}} at checkout",
-          amount: convertedPrice.text.replace(/^≈\s*/, ""),
-          currency: currencyName(convertedPrice.sourceCurrency, t),
-        })
-      : offeringCta.kind === "buy"
-        ? "All-in, taxes included"
-        : null;
+  // side only: the shared body and the web /exp page are unchanged. #3281 —
+  // it converts the amount the bar priced (experienceBarKicker).
+  const barKicker = experienceBarKicker({
+    cta: offeringCta,
+    eventCurrency: seed?.currency ?? null,
+    viewerCurrency: profile?.currency ?? null,
+    formatPrice: formatDisplayPrice,
+    currencyName,
+    t,
+  });
   const REVEAL_MARGIN = 24;
   const floatingPillVisible =
     dockTopY === null || viewportH === 0
@@ -1553,6 +1556,7 @@ export default function ConsumerExperienceDetailScreen({
           onScroll={handleScroll}
           scrollEventThrottle={16}
           onLayout={handleScrollLayout}
+          onContentSizeChange={handleContentSize}
           testID="orch-1138-consumer-experience-scroll"
         >
           {/* issue #868 — spacer pointerEvents:"none" in gallery mode so a swipe
@@ -1636,25 +1640,27 @@ export default function ConsumerExperienceDetailScreen({
           />
         </View>
 
-        {/* (3) chrome — absolute sibling above the cover + scroll */}
-        <View style={[styles.nativeChrome, { top: insets.top + 12 }]} pointerEvents="box-none">
-          <OfferingChrome
-            palette={palette}
-            showMute={showMute}
-            muted={muted}
-            onClose={onBack}
-            onShare={handleShare}
-            onToggleMute={toggleMute}
-            closeAccessibilityLabel="Close"
-            testID="orch-1138-consumer-experience-chrome"
-          />
-        </View>
-        <View
-          style={[styles.motionPause, { top: insets.top + 64 }]}
-          pointerEvents="box-none"
-        >
-          <ThemeEntranceAnimation theme={theme} sessionKey={`experience:${seed.eventId}`} part="pauseButton" />
-        </View>
+        {/* (3) chrome — #3281 the shared glass header, absolute above the
+            cover, the scroll and the motion: frosted circles over the cover,
+            a solid page-colour band with the title once it has scrolled away.
+            The motion's pause control sits in its icon row. */}
+        <OfferingPremiumHeader
+          palette={palette}
+          theme={theme}
+          entranceAnimationKey={`experience:${seed.eventId}`}
+          showMute={showMute}
+          muted={muted}
+          onClose={onBack}
+          onShare={handleShare}
+          onToggleMute={toggleMute}
+          closeAccessibilityLabel="Close"
+          solid={header.solid}
+          title={seed.title}
+          bandOpacity={header.bandOpacity}
+          safeAreaTop={insets.top}
+          testID="issue-3281-experience-header"
+          chromeTestID="orch-1138-consumer-experience-chrome"
+        />
 
         {/* (4) FLOATING reserve PILL — shown while the docked CTA is off-screen */}
         {floatingReserve}
@@ -1808,8 +1814,6 @@ const styles = StyleSheet.create({
   nativeScroll: { zIndex: 2 },
   nativeScrollContent: { flexGrow: 1 },
   coverSpacer: { width: "100%", aspectRatio: 4 / 5 },
-  // issue #1023 — the entrance motion's pause control over the cover.
-  motionPause: { position: "absolute", right: 12, zIndex: 70 },
   // issue #1023 — full-screen motion: over the cover and the scroll (2), under
   // the floating Buy/Reserve bar (6+), the chrome (70) and overlays (100)
   motionOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 5 },

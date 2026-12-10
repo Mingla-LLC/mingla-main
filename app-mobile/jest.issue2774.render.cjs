@@ -47,6 +47,12 @@ module.exports = {
     // issue #3281 — the fresh experience options keep their add-ons.
     "**/__tests__/issue_3281_fresh_options_add_ons.implementor.test.ts",
     "**/__tests__/issue_3281_page_party_counts.implementor.test.ts",
+    // issue #3281 — the experience bar's converted note quotes the price the
+    // bar shows (the lowest paid option), never the first option.
+    "**/__tests__/issue_3281_bar_kicker.implementor.test.ts",
+    // issue #3281 — Explorer offering screens wear the shared glass header
+    // that turns solid once the cover scrolls away.
+    "**/__tests__/issue_3281_explorer_glass_header.implementor.render.test.tsx",
     // issue #3281 — Explorer's trip cart keeps the add-ons picked on the page.
     "**/__tests__/issue_3281_trip_cart_add_ons.implementor.test.ts",
     // issue #3281 3d/3e — the experience page carries each stop's address

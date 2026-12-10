@@ -83,6 +83,7 @@ import {
   formatLongDate,
   formatShortDate,
   formatSingleDateLine,
+  shownMultiDateIndex,
 } from "../../utils/eventDateDisplay";
 // ORCH-0877 — smart-infer helper for cross-midnight-aware draft commits +
 // preview-line wrap visualization.
@@ -216,6 +217,9 @@ export const timezoneDisplayName = timezoneCityName;
 export const oneDayLabel = (isoDate: string): string =>
   commaAfterWeekday(formatShortDate(isoDate));
 
+// issue #3281 — read out on a cancelled date's locked edit and remove buttons.
+const CANCELLED_DATE_HINT = "This date is cancelled and can't be changed.";
+
 export const CreatorStep2When: React.FC<StepBodyProps> = ({
   showMultiDatePricingMode = false,
   multiDatePricingModeLocked = false,
@@ -269,6 +273,8 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
 
   // ---- Mode-switch confirm ----
   const [pendingMode, setPendingMode] = useState<WhenMode | null>(null);
+  // issue #3281 — a switch refused because every date is cancelled.
+  const [refusedMode, setRefusedMode] = useState<WhenMode | null>(null);
 
   // issue #3315 — repeat-day fields the organiser picked THIS session. A field
   // in here is never moved when the first date changes. A ref, not state: it
@@ -617,7 +623,8 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
         }
         patch.recurrenceRule = null;
       } else if (from === "multi_date" && to === "single") {
-        const first = keep ?? draft.multiDates?.[0];
+        // issue #3281 — never a cancelled date.
+        const first = keep ?? draft.multiDates?.[shownMultiDateIndex(draft.multiDates ?? [])];
         if (first !== undefined) {
           patch.date = first.date;
           patch.doorsOpen = first.startTime;
@@ -626,7 +633,7 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
         patch.recurrenceRule = null;
         patch.multiDates = null;
       } else if (from === "multi_date" && to === "recurring") {
-        const first = draft.multiDates?.[0];
+        const first = draft.multiDates?.[shownMultiDateIndex(draft.multiDates ?? [])];
         if (first !== undefined) {
           patch.date = first.date;
           patch.doorsOpen = first.startTime;
@@ -660,6 +667,19 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
   const handleModeSwitch = useCallback(
     (target: WhenMode): void => {
       if (target === draft.whenMode) return;
+
+      // issue #3281 — with every date cancelled there is no date to keep, and
+      // a cancelled one must never become the event's date.
+      const dates = draft.multiDates ?? [];
+      if (
+        draft.whenMode === "multi_date" &&
+        (target === "single" || target === "recurring") &&
+        dates.length > 0 &&
+        dates.every((e) => e.cancelled === true)
+      ) {
+        setRefusedMode(target);
+        return;
+      }
 
       const isLossy =
         draft.whenMode === "multi_date" &&
@@ -789,8 +809,9 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
   // ---- Multi-date handlers ----
 
   const handleOpenAddDateSheet = useCallback((): void => {
-    // Default start/end = first row's, or sensible fallback
-    const first = draft.multiDates?.[0];
+    // Default start/end = the first live row's (#3281: never a cancelled
+    // one's), or sensible fallback
+    const first = draft.multiDates?.find((e) => e.cancelled !== true);
     setAddDateValue(null);
     setAddDateStartTime(first?.startTime ?? draft.doorsOpen ?? "21:00");
     setAddDateEndTime(first?.endTime ?? draft.endsAt ?? "03:00");
@@ -851,7 +872,9 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
     (entryId: string): void => {
       const existing = draft.multiDates ?? [];
       const removed = existing.find((e) => e.id === entryId);
-      const keep = existing.find((e) => e.id !== entryId);
+      // issue #3281 — a cancelled date is locked, and is never the one kept.
+      if (removed?.cancelled === true) return;
+      const keep = existing.find((e) => e.id !== entryId && e.cancelled !== true);
       if (existing.length === 2 && removed !== undefined && keep !== undefined) {
         setOneDayPrompt({ removed, keep });
         return;
@@ -969,6 +992,15 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
 
   // ---- Resolve override sheet's entry ----
 
+  // issue #3281 — a cancelled date never opens the sheet.
+  const openOverrideSheet = useCallback(
+    (entryId: string): void => {
+      const entry = (draft.multiDates ?? []).find((e) => e.id === entryId);
+      if (entry === undefined || entry.cancelled === true) return;
+      setOverrideSheetEntryId(entryId);
+    },
+    [draft.multiDates],
+  );
   const overrideEntry: MultiDateEntry | null =
     overrideSheetEntryId === null
       ? null
@@ -1256,41 +1288,60 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
             </View>
           ) : (
             <View style={styles.multiDateList}>
-              {(draft.multiDates ?? []).map((entry, idx) => (
-                <View key={entry.id} style={styles.multiDateRow}>
-                  <View style={styles.multiDateTextCol}>
-                    <Text style={styles.multiDateRowTitle}>
-                      {formatDateRowLabel(entry.date)}
-                    </Text>
-                    <Text style={styles.multiDateRowSub}>
-                      {entry.startTime} → {entry.endTime}
-                      {entry.overrides.title !== null
-                        ? ` · "${entry.overrides.title}"`
-                        : ""}
-                    </Text>
+              {(draft.multiDates ?? []).map((entry, idx) => {
+                // issue #3281 — a cancelled date is shown, labelled and locked
+                // (the dates screen's words), and still saved unchanged.
+                const locked = entry.cancelled === true;
+                return (
+                  <View key={entry.id} style={styles.multiDateRow}>
+                    <View style={styles.multiDateTextCol}>
+                      <Text style={styles.multiDateRowTitle}>
+                        {locked
+                          ? `${formatDateRowLabel(entry.date)} · cancelled`
+                          : formatDateRowLabel(entry.date)}
+                      </Text>
+                      <Text style={styles.multiDateRowSub}>
+                        {entry.startTime} → {entry.endTime}
+                        {entry.overrides.title !== null
+                          ? ` · "${entry.overrides.title}"`
+                          : ""}
+                      </Text>
+                    </View>
+                    <View style={styles.multiDateActionsRow}>
+                      <Pressable
+                        onPress={() => openOverrideSheet(entry.id)}
+                        disabled={locked}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit date ${idx + 1}`}
+                        accessibilityState={{ disabled: locked }}
+                        accessibilityHint={locked ? CANCELLED_DATE_HINT : undefined}
+                        hitSlop={8}
+                        style={[
+                          styles.multiDateActionBtn,
+                          locked ? styles.multiDateActionBtnLocked : null,
+                        ]}
+                      >
+                        <Icon name="edit" size={16} color={color.text3} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => requestDeleteMultiDate(entry.id)}
+                        disabled={locked}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete date ${idx + 1}`}
+                        accessibilityState={{ disabled: locked }}
+                        accessibilityHint={locked ? CANCELLED_DATE_HINT : undefined}
+                        hitSlop={8}
+                        style={[
+                          styles.multiDateActionBtn,
+                          locked ? styles.multiDateActionBtnLocked : null,
+                        ]}
+                      >
+                        <Icon name="trash" size={16} color={color.danger} />
+                      </Pressable>
+                    </View>
                   </View>
-                  <View style={styles.multiDateActionsRow}>
-                    <Pressable
-                      onPress={() => setOverrideSheetEntryId(entry.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit date ${idx + 1}`}
-                      hitSlop={8}
-                      style={styles.multiDateActionBtn}
-                    >
-                      <Icon name="edit" size={16} color={color.text3} />
-                    </Pressable>
-                    <Pressable
-                      onPress={() => requestDeleteMultiDate(entry.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete date ${idx + 1}`}
-                      hitSlop={8}
-                      style={styles.multiDateActionBtn}
-                    >
-                      <Icon name="trash" size={16} color={color.danger} />
-                    </Pressable>
-                  </View>
-                </View>
-              ))}
+                );
+              })}
             </View>
           )}
           <Pressable
@@ -1897,14 +1948,25 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
         title="Switch mode?"
         description={
           pendingMode === "single"
-            ? `You'll keep date 1 and lose ${(draft.multiDates?.length ?? 0) - 1} other date(s).`
+            ? `You'll keep date ${shownMultiDateIndex(draft.multiDates ?? []) + 1} and lose ${(draft.multiDates?.length ?? 0) - 1} other date(s).`
             : pendingMode === "recurring"
-              ? `You'll keep date 1, lose ${(draft.multiDates?.length ?? 0) - 1} other date(s), and convert to a recurring pattern.`
+              ? `You'll keep date ${shownMultiDateIndex(draft.multiDates ?? []) + 1}, lose ${(draft.multiDates?.length ?? 0) - 1} other date(s), and convert to a recurring pattern.`
               : "Switch?"
         }
         confirmLabel="Switch"
         cancelLabel="Cancel"
         destructive
+      />
+
+      {/* issue #3281 — every date cancelled: no date to keep */}
+      <ConfirmDialog
+        visible={refusedMode !== null}
+        onClose={() => setRefusedMode(null)}
+        onConfirm={() => setRefusedMode(null)}
+        title="Can't switch mode"
+        description={`Every date of this ${noun} is cancelled, so there's no date to keep as a ${refusedMode === "recurring" ? "recurring" : "one-day"} ${noun}.`}
+        confirmLabel="OK"
+        cancelLabel="Cancel"
       />
 
       {/* issue #3281 — removing one of the last two dates */}
@@ -2188,6 +2250,9 @@ const styles = StyleSheet.create({
     borderColor: color.lineStrong,
     alignItems: "center",
     justifyContent: "center",
+  },
+  multiDateActionBtnLocked: {
+    opacity: 0.4,
   },
   addDateBtn: {
     flexDirection: "row",

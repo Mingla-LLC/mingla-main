@@ -400,10 +400,35 @@ export const formatRecurringSummary = (
   return `${label} · ${n} ${n === 1 ? "date" : "dates"}`;
 };
 
-/** "5 dates · first Mon 12 May" — multi-date mini-card sub-line. */
+/**
+ * issue #3281 — the index of the date a one-line display leads with: the first
+ * date that is not cancelled and not earlier than `dates[from]`. The skip only
+ * moves forward in time, so a list with the next date moved to the front
+ * (withActiveDateFirst) never falls back to a past date; with no such date it
+ * is `from` itself (an all-cancelled future still shows a date). Indexes the
+ * whole list, so callers that line it up with another list stay aligned.
+ */
+export const shownMultiDateIndex = (
+  dates: readonly MultiDateEntry[],
+  from: number = 0,
+): number => {
+  const start = dates[from];
+  if (start === undefined) return from;
+  const startKey = `${start.date}T${start.startTime}`;
+  for (let i = 0; i < dates.length; i += 1) {
+    const d = dates[i];
+    if (d.cancelled !== true && `${d.date}T${d.startTime}` >= startKey) return i;
+  }
+  return from;
+};
+
+/**
+ * "5 dates · first Mon 12 May" — multi-date mini-card sub-line. The count is
+ * every date; "first" skips cancelled ones (#3281).
+ */
 export const formatMultiDateSummary = (dates: MultiDateEntry[]): string => {
   if (dates.length === 0) return "No dates yet";
-  const firstShort = formatShortDate(dates[0].date);
+  const firstShort = formatShortDate(dates[shownMultiDateIndex(dates)].date);
   return `${dates.length} ${dates.length === 1 ? "date" : "dates"} · first ${firstShort}`;
 };
 
@@ -455,7 +480,7 @@ export const formatMultiDateList = (entries: MultiDateEntry[]): string[] => {
  *
  * Single mode: the event date.
  * Recurring mode: first occurrence date.
- * Multi-date mode: first entry's date.
+ * Multi-date mode: first entry's date that is not cancelled (#3281).
  * Falls back to "Date TBD" if no date is resolvable.
  *
  * ORCH-0877 — propagates the new endsAt + masterStartAtUtc + masterEndAtUtc
@@ -473,8 +498,9 @@ export const formatDraftDateLine = (draft: EventDateLike): string => {
       draft.timezone,
     );
   }
-  // multi_date
-  const first = draft.multiDates?.[0];
+  // multi_date — issue #3281: a cancelled first date is skipped.
+  const dates = draft.multiDates ?? [];
+  const first = dates[shownMultiDateIndex(dates)];
   if (first === undefined) return "Date TBD";
   return formatSingleDateLine(
     first.date,

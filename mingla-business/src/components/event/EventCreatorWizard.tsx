@@ -159,7 +159,7 @@ import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 
 import { CreatorStep1Basics } from "./LazyCreatorStep1Basics";
 import { CreatorStep2When } from "./LazyCreatorStep2When";
-import { CreatorStep3Where } from "./CreatorStep3Where";
+import { CreatorStep3Where } from "./LazyCreatorStep3Where";
 import {
   flushGuestPack,
   guestPackEventIdForDraft,

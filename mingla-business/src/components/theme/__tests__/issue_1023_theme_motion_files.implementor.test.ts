@@ -300,7 +300,11 @@ describe("#1023 — full-screen motion overlay on every public page", () => {
     const shell = read("packages/offering-rendering/ParallaxCoverShell.tsx");
     const z = (name: string): number => {
       const m = new RegExp(`export const ${name} = ([^;]+);`).exec(shell);
-      return Function("CHROME_Z", `return ${m![1]};`)(70) as number;
+      // [TEST-MOD-APPROVED #3281] CHROME_Z names its one owner, OFFERING_CHROME_Z.
+      const chromeZ = Number(
+        /export const OFFERING_CHROME_Z = (\d+);/.exec(read("packages/offering-rendering/offeringFrameMetrics.ts"))![1],
+      );
+      return Function("CHROME_Z", "OFFERING_CHROME_Z", `return ${m![1]};`)(chromeZ, chromeZ) as number;
     };
     expect(z("COVER_Z")).toBeLessThan(z("CONTENT_Z"));
     expect(z("CONTENT_Z")).toBeLessThan(z("MOTION_Z"));
@@ -369,8 +373,15 @@ describe("#1023 — full-screen motion overlay on every public page", () => {
     expect(block).toContain('pointerEvents="none"');
     expect(block).toContain("textZoneTop={motionSheetTop}");
     expect(src).toMatch(/motionOverlay: \{ \.\.\.StyleSheet\.absoluteFillObject, zIndex: 5 \}/);
-    expect(src).toMatch(/motionPause: \{ position: "absolute", right: 12, zIndex: 70 \}/);
-    expect(src).toMatch(/nativeChrome: \{[\s\S]*?zIndex: 70/);
+    // [TEST-MOD-APPROVED #3281] the chrome is the shared glass header (its
+    // layer is the shell's chrome layer, 70), mounted after the overlay; the
+    // pause control rides in its icon row instead of floating at zIndex 70.
+    expect(src).not.toMatch(/motionPause:/);
+    const header = src.indexOf("<OfferingPremiumHeader");
+    expect(header).toBeGreaterThan(overlayAt);
+    expect(read("packages/offering-rendering/offeringFrameMetrics.ts")).toContain(
+      "export const OFFERING_CHROME_Z = 70;",
+    );
     // the cover itself no longer hosts the motion layer
     const cover = src.slice(src.indexOf("style={styles.nativeCover}"), src.indexOf("<BottomSheetScrollView"));
     expect(cover).not.toContain("ThemeEntranceAnimation");

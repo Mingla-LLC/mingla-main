@@ -132,7 +132,7 @@ import type { TurnoutInputSource } from "../../utils/turnoutInput";
 
 import { CreatorStep1Basics } from "../event/LazyCreatorStep1Basics";
 import { CreatorStep2When } from "../event/LazyCreatorStep2When";
-import { CreatorStep3Where } from "../event/CreatorStep3Where";
+import { CreatorStep3Where } from "../event/LazyCreatorStep3Where";
 import {
   flushGuestPack,
   guestPackEventIdForDraft,
