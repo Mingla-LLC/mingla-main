@@ -17,8 +17,8 @@
 -- Every chain ends on the pinned Gemini model (_shared/ariModelRouting.ts), so
 -- a provider outage, refusal or missing key falls back to today's path. A
 -- provider with no key in ARI_MODEL_KEYS is skipped silently: acceptance is
--- the READ-BACK below (Harmattan turns priced '+ai-models-…'), not this file
--- running.
+-- the READ-BACK below (Harmattan answers written by a non-Gemini model, and
+-- each provider's own calls), not this file running.
 --
 -- What else this switches on for that brand (#4637 slice 4, the same row):
 -- difficulty tiers, the deep tier (at most 20 deep turns a day) and the spend
@@ -55,12 +55,35 @@
 --    WHERE v.version_key = 'ari-4637-w2-routing'
 --      AND r.rollout_key = 'issue-4637-default';
 --
--- 2. After a few Harmattan Club Ari turns: 'covered' proves the switch reaches
---    the brand; 'multi_model' proves a non-Gemini model answered (keys work).
---    Covered but no multi_model turns means a key is missing or failing.
+-- 2. After a few Harmattan Club Ari turns, the answers: 'non_gemini' counts
+--    answers a Claude or GPT model actually wrote (model_version is stamped
+--    with the model that wrote the answer; a turn that fell back keeps the
+--    Gemini stamp). Zero there means the switch is on but no key works or
+--    every call fails over.
+--
+--   SELECT count(*) AS answers,
+--          count(*) FILTER (WHERE m.model_version ~ '^(claude|gpt|ergo)-') AS non_gemini
+--     FROM public.agent_messages m
+--     JOIN public.agent_conversations c ON c.id = m.conversation_id
+--     JOIN public.brands b ON b.id = c.brand_id
+--    WHERE lower(b.slug) = 'harmattanclub' AND b.deleted_at IS NULL
+--      AND m.role = 'assistant' AND m.created_at >= now() - interval '1 day';
+--
+-- 3. Each provider's calls, so Ergo (claim checks only) is proven on its own.
+--    Only this pilot calls anthropic and amazon; openai also serves other
+--    features. A provider with failures and no ok calls is failing over.
+--
+--   SELECT service_key, count(*) FILTER (WHERE ok) AS ok,
+--          count(*) FILTER (WHERE NOT ok) AS failed,
+--          array_agg(DISTINCT http_status) FILTER (WHERE NOT ok) AS failed_statuses
+--     FROM public.api_health_observations
+--    WHERE service_key IN ('anthropic', 'openai', 'amazon')
+--      AND observed_at >= now() - interval '1 day'
+--    GROUP BY service_key;
+--
+-- 4. Cost, and that the switch reaches the brand ('covered'):
 --
 --   SELECT count(*) FILTER (WHERE 'ari-4637-w2-routing' = ANY (t.runtime_keys)) AS covered,
---          count(*) FILTER (WHERE t.pricing_version LIKE '%ai-models-%') AS multi_model,
 --          sum(t.estimated_cost_micros) AS cost_micros
 --     FROM public.ari_training_turns t
 --     JOIN public.agent_conversations c ON c.id = t.source_conversation_id

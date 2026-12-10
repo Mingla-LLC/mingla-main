@@ -216,7 +216,7 @@ Deno.test("#4599 claim check: cross-provider, and a provider with no key is skip
   );
 });
 
-Deno.test("#4599 the migration's guards and kill switch stay in the file", () => {
+Deno.test("#4599 the migration's guards, kill switch and read-back stay in the file", () => {
   for (
     const needle of [
       "lower(b.slug) = 'harmattanclub' AND b.deleted_at IS NULL",
@@ -224,7 +224,9 @@ Deno.test("#4599 the migration's guards and kill switch stay in the file", () =>
       "no active brand with slug harmattanclub here; nothing changed",
       "AND r.status IN ('pilot', 'expanding', 'active')",
       "'ari-4637-w2-routing' = ANY (t.runtime_keys)",
-      "t.pricing_version LIKE '%ai-models-%'",
+      "m.model_version ~ '^(claude|gpt|ergo)-'",
+      "m.role = 'assistant'",
+      "service_key IN ('anthropic', 'openai', 'amazon')",
       "matches % brands",
       "is not the seeded candidate",
       "is not the seeded draft",
@@ -236,6 +238,12 @@ Deno.test("#4599 the migration's guards and kill switch stay in the file", () =>
   ) {
     assert(SQL.includes(needle), `migration must keep: ${needle}`);
   }
+  // pricing_version is set by any priced non-Gemini call (an intent read, a
+  // billed failed attempt), so it must never be the proof that answers moved.
+  assert(
+    !SQL.includes("pricing_version"),
+    "read-back must not rely on pricing_version",
+  );
   // The guard compares jsonb, so key order is irrelevant; the literal must
   // still be the one 20281207034637 seeded.
   const seeded = SQL.match(
