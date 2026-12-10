@@ -38,9 +38,10 @@ INSERT INTO public.admin_users(email,status) VALUES('i4402r-admin@mingla.test','
 INSERT INTO public.seeding_cities(id,google_place_id,name,country,country_code,center_lat,center_lng,bbox_sw_lat,bbox_sw_lng,bbox_ne_lat,bbox_ne_lng,is_live_for_consumers) VALUES
   ('44021000-0000-4000-8000-0000000000c1','i4402r-live','Lagos Review','Nigeria','NG',6.5,3.4,6.4,3.3,6.6,3.5,true);
 -- Payout and a processed showcase for the two creators who finish setup.
-INSERT INTO public.payee_accounts(user_id,paystack_recipient_code,paystack_status) VALUES
-  ('44021000-0000-4000-8000-0000000000a1','RCP_i4402r_a1','verified'),
-  ('44021000-0000-4000-8000-0000000000a2','RCP_i4402r_a2','verified');
+-- #4842: a verified Nigerian bank names its country and currency (as in production); rates are priced in it.
+INSERT INTO public.payee_accounts(user_id,paystack_recipient_code,paystack_status,paystack_country,paystack_currency) VALUES
+  ('44021000-0000-4000-8000-0000000000a1','RCP_i4402r_a1','verified','NG','NGN'),
+  ('44021000-0000-4000-8000-0000000000a2','RCP_i4402r_a2','verified','NG','NGN');
 INSERT INTO public.creator_media_jobs(client_operation_id,owner_kind,owner_id,purpose,bunny_video_id,status,duration_s,width,height,ready_at) VALUES
   (gen_random_uuid(),'creator','44021000-0000-4000-8000-0000000000a1','showcase','i4402r-video-a1','ready',12,720,1280,now()),
   (gen_random_uuid(),'creator','44021000-0000-4000-8000-0000000000a2','showcase','i4402r-video-a2','ready',12,720,1280,now());

@@ -122,6 +122,10 @@ BEGIN
   VALUES (v_city, 'issue-4430-money-city', 'Money City', 'Nigeria', 'NG', 6.5, 3.4, 6.4, 3.3, 6.6, 3.5);
   INSERT INTO public.creator_profiles(creator_account_id, display_name, home_city_id, usage_ads_opt_in)
   VALUES (v_creator, 'Ada Creator', v_city, true);
+  -- #4842: hosts only see applicants the gig can pay, so the creator's verified
+  -- Nigerian bank (used by the sweep below too) exists before the NGN gigs.
+  INSERT INTO public.payee_accounts(user_id, paystack_status, paystack_recipient_code, paystack_country, paystack_currency)
+  VALUES (v_creator, 'verified', 'RCP_i4430_payee', 'NG', 'NGN');
   PERFORM pg_temp.act(v_creator);
   PERFORM public.creator_agreement_sign(DATE '1990-01-01');
   PERFORM pg_temp.act(NULL);
@@ -409,8 +413,8 @@ SET LOCAL session_replication_role = replica;
 INSERT INTO auth.users(id, email) VALUES
   ('44300000-0000-4000-8000-0000000000c1', 'i4430-payee@test.local'),
   ('44300000-0000-4000-8000-0000000000c2', 'i4430-local@test.local');
+-- (The creator ...0002's verified account is written in the block above, #4842.)
 INSERT INTO public.payee_accounts(user_id, paystack_status, paystack_recipient_code) VALUES
-  ('44300000-0000-4000-8000-000000000002', 'verified', 'RCP_i4430_payee'),
   ('44300000-0000-4000-8000-0000000000c2', 'verified', 'RCP_i4430_local');
 -- Three settled gig contracts from the block above (each first hire on its
 -- gig ended cancelled); the third gets a dispute that is still open.

@@ -37,6 +37,7 @@ CREATE OR REPLACE FUNCTION public.issue_4842_payout_country_currency(p_country t
  IMMUTABLE
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+  -- orch-strict-grep-allow offering-currency-list: maps a payout country to its bank's currency (parity-tested against the app's PAYOUT_COUNTRIES); it admits or refuses no offering currency
   SELECT c.currency FROM (VALUES
     ('US','USD'),
     ('NG','NGN'),

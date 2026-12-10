@@ -19,7 +19,7 @@
 -- Every fixture rolls back. Demo brand: Harmattan Club.
 --
 -- MINGLA-INVARIANT: I-4842-PAYABLE-1 | issue #4842 | a creator is shown, invited or booked only for money their connected bank can receive (issue_4842_creator_can_be_paid owns the rule)
--- MINGLA-INVARIANT: I-4842-RATE-CURRENCY-2 | issue #4842 | an active creator rate is priced in the connected bank's currency; a mismatched rate is hidden from hosts and can always be turned off
+-- MINGLA-INVARIANT: I-4842-RATE-CURRENCY-2 | issue #4842 | a creator rate that is turned on is priced in the connected bank's currency; a mismatched rate is hidden from hosts and can always be turned off
 
 BEGIN;
 ALTER TABLE public.brands DISABLE TRIGGER issue_4579_brand_auto_admins;

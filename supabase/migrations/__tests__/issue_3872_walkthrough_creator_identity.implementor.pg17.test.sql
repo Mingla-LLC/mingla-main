@@ -36,13 +36,14 @@ BEGIN
   v_r:=public.creator_setup_status();
   IF v_r->>'verification'<>'incomplete' THEN RAISE EXCEPTION 'new creator verification: %',v_r; END IF;
   IF (SELECT array_agg(c->>'key' ORDER BY ord) FROM jsonb_array_elements(v_r->'checks') WITH ORDINALITY AS t(c,ord))
-     <>ARRAY['profile','rates','showcase','socials','payout','agreement'] THEN
+     -- #4842: the bank comes first.
+     <>ARRAY['payout','profile','rates','showcase','socials','agreement'] THEN
     RAISE EXCEPTION 'checks order/keys: %',v_r->'checks';
   END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_r->'checks') c WHERE c->>'label' ~ '_' OR NOT (c ? 'done')) THEN
     RAISE EXCEPTION 'checks need human labels and done flags';
   END IF;
-  IF (v_r->'checks'->0->>'done')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'profile check not done'; END IF;
+  IF (v_r->'checks'->1->>'done')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'profile check not done'; END IF;
 
   -- 18+ is enforced at the agreement, as {ok:false} on the date field.
   v_r:=public.creator_agreement_sign('creator-v1',(current_date-interval '17 years')::date);
