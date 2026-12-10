@@ -65,6 +65,8 @@ const SORTS: ReadonlyArray<{ key: GuestRosterSort; label: string }> = [
   { key: "name_asc", label: "Name A–Z" },
   { key: "name_desc", label: "Name Z–A" },
 ];
+/** issue #3281 item 7 — open-hours experiences only: sorted on the server. */
+const BOOKED_START_SORT: { key: GuestRosterSort; label: string } = { key: "booked_start", label: "Booked start" };
 
 const statusVariant = (status: GuestRosterPrimaryStatus): PillVariant => {
   if (status === "bought_ticket" || status === "going") return "live";
@@ -320,7 +322,10 @@ export interface GuestRosterExperienceProps {
   onOpenPrivateLinks?: () => void;
   /** issue #3281 — the event's time zone for booked starts (UTC when unknown). */
   timeZone?: string | null;
-  /** issue #3281 — read and show booked starts (open-hours experiences). */
+  /**
+   * issue #3281 — an open-hours experience: offer the "Booked start" sort and
+   * say that search finds a booked time or date.
+   */
   showBookedStarts?: boolean;
 }
 
@@ -355,7 +360,9 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     const timer = setTimeout(() => setDebouncedSearch(search.trim().length > 0 ? search : ""), 300);
     return () => clearTimeout(timer);
   }, [search]);
-  const query = useGuestRoster({ eventId, enabled: true, filter, search: debouncedSearch, sort, bookedStarts: showBookedStarts === true });
+  const sorts = showBookedStarts === true ? [...SORTS, BOOKED_START_SORT] : SORTS;
+  const effectiveSort: GuestRosterSort = sort === "booked_start" && showBookedStarts !== true ? "action_priority" : sort;
+  const query = useGuestRoster({ eventId, enabled: true, filter, search: debouncedSearch, sort: effectiveSort });
   const data = query.data;
   const summary = data?.summary;
   // #3682 closeout — followers invited by account are listed in the card above
@@ -489,7 +496,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           <IconChrome icon="search" size={36} onPress={() => setSearchOpen((value) => !value)} accessibilityLabel="Search guests" />
           <IconChrome icon="filter" size={36} onPress={() => setFiltersOpen(true)} accessibilityLabel="Filter and sort guests" />
           {data?.canExport === true && !query.isStaleTruth ? (
-            <IconChrome icon="download" size={36} onPress={() => onExport({ filter, search: debouncedSearch, sort })} accessibilityLabel="Export current guest roster" />
+            <IconChrome icon="download" size={36} onPress={() => onExport({ filter, search: debouncedSearch, sort: effectiveSort })} accessibilityLabel="Export current guest roster" />
           ) : null}
           {onAddGuests !== undefined ? (
             <IconChrome icon="plus" size={36} onPress={onAddGuests} accessibilityLabel="Add to guest list" />
@@ -506,7 +513,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
 
       {searchOpen ? (
         <View style={styles.searchWrap}>
-          <Input value={search} onChangeText={setSearch} placeholder="Name, permitted contact, or order reference" variant="text" />
+          <Input value={search} onChangeText={setSearch} placeholder={showBookedStarts === true ? "Name, contact, order, or booked time (7:30 pm, Dec 10)" : "Name, permitted contact, or order reference"} variant="text" />
         </View>
       ) : null}
 
@@ -590,8 +597,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           </View>
           <Text style={styles.sheetTitle}>Sort</Text>
           <View style={styles.optionWrap}>
-            {SORTS.map((item) => (
-              <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`Sort guests by ${item.label}`} accessibilityState={{ selected: sort === item.key }} onPress={() => { setSort(item.key); setFiltersOpen(false); }} style={[styles.option, sort === item.key && styles.optionSelected]}>
+            {sorts.map((item) => (
+              <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`Sort guests by ${item.label}`} accessibilityState={{ selected: effectiveSort === item.key }} onPress={() => { setSort(item.key); setFiltersOpen(false); }} style={[styles.option, effectiveSort === item.key && styles.optionSelected]}>
                 <Text style={styles.optionText}>{item.label}</Text>
               </Pressable>
             ))}
