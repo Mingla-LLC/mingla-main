@@ -1650,14 +1650,117 @@ const TIMEZONE_BOUND_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * #4599 W4: the host named a time zone in their own words ("Lagos time",
- * "Europe/London", "GMT", "time zone").
+ * #4599 rework (gate P2-3): places a host names a zone by, lower case: every
+ * IANA zone's city ("new york", "london", "lagos") plus common region and
+ * country words.
+ */
+const ZONE_PLACES: ReadonlySet<string> = new Set([
+  ...(() => {
+    try {
+      return Intl.supportedValuesOf("timeZone").map((zone) =>
+        (zone.split("/").pop() ?? "").replace(/_/g, " ").toLowerCase()
+      );
+    } catch {
+      return [] as string[];
+    }
+  })(),
+  "eastern",
+  "central",
+  "mountain",
+  "pacific",
+  "atlantic",
+  "west africa",
+  "west african",
+  "east africa",
+  "east african",
+  "central africa",
+  "central european",
+  "british",
+  "uk",
+  "us",
+  "nigeria",
+  "nigerian",
+  "ghana",
+  "kenya",
+  "south africa",
+  "new york",
+  "london",
+  "paris",
+  "toronto",
+  "abuja",
+  "accra",
+  "nairobi",
+]);
+const ZONE_ABBREVIATION =
+  "wat|cat|eat|sast|bst|gmt|utc|est|edt|cst|cdt|mst|mdt|pst|pdt|cet|cest|eet|eest|ist|jst|aest|aedt";
+const CLOCK = String.raw`\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\.?)?`;
+
+function namesPlace(words: string): boolean {
+  const parts = words.toLowerCase().trim().split(/\s+/);
+  // "show time", "start time": the word before "time" must be a place.
+  for (let size = Math.min(3, parts.length); size >= 1; size -= 1) {
+    if (ZONE_PLACES.has(parts.slice(-size).join(" "))) return true;
+  }
+  return false;
+}
+
+/**
+ * #4599 W4, reworked for gate P2-3: the host named a time zone in their own
+ * words, in any case: "time zone", an IANA zone ("Europe/London"), an offset
+ * ("GMT+1", "UTC-5"), an abbreviation in capitals or after a clock time
+ * ("WAT", "8pm wat"), "<place> time" ("new york time", "London time") or a
+ * clock time "in <place>" ("8pm in London"). "Show time is 8pm" names no zone.
  */
 export function hostNamedTimezone(texts: readonly string[]): boolean {
-  return texts.some((text) =>
-    /\b(?:time ?zone|timezone|gmt|utc|bst|wat|cat|eat|est|edt|pst|pdt|cet|cest)\b|\b[A-Z][a-z]+\/[A-Z][A-Za-z_]+\b|\b[A-Z][a-z]+(?:\s[A-Z][a-z]+)?\stime\b/
-      .test(text)
-  );
+  return texts.some((raw) => {
+    const text = String(raw ?? "");
+    if (/\btime\s?zones?\b/i.test(text)) return true;
+    if (/\b[A-Za-z]+\/[A-Za-z_]+(?:\/[A-Za-z_]+)?\b/.test(text)) {
+      for (
+        const match of text.matchAll(
+          /\b[A-Za-z]+\/[A-Za-z_]+(?:\/[A-Za-z_]+)?\b/g,
+        )
+      ) {
+        try {
+          new Intl.DateTimeFormat("en", { timeZone: match[0] });
+          return true;
+        } catch {
+          // not a zone
+        }
+      }
+    }
+    if (/\b(?:gmt|utc)\s*[+-−]\s*\d{1,2}(?::?\d{2})?\b/i.test(text)) {
+      return true;
+    }
+    if (
+      new RegExp(String.raw`\b(?:${ZONE_ABBREVIATION.toUpperCase()})\b`).test(
+        text,
+      )
+    ) {
+      return true;
+    }
+    if (
+      new RegExp(String.raw`${CLOCK}\s*(?:${ZONE_ABBREVIATION})\b`, "i").test(
+        text,
+      )
+    ) return true;
+    for (const match of text.matchAll(/((?:[A-Za-z'-]+\s+){1,3})time\b/g)) {
+      if (namesPlace(match[1])) return true;
+    }
+    for (
+      const match of text.matchAll(
+        new RegExp(String.raw`${CLOCK}\s+in\s+((?:[A-Za-z'-]+\s*){1,3})`, "gi"),
+      )
+    ) {
+      const words = match[1].trim().split(/\s+/);
+      for (let size = Math.min(3, words.length); size >= 1; size -= 1) {
+        if (ZONE_PLACES.has(words.slice(0, size).join(" ").toLowerCase())) {
+          return true;
+        }
+      }
+    }
+    return false;
+  });
 }
 
 /**
@@ -2501,9 +2604,11 @@ export type { AriResearchResult };
 
 /**
  * #4599 W3 (spec §3): a write whose schema has brand_id is for the active
- * brand unless it names another brand the caller can reach. A missing
- * brand_id, or one outside the caller's brands, is filled from the
- * conversation's active brand before validation, so Ari never has to ask.
+ * brand unless it names another brand the caller can reach. A missing or
+ * malformed brand_id (no id, a name, a number) is filled from the active
+ * brand before validation, so Ari never has to ask. #4599 rework (P3): a
+ * well-formed id of a brand the caller cannot reach is refused with the
+ * owner message, never quietly swapped for the active brand.
  */
 export function bindActiveBrandArg(
   parameters: unknown,
@@ -2521,5 +2626,11 @@ export function bindActiveBrandArg(
   if (
     typeof current === "string" && accessibleBrandIds.includes(current)
   ) return args;
+  if (isUuid(current)) {
+    throw new ToolError(
+      "OWNERSHIP_DENIED",
+      "That brand isn't on your account. Pick one of your brands.",
+    );
+  }
   return { ...args, brand_id: activeBrandId };
 }

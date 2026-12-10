@@ -329,10 +329,25 @@ Deno.test("#4599 W3: a write's brand defaults to the active brand", () => {
       .brand_id,
     ACTIVE.id,
   );
-  assertEquals(
+  // #4599 rework (gate P3): an unreachable brand id is refused in the
+  // owner's words, never silently swapped.
+  let refused = "";
+  try {
     bindActiveBrandArg(
       create.parameters,
       { brand_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" },
+      ACTIVE.id,
+      reachable,
+    );
+  } catch (error) {
+    refused = error instanceof ToolError ? `${error.code}` : "other";
+  }
+  assertEquals(refused, "OWNERSHIP_DENIED");
+  // A name instead of an id is filled from the active brand.
+  assertEquals(
+    bindActiveBrandArg(
+      create.parameters,
+      { brand_id: "Harmattan Club" },
       ACTIVE.id,
       reachable,
     ).brand_id,

@@ -221,39 +221,57 @@ Deno.test("#4599 W2: a check that never finishes is flagged, strips unread figur
 
 Deno.test("#4599 W2: the shadow is capped, never returns an answer, and its bar is measurable", async () => {
   const calls: unknown[] = [];
-  const deps = (count: number) => ({
-    countAttempts: () => Promise.resolve(count),
-    call: (_target: unknown, request: unknown) => {
-      calls.push(request);
-      return Promise.resolve({ value: { claims: [] } });
-    },
-  });
   const request = {
     systemPrompt: "s",
     contents: USER_ONLY,
     responseSchema: SCHEMA,
   };
-  assertEquals(
-    await runAriClaimCheckShadow(null, request, deps(0)),
-    "no_target",
+  // #4599 rework (gate P3): an atomic slot counter shared by concurrent
+  // turns; 40 parallel attempts call Ergo exactly 20 times.
+  let used = 0;
+  const slots = {
+    claimSlot: () =>
+      Promise.resolve(used < ARI_SHADOW_ATTEMPTS ? ++used : null),
+    call: (_target: unknown, req: unknown) => {
+      calls.push(req);
+      return Promise.resolve({ value: { claims: [] } });
+    },
+  };
+  assertEquals(await runAriClaimCheckShadow(null, request, slots), "no_target");
+  const outcomes = await Promise.all(
+    Array.from(
+      { length: 40 },
+      () => runAriClaimCheckShadow(ERGO, request, slots),
+    ),
   );
-  assertEquals(
-    await runAriClaimCheckShadow(ERGO, request, deps(ARI_SHADOW_ATTEMPTS)),
-    "bar_reached",
-  );
-  assertEquals(calls.length, 0);
-  assertEquals(
-    await runAriClaimCheckShadow(ERGO, request, deps(3)),
-    "answered",
-  );
-  assertEquals(calls.length, 1);
+  assertEquals(calls.length, ARI_SHADOW_ATTEMPTS);
+  assertEquals(outcomes.filter((o) => o === "answered").length, 20);
+  assertEquals(outcomes.filter((o) => o === "bar_reached").length, 20);
+  // The claim cannot be read: the shadow stops (fail closed).
   assertEquals(
     await runAriClaimCheckShadow(ERGO, request, {
-      countAttempts: () => Promise.resolve(0),
+      claimSlot: () => Promise.reject(new Error("db down")),
+      call: () => {
+        calls.push("leak");
+        return Promise.resolve();
+      },
+    }),
+    "failed",
+  );
+  assertEquals(calls.length, ARI_SHADOW_ATTEMPTS);
+  assertEquals(
+    await runAriClaimCheckShadow(ERGO, request, {
+      claimSlot: () => Promise.resolve(1),
       call: () => Promise.reject(new Error("boom")),
     }),
     "failed",
   );
+  // agent-chat claims the slot through the atomic RPC, never a row count.
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  assert(source.includes('"ari_claim_shadow_slot"'));
+  assert(!/countAttempts/.test(source));
   const pass = ariShadowVerdict(
     Array.from({ length: 20 }, (_, i) => ({ ok: true, latency_ms: 800 + i })),
   );
@@ -356,4 +374,51 @@ Deno.test("#4599 W2: agent-chat runs the two-slot check, the shadow and the line
       source.slice(at, end).replace(/\/\/.*$/gm, ""),
     ),
   );
+});
+
+Deno.test("#4599 rework P1-2: an unfinished check keeps figures this turn's reads support and strips the rest", () => {
+  const events = {
+    tool: "list_events",
+    result: {
+      events: [
+        { title: "A", status: "draft", tickets_sold: 20 },
+        { title: "B", status: "draft", tickets_sold: 25 },
+        { title: "C", status: "live", tickets_sold: 0 },
+      ],
+    },
+  };
+  const orders = {
+    tool: "list_event_orders",
+    result: {
+      orders: [
+        { buyer: "Ada", quantity: 2, total_minor: 1_000_000 },
+        { buyer: "Tobi", quantity: 3, total_minor: 1_500_000 },
+      ],
+    },
+  };
+  const keep = (text: string, observations: unknown[]) =>
+    assertEquals(
+      verifyAriTruthClaims({
+        text,
+        ownerTexts: ["how are my events doing"],
+        observations: observations as never,
+        unverified: true,
+      }).text,
+      text,
+      text,
+    );
+  keep("You have 3 events.", [events]);
+  keep("You've sold 45 tickets across your events.", [events]);
+  keep("You have 2 draft events.", [events]);
+  keep("There are 2 orders for 5 tickets.", [orders]);
+  keep("Orders total ₦25,000.", [orders]);
+  // A figure no read supports still goes.
+  const invented = verifyAriTruthClaims({
+    text: "You've sold 60 tickets across your events.",
+    ownerTexts: ["how are my events doing"],
+    observations: [events] as never,
+    unverified: true,
+  });
+  assertEquals(invented.replacements[0]?.reason, "unverified_count_figure");
+  assert(!invented.text.includes("60"));
 });

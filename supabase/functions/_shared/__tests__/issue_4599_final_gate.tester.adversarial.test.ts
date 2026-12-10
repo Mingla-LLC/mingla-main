@@ -3,7 +3,7 @@
 // the reproductions of the gate's open findings (P1-2, P2-1..P2-4) and are
 // switched on by the rework that fixes them.
 
-import { assert, assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
 import { bindActiveBrandArg } from "../agentAri10xTools.ts";
 import { hostNamedTimezone } from "../agentAri10xTools.ts";
 import {
@@ -24,10 +24,17 @@ const FOREIGN = "bbbbbbbb-0000-4000-8000-000000000009";
 
 Deno.test("#4599 gate: the brand fill only ever writes an accessible brand", () => {
   const accessible = [ACTIVE, OTHER];
-  for (const given of [undefined, "", FOREIGN, 42, null, "Harmattan Club"]) {
+  for (const given of [undefined, "", 42, null, "Harmattan Club"]) {
     const out = bindActiveBrandArg(PARAMS, { brand_id: given }, ACTIVE, accessible);
     assertEquals(out.brand_id, ACTIVE, String(given));
   }
+  // #4599 rework (gate P3): an id of a brand the caller cannot reach is
+  // refused, never swapped for the active brand.
+  assertThrows(
+    () => bindActiveBrandArg(PARAMS, { brand_id: FOREIGN }, ACTIVE, accessible),
+    Error,
+    "isn't on your account",
+  );
   // An accessible brand the model named is kept (authorizeAgentTool runs after).
   assertEquals(bindActiveBrandArg(PARAMS, { brand_id: OTHER }, ACTIVE, accessible).brand_id, OTHER);
   // No active brand: nothing is invented.
@@ -47,9 +54,12 @@ Deno.test("#4599 gate: the shadow never calls past the cap and never throws", as
   let calls = 0;
   const target = { provider: "amazon", model: "ergo" } as never;
   const req = { systemPrompt: "", contents: [], responseSchema: {} };
-  assertEquals(await runAriClaimCheckShadow(target, req, { countAttempts: () => Promise.resolve(20), call: () => { calls++; return Promise.resolve(); } }), "bar_reached");
-  assertEquals(await runAriClaimCheckShadow(target, req, { countAttempts: () => Promise.reject(new Error("db")), call: () => { calls++; return Promise.resolve(); } }), "failed");
-  assertEquals(await runAriClaimCheckShadow(target, req, { countAttempts: () => Promise.resolve(3), call: () => Promise.reject(new Error("x")) }), "failed");
+  // #4599 rework (gate P3): the cap is an atomic slot claim; no slot (null),
+  // a failed claim, or an out-of-range slot never calls.
+  assertEquals(await runAriClaimCheckShadow(target, req, { claimSlot: () => Promise.resolve(null), call: () => { calls++; return Promise.resolve(); } }), "bar_reached");
+  assertEquals(await runAriClaimCheckShadow(target, req, { claimSlot: () => Promise.resolve(21), call: () => { calls++; return Promise.resolve(); } }), "bar_reached");
+  assertEquals(await runAriClaimCheckShadow(target, req, { claimSlot: () => Promise.reject(new Error("db")), call: () => { calls++; return Promise.resolve(); } }), "failed");
+  assertEquals(await runAriClaimCheckShadow(target, req, { claimSlot: () => Promise.resolve(3), call: () => Promise.reject(new Error("x")) }), "failed");
   assertEquals(calls, 0);
 });
 
@@ -66,7 +76,6 @@ Deno.test("#4599 gate: strip leaves real host content alone", () => {
 
 Deno.test({
   name: "#4599 gate P1-2 repro: a count the turn read (array length, sum) survives an unverified check",
-  ignore: true,
   fn: () => {
     const observations = [{ tool: "list_events", args: {}, result: { events: [{ title: "A", tickets_sold: 20 }, { title: "B", tickets_sold: 25 }, { title: "C", tickets_sold: 0 }] } }];
     for (const text of ["You have 3 events.", "You've sold 45 tickets across your events."]) {
@@ -78,7 +87,6 @@ Deno.test({
 
 Deno.test({
   name: "#4599 gate P2-1 repro: real cents/kobo prices and quoted words are not stripped",
-  ignore: true,
   fn: () => {
     for (const s of [
       "Tickets are $20 and 50 cents each.",
@@ -91,7 +99,6 @@ Deno.test({
 
 Deno.test({
   name: "#4599 gate P2-2 repro: the brand guard keeps sponsorship content",
-  ignore: true,
   fn: () => {
     for (const s of [
       "Which brand do you want to approach for sponsorship? Guinness fits your crowd.",
@@ -102,7 +109,6 @@ Deno.test({
 
 Deno.test({
   name: "#4599 gate P2-3 repro: a zone the host names in lower case or by city is named",
-  ignore: true,
   fn: () => {
     for (const s of ["create an event at 8pm new york time", "make it 8pm in London"]) {
       assert(hostNamedTimezone([s]), s);

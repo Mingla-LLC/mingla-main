@@ -28,7 +28,8 @@ export type AriQualitySignal =
   | "form_reply"
   | "brand_question_in_scope"
   | "claim_check_unverified"
-  | "brand_scope_repaired";
+  | "brand_scope_repaired"
+  | "prose_codes_stripped";
 
 export interface AriQualityInput {
   userId: string;
@@ -325,6 +326,7 @@ const SIGNAL_TITLE: Record<AriQualitySignal, string> = {
   brand_question_in_scope: "Ari asked which brand while one was selected",
   claim_check_unverified: "Ari's fact check did not finish",
   brand_scope_repaired: "Ari's brand question needed a repair",
+  prose_codes_stripped: "Ari's reply had engine codes removed",
 };
 
 function stableGapHash(value: string): string {

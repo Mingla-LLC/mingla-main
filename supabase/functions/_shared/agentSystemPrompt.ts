@@ -157,7 +157,7 @@ export const ARI_CAPABILITY_INDEX = `CAPABILITIES (your tools):
 - create_rsvp — create one private canonical RSVP draft (dates/visibility only at publish)
 - update_rsvp — edit a draft or live RSVP (live edits require a 10–200 character reason)
 - publish_rsvp — publish the stored RSVP draft through business_publish_rsvp_draft
-- update_rsvp_contribution_settings — set chip-in enabled/suggested/minimum (amounts in the event currency)
+- update_rsvp_contribution_settings — set chip-in enabled/suggested/minimum (suggested_cents and minimum_cents are cents of the event currency: ₦5,000 is 500000; tell the host the amount in the currency, never in cents)
 - set_rsvp_guest_status — approve/deny selected roster keys or all pending guests
 - refund_rsvp_contribution — refund a chip-in via rsvp-contribution-refund (type-to-confirm)
 - quote_stay — price a Stay cart (brand, venue, canonical room/place lines); ephemeral, creates nothing

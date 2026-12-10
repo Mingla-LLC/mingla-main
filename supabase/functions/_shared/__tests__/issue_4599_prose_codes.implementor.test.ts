@@ -8,9 +8,10 @@ import {
   ariRawCodeKinds,
   gateOwnerProse,
   stripCodesFromProse,
+  stripCodesFromProseCounted,
 } from "../ariOwnerCopy.ts";
 import { detectAriQualitySignals, isAriFormReply } from "../agentQuality.ts";
-import { buildSystemPrompt } from "../agentSystemPrompt.ts";
+import { ariCapabilityLine, buildSystemPrompt } from "../agentSystemPrompt.ts";
 
 const gate = (text: string) =>
   gateOwnerProse(text, { fallback: "FALLBACK", surface: "test" });
@@ -28,8 +29,11 @@ Deno.test("#4599 W4: minor units, zones, role keys and enum lists leave the repl
   assert(role.includes("Admin") && !role.includes("brand_admin"), role);
   const list = gate("Choose a visibility (*public*, *unlisted*, *private*).");
   assert(!/unlisted/.test(list), list);
-  const kobo = gate("The ticket is 500000 kobo.");
-  assert(!kobo.includes("kobo"), kobo);
+  // An engine figure in brackets beside a formatted amount goes.
+  const bracket = gate("It made ₦110,200 (NGN 11020000).");
+  assert(!bracket.includes("11020000"), bracket);
+  const key = gate("Sales are ₦500, `amount_minor`: 50000.");
+  assert(!key.includes("50000") && !key.includes("amount_minor"), key);
 });
 
 Deno.test("#4599 W4: links, handles, quoted titles and plain words are untouched", () => {
@@ -97,4 +101,40 @@ Deno.test("#4599 W4: the model is never told about minor units", () => {
     answerShapes: true,
   });
   assertEquals(prompt.includes("minor units"), false);
+  // #4599 rework (gate P3): the contribution line's unit agrees with the
+  // schema (suggested_cents / minimum_cents) and the host hears currency.
+  const line = ariCapabilityLine("update_rsvp_contribution_settings") ?? "";
+  assert(line.includes("suggested_cents and minimum_cents are cents"), line);
+  assert(line.includes("tell the host the amount in the currency"), line);
+});
+
+Deno.test("#4599 rework P2-1: natural money words, quotes and nesting survive; every edit is counted", () => {
+  for (
+    const text of [
+      "Tickets are $20 and 50 cents each.",
+      "Stripe charges 2.9% plus 30 cents per ticket.",
+      "Entry is 500 kobo for students.",
+      'Ask "what\'s the dress_code?" in the FAQ.',
+      "- Main\n    - Nested item\n        1. Deeper",
+      "Your dress_code is smart casual.",
+      'The host wrote "value_minor: 500 (`event_status`)" as the event title.',
+    ]
+  ) {
+    assertEquals(stripCodesFromProseCounted(text), { text, removed: 0 }, text);
+  }
+  const counted = stripCodesFromProseCounted(
+    "- Sold\n    - ₦110,200 (NGN 11,020,000 in minor units) in `Africa/Lagos`",
+  );
+  assertEquals(counted.text, "- Sold\n    - ₦110,200 in Lagos time");
+  assertEquals(counted.removed, 2);
+});
+
+Deno.test("#4599 rework P2-1: agent-chat records prose_codes_stripped when the strip edits", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  assert(/stripCodesFromProseCounted\(/.test(source));
+  assert(
+    source.includes('noteAriRuntimeQualitySignal("prose_codes_stripped")'),
+  );
 });

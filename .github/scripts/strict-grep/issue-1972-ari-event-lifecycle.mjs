@@ -21,6 +21,8 @@ export function check(sources) {
     menu,
     parseMenu,
     parsePlay,
+    agentChat,
+    ari10x,
   } = sources;
   for (const token of [
     "IF v_event.status = 'draft' THEN",
@@ -57,8 +59,24 @@ export function check(sources) {
   ]) if (!migration.includes(token)) failures.push(`closed visibility contract missing ${token}`);
   // #3355 P7 added "timezone" to the required list; the rule is that
   // visibility stays an explicit, required choice, wherever it sits.
-  if (!/required: \["brand_id", "title", "when_mode", "visibility"(, "[a-z_]+")*\]/.test(tools))
+  // #4599 W3/W4: brand_id and timezone left the required list because the
+  // server fills them (the active brand, the brand's saved zone) before
+  // authorization. Visibility is still required, brand_id is still in the
+  // schema, and the server fill must stay on every write path.
+  const createEvent = tools.slice(
+    tools.indexOf('name: "create_event"'),
+    tools.indexOf("executor", tools.indexOf('name: "create_event"')),
+  );
+  if (!/required: \[(?:"[a-z_]+", )*"visibility"(?:, "[a-z_]+")*\]/.test(createEvent))
     failures.push("Ari create schema does not require an explicit visibility choice");
+  if (!/\bbrand_id: \{/.test(createEvent))
+    failures.push("Ari create schema dropped brand_id");
+  if (!/required: \[[^\]]*"brand_id"/.test(createEvent)) {
+    if ((agentChat.match(/bindActiveBrandArg\(/g) ?? []).length < 4)
+      failures.push("brand_id is optional but the server does not fill it on every write path");
+    if (!ari10x.includes("return { ...args, brand_id: activeBrandId };"))
+      failures.push("brand_id is optional but bindActiveBrandArg no longer fills the active brand");
+  }
   if ((migration.match(/business_assert_event_visibility\(/g) ?? []).length < 8)
     failures.push("closed visibility validator is not shared by every lifecycle boundary");
   for (const token of [
@@ -157,6 +175,8 @@ const sources = {
   menu: read("mingla-business/src/components/event/EventManageMenu.tsx"),
   parseMenu: read("supabase/functions/parse-restaurant-menu/index.ts"),
   parsePlay: read("supabase/functions/parse-play-activities/index.ts"),
+  agentChat: read("supabase/functions/agent-chat/index.ts"),
+  ari10x: read("supabase/functions/_shared/agentAri10xTools.ts"),
 };
 
 if (process.argv.includes("--self-test")) {
@@ -179,7 +199,9 @@ if (process.argv.includes("--self-test")) {
     { ...sources, migration: sources.migration.replace("NEW.visibility IS DISTINCT FROM v_expected_live_visibility", "false") },
     { ...sources, migration: sources.migration.replace("COALESCE(NEW.theme,'{}'::jsonb) ? 'business_event'", "true") },
     // Drop visibility whatever follows it (the list now ends with "timezone").
-    { ...sources, tools: sources.tools.replace('required: ["brand_id", "title", "when_mode", "visibility"', 'required: ["brand_id", "title", "when_mode"') },
+    { ...sources, tools: sources.tools.replace('required: ["title", "when_mode", "visibility"]', 'required: ["title", "when_mode"]') },
+    { ...sources, agentChat: sources.agentChat.replace(/bindActiveBrandArg\(/g, "keepArgs(") },
+    { ...sources, ari10x: sources.ari10x.replace("return { ...args, brand_id: activeBrandId };", "return args;") },
 
     { ...sources, migration: sources.migration.replace("current_setting('request.jwt.claims',true)", "current_setting('request.jwt.claim.role',true)") },
     { ...sources, migration: sources.migration.replace(

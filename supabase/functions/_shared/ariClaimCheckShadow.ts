@@ -15,8 +15,12 @@
 //     and error_text like 'ari_shadow_claim_check%';
 //
 // Ergo comes back to the live check only when attempts >= 20, succeeded /
-// attempts >= 95% and p90_ms <= 2,500 (ariShadowVerdict). After 20 attempts
-// the shadow stops calling Ergo, so the spend is bounded.
+// attempts >= 95% and p90_ms <= 2,500 (ariShadowVerdict).
+//
+// #4599 rework (gate P3): the cap is a hard 20 under concurrency. Each
+// attempt first claims a slot with the atomic ari_claim_shadow_slot RPC
+// (migration 20290111034599); no slot, no call. A claim that fails or cannot
+// be read stops the shadow (fail closed).
 
 import type { GeminiContentMessage } from "./agentGemini.ts";
 import type { AriModelTarget } from "./ariModelRouting.ts";
@@ -34,9 +38,14 @@ export interface AriShadowRequest {
   maxOutputTokens?: number;
 }
 
+export const ARI_SHADOW_SLOT_KEY = "claim_check_ergo";
+
 export interface AriShadowDeps {
-  /** How many shadow attempts are already recorded (API Health rows). */
-  countAttempts: () => Promise<number>;
+  /**
+   * Claims one of the ARI_SHADOW_ATTEMPTS slots atomically: the slot number,
+   * or null when every slot is taken.
+   */
+  claimSlot: () => Promise<number | null>;
   /** One Ergo structured call, tagged with ARI_SHADOW_HEALTH_TAG. */
   call: (
     target: AriModelTarget,
@@ -45,7 +54,8 @@ export interface AriShadowDeps {
 }
 
 /**
- * Runs one shadow attempt when fewer than ARI_SHADOW_ATTEMPTS are recorded.
+ * Runs one shadow attempt when a slot is claimed (never more than
+ * ARI_SHADOW_ATTEMPTS in all).
  * Never throws and never returns the answer: the caller has already moved
  * on. Returns what happened, for logs and tests.
  */
@@ -56,12 +66,16 @@ export async function runAriClaimCheckShadow(
 ): Promise<"no_target" | "bar_reached" | "answered" | "failed"> {
   if (!target) return "no_target";
   try {
-    if (await deps.countAttempts() >= ARI_SHADOW_ATTEMPTS) {
+    const slot = await deps.claimSlot();
+    if (
+      typeof slot !== "number" || !Number.isInteger(slot) || slot < 1 ||
+      slot > ARI_SHADOW_ATTEMPTS
+    ) {
       return "bar_reached";
     }
   } catch (error) {
     console.warn(
-      "[ari-claim-check-shadow] attempt count failed",
+      "[ari-claim-check-shadow] slot claim failed",
       error instanceof Error ? error.message.slice(0, 120) : "unknown",
     );
     return "failed";

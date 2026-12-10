@@ -531,17 +531,31 @@ export function ariRawCodeKinds(text: string): AriRawCodeKind[] {
 }
 
 /**
- * #4599 (spec §3 and §8): Ari asking which brand, or saying no brand is set.
- * Wrong whenever the conversation already has an active brand.
+ * #4599 (spec §3 and §8): Ari asking the HOST which of their own brands to
+ * work in, or saying no brand is set. Wrong whenever the conversation already
+ * has an active brand. #4599 rework (gate P2-2): only the host's operating
+ * brand counts. A question about other companies ("Which brand should sponsor
+ * the after-party?", "Which brand do you want to approach?") is content.
  */
 const BRAND_QUESTION = new RegExp(
   [
-    // "Which brand should …", "What brand is this for?", "which brand?"
+    // "Which brand should I use / create this under?", "Which brand?"
     String
-      .raw`\b(?:which|what)\s+brand\s*(?:\?|(?:should|shall|do|does|would|is|are|will|can)\b|(?:for|to)\s+(?:this|the|it|use|list|create|set)\b)`,
+      .raw`\b(?:which|what)\s+brand\s*\?`,
+    String
+      .raw`\b(?:which|what)\s+brand\s+(?:should|shall|do|would|will|can)\s+(?:i|we)\s+(?:use|pick|choose|work\s+(?:in|on|with)|list|create|set|put|add|make|post|run|save|publish|draft|check|show)\b`,
+    // "Which brand is this for?", "What brand should this event be under?"
+    String
+      .raw`\b(?:which|what)\s+brand\s+(?:is|are|should|will)\s+(?:this|that|it|these|the)(?:\s+[\w-]+){0,2}?\s+(?:be\s+)?(?:for|under|on|in)\b`,
+    // "Which brand do you want me to use?", "which brand are we working in?"
+    String
+      .raw`\b(?:which|what)\s+brand\s+(?:do|would)\s+you\s+(?:want|like)\s+(?:me\s+|us\s+)?to\s+(?:use|work\s+(?:in|on|with)|list|create|set\s+(?:it|this)\s+up|post|run|save)\b`,
+    String
+      .raw`\b(?:which|what)\s+brand\s+are\s+(?:we|you)\s+(?:working|operating)\s+(?:in|on|under)\b`,
     // "For which of your brands", "which of your brands"
-    String.raw`\b(?:for\s+)?which\s+of\s+your\s+brands\b`,
-    String.raw`\bfor\s+which\s+brand\b`,
+    String.raw`\bwhich\s+of\s+your\s+brands\b`,
+    String
+      .raw`\bfor\s+(?:which|what)\s+brand\s+(?:should|shall|do|would|is|are)\s+(?:i|we|this|it)\b`,
     // "The active brand isn't set", "no brand is selected"
     String
       .raw`\b(?:active|current|selected)\s+brand\s+(?:is\s*n['’]?t|is\s+not|has\s*n['’]?t\s+been|has\s+not\s+been|was\s*n['’]?t|was\s+not)\s+(?:set|selected|chosen|specified)\b`,
@@ -551,10 +565,20 @@ const BRAND_QUESTION = new RegExp(
   ].join("|"),
   "i",
 );
+/** A sentence about other companies: sponsors, partners, collaborations. */
+const OTHER_COMPANY =
+  /\b(?:sponsor\w*|partner\w*|collab\w*|approach\w*|pitch\w*|competitor\w*|rival\w*|brand\s+deals?|ambassador\w*|endorse\w*|advertis\w*|vendor\w*|supplier\w*)\b/i;
 
+function sentencesOf(text: string): string[] {
+  return text.replace(/[*_`]/g, "").split(/(?<=[.!?])\s+|\n+/);
+}
+
+/** One sentence (or line) asks the host to pick their operating brand. */
 export function asksWhichBrand(text: string): boolean {
-  return typeof text === "string" &&
-    BRAND_QUESTION.test(text.replace(/[*_`]/g, ""));
+  if (typeof text !== "string") return false;
+  return sentencesOf(text).some((sentence) =>
+    BRAND_QUESTION.test(sentence) && !OTHER_COMPANY.test(sentence)
+  );
 }
 
 /**
@@ -720,59 +744,148 @@ function cityTime(zone: string): string {
   return city ? `${city} time` : zone;
 }
 
-/** "(NGN 11,020,000 in minor units)", "11020000 kobo", "value_minor 500". */
-const MINOR_CLAUSE =
-  /\s*\((?:[^()]*?\b(?:minor[ _-]?units?|kobo|cents)\b[^()]*)\)|,?\s*(?:or\s+|i\.e\.\s*)?(?:(?:NGN|GBP|USD|EUR|GHS|KES|ZAR|CAD)\s*)?\d[\d,]*\s*(?:in\s+)?(?:minor[ _-]?units?|kobo|cents)\b|\b[a-z_]*_minor\b\s*:?\s*\d[\d,]*/gi;
+const CURRENCY_CODE = "(?:NGN|GBP|USD|EUR|GHS|KES|ZAR|CAD)";
+/**
+ * Engine minor-unit artefacts only (#4599 rework, gate P2-1):
+ * - a parenthesis that says "minor units": "(NGN 11,020,000 in minor units)";
+ * - a figure followed by "minor units": "11020000 minor units";
+ * - a currency code with an unformatted integer of six or more digits in
+ *   parentheses: "(NGN 11020000)";
+ * - a *_minor key with its value: "value_minor: 500".
+ * Natural money words ("50 cents", "30 cents per ticket", "500 kobo") are the
+ * host's language and are never touched.
+ */
+const MINOR_ARTEFACTS: readonly RegExp[] = [
+  /[^\S\n]*\([^()\n]*\bminor[ _-]?units?\b[^()\n]*\)/gi,
+  new RegExp(
+    String
+      .raw`,?[^\S\n]*(?:or[^\S\n]+|i\.e\.[^\S\n]*)?(?:${CURRENCY_CODE}[^\S\n]*)?\d[\d,]*[^\S\n]*(?:in[^\S\n]+)?minor[ _-]?units?\b`,
+    "gi",
+  ),
+  new RegExp(String.raw`[^\S\n]*\(${CURRENCY_CODE}[^\S\n]*\d{6,}\)`, "g"),
+  /,?[^\S\n]*`?\b[a-z][a-z0-9_]*_minor\b`?[^\S\n]*[:=]?[^\S\n]*\d[\d,]*/g,
+];
 /** "(*public*, *unlisted*, *private*)": the visibility enum read out. */
 const ENUM_LIST_CLAUSE =
-  /\s*\(\s*(?:[*_`]*(?:public|unlisted|private)[*_`]*\s*(?:,|\/|\bor\b)\s*){1,}[*_`]*(?:public|unlisted|private)[*_`]*\s*\)/gi;
+  /[^\S\n]*\([^\S\n]*(?:[*_`]*(?:public|unlisted|private)[*_`]*[^\S\n]*(?:,|\/|\bor\b)[^\S\n]*){1,}[*_`]*(?:public|unlisted|private)[*_`]*[^\S\n]*\)/gi;
+const IANA_IN_PROSE =
+  /`?\b((?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/[A-Z][A-Za-z_+-]*(?:\/[A-Z][A-Za-z_-]*)?)`?/g;
+/** Spans never edited: quotes (the host's titles and words), links, handles. */
+const PROTECTED_SPAN =
+  /"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|\bhttps?:\/\/\S+|\b[\w-]+(?:\.[\w-]+)+\/\S*|[@#][\w.]+/g;
+
+type Replacer = (match: string, ...groups: never[]) => string;
+
+function countedReplace(
+  input: string,
+  pattern: RegExp,
+  to: string | Replacer,
+  count: { removed: number },
+): string {
+  return input.replace(pattern, (...args: unknown[]) => {
+    const match = String(args[0]);
+    const replaced = typeof to === "string"
+      ? to
+      : (to as (...a: unknown[]) => string)(...args);
+    if (replaced !== match) count.removed += 1;
+    return replaced;
+  });
+}
+
+function stripSegment(segment: string, count: { removed: number }): string {
+  let out = countedReplace(segment, ENUM_LIST_CLAUSE, "", count);
+  for (const pattern of MINOR_ARTEFACTS) {
+    out = countedReplace(out, pattern, "", count);
+  }
+  out = countedReplace(
+    out,
+    IANA_IN_PROSE,
+    ((match: string, zone: string) =>
+      isIanaZone(zone) ? cityTime(zone) : match) as Replacer,
+    count,
+  );
+  // A role key or engine enum reads as words ("brand_admin" → "Admin"). An
+  // unknown engine key is removed only when it is marked up as code or in
+  // parentheses ("(`expected_status`)"); a bare word may be the host's own.
+  // Tool names are left for rewriteOwnerProse ("that step").
+  out = countedReplace(
+    out,
+    /(\([^\S\n]*)?(`)?\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b(`)?([^\S\n]*\))?/g,
+    ((
+      match: string,
+      open: string | undefined,
+      tickOpen: string | undefined,
+      token: string,
+      tickClose: string | undefined,
+      close: string | undefined,
+      offset: number,
+      whole: string,
+    ) => {
+      const before = whole.slice(Math.max(0, offset - 1), offset);
+      if (/[/@#.:\w-]/.test(before)) return match;
+      const role = ARI_ROLE_WORDS[token];
+      const enumWord = ARI_ENUM_WORDS[token];
+      const word = role ?? (enumWord ? enumWord.toLowerCase() : undefined);
+      if (word) return `${open ?? ""}${word}${close ?? ""}`;
+      if (registeredToolNames.has(token)) return match;
+      const marked = Boolean(tickOpen && tickClose) || Boolean(open && close);
+      return marked && ENGINE_SNAKE_SUFFIX.test(token) ? "" : match;
+    }) as Replacer,
+    count,
+  );
+  return out;
+}
 
 /**
- * #4599 W4 (spec §4, I-ARI-NO-RAW-VALUES): codes leave model prose before the
- * owner gate judges it.
- * - IANA zones read as "Lagos time" ("Time Zone (`Africa/Lagos`)").
- * - A minor-unit figure is removed (the sentence keeps its formatted amount;
- *   a figure in minor units alone is never shown as money).
- * - Role keys and known engine enums read as words; other engine keys are
- *   removed with their parentheses.
+ * #4599 W4 (spec §4, I-ARI-NO-RAW-VALUES), reworked for gate P2-1: engine
+ * artefacts leave model prose before the owner gate judges it, and nothing
+ * else changes.
+ * - Minor-unit artefacts (MINOR_ARTEFACTS) are removed; natural money words
+ *   are kept.
+ * - IANA zones read as "Lagos time".
+ * - Role keys and engine enums read as words; a marked-up engine key is
+ *   removed.
  * - Visibility enum lists ("(public, unlisted, private)") are removed.
- * Links, handles and quoted titles are untouched.
+ * Quoted spans, links and handles are never edited, and each line keeps its
+ * leading whitespace (markdown nesting). `removed` counts the edits so the
+ * caller can record them (no silent edits).
  */
-export function stripCodesFromProse(text: string): string {
-  if (typeof text !== "string" || !text) return text;
+export function stripCodesFromProseCounted(
+  text: string,
+): { text: string; removed: number } {
+  if (typeof text !== "string" || !text) return { text, removed: 0 };
+  const count = { removed: 0 };
   const lines = text.split("\n").map((line) => {
-    let out = line.replace(ENUM_LIST_CLAUSE, "");
-    out = out.replace(MINOR_CLAUSE, "");
-    out = out.replace(
-      /`?\b((?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/[A-Z][A-Za-z_+-]*(?:\/[A-Z][A-Za-z_-]*)?)`?/g,
-      (match, zone: string, offset: number, whole: string) => {
-        const before = whole.slice(Math.max(0, offset - 12), offset);
-        if (/\/\S*$/.test(before) || /:\/\//.test(before)) return match;
-        return isIanaZone(zone) ? cityTime(zone) : match;
-      },
-    );
-    // "(`brand_admin`)" → "(Admin)"; "(`expected_status`)" → removed. Tool
-    // names are left for rewriteOwnerProse ("that step").
-    out = out.replace(
-      /(\(\s*)?`?\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b`?(\s*\))?/g,
-      (
-        match: string,
-        open: string | undefined,
-        token: string,
-        close: string | undefined,
-        offset: number,
-        whole: string,
-      ) => {
-        const before = whole.slice(Math.max(0, offset - 1), offset);
-        if (/[/@#.:\w-]/.test(before)) return match;
-        const word = ARI_ROLE_WORDS[token] ?? ARI_ENUM_WORDS[token];
-        if (word) return `${open ?? ""}${word}${close ?? ""}`;
-        if (registeredToolNames.has(token)) return match;
-        return ENGINE_SNAKE_SUFFIX.test(token) ? "" : match;
-      },
-    );
-    return out.replace(/\(\s*\)/g, "").replace(/[^\S\n]{2,}/g, " ")
-      .replace(/\s+([.,;:!?])/g, "$1");
+    const indent = /^\s*/.exec(line)?.[0] ?? "";
+    const body = line.slice(indent.length);
+    let out = "";
+    let last = 0;
+    const before = count.removed;
+    for (const match of body.matchAll(PROTECTED_SPAN)) {
+      const at = match.index ?? 0;
+      out += stripSegment(body.slice(last, at), count) + match[0];
+      last = at + match[0].length;
+    }
+    out += stripSegment(body.slice(last), count);
+    if (count.removed > before) {
+      // Tidy only a line that was edited: empty parentheses, doubled spaces
+      // and a space left before punctuation.
+      out = out.replace(/\([^\S\n]*\)/g, "").replace(/[^\S\n]{2,}/g, " ")
+        .replace(/[^\S\n]+([.,;:!?])/g, "$1").trimEnd();
+    }
+    return indent + out;
   });
-  return lines.join("\n");
+  return { text: lines.join("\n"), removed: count.removed };
+}
+
+/** stripCodesFromProseCounted's text; logs the edit count when it edits. */
+export function stripCodesFromProse(text: string): string {
+  const result = stripCodesFromProseCounted(text);
+  if (result.removed > 0) {
+    console.warn(
+      "[ari-owner-copy]",
+      JSON.stringify({ kind: "prose_codes_stripped", count: result.removed }),
+    );
+  }
+  return result.text;
 }

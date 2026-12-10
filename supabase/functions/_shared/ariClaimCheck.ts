@@ -4291,6 +4291,68 @@ function finiteNumbers(
   return out;
 }
 
+/**
+ * #4599 rework (gate P1-2): figures a read supports without stating them.
+ * For every array a read returned: its length; per numeric field of its
+ * items, the sum (and the major-unit sum for *_cents / *_minor); per string
+ * field, how many items share each value ("2 drafts"). Nested arrays are
+ * walked the same way, and their item counts and sums are also totalled
+ * across the parent ("45 tickets across your events").
+ */
+function derivedNumbers(
+  value: unknown,
+  out = new Set<number>(),
+  depth = 0,
+): { count: number; sums: Map<string, number> } {
+  const totals = { count: 0, sums: new Map<string, number>() };
+  if (depth > 6) return totals;
+  const add = (map: Map<string, number>, key: string, amount: number) =>
+    map.set(key, (map.get(key) ?? 0) + amount);
+  if (Array.isArray(value)) {
+    out.add(value.length);
+    totals.count = value.length;
+    const sums = new Map<string, number>();
+    const groups = new Map<string, number>();
+    const nestedCounts = new Map<string, number>();
+    for (const item of value) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        derivedNumbers(item, out, depth + 1);
+        continue;
+      }
+      for (
+        const [key, child] of Object.entries(item as Record<string, unknown>)
+      ) {
+        if (typeof child === "number" && Number.isFinite(child)) {
+          add(sums, key, child);
+        } else if (typeof child === "string" && child.length <= 40) {
+          add(groups, `${key}=${child}`, 1);
+        } else if (child && typeof child === "object") {
+          const nested = derivedNumbers(child, out, depth + 1);
+          if (Array.isArray(child)) add(nestedCounts, key, nested.count);
+          for (const [nestedKey, sum] of nested.sums) {
+            add(sums, `${key}.${nestedKey}`, sum);
+          }
+        }
+      }
+    }
+    for (const [key, sum] of sums) {
+      out.add(sum);
+      const leaf = key.split(".").pop() ?? key;
+      if (/_(?:cents?|minor)$/.test(leaf)) out.add(sum / 100);
+    }
+    for (const count of groups.values()) out.add(count);
+    for (const count of nestedCounts.values()) out.add(count);
+    totals.sums = sums;
+    return totals;
+  }
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value as Record<string, unknown>)) {
+      derivedNumbers(child, out, depth + 1);
+    }
+  }
+  return totals;
+}
+
 function stringLeaves(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
   else if (Array.isArray(value)) {
@@ -4519,7 +4581,10 @@ export function verifyAriTruthClaims(args: {
     }
   }
   for (const observation of args.observations) {
-    if (!observation.error) finiteNumbers(observation.result, "", supported);
+    if (!observation.error) {
+      finiteNumbers(observation.result, "", supported);
+      derivedNumbers(observation.result, supported);
+    }
   }
   addOwnerStatedTicketValue(args.ownerTexts, supported);
   const sourceWords = `${args.ownerTexts.join("\n")}\n${

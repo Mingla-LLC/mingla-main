@@ -42,7 +42,9 @@ export type AriRuntimeQualitySignalCode =
   // #4599 W1: the claim check fell back (timeout, error, invalid, deadline).
   | "claim_check_unverified"
   // #4599 W3: a "which brand" sentence was removed while a brand was set.
-  | "brand_scope_repaired";
+  | "brand_scope_repaired"
+  // #4599 rework (gate P2-1): engine codes were removed from a reply.
+  | "prose_codes_stripped";
 
 const ariRequestStore = new AsyncLocalStorage<AriRequestState>();
 

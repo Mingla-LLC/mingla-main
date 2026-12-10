@@ -16,7 +16,10 @@ import {
   buildProposalPresentation,
   proposalOwnerLead,
 } from "../ariPresentation/registry.ts";
-import { bindProposalTimezone } from "../agentAri10xTools.ts";
+import {
+  bindProposalTimezone,
+  hostNamedTimezone,
+} from "../agentAri10xTools.ts";
 
 const CAPS: AriUiCapabilitiesV2 = {
   protocol_version: 2,
@@ -245,4 +248,47 @@ Deno.test("#4599 W4: a zone the host never named gives way to the brand's, and t
     ["create an event called Rooftop"],
   );
   assertEquals(filled.timezone, "Africa/Lagos");
+});
+
+Deno.test("#4599 rework P2-3: a zone the host names in any wording is kept; show time is not a zone", async () => {
+  for (
+    const text of [
+      "create an event at 8pm new york time",
+      "make it 8pm in London",
+      "London time please",
+      "starts 8pm WAT",
+      "doors at 7pm wat",
+      "8pm GMT+1",
+      "8pm gmt+1",
+      "use Europe/London",
+      "set the time zone to Accra",
+    ]
+  ) {
+    assert(hostNamedTimezone([text]), text);
+  }
+  for (
+    const text of [
+      "Show time is 8pm",
+      "start time 7pm, end time 11pm",
+      "doors at 8pm, what time should we end?",
+      "bring your cat to the party at 8pm",
+      "it's party time at 9pm in the garden",
+    ]
+  ) {
+    assertEquals(hostNamedTimezone([text]), false, text);
+  }
+  const named = await bindProposalTimezone(
+    "create_event",
+    { brand_id: ACTIVE, title: "Rooftop", timezone: "America/New_York" },
+    brandClient("Africa/Lagos"),
+    ["create an event at 8pm new york time"],
+  );
+  assertEquals(named.timezone, "America/New_York");
+  const invented = await bindProposalTimezone(
+    "create_event",
+    { brand_id: ACTIVE, title: "Rooftop", timezone: "America/New_York" },
+    brandClient("Africa/Lagos"),
+    ["Show time is 8pm"],
+  );
+  assertEquals(invented.timezone, "Africa/Lagos");
 });

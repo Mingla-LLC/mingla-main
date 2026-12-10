@@ -300,6 +300,7 @@ import {
   OWNER_PROSE_FALLBACK,
   reconciledApprovalLine,
   speakToHost,
+  stripCodesFromProseCounted,
 } from "../_shared/ariOwnerCopy.ts";
 import { emitOwnerText } from "../_shared/ariOwnerEmit.ts";
 import { buildAriFailureReply } from "../_shared/ariFailureCopy.ts";
@@ -485,6 +486,7 @@ import {
 } from "../_shared/ariClaimCheck.ts";
 import {
   ARI_SHADOW_HEALTH_TAG,
+  ARI_SHADOW_SLOT_KEY,
   type AriShadowRequest,
   runAriClaimCheckShadow,
 } from "../_shared/ariClaimCheckShadow.ts";
@@ -940,14 +942,14 @@ function scheduleClaimCheckShadow(
   if (!target) return;
   scheduleAriBackground(async () => {
     const outcome = await runAriClaimCheckShadow(target, request, {
-      countAttempts: async () => {
-        const { count, error } = await buildServiceClient()
-          .from("api_health_observations")
-          .select("id", { count: "exact", head: true })
-          .eq("service_key", "amazon")
-          .like("error_text", `${ARI_SHADOW_HEALTH_TAG}%`);
+      // #4599 rework (gate P3): one atomic slot claim before every call.
+      claimSlot: async () => {
+        const { data, error } = await buildServiceClient().rpc(
+          "ari_claim_shadow_slot",
+          { p_shadow_key: ARI_SHADOW_SLOT_KEY },
+        );
         if (error) throw new Error(error.message);
-        return count ?? 0;
+        return typeof data === "number" ? data : null;
       },
       call: async (shadowTarget, shadowRequest) =>
         await callAmazonStructured({
@@ -1716,9 +1718,17 @@ async function commitTextTurnBase(
   if (brandGuard.repaired) {
     noteAriRuntimeQualitySignal("brand_scope_repaired");
   }
+  // #4599 rework (gate P2-1): the owner gate strips engine codes from every
+  // reply; the turn records it whenever anything was removed.
+  const codeStrip = legacyText
+    ? { text: brandGuard.text, removed: 0 }
+    : stripCodesFromProseCounted(brandGuard.text);
+  if (codeStrip.removed > 0) {
+    noteAriRuntimeQualitySignal("prose_codes_stripped");
+  }
   const args: CommitTextTurnArgs = {
     ...enrichedArgs,
-    text: brandGuard.text,
+    text: codeStrip.text,
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
     flowArtefact: routeGuard.flowArtefact,
