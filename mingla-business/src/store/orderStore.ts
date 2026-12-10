@@ -170,6 +170,15 @@ export interface OrderMeetingPoint {
   revision: number;
 }
 
+/** #4830 — provider-reported payment instrument; unknown values read "other". */
+export type OrderPaymentInstrument =
+  | "card"
+  | "bank_transfer"
+  | "bank"
+  | "ussd"
+  | "direct_debit"
+  | "other";
+
 export interface OrderRecord {
   // Identity
   id: string;
@@ -206,6 +215,12 @@ export interface OrderRecord {
   /** Locked per Const #10. */
   currency: string | null;
   paymentMethod: CheckoutPaymentMethod;
+  /**
+   * #4830 — the instrument the provider reported (orders.stripe_payment_method_type).
+   * `paymentMethod` is the sales channel ("card" for every online payment);
+   * this says how the buyer actually paid. Display only: never drives refunds.
+   */
+  paymentInstrument?: OrderPaymentInstrument | null;
   paidAt: string;
   // Mutable lifecycle
   status: OrderStatus;

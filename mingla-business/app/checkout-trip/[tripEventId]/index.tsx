@@ -334,8 +334,10 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
     totals.allInTotal,
     totals.isEmpty ? "GBP" : totals.currency,
   );
+  // #4830 — Fees & tax shows only once the quote has landed.
   const showFeesTaxLine =
     !totals.isEmpty &&
+    quoteStatus === "ready" &&
     !totals.isFree &&
     totals.hasFeesTaxDelta &&
     dueTodayCents === null;
@@ -859,11 +861,15 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
             <Text style={styles.subtotalValue}>
               {totals.isEmpty
                 ? "—"
-                : totals.isFree
-                  ? "Free"
-                  : dueTodayCents !== null
-                    ? formatCurrency(dueTodayCents, totals.currency, true)
-                    : headlineAllIn}
+                : totals.isPending
+                  ? "Updating…"
+                  : totals.isUnavailable
+                    ? "—"
+                    : totals.isFree
+                      ? "Free"
+                      : dueTodayCents !== null
+                        ? formatCurrency(dueTodayCents, totals.currency, true)
+                        : headlineAllIn}
             </Text>
           </View>
           <Button

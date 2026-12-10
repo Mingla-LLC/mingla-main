@@ -399,3 +399,35 @@ describe("issue #3281 G-9 — add-ons the server takes", () => {
   });
 });
 
+
+/**
+ * #4830 — step 1's Total reads "Updating…" while the server quote loads and
+ * "—" when it fails, never a fabricated zero, and Fees & tax waits for the
+ * quote. FAILS-ON-REVERT: drop the isPending / isUnavailable branches from
+ * the Total cell in app/checkout-trip/[tripEventId]/index.tsx -> red.
+ */
+describe("#4830 — trip step 1 Total while the quote loads", () => {
+  const json = (tree: Renderer): string =>
+    JSON.stringify((tree as unknown as { toJSON: () => unknown }).toJSON());
+
+  test("pending reads Updating…, error reads a dash, never $0.00", async () => {
+    const tree = await mount();
+    await act(async () =>
+      holdPackage(PACKAGE_ID, "Shared room"),
+    );
+    // The quote controller marks the cart loading while it fetches.
+    await act(async () => cart!.setQuoteState(null, "loading"));
+    expect(cart!.quoteStatus).toBe("loading");
+    let text = json(tree);
+    expect(text).toContain('"Updating…"');
+    expect(text).not.toContain("$0.00");
+    expect(text).not.toContain("Fees &");
+
+    await act(async () => cart!.setQuoteState(null, "error"));
+    text = json(tree);
+    expect(text).not.toContain('"Updating…"');
+    expect(text).toContain('"—"');
+    expect(text).not.toContain("$0.00");
+    tree.unmount();
+  });
+});

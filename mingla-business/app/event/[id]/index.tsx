@@ -40,7 +40,7 @@ import {
   type LiveEvent,
 } from "../../../src/store/liveEventStore";
 import { useDraftById } from "../../../src/store/draftEventStore";
-import { guestListTicketCount, isCompOrder } from "../../../src/utils/compOrders";
+import { eventGuestCount, isCompOrder } from "../../../src/utils/compOrders";
 import { useScanStore } from "../../../src/store/scanStore";
 import { useEventEditLogStore } from "../../../src/store/eventEditLogStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
@@ -620,13 +620,13 @@ export default function EventDetailScreen(): React.ReactElement {
     }
     return count;
   }, [allDoorEntries, event]);
-  // issue #3827 — guest-list guests are server tickets now (not void), not
-  // this phone's legacy list.
-  const compGuestCount = useMemo<number>(() => {
+  // #4830 — one owner for the Guests tile: live tickets on the event's orders
+  // of any kind (comps and door sales included). A door sale has an order, so
+  // the door ledger (doorSoldCount, Door tile only) is never added on top.
+  const totalGuestCount = useMemo<number>(() => {
     if (event === null) return 0;
-    return guestListTicketCount(allOrderEntries.filter((o) => o.eventId === event.id));
+    return eventGuestCount(allOrderEntries.filter((o) => o.eventId === event.id));
   }, [allOrderEntries, event]);
-  const totalGuestCount = totalSoldCount + doorSoldCount + compGuestCount;
   // #3645 — only when it is KNOWN that nobody holds a ticket do the cancel
   // dialog and toast say there is nothing to refund.
   const nothingSold = nothingSoldIsKnown({

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4844_gig_due_time_zone.implementor.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4844-gig-due-time-zone-implementor",
+  "profile": "psql-pg17-post-replay",
+  "database": { "database": "postgres", "user": "postgres", "reset": "suite-owned" }
+}

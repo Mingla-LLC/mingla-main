@@ -540,8 +540,12 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     totals.allInTotal,
     totals.isEmpty ? "GBP" : totals.currency,
   );
+  // #4830 — Fees & tax shows only once the quote has landed.
   const showFeesTaxLine =
-    !totals.isEmpty && !totals.isFree && totals.hasFeesTaxDelta;
+    !totals.isEmpty &&
+    quoteStatus === "ready" &&
+    !totals.isFree &&
+    totals.hasFeesTaxDelta;
 
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) {
@@ -1025,7 +1029,15 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
             <Text style={styles.subtotalValue}>
               {/* #4420 — an empty cart totals zero in the event's currency
                   (a lone dash read as a bar). */}
-              {totals.isEmpty ? emptyTotalLabel : totals.isFree ? "Free" : headlineAllIn}
+              {totals.isEmpty
+                ? emptyTotalLabel
+                : totals.isPending
+                  ? "Updating…"
+                  : totals.isUnavailable
+                    ? "—"
+                    : totals.isFree
+                      ? "Free"
+                      : headlineAllIn}
             </Text>
           </View>
           <Button
