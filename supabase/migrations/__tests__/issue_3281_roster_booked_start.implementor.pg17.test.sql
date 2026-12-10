@@ -14,7 +14,8 @@
 --         microseconds kept, guests with no start last
 --   B-06  paging at limits 1, 2 and 4 equals one page; the no-start boundary
 --         carries 'infinity'; forged, malformed and cross-sort cursors refused;
---         a booked start changed between pages makes the cursor stale
+--         a booked start or (for a booked-time search) the zone changed between
+--         pages makes the cursor stale
 --   B-07  the four older sorts answer exactly as the #4134 body did (old-body
 --         oracle over filters, searches and every page), minus bookedStarts
 --   B-08  export: roster accepts booked_start, its rows search like the list
@@ -550,6 +551,16 @@ BEGIN
   PERFORM pg_temp.t3281_refused('B-06 sort space',
     format('SELECT public.biz_guest_roster_list(%L,''all'',NULL,''booked_start '',NULL,2)','32810000-0000-4000-8000-000000000021'),
     '22023','guest_roster_filter_invalid');
+  -- A zone edit between pages of a booked-time search makes its cursor stale
+  -- (the change triggers do not watch events); a plain search's cursor is not.
+  v:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000021','dec 10','booked_start',NULL,2);
+  v_bad:=pg_temp.t3281_list('32810000-0000-4000-8000-000000000021','guest','booked_start',NULL,2)->'nextCursor';
+  UPDATE public.events SET timezone='America/New_York' WHERE id='32810000-0000-4000-8000-000000000021';
+  PERFORM pg_temp.t3281_refused('B-06 zone edit',
+    format('SELECT public.biz_guest_roster_list(%L,''all'',''dec 10'',''booked_start'',%L,2)','32810000-0000-4000-8000-000000000021',v->'nextCursor'),
+    'PT409','guest_roster_cursor_stale');
+  PERFORM public.biz_guest_roster_list('32810000-0000-4000-8000-000000000021','all','guest','booked_start',v_bad,2);
+  UPDATE public.events SET timezone='America/Los_Angeles' WHERE id='32810000-0000-4000-8000-000000000021';
   -- A booked start changed between pages makes the cursor stale.
   UPDATE public.orders SET booked_start_at='2026-12-10T15:00:00Z' WHERE id='32810000-0000-4000-8000-000000000100';
   PERFORM pg_temp.t3281_refused('B-06 changed start',

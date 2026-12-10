@@ -12,7 +12,8 @@
 --     last, then name, then rosterKey. The signed cursor keeps its keys: the
 --     activityAt slot carries the earliest start ('infinity' when none), and
 --     queryHash already covers the sort, so a cursor from another sort is
---     refused as stale (PT409), never misread.
+--     refused as stale (PT409), never misread. For a booked-time search it
+--     also covers the offering's zone, so a zone edit mid-walk is stale too.
 --   * Search: when the text is shaped like a time or date ("7:30 pm", "7pm",
 --     "19:30", "dec 10", "10 dec", "Thu, Dec 10, 7:30 PM", "Booked for …"),
 --     it also matches guests booked then, read in the offering's own time zone
@@ -205,7 +206,10 @@ BEGIN
   v_booked_query:=public.issue_3281_booked_start_query(v_search);
   IF v_booked_query IS NOT NULL THEN v_tz:=public.issue_3281_offering_time_zone(p_event_id); END IF;
   v_query_hash:=encode(extensions.digest(convert_to(
-    p_event_id::text||':'||p_filter||':'||v_search||':'||p_sort,'UTF8'
+    p_event_id::text||':'||p_filter||':'||v_search||':'||p_sort
+    -- #3281 item 7: a booked-time search depends on the zone, so a zone edit
+    -- makes its cursor stale; every other search hashes exactly as before.
+    ||CASE WHEN v_tz IS NOT NULL THEN ':tz:'||v_tz ELSE '' END,'UTF8'
   ),'sha256'),'hex');
   SELECT COALESCE(max(id),0) INTO v_watermark FROM public.guest_roster_change_events
   WHERE event_id=p_event_id;
