@@ -26,9 +26,10 @@
 -- 20290111033281, then 20290112003281 (never applied anywhere), so the file
 -- order is the apply order and both sort after production's 20290112014844.
 --
--- invariant: I-PROPOSED-3281-ROSTER-GA (DRAFT) — a nondeleted brand with no
--- guest_roster_brand_rollouts row resolves to phase 'ga'; an explicit row,
--- including 'dark', wins.
+-- The rule (a nondeleted brand with no guest_roster_brand_rollouts row
+-- resolves to phase 'ga'; an explicit row, including 'dark', wins) is part of
+-- the invariant I-ROSTER-GA-AND-PARITY, declared in the roster parity pg17
+-- suite (GA-1).
 BEGIN;
 SET LOCAL lock_timeout = '10s';
 
