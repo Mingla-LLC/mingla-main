@@ -276,7 +276,13 @@ import {
   safeAriCopyFallback,
   softenAriHeadings,
 } from "../_shared/agentCopyLint.ts";
-import { recordAriTrainingTurn } from "../_shared/agentQuality.ts";
+import {
+  ariClaimCheckUnverified,
+  ariQualityTrace,
+  ariRenditionVisibleText,
+  type AriTraceRead,
+  recordAriTrainingTurn,
+} from "../_shared/agentQuality.ts";
 import { buildAgentRunRendition } from "../_shared/agentRenditions.ts";
 import {
   buildBrandLaunchPlan,
@@ -1276,6 +1282,12 @@ async function recordCommittedTraining(args: {
   researchExpected?: boolean;
   hasSources?: boolean;
   capabilityIds?: string[];
+  /** #4599 W1: the stored card's visible words, for the grader. */
+  renditionText?: string[];
+  /** #4599 W1: the conversation has an active brand. */
+  activeBrandSet?: boolean;
+  /** #4599 W1: the turn is a guided setup step. */
+  guidedSetup?: boolean;
 }): Promise<void> {
   const stream = currentAriSseSession();
   const runtimeSignals = new Set(currentAriRuntimeQualitySignals());
@@ -1335,6 +1347,9 @@ async function recordCommittedTraining(args: {
     researchExpected: args.researchExpected,
     hasSources: args.hasSources,
     runtimeSignals: [...runtimeSignals],
+    renditionText: args.renditionText,
+    activeBrandSet: args.activeBrandSet,
+    guidedSetup: args.guidedSetup,
   });
 }
 
@@ -1574,6 +1589,11 @@ type CommitTextTurnArgs = {
   /** #4637 Wave 3: add bounded server-owned suggestions to finished answers. */
   shapesEnabled?: boolean;
   ownerMessage?: string;
+  /**
+   * #4599 W1 (R1): reads this turn ran outside the agent loop (direct read,
+   * loop_off reads). They join agent_run observations in the training trace.
+   */
+  traceReads?: AriTraceRead[];
 };
 
 async function commitTextTurnBase(
@@ -1860,15 +1880,20 @@ async function commitTextTurnBase(
       usage?: { input?: unknown; output?: unknown };
     }
     | undefined;
-  const qualityTrace = Array.isArray(agentRun?.observations)
-    ? agentRun.observations
-    : [];
+  const qualityTrace = ariQualityTrace(agentRun?.observations, args.traceReads);
   const errorCodes = qualityTrace.map((entry) =>
     entry && typeof entry === "object" &&
       typeof (entry as { error_code?: unknown }).error_code === "string"
       ? (entry as { error_code: string }).error_code
       : ""
   ).filter(Boolean);
+  // #4599 W1: the conversation's brand scope is graded too (a "which brand"
+  // question while a brand is selected), so read it with the title.
+  const { data: conversation } = await args.client.from("agent_conversations")
+    .select("title,brand_id")
+    .eq("id", args.conversationId)
+    .eq("user_id", args.userId)
+    .maybeSingle();
   await recordCommittedTraining({
     client: args.client,
     userId: args.userId,
@@ -1877,6 +1902,11 @@ async function commitTextTurnBase(
     assistantMessageId,
     assistantText: publicText,
     toolTrace: qualityTrace,
+    renditionText: ariRenditionVisibleText(
+      (args.structuredData as { rendition?: unknown } | undefined)?.rendition,
+    ),
+    activeBrandSet: typeof conversation?.brand_id === "string",
+    guidedSetup: Boolean(args.flowArtefact),
     errorCodes,
     meter: args.meter,
     promptVersion: ariPromptVersionFor(
@@ -1915,11 +1945,6 @@ async function commitTextTurnBase(
       droppedRoutes: routeGuard.dropped.length,
     }),
   });
-  const { data: conversation } = await args.client.from("agent_conversations")
-    .select("title")
-    .eq("id", args.conversationId)
-    .eq("user_id", args.userId)
-    .maybeSingle();
   emitTaskEvent({
     intent: finalState.active_task?.intent ?? null,
     from: args.previousState.status,
@@ -7626,6 +7651,7 @@ ${boundedAgentContext}
         turnMeter.startPhase("tools");
         let directResult: unknown;
         let directEventChoice: string | null = null;
+        const directReadStartedAt = Date.now();
         try {
           directResult = await directTool.executor(
             directRead.args,
@@ -7643,6 +7669,7 @@ ${boundedAgentContext}
         } finally {
           turnMeter.endPhase("tools");
         }
+        const directReadElapsedMs = Date.now() - directReadStartedAt;
         if (directEventChoice !== null) {
           return await commitTextTurn({
             understandFirst,
@@ -7779,6 +7806,11 @@ ${boundedAgentContext}
           previousSummary: conversationSummary,
           text: safeDirectText,
           classification: "direct_read",
+          // #4599 W1 (R1): the read this turn ran is in its training trace.
+          traceReads: [{
+            tool: directTool.name,
+            elapsedMs: directReadElapsedMs,
+          }],
           structuredData: {
             result: directResult,
             ...(directRendition ? { rendition: directRendition } : {}),
@@ -7834,6 +7866,8 @@ ${boundedAgentContext}
         );
       }
       let settingsReadToolName = "list_events";
+      // #4599 W1 (R1): the reads this lane ran, for the training trace.
+      const settingsTraceReads: AriTraceRead[] = [];
       try {
         const runSettingsRead = async (
           toolName: "list_events" | "get_event_settings",
@@ -7874,6 +7908,7 @@ ${boundedAgentContext}
             attemptNumber,
           );
           turnMeter.startPhase("tools");
+          const readStartedAt = Date.now();
           const result = await (async () => {
             try {
               return await readTool.executor(
@@ -7882,10 +7917,25 @@ ${boundedAgentContext}
                 userId,
                 { operationId: null },
               );
+            } catch (readError) {
+              settingsTraceReads.push({
+                tool: toolName,
+                error: {
+                  code: readError instanceof ToolError
+                    ? readError.code
+                    : "READ_FAILED",
+                },
+                elapsedMs: Date.now() - readStartedAt,
+              });
+              throw readError;
             } finally {
               turnMeter.endPhase("tools");
             }
           })();
+          settingsTraceReads.push({
+            tool: toolName,
+            elapsedMs: Date.now() - readStartedAt,
+          });
           const { data: toolMessageId, error: toolMessageError } =
             await serviceClient.rpc("append_agent_chat_tool_result", {
               p_attempt_id: attemptId,
@@ -7944,6 +7994,7 @@ ${boundedAgentContext}
             classification: "event_settings_clarification",
             startedAt: turnStartedAt,
             meter: turnMeter,
+            traceReads: settingsTraceReads,
           });
         }
         const settings = await runSettingsRead("get_event_settings", {
@@ -7984,6 +8035,7 @@ ${boundedAgentContext}
             : "event_settings_read",
           startedAt: turnStartedAt,
           meter: turnMeter,
+          traceReads: settingsTraceReads,
           choices: readInterruption && liveChoices ? liveChoices : undefined,
           structuredData: {
             ...(settings && typeof settings === "object" &&
@@ -8044,6 +8096,7 @@ ${boundedAgentContext}
           classification: "event_settings_read_failed",
           startedAt: turnStartedAt,
           meter: turnMeter,
+          traceReads: settingsTraceReads,
         });
       }
     }
@@ -9427,6 +9480,8 @@ ${boundedAgentContext}
               : "general_read",
             startedAt: turnStartedAt,
             meter: turnMeter,
+            // #4599 W1 (R1): every read this loop_off turn ran.
+            traceReads: turnReads.map((read) => ({ tool: read.tool })),
             choices: readInterruption && liveChoices ? liveChoices : undefined,
             structuredData: {
               ...structuredResult,
@@ -10411,6 +10466,11 @@ async function guardReplyClaimsChecked(args: {
       )).value,
   });
   args.meter.addPhase("claim_check", check.elapsedMs);
+  // #4599 W1 (spec §6/§8): a check that fell back did not verify the reply.
+  // Recorded on every brand's turn; nothing the host sees changes here.
+  if (ariClaimCheckUnverified(check)) {
+    noteAriRuntimeQualitySignal("claim_check_unverified");
+  }
   console.info(
     "[agent-chat] claim check",
     JSON.stringify({

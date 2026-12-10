@@ -38,7 +38,9 @@ export type AriRuntimeQualitySignalCode =
   | "stream_correction"
   | "action_continuation_failed"
   | "routing_capped"
-  | "answer_shape_repaired";
+  | "answer_shape_repaired"
+  // #4599 W1: the claim check fell back (timeout, error, invalid, deadline).
+  | "claim_check_unverified";
 
 const ariRequestStore = new AsyncLocalStorage<AriRequestState>();
 

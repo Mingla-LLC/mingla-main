@@ -403,3 +403,100 @@ export function speakToHost(text: string): string {
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() ||
     String(text ?? "").trim();
 }
+
+// ---------------------------------------------------------------------------
+// #4599 W1 (spec §8): raw values a host should never read. One home for the
+// patterns: the quality grader uses them now, and the W4 value gate
+// (ownerValueViolations) and prose cleanup reuse them rather than copy them.
+// ---------------------------------------------------------------------------
+
+export type AriRawCodeKind =
+  | "slug"
+  | "role_key"
+  | "enum"
+  | "iana_zone"
+  | "minor_units"
+  | "iso_timestamp"
+  | "id";
+
+/** Brand team role keys (agentToolHelpers AgentRequiredRole, brand roles). */
+export const ARI_ROLE_KEYS: ReadonlySet<string> = new Set([
+  "brand_owner",
+  "brand_admin",
+  "event_manager",
+  "finance_manager",
+  "marketing_manager",
+]);
+
+const IANA_ZONE =
+  /\b(?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/[A-Z][A-Za-z_+-]*(?:\/[A-Z][A-Za-z_-]*)?/;
+const ISO_DATE =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+/** "minor units", "11020000 kobo", "in cents", "value_minor" style amounts. */
+const MINOR_UNIT_PHRASE =
+  /\bminor[ _-]?units?\b|\b\d[\d,]{2,}\s*(?:kobo|cents)\b|\bin\s+(?:kobo|cents)\b/i;
+const MINOR_UNIT_KEY = /^[a-z][a-z0-9_]*_(?:cents|minor)$/;
+/**
+ * A lowercase hyphenated token with at least two hyphens, ten characters and
+ * a numbered or coded segment ("afrobeats-live-2026", "my-brand-3f9a"), so
+ * prose such as "2-for-1" or "state-of-the-art" is never a slug.
+ */
+const SLUG_TOKEN = /^[a-z0-9]+(?:-[a-z0-9]+){2,}$/;
+function isSlugToken(token: string): boolean {
+  return SLUG_TOKEN.test(token) && token.length >= 10 &&
+    /[a-z]/.test(token) &&
+    token.split("-").some((part) => part.length >= 4 && /\d/.test(part));
+}
+const SLUG_WORD = /\bslugs?\b/i;
+/** "(public, unlisted, private)": an engine enum list read out to the host. */
+const ENUM_LIST =
+  /\(\s*(?:[*_`]*(?:public|unlisted|private|draft|live|published|archived|scheduled|cancelled|ended)[*_`]*\s*(?:,|\/|\bor\b|\|)\s*){1,}[*_`]*(?:public|unlisted|private|draft|live|published|archived|scheduled|cancelled|ended)[*_`]*\s*\)/i;
+/** Quoted spans are the host's own words (event titles): never judged. */
+const QUOTED_SPAN = /"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’/g;
+
+/**
+ * Every kind of raw value in `text` (a reply, or a card's visible label or
+ * value). Owner-typed tokens (handles, emails, links), quoted titles and
+ * capitalised words such as "Summer_Party" are left alone; "public" in a
+ * normal sentence is not an enum.
+ */
+export function ariRawCodeKinds(text: string): AriRawCodeKind[] {
+  if (typeof text !== "string" || text.trim().length === 0) return [];
+  const found = new Set<AriRawCodeKind>();
+  const unquoted = text.replace(QUOTED_SPAN, " ");
+  if (UUID_ONE.test(unquoted) || HEX_ONE.test(unquoted.replace(UUID, " "))) {
+    found.add("id");
+  }
+  if (IANA_ZONE.test(unquoted)) found.add("iana_zone");
+  if (MINOR_UNIT_PHRASE.test(unquoted)) found.add("minor_units");
+  if (SLUG_WORD.test(unquoted)) found.add("slug");
+  if (ENUM_LIST.test(unquoted)) found.add("enum");
+  for (const raw of unquoted.split(/\s+/)) {
+    if (!raw || isOwnerValueToken(raw)) continue;
+    const token = stripEdges(raw);
+    if (!token) continue;
+    if (ISO_DATE.test(token)) {
+      found.add("iso_timestamp");
+    } else if (ARI_ROLE_KEYS.has(token)) {
+      found.add("role_key");
+    } else if (MINOR_UNIT_KEY.test(token)) {
+      found.add("minor_units");
+    } else if (SNAKE.test(token)) {
+      found.add("enum");
+    } else if (isSlugToken(token)) {
+      found.add("slug");
+    }
+  }
+  return [...found];
+}
+
+/**
+ * #4599 (spec §3 and §8): Ari asking which brand, or saying no brand is set.
+ * Wrong whenever the conversation already has an active brand.
+ */
+const BRAND_QUESTION =
+  /\b(?:which|what)\s+(?:of\s+your\s+)?brands?\b(?!\s+(?:names?|pages?|colou?rs?|voice|story|logos?|owners?|managers?|team|kit|identity)\b)|\bfor\s+which\s+(?:of\s+your\s+)?brands?\b|\b(?:active|current|selected)\s+brand\s+(?:is\s*n['’]?t|is\s+not|isn['’]t|has\s*n['’]?t\s+been|has\s+not\s+been|was\s*n['’]?t|was\s+not)\s+(?:set|selected|chosen|specified)\b|\bno\s+(?:active\s+|current\s+)?brand\s+(?:is\s+|has\s+been\s+)?(?:set|selected|chosen)\b|\bbrand\s+(?:is\s*n['’]?t|is\s+not|isn['’]t)\s+(?:set|selected)\b/i;
+
+export function asksWhichBrand(text: string): boolean {
+  return typeof text === "string" && BRAND_QUESTION.test(text);
+}
