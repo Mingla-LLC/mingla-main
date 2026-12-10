@@ -1,5 +1,5 @@
-// @invariant I-4832-OPTIONAL-PUBLIC-FIELDS-NEVER-FAIL-A-SHARE: optional place_pool public fields (website, photos, summaries, phone, hours, numbers, country) are normalised or dropped; only required identity/name fail a share.
-// @invariant I-4832-ONE-SHARE-SERVABILITY-RULE: share servability = is_active AND is_servable=true AND NOT serving_hold, matching issue_4490_place_is_servable minus photos.
+// MINGLA-INVARIANT: I-4832-OPTIONAL-PUBLIC-FIELDS-NEVER-FAIL-A-SHARE | issue #4832 | optional place_pool public fields (website, photos, summaries, phone, hours, numbers, country) are normalised or dropped; only required identity/name fail a share.
+// MINGLA-INVARIANT: I-4832-ONE-SHARE-SERVABILITY-RULE | issue #4832 | share servability = is_active AND is_servable=true AND NOT serving_hold, matching issue_4490_place_is_servable minus photos.
 /**
  * Issue #4832 — a deck place whose served row carries an http website, a line
  * break in its summary, or a photo outside the public media allowlist must
