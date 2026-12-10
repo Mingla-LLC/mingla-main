@@ -46,6 +46,13 @@ import { useEventFreeTickets, useEventGuestCapacity } from "../../hooks/useEvent
 import { guestFreeTagForOrders, guestsCapacityFooter } from "../../services/eventFreeTicketsDisplay";
 import { Sheet } from "../ui/Sheet";
 import { bookedStartLine, formatBookedStart } from "../../utils/bookedStart";
+import {
+  legacyReAddText,
+  rosterCheckInPill,
+  rosterPaymentPill,
+} from "../../utils/guestRosterPills";
+import type { PublicEventOccurrence } from "../../services/publicEventOccurrencesService";
+import { GuestDayChips } from "./GuestDayChips";
 
 const FILTERS: ReadonlyArray<{ key: GuestRosterFilter; label: string }> = [
   { key: "all", label: "All guests" },
@@ -172,11 +179,13 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
   const invitationLabel = GUEST_ROSTER_INVITATION_LABELS[row.invitationStatus];
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
   const checkedText = row.party.checkedIn > 0 ? ` · ${row.party.checkedIn} checked in` : "";
+  const paymentPill = rosterPaymentPill(row);
+  const checkInPill = rosterCheckInPill(row);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: selectionMode ? selected : undefined, disabled: selectionMode && !row.canRemind && !row.canRetry }}
-      accessibilityLabel={`${row.displayName}, ${rosterPrimaryLabel(row)}${invitationLabel !== null ? `, ${invitationLabel}` : ""}${bookedLine !== null ? `, ${bookedLine}` : ""}${freeTag !== null ? `, ${freeTag}` : ""}`}
+      accessibilityLabel={`${row.displayName}, ${rosterPrimaryLabel(row)}${invitationLabel !== null ? `, ${invitationLabel}` : ""}${bookedLine !== null ? `, ${bookedLine}` : ""}${freeTag !== null ? `, ${freeTag}` : ""}${paymentPill !== null ? `, ${paymentPill}` : ""}${checkInPill !== null ? `, ${checkInPill.label.toLowerCase()}` : ""}`}
       onPress={onPress}
       style={({ pressed }) => [styles.rowPressable, pressed && styles.pressed]}
     >
@@ -199,6 +208,9 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
             ) : null}
             {/* #4830 — the offer's free tickets, from the server. */}
             {freeTag !== null ? <Pill variant="muted" testID={`roster-free-tag-${row.rosterKey}`}>{freeTag}</Pill> : null}
+            {/* issue #3281 — the legacy screen's payment and check-in pills. */}
+            {paymentPill !== null ? <Pill variant="info" testID={`roster-payment-${row.rosterKey}`}>{paymentPill}</Pill> : null}
+            {checkInPill !== null ? <Pill variant={checkInPill.variant} testID={`roster-check-in-${row.rosterKey}`}>{checkInPill.label}</Pill> : null}
           </View>
           <Text style={styles.rowMeta}>
             {partyText}{checkedText}{row.cameWithName ? ` · came with ${row.cameWithName}` : ""}{row.viaLinkLabel ? ` · via ${row.viaLinkLabel}` : ""}
@@ -327,7 +339,29 @@ export interface GuestRosterExperienceProps {
    * say that search finds a booked time or date.
    */
   showBookedStarts?: boolean;
+  /**
+   * issue #3281 — the offering's headcount words, as on the legacy screen:
+   * "Guests" for events, "Travelers" for trips, "Spots" for experiences.
+   */
+  headcount?: { title: string; plural: string; singular: string };
+  /** issue #2160 / #3281 — a multi-day event's days, and the day shown. */
+  occurrences?: readonly PublicEventOccurrence[];
+  dayLabels?: ReadonlyMap<string, string>;
+  dayFilter?: string | null;
+  onSelectDay?: (dayId: string | null) => void;
+  /**
+   * issue #3827 — guests added before tickets existed, saved only on this
+   * phone. Set only when there are some and the viewer may add guests.
+   */
+  legacyReAdd?: { count: number; onReAdd: () => void } | null;
+  /** The empty roster's "Share event link" action. */
+  emptyShare?: { label: string; onPress: () => void } | null;
 }
+
+const DEFAULT_HEADCOUNT = { title: "Guests", plural: "guests", singular: "guest" } as const;
+const NO_OCCURRENCES: readonly PublicEventOccurrence[] = [];
+const NO_LABELS: ReadonlyMap<string, string> = new Map();
+
 
 export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   eventId,
@@ -339,6 +373,13 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   onOpenPrivateLinks,
   timeZone,
   showBookedStarts,
+  headcount = DEFAULT_HEADCOUNT,
+  occurrences = NO_OCCURRENCES,
+  dayLabels = NO_LABELS,
+  dayFilter = null,
+  onSelectDay,
+  legacyReAdd,
+  emptyShare,
 }) => {
   const insets = useSafeAreaInsets();
   const { isWideDesktop } = useResponsiveLayout();
@@ -362,7 +403,10 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   }, [search]);
   const sorts = showBookedStarts === true ? [...SORTS, BOOKED_START_SORT] : SORTS;
   const effectiveSort: GuestRosterSort = sort === "booked_start" && showBookedStarts !== true ? "action_priority" : sort;
-  const query = useGuestRoster({ eventId, enabled: true, filter, search: debouncedSearch, sort: effectiveSort });
+  // issue #3281 — a day applies only on a multi-day event that has that day.
+  const effectiveDay = occurrences.length > 1 && dayFilter !== null && occurrences.some((o) => o.id === dayFilter)
+    ? dayFilter : null;
+  const query = useGuestRoster({ eventId, enabled: true, filter, search: debouncedSearch, sort: effectiveSort, dayId: effectiveDay });
   const data = query.data;
   const summary = data?.summary;
   // #3682 closeout — followers invited by account are listed in the card above
@@ -373,7 +417,15 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   const freeTickets = useEventFreeTickets(eventId);
   // #4830 F4 — "3 guests. 2 of 500 places used; 1 free guest outside capacity."
   const capacityFooter = guestsCapacityFooter(useEventGuestCapacity(eventId).data);
-  const filtering = search.trim().length > 0 || filter !== "all";
+  const filtering = search.trim().length > 0 || filter !== "all" || effectiveDay !== null;
+  const dayHeadCounts = useMemo<ReadonlyMap<string, number>>(
+    () => new Map(Object.entries(summary?.days ?? {})),
+    [summary?.days],
+  );
+  const headcountForCount = useCallback(
+    (count: number): string => (count === 1 ? headcount.singular : headcount.plural),
+    [headcount.plural, headcount.singular],
+  );
 
   useEffect(() => {
     if (data === undefined) return;
@@ -392,14 +444,15 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   }, [selectedKeys]);
 
   const cards = useMemo(() => [
-    { key: "all" as const, label: "All guests", count: summary?.all ?? 0 },
+    { key: "all" as const, label: `All ${headcount.plural}`, count: summary?.all ?? 0 },
     { key: "no_response" as const, label: "Not responded", count: summary?.notResponded ?? 0 },
     { key: "confirmed" as const, label: "Confirmed", count: summary?.confirmed ?? 0 },
     { key: "needs_attention" as const, label: "Needs attention", count: summary?.needsAttention ?? 0 },
-  ], [summary]);
+  ], [summary, headcount.plural]);
 
   const refresh = useCallback(() => { query.refreshFromFirstPage(); }, [query]);
-  const loadMore = useCallback(() => { void query.fetchNextPage(); }, [query]);
+  // issue #3281 — load more survives a roster change (stale cursor) on its own.
+  const loadMore = useCallback(() => { void query.loadMore(); }, [query]);
   const previewAction = useCallback(async (action: "reminder" | "retry_delivery", rows?: GuestRosterRow[]) => {
     const targets = rows ?? (selected === null ? [] : [selected]);
     if (targets.length === 0 || query.isStaleTruth || query.isOffline) return;
@@ -485,7 +538,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
       <View style={styles.chromeRow}>
         <IconChrome icon="close" size={36} onPress={onBack} accessibilityLabel="Back" />
         <View style={styles.chromeTitleWrap}>
-          <Text style={styles.chromeTitle}>Guests</Text>
+          <Text style={styles.chromeTitle}>{headcount.title}</Text>
           <Text style={styles.liveLabel}>{query.isFetching ? "Refreshing…" : "Live guest status"}</Text>
         </View>
         <View style={styles.chromeRight}>
@@ -493,8 +546,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
             onPress={() => { setSelectionMode((value) => !value); setSelectedKeys(new Set()); setBulkAction(null); }} style={styles.selectControl}>
             <Text style={styles.selectControlText}>{selectionMode ? "Done" : "Select"}</Text>
           </Pressable> : null}
-          <IconChrome icon="search" size={36} onPress={() => setSearchOpen((value) => !value)} accessibilityLabel="Search guests" />
-          <IconChrome icon="filter" size={36} onPress={() => setFiltersOpen(true)} accessibilityLabel="Filter and sort guests" />
+          <IconChrome icon="search" size={36} onPress={() => setSearchOpen((value) => !value)} accessibilityLabel={`Search ${headcount.plural}`} />
+          <IconChrome icon="filter" size={36} onPress={() => setFiltersOpen(true)} accessibilityLabel={`Filter and sort ${headcount.plural}`} />
           {data?.canExport === true && !query.isStaleTruth ? (
             <IconChrome icon="download" size={36} onPress={() => onExport({ filter, search: debouncedSearch, sort: effectiveSort })} accessibilityLabel="Export current guest roster" />
           ) : null}
@@ -541,6 +594,31 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
 
         <AccountInviteSummaryCard eventId={eventId} />
 
+        {onSelectDay !== undefined ? (
+          <GuestDayChips
+            occurrences={occurrences}
+            dayLabels={dayLabels}
+            dayHeadCounts={dayHeadCounts}
+            dayFilter={effectiveDay}
+            onSelectDay={onSelectDay}
+            allAccessibilityLabel={`All ${headcount.plural}`}
+            headcountLabelForCount={headcountForCount}
+          />
+        ) : null}
+
+        {legacyReAdd !== null && legacyReAdd !== undefined && legacyReAdd.count > 0 ? (
+          <View style={styles.legacyBanner} testID="issue-3827-legacy-comps-banner">
+            <Text style={styles.legacyBannerText}>{legacyReAddText(legacyReAdd.count)}</Text>
+            <Button
+              label="Re-add"
+              onPress={legacyReAdd.onReAdd}
+              variant="secondary"
+              size="sm"
+              accessibilityLabel="Re-add the guests saved on this phone"
+            />
+          </View>
+        ) : null}
+
         {query.isLoading ? (
           <View style={styles.stateCard} accessibilityRole="progressbar">
             <Text style={styles.stateTitle}>Loading guest status…</Text>
@@ -554,13 +632,17 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           <View style={styles.stateCard}>
             <EmptyState
               illustration={filtering ? "search" : "ticket"}
-              title={filtering ? "No matching guests" : accountInvitedCount > 0 ? "No other guests yet" : "No guests yet"}
+              title={filtering ? `No matching ${headcount.plural}` : accountInvitedCount > 0 ? `No other ${headcount.plural} yet` : `No ${headcount.plural} yet`}
               description={filtering
                 ? "Try a different search or filter."
                 : accountInvitedCount > 0
                   ? "Followers invited through Mingla are listed above. RSVPs and ticket buyers will appear here as they arrive."
                   : "Invited people, RSVPs, and ticket buyers will appear here as real evidence arrives."}
-              cta={filtering ? { label: "Clear filters", onPress: () => { setSearch(""); setFilter("all"); }, variant: "secondary" } : undefined}
+              cta={filtering
+                ? { label: "Clear filters", onPress: () => { setSearch(""); setFilter("all"); if (effectiveDay !== null) onSelectDay?.(null); }, variant: "secondary" }
+                : emptyShare !== null && emptyShare !== undefined
+                  ? { label: emptyShare.label, onPress: emptyShare.onPress, variant: "primary" }
+                  : undefined}
             />
           </View>
         ) : (
@@ -702,6 +784,8 @@ const styles = StyleSheet.create({
   actionNotice: { position: "absolute", left: space[4], right: space[4], bottom: space[7], padding: space[4], borderRadius: radiusTokens.md, backgroundColor: color.fill.tile, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line },
   bulkBar: { position: "absolute", left: 0, right: 0, bottom: 0, minHeight: 72, paddingHorizontal: space[4], paddingTop: space[2], flexDirection: "row", alignItems: "center", gap: space[4], backgroundColor: color.canvas, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
   bulkCount: { flex: 1, color: color.text1, fontSize: 14, fontWeight: "800" },
+  legacyBanner: { gap: space[2], padding: space[4] - 2, borderRadius: radiusTokens.md, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.tabOn },
+  legacyBannerText: { fontSize: 13, lineHeight: 18, color: color.text1 },
 });
 
 export default GuestRosterExperience;
