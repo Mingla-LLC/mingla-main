@@ -82,7 +82,8 @@ jest.mock("../src/hooks/useOfferingAccountInvites", () => ({
 // [TEST-MOD #3281] item 7: the hook's input is recorded so the sort sent to the
 // server can be checked; what it returns is unchanged.
 const mockRosterInputs: Array<Record<string, unknown>> = [];
-jest.mock("../src/hooks/useGuestRoster", () => ({
+// [TEST-MOD #3281] the component reads the list hook from useGuestRosterList.
+jest.mock("../src/hooks/useGuestRosterList", () => ({
   useGuestRoster: (input: Record<string, unknown>) => {
     mockRosterInputs.push(input);
     return mockQuery;
@@ -248,9 +249,10 @@ describe("#3281 GuestRosterExperience booked start", () => {
     // 18:30 UTC is 19:30 in Lagos (either clock, whatever the runner's locale).
     expect(line).toMatch(/(7:30|19:30)/);
     // Screen readers hear it: the row's label carries the booked line.
+    // [TEST-MOD #3281] parity: the row label now also speaks the check-in pill.
     const [row] = tree.root.findAll((n: TestInstance) =>
       typeof n.props.accessibilityLabel === "string" &&
-      n.props.accessibilityLabel === `Nia Buyer, Bought ticket, Invited, ${line}` &&
+      n.props.accessibilityLabel === `Nia Buyer, Bought ticket, Invited, ${line}, 1 of 2 checked in` &&
       typeof n.props.onPress === "function");
     expect(row).toBeDefined();
     act(() => row.props.onPress?.());

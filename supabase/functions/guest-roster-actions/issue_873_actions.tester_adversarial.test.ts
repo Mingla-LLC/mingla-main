@@ -13,8 +13,12 @@ const migrationSource = await Deno.readTextFile(
 const componentSource = await Deno.readTextFile(
   new URL("../../../mingla-business/src/components/guests/GuestRosterExperience.tsx", import.meta.url),
 );
+// [TEST-MOD #3281] the roster list hook moved to useGuestRosterList.ts (kept
+// out of the web common chunk); the query keys stay in useGuestRoster.ts.
 const hookSource = await Deno.readTextFile(
   new URL("../../../mingla-business/src/hooks/useGuestRoster.ts", import.meta.url),
+) + await Deno.readTextFile(
+  new URL("../../../mingla-business/src/hooks/useGuestRosterList.ts", import.meta.url),
 );
 const serviceSource = await Deno.readTextFile(
   new URL("../../../mingla-business/src/services/guestRosterService.ts", import.meta.url),
@@ -56,7 +60,13 @@ Deno.test("#873 tester: cursor is keyset/query/watermark bound and rejects forge
   }
   // A realtime/poll invalidation must discard retained pageParams. Otherwise
   // page 1 advances the watermark and page 2 immediately fails as stale.
-  if (!hookSource.includes("removeQueries") && !hookSource.includes("resetQueries")) {
+  // [TEST-MOD #3281] either the pages are dropped (remove/reset), or they are
+  // refetched from page 1 (TanStack v5 derives each later cursor from the fresh
+  // page before it) AND a stale-cursor failure is recovered by refetching again.
+  const dropsPages = hookSource.includes("removeQueries") || hookSource.includes("resetQueries");
+  const refetchesFromFirstPage = hookSource.includes("refetchQueries(") &&
+    hookSource.includes("isStaleCursorError(state.error)");
+  if (!dropsPages && !refetchesFromFirstPage) {
     throw new Error("infinite roster invalidation reuses stale later-page cursors");
   }
   if (!componentSource.includes("query.refreshFromFirstPage")) {
