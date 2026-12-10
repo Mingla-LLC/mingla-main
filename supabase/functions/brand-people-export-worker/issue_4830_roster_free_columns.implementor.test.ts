@@ -66,6 +66,10 @@ function service(kind: "offering_guest_roster" | "brand_book", free: {
           error: null,
         });
       }
+      if (name === "issue_3281_roster_export_omitted") {
+        // #3281 harness: the roster omitted count (nobody left out).
+        return Promise.resolve({ data: 0, error: null });
+      }
       if (name === "brand_form_roster_export_answers") {
         return Promise.resolve({
           data: {
@@ -118,9 +122,9 @@ Deno.test("R-CSV-1: a guest roster export gains Free and Outside capacity per pe
   const res = await run(s);
   assertEquals(res.status, 200);
   const [header, ...lines] = s.csv().trim().split("\r\n");
-  assert(header.endsWith(`"suppressedSms","Free","Outside capacity","Free (2)"`), header);
-  const wes = lines.find((l) => l.startsWith(`"p-wes"`)) ?? "";
-  const val = lines.find((l) => l.startsWith(`"p-val"`)) ?? "";
+  assert(header.endsWith(`"Last activity","Free","Outside capacity","Free (2)"`), header);
+  const wes = lines.find((l) => l.startsWith(`"Wes Answer"`)) ?? "";
+  const val = lines.find((l) => l.startsWith(`"Val Waiting"`)) ?? "";
   assert(wes.endsWith(`2,1,"Yes"`) || wes.endsWith(`"2","1","Yes"`), wes);
   assert(val.endsWith(`0,0,""`) || val.endsWith(`"0","0",""`), val);
 });

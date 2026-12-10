@@ -56,6 +56,8 @@ jest.mock("../../../services/guestListService", () => {
 jest.mock("../../../services/supabase", () => ({ supabase: { functions: { invoke: jest.fn() } } }));
 jest.mock("../../../hooks/useEventOrders", () => ({ eventOrdersKeys: { all: ["event-orders"] } }));
 jest.mock("../../../hooks/useGuestRoster", () => ({ useGuestRoster: jest.fn(), guestRosterKeys: { all: ["guest-roster"] } }));
+// #3281 harness registration only: the roster list hook moved to useGuestRosterList.ts.
+jest.mock("../../../hooks/useGuestRosterList", () => ({ useGuestRoster: jest.fn() }));
 jest.mock("../../../hooks/useResponsiveLayout", () => ({ useResponsiveLayout: () => ({ isWideDesktop: false }) }));
 jest.mock("../../../services/guestRosterService", () => ({}));
 const probe = (name: string) => (props: Record<string, unknown>) =>

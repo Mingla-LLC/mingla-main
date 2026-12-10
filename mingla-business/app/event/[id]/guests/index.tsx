@@ -91,6 +91,8 @@ import {
 } from "../../../../src/components/guests/AddCompGuestSheet";
 import { Button } from "../../../../src/components/ui/Button";
 import { GuestRosterExperience } from "../../../../src/components/guests/GuestRosterExperience";
+import { GuestDayChips } from "../../../../src/components/guests/GuestDayChips";
+import { guestRosterExportReadyMessage, legacyReAddText } from "../../../../src/utils/guestRosterPills";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Input } from "../../../../src/components/ui/Input";
@@ -108,13 +110,6 @@ const LazyAddTicketTypeForLinkTrip = React.lazy(() =>
 const LazyTicketLinksSheet = React.lazy(() =>
   import("../../../../src/components/guests/TicketLinksSheet").then((module) => ({
     default: module.TicketLinksSheet,
-  }))
-);
-// issue #3281 PR8 / S24 — >7-date Day selector (month-grouped) stays out of
-// the web __common boot chunk until a multi-date roster needs it.
-const LazyGuestDaySelector = React.lazy(() =>
-  import("../../../../src/components/guests/GuestDaySelector").then((module) => ({
-    default: module.GuestDaySelector,
   }))
 );
 
@@ -291,7 +286,10 @@ export default function EventGuestsListRoute(): React.ReactElement {
   );
 
   // Raw subscriptions — merge in useMemo to maintain stable refs.
-  const allOrderEntriesRead = useEventGuestList(typeof eventId === "string" ? eventId : null);
+  // issue #3281 — the legacy order and door reads load only for the legacy
+  // screen (roster switched off for this brand); the server roster reads its own.
+  const legacyEventId = typeof eventId === "string" && guestRosterAccess.data?.enabled === false ? eventId : null;
+  const allOrderEntriesRead = useEventGuestList(legacyEventId);
   const allOrderEntries = allOrderEntriesRead.data ?? [];
   // issue #3827 — legacy device-only comps, READ ONLY, to offer Re-add.
   const legacyCompEntries = useGuestStore((s) => s.entries);
@@ -299,14 +297,12 @@ export default function EventGuestsListRoute(): React.ReactElement {
   const canAddGuests = canPerformAction(currentRank, "ADD_COMP_GUEST");
   const canManageTicketLinks = canPerformAction(currentRank, "MANAGE_TICKET_LINKS");
   // Door-sale orders share server truth across every scanner device.
-  const doorSalesRead = useEventDoorSales(
-    typeof eventId === "string" ? eventId : null,
-  );
+  const doorSalesRead = useEventDoorSales(legacyEventId);
   const allDoorEntries = doorSalesRead.data ?? [];
   // #4830 — the offer's free tickets per order (Free tag, CSV columns).
-  const freeTicketsRead = useEventFreeTickets(typeof eventId === "string" ? eventId : null);
+  const freeTicketsRead = useEventFreeTickets(legacyEventId);
   // #4830 F4 — places used and free guests outside capacity (footer).
-  const guestCapacityRead = useEventGuestCapacity(typeof eventId === "string" ? eventId : null);
+  const guestCapacityRead = useEventGuestCapacity(legacyEventId);
   const capacityFooter = guestsCapacityFooter(guestCapacityRead.data);
 
   // issue #2160 — the event payload, for its occurrences. Same query key the
@@ -395,9 +391,6 @@ export default function EventGuestsListRoute(): React.ReactElement {
   const [dayFilter, setDayFilter] = useState<string | null>(null);
   const [dayFilterSeeded, setDayFilterSeeded] = useState(false);
   const occurrences = publicEventQuery.data?.occurrences ?? EMPTY_OCCURRENCES;
-  // Only a REAL multi-day event gets a chip row. A single-date event renders
-  // exactly today's screen — no chips, no new column header, nothing.
-  const hasDayChips = occurrences.length > 1;
   // issue #3281 PR8 — above 7 dates, default the Day selector to the next upcoming.
   useEffect(() => {
     if (dayFilterSeeded || occurrences.length <= 7) return;
@@ -587,6 +580,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
     filter: GuestRosterFilter;
     search: string;
     sort: GuestRosterSort;
+    dayId: string | null;
   }): Promise<void> => {
     if (typeof eventId !== "string") return;
     try {
@@ -596,6 +590,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
           filter: input.filter,
           search: input.search,
           sort: input.sort,
+          dayId: input.dayId,
           clientRequestId: createGuestRosterRequestId(),
         })
         : null;
@@ -609,7 +604,8 @@ export default function EventGuestsListRoute(): React.ReactElement {
         if (status.status === "ready" && typeof status.signedUrl === "string") {
           await Linking.openURL(status.signedUrl);
           pendingRosterExportJob.current = null;
-          showToast("Guest export ready.");
+          // issue #3281 — never present a short file as complete.
+          showToast(guestRosterExportReadyMessage(status.omittedPersonCount));
           return;
         }
         await new Promise<void>((resolve) => setTimeout(resolve, 2_000));
@@ -703,7 +699,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
       <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]}>
         <View style={styles.chromeRow}>
           <IconChrome icon="close" size={36} onPress={handleBack} accessibilityLabel="Back" />
-          <Text style={styles.chromeTitle}>Guests</Text>
+          <Text style={styles.chromeTitle}>{headcountPluralCap}</Text>
           <View style={styles.chromeRightSlot} />
         </View>
         <View style={styles.emptyHost}>
@@ -718,7 +714,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
       <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]}>
         <View style={styles.chromeRow}>
           <IconChrome icon="close" size={36} onPress={handleBack} accessibilityLabel="Back" />
-          <Text style={styles.chromeTitle}>Guests</Text>
+          <Text style={styles.chromeTitle}>{headcountPluralCap}</Text>
           <View style={styles.chromeRightSlot} />
         </View>
         <View style={styles.emptyHost} accessibilityRole="progressbar">
@@ -741,6 +737,21 @@ export default function EventGuestsListRoute(): React.ReactElement {
           onOpenPrivateLinks={canManageTicketLinks ? () => setLinksSheetOpen(true) : undefined}
           timeZone={event?.timezone ?? null}
           showBookedStarts={event?.event_type === "experience"}
+          // issue #3281 — what the legacy screen shows, kept on the roster:
+          // the kind's headcount words, the day row, the phone-only re-add
+          // banner and the empty roster's share action.
+          headcount={{ title: headcountPluralCap, plural: headcountPlural, singular: headcountSingular }}
+          occurrences={occurrences}
+          dayLabels={dayLabels}
+          dayFilter={dayFilter}
+          onSelectDay={setDayFilter}
+          legacyReAdd={legacyComps.length > 0 && canAddGuests ? {
+            count: legacyComps.length,
+            onReAdd: () => openAddSheet(
+              legacyComps.map((c) => ({ localId: c.id, name: c.name, email: c.email, phone: c.phone })),
+            ),
+          } : null}
+          emptyShare={{ label: `Share ${kindCfg.noun} link`, onPress: handleShareEvent }}
         />
         {addSheetNode}
         {linksSheetNode}
@@ -867,81 +878,23 @@ export default function EventGuestsListRoute(): React.ReactElement {
       >
         {/* issue #2160 — the day chip row. Rendered ONLY when the event has
             more than one occurrence, so a single-date roster is untouched. */}
-        {hasDayChips ? (
-          occurrences.length > 7 ? (
-            <React.Suspense fallback={null}>
-              <LazyGuestDaySelector
-                occurrences={occurrences}
-                dayLabels={dayLabels}
-                dayHeadCounts={dayHeadCounts}
-                dayFilter={dayFilter}
-                onSelectDay={setDayFilter}
-                allAccessibilityLabel={`All ${headcountPlural}`}
-                headcountLabelForCount={headcountLabelForCount}
-              />
-            </React.Suspense>
-          ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.dayChipScroll}
-            contentContainerStyle={styles.dayChipRow}
-            testID="issue-2160-day-chips"
-          >
-            <Pressable
-              onPress={() => setDayFilter(null)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: dayFilter === null }}
-              accessibilityLabel={`All ${headcountPlural}`}
-              testID="issue-2160-day-chip-all"
-              style={[
-                styles.dayChip,
-                dayFilter === null ? styles.dayChipActive : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.dayChipLabel,
-                  dayFilter === null ? styles.dayChipLabelActive : null,
-                ]}
-              >
-                All
-              </Text>
-            </Pressable>
-            {occurrences.map((occ) => {
-              const label = dayLabels.get(occ.id);
-              if (label === undefined) return null;
-              const active = dayFilter === occ.id;
-              const count = dayHeadCounts.get(occ.id) ?? 0;
-              return (
-                <Pressable
-                  key={occ.id}
-                  onPress={() => setDayFilter(active ? null : occ.id)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={`${label} — ${count} ${headcountLabelForCount(count)}`}
-                  testID={`issue-2160-day-chip-${occ.id}`}
-                  style={[styles.dayChip, active ? styles.dayChipActive : null]}
-                >
-                  <Text
-                    style={[
-                      styles.dayChipLabel,
-                      active ? styles.dayChipLabelActive : null,
-                    ]}
-                  >
-                    {label} · {count}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          )
-        ) : null}
+        {/* issue #2160 — the day row. GuestDayChips renders nothing for a
+            single-date event, so a single-date roster is untouched; above 7
+            dates it loads the month-grouped Day selector on intent. */}
+        <GuestDayChips
+          occurrences={occurrences}
+          dayLabels={dayLabels}
+          dayHeadCounts={dayHeadCounts}
+          dayFilter={dayFilter}
+          onSelectDay={setDayFilter}
+          allAccessibilityLabel={`All ${headcountPlural}`}
+          headcountLabelForCount={headcountLabelForCount}
+        />
 
         {legacyComps.length > 0 && canAddGuests ? (
           <View style={styles.legacyBanner} testID="issue-3827-legacy-comps-banner">
             <Text style={styles.legacyBannerText}>
-              {`${legacyComps.length} ${legacyComps.length === 1 ? "guest" : "guests"} you added before this update ${legacyComps.length === 1 ? "is" : "are"} saved only on this phone and ${legacyComps.length === 1 ? "has" : "have"} no ticket. Re-add them to send real tickets.`}
+              {legacyReAddText(legacyComps.length)}
             </Text>
             <Button
               label="Re-add"
@@ -1219,28 +1172,6 @@ const styles = StyleSheet.create({
   list: {
     gap: space[2],
   },
-  // issue #2160 — the per-day chip row. Only mounted on a multi-day event, so
-  // a single-date roster renders exactly today's screen.
-  dayChipScroll: { flexGrow: 0, marginBottom: space[2] },
-  dayChipRow: { flexDirection: "row", gap: space[1], paddingHorizontal: 16 },
-  dayChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    backgroundColor: color.fill.inset,
-  },
-  dayChipActive: {
-    borderColor: color.lineStrong,
-    backgroundColor: color.fill.tabOn,
-  },
-  dayChipLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: color.textSelectedMeta,
-  },
-  dayChipLabelActive: { color: color.textStrong },
   capacityFooter: {
     color: color.text3,
     fontSize: 13,
