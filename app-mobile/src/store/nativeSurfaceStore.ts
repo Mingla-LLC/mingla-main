@@ -184,6 +184,19 @@ export function useRetainedWhilePresented<T>(value: T | null | undefined, surfac
   return { value: current, retaining: (value === null || value === undefined) && current !== null };
 }
 
+/**
+ * #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the last non-null value
+ * ever seen. A host of a plain RN Modal that has no store entry mounts the
+ * window while this is non-null, so once mounted it stays mounted (hidden
+ * windows render nothing) and `visible` carries the live condition: a condition
+ * that flips while the window is up closes it instead of unmounting it.
+ */
+export function useLatchedValue<T>(value: T | null | undefined): T | null {
+  const lastRef = useRef<T | null>(null);
+  if (value !== null && value !== undefined) lastRef.current = value;
+  return lastRef.current;
+}
+
 /** React: does a native surface cover the deck right now? */
 export const useIsDeckCovered = (): boolean => useNativeSurfaceStore(isDeckCovered);
 

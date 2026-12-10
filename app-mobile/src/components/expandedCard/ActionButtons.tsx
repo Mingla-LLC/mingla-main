@@ -581,48 +581,48 @@ export default function ActionButtons({
     <View style={styles.pinnedWrap} testID="sheet-action-bar">
       {closedMessage}
       {/* Date/Time Picker Modal: one Mingla calendar sheet (date + time), both platforms (#4523). */}
-      {showDateTimePicker && (
-        <BaseBottomSheet
-          visible={showDateTimePicker}
-          onClose={() => setDateTimePickerVisible(false)}
-          snapPoints={DATE_TIME_PICKER_SNAP_POINTS}
-          wrapInRNModal
-          scrollMode="scroll"
-          accessibilityLabel={t('expanded_details:action_buttons.select_date')}
-          header={
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle} numberOfLines={1} ellipsizeMode="tail">
-                {t('expanded_details:action_buttons.select_date')}
-              </Text>
-              <View style={styles.modalHeaderButtons}>
-                <TrackedTouchableOpacity
-                  logComponent="ActionButtons"
-                  logId="picker_cancel"
-                  style={styles.modalCancelButton}
-                  onPress={() => setDateTimePickerVisible(false)}
-                >
-                  <Text style={styles.modalCancelText}>{t('expanded_details:action_buttons.cancel')}</Text>
-                </TrackedTouchableOpacity>
-              </View>
+      {/* #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): always mounted, only
+          `visible` flips — mounting it only while open removed its window mid-close. */}
+      <BaseBottomSheet
+        visible={showDateTimePicker}
+        onClose={() => setDateTimePickerVisible(false)}
+        snapPoints={DATE_TIME_PICKER_SNAP_POINTS}
+        wrapInRNModal
+        scrollMode="scroll"
+        accessibilityLabel={t('expanded_details:action_buttons.select_date')}
+        header={
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle} numberOfLines={1} ellipsizeMode="tail">
+              {t('expanded_details:action_buttons.select_date')}
+            </Text>
+            <View style={styles.modalHeaderButtons}>
+              <TrackedTouchableOpacity
+                logComponent="ActionButtons"
+                logId="picker_cancel"
+                style={styles.modalCancelButton}
+                onPress={() => setDateTimePickerVisible(false)}
+              >
+                <Text style={styles.modalCancelText}>{t('expanded_details:action_buttons.cancel')}</Text>
+              </TrackedTouchableOpacity>
             </View>
-          }
-        >
-          <CalendarEmbed
-            mode="datetime"
-            label={t('expanded_details:action_buttons.select_date')}
-            value={{ date: toYmd(selectedDate), time: toHm(selectedTime) }}
-            onChange={handleCalendarChosen}
-            min={toYmd(new Date())}
-            timeStepMinutes={15}
-            timeZone={deviceTimeZone()}
-            labels={calendarLabels}
-            config={LIGHT_INLINE_CALENDAR_CONFIG}
-            testID="schedule-calendar"
-            onDone={noopDone}
-            onCancel={() => setDateTimePickerVisible(false)}
-          />
-        </BaseBottomSheet>
-      )}
+          </View>
+        }
+      >
+        <CalendarEmbed
+          mode="datetime"
+          label={t('expanded_details:action_buttons.select_date')}
+          value={{ date: toYmd(selectedDate), time: toHm(selectedTime) }}
+          onChange={handleCalendarChosen}
+          min={toYmd(new Date())}
+          timeStepMinutes={15}
+          timeZone={deviceTimeZone()}
+          labels={calendarLabels}
+          config={LIGHT_INLINE_CALENDAR_CONFIG}
+          testID="schedule-calendar"
+          onDone={noopDone}
+          onCancel={() => setDateTimePickerVisible(false)}
+        />
+      </BaseBottomSheet>
 
       {/*
         THE ACTION BAND — slot 3, immediately below the hero, ON BOTH BRANCHES.

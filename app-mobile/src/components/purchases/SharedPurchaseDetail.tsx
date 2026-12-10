@@ -41,6 +41,7 @@ import type {
   PurchaseTimelineItem,
 } from "../../utils/purchaseTimeline";
 import { formatTicketTimeLine } from "../../utils/zoneLabel";
+import { useLatchedValue } from "../../store/nativeSurfaceStore";
 
 /** The note's wording per kind: only tickets and RSVP passes claim a QR. */
 const NOTE_KIND: Record<PurchaseKind, string> = {
@@ -170,6 +171,10 @@ export function SharedPurchaseDetail({
     [item, t],
   );
   const validPasses = passes.filter((ticket) => ticket.status === "valid");
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): a pass scanned at the
+  // door stops being valid; Door mode keeps its window mounted with its last
+  // passes and only closes.
+  const doorPasses = useLatchedValue(validPasses.length > 0 ? validPasses : null);
 
   useEffect(() => {
     let active = true;
@@ -359,7 +364,7 @@ export function SharedPurchaseDetail({
         )}
       </View>
 
-      {validPasses.length > 0 ? (
+      {doorPasses ? (
         <DoorModeModal
           onClose={() => setDoorVisible(false)}
           source="button"
@@ -367,9 +372,9 @@ export function SharedPurchaseDetail({
             formatTicketTimeLine(item.startsAt, item.timezone, item.venueLine) ??
               t("ticket.readyToScan")
           }
-          tickets={validPasses}
+          tickets={doorPasses}
           title={item.title}
-          visible={doorVisible}
+          visible={doorVisible && validPasses.length > 0}
         />
       ) : null}
     </View>

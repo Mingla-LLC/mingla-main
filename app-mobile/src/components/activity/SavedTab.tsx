@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue, useId } from "react";
 import {
   Text,
   View,
@@ -27,6 +27,7 @@ const ISSUE_1636_INITIAL_RENDER_COUNT = 8;
 const ISSUE_1636_WINDOW_SIZE = 5;
 import { Icon } from "../ui/Icon";
 import ExpandedCardModal from "../ExpandedCardModal";
+import { useRetainedWhilePresented } from "../../store/nativeSurfaceStore";
 import { openExpandedCardContentShare } from "../../services/contentShareController";
 import { ExpandedCardData } from "../../types/expandedCardTypes";
 // #1669 [expanded-card-one-producer]: Likes routes through the ONE canonical
@@ -382,6 +383,13 @@ const SavedTab = ({
     null
   );
   const [isModalVisible, setIsModalVisible] = useState(false);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the card stays mounted
+  // with visible=false until its native window is gone, then leaves.
+  const cardSurfaceId = `expanded:saved:${useId()}`;
+  const { value: retainedModalTarget } = useRetainedWhilePresented(
+    isModalVisible && modalTarget ? modalTarget : null,
+    cardSurfaceId,
+  );
   const [schedulingCardId, setSchedulingCardId] = useState<string | null>(null);
   // Issue #4265: cards the heart has removed. They disappear at once; the
   // delete is committed when the Undo window closes (or the tab unmounts).
@@ -1750,11 +1758,12 @@ const SavedTab = ({
       />
 
       {/* Expanded Card Modal */}
-      {isModalVisible && modalTarget && (
+      {retainedModalTarget && (
         <ExpandedCardModal
-          visible={isModalVisible}
+          visible={isModalVisible && modalTarget !== null}
+          surfaceId={cardSurfaceId}
           // ORCH-0828: discriminated-union target.
-          target={modalTarget}
+          target={retainedModalTarget}
           onClose={handleCloseModal}
           isSaved={true}
           onSave={handleModalSave}

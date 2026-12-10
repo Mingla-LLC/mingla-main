@@ -37,6 +37,7 @@
  * auto-opens the ORCH-1341 guest-list sheet once the page + socialProof settle.
  */
 
+import { useLatchedValue } from "../../store/nativeSurfaceStore";
 import React, {
   useCallback,
   useEffect,
@@ -641,6 +642,10 @@ export default function ConsumerEventDetailScreen({
     seed?.eventId ?? null,
   );
   const [guestPassOpen, setGuestPassOpen] = useState(false);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the pass sheet keeps
+  // its window mounted with the last pass once shown; a refetch that drops the
+  // pass only closes it.
+  const guestPassRow = useLatchedValue(claimedGuestPass);
   const rsvpSheetFieldHandlers = useMemo<RsvpSheetFieldHandlers>(() => ({
     onFocusChange: setRsvpGuestFieldFocused,
     reveal: (field: unknown): void => {
@@ -2565,11 +2570,11 @@ export default function ConsumerEventDetailScreen({
         ) : null}
       </BaseBottomSheet>
 
-      {claimedGuestPass !== null ? (
+      {guestPassRow !== null ? (
         <RsvpPassSheet
-          visible={guestPassOpen}
+          visible={guestPassOpen && claimedGuestPass !== null}
           onClose={() => setGuestPassOpen(false)}
-          row={claimedGuestPass}
+          row={guestPassRow}
         />
       ) : null}
 

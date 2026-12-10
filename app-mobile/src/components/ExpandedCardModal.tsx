@@ -2603,15 +2603,15 @@ export default function ExpandedCardModal({
           They render in their own OS overlay window regardless of tree position,
           so they still present over the sheet content exactly as before. */}
 
-      {/* In-app ticket browser (event Get Tickets CTA target) */}
-      {isNightOut && nightOut && (
-        <InAppBrowserModal
-          visible={ticketBrowserUrl !== null}
-          url={ticketBrowserUrl ?? ''}
-          title={`Tickets – ${nightOut.eventName}`}
-          onClose={() => setTicketBrowserUrl(null)}
-        />
-      )}
+      {/* In-app ticket browser (event Get Tickets CTA target). #4832
+          (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): always mounted, only
+          `visible` flips, so no condition can remove its window while it is up. */}
+      <InAppBrowserModal
+        visible={isNightOut && !!nightOut && ticketBrowserUrl !== null}
+        url={ticketBrowserUrl ?? ''}
+        title={nightOut ? `Tickets – ${nightOut.eventName}` : ''}
+        onClose={() => setTicketBrowserUrl(null)}
+      />
 
       {/* In-app browser for Policies & Reservations (Nature place cards) */}
       <InAppBrowserModal

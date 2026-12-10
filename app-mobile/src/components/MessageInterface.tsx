@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
 import {
   Text,
   View,
@@ -161,6 +161,7 @@ import { useChatCardTagSource } from "../hooks/useChatCardTagSource";
 import { useChatInputController } from "../hooks/useChatInputController";
 import { KEYBOARD_TOOLBAR_HEIGHT } from "../wrappers/keyboardConstants";
 import ExpandedCardModal from "./ExpandedCardModal";  // ORCH-0667
+import { useLatchedValue, useRetainedWhilePresented } from "../store/nativeSurfaceStore";
 import { openExpandedCardContentShare } from "../services/contentShareController";
 import { BaseBottomSheet } from "./ui/BaseBottomSheet";
 // ORCH-1138 Leg 3 — chat purchased-banner repointed off ExpandedBusinessEventSheet
@@ -835,6 +836,27 @@ function MessageInterfaceInner({
   const [expandedCardFromChat, setExpandedCardFromChat] = useState<ExpandedCardData | null>(null);
   const [showExpandedCardFromChat, setShowExpandedCardFromChat] = useState(false);
   const [showGroupEventSheet, setShowGroupEventSheet] = useState(false);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): each native window here
+  // stays mounted with visible=false until it has natively gone, so a condition
+  // that flips while it is up (close, a session that ends, a refetch) can never
+  // unmount a presented window.
+  const surfaceKey = useId();
+  const chatCardSurfaceId = `expanded:chat:${surfaceKey}`;
+  const chatPrefsSurfaceId = `sheet:chat-preferences:${surfaceKey}`;
+  const { value: retainedChatCard } = useRetainedWhilePresented(
+    showExpandedCardFromChat && expandedCardFromChat ? expandedCardFromChat : null,
+    chatCardSurfaceId,
+  );
+  const { value: retainedPrefsSessionId } = useRetainedWhilePresented(prefsSessionId, chatPrefsSurfaceId);
+  // The collab deck is a plain full-screen RN Modal (it is itself a deck, so it
+  // does not register as a cover). Once mounted it stays mounted for this chat
+  // with its last session id; `visible` carries the live condition (#4347 kept
+  // it mounted across close; this also keeps it across a session that ends).
+  const collabDeckLive = isCollabChat && collabSessionId !== null;
+  const collabDeckSessionId = useLatchedValue(collabDeckLive ? collabSessionId : null);
+  useEffect(() => {
+    if (!collabDeckLive) setShowCollabDeckSheet(false);
+  }, [collabDeckLive]);
   // ORCH-0685: Save handler state (CF-2 dead-tap fix).
   const [isSavingSharedCard, setIsSavingSharedCard] = useState(false);
   const [sharedCardIsSaved, setSharedCardIsSaved] = useState(false);
@@ -2783,6 +2805,23 @@ function MessageInterfaceInner({
     browser.open(target.url, target.kind === 'link' ? target.label : option.name ?? undefined);
   }, [browser, openPoolPlaceCard, t]);
   const [planSuggestFor, setPlanSuggestFor] = useState<ChatPlan | null>(null);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the plan sheets are
+  // native windows mounted for a plan chat. planConversationId can go null
+  // while one is up (the chat gets blocked or unfriended), which used to
+  // unmount the presented window. Once mounted they stay mounted for this chat;
+  // losing the plan chat closes every plan sheet instead.
+  const planSheetsConversationId = useLatchedValue(planConversationId);
+  useEffect(() => {
+    if (planConversationId) return;
+    setPlanSuggestFor(null);
+    setPlanCommentsFor(null);
+    setShowPlanForm(false);
+    setPlanMenuFor(null);
+    setPlanEditFor(null);
+    setPlanLockTimeFor(null);
+    setShowCollabMatchesSheet(false);
+    setShowCollabPlansSheet(false);
+  }, [planConversationId]);
 
   const planLockMutation = useLockPlan(planConversationId ?? '', planViewerId);
   const planUpdateMutation = useUpdatePlan(planConversationId ?? '');
@@ -3781,12 +3820,12 @@ function MessageInterfaceInner({
         viewOnce
       />
       {/* Issue #4261: the plan form, a plan's long-press menu, its edit dialog and "Lock it in" with no time vote. */}
-      {planConversationId ? (
+      {planSheetsConversationId ? (
         <>
           <PlanPlaceSuggestSheet
             visible={planSuggestFor !== null}
             onClose={() => setPlanSuggestFor(null)}
-            conversationId={planConversationId}
+            conversationId={planSheetsConversationId}
             plan={planSuggestFor}
             viewerId={planViewerId}
           />
@@ -3800,7 +3839,7 @@ function MessageInterfaceInner({
           <PlanFormSheet
             visible={showPlanForm}
             onClose={() => setShowPlanForm(false)}
-            conversationId={planConversationId}
+            conversationId={planSheetsConversationId}
             senderId={currentUserId}
             chatName={headerTitle}
             memberCount={chatPlansPayload?.memberCount ?? 2}
@@ -4136,12 +4175,13 @@ function MessageInterfaceInner({
       )}
 
       {/* ORCH-0667 + ORCH-0685: tap-to-expand shared card from chat with real Save wiring */}
-      {showExpandedCardFromChat && expandedCardFromChat && (
+      {retainedChatCard && (
         <ExpandedCardModal
-          visible={showExpandedCardFromChat}
+          visible={showExpandedCardFromChat && expandedCardFromChat !== null}
+          surfaceId={chatCardSurfaceId}
           // ORCH-0828: discriminated-union target. Chat-mounted modal
           // only ever surfaces Night Out cards.
-          target={{ kind: "nightOut", data: expandedCardFromChat }}
+          target={{ kind: "nightOut", data: retainedChatCard }}
           onClose={() => {
             setShowExpandedCardFromChat(false);
             setExpandedCardFromChat(null);
@@ -4285,11 +4325,11 @@ function MessageInterfaceInner({
           pushes on the close edge — iOS Modal onDismiss, Android visible->false —
           and an unmounted sheet runs neither, which dropped the route. The RN
           Modal renders nothing while hidden, so this costs no deck. */}
-      {isCollabChat && collabSessionId ? (
+      {collabDeckSessionId ? (
         <CollabDeckSheet
-          visible={showCollabDeckSheet}
+          visible={showCollabDeckSheet && collabDeckLive}
           onClose={() => setShowCollabDeckSheet(false)}
-          sessionId={collabSessionId}
+          sessionId={collabDeckSessionId}
           sessionName={headerTitle}
           userPreferences={userPreferences}
           accountPreferences={accountPreferences}
@@ -4306,12 +4346,13 @@ function MessageInterfaceInner({
         />
       ) : null}
 
-      {prefsSessionId ? (
+      {retainedPrefsSessionId ? (
         <PreferencesSheet
-          visible={collabPrefsLink.visible}
+          visible={collabPrefsLink.visible && prefsSessionId !== null}
+          surfaceId={chatPrefsSurfaceId}
           onClose={() => setCollabPrefsLink({ visible: false })}
           accountPreferences={accountPreferences}
-          sessionId={prefsSessionId}
+          sessionId={retainedPrefsSessionId}
           sessionName={headerTitle}
           viewParticipantId={collabPrefsLink.viewParticipantId}
           initialFocusSection={collabPrefsLink.initialFocusSection}
@@ -4319,12 +4360,12 @@ function MessageInterfaceInner({
       ) : null}
 
       {/* Issue #4261: Matches and Plans read the chat's plan list (deck matches and chat plans). */}
-      {planConversationId ? (
+      {planSheetsConversationId ? (
         <>
           <PlanMatchesSheet
             visible={showCollabMatchesSheet}
             onClose={() => setShowCollabMatchesSheet(false)}
-            conversationId={planConversationId}
+            conversationId={planSheetsConversationId}
             payload={chatPlansPayload}
             isLoading={chatPlansQuery.isLoading}
             isError={chatPlansQuery.isError}

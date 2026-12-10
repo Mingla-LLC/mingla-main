@@ -54,6 +54,7 @@ import { hasSurfaceEntry, useNativeSurfaceStore, useRetainedWhilePresented } fro
 /** #4832 — the Preferences sheets' ids in nativeSurfaceStore (stay mounted until their window has gone). */
 const PREFERENCES_SURFACE_ID = "sheet:preferences";
 const COLLAB_PREFERENCES_SURFACE_ID = "sheet:collab-preferences";
+const PAYWALL_SURFACE_ID = "paywall:app";
 import { useAppStore } from "../src/store/appStore";
 import { useBottomNavHidden } from "../src/store/bottomNavStore";
 import { messagingService } from "../src/services/messagingService";
@@ -71,6 +72,7 @@ import {
   markPlaceReviewPromptShown,
   markPlaceReviewPromptDismissed,
   watchPlaceReviewPresentation,
+  PLACE_REVIEW_SURFACE_ID,
 } from "../src/store/placeReviewRequestStore";
 import { CoachMarkProvider, useCoachMarkContext } from "../src/contexts/CoachMarkContext";
 import { useCoachMark } from "../src/hooks/useCoachMark";
@@ -1113,6 +1115,15 @@ function AppContent() {
   const reviewModalPolicy = attendanceClaimReviewModalPolicy(
     attendanceClaimSuppressesReview,
     activeReviewTarget !== null,
+  );
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the review prompt is a
+  // plain RN Modal mounted only while the policy renders a target. Submitting
+  // (the target clears) or an attendance claim arriving (the policy stops
+  // rendering) used to unmount it with its window up; it now stays mounted
+  // with visible=false until the window has natively gone.
+  const { value: retainedReviewTarget } = useRetainedWhilePresented(
+    reviewModalPolicy.render ? activeReviewTarget : null,
+    PLACE_REVIEW_SURFACE_ID,
   );
   const viewShotRef = useRef<any>(null);
   // V2: pending deep link from push notification received before auth
@@ -3289,6 +3300,7 @@ function AppContent() {
   // presented sheet:«ro»". Each sheet now stays mounted with visible=false until
   // its window has natively gone, then leaves.
   const preferencesSurfaceUp = useNativeSurfaceStore((s) => hasSurfaceEntry(s, PREFERENCES_SURFACE_ID));
+  const paywallSurfaceUp = useNativeSurfaceStore((s) => hasSurfaceEntry(s, PAYWALL_SURFACE_ID));
   const { value: collabPreferencesShown } = useRetainedWhilePresented(
     showCollabPreferences && collabPreferencesTarget ? collabPreferencesTarget : null,
     COLLAB_PREFERENCES_SURFACE_ID,
@@ -3761,9 +3773,18 @@ function AppContent() {
                               setCurrentPage("connections");
                             }}
                           />
-                        ) : showPaywall && user?.id ? (
+                        ) : null}
+
+                        {/* #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the
+                            paywall is a page-sheet window. It used to be the last
+                            arm of the trip / friend-profile chain above, so closing
+                            it (or a trip or profile opening under it) unmounted the
+                            presented window. It now sits outside the chain and
+                            stays mounted until its window has natively gone. */}
+                        {user?.id && (showPaywall || paywallSurfaceUp) ? (
                           <CustomPaywallScreen
                             isVisible={showPaywall}
+                            surfaceId={PAYWALL_SURFACE_ID}
                             userId={user.id}
                             onClose={() => setShowPaywall(false)}
                           />
@@ -4005,10 +4026,14 @@ function AppContent() {
                         BOTH entries: the scheduled calendar poll (locked, opens on
                         "did you go?") and #1687's voluntary "Been here" tap
                         (dismissible, opens on the rating step). */}
-                    {reviewModalPolicy.render && activeReviewTarget && (
+                    {retainedReviewTarget && (
                       <PostExperienceModal
-                        visible={voluntaryPlaceReview ? voluntaryPromptPresentable : showReviewModal}
-                        review={activeReviewTarget}
+                        visible={
+                          reviewModalPolicy.render &&
+                          activeReviewTarget !== null &&
+                          (voluntaryPlaceReview ? voluntaryPromptPresentable : showReviewModal)
+                        }
+                        review={retainedReviewTarget}
                         voluntaryVisit={voluntaryPlaceReview}
                         dismissible={!!voluntaryPlaceReview}
                         onNativeShow={markPlaceReviewPromptShown}
