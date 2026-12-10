@@ -239,8 +239,12 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     totals.allInTotal,
     totals.isEmpty ? "GBP" : totals.currency,
   );
+  // #4830 — Fees & tax shows only once the quote has landed.
   const showFeesTaxLine =
-    !totals.isEmpty && !totals.isFree && totals.hasFeesTaxDelta;
+    !totals.isEmpty &&
+    quoteStatus === "ready" &&
+    !totals.isFree &&
+    totals.hasFeesTaxDelta;
 
   // ORCH-1138 Leg 3 — seed the chosen occurrence into the cart once the param is
   // present (mirror the trip `plan` seed pattern). null param → no occurrence
@@ -586,7 +590,15 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>Total</Text>
             <Text style={styles.subtotalValue}>
-              {totals.isEmpty ? "—" : totals.isFree ? "Free" : headlineAllIn}
+              {totals.isEmpty
+                ? "—"
+                : totals.isPending
+                  ? "Updating…"
+                  : totals.isUnavailable
+                    ? "—"
+                    : totals.isFree
+                      ? "Free"
+                      : headlineAllIn}
             </Text>
           </View>
           <Button

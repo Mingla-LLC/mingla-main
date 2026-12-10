@@ -41,6 +41,16 @@ export const liveTicketCount = (order: OrderRecord): number => {
       );
 };
 
+/**
+ * #4830 — the one "guests" count for an event: people admitted by live tickets
+ * (valid, used or transferred) on paid or partly refunded orders of ANY kind —
+ * online, offer free tickets, guest-list comps and door sales. A door sale
+ * counts once, through its order; the door ledger is never added on top.
+ * Pass the event's orders only.
+ */
+export const eventGuestCount = (orders: OrderRecord[]): number =>
+  orders.reduce((sum, order) => sum + liveTicketCount(order), 0);
+
 /** Places held by live guest-list tickets across the event's orders. */
 export const guestListTicketCount = (orders: OrderRecord[]): number =>
   orders.reduce(
