@@ -85,8 +85,15 @@ export function createGuestRosterRefresher(
       }
     };
     // A failed refresh is the query's own error state (the screen shows it);
-    // the scheduler only needs to know it has finished.
-    options.run().then(finish, finish);
+    // the scheduler only needs to know it has finished. A run that throws
+    // before returning its promise finishes too, so live refresh never stops.
+    let pending: Promise<unknown>;
+    try {
+      pending = Promise.resolve(options.run());
+    } catch (error) {
+      pending = Promise.reject(error);
+    }
+    pending.then(finish, finish);
   };
 
   const schedule = (immediate: boolean): void => {

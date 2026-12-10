@@ -124,6 +124,19 @@ describe("issue #3281 — guest roster refresh coalescing", () => {
     r.dispose();
   });
 
+  it("a run that throws before returning its promise does not stop live refresh (tester P3-1)", async () => {
+    const run = jest.fn()
+      .mockImplementationOnce(() => { throw new Error("sync boom"); })
+      .mockImplementation(() => Promise.resolve());
+    const r = createGuestRosterRefresher({ run });
+    r.flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    await flushMicrotasks();
+    r.flush();
+    expect(run).toHaveBeenCalledTimes(2);
+    r.dispose();
+  });
+
   it("dispose leaves no timer behind", () => {
     const run = jest.fn(() => Promise.resolve());
     const r = createGuestRosterRefresher({ run });

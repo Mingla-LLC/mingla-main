@@ -41,6 +41,9 @@ export function useGuestRoster(input: {
     refetchInterval: false,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
+    // A stale cursor is never retried in place: the same cursor stays stale.
+    // A refresh recovers it from page 1 (refetchEvent), Load more through loadMore.
+    retry: (failureCount, error) => !isStaleCursorError(error) && failureCount < 3,
     queryFn: ({ pageParam }) => {
       if (input.eventId === null) throw new Error("guest_roster_event_required");
       return fetchGuestRoster({
@@ -59,17 +62,37 @@ export function useGuestRoster(input: {
   // TanStack v5 reloads the first page, then derives each later cursor from
   // the fresh page before it, so the pages a host loaded with "Load more
   // guests" survive a refresh and never resume from a stale cursor.
-  const refetchEvent = useCallback((): Promise<unknown> => {
-    if (!enabled || input.eventId === null) return Promise.resolve();
+  //
+  // At a busy door a change event can land between page 1 and page 2 of a
+  // refresh, so page 2's cursor is stale (PT409). The refresh then runs again
+  // from page 1 with fresh cursors (twice at most). While a refresh runs the
+  // screen does not show "may be out of date" for a stale cursor it is about
+  // to recover; a refresh that still fails after that shows it as before.
+  const [recovering, setRecovering] = useState(false);
+  const queryKeyRef = useRef<readonly unknown[]>(queryKey);
+  queryKeyRef.current = queryKey;
+  const refetchEvent = useCallback(async (): Promise<void> => {
+    if (!enabled || input.eventId === null) return;
     const eventId = input.eventId;
-    return Promise.all([
-      queryClient.refetchQueries({
-        predicate: (candidate) => candidate.queryKey[0] === "guest-roster" &&
-          candidate.queryKey[1] === eventId && candidate.queryKey[2] !== "access",
-        type: "active",
-      }),
-      queryClient.invalidateQueries({ queryKey: guestRosterKeys.access(eventId), exact: true }),
-    ]);
+    const refetchList = () => queryClient.refetchQueries({
+      predicate: (candidate) => candidate.queryKey[0] === "guest-roster" &&
+        candidate.queryKey[1] === eventId && candidate.queryKey[2] !== "access",
+      type: "active",
+    // issue #3281 — never cancel a "Load more guests" in flight; the
+    // refresh waits for it and then reloads every loaded page.
+    }, { cancelRefetch: false });
+    void queryClient.invalidateQueries({ queryKey: guestRosterKeys.access(eventId), exact: true });
+    setRecovering(true);
+    try {
+      await refetchList();
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const state = queryClient.getQueryState(queryKeyRef.current);
+        if (state?.status !== "error" || !isStaleCursorError(state.error)) return;
+        await refetchList();
+      }
+    } finally {
+      setRecovering(false);
+    }
   }, [enabled, input.eventId, queryClient]);
   const refetchRef = useRef(refetchEvent);
   refetchRef.current = refetchEvent;
@@ -166,6 +189,8 @@ export function useGuestRoster(input: {
   const lastSuccessfulSyncAt = query.dataUpdatedAt > 0 ? query.dataUpdatedAt : null;
   return {
     ...query,
+    // A stale-cursor refresh that is still recovering is not "out of date".
+    isRefetchError: query.isRefetchError && !(recovering && isStaleCursorError(query.error)),
     data,
     lastSuccessfulSyncAt,
     isStaleTruth: lastSuccessfulSyncAt === null || now - lastSuccessfulSyncAt > 30_000,
