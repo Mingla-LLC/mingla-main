@@ -124,6 +124,7 @@ import {
   preflightTripPackagePrices,
 } from "../_shared/money/proposeReadiness.ts";
 import {
+  bindActiveBrandArg,
   bindDiscountTargetDefault,
   bindDiscountTicketScope,
   bindOwnerNoteProposal,
@@ -295,6 +296,7 @@ import {
 } from "../_shared/agentLaunchPlan.ts";
 import { sanitizeAriUserFacingDiagnostics } from "../_shared/agentSanitization.ts";
 import {
+  guardActiveBrandQuestion,
   OWNER_PROSE_FALLBACK,
   reconciledApprovalLine,
   speakToHost,
@@ -1634,6 +1636,8 @@ type CommitTextTurnArgs = {
   /** #4637 Wave 3: add bounded server-owned suggestions to finished answers. */
   shapesEnabled?: boolean;
   ownerMessage?: string;
+  /** #4599 W3: the conversation's active brand, for the brand guard. */
+  activeBrandName?: string | null;
   /**
    * #4599 W1 (R1): reads this turn ran outside the agent loop (direct read,
    * loop_off reads). They join agent_run observations in the training trace.
@@ -1698,9 +1702,23 @@ async function commitTextTurnBase(
       { routes: routeGuard.dropped.slice(0, 4) },
     );
   }
+  // #4599 W3 (spec §3, I-ARI-ACTIVE-BRAND-AUTHORITATIVE): whichever model
+  // wrote it, a reply never asks which brand while one is selected.
+  const brandGuard = legacyText
+    ? { text: routeGuard.text, repaired: false }
+    : guardActiveBrandQuestion(
+      routeGuard.text,
+      enrichedArgs.activeBrandName
+        ? { name: enrichedArgs.activeBrandName }
+        : null,
+      pendingQuestionPrompt(enrichedArgs.nextState),
+    );
+  if (brandGuard.repaired) {
+    noteAriRuntimeQualitySignal("brand_scope_repaired");
+  }
   const args: CommitTextTurnArgs = {
     ...enrichedArgs,
-    text: routeGuard.text,
+    text: brandGuard.text,
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
     flowArtefact: routeGuard.flowArtefact,
@@ -2409,6 +2427,7 @@ async function handle(req: Request): Promise<Response> {
       ...args,
       brief: args.brief ?? conversationBriefForCommit,
       briefBrandId: args.briefBrandId ?? activeBrand?.id ?? null,
+      activeBrandName: args.activeBrandName ?? activeBrand?.name ?? null,
       activityDetail: w2ActivityOn,
       pace: turnPace,
       legacyPaceHold: legacyPaceHoldOn,
@@ -7022,6 +7041,13 @@ ${boundedAgentContext}
             // #3355 rework 3b: an unspecified discount target is resolved
             // from the host's words and the brand's listings before #4304
             // refuses.
+            // #4599 W3: the active brand is the write's brand.
+            loopResult.toolCall.args = bindActiveBrandArg(
+              tool.parameters,
+              loopResult.toolCall.args,
+              activeBrand?.id,
+              accessibleBrands.map((brand) => brand.id),
+            );
             loopResult.toolCall.args = await bindDiscountTargetDefault(
               tool.name,
               loopResult.toolCall.args,
@@ -7154,7 +7180,12 @@ ${boundedAgentContext}
             for (const item of loopBatch.items.slice(1)) {
               let itemArgs = await bindDiscountTargetDefault(
                 tool.name,
-                item.args,
+                bindActiveBrandArg(
+                  tool.parameters,
+                  item.args,
+                  activeBrand?.id,
+                  accessibleBrands.map((brand) => brand.id),
+                ),
                 userClient,
                 semanticMessage,
               );
@@ -7647,6 +7678,10 @@ ${boundedAgentContext}
         confidence: intentResult.read.confidence,
         difficultyReasons: intentResult.read.difficulty_reasons ?? [],
         deterministicReasons: deterministicDifficulty.reasons,
+        // #4599 W3: a possible write never takes the no-tools lane.
+        text: semanticMessage,
+        wantsAction: intentResult.read.wants_action === true,
+        startFlowHint: turnRoute.startFlowHint,
       })
       ? ariDirectReadCall({
         target: turnRoute.targetTool,
@@ -9708,6 +9743,13 @@ ${boundedAgentContext}
         // #3355 ship-prep: as on the loop path, only with the switch on.
         if (understandFirst) {
           // #3355 rework 3b: same unspecified-target bind as the loop path.
+          // #4599 W3: the active brand is the write's brand.
+          gemini.toolCall.args = bindActiveBrandArg(
+            tool.parameters,
+            gemini.toolCall.args,
+            activeBrand?.id,
+            accessibleBrands.map((brand) => brand.id),
+          );
           gemini.toolCall.args = await bindDiscountTargetDefault(
             tool.name,
             gemini.toolCall.args,
@@ -9865,7 +9907,12 @@ ${boundedAgentContext}
           for (const item of singleBatch.items.slice(1)) {
             let itemArgs = await bindDiscountTargetDefault(
               tool.name,
-              item.args,
+              bindActiveBrandArg(
+                tool.parameters,
+                item.args,
+                activeBrand?.id,
+                accessibleBrands.map((brand) => brand.id),
+              ),
               userClient,
               semanticMessage,
             );

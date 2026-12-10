@@ -4131,8 +4131,48 @@ export interface AriTruthVerification {
 
 const EVENT_CAPABILITY_CLAIM =
   /\b(?:door sales?|at the door|transfers?|deposits?|instalments?|installments?|payment plans?|refunds?)\b/i;
-const POSITIVE_CAPABILITY =
-  /\b(?:available|enabled|supported|switched on|on|works?|accept(?:ed|s)?|allow(?:ed|s)?)\b/i;
+// #4599 W3 (spec §5): a sentence claims an event capability only when the
+// capability is the subject or object of a positive verb in the same clause
+// ("you can pay at the door", "instalments are available", "the event
+// accepts transfers", "door sales are on"). A negated clause ("no refunds on
+// this event") or one stating a count or money figure is not such a claim.
+const CAPABILITY_NOUN =
+  "(?:door sales?|at the door|ticket transfers?|transfers?|transfer (?:their |your )?tickets?|deposits?|instal?lments?|payment plans?|refunds?)";
+const CAPABILITY_CLAIM_SHAPES: readonly RegExp[] = [
+  new RegExp(
+    String
+      .raw`\b${CAPABILITY_NOUN}\b[^,;]{0,30}?\b(?:is|are)\s+(?:now\s+|also\s+)?(?:available|enabled|supported|allowed|accepted|switched on|turned on|on)\b`,
+    "i",
+  ),
+  new RegExp(
+    String
+      .raw`\b(?:you|guests?|buyers?|people|attendees?|they|customers?)\s+can\s+(?:also\s+)?[^,;]{0,40}?\b${CAPABILITY_NOUN}`,
+    "i",
+  ),
+  new RegExp(
+    String
+      .raw`\b(?:accepts?|allows?|supports?|offers?|takes?|enables?)\s+(?:[a-z]+\s+){0,2}?${CAPABILITY_NOUN}`,
+    "i",
+  ),
+  new RegExp(String.raw`\b${CAPABILITY_NOUN}\b[^,;]{0,30}?\bworks?\b`, "i"),
+];
+const CAPABILITY_NEGATION =
+  /\b(?:no|not|never|without|none|cannot|can't|isn't|aren't|doesn't|don't|won't|unavailable|disabled|off)\b|n't\b/i;
+
+/** #4599 W3: the sentence claims the event offers a capability. */
+export function claimsEventCapability(sentence: string): boolean {
+  for (const clause of sentence.split(/[;,]|\bbut\b/i)) {
+    if (CAPABILITY_NEGATION.test(clause)) continue;
+    MONEY_OR_PERCENT.lastIndex = 0;
+    const figure = MONEY_OR_PERCENT.test(clause) || /\d/.test(clause);
+    MONEY_OR_PERCENT.lastIndex = 0;
+    if (figure) continue;
+    if (CAPABILITY_CLAIM_SHAPES.some((shape) => shape.test(clause))) {
+      return true;
+    }
+  }
+  return false;
+}
 const LEGAL_ENTITLEMENT =
   /\blegally\b|\bentitled to\b|\bby law\b|\blegal (?:obligation|right)\b/i;
 const TEAM_CONTACT_CLAIM =
@@ -4585,12 +4625,14 @@ export function verifyAriTruthClaims(args: {
         paidValue ? `Paid-ticket gross value: ${paidValue}. ` : ""
       }The amount actually owed is unconfirmed until the unresolved obligations are reconciled.`;
       reason = "paid_value_not_owed";
-    } else if (
-      EVENT_CAPABILITY_CLAIM.test(next) && POSITIVE_CAPABILITY.test(next)
-    ) {
+    } else if (claimsEventCapability(next)) {
       const truth = settings ? capabilityTruth(next, settings) : null;
       if (!settings) {
-        next = "I haven't checked this event's settings for that yet.";
+        // #4599 W3 (spec §5): the unread claim goes. The "not checked" line
+        // is said only when the host asked about that capability.
+        next = EVENT_CAPABILITY_CLAIM.test(currentOwner)
+          ? "I haven't checked this event's settings for that yet."
+          : "";
         reason = "event_settings_not_read";
       } else if (truth) {
         next = truth;
@@ -4648,6 +4690,7 @@ export function verifyAriTruthClaims(args: {
       }
     }
     if (reason) replacements.push({ reason, sentence });
+    if (!next) continue;
     if (next !== sentence) {
       // Keep the list marker when a list item is replaced.
       const marker = LIST_MARKER.exec(sentence)?.[0] ?? "";
@@ -4657,6 +4700,15 @@ export function verifyAriTruthClaims(args: {
       leads[out.length] = lead;
       out.push(next);
     }
+  }
+  // #4599 W3: a reply that was only an unread capability claim still says
+  // something true rather than nothing.
+  if (
+    out.length === 0 &&
+    replacements.some((item) => item.reason === "event_settings_not_read")
+  ) {
+    leads[0] = "";
+    out.push("I haven't checked this event's settings for that yet.");
   }
   if (
     guestDraft && refundUndecided &&

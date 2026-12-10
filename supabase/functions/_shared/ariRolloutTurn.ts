@@ -101,11 +101,51 @@ const LEGACY_REPLACEMENTS: ReadonlyMap<string, AgentTool> = new Map(
 );
 
 /** The legacy registry, in origin/main's order. Built once. */
+/**
+ * #4599 W3/W4: the on path's create_event defaults brand_id to the active
+ * brand and timezone to the brand's saved zone. The off path keeps
+ * origin/main's declaration byte for byte.
+ */
+const LEGACY_CREATE_EVENT_DESCRIPTION =
+  "Create an event under a brand owned by the user. Start time must be in the future. Ask the owner for the end time and the time zone; never assume a length or a zone (#3355 P7).";
+const LEGACY_CREATE_EVENT_TIMEZONE_DESCRIPTION =
+  "IANA timezone (e.g., America/New_York): the brand's own time zone or the one the owner gave. Required; there is no default.";
+
+function legacyCreateEvent(tool: AgentTool): AgentTool {
+  const parameters = tool.parameters as {
+    required?: string[];
+    properties?: Record<string, Record<string, unknown>>;
+  };
+  const properties = { ...(parameters.properties ?? {}) };
+  if (properties.brand_id) {
+    properties.brand_id = {
+      ...properties.brand_id,
+      description: "UUID of a brand owned by the user",
+    };
+  }
+  if (properties.timezone) {
+    properties.timezone = {
+      ...properties.timezone,
+      description: LEGACY_CREATE_EVENT_TIMEZONE_DESCRIPTION,
+    };
+  }
+  return {
+    ...tool,
+    description: LEGACY_CREATE_EVENT_DESCRIPTION,
+    parameters: {
+      ...parameters,
+      required: ["brand_id", "title", "when_mode", "visibility", "timezone"],
+      properties,
+    } as AgentTool["parameters"],
+  };
+}
+
 const LEGACY_AGENT_TOOLS: readonly AgentTool[] = Object.freeze(
   AGENT_TOOLS.flatMap((tool): AgentTool[] => {
     if (ARI_UNDERSTAND_FIRST_ONLY_TOOLS.has(tool.name)) return [];
     const replacement = LEGACY_REPLACEMENTS.get(tool.name);
     if (replacement) return [replacement];
+    if (tool.name === "create_event") return [legacyCreateEvent(tool)];
     if (tool.name === "tell_owner_in_brand_group") {
       return [{
         ...tool,

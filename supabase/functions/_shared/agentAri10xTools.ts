@@ -2472,3 +2472,28 @@ export const ARI_10X_AGENT_STATE = new Set([
 ]);
 
 export type { AriResearchResult };
+
+/**
+ * #4599 W3 (spec §3): a write whose schema has brand_id is for the active
+ * brand unless it names another brand the caller can reach. A missing
+ * brand_id, or one outside the caller's brands, is filled from the
+ * conversation's active brand before validation, so Ari never has to ask.
+ */
+export function bindActiveBrandArg(
+  parameters: unknown,
+  args: Record<string, unknown>,
+  activeBrandId: string | null | undefined,
+  accessibleBrandIds: readonly string[],
+): Record<string, unknown> {
+  const properties = (parameters as { properties?: unknown } | null)
+    ?.properties;
+  if (
+    !activeBrandId || !properties || typeof properties !== "object" ||
+    !("brand_id" in properties)
+  ) return args;
+  const current = args.brand_id;
+  if (
+    typeof current === "string" && accessibleBrandIds.includes(current)
+  ) return args;
+  return { ...args, brand_id: activeBrandId };
+}

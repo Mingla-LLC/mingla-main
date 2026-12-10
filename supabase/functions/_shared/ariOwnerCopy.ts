@@ -494,9 +494,58 @@ export function ariRawCodeKinds(text: string): AriRawCodeKind[] {
  * #4599 (spec §3 and §8): Ari asking which brand, or saying no brand is set.
  * Wrong whenever the conversation already has an active brand.
  */
-const BRAND_QUESTION =
-  /\b(?:which|what)\s+(?:of\s+your\s+)?brands?\b(?!\s+(?:names?|pages?|colou?rs?|voice|story|logos?|owners?|managers?|team|kit|identity)\b)|\bfor\s+which\s+(?:of\s+your\s+)?brands?\b|\b(?:active|current|selected)\s+brand\s+(?:is\s*n['’]?t|is\s+not|isn['’]t|has\s*n['’]?t\s+been|has\s+not\s+been|was\s*n['’]?t|was\s+not)\s+(?:set|selected|chosen|specified)\b|\bno\s+(?:active\s+|current\s+)?brand\s+(?:is\s+|has\s+been\s+)?(?:set|selected|chosen)\b|\bbrand\s+(?:is\s*n['’]?t|is\s+not|isn['’]t)\s+(?:set|selected)\b/i;
+const BRAND_QUESTION = new RegExp(
+  [
+    // "Which brand should …", "What brand is this for?", "which brand?"
+    String
+      .raw`\b(?:which|what)\s+brand\s*(?:\?|(?:should|shall|do|does|would|is|are|will|can)\b|(?:for|to)\s+(?:this|the|it|use|list|create|set)\b)`,
+    // "For which of your brands", "which of your brands"
+    String.raw`\b(?:for\s+)?which\s+of\s+your\s+brands\b`,
+    String.raw`\bfor\s+which\s+brand\b`,
+    // "The active brand isn't set", "no brand is selected"
+    String
+      .raw`\b(?:active|current|selected)\s+brand\s+(?:is\s*n['’]?t|is\s+not|has\s*n['’]?t\s+been|has\s+not\s+been|was\s*n['’]?t|was\s+not)\s+(?:set|selected|chosen|specified)\b`,
+    String
+      .raw`\bno\s+(?:active\s+|current\s+)?brand\s+(?:is\s+|has\s+been\s+)?(?:set|selected|chosen)\b`,
+    String.raw`\bbrand\s+(?:is\s*n['’]?t|is\s+not)\s+(?:set|selected)\b`,
+  ].join("|"),
+  "i",
+);
 
 export function asksWhichBrand(text: string): boolean {
-  return typeof text === "string" && BRAND_QUESTION.test(text);
+  return typeof text === "string" &&
+    BRAND_QUESTION.test(text.replace(/[*_`]/g, ""));
+}
+
+/**
+ * #4599 W3 (spec §3, I-ARI-ACTIVE-BRAND-AUTHORITATIVE): the deterministic
+ * guard every model's reply passes. While a brand is selected, a sentence
+ * asking which brand, or saying the brand is not set, is removed. If nothing
+ * would be left, the reply names the brand and the turn's next step.
+ */
+export function guardActiveBrandQuestion(
+  text: string,
+  activeBrand: { name: string } | null | undefined,
+  nextStep?: string | null,
+): { text: string; repaired: boolean } {
+  if (!activeBrand?.name || !asksWhichBrand(text)) {
+    return { text, repaired: false };
+  }
+  const lines: string[] = [];
+  for (const line of String(text).split("\n")) {
+    if (!line.trim()) {
+      lines.push(line);
+      continue;
+    }
+    const kept = line.split(/(?<=[.!?])\s+/).filter((sentence) =>
+      !asksWhichBrand(sentence)
+    );
+    if (kept.length > 0) lines.push(kept.join(" "));
+  }
+  const rest = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (/\p{L}/u.test(rest)) {
+    return { text: rest, repaired: true };
+  }
+  const step = nextStep?.trim() || "What would you like to do next?";
+  return { text: `I'll use ${activeBrand.name}. ${step}`, repaired: true };
 }
