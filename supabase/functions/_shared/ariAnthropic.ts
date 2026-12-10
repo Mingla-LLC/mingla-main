@@ -248,11 +248,29 @@ export async function callAnthropicAri(
   };
   const sdk = client(deps);
   const attempt = ariAttemptController(args.signal);
+  // #4599 W1 rework (P3-3): an error the caller's own Stop or ownership
+  // callback threw is a Stop; any other error is not an abort.
+  const callerErrors: unknown[] = [];
+  const fromCaller = <A extends unknown[]>(
+    fn: ((...a: A) => void | Promise<void>) | undefined,
+  ): ((...a: A) => Promise<void>) | undefined =>
+    fn
+      ? async (...a: A) => {
+        try {
+          await fn(...a);
+        } catch (error) {
+          callerErrors.push(error);
+          throw error;
+        }
+      }
+      : undefined;
+  const onTextChunk = fromCaller(args.onTextChunk);
+  const onStreamPulse = fromCaller(args.onStreamPulse);
   const started = Date.now();
   let message: Anthropic.Beta.BetaMessage;
   let stream: ReturnType<typeof sdk.beta.messages.stream> | undefined;
   try {
-    if (args.onTextChunk) {
+    if (onTextChunk) {
       // Events are read one at a time and each text delta is awaited where it
       // arrives, as the Gemini reader does: a failing callback (Stop, a lost
       // attempt) aborts the stream at once and nothing is left queued to land
@@ -260,7 +278,7 @@ export async function callAnthropicAri(
       stream = sdk.beta.messages.stream(params, requestOptions(attempt.signal));
       const events: AsyncIterator<Anthropic.Beta.BetaRawMessageStreamEvent> =
         stream[Symbol.asyncIterator]();
-      const control = ariStreamControl(args.onStreamPulse);
+      const control = ariStreamControl(onStreamPulse);
       while (true) {
         const next = await awaitWithPulse(events.next(), control.pulse);
         if (next.done) break;
@@ -269,7 +287,7 @@ export async function callAnthropicAri(
           event.type === "content_block_delta" &&
           event.delta.type === "text_delta" && event.delta.text
         ) {
-          await args.onTextChunk(event.delta.text);
+          await onTextChunk(event.delta.text);
           control.textChecked();
         } else {
           // Thinking and tool-input deltas carry no text: Stop still holds.
@@ -280,20 +298,20 @@ export async function callAnthropicAri(
     } else {
       message = await awaitWithPulse(
         sdk.beta.messages.create(params, requestOptions(attempt.signal)),
-        args.onStreamPulse,
+        onStreamPulse,
       );
     }
   } catch (error) {
     // #4599 W1: why a cut-off attempt stopped, read before this catch aborts
-    // the attempt itself. Already aborted: a time cap, the job's deadline or
-    // Stop. Not aborted and not an SDK error: the caller's own Stop or
-    // ownership callback failed.
+    // the attempt itself. Only a real abort is timeout, deadline or aborted:
+    // the signal had already fired (a time cap, the job's deadline, Stop), or
+    // the caller's own Stop or ownership callback threw. Anything else, such
+    // as a bug's TypeError, is recorded as "unknown", never as an abort.
     const abortCode = attempt.signal.aborted
       ? ariAbortCode(attempt.signal)
-      : error instanceof Anthropic.AnthropicError ||
-          (error instanceof Error && "kind" in error)
-      ? undefined
-      : "aborted";
+      : callerErrors.includes(error)
+      ? "aborted"
+      : undefined;
     attempt.abort(error);
     // The abandoned stream settles as aborted; nothing may be left unhandled.
     stream?.finalMessage().catch(() => undefined);
@@ -307,7 +325,10 @@ export async function callAnthropicAri(
           code: String(error.type ?? error.status ?? ""),
           text: error.message,
         }
-        : undefined,
+        : {
+          code: "unknown",
+          text: error instanceof Error ? error.message.slice(0, 200) : "",
+        },
     );
     wrapError(error, args.signal);
   }

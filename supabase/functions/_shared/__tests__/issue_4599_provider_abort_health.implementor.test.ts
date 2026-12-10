@@ -12,7 +12,7 @@ import {
 } from "../agentGemini.ts";
 import type { GeminiContentMessage } from "../agentGemini.ts";
 import { callAmazonStructured } from "../ariAmazon.ts";
-import { callAnthropicStructured } from "../ariAnthropic.ts";
+import { callAnthropicAri, callAnthropicStructured } from "../ariAnthropic.ts";
 import {
   ariAbortCode,
   linkAriSignal,
@@ -307,4 +307,61 @@ Deno.test("#4599 W1: abort codes follow the signal that fired first", () => {
   const stopped = new AbortController();
   stopped.abort(new Error("ari_stream_stopped"));
   assertEquals(ariAbortCode(stopped.signal), "aborted");
+});
+
+// ── #4599 W1 rework (P3-3): only a real abort is an abort ───────────────────
+
+async function captureClaude(
+  respond: (signal: AbortSignal | undefined) => Promise<Response>,
+  run: (fetcher: typeof fetch) => Promise<void>,
+): Promise<ApiCallLine[]> {
+  const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const signal = init?.signal ??
+      (input instanceof Request ? input.signal : undefined);
+    return respond(signal ?? undefined);
+  }) as typeof fetch;
+  const captured = await capture(() => run(fetcher));
+  return failed(captured, "anthropic");
+}
+
+Deno.test("#4599 W1 rework: a non-abort error in a Claude attempt is unknown, never aborted", async () => {
+  // A malformed response object makes the SDK throw a plain TypeError: a
+  // bug, not Stop and not a cut-off.
+  const lines = await captureClaude(
+    () => Promise.resolve({} as Response),
+    async (fetcher) => {
+      await assertRejects(() =>
+        callAnthropicAri({ apiKey: "test-anthropic", fetch: fetcher }, {
+          model: "claude-haiku-5-5",
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+        })
+      );
+    },
+  );
+  assertEquals(lines.map((line) => line.errorCode), ["unknown"]);
+});
+
+Deno.test("#4599 W1 rework: Stop from the caller during a Claude attempt is still aborted", async () => {
+  const stop = new Error("ari_stream_stopped");
+  const lines = await captureClaude(
+    (signal) => hangs(signal),
+    async (fetcher) => {
+      // Called directly, the adapter wraps the caller's error; the router
+      // (ari_multi_model) passes Stop through unchanged.
+      await assertRejects(() =>
+        callAnthropicAri({ apiKey: "test-anthropic", fetch: fetcher }, {
+          model: "claude-haiku-5-5",
+          systemPrompt: "s",
+          contents: USER_ONLY,
+          tools: TOOLS,
+          onStreamPulse: () => {
+            throw stop;
+          },
+        })
+      );
+    },
+  );
+  assertEquals(lines.map((line) => line.errorCode), ["aborted"]);
 });

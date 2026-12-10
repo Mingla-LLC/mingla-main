@@ -1112,3 +1112,62 @@ export function mvRefreshNearLimit(
   }
   return health.max_seconds >= health.interval_seconds * MV_REFRESH_WARN_FRACTION;
 }
+
+// ── #4599 W1 rework (P2-1): Ari's cut-off model attempts are not outages ──
+// agent-chat records an Ergo, OpenAI or Claude attempt that Ari itself cut
+// off (its time share ran out: "timeout"; the job's budget ran out:
+// "deadline"; the host pressed Stop: "aborted") as ok=false with no HTTP
+// status. Those rows say Ari stopped waiting, not that the provider failed,
+// so they never count toward the generic fail rate. Only these three Ari
+// providers and only status-less rows: Gemini's own "timeout" rows (growth
+// tools) and every HTTP error, 5xx and depletion keep counting, and the rows
+// still reach matchClassBDepletion unchanged.
+export const ARI_ROUTED_PROVIDER_SERVICES: ReadonlySet<string> = new Set([
+  "amazon",
+  "openai",
+  "anthropic",
+]);
+export const ARI_CUT_OFF_CODES: ReadonlySet<string> = new Set([
+  "timeout",
+  "deadline",
+  "aborted",
+]);
+
+export interface PassiveObservation {
+  service_key: string;
+  ok: boolean;
+  http_status: number | null;
+  error_code: string | null;
+}
+
+export function isAriCutOffObservation(row: PassiveObservation): boolean {
+  return !row.ok && row.http_status === null &&
+    ARI_ROUTED_PROVIDER_SERVICES.has(row.service_key) &&
+    ARI_CUT_OFF_CODES.has(row.error_code ?? "");
+}
+
+/** Success/failure tallies per service for the generic passive fail rate. */
+export function tallyPassiveObservations(
+  rows: readonly PassiveObservation[],
+): Map<string, { total: number; failure: number }> {
+  const tally = new Map<string, { total: number; failure: number }>();
+  for (const row of rows) {
+    if (isAriCutOffObservation(row)) continue;
+    const t = tally.get(row.service_key) ?? { total: 0, failure: 0 };
+    t.total += 1;
+    if (!row.ok) t.failure += 1;
+    tally.set(row.service_key, t);
+  }
+  return tally;
+}
+
+/** The generic passive status: under 5 rows unknown, over 50% failed down. */
+export function passiveFailRateStatus(
+  t: { total: number; failure: number },
+): HealthStatus {
+  const failRate = t.total > 0 ? t.failure / t.total : 0;
+  if (t.total < 5) return "unknown";
+  if (failRate > 0.5) return "down";
+  if (failRate >= 0.25) return "degraded";
+  return "healthy";
+}
