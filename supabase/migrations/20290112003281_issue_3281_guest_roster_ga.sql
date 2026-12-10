@@ -19,6 +19,12 @@
 -- admin_set_feature_flag the audited authority, so they are turned on in
 -- Mingla Admin > Feature flags after this applies.
 --
+-- APPLY LAST (tester P1-1 on #3281): guest_roster_read_enabled is already on
+-- in production, so this migration is the switch-on itself. Apply it only
+-- after 20290111043281 is applied, the PR is merged (web deployed) and the
+-- approved Host OTA that carries the new roster screen is live. Renamed from
+-- 20290111033281 (never applied anywhere) so the file order is the apply order.
+--
 -- invariant: I-PROPOSED-3281-ROSTER-GA (DRAFT) — a nondeleted brand with no
 -- guest_roster_brand_rollouts row resolves to phase 'ga'; an explicit row,
 -- including 'dark', wins.

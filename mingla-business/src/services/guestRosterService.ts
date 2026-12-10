@@ -86,13 +86,15 @@ export async function requestGuestRosterExport(input: {
   filter: GuestRosterFilter;
   search: string;
   sort: GuestRosterSort;
+  /** issue #3281 — the day chip the host is on; the file follows it. */
+  dayId?: string | null;
   clientRequestId: string;
 }): Promise<Record<string, unknown>> {
   const { data, error } = await supabase.functions.invoke("brand-people-export", {
     body: {
       scope: "offering_guest_roster",
       eventId: input.eventId,
-      filter: input.filter,
+      filter: guestRosterFilterParam(input.filter, input.dayId),
       search: input.search.trim().length > 0 ? input.search.trim() : null,
       sort: input.sort,
       filterSnapshot: {},

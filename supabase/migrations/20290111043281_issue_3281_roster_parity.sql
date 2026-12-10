@@ -33,27 +33,42 @@
 --    history on their row. The Guests footer (issue_4830_event_guest_capacity,
 --    #4830) follows the same rule: a ticket on a refunded or unpaid order is
 --    never a guest or a place used.
--- 3. Export. The roster export rows now carry the columns the worker writes
---    (status and invitation as words, party size, tickets, checked in,
---    payment method, booked start in the offering's zone, and "Day": "All N
---    dates", or the days' labels in date order, as the legacy CSV writes them).
---    Before this, the rows carried keys the worker refuses
---    (export_provider_rows_invalid), so no guest roster file could be built.
---    Which guests are exported is unchanged: rows not linked to a person are
---    still left out (isExportable). That rule comes from #873/#1770 (export
---    follows field provenance) and is a decision for Seth on #3281.
+-- 3. Export (Seth, decision 1a on #3281). Every guest the roster lists for
+--    the job's filter, search and day is in the file: unlinked buyers and
+--    door sales ("Walk-up") included, with name, status, party size, tickets,
+--    checked in, payment method, booked start, day and the offer's free
+--    tickets, but no contact details. Contact keeps #873's provenance rule:
+--    only a brand-owned, exportable contact of a linked person. Who matches is
+--    decided once (issue_3281_roster_export_matches), and
+--    issue_3281_roster_export_omitted gives the worker the true number left
+--    out (0 only when nobody is), which biz_get_brand_people_export_job now
+--    returns to the Host. Before this, unlinked rows were silently dropped,
+--    and the rows carried keys the worker refuses, so no roster file could
+--    be built at all.
+--    The export follows the day chip: biz_export_brand_people accepts
+--    '<filter>|day=<uuid>' for the guest roster, as the list does.
+--
+-- Safe alone on production. Apply order (tester P1-1): this migration
+-- first; then merge (web deploy) and the approved Host OTA; then
+-- 20290112003281 (every brand on) last. With today's flags (read on, single,
+-- bulk and export off) and every brand but the internal QA brand dark, the
+-- legacy guests screen reads none of these functions except the Guests
+-- footer, which only stops counting tickets on refunded or unpaid orders;
+-- current Host builds ignore the new fields, never send '|day=' and cannot
+-- export (export is off).
 --
 -- Bodies are re-emitted verbatim from the database the migration chain builds
 -- (pg_get_functiondef), behind an md5 drift guard read from production on
 -- 10 Dec 2026, with only the hunks marked "#3281 roster parity" added. Grants
--- are kept by CREATE OR REPLACE; the two new helpers are callable only by the
--- roster functions' owner.
+-- are kept by CREATE OR REPLACE; the three new helpers are callable only by
+-- the roster functions' owner, and the omitted count by service_role only.
 --
--- BEFORE MERGE: Seth applies 20290111033281 and then this migration, then
--- reads back (true):
+-- BEFORE MERGE: Seth applies this migration alone (20290112003281 waits for
+-- the Host release), then reads back (true):
 --   SELECT strpos(pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure),'#3281 roster parity')>0;
--- Older Host builds never send '|day=' and ignore the new fields. Rollback:
--- restore the three previous bodies (no data changes here).
+-- Older Host builds never send '|day=' and ignore the new fields; the export
+-- worker that writes the new columns deploys with the merge, after this.
+-- Rollback: restore the seven previous bodies (no data changes here).
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -65,7 +80,9 @@ BEGIN
     ('public.biz_guest_roster_project(uuid)','070083313332f58596539309dab2864f'),
     ('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)','06c9be78250a5faa3692cb998f7cce72'),
     ('public.biz_offering_guest_roster_export_rows(uuid)','6fda366bfae78bda6b554705b4f6dd1e'),
-    ('public.issue_4830_event_guest_capacity(uuid)','b4296ca934d7fafaabea1952e582b4e5')
+    ('public.issue_4830_event_guest_capacity(uuid)','b4296ca934d7fafaabea1952e582b4e5'),
+    ('public.biz_export_brand_people(text,uuid,text,text,text,jsonb,uuid,uuid)','4c9c8b141c5b7bf1d0ab8295302d7da6'),
+    ('public.biz_get_brand_people_export_job(uuid)','5ca218ddcbf21b69c61f34b626c2e8fc')
   ) v(sig,expected_md5) LOOP
     SELECT md5(pg_get_functiondef(r.sig::regprocedure)) INTO v_actual;
     IF v_actual IS DISTINCT FROM r.expected_md5 THEN
@@ -126,6 +143,103 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.issue_3281_roster_order_facts(uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.issue_3281_roster_day_labels(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- The guest roster rows a roster export job covers: the job's status filter,
+-- search (names, exportable contacts, order references, booked times) and day,
+-- by the list's rules. One place decides, so the export rows and the omitted
+-- count can never disagree about who should be in the file.
+CREATE OR REPLACE FUNCTION public.issue_3281_roster_export_matches(p_job_id uuid)
+ RETURNS TABLE(roster_key text, row_data jsonb, starts timestamp with time zone[], day_ids uuid[], methods text,
+   free_qty integer, outside_qty integer)
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE v_job public.brand_people_export_jobs%ROWTYPE;
+  v_booked_query jsonb; v_tz text; v_filter text; v_search text; v_day uuid;
+BEGIN
+  SELECT * INTO v_job FROM public.brand_people_export_jobs j WHERE j.id=p_job_id;
+  IF NOT FOUND OR v_job.export_kind<>'offering_guest_roster' THEN
+    RAISE EXCEPTION 'export_job_not_found' USING ERRCODE='P0002';
+  END IF;
+  v_search:=COALESCE(v_job.filter_json->>'search','');
+  v_filter:=split_part(COALESCE(v_job.filter_json->>'filter','all'),'|',1);
+  IF strpos(COALESCE(v_job.filter_json->>'filter',''),'|day=')>0 THEN
+    v_day:=substring(v_job.filter_json->>'filter' FROM 'day=(.*)$')::uuid;
+  END IF;
+  v_booked_query:=public.issue_3281_booked_start_query(v_search);
+  IF v_booked_query IS NOT NULL THEN v_tz:=public.issue_3281_offering_time_zone(v_job.scope_id); END IF;
+  RETURN QUERY
+  WITH projected AS MATERIALIZED (
+    SELECT g.row_data FROM public.biz_guest_roster_project(v_job.scope_id) g
+  ), booked AS (
+    SELECT o.id::text AS order_id,o.booked_start_at AS start_at FROM public.orders o
+    WHERE o.event_id=v_job.scope_id AND o.booked_start_at IS NOT NULL
+      AND o.payment_status IN ('paid','partial_refund')
+  ), row_starts AS (
+    SELECT p.row_data->>'rosterKey' AS roster_key,array_agg(DISTINCT b.start_at ORDER BY b.start_at) AS starts
+    FROM projected p CROSS JOIN LATERAL jsonb_array_elements_text(p.row_data->'orderIds') x(order_id)
+    JOIN booked b ON b.order_id=lower(x.order_id)
+    GROUP BY p.row_data->>'rosterKey'
+  ), row_orders AS MATERIALIZED (
+    SELECT p.row_data->>'rosterKey' AS roster_key,f.order_id,f.door_method,f.day_ids
+    FROM projected p CROSS JOIN LATERAL jsonb_array_elements_text(p.row_data->'orderIds') x(order_id)
+    JOIN public.issue_3281_roster_order_facts(v_job.scope_id) f ON f.order_id=lower(x.order_id)
+  ), row_days AS (
+    SELECT o.roster_key,array_agg(DISTINCT d) AS day_ids
+    FROM row_orders o CROSS JOIN LATERAL unnest(o.day_ids) d
+    GROUP BY o.roster_key
+  ), row_free AS (
+    SELECT o.roster_key,count(tk.id)::integer AS free_qty,
+      count(tk.id) FILTER (WHERE tk.outside_capacity)::integer AS outside_qty
+    FROM row_orders o
+    JOIN public.order_line_items fl ON fl.order_id::text=o.order_id AND fl.free_with_line_item_id IS NOT NULL
+    JOIN public.tickets tk ON tk.order_line_item_id=fl.id AND tk.status IN ('valid','used','transferred')
+    GROUP BY o.roster_key
+  ), row_facts AS (
+    SELECT o.roster_key,
+      string_agg(DISTINCT CASE o.door_method WHEN 'cash' THEN 'Cash' WHEN 'manual' THEN 'Manual'
+        WHEN 'card_reader' THEN 'Card reader' WHEN 'pay_code' THEN 'Buyer''s phone'
+        WHEN 'tap_to_pay' THEN 'Tap to Pay' ELSE o.door_method END,'; ') AS methods,
+      max(rd.day_ids) AS day_ids
+    FROM row_orders o LEFT JOIN row_days rd ON rd.roster_key=o.roster_key GROUP BY o.roster_key
+  )
+  SELECT r.row_data->>'rosterKey',r.row_data,rs.starts,rf.day_ids,rf.methods,
+    COALESCE(fr.free_qty,0),COALESCE(fr.outside_qty,0)
+  FROM projected r
+  LEFT JOIN row_starts rs ON rs.roster_key=r.row_data->>'rosterKey'
+  LEFT JOIN row_facts rf ON rf.roster_key=r.row_data->>'rosterKey'
+  LEFT JOIN row_free fr ON fr.roster_key=r.row_data->>'rosterKey'
+  WHERE (v_day IS NULL OR COALESCE(cardinality(rf.day_ids),0)=0 OR v_day=ANY(rf.day_ids))
+    AND (v_search='' OR strpos(lower(r.row_data->>'displayName'),v_search)>0
+      OR strpos(lower(COALESCE(r.row_data->>'contactLabel','')),v_search)>0
+      OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(r.row_data->'orderIds') order_id
+        WHERE lower(order_id)=v_search)
+      OR EXISTS (
+        SELECT 1 FROM public.brand_person_contact_methods contact
+        WHERE contact.brand_person_id=(r.row_data->>'personId')::uuid
+          AND contact.record_state='active' AND contact.provenance_scope='brand_owned'
+          AND contact.is_exportable
+          AND strpos(lower(contact.normalized_value),v_search)>0
+      )
+      OR (v_booked_query IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(rs.starts) s(start_at)
+        WHERE public.issue_3281_booked_start_matches(s.start_at,v_tz,v_booked_query))))
+    AND CASE v_filter
+      WHEN 'all' THEN true WHEN 'no_response' THEN r.row_data->>'primaryStatus'='not_responded'
+      WHEN 'confirmed' THEN r.row_data->>'primaryStatus' IN ('bought_ticket','going')
+      WHEN 'needs_attention' THEN r.row_data->>'primaryStatus' IN ('not_responded','invite_failed','awaiting_approval','waitlisted')
+      WHEN 'delivery_failed' THEN r.row_data->>'invitationStatus'='failed'
+      WHEN 'suppressed' THEN r.row_data->>'invitationStatus'='suppressed_or_skipped'
+      WHEN 'checked_in' THEN COALESCE((r.row_data->>'checkedIn')::boolean,false)
+      WHEN 'not_checked_in' THEN NOT COALESCE((r.row_data->>'checkedIn')::boolean,false)
+      WHEN 'not_yet' THEN r.row_data->>'primaryStatus' IN ('not_responded','not_sent','sending','invite_failed','suppressed_or_skipped')
+      WHEN 'rsvpd' THEN r.row_data->>'rsvpId' IS NOT NULL
+      WHEN 'ticketed' THEN (r.row_data->'party'->>'activeTickets')::integer>0
+      ELSE r.row_data->>'primaryStatus'=v_filter END;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_3281_roster_export_matches(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- ---------------------------------------------------------------------------
 -- 2. biz_guest_roster_project: unlinked order rows (door sales among them).
@@ -376,8 +490,7 @@ UNION ALL SELECT row_data FROM unlinked_orders
 $function$;
 
 -- ---------------------------------------------------------------------------
--- 3. biz_guest_roster_list: payment methods, event days, the day filter,
---    guests and per-day counts.
+-- 3. biz_guest_roster_list: payment methods, event days, the day filter, guests and per-day counts.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.biz_guest_roster_list(p_event_id uuid, p_filter text DEFAULT 'all'::text, p_search text DEFAULT NULL::text, p_sort text DEFAULT 'action_priority'::text, p_cursor jsonb DEFAULT NULL::jsonb, p_limit integer DEFAULT 50)
  RETURNS jsonb
@@ -581,11 +694,15 @@ BEGIN
     -- of any kind; a door sale counts once, through its order. 'guests' is
     -- the event's total, 'days' the same per event day (a ticket that names
     -- no day counts on every day).
-    'guests',(SELECT count(*) FROM public.tickets t JOIN public.orders o ON o.id=t.order_id
+    -- A ticket admits admits_count people when set (a group ticket), else one,
+    -- exactly as the Host's eventGuestCount (#4830) counts them.
+    'guests',(SELECT COALESCE(sum(CASE WHEN t.admits_count>0 THEN t.admits_count ELSE 1 END),0)
+        FROM public.tickets t JOIN public.orders o ON o.id=t.order_id
         WHERE t.event_id=p_event_id AND o.payment_status IN ('paid','partial_refund')
           AND t.status IN ('valid','used','transferred')),
     'days',(SELECT COALESCE(jsonb_object_agg(d.id,(
-        SELECT count(*) FROM public.tickets t JOIN public.orders o ON o.id=t.order_id
+        SELECT COALESCE(sum(CASE WHEN t.admits_count>0 THEN t.admits_count ELSE 1 END),0)
+        FROM public.tickets t JOIN public.orders o ON o.id=t.order_id
         WHERE t.event_id=p_event_id AND o.payment_status IN ('paid','partial_refund')
           AND t.status IN ('valid','used','transferred')
           AND (NOT EXISTS (SELECT 1 FROM public.ticket_event_dates x WHERE x.ticket_id=t.id)
@@ -614,7 +731,7 @@ END;
 $function$;
 
 -- ---------------------------------------------------------------------------
--- 4. The roster export rows: the columns the worker writes.
+-- 4. The roster export rows: everyone matched, the columns the worker writes.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.biz_offering_guest_roster_export_rows(p_job_id uuid)
  RETURNS TABLE(row_data jsonb)
@@ -623,7 +740,6 @@ CREATE OR REPLACE FUNCTION public.biz_offering_guest_roster_export_rows(p_job_id
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE v_job public.brand_people_export_jobs%ROWTYPE;
-  v_booked_query jsonb; v_tz text; -- #3281 item 7
   v_zone text; v_day_count integer; -- #3281 roster parity
 BEGIN
   SELECT * INTO v_job FROM public.brand_people_export_jobs WHERE id=p_job_id;
@@ -633,109 +749,63 @@ BEGIN
   IF NOT COALESCE((public.biz_guest_roster_rollout(v_job.brand_id)->>'exportEnabled')::boolean,false) THEN
     RAISE EXCEPTION 'guest_roster_export_disabled' USING ERRCODE='42501';
   END IF;
-  -- #3281 item 7: the export searches and sorts booked starts as the list does.
-  v_booked_query:=public.issue_3281_booked_start_query(v_job.filter_json->>'search');
-  IF v_booked_query IS NOT NULL THEN v_tz:=public.issue_3281_offering_time_zone(v_job.scope_id); END IF;
-  -- #3281 roster parity: the file's booked starts read in the offering's zone.
+  -- #3281 roster parity (Seth, decision 1a): every guest on the roster for
+  -- the job's filter, search and day is in the file. Which rows match is
+  -- decided once, in issue_3281_roster_export_matches (the list's rules);
+  -- nothing here leaves a matched row out, so issue_3281_roster_export_omitted
+  -- (the worker's omitted count) is the true number left out.
+  -- Contact stays #873's provenance rule: only a brand-owned, exportable
+  -- contact of a linked person, never a contact for a guest with no record.
   v_zone:=public.issue_3281_offering_time_zone(v_job.scope_id);
   SELECT count(*) INTO v_day_count FROM public.issue_3281_roster_day_labels(v_job.scope_id);
   RETURN QUERY
-  WITH projected AS MATERIALIZED (
-    SELECT g.row_data FROM public.biz_guest_roster_project(v_job.scope_id) g
-  ), booked AS (
-    SELECT o.id::text AS order_id,o.booked_start_at AS start_at FROM public.orders o
-    WHERE o.event_id=v_job.scope_id AND o.booked_start_at IS NOT NULL
-      AND o.payment_status IN ('paid','partial_refund')
-  ), row_starts AS (
-    SELECT p.row_data->>'rosterKey' AS roster_key,array_agg(DISTINCT b.start_at ORDER BY b.start_at) AS starts
-    FROM projected p CROSS JOIN LATERAL jsonb_array_elements_text(p.row_data->'orderIds') x(order_id)
-    JOIN booked b ON b.order_id=lower(x.order_id)
-    GROUP BY p.row_data->>'rosterKey'
-  ),
-  -- #3281 roster parity: payment method and day columns, by the list's rules.
-  day_labels AS MATERIALIZED (
+  WITH matched AS MATERIALIZED (
+    SELECT * FROM public.issue_3281_roster_export_matches(p_job_id)
+  ), day_labels AS MATERIALIZED (
     SELECT * FROM public.issue_3281_roster_day_labels(v_job.scope_id)
-  ), row_orders AS MATERIALIZED (
-    SELECT p.row_data->>'rosterKey' AS roster_key,f.door_method,f.day_ids
-    FROM projected p CROSS JOIN LATERAL jsonb_array_elements_text(p.row_data->'orderIds') x(order_id)
-    JOIN public.issue_3281_roster_order_facts(v_job.scope_id) f ON f.order_id=lower(x.order_id)
-  ), row_days AS (
-    SELECT o.roster_key,array_agg(DISTINCT d) AS day_ids
-    FROM row_orders o CROSS JOIN LATERAL unnest(o.day_ids) d
-    GROUP BY o.roster_key
-  ), row_facts AS (
-    SELECT o.roster_key,
-      string_agg(DISTINCT CASE o.door_method WHEN 'cash' THEN 'Cash' WHEN 'manual' THEN 'Manual'
-        WHEN 'card_reader' THEN 'Card reader' WHEN 'pay_code' THEN 'Buyer''s phone'
-        WHEN 'tap_to_pay' THEN 'Tap to Pay' ELSE o.door_method END,'; ') AS methods,
-      max(rd.day_ids) AS day_ids
-    FROM row_orders o LEFT JOIN row_days rd ON rd.roster_key=o.roster_key GROUP BY o.roster_key
   )
   SELECT jsonb_build_object(
-    'personId',r.row_data->'personId','name',r.row_data->'displayName',
-    'contact',r.row_data->'contactLabel',
-    'status',CASE WHEN r.row_data->>'primaryStatus'='bought_ticket' AND COALESCE((r.row_data->>'guestList')::boolean,false)
-      THEN 'Guest list' ELSE CASE r.row_data->>'primaryStatus'
+    'personId',m.row_data->'personId','name',m.row_data->'displayName',
+    'contact',CASE WHEN COALESCE((m.row_data->>'isExportable')::boolean,false) THEN m.row_data->'contactLabel' END,
+    'status',CASE WHEN m.row_data->>'primaryStatus'='bought_ticket' AND COALESCE((m.row_data->>'guestList')::boolean,false)
+      THEN 'Guest list' ELSE CASE m.row_data->>'primaryStatus'
       WHEN 'bought_ticket' THEN 'Bought ticket' WHEN 'going' THEN 'Going' WHEN 'awaiting_approval' THEN 'Awaiting approval'
       WHEN 'waitlisted' THEN 'Waitlisted' WHEN 'maybe' THEN 'Maybe' WHEN 'declined' THEN 'Declined' WHEN 'denied' THEN 'Denied'
       WHEN 'refunded' THEN 'Refunded' WHEN 'cancelled' THEN 'Cancelled' WHEN 'transferred' THEN 'Transferred'
       WHEN 'not_responded' THEN 'Not responded' WHEN 'removed' THEN 'Removed' WHEN 'existing_rsvp' THEN 'Existing RSVP'
       WHEN 'existing_buyer' THEN 'Existing buyer' WHEN 'unlinked_guest' THEN 'Unlinked guest' WHEN 'not_sent' THEN 'Not sent yet'
       WHEN 'sending' THEN 'Sending' WHEN 'invite_failed' THEN 'Invite failed' WHEN 'suppressed_or_skipped' THEN 'Suppressed / skipped'
-      ELSE r.row_data->>'primaryStatus' END END,
-    'invitation',CASE r.row_data->>'invitationStatus' WHEN 'not_sent' THEN 'Not sent yet' WHEN 'sending' THEN 'Sending'
+      ELSE m.row_data->>'primaryStatus' END END,
+    'invitation',CASE m.row_data->>'invitationStatus' WHEN 'not_sent' THEN 'Not sent yet' WHEN 'sending' THEN 'Sending'
       WHEN 'invited' THEN 'Invited' WHEN 'failed' THEN 'Invite failed' WHEN 'suppressed_or_skipped' THEN 'Suppressed / skipped'
       WHEN 'removed' THEN 'Removed' ELSE '' END,
-    'partySize',r.row_data->'party'->'size','tickets',r.row_data->'party'->'activeTickets',
-    'checkedIn',r.row_data->'party'->'checkedIn',
-    'paymentMethod',COALESCE(rf.methods,''),
+    'partySize',m.row_data->'party'->'size','tickets',m.row_data->'party'->'activeTickets',
+    'checkedIn',m.row_data->'party'->'checkedIn',
+    'paymentMethod',COALESCE(m.methods,''),
     'bookedStart',COALESCE((SELECT string_agg(to_char(s.start_at AT TIME ZONE v_zone,'YYYY-MM-DD HH24:MI'),'; ' ORDER BY s.start_at)
-      FROM unnest(rs.starts) s(start_at)),''),
-    'day',CASE WHEN COALESCE(cardinality(rf.day_ids),0)=0 THEN ''
-      WHEN v_day_count>=2 AND (SELECT count(*) FROM day_labels dl WHERE dl.event_date_id=ANY(rf.day_ids))=v_day_count
+      FROM unnest(m.starts) s(start_at)),''),
+    'day',CASE WHEN COALESCE(cardinality(m.day_ids),0)=0 THEN ''
+      WHEN v_day_count>=2 AND (SELECT count(*) FROM day_labels dl WHERE dl.event_date_id=ANY(m.day_ids))=v_day_count
         THEN 'All '||v_day_count||' dates'
-      ELSE COALESCE((SELECT string_agg(dl.label,'; ' ORDER BY dl.ord) FROM day_labels dl WHERE dl.event_date_id=ANY(rf.day_ids)),'') END,
-    'lastActivityAt',r.row_data->'latestActivityAt'
-  ) FROM projected r LEFT JOIN row_starts rs ON rs.roster_key=r.row_data->>'rosterKey'
-    LEFT JOIN row_facts rf ON rf.roster_key=r.row_data->>'rosterKey'
-  WHERE (r.row_data->>'isExportable')::boolean
-    AND (v_job.filter_json->>'search'='' OR strpos(lower(r.row_data->>'displayName'),v_job.filter_json->>'search')>0
-      OR strpos(lower(COALESCE(r.row_data->>'contactLabel','')),v_job.filter_json->>'search')>0
-      OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(r.row_data->'orderIds') order_id
-        WHERE lower(order_id)=v_job.filter_json->>'search')
-      OR EXISTS (
-        SELECT 1 FROM public.brand_person_contact_methods contact
-        WHERE contact.brand_person_id=(r.row_data->>'personId')::uuid
-          AND contact.record_state='active' AND contact.provenance_scope='brand_owned'
-          AND contact.is_exportable
-          AND strpos(lower(contact.normalized_value),v_job.filter_json->>'search')>0
-      )
-      OR (v_booked_query IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(rs.starts) s(start_at)
-        WHERE public.issue_3281_booked_start_matches(s.start_at,v_tz,v_booked_query))))
-    AND CASE v_job.filter_json->>'filter'
-      WHEN 'all' THEN true WHEN 'no_response' THEN r.row_data->>'primaryStatus'='not_responded'
-      WHEN 'confirmed' THEN r.row_data->>'primaryStatus' IN ('bought_ticket','going')
-      WHEN 'needs_attention' THEN r.row_data->>'primaryStatus' IN ('not_responded','invite_failed','awaiting_approval','waitlisted')
-      WHEN 'delivery_failed' THEN r.row_data->>'invitationStatus'='failed'
-      WHEN 'suppressed' THEN r.row_data->>'invitationStatus'='suppressed_or_skipped'
-      WHEN 'checked_in' THEN (r.row_data->>'checkedIn')::boolean
-      WHEN 'not_checked_in' THEN NOT (r.row_data->>'checkedIn')::boolean
-      WHEN 'not_yet' THEN r.row_data->>'primaryStatus' IN ('not_responded','not_sent','sending','invite_failed','suppressed_or_skipped')
-      WHEN 'rsvpd' THEN r.row_data->>'rsvpId' IS NOT NULL
-      WHEN 'ticketed' THEN (r.row_data->'party'->>'activeTickets')::integer>0
-      ELSE r.row_data->>'primaryStatus'=v_job.filter_json->>'filter' END
+      ELSE COALESCE((SELECT string_agg(dl.label,'; ' ORDER BY dl.ord) FROM day_labels dl WHERE dl.event_date_id=ANY(m.day_ids)),'') END,
+    -- #4830: the offer's free tickets on this row's own orders (valid, used or
+    -- transferred), so a guest with no person record never reads a made-up 0.
+    'free',m.free_qty,'outsideCapacity',m.outside_qty,
+    'lastActivityAt',m.row_data->'latestActivityAt'
+  ) FROM matched m
   ORDER BY
     CASE WHEN v_job.filter_json->>'sort'='action_priority' THEN
-      CASE r.row_data->>'primaryStatus'
+      CASE m.row_data->>'primaryStatus'
         WHEN 'invite_failed' THEN 1 WHEN 'awaiting_approval' THEN 2 WHEN 'waitlisted' THEN 3
         WHEN 'not_responded' THEN 4 ELSE 5 END END,
-    CASE WHEN v_job.filter_json->>'sort'='recent_first' THEN r.row_data->>'latestActivityAt' END DESC NULLS LAST,
-    CASE WHEN v_job.filter_json->>'sort'='booked_start' THEN COALESCE(rs.starts[1],'infinity'::timestamptz) END,
-    CASE WHEN v_job.filter_json->>'sort' IN ('action_priority','name_asc','booked_start') THEN lower(r.row_data->>'displayName') END,
-    CASE WHEN v_job.filter_json->>'sort'='name_desc' THEN lower(r.row_data->>'displayName') END DESC,
-    r.row_data->>'rosterKey';
+    CASE WHEN v_job.filter_json->>'sort'='recent_first' THEN m.row_data->>'latestActivityAt' END DESC NULLS LAST,
+    CASE WHEN v_job.filter_json->>'sort'='booked_start' THEN COALESCE(m.starts[1],'infinity'::timestamptz) END,
+    CASE WHEN v_job.filter_json->>'sort' IN ('action_priority','name_asc','booked_start') THEN lower(m.row_data->>'displayName') END,
+    CASE WHEN v_job.filter_json->>'sort'='name_desc' THEN lower(m.row_data->>'displayName') END DESC,
+    m.roster_key;
 END;
-$function$;
+$function$
+;
 
 -- ---------------------------------------------------------------------------
 -- 5. The Guests footer (#4830): the guest-count rule.
@@ -756,7 +826,9 @@ BEGIN
   v_per_occurrence := COALESCE(
     (public.issue_3313_event_day_choice(p_event_id) ->> 'perOccurrenceCapacity')::boolean, false);
   SELECT jsonb_build_object(
-    'guests', COALESCE(count(tk.id), 0),
+    -- #3281 roster parity: people, as the Host's eventGuestCount counts them
+    -- (a ticket admits admits_count when set, else one).
+    'guests', COALESCE(sum(CASE WHEN tk.admits_count > 0 THEN tk.admits_count ELSE 1 END), 0),
     'places_used', COALESCE(count(tk.id) FILTER (WHERE NOT tk.outside_capacity), 0),
     'free_outside_capacity', COALESCE(count(tk.id) FILTER (WHERE tk.outside_capacity), 0),
     'free_total', COALESCE(count(tk.id) FILTER (WHERE fl.id IS NOT NULL), 0))
@@ -783,6 +855,137 @@ BEGIN
 END;
 $function$;
 
+-- ---------------------------------------------------------------------------
+-- 6. Export jobs: a day on the roster filter, and the omitted count back to the Host.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.biz_export_brand_people(p_scope text, p_event_id uuid DEFAULT NULL::uuid, p_filter text DEFAULT 'all'::text, p_search text DEFAULT NULL::text, p_sort text DEFAULT 'action_priority'::text, p_filter_snapshot jsonb DEFAULT '{}'::jsonb, p_client_request_id uuid DEFAULT gen_random_uuid(), p_brand_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_temp'
+AS $function$
+DECLARE v_brand uuid; v_actor uuid:=auth.uid(); v_job public.brand_people_export_jobs%ROWTYPE;
+  v_snapshot jsonb; v_hash text; v_search text;
+  v_filter text; v_day uuid; -- #3281 roster parity
+BEGIN
+  -- #3281 roster parity: the guest roster export follows the day chip, sent
+  -- as '<filter>|day=<event_dates.id>' like biz_guest_roster_list. The whole
+  -- string is the job's filter, so the day is part of its hash and snapshot.
+  v_filter:=p_filter;
+  IF p_scope='offering_guest_roster' AND strpos(COALESCE(p_filter,''),'|')>0 THEN
+    IF p_filter!~'^[a-z_]+\|day=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'export_filter_invalid' USING ERRCODE='22023';
+    END IF;
+    v_filter:=split_part(p_filter,'|',1);
+    v_day:=substring(p_filter FROM 'day=(.*)$')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.event_dates d WHERE d.id=v_day AND d.event_id=p_event_id) THEN
+      RAISE EXCEPTION 'export_filter_invalid' USING ERRCODE='22023';
+    END IF;
+  END IF;
+  v_search:=lower(regexp_replace(btrim(COALESCE(p_search,'')),'[[:space:]]+',' ','g'));
+  IF p_scope IS NULL OR p_filter IS NULL OR p_sort IS NULL
+     OR p_scope NOT IN ('brand_book','offering_guest_roster')
+     OR (p_scope='brand_book' AND (p_brand_id IS NULL OR p_event_id IS NOT NULL
+       OR p_filter NOT IN ('all','reachable','suppressed')))
+     OR (p_scope='offering_guest_roster' AND (p_event_id IS NULL OR p_brand_id IS NOT NULL
+       OR v_filter NOT IN ('all','rsvpd','ticketed','not_yet','suppressed','needs_attention',
+       'no_response','confirmed','checked_in','not_checked_in','delivery_failed','removed',
+       'going','maybe','awaiting_approval','waitlisted','declined','denied','bought_ticket',
+       'refunded','cancelled','transferred')))
+     OR p_sort NOT IN ('action_priority','name_asc','name_desc','recent_first','booked_start')
+     OR (p_sort='booked_start' AND p_scope<>'offering_guest_roster') -- #3281 item 7
+     OR length(v_search)>200 OR v_search~E'[\\x00-\\x1F\\x7F]'
+     OR p_filter_snapshot IS NULL OR jsonb_typeof(p_filter_snapshot)<>'object'
+     OR p_filter_snapshot<>'{}'::jsonb THEN
+    RAISE EXCEPTION 'export_filter_invalid' USING ERRCODE='22023';
+  END IF;
+
+  IF p_scope='offering_guest_roster' THEN
+    SELECT brand_id INTO v_brand FROM public.events WHERE id=p_event_id AND deleted_at IS NULL;
+  ELSE
+    SELECT b.id INTO v_brand FROM public.brands b WHERE b.id=p_brand_id AND b.deleted_at IS NULL;
+  END IF;
+  IF v_actor IS NULL OR v_brand IS NULL
+     OR public.biz_brand_effective_rank(v_brand,v_actor)<public.biz_role_rank('brand_admin') THEN
+    RAISE EXCEPTION 'brand_people_export_forbidden' USING ERRCODE='42501';
+  END IF;
+  IF p_scope='offering_guest_roster'
+     AND NOT COALESCE((public.biz_guest_roster_rollout(v_brand)->>'exportEnabled')::boolean,false) THEN
+    RAISE EXCEPTION 'guest_roster_export_disabled' USING ERRCODE='42501';
+  END IF;
+
+  v_snapshot:=jsonb_build_object('filter',p_filter,'search',v_search,'sort',p_sort);
+  v_hash:=encode(extensions.digest(convert_to(v_snapshot::text,'UTF8'),'sha256'),'hex');
+  SELECT * INTO v_job FROM public.brand_people_export_jobs
+  WHERE brand_id=v_brand AND client_request_id=p_client_request_id;
+  IF FOUND THEN
+    IF v_job.filter_hash<>v_hash OR v_job.export_kind<>p_scope
+       OR v_job.scope_id IS DISTINCT FROM p_event_id THEN
+      RAISE EXCEPTION 'idempotency_key_reused' USING ERRCODE='23505';
+    END IF;
+  ELSE
+    INSERT INTO public.brand_people_export_jobs(
+      brand_id,export_kind,scope_id,filter_json,filter_hash,client_request_id,requested_by
+    ) VALUES(v_brand,p_scope,p_event_id,v_snapshot,v_hash,p_client_request_id,v_actor)
+    RETURNING * INTO v_job;
+  END IF;
+  RETURN jsonb_build_object('jobId',v_job.id,'status',v_job.status,'exportableCount',v_job.row_count,
+    'omittedPersonCount',v_job.omitted_person_count,'omittedFieldCount',v_job.omitted_field_count,
+    'result',CASE WHEN v_job.status='ready' THEN jsonb_build_object(
+      'fileName',regexp_replace(v_job.storage_path,'^.*/',''),'expiresAt',v_job.expires_at
+    ) ELSE NULL END);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.biz_get_brand_people_export_job(p_job_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_job public.brand_people_export_jobs%ROWTYPE; v_actor uuid:=auth.uid();
+BEGIN
+  SELECT * INTO v_job FROM public.brand_people_export_jobs WHERE id=p_job_id;
+  IF NOT FOUND OR v_actor IS NULL OR public.biz_brand_effective_rank(v_job.brand_id,v_actor)<public.biz_role_rank('brand_admin') THEN
+    RAISE EXCEPTION 'brand_people_export_forbidden' USING ERRCODE='42501';
+  END IF;
+  RETURN jsonb_build_object(
+    'jobId',v_job.id,
+    'status',v_job.status,
+    'result',CASE WHEN v_job.status='ready' AND v_job.expires_at>now() THEN jsonb_build_object(
+      'fileName',regexp_replace(v_job.storage_path,'^.*/',''),
+      'expiresAt',v_job.expires_at
+    ) ELSE NULL END,
+    'safeErrorCode',v_job.safe_error_code,
+    -- #3281 roster parity: how many people the file leaves out, so the Host
+    -- never presents a short file as complete. NULL until the file is built.
+    'omittedPersonCount',CASE WHEN v_job.status='ready' THEN v_job.omitted_person_count END
+  );
+END;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 7. The worker's omitted count: the job's matched roster rows that are not
+--    in the file. 0 only when nobody is left out (decision 1a includes
+--    everyone, without contact details for guests with no record).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.issue_3281_roster_export_omitted(p_job_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_matched integer; v_exported integer;
+BEGIN
+  SELECT count(*) INTO v_matched FROM public.issue_3281_roster_export_matches(p_job_id);
+  SELECT count(*) INTO v_exported FROM public.biz_offering_guest_roster_export_rows(p_job_id);
+  RETURN GREATEST(v_matched-v_exported,0);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_3281_roster_export_omitted(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_3281_roster_export_omitted(uuid) TO service_role;
+
 DO $postcondition$
 DECLARE v_caller regprocedure; v_helper regprocedure;
   v_list text:=pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure);
@@ -790,7 +993,7 @@ BEGIN
   FOREACH v_caller IN ARRAY ARRAY['public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)',
       'public.biz_offering_guest_roster_export_rows(uuid)']::regprocedure[] LOOP
     FOREACH v_helper IN ARRAY ARRAY['public.issue_3281_roster_order_facts(uuid)',
-        'public.issue_3281_roster_day_labels(uuid)']::regprocedure[] LOOP
+        'public.issue_3281_roster_day_labels(uuid)','public.issue_3281_roster_export_matches(uuid)']::regprocedure[] LOOP
       IF NOT has_function_privilege((SELECT p.proowner FROM pg_proc p WHERE p.oid=v_caller),v_helper,'EXECUTE') THEN
         RAISE EXCEPTION 'issue #3281 roster parity postcondition failed: the owner of % cannot run %',v_caller,v_helper;
       END IF;
@@ -810,7 +1013,13 @@ BEGIN
      OR NOT has_function_privilege('service_role','public.biz_offering_guest_roster_export_rows(uuid)','EXECUTE')
      OR has_function_privilege('anon','public.issue_4830_event_guest_capacity(uuid)','EXECUTE')
      OR NOT has_function_privilege('authenticated','public.issue_4830_event_guest_capacity(uuid)','EXECUTE')
-     OR strpos(pg_get_functiondef('public.issue_4830_event_guest_capacity(uuid)'::regprocedure),'guest_order.payment_status')=0 THEN
+     OR strpos(pg_get_functiondef('public.issue_4830_event_guest_capacity(uuid)'::regprocedure),'guest_order.payment_status')=0
+     OR has_function_privilege('authenticated','public.issue_3281_roster_export_omitted(uuid)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.issue_3281_roster_export_omitted(uuid)','EXECUTE')
+     OR NOT has_function_privilege((SELECT p.proowner FROM pg_proc p WHERE p.oid='public.issue_3281_roster_export_omitted(uuid)'::regprocedure),
+       'public.issue_3281_roster_export_matches(uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.biz_export_brand_people(text,uuid,text,text,text,jsonb,uuid,uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.biz_get_brand_people_export_job(uuid)','EXECUTE') THEN
     RAISE EXCEPTION 'issue #3281 roster parity postcondition failed';
   END IF;
 END;

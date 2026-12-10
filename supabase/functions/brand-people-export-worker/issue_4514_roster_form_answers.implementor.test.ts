@@ -64,6 +64,10 @@ function service(kind: "offering_guest_roster" | "brand_book", feed: {
           error: null,
         });
       }
+      if (name === "issue_3281_roster_export_omitted") {
+        // #3281 harness: the roster omitted count (nobody left out).
+        return Promise.resolve({ data: 0, error: null });
+      }
       if (name === "brand_form_roster_export_answers") {
         return Promise.resolve(feed);
       }

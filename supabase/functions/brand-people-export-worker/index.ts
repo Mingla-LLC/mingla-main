@@ -39,10 +39,30 @@ export const ROSTER_COLUMNS = [
   ["lastActivityAt", "Last activity"],
 ] as const;
 const ROSTER_HEADERS = ROSTER_COLUMNS.map(([, header]) => header);
+// #3281 (decision 1a): free and outsideCapacity carry the offer's free
+// tickets of a guest with no person record, from the row's own orders.
 const ROSTER_ALLOWED = new Set<string>([
   "personId",
+  "free",
+  "outsideCapacity",
   ...ROSTER_COLUMNS.map(([key]) => key),
 ]);
+
+/**
+ * #3281 (decision 1a): how many people the roster file leaves out, from
+ * issue_3281_roster_export_omitted (the job's matched roster rows that are not
+ * in the file). A failed read fails the export rather than claiming 0.
+ */
+// deno-lint-ignore no-explicit-any -- Edge client has no generated database types.
+export async function rosterOmittedCount(service: any, jobId: string): Promise<number> {
+  const { data, error } = await service.rpc("issue_3281_roster_export_omitted", {
+    p_job_id: jobId,
+  });
+  if (error || typeof data !== "number" || !Number.isInteger(data) || data < 0) {
+    throw new Error("export_omitted_count_failed");
+  }
+  return data;
+}
 
 interface ExportClaim {
   id: string;
@@ -396,13 +416,20 @@ export async function handleExportWorkerRequest(
     const free = roster
       ? await rosterFreeTickets(service, job.id)
       : new Map<string, Record<string, string>>();
-    const noFree = { [ROSTER_FREE_COLUMNS[0]]: "0", [ROSTER_FREE_COLUMNS[1]]: "0" };
+    const omitted = roster ? await rosterOmittedCount(service, job.id) : 0;
+    // A guest with no person record carries its own free-ticket counts.
+    const rowFree = (row: Record<string, unknown>): Record<string, string> => ({
+      [ROSTER_FREE_COLUMNS[0]]: String(Number(row.free ?? 0)),
+      [ROSTER_FREE_COLUMNS[1]]: String(Number(row.outsideCapacity ?? 0)),
+    });
     const csv = csvFromRows(
       !roster ? rows : rows.map((row) => ({
         ...Object.fromEntries(
           ROSTER_COLUMNS.map(([key, header]) => [header, row[key]]),
         ),
-        ...(free.get(String(row.personId ?? "")) ?? noFree),
+        ...(typeof row.personId === "string" && row.personId.length > 0
+          ? (free.get(row.personId) ?? rowFree(row))
+          : rowFree(row)),
         ...(answers.byPerson.get(String(row.personId ?? "")) ?? {}),
       })),
       roster
@@ -450,7 +477,7 @@ export async function handleExportWorkerRequest(
         p_worker_id: workerId,
         p_storage_path: storagePath,
         p_row_count: rows.length,
-        p_omitted_person_count: 0,
+        p_omitted_person_count: omitted,
         p_omitted_field_count: 0,
         p_checksum: checksum,
       },

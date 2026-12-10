@@ -1,5 +1,5 @@
 -- issue #3281 — tester adversarial suite for the all-brand guest roster
--- (20290111033281 GA default, 20290111043281 roster parity). Different angles
+-- (20290112003281 GA default, 20290111043281 roster parity). Different angles
 -- from the implementor suite (P-00..P-06, GA-1):
 --   A-1  a team member below event_manager (scanner, finance_manager) is
 --        refused the roster on a GA brand, even with every flag on
@@ -11,9 +11,9 @@
 --        failed order never count; a partial_refund order's live ticket does
 --   A-4  a refunded order's used ticket is never checkedIn, even when the same
 --        buyer also has a paid order (unlinked: one row per order)
---   A-5  the export rows leave out every unlinked row, door sales included:
---        the measurable gap (rows on the list minus rows in the export) that
---        the worker reports as omitted 0 (finding on #3281, decision 1)
+--   A-5  the export carries every rostered row, door sales included, the
+--        unlinked ones with no contact, and omitted is the true 0 (P0-1
+--        rework, Seth's decision 1a; was: the measured gap)
 --   A-6  a day filter on a row whose orders mix a dated and an undated pass
 -- Run after the full migration chain on PostgreSQL 17.
 -- MINGLA-INVARIANT: I-ROSTER-GA-AND-PARITY | issue #3281 | tester adversarial
@@ -202,10 +202,12 @@ END;
 $a3$;
 
 -------------------------------------------------------------------------------
--- A-5 the export gap is measurable (unlinked rows, door sales included).
+-- A-5 the export gap is closed (Seth, decision 1a; rework of the tester's
+-- P0-1): every rostered guest is in the file, door sale included, the
+-- unlinked ones with no contact, and the omitted count is the true 0.
 -------------------------------------------------------------------------------
 DO $a5$
-DECLARE v_job uuid; v_list integer; v_export integer; v_unlinked integer;
+DECLARE v_job uuid; v_list integer; v_export integer; v_unlinked integer; v_contacts integer; v_omitted integer;
 BEGIN
   v_job:=(public.biz_export_brand_people('offering_guest_roster','32830000-0000-4000-8000-000000000021','all',NULL,
     'name_asc','{}'::jsonb,'32830000-0000-4000-8000-000000000902'::uuid,NULL)->>'jobId')::uuid;
@@ -213,10 +215,18 @@ BEGIN
   SELECT count(*) INTO v_export FROM public.biz_offering_guest_roster_export_rows(v_job);
   SELECT count(*) INTO v_unlinked FROM jsonb_array_elements(pg_temp.t3283_list()->'rows') x
    WHERE NOT COALESCE((x->>'isExportable')::boolean,false);
-  IF v_list-v_export<>v_unlinked THEN
-    RAISE EXCEPTION 'A-5 FAIL: export dropped % rows, % are unexportable',v_list-v_export,v_unlinked;
+  SELECT count(*) INTO v_contacts FROM public.biz_offering_guest_roster_export_rows(v_job) r
+   WHERE r.row_data->>'personId' IS NULL AND r.row_data->>'contact' IS NOT NULL;
+  v_omitted:=public.issue_3281_roster_export_omitted(v_job);
+  IF v_export<>v_list OR v_unlinked=0 OR v_contacts<>0 OR v_omitted<>0 THEN
+    RAISE EXCEPTION 'A-5 FAIL: list % rows, export %, unlinked %, contacts on unlinked rows %, omitted %',
+      v_list,v_export,v_unlinked,v_contacts,v_omitted;
   END IF;
-  RAISE NOTICE 'A-5 RECORDED: list % rows, export % rows: % guests (door sale included) left out of the file',v_list,v_export,v_unlinked;
+  IF NOT EXISTS (SELECT 1 FROM public.biz_offering_guest_roster_export_rows(v_job) r
+                 WHERE r.row_data->>'paymentMethod' IN ('Cash','Manual')) THEN
+    RAISE EXCEPTION 'A-5 FAIL: the door sale is not in the file';
+  END IF;
+  RAISE NOTICE 'A-5 PASS: list % rows, export % rows (% unlinked, no contact), omitted 0',v_list,v_export,v_unlinked;
 END;
 $a5$;
 

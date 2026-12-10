@@ -328,7 +328,8 @@ export interface GuestRosterExperienceProps {
   onOpenOrder: (orderId: string) => void;
   /** issue #3827 — guest-list tickets open on the guest page, not the sales order. */
   onOpenGuestListOrder?: (orderId: string) => void;
-  onExport: (input: { filter: GuestRosterFilter; search: string; sort: GuestRosterSort }) => void;
+  /** dayId: the day chip the host is on (issue #3281), null for every day. */
+  onExport: (input: { filter: GuestRosterFilter; search: string; sort: GuestRosterSort; dayId: string | null }) => void;
   /** issue #3827 — set only when the viewer may add guests (ADD_COMP_GUEST). */
   onAddGuests?: () => void;
   onOpenPrivateLinks?: () => void;
@@ -549,7 +550,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           <IconChrome icon="search" size={36} onPress={() => setSearchOpen((value) => !value)} accessibilityLabel={`Search ${headcount.plural}`} />
           <IconChrome icon="filter" size={36} onPress={() => setFiltersOpen(true)} accessibilityLabel={`Filter and sort ${headcount.plural}`} />
           {data?.canExport === true && !query.isStaleTruth ? (
-            <IconChrome icon="download" size={36} onPress={() => onExport({ filter, search: debouncedSearch, sort: effectiveSort })} accessibilityLabel="Export current guest roster" />
+            <IconChrome icon="download" size={36} onPress={() => onExport({ filter, search: debouncedSearch, sort: effectiveSort, dayId: effectiveDay })} accessibilityLabel="Export current guest roster" />
           ) : null}
           {onAddGuests !== undefined ? (
             <IconChrome icon="plus" size={36} onPress={onAddGuests} accessibilityLabel="Add to guest list" />

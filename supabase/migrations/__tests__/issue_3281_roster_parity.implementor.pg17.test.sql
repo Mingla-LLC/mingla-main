@@ -1,7 +1,7 @@
 -- MINGLA-INVARIANT: I-ROSTER-GA-AND-PARITY | issue #3281 | guests are live tickets (valid, used or transferred) on paid or partly refunded orders, door sales once through their order; a live brand with no guest_roster_brand_rollouts row reads as 'ga' (an explicit row, 'dark' included, wins; a deleted or unknown brand is 'dark'); an unlinked order on the server roster reads its commerce truth (a paid door sale is a confirmed "Walk-up" with its payment method), rows carry their door payment methods and event days, '<filter>|day=<uuid>' keeps the rows on that day by the legacy rule, the summary counts live passes per day, and the roster export rows carry the worker's columns, day and payment method included.
 -- issue #3281 — the server guest roster on for every brand:
---   20290111033281_issue_3281_guest_roster_ga.sql  (no row means 'ga')
---   20290111043281_issue_3281_roster_parity.sql    (door sales, days, export)
+--   20290111043281_issue_3281_roster_parity.sql    (door sales, days, export; applied first)
+--   20290112003281_issue_3281_guest_roster_ga.sql  (no row means 'ga'; applied last)
 -- Run after the full migration chain on PostgreSQL 17.
 --
 --   P-00  both migrations refuse a second run (drift guard), and the parity
@@ -23,9 +23,13 @@
 --         (PT409), per-day pass counts in the summary
 --   P-06  the Guests footer (issue_4830_event_guest_capacity) counts by the
 --         same rule and agrees with the roster's summary.guests
---   P-05  export rows: the worker's columns; "All 2 dates", one day's label
---         in en-GB short form; "Cash"; status words; unlinked rows still
---         left out (decision for Seth on #3281)
+--   P-07  the #4843 live case: a refunded cash door sale (2 used tickets)
+--         plus 2 guest-list guests is 2 guests everywhere
+--   P-05  export rows (decision 1a): every rostered guest is in the file,
+--         contact only for a linked person with an exportable contact,
+--         the omitted count is true (0) and returned with the finished job,
+--         the export follows the day chip; worker columns, "All 2 dates",
+--         en-GB day labels, "Cash", status words
 \set ON_ERROR_STOP on
 
 -------------------------------------------------------------------------------
@@ -40,7 +44,11 @@ SELECT s AS sig, md5(pg_get_functiondef(s::regprocedure)) AS def_md5
     'public.biz_guest_roster_rollout(uuid)',
     'public.issue_3281_roster_order_facts(uuid)',
     'public.issue_3281_roster_day_labels(uuid)',
-    'public.issue_4830_event_guest_capacity(uuid)']) s;
+    'public.issue_4830_event_guest_capacity(uuid)',
+    'public.biz_export_brand_people(text,uuid,text,text,text,jsonb,uuid,uuid)',
+    'public.biz_get_brand_people_export_job(uuid)',
+    'public.issue_3281_roster_export_matches(uuid)',
+    'public.issue_3281_roster_export_omitted(uuid)']) s;
 -- The drift guard alone (read from the migration file) names the moved body.
 \set t3281p_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290111043281_issue_3281_roster_parity.sql`
 \set LAST_ERROR_MESSAGE ''
@@ -67,14 +75,14 @@ BEGIN
 END;
 $p00$;
 REVOKE EXECUTE ON FUNCTION public.issue_3281_roster_order_facts(uuid) FROM authenticated;
-\set t3281p_ga_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290111033281_issue_3281_guest_roster_ga.sql`
+\set t3281p_ga_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290112003281_issue_3281_guest_roster_ga.sql`
 \set LAST_ERROR_MESSAGE ''
 \set ON_ERROR_STOP off
 :t3281p_ga_drift
 \set ON_ERROR_STOP on
 SELECT set_config('t3281p.last_error', :'LAST_ERROR_MESSAGE', false);
 \set ON_ERROR_STOP off
-\ir ../20290111033281_issue_3281_guest_roster_ga.sql
+\ir ../20290112003281_issue_3281_guest_roster_ga.sql
 \set ON_ERROR_STOP on
 DO $p00b$
 BEGIN
@@ -397,44 +405,89 @@ END;
 $p04$;
 
 -------------------------------------------------------------------------------
--- P-05 export rows.
+-- P-05 export rows (Seth, decision 1a; tester P0-1, P2-1).
 -------------------------------------------------------------------------------
 DO $p05$
-DECLARE v_job uuid; v jsonb;
+DECLARE v_job uuid; v_day_job uuid; v jsonb; v_keys text[]; v_omitted integer; v_status jsonb;
 BEGIN
   v_job:=(public.biz_export_brand_people('offering_guest_roster','32820000-0000-4000-8000-000000000021','all',NULL,
     'name_asc','{}'::jsonb,'32820000-0000-4000-8000-000000000901'::uuid,NULL)->>'jobId')::uuid;
+  -- Everyone on the roster is in the file: the linked person, the unlinked
+  -- buyers and both door sales, and nobody is left out.
   SELECT jsonb_agg(r.row_data) INTO v FROM public.biz_offering_guest_roster_export_rows(v_job) r;
-  -- Only Ben is linked to a person: unlinked rows are still left out (isExportable).
-  IF jsonb_array_length(v)<>1 THEN RAISE EXCEPTION 'P-05 FAIL: export rows %',v; END IF;
-  IF v->0 IS DISTINCT FROM jsonb_build_object(
+  IF jsonb_array_length(v)<>9 THEN RAISE EXCEPTION 'P-05 FAIL: export rows %',v; END IF;
+  v_omitted:=public.issue_3281_roster_export_omitted(v_job);
+  IF v_omitted<>0 THEN RAISE EXCEPTION 'P-05 FAIL: omitted % with everyone exported',v_omitted; END IF;
+  -- Contact only for the linked person with a brand-owned exportable contact.
+  IF (SELECT count(*) FROM jsonb_array_elements(v) x WHERE x->>'contact' IS NOT NULL)<>1
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v) x
+       WHERE x->>'name'='Ben Bothdays' AND x->>'contact'='ben.bothdays@example.test') THEN
+    RAISE EXCEPTION 'P-05 FAIL: a contact for a guest with no record, or Ben''s missing: %',v;
+  END IF;
+  SELECT jsonb_object_agg(x->>'name'||COALESCE(':'||(x->>'paymentMethod'),''),x) INTO v FROM jsonb_array_elements(v) x;
+  IF v->'Ben Bothdays:' IS DISTINCT FROM jsonb_build_object(
       'personId','32820000-0000-4000-8000-000000000501','name','Ben Bothdays','contact','ben.bothdays@example.test',
       'status','Bought ticket','invitation','','partySize',2,'tickets',2,'checkedIn',0,'paymentMethod','',
-      'bookedStart','','day','All 2 dates','lastActivityAt',v->0->'lastActivityAt') THEN
-    RAISE EXCEPTION 'P-05 FAIL: Ben %',v->0;
+      'bookedStart','','day','All 2 dates','free',0,'outsideCapacity',0,'lastActivityAt',v->'Ben Bothdays:'->'lastActivityAt') THEN
+    RAISE EXCEPTION 'P-05 FAIL: Ben %',v->'Ben Bothdays:';
+  END IF;
+  IF v->'Walk-up:Cash'->>'contact' IS NOT NULL OR v->'Walk-up:Cash'->>'status'<>'Bought ticket'
+     OR v->'Walk-up:Cash'->>'day'<>'Sun 13 Sept' OR v->'Walk-up:Cash'->>'checkedIn'<>'1'
+     OR v->'Walk-up:Manual'->>'status'<>'Refunded' OR v->'Walk-up:Manual'->>'checkedIn'<>'0'
+     OR v->'Ann Dayone:'->>'day'<>'Sat 12 Sept' OR v->'Ann Dayone:'->>'tickets'<>'2'
+     OR v->'Ann Dayone:'->>'free'<>'1' OR v->'Ann Dayone:'->>'outsideCapacity'<>'1'
+     OR v->'Ann Dayone:'->>'personId' IS NOT NULL THEN
+    RAISE EXCEPTION 'P-05 FAIL: unlinked rows %',v;
+  END IF;
+  SELECT array_agg(DISTINCT k ORDER BY k) INTO v_keys FROM jsonb_each(v) e, jsonb_object_keys(e.value) k;
+  IF v_keys IS DISTINCT FROM ARRAY['bookedStart','checkedIn','contact','day','free','invitation','lastActivityAt',
+      'name','outsideCapacity','partySize','paymentMethod','personId','status','tickets'] THEN
+    RAISE EXCEPTION 'P-05 FAIL: keys the worker does not take: %',v_keys;
   END IF;
   IF (SELECT array_agg(label ORDER BY ord) FROM public.issue_3281_roster_day_labels('32820000-0000-4000-8000-000000000021'))
      IS DISTINCT FROM ARRAY['Sat 12 Sept','Sun 13 Sept'] THEN
-    RAISE EXCEPTION 'P-05 FAIL: day labels %',(SELECT array_agg(label ORDER BY ord) FROM public.issue_3281_roster_day_labels('32820000-0000-4000-8000-000000000021'));
+    RAISE EXCEPTION 'P-05 FAIL: day labels';
   END IF;
-  -- Link the walk-up and Ann to people: their rows export with their day and method.
-  INSERT INTO public.brand_people(id,brand_id,display_name) VALUES
-    ('32820000-0000-4000-8000-000000000502','32820000-0000-4000-8000-000000000010','Walk Up'),
-    ('32820000-0000-4000-8000-000000000503','32820000-0000-4000-8000-000000000010','Ann Dayone');
-  INSERT INTO public.brand_person_source_links(brand_id,brand_person_id,source_kind,source_id,link_method,source_occurred_at) VALUES
-    ('32820000-0000-4000-8000-000000000010','32820000-0000-4000-8000-000000000502','order','32820000-0000-4000-8000-000000000104','manual_resolution',now()),
-    ('32820000-0000-4000-8000-000000000010','32820000-0000-4000-8000-000000000503','order','32820000-0000-4000-8000-000000000101','manual_resolution',now());
-  SELECT jsonb_object_agg(r.row_data->>'name',r.row_data) INTO v FROM public.biz_offering_guest_roster_export_rows(v_job) r;
-  IF v->'Walk Up'->>'paymentMethod'<>'Cash' OR v->'Walk Up'->>'day'<>'Sun 13 Sept' OR v->'Walk Up'->>'checkedIn'<>'1'
-     OR v->'Ann Dayone'->>'day'<>'Sat 12 Sept' OR v->'Ann Dayone'->>'tickets'<>'2' THEN
-    RAISE EXCEPTION 'P-05 FAIL: linked walk-up and Ann %',v;
+  -- The export follows the day chip (tester P2-1): day 2 only, by the list's rule.
+  v_day_job:=(public.biz_export_brand_people('offering_guest_roster','32820000-0000-4000-8000-000000000021',
+    'all|day=32820000-0000-4000-8000-0000000000d2',NULL,'name_asc','{}'::jsonb,
+    '32820000-0000-4000-8000-000000000902'::uuid,NULL)->>'jobId')::uuid;
+  IF (SELECT array_agg(r.row_data->>'name' ORDER BY r.row_data->>'name') FROM public.biz_offering_guest_roster_export_rows(v_day_job) r)
+     IS DISTINCT FROM ARRAY['Ben Bothdays','Cat Anyday','Quin Pending','Walk-up','Walk-up','Xia Doorrefund']
+     OR public.issue_3281_roster_export_omitted(v_day_job)<>0 THEN
+    RAISE EXCEPTION 'P-05 FAIL: day 2 export %',(SELECT array_agg(r.row_data->>'name') FROM public.biz_offering_guest_roster_export_rows(v_day_job) r);
   END IF;
-  IF EXISTS (SELECT 1 FROM jsonb_each(v) e, jsonb_object_keys(e.value) k
-             WHERE k NOT IN ('personId','name','contact','status','invitation','partySize','tickets','checkedIn',
-               'paymentMethod','bookedStart','day','lastActivityAt')) THEN
-    RAISE EXCEPTION 'P-05 FAIL: a key the worker does not write: %',v;
+  IF (SELECT filter_json->>'filter' FROM public.brand_people_export_jobs WHERE id=v_day_job)<>'all|day=32820000-0000-4000-8000-0000000000d2' THEN
+    RAISE EXCEPTION 'P-05 FAIL: the day is not in the job''s filter';
   END IF;
-  RAISE NOTICE 'P-05 PASS: export rows carry the worker''s columns, day and payment method';
+  -- A day of another event, or a malformed day, is refused; the brand book takes no day.
+  FOR v_status IN SELECT to_jsonb(x) FROM unnest(ARRAY['all|day=32820000-0000-4000-8000-0000000000ff','all|day=nope',
+      'all|week=32820000-0000-4000-8000-0000000000d2']) x LOOP
+    BEGIN
+      PERFORM public.biz_export_brand_people('offering_guest_roster','32820000-0000-4000-8000-000000000021',v_status#>>'{}',NULL,
+        'name_asc','{}'::jsonb,gen_random_uuid(),NULL);
+      RAISE EXCEPTION 'P-05 FAIL: % accepted',v_status;
+    EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+    END;
+  END LOOP;
+  BEGIN
+    PERFORM public.biz_export_brand_people('brand_book',NULL,'all|day=32820000-0000-4000-8000-0000000000d2',NULL,
+      'name_asc','{}'::jsonb,gen_random_uuid(),'32820000-0000-4000-8000-000000000010');
+    RAISE EXCEPTION 'P-05 FAIL: the brand book took a day';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+  -- The Host reads the omitted count back with the finished job.
+  v_status:=public.biz_get_brand_people_export_job(v_job);
+  IF NOT (v_status ? 'omittedPersonCount') OR v_status->'omittedPersonCount'<>'null'::jsonb THEN
+    RAISE EXCEPTION 'P-05 FAIL: a job not yet ready reports an omitted count: %',v_status;
+  END IF;
+  UPDATE public.brand_people_export_jobs SET status='ready',storage_path='brand/x/'||v_job::text||'.csv',
+    row_count=9,omitted_person_count=2,expires_at=now()+interval '1 hour' WHERE id=v_job;
+  v_status:=public.biz_get_brand_people_export_job(v_job);
+  IF (v_status->>'omittedPersonCount')::integer IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'P-05 FAIL: omitted count not returned: %',v_status;
+  END IF;
+  RAISE NOTICE 'P-05 PASS: everyone exported, contact only by provenance, omitted counted and returned, the day followed';
 END;
 $p05$;
 
@@ -455,8 +508,59 @@ BEGIN
   IF (v->>'guests')::integer<>(public.biz_guest_roster_list('32820000-0000-4000-8000-000000000021','all',NULL,'name_asc',NULL,100)->'summary'->>'guests')::integer THEN
     RAISE EXCEPTION 'P-06 FAIL: the footer and the roster summary disagree';
   END IF;
+  -- A group ticket admits admits_count people, as the Host's eventGuestCount
+  -- (#4830) counts it: Cat's ticket now admits 3, so both rise by 2.
+  UPDATE public.tickets SET admits_count=3 WHERE order_id='32820000-0000-4000-8000-000000000103';
+  v:=public.issue_4830_event_guest_capacity('32820000-0000-4000-8000-000000000021');
+  IF (v->>'guests')::integer<>9
+     OR (public.biz_guest_roster_list('32820000-0000-4000-8000-000000000021','all',NULL,'name_asc',NULL,100)->'summary'->>'guests')::integer<>9
+     OR (public.biz_guest_roster_list('32820000-0000-4000-8000-000000000021','all',NULL,'name_asc',NULL,100)->'summary'->'days'->>'32820000-0000-4000-8000-0000000000d1')::integer<>8 THEN
+    RAISE EXCEPTION 'P-06 FAIL: admits_count %',v;
+  END IF;
+  UPDATE public.tickets SET admits_count=1 WHERE order_id='32820000-0000-4000-8000-000000000103';
   RAISE NOTICE 'P-06 PASS: the footer counts guests by the rule and agrees with the roster';
 END;
 $p06$;
+
+-------------------------------------------------------------------------------
+-- P-07 the live case on #4843 (Harmattan Club "Detty December Weekend"): a
+-- refunded cash door sale with 2 used tickets plus 2 guest-list guests is 2
+-- guests on the footer, the roster summary and the Host's eventGuestCount.
+-------------------------------------------------------------------------------
+DO $p07$
+DECLARE v jsonb; s jsonb; i integer; v_ticket uuid;
+BEGIN
+  INSERT INTO public.events(id,brand_id,created_by,event_type,title,slug,status,visibility,currency,
+    timezone,party_types,rsvp_approval_mode,rsvp_discoverable,theme,created_at,updated_at)
+  VALUES ('32820000-0000-4000-8000-000000000022','32820000-0000-4000-8000-000000000010',
+    '32820000-0000-4000-8000-000000000001','rsvp','Issue 3281 Detty','issue-3281-detty',
+    'scheduled','public','GBP','Africa/Lagos','{}','auto',false,'{}',now(),now());
+  INSERT INTO public.ticket_types(id,event_id,name,price_cents,currency,is_unlimited) VALUES
+    ('32820000-0000-4000-8000-000000000032','32820000-0000-4000-8000-000000000022','General',1000,'GBP',true);
+  INSERT INTO public.orders(id,event_id,buyer_name,total_cents,currency,payment_status,source,door_payment_method)
+  VALUES ('32820000-0000-4000-8000-000000000701','32820000-0000-4000-8000-000000000022',NULL,2000,'GBP','refunded','door_sale','cash');
+  INSERT INTO public.orders(id,event_id,buyer_email,buyer_name,buyer_phone_e164,total_cents,currency,payment_status,source,
+    payment_method,stripe_application_fee_amount_cents,comp_request_key)
+  SELECT ('32820000-0000-4000-8000-00000000070'||n)::uuid,'32820000-0000-4000-8000-000000000022',
+    'gl'||n||'@example.test','Guest List '||n,'+447700903281',0,'GBP','paid','comp','free',0,gen_random_uuid()
+  FROM generate_series(2,3) n;
+  FOR i IN 1..2 LOOP
+    v_ticket:=gen_random_uuid();
+    INSERT INTO public.tickets(id,order_id,ticket_type_id,event_id,attendee_name,qr_code,status,used_at)
+    VALUES (v_ticket,'32820000-0000-4000-8000-000000000701','32820000-0000-4000-8000-000000000032',
+      '32820000-0000-4000-8000-000000000022','Walk-up','qr-3282-dd-'||v_ticket::text,'used',now());
+  END LOOP;
+  INSERT INTO public.tickets(id,order_id,ticket_type_id,event_id,attendee_name,qr_code,status)
+  SELECT gen_random_uuid(),('32820000-0000-4000-8000-00000000070'||n)::uuid,'32820000-0000-4000-8000-000000000032',
+    '32820000-0000-4000-8000-000000000022','Guest List '||n,'qr-3282-gl-'||n,'valid'
+  FROM generate_series(2,3) n;
+  v:=public.issue_4830_event_guest_capacity('32820000-0000-4000-8000-000000000022');
+  s:=public.biz_guest_roster_list('32820000-0000-4000-8000-000000000022','all',NULL,'name_asc',NULL,100)->'summary';
+  IF (v->>'guests')::integer<>2 OR (s->>'guests')::integer<>2 OR (s->>'confirmed')::integer<>2 THEN
+    RAISE EXCEPTION 'P-07 FAIL: footer % summary %',v,s;
+  END IF;
+  RAISE NOTICE 'P-07 PASS: the #4843 live case counts 2 guests everywhere';
+END;
+$p07$;
 
 ROLLBACK;

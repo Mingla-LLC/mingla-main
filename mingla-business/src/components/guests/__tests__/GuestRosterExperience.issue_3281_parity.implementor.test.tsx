@@ -9,6 +9,7 @@
 //   P-4  the phone-only re-add banner, and Re-add calls back
 //   P-5  the empty roster offers "Share trip link"
 //   P-6  Load more goes through the hook's stale-cursor-safe loadMore
+//   P-7  Export sends the selected day
 // FAILS ON REVERT: remove any of those props/branches from
 // GuestRosterExperience and the matching test fails.
 
@@ -205,6 +206,16 @@ describe("issue #3281 — server roster keeps the legacy screen", () => {
     expect(cta.label).toBe("Share trip link");
     cta.onPress();
     expect(onShare).toHaveBeenCalledTimes(1);
+  });
+
+  test("P-7 Export follows the day chip the host is on (tester P2-1)", async () => {
+    const onExport = jest.fn();
+    const r = await mount(
+      <GuestRosterExperience {...baseProps} onExport={onExport} occurrences={occurrences} dayLabels={dayLabels} dayFilter={DAY_2} onSelectDay={jest.fn()} />,
+    );
+    const [exportIcon] = r.root.findAll((n) => n.type === "IconChromeProbe" && n.props.accessibilityLabel === "Export current guest roster");
+    await act(async () => { (exportIcon.props.onPress as () => void)(); });
+    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ filter: "all", dayId: DAY_2 }));
   });
 
   test("P-6 Load more goes through the stale-cursor-safe loadMore", async () => {

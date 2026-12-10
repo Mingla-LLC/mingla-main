@@ -92,7 +92,7 @@ import {
 import { Button } from "../../../../src/components/ui/Button";
 import { GuestRosterExperience } from "../../../../src/components/guests/GuestRosterExperience";
 import { GuestDayChips } from "../../../../src/components/guests/GuestDayChips";
-import { legacyReAddText } from "../../../../src/utils/guestRosterPills";
+import { guestRosterExportReadyMessage, legacyReAddText } from "../../../../src/utils/guestRosterPills";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Input } from "../../../../src/components/ui/Input";
@@ -580,6 +580,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
     filter: GuestRosterFilter;
     search: string;
     sort: GuestRosterSort;
+    dayId: string | null;
   }): Promise<void> => {
     if (typeof eventId !== "string") return;
     try {
@@ -589,6 +590,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
           filter: input.filter,
           search: input.search,
           sort: input.sort,
+          dayId: input.dayId,
           clientRequestId: createGuestRosterRequestId(),
         })
         : null;
@@ -602,7 +604,8 @@ export default function EventGuestsListRoute(): React.ReactElement {
         if (status.status === "ready" && typeof status.signedUrl === "string") {
           await Linking.openURL(status.signedUrl);
           pendingRosterExportJob.current = null;
-          showToast("Guest export ready.");
+          // issue #3281 — never present a short file as complete.
+          showToast(guestRosterExportReadyMessage(status.omittedPersonCount));
           return;
         }
         await new Promise<void>((resolve) => setTimeout(resolve, 2_000));

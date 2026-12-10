@@ -35,3 +35,15 @@ export const rosterPaymentPill = (row: Pick<GuestRosterRow, "paymentMethods">): 
 /** issue #3827 — the legacy screen's re-add sentence, unchanged. */
 export const legacyReAddText = (count: number): string =>
   `${count} ${count === 1 ? "guest" : "guests"} you added before this update ${count === 1 ? "is" : "are"} saved only on this phone and ${count === 1 ? "has" : "have"} no ticket. Re-add them to send real tickets.`;
+
+/**
+ * issue #3281 (tester P0-1) — the export toast never presents a short file as
+ * complete: the server's omitted count (biz_get_brand_people_export_job) is
+ * named when anyone was left out.
+ */
+export const guestRosterExportReadyMessage = (omitted: unknown): string => {
+  const n = typeof omitted === "number" && Number.isInteger(omitted) && omitted > 0 ? omitted : 0;
+  return n === 0
+    ? "Guest export ready."
+    : `Guest export ready. ${n} ${n === 1 ? "guest is" : "guests are"} not in the file.`;
+};

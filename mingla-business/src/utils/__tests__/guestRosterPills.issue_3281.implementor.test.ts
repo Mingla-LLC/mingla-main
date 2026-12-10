@@ -9,6 +9,7 @@ import fs from "fs";
 import path from "path";
 
 import {
+  guestRosterExportReadyMessage,
   legacyReAddText,
   rosterCheckInPill,
   rosterPaymentPill,
@@ -54,6 +55,17 @@ describe("issue #3281 — roster row pills", () => {
     expect(legacyReAddText(2)).toBe(
       "2 guests you added before this update are saved only on this phone and have no ticket. Re-add them to send real tickets.",
     );
+  });
+
+  it("the export toast names anyone left out of the file (tester P0-1)", () => {
+    expect(guestRosterExportReadyMessage(0)).toBe("Guest export ready.");
+    expect(guestRosterExportReadyMessage(undefined)).toBe("Guest export ready.");
+    expect(guestRosterExportReadyMessage(1)).toBe("Guest export ready. 1 guest is not in the file.");
+    expect(guestRosterExportReadyMessage(3)).toBe("Guest export ready. 3 guests are not in the file.");
+    const root = path.resolve(__dirname, "../../..");
+    const route = fs.readFileSync(path.join(root, "app/event/[id]/guests/index.tsx"), "utf8");
+    expect(route).toMatch(/showToast\(guestRosterExportReadyMessage\(status\.omittedPersonCount\)\)/);
+    expect(route).toMatch(/dayId: input\.dayId,/);
   });
 
   it("sends a day inside p_filter, and nothing extra without one", () => {

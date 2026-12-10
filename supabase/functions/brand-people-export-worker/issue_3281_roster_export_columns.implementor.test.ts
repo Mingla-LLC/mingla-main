@@ -17,9 +17,11 @@ const KEY = "service-key";
 function service(
   kind: "offering_guest_roster" | "brand_book",
   rows: Record<string, unknown>[],
+  omitted: { data: unknown; error: { message: string } | null } = { data: 0, error: null },
 ) {
   let uploaded = "";
   let failedWith: string | null = null;
+  let completedOmitted: unknown = undefined;
   const empty = {
     select() {
       return this;
@@ -67,6 +69,13 @@ function service(
           error: null,
         });
       }
+      if (name === "issue_3281_roster_export_omitted") {
+        return Promise.resolve(omitted);
+      }
+      if (name === "biz_complete_brand_people_export") {
+        completedOmitted = args.p_omitted_person_count;
+        return Promise.resolve({ data: true, error: null });
+      }
       if (name === "brand_form_roster_export_answers") {
         return Promise.resolve({ data: { columns: [], rows: {} }, error: null });
       }
@@ -80,7 +89,7 @@ function service(
       return Promise.resolve({ data: true, error: null });
     },
   };
-  return { svc, csv: () => uploaded, failed: () => failedWith };
+  return { svc, csv: () => uploaded, failed: () => failedWith, omitted: () => completedOmitted };
 }
 
 async function run(s: ReturnType<typeof service>) {
@@ -144,4 +153,45 @@ Deno.test("R-3281-3: a roster row with a key outside the roster columns fails th
   await run(s);
   assertEquals(s.failed(), "export_provider_rows_invalid");
   assertEquals(s.csv(), "");
+});
+
+// #3281 rework (Seth, decision 1a; tester P0-1): a guest with no person
+// record is in the file with no contact, and its own free tickets; the omitted
+// count is the server's, never a hard-coded 0; a failed count fails the file.
+const WALK_UP = {
+  personId: null,
+  name: "Walk-up",
+  contact: null,
+  status: "Bought ticket",
+  invitation: "",
+  partySize: 1,
+  tickets: 2,
+  checkedIn: 2,
+  paymentMethod: "Cash",
+  bookedStart: "",
+  day: "Sun 13 Sept",
+  free: 1,
+  outsideCapacity: 1,
+  lastActivityAt: "2026-12-10T11:00:00Z",
+};
+
+Deno.test("R-3281-4: a walk-up is exported with no contact and its own free tickets; the omitted count is the server's", async () => {
+  const s = service("offering_guest_roster", [ADA, WALK_UP], { data: 3, error: null });
+  const res = await run(s);
+  assertEquals((await res.json()).ready, 1);
+  const lines = s.csv().trim().split("\r\n");
+  assertEquals(lines.length, 3);
+  assertEquals(
+    lines.find((l) => l.startsWith(`"Walk-up"`)),
+    `"Walk-up","","Bought ticket","","1","2","2","Cash","","Sun 13 Sept","2026-12-10T11:00:00Z","1","1"`,
+  );
+  assertEquals(s.omitted(), 3);
+});
+
+Deno.test("R-3281-5: a failed omitted count fails the export instead of claiming nobody was left out", async () => {
+  const s = service("offering_guest_roster", [ADA], { data: null, error: { message: "boom" } });
+  await run(s);
+  assertEquals(s.csv(), "");
+  assert(s.failed() !== null);
+  assertEquals(s.omitted(), undefined);
 });
