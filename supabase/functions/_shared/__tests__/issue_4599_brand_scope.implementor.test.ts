@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND | issue #4599 | A brand-scoped Ari call naming a brand other than the chat's runs on that brand only when the host's words name it; otherwise a read-only call runs on the chat's brand and is logged, and a proposal or any call that is not read-only asks "Did you mean <this brand>?" and nothing runs; a missing brand_id is still filled with the chat's brand and scope never widens.
+// MINGLA-INVARIANT: I-ARI-ACTIVE-BRAND-AUTHORITATIVE | issue #4599 | While a conversation has an active brand, no model's reply asks which brand or says the brand is not set (the prompt says so and a server guard removes any such sentence), and a write's missing or unreachable brand_id is filled from the active brand.
 
 import {
   assert,
@@ -248,7 +249,6 @@ Deno.test("#4599 B3: agent-chat wraps every turn tool and checks proposals for a
 });
 
 // ── #4599 W3 (spec §3): the active brand is authoritative ───────────────────
-// MINGLA-INVARIANT: I-ARI-ACTIVE-BRAND-AUTHORITATIVE | issue #4599 | While a conversation has an active brand, no model's reply asks which brand or says the brand is not set (the prompt says so and a server guard removes any such sentence), and a write's missing or unreachable brand_id is filled from the active brand.
 
 import { buildSystemPrompt } from "../agentSystemPrompt.ts";
 import { guardActiveBrandQuestion } from "../ariOwnerCopy.ts";
