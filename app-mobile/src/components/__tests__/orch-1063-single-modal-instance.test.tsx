@@ -140,11 +140,16 @@ function runOrch1063SingleModalInstanceTest() {
   assert.notEqual(arrivalModal, -1, "T-5 SharedCardArrivalHost renders ExpandedCardModal");
   assert.equal(countOccurrences(arrivalBody, "<ExpandedCardModal"), 1, "T-5 exactly one arrival card mount");
   assert.ok(!/return null/.test(arrivalBody.slice(0, arrivalModal)), "T-5 SharedCardArrivalHost never returns null before its ExpandedCardModal");
+  // #4832 rework 4: the arrival is mounted once ABOVE the session-keyed shell
+  // (SessionManagedAppContent), which a cold-start sign-in remounts; the shell
+  // only publishes readiness.
   const index = readSource("app/index.tsx");
-  const hostMount = index.indexOf("<SharedCardArrivalHost");
-  assert.notEqual(hostMount, -1, "T-5 app/index.tsx mounts SharedCardArrivalHost");
-  assert.ok(!/\?\s*\(\s*<ErrorBoundary>\s*$/.test(index.slice(Math.max(0, hostMount - 200), hostMount).trimEnd()), "T-5 the arrival host is not mounted behind a condition");
-  assert.match(index.slice(hostMount, index.indexOf("/>", hostMount)), /ready=\{canReplayDeferredLink\(/, "T-5 readiness gates the work inside the host, not its mount");
+  const managed = index.slice(index.indexOf("function SessionManagedAppContent()"));
+  const rootMount = managed.indexOf("<SharedCardArrivalRoot />");
+  assert.notEqual(rootMount, -1, "T-5 SessionManagedAppContent mounts SharedCardArrivalRoot");
+  assert.ok(rootMount > managed.indexOf("</SessionManagementProvider>"), "T-5 the arrival root is outside the session-keyed shell");
+  assert.ok(!/<SharedCardArrivalHost\b|<SharedCardArrivalRoot\b/.test(index.slice(index.indexOf("function AppContent()"), index.indexOf("function SessionManagedAppContent()"))), "T-5 AppContent never mounts the arrival itself");
+  assert.match(index, /usePublishSharedCardArrivalShell\(\{\s*ready: canReplayDeferredLink\(/, "T-5 readiness gates the work inside the host, not its mount");
   const modal = readSource("src/components/ExpandedCardModal.tsx");
   assert.match(modal, /const \{ value: target, retaining: retainingTarget \} = useRetainedWhilePresented\(targetProp, surfaceId\);/, "T-5 ExpandedCardModal renders from the retained target");
 }

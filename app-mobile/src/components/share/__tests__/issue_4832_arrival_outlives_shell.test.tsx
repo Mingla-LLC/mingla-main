@@ -31,7 +31,7 @@ jest.mock("../../ExpandedCardModal", () => {
   const surfaces = jest.requireActual("../../../store/nativeSurfaceStore");
   return {
     __esModule: true,
-    default: (p: Record<string, unknown>) => {
+    default: function MockExpandedCardModal(p: Record<string, unknown>) {
       mockModalProps.push(p);
       const was = R.useRef(false);
       R.useLayoutEffect(() => {
