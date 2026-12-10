@@ -20,6 +20,8 @@ export interface EventDateRowForWhen {
   end_at: string;
   timezone: string | null;
   occurrence_key: string | null;
+  /** issue #3281 — "active" or "cancelled"; optional for older reads. */
+  status?: string | null;
 }
 
 const BLANK_OVERRIDES: MultiDateOverrides = {
@@ -61,7 +63,8 @@ const localParts = (
 /**
  * A multi-date event's days, one per event_dates row in date order. A row
  * keeps the saved entry with its key (or, failing that, its date and start)
- * for the id and overrides; its date and times always come from the row.
+ * for the id and overrides; its date and times always come from the row, and
+ * so does `cancelled` (display only, never the saved copy's).
  * Returns null when there is no row to read, so the caller keeps the copy.
  */
 export const multiDatesFromEventDates = (
@@ -93,6 +96,7 @@ export const multiDatesFromEventDates = (
       startTime: start.time,
       endTime: end.time,
       overrides: match?.overrides ?? { ...BLANK_OVERRIDES },
+      ...(row.status === "cancelled" ? { cancelled: true as const } : {}),
     });
   }
   return out;

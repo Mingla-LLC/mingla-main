@@ -92,6 +92,92 @@ describe("#3281 Host's When editor reads event_dates", () => {
     expect(multiDatesFromEventDates([], SAVED, "Africa/Lagos")).toBeNull();
   });
 
+  // A cancelled first date (left in event_dates with status "cancelled") showed
+  // on Host as if it were on. The flag comes from the row and only the row.
+  describe("cancelled dates", () => {
+    const row = (
+      id: string,
+      startAt: string,
+      endAt: string,
+      status?: string | null,
+    ): EventDateRowForWhen => ({
+      id,
+      start_at: startAt,
+      end_at: endAt,
+      timezone: "Africa/Lagos",
+      occurrence_key: null,
+      ...(status === undefined ? {} : { status }),
+    });
+
+    test("a cancelled row is flagged; active, null and missing status get no key", () => {
+      const days = multiDatesFromEventDates(
+        [
+          row("r1", "2026-12-19T11:00:00Z", "2026-12-19T19:00:00Z", "cancelled"),
+          row("r2", "2026-12-20T11:00:00Z", "2026-12-20T19:00:00Z", "active"),
+          row("r3", "2026-12-21T11:00:00Z", "2026-12-21T19:00:00Z", null),
+          row("r4", "2026-12-22T11:00:00Z", "2026-12-22T19:00:00Z"),
+        ],
+        [],
+        "Africa/Lagos",
+      )!;
+      expect(days.map((d) => [d.id, d.cancelled])).toEqual([
+        ["r1", true],
+        ["r2", undefined],
+        ["r3", undefined],
+        ["r4", undefined],
+      ]);
+      expect(days.slice(1).every((d) => !("cancelled" in d))).toBe(true);
+    });
+
+    test("the flag is the row's, never the saved copy's", () => {
+      const savedFlagged: MultiDateEntry[] = [{ ...SAVED[1]!, cancelled: true }];
+      const active = multiDatesFromEventDates([{ ...SUN_ROW, status: "active" }], savedFlagged, "Africa/Lagos")!;
+      expect(active[0]).toMatchObject({ id: "d_sun", overrides: { title: "Grand finale" } });
+      expect("cancelled" in active[0]!).toBe(false);
+      const cancelled = multiDatesFromEventDates([{ ...SUN_ROW, status: "cancelled" }], SAVED, "Africa/Lagos")!;
+      expect(cancelled[0]).toMatchObject({ id: "d_sun", cancelled: true });
+    });
+
+    test("a skipped unreadable row does not shift the flags", () => {
+      const days = multiDatesFromEventDates(
+        [
+          row("bad", "2026-12-18T11:00:00Z", "not-a-date", "cancelled"),
+          row("r1", "2026-12-19T11:00:00Z", "2026-12-19T19:00:00Z", "active"),
+          row("r2", "2026-12-20T11:00:00Z", "2026-12-20T19:00:00Z", "cancelled"),
+        ],
+        [],
+        "Africa/Lagos",
+      )!;
+      expect(days.map((d) => [d.id, d.cancelled === true])).toEqual([
+        ["r1", false],
+        ["r2", true],
+      ]);
+    });
+
+    test("a cancelled 23:30 Lagos night sorts before a live 00:30 next day", () => {
+      const days = multiDatesFromEventDates(
+        [
+          row("live", "2026-12-19T23:30:00Z", "2026-12-20T03:00:00Z", "active"),
+          row("gone", "2026-12-19T22:30:00Z", "2026-12-20T02:00:00Z", "cancelled"),
+        ],
+        [],
+        "Africa/Lagos",
+      )!;
+      expect(days.map((d) => [d.id, d.date, d.startTime, d.cancelled === true])).toEqual([
+        ["gone", "2026-12-19", "23:30", true],
+        ["live", "2026-12-20", "00:30", false],
+      ]);
+    });
+
+    test("the When read selects each row's status", () => {
+      const src = readFileSync(
+        path.join(__dirname, "..", "..", "services", "liveWhenDates.ts"),
+        "utf8",
+      );
+      expect(src).toContain('.select("id,event_id,start_at,end_at,timezone,occurrence_key,status")');
+    });
+  });
+
   test("businessEvents hydrates When from the columns and the rows", () => {
     const src = readFileSync(
       path.join(__dirname, "..", "..", "services", "businessEvents.ts"),

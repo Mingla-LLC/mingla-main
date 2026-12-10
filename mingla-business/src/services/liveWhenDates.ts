@@ -26,7 +26,7 @@ export const fetchEventDateRowsForEvents = async (
   try {
     const { data, error } = await supabase
       .from("event_dates")
-      .select("id,event_id,start_at,end_at,timezone,occurrence_key")
+      .select("id,event_id,start_at,end_at,timezone,occurrence_key,status")
       .in("event_id", [...eventIds]);
     if (error !== null) throw error;
     rows = (data ?? []) as Array<EventDateRowForWhen & { event_id: string }>;

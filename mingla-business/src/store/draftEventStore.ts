@@ -285,6 +285,12 @@ export interface MultiDateEntry {
   /** HH:MM 24-hour. */
   endTime: string;
   overrides: MultiDateOverrides;
+  /**
+   * issue #3281 — display only: this date's event_dates row is cancelled. Set
+   * only when Host reads a live event's rows; never sent to the server or
+   * stored (`multiDatesWithoutCancelledFlag` strips it on every save).
+   */
+  cancelled?: true;
 }
 
 // ---- DraftEvent (v3) ------------------------------------------------

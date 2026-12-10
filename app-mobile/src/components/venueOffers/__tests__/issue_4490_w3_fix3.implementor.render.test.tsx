@@ -182,7 +182,9 @@ describe("#4490 W3 fix 3 — the tab strip and header at 375 pt", () => {
     const { glassFillAlpha } = require("@mingla/offering-rendering/OfferingGlassContext") as typeof import("@mingla/offering-rendering/OfferingGlassContext");
     expect(glassFillAlpha({ platform: "ios", blurred: false, desktopWeb: false })).toBe(1);
     expect(glassFillAlpha({ platform: "android", blurred: true, desktopWeb: false })).toBe(1);
-    const shell = fs.readFileSync(path.join(__dirname, "../../../../../packages/offering-rendering/ParallaxCoverShell.tsx"), "utf8");
+    // [TEST-MOD-APPROVED #3281] the header band moved from the shell to the
+    // shared OfferingPremiumHeader (the shell and the Explorer screens mount it).
+    const shell = fs.readFileSync(path.join(__dirname, "../../../../../packages/offering-rendering/OfferingPremiumHeader.tsx"), "utf8");
     expect(shell).toMatch(/: glassFillAlpha\(\{\s*platform: Platform\.OS,\s*blurred: headerBlurred,/);
     expect(shell).not.toMatch(/Platform\.OS === "android" \? 0\.97 : 0\.93/);
   });

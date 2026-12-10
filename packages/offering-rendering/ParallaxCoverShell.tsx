@@ -48,7 +48,6 @@ import {
 } from "./flyerColumnStickyTop";
 import {
   Animated,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -68,14 +67,12 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 
 import { EventCoverMedia } from "./EventCoverMedia";
-import { desktopBlur } from "./OfferingGlassBar";
-import { OFFERING_PREMIUM_HEADER_ROW } from "./offeringFrameMetrics";
+import { OFFERING_CHROME_Z, OFFERING_PREMIUM_HEADER_ROW } from "./offeringFrameMetrics";
+import { OfferingPremiumHeader } from "./OfferingPremiumHeader";
 import {
-  OfferingGlassBackdrop,
-  glassBlurActive,
-  glassFillAlpha,
-  useOfferingGlass,
-} from "./OfferingGlassContext";
+  premiumPhoneSolidAt,
+  premiumSolidChange,
+} from "./premiumHeaderSolidAt";
 import {
   OfferingCoverIdentity,
   coverTitleMayClamp,
@@ -131,7 +128,9 @@ const PREMIUM_GUTTER = 24;
 // Exported so the regression test can assert the ordering without magic numbers.
 export const COVER_Z = 1;
 export const CONTENT_Z = 2;
-export const CHROME_Z = 70;
+// #3281 — one owner for the chrome layer (offeringFrameMetrics.ts), shared
+// with OfferingPremiumHeader.
+export const CHROME_Z = OFFERING_CHROME_Z;
 // issue #1023 — the full-screen theme motion: over the cover AND the details
 // sheet (CONTENT_Z), but under EVERY interactive layer: the floating Buy /
 // Reserve bars (z 6 — TripReserveBar, the event and RSVP float wraps), the
@@ -145,17 +144,10 @@ export const MOTION_Z = 5;
 export const FLOATING_CTA_MIN_Z = 6;
 export const DESKTOP_MOTION_Z = 4;
 
-/**
- * #4490 W3 fix 4 (W3-N34a) — where the phone header band is fully solid: its
- * usual point (the cover has scrolled away), or the end of the page when the
- * page cannot scroll that far, so the band is never left mid-fade with the
- * cover's title reading through the compact title. A page that cannot scroll
- * at all keeps the usual point (the band never shows).
- */
-export function premiumSolidThreshold(args: { base: number; maxScroll: number | null }): number {
-  if (args.maxScroll === null || args.maxScroll <= 0) return args.base;
-  return Math.min(args.base, Math.max(1, args.maxScroll - 2));
-}
+// #4490 W3 fix 4 (W3-N34a) — where the phone header band is fully solid.
+// #3281 — the rule lives in premiumHeaderSolidAt.ts (shared with the Explorer
+// offering screens); re-exported here for its existing importers.
+export { premiumSolidThreshold } from "./premiumHeaderSolidAt";
 
 export interface ParallaxCoverShellProps {
   palette: ThemePalette;
@@ -570,22 +562,19 @@ export const ParallaxCoverShell: React.FC<ParallaxCoverShellProps> = ({
   }, []);
   const solidThreshold = isDesktop
     ? PREMIUM_DESKTOP_SOLID_AT
-    : premiumSolidThreshold({
-        base:
-          premiumCoverHeight > 0
-            ? Math.max(120, premiumCoverHeight - SEAM - headerHeight)
-            : 300,
-        maxScroll:
-          premiumViewportHeight > 0 && premiumContentHeight > 0
-            ? premiumContentHeight - premiumViewportHeight
-            : null,
+    : premiumPhoneSolidAt({
+        coverHeight: premiumCoverHeight,
+        seam: SEAM,
+        headerHeight,
+        viewportHeight: premiumViewportHeight,
+        contentHeight: premiumContentHeight,
       });
   const handlePremiumScroll = React.useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
       const y = event.nativeEvent.contentOffset.y;
       premiumScrollY.setValue(y);
-      const nextSolid = y > solidThreshold;
-      if (nextSolid !== solidRef.current) {
+      const nextSolid = premiumSolidChange(solidRef.current, y, solidThreshold);
+      if (nextSolid !== null) {
         solidRef.current = nextSolid;
         setSolidHeader(nextSolid);
       }
@@ -622,8 +611,6 @@ export const ParallaxCoverShell: React.FC<ParallaxCoverShellProps> = ({
   });
   const identityData: OfferingCoverIdentityData | null = coverIdentity;
   const premiumTitle = headerTitle ?? identityData?.title ?? null;
-  const glassMaterial = useOfferingGlass();
-  const headerBlurred = glassBlurActive(glassMaterial, palette.glassTint);
 
   const motionOverlay = (textZone: { ref?: React.RefObject<unknown>; top?: Animated.Value }) => (
     <View
@@ -662,93 +649,29 @@ export const ParallaxCoverShell: React.FC<ParallaxCoverShellProps> = ({
   );
 
   // ===================== PREMIUM FRAME (issue #4420) =====================
-  // The slim glass header: a frosted page-colour band that fades in once the
-  // cover has scrolled away (it also stops section headings colliding with
-  // the status bar), over the one chrome row. The pause control lives in the
-  // row, so nothing floats over the tickets.
+  // The slim glass header (OfferingPremiumHeader, shared with the Explorer
+  // offering screens by #3281): a frosted page-colour band that fades in once
+  // the cover has scrolled away, over the one chrome row. The pause control
+  // lives in the row, so nothing floats over the tickets.
   const premiumHeader = (
-    <View
-      style={
-        isWeb
-          ? webStyle({ position: "fixed", top: 0, left: 0, right: 0, zIndex: CHROME_Z })
-          : styles.premiumHeaderNative
-      }
-      pointerEvents="box-none"
+    <OfferingPremiumHeader
+      palette={palette}
+      theme={theme}
+      entranceAnimationKey={entranceAnimationKey}
+      showMute={showMute}
+      muted={muted}
+      onClose={onClose}
+      onShare={onShare}
+      onToggleMute={onToggleMute}
+      closeAccessibilityLabel={closeAccessibilityLabel}
+      hideCloseOnWeb={hideCloseOnWeb}
+      solid={solidHeader}
+      title={premiumTitle}
+      bandOpacity={bandOpacity}
+      safeAreaTop={safeAreaTop}
       testID={testID !== undefined ? `${testID}-header` : "offering-glass-header"}
-    >
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          styles.premiumBand,
-          {
-            opacity: bandOpacity,
-            borderBottomColor: palette.panelBorder,
-            // No blur behind the band on native or mobile web, so it stays
-            // near-opaque there; desktop web blurs what scrolls under it.
-            // Phone web is fully opaque (issue #4420 audit): at 0.9 the
-            // section heading and steppers scrolling under it ghosted through
-            // beside the title (same rule as glassFillAlpha).
-            // #4490 W3 fix 3 (W3-N26): native follows the one glass rule
-            // (glassFillAlpha: Android always opaque, spec 06 §8; iOS opaque
-            // unless a blur sits behind it). At 0.93 / 0.97 with no blur the
-            // venue page's "Closed now / Opens 12:00" and price lines read
-            // through the header beside the title at 375 pt.
-            backgroundColor: palette.page.startsWith("#")
-              ? hexToRgba(
-                  palette.page,
-                  // Phone web never blurs the band (desktopBlur(0) below), so it
-                  // stays opaque whatever the material says; only desktop web
-                  // lowers it, further when its blur is on (#4420 A-2).
-                  Platform.OS === "web" ? (isDesktop ? (headerBlurred ? 0.72 : 0.78) : 1)
-                    : glassFillAlpha({
-                        platform: Platform.OS,
-                        blurred: headerBlurred,
-                        desktopWeb: false,
-                      }),
-                )
-              : palette.page,
-          },
-          desktopBlur(isDesktop ? 1024 : 0),
-        ]}
-      >
-        {/* The host app's injected blur (iOS), when it has one. */}
-        <OfferingGlassBackdrop radius={0} tint={palette.glassTint} />
-      </Animated.View>
-      <View
-        style={[
-          styles.premiumHeaderRow,
-          { paddingTop: (isDesktop ? 0 : safeAreaTop) + 8 },
-          isDesktop ? styles.premiumHeaderRowDesktop : null,
-        ]}
-        pointerEvents="box-none"
-      >
-        <OfferingChrome
-          palette={palette}
-          showMute={showMute}
-          muted={muted}
-          onClose={onClose}
-          onShare={onShare}
-          onToggleMute={onToggleMute}
-          closeAccessibilityLabel={closeAccessibilityLabel}
-          hideCloseOnWeb={hideCloseOnWeb}
-          solid={solidHeader}
-          title={premiumTitle}
-          titleOpacity={bandOpacity}
-          titleFontFamily={boldFontFamily(theme)}
-          pauseSlot={
-            <ThemeEntranceAnimation
-              theme={theme}
-              sessionKey={entranceAnimationKey}
-              part="pauseButton"
-              pauseTone={solidHeader ? "plain" : "chrome"}
-              pauseGlyphColor={solidHeader ? palette.primaryText : "#FFFFFF"}
-            />
-          }
-          testID={testID !== undefined ? `${testID}-chrome` : undefined}
-        />
-      </View>
-    </View>
+      chromeTestID={testID !== undefined ? `${testID}-chrome` : undefined}
+    />
   );
 
   // The cover's dark scrim: a little at the top (under the icons), clear
@@ -1537,29 +1460,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   // ---- issue #4420 premium frame ----
-  premiumHeaderNative: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: CHROME_Z,
-  },
-  premiumBand: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    overflow: "hidden",
-  },
-  premiumHeaderRow: {
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-    minHeight: PREMIUM_HEADER_ROW,
-  },
-  premiumHeaderRowDesktop: {
-    paddingTop: 12,
-    paddingHorizontal: 24,
-    width: "100%",
-    maxWidth: 1240,
-    alignSelf: "center",
-  },
   premiumIdentity: {
     position: "absolute",
     left: PREMIUM_GUTTER,

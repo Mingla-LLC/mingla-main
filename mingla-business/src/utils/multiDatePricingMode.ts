@@ -61,3 +61,24 @@ export const whenModeFromColumns = (row: {
   is_recurring: boolean;
 }): "single" | "multi_date" | "recurring" =>
   row.is_multi_date ? "multi_date" : row.is_recurring ? "recurring" : "single";
+
+/**
+ * issue #3281 — a multi-date list as the server takes it: the display-only
+ * `cancelled` flag removed, every row kept (the When save deletes any row it
+ * does not receive, so a cancelled date must still be sent). Here (zero
+ * imports) so the save builders and the live-edit diff share one definition.
+ */
+export const multiDatesWithoutCancelledFlag = <T extends { cancelled?: true }>(
+  entries: readonly T[] | null,
+): Array<Omit<T, "cancelled">> | null => {
+  // Anything that is not a list of rows passes through as it came (an older
+  // stored event, or a malformed value the live-edit diff must still see).
+  if (!Array.isArray(entries)) return entries as null;
+  return entries.map((entry) => {
+    if (typeof entry !== "object" || entry === null) return entry;
+    if (entry.cancelled === undefined) return entry;
+    const copy = { ...entry };
+    delete copy.cancelled;
+    return copy;
+  });
+};

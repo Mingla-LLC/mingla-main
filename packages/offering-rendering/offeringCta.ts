@@ -135,7 +135,14 @@ export const computeOfferingVariant = (
  * states render the accent action button.
  */
 export type CtaState =
-  | { kind: "buy"; label: string; price: string; tappable: true }
+  | {
+      kind: "buy";
+      label: string;
+      price: string;
+      tappable: true;
+      /** #3281 — the amount the bar's price was built from (see CtaPriceBasis). */
+      priceBasis?: CtaPriceBasis;
+    }
   | { kind: "free"; label: string; tappable: true }
   | { kind: "waitlist"; label: string; tappable: true }
   | {
@@ -144,6 +151,16 @@ export type CtaState =
       subline: string | null;
       tappable: false;
     };
+
+/**
+ * #3281 — the all-in amount (major units) and currency of the ticket the bar
+ * priced, so a converted-price note quotes that same ticket. Present only
+ * when the bar's price text is that ticket's price (never for "From Free").
+ */
+export interface CtaPriceBasis {
+  allInMajor: number;
+  currency: string | null;
+}
 
 export interface ResolveOfferingCtaInput {
   /** The page-level computed variant. */
@@ -330,7 +347,10 @@ export const resolveOfferingCta = (
   // "From" only when there is more than one distinct price; a single price
   // (one tier, or several tiers at the same price) shows the bare price.
   const distinctPaid = new Set(paidPrices).size;
-  const lowest = lowestPriceString(considered, currency);
+  const lowestPaid = lowestPaidTicket(considered);
+  const lowest = lowestPaid === null
+    ? null
+    : formatPrice(lowestPaid.ticket, currency);
   const priceText = paidFloor === true
     ? (anyFree || distinctPaid > 1) && lowest !== null
       ? `From ${lowest}`
@@ -340,12 +360,23 @@ export const resolveOfferingCta = (
     : distinctPaid > 1 && lowest !== null
       ? `From ${lowest}`
       : (lowest ?? paidPrices[0] ?? "");
+  // #3281 — the basis only when the text above is the lowest paid price.
+  const textFromLowest =
+    lowest !== null && (paidFloor === true || !anyFree);
+  const priceBasis: CtaPriceBasis | null =
+    textFromLowest && lowestPaid !== null && lowestPaid.value > 0
+      ? {
+          allInMajor: lowestPaid.value,
+          currency: lowestPaid.ticket.currency ?? currency,
+        }
+      : null;
 
   return {
     kind: "buy",
     label: buyVerb ?? "Buy ticket",
     price: priceText,
     tappable: true,
+    ...(priceBasis !== null ? { priceBasis } : {}),
   };
 };
 
@@ -420,11 +451,13 @@ export const resolveRsvpCta = (input: ResolveRsvpCtaInput): RsvpCtaDescriptor =>
   return { kind: "rsvp", state: "open" };
 };
 
-/** Lowest numeric all-in price among paid tickets, formatted, or null. */
-const lowestPriceString = (
+/**
+ * The paid ticket with the lowest numeric all-in price (the first on a tie),
+ * with that price, or null. #3281 — shared by the bar's text and its basis.
+ */
+const lowestPaidTicket = (
   tickets: PublicTicketProps[],
-  fallbackCurrency: string | null,
-): string | null => {
+): { ticket: PublicTicketProps; value: number } | null => {
   let lowestTicket: PublicTicketProps | null = null;
   let lowestValue = Number.POSITIVE_INFINITY;
   for (const t of tickets) {
@@ -436,6 +469,7 @@ const lowestPriceString = (
       lowestTicket = t;
     }
   }
-  if (lowestTicket === null) return null;
-  return formatPrice(lowestTicket, fallbackCurrency);
+  return lowestTicket === null
+    ? null
+    : { ticket: lowestTicket, value: lowestValue };
 };
