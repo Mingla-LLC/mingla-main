@@ -49,6 +49,6 @@ export const orderPaymentMethodLabel = (
   if (method === "free") return "Free";
   if (method === "apple_pay") return "Apple Pay";
   if (method === "google_pay") return "Google Pay";
-  if (method !== "card") return PAYMENT_METHOD_LABELS[method];
+  if (method !== "card") return PAYMENT_METHOD_LABELS[method] ?? method;
   return INSTRUMENT_LABELS[order.paymentInstrument ?? ""] ?? "Card";
 };
