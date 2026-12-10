@@ -22,6 +22,8 @@ const TestRenderer =
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
 
 const mockPan: { callbacks: Record<string, (...args: unknown[]) => void> } = { callbacks: {} };
+/** Every shared value the controller makes, in order (positionX, positionY first). */
+const mockShared: Array<{ value: unknown }> = [];
 jest.mock("react-native-gesture-handler", () => {
   const builder: Record<string, unknown> = {};
   for (const name of ["minDistance", "maxPointers", "onBegin", "onStart", "onUpdate", "onTouchesUp", "onTouchesCancelled", "onFinalize"]) {
@@ -39,7 +41,11 @@ jest.mock("react-native-reanimated", () => ({
   interpolate: () => 0,
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
   useAnimatedStyle: (fn: () => unknown) => fn,
-  useSharedValue: (value: unknown) => ({ value }),
+  useSharedValue: (value: unknown) => {
+    const shared = { value };
+    mockShared.push(shared);
+    return shared;
+  },
   withTiming: (value: unknown) => value,
 }));
 
@@ -74,7 +80,7 @@ function harness(covered: { current: boolean }) {
 }
 
 describe("#4832 a covered deck rejects every input", () => {
-  beforeEach(() => { mockPan.callbacks = {}; });
+  beforeEach(() => { mockPan.callbacks = {}; mockShared.length = 0; });
 
   it("covered: the pan's onBegin, requestSwipe, requestTapExpand and requestTapPhoto are rejected", () => {
     const covered = { current: true };
@@ -107,6 +113,44 @@ describe("#4832 a covered deck rejects every input", () => {
     expect(options.onExpandRequested).toHaveBeenCalledTimes(1);
     TestRenderer.act(() => { mockPan.callbacks.onBegin?.(); });
     expect(options.onPhaseChanged).toHaveBeenCalledWith("DRAGGING");
+  });
+
+  // #4832 rework 4 — the Debug "card frozen mid-swipe after tapping Share".
+  // A pan the deck rejected (or whose lease was invalidated mid-gesture) still
+  // moves the card on the UI thread; it must spring back, never stay stuck.
+  it("a pan rejected because the deck is covered springs back instead of freezing mid-swipe", () => {
+    const covered = { current: true };
+    const { options } = harness(covered);
+    const [positionX, positionY] = mockShared;
+    TestRenderer.act(() => {
+      mockPan.callbacks.onBegin?.();
+      mockPan.callbacks.onStart?.();
+      mockPan.callbacks.onUpdate?.({ translationX: 140, translationY: 12 });
+    });
+    expect(positionX.value).toBe(140);
+    TestRenderer.act(() => { mockPan.callbacks.onFinalize?.({ translationX: 140, translationY: 12, velocityX: 900 }, true); });
+    expect(positionX.value).toBe(0);
+    expect(positionY.value).toBe(0);
+    expect(options.onSwipeValidated).not.toHaveBeenCalled();
+    expect(options.onCommitRequested).not.toHaveBeenCalled();
+  });
+
+  it("an admitted pan invalidated mid-gesture (the deck became covered) also springs back, and nothing commits", () => {
+    const covered = { current: false };
+    const { options, controller } = harness(covered);
+    const [positionX] = mockShared;
+    TestRenderer.act(() => {
+      mockPan.callbacks.onBegin?.();
+      mockPan.callbacks.onStart?.();
+      mockPan.callbacks.onUpdate?.({ translationX: 60, translationY: 0 });
+    });
+    covered.current = true;
+    TestRenderer.act(() => { controller().invalidate("deck-surface-replacement"); });
+    TestRenderer.act(() => { mockPan.callbacks.onUpdate?.({ translationX: 160, translationY: 0 }); });
+    expect(positionX.value).toBe(160);
+    TestRenderer.act(() => { mockPan.callbacks.onFinalize?.({ translationX: 160, translationY: 0, velocityX: 1200 }, true); });
+    expect(positionX.value).toBe(0);
+    expect(options.onCommitRequested).not.toHaveBeenCalled();
   });
 
   it("SwipeableCards wires the gate to the one touch owner", () => {

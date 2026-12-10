@@ -365,13 +365,34 @@ export function useDeckSwipeController(
     setPhase('IDLE');
   }, [setPhase]);
 
+  /**
+   * #4832 rework 4 — a pan the deck did NOT admit still moves the card: the
+   * pan's onUpdate worklet writes the position on the UI thread every frame,
+   * whatever the JS phase. A swipe started just after tapping Share (the deck is
+   * covered from that commit; Debug builds are slow to apply pointerEvents) was
+   * rejected at onBegin, followed the finger anyway, and then finalizeGesture
+   * returned early because the phase was not DRAGGING: the card stayed frozen
+   * mid-swipe until a tab switch. The same happens to an admitted pan whose
+   * lease is invalidated mid-gesture (the deck becomes covered). Such a stray
+   * pan now always springs back to the centre; nothing commits.
+   */
+  const settleStrayPan = useCallback((): void => {
+    const duration = optionsRef.current.reducedMotion ? DECK_REDUCED_MS : DECK_SNAP_MS;
+    positionX.value = withTiming(0, { duration, easing: DECK_EASE_OUT });
+    positionY.value = withTiming(0, { duration, easing: DECK_EASE_OUT });
+  }, [positionX, positionY]);
+
   const finalizeGesture = useCallback((
     translationX: number,
     translationY: number,
     velocityX: number,
     success: boolean,
   ): void => {
-    if (phaseRef.current !== 'DRAGGING') return;
+    if (phaseRef.current !== 'DRAGGING') {
+      // Only an idle deck has nothing else driving the card's position.
+      if (phaseRef.current === 'IDLE') settleStrayPan();
+      return;
+    }
     latestEndYRef.current = translationY;
 
     if (!success) {
@@ -393,7 +414,7 @@ export function useDeckSwipeController(
     } else {
       animateToCenter();
     }
-  }, [animateToCenter, beginExit]);
+  }, [animateToCenter, beginExit, settleStrayPan]);
 
   const gesture = useMemo(() => Gesture.Pan()
     .minDistance(10)

@@ -205,7 +205,9 @@ const TRANSPLANTED = [
 /** The phase `finalizeGesture` demands, DERIVED from source rather than assumed. */
 function deriveFinalizeGuardPhase() {
   const body = declaredCallbackBody('finalizeGesture');
-  const m = body.match(/if\s*\(\s*phaseRef\.current\s*!==\s*'([A-Z]+)'\s*\)\s*return;/);
+  // #4832 rework 4: the guard is now a block (it also springs a stray pan back
+  // to centre on an idle deck) but still returns without touching the phase.
+  const m = body.match(/if\s*\(\s*phaseRef\.current\s*!==\s*'([A-Z]+)'\s*\)\s*(?:return;|\{[^{}]*settleStrayPan\(\);\s*return;\s*\})/);
   assert.ok(m, 'finalizeGesture must open with an early-return phase guard (#1481)');
   assert.ok(
     DECK_SWIPE_PHASES.includes(m[1]),

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { create } from 'zustand';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import ExpandedCardModal from '../ExpandedCardModal';
@@ -41,6 +42,55 @@ import type { ExpandedCardData, SharedFrom } from '../../types/expandedCardTypes
 
 /** #4832 — the arrival card's id in nativeSurfaceStore. */
 export const ARRIVAL_SURFACE_ID = 'expanded:arrival';
+
+/**
+ * #4832 rework 4 (P2, I-4832-NO-UNMOUNT-WHILE-PRESENTED) — what the shell tells
+ * the arrival host. The host used to live INSIDE AppContent, but AppContent is
+ * remounted as a whole when the session owner changes
+ * (`<SessionManagementProvider key={sessionOwnerId}>`) and replaced by its
+ * loading screen while auth loads. On a cold-start link the tester's log shows
+ * the card presented, then `af_login`, then "Render: AuthLoading screen" and
+ * "[native-surface] unmounted while presented expanded:arrival": the presented
+ * window was torn down with the shell. The host now mounts ONCE above that
+ * keyed subtree (SharedCardArrivalRoot) and the shell only publishes here.
+ */
+export type SharedCardArrivalShell = {
+  ready: boolean;
+  userId: string | undefined;
+  accountPreferences?: { currency: string; measurementSystem: 'Metric' | 'Imperial' };
+  showDeck: () => void;
+};
+const noop = (): void => undefined;
+export const useSharedCardArrivalShellStore = create<{ shell: SharedCardArrivalShell }>(() => ({
+  shell: { ready: false, userId: undefined, showDeck: noop },
+}));
+
+/** Called by the shell (AppContent) on every render; withdrawn (ready=false) when it unmounts. */
+export function usePublishSharedCardArrivalShell(shell: SharedCardArrivalShell): void {
+  const { ready, userId, accountPreferences, showDeck } = shell;
+  const showDeckRef = useRef(showDeck);
+  showDeckRef.current = showDeck;
+  useEffect(() => {
+    useSharedCardArrivalShellStore.setState({ shell: { ready, userId, accountPreferences, showDeck: () => showDeckRef.current() } });
+  }, [accountPreferences, ready, userId]);
+  useEffect(() => () => {
+    const current = useSharedCardArrivalShellStore.getState().shell;
+    useSharedCardArrivalShellStore.setState({ shell: { ...current, ready: false, showDeck: noop } });
+  }, []);
+}
+
+/** The one stable arrival mount, above the session-keyed shell (see above). */
+export function SharedCardArrivalRoot(): React.ReactElement {
+  const shell = useSharedCardArrivalShellStore((s) => s.shell);
+  return (
+    <SharedCardArrivalHost
+      ready={shell.ready}
+      userId={shell.userId}
+      accountPreferences={shell.accountPreferences}
+      onShowDeck={shell.showDeck}
+    />
+  );
+}
 
 export const SHARED_CARD_LOAD_TIMEOUT_MS = 10_000;
 /** The arrival toast waits for the sheet's own window to be up. */
@@ -173,12 +223,25 @@ export default function SharedCardArrivalHost({ ready, userId, accountPreference
     });
   }, [ready, pending, phase, attempt, clear, reset]);
 
-  // waiting → presenting once the slot is free (no timer: it waits on surfaces the person controls).
+  // A card is shown for one person. If the session owner changes (sign-out or
+  // another account) while it is up, it closes properly (visible=false, native
+  // dismiss) instead of outliving its session. A shell that only reloads keeps it.
+  const shownForUserRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (phase !== 'waiting' || !slotFree) return;
+    if (phase === 'presenting' && shownForUserRef.current === undefined) shownForUserRef.current = userId;
+    if (phase === 'idle') shownForUserRef.current = undefined;
+    if ((phase === 'presenting' || phase === 'shown') && shownForUserRef.current !== undefined && userId !== shownForUserRef.current) {
+      setPhase('closing');
+    }
+  }, [phase, userId]);
+
+  // waiting → presenting once the slot is free and the shell is ready (no timer:
+  // it waits on surfaces the person controls).
+  useEffect(() => {
+    if (phase !== 'waiting' || !slotFree || !ready) return;
     onShowDeckRef.current();
     setPhase('presenting');
-  }, [phase, slotFree]);
+  }, [phase, ready, slotFree]);
 
   useEffect(() => {
     if (phase === 'presenting' && entryShown) setPhase('shown');

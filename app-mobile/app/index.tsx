@@ -48,7 +48,12 @@ import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
 import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
 import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
-import SharedCardArrivalHost from "../src/components/share/SharedCardArrivalHost";
+import { SharedCardArrivalRoot, usePublishSharedCardArrivalShell } from "../src/components/share/SharedCardArrivalHost";
+import { hasSurfaceEntry, useNativeSurfaceStore, useRetainedWhilePresented } from "../src/store/nativeSurfaceStore";
+
+/** #4832 — the Preferences sheets' ids in nativeSurfaceStore (stay mounted until their window has gone). */
+const PREFERENCES_SURFACE_ID = "sheet:preferences";
+const COLLAB_PREFERENCES_SURFACE_ID = "sheet:collab-preferences";
 import { useAppStore } from "../src/store/appStore";
 import { useBottomNavHidden } from "../src/store/bottomNavStore";
 import { messagingService } from "../src/services/messagingService";
@@ -3263,6 +3268,32 @@ function AppContent() {
   // Inline arrow functions and object literals bust the React.memo barrier.
   // CI gate: scripts/ci/check-no-inline-tab-props.sh (region-scoped — see gate).
 
+  // #4832 rework 4: tell the stable arrival mount (above this keyed shell) whether
+  // the person is in the app proper. Before any early return (rules of hooks).
+  const showDeckForArrival = useCallback(() => setCurrentPage("home"), [setCurrentPage]);
+  const accountPreferencesForArrival = useMemo(() => ({
+    currency: accountPreferences?.currency || "USD",
+    measurementSystem: (accountPreferences?.measurementSystem as "Metric" | "Imperial") || "Imperial",
+  }), [accountPreferences?.currency, accountPreferences?.measurementSystem]);
+  usePublishSharedCardArrivalShell({
+    ready: canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }),
+    userId: user?.id,
+    accountPreferences: accountPreferencesForArrival,
+    showDeck: showDeckForArrival,
+  });
+
+  // #4832 rework 4 (P2, I-4832-NO-UNMOUNT-WHILE-PRESENTED): Preferences used to
+  // be mounted only while open (`showPreferences ? <PreferencesSheet visible />`),
+  // so closing it (swipe-down now commits at release, R-1) unmounted the sheet
+  // with its RN Modal still presented: "[native-surface] unmounted while
+  // presented sheet:«ro»". Each sheet now stays mounted with visible=false until
+  // its window has natively gone, then leaves.
+  const preferencesSurfaceUp = useNativeSurfaceStore((s) => hasSurfaceEntry(s, PREFERENCES_SURFACE_ID));
+  const { value: collabPreferencesShown } = useRetainedWhilePresented(
+    showCollabPreferences && collabPreferencesTarget ? collabPreferencesTarget : null,
+    COLLAB_PREFERENCES_SURFACE_ID,
+  );
+
   const accountPreferencesMemo = useMemo(
     () => ({
       currency: accountPreferences?.currency || "USD",
@@ -4015,10 +4046,11 @@ function AppContent() {
                   </View>
                 </ErrorBoundary>
 
-                {showCollabPreferences && collabPreferencesTarget ? (
+                {collabPreferencesShown ? (
           <ErrorBoundary>
             <PreferencesSheet
-              visible={true}
+              visible={showCollabPreferences && collabPreferencesTarget !== null}
+              surfaceId={COLLAB_PREFERENCES_SURFACE_ID}
               onClose={() => {
                 logger.action('Close collab preferences');
                 setShowCollabPreferences(false);
@@ -4035,8 +4067,8 @@ function AppContent() {
                 // nothing changed — visible to operator as "No spots match
                 // right now" the moment the sheet closed.
               }}
-              sessionId={collabPreferencesTarget.sessionId}
-              sessionName={collabPreferencesTarget.sessionName}
+              sessionId={collabPreferencesShown.sessionId}
+              sessionName={collabPreferencesShown.sessionName}
               accountPreferences={{
                 currency: accountPreferences?.currency || "USD",
                 measurementSystem:
@@ -4046,10 +4078,11 @@ function AppContent() {
               }}
             />
           </ErrorBoundary>
-        ) : showPreferences ? (
+        ) : showPreferences || preferencesSurfaceUp ? (
           <ErrorBoundary>
             <PreferencesSheet
-              visible={true}
+              visible={showPreferences}
+              surfaceId={PREFERENCES_SURFACE_ID}
               onClose={() => {
                 logger.action('Close preferences');
                 setShowPreferences(false);
@@ -4066,18 +4099,10 @@ function AppContent() {
           </ErrorBoundary>
                 ) : null}
 
-                {/* #4814 — a shared place or curated card opens on top of the
-                    person's own deck once they are in the app proper.
-                    #4832 R-6 — one stable mount (never conditional: a presented
-                    card must not be unmounted); `ready` gates the work inside. */}
-                <ErrorBoundary>
-                  <SharedCardArrivalHost
-                    ready={canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile })}
-                    userId={user?.id}
-                    accountPreferences={accountPreferencesMemo}
-                    onShowDeck={() => setCurrentPage("home")}
-                  />
-                </ErrorBoundary>
+                {/* #4814 / #4832 — the shared-card arrival is mounted ONCE above
+                    this session-keyed shell (SessionManagedAppContent), so a shell
+                    remount or loading screen can never unmount a presented card.
+                    The shell only publishes readiness (usePublishSharedCardArrivalShell). */}
 
               </CoachMarkProvider>
               </NavigationProvider>
@@ -4218,9 +4243,17 @@ function SessionManagedAppContent() {
   );
 
   return (
-    <SessionManagementProvider key={sessionOwnerId}>
-      <AppContent />
-    </SessionManagementProvider>
+    <>
+      <SessionManagementProvider key={sessionOwnerId}>
+        <AppContent />
+      </SessionManagementProvider>
+      {/* #4832 rework 4 (I-4832-NO-UNMOUNT-WHILE-PRESENTED): the shared-card
+          arrival lives OUTSIDE the session-keyed shell, which is remounted on a
+          session change and swapped for its loading screen while auth loads. */}
+      <ErrorBoundary>
+        <SharedCardArrivalRoot />
+      </ErrorBoundary>
+    </>
   );
 }
 
