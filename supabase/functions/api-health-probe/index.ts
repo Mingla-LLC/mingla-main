@@ -73,6 +73,8 @@ import {
   type HealthStatus,
   indicatorToStatus,
   matchClassBDepletion,
+  passiveFailRateStatus,
+  tallyPassiveObservations,
   type ProbeResult,
   mvRefreshNearLimit,
   serperErrorDetail,
@@ -1409,13 +1411,10 @@ serve(async (req) => {
       const allObs = (obs ?? []) as Array<
         { service_key: string; ok: boolean; http_status: number | null; error_code: string | null; error_text: string | null; observed_at: string }
       >;
-      const tally = new Map<string, { total: number; failure: number }>();
+      // #4599 W1 rework (P2-1): Ari's own cut-offs never count as failures.
+      const tally = tallyPassiveObservations(allObs);
       const obsByService = new Map<string, DepletionObs[]>();
       for (const row of allObs) {
-        const t = tally.get(row.service_key) ?? { total: 0, failure: 0 };
-        t.total += 1;
-        if (!row.ok) t.failure += 1;
-        tally.set(row.service_key, t);
         const arr = obsByService.get(row.service_key) ?? [];
         arr.push({ http_status: row.http_status, error_code: row.error_code, error_text: row.error_text, observed_at: row.observed_at });
         obsByService.set(row.service_key, arr);
@@ -1457,12 +1456,7 @@ serve(async (req) => {
         }
 
         // ── generic fail-rate passive (all other cases) ──
-        const failRate = t.total > 0 ? t.failure / t.total : 0;
-        let status: HealthStatus;
-        if (t.total < 5) status = "unknown";
-        else if (failRate > 0.5) status = "down";
-        else if (failRate >= 0.25) status = "degraded";
-        else status = "healthy";
+        const status: HealthStatus = passiveFailRateStatus(t);
         checkRows.push({
           service_key: key, layer: "passive", status,
           latency_ms: null, mode: null, http_status: null,

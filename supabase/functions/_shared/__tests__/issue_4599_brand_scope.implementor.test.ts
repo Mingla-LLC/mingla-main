@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND | issue #4599 | A brand-scoped Ari call naming a brand other than the chat's runs on that brand only when the host's words name it; otherwise a read-only call runs on the chat's brand and is logged, and a proposal or any call that is not read-only asks "Did you mean <this brand>?" and nothing runs; a missing brand_id is still filled with the chat's brand and scope never widens.
+// MINGLA-INVARIANT: I-ARI-ACTIVE-BRAND-AUTHORITATIVE | issue #4599 | While a conversation has a selected brand, no model's reply asks which brand or says the brand is not set (the prompt says so and a server guard removes any such sentence), and a write's missing or unreachable brand_id is filled from the selected brand.
 
 import {
   assert,
@@ -245,4 +246,147 @@ Deno.test("#4599 B3: agent-chat wraps every turn tool and checks proposals for a
     base.indexOf("ariHostNamesBrand(") <
       base.indexOf("await bindDiscountTicketScope("),
   );
+});
+
+// ── #4599 W3 (spec §3): the active brand is authoritative ───────────────────
+
+import { buildSystemPrompt } from "../agentSystemPrompt.ts";
+import { guardActiveBrandQuestion } from "../ariOwnerCopy.ts";
+import { bindActiveBrandArg } from "../agentAri10xTools.ts";
+import { AGENT_TOOLS } from "../agentTools.ts";
+
+Deno.test("#4599 W3: the prompt makes the active brand authoritative in its stable rules", () => {
+  for (const answerShapes of [true, false]) {
+    const prompt = buildSystemPrompt(null, [], {
+      injectStrictReminder: false,
+      stablePrefix: true,
+      answerShapes,
+    });
+    assertEquals(prompt.includes("Do not infer a missing brand"), false);
+    const authority = prompt.indexOf(
+      "An ACTIVE BRAND in the per-turn context is the conversation's brand. Never say it is not set and never ask which brand while it is present.",
+    );
+    const perTurn = prompt.indexOf("PER-TURN CONTEXT");
+    assert(authority > 0);
+    assert(perTurn < 0 || authority < perTurn, "in the stable section");
+    assert(prompt.includes("ask which brand only when no active brand is set"));
+  }
+});
+
+Deno.test("#4599 W3: the guard removes which-brand questions while a brand is set", () => {
+  const harmattan = { name: "Harmattan Club" };
+  const both = guardActiveBrandQuestion(
+    "The active brand isn't set in this chat. Which brand should I list events for?",
+    harmattan,
+  );
+  assert(both.repaired);
+  assertEquals(
+    both.text,
+    "I'll use Harmattan Club. What would you like to do next?",
+  );
+  assertEquals(
+    guardActiveBrandQuestion(
+      "Which brand is this for?",
+      harmattan,
+      "What's the event called?",
+    ).text,
+    "I'll use Harmattan Club. What's the event called?",
+  );
+  const mixed = guardActiveBrandQuestion(
+    "Sure, let's set it up. Which brand should this event be for? What's it called?",
+    harmattan,
+  );
+  assertEquals(mixed.text, "Sure, let's set it up. What's it called?");
+  // No brand selected, or no brand question: untouched.
+  for (
+    const [text, brand] of [
+      ["Which brand should I use?", null],
+      ["Which brands do you want to approach for sponsorship?", harmattan],
+      ["What brand experience do you want guests to have?", harmattan],
+      ["Here are your events.", harmattan],
+    ] as const
+  ) {
+    const out = guardActiveBrandQuestion(text, brand);
+    assertEquals(out, { text, repaired: false }, text);
+  }
+});
+
+Deno.test("#4599 W3: a write's brand defaults to the active brand", () => {
+  const create = AGENT_TOOLS.find((tool) => tool.name === "create_event");
+  assert(create);
+  const required = (create.parameters as { required?: string[] }).required ??
+    [];
+  assertEquals(required.includes("brand_id"), false);
+  assertEquals(required.includes("timezone"), false);
+  const reachable = [ACTIVE.id, OTHER];
+  assertEquals(
+    bindActiveBrandArg(
+      create.parameters,
+      { title: "Rooftop" },
+      ACTIVE.id,
+      reachable,
+    )
+      .brand_id,
+    ACTIVE.id,
+  );
+  // #4599 rework (gate P3): an unreachable brand id is refused in the
+  // owner's words, never silently swapped.
+  let refused = "";
+  try {
+    bindActiveBrandArg(
+      create.parameters,
+      { brand_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" },
+      ACTIVE.id,
+      reachable,
+    );
+  } catch (error) {
+    refused = error instanceof ToolError ? `${error.code}` : "other";
+  }
+  assertEquals(refused, "OWNERSHIP_DENIED");
+  // A name instead of an id is filled from the active brand.
+  assertEquals(
+    bindActiveBrandArg(
+      create.parameters,
+      { brand_id: "Harmattan Club" },
+      ACTIVE.id,
+      reachable,
+    ).brand_id,
+    ACTIVE.id,
+  );
+  // Another brand the caller can reach is kept; no active brand: unchanged.
+  assertEquals(
+    bindActiveBrandArg(
+      create.parameters,
+      { brand_id: OTHER },
+      ACTIVE.id,
+      reachable,
+    )
+      .brand_id,
+    OTHER,
+  );
+  assertEquals(
+    bindActiveBrandArg(create.parameters, { title: "x" }, null, reachable),
+    { title: "x" },
+  );
+  // A tool with no brand_id in its schema is never given one.
+  assertEquals(
+    bindActiveBrandArg(
+      { properties: { title: {} } },
+      { title: "x" },
+      ACTIVE.id,
+      reachable,
+    ),
+    { title: "x" },
+  );
+});
+
+Deno.test("#4599 W3: agent-chat guards every text turn and fills the brand on every write path", async () => {
+  const source = await Deno.readTextFile(
+    new URL("../../agent-chat/index.ts", import.meta.url),
+  );
+  assert(source.includes("guardActiveBrandQuestion("));
+  assert(
+    source.includes('noteAriRuntimeQualitySignal("brand_scope_repaired")'),
+  );
+  assertEquals(source.match(/bindActiveBrandArg\(/g)?.length, 4);
 });

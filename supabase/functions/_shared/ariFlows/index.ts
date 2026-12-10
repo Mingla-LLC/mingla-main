@@ -251,6 +251,115 @@ function createsNonOffering(normalized: string): boolean {
   return false;
 }
 
+// #4599 W3 (spec §1, R3): a create request survives a typo. A long create
+// stem within one edit ("creat", "crate an"), or a create verb fused with the
+// next small word ("createan", "makeme"), is a create cue when an article,
+// pronoun or offering noun follows. Inflections ("created", "creator"),
+// "recreate" and hyphenated words ("make-up") are not.
+const FUZZY_CREATE_STEMS = [
+  "create",
+  "launch",
+  "organise",
+  "organize",
+  "schedule",
+];
+const FUSED_CREATE_STEMS = [
+  "create",
+  "make",
+  "setup",
+  "start",
+  "plan",
+  "host",
+  "launch",
+  "build",
+  "organise",
+  "organize",
+  "throw",
+  "schedule",
+];
+const FUSED_TAILS = new Set(["a", "an", "me", "my", "the"]);
+const CUE_FOLLOWER =
+  /^(?:a|an|me|my|the|new|our|us|one|this|that|some|up)$|^(?:events?|party|parties|trips?|tours?|retreats?|experiences?|venues?|stays?|gatherings?|show)$/;
+const INFLECTION_TAIL =
+  /^(?:d|s|r|ed|es|or|ors|ion|ions|ive|ively|ivity|ivities)$/;
+
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (a.length > b.length) i += 1;
+    else if (b.length > a.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+function fusedCreateWord(word: string): boolean {
+  return FUSED_CREATE_STEMS.some((stem) =>
+    word.startsWith(stem) && FUSED_TAILS.has(word.slice(stem.length))
+  );
+}
+
+function fuzzyCreateWord(word: string): boolean {
+  return FUZZY_CREATE_STEMS.some((stem) =>
+    word !== stem && withinOneEdit(word, stem) &&
+    !(word.startsWith(stem) && INFLECTION_TAIL.test(word.slice(stem.length)))
+  );
+}
+
+/**
+ * True when the text asks to create something, typos included: the exact
+ * create verbs ("make me an event", "set up a party"), a fused verb
+ * ("createan event") and a near-miss long verb ("creat an event").
+ */
+export function hasCreateCue(text: string): boolean {
+  const normalized = text.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normalized) return false;
+  const words = normalized.split(/[^a-z'-]+/).filter(Boolean);
+  for (const [index, word] of words.entries()) {
+    if (word.includes("-")) continue;
+    if (fusedCreateWord(word)) return true;
+    const next = words[index + 1] ?? "";
+    if (fuzzyCreateWord(word) && CUE_FOLLOWER.test(next)) return true;
+    if (
+      /^(?:create|make|start|plan|host|launch|build|organi[sz]e|throw|schedule)$/
+        .test(word) && CUE_FOLLOWER.test(next)
+    ) return true;
+    if (word === "set" && next === "up") return true;
+  }
+  return false;
+}
+
+/** The text with fused or misspelled create verbs spelled as "create". */
+function spellCreateCues(text: string): string {
+  return text.replace(
+    /([A-Za-z'-]+)(?=(\s+[A-Za-z'-]+)?)/g,
+    (raw: string, _word: string, following: string | undefined) => {
+      const word = raw.toLowerCase();
+      if (word.includes("-")) return raw;
+      const fused = FUSED_CREATE_STEMS.find((stem) =>
+        word.startsWith(stem) && FUSED_TAILS.has(word.slice(stem.length))
+      );
+      if (fused) return `${fused} ${word.slice(fused.length)}`;
+      const next = (following ?? "").trim().toLowerCase();
+      return fuzzyCreateWord(word) && CUE_FOLLOWER.test(next) ? "create" : raw;
+    },
+  );
+}
+
 /**
  * Deterministic offering intent ("create an event", "I want to plan a trip").
  * Questions about offerings ("how do I create an event?"), reads ("list my
@@ -266,7 +375,9 @@ export function classifyOfferingIntent(
    */
   options: { legacy?: boolean } = {},
 ): OfferingFlowKey | null {
-  const normalized = text.replace(/\s+/g, " ").trim();
+  // #4599 W3: a typo'd create verb ("createan", "creat") reads as "create".
+  const spelled = options.legacy ? text : spellCreateCues(text);
+  const normalized = spelled.replace(/\s+/g, " ").trim();
   if (!normalized || normalized.length > 600) return null;
   if (QUESTION_LEAD.test(normalized)) return null;
   if (NOT_A_CREATE.test(normalized)) return null;
