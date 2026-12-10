@@ -1,7 +1,7 @@
 -- MINGLA-INVARIANT: I-ROSTER-GA-AND-PARITY | issue #3281 | guests are live tickets (valid, used or transferred) on paid or partly refunded orders, door sales once through their order; a live brand with no guest_roster_brand_rollouts row reads as 'ga' (an explicit row, 'dark' included, wins; a deleted or unknown brand is 'dark'); an unlinked order on the server roster reads its commerce truth (a paid door sale is a confirmed "Walk-up" with its payment method), rows carry their door payment methods and event days, '<filter>|day=<uuid>' keeps the rows on that day by the legacy rule, the summary counts live passes per day, and the roster export rows carry the worker's columns, day and payment method included.
 -- issue #3281 — the server guest roster on for every brand:
---   20290111043281_issue_3281_roster_parity.sql    (door sales, days, export; applied first)
---   20290112003281_issue_3281_guest_roster_ga.sql  (no row means 'ga'; applied last)
+--   20290113003281_issue_3281_roster_parity.sql    (door sales, days, export; applied first)
+--   20290113013281_issue_3281_guest_roster_ga.sql  (no row means 'ga'; applied last)
 -- Run after the full migration chain on PostgreSQL 17.
 --
 --   P-00  both migrations refuse a second run (drift guard), and the parity
@@ -52,7 +52,7 @@ SELECT s AS sig, md5(pg_get_functiondef(s::regprocedure)) AS def_md5
     'public.issue_3281_roster_export_matches(uuid)',
     'public.issue_3281_roster_export_omitted(uuid)']) s;
 -- The drift guard alone (read from the migration file) names the moved body.
-\set t3281p_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290111043281_issue_3281_roster_parity.sql`
+\set t3281p_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290113003281_issue_3281_roster_parity.sql`
 \set LAST_ERROR_MESSAGE ''
 \set ON_ERROR_STOP off
 :t3281p_drift
@@ -61,7 +61,7 @@ SELECT set_config('t3281p.last_error', :'LAST_ERROR_MESSAGE', false);
 -- The whole file: refused, and a grant it would revoke survives (atomic).
 GRANT EXECUTE ON FUNCTION public.issue_3281_roster_order_facts(uuid) TO authenticated;
 \set ON_ERROR_STOP off
-\ir ../20290111043281_issue_3281_roster_parity.sql
+\ir ../20290113003281_issue_3281_roster_parity.sql
 \set ON_ERROR_STOP on
 DO $p00$
 BEGIN
@@ -77,14 +77,14 @@ BEGIN
 END;
 $p00$;
 REVOKE EXECUTE ON FUNCTION public.issue_3281_roster_order_facts(uuid) FROM authenticated;
-\set t3281p_ga_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290112003281_issue_3281_guest_roster_ga.sql`
+\set t3281p_ga_drift `sed -n '/^DO \$drift\$$/,/^\$drift\$;$/p' supabase/migrations/20290113013281_issue_3281_guest_roster_ga.sql`
 \set LAST_ERROR_MESSAGE ''
 \set ON_ERROR_STOP off
 :t3281p_ga_drift
 \set ON_ERROR_STOP on
 SELECT set_config('t3281p.last_error', :'LAST_ERROR_MESSAGE', false);
 \set ON_ERROR_STOP off
-\ir ../20290112003281_issue_3281_guest_roster_ga.sql
+\ir ../20290113013281_issue_3281_guest_roster_ga.sql
 \set ON_ERROR_STOP on
 DO $p00b$
 BEGIN
@@ -566,7 +566,7 @@ END;
 $p07$;
 
 -------------------------------------------------------------------------------
--- P-08 20290111043281 before 20290112003281 (tester P1-1): production's
+-- P-08 20290113003281 before 20290113013281 (tester P1-1): production's
 -- flags today (read on; single, bulk and export off). A dark brand keeps the
 -- legacy screen (access off, the roster refuses), its Guests footer still
 -- works; the internal QA brand (internal_read) reads the roster through the

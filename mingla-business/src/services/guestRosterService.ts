@@ -15,7 +15,7 @@ export interface GuestRosterListInput {
   /**
    * issue #3281 — one day of a multi-day event (event_dates.id), or null for
    * every day. Sent inside p_filter as "<filter>|day=<id>", the form
-   * biz_guest_roster_list (20290111043281) reads; the day is then part of the
+   * biz_guest_roster_list (20290113003281) reads; the day is then part of the
    * cursor's query hash, so a cursor never crosses days.
    */
   dayId?: string | null;

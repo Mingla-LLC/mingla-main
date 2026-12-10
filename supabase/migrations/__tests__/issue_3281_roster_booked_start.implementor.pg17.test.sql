@@ -624,7 +624,7 @@ BEGIN
     LOOP
       v_new:=public.biz_guest_roster_list(v_event,v_filter,v_search,v_sort,v_cursor_new,v_limit);
       v_old:=pg_temp.t3281_old_list(v_event,v_filter,v_search,v_sort,v_cursor_old,v_limit);
-      -- 20290111043281 (#3281 roster parity) adds paymentMethods and
+      -- 20290113003281 (#3281 roster parity) adds paymentMethods and
       -- eventDateIds to each row and guests and days to the summary; nothing else moves.
       v_new:=jsonb_set(v_new,'{rows}',COALESCE((SELECT jsonb_agg(x-'bookedStarts'-'paymentMethods'-'eventDateIds' ORDER BY n)
         FROM jsonb_array_elements(v_new->'rows') WITH ORDINALITY a(x,n)),'[]'::jsonb));
@@ -660,7 +660,7 @@ BEGIN
     'all',NULL,'booked_start','{}',gen_random_uuid())->>'jobId')::uuid;
   SELECT array_agg(r.row_data->>'name' ORDER BY n) INTO v_export
     FROM public.biz_offering_guest_roster_export_rows(v_job) WITH ORDINALITY r(row_data,n);
-  -- 20290111043281 (#3281, Seth's decision 1a): the export carries every
+  -- 20290113003281 (#3281, Seth's decision 1a): the export carries every
   -- rostered guest, not only linked people, in the list's order.
   SELECT array_agg(x->>'displayName' ORDER BY n) INTO v_list
     FROM jsonb_array_elements(pg_temp.t3281_list('32810000-0000-4000-8000-000000000021','','booked_start')->'rows')

@@ -1,5 +1,5 @@
 -- issue #3281 — tester adversarial suite for the all-brand guest roster
--- (20290112003281 GA default, 20290111043281 roster parity). Different angles
+-- (20290113013281 GA default, 20290113003281 roster parity). Different angles
 -- from the implementor suite (P-00..P-06, GA-1):
 --   A-1  a team member below event_manager (scanner, finance_manager) is
 --        refused the roster on a GA brand, even with every flag on

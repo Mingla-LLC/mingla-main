@@ -50,7 +50,7 @@
 --
 -- Safe alone on production. Apply order (tester P1-1): this migration
 -- first; then merge (web deploy) and the approved Host OTA; then
--- 20290112003281 (every brand on) last. With today's flags (read on, single,
+-- 20290113013281 (every brand on) last. With today's flags (read on, single,
 -- bulk and export off) and every brand but the internal QA brand dark, the
 -- legacy guests screen reads none of these functions except the Guests
 -- footer, which only stops counting tickets on refunded or unpaid orders;
@@ -63,7 +63,7 @@
 -- are kept by CREATE OR REPLACE; the three new helpers are callable only by
 -- the roster functions' owner, and the omitted count by service_role only.
 --
--- BEFORE MERGE: Seth applies this migration alone (20290112003281 waits for
+-- BEFORE MERGE: Seth applies this migration alone (20290113013281 waits for
 -- the Host release), then reads back (true):
 --   SELECT strpos(pg_get_functiondef('public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure),'#3281 roster parity')>0;
 -- Older Host builds never send '|day=' and ignore the new fields; the export

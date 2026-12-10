@@ -19,7 +19,7 @@ const ALLOWED_COLUMNS = new Set<string>(BRAND_BOOK_COLUMNS);
 
 /**
  * #3281: the guest roster file's columns, in order: [row key, CSV header].
- * biz_offering_guest_roster_export_rows (20290111043281) emits these keys plus
+ * biz_offering_guest_roster_export_rows (20290113003281) emits these keys plus
  * personId, which keys the Free and form-answer columns and is not printed.
  * Before this the roster rows were validated against the brand book's keys,
  * which they never carry, so every roster export failed with

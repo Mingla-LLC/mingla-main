@@ -880,7 +880,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 all-brand roster: re-sealed after listing migrations 20290111033281 and 20290111043281 after 20290111023281, skipping both in the filtered pre-#1931 replay and registering the roster parity pg17 suite; MANIFEST.json phase3eContractSha256 matches.
 // #3281 all-brand roster: re-sealed after skipping 20290111043281 in the #2117 filtered replay; MANIFEST.json phase3eContractSha256 matches.
 // #3281 rework: re-sealed after renaming the GA migration to 20290112003281 (applied last, after 20290111043281) and registering the tester's roster parity adversarial suite; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "15644ae2a7bd1bbcb94399fe7413a23da1f8380e67f9be70dc70d0db24fa0718";
+// #3281 retest P2-1: re-sealed after renumbering the roster migrations to 20290113003281 (parity) and 20290113013281 (GA), after production's 20290112014844; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "fedcd4dfb680b2e22eb59e76fca9f111134d66b1517fbddb99e523078e5f8cfb";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

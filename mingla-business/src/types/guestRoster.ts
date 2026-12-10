@@ -115,7 +115,7 @@ export interface GuestRosterRow {
   /**
    * issue #3281 — the door payment methods of this row's orders (cash, manual,
    * card_reader, pay_code, tap_to_pay), [] for online-only rows. Optional: a
-   * server before 20290111043281 omits it.
+   * server before 20290113003281 omits it.
    */
   paymentMethods?: DoorPaymentMethod[];
   /** issue #3281 — the event days this row's passes name; [] = every day. */
