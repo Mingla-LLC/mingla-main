@@ -16,7 +16,7 @@
 --        rework, Seth's decision 1a; was: the measured gap)
 --   A-6  a day filter on a row whose orders mix a dated and an undated pass
 -- Run after the full migration chain on PostgreSQL 17.
--- MINGLA-INVARIANT: I-ROSTER-GA-AND-PARITY | issue #3281 | tester adversarial
+-- Invariant I-ROSTER-GA-AND-PARITY (issue #3281) is declared once, in the implementor roster parity suite; this is its tester adversarial proof.
 \set ON_ERROR_STOP on
 BEGIN;
 
