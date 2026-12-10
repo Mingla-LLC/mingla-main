@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-ARI-ROUTING-PILOT-GUARDED | issue #4599 | 20290111004599 changes nothing where no active harmattanclub brand exists, switches the seeded ari-4637-w2-routing draft to a 0% pilot for that one brand with the Balanced models where it does, refuses (leaving nothing behind) when the version or rollout is not as seeded, and stays controllable from the Improvement Lab.
+-- MINGLA-INVARIANT: I-ARI-ROUTING-PILOT-GUARDED | issue #4599 | 20290111004599 changes nothing where no undeleted harmattanclub brand exists, turns the seeded ari-4637-w2-routing rollout into a 0% pilot for that one brand with the Balanced models where it does, refuses (leaving nothing behind) when the version or rollout is not as seeded, and stays controllable from the Improvement Lab.
 \set ON_ERROR_STOP on
 
 -- Runs after the full replay, in which the migration already ran with no
