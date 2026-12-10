@@ -43,8 +43,13 @@ import {
   toProviderJsonSchema,
 } from "./ariProviderTranscript.ts";
 
+// us-east-2: the region where Ergo was verified answering from the Mingla
+// AWS account (#4599, 6 Dec 2026). Bedrock model access is granted per source
+// region even for a US cross-Region profile, so the endpoint must be a region
+// the account has Ergo enabled in; us-west-2 was never verified.
+export const BEDROCK_REGION = "us-east-2";
 export const BEDROCK_CHAT_COMPLETIONS_URL =
-  "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/chat/completions";
+  `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai/v1/chat/completions`;
 
 /** Registry id (amazon:<id>) → the Bedrock US inference profile. */
 const BEDROCK_PROFILE: Readonly<Record<string, string>> = {

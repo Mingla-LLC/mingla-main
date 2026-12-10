@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4599_ari_routing_pilot.implementor.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4599-ari-routing-pilot-implementor",
+  "profile": "psql-pg17-post-replay",
+  "database": {
+    "database": "postgres",
+    "user": "postgres",
+    "reset": "suite-owned"
+  }
+}
