@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -61,27 +61,71 @@ export type SharedCardArrivalShell = {
   showDeck: () => void;
 };
 const noop = (): void => undefined;
-export const useSharedCardArrivalShellStore = create<{ shell: SharedCardArrivalShell }>(() => ({
+export const useSharedCardArrivalShellStore = create<{ shell: SharedCardArrivalShell; owner: number | null }>(() => ({
   shell: { ready: false, userId: undefined, showDeck: noop },
+  owner: null,
 }));
 
-/** Called by the shell (AppContent) on every render; withdrawn (ready=false) when it unmounts. */
+let nextShellOwner = 0;
+
+/**
+ * Called by the shell (AppContent) on every render; withdrawn (ready=false) when
+ * it unmounts. #4832 rework 6: two shells can be mounted for a moment (two
+ * index screens on a cold-start link); the last one to publish owns the shell,
+ * and only the owner's unmount withdraws it.
+ */
 export function usePublishSharedCardArrivalShell(shell: SharedCardArrivalShell): void {
   const { ready, userId, accountPreferences, showDeck } = shell;
   const showDeckRef = useRef(showDeck);
   showDeckRef.current = showDeck;
+  const ownerRef = useRef<number | null>(null);
+  if (ownerRef.current === null) {
+    nextShellOwner += 1;
+    ownerRef.current = nextShellOwner;
+  }
   useEffect(() => {
-    useSharedCardArrivalShellStore.setState({ shell: { ready, userId, accountPreferences, showDeck: () => showDeckRef.current() } });
+    useSharedCardArrivalShellStore.setState({
+      shell: { ready, userId, accountPreferences, showDeck: () => showDeckRef.current() },
+      owner: ownerRef.current,
+    });
   }, [accountPreferences, ready, userId]);
   useEffect(() => () => {
-    const current = useSharedCardArrivalShellStore.getState().shell;
-    useSharedCardArrivalShellStore.setState({ shell: { ...current, ready: false, showDeck: noop } });
+    const { shell: current, owner } = useSharedCardArrivalShellStore.getState();
+    if (owner !== ownerRef.current) return;
+    useSharedCardArrivalShellStore.setState({ shell: { ...current, ready: false, showDeck: noop }, owner: null });
   }, []);
 }
 
+/**
+ * #4832 rework 6: exactly one arrival host may act. It is mounted once in
+ * app/_layout.tsx; a second mount (a regression) stays inert instead of
+ * presenting the same card under the same surface id.
+ */
+let arrivalRootOwner: object | null = null;
+
+/** Test seam: forget the arrival root owner. */
+export function resetSharedCardArrivalRootForTests(): void {
+  arrivalRootOwner = null;
+}
+
 /** The one stable arrival mount, above the session-keyed shell (see above). */
-export function SharedCardArrivalRoot(): React.ReactElement {
+export function SharedCardArrivalRoot(): React.ReactElement | null {
   const shell = useSharedCardArrivalShellStore((s) => s.shell);
+  const tokenRef = useRef<object>({});
+  const [isPrimary, setIsPrimary] = useState(false);
+  useLayoutEffect(() => {
+    const token = tokenRef.current;
+    if (arrivalRootOwner === null) {
+      arrivalRootOwner = token;
+      setIsPrimary(true);
+    } else if (arrivalRootOwner !== token) {
+      console.warn('[SharedCardArrival] a second arrival root is mounted; it stays inert');
+    }
+    return () => {
+      if (arrivalRootOwner === token) arrivalRootOwner = null;
+    };
+  }, []);
+  if (!isPrimary) return null;
   return (
     <SharedCardArrivalHost
       ready={shell.ready}

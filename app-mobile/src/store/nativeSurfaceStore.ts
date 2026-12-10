@@ -185,6 +185,48 @@ export function useRetainedWhilePresented<T>(value: T | null | undefined, surfac
 }
 
 /**
+ * #4832 (I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW) — run `run` once the native
+ * windows that are up now have gone. A handler that closes a sheet and then
+ * navigates (opens an overlay that replaces the tabs, replaces the screen) must
+ * not unmount the sheet's host while its window is still presented. The
+ * windows up at the call (requested, shown or closing) are snapshotted; `run`
+ * fires once none of them is still requested, shown or closing (removed, or
+ * only suspended), checked no earlier than the next macrotask so the close has
+ * committed. Bounded by NATIVE_SURFACE_TIMEOUT_MS: a window that is not closing
+ * (or never reports its dismiss) delays the navigation by at most that.
+ */
+export function runAfterClosingWindowsGone(run: () => void): void {
+  const up = new Set(
+    useNativeSurfaceStore.getState().entries
+      .filter((entry) => entry.phase === 'requested' || entry.phase === 'shown' || entry.phase === 'closing')
+      .map((entry) => entry.id),
+  );
+  const stillUp = (state: EntriesState): boolean => state.entries.some((entry) => up.has(entry.id)
+    && (entry.phase === 'shown' || entry.phase === 'closing' || (entry.phase === 'requested' && entry.stale !== true)));
+  let done = false;
+  let unsubscribe: (() => void) | null = null;
+  let backstop: ReturnType<typeof setTimeout> | null = null;
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    unsubscribe?.();
+    if (backstop !== null) clearTimeout(backstop);
+    run();
+  };
+  setTimeout(() => {
+    if (done) return;
+    if (!stillUp(useNativeSurfaceStore.getState())) {
+      finish();
+      return;
+    }
+    unsubscribe = useNativeSurfaceStore.subscribe((state) => {
+      if (!stillUp(state)) finish();
+    });
+    backstop = setTimeout(finish, NATIVE_SURFACE_TIMEOUT_MS);
+  }, 0);
+}
+
+/**
  * #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the last non-null value
  * ever seen. A host of a plain RN Modal that has no store entry mounts the
  * window while this is non-null, so once mounted it stays mounted (hidden

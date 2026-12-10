@@ -48,7 +48,7 @@ import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
 import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
 import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
-import { SharedCardArrivalRoot, usePublishSharedCardArrivalShell } from "../src/components/share/SharedCardArrivalHost";
+import { usePublishSharedCardArrivalShell } from "../src/components/share/SharedCardArrivalHost";
 import { hasSurfaceEntry, useNativeSurfaceStore, useRetainedWhilePresented } from "../src/store/nativeSurfaceStore";
 
 /** #4832 — the Preferences sheets' ids in nativeSurfaceStore (stay mounted until their window has gone). */
@@ -4272,12 +4272,9 @@ function SessionManagedAppContent() {
       <SessionManagementProvider key={sessionOwnerId}>
         <AppContent />
       </SessionManagementProvider>
-      {/* #4832 rework 4 (I-4832-NO-UNMOUNT-WHILE-PRESENTED): the shared-card
-          arrival lives OUTSIDE the session-keyed shell, which is remounted on a
-          session change and swapped for its loading screen while auth loads. */}
-      <ErrorBoundary>
-        <SharedCardArrivalRoot />
-      </ErrorBoundary>
+      {/* #4832: the shared-card arrival is mounted once in app/_layout.tsx,
+          outside every screen (this shell is per index screen and is remounted
+          on a session change); AppContent only publishes readiness. */}
     </>
   );
 }

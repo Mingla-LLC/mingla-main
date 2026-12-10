@@ -37,7 +37,7 @@
  * auto-opens the ORCH-1341 guest-list sheet once the page + socialProof settle.
  */
 
-import { useLatchedValue } from "../../store/nativeSurfaceStore";
+import { runAfterClosingWindowsGone, useLatchedValue } from "../../store/nativeSurfaceStore";
 import React, {
   useCallback,
   useEffect,
@@ -1142,7 +1142,9 @@ export default function ConsumerEventDetailScreen({
   }, [canonicalQuery.isError, ticketQuantities, validatedDayCanonical]);
   const handleGuestSignIn = useCallback((): void => {
     setGuestSheetVisible(false);
-    router.replace("/");
+    // #4832 (I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW): replacing the route
+    // unmounts this screen; do it once the guest sheet's window has gone.
+    runAfterClosingWindowsGone(() => router.replace("/"));
   }, [router]);
   const handleGuestAttendanceAction = useCallback((): void => {
     setGuestSheetVisible(false);

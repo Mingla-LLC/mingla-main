@@ -12,6 +12,14 @@
  * presented. The arrival now mounts once above the keyed shell
  * (SharedCardArrivalRoot); the shell only publishes readiness.
  *
+ * #4832 rework 6 (retest 4: still 2 of 2 on a cold-start link). The root was
+ * per index SCREEN; a cold-start link can leave two index screens mounted for a
+ * moment, each with its own arrival root presenting the same card under the
+ * same id, and the one that went away unmounted its presented window while the
+ * other kept the card on screen. The root now mounts once in app/_layout.tsx,
+ * a second root stays inert, and only the shell that owns the readiness can
+ * withdraw it.
+ *
  * Runs under app-mobile/jest.issue2774.render.cjs (`--maxWorkers=2` locally).
  * FAILS ON THE PRE-REWORK-4 CODE: there is no SharedCardArrivalRoot / shell
  * store, and app/index.tsx mounts the host inside AppContent.
@@ -80,7 +88,18 @@ function App({ session, ready, userId, loading }: { session: string; ready: bool
 }
 
 describe("#4832 a presented arrival outlives the shell's remounts", () => {
+  let mounted: Renderer[] = [];
+  const create = (element: React.ReactElement): Renderer => {
+    const renderer = TestRenderer.create(element);
+    mounted.push(renderer);
+    return renderer;
+  };
+  afterEach(async () => {
+    for (const renderer of mounted) await TestRenderer.act(async () => { renderer.unmount(); });
+    mounted = [];
+  });
   beforeEach(() => {
+    host.resetSharedCardArrivalRootForTests();
     mockModalProps.length = 0;
     resetNativeSurfaceStoreForTests();
     useSharedCardArrivalStore.getState().clear();
@@ -89,7 +108,7 @@ describe("#4832 a presented arrival outlives the shell's remounts", () => {
   it("a session-keyed shell remount and its auth-loading screen never unmount the presented card", async () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
     let root: Renderer | null = null;
-    await TestRenderer.act(async () => { root = TestRenderer.create(React.createElement(App, { session: "u1", ready: true, userId: "u1" })); });
+    await TestRenderer.act(async () => { root = create(React.createElement(App, { session: "u1", ready: true, userId: "u1" })); });
     await TestRenderer.act(async () => { useSharedCardArrivalStore.getState().open({ code: "Aa0Bb1Cc2Dd3Ee4F", kind: "place", sharedBy: null, arrival: "direct" }); });
     await flush();
     expect(mockModalProps[mockModalProps.length - 1].visible).toBe(true);
@@ -108,7 +127,7 @@ describe("#4832 a presented arrival outlives the shell's remounts", () => {
   it("a different session owner closes the card properly (visible=false), never by unmounting it", async () => {
     const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
     let root: Renderer | null = null;
-    await TestRenderer.act(async () => { root = TestRenderer.create(React.createElement(App, { session: "u1", ready: true, userId: "u1" })); });
+    await TestRenderer.act(async () => { root = create(React.createElement(App, { session: "u1", ready: true, userId: "u1" })); });
     await TestRenderer.act(async () => { useSharedCardArrivalStore.getState().open({ code: "Aa0Bb1Cc2Dd3Ee4F", kind: "place", sharedBy: null, arrival: "direct" }); });
     await flush();
     await TestRenderer.act(async () => { (root as unknown as Renderer).update(React.createElement(App, { session: "signed-out", ready: false, userId: undefined })); });
@@ -119,10 +138,54 @@ describe("#4832 a presented arrival outlives the shell's remounts", () => {
     error.mockRestore();
   });
 
-  it("app/index.tsx mounts the arrival above the session-keyed shell, never inside AppContent", () => {
+  it("two index screens for a moment (cold-start link): the one that goes away neither unmounts the card nor withdraws the other's readiness", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    /** The root layout: the Stack's index screens (each a shell) and ONE arrival root beside them. */
+    function Layout({ screens }: { screens: string[] }) {
+      return React.createElement(React.Fragment, null,
+        ...screens.map((key) => React.createElement(Shell, { key, ready: true, userId: "u1" })),
+        React.createElement(host.SharedCardArrivalRoot, { key: "arrival" }));
+    }
+    let root: Renderer | null = null;
+    await TestRenderer.act(async () => { root = create(React.createElement(Layout, { screens: ["index-1"] })); });
+    await TestRenderer.act(async () => { (root as unknown as Renderer).update(React.createElement(Layout, { screens: ["index-1", "index-2"] })); });
+    await TestRenderer.act(async () => { useSharedCardArrivalStore.getState().open({ code: "Aa0Bb1Cc2Dd3Ee4F", kind: "place", sharedBy: null, arrival: "direct" }); });
+    await flush();
+    expect(surfacePhaseOf(useNativeSurfaceStore.getState(), "expanded:arrival")).toBe("shown");
+    // The older index screen leaves; the newer one (the readiness owner) stays.
+    await TestRenderer.act(async () => { (root as unknown as Renderer).update(React.createElement(Layout, { screens: ["index-2"] })); });
+    await flush();
+    expect(host.useSharedCardArrivalShellStore.getState().shell.ready).toBe(true);
+    expect(mockModalProps[mockModalProps.length - 1].visible).toBe(true);
+    expect(surfacePhaseOf(useNativeSurfaceStore.getState(), "expanded:arrival")).toBe("shown");
+    expect(error.mock.calls.filter(([message]) => String(message).startsWith("[native-surface]"))).toEqual([]);
+    error.mockRestore();
+  });
+
+  it("a second arrival root stays inert: one card mount, one presenter", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    let root: Renderer | null = null;
+    await TestRenderer.act(async () => {
+      root = create(React.createElement(React.Fragment, null,
+        React.createElement(Shell, { ready: true, userId: "u1" }),
+        React.createElement(host.SharedCardArrivalRoot, { key: "a" }),
+        React.createElement(host.SharedCardArrivalRoot, { key: "b" })));
+    });
+    await TestRenderer.act(async () => { useSharedCardArrivalStore.getState().open({ code: "Aa0Bb1Cc2Dd3Ee4F", kind: "place", sharedBy: null, arrival: "direct" }); });
+    await flush();
+    expect(warn.mock.calls.some(([message]) => String(message).includes("second arrival root"))).toBe(true);
+    const cards = (root as unknown as Renderer).root.findAll((node) => (node.type as unknown) === "ExpandedCardModal");
+    expect(cards).toHaveLength(1);
+    expect(surfacePhaseOf(useNativeSurfaceStore.getState(), "expanded:arrival")).toBe("shown");
+    warn.mockRestore();
+  });
+
+  it("the arrival is mounted once in app/_layout.tsx beside the Stack; app/index.tsx (per screen) never mounts it", () => {
+    const layout = fs.readFileSync(path.join(__dirname, "../../../../app/_layout.tsx"), "utf8");
+    expect(layout).toMatch(/<Stack screenOptions=\{\{ headerShown: false \}\} \/>[\s\S]*?<ErrorBoundary>\s*<SharedCardArrivalRoot \/>\s*<\/ErrorBoundary>/);
+    expect((layout.match(/<SharedCardArrivalRoot\b/g) ?? []).length).toBe(1);
     const index = fs.readFileSync(path.join(__dirname, "../../../../app/index.tsx"), "utf8");
-    const managed = index.slice(index.indexOf("function SessionManagedAppContent()"));
-    expect(managed).toMatch(/<SessionManagementProvider key=\{sessionOwnerId\}>\s*<AppContent \/>\s*<\/SessionManagementProvider>[\s\S]*<SharedCardArrivalRoot \/>/);
+    expect(index).not.toMatch(/<SharedCardArrivalRoot\b|<SharedCardArrivalHost\b/);
     const appContent = index.slice(index.indexOf("function AppContent()"), index.indexOf("function SessionManagedAppContent()"));
     expect(appContent).not.toMatch(/<SharedCardArrivalHost\b|<SharedCardArrivalRoot\b/);
     expect(appContent).toMatch(/usePublishSharedCardArrivalShell\(\{\s*ready: canReplayDeferredLink\(/);

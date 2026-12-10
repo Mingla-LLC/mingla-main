@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT | issue #4832 | A native-surface component (an RN Modal wrapper, a wrapInRNModal BaseBottomSheet, ExpandedCardModal, a NativeModalLifecycleAdapter user) is never mounted behind a JSX condition (`cond &&`, `cond ? … :`) unless the exact file, component and condition are on NATIVE_SURFACE_MOUNT_ALLOWLIST with a reason: a condition that can flip false while the window is up unmounts a presented native window and freezes every touch.
+// MINGLA-INVARIANT: I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW | issue #4832 | A handler that closes a native-surface window (its visibility setter to false/null) never navigates in the same synchronous turn (an on{View,Open,Navigate,Go,Back,Message}* callback, router/navigation calls, setCurrentPage) unless the file, setter and call are on CLOSE_THEN_NAVIGATE_ALLOWLIST with a reason: the navigation can unmount the host (an overlay replaces the tabs, a screen is replaced) while the window is still up. Defer it with runAfterClosingWindowsGone.
 //
 // Structural gate, run by orch-1063-single-modal-instance.test.tsx (T-6) in the
 // existing CI batch. It scans app-mobile/app and app-mobile/src (tests excluded):
@@ -278,6 +279,84 @@ function checkAgainstAllowlist(hits, allowlist = NATIVE_SURFACE_MOUNT_ALLOWLIST)
   return { violations, stale, reasonless };
 }
 
+// ── I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW ──────────────────────────────────
+// The chat menu's "View profile" closed its sheet and opened the friend-profile
+// overlay in the same handler; the overlay replaces the tabs, so the chat (and
+// its still-presented sheet) unmounted: "[native-surface] unmounted while
+// presented". The check finds, per file, the setters that drive a native
+// window's visibility, then any statement right after `setX(false|null);` in
+// the same block that navigates directly (not inside a deferred callback).
+const NAVIGATION_CALL_RE = /^\s*(?:void\s+)?(?:on(?:View|Open|Navigate|Go|Back|Message)\w*\??\.?\(|router\.(?:push|replace|navigate|back|dismiss)\w*\(|navigation\.(?:navigate|push|replace|goBack)\(|setCurrentPage\()/;
+
+/** file | setter | normalized call → reason */
+const CLOSE_THEN_NAVIGATE_ALLOWLIST = [
+  { file: "app/index.tsx", setter: "setShowPaywall", call: "setCurrentPage(\"home\");", reason: "The host survives: app/index.tsx owns the paywall (retained outside the page chain) and setCurrentPage only swaps the tab below it." },
+  { file: "app/index.tsx", setter: "setShowPreferences", call: "setCurrentPage(\"home\");", reason: "The host survives: app/index.tsx owns Preferences (retained until dismissed) and setCurrentPage only swaps the tab below it." },
+  { file: "app/index.tsx", setter: "setShowCollabPreferences", call: "setCurrentPage(\"home\");", reason: "The host survives: app/index.tsx owns collab Preferences (retained until dismissed) and setCurrentPage only swaps the tab below it." },
+  { file: "src/components/MessageInterface.tsx", setter: "setShowMoreOptionsMenu", call: "onOpenAddToBoardModal(friend);", reason: "No unmount: opens the add-to-board modal in the parent while the chat stays mounted, and the menu only reaches it through afterMenuCloses (after MENU_PRESENT_AFTER_DISMISS_MS)." },
+  { file: "src/components/purchases/ExperienceStopsCard.tsx", setter: "setSupportOpen", call: "router.push(\"/support/new?from=experience_meeting_point\" as never);", reason: "No unmount: router.push stacks the support screen over this one, which stays mounted underneath until its sheet has gone." },
+];
+
+function findCloseThenNavigate(sources, natives = nativeSurfaceComponents(sources)) {
+  const hits = [];
+  for (const [file, raw] of sources) {
+    const src = stripComments(raw);
+    const setters = new Set();
+    const tagRe = /<([A-Z][\w.]*)\b/g;
+    let m;
+    while ((m = tagRe.exec(src))) {
+      const name = m[1];
+      const tag = tagAttributes(src, m.index);
+      const native = (name === "BaseBottomSheet" && /\bwrapInRNModal\b/.test(tag)) || name === "Modal" || natives.has(name);
+      if (!native) continue;
+      const visible = /\b(?:visible|isVisible|isOpen)=\{([^}]*)\}/.exec(tag);
+      if (!visible) continue;
+      for (const id of visible[1].match(/\b[A-Za-z_]\w*\b/g) ?? []) {
+        if (/^(?:show|is)[A-Z]/.test(id) || /(?:Open|Visible)$/.test(id)) setters.add(`set${id[0].toUpperCase()}${id.slice(1)}`);
+      }
+    }
+    for (const setter of setters) {
+      const closeRe = new RegExp(`\\b${setter}\\((?:false|null)\\);`, "g");
+      let k;
+      while ((k = closeRe.exec(src))) {
+        let depth = 0;
+        let statementStart = k.index + k[0].length;
+        for (let j = statementStart; j < src.length; j++) {
+          const ch = src[j];
+          if (ch === "(" || ch === "[" || ch === "{") depth++;
+          else if (ch === ")" || ch === "]") depth--;
+          else if (ch === "}") {
+            if (depth === 0) break;
+            depth--;
+          } else if (ch === ";" && depth === 0) {
+            const statement = src.slice(statementStart, j + 1);
+            if (/^\s*(?:return|break)\b/.test(statement)) break;
+            if (NAVIGATION_CALL_RE.test(statement)) {
+              hits.push({ file, setter, call: normalize(statement), line: src.slice(0, k.index).split("\n").length });
+            }
+            statementStart = j + 1;
+          }
+        }
+      }
+    }
+  }
+  return hits;
+}
+
+function checkCloseThenNavigate(hits, allowlist = CLOSE_THEN_NAVIGATE_ALLOWLIST) {
+  const key = (e) => `${e.file} | ${e.setter} | ${e.call}`;
+  const allowed = new Set(allowlist.map(key));
+  const seen = new Set();
+  const violations = [];
+  for (const hit of hits) {
+    if (allowed.has(key(hit))) seen.add(key(hit));
+    else violations.push(`${hit.file}:${hit.line} ${hit.setter}(false) then \`${hit.call}\` in the same turn`);
+  }
+  const stale = allowlist.filter((e) => !seen.has(key(e))).map(key);
+  const reasonless = allowlist.filter((e) => typeof e.reason !== "string" || e.reason.trim().length < 20).map(key);
+  return { violations, stale, reasonless };
+}
+
 function loadAppSources(root = APP_MOBILE) {
   const sources = new Map();
   for (const full of listSources(root)) sources.set(path.relative(root, full).split(path.sep).join("/"), fs.readFileSync(full, "utf8"));
@@ -292,6 +371,12 @@ function runNativeSurfaceMountGate(root = APP_MOBILE) {
     ...result.stale.map((s) => `stale allowlist entry (no such mount): ${s}`),
     ...result.reasonless.map((s) => `allowlist entry without a reason: ${s}`),
   ];
+  const navigation = checkCloseThenNavigate(findCloseThenNavigate(sources));
+  problems.push(
+    ...navigation.violations.map((v) => `navigates under a closing window: ${v}`),
+    ...navigation.stale.map((s) => `stale close-then-navigate entry: ${s}`),
+    ...navigation.reasonless.map((s) => `close-then-navigate entry without a reason: ${s}`),
+  );
   return problems;
 }
 
@@ -302,11 +387,18 @@ function selfCheck() {
   ]);
   const hits = findConditionalNativeMounts(fixture, new Set(["ExpandedCardModal", "PreferencesSheet"]));
   const { violations } = checkAgainstAllowlist(hits, []);
-  return violations;
+  const navFixture = new Map([
+    ["src/components/Fixture.tsx", 'export function Host() { const pick = () => { setShowMenu(false); onViewProfile?.(id); return; }; const ok = () => { setShowMenu(false); runAfterClosingWindowsGone(() => onViewProfile?.(id)); }; return (<BaseBottomSheet visible={showMenu} wrapInRNModal onClose={pick} />); }'],
+  ]);
+  const nav = checkCloseThenNavigate(findCloseThenNavigate(navFixture, new Set()), []);
+  return [...violations, ...nav.violations];
 }
 
 module.exports = {
   NATIVE_SURFACE_MOUNT_ALLOWLIST,
+  CLOSE_THEN_NAVIGATE_ALLOWLIST,
+  findCloseThenNavigate,
+  checkCloseThenNavigate,
   findConditionalNativeMounts,
   nativeSurfaceComponents,
   checkAgainstAllowlist,
@@ -318,7 +410,7 @@ module.exports = {
 if (require.main === module) {
   const problems = runNativeSurfaceMountGate();
   if (problems.length) {
-    console.error(`FAIL I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT\n  ${problems.join("\n  ")}`);
+    console.error(`FAIL I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT / I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW\n  ${problems.join("\n  ")}`);
     process.exit(1);
   }
   console.log("PASS I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT");

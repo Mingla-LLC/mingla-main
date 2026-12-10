@@ -140,15 +140,14 @@ function runOrch1063SingleModalInstanceTest() {
   assert.notEqual(arrivalModal, -1, "T-5 SharedCardArrivalHost renders ExpandedCardModal");
   assert.equal(countOccurrences(arrivalBody, "<ExpandedCardModal"), 1, "T-5 exactly one arrival card mount");
   assert.ok(!/return null/.test(arrivalBody.slice(0, arrivalModal)), "T-5 SharedCardArrivalHost never returns null before its ExpandedCardModal");
-  // #4832 rework 4: the arrival is mounted once ABOVE the session-keyed shell
-  // (SessionManagedAppContent), which a cold-start sign-in remounts; the shell
-  // only publishes readiness.
+  // #4832 rework 6: the arrival is mounted ONCE in the root layout, beside the
+  // Stack — not per index screen (a cold-start link can leave two index screens
+  // mounted for a moment) and never inside the session-keyed shell.
   const index = readSource("app/index.tsx");
-  const managed = index.slice(index.indexOf("function SessionManagedAppContent()"));
-  const rootMount = managed.indexOf("<SharedCardArrivalRoot />");
-  assert.notEqual(rootMount, -1, "T-5 SessionManagedAppContent mounts SharedCardArrivalRoot");
-  assert.ok(rootMount > managed.indexOf("</SessionManagementProvider>"), "T-5 the arrival root is outside the session-keyed shell");
-  assert.ok(!/<SharedCardArrivalHost\b|<SharedCardArrivalRoot\b/.test(index.slice(index.indexOf("function AppContent()"), index.indexOf("function SessionManagedAppContent()"))), "T-5 AppContent never mounts the arrival itself");
+  const layout = readSource("app/_layout.tsx");
+  assert.equal(countOccurrences(layout, "<SharedCardArrivalRoot />"), 1, "T-5 app/_layout.tsx mounts SharedCardArrivalRoot exactly once");
+  assert.ok(layout.indexOf("<SharedCardArrivalRoot />") > layout.indexOf("<Stack screenOptions"), "T-5 the arrival root sits beside the Stack, outside every screen");
+  assert.ok(!/<SharedCardArrivalHost\b|<SharedCardArrivalRoot\b/.test(index), "T-5 no index screen mounts the arrival itself");
   assert.match(index, /usePublishSharedCardArrivalShell\(\{\s*ready: canReplayDeferredLink\(/, "T-5 readiness gates the work inside the host, not its mount");
   const modal = readSource("src/components/ExpandedCardModal.tsx");
   assert.match(modal, /const \{ value: target, retaining: retainingTarget \} = useRetainedWhilePresented\(targetProp, surfaceId\);/, "T-5 ExpandedCardModal renders from the retained target");
@@ -158,7 +157,7 @@ function runOrch1063SingleModalInstanceTest() {
   // condition must be on the gate's allowlist with a reason (retained, latched
   // or provably stable); the gate also proves it still catches a bad mount.
   const gate = require("./issue_4832_native_surface_mount_gate.cjs");
-  assert.equal(gate.selfCheck().length, 2, "T-6 the gate flags a reintroduced `cond && <ExpandedCardModal>` and `cond ? <PreferencesSheet> : null`");
+  assert.equal(gate.selfCheck().length, 3, "T-6 the gate flags a reintroduced `cond && <ExpandedCardModal>`, `cond ? <PreferencesSheet> : null`, and a close-then-navigate in one turn (not the deferred one)");
   const problems = gate.runNativeSurfaceMountGate();
   assert.deepEqual(problems, [], `T-6 native-surface mounts behind a condition:\n  ${problems.join("\n  ")}`);
 }

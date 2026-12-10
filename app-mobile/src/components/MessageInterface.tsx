@@ -161,7 +161,7 @@ import { useChatCardTagSource } from "../hooks/useChatCardTagSource";
 import { useChatInputController } from "../hooks/useChatInputController";
 import { KEYBOARD_TOOLBAR_HEIGHT } from "../wrappers/keyboardConstants";
 import ExpandedCardModal from "./ExpandedCardModal";  // ORCH-0667
-import { useLatchedValue, useRetainedWhilePresented } from "../store/nativeSurfaceStore";
+import { runAfterClosingWindowsGone, useLatchedValue, useRetainedWhilePresented } from "../store/nativeSurfaceStore";
 import { openExpandedCardContentShare } from "../services/contentShareController";
 import { BaseBottomSheet } from "./ui/BaseBottomSheet";
 // ORCH-1138 Leg 3 — chat purchased-banner repointed off ExpandedBusinessEventSheet
@@ -2258,8 +2258,11 @@ function MessageInterfaceInner({
   const handleFriendMenuSelect = (id: FriendMenuItemId) => {
     switch (id) {
       case "viewProfile":
+        // #4832 (I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW): the profile overlay
+        // replaces the tabs, which unmounts this chat; open it once the menu's
+        // window has gone, not under it.
         setShowMoreOptionsMenu(false);
-        onViewProfile?.(friend.id);
+        runAfterClosingWindowsGone(() => onViewProfile?.(friend.id));
         return;
       case "media":
         afterMenuCloses(() => setShowMediaSheet(true));
@@ -2276,7 +2279,7 @@ function MessageInterfaceInner({
         return;
       case "pairedView":
         setShowMoreOptionsMenu(false);
-        onOpenPairedProfile?.(friend.id);
+        runAfterClosingWindowsGone(() => onOpenPairedProfile?.(friend.id));
         return;
       case "removeFriend":
         afterMenuCloses(handleRemoveFriend);
@@ -3417,7 +3420,8 @@ function MessageInterfaceInner({
 
   const handleOpenAudienceProfile = (participantId: string) => {
     setShowEventAudienceSheet(false);
-    onViewProfile?.(participantId);
+    // #4832: the profile overlay unmounts this chat; wait for the sheet's window.
+    runAfterClosingWindowsGone(() => onViewProfile?.(participantId));
   };
 
   // ── #4459: the brand page from a Guest chat ─────────────────

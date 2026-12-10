@@ -155,6 +155,7 @@ import { circleKeys, purchaseKeys, socialProofKeys } from "../../hooks/queryKeys
 import { fetchSocialProof } from "../../services/socialProofService";
 import { postHogService } from "../../services/postHogService";
 import { useAppStore } from "../../store/appStore";
+import { runAfterClosingWindowsGone } from "../../store/nativeSurfaceStore";
 import {
   type NativeCheckoutOutcome,
   type NativeCheckoutPhase,
@@ -652,7 +653,9 @@ export default function ConsumerTripDetailScreen({
   }, [detail]);
   const handleGuestSignIn = useCallback((): void => {
     setGuestSheetVisible(false);
-    router.replace("/");
+    // #4832 (I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW): replacing the route
+    // unmounts this screen; do it once the guest sheet's window has gone.
+    runAfterClosingWindowsGone(() => router.replace("/"));
   }, [router]);
   const handleGuestAttendanceAction = useCallback((): void => {
     setGuestSheetVisible(false);
