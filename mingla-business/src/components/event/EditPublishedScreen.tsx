@@ -129,7 +129,7 @@ import { Toast } from "../ui/Toast";
 import { ChangeSummaryModal } from "./LazyChangeSummaryModal";
 import { CreatorStep1Basics } from "./LazyCreatorStep1Basics";
 import { CreatorStep2When } from "./LazyCreatorStep2When";
-import { CreatorStep3Where } from "./CreatorStep3Where";
+import { CreatorStep3Where } from "./LazyCreatorStep3Where";
 import {
   flushGuestPack,
   hasPendingGuestPack,

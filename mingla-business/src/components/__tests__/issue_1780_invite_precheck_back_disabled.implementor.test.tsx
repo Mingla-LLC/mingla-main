@@ -597,6 +597,9 @@ function loadCompiledCreator(relative: string, exportName: string): React.Compon
     if (key === "LazyCreatorStep5Tickets") {
       return { CreatorStep5Tickets: leaf("CreatorStep5Tickets") };
     } // #3281 route-only lazy boundary; same inert step leaf
+    if (key === "LazyCreatorStep3Where") {
+      return { CreatorStep3Where: leaf("CreatorStep3Where") };
+    } // #3281 bundle movement: route-only lazy boundary; same inert step leaf
     if (key === "useEventDateKeys") {
       return { useEventDateKeys: () => ({ data: undefined }) };
     } // #3281 sold-date keys; unused by these hosts
