@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/agent-chat/__tests__/issue_4599_direct_read_trace.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4599-direct-read-trace",
+  "profile": "deno-2-unit"
+}

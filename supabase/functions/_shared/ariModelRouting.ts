@@ -151,14 +151,35 @@ export function ariClaimCheckChain(
   available: (target: AriModelTarget) => boolean = (target) =>
     target.provider === "gemini" || ariProviderApiKey(target.provider) !== null,
 ): AriModelTarget[] | undefined {
-  const base = routing?.chains.claim_check ?? [];
+  // #4599 W2 (spec §6): Ergo is off the live claim check (it only runs as
+  // a shadow, ariClaimCheckShadowTarget), and the check is a two-slot plan:
+  // the first other model that can run, then the pinned Gemini model.
+  const base = (routing?.chains.claim_check ?? []).filter((target) =>
+    target.provider !== "amazon"
+  );
   let chain = withGeminiLastResort(base).filter((target) =>
     isGeminiDefault(target) || available(target)
   );
   if (routing?.crossCheck && answeredBy && answeredBy !== "gemini") {
     chain = chain.filter((target) => target.provider !== answeredBy);
   }
-  return chain.length === 1 && isGeminiDefault(chain[0]) ? undefined : chain;
+  const first = chain.find((target) => target.provider !== "gemini");
+  return first ? [first, ARI_GEMINI_DEFAULT_TARGET] : undefined;
+}
+
+/**
+ * #4599 W2 (spec §6): the Ergo shadow for the claim check. Named only when the
+ * turn's routing row lists an Amazon model for claim_check (the pilot) and
+ * its key is set. The shadow is measured and never used.
+ */
+export function ariClaimCheckShadowTarget(
+  routing: AriModelRouting | null | undefined,
+  available: (target: AriModelTarget) => boolean = (target) =>
+    ariProviderApiKey(target.provider) !== null,
+): AriModelTarget | null {
+  return (routing?.chains.claim_check ?? []).find((target) =>
+    target.provider === "amazon" && available(target)
+  ) ?? null;
 }
 
 /** Which answer job a turn's difficulty and reasons select. */

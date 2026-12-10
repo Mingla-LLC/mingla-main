@@ -237,7 +237,7 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
     includeWebsiteRules: false,
     answerShapes: true,
   });
-  assertEquals(PROMPT_VERSION, "v45");
+  assertEquals(PROMPT_VERSION, "v46");
   assertEquals(
     prompt.match(/ANSWER SHAPE — use this for every reply:/g)?.length,
     1,
@@ -255,7 +255,7 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
     includeWebsiteRules: true,
     answerShapes: false,
   });
-  assertEquals(ariPromptVersionFor(true, true), "v45");
+  assertEquals(ariPromptVersionFor(true, true), "v46");
   assertEquals(ariPromptVersionFor(true, false), "v44");
   assertFalse(rolloutOff.includes("ANSWER SHAPE — use this for every reply:"));
   assertStringIncludes(rolloutOff, "coming in a future update");
@@ -271,10 +271,13 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
       ),
     ),
   ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  // #4599 W3: the v44 prompt is byte-identical except the active-brand
+  // sentence (spec §3: "Do not infer a missing brand" is replaced).
   assertEquals(
     offDigest,
-    "d75512e6a73bbfdd23328bc227667455d8ec9f2be1fb681b86ce3b4c64e302b2",
+    "34973e89561e284392f36a10a91e24a844a39782b4ab653e4041adbf83930996",
   );
+  assertFalse(rolloutOff.includes("Do not infer a missing brand"));
 });
 
 Deno.test("#4637 Wave 3 reconciliation uses the F.6 wire contract", () => {

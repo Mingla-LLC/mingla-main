@@ -50,6 +50,7 @@ Deno.test("#4637 direct read planner is closed and scope safe", () => {
       confidence: 0.8,
       difficultyReasons: [],
       deterministicReasons: [],
+      text: "list my events",
     }),
     true,
   );
@@ -61,6 +62,7 @@ Deno.test("#4637 direct read planner is closed and scope safe", () => {
       confidence: 0.79,
       difficultyReasons: [],
       deterministicReasons: [],
+      text: "list my events",
     }),
     false,
   );
@@ -72,6 +74,7 @@ Deno.test("#4637 direct read planner is closed and scope safe", () => {
       confidence: 0.99,
       difficultyReasons: ["multi_part"],
       deterministicReasons: [],
+      text: "list my events",
     }),
     false,
   );

@@ -18,7 +18,10 @@ import {
 } from "./geminiModel.ts";
 import {
   ARI_MODEL_CALL_MAX_MS,
+  ariAbortCode,
+  ariCutoffHealthError,
   ariSignalDeadline,
+  linkAriSignal,
   markAriSignalDeadline,
 } from "./ariModelDeadline.ts";
 // Ari multi-model — the per-job model chain, the other providers' adapters.
@@ -830,6 +833,7 @@ async function callGeminiDirect(args: AriModelCallArgs): Promise<GeminiResult> {
   };
 
   let attempt = 0;
+  let cutoffRecorded = false;
   let lastFinishReason = "";
   let streaming = Boolean(args.onTextChunk);
   let streamFallbackUsed = false;
@@ -870,6 +874,19 @@ async function callGeminiDirect(args: AriModelCallArgs): Promise<GeminiResult> {
         signal,
       });
     } catch (error) {
+      // #4599 W2: an Ari Gemini attempt that was cut off (a time share, the
+      // job's deadline, Stop) is a failed call in API Health, marked so the
+      // probe never reads it as a Gemini outage. Recorded once per call.
+      if (signal?.aborted && !cutoffRecorded) {
+        cutoffRecorded = true;
+        void recordApiCall(
+          "gemini",
+          false,
+          Date.now() - _t0,
+          undefined,
+          ariCutoffHealthError(signal),
+        );
+      }
       if (canFallbackToBlocking()) {
         beginBlockingFallback();
         continue;
@@ -1135,7 +1152,36 @@ function attemptSignal(
   const capMs = Math.min(ARI_PROVIDER_ATTEMPT_MAX_MS, share);
   if (capMs < ARI_PROVIDER_ATTEMPT_MIN_MS) return null;
   const timeout = AbortSignal.timeout(capMs);
-  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+  return parent
+    ? linkAriSignal(AbortSignal.any([parent, timeout]), parent)
+    : timeout;
+}
+
+/** #4599 W2 (spec §6): what the claim check keeps for its Gemini slot. */
+export const ARI_CLAIM_CHECK_GEMINI_RESERVE_MS = 1_500;
+
+/**
+ * #4599 W2 (spec §6): the claim check's two-slot plan. The first model gets
+ * the job's time less ARI_CLAIM_CHECK_GEMINI_RESERVE_MS (about 2,500 ms of a
+ * 4-second check) instead of an equal share; the Gemini model at the end
+ * gets everything left. Null means skip: under a second would be left.
+ */
+function claimCheckAttemptSignal(
+  parent: AbortSignal | undefined,
+  index: number,
+  total: number,
+): AbortSignal | undefined | null {
+  if (index === total - 1) return parent;
+  const deadline = ariSignalDeadline(parent);
+  const share = deadline === undefined
+    ? ARI_PROVIDER_ATTEMPT_MAX_MS
+    : deadline - Date.now() - ARI_CLAIM_CHECK_GEMINI_RESERVE_MS;
+  const capMs = Math.min(ARI_PROVIDER_ATTEMPT_MAX_MS, Math.floor(share));
+  if (capMs < ARI_PROVIDER_ATTEMPT_MIN_MS) return null;
+  const timeout = AbortSignal.timeout(capMs);
+  return parent
+    ? linkAriSignal(AbortSignal.any([parent, timeout]), parent)
+    : timeout;
 }
 
 /**
@@ -1186,13 +1232,29 @@ function remembering<A extends unknown[]>(
   };
 }
 
+/**
+ * #4599 W1: what ended a failed model attempt. The provider's own error kind
+ * when it has one; otherwise why the attempt's signal fired (timeout,
+ * deadline, aborted), and "unknown" when it did not fire. Never absent.
+ */
+export function ariRouteErrorKind(
+  error: unknown,
+  signal: AbortSignal | undefined,
+): string {
+  const kind = (error as { kind?: unknown } | null | undefined)?.kind;
+  if (kind) return String(kind);
+  if (signal?.aborted) return ariAbortCode(signal);
+  return "unknown";
+}
+
 function logRoute(
   target: AriModelTarget,
-  outcome: "answered" | "failed_over",
+  outcome: "answered" | "failed_over" | "failed",
   startedAt: number,
   error?: unknown,
+  errorKind?: string,
 ): void {
-  const err = error as { kind?: unknown; status?: unknown } | undefined;
+  const err = error as { status?: unknown } | undefined;
   console.info(
     "[agentGemini] model route",
     JSON.stringify({
@@ -1201,7 +1263,9 @@ function logRoute(
       model: target.model,
       outcome,
       ms: Date.now() - startedAt,
-      ...(err?.kind ? { error_kind: String(err.kind) } : {}),
+      ...(outcome === "answered"
+        ? {}
+        : { error_kind: errorKind ?? ariRouteErrorKind(error, undefined) }),
       ...(typeof err?.status === "number" ? { status: err.status } : {}),
     }),
   );
@@ -1301,15 +1365,24 @@ async function callAriModelChain(
       if (billed) spent.push(billed);
       // The caller's own Stop or ownership check failed: end the call.
       if (callerFailed.length > 0) {
+        logRoute(target, "failed", startedAt, error, "aborted");
         throw withSpentUsage(callerFailed[0].error, spent);
       }
-      if (parent.aborted) throw withSpentUsage(parent.reason ?? error, spent);
+      const errorKind = ariRouteErrorKind(error, signal);
+      if (parent.aborted) {
+        logRoute(target, "failed", startedAt, error, errorKind);
+        throw withSpentUsage(parent.reason ?? error, spent);
+      }
       if ((error as { kind?: unknown })?.kind === "schema") {
+        logRoute(target, "failed", startedAt, error, errorKind);
         throw withSpentUsage(error, spent);
       }
-      if (last) throw withSpentUsage(error, spent);
+      if (last) {
+        logRoute(target, "failed", startedAt, error, errorKind);
+        throw withSpentUsage(error, spent);
+      }
       lastError = error;
-      logRoute(target, "failed_over", startedAt, error);
+      logRoute(target, "failed_over", startedAt, error, errorKind);
       // Words this provider already streamed belong to an answer that will
       // not be finished; the next provider starts the draft over.
       if (streamed) await args.onStreamRetry?.();
@@ -1339,6 +1412,11 @@ export interface AriStructuredCallArgs {
   maxOutputTokens?: number;
   /** Ari multi-model: the ordered models for this job (intent, claim check). */
   modelChain?: readonly AriModelTarget[];
+  /**
+   * #4599 W2: "claim_check" runs the two-slot plan (one other model, then
+   * Gemini with a reserved share). Every other job splits time equally.
+   */
+  jobKind?: "claim_check";
 }
 
 export async function callGeminiStructured(
@@ -1352,10 +1430,17 @@ export async function callGeminiStructured(
     return await callGeminiStructuredDirect(args);
   }
   const parent = args.signal;
-  const targets = eligibleTargets(routedOrder(chain, undefined), {
+  const claimCheck = args.jobKind === "claim_check";
+  let targets = eligibleTargets(routedOrder(chain, undefined), {
     forced: false,
     mimeTypes: inlineMimeTypes(args.contents),
   });
+  if (claimCheck && targets.length > 2) {
+    for (const middle of targets.slice(1, -1)) {
+      logSkip(middle, "claim_check_two_slot");
+    }
+    targets = [targets[0], targets[targets.length - 1]];
+  }
   const spent: GeminiUsage[] = [];
   let lastError: unknown = null;
   for (const [index, target] of targets.entries()) {
@@ -1363,7 +1448,9 @@ export async function callGeminiStructured(
       throw withSpentUsage(parent.reason ?? lastError, spent);
     }
     const last = index === targets.length - 1;
-    const signal = attemptSignal(parent, index, targets.length);
+    const signal = claimCheck
+      ? claimCheckAttemptSignal(parent, index, targets.length)
+      : attemptSignal(parent, index, targets.length);
     if (signal === null) {
       logSkip(target, "no_time");
       continue;
@@ -1393,10 +1480,16 @@ export async function callGeminiStructured(
     } catch (error) {
       const billed = billedUsage(error);
       if (billed) spent.push(billed);
-      if (parent?.aborted) throw withSpentUsage(parent.reason ?? error, spent);
-      if (last) throw withSpentUsage(error, spent);
+      const errorKind = ariRouteErrorKind(error, signal);
+      if (parent?.aborted || last) {
+        logRoute(target, "failed", startedAt, error, errorKind);
+        throw withSpentUsage(
+          parent?.aborted ? parent.reason ?? error : error,
+          spent,
+        );
+      }
       lastError = error;
-      logRoute(target, "failed_over", startedAt, error);
+      logRoute(target, "failed_over", startedAt, error, errorKind);
     }
   }
   throw withSpentUsage(
@@ -1429,12 +1522,28 @@ async function callGeminiStructuredDirect(
     },
   };
   const started = Date.now();
-  const response = await fetch(`${geminiGenerateContentUrl()}?key=${apiKey}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(requestBody),
-    ...(args.signal ? { signal: args.signal } : {}),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${geminiGenerateContentUrl()}?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(requestBody),
+      ...(args.signal ? { signal: args.signal } : {}),
+    });
+  } catch (error) {
+    // #4599 W2: a cut-off Ari check (intent read, claim check) is recorded,
+    // marked so the probe never reads it as a Gemini outage.
+    if (args.signal?.aborted) {
+      void recordApiCall(
+        "gemini",
+        false,
+        Date.now() - started,
+        undefined,
+        ariCutoffHealthError(args.signal),
+      );
+    }
+    throw error;
+  }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     void recordApiCall(

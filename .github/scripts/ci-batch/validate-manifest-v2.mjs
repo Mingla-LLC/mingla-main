@@ -879,7 +879,9 @@ export function phase3dContractDigest(manifest) {
 // #3281 roster cursor zone: re-sealed after listing migration 20290111023281 after 20290111013281 and skipping it in the filtered pre-#1931 replay; MANIFEST.json phase3eContractSha256 matches.
 // #4844 gig due time zone: re-sealed after listing migration 20290112014844 after 20290111023281, skipping it in the filtered pre-#1931 replay and registering its pg17 suite and sidecar; MANIFEST.json phase3eContractSha256 matches.
 // #4842 creator bank first currency: re-sealed after listing migrations 20290111054842 and 20290111064842 after 20290111023281 (before 20290112014844), skipping both in the filtered pre-#1931 replay and registering the implementor and tester pg17 suites and sidecars; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "0e8d035cfba2c2589152d67c30dbd65f9b4dbf8270401aaf0d06e3e85288bdea";
+// #4599 Ari shadow slots: re-sealed after listing migration 20290113024599 after 20290111023281 in the #1857, #1931 and #2117 lanes and its pg17 suite in the #1931 and #2117 lanes; MANIFEST.json phase3eContractSha256 matches.
+// #4842 + #4844 merge of origin/main 90c1f396a3 (#4599 20290113024599): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113024599; #4599 kept unskipped in the filtered replay as main has it; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "7d4d0b42bdaf34024cc0b0bb6021dfd806cf57f48c3c96006249d266d738a70b";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

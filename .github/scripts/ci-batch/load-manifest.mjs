@@ -622,7 +622,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 roster cursor zone: listed 20290111023281 after 20290111013281 in the #1857, #1931 and #2117 lanes and skipped it in the filtered pre-#1931 replay (it drift-guards the 20290111013281 roster list body); re-sealed.
 // #4844 gig due time zone: listed 20290112014844 after 20290111023281 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it replaces gig_save over tables only skipped migrations shape), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4842 creator bank first currency: listed 20290111054842 and 20290111064842 after 20290111023281 and before 20290112014844 in the #1857, #1931 and #2117 lanes, skipped both in the filtered pre-#1931 replay (they redefine creator and gig functions over tables only the skipped #3872/#4402 migrations shape), and registered the implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "84f23ec3eee57c1e7b78e9071fedeb9c8fa73f1109866b647187f133383466bb";
+// #4599 Ari shadow slots: listed 20290113024599 after 20290111023281 in the #1857, #1931 and #2117 lanes (a new table and function; the filtered pre-#1931 replay applies it, nothing it depends on is skipped) and its pg17 suite in the #1931 and #2117 lanes; re-sealed.
+// #4842 + #4844 merge of origin/main 90c1f396a3 (#4599 20290113024599): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113024599; #4599 kept unskipped in the filtered replay as main has it; re-sealed.
+export const BOOTSTRAP_SHA256 = "68ee405c1c216f57e09bd9a3014be1a1892d70dd0a94eba188d80f66da3cb6ce";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
