@@ -135,6 +135,7 @@ module.exports = {
     "**/__tests__/issue_4832_arrival_outlives_shell.test.tsx",
     "**/__tests__/issue_4832_preferences_stays_mounted.test.tsx",
     "**/__tests__/issue_4832_conditional_mounts_retained.test.tsx",
+    "**/__tests__/issue_4832_close_after_share.test.tsx",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

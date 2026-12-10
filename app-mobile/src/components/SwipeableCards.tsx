@@ -136,7 +136,8 @@ import { useUserPreferences } from "../hooks/useUserPreferences";
 import { deckSwipeStateStorageKeys, noteDeckTopCardId } from "../utils/deckSnapshot";
 import ExpandedCardModal from "./ExpandedCardModal";
 import { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare } from "../services/contentShareController";
-import { isDeckCovered, useIsDeckCovered, useNativeSurfaceStore } from "../store/nativeSurfaceStore";
+import { isDeckCovered, useNativeSurfaceStore } from "../store/nativeSurfaceStore";
+import { DeckTouchGate } from "./swipeDeck/DeckTouchGate";
 // #1669 [expanded-card-one-producer]: the deck's producer, which delegates to
 // the ONE canonical mapper. The deck no longer hand-writes the object.
 import { recommendationToExpandedCardData } from "./utils/recommendationToExpandedCardData";
@@ -1166,7 +1167,10 @@ export default function SwipeableCards({
   // #4832 R-3 (I-4832-ONE-TOUCH-OWNER): any native surface on top (an opened
   // card, the share sheet, a shared-card arrival, a review prompt) covers the
   // deck from the commit that requests it until the commit that closes it.
-  const deckCovered = useIsDeckCovered();
+  // #4832 rework 6: this component does NOT subscribe to it. Re-rendering the
+  // whole deck to flip one pointerEvents value put a second full SwipeableCards
+  // render between a close and the deck taking touch; DeckTouchGate (below)
+  // re-renders alone, and the invalidation/quiet-window effects subscribe.
   const [selectedCardForExpansion, setSelectedCardForExpansion] =
     useState<ExpandedCardData | null>(null);
   // ORCH-1065: brand experiences expand to the business-event sheet (NOT the
@@ -2042,6 +2046,23 @@ export default function SwipeableCards({
     deckStageRef.current?.invalidate(reason);
   }, []);
 
+  // #4832 rework 6: a cover change is read from the store without re-rendering
+  // the deck. Covering invalidates any lease (as before). Either change also
+  // counts as deck interaction, so deferred deck work (post-swipe saves and
+  // analytics, persistence) never starts in the quiet window right after a
+  // window closes, when the person's next swipe lands.
+  useEffect(() => useNativeSurfaceStore.subscribe((state, previous) => {
+    const covered = isDeckCovered(state);
+    if (covered === isDeckCovered(previous)) return;
+    lastDeckInteractionAtRef.current = Date.now();
+    if (covered) {
+      invalidateDeckSwipe('deck-surface-replacement');
+      return;
+    }
+    scheduleQuietPostSwipeDrain();
+    scheduleQuietPersistenceDrain();
+  }), [invalidateDeckSwipe, scheduleQuietPersistenceDrain, scheduleQuietPostSwipeDrain]);
+
   const heroDecodeTarget = useMemo(
     () => getDeckHeroDecodeTarget(heroLayout.width, heroLayout.height, PixelRatio.get()),
     [heroLayout.height, heroLayout.width],
@@ -2082,7 +2103,7 @@ export default function SwipeableCards({
   useEffect(() => {
     if (
       effectiveUIState.type !== 'LOADED' ||
-      deckCovered ||
+      isDeckCovered(useNativeSurfaceStore.getState()) ||
       showPaywall
     ) {
       invalidateDeckSwipe('deck-surface-replacement');
@@ -2091,7 +2112,6 @@ export default function SwipeableCards({
     activeDeckContextKey,
     currentMode,
     effectiveUIState.type,
-    deckCovered,
     refreshKey,
     showPaywall,
     invalidateDeckSwipe,
@@ -3608,7 +3628,7 @@ export default function SwipeableCards({
     .join('. ');
 
   return (
-    <View style={styles.safeArea} pointerEvents={deckCovered ? 'none' : 'auto'}>
+    <DeckTouchGate style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="white" />
       <View style={styles.container}>
         <View ref={coachDeckRef} collapsable={false} style={styles.cardContainer}>
@@ -4200,7 +4220,7 @@ export default function SwipeableCards({
       {/* ORCH-1063: ExpandedCardModal / DismissedCardsSheet / CustomPaywallScreen
           are NO LONGER rendered here — they live in the single stable mount in
           the component's final return below. */}
-    </View>
+    </DeckTouchGate>
   );
   })();
 

@@ -156,9 +156,14 @@ describe("#4832 a covered deck rejects every input", () => {
   it("SwipeableCards wires the gate to the one touch owner", () => {
     const deck = fs.readFileSync(path.join(__dirname, "..", "..", "SwipeableCards.tsx"), "utf8");
     expect(deck).toMatch(/isCovered: \(\) => isDeckCovered\(useNativeSurfaceStore\.getState\(\)\),/);
-    expect(deck).toMatch(/const deckCovered = useIsDeckCovered\(\);/);
-    expect(deck).toMatch(/<View style=\{styles\.safeArea\} pointerEvents=\{deckCovered \? 'none' : 'auto'\}>/);
-    expect(deck).toMatch(/effectiveUIState\.type !== 'LOADED' \|\|\s*deckCovered \|\|\s*showPaywall/);
+    // #4832 rework 6: the pointerEvents gate re-renders alone (DeckTouchGate);
+    // the deck reads the cover from the store instead of re-rendering on it.
+    expect(deck).toMatch(/<DeckTouchGate style=\{styles\.safeArea\}>/);
+    const gate = fs.readFileSync(path.join(__dirname, "..", "DeckTouchGate.tsx"), "utf8");
+    expect(gate).toMatch(/const covered = useIsDeckCovered\(\);/);
+    expect(gate).toMatch(/pointerEvents=\{covered \? 'none' : 'auto'\}/);
+    expect(deck).toMatch(/effectiveUIState\.type !== 'LOADED' \|\|\s*isDeckCovered\(useNativeSurfaceStore\.getState\(\)\) \|\|\s*showPaywall/);
+    expect(deck).toMatch(/if \(covered\) \{\s*invalidateDeckSwipe\('deck-surface-replacement'\);/);
     // The rework-2 deck reset is gone (R-5).
     expect(deck).not.toMatch(/subscribeContentShareSheetClosed|share-sheet-closed/);
   });
