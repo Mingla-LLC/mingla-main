@@ -26,8 +26,8 @@ INSERT INTO public.brands(id,account_id,name,slug,default_currency,default_timez
 INSERT INTO public.seeding_cities(id,google_place_id,name,country,country_code,center_lat,center_lng,bbox_sw_lat,bbox_sw_lng,bbox_ne_lat,bbox_ne_lng,is_live_for_consumers) VALUES
   ('48440000-0000-4000-8000-0000000000c1','i4844-city','Zone City','Nigeria','NG',6.5,3.4,6.4,3.3,6.6,3.5,true);
 INSERT INTO public.venue_listings(id,brand_id,slug,name,lat,lng,venue_category,claim_status) VALUES
-  ('48440000-0000-4000-8000-0000000000d1','48440000-0000-4000-8000-0000000000b1','i4844-venue','Issue 4844 Venue',6.45,3.47,'restaurant','verified'),
-  ('48440000-0000-4000-8000-0000000000d2','48440000-0000-4000-8000-0000000000b2','i4844-venue-nozone','Issue 4844 Venue Two',6.45,3.47,'restaurant','verified');
+  ('48440000-0000-4000-8000-0000000000d1','48440000-0000-4000-8000-0000000000b1','i4844venue','Issue 4844 Venue',6.45,3.47,'restaurant','verified'),
+  ('48440000-0000-4000-8000-0000000000d2','48440000-0000-4000-8000-0000000000b2','i4844venuenozone','Issue 4844 Venue Two',6.45,3.47,'restaurant','verified');
 INSERT INTO public.events(id,brand_id,title,slug,status,published_at,timezone) VALUES
   ('48440000-0000-4000-8000-0000000000e1','48440000-0000-4000-8000-0000000000b1','Issue 4844 Night','i4844-night','scheduled',now(),'America/New_York');
 -- The 3 production gigs as read on 10 Dec 2026, plus a control gig with the
