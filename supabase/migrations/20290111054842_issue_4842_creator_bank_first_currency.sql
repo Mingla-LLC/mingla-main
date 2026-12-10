@@ -26,8 +26,60 @@ AS $function$
   END;
 $function$;
 
--- The connected bank's currency: Paystack's when verified, else the Stripe
--- country's default currency when active, else NULL (no bank yet).
+-- The payout countries the app offers (app-mobile payoutService PAYOUT_COUNTRIES)
+-- and their currencies (countryCurrencyService countryToCurrencyMap). A fixed
+-- list, so the bank's currency never depends on a cache table. The parity test
+-- issue_4842_payout_country_currency_parity keeps it equal to the app list.
+-- ISSUE_4842_PAYOUT_COUNTRY_CURRENCY_BEGIN
+CREATE OR REPLACE FUNCTION public.issue_4842_payout_country_currency(p_country text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT c.currency FROM (VALUES
+    ('US','USD'),
+    ('NG','NGN'),
+    ('GB','GBP'),
+    ('CA','CAD'),
+    ('IE','EUR'),
+    ('FR','EUR'),
+    ('DE','EUR'),
+    ('ES','EUR'),
+    ('IT','EUR'),
+    ('NL','EUR'),
+    ('PT','EUR'),
+    ('BE','EUR'),
+    ('AT','EUR'),
+    ('CH','CHF'),
+    ('SE','SEK'),
+    ('NO','NOK'),
+    ('DK','DKK'),
+    ('FI','EUR'),
+    ('PL','PLN'),
+    ('CZ','CZK'),
+    ('GR','EUR'),
+    ('HU','HUF'),
+    ('RO','RON'),
+    ('BG','BGN'),
+    ('HR','EUR'),
+    ('SI','EUR'),
+    ('SK','EUR'),
+    ('LT','EUR'),
+    ('LV','EUR'),
+    ('EE','EUR'),
+    ('LU','EUR'),
+    ('MT','EUR'),
+    ('CY','EUR'),
+    ('IS','ISK'),
+    ('LI','CHF')
+  ) AS c(country, currency)
+  WHERE c.country=upper(btrim(p_country));
+$function$;
+-- ISSUE_4842_PAYOUT_COUNTRY_CURRENCY_END
+
+-- The connected bank's currency: Paystack's when verified, else the payout
+-- country's currency (fixed list above) when Stripe is active, else NULL.
 CREATE OR REPLACE FUNCTION public.issue_4842_creator_bank_currency(p_creator uuid)
  RETURNS text
  LANGUAGE sql
@@ -36,7 +88,7 @@ CREATE OR REPLACE FUNCTION public.issue_4842_creator_bank_currency(p_creator uui
 AS $function$
   SELECT CASE
     WHEN a.paystack_status='verified' AND a.paystack_currency IS NOT NULL THEN upper(a.paystack_currency)
-    WHEN a.stripe_status='active' THEN (SELECT upper(s.default_currency::text) FROM public.stripe_country_specs s WHERE s.country_code=upper(a.stripe_country))
+    WHEN a.stripe_status='active' THEN public.issue_4842_payout_country_currency(a.stripe_country)
     ELSE NULL
   END
   FROM public.payee_accounts a WHERE a.user_id=p_creator;
@@ -44,6 +96,8 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.issue_4842_creator_can_be_paid(uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4842_creator_can_be_paid(uuid,text) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_4842_payout_country_currency(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4842_payout_country_currency(text) TO service_role;
 REVOKE ALL ON FUNCTION public.issue_4842_creator_bank_currency(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4842_creator_bank_currency(uuid) TO service_role;
 

@@ -61,8 +61,8 @@ BEGIN
   INSERT INTO public.seeding_cities(id, google_place_id, name, country, country_code, center_lat, center_lng,
     bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng)
   VALUES (v_city, 'issue-4842-city', 'Issue 4842 City', 'Nigeria', 'NG', 6.5, 3.4, 6.4, 3.3, 6.6, 3.5);
-  INSERT INTO public.stripe_country_specs(country_code, default_currency, bank_format)
-  VALUES ('GB', 'gbp', 'iban') ON CONFLICT (country_code) DO NOTHING;
+  -- Production has no stripe_country_specs rows: the bank's currency must never depend on them.
+  DELETE FROM public.stripe_country_specs;
 
   -- Banks: Nigeria (Paystack, NGN), United Kingdom (Stripe, GB), none.
   INSERT INTO public.payee_accounts(user_id, paystack_recipient_code, paystack_status, paystack_country, paystack_currency)
@@ -216,6 +216,23 @@ BEGIN
   v_answer := public.creator_package_upsert('date_idea', ARRAY['instagram'], 15000, 'USD', 3, 90, NULL, false);
   IF (v_answer->>'active')::boolean IS DISTINCT FROM false OR v_answer->>'currency' <> 'USD' OR (v_answer->>'price_minor')::bigint <> 15000 THEN
     RAISE EXCEPTION 'S3 a mismatched rate could not be turned off: %', v_answer; END IF;
+
+  -- ── S3 (UK bank, empty stripe_country_specs) ──────────────────────────────
+  IF EXISTS(SELECT 1 FROM public.stripe_country_specs) THEN RAISE EXCEPTION 'S3 fixture: stripe_country_specs must be empty'; END IF;
+  IF public.issue_4842_payout_country_currency('gb') IS DISTINCT FROM 'GBP' OR public.issue_4842_payout_country_currency('IE') IS DISTINCT FROM 'EUR'
+     OR public.issue_4842_payout_country_currency('ZZ') IS NOT NULL THEN RAISE EXCEPTION 'S3 payout country list'; END IF;
+  PERFORM pg_temp.act(v_gb);
+  v_answer := public.creator_package_upsert('date_idea', ARRAY['instagram'], 25000, 'gbp', 3, 90, NULL, true);
+  IF v_answer->>'currency' <> 'GBP' OR (v_answer->>'active')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'S3 UK GBP save: %', v_answer; END IF;
+  BEGIN
+    PERFORM public.creator_package_upsert('three_reasons', ARRAY['instagram'], 25000, 'USD', 3, 90, NULL, true);
+    RAISE EXCEPTION 'S3 a USD rate on a UK bank was saved';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+    IF v_err <> 'package_currency_mismatch:GBP' THEN RAISE EXCEPTION 'S3 UK mismatch: %', v_err; END IF;
+  END;
+  IF (SELECT (x->>'needs_reprice')::boolean FROM jsonb_array_elements(public.creator_setup_status()->'packages') x WHERE x->>'format_key' = 'behind_the_scenes') THEN
+    RAISE EXCEPTION 'S4 a UK bank GBP rate needs reprice'; END IF;
 
   RAISE NOTICE 'issue 4842 implementor suite: PASS';
 END;

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4842",
+  "suite": {
+    "id": "issue-4842-payout-country-currency-parity",
+    "class": "app-node22-install",
+    "originPaths": [
+      "app-mobile/src/services/payoutService.ts",
+      "app-mobile/src/services/countryCurrencyService.ts",
+      "supabase/migrations/**",
+      "app-mobile/src/services/__tests__/issue_4842_payout_country_currency_parity.implementor.test.mjs"
+    ],
+    "steps": [
+      {
+        "name": "Server payout country currencies equal the app list",
+        "cwd": "app-mobile",
+        "run": "node --experimental-strip-types --no-warnings --test src/services/__tests__/issue_4842_payout_country_currency_parity.implementor.test.mjs",
+        "commandId": "assert:issue-4842-payout-country-currency-parity:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --experimental-strip-types --no-warnings --test src/services/__tests__/issue_4842_payout_country_currency_parity.implementor.test.mjs"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4842",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "app-node22-install",
+    "cwd": "app-mobile",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "app-mobile/src/services/__tests__/issue_4842_payout_country_currency_parity.implementor.test.mjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: app-node22-install",
+    "timingSeconds": {
+      "p50": 1,
+      "p95": 2,
+      "evidence": "Local targeted run 2026-12-10"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 120
+  }
+}
