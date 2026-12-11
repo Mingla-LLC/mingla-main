@@ -416,6 +416,8 @@ export function WorkBoardPage() {
             ))}
           </nav>
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            <a href="#/work-review" data-work-review-link="" className={`hidden h-9 items-center whitespace-nowrap rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold min-[900px]:inline-flex ${FOCUS}`}
+              onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels("#/work-review", window.location.hash); }}>Review</a>
             <a href="#/work-settings" className={`hidden h-9 items-center rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold min-[900px]:inline-flex ${FOCUS}`}
               onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels("#/work-settings", window.location.hash); }}>Settings</a>
             {/* #4847 S2.12: + New: Work card, Host, Creator, Add from place pool, Bring back Lost. */}

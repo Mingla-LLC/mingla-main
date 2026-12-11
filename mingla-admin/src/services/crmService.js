@@ -627,3 +627,44 @@ export function fetchOutreachHealth() {
 export function sendCardAutomationTest(automationId, stepId, recordId = null) {
   return invokeFn("forms-admin", { action: "test_card_email", automation_id: automationId, step_id: stepId, record_id: recordId || "" });
 }
+
+// ── #4847 S41: the Review queue (the data move) ──────────────────────────────
+/** Batches with done of total (live), and one page of a batch's rows. */
+export function fetchReviewQueue(batch, { show = "open", evidence = "any", offset = 0, limit = 25 } = {}) {
+  return call(() => supabase.rpc("crm_review_queue", { p_batch: batch, p_show: show, p_evidence: evidence, p_offset: offset, p_limit: limit }));
+}
+/** One card: evidence, the suggestion and every stage with what it is missing. */
+export function fetchReviewCard(recordId, pipeline = null) {
+  return call(() => supabase.rpc("crm_review_card", { p_record: recordId, p_pipeline: pipeline }));
+}
+/** A person only (S41.11); the proof is checked from New lead. */
+export function reviewConfirm(recordId, pipeline, stage, evidence, reason) {
+  return call(() => supabase.rpc("crm_review_confirm", { p_record: recordId, p_pipeline: pipeline, p_stage: stage, p_evidence: evidence || [], p_reason: reason }));
+}
+/** S41.10: a page (up to 25) of cards with no evidence, to their suggestion, with one reason. */
+export function reviewConfirmBulk(recordIds, pipeline, stage, reason) {
+  return call(() => supabase.rpc("crm_review_confirm_bulk", { p_records: recordIds, p_pipeline: pipeline, p_stage: stage, p_reason: reason }));
+}
+/** S41.9: the old stage comes back and the card needs review again. */
+export function reviewUndo(recordId, pipeline, reason) {
+  return call(() => supabase.rpc("crm_review_undo", { p_record: recordId, p_pipeline: pipeline || null, p_reason: reason }));
+}
+/** Admins: expected null is a preview (the count); otherwise the typed count must match. */
+export function reviewUndoBatch(batch, since, expected, reason) {
+  return call(() => supabase.rpc("crm_review_undo_batch", { p_batch: batch, p_since: since, p_expected: expected, p_reason: reason }));
+}
+export function moveDemoCards(dryRun) {
+  return call(() => supabase.rpc("crm_4847_move_demo_cards", { p_dry_run: dryRun }));
+}
+export function matchLeads(dryRun) {
+  return call(() => supabase.rpc("crm_4847_match_leads", { p_dry_run: dryRun }));
+}
+export function linkLead(leadId, recordId, reason) {
+  return call(() => supabase.rpc("crm_4847_lead_link", { p_lead: leadId, p_record: recordId, p_reason: reason }));
+}
+export function fetchMoveRuns() {
+  return call(() => supabase.rpc("crm_4847_move_runs"));
+}
+export function undoMoveRun(runId, reason) {
+  return call(() => supabase.rpc("crm_4847_move_undo", { p_run: runId, p_reason: reason }));
+}

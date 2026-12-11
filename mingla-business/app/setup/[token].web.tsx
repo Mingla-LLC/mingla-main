@@ -146,13 +146,23 @@ export function SetupView({ view: v, busy, note, answers, picker, onAnswerChange
               <Text style={styles.hint}>{item.hint}{item.files > 1 ? ` · ${item.files} files` : ""}</Text>
               {item.kind !== "file" ? (
                 <View style={styles.inline}>
-                  <TextInput
-                    accessibilityLabel={item.label}
-                    value={answers[item.key] ?? ""}
-                    onChangeText={(t) => onAnswerChange(item.key, t)}
-                    placeholder={item.kind === "date" ? "YYYY-MM-DD" : "name@yourvenue.com, name@yourvenue.com"}
-                    style={styles.input}
-                  />
+                  {item.kind === "date" ? (
+                    // #4847 P7: a real, visible date picker (the browser's own), never a typed YYYY-MM-DD field.
+                    React.createElement("input", {
+                      type: "date", "aria-label": item.label, "data-testid": `setup-date-${item.key}`,
+                      value: answers[item.key] ?? "",
+                      onChange: (e: { target: HTMLInputElement }) => onAnswerChange(item.key, e.target.value),
+                      style: DATE_INPUT,
+                    })
+                  ) : (
+                    <TextInput
+                      accessibilityLabel={item.label}
+                      value={answers[item.key] ?? ""}
+                      onChangeText={(t) => onAnswerChange(item.key, t)}
+                      placeholder="name@yourvenue.com, name@yourvenue.com"
+                      style={styles.input}
+                    />
+                  )}
                   <Pressable accessibilityRole="button" disabled={busy === item.key} onPress={() => onAnswer(item)} style={styles.btn}>
                     <Text style={styles.btnText}>{busy === item.key ? "Saving…" : item.done ? "Change" : "Save"}</Text>
                   </Pressable>
@@ -185,6 +195,14 @@ export function SetupView({ view: v, busy, note, answers, picker, onAnswerChange
 
 const INK = color.ink;
 const MUTED = color.text4;      // graphite 700: secondary words on the paper page
+// The date field is a DOM <input type="date"> (web only), so its look is a plain style object
+// matching styles.input on the paper page.
+const DATE_INPUT = {
+  flexGrow: 1, minWidth: 160, minHeight: 44, boxSizing: "border-box" as const, borderWidth: 1, borderStyle: "solid" as const,
+  borderColor: color.controlOutline, borderRadius: 8, paddingLeft: 10, paddingRight: 10, fontSize: 15, color: INK,
+  backgroundColor: color.paper, colorScheme: "light" as const,
+};
+
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: color.paper },
   page: { flexGrow: 1, minHeight: "100%", backgroundColor: color.paper, alignItems: "center", justifyContent: "flex-start", paddingHorizontal: 20, paddingVertical: 28 },

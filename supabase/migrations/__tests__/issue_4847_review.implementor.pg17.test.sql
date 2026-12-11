@@ -455,6 +455,7 @@ begin
   perform pg_temp.chk('DEMO', 'the host card gets its demo steps and a History line',
     (select count(*)::text from public.crm_alerts where record_id = pg_temp.id('dh') and kind = 'demo_step' and cleared_at is null) || '|' ||
     (select count(*) from public.crm_activity where record_id = pg_temp.id('dh') and body like 'Demo Work card #% moved to this card%'), '2|2');
+  perform pg_temp.chk('DEMO', 'the move''s own History lines never count as evidence', public.crm_4847_review_counts(pg_temp.id('dh'))->>'note', '0');
   perform pg_temp.chk('DEMO', 'the older booking gets its steps too', (select count(*)::text from public.crm_alerts where record_id = pg_temp.id('dh2') and kind = 'demo_step'), '2');
   perform pg_temp.lk('DEMO', 'undo needs a reason', pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, null)::text', v_run)), 'ERR:22023:reason_required:%');
   v := pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, %L)::text', v_run, 'Trying again tomorrow'));

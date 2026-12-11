@@ -10,6 +10,7 @@
 // Mine is the default; Team shows everyone's; a person shows theirs (S2.10).
 import { useEffect, useMemo, useState } from "react";
 import { useNextUp, announceNextUpChange } from "../../hooks/useNextUp";
+import { callByWords } from "../../lib/nextUp";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
 import { useToast } from "../../context/ToastContext";
@@ -25,16 +26,6 @@ function useNow(ms = 15_000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
   return now;
-}
-
-/** S32.4: "Call by 10:15 · 12 min left". */
-function callBy(due, now) {
-  if (!due) return "";
-  const t = new Date(due).getTime();
-  if (Number.isNaN(t)) return "";
-  const mins = Math.round((t - now) / 60000);
-  const at = new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return mins >= 0 ? `Call by ${at} · ${mins} min left` : `Call by ${at} · ${-mins} min late`;
 }
 
 function AssignMenu({ item, onDone }) {
@@ -79,7 +70,7 @@ function Row({ item, section, now, onOpen, onVerb, busy, onDone }) {
       <button type="button" onClick={() => onOpen(item)} className={`flex min-w-0 flex-1 flex-col items-start gap-1 text-left ${FOCUS}`}>
         <span className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="break-words text-[15px] font-semibold text-[var(--a-ink)]">{item.name}</span>
-          <span className="break-words text-[13px] text-[var(--a-text2)]">{aLead ? callBy(item.due, now) : item.what}</span>
+          <span className="break-words text-[13px] text-[var(--a-text2)]">{aLead ? callByWords(item.due, now) : item.what}</span>
         </span>
         {!isWork && (
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">

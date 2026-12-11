@@ -248,6 +248,8 @@ export const HEADER_PAGE_ITEMS = [
   { id: "guide", label: "Guide" },
   // #4847 S35/S38: Work › Settings (Stages, Lead rotation), opened from Work.
   { id: "work-settings", label: "Work settings" },
+  // #4847 S41: Work › Review (the data move), opened from Work and the Pipeline.
+  { id: "work-review", label: "Review" },
 ];
 
 // Backward-compatible flat list (used by AppShell.currentTitle)

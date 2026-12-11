@@ -17,6 +17,7 @@ import { useHashQuery } from "../../hooks/useHashQuery";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import { useCrmConfig } from "../../hooks/useCrmConfig";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
+import { carryPanels } from "../../lib/workspacePanels";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
 import { canOpenPage } from "../../lib/access";
@@ -191,6 +192,16 @@ export function PipelineView({ me }) {
         </Drawer>
       )}
       {pipeline === "hosts" && <div className="ws-pin min-w-0"><DemosBanner /></div>}
+      {/* #4847 S41: cards still at their old stage; the Review queue moves each on evidence (every width). */}
+      {allRows.some((r) => r.review_state === "needs_review") && (
+        <div className="ws-pin min-w-0">
+          <p data-review-banner="" className="flex min-w-0 flex-wrap items-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-rule)] px-3 py-2 text-[13px]">
+            <span className="min-w-0 flex-1"><b>{allRows.filter((r) => r.review_state === "needs_review").length}</b> cards keep their old stage until a person reviews them.</span>
+            <a href="#/work-review" onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels(`#/work-review?batch=${pipeline === "creators" ? 5 : 1}`, window.location.hash); }}
+              className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 font-semibold ${FOCUS}`}>Open Review</a>
+          </p>
+        </div>
+      )}
       {needsLinking && (
         <div className="ws-pin min-w-0"><EmbeddedPageContext.Provider value={true}>
           <Suspense fallback={<LateSkeleton label="Loading the leads" />}><InboundLeadsPage /></Suspense>

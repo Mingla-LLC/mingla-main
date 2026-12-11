@@ -374,6 +374,22 @@ const SERVER_WORDS = new Set([
   "cannot_undo",
   "too_late",
   "already_undone",
+  // #4847 P7 (S41): the Review queue and the data moves; each server sentence is written for the person.
+  "proof_required",
+  "legacy_stage",
+  "already_reviewed",
+  "not_in_review",
+  "not_reviewed",
+  "moved_since",
+  "has_evidence",
+  "not_suggested",
+  "nothing_picked",
+  "duplicate_card",
+  "count_mismatch",
+  "since_required",
+  "unknown_evidence",
+  "already_linked",
+  "wrong_card",
 ]);
 
 // Tokens whose server message is written for a caller of the function (it

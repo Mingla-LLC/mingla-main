@@ -130,6 +130,8 @@ export const PAGE_AREA_OVERRIDES = {
   grading: AREA.CRM,
   automations: AREA.CRM,
   "work-settings": AREA.CRM,
+  // #4847 S41: the Review queue; confirms are a person's, the moves an admin's (server).
+  "work-review": AREA.CRM,
   guide: AREA.CRM,
 };
 

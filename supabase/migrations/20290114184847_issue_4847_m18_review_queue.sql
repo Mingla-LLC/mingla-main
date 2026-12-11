@@ -27,6 +27,7 @@
 --   crm_4847_move_runs() / crm_4847_move_undo(run, reason)   the runs, and undo (cards reopen, made cards
 --                                                            are archived, links come off, steps clear)
 --
+-- The notes the review and the moves write carry via 'data_move', so they never count as evidence.
 -- Review moves start no automation (the audit row says automations skipped, as crm_record_move_stage's
 -- p_skip_automations does), so moving today's cards sends nothing to hosts.
 --
@@ -211,7 +212,7 @@ AS $$
     'call', (SELECT count(*) FROM public.crm_calls k WHERE k.record_id = p_record),
     'whatsapp', (SELECT count(*) FROM public.whatsapp_messages m JOIN public.whatsapp_threads t ON t.id = m.thread_id WHERE t.record_id = p_record),
     'note', (SELECT count(*) FROM public.crm_activity a WHERE a.record_id = p_record AND a.kind IN ('note','touch')
-               AND a.call_id IS NULL AND COALESCE(a.message_ref, '') NOT LIKE 'wa:%'),
+               AND a.call_id IS NULL AND COALESCE(a.message_ref, '') NOT LIKE 'wa:%' AND COALESCE(a.via, '') <> 'data_move'),
     'demo', (SELECT count(*) FROM public.crm_record_demos d WHERE d.record_id = p_record),
     'order', (SELECT CASE WHEN EXISTS (
                 SELECT 1 FROM public.crm_records c JOIN public.events ev ON ev.brand_id = c.brand_id
@@ -226,6 +227,17 @@ LANGUAGE sql IMMUTABLE SET search_path = ''
 AS $$ SELECT COALESCE((SELECT sum(v::integer) FROM jsonb_each_text(p_counts) AS t(k, v)), 0)::integer $$;
 REVOKE ALL ON FUNCTION public.crm_4847_review_total(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_4847_review_total(jsonb) TO service_role;
+
+-- The words for a touch's channel ("WhatsApp", "Instagram DM", never a raw id).
+CREATE FUNCTION public.crm_4847_channel_words(p_channel text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $$
+  SELECT CASE p_channel WHEN 'whatsapp' THEN 'WhatsApp' WHEN 'instagram_dm' THEN 'Instagram DM' WHEN 'tiktok_dm' THEN 'TikTok DM'
+                        WHEN 'phone' THEN 'call' WHEN 'in_person' THEN 'meeting in person' WHEN 'email' THEN 'email'
+                        ELSE COALESCE(replace(p_channel, '_', ' '), 'touch') END
+$$;
+REVOKE ALL ON FUNCTION public.crm_4847_channel_words(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_4847_channel_words(text) TO service_role;
 
 -- Everything found for the card, newest first (S41.5). Each item opens in place (its kind and id).
 CREATE FUNCTION public.crm_4847_review_evidence(p_record uuid, p_limit integer DEFAULT 40) RETURNS jsonb
@@ -251,12 +263,12 @@ AS $$
       FROM public.whatsapp_messages m JOIN public.whatsapp_threads t ON t.id = m.thread_id WHERE t.record_id = p_record
     UNION ALL
     SELECT 'note', 'activity:' || a.id, a.occurred_at,
-           CASE WHEN a.kind = 'touch' THEN initcap(COALESCE(a.direction, '')) || ' ' || replace(COALESCE(a.channel, 'touch'), '_', ' ')
+           CASE WHEN a.kind = 'touch' THEN CASE a.direction WHEN 'inbound' THEN 'In: ' ELSE 'Out: ' END || public.crm_4847_channel_words(a.channel)
                      || CASE WHEN a.call_outcome IS NOT NULL THEN ' · ' || replace(a.call_outcome, '_', ' ') ELSE '' END
                 ELSE 'Note' END,
            left(COALESCE(a.body, ''), 240)
       FROM public.crm_activity a
-     WHERE a.record_id = p_record AND a.kind IN ('note','touch') AND a.call_id IS NULL AND COALESCE(a.message_ref, '') NOT LIKE 'wa:%'
+     WHERE a.record_id = p_record AND a.kind IN ('note','touch') AND a.call_id IS NULL AND COALESCE(a.message_ref, '') NOT LIKE 'wa:%' AND COALESCE(a.via, '') <> 'data_move'
     UNION ALL
     SELECT 'demo', 'demo:' || d.booking_id, k.call_at,
            'Demo ' || CASE WHEN k.status IN ('cancelled','declined') THEN k.status WHEN k.call_at <= now() THEN 'held' ELSE 'booked' END,
@@ -289,7 +301,7 @@ BEGIN
     WHEN 'first_touch' THEN
       SELECT x.at, x.what INTO v_at, v_what FROM (
         SELECT a.occurred_at AS at, CASE WHEN a.call_id IS NOT NULL OR a.channel = 'phone' THEN 'a logged call'
-                                         ELSE 'a logged ' || replace(COALESCE(a.channel, 'touch'), '_', ' ') END AS what
+                                         ELSE 'a logged ' || public.crm_4847_channel_words(a.channel) END AS what
           FROM public.crm_activity a WHERE a.record_id = p_record AND a.kind = 'touch' AND a.direction = 'outbound'
         UNION ALL
         SELECT COALESCE(e.sent_at, e.created_at), 'an email sent' FROM public.crm_email_log e WHERE e.record_id = p_record AND e.direction = 'outbound'
@@ -353,7 +365,7 @@ BEGIN
     v_ok := v_missing IS NULL;
     v_opts := v_opts || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
       'id', s.id, 'label', s.label, 'kind', s.kind, 'ok', v_ok, 'proof_rule', s.proof_rule,
-      'needs', CASE WHEN NOT v_ok THEN public.crm_4847_proof_words(v_missing) END)));
+      'needs', CASE WHEN NOT v_ok THEN public.crm_4847_proof_words(v_missing) END, 'needs_rule', v_missing)));
   END LOOP;
 
   IF v_legacy.kind = 'state' THEN
@@ -582,7 +594,7 @@ BEGIN
     RETURNING id INTO v_act;
   ELSE
     INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at, pipeline)
-    VALUES (c.id, 'note', p_actor, NULL, v_body, v_now, v_now, v_pipe)
+    VALUES (c.id, 'note', p_actor, 'data_move', v_body, v_now, v_now, v_pipe)
     RETURNING id INTO v_act;
   END IF;
   UPDATE public.crm_record_pipelines SET review_state = 'reviewed', reviewed_at = v_now, reviewed_by = p_actor
@@ -703,7 +715,7 @@ BEGIN
     RETURNING id INTO v_act;
   ELSE
     INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at, pipeline)
-    VALUES (c.id, 'note', p_actor, NULL, left('Review undone: Needs review again. ' || p_reason, 4000), v_now, v_now, v_pipe)
+    VALUES (c.id, 'note', p_actor, 'data_move', left('Review undone: Needs review again. ' || p_reason, 4000), v_now, v_now, v_pipe)
     RETURNING id INTO v_act;
   END IF;
   PERFORM public.crm_4847_review_restore(false);
@@ -983,7 +995,7 @@ BEGIN
        WHERE al.dedupe_key IN ('demo_confirm:' || r.booking_id, 'demo_reconfirm:' || r.booking_id) AND NOT (al.dedupe_key = ANY (v_keys));
     END IF;
     INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at, pipeline)
-    VALUES (r.record_id, 'note', v_actor, NULL,
+    VALUES (r.record_id, 'note', v_actor, 'data_move',
             left(format('Demo Work card #%s moved to this card: %s. Its steps live here now; the Work card is closed with its history kept.',
                         c.number, c.title), 4000), v_now, v_now, 'hosts');
     v_before := jsonb_build_object('status', c.status, 'status_id', c.status_id, 'revision', c.revision, 'working_by', c.working_by,
@@ -1137,7 +1149,7 @@ BEGIN
   END IF;
   UPDATE public.leads SET crm_record_id = c.id, crm_pipeline = v_pipe, updated_at = now() WHERE id = l.id;
   INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at, pipeline)
-  VALUES (c.id, 'note', v_actor, NULL, left('Lead linked to this card. ' || v_reason, 4000), clock_timestamp(), clock_timestamp(), v_pipe);
+  VALUES (c.id, 'note', v_actor, 'data_move', left('Lead linked to this card. ' || v_reason, 4000), clock_timestamp(), clock_timestamp(), v_pipe);
   PERFORM public.crm_4847_audit(v_actor, 'crm.lead_link', 'crm_record', c.id::text, jsonb_build_object('lead_id', l.id), v_reason);
   RETURN jsonb_build_object('lead_id', l.id, 'record_id', c.id, 'pipeline', v_pipe);
 END;
@@ -1197,7 +1209,7 @@ BEGIN
       PERFORM public.ops_card_event(c.id, v_actor, 'system', 'reopened', left('Data move undone: back on the board. ' || v_reason, 2000),
                                     public.ops_card_snapshot(c.id), public.ops_card_snapshot(c.id), c.revision, c.revision + 1);
       INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at, pipeline)
-      VALUES (it.record_id, 'note', v_actor, NULL, left(format('Demo Work card #%s reopened: the data move was undone. %s', c.number, v_reason), 4000),
+      VALUES (it.record_id, 'note', v_actor, 'data_move', left(format('Demo Work card #%s reopened: the data move was undone. %s', c.number, v_reason), 4000),
               v_now, v_now, 'hosts');
       v_reopened := v_reopened + 1;
     ELSIF it.action = 'lead_linked' THEN

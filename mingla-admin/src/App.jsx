@@ -20,6 +20,7 @@ import { carryPanels } from "./lib/workspacePanels";
 import { GradingPage } from "./pages/GradingPage";
 import { AutomationsPage } from "./pages/AutomationsPage";
 import { WorkSettingsPage } from "./pages/WorkSettingsPage";
+import { WorkReviewPage } from "./pages/WorkReviewPage";
 // #4130 (Wave 4b): the System and Explorer app pages, built as designed.
 import { PlacePoolPage } from "./pages/PlacePoolPage";
 import { PlatformHealthPage } from "./pages/PlatformHealthPage";
@@ -116,6 +117,8 @@ const PAGES = {
   grading: GradingPage,
   automations: AutomationsPage,
   "work-settings": WorkSettingsPage,
+  // #4847 S41: Work › Review (the data move), opened from Work.
+  "work-review": WorkReviewPage,
   // Issue #3872: Gigs and Disputes stay pages (S1.4). #/gig-queue redirects to Disputes.
   "program-gigs": ProgramGigsPage,
   "program-disputes": ProgramDisputesPage,

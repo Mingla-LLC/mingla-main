@@ -1,0 +1,111 @@
+// Issue #4847 P7 — Work › Review (S41), the data-move tools, and the P6 review nits, pinned in source
+// and in the pure models (CI has no browser; the browser half is run locally, see the P7 report).
+//
+//   R-1  the page is a route (Work › Review) for the Hosts and Creators area, opened from Work and Pipeline
+//   R-2  the queue: batches with done of total, the evidence filter, a page of 25 with ticks (S41.10)
+//   R-3  the card: evidence opens in place, the suggestion names its proof, Confirm, Another stage only
+//        where proof exists (others say what is missing), Undo for 10 seconds on the toast (S41.5 to S41.9)
+//   R-4  every write goes through crmService to the crm_review_* / crm_4847_* functions
+//   R-5  the words: evidence summary, the page-at-a-time stage, the batch button
+//   R-6  the host card: the old stage struck through until the batch closes, Undo review on the card and
+//        in History (S41.9, S41.12)
+//   R-7  the WhatsApp import sits in Review › Tools, not in Automations › Health (U8)
+//   R-8  Next up lateness reads hours past 60 minutes ("6 h late", never "368 min late")
+//
+// Run: node --test src/__tests__/issue4847_p7_review.implementor.test.js (from mingla-admin).
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { bulkStageFor, evidenceSummary, needsWords, reviewBatchButton } from "../lib/reviewModel.js";
+import { callByWords, durationWords } from "../lib/nextUp.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+describe("#4847 P7 Work › Review", () => {
+  it("R-1 a route for the Hosts and Creators area, linked from Work and from the Pipeline banner", () => {
+    assert.match(read("App.jsx"), /"work-review": WorkReviewPage/);
+    assert.match(read("lib/access.js"), /"work-review": AREA\.CRM/);
+    assert.match(read("lib/constants.js"), /\{ id: "work-review", label: "Review" \}/);
+    assert.match(read("pages/WorkBoardPage.jsx"), /data-work-review-link=""[\s\S]*carryPanels\("#\/work-review"/);
+    const p = read("components/work/PipelineView.jsx");
+    assert.match(p, /data-review-banner=""/);
+    assert.match(p, />Open Review<\/a>/);
+  });
+
+  it("R-2 the queue: live batches, filters, and a page of 25 with ticks", () => {
+    const s = read("pages/WorkReviewPage.jsx");
+    assert.match(s, /const PAGE = 25;/);
+    assert.match(s, /data-review-batch=\{b\.batch\}/);
+    assert.match(s, /reviewBatchButton\(b\)/);
+    assert.match(s, /\["none", "No evidence"\]/);
+    assert.match(s, /type="checkbox" aria-label=\{`Tick \$\{r\.name\}`\}/);
+    assert.match(s, /crm\.reviewConfirmBulk\(\[\.\.\.ticked\], pipe, bulkStage\.stage, reason\)/);
+    assert.ok(!/\b(79|131|641|725|581)\b/.test(s), "no hard-coded batch counts (S41.2: read live)");
+  });
+
+  it("R-3 the card: evidence in place, proof named, Confirm, Another stage with what is missing, Undo on the toast", () => {
+    const s = read("pages/WorkReviewPage.jsx");
+    assert.match(s, /aria-expanded=\{open === e\.id\}/);
+    assert.match(s, /data-review-suggestion=""/);
+    assert.match(s, /` · proof: \$\{sug\.proof\}` : " · no proof found"/);
+    assert.match(s, /data-review-confirm=""/);
+    assert.match(s, /disabled=\{!o\.ok \|\| !c\.can_confirm\}/);
+    assert.match(s, /` · needs \$\{needsWords\(o\)\}`/);
+    assert.match(s, /duration: 10_000/);
+    assert.match(s, /action: \{ label: "Undo"/);
+    assert.match(s, /An agent may suggest; only a person confirms\./);
+    assert.match(s, /line-through/);
+  });
+
+  it("R-4 every write goes through crmService", () => {
+    const svc = read("services/crmService.js");
+    for (const fn of ["crm_review_queue", "crm_review_card", "crm_review_confirm", "crm_review_confirm_bulk", "crm_review_undo", "crm_review_undo_batch",
+      "crm_4847_move_demo_cards", "crm_4847_match_leads", "crm_4847_lead_link", "crm_4847_move_runs", "crm_4847_move_undo"]) {
+      assert.ok(svc.includes(`supabase.rpc("${fn}"`), fn);
+    }
+    assert.ok(!/supabase\.rpc\(/.test(read("pages/WorkReviewPage.jsx")), "the page never calls the server itself");
+  });
+
+  it("R-5 the words", () => {
+    assert.equal(evidenceSummary({ email: 2, call: 1, whatsapp: 0, note: 0, demo: 0, order: 0 }), "2 emails · 1 call");
+    assert.equal(evidenceSummary({}), "no evidence");
+    assert.equal(evidenceSummary({ note: 1, order: 1 }), "1 note or touch · paid orders");
+    assert.deepEqual({ ...bulkStageFor(3) }, { stage: "prospect", label: "New lead" });
+    assert.deepEqual({ ...bulkStageFor(4) }, { stage: "lost", label: "Lost" });
+    assert.equal(bulkStageFor(1), null);
+    assert.equal(needsWords({ needs_rule: "demo_held", needs: "a linked demo that has taken place" }), "a held demo");
+    assert.equal(needsWords({ needs: "a signed agreement" }), "a signed agreement");
+    assert.equal(reviewBatchButton({ batch: 2, label: "Replied, Contacted", done: 3, total: 131 }), "2 · Replied, Contacted · 3 of 131");
+  });
+
+  it("R-6 the host card: old stage struck through while the batch is open; Undo review on the card and in History", () => {
+    const h = read("components/work/HostOverview.jsx");
+    assert.match(h, /row\.review_state === "reviewed" && row\.review_batch_open && row\.legacy_stage && row\.legacy_stage !== row\.stage/);
+    assert.match(h, /line-through/);
+    assert.match(h, /\{h\.review_id && <span><ReviewUndoButton/);
+    assert.match(h, /crm\.reviewUndo\(recordId, pipeline, reason\)/);
+  });
+
+  it("R-7 the WhatsApp import sits in Review › Tools", () => {
+    const h = read("components/work/ChannelsHealth.jsx");
+    const health = h.slice(0, h.indexOf("export function WhatsAppImport"));
+    assert.ok(!health.includes("data-wa-import"), "Health no longer carries the import");
+    assert.match(health, /Work › Review › Tools/);
+    assert.match(read("pages/WorkReviewPage.jsx"), /<WhatsAppImport \/>/);
+  });
+
+  it("R-8 Next up lateness reads hours past 60 minutes", () => {
+    const due = new Date("2026-12-11T09:00:00Z").toISOString();
+    const at = new Date(due).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    assert.equal(callByWords(due, Date.parse(due) + 368 * 60000), `Call by ${at} · 6 h late`);
+    assert.equal(callByWords(due, Date.parse(due) + 45 * 60000), `Call by ${at} · 45 min late`);
+    assert.equal(callByWords(due, Date.parse(due) - 12 * 60000), `Call by ${at} · 12 min left`);
+    assert.equal(callByWords(due, Date.parse(due) - 150 * 60000), `Call by ${at} · 2 h left`);
+    assert.equal(durationWords(60), "60 min");
+    assert.equal(durationWords(61), "1 h");
+    assert.ok(!/min late`/.test(read("components/work/NextUp.jsx")), "NextUp has no minutes-only wording of its own");
+  });
+});

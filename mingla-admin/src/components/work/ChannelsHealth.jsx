@@ -4,7 +4,8 @@
 //   PressOne (S29.1, S29.10): capture or process mode, Needs linking, and the one-off 90-day back-fill.
 //   Call summaries (S29.4): on or off, waiting, failed.
 //   Gmail (S28.6, Q32): each mailbox, on or off (admins switch), back-fill progress.
-//   WhatsApp (S30, S31.21): live or not, disconnected, and the chat export import (S30.6).
+//   WhatsApp (S30, S31.21): live or not, disconnected; the chat export import (S30.6) moved to
+//   Work › Review › Tools in P7 (U8: "The WhatsApp import screen sits in the Review queue's tools").
 //   Webhooks: deliveries in the last 24 hours, refused (bad signature) and failed.
 import { useState } from "react";
 import * as crm from "../../services/crmService";
@@ -23,7 +24,6 @@ export function ChannelsHealth() {
   const boxes = useOpsPoll(() => crm.gmailMailboxes(), { key: "gmail-boxes", intervalMs: 300_000 });
   const [busy, setBusy] = useState("");
   const [box, setBox] = useState("");
-  const [imp, setImp] = useState(null);
   if (read.loading) return <LateSkeleton rows={4} label="Loading channel health" />;
   if (read.error) return <ScreenError title="Channel health didn’t load." error={read.error} onRetry={() => read.refetch()} />;
   const h = read.data || {};
@@ -44,17 +44,6 @@ export function ChannelsHealth() {
   const toggle = async (mailbox, enabled) => {
     try { await crm.gmailMailboxes(mailbox, enabled); boxes.refetch({ quiet: true }); setBox(""); }
     catch (e) { addToast({ variant: "error", title: "Not changed", description: errorWords(e) }); }
-  };
-  const importFile = async (file) => {
-    if (!file) return;
-    setBusy("import");
-    try {
-      const text = await file.text();
-      const r = await crm.importWhatsAppExport(file.name, text);
-      setImp(r);
-      addToast({ variant: "success", title: r.status === "needs_linking" ? "Imported: needs linking" : "Imported", description: `${r.added || 0} new lines of ${r.parsed || 0}.` });
-    } catch (e) { addToast({ variant: "error", title: "Not imported", description: errorWords(e) }); }
-    finally { setBusy(""); }
   };
   return (
     <>
@@ -110,11 +99,7 @@ export function ChannelsHealth() {
             <Chip tone={wa.calls_live ? "live" : "plain"}>{wa.calls_live ? "Calls on" : "Calls off"}</Chip>
             {wa.disconnected && <Chip tone="due">Disconnected: {wa.disconnected_reason || "token refused"}</Chip>}
           </span>
-          <label className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">Import a chat export (.txt)</span>
-            <input type="file" accept=".txt,text/plain" data-wa-import="" disabled={busy === "import"} onChange={(e) => importFile(e.target.files?.[0])} className="text-[13px]" />
-          </label>
-          {imp && <span data-wa-import-result="">{imp.status === "needs_linking" ? "No card has this number: it is in Messages › WhatsApp › Needs linking." : "Added to the card's chat."} {imp.added || 0} new of {imp.parsed || 0} lines.</span>}
+          <span>Chat exports are imported in <a className="font-semibold underline" href="#/work-review?tab=tools">Work › Review › Tools</a>.</span>
         </div>
       </Box>
       <Box title="Webhooks, last 24 hours">
@@ -123,5 +108,33 @@ export function ChannelsHealth() {
         ))}
       </Box>
     </>
+  );
+}
+
+/** S30.6, U8: one exported chat (.txt) at a time; it lands on the card with that number, or in Needs linking. */
+export function WhatsAppImport() {
+  const { addToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [imp, setImp] = useState(null);
+  const importFile = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const r = await crm.importWhatsAppExport(file.name, text);
+      setImp(r);
+      addToast({ variant: "success", title: r.status === "needs_linking" ? "Imported: needs linking" : "Imported", description: `${r.added || 0} new lines of ${r.parsed || 0}.` });
+    } catch (e) { addToast({ variant: "error", title: "Not imported", description: errorWords(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-col gap-2 text-[13px]">
+      <p className="text-[var(--a-text2)]">Export a chat from the phone (without media or with it) and add the .txt here. Lines already imported are skipped, so the same file twice adds nothing.</p>
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">Import a chat export (.txt)</span>
+        <input type="file" accept=".txt,text/plain" data-wa-import="" disabled={busy} onChange={(e) => importFile(e.target.files?.[0])} className="text-[13px]" />
+      </label>
+      {imp && <span data-wa-import-result="">{imp.status === "needs_linking" ? "No card has this number: it is in Messages › WhatsApp › Needs linking." : "Added to the card's chat."} {imp.added || 0} new of {imp.parsed || 0} lines.</span>}
+    </div>
   );
 }

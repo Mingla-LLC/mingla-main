@@ -74,7 +74,12 @@ function StageRow({ row, def, recordId, name, onChanged }) {
         <GradeDisc grade={row.grade} />
         {row.main_owner && <Chip>★ {row.main_owner.split("@")[0]}</Chip>}
         {row.parked_until && <Chip tone="due">Parked until {shortDate(row.parked_until)}</Chip>}
-        {row.review_state === "needs_review" && <Chip dashed>Needs review · was {row.legacy_stage}</Chip>}
+        {row.review_state === "needs_review" && <Chip dashed>Needs review · was {row.legacy_label || row.legacy_stage}</Chip>}
+        {/* #4847 S41.12: after a review the old stage shows struck through until its batch closes; S41.9: Undo from the card. */}
+        {row.review_state === "reviewed" && row.review_batch_open && row.legacy_stage && row.legacy_stage !== row.stage && (
+          <span data-review-old="" className="text-[12.5px] text-[var(--a-text2)] line-through">{row.legacy_label || row.legacy_stage}</span>
+        )}
+        {row.review_state === "reviewed" && <ReviewUndoButton recordId={recordId} pipeline={row.pipeline} name={name} oldLabel={row.legacy_label || row.legacy_stage} onDone={onChanged} />}
         {/* #4847 S6 (Close in one pipeline): Lost here only; the card stays in the other pipeline. */}
         {row.stage !== "lost" && (def?.stages || []).some((s) => s.id === "lost") && (
           <button type="button" data-lost-in={row.pipeline} onClick={() => pick("lost")}
@@ -295,6 +300,28 @@ export function HostOverview({ record, pipeline, def, config, me, onChanged, onL
   );
 }
 
+/** #4847 S41.9: Undo a review (the old stage comes back and the card needs review again), with a reason. */
+export function ReviewUndoButton({ recordId, pipeline, name, oldLabel = "", onDone }) {
+  const { addToast } = useToast();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" data-review-undo="" onClick={() => setOpen(true)}
+        className={`min-h-9 whitespace-nowrap rounded-lg border border-[var(--a-line)] px-2.5 text-[12.5px] font-semibold ${FOCUS}`}>Undo review</button>
+      <ReasonSheet open={open} title="Undo this review" saveLabel="Undo"
+        intro={`${name} goes back to ${oldLabel || "its old stage"} and needs review again.`}
+        onCancel={() => setOpen(false)}
+        onSave={async (reason) => {
+          try {
+            const r = await crm.reviewUndo(recordId, pipeline, reason);
+            addToast({ variant: "success", title: `Back at ${r.label}`, description: "It needs review again." });
+            setOpen(false); announceNextUpChange(); onDone?.(); return "";
+          } catch (e) { return errorWords(e); }
+        }} />
+    </>
+  );
+}
+
 const HISTORY_FILTERS = [["all", "All"], ["calls_messages", "Calls and messages"], ["changes", "Changes"], ["emails", "Emails"], ["automations", "Automations"]];
 
 export function HistorySection({ recordId, tick }) {
@@ -325,6 +352,8 @@ export function HistorySection({ recordId, tick }) {
                   {/* #4847 P6: an edit's detail is the audit metadata (an object); only words are shown, never an object (it crashed the card). */}
                   {!h.call && historyDetail(h) && <span className="break-words text-[var(--a-text2)]">{historyDetail(h)}</span>}
                   {h.call && <CallRow call={h.call} onChanged={() => load()} />}
+                  {/* #4847 S41.9: a review can be put back later, from History. */}
+                  {h.review_id && <span><ReviewUndoButton recordId={recordId} pipeline={h.pipeline && h.pipeline !== "Both" ? h.pipeline.toLowerCase() : null} name="This card" onDone={() => load()} /></span>}
                 </li>
               ))}
             </ol>
