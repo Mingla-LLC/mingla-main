@@ -121,6 +121,10 @@ BEGIN
 END;
 $z02$;
 DROP TABLE t4844_after;
+-- The CI migrations lane runs every suite in one database. Re-applying
+-- 20290112014844 above put its older gig_save back; restore the latest body
+-- (20290114014844) so Z-03 and every later suite see the chain's gig_save.
+\ir ../20290114014844_issue_4844_gig_today_in_listing_zone.sql
 
 -------------------------------------------------------------------------------
 -- Z-03 gig_save reads typed times in the listing's zone. Rolls back.

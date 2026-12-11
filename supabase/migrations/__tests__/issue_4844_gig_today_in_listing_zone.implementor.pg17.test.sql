@@ -13,6 +13,11 @@
 --         window ending the listing's yesterday is shoot_window_in_past
 \set ON_ERROR_STOP on
 
+-- The CI migrations lane runs every suite in one database, and an earlier
+-- suite may have re-applied an older gig_save. Apply this migration's body
+-- first (CREATE OR REPLACE, so a second apply changes nothing).
+\ir ../20290114014844_issue_4844_gig_today_in_listing_zone.sql
+
 BEGIN;
 SET LOCAL session_replication_role = replica;
 INSERT INTO auth.users(id,email) VALUES
