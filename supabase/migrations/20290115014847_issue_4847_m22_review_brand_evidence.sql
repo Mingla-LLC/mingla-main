@@ -95,8 +95,9 @@ AS $$
            COALESCE((SELECT max(evt.created_at) FROM public.events evt WHERE evt.brand_id = c.brand_id AND evt.deleted_at IS NULL), b.created_at),
            'Brand on sale',
            left(COALESCE(b.name, 'The linked brand') || ' is linked and has something on sale'
-                || COALESCE(' · ' || (SELECT count(*) FROM public.events evt WHERE evt.brand_id = c.brand_id AND evt.deleted_at IS NULL
-                                        AND evt.status IN ('scheduled','live')) || ' events scheduled or live', ''), 240)
+                || (SELECT ' · ' || count(*) || CASE WHEN count(*) = 1 THEN ' event' ELSE ' events' END || ' scheduled or live'
+                      FROM public.events evt WHERE evt.brand_id = c.brand_id AND evt.deleted_at IS NULL
+                       AND evt.status IN ('scheduled','live')), 240)
       FROM public.crm_records c JOIN public.brands b ON b.id = c.brand_id AND b.deleted_at IS NULL
      WHERE c.id = p_record AND public.crm_brand_is_live(c.brand_id)
   )
