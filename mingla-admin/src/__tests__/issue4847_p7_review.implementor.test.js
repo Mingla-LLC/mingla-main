@@ -78,6 +78,9 @@ describe("#4847 P7 Work › Review", () => {
     assert.equal(evidenceSummary({ email: 2, call: 1, whatsapp: 0, note: 0, demo: 0, order: 0 }), "2 emails · 1 call");
     assert.equal(evidenceSummary({}), "no evidence");
     assert.equal(evidenceSummary({ note: 1, order: 1 }), "1 note or touch · paid orders");
+    // #4847 P8 (M22): a linked brand on sale is evidence and is named, never counted as a number.
+    assert.equal(evidenceSummary({ order: 1, brand: 1 }), "paid orders · brand on sale");
+    assert.equal(evidenceSummary({ brand: 1 }), "brand on sale");
     assert.deepEqual({ ...bulkStageFor(3) }, { stage: "prospect", label: "New lead" });
     assert.deepEqual({ ...bulkStageFor(4) }, { stage: "lost", label: "Lost" });
     assert.equal(bulkStageFor(1), null);

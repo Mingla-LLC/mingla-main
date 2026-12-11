@@ -9,6 +9,8 @@ export const EVIDENCE_KINDS = Object.freeze({
   note: Object.freeze({ icon: "✎", one: "note or touch", many: "notes and touches" }),
   demo: Object.freeze({ icon: "▶", one: "demo", many: "demos" }),
   order: Object.freeze({ icon: "₦", one: "paid orders", many: "paid orders" }),
+  // #4847 M22: the linked brand on sale (the Live proof) is evidence too.
+  brand: Object.freeze({ icon: "◆", one: "brand on sale", many: "brand on sale" }),
 });
 
 /** "2 emails · 1 call" or "no evidence", from the server's counts by kind. */
@@ -16,7 +18,7 @@ export function evidenceSummary(counts) {
   const parts = Object.entries(EVIDENCE_KINDS)
     .map(([k, w]) => [Number(counts?.[k]) || 0, k, w])
     .filter(([n]) => n > 0)
-    .map(([n, k, w]) => (k === "order" ? w.many : `${n} ${n === 1 ? w.one : w.many}`));
+    .map(([n, k, w]) => (k === "order" || k === "brand" ? w.many : `${n} ${n === 1 ? w.one : w.many}`));
   return parts.length ? parts.join(" · ") : "no evidence";
 }
 

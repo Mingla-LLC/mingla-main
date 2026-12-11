@@ -98,7 +98,7 @@ function ReviewDetail({ recordId, pipeline, onDone, onClose, phone }) {
     finally { setBusy(false); }
   };
   const confirmSuggested = async () => {
-    const reason = sug.proof ? `Reviewed on the evidence: ${sug.proof}` : "Reviewed: no email, call, WhatsApp, note, demo or order found";
+    const reason = sug.proof ? `Reviewed on the evidence: ${sug.proof}` : "Reviewed: no email, call, WhatsApp, note, demo, order or brand on sale found";
     const f = await confirm(sug.stage, sug.label, reason.slice(0, 300), (c.evidence || []).slice(0, 50).map((e) => e.id));
     if (f) addToast({ variant: "error", title: `${c.name} wasn’t confirmed`, description: f });
   };
@@ -118,7 +118,7 @@ function ReviewDetail({ recordId, pipeline, onDone, onClose, phone }) {
         </div>
         <Box title="Evidence found" count={(c.evidence || []).length}>
           {(c.evidence || []).length === 0 ? (
-            <p className="p-3 text-[13px] text-[var(--a-text2)]">No email, call, WhatsApp, note, demo or order found. With no proof the card goes to New lead{c.old_stage === "lost" || c.old_stage === "passed" ? `; ${c.old_label} stays ${c.old_label}` : ""}.</p>
+            <p className="p-3 text-[13px] text-[var(--a-text2)]">No email, call, WhatsApp, note, demo, order or brand on sale found. With no proof the card goes to New lead{c.old_stage === "lost" || c.old_stage === "passed" ? `; ${c.old_label} stays ${c.old_label}` : ""}.</p>
           ) : c.evidence.map((e) => (
             <div key={e.id} data-evidence={e.kind} className="flex min-w-0 flex-col gap-1 p-3">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
