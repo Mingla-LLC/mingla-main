@@ -32,7 +32,9 @@ export async function withBrandScopeRead(args: {
   /** The caller's brands, the same list list_brands reads. */
   resolveBrands: () => Promise<readonly ScopedBrand[]>;
 }): Promise<readonly AgentLoopObservation[]> {
-  if (!BRAND_COUNT_IN_REPLY.test(args.text)) return args.observations;
+  // Gemini bolds figures ("You have **20 brands**"); markdown is not text.
+  const plain = args.text.replace(/\*\*|__|`/g, "");
+  if (!BRAND_COUNT_IN_REPLY.test(plain)) return args.observations;
   if (
     args.observations.some((item) => item.tool === "list_brands" && !item.error)
   ) return args.observations;

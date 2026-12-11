@@ -114,7 +114,8 @@ function assertSalesRepaired(
   // The headline and the "Tickets held" sentence say the read's 11.
   assertMatch(
     result.text,
-    /^Afrobeats Live at Harmattan Hall has sold 11 tickets and brought in NGN 110,200\.00 in paid value, from your orders\./,
+    // The reply's bold is kept on the fixed count (#4599 retest 2, R1).
+    /^Afrobeats Live at Harmattan Hall has sold \*\*11 tickets\*\* and brought in NGN 110,200\.00 in paid value, from your orders\./,
   );
   assertMatch(
     result.text,
@@ -622,7 +623,10 @@ Deno.test("#4599 rework 3 (Z1): a short title, a venue, a label or an app name n
         "Your Lagos Island show has sold 11 tickets.",
       ],
       ["Great News: you sold 10 tickets.", "Great News: you sold 11 tickets."],
-      ["**Ticket Sales:** 10 tickets sold.", "Ticket Sales: 11 tickets sold."],
+      [
+        "**Ticket Sales:** 10 tickets sold.",
+        "**Ticket Sales:** 11 tickets sold.",
+      ],
       [
         "On Mingla Host, it has sold 10 tickets.",
         "On Mingla Host, it has sold 11 tickets.",

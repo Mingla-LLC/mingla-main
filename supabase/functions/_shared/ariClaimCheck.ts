@@ -5297,13 +5297,15 @@ const NOUN_AFTER = new RegExp(
 /**
  * #4599 live check retest (tester P1): a brand count is checked only where
  * the sentence states the host's total ("You have 20 brands", "You've got
- * access to 18 brands on Mingla", "one of your 48 brands", "across your 74
- * brands"). "3 of your brands have live events",
+ * access to 18 brands on Mingla", "one of your 48 brands", "Here are your
+ * 20 brands:") and nothing qualifies it after "brands" (retest 2, tester
+ * P1: "You have 3 brands live this weekend" is a subset). The sentence ends,
+ * or a colon, "in total", "on Mingla" or "on your account" follows. "3 of your brands have live events",
  * "2 brands need payout setup" or a title ("5 Brands Showcase") are subsets
  * or names, never the total.
  */
 export const BRAND_TOTAL_SENTENCE =
-  /(?:\byou(?:['’]ve|\s+have)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\b(?:of|across|among)\s+(?:all\s+)?your\s+)(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)\s+brands?\b(?!\s+(?:with|that|which|where|who|need|needs|needing|have|has|had|without|in\s+(?!total\b)|on\s+(?!mingla\b)))/i;
+  /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+(?:on|of|for)\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)\s+brands?\b(?=\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today)\b|\s*,\s*(?:and|but|including|each|all|you)\b|\s+[—–-]\s)/i;
 
 /** A lead-in that introduces a list of something other than brands. */
 const OTHER_LIST_NOUN =
@@ -5319,7 +5321,7 @@ const NOT_A_TOTAL_AFTER =
 // #4599 live check: "to" ends a range ("10 to 20 tickets"), but "you have
 // access to 20 brands" states a total, so "access to" is not a range.
 const NOT_A_TOTAL_BEFORE =
-  /(?:\bof|\bout of|\/|\bup to|\bmax(?:imum)?|\bcapacity(?: of)?|\blimit(?: of)?|\bunder|\bover|\bbetween|\bevery|\bonly|\bfirst|\blast|\btop|\bnext|\b(?<!\baccess\s+)to|\bfrom|\band|#)\s*$/i;
+  /(?:\b(?<!\btotal\s+)of|\bout of|\/|\bup to|\bmax(?:imum)?|\bcapacity(?: of)?|\blimit(?: of)?|\bunder|\bover|\bbetween|\bevery|\bonly|\bfirst|\blast|\btop|\bnext|\b(?<!\baccess\s+)to|\bfrom|\band|#)\s*$/i;
 const SKIP_SENTENCE =
   /^(?:if|when|once|each|per|for example|e\.g\.|say|suppose|imagine)\b/i;
 const CLOCK_TIME =
@@ -5350,6 +5352,28 @@ function blankOut(text: string, pattern: RegExp): string {
 }
 
 /** Markdown removed, positions kept by the caller (same length is not kept). */
+/**
+ * #4599 retest 2 (tester R1): a count fixed in the plain sentence keeps the
+ * reply's bold ("You have **20 brands**" becomes "You have **74 brands**").
+ * When only numbers changed, they are swapped in the original; otherwise
+ * the plain fixed sentence is used.
+ */
+function keepMarkdown(original: string, clean: string, fixed: string): string {
+  if (original === clean) return fixed;
+  const NUMBER = /\d[\d,]*/g;
+  const words = (text: string) => text.split(NUMBER);
+  const before = words(clean);
+  const after = words(fixed);
+  if (
+    before.length !== after.length ||
+    before.some((part, index) => part !== after[index])
+  ) return fixed;
+  const values = fixed.match(NUMBER) ?? [];
+  let index = 0;
+  const out = original.replace(NUMBER, (match) => values[index++] ?? match);
+  return withoutMarkdown(out) === fixed ? out : fixed;
+}
+
 function withoutMarkdown(text: string): string {
   return text.replace(/\*\*|__|`/g, "");
 }
@@ -6444,7 +6468,7 @@ export function verifyAriTruthClaims(args: {
         readStrings,
       });
       if (counted.reason) {
-        next = counted.text;
+        next = keepMarkdown(next, clean, counted.text);
         reason = counted.reason;
         fixedCounts.push(...(counted.fixed ?? []));
       } else if (args.unverified) {
