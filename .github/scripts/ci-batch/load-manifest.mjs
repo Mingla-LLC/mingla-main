@@ -630,7 +630,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4842 creator bank first currency: listed 20290111054842 and 20290111064842 after 20290111023281 and before 20290112014844 in the #1857, #1931 and #2117 lanes, skipped both in the filtered pre-#1931 replay (they redefine creator and gig functions over tables only the skipped #3872/#4402 migrations shape), and registered the implementor and tester pg17 suites and sidecars in the #1931 and #2117 inventories; re-sealed.
 // #4842 + #4844 merge of origin/main 90c1f396a3 (#4599 20290113024599): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113024599; #4599 kept unskipped in the filtered replay as main has it; re-sealed.
 // #4842 + #4844 merge of origin/main 88852ff8a2 (#4848, #3281 20290113003281 and 20290113013281): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113003281, 20290113013281, 20290113024599; both sides' filtered-replay skips kept; re-sealed.
-export const BOOTSTRAP_SHA256 = "0dde0c6ffe71d89ea0797ea72ee6f49ae3f170c2115800a125a2fd9c8b3d55e1";
+// #4847 outreach CRM: the 21 #4847 migrations (20290114014847..20290114214847) and their pg17 suites and sidecars registered in the #1857, #1931 and #2117 inventories the typed replay selects; re-sealed.
+export const BOOTSTRAP_SHA256 = "557cc2f8a088950875ea33dd63194a5be379d9a6de24faf4968e607e5e45f3b1";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
