@@ -120,7 +120,8 @@ describe("#4423 P2-1 / P3-1: the hooks use the shared rules and the screens show
     assert.match(body, /\{messages\.stale && \(\s*<div data-messages-stale=""[\s\S]*?title="Messages may be out of date"[\s\S]*?onClick=\{\(\) => messages\.refetch\(\)\}>Try again<\/Button>[\s\S]*?\{messages\.paused \? STALE_PAUSED_WORDS : null\}/);
     const board = read("pages/WorkBoardPage.jsx");
     assert.match(board, /\{list\.stale && <AlertCard variant="warning" title="The board may be out of date"[^\n]*>\{list\.paused \? STALE_PAUSED_WORDS : null\}<\/AlertCard>\}/);
-    // MessagesBody is the one body of the full page (#4517: the panel is gone).
-    assert.match(read("pages/MessagesPage.jsx"), /<MessagesBody messages=\{messages\}/);
+    // [TEST-MOD #4847] P9 (S13): the full page is the v21 inbox (its own rail), so it draws the same notice
+    // itself; MessagesBody stays the quick panel's body.
+    assert.match(read("pages/MessagesPage.jsx"), /\{messages\.stale && \(\s*<div data-messages-stale=""[\s\S]*?title="Messages may be out of date"[\s\S]*?onClick=\{\(\) => messages\.refetch\(\)\}>Try again<\/Button>[\s\S]*?\{messages\.paused \? STALE_PAUSED_WORDS : null\}/);
   });
 });

@@ -243,7 +243,8 @@ Deno.test("#3980 W3 R7: Work's columns, its card badges, and the tabs never stac
   // #4255 W2 (rev2): the header is one line (title, tabs, search, filters, New card); no description line.
   // [TEST-MOD #4847] S2: the title line carries the four views; Tasks' own header (WorkHeader) sits under it.
   assertMatch(page, /<PageHeader title="Work" phoneWrap inline=\{/);
-  assertMatch(page, /\{onTasks && <div data-work-frame="" className="ws-pin min-w-0"><WorkHeader/);
+  // [TEST-MOD #4847] P9 (S0.9): Work is one fixed screen; Tasks' header keeps its height (shrink-0), no ws-pin.
+  assertMatch(page, /\{onTasks && <div data-work-frame="" className="min-w-0 shrink-0"><WorkHeader/);
   // One tab at a time: the board, or the shared period layout (D9: Needs
   // attention is a Show choice and Activity sits at the foot of Today).
   assertMatch(page, /\{onBoard \? \(/);

@@ -114,7 +114,7 @@ function AlertPane({ row, onBack, onDone, onOpenChat, onOpenInbox }) {
           <button type="button" disabled={busy} onClick={done} className={BTN}>Done</button>
         </span>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--a-bg)] p-4">
+      <div className="relative min-h-0 flex-1 overflow-y-auto bg-[var(--a-bg)] p-4">
         <ol className="flex flex-col gap-2.5">
           {all.map((m) => (
             <li key={m.key} className="max-w-[560px] rounded-[12px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] px-3 py-2">
@@ -170,7 +170,7 @@ export function AlertsInbox({ messages, onOpenChat, onOpenInbox }) {
           <button type="button" disabled={marking || !unreadShown} onClick={markAll} aria-label="Mark all read" title="Mark all read"
             className={`ml-auto grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-[var(--a-well)] disabled:opacity-40 ${FOCUS}`}><CheckCheck aria-hidden="true" className="h-4 w-4" /></button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="relative min-h-0 flex-1 overflow-y-auto">
           {messages.inboxError && !messages.inbox ? (
             <div className="p-3"><LoadError title="Couldn’t load your alerts" message={opsErrorWords(messages.inboxError)} onRetry={messages.refetch} /></div>
           ) : messages.loading ? (

@@ -70,10 +70,12 @@ export function startsCounts(list) {
 }
 
 /** S31.6: a blank card automation that starts on `kind`. */
-export function blankAutomation(kind = "stage_entered") {
+export function blankAutomation(kind = "stage_entered", at = null) {
+  // #4847 P9: "Automations for this stage" on a Pipeline column starts it on that stage.
+  const pipeline = at?.pipeline === "creators" ? "creators" : "hosts";
   const trigger = kind === "grade_set" ? { kind, grade: "A" }
     : kind === "call_outcome" ? { kind, outcome: "spoke_follow_up" }
-    : { kind: "stage_entered", pipeline: "hosts", stage: "contacted" };
+    : { kind: "stage_entered", pipeline: at?.stage ? pipeline : "hosts", stage: at?.stage || "contacted" };
   return { id: null, name: "", origin: kind === "grade_set" ? "grading" : "pipeline", trigger, filters: {}, stops: { booked: true, replied: true, unsub: true, stage: true }, flow: { v: 1, steps: [] }, draft_rev: 0 };
 }
 
@@ -102,4 +104,10 @@ export function emailStepsOf(flow) {
   const walk = (list) => (list || []).forEach((s) => { if (s.type === "email") out.push(s); if (s.type === "branch") { walk(s.yes); walk(s.no); } });
   walk(flow?.steps);
   return out;
+}
+
+/** #4847 P9: the automations that start when a card enters one stage (a Pipeline column's menu). */
+export function startsOnStage(list, pipeline, stage) {
+  const p = pipeline === "creators" ? "creators" : "hosts";
+  return (list || []).filter((a) => !a?.system && a?.trigger?.kind === "stage_entered" && (a.trigger.pipeline === "creators" ? "creators" : "hosts") === p && a.trigger.stage === stage);
 }

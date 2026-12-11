@@ -470,7 +470,9 @@ describe("R-4 the header folds by the whole Work frame (rework)", () => {
   it("WorkHeader measures the frame (the page's scroll area), not its own row", () => {
     const src = code("components/ops/WorkHeader.jsx");
     assert.match(src, /el\.closest\("\[data-work-frame\], main"\)/);
-    assert.match(src, /const fit = forcedFit \|\| headerFit\(width\);/);
+    // [TEST-MOD #4847] P9: Work is one fixed screen, so the frame is as wide as an open panel leaves it; the
+    // fold still starts from headerFit(frame width) and folds one step more only when the row still overflows.
+    assert.match(src, /const fit = forcedFit \|\| steps\[Math\.min\(2, steps\.indexOf\(headerFit\(width\)\) \+ extra\)\];/);
     assert.doesNotMatch(src, /width \+ 64/);
   });
 });

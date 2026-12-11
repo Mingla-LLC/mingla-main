@@ -5,7 +5,9 @@
 --    person with a reason, saved as a version (action 'proof') and in the audit log, like the other S35
 --    edits (crm_stage_add, crm_stage_rename, crm_stage_move, crm_stage_retire). An automatic stage (Live),
 --    a legacy stage, a state (Lost, Stopped) and the Locals stages keep their rule: the server refuses.
--- 2. crm_stage_versions.action gains 'proof'; crm_stage_restore puts a version's proof rules back too.
+-- 2. crm_stage_versions.action gains 'proof'; crm_stage_restore puts a version's proof rules back too, and
+--    works again: in M2 its UPDATE named the snapshot rows `e`, like its loop variable, so every Restore failed
+--    with "column reference e is ambiguous".
 -- 3. team_inbox: a Work board alert told through crm_4847_alert_notify (M10: a WhatsApp reply, a missed
 --    WhatsApp call, an A lead, a task) carries 'crm' {alert_kind, verb, title, record_id, record_name,
 --    pipeline}, so Messages shows "Harmattan Night Market replied on WhatsApp" instead of "A teammate
@@ -94,13 +96,15 @@ BEGIN
   END LOOP;
   -- Stages added after the version keep existing but go to the end.
   UPDATE public.crm_stages s SET position = -1 - s.position WHERE s.pipeline = v_snap.pipeline AND s.position >= 0;
+  -- #4847 M25: the snapshot rows are `x` here. In M2 they were `e`, the loop variable's name too, so every
+  -- restore stopped with "column reference e is ambiguous" (found by the P9 suite, RESTORE-1).
   UPDATE public.crm_stages s
-     SET label = e->>'label', hint = e->>'hint', status = e->>'status', retired_at = (e->>'retired_at')::timestamptz,
-         retired_by = e->>'retired_by', position = (e->>'position')::integer,
+     SET label = x->>'label', hint = x->>'hint', status = x->>'status', retired_at = (x->>'retired_at')::timestamptz,
+         retired_by = x->>'retired_by', position = (x->>'position')::integer,
          -- #4847 M25: a version's proof rule comes back with it (a pre-M25 snapshot always holds one).
-         proof_rule = COALESCE(e->>'proof_rule', s.proof_rule)
-    FROM jsonb_array_elements(v_snap.snapshot) e
-   WHERE s.pipeline = v_snap.pipeline AND s.id = e->>'id';
+         proof_rule = COALESCE(x->>'proof_rule', s.proof_rule)
+    FROM jsonb_array_elements(v_snap.snapshot) x
+   WHERE s.pipeline = v_snap.pipeline AND s.id = x->>'id';
   UPDATE public.crm_stages s SET position = 1000 + (-1 - s.position) WHERE s.pipeline = v_snap.pipeline AND s.position < 0 AND s.status <> 'retired';
   v_ver := public.crm_4847_stage_version(v_snap.pipeline, 'restore', v.actor_email, v_reason);
   PERFORM public.crm_4847_audit(v.actor_email, 'crm.stage_restore', 'crm_pipeline', v_snap.pipeline,

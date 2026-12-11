@@ -29,7 +29,7 @@ import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
 import { CARD_BRANCH_MAX_DEPTH, CARD_BRANCH_ON, CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, cardBranchLine, insertStep, moveStepInList, newCardBranch, newStep, removeStep, updateStep } from "../lib/flowModel";
-import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, madeIn, sendsHealth, startsCounts, startsGroup, startsWords, statusOf } from "../lib/automationModel";
+import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, madeIn, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { ChannelsHealth } from "../components/work/ChannelsHealth";
 
@@ -69,9 +69,12 @@ export function AutomationsPage() {
       </div>
       {tab === "all" && open ? (
         <AutomationEditor key={open} id={open === "new" ? null : open} row={rows.find((a) => a.id === open) || null} startKind={params.get("starts") || "stage_entered"}
+          startAt={params.get("stage") ? { pipeline: params.get("pipeline"), stage: params.get("stage") } : null}
           onClose={() => set({ id: null })} onSaved={(id) => { list.refetch({ quiet: true }); if (id && open === "new") set({ id }); }} />
       ) : tab === "all" ? (
-        <AllTab list={list} rows={rows} starts={params.get("starts") || ""} onStarts={(k) => set({ starts: k })} onOpen={(id) => set({ id })} />
+        <AllTab list={list} rows={rows} starts={params.get("starts") || ""} onStarts={(k) => set({ starts: k, pipeline: null, stage: null })} onOpen={(id) => set({ id })}
+          stageAt={params.get("starts") === "stage_entered" && params.get("stage") ? { pipeline: params.get("pipeline") === "creators" ? "creators" : "hosts", stage: params.get("stage") } : null}
+          onClearStage={() => set({ pipeline: null, stage: null })} />
       ) : tab === "sends" ? (
         <SendsTab />
       ) : (
@@ -81,12 +84,13 @@ export function AutomationsPage() {
   );
 }
 
-function AllTab({ list, rows, starts, onStarts, onOpen }) {
+function AllTab({ list, rows, starts, onStarts, onOpen, stageAt = null, onClearStage }) {
   const cfg = useCrmConfig();
   const counts = startsCounts(rows);
-  const shown = starts ? rows.filter((a) => startsGroup(a) === starts) : rows;
   const stageLabel = (p, s) => cfg.config?.pipelines?.[p]?.stages?.find((x) => x.id === s)?.label || s;
-  const startsLabel = STARTS.find((s) => s.id === starts)?.label || "";
+  // #4847 P9: from a Pipeline column, "Stage entered: <stage>" (only the automations that start on it).
+  const shown = stageAt ? startsOnStage(rows, stageAt.pipeline, stageAt.stage) : starts ? rows.filter((a) => startsGroup(a) === starts) : rows;
+  const startsLabel = stageAt ? `Stage entered: ${stageLabel(stageAt.pipeline, stageAt.stage)}` : STARTS.find((s) => s.id === starts)?.label || "";
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5" aria-label="Starts when">
@@ -98,13 +102,19 @@ function AllTab({ list, rows, starts, onStarts, onOpen }) {
         ))}
         <button type="button" data-new-automation="" onClick={() => onOpen(`new${starts && ["stage_entered", "grade_set", "call_outcome"].includes(starts) ? "" : ""}`)} className={`${INK_BTN} ml-auto`}>+ New automation</button>
       </div>
+      {stageAt && (
+        <p data-stage-filter={`${stageAt.pipeline}:${stageAt.stage}`} className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] text-[var(--a-text2)]">
+          <span className="rounded-full border-[1.5px] border-[var(--a-ink)] bg-[var(--a-ink)] px-3 py-1 font-semibold text-[var(--a-panel)]">{stageAt.pipeline === "creators" ? "Creators" : "Hosts"} · {startsLabel}</span>
+          <button type="button" onClick={onClearStage} className={LINE_BTN}>Every stage</button>
+        </p>
+      )}
       {list.loading ? <LateSkeleton rows={5} label="Loading automations" /> : list.error ? (
         <ScreenError title="Only this page failed to load. Automations keep running and sending on the server." error={list.error} onRetry={list.refetch} />
       ) : shown.length === 0 ? (
         <div data-automations-empty="" className="flex flex-col items-start gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] p-5">
-          <p className="text-[14px] text-[var(--a-ink)]">Nothing starts on {startsLabel ? startsLabel.toLowerCase() : "anything"} yet.</p>
+          <p className="text-[14px] text-[var(--a-ink)]">Nothing starts on {startsLabel ? (stageAt ? startsLabel : startsLabel.toLowerCase()) : "anything"} yet.</p>
           <span className="flex flex-wrap gap-2">
-            {["stage_entered", "grade_set", "call_outcome"].includes(starts) && <a href={`#/automations?id=new&starts=${starts}`} className={INK_BTN}>+ New automation</a>}
+            {["stage_entered", "grade_set", "call_outcome"].includes(starts) && <button type="button" onClick={() => onOpen("new")} className={INK_BTN}>+ New automation</button>}
             {starts && <button type="button" onClick={() => onStarts("")} className={LINE_BTN}>Clear filter</button>}
           </span>
         </div>
@@ -132,7 +142,7 @@ function AllTab({ list, rows, starts, onStarts, onOpen }) {
 }
 
 /** The builder for one card or system automation (S23.7 to S23.12, S25). */
-function AutomationEditor({ id, row, startKind, onClose, onSaved }) {
+function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved }) {
   const { addToast } = useToast();
   const cfg = useCrmConfig();
   const read = useOpsPoll(() => (id ? crm.fetchAutomation(id) : Promise.resolve(null)), { key: `automation|${id || "new"}`, intervalMs: 300_000 });
@@ -141,7 +151,7 @@ function AutomationEditor({ id, row, startKind, onClose, onSaved }) {
   const [sheet, setSheet] = useState(null); // save | publish | on | off | system
   useEffect(() => {
     if (draft) return;
-    if (!id) { setDraft(blankAutomation(startKind)); return; }
+    if (!id) { setDraft(blankAutomation(startKind, startAt)); return; }
     const a = read.data;
     if (!a) return;
     setDraft({ id: a.id, name: a.name || "", origin: a.origin, trigger: a.trigger || {}, filters: a.filters || {}, stops: a.stops || {}, flow: a.draft || { v: 1, steps: [] }, draft_rev: a.draft_rev ?? 0, system_key: a.system_key, live: a.live, enabled: a.enabled, status: a.status, steps_stats: a.steps || null, in_it_now: a.in_it_now, versions: a.versions || [] });

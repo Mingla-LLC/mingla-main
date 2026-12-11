@@ -558,6 +558,8 @@ describe("#3802 P-8: source contracts", () => {
       "crm_rotation_remove",
       "crm_rotation_unpause",
       "crm_stage_add",
+      // [TEST-MOD #4847] P9 (M25): Edit proof rule, from a Pipeline column or Work › Settings › Stages.
+      "crm_stage_set_proof",
       "crm_stage_move",
       "crm_stage_rename",
       "crm_stage_restore",

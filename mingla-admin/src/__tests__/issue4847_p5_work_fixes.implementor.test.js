@@ -29,10 +29,12 @@ const PIPE = read("components/work/PipelineView.jsx");
 const CARD = PIPE.slice(PIPE.indexOf("function BoardCard("), PIPE.indexOf("export function PipelineView("));
 
 describe("#4847 P5 Part A: the Work pages", () => {
-  it("A-1 the stage strip is one box of summary cells, and each column has one header", () => {
-    assert.match(PIPE, /data-stage-strip="" aria-label="Cards per stage" className="flex w-max min-w-full overflow-hidden rounded-\[10px\] border-\[1\.5px\]/);
-    assert.doesNotMatch(PIPE, /data-stage-strip[^>]*>\s*\{columns\.map\(\(c\) => \(\s*<li key=\{c\.id\} className="flex w-\[264px\] shrink-0 items-center justify-between rounded-lg bg-\[var\(--a-well\)\]/);
-    assert.equal((PIPE.match(/<header className="bg-\[var\(--a-head\)\]/g) || []).length, 1);
+  it("A-1 each column has one header: its name, its count (conversion on hover) and its menu", () => {
+    // [TEST-MOD #4847] P9 (Seth 11 Dec, "the heading and filters are taking up so much space"): the stage strip
+    // only repeated each column's count; it is gone, and the conversion moved onto the column's count (title).
+    assert.doesNotMatch(PIPE, /data-stage-strip/);
+    assert.equal((PIPE.match(/<header className="relative shrink-0 rounded-t-\[8px\] bg-\[var\(--a-head\)\]/g) || []).length, 1);
+    assert.match(PIPE, /<span className="tabular-nums" title=\{conv \|\| undefined\}>\{c\.cards\.length\}<\/span>/);
   });
 
   it("A-2 a pipeline card has no move select of its own", () => {
@@ -57,18 +59,16 @@ describe("#4847 P5 Part A: the Work pages", () => {
   });
 
   it("A-4 the title, tabs and filters stay put while the board scrolls sideways", () => {
-    const shell = read("components/layout/AppShell.jsx");
-    assert.match(shell, /export function usePinnedWorkspace\(\)/);
-    assert.match(shell, /setProperty\("--ws-x"/);
-    assert.match(shell, /setProperty\("--ws-w"/);
-    assert.match(shell, /ref=\{pinned\.rowRef\}/);
-    const css = read("globals.css");
-    assert.match(css, /\[data-workspace-view\]:has\(\[data-wide-view\]\) \.ws-pin \{\s*transform: translateX\(var\(--ws-x, 0px\)\);/);
+    // [TEST-MOD #4847] P9 (S0.9, Seth 11 Dec): Work is one fixed screen. The board scrolls sideways inside its
+    // own box, so the title, the tabs and the filters stay put without the old ws-pin offset, and an open panel
+    // sits at the right beside the view (not after a wide view). issue4847_p9_fit W-1, W-2 hold the new shape.
     const page = read("pages/WorkBoardPage.jsx");
-    assert.match(page, /<div className="ws-pin min-w-0"><PageHeader title="Work"/);
-    assert.match(page, /data-work-frame="" className="ws-pin min-w-0"><WorkHeader/);
-    assert.match(PIPE, /<div className="ws-pin min-w-0"><FilterBar scope="pipeline"/);
-    assert.match(PIPE, /role="tablist" aria-label="Pipeline" className="ws-pin /);
+    assert.match(page, /<div className="min-w-0 shrink-0"><PageHeader title="Work"/);
+    assert.match(page, /data-work-frame="" className="min-w-0 shrink-0"><WorkHeader/);
+    assert.doesNotMatch(page, /data-wide-view|ws-pin/);
+    assert.doesNotMatch(PIPE, /data-wide-view|ws-pin/);
+    assert.match(PIPE, /<FilterBar scope="pipeline"/);
+    assert.match(PIPE, /data-board-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-x-auto/);
   });
 
   it("A-5 under 600px the four Work views take their own row", () => {

@@ -92,7 +92,7 @@ export function MessagesPage() {
           {tab === "chats" && <TeamChats threadId={threadId} onThreadChange={(id) => write("chats", id)} />}
           {tab === "whatsapp" && <WhatsAppInbox />}
           {tab === "email" && <EmailInbox />}
-          {tab === "settings" && <div className="min-h-0 flex-1 overflow-y-auto"><MessagesSettings /></div>}
+          {tab === "settings" && <div className="relative min-h-0 flex-1 overflow-y-auto"><MessagesSettings /></div>}
         </div>
       </div>
     </div>

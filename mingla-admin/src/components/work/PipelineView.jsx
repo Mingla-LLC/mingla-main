@@ -158,7 +158,7 @@ export function PipelineView({ me }) {
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
         <div className="shrink-0 border-b-[1.5px] border-[var(--a-rule)]">{tabs}</div>
-        <div data-work-scroll="" className="min-h-0 flex-1 overflow-auto">
+        <div data-work-scroll="" className="relative min-h-0 flex-1 overflow-auto">
           <EmbeddedPageContext.Provider value={true}>
             <Suspense fallback={<LateSkeleton label="Loading" />}>{tab === "locals" ? <ProgramLocalsPage /> : <ProgramCreatorsPage />}</Suspense>
           </EmbeddedPageContext.Provider>
@@ -248,7 +248,7 @@ export function PipelineView({ me }) {
           )}
           {/* #4847 P9: the board fills what is left and scrolls inside its own box: sideways across the
               columns, and each column down through its own cards. The page itself never scrolls. */}
-          <div data-board-scroll="" className="min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden pb-1">
+          <div data-board-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden pb-1">
             <div data-board="" className="flex h-full w-max min-w-full items-stretch gap-1.5">
               {columns.map((c, i) => {
                 const prev = i > 0 ? columns[i - 1].cards.length : 0;
@@ -260,15 +260,15 @@ export function PipelineView({ me }) {
                     className={`flex h-full min-h-0 w-[264px] shrink-0 flex-col rounded-[10px] border-[1.5px] ${dragOver === c.id ? "border-[var(--a-acc)]" : "border-[var(--a-rule)]"} bg-[var(--a-well)]`}>
                     <header className="relative shrink-0 rounded-t-[8px] bg-[var(--a-head)] py-2 pl-3 pr-1 text-[var(--a-head-ink)]">
                       <span className="flex items-center justify-between gap-1 text-[13.5px] font-semibold">
-                        <span className="inline-flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--a-head-ink)]" /><span data-column-label="" className="min-w-0 truncate">{c.label}</span></span>
+                        <span className="inline-flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--a-head-ink)]" /><span data-column-label="" className="min-w-0 break-words">{c.label}</span></span>
                         <span className="flex shrink-0 items-center gap-0.5">
                           <span className="tabular-nums" title={conv || undefined}>{c.cards.length}</span>
                           <ColumnMenu pipeline={pipeline} stage={c} stages={allStages} disabled={!editStages} onEdit={setStageSheet} />
                         </span>
                       </span>
-                      {c.hint && <span className="block truncate text-[11.5px] leading-snug opacity-80" title={c.hint}>{c.hint}</span>}
+                      {c.hint && <span className="block text-[11.5px] leading-snug opacity-80">{c.hint}</span>}
                     </header>
-                    <div data-column-body="" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
+                    <div data-column-body="" className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
                       {c.cards.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">No cards here.</p> : c.cards.map((r) => (
                         <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} />
                       ))}

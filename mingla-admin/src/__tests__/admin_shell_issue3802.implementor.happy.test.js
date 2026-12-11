@@ -470,8 +470,8 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     "SmsCountriesPage.jsx",
     // #4130 + #3872: the four Creator Program pages draw the one header.
     "ProgramCreatorsPage.jsx", "ProgramGigsPage.jsx", "ProgramLocalsPage.jsx", "ProgramDisputesPage.jsx",
-    // #4255 W4: Messages replaced the Notifications page.
-    "MessagesPage.jsx",
+    // #4255 W4: Messages replaced the Notifications page. [TEST-MOD #4847] P9 (S13.1, Seth 11 Dec): Messages
+    // has no page header; it is in HEADERLESS below.
     // [TEST-MOD #4847] S1, S23, S35, S41: Grading, Automations, Work settings and Review draw the one header;
     // Hosts and creators (PipelinePage) is retired (Work › Pipeline).
     "GradingPage.jsx", "AutomationsPage.jsx", "WorkSettingsPage.jsx", "WorkReviewPage.jsx",
@@ -479,6 +479,9 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
   // The five pages that moved later (My agent, Hosts and Creators, Beta Leads,
   // Home, Team dashboard) are now in the list above; none is left to follow.
   const FOLLOW_UP = [];
+  // [TEST-MOD #4847] P9 (S13.1, Seth 11 Dec): "Messages page does not need a header". It fills the screen
+  // under the top bar, edge to edge (the top bar's breadcrumb names it); its region is labelled Messages.
+  const HEADERLESS = ["MessagesPage.jsx"];
   const page = (file) => stripComments(fs.readFileSync(path.join(PAGES_DIR, file), "utf8"));
   // The classes that make a frame of a page's own: padding, a width, centring.
   const OWN_FRAME = /(?:^|\s)(?:p|px|py|pt|pb|pl|pr)-(?:\d|\[)|(?:^|\s)max-w-|(?:^|\s)mx-auto(?:\s|$)/;
@@ -504,7 +507,8 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
 
   it("every page is either on the one header or named for the follow-up", () => {
     const all = fs.readdirSync(PAGES_DIR).filter((f) => /Page\.jsx$/.test(f)).sort();
-    assert.deepEqual([...MIGRATED, ...FOLLOW_UP].sort(), all);
+    assert.deepEqual([...MIGRATED, ...FOLLOW_UP, ...HEADERLESS].sort(), all);
+    for (const file of HEADERLESS) assert.equal(/<PageHeader\b|<h1\b/.test(page(file)), false, `${file} draws no header`);
     // [TEST-MOD-APPROVED #2879] Queue health page (+1 over #3720 Wave 6's 41).
     // [TEST-MOD-APPROVED #3980] Work board and Agent log pages (+2).
     // #4130: Mingla money page (+1, Wave 2a).
@@ -513,7 +517,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review.
+    assert.equal(MIGRATED.length, 54); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
     // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4452: + Forms and Website pages; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4794: - Drafts
     assert.equal(FOLLOW_UP.length, 0);
   });
@@ -594,7 +598,9 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
   const raw = (file) => fs.readFileSync(path.join(PAGES_DIR, file), "utf8");
   // Every page is on the one header now: none is left to follow.
   const FOLLOW_UP = [];
-  const MIGRATED = fs.readdirSync(PAGES_DIR).filter((f) => /Page\.jsx$/.test(f) && !FOLLOW_UP.includes(f)).sort();
+  // [TEST-MOD #4847] P9 (S13.1): Messages has no page header (Seth, 11 Dec).
+  const HEADERLESS = ["MessagesPage.jsx"];
+  const MIGRATED = fs.readdirSync(PAGES_DIR).filter((f) => /Page\.jsx$/.test(f) && !FOLLOW_UP.includes(f) && !HEADERLESS.includes(f)).sort();
 
   // Every `return` of the exported page component that returns markup, with
   // whether that markup draws the page header. Found by indentation: the page
@@ -669,7 +675,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review.
+    assert.equal(MIGRATED.length, 54); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
     // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4452: + Forms, Website pages; #4794: - Drafts
     for (const file of MIGRATED) {
       const without = pageReturns(file).filter((r) => !r.hasHeader);
