@@ -149,6 +149,9 @@ module.exports = {
     // issue #4832 rework 9 — on Android a modal sheet's scroll ends above the
     // navigation bar, so the schedule picker's Done can be tapped.
     "**/__tests__/issue_4832_rework9_*.test.tsx",
+    // issue #4832 rework 10 — the Schedule picker's Clear / Done are pinned in
+    // the sheet's sticky footer; the nav-bar strip is painted the sheet colour.
+    "**/__tests__/issue_4832_rework10_*.test.tsx",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

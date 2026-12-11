@@ -15,6 +15,8 @@ import { TrackedTouchableOpacity } from "../TrackedTouchableOpacity";
 import { useQueryClient } from "@tanstack/react-query";
 import { savedCardKeys } from "../../hooks/queryKeys";
 import { CalendarEmbed } from "@mingla/calendar/CalendarField";
+import { CalendarActions, useCalendarActionsSlot } from "@mingla/calendar/actionsSlot";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { deviceTimeZone, LIGHT_INLINE_CALENDAR_CONFIG, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
 import { ExpandedCardData } from "../../types/expandedCardTypes";
 // #1703 — relative, like the other card-identity imports in this tree: the CI
@@ -450,6 +452,16 @@ export function useCardScheduleFlow(): CardScheduleFlow {
 export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React.ReactElement {
   const { t } = useTranslation(['expanded_details', 'common']);
   const calendarLabels = useExplorerCalendarLabels();
+  // #4832 rework 10 (I-4832-SCHEDULE-PICKER-ACTIONS-PINNED) — Clear and Done
+  // are the sheet's sticky footer, OUTSIDE the scrolling calendar body, so they
+  // are on screen the moment the picker opens however tall the grid and time
+  // list are (Android 85% snap: the body outgrew its viewport and Done started
+  // below the fold). The calendar still owns the draft and the commit; it
+  // publishes its row through the slot. The footer clears the Android nav bar
+  // and the iOS home indicator with the bottom inset (sticky footers own it).
+  const actions = useCalendarActionsSlot();
+  const insets = useSafeAreaInsets();
+  const footerInset = useMemo(() => ({ paddingBottom: Math.max(insets.bottom, 16) }), [insets.bottom]);
   // #4832 rework 7: mounted the first time the picker opens (latched), not
   // with every card. Once mounted it stays mounted and only `visible` flips.
   return (
@@ -462,6 +474,11 @@ export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React
           wrapInRNModal
           scrollMode="scroll"
           accessibilityLabel={t('expanded_details:action_buttons.select_date')}
+          stickyFooter={
+            <View style={[styles.pickerFooter, footerInset]} testID="schedule-picker-footer">
+              <CalendarActions state={actions.state} config={LIGHT_INLINE_CALENDAR_CONFIG} />
+            </View>
+          }
           header={
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle} numberOfLines={1} ellipsizeMode="tail">
@@ -491,6 +508,7 @@ export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React
             labels={calendarLabels}
             config={LIGHT_INLINE_CALENDAR_CONFIG}
             testID="schedule-calendar"
+            actionsSlot={actions.slot}
             onDone={noopDone}
             onCancel={flow.closePicker}
           />
@@ -914,6 +932,10 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: "#e5e7eb",
+  },
+  // #4832 rework 10 — the picker's pinned Clear / Done row (calendar styles).
+  pickerFooter: {
+    paddingTop: 8,
   },
   modalTitle: {
     fontSize: 18,

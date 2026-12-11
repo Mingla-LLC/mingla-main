@@ -855,12 +855,19 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
       : 0;
   const contentBottomInset =
     (navBarReserve > 0 ? 16 : safeBottomInset) + tabBarExtra;
+  // #4832 rework 10 (P3-1) — the strip is painted with the sheet's OWN
+  // background colour (a consumer's `backgroundStyle`, e.g. Preferences' cream,
+  // or the theme default), never left see-through, so it can never show a
+  // different colour from the body above it.
+  const sheetBackgroundColor = (
+    StyleSheet.flatten(resolvedBackgroundStyle) as ViewStyle | undefined
+  )?.backgroundColor;
   const navBarSpacer =
     navBarReserve > 0 ? (
       <View
         pointerEvents="none"
         testID="base-bottom-sheet-nav-bar-reserve"
-        style={{ height: navBarReserve }}
+        style={{ height: navBarReserve, backgroundColor: sheetBackgroundColor }}
       />
     ) : null;
   // ORCH-1157 Round-13 [android-sheet-gap] — HOST REACHES THE PHYSICAL SCREEN
@@ -1214,6 +1221,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     bottomInset,
     contentBottomInset,
     navBarReserve,
+    sheetBackgroundColor,
   ]);
 
   // #4473 — Android, inside the wrapInRNModal window, the window NEVER
