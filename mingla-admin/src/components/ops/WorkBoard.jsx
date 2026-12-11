@@ -91,7 +91,8 @@ export function BoardCardFace({ card, today, columns = [], onMove = null, showPi
   return (
     <span className="flex min-w-0 flex-col gap-1.5">
       {card.parent && <span className={`text-[11px] text-[var(--color-text-tertiary)] ${WORDS}`}>↳ #{card.parent.number} {card.parent.title}</span>}
-      <span className={`line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--color-text-primary)] ${WORDS}`}>{card.title}</span>
+      {/* #4847 P7: a Work card title wraps in full (the open demo cards carry long titles); never cut. */}
+      <span className={`text-[13px] font-semibold leading-snug text-[var(--color-text-primary)] ${WORDS}`}>{card.title}</span>
       {/* #4571 W2: what the card is about, at most two links then +N (the tile opens the card). */}
       {/* #4847 S5.5a: hosts show as their own chips under the tile (HostChips), which open the host. */}
       <LinkChips links={(card.links || []).filter((l) => l?.kind !== "host" && l?.kind !== "creator")} />

@@ -145,6 +145,14 @@ describe("#4847 P7 Work › Review", () => {
     assert.match(page, /depth < CARD_BRANCH_MAX_DEPTH/);
   });
 
+  it("R-12 a Work card's title and its link chips wrap, never cut (the open demo cards carry long titles)", () => {
+    const board = read("components/ops/WorkBoard.jsx");
+    assert.ok(!/line-clamp-2[^"]*\$\{WORDS\}`\}>\{card\.title\}/.test(board), "the title is not clamped");
+    const chips = read("components/ops/CardSubtasks.jsx");
+    const lc = chips.slice(chips.indexOf("export function LinkChips"), chips.indexOf("export function LinkChips") + 1400);
+    assert.ok(!lc.includes("truncate"), "link chip labels are not truncated");
+  });
+
   it("R-8 Next up lateness reads hours past 60 minutes", () => {
     const due = new Date("2026-12-11T09:00:00Z").toISOString();
     const at = new Date(due).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
