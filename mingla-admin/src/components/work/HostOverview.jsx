@@ -12,6 +12,8 @@
 // On a phone the card is full screen (the workspace panel) with a sticky
 // "Log what happened" that opens the outcome sheet (S32.11).
 import { CardAutomations, DemoSteps } from "./CardAutomations";
+import { CallRow } from "./CallRow";
+import { UploadLinkBox } from "./UploadLinkBox";
 import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as crm from "../../services/crmService";
@@ -269,6 +271,7 @@ export function HostOverview({ record, pipeline, def, config, me, onChanged, onL
       {/* #4847 S6.7, S23.20: what is running on this card; S16.2: the demo steps. */}
       <Box title="Automation"><CardAutomations recordId={record.id} /></Box>
       <Box title="Demo steps"><DemoSteps recordId={record.id} /></Box>
+      {pipeline === "hosts" && <UploadLinkBox record={record} />}
       <Box title="Owners and ICP"><OwnersIcps record={record} row={here} config={config} def={def} onChanged={changed} /></Box>
       <OutcomeSheet open={!!outcomeOpen} row={{ ...record, record_id: record.id }} onClose={() => setOutcomeOpen(false)} onLogged={changed} onOpenCard={() => onLog?.()} />
       <ReasonSheet open={!!sheet} title={sheet?.kind === "park" ? `Park in ${PIPE_WORDS[pipeline]}` : sheet?.kind === "unpark" ? "Unpark now" : `Add to ${PIPE_WORDS[other]}`}
@@ -318,7 +321,8 @@ export function HistorySection({ recordId, tick }) {
               {pages.items.map((h) => (
                 <li key={h.id} data-history-row={h.kind} className="flex min-w-0 flex-col gap-0.5 p-2.5 text-[13px]">
                   <span className="flex flex-wrap items-center gap-1.5"><b className="text-[var(--a-ink)]">{h.what}</b><span className="text-[var(--a-text2)]">{h.who} · {new Date(h.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>{h.pipeline && <Chip>{h.pipeline}</Chip>}</span>
-                  {h.detail && <span className="break-words text-[var(--a-text2)]">{h.detail}</span>}
+                  {h.detail && !h.call && <span className="break-words text-[var(--a-text2)]">{h.detail}</span>}
+                  {h.call && <CallRow call={h.call} onChanged={() => load()} />}
                 </li>
               ))}
             </ol>

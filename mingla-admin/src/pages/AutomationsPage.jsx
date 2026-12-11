@@ -31,6 +31,7 @@ import { errorWords } from "../lib/crmModel";
 import { CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, insertStep, newStep, removeStep, updateStep } from "../lib/flowModel";
 import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, madeIn, sendsHealth, startsCounts, startsGroup, startsWords, statusOf } from "../lib/automationModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
+import { ChannelsHealth } from "../components/work/ChannelsHealth";
 
 const TABS = [["all", "All automations"], ["sends", "Sends"], ["health", "Health"]];
 const BTN = `inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg px-3 text-[13px] font-semibold disabled:opacity-50 ${FOCUS}`;
@@ -512,6 +513,8 @@ function HealthTab({ rows, loading, error, onOpen }) {
           <p key={kind} data-health-kind={kind} className="flex flex-wrap gap-3 px-3 py-2 text-[13px]"><b className="min-w-[10rem]">{kind}</b><span>{h.sent} sent</span><span>{h.skipped} skipped</span><span>{h.stopped} stopped</span><span>{h.held} held</span><span>{h.waiting} waiting</span></p>
         ))}
       </Box>
+      {/* #4847 P6: storage, cron, PressOne (with the back-fill), Gmail mailboxes, WhatsApp, webhooks. */}
+      <ChannelsHealth />
     </div>
   );
 }

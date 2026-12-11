@@ -239,6 +239,7 @@ export const PUBLIC_BUYER_ROUTE_PREFIXES = [
   "/paid/", // /paid/visit/[groupId], /paid/plan/[subscriptionId] — #4490 Explorer W1 app payment return (shows no booking data)
   "/receipt/", // /receipt/till/[paymentId] — #4490 spec 08 O1 in-person sale receipt (receipt-token-authorized)
   "/form/", // /form/[formId]#t=… — #4514 a brand form's personal link (token in the fragment)
+  "/setup/", // /setup/[token] — #4847 S10 a host's "What we need" upload page (token-authorized, web only)
 ] as const;
 
 /**
@@ -286,6 +287,7 @@ export const isPublicBuyerRoute = (
  *   /visit/   (a guest's venue booking and pass, opened with its token, #4490)
  *   /receipt/ (a guest's Till receipt, opened with its token, #4490 spec 08)
  *   /form/    (a brand form's personal link, #4514)
+ *   /setup/   (a host's "What we need" upload page, opened with its token, #4847)
  * Everything else on host.usemingla.com (the dashboard, `/`, `/events`,
  * `/account`, `/team`, sign-in) is not a pixel route, so hosts and staff never
  * enter buyer audiences. Same segment-safe matching as isPublicBuyerRoute.
@@ -300,6 +302,7 @@ const NON_SHOPPING_BUYER_ROUTE_PREFIXES: readonly string[] = [
   "/paid/", // #4490 Explorer W1
   "/receipt/", // #4490 spec 08 O1
   "/form/",
+  "/setup/", // #4847 S10
 ];
 
 export const isAdPixelRoute = (

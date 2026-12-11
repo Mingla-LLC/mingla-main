@@ -8,6 +8,8 @@ import { MessagesNotifications } from "./MessagesNotifications";
 import { TeamChats } from "./TeamChats";
 import { MessagesSettings } from "./MessagesSettings";
 import { MessagesActivity } from "./MessagesActivity";
+import { WhatsAppInbox } from "./WhatsAppInbox";
+import { EmailInbox } from "./EmailInbox";
 import { useActivity } from "../../hooks/useActivity";
 import { AlertCard } from "../ui/Card";
 import { Button } from "../ui/Button";
@@ -22,12 +24,14 @@ export function MessagesBody({ messages, tab, threadId, onChange }) {
     activity: Number(activity.data?.unread?.mingla || 0),
     notifications: Math.max(0, (messages.count ?? 0) - Number(messages.badge?.chats || 0)),
     chats: Number(messages.badge?.chats || 0),
+    whatsapp: 0,
+    email: 0,
     settings: 0,
   };
   const openChat = (id) => onChange("chats", id);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div role="tablist" aria-label="Messages" className="flex shrink-0 gap-1 border-b border-[var(--gray-200)] px-2.5 pb-2">
+      <div role="tablist" aria-label="Messages" className="flex shrink-0 flex-wrap gap-1 border-b border-[var(--gray-200)] px-2.5 pb-2">
         {MESSAGES_TABS.map((t) => (
           <button key={t.id} type="button" role="tab" id={`${base}-tab-${t.id}`} aria-selected={tab === t.id ? "true" : "false"} aria-controls={`${base}-panel`}
             data-messages-tab={t.id} onClick={() => onChange(t.id, null)}
@@ -50,6 +54,8 @@ export function MessagesBody({ messages, tab, threadId, onChange }) {
         {tab === "notifications" && <MessagesNotifications messages={messages} onOpenChat={openChat} />}
         {tab === "activity" && <MessagesActivity activity={activity} />}
         {tab === "chats" && <TeamChats threadId={threadId} onThreadChange={(id) => onChange("chats", id)} />}
+        {tab === "whatsapp" && <WhatsAppInbox />}
+        {tab === "email" && <EmailInbox />}
         {tab === "settings" && <MessagesSettings />}
       </div>
     </div>

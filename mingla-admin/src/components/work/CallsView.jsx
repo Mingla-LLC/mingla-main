@@ -17,6 +17,8 @@ import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
 import { parseFilters, withFilters } from "../../lib/workFilters";
 import { Box, Chip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SourceChip } from "./WorkKit";
+import { CardPicker } from "../messages/CardPicker";
+import { callLine } from "../../lib/channelsModel";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { FilterBar } from "./FilterBar";
 import { Button } from "../ui/Button";
@@ -179,10 +181,32 @@ export function CallsView({ me }) {
           ))}
         </div>
       )}
+      <UnlinkedCalls />
       <OutcomeSheet open={!!outcomeFor} row={outcomeFor} onClose={() => setOutcomeFor(null)} onOpenCard={open}
         onLogged={(r) => { setCalled((prev) => { const n = new Set(prev); n.delete(r.record_id); return n; }); read.refetch({ quiet: true }); }} />
       <PlacePoolSheet open={sheet === "pool"} onClose={() => setSheet("")} onDone={() => read.refetch({ quiet: true })} />
       <WinbackSheet open={sheet === "winback"} onClose={() => setSheet("")} onDone={() => read.refetch({ quiet: true })} />
     </div>
+  );
+}
+
+// #4847 S29.8: calls to or from a number that is on no card, to link to one (or make one with + New).
+function UnlinkedCalls() {
+  const { addToast } = useToast();
+  const read = useOpsPoll(() => crm.fetchUnlinkedCalls(50), { key: "calls-unlinked", intervalMs: 120_000 });
+  const [pick, setPick] = useState(null);
+  const items = Array.isArray(read.data?.items) ? read.data.items : [];
+  if (read.loading || read.error || items.length === 0) return null;
+  return (
+    <Box title="Needs linking" count={read.data?.count ?? items.length}>
+      {items.map((c) => (
+        <div key={c.id} data-unlinked-call={c.id} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
+          <span className="min-w-0 flex-1 break-words"><b>{c.number || "Unknown number"}</b> · {callLine(c)}{c.summary ? ` · ${c.summary}` : ""}</span>
+          <button type="button" onClick={() => setPick(c)} className={`min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 font-semibold ${FOCUS}`}>Link to a card</button>
+        </div>
+      ))}
+      <CardPicker open={!!pick} title={`Link the call with ${pick?.number || "this number"}`} onClose={() => setPick(null)}
+        onPick={async (rec) => { await crm.linkCall(pick.id, rec.id); setPick(null); read.refetch({ quiet: true }); addToast({ variant: "success", title: `Logged on ${rec.name}` }); }} />
+    </Box>
   );
 }

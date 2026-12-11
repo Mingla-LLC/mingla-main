@@ -513,3 +513,113 @@ export function setCallTarget(email, target, reason) {
 export function fetchDemoSteps(recordId) {
   return call(() => supabase.rpc("crm_record_demo_steps", { p_record: recordId }));
 }
+
+// ── #4847 P6: calls, email, WhatsApp, the upload link, per-card runs ──────────────────
+
+/** Edge functions answer {ok:false, code, message}; this keeps the server's sentence. */
+async function invokeFn(name, body) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) throw new CrmError({ token: "network", message: "" });
+  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (error) {
+    let parsed = {};
+    try { parsed = (await error.context?.json?.()) || {}; } catch { parsed = {}; }
+    console.error(`[crm] ${name} refused:`, parsed.code || error.message);
+    throw new CrmError({ token: parsed.code || "unknown", message: parsed.message || "" });
+  }
+  return data;
+}
+
+/** S29.7: the card's calls (summary, Play, Read transcript, Undo) and whether I may hear them. */
+export function fetchRecordCalls(recordId) {
+  return call(() => supabase.rpc("crm_record_calls", { p_record: recordId }));
+}
+export function fetchCallTranscript(callId) {
+  return call(() => supabase.rpc("crm_call_transcript", { p_call: callId }));
+}
+export function undoCallOutcome(callId, reason = null) {
+  return call(() => supabase.rpc("crm_call_undo", { p_call: callId, p_reason: reason }));
+}
+/** S29.8: calls on a number that is on no card. */
+export function fetchUnlinkedCalls(limit = 50) {
+  return call(() => supabase.rpc("crm_calls_unlinked", { p_limit: limit }));
+}
+export function linkCall(callId, recordId) {
+  return call(() => supabase.rpc("crm_call_link", { p_call: callId, p_record: recordId }));
+}
+/** S29.2: a 5-minute link, only for admins and the card's owners (the database checks). */
+export function playCallRecording(callId) {
+  return invokeFn("call-recording-fetch", { action: "play", call_id: callId });
+}
+/** S29.10: the one-off PressOne back-fill (admins). */
+export function runPressOneBackfill() {
+  return invokeFn("pressone-backfill", {});
+}
+
+/** S10: a What we need link for a host card (30 days). */
+export function createUploadLink(recordId) {
+  return call(() => supabase.rpc("crm_upload_link_create", { p_record: recordId }));
+}
+
+/** S6.7, S23.20: what is running on the card, and Pause, Resume, Skip the next email, Stop. */
+export function fetchCardRuns(recordId) {
+  return call(() => supabase.rpc("automation_card_runs", { p_record: recordId }));
+}
+export function actOnCardRun(runId, action, { days = 7, reason = null } = {}) {
+  return call(() => supabase.rpc("automation_card_run_act", { p_run: runId, p_action: action, p_days: days, p_reason: reason }));
+}
+
+/** S28.6: Messages › Email. */
+export function fetchEmailInbox(scope = "mine", filter = "all", search = null) {
+  return call(() => supabase.rpc("admin_email_inbox", { p_scope: scope, p_filter: filter, p_search: search, p_limit: 100 }));
+}
+export function fetchEmailThread(thread) {
+  return call(() => supabase.rpc("admin_email_thread", { p_thread: thread }));
+}
+export function fetchEmailBackfill() {
+  return call(() => supabase.rpc("crm_email_backfill_status"));
+}
+export function gmailMailboxes(mailbox = null, enabled = null) {
+  return call(() => supabase.rpc("gmail_sync_admin", { p_mailbox: mailbox, p_enabled: enabled }));
+}
+
+/** S39: Messages › WhatsApp. */
+export function fetchWhatsAppInbox(scope = "mine", filter = "all", search = null) {
+  return call(() => supabase.rpc("whatsapp_inbox", { p_scope: scope, p_filter: filter, p_search: search }));
+}
+export function fetchWhatsAppThread(threadId) {
+  return call(() => supabase.rpc("whatsapp_thread", { p_thread: threadId }));
+}
+export function markWhatsAppRead(threadId) {
+  return call(() => supabase.rpc("whatsapp_thread_read", { p_thread: threadId }));
+}
+export function assignWhatsApp(threadId, email) {
+  return call(() => supabase.rpc("whatsapp_thread_assign", { p_thread: threadId, p_email: email }));
+}
+export function linkWhatsApp(threadId, recordId) {
+  return call(() => supabase.rpc("whatsapp_thread_link", { p_thread: threadId, p_record: recordId }));
+}
+export function fetchWhatsAppTemplates(threadId) {
+  return call(() => supabase.rpc("whatsapp_templates_list", { p_thread: threadId }));
+}
+/** The server refuses text outside 24 hours, after STOP and on Do not contact (S39.5, S39.11). */
+export function sendWhatsApp(threadId, { kind = "text", body = "", template = null } = {}) {
+  return invokeFn("whatsapp-send", { action: "send", thread_id: threadId, kind, body, template });
+}
+export function whatsAppMediaUrl(messageId) {
+  return invokeFn("whatsapp-send", { action: "media_url", message_id: messageId });
+}
+/** S40: ringing for me (owner first, everyone with calls on after 10 s). */
+export function fetchRinging() {
+  return call(() => supabase.rpc("whatsapp_ringing_for_me"));
+}
+export function whatsAppCall(callId, step, sdp = null) {
+  return invokeFn("whatsapp-send", { action: "call", call_id: callId, step, sdp });
+}
+/** S30.6: one exported chat (.txt). */
+export function importWhatsAppExport(fileName, text, recordId = null) {
+  return invokeFn("whatsapp-import", { file_name: fileName, text, record_id: recordId });
+}
+/** U7 Health: storage, cron, PressOne, call summaries, WhatsApp and webhooks. */
+export function fetchOutreachHealth() {
+  return call(() => supabase.rpc("outreach_health"));
+}

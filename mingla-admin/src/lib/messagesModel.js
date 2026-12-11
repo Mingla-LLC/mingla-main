@@ -15,6 +15,9 @@ export const MESSAGES_TABS = Object.freeze([
   // #4398: what Mingla's bots did, edits and system alerts: Admin only.
   { id: "activity", label: "Mingla activity" },
   { id: "chats", label: "Team chats" },
+  // #4847 S39, S28.6: the Mingla WhatsApp number and every email with a host or creator.
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "email", label: "Email" },
   { id: "settings", label: "Settings" },
 ]);
 

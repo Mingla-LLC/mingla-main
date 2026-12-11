@@ -1,0 +1,103 @@
+// Issue #4847 S28.6, S31.18 — Messages › Email: every email to or from a host or creator, matched
+// to the card by address and shown as a thread: who sent it (the team member, or an automation as
+// them), when, opened. Read only here: email is written in Gmail (or sent from the card), and a reply
+// logs itself and stops or pauses that card's sequence (S13.7).
+import { useState } from "react";
+import * as crm from "../../services/crmService";
+import { useOpsPoll } from "../../hooks/useOpsWork";
+import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
+import { Chip, FOCUS, LateSkeleton, ScreenError } from "../work/WorkKit";
+import { whenShort } from "../../lib/channelsModel";
+
+const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"]];
+
+export function EmailInbox() {
+  const [scope, setScope] = useState("mine");
+  const [filter, setFilter] = useState("all");
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null);
+  const list = useOpsPoll(() => crm.fetchEmailInbox(scope, filter, q.trim() || null), { key: `email|${scope}|${filter}|${q}`, intervalMs: 30_000 });
+  const back = useOpsPoll(() => crm.fetchEmailBackfill(), { key: "email-backfill", intervalMs: 120_000 });
+  const items = Array.isArray(list.data?.items) ? list.data.items : [];
+  const on = Number(list.data?.mailboxes_on || 0);
+  return (
+    <div data-email-inbox="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {back.data?.running && (
+        <p data-email-backfill="" className="shrink-0 border-b border-[var(--a-line)] px-3 py-1.5 text-[12.5px] text-[var(--a-text2)]">
+          Loading 12 months of email: {back.data.done} of {back.data.on} mailboxes done. Everything already loaded shows here.
+        </p>
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <section aria-label="Email threads" className={`flex min-h-0 w-full min-w-0 flex-col border-r border-[var(--a-line)] min-[900px]:w-[340px] min-[900px]:shrink-0 ${open ? "max-[899px]:hidden" : ""}`}>
+          <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--a-line)] p-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span role="group" aria-label="Whose email" className="flex rounded-lg border-[1.5px] border-[var(--a-rule)] p-0.5">
+                {[["mine", "Mine"], ["everyone", "Everyone"]].map(([v, w]) => (
+                  <button key={v} type="button" aria-pressed={scope === v} onClick={() => setScope(v)}
+                    className={`h-8 rounded-md px-2.5 text-[12.5px] font-semibold ${scope === v ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
+                ))}
+              </span>
+              {FILTERS.map(([v, w]) => (
+                <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)}
+                  className={`min-h-8 rounded-full border px-2.5 text-[12px] font-semibold ${filter === v ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{w}</button>
+              ))}
+            </div>
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search email" placeholder="Search email…"
+              className="min-h-10 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2.5 text-[14px]" />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {list.loading ? <LateSkeleton rows={5} label="Loading email" />
+              : list.error ? <div className="p-3"><ScreenError title="Email didn’t load." error={list.error} onRetry={() => list.refetch()} /></div>
+                : items.length === 0 ? (
+                  <p className="p-4 text-[14px] text-[var(--a-text2)]">{on === 0 ? "No mailbox is synced yet. An admin switches a mailbox on in Automations › Health; until then emails logged by the connector show here." : "No messages here yet"}</p>
+                ) : items.map((t) => (
+                  <button key={t.thread} type="button" data-email-row={t.thread} onClick={() => setOpen(t)} aria-current={open?.thread === t.thread ? "true" : undefined}
+                    className={`flex w-full min-w-0 flex-col gap-0.5 border-b border-[var(--a-line)] px-3 py-2.5 text-left ${open?.thread === t.thread ? "bg-[var(--a-hover-bg)] shadow-[inset_3px_0_0_var(--a-ink)]" : ""} ${FOCUS}`}>
+                    <span className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--a-text2)]">Email{t.direction === "inbound" ? " · needs a reply" : ""}</span>
+                    <span className="flex min-w-0 items-start gap-2">
+                      <b className="min-w-0 flex-1 break-words text-[14px] text-[var(--a-ink)]">{t.name || "Needs linking"}</b>
+                      <span className="shrink-0 text-[11.5px] text-[var(--a-text2)]">{whenShort(t.last_at)}</span>
+                    </span>
+                    <span className="truncate text-[13px] text-[var(--a-text2)]">{t.subject || "(no subject)"}</span>
+                    <span className="text-[11.5px] text-[var(--a-text2)]">{t.owner || "No owner"} · {t.count > 1 ? `${t.count} messages` : "1 message"}{t.opened ? " · opened" : ""}</span>
+                  </button>
+                ))}
+          </div>
+        </section>
+        {open ? <EmailThread key={open.thread} row={open} onBack={() => setOpen(null)} />
+          : <div className="hidden min-w-0 flex-1 items-center justify-center p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick a thread.</div>}
+      </div>
+    </div>
+  );
+}
+
+function EmailThread({ row, onBack }) {
+  const ws = useWorkspacePanels();
+  const read = useOpsPoll(() => crm.fetchEmailThread(row.thread), { key: `email-thread|${row.thread}`, intervalMs: 60_000 });
+  const msgs = Array.isArray(read.data?.messages) ? read.data.messages : [];
+  return (
+    <section aria-label={`Email with ${row.name || "an unknown address"}`} data-email-thread={row.thread} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--a-line)] p-3">
+        <button type="button" onClick={onBack} aria-label="Back to email" className={`min-h-9 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold min-[900px]:hidden ${FOCUS}`}>Back</button>
+        <b className="min-w-0 flex-1 break-words text-[15px] text-[var(--a-ink)]">{row.subject || "(no subject)"}</b>
+        {row.record_id && <button type="button" onClick={() => ws.open({ kind: row.pipeline === "creators" ? "creator" : "host", id: row.record_id })}
+          className={`min-h-9 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Open card</button>}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {read.loading ? <LateSkeleton rows={4} label="Loading the thread" /> : read.error ? <ScreenError title="The thread didn’t load." error={read.error} onRetry={() => read.refetch()} />
+          : msgs.map((m) => (
+            <article key={m.id} data-email-msg={m.direction} className={`mb-3 rounded-[10px] border-[1.5px] p-3 text-[14px] ${m.direction === "outbound" ? "border-[var(--a-ink)]" : "border-[var(--a-line)]"}`}>
+              <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-[var(--a-text2)]">
+                <b className="text-[var(--a-ink)]">{m.direction === "outbound" ? (m.sent_by || m.from) : m.from}</b>
+                <span>{whenShort(m.at)}</span>
+                {m.opened_at && <Chip tone="live">Opened</Chip>}
+                {m.source === "connector" && <Chip>Logged by the connector</Chip>}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap break-words">{m.body || ""}</p>
+              {Array.isArray(m.attachments) && m.attachments.length > 0 && <p className="mt-2 text-[12.5px] text-[var(--a-text2)]">Attachments (names only): {m.attachments.join(", ")}</p>}
+            </article>
+          ))}
+      </div>
+    </section>
+  );
+}

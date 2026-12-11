@@ -10,6 +10,7 @@
 --   3. crm_history: call rows carry the call (summary, Play, Read transcript, Undo); imported
 --      WhatsApp lines show with their original times; email rows say where they came from.
 --   4. automation_card_runs and automation_card_run_act (pause, resume, skip the next email, stop).
+--   5. outreach_health: Automations › Health's storage, cron, PressOne, call summary, WhatsApp and webhook lines.
 --
 -- Rollback: DROP the functions added here; restore crm_history from 20290114084847.
 
@@ -390,5 +391,59 @@ BEGIN
   END LOOP;
 END
 $g$;
+
+-- ---------------------------------------------------------------------------
+-- 5. Automations › Health: storage, cron, PressOne, Gmail, WhatsApp and webhook lines (S29.3, U7)
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.outreach_health() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v record; v_cron jsonb := '[]'::jsonb; v_used bigint; v_ceiling bigint;
+BEGIN
+  SELECT * INTO v FROM public.crm_ctx();
+  SELECT NULLIF(s.value->>'recording_ceiling_bytes', '')::bigint INTO v_ceiling FROM public.ops_settings s WHERE s.key = 'storage';
+  SELECT COALESCE(sum(NULLIF(o.metadata->>'size', '')::bigint), 0) INTO v_used FROM storage.objects o;
+  IF to_regclass('cron.job') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT COALESCE(jsonb_agg(jsonb_build_object('job', j.jobname, 'schedule', j.schedule, 'active', j.active,
+               'last_status', (SELECT d.status FROM cron.job_run_details d WHERE d.jobid = j.jobid ORDER BY d.start_time DESC LIMIT 1),
+               'last_at', (SELECT d.start_time FROM cron.job_run_details d WHERE d.jobid = j.jobid ORDER BY d.start_time DESC LIMIT 1),
+               'failed_24h', (SELECT count(*) FROM cron.job_run_details d WHERE d.jobid = j.jobid AND d.status = 'failed' AND d.start_time > now() - interval '24 hours'))
+             ORDER BY j.jobname), '[]'::jsonb)
+        FROM cron.job j
+       WHERE j.jobname IN ('forms-sessions-sweep', 'issue_4571_crm_cadence_sweep', 'crm_4847_park_returns', 'issue_4847_outreach_runner',
+                           'issue_4847_pressone_extensions', 'issue_4847_gmail_watch_renew', 'issue_4847_recording_retry', 'issue_4847_whatsapp_templates')$q$
+      INTO v_cron;
+  END IF;
+  RETURN jsonb_build_object(
+    'storage', jsonb_build_object('used_bytes', v_used, 'ceiling_bytes', v_ceiling,
+       'recordings_month_bytes', (SELECT COALESCE(sum(c.recording_bytes), 0) FROM public.crm_calls c
+                                   WHERE c.recording_status = 'stored' AND c.updated_at >= date_trunc('month', now())),
+       'recordings_stored', (SELECT count(*) FROM public.crm_calls c WHERE c.recording_status = 'stored'),
+       'recordings_waiting', (SELECT count(*) FROM public.crm_calls c WHERE c.recording_status = 'pending'),
+       'recordings_failed', (SELECT count(*) FROM public.crm_calls c WHERE c.recording_status = 'failed')),
+    'cron', v_cron,
+    'pressone', (SELECT jsonb_build_object('mode', s.value->>'mode', 'account_set', NULLIF(s.value->>'account_id', '') IS NOT NULL,
+                   'backfill_done_at', s.value->>'backfill_done_at', 'backfill_started', s.value ? 'backfill_used',
+                   'calls_30d', (SELECT count(*) FROM public.crm_calls c WHERE c.provider = 'pressone' AND c.started_at > now() - interval '30 days'),
+                   'unlinked', (SELECT count(*) FROM public.crm_calls c WHERE c.record_id IS NULL))
+                 FROM public.ops_settings s WHERE s.key = 'pressone'),
+    'call_ai', (SELECT jsonb_build_object('on', COALESCE((s.value->>'on')::boolean, false),
+                   'failed', (SELECT count(*) FROM public.crm_calls c WHERE c.ai_status = 'failed'),
+                   'waiting', (SELECT count(*) FROM public.crm_calls c WHERE c.ai_status = 'queued'))
+                FROM public.ops_settings s WHERE s.key = 'call_ai'),
+    'whatsapp', (SELECT jsonb_build_object('inbox_live', COALESCE((s.value->>'inbox_live')::boolean, false),
+                   'calls_live', COALESCE((s.value->>'calls_live')::boolean, false),
+                   'disconnected', s.value->>'disconnected_at' IS NOT NULL, 'disconnected_reason', s.value->>'disconnected_reason')
+                 FROM public.ops_settings s WHERE s.key = 'whatsapp'),
+    'webhooks', COALESCE((SELECT jsonb_agg(jsonb_build_object('provider', w.provider, 'received', w.n, 'refused', w.refused, 'failed', w.failed) ORDER BY w.provider)
+                  FROM (SELECT e.provider, count(*) AS n, count(*) FILTER (WHERE NOT e.signature_ok) AS refused,
+                               count(*) FILTER (WHERE e.error IS NOT NULL) AS failed
+                          FROM public.provider_webhook_events e WHERE e.received_at > now() - interval '24 hours' GROUP BY e.provider) w), '[]'::jsonb),
+    'is_admin', public.is_admin_user());
+END;
+$$;
+REVOKE ALL ON FUNCTION public.outreach_health() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.outreach_health() TO authenticated, service_role;
 
 COMMIT;
