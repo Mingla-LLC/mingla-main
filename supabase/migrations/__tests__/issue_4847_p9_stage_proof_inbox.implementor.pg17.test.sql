@@ -16,6 +16,8 @@
 --   RESTORE  restoring the version before the change puts the old rule back.
 --   NEW      a stage added from the board (crm_stage_add) is a column in crm_pipeline_def and takes a proof rule;
 --            a renamed stage keeps its id.
+--   REVIEW   Review suggests a stage only when its own non-empty proof rule is met: a stage added from the board
+--            with no rule, or with a rule an earlier stage already has, never becomes the suggestion.
 --   INBOX    a WhatsApp reply alert told to a teammate reads back from team_inbox with crm.alert_kind follow_up,
 --            verb whatsapp, the card's id and name; a team chat mention carries crm null.
 --
@@ -199,6 +201,21 @@ begin
   perform pg_temp.chk('NEW-4', 'Live (automatic) can be renamed',
     (select label || '|' || is_auto::text from public.crm_stages where pipeline = 'hosts' and id = 'live'), 'On Mingla|true');
 
+  -- ── REVIEW ──
+  perform pg_temp.host('r1', 'Harmattan P9 Rooftop');
+  insert into public.crm_activity (record_id, kind, direction, channel, actor_email, body, occurred_at)
+  values (pg_temp.id('r1'), 'touch', 'outbound', 'whatsapp', 'tao.w74571@test.local', 'First message', now() - interval '1 day');
+  perform pg_temp.chk('REVIEW-1', 'a card with a first touch is suggested Reaching out',
+    public.crm_4847_review_suggest(pg_temp.id('r1'), 'hosts')->>'stage', 'contacted');
+  v_out := pg_temp.person('kemi', format('select public.crm_stage_add(%L, %L, %L, null, %L, null, %L)::text', 'hosts', 'Board stage', 'selling', 'none', 'P9 review check'));
+  perform pg_temp.chk('REVIEW-2', 'a stage added at the end with no rule is never the suggestion',
+    public.crm_4847_review_suggest(pg_temp.id('r1'), 'hosts')->>'stage', 'contacted');
+  v_out := pg_temp.setp('kemi', 'hosts', 'board_stage', 'first_touch', 'P9 review check: a reused rule');
+  perform pg_temp.chk('REVIEW-3', 'nor when it reuses an earlier stage''s rule the card meets',
+    public.crm_4847_review_suggest(pg_temp.id('r1'), 'hosts')->>'stage', 'contacted');
+  perform pg_temp.chk('REVIEW-4', 'a person can still pick it: it is an option whose proof holds',
+    (select (o->>'ok') from jsonb_array_elements(public.crm_4847_review_suggest(pg_temp.id('r1'), 'hosts')->'options') o where o->>'id' = 'board_stage'), 'true');
+
   -- ── INBOX ──
   select id into v_kemi from tx_people where who = 'kemi';
   v_alert := public.crm_4847_alert_raise(pg_temp.id('h1'), 'hosts', 'follow_up', 'Reply on WhatsApp: Harmattan P9 Garden', now(),
@@ -229,7 +246,7 @@ begin
     if r.ok then raise notice 'PASS % %', r.test, r.label;
     else v_fail := v_fail + 1; raise notice 'FAIL % % (%)', r.test, r.label, coalesce(r.detail, ''); end if;
   end loop;
-  if v_all < 24 then raise exception '#4847 P9 stage proof and inbox recorded only % checks', v_all; end if;
+  if v_all < 28 then raise exception '#4847 P9 stage proof and inbox recorded only % checks', v_all; end if;
   if v_fail > 0 then raise exception '#4847 P9 stage proof and inbox: % of % checks failed', v_fail, v_all; end if;
   raise notice '#4847 P9 stage proof and inbox: % of % checks passed', v_all, v_all;
 end;

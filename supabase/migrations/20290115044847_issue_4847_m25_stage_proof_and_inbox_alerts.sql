@@ -13,12 +13,17 @@
 --    pipeline}, so Messages shows "Harmattan Night Market replied on WhatsApp" instead of "A teammate
 --    mentioned you". Additive: the Host app reads the same keys as before.
 --
--- Rollback: DROP FUNCTION public.crm_stage_set_proof(text, text, text, text); restore team_inbox from
+-- 4. Review (S41) suggests a stage only when its own, non-empty proof rule is met by the card's evidence:
+--    a stage with no rule, or one that reuses an earlier stage's rule (a stage added later from the board),
+--    is never the suggestion; a person can still pick it with Another stage.
+--
+-- Rollback: restore crm_4847_review_suggest from 20290114184847_issue_4847_m18_review_queue.sql; DROP FUNCTION public.crm_stage_set_proof(text, text, text, text); restore team_inbox from
 -- 20281130014571_issue_4571_w1_people_and_goals.sql and crm_stage_restore from
 -- 20290114034847_issue_4847_m2_stages_table.sql; put the old action CHECK back once no 'proof' version exists.
 --
 -- MINGLA-INVARIANT: crm-stage-edits-need-a-person-and-reason | #4847 | crm_stage_set_proof (crm_4847_person, crm_4847_reason) | issue_4847_p9_stage_proof_inbox.implementor.pg17.test.sql
 -- MINGLA-INVARIANT: crm-auto-stage-keeps-its-proof | #4847 | crm_stage_set_proof refuses is_auto, legacy, state, derived | same test
+-- MINGLA-INVARIANT: crm-review-suggests-own-proof-only | #4847 | crm_4847_review_suggest skips no-rule and reused-rule stages | same test
 -- MINGLA-INVARIANT: inbox-names-card-alerts | #4847 | team_inbox 'crm' key for crm_record alert rows | same test
 
 BEGIN;
@@ -268,7 +273,73 @@ END;
 $function$;
 
 -- ---------------------------------------------------------------------------
--- 5. Self-check
+-- 5. Review suggests a stage only on its own proof
+-- ---------------------------------------------------------------------------
+-- Copied from 20290114184847_issue_4847_m18_review_queue.sql (section 3); #4847 M25: no-rule and reused-rule
+-- stages are never the suggestion.
+CREATE OR REPLACE FUNCTION public.crm_4847_review_suggest(p_record uuid, p_pipeline text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE r public.crm_records; x public.crm_record_pipelines; s public.crm_stages; v_legacy public.crm_stages;
+        v_opts jsonb := '[]'::jsonb; v_ok boolean; v_missing text; v_sug public.crm_stages; v_base public.crm_stages;
+        v_rule text; v_proof text; v_old text;
+BEGIN
+  SELECT * INTO r FROM public.crm_records c WHERE c.id = p_record;
+  SELECT * INTO x FROM public.crm_record_pipelines y WHERE y.record_id = p_record AND y.pipeline = p_pipeline;
+  v_old := COALESCE(x.legacy_stage, x.stage);
+  SELECT * INTO v_legacy FROM public.crm_stages t WHERE t.pipeline = p_pipeline AND t.id = v_old;
+  FOR s IN SELECT t.* FROM public.crm_stages t
+            WHERE t.pipeline = p_pipeline AND t.status = 'active' AND t.kind IN ('stage','state')
+            ORDER BY t.position, t.id LOOP
+    v_missing := NULL;
+    IF s.kind = 'stage' THEN
+      v_missing := public.crm_stage_proof_missing(p_record, p_pipeline, NULL, s.id);
+      -- The demo rule for Demo booked and Live (home Hosts cards): what the stage write itself checks.
+      IF v_missing IS NULL AND p_pipeline = 'hosts' AND r.pipeline = 'hosts' AND s.id IN ('meeting','onboarded','live')
+         AND s.id IS DISTINCT FROM r.stage AND NOT public.crm_demo_stage_allowed(p_record, s.id) THEN
+        v_missing := 'linked_demo';
+      END IF;
+      IF v_base.id IS NULL THEN v_base := s; END IF;
+    END IF;
+    v_ok := v_missing IS NULL;
+    v_opts := v_opts || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+      'id', s.id, 'label', s.label, 'kind', s.kind, 'ok', v_ok, 'proof_rule', s.proof_rule,
+      'needs', CASE WHEN NOT v_ok THEN public.crm_4847_proof_words(v_missing) END, 'needs_rule', v_missing)));
+  END LOOP;
+
+  IF v_legacy.kind = 'state' THEN
+    v_sug := v_legacy; v_rule := 'reason';
+    v_proof := format('it was %s before; %s stays %s', v_legacy.label, v_legacy.label, v_legacy.label);
+  ELSE
+    -- #4847 M25: the furthest stage with a real proof of ITS OWN that this card's evidence meets. A stage
+    -- with no rule is never suggested, and a stage that reuses an earlier stage's rule proves nothing new,
+    -- so it is never suggested either (a stage added later from the board cannot pull every card to it);
+    -- a person can still pick either with Another stage. With every rule distinct this is the same answer
+    -- as before (one paid order is First sale, not Selling: Selling reuses First sale's rule).
+    SELECT t.* INTO v_sug FROM public.crm_stages t
+     WHERE t.pipeline = p_pipeline AND t.status = 'active' AND t.kind = 'stage' AND t.proof_rule NOT IN ('none','reason')
+       AND NOT EXISTS (SELECT 1 FROM public.crm_stages u WHERE u.pipeline = p_pipeline AND u.status = 'active' AND u.kind = 'stage'
+                         AND u.proof_rule = t.proof_rule AND u.position < t.position)
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_opts) o WHERE o->>'id' = t.id AND (o->>'ok')::boolean)
+     ORDER BY t.position DESC, t.id LIMIT 1;
+    IF v_sug.id IS NOT NULL THEN
+      v_rule := v_sug.proof_rule;
+      v_proof := public.crm_4847_review_proof_text(p_record, v_rule);
+    ELSE
+      v_sug := v_base; v_rule := NULL; v_proof := NULL;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'stage', v_sug.id, 'label', v_sug.label, 'proof_rule', v_rule, 'proof', v_proof,
+    'old_stage', v_old, 'old_label', COALESCE(v_legacy.label, v_old), 'options', v_opts);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crm_4847_review_suggest(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_4847_review_suggest(uuid, text) TO service_role;
+
+-- ---------------------------------------------------------------------------
+-- 6. Self-check
 -- ---------------------------------------------------------------------------
 DO $check$
 BEGIN
