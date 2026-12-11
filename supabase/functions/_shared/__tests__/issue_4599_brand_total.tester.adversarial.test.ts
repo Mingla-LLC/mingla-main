@@ -450,3 +450,122 @@ for (
     assertFalse(detectsSelfCorrection(text), text);
   });
 }
+
+// ---- Retest 3 (4edd9549e1): HOST_ASKS_ALL_BRANDS gates the brand total ------
+
+async function checkAsked(
+  text: string,
+  owners: string[],
+  extra: AgentLoopObservation[] = [],
+) {
+  const observations = await withBrandScopeRead({
+    text,
+    observations: extra,
+    resolveBrands: () => Promise.resolve(scope(74)),
+    ownerText: owners.at(-1),
+  });
+  return verifyAriTruthClaims({ text, ownerTexts: owners, observations });
+}
+
+// Ways real hosts ask for all their brands; each must still be checked.
+for (
+  const ask of [
+    "what are my brands?",
+    "my brands?",
+    "do I have any brands?",
+    "Can you list my brands?",
+    "Please list my brands",
+    "show me my brands pls",
+    "What are all the brands I have?",
+    "How many brands are on my account?",
+    "wich brands do i have",
+    "Which brands do I have on Mingla? Also what's selling?",
+  ]
+) {
+  Deno.test(`#4599 U1: the host asks for all brands: ${ask}`, async () => {
+    const result = await checkAsked("You have access to 20 brands.", [ask]);
+    assertEquals(result.text, "You have access to 74 brands.");
+  });
+}
+
+Deno.test('#4599 U2: a follow-up "Which brands?" about a subset is not the total', async () => {
+  const text = "Here are your 3 brands:\n1. A\n2. B\n3. C";
+  const result = await checkAsked(text, [
+    "Do any of my brands have events this weekend?",
+    "Which brands?",
+  ]);
+  assertEquals(result.text, text);
+});
+
+Deno.test("#4599 U3: a second wrong total phrase in the same sentence is fixed too", async () => {
+  const result = await checkAsked(
+    "You have 18 brands; across your 18 brands, 3 are live.",
+    ["Which brands do I have?"],
+  );
+  assertEquals(
+    result.text,
+    "You have 74 brands; across your 74 brands, 3 are live.",
+  );
+});
+
+Deno.test("#4599 U4: single-mark italics around the number are checked", async () => {
+  for (
+    const [text, expected] of [
+      ["You have *20* brands.", "You have *74* brands."],
+      ["You have _20_ brands.", "You have _74_ brands."],
+    ]
+  ) {
+    assertEquals(
+      (await checkAsked(text, ["Which brands do I have?"])).text,
+      expected,
+      text,
+    );
+  }
+});
+
+Deno.test("#4599 U5: subset questions, a real read, and the index path (sanity)", async () => {
+  const real: AgentLoopObservation[] = [{
+    tool: "list_brands",
+    args: {},
+    result: { brands: scope(20), total: 74, has_more: true },
+    elapsedMs: 1,
+  }];
+  for (
+    const [text, ask] of [
+      [
+        "You have 3 brands with live events: A, B, C.",
+        "Which brands have live events?",
+      ],
+      ["You have 3 brands.", "Which brands have live events?"],
+      ["You own 3 brands.", "which brands do I own?"],
+      ["You're an admin on 5 brands.", "how many brands am I an admin on?"],
+    ]
+  ) {
+    assertEquals((await checkAsked(text, [ask], real)).text, text, text);
+  }
+  const asked = ["Which brands do I have?"];
+  for (
+    const [text, expected] of [
+      [
+        "You have 3 events. You have 18 brands.",
+        "You have 3 events. You have 74 brands.",
+      ],
+      [
+        "Lantern Room has 3 events. You have 18 brands, and 20 events in total.",
+        "Lantern Room has 3 events. You have 74 brands, and 20 events in total.",
+      ],
+      ["1. You have 18 brands.", "1. You have 74 brands."],
+      ["You have 1,000 brands.", "You have 74 brands."],
+      ["You're on 18 brands and 2 teams.", "You're on 74 brands and 2 teams."],
+      ["You have **twenty** brands.", "You have 74 brands."],
+    ]
+  ) assertEquals((await checkAsked(text, asked)).text, expected, text);
+  // The synthetic read is skipped for a subset question.
+  const gated = await withBrandScopeRead({
+    text: "You have 3 brands.",
+    observations: [],
+    resolveBrands: () => Promise.resolve(scope(5)),
+    ownerText: "Which brands have live events?",
+  });
+  assertEquals(gated.length, 0);
+});
