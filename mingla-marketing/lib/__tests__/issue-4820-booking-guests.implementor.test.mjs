@@ -93,7 +93,8 @@ test('RENDER up to 5 rows, the cleaned list is sent, a refusal shows the list me
   const { tsxRenderer } = await import('./issue-4452-tsx-render.mjs')
   const renderer = tsxRenderer('issue-4820-guests-render-', {
     stubs: {
-      'next/navigation': 'module.exports = { useSearchParams() { return { get() { return null } } } }',
+      // [TEST-MOD #4847] the host says what they run on the landing page (?icp=events), so the questions step can pick a rubric.
+      'next/navigation': "module.exports = { useSearchParams() { return { get(k) { return k === 'icp' ? 'events' : null } } } }",
       'next/link': "const React = require('react'); module.exports = { __esModule: true, default: function Link(p) { return React.createElement('a', { href: p.href }, p.children) } }",
       '@/components/marketing/marketing-capture': 'module.exports = { captureMarketing(name, props) { (globalThis.__i4820gEvents ||= []).push([name, props]) }, captureSearchMeasurement() {} }',
       '@/components/landing/explorer-handoff': "const React = require('react'); module.exports = { ExplorerHandoffButton(p) { return React.createElement('button', null, p.children) } }",
@@ -107,6 +108,8 @@ test('RENDER up to 5 rows, the cleaned list is sent, a refusal shows the list me
       '@/lib/marketing-ad-context': 'module.exports = { marketingAdContext() { return null } }',
       '@/lib/forms/utm': 'module.exports = { sessionUtm() { return {} } }',
       '@/lib/page-measurement': 'module.exports = { landingIcp(v) { return v } }',
+      // [TEST-MOD #4847] no rubric for this ICP: the questions step goes straight to the times (S19.14).
+      '@/lib/scheduler-qualify': 'module.exports = { qualifyCountry() { return "NG" }, async fetchQualify() { return { ok: true, questions: [], next: { kind: "slots" }, answers: {} } } }',
     },
   })
   const { ScheduleClient } = renderer.load('app/schedule/ScheduleClient.tsx')

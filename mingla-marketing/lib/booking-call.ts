@@ -165,6 +165,8 @@ export interface BookCallExtras {
    * never sees the key.
    */
   guest_emails?: string[]
+  /** #4847 S19.14: the scheduler questions' answers (kept until the card is linked). */
+  qualify_answers?: Record<string, string>
 }
 
 const SCHEDULE_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

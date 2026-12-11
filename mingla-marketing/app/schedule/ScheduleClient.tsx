@@ -29,6 +29,7 @@
 // first place. Its analytics carry `audience` and never fire the Host
 // `generate_lead`; "You're booked." asks them to get the Mingla app.
 
+import { QualifyStep, Walkthrough } from './QualifyStep'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -186,6 +187,13 @@ export function ScheduleClient({
   const ids = useId()
 
   const [phase, setPhase] = useState<Phase>('loading')
+  // #4847 S19.14 to S19.17: a host answers the questions first; the answer says which
+  // scheduler to show (their grade's) or, for C, the walkthrough. Never a grade.
+  const [qualify, setQualify] = useState<'asking' | 'walkthrough' | 'done'>(isHost && !scheduleFor ? 'asking' : 'done')
+  const [slotKey, setSlotKey] = useState(schedulerKey)
+  const [walkthroughUrl, setWalkthroughUrl] = useState('')
+  const [talkKey, setTalkKey] = useState('')
+  const [qualifyAnswers, setQualifyAnswers] = useState<Record<string, string>>({})
   const [slots, setSlots] = useState<BookingSlot[]>([])
   const [durationMinutes, setDurationMinutes] = useState(20)
   // #4820: the window's end (null from an older function) and the shown month.
@@ -233,9 +241,9 @@ export function ScheduleClient({
 
   // Load the availability window. `keep` preserves the current day selection on
   // a post-conflict refresh (only the taken slot drops out).
-  async function load(keep = false) {
+  async function load(keep = false, key = slotKey) {
     if (!keep) setPhase('loading')
-    const res = await fetchBookingCalendar(schedulerKey)
+    const res = await fetchBookingCalendar(key)
     if (!res.ok || res.slots.length === 0) {
       setPhase('unavailable')
       if (embedded) captureMarketing('form_scheduler_problem', { reason: 'unavailable' })
@@ -391,7 +399,8 @@ export function ScheduleClient({
       source,
       time_zone: bookerTimeZone(),
       phone: phone.trim(),
-      scheduler_key: schedulerKey,
+      scheduler_key: slotKey,
+      ...(Object.keys(qualifyAnswers).length ? { qualify_answers: qualifyAnswers } : {}),
       ...(activeHandoffToken ? { handoff_token: activeHandoffToken } : {}),
       utm: sessionUtm(),
       ...(formSubmissionId ? { form_submission_id: formSubmissionId } : {}),
@@ -1123,6 +1132,21 @@ export function ScheduleClient({
         ) : null}
 
       </div>
+    )
+  }
+
+  // #4847 S19.14: the questions step (or the walkthrough for C) comes before the time picker.
+  if (isHost && qualify !== 'done' && phase !== 'done' && phase !== 'confirming') {
+    panel = qualify === 'walkthrough' ? (
+      <Walkthrough url={walkthroughUrl} onTalk={() => { setSlotKey(talkKey); setQualify('done'); void load(false, talkKey) }} />
+    ) : (
+      <QualifyStep icp={icp} onIcp={setIcp} formSubmissionId={formSubmissionId}
+        onDone={(next, answers) => {
+          setQualifyAnswers(answers)
+          if (next.kind === 'walkthrough') { setWalkthroughUrl(next.url); setTalkKey(next.talk_scheduler_key); setQualify('walkthrough'); return }
+          setQualify('done')
+          if (next.scheduler_key && next.scheduler_key !== slotKey) { setSlotKey(next.scheduler_key); void load(false, next.scheduler_key) }
+        }} />
     )
   }
 
