@@ -5,6 +5,8 @@
 // booking_reminder_claim, and only its sha256 is stored. booking_host_confirm
 // stamps the booking and ticks the host card's "Confirm the booking" step.
 // The page says what happened in plain words and never echoes the token.
+// It is a bare page (no doctype): full documents are built only by the email
+// shell (ORCH-0785 shell-singleton gate), and this is not an email.
 import { escapeHtml } from "../_shared/email/escape.ts";
 
 export type ConfirmRpc = (
@@ -15,7 +17,7 @@ const TOKEN = /^[0-9a-f]{64}$/;
 
 function page(title: string, line: string, status: number): Response {
   const html =
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${
+    `<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${
       escapeHtml(title)
     }</title></head><body style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F7F5F0;color:#111110;"><main style="max-width:520px;margin:12vh auto;padding:0 24px;"><h1 style="font-family:'Instrument Serif',Georgia,serif;font-weight:400;font-size:34px;line-height:1.1;margin:0 0 12px;">${
       escapeHtml(title)
