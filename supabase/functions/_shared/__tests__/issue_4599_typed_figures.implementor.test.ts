@@ -115,11 +115,16 @@ function assertSalesRepaired(
     result.text,
     /^Afrobeats Live at Harmattan Hall has sold 11 tickets and brought in NGN 110,200\.00 in paid value, from your orders\./,
   );
-  assertMatch(result.text, /Tickets held count is 11 across all non-cancelled orders\./);
+  assertMatch(
+    result.text,
+    /Tickets held count is 11 across all non-cancelled orders\./,
+  );
   assertNotMatch(result.text, /\b10 tickets\b|\bcount is 10\b/);
   // The free line says the read's 5 orders and 5 tickets (or is replaced).
   assert(
-    result.text.includes("- 5 free guest-list orders (2 Dec): 5 tickets, NGN 0") ||
+    result.text.includes(
+      "- 5 free guest-list orders (2 Dec): 5 tickets, NGN 0",
+    ) ||
       result.text.includes(
         "- I don't have a confirmed figure for that, so I've left it out.",
       ),
@@ -159,7 +164,10 @@ Deno.test("#4599 T2: the same correction happens when the claim check did not fi
 
 Deno.test("#4599 T3: a sold count from list_event_orders backs and fixes 'sold **10 tickets**'", () => {
   const facts = soldCountFacts([ORDERS]);
-  assertEquals(facts, [{ title: "Afrobeats Live at Harmattan Hall", sold: 11 }]);
+  assertEquals(facts, [{
+    title: "Afrobeats Live at Harmattan Hall",
+    sold: 11,
+  }]);
   const sold = correctSoldCountClaims({
     text: "It has sold **10 tickets**.",
     facts,
@@ -179,7 +187,10 @@ Deno.test("#4599 T3: a sold count from list_event_orders backs and fixes 'sold *
       ...ORDERS.result,
       orders: [
         ...ORDERS.result.orders,
-        order(8, { cancelled_at: "2026-12-03T00:00:00.000Z", quantity_total: 4 }),
+        order(8, {
+          cancelled_at: "2026-12-03T00:00:00.000Z",
+          quantity_total: 4,
+        }),
         order(9, { payment_status: "refunded", quantity_total: 2 }),
       ],
     },

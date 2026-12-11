@@ -134,6 +134,9 @@ Deno.test("#4599 figure_corrected is a medium runtime signal", async () => {
     runtimeSignals: ["figure_corrected"],
   });
   const reviewCase = rows.find((row) => row.table !== "ari_training_turns");
-  assertEquals(reviewCase?.title, "Ari's figure was corrected by the fact check");
+  assertEquals(
+    reviewCase?.title,
+    "Ari's figure was corrected by the fact check",
+  );
   assertEquals(reviewCase?.severity, "medium");
 });

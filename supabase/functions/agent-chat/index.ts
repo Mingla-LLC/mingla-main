@@ -10472,9 +10472,7 @@ async function guardReplyClaimsChecked(args: {
       ),
     });
     if (
-      truth.replacements.some((item) =>
-        ARI_COUNT_FIX_REASONS.has(item.reason)
-      )
+      truth.replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))
     ) {
       noteAriRuntimeQualitySignal("figure_corrected");
     }
@@ -10675,9 +10673,7 @@ async function guardReplyClaimsChecked(args: {
   // #4599 follow-up (spec §4.3): a count the fact check fixed or removed is
   // recorded on the turn.
   if (
-    truth.replacements.some((item) =>
-      ARI_COUNT_FIX_REASONS.has(item.reason)
-    )
+    truth.replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))
   ) {
     noteAriRuntimeQualitySignal("figure_corrected");
   }

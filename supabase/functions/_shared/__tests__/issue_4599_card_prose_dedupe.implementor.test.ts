@@ -76,7 +76,11 @@ const BRANDS_TEXT = [
 ].join("\n");
 
 Deno.test("#4599 SC-7: the brands card shows every brand returned, 12 per block", () => {
-  const card = brandsCard({ brands: brandRows(50), total: 50, has_more: false });
+  const card = brandsCard({
+    brands: brandRows(50),
+    total: 50,
+    has_more: false,
+  });
   const blocks = card.blocks as ListBlock[];
   assertEquals(blocks.length, 5);
   assertEquals(blocks.map((block) => block.id), [
@@ -91,9 +95,15 @@ Deno.test("#4599 SC-7: the brands card shows every brand returned, 12 per block"
   assertEquals(blocks[4].items.at(-1), "Brand 50 · Admin · ₦");
   // More brands than the read returned: "and N more" (Seth §9 Q5).
   const more = brandsCard({ brands: brandRows(50), total: 66, has_more: true });
-  assertEquals((more.blocks as ListBlock[]).at(-1)?.items.at(-1), "and 16 more");
+  assertEquals(
+    (more.blocks as ListBlock[]).at(-1)?.items.at(-1),
+    "and 16 more",
+  );
   const unknown = brandsCard({ brands: brandRows(50), has_more: true });
-  assertEquals((unknown.blocks as ListBlock[]).at(-1)?.items.at(-1), "and more");
+  assertEquals(
+    (unknown.blocks as ListBlock[]).at(-1)?.items.at(-1),
+    "and more",
+  );
   // A short list is one block, as before.
   const short = brandsCard({ brands: brandRows(3), total: 3, has_more: false });
   assertEquals((short.blocks as ListBlock[]).length, 1);
@@ -101,7 +111,11 @@ Deno.test("#4599 SC-7: the brands card shows every brand returned, 12 per block"
 });
 
 Deno.test("#4599 C1: the brands reply keeps no list line the card shows", () => {
-  const card = brandsCard({ brands: brandRows(50), total: 50, has_more: false });
+  const card = brandsCard({
+    brands: brandRows(50),
+    total: 50,
+    has_more: false,
+  });
   const result = dropProseListShownOnCard(BRANDS_TEXT, card);
   assertEquals(result.removed, 50);
   assert(!/^\s*\d+\.\s/m.test(result.text), result.text);
@@ -158,7 +172,11 @@ Deno.test("#4599 C2: lines the card does not show stay", () => {
 });
 
 Deno.test("#4599 C3: a list the card does not show is unchanged", () => {
-  const card = brandsCard({ brands: brandRows(50), total: 50, has_more: false });
+  const card = brandsCard({
+    brands: brandRows(50),
+    total: 50,
+    has_more: false,
+  });
   for (
     const text of [
       "1. Open Events 2. Tap Orders 3. Export",
@@ -198,7 +216,10 @@ Deno.test("#4599 C5: commitTextTurnBase drops card lists between the code strip 
   );
   const start = source.indexOf("async function commitTextTurnBase(");
   assert(start > 0);
-  const body = source.slice(start, source.indexOf("\nasync function ", start + 10));
+  const body = source.slice(
+    start,
+    source.indexOf("\nasync function ", start + 10),
+  );
   const strip = body.indexOf("stripCodesFromProseCounted(");
   const dedupe = body.indexOf("dropProseListShownOnCard(");
   const emit = body.indexOf("emitOwnerText(");
@@ -206,7 +227,9 @@ Deno.test("#4599 C5: commitTextTurnBase drops card lists between the code strip 
   // Off the legacy path only, and recorded as a shape repair.
   const wiring = body.slice(strip, emit);
   assert(/legacyText\s*\|\|\s*!cardRendition/.test(wiring));
-  assert(wiring.includes('noteAriRuntimeQualitySignal("answer_shape_repaired")'));
+  assert(
+    wiring.includes('noteAriRuntimeQualitySignal("answer_shape_repaired")'),
+  );
   assert(/text:\s*cardDedupe\.text/.test(wiring));
 });
 

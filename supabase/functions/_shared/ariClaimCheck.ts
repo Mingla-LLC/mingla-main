@@ -4678,9 +4678,9 @@ const FAMILY_NOUN = [...NOUN_TO_FAMILY.keys()]
 
 function singularNoun(word: string): string {
   const lower = word.toLowerCase().replace(/[-_\s]+/g, " ").trim();
-  if (lower === "people" || lower === "persons") return lower === "people"
-    ? "people"
-    : "person";
+  if (lower === "people" || lower === "persons") {
+    return lower === "people" ? "people" : "person";
+  }
   if (lower.endsWith("entries")) return `${lower.slice(0, -7)}entry`;
   if (lower.endsWith("passes")) return `${lower.slice(0, -6)}pass`;
   if (lower.endsWith("ies")) return `${lower.slice(0, -3)}y`;
@@ -4850,9 +4850,11 @@ function addArrayFigures(args: {
   // Rows of a read that returned fewer than its total are partial too.
   const partialRows = args.lowerBound ||
     (args.total !== null && args.total > liveCount);
-  const push = (figure: Omit<TypedFigure, "lowerBound"> & {
-    lowerBound?: boolean;
-  }) => args.out.figures.push({ lowerBound: partialRows, ...figure });
+  const push = (
+    figure: Omit<TypedFigure, "lowerBound"> & {
+      lowerBound?: boolean;
+    },
+  ) => args.out.figures.push({ lowerBound: partialRows, ...figure });
   if (args.total !== null) {
     // The read said how many exist: that is the family's total.
     push({
@@ -5085,7 +5087,8 @@ export function typedReadFigures(
     for (const leaf of rowNumbers(top)) {
       if (
         leaf.parent === "" && (leaf.key === "total" ||
-          leaf.key === "total_count") && arrays.length === 1
+          leaf.key === "total_count") &&
+        arrays.length === 1
       ) continue;
       const cls = classifyKey(leaf.key, leaf.parent);
       if (cls.kind === "never" || cls.kind === "percent") continue;
@@ -5494,9 +5497,9 @@ function checkSentenceCounts(args: {
     if (own.length > 0) inherited = own.map(groupQualifier);
     // A figure from a partial read's rows only says "at least".
     const supported = ofFamily.some((figure) =>
-        !(figure.lowerBound && !figure.headline) &&
-        Math.abs(figure.value - count.value) <= 0.01
-      ) ||
+      !(figure.lowerBound && !figure.headline) &&
+      Math.abs(figure.value - count.value) <= 0.01
+    ) ||
       args.hostTyped.some((figure) =>
         figure.family === family && figure.value === count.value
       ) ||
@@ -5504,14 +5507,18 @@ function checkSentenceCounts(args: {
       ofFamily.some((figure) =>
         figure.headline && figure.lowerBound && count.value >= figure.value
       );
-    if (supported) continue;
+    if (supported) {
+      continue;
+    }
     const distinct = (values: number[]) => [...new Set(values)];
     let candidates: number[] = [];
     const rows = distinct(
       ofFamily.filter((figure) =>
         figure.row && !figure.qualifier &&
         lowerSentence.includes(figure.row.toLowerCase())
-      ).map((figure) => figure.value),
+      ).map((figure) =>
+        figure.value
+      ),
     );
     if (rows.length === 1) candidates = rows;
     if (candidates.length === 0 && qualifiers.length > 0) {
