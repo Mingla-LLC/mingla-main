@@ -72,7 +72,7 @@ import {
   programErrorMessage,
   programMoney,
   shortDate,
-  toIsoDay,
+  todayInZone,
   wholeCurrencyToMinor,
   zoneLabel,
 } from "../../../utils/creatorProgramFormat";
@@ -174,7 +174,15 @@ export default function GigBriefEditor(): React.ReactElement {
   const [step, setStep] = useState<BriefStep>(1);
   const { isWideDesktop } = useResponsiveLayout();
   const [formatOpen, setFormatOpen] = useState(false);
-  const today = toIsoDay(new Date());
+  // #4844 — the zone the server reads typed times in (issue_4844_listing_zone):
+  // the event's zone for an event listing, then the brand's default zone, then UTC.
+  const timesZone =
+    (listing?.kind === "event" ? listing.timezone : null) ||
+    brand?.defaultTimezone ||
+    "UTC";
+  // #4844 follow-up — "today" is the listing's day, the same day gig_save
+  // checks the shoot window against, never the device's day.
+  const today = todayInZone(timesZone);
   const editingGigId = params.gigId ?? null;
   // #4720 — the device draft: its key once the brief has loaded, and the
   // write waiting for the save delay (form null = the draft should go).
@@ -434,12 +442,6 @@ export default function GigBriefEditor(): React.ReactElement {
       shootTime: mode === "day" ? current.shootTime : "",
     }));
 
-  // #4844 — the zone the server reads typed times in (issue_4844_listing_zone):
-  // the event's zone for an event listing, then the brand's default zone, then UTC.
-  const timesZone =
-    (listing?.kind === "event" ? listing.timezone : null) ||
-    brand?.defaultTimezone ||
-    "UTC";
   const listingChip = listing
     ? [listing.title, listing.startDay ? shortDate(listing.startDay) : null]
         .filter(Boolean)
@@ -653,6 +655,7 @@ export default function GigBriefEditor(): React.ReactElement {
                 onChangeValue={(value) => update("videoDueDay", value)}
                 accessibilityLabel="Video needed by date"
                 min={today}
+                timeZone={timesZone}
                 placeholder="Choose"
                 hasError={Boolean(errors.videoDue)}
               />
@@ -692,6 +695,7 @@ export default function GigBriefEditor(): React.ReactElement {
                 }
                 accessibilityLabel="Shoot date"
                 min={today}
+                timeZone={timesZone}
                 placeholder={form.shootMode === "any_before" ? "Any day before" : "Creator suggests"}
                 hasError={Boolean(errors.shoot)}
               />
