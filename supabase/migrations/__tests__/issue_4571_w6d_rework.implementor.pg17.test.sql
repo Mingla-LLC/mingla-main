@@ -248,8 +248,9 @@ language sql as $fn$ select count(*)::text from public.crm_email_log e where e.r
 do $t$
 declare v text; j jsonb; v_merge text;
 begin
-  perform pg_temp.host('dk', 'Keeper Grill W6d', 'replied');
-  perform pg_temp.host('dd', 'Keeper Grill Lagos W6d', 'replied');
+  -- #4847: the cards start in Reaching out (Replied is legacy, so the undo could not move back to it).
+  perform pg_temp.host('dk', 'Keeper Grill W6d', 'contacted');
+  perform pg_temp.host('dd', 'Keeper Grill Lagos W6d', 'contacted');
   perform pg_temp.booking('db', 'Ada', 'ada@keeper-w6d.test', 'Keeper Grill');
   perform pg_temp.chk('UNDO-DEMO', 'the duplicate links its demo from its token', pg_temp.link_token('db', 'dd'), 'true');
   v := pg_temp.move('tao', 'dd', 'meeting');
@@ -259,7 +260,7 @@ begin
   perform pg_temp.chk('UNDO-DEMO', 'the merge moves the kept card to Demo booked', pg_temp.stage('dk') || '|' || coalesce(j->>'stage_to', '-'), 'meeting|meeting');
   v := pg_temp.unmerge(v_merge);
   perform pg_temp.lk('UNDO-DEMO', 'the undo is refused with a plain reason', v,
-    'ERR:22023:demo_in_use: Keeper Grill W6d is in Demo booked (Google Meet) on the demo that came from Keeper Grill Lagos W6d, and undoing the merge sends that demo back. Move Keeper Grill W6d back to Replied first, then undo the merge.');
+    'ERR:22023:demo_in_use: Keeper Grill W6d is in Demo booked on the demo that came from Keeper Grill Lagos W6d, and undoing the merge sends that demo back. Move Keeper Grill W6d back to Reaching out first, then undo the merge.');
   perform pg_temp.chk('UNDO-DEMO', 'nothing changed: still merged, the kept card keeps the demo and its stage',
     (select (m.unmerged_at is null)::text from public.crm_record_merges m where m.id = v_merge::uuid)
       || '|' || pg_temp.stage('dk') || '|' || public.crm_record_has_demo(pg_temp.id('dk'))::text
@@ -268,8 +269,8 @@ begin
   v := pg_temp.person('tao', 'select public.crm_demo_inbox()::text');
   perform pg_temp.chk('UNDO-DEMO', 'N1: the archived merged duplicate is not listed under Demo booked without a linked demo',
     (select count(*)::text from jsonb_array_elements((v::jsonb)->'without_demo') x where (x->>'record_id')::uuid = pg_temp.id('dd')), '0');
-  v := pg_temp.move('tao', 'dk', 'replied', 'Undoing a merge');
-  perform pg_temp.chk('UNDO-DEMO', 'the person moves the kept card back', pg_temp.stage('dk'), 'replied');
+  v := pg_temp.move('tao', 'dk', 'contacted', 'Undoing a merge');
+  perform pg_temp.chk('UNDO-DEMO', 'the person moves the kept card back', pg_temp.stage('dk'), 'contacted');
   v := pg_temp.unmerge(v_merge);
   perform pg_temp.chk('UNDO-DEMO', 'then the undo works', (v not like 'ERR:%')::text, 'true');
   perform pg_temp.chk('UNDO-DEMO', 'the demo is back on the duplicate, which is back at Demo booked on the board',
@@ -326,18 +327,19 @@ do $t$
 declare v_move timestamptz;
 begin
   perform pg_temp.host('sa', 'Stage At Cafe W6d', 'contacted');
-  perform pg_temp.move('tao', 'sa', 'replied');
+  perform pg_temp.move('tao', 'sa', 'prospect');  -- #4847: Replied is legacy, so the move under test goes down to New lead
   -- The move was made an hour ago, in an earlier request.
   update public.crm_activity set occurred_at = now() - interval '1 hour', created_at = now() - interval '1 hour'
    where record_id = pg_temp.id('sa') and kind = 'stage_move';
   v_move := (select occurred_at from public.crm_activity where record_id = pg_temp.id('sa') and kind = 'stage_move');
   perform pg_temp.call('tao', 'sa', v_move - interval '1 hour');
-  perform pg_temp.chk('STAGE-AT', 'a call dated before the move to Replied was made in Contacted',
+  perform pg_temp.chk('STAGE-AT', 'a call dated before the move to New lead was made in Reaching out',
     (select stage_at from public.crm_activity where record_id = pg_temp.id('sa') and kind = 'touch' and occurred_at < v_move), 'contacted');
   perform pg_temp.call('tao', 'sa', clock_timestamp());
-  perform pg_temp.chk('STAGE-AT', 'a call dated now is in Replied',
-    (select stage_at from public.crm_activity where record_id = pg_temp.id('sa') and kind = 'touch' and occurred_at > v_move), 'replied');
-  perform pg_temp.chk('STAGE-AT', 'the cadence counts the backdated call', (public.crm_cadence_state(pg_temp.id('sa'))->>'calls'), '1');
+  perform pg_temp.chk('STAGE-AT', 'a call dated now is in New lead',
+    (select stage_at from public.crm_activity where record_id = pg_temp.id('sa') and kind = 'touch' and occurred_at > v_move), 'prospect');
+  -- #4847: the card moved down to New lead, where the cadence also counts, so both calls count.
+  perform pg_temp.chk('STAGE-AT', 'the cadence counts both calls', (public.crm_cadence_state(pg_temp.id('sa'))->>'calls'), '2');
 end;
 $t$;
 

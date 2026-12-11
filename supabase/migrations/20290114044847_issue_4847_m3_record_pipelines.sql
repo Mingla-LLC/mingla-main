@@ -1139,6 +1139,171 @@ BEGIN
 END;
 $function$;
 
+-- Copied from 20271201003980_issue_3980_synced_w3_operations.sql (pg_get_functiondef);
+-- #4847: the preview names the stage a new brand-linked card really starts in.
+CREATE OR REPLACE FUNCTION public.ops_brand_match(p_brand_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+  b record; v_idents jsonb := '[]'::jsonb; v_hits jsonb; v_rec public.crm_records; v_kind text;
+  v_names text; v_exact uuid[]; v_contact text; v_how text; v_brand jsonb;
+  v_country text; v_rows jsonb; v_match text; v_near_phone boolean; v_near_handle boolean; v_near_words text;
+  v_decided public.ops_work_cards; v_new uuid[]; v_reask boolean := false; v_new_names text;
+  v_same_digits boolean; v_different boolean; v_unsure boolean; v_name_key text; v_two_countries text;
+  v_same_bad text; v_ends_bad text;
+BEGIN
+  SELECT br.id, br.name, br.contact_email, br.contact_phone, br.account_id, br.social_links INTO b
+    FROM public.brands br WHERE br.id = p_brand_id AND br.deleted_at IS NULL;
+  IF NOT FOUND THEN RETURN jsonb_build_object('status', 'gone', 'brand', jsonb_build_object('id', p_brand_id)); END IF;
+  v_brand := jsonb_build_object('id', b.id, 'name', b.name);
+  IF EXISTS (SELECT 1 FROM public.crm_records h WHERE h.brand_id = b.id AND h.pipeline = 'hosts' AND h.deleted_at IS NULL) THEN
+    RETURN jsonb_build_object('status', 'has_card', 'brand', v_brand);
+  END IF;
+  v_country := public.ops_brand_country(b.id);
+  -- The brand's contact email, contact phone, its account's sign-in email
+  -- and the handles on its social links, each handle with its platform.
+  v_idents := public.ops_brand_idents(b.id);
+  v_hits := CASE WHEN jsonb_array_length(v_idents) > 0 THEN public.crm_identifier_matches('hosts', v_idents, NULL) ELSE '[]'::jsonb END;
+  -- Only an exact match links by itself (ops_brand_exact_rows): the same
+  -- email in its normal form, the same handle on the same platform, or the
+  -- same full international phone number. Anything looser is a candidate for
+  -- a person to pick.
+  v_rows := public.ops_brand_exact_rows(v_idents, v_country);
+  v_exact := ARRAY(SELECT DISTINCT (e->>'id')::uuid FROM jsonb_array_elements(v_rows) e ORDER BY 1);
+
+  -- #3980 W3 rework 3: a person's close of this brand's pick or reopen card
+  -- is remembered (an agent's or Mingla's close is not a decision), until a
+  -- host card that matches exactly appears that was not on that card when
+  -- the person decided. Then a person is asked again on that same card;
+  -- nothing links by itself.
+  -- #3980 W4 rework 2: "a host card that matches exactly and is not on
+  -- that card" is ops_brand_new_exact, the very function the cron asks.
+  v_decided := public.ops_brand_decided(b.id);
+  IF v_decided.id IS NOT NULL THEN
+    v_new := public.ops_brand_new_exact(b.id, v_decided.id);
+    IF cardinality(v_new) = 0 THEN
+      RETURN jsonb_build_object('status', 'decided', 'brand', v_brand, 'card_id', v_decided.id,
+        'closed_by', v_decided.closed_by, 'closed_at', v_decided.closed_at, 'close_kind', v_decided.close_kind);
+    END IF;
+    v_reask := true;
+  END IF;
+
+  -- It links only when that one card is the only candidate at all.
+  IF NOT v_reask AND cardinality(v_exact) = 1 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_hits) h
+                                                               WHERE (h->'record'->>'id')::uuid <> v_exact[1]) THEN
+    SELECT * INTO v_rec FROM public.crm_records c
+     WHERE c.id = v_exact[1] AND c.deleted_at IS NULL AND c.pipeline = 'hosts';
+    -- The words name the field that matched: email, then phone, then the
+    -- handle with its platform.
+    SELECT CASE WHEN bool_or(e->>'kind' = 'email') THEN 'email' WHEN bool_or(e->>'kind' = 'phone') THEN 'phone' ELSE 'handle' END,
+           CASE WHEN bool_or(e->>'kind' = 'email') THEN 'email' WHEN bool_or(e->>'kind' = 'phone') THEN 'phone'
+                ELSE COALESCE(min(CASE e->>'platform' WHEN 'instagram' THEN 'Instagram' WHEN 'tiktok' THEN 'TikTok' WHEN 'x' THEN 'X'
+                                    WHEN 'facebook' THEN 'Facebook' WHEN 'youtube' THEN 'YouTube' WHEN 'linkedin' THEN 'LinkedIn' END) || ' handle', 'handle') END
+      INTO v_match, v_kind
+      FROM jsonb_array_elements(v_rows) e WHERE (e->>'id')::uuid = v_exact[1];
+    -- A Lost card is never reopened silently: a person decides.
+    IF v_rec.id IS NOT NULL AND v_rec.stage = 'lost' THEN
+      RETURN jsonb_build_object('status', 'reopen', 'brand', v_brand, 'matched', v_kind, 'match_kind', v_match,
+        'record', jsonb_build_object('id', v_rec.id, 'name', v_rec.name, 'stage', v_rec.stage));
+    END IF;
+    IF v_rec.id IS NOT NULL AND v_rec.brand_id IS NULL THEN
+      RETURN jsonb_build_object('status', 'link', 'brand', v_brand, 'matched', v_kind, 'match_kind', v_match,
+        'record', jsonb_build_object('id', v_rec.id, 'name', v_rec.name, 'stage', v_rec.stage));
+    END IF;
+  END IF;
+
+  -- #3980 W4 rework: a host card's name holds at most 160 characters, so the
+  -- new card takes the brand's first 160, and the same-name check reads
+  -- exactly that name.
+  v_name_key := public.crm_name_key(btrim(left(btrim(b.name), 160)));
+  IF jsonb_array_length(v_hits) = 0 AND cardinality(v_exact) = 0
+     AND NOT EXISTS (SELECT 1 FROM public.crm_records c WHERE c.pipeline = 'hosts' AND c.deleted_at IS NULL
+                        AND c.name_key = v_name_key) THEN
+    -- The new card keeps the brand's email or phone as its contact. #4847: it
+    -- starts in New lead (a linked brand alone is not proof for Setting up),
+    -- or Live when the brand already has a public listing.
+    v_contact := COALESCE(NULLIF(btrim(COALESCE(b.contact_email, '')), ''), NULLIF(btrim(COALESCE(b.contact_phone, '')), ''),
+                          (SELECT NULLIF(btrim(u.email::text), '') FROM auth.users u WHERE u.id = b.account_id));
+    RETURN jsonb_build_object('status', 'create', 'brand', v_brand, 'card_name', btrim(left(btrim(b.name), 160)), 'contact', left(v_contact, 200),
+      'stage', CASE WHEN public.crm_brand_is_live(b.id) THEN 'live' ELSE 'prospect' END);  -- #4847: was onboarded
+  END IF;
+
+  -- Two or more matches, only near matches, the one match already linked to
+  -- another brand, or a card of that name: a person picks from every
+  -- candidate.
+  SELECT string_agg(h->'record'->>'name', ', ' ORDER BY h->'record'->>'name') INTO v_names
+    FROM jsonb_array_elements(COALESCE(v_hits, '[]'::jsonb)) h;
+  v_how := CASE WHEN v_names IS NULL AND NOT v_reask THEN 'name' WHEN cardinality(v_exact) = 0 THEN 'near' ELSE 'exact' END;
+  SELECT COALESCE(bool_or(m->>'kind' = 'phone'), false), COALESCE(bool_or(m->>'kind' = 'handle'), false)
+    INTO v_near_phone, v_near_handle
+    FROM jsonb_array_elements(COALESCE(v_hits, '[]'::jsonb)) h
+    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(h->'matched_on') = 'array' THEN h->'matched_on' ELSE '[]'::jsonb END) m;
+  -- #3980 W3 rework 3: the words say plainly why a person must pick. Each
+  -- near phone is one of: the very same digits with no country on record to
+  -- read them in; a number that ends the same that cannot be read as a full
+  -- number (no country on record for one side); or a number that ends the
+  -- same and is a different full number. Never "not the same number" when
+  -- the digits are the same.
+  -- #3980 W4 rework (W3 retest P3): the very same digits read in two
+  -- countries on record are two different numbers, and the words name both
+  -- countries; "no country is on record" only when one is missing.
+  -- #3980 W4 rework 2: a side whose country is on record but whose digits
+  -- do not read as a phone number there is said plainly ("they do not read
+  -- as a phone number in United States"), never "no country is on record".
+  -- ka/kb: that side's country is known (written with its country code and
+  -- readable, or a country on record); na/nb: the country it is read in.
+  SELECT COALESCE(bool_or(f.same AND NOT (f.ka AND f.kb)), false),
+         COALESCE(bool_or(NOT f.same AND f.fa IS NOT NULL AND f.fb IS NOT NULL), false),
+         COALESCE(bool_or(NOT f.same AND NOT (f.ka AND f.kb)), false),
+         min(CASE WHEN f.same AND f.fa IS NOT NULL AND f.fb IS NOT NULL
+                  THEN public.ops_country_words(f.na) || ' and ' || public.ops_country_words(f.nb) END),
+         min(CASE WHEN f.same AND f.ka AND f.kb AND (f.fa IS NULL OR f.fb IS NULL) THEN f.bad END),
+         min(CASE WHEN NOT f.same AND f.ka AND f.kb AND (f.fa IS NULL OR f.fb IS NULL) THEN f.bad END)
+    INTO v_same_digits, v_different, v_unsure, v_two_countries, v_same_bad, v_ends_bad
+    FROM jsonb_array_elements(COALESCE(v_hits, '[]'::jsonb)) h
+    JOIN public.crm_record_identifiers i ON i.record_id = (h->'record'->>'id')::uuid AND i.kind = 'phone'
+    JOIN jsonb_array_elements(v_idents) w ON w->>'kind' = 'phone'
+         AND right(public.crm_phone_national(i.value_key), 6) = right(public.crm_phone_national(w->>'value_key'), 6)
+    CROSS JOIN LATERAL (SELECT public.ops_record_country(i.record_id) AS na, v_country AS nb) c
+    CROSS JOIN LATERAL (SELECT
+      public.ops_phone_full(i.value_key, CASE WHEN i.value_key ~ '^[+]' THEN NULL
+                                              ELSE public.ops_country_calling_code(c.na) END) AS fa,
+      public.ops_phone_full(w->>'value_key', CASE WHEN w->>'value_key' ~ '^[+]' THEN NULL
+                                                  ELSE public.ops_country_calling_code(c.nb) END) AS fb) p
+    CROSS JOIN LATERAL (SELECT i.value_key = w->>'value_key' AS same, p.fa, p.fb, c.na, c.nb,
+      (p.fa IS NOT NULL OR (i.value_key !~ '^[+]' AND c.na IS NOT NULL)) AS ka,
+      (p.fb IS NOT NULL OR (w->>'value_key' !~ '^[+]' AND c.nb IS NOT NULL)) AS kb,
+      CASE WHEN p.fa IS NULL AND p.fb IS NULL AND c.na IS DISTINCT FROM c.nb
+           THEN public.ops_country_words(c.na) || ' or ' || public.ops_country_words(c.nb)
+           WHEN p.fa IS NULL THEN public.ops_country_words(c.na) ELSE public.ops_country_words(c.nb) END AS bad) f
+   WHERE NOT COALESCE(p.fa = p.fb, false);
+  v_near_words := concat_ws(' or ',
+    CASE WHEN v_two_countries IS NOT NULL THEN format('the same digits but different numbers in %s', v_two_countries) END,
+    CASE WHEN v_same_bad IS NOT NULL THEN format('the same digits, but they do not read as a phone number in %s', v_same_bad) END,
+    CASE WHEN v_same_digits THEN 'the same phone number written without a country code, and no country is on record to tell whose number it is' END,
+    CASE WHEN v_unsure OR ((v_near_phone OR NOT v_near_handle) AND NOT v_same_digits AND NOT v_different AND v_two_countries IS NULL
+                           AND v_same_bad IS NULL AND v_ends_bad IS NULL)
+         THEN 'a phone number that ends the same, and no country is on record to tell if it is the same number' END,
+    CASE WHEN v_ends_bad IS NOT NULL THEN format('a phone number that ends the same but does not read as a phone number in %s', v_ends_bad) END,
+    CASE WHEN v_different THEN 'a phone number that ends the same but is a different full number' END,
+    CASE WHEN v_near_handle THEN 'the same handle on another platform' END);
+  IF v_reask THEN
+    SELECT string_agg(c.name, ', ' ORDER BY c.name) INTO v_new_names FROM public.crm_records c WHERE c.id = ANY (v_new);
+  END IF;
+  RETURN jsonb_build_object('status', 'pick', 'brand', v_brand, 'how', v_how, 'names', v_names, 'near_words', v_near_words,
+    'reask', v_reask, 'card_id', CASE WHEN v_reask THEN v_decided.id END, 'auto_key', CASE WHEN v_reask THEN v_decided.auto_key END,
+    'new_names', v_new_names,
+    'candidates', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name) ORDER BY x.id)
+                              FROM (SELECT DISTINCT (h->'record'->>'id')::uuid AS id, h->'record'->>'name' AS name
+                                      FROM jsonb_array_elements(COALESCE(v_hits, '[]'::jsonb)) h
+                                    UNION
+                                    SELECT c.id, c.name FROM public.crm_records c WHERE c.id = ANY (COALESCE(v_new, ARRAY[]::uuid[]))) x), '[]'::jsonb));
+END;
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- 9. Self-check
 -- ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@
 -- INVARIANT crm-booking-one-card | gate crm_record_demos_pkey | test this file
 -- INVARIANT crm-demo-exempt-clears-on-leaving | gate crm_4571_demo_stage_guard | test this file
 --
---   LABEL    meeting reads "Demo booked (Google Meet)"; the id stays meeting.
+--   LABEL    meeting reads "Demo booked" (#4847: labels from crm_stages); the id stays meeting.
 --   GATE     a host at Replied cannot reach meeting, onboarded or live from a
 --            person's move, the connector's move_stage, crm_record_update, a
 --            direct write or the #4452 automation (which skips, audited); the
@@ -207,11 +207,12 @@ $fn$;
 -- ───────────────────────────── LABEL ─────────────────────────────
 do $t$
 begin
-  perform pg_temp.chk('LABEL', 'meeting reads Demo booked (Google Meet)', public.crm_stage_def('hosts', 'meeting')->>'label', 'Demo booked (Google Meet)');
+  -- #4847: labels live in crm_stages; meeting reads "Demo booked" (ids unchanged, new stages added).
+  perform pg_temp.chk('LABEL', 'meeting reads Demo booked', public.crm_stage_def('hosts', 'meeting')->>'label', 'Demo booked');
   perform pg_temp.chk('LABEL', 'its hint names the scheduler link', public.crm_stage_def('hosts', 'meeting')->>'hint', 'A Google Meet booked through the scheduler is linked');
   perform pg_temp.chk('LABEL', 'the stage ids are unchanged',
     (select string_agg(s->>'id', ',') from jsonb_array_elements(public.crm_pipeline_def('hosts')->'stages') s),
-    'prospect,contacted,replied,meeting,onboarded,live,lost');
+    'prospect,contacted,replied,meeting,demo_held,setup,onboarded,live,first_sale,selling,lost');
 end;
 $t$;
 
@@ -250,7 +251,10 @@ begin
     (select string_agg(metadata->>'reason', ',') from public.admin_audit_log where action = 'crm.stage_move_skipped' and target_id = pg_temp.id('rb')::text),
     'demo_required');
   perform pg_temp.chk('GATE', 'the automation still moves below the band', pg_temp.try(format('select public.forms_move_stage(%L::uuid, %L, %L)', pg_temp.id('rb'), 'contacted', 'form-hosts')) || '/' || pg_temp.stage('rb'), 'OK/contacted');
+  -- #4847: Replied is a legacy stage (no move into it), so the fixture puts the card back with the guard off.
+  alter table public.crm_records disable trigger crm_4847_stage_valid;
   update public.crm_records set stage = 'replied' where id = pg_temp.id('rb');
+  alter table public.crm_records enable trigger crm_4847_stage_valid;
   -- Lost is always allowed.
   perform pg_temp.lk('GATE', 'a move to Lost is never refused', pg_temp.move('tao', 'rb', 'lost', 'They closed'), '{%');
   perform pg_temp.chk('GATE', 'the card is Lost', pg_temp.stage('rb'), 'lost');
@@ -275,16 +279,19 @@ do $t$
 begin
   -- A card that was at Demo booked when W4 was applied (as the migration stamps it).
   alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records disable trigger crm_4847_stage_proof_guard; alter table public.crm_records disable trigger crm_4847_stage_valid;  -- #4847: the fixture writes a stage the new guards refuse
   perform pg_temp.host('gf', 'Grandfather Grill');
   update public.crm_records set stage = 'meeting', demo_rule_exempt_at = now() - interval '1 day' where id = pg_temp.id('gf');
   perform pg_temp.host('gl', 'Grandfather Lounge');
   update public.crm_records set stage = 'onboarded', demo_rule_exempt_at = now() - interval '1 day' where id = pg_temp.id('gl');
   alter table public.crm_records enable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records enable trigger crm_4847_stage_proof_guard; alter table public.crm_records enable trigger crm_4847_stage_valid;
 
-  perform pg_temp.lk('EXEMPT', 'a grandfathered card moves up inside the band', pg_temp.move('tao', 'gf', 'onboarded'), '{%');
+  -- #4847: Onboarded is a legacy stage, so nothing moves up into it any more.
+  perform pg_temp.lk('EXEMPT', 'a grandfathered card cannot move up into legacy Onboarded', pg_temp.move('tao', 'gf', 'onboarded'), 'ERR:22023:legacy_stage:%');
   perform pg_temp.lk('EXEMPT', 'and back down inside it', pg_temp.move('tao', 'gf', 'meeting'), '{%');
   perform pg_temp.chk('EXEMPT', 'it keeps its stamp inside the band', (select (demo_rule_exempt_at is not null)::text from public.crm_records where id = pg_temp.id('gf')), 'true');
-  perform pg_temp.lk('EXEMPT', 'it may leave the band', pg_temp.move('tao', 'gf', 'replied'), '{%');
+  perform pg_temp.lk('EXEMPT', 'it may leave the band', pg_temp.move('tao', 'gf', 'contacted'), '{%');  -- #4847: was replied (now legacy)
   perform pg_temp.chk('EXEMPT', 'leaving clears the stamp', (select (demo_rule_exempt_at is null)::text from public.crm_records where id = pg_temp.id('gf')), 'true');
   perform pg_temp.lk('EXEMPT', 'coming back now needs a demo', pg_temp.move('tao', 'gf', 'meeting'), 'ERR:22023:demo_required:%');
   perform pg_temp.lk('EXEMPT', 'Lost from the band is allowed', pg_temp.move('tao', 'gl', 'lost', 'Closed for good'), '{%');
@@ -453,9 +460,11 @@ do $t$
 declare v text; v_act uuid;
 begin
   alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records disable trigger crm_4847_stage_proof_guard; alter table public.crm_records disable trigger crm_4847_stage_valid;  -- #4847: the fixture writes a stage the new guards refuse
   perform pg_temp.host('wd', 'Hand Moved Hall');
   update public.crm_records set stage = 'meeting', demo_rule_exempt_at = now() where id = pg_temp.id('wd');
   alter table public.crm_records enable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records enable trigger crm_4847_stage_proof_guard; alter table public.crm_records enable trigger crm_4847_stage_valid;
   v := pg_temp.person('tao', 'select public.crm_demo_inbox()::text');
   perform pg_temp.chk('WITHOUT', 'a card moved to Demo booked by hand before W4 is listed',
     (select e->>'exempt' from jsonb_array_elements((v::jsonb)->'without_demo') e where e->>'record_id' = pg_temp.id('wd')::text), 'true');
@@ -465,7 +474,7 @@ begin
   -- UNLINK: Token Terrace sits at Demo booked on its only demo.
   v := pg_temp.person('tao', format('select public.crm_demo_unlink(%L::uuid)::text', pg_temp.id('btk')));
   perform pg_temp.chk('UNLINK', 'unlinking the demo a Demo booked card stands on is refused', v,
-    'ERR:22023:demo_in_use: Token Terrace is in Demo booked (Google Meet) on this demo. Move the card back first, then unlink the demo.');
+    'ERR:22023:demo_in_use: Token Terrace is in Demo booked on this demo. Move the card back first, then unlink the demo.');
   perform pg_temp.lk('UNLINK', 'an agent cannot unlink', pg_temp.agent('tao', format('select public.crm_demo_unlink(%L::uuid)::text', pg_temp.id('bsg'))), 'ERR:42501:needs_a_person:%');
   perform pg_temp.lk('UNLINK', 'a card below the band can be unlinked', pg_temp.person('tao', format('select public.crm_demo_unlink(%L::uuid)::text', pg_temp.id('bsg'))), '{%');
   perform pg_temp.chk('UNLINK', 'and its booking is back on Needs linking', public.crm_demo_needs_linking(pg_temp.id('bsg'))::text, 'true');
@@ -486,7 +495,7 @@ begin
   perform pg_temp.chk('RESCHED', 'the card says its demo was cancelled',
     (select public.crm_record_json(c)->'demo_gate'->>'demo_cancelled' from public.crm_records c where c.id = pg_temp.id('tk')), 'true');
   perform pg_temp.chk('RESCHED', 'a cancelled booking is not a booking to link', public.crm_demo_needs_linking(pg_temp.id('btk'))::text, 'false');
-  perform pg_temp.lk('RESCHED', 'the card may go down to Replied', pg_temp.move('tao', 'tk', 'replied'), '{%');
+  perform pg_temp.lk('RESCHED', 'the card may go down to Reaching out', pg_temp.move('tao', 'tk', 'contacted'), '{%');  -- #4847: was Replied (legacy)
   perform pg_temp.lk('RESCHED', 'but not back up without a demo that is on', pg_temp.move('tao', 'tk', 'meeting'), 'ERR:22023:demo_required:%');
 end;
 $t$;

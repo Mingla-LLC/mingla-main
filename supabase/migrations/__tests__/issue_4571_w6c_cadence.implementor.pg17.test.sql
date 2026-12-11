@@ -300,11 +300,13 @@ begin
   perform pg_temp.touches('replied', 'phone', 6, 'contacted');
   perform pg_temp.touches('replied', 'email', 6, 'contacted');
   alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records disable trigger crm_4847_stage_proof_guard; alter table public.crm_records disable trigger crm_4847_stage_valid;  -- #4847: the fixture writes a stage the new guards refuse
   insert into public.crm_records (id, pipeline, name, stage, created_by, updated_by) values
     ('45760000-0000-4000-e000-0000000c0001', 'hosts', 'Stage Meeting W6c', 'meeting', 'x', 'x'),
     ('45760000-0000-4000-e000-0000000c0002', 'hosts', 'Stage Onboarded W6c', 'onboarded', 'x', 'x'),
     ('45760000-0000-4000-e000-0000000c0003', 'hosts', 'Stage Live W6c', 'live', 'x', 'x');
   alter table public.crm_records enable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records enable trigger crm_4847_stage_proof_guard; alter table public.crm_records enable trigger crm_4847_stage_valid;
   perform pg_temp.keep('meeting', '45760000-0000-4000-e000-0000000c0001');
   perform pg_temp.keep('onboarded', '45760000-0000-4000-e000-0000000c0002');
   perform pg_temp.keep('live', '45760000-0000-4000-e000-0000000c0003');

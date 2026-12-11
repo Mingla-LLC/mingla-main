@@ -168,6 +168,7 @@ language sql as $fn$ select pg_temp.person(p_who, p_sql) $fn$;
 -- #4571 W4: Demo Lounge and Onboarded Place sit past the Demo booked rule as
 -- grandfathered cards (the rule refuses an insert there; issue_4571_w4_*).
 alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records disable trigger crm_4847_stage_proof_guard; alter table public.crm_records disable trigger crm_4847_stage_valid;  -- #4847: the fixture writes a stage the new guards refuse
 insert into public.crm_records (id, pipeline, name, stage, due_on, created_by, updated_by, deleted_at, deleted_by) values
   ('45730000-0000-4000-d000-000000000001', 'hosts', 'Island Vinyl', 'contacted', current_date - 2, 'seth.w34571@test.local', 'seth.w34571@test.local', null, null),
   ('45730000-0000-4000-d000-000000000002', 'hosts', 'Palm Court Kitchen', 'prospect', current_date - 5, 'seth.w34571@test.local', 'seth.w34571@test.local', null, null),
@@ -181,6 +182,7 @@ insert into public.crm_records (id, pipeline, name, stage, due_on, created_by, u
   ('45730000-0000-4000-d000-000000000010', 'creators', 'Ngozi Creates', 'identified', null, 'seth.w34571@test.local', 'seth.w34571@test.local', null, null);
 update public.crm_records set demo_rule_exempt_at = now() where id::text like '45730000-0000-4000-d000-%' and stage in ('meeting', 'onboarded');
 alter table public.crm_records enable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records enable trigger crm_4847_stage_proof_guard; alter table public.crm_records enable trigger crm_4847_stage_valid;
 select pg_temp.keep('iv', '45730000-0000-4000-d000-000000000001'), pg_temp.keep('pc', '45730000-0000-4000-d000-000000000002'),
        pg_temp.keep('br', '45730000-0000-4000-d000-000000000003'), pg_temp.keep('dl', '45730000-0000-4000-d000-000000000004'),
        pg_temp.keep('ap', '45730000-0000-4000-d000-000000000005'), pg_temp.keep('cr', '45730000-0000-4000-d000-000000000010');
@@ -287,7 +289,8 @@ do $t$
 declare v text; v_act uuid;
 begin
   -- iv: owner tao, watchers kemi and seth. tao moves it: both watchers hear, with push.
-  v := pg_temp.call_as('tao', format($q$select public.crm_record_move_stage(%L::uuid, 'replied', null, 'contacted')::text$q$, pg_temp.id('iv')));
+  -- #4847: Replied is legacy (no move into it); the move under test goes down to New lead.
+  v := pg_temp.call_as('tao', format($q$select public.crm_record_move_stage(%L::uuid, 'prospect', null, 'contacted')::text$q$, pg_temp.id('iv')));
   v_act := ((v::jsonb)->>'activity_id')::uuid;
   perform pg_temp.chk('NOTICE', 'a stage move tells each watcher, with push',
     (select string_agg(p.who || ':' || m.event_kind || ':' || m.push::text, ',' order by p.who)
@@ -295,7 +298,7 @@ begin
       where m.source_kind = 'crm_record' and m.source_id = v_act),
     'kemi:status:true,seth:status:true');
   perform pg_temp.lk('NOTICE', 'the notice says who moved what where',
-    (select min(body_excerpt) from public.team_mentions where source_kind = 'crm_record' and source_id = v_act), '% moved Island Vinyl to Replied');
+    (select min(body_excerpt) from public.team_mentions where source_kind = 'crm_record' and source_id = v_act), '% moved Island Vinyl to New lead');
   perform pg_temp.chk('NOTICE', 'the move queued the email and the Host app push',
     (select string_agg(category_key, ',' order by category_key) from public.notification_outbox
       where user_id = pg_temp.uid('kemi') and payload->>'source_id' = v_act::text),
@@ -361,8 +364,8 @@ begin
   perform pg_temp.chk('QUEUE', 'Replied and Demo booked first, then Contacted, Prospect; oldest due, then name',
     (select string_agg(r->>'name' || case when (r->>'pinned')::boolean then '*' else '' end, ', ' order by o)
        from jsonb_array_elements((v::jsonb)->'records') with ordinality x(r, o)),
-    'Island Vinyl*, Bar Replied*, Demo Lounge*, Aaa Prospect, Palm Court Kitchen');
-  perform pg_temp.chk('QUEUE', 'the count matches the list', (v::jsonb)->>'count', '5');
+    'Bar Replied*, Demo Lounge*, Aaa Prospect, Palm Court Kitchen');  -- #4847: Island Vinyl went down to New lead in NOTICE (Replied is legacy), so it is not due here
+  perform pg_temp.chk('QUEUE', 'the count matches the list', (v::jsonb)->>'count', '4');
   v := pg_temp.call_as('seth', 'select public.crm_calls_queue()::text');
   perform pg_temp.chk('QUEUE', 'each person sees only their own cards',
     (select string_agg(r->>'name', ', ') from jsonb_array_elements((v::jsonb)->'records') r), 'Seths Own');

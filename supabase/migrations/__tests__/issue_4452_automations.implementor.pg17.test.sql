@@ -353,7 +353,10 @@ BEGIN
   v_run := (v_sub->>'run_id')::uuid;
   PERFORM pg_temp.a_tick(v_run);
   -- staff move the card past its first stage
+  -- #4847: a fixture write past the proof guard (Reaching out needs a first touch).
+  ALTER TABLE public.crm_records DISABLE TRIGGER crm_4847_stage_proof_guard;
   UPDATE public.crm_records SET stage = 'contacted' WHERE id = (SELECT crm_record_id FROM public.form_submissions WHERE id = (v_sub->>'submission_id')::uuid);
+  ALTER TABLE public.crm_records ENABLE TRIGGER crm_4847_stage_proof_guard;
   INSERT INTO public.crm_activity (record_id, kind, actor_email, from_stage, to_stage, occurred_at, created_at)
   SELECT crm_record_id, 'stage_move', 'staff@mingla-fixture.org', 'prospect', 'contacted', now(), now() FROM public.form_submissions WHERE id = (v_sub->>'submission_id')::uuid;
   v_tick := pg_temp.a_tick(v_run);

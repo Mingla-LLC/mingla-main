@@ -259,7 +259,7 @@ begin
     c.status || '/' || (select count(*) from public.ops_work_links l where l.card_id = c.id and l.kind = 'host'
                          and l.target_id = '39920000-0000-4000-c100-000000000001')::text, 'todo/1');
   perform pg_temp.w3c_check('P1', 'the same Nigerian number with and without +234 links where the card''s country is known',
-    pg_temp.w3c_stage('39920000-0000-4000-c100-000000000003'), '39920000-0000-4000-b100-000000000003/onboarded');
+    pg_temp.w3c_stage('39920000-0000-4000-c100-000000000003'), '39920000-0000-4000-b100-000000000003/contacted');  -- #4847: a brand link no longer moves the card (Onboarded is legacy; Setting up needs its proof)
   perform pg_temp.w3c_check('P1', 'a Memphis-region card and a Lagos brand with the same digits never link',
     pg_temp.w3c_stage('39920000-0000-4000-c100-000000000004'), 'none/contacted');
 

@@ -201,8 +201,10 @@ begin
   perform pg_temp.card('cb_del', 'hosts', 'Deleted Bar', 'replied', 'phone', v_from + 1);
   -- Live is behind the demo rule (W4): turn it off for this fixture only.
   alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records disable trigger crm_4847_stage_proof_guard; alter table public.crm_records disable trigger crm_4847_stage_valid;  -- #4847: the fixture writes a stage the new guards refuse
   update public.crm_records set stage = 'live' where id = pg_temp.id('cb_live');
   alter table public.crm_records enable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records enable trigger crm_4847_stage_proof_guard; alter table public.crm_records enable trigger crm_4847_stage_valid;
   update public.crm_records set deleted_at = now(), deleted_by = 'seth.w54571@test.local' where id = pg_temp.id('cb_del');
   -- Work cards.
   v := pg_temp.work('w_a', 'W5 Send the launch note', v_from + 2);
