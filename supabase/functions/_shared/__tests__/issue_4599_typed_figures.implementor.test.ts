@@ -564,3 +564,169 @@ Deno.test("#4599 rework 2: wording alone never switches the count check off, and
     /sold 11 tickets and 1 payment failed/,
   );
 });
+
+function eventsRead(rows: Array<[string, number]>) {
+  return {
+    tool: "list_events",
+    args: {},
+    result: {
+      events: rows.map(([title, sold]) => ({
+        id: crypto.randomUUID(),
+        title,
+        status: "live",
+        city: "Lagos",
+        venue_name: "Lagos Island Arena",
+        tickets: {
+          ticket_type_count: 2,
+          total_capacity: 100,
+          tickets_sold: sold,
+          tickets_sold_known: true,
+        },
+      })),
+    },
+  };
+}
+
+const THREE_EVENTS = eventsRead([
+  ["Afrobeats Live at Harmattan Hall", 11],
+  ["Lantern Jazz Night", 4],
+  ["Rooftop Brunch", 0],
+]);
+
+Deno.test("#4599 rework 3 (Z1): a short title, a venue, a label or an app name never hides the read's event", () => {
+  for (
+    const [text, fixed] of [
+      [
+        "Afrobeats Live has sold 10 tickets.",
+        "Afrobeats Live has sold 11 tickets.",
+      ],
+      [
+        "You have sold 10 tickets for Afrobeats Live.",
+        "You have sold 11 tickets for Afrobeats Live.",
+      ],
+      [
+        "Afrobeats Live sold 10 tickets at Harmattan Hall.",
+        "Afrobeats Live sold 11 tickets at Harmattan Hall.",
+      ],
+      [
+        "At Harmattan Hall, it has sold 10 tickets.",
+        "At Harmattan Hall, it has sold 11 tickets.",
+      ],
+      [
+        "In Lagos Island, Afrobeats sold 10 tickets.",
+        "In Lagos Island, Afrobeats sold 11 tickets.",
+      ],
+      [
+        "Your Lagos Island show has sold 10 tickets.",
+        "Your Lagos Island show has sold 11 tickets.",
+      ],
+      ["Great News: you sold 10 tickets.", "Great News: you sold 11 tickets."],
+      ["**Ticket Sales:** 10 tickets sold.", "Ticket Sales: 11 tickets sold."],
+      [
+        "On Mingla Host, it has sold 10 tickets.",
+        "On Mingla Host, it has sold 11 tickets.",
+      ],
+      [
+        "Friday Night Afrobeats has sold 10 tickets.",
+        "Friday Night Afrobeats has sold 11 tickets.",
+      ],
+      [
+        "Afrobeats Live's sales are at 10 tickets.",
+        "Afrobeats Live's sales are at 11 tickets.",
+      ],
+    ]
+  ) {
+    assertEquals(
+      verifyAriTruthClaims({
+        text,
+        ownerTexts: [SALES_HOST],
+        observations: [ORDERS],
+      }).text,
+      fixed,
+      text,
+    );
+  }
+  // Another event as the count's own subject stays unchecked (Y1).
+  for (
+    const text of [
+      "Lantern Jazz Night has sold 2 tickets.",
+      "You sold 2 tickets for Lantern Jazz Night.",
+    ]
+  ) {
+    assertEquals(
+      verifyAriTruthClaims({
+        text,
+        ownerTexts: [SALES_HOST],
+        observations: [ORDERS],
+      }).text,
+      text,
+    );
+  }
+});
+
+Deno.test("#4599 rework 3 (Z2): each count belongs to the title in its own clause", () => {
+  const check = (text: string) =>
+    verifyAriTruthClaims({
+      text,
+      ownerTexts: ["How are my events doing?"],
+      observations: [THREE_EVENTS],
+    });
+  for (
+    const text of [
+      "Compared with Lantern Jazz Night, your Afrobeats show has sold 11 tickets.",
+      "Lantern Jazz Night sold 4 tickets, while Rooftop Brunch sold none and the Afrobeats show sold 11 tickets.",
+      "Lantern Jazz Night is quieter than your Afrobeats night, which has sold 11 tickets.",
+    ]
+  ) assertEquals(check(text).replacements, [], text);
+  // No title in the count's clause among several events: never rewritten.
+  const ambiguous =
+    "Lantern Jazz Night is quieter than your Afrobeats night, which has sold 12 tickets.";
+  assertEquals(check(ambiguous).text, ambiguous);
+  // A partial title in the count's clause is that row: fixed to its figure.
+  assertEquals(
+    check("Your Lantern show has sold 7 tickets.").text,
+    "Your Lantern show has sold 4 tickets.",
+  );
+  // A venue the read returned is not another event.
+  assertEquals(
+    check("At Lagos Island Arena, Lantern Jazz Night sold 5 tickets.").text,
+    "At Lagos Island Arena, Lantern Jazz Night sold 4 tickets.",
+  );
+});
+
+Deno.test("#4599 rework 3: a retraction pointing back at the fixed count goes, money corrections stay", () => {
+  const brands = {
+    tool: "list_brands",
+    args: { limit: 50 },
+    result: { brands: brandRows(50), total: 50, has_more: false },
+  };
+  for (
+    const retraction of [
+      "Sorry, my count above was off.",
+      "I miscounted the brands earlier.",
+    ]
+  ) {
+    assertEquals(
+      verifyAriTruthClaims({
+        text: `You have 48 brands. ${retraction}`,
+        ownerTexts: [BRANDS_HOST],
+        observations: [brands],
+      }).text,
+      "You have 50 brands.",
+      retraction,
+    );
+  }
+  for (
+    const money of [
+      "Correction: your total revenue is NGN 110,200.",
+      "I was wrong about the ticket price, it's NGN 200.",
+    ]
+  ) {
+    const result = verifyAriTruthClaims({
+      text: `You have 48 brands. ${money}`,
+      ownerTexts: [BRANDS_HOST],
+      observations: [brands, ORDERS],
+    });
+    assertEquals(result.text, `You have 50 brands. ${money}`, money);
+  }
+});

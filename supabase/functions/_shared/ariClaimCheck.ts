@@ -5626,71 +5626,260 @@ const SUBJECT_STOPWORDS = new Set([
   "both",
   "each",
   "all",
+  "at",
+  "in",
+  "on",
+  "for",
+  "from",
+  "great",
+  "good",
   "tickets",
   "orders",
   "guests",
 ]);
+/** Title words that name no particular event ("Live", "Night", "Show"). */
+const GENERIC_TITLE_WORDS = new Set([
+  "live",
+  "night",
+  "nights",
+  "show",
+  "shows",
+  "event",
+  "events",
+  "party",
+  "the",
+  "at",
+  "of",
+  "and",
+  "in",
+  "on",
+  "for",
+  "with",
+  "hall",
+  "edition",
+  "fest",
+  "festival",
+  "session",
+  "sessions",
+  "day",
+  "weekend",
+  "special",
+]);
+/** App and product names, and calendar words: never another event. */
+const NOT_A_NAME_WORDS = new Set([
+  "mingla",
+  "host",
+  "ari",
+  "explorer",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "sept",
+  "oct",
+  "nov",
+  "dec",
+  "today",
+  "tonight",
+  "tomorrow",
+  "morning",
+  "afternoon",
+  "evening",
+  "midnight",
+  "noon",
+]);
 const NAME_PHRASE =
   /\b[A-Z][\p{L}\d'’&-]*(?:\s+(?:(?:at|of|the|and|on|in|de|du|la|le|&)\s+)*[A-Z][\p{L}\d'’&-]*)+/gu;
+/** Where one clause of a sentence ends and the next begins. */
+const CLAUSE_BREAK =
+  /[,;]|\bwhile\b|\bwhereas\b|\band the\b|\bwhich\b|\bthan\b|\bcompared (?:with|to)\b|\bbut\b/gi;
 
 type CountSubject =
   | { kind: "row" | "scope"; title: string }
+  /** Another name, the count's own subject: left unchecked. */
   | { kind: "other" }
+  /** Several events in play and none in the count's clause: hold only. */
+  | { kind: "ambiguous" }
   | null;
 
+function significantWords(title: string): string[] {
+  return title.toLowerCase().split(/[^\p{L}\d]+/u).filter((word) =>
+    word.length >= 3 && !GENERIC_TITLE_WORDS.has(word)
+  );
+}
+
 /**
- * #4599 rework 2 (tester Y1): what a count is about: the title nearest
- * before it in the sentence (else nearest after it), a title the reads know
- * (a row or the event a whole read covered), another name, or nothing
- * (a pronoun, "you").
+ * #4599 rework 3 (tester Z1/Z2): what a count is about. Titles the reads
+ * know are found whole or by a significant word ("your Afrobeats show" is
+ * "Afrobeats Live at Harmattan Hall"); the count belongs to the nearest
+ * one in its own clause. Another name makes it unchecked only when it is
+ * the count's direct subject ("Lantern Jazz Night has sold 2 tickets",
+ * "N tickets for <name>") and shares no significant word with a title the
+ * reads know. Labels, headings, places the reads returned, app names and
+ * calendar words are never another name.
  */
-function countSubject(
-  clean: string,
-  scan: string,
-  index: number,
-  rowTitles: readonly string[],
-  scopeTitles: readonly string[],
-): CountSubject {
+function countSubject(args: {
+  clean: string;
+  scan: string;
+  count: ReplyCount;
+  rowTitles: readonly string[];
+  scopeTitles: readonly string[];
+  readStrings: ReadonlySet<string>;
+}): CountSubject {
+  const { clean, scan, count } = args;
   const lower = clean.toLowerCase();
-  const spans: Array<{ start: number; end: number; subject: CountSubject }> =
+  const scopes = new Set(args.scopeTitles);
+  const titles = [...new Set([...args.scopeTitles, ...args.rowTitles])];
+  // Significant word -> the titles it belongs to.
+  const byWord = new Map<string, Set<string>>();
+  for (const title of titles) {
+    for (const word of significantWords(title)) {
+      byWord.set(word, new Set([...(byWord.get(word) ?? []), title]));
+    }
+  }
+  const mentions: Array<{ start: number; end: number; titles: Set<string> }> =
     [];
-  const scopes = new Set(scopeTitles.map((title) => title.toLowerCase()));
-  for (const title of new Set([...scopeTitles, ...rowTitles])) {
+  for (const title of titles) {
     const needle = title.toLowerCase();
     let from = 0;
     while (needle && (from = lower.indexOf(needle, from)) >= 0) {
-      spans.push({
+      mentions.push({
         start: from,
         end: from + needle.length,
-        subject: { kind: scopes.has(needle) ? "scope" : "row", title },
+        titles: new Set([title]),
       });
       from += needle.length;
     }
   }
+  for (const [word, owners] of byWord) {
+    const pattern = new RegExp(
+      `(?<![\\p{L}\\d])${
+        word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      }(?![\\p{L}\\d])`,
+      "gu",
+    );
+    for (const match of lower.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (mentions.some((item) => item.start <= start && end <= item.end)) {
+        continue;
+      }
+      mentions.push({ start, end, titles: owners });
+    }
+  }
+  // The count's own clause.
+  let clauseStart = 0;
+  let clauseEnd = clean.length;
+  CLAUSE_BREAK.lastIndex = 0;
+  for (const match of clean.matchAll(CLAUSE_BREAK)) {
+    const at = match.index ?? 0;
+    if (at < count.index) clauseStart = at + match[0].length;
+    else if (at > count.index) {
+      clauseEnd = Math.min(clauseEnd, at);
+      break;
+    }
+  }
+  const inClause = mentions.filter((item) =>
+    item.start >= clauseStart && item.end <= clauseEnd
+  );
+  if (inClause.length > 0) {
+    const distance = (item: { start: number; end: number }) =>
+      item.end <= count.index
+        ? count.index - item.end
+        : (item.start - count.index) * 2;
+    const nearest = inClause.sort((a, b) => distance(a) - distance(b))[0];
+    // Several mentions of one title (the whole title and its words) agree.
+    const owners = [...nearest.titles];
+    if (owners.length !== 1) return { kind: "ambiguous" };
+    const title = owners[0];
+    return { kind: scopes.has(title) ? "scope" : "row", title };
+  }
+  // Another name, only as the count's own direct subject.
   NAME_PHRASE.lastIndex = 0;
   for (const match of scan.matchAll(NAME_PHRASE)) {
     const start = match.index ?? 0;
     const end = start + match[0].length;
-    if (spans.some((span) => span.start < end && start < span.end)) continue;
+    if (start < clauseStart || end > clauseEnd) continue;
+    if (mentions.some((item) => item.start < end && start < item.end)) {
+      continue;
+    }
     const words = match[0].split(/\s+/);
     while (words.length && SUBJECT_STOPWORDS.has(words[0].toLowerCase())) {
       words.shift();
     }
-    if (words.filter((word) => /^[A-Z]/.test(word)).length < 2) continue;
-    spans.push({ start, end, subject: { kind: "other" } });
+    const named = words.filter((word) =>
+      /^[A-Z]/.test(word) &&
+      !NOT_A_NAME_WORDS.has(word.toLowerCase().replace(/['’]s$/, ""))
+    );
+    if (named.length < 2) continue;
+    const phrase = words.join(" ").toLowerCase().replace(/['’]s$/, "");
+    if (
+      [...args.readStrings].some((value) =>
+        value === phrase || value.includes(phrase)
+      )
+    ) continue;
+    // A label ("Great News:", "Ticket Sales:") or a lead-in ("In Lagos
+    // Island, …") is not a subject.
+    const rest = clean.slice(end);
+    if (/^['’]?s?\s*:/.test(rest)) continue;
+    if (
+      /^\s*,/.test(rest) && !clean.slice(0, start).replace(/[-*•\d.)\s]/g, "")
+    ) {
+      continue;
+    }
+    const between = clean.slice(end, count.index);
+    const direct = end <= count.index
+      ? /^(?:['’]s)?\s*:?\s+(?:(?:has|have|had)\s+)?(?:(?:already|now|only|just)\s+)?(?:sold\s+)?$/i
+        .test(between)
+      : count.noun !== null &&
+        /^\s+(?:sold\s+)?for\s+$/i.test(
+          clean.slice(count.noun.index + count.noun.text.length, start),
+        );
+    if (direct) return { kind: "other" };
   }
-  const before = spans.filter((span) => span.end <= index)
-    .sort((a, b) => b.end - a.end)[0];
-  if (before) return before.subject;
-  const after = spans.filter((span) => span.start > index)
-    .sort((a, b) => a.start - b.start)[0];
-  return after?.subject ?? null;
+  // Other events named elsewhere in the sentence: the count is about none
+  // of them for sure, so it is held but never rewritten.
+  const rowElsewhere = mentions.some((item) =>
+    [...item.titles].some((title) => !scopes.has(title))
+  );
+  return rowElsewhere ? { kind: "ambiguous" } : null;
 }
 
 /**
- * #4599 rework (tester X5, rework 2 Y4): a retraction is removed only when
- * it is about a count just fixed: it names the old figure, or a count of the
- * fixed noun. A sentence with money in it always stays.
+ * #4599 rework (tester X5, rework 2 Y4, rework 3): a retraction is removed
+ * only when it is about a count just fixed: it names the old figure, a count
+ * of the fixed noun, or points back at Ari's own count ("my count above",
+ * "I miscounted the brands"). A sentence with money in it always stays.
  */
 function retractsFixedCount(
   sentence: string,
@@ -5710,9 +5899,24 @@ function retractsFixedCount(
     if (fixed.some((item) => item.value === value)) return true;
   }
   const families = new Set(fixed.map((item) => item.family));
-  return replyCountFigures(plain, scan, { everySentence: true }).some((
-    count,
-  ) => families.has(count.family));
+  if (
+    replyCountFigures(plain, scan, { everySentence: true }).some((count) =>
+      families.has(count.family)
+    )
+  ) return true;
+  // #4599 rework 3: "Sorry, my count above was off", "I miscounted the
+  // brands earlier": Ari pointing back at its own count, with no number.
+  const pointsBack =
+    /\bmy\b[^.\n]{0,40}\b(?:above|earlier|before)\b|\bearlier\b|\bI\s+(?:gave|said|mentioned|quoted|listed|wrote)\b|\bI\s+mis-?counted\b/i
+      .test(plain);
+  if (!pointsBack) return false;
+  if (/\b(?:count|number|total|tally|mis-?count\w*)\b/i.test(plain)) {
+    return true;
+  }
+  return plain.toLowerCase().split(/[^a-z-]+/).some((word) => {
+    const family = word ? NOUN_TO_FAMILY.get(singularNoun(word)) : undefined;
+    return family !== undefined && families.has(family);
+  });
 }
 
 const COUNT_NOT_CONFIRMED =
@@ -5735,6 +5939,8 @@ function checkSentenceCounts(args: {
   /** Named read rows and whole-read titles (#4599 rework X1). */
   rowTitles?: readonly string[];
   scopeTitles?: readonly string[];
+  /** Every short string the reads returned (venues, cities, statuses). */
+  readStrings?: ReadonlySet<string>;
 }): CountOutcome {
   const checked = new Set<number>();
   const counts = replyCountFigures(args.clean, args.scan);
@@ -5772,15 +5978,18 @@ function checkSentenceCounts(args: {
     // count about another name is left unchecked. Brand and event totals
     // are never scoped to a name in the sentence.
     let rowTitle: string | null = null;
+    let holdOnly = false;
     if (ROW_SCOPED_FAMILIES.has(count.family)) {
-      const subject = countSubject(
-        args.clean,
-        args.scan,
-        count.index,
-        args.rowTitles ?? [],
-        args.scopeTitles ?? [],
-      );
+      const subject = countSubject({
+        clean: args.clean,
+        scan: args.scan,
+        count,
+        rowTitles: args.rowTitles ?? [],
+        scopeTitles: args.scopeTitles ?? [],
+        readStrings: args.readStrings ?? new Set(),
+      });
       if (subject?.kind === "other") continue;
+      if (subject?.kind === "ambiguous") holdOnly = true;
       if (subject?.kind === "row") {
         rowTitle = subject.title;
         ofFamily = ofFamily.filter((figure) => figure.row === rowTitle);
@@ -5824,6 +6033,11 @@ function checkSentenceCounts(args: {
         figure.headline && figure.lowerBound && count.value >= figure.value
       );
     if (supported) {
+      continue;
+    }
+    // #4599 rework 3: with no title in its clause among several events, a
+    // count that no figure backs is left as it is, never fixed or removed.
+    if (holdOnly) {
       continue;
     }
     const distinct = (values: number[]) => [...new Set(values)];
@@ -5940,6 +6154,17 @@ export function verifyAriTruthClaims(args: {
   const host = hostFigures(args.ownerTexts);
   const readTokens = digitTokens(args.observations);
   const fixedCounts: FixedCount[] = [];
+  const readStrings = new Set<string>(
+    args.observations.flatMap((item) =>
+      item.error
+        ? []
+        : stringLeaves(item.result).flatMap((value) =>
+          value.length <= 80 && /\p{L}/u.test(value)
+            ? [value.toLowerCase()]
+            : []
+        )
+    ),
+  );
   const moneySupported = new Set<number>([
     ...reads.figures.flatMap((figure) =>
       figure.kind === "money" ? [figure.value] : []
@@ -6127,6 +6352,7 @@ export function verifyAriTruthClaims(args: {
         unverified: args.unverified === true,
         rowTitles: reads.rowTitles,
         scopeTitles: reads.scopeTitles,
+        readStrings,
       });
       if (counted.reason) {
         next = counted.text;
