@@ -887,7 +887,8 @@ export function phase3dContractDigest(manifest) {
 // #4842 creator bank first currency: re-sealed after listing migrations 20290111054842 and 20290111064842 after 20290111023281 (before 20290112014844), skipping both in the filtered pre-#1931 replay and registering the implementor and tester pg17 suites and sidecars; MANIFEST.json phase3eContractSha256 matches.
 // #4842 + #4844 merge of origin/main 90c1f396a3 (#4599 20290113024599): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113024599; #4599 kept unskipped in the filtered replay as main has it; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4842 + #4844 merge of origin/main 88852ff8a2 (#4848, #3281 20290113003281 and 20290113013281): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113003281, 20290113013281, 20290113024599; both sides' filtered-replay skips kept; re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "eb8822a9ccaa8232a4e279499d2fc4a05f0b6b7c0ae382248cff6f483b918890";
+// #4844 gig today in listing zone: re-sealed after listing migration 20290114014844 after 20290113024599, skipping it in the filtered pre-#1931 replay and registering its pg17 suite and sidecar; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "21f47158aea8c258d870b50d4a1f5d8d76d7b2e9881e7fd8ebb60a7b98f5f85b";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
