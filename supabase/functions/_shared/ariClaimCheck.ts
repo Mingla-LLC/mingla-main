@@ -5308,25 +5308,51 @@ export const BRAND_TOTAL_SENTENCE =
   /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own|\s+can\s+access)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+)?(?:on|of|for|in)\s+|\byour\s+account\s+has\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)[*_]*(?<n>(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty))[*_]*\s+brands?\b(?=[*_]*(?:\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today|and)\b|\s*,|\s+[—–-]\s))/id;
 
 /**
- * #4599 retest 3-4 (tester): whether a brand number is the host's total
- * depends on what the host asked. A part of the host's latest message that
- * names "brands" with the host as owner ("my brands", "brands I have",
- * "brands on my account") and no subset word asks about all of them;
- * "Which brands do I own?", "Which of my brands have events this weekend?"
- * or a bare follow-up "Which brands?" do not.
+ * #4599 retest 3-5 (tester): whether a brand number is the host's total
+ * depends on what the host asked. A part of the host's latest message asks
+ * about all their brands only when it has that shape: "which / what / how
+ * many / list / show [all | every] [my] brands", then nothing, or who has
+ * them ("do I have", "I'm on", "am I a member of", "on my account"), or
+ * "with their <detail>". "Which of my brands are verified?", "Which brands
+ * do I own?", "Which brands have events?" and a bare follow-up "Which
+ * brands?" (no owner) ask for a subset or nothing.
  */
-const HOST_BRANDS = /\bbrands\b/i;
-const HOST_IS_OWNER = /\b(?:my|i|i['’]?m|i['’]?ve|me|mine|we|our)\b/i;
-const HOST_SUBSET =
-  /\b(?:with|without|that|own|owns|owned|owner|admin|admins|member|members|editor|manager|events?|shows|tickets?|orders?|live|selling|sold|sell|need|needs|needing|payouts?|paid|stripe|active|inactive|draft|pending|archived|deleted|top|biggest|largest|best|newest|oldest|most|least|first|last|other|rest|those|them|this|next|today|tonight|tomorrow|weekend|week|month|in\s+(?!total\b)[a-z]+)\b/i;
+const HOST_ALL_BRANDS_HEAD = new RegExp(
+  String
+    .raw`^\s*(?:(?:hey|hi|ok|okay|so|and|also|ari|please|pls|can\s+you|could\s+you|would\s+you|can\s+i|could\s+i)[,!]?\s+)*` +
+    String
+      .raw`(?:which|wich|what|wat|how\s+many|list|show(?:\s+me)?|see|give\s+me|tell\s+me(?:\s+about)?|do\s+(?:i|we)\s+have\s+any)\s+` +
+    String
+      .raw`(?:are\s+)?(?:(?:all|every)\s+(?:of\s+)?)?(?:(?:my|our|the)\s+)?` +
+    String.raw`(?:brands|(?<=\bevery\s)brand)\b(?<tail>.*)$`,
+  "i",
+);
+const HOST_ALL_BRANDS_TAIL = new RegExp(
+  String.raw`^\s*` +
+    String
+      .raw`(?:(?:do|am|are|can|have)\s+(?:i|we)\s+(?:got\s+)?(?:have|run|manage|access|see|belong\s+to|on|in|part\s+of|a\s+member\s+of|member\s+of)?(?:\s+access\s+to)?\s*)?` +
+    String
+      .raw`(?:(?:i|we)\s*(?:['’]?m|['’]?ve|['’]?re|have|am|are)?\s*(?:got\s+)?(?:on|in|have|run|manage|access|a\s+member\s+of|part\s+of)?\s*)?` +
+    String
+      .raw`(?:(?:are|is)\s+)?(?:(?:on|in)\s+(?:mingla|(?:this|my|our)\s+account)\s*)?` +
+    String
+      .raw`(?:with\s+(?:their|its|the)\s+[a-z\s]+)?\s*(?:pls|please|thanks)?\s*$`,
+  "i",
+);
+const HOST_OWNER_WORD = /\b(?:my|our|i|i['’]?m|i['’]?ve|we)\b/i;
 
 export function hostAsksAllBrands(text: string): boolean {
-  return text.split(/[?!.\n;]+/).some((part) =>
-    HOST_BRANDS.test(part) && HOST_IS_OWNER.test(part) &&
-    !HOST_SUBSET.test(
-      part.replace(/\b(?:on|in)\s+(?:mingla|my\s+account)\b/gi, ""),
-    )
-  );
+  return text.split(/[?!.;,\n]+/).some((raw) => {
+    const part = raw.trim();
+    if (/^(?:all\s+)?(?:of\s+)?my\s+brands$/i.test(part)) return true;
+    const head = HOST_ALL_BRANDS_HEAD.exec(part);
+    if (!head) return false;
+    const tail = head.groups?.tail ?? "";
+    if (!HOST_ALL_BRANDS_TAIL.test(tail)) return false;
+    // "Which brands?" on its own names no owner: a follow-up, not all.
+    return HOST_OWNER_WORD.test(part) ||
+      /^\s*do\s+(?:i|we)\s+have\s+any\b/i.test(part);
+  });
 }
 
 /** A lead-in that introduces a list of something other than brands. */
