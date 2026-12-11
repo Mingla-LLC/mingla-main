@@ -457,6 +457,8 @@ begin
     (select count(*) from public.crm_activity where record_id = pg_temp.id('dh') and body like 'Demo Work card #% moved to this card%'), '2|2');
   perform pg_temp.chk('DEMO', 'the move''s own History lines never count as evidence', public.crm_4847_review_counts(pg_temp.id('dh'))->>'note', '0');
   perform pg_temp.chk('DEMO', 'the older booking gets its steps too', (select count(*)::text from public.crm_alerts where record_id = pg_temp.id('dh2') and kind = 'demo_step'), '2');
+  perform pg_temp.chk('DEMO', 'running it again moves nothing more (idempotent)',
+    (pg_temp.person('seth', 'select public.crm_4847_move_demo_cards(false)::text')::jsonb->>'moved'), '0');
   perform pg_temp.lk('DEMO', 'undo needs a reason', pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, null)::text', v_run)), 'ERR:22023:reason_required:%');
   v := pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, %L)::text', v_run, 'Trying again tomorrow'));
   perform pg_temp.chk('DEMO', 'undo reopens the cards and clears the steps it added',
@@ -491,6 +493,8 @@ begin
   v_run := (v::jsonb->>'run_id')::uuid;
   perform pg_temp.chk('LEADS', 'one match is linked', (select (crm_record_id = pg_temp.id('one'))::text from public.leads where email_key = 'owner@p7-one.test'), 'true');
   select crm_record_id into v_made from public.leads where email_key = 'fresh@p7-new.test';
+  perform pg_temp.chk('LEADS', 'running it again links and makes nothing more (idempotent)',
+    (select (x->>'linked') || '|' || (x->>'cards_made') from (select pg_temp.person('seth', 'select public.crm_4847_match_leads(true)::text')::jsonb x) t), '0|0');
   perform pg_temp.chk('LEADS', 'no match makes a New lead card with no owner (Up for grabs), outside the review',
     (select c.stage || '|' || c.source || '|' || (select count(*) from public.crm_record_owners o where o.record_id = c.id) || '|' ||
             coalesce((select x.review_state from public.crm_record_pipelines x where x.record_id = c.id and x.is_home), 'none')
