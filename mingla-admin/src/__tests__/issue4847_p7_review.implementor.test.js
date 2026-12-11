@@ -11,6 +11,7 @@
 //        in History (S41.9, S41.12)
 //   R-7  the WhatsApp import sits in Review › Tools, not in Automations › Health (U8)
 //   R-8  Next up lateness reads hours past 60 minutes ("6 h late", never "368 min late")
+//   R-9  E6: Email on a card sends through Mingla (admin-send-email card_send), tracked; the mail app stays a choice
 //
 // Run: node --test src/__tests__/issue4847_p7_review.implementor.test.js (from mingla-admin).
 import { describe, it } from "node:test";
@@ -95,6 +96,17 @@ describe("#4847 P7 Work › Review", () => {
     assert.ok(!health.includes("data-wa-import"), "Health no longer carries the import");
     assert.match(health, /Work › Review › Tools/);
     assert.match(read("pages/WorkReviewPage.jsx"), /<WhatsAppImport \/>/);
+  });
+
+  it("R-9 Email on a card sends through Mingla and is tracked; the mail app stays a choice", () => {
+    const h = read("components/work/HostOverview.jsx");
+    assert.match(h, /data-card-email-open="" onClick=\{\(\) => setMail\(email\)\}/);
+    assert.match(h, /<CardEmailSheet open=\{!!mail\}/);
+    const sheet = read("components/work/CardEmailSheet.jsx");
+    assert.match(sheet, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), body: body\.trim\(\) \}\)/);
+    assert.match(sheet, />Use my mail app<\/a>/);
+    assert.match(sheet, /e\?\.words \|\|/);
+    assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId/);
   });
 
   it("R-8 Next up lateness reads hours past 60 minutes", () => {

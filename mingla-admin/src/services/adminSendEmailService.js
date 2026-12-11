@@ -69,6 +69,8 @@ export async function callEdgeFunction(payload, { retried = false } = {}) {
     // #4383: keep the server's code so the screen can say what it means.
     const error = new Error(result.error || `HTTP ${response.status}`);
     if (typeof result.code === "string") error.code = result.code;
+    // #4847 E6: the server's own sentence for the person, when it sends one.
+    if (typeof result.message === "string") error.words = result.message;
     error.status = response.status;
     throw error;
   }
@@ -87,4 +89,9 @@ export function getCampaignDetail(campaignId) {
 
 export function sendCampaignTest(campaignId) {
   return callEdgeFunction({ action: "send_test", campaignId });
+}
+
+/** #4847 E6: an email from a card, through Mingla and tracked on the card (admin-send-email card_send). */
+export function sendCardEmail({ recordId, pipeline = null, subject, body }) {
+  return callEdgeFunction({ action: "card_send", record_id: recordId, pipeline, subject, body });
 }

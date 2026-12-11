@@ -23,6 +23,7 @@ import { useToast } from "../../context/ToastContext";
 import { announceNextUpChange } from "../../hooks/useNextUp";
 import { Box, Chip, FOCUS, GradeDisc, ReasonSheet, SourceChip, shortDate } from "./WorkKit";
 import { OutcomeSheet } from "./OutcomeSheet";
+import { CardEmailSheet } from "./CardEmailSheet";
 
 const TOUCHES = [
   ["whatsapp", "outbound", "WhatsApp sent"],
@@ -208,6 +209,7 @@ export function HostOverview({ record, pipeline, def, config, me, onChanged, onL
   const [until, setUntil] = useState("");
   const [addStage, setAddStage] = useState("");
   const [outcomeOpen, setOutcomeOpen] = useState(false);
+  const [mail, setMail] = useState("");   // #4847 E6: the address the email sheet is open for
   const changed = () => { setTick((n) => n + 1); onChanged?.(); };
   const here = useMemo(() => (pipes.rows || []).find((r) => r.pipeline === pipeline) || null, [pipes.rows, pipeline]);
   const other = pipeline === "hosts" ? "creators" : "hosts";
@@ -236,11 +238,13 @@ export function HostOverview({ record, pipeline, def, config, me, onChanged, onL
             <>
               {phone ? <a href={`tel:${digits}`} onClick={() => { navigator.clipboard?.writeText(phone).catch(() => {}); }} className={`${btn} bg-[var(--a-acc)] text-[var(--a-ink)]`}>Call</a> : <span aria-disabled="true" title="No phone number on the card" className={`${btn} border border-[var(--a-line)] opacity-50`}>Call</span>}
               {phone ? <a href={`https://wa.me/${digits.replace("+", "")}`} target="_blank" rel="noreferrer" className={`${btn} border-[1.5px] border-[var(--a-rule)]`}>WhatsApp</a> : <span aria-disabled="true" title="No phone number on the card" className={`${btn} border border-[var(--a-line)] opacity-50`}>WhatsApp</span>}
-              {email ? <a href={`mailto:${email}`} className={`${btn} border-[1.5px] border-[var(--a-rule)]`}>Email</a> : <span aria-disabled="true" title="No email on the card" className={`${btn} border border-[var(--a-line)] opacity-50`}>Email</span>}
+              {/* #4847 E6: Email sends through Mingla, tracked on the card (CardEmailSheet). */}
+              {email ? <button type="button" data-card-email-open="" onClick={() => setMail(email)} className={`${btn} border-[1.5px] border-[var(--a-rule)]`}>Email</button> : <span aria-disabled="true" title="No email on the card" className={`${btn} border border-[var(--a-line)] opacity-50`}>Email</span>}
             </>
           );
         })()}
       </span>
+      <CardEmailSheet open={!!mail} recordId={record.id} pipeline={pipeline} email={mail} name={record.name} onClose={() => setMail("")} onSent={onChanged} />
       <span data-pipeline-pills="" className="flex flex-wrap gap-1.5">
         {(pipes.rows || []).map((r) => <Chip key={r.pipeline} tone={r.pipeline === pipeline ? "ink" : "plain"}>{PIPE_WORDS[r.pipeline]} · {r.stage_label}</Chip>)}
       </span>
