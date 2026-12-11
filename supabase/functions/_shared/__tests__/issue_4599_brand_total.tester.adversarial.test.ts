@@ -569,3 +569,89 @@ Deno.test("#4599 U5: subset questions, a real read, and the index path (sanity)"
   });
   assertEquals(gated.length, 0);
 });
+
+// ---- Retest 4 (8a88f4c0b6): hostAsksAllBrands, matchAll, single-mark emphasis
+
+// "<…> of my brands <property>?" asks for a subset; the reply's
+// "Here are your N brands:" must not become the total.
+for (
+  const ask of [
+    "Which of my brands are verified?",
+    "Which of my brands use NGN?",
+    "Which of my brands have a website?",
+    "How many of my brands accept card payments?",
+    "Are any of my brands missing a logo?",
+    "Which of my brands are published?",
+    "Which of my brands are on the free plan?",
+  ]
+) {
+  Deno.test(`#4599 V1: a subset question is not an all-brands question: ${ask}`, async () => {
+    const text = "Here are your 2 brands:\n1. A\n2. B";
+    assertEquals((await checkAsked(text, [ask])).text, text);
+  });
+}
+
+// All-brands questions the subset word list rejects.
+for (
+  const ask of [
+    "Which brands do I have on this account?",
+    "show all my brands with their currencies",
+    "What brands am I a member of?",
+    "List every brand I'm on",
+    "Which brands do I have, and which ones have events?",
+    "Show me all my brands, including the ones I'm a member of",
+  ]
+) {
+  Deno.test(`#4599 V2: an all-brands question is recognised: ${ask}`, async () => {
+    const result = await checkAsked("You have access to 20 brands.", [ask]);
+    assertEquals(result.text, "You have access to 74 brands.");
+  });
+}
+
+Deno.test("#4599 V3: comma endings, emphasis and other counts (sanity)", async () => {
+  const asked = ["Which brands do I have?"];
+  for (
+    const [text, expected] of [
+      [
+        "You have 74 brands, 3 of them live.",
+        "You have 74 brands, 3 of them live.",
+      ],
+      [
+        "You have 18 brands, 20 of them as admin.",
+        "You have 74 brands, 20 of them as admin.",
+      ],
+      ["You have *18 brands*.", "You have *74 brands*."],
+      [
+        "You have _18_ brands on __Mingla__.",
+        "You have _74_ brands on __Mingla__.",
+      ],
+      [
+        "You have 18 brands. *Note:* 2 are archived.",
+        "You have 74 brands. *Note:* 2 are archived.",
+      ],
+    ]
+  ) assertEquals((await checkAsked(text, asked)).text, expected, text);
+  const sold: AgentLoopObservation[] = [{
+    tool: "get_event_sales",
+    args: {},
+    result: { tickets_sold: 12 },
+    elapsedMs: 0,
+  }];
+  const ask = ["How many tickets sold?"];
+  for (
+    const [text, expected] of [
+      ["You sold *11* tickets.", "You sold *12* tickets."],
+      ["You sold _11_ tickets.", "You sold _12_ tickets."],
+      [
+        "You sold 11 tickets for brand_admin_test.",
+        "You sold 12 tickets for brand_admin_test.",
+      ],
+      ["* You sold 11 tickets.", "* You sold 12 tickets."],
+      [
+        "You sold 12 tickets at *Lantern_Room*.",
+        "You sold 12 tickets at *Lantern_Room*.",
+      ],
+      ["*You sold 11 tickets.*", "*You sold 12 tickets.*"],
+    ]
+  ) assertEquals((await checkAsked(text, ask, sold)).text, expected, text);
+});
