@@ -743,3 +743,59 @@ Deno.test("#4599 DEFECT Z2 (P1): a correct count is never rewritten to the figur
     assertMatch(result.text, /sold 11 tickets/, text);
   }
 });
+
+// ── Retest 3 (after f24ab3f05e) ─────────────────────────────────────────────
+
+function soldRow(title: string, sold: number) {
+  return eventRow(title, {
+    ticket_type_count: 2,
+    total_capacity: 100,
+    all_free: false,
+    tickets_sold: sold,
+    tickets_sold_known: true,
+  });
+}
+
+Deno.test("#4599 DEFECT Z3 (P1): a common word from another event's title never moves a correct count to that event's figure", () => {
+  // Orders for Afrobeats (11); list_events also returns a Lagos / Jazz event.
+  for (
+    const [other, text] of [
+      ["Lagos Jazz Brunch", "It has sold 11 tickets in Lagos."],
+      ["Lantern Jazz Night", "It has sold 11 tickets to jazz lovers."],
+    ]
+  ) {
+    const events = {
+      tool: "list_events",
+      args: {},
+      result: {
+        events: [
+          eventRow("Afrobeats Live at Harmattan Hall", {
+            count: 2,
+            capacity: 100,
+            free: false,
+          }),
+          soldRow(other, 40),
+        ],
+      },
+    };
+    const result = check(text, [events, ORDERS]);
+    assertMatch(result.text, /sold 11 tickets/, text);
+  }
+});
+
+Deno.test("#4599 DEFECT Z4 (P2): a one-word name for another event is not fixed to the read event's total", () => {
+  for (
+    const text of ["Lantern has sold 2 tickets.", "- Lantern: 2 tickets sold"]
+  ) {
+    const result = check(text, [ORDERS]);
+    assertNotMatch(result.text, /11 tickets/, text);
+  }
+});
+
+Deno.test("#4599 DEFECT Z5 (P2): with one event-scoped read, 'it' is that event even when another event is named", () => {
+  const result = check(
+    "It has sold 10 tickets, more than Lantern Jazz Night.",
+    [EVENTS_RAW, ORDERS],
+  );
+  assertNotMatch(result.text, /sold 10 tickets/);
+});
