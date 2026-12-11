@@ -118,6 +118,8 @@ Deno.test("#4599 S3: ordinary 'no' and 'sorry' sentences are not self-correction
       // #4599 rework (tester X5): not Ari retracting a figure.
       "The number is off by default.",
       "The total is wrong in the old export, so use the new one.",
+      // #4599 rework 2: a year is not a pointer back to an earlier figure.
+      "The total is wrong in the 2025 export.",
     ]
   ) {
     assertEquals(detectsSelfCorrection(text), false, text);

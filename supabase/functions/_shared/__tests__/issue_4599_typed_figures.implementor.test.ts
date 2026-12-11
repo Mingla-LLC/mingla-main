@@ -525,3 +525,42 @@ Deno.test("#4599 typed figures: the read side knows what each figure counts", ()
     ),
   );
 });
+
+Deno.test("#4599 rework 2: wording alone never switches the count check off, and an unrelated 'failed' is not a refund sentence", () => {
+  for (
+    const [text, fixed] of [
+      [
+        "Altogether it has sold 10 tickets.",
+        "Altogether it has sold 11 tickets.",
+      ],
+      [
+        "Combined, it has sold 10 tickets.",
+        "Combined, it has sold 11 tickets.",
+      ],
+      ["Sold = 10 tickets.", "Sold = 11 tickets."],
+      [
+        "It has sold 10 tickets; the promo email failed to send.",
+        "It has sold 11 tickets; the promo email failed to send.",
+      ],
+    ]
+  ) {
+    assertEquals(
+      verifyAriTruthClaims({
+        text,
+        ownerTexts: ["How many sold?"],
+        observations: [ORDERS],
+      }).text,
+      fixed,
+      text,
+    );
+  }
+  // A payment that failed is about money: never fixed to the live total.
+  assertNotMatch(
+    verifyAriTruthClaims({
+      text: "It sold 10 tickets and 1 payment failed.",
+      ownerTexts: ["How many sold?"],
+      observations: [ORDERS],
+    }).text,
+    /sold 11 tickets and 1 payment failed/,
+  );
+});

@@ -241,7 +241,7 @@ export function ariQualityTrace(
 const FIGURE_RETRACTION =
   /\b(my|the)\s+(?:count|total|number|figure|tally|math|maths|calculation)\b[^.\n]{0,30}\b(?:was|is)\s+(?:off|wrong|incorrect|a mistake|mistaken)\b/i;
 const POINTS_BACK =
-  /\b(?:above|earlier|before|previous(?:ly)?|I\s+(?:gave|said|mentioned|quoted|listed|wrote))\b|\d/i;
+  /\b(?:above|earlier|before|previous(?:ly)?|I\s+(?:gave|said|mentioned|quoted|listed|wrote))\b|\b(?!(?:19|20)\d{2}\b)\d/i;
 
 function retractsFigure(plain: string): boolean {
   const match = FIGURE_RETRACTION.exec(plain);

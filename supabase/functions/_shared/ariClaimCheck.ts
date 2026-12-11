@@ -5589,13 +5589,108 @@ export const ARI_COUNT_FIX_REASONS: ReadonlySet<string> = new Set([
 ]);
 
 const NOT_LIVE_CONTEXT =
-  /(?<!\bnon-|\bnot\s|\bun|\bexcluding\s|\bwithout\s)\b(?:refund\w*|cancel\w*|void\w*|fail\w*|declined|charge ?backs?)\b/i;
+  /(?<!\bnon-|\bnot\s|\bun|\bexcluding\s|\bwithout\s)\b(?:refund\w*|cancel\w*|void\w*|charge ?backs?)\b/i;
+/** #4599 rework 2: "failed" is about money only beside a money word. */
+const FAILED_MONEY_CONTEXT =
+  /(?<!\bnon-|\bnot\s)\b(?:fail\w*|declined)\b[^.\n;,]{0,20}\b(?:orders?|tickets?|payouts?|payments?|charges?|releases?|transfers?|refunds?)\b|\b(?:orders?|tickets?|payouts?|payments?|charges?|releases?|transfers?|refunds?)\b[^.\n;,]{0,20}\b(?:fail\w*|declined)\b/i;
+/**
+ * #4599 rework 2 (tester Y2): wording that works a total out. It stops the
+ * check only together with an addend the host typed ("With your 3 crew,
+ * that makes 14 people").
+ */
 const DERIVED_TOTAL =
-  /\b(?:that makes|which makes|making|in total with|plus|altogether|combined|together with|including (?:your|the)|with your|add(?:ing)? (?:your|the))\b|[+=×]/i;
+  /\b(?:that makes|which makes|making|in total with|plus|altogether|combined|together with|with your|add(?:ing)? (?:your|the))\b|[+=×]/i;
+/** Families whose figures belong to one row (an event's sold count). */
+const ROW_SCOPED_FAMILIES = new Set(["ticket", "order", "guest"]);
+const SUBJECT_STOPWORDS = new Set([
+  "it",
+  "its",
+  "you",
+  "your",
+  "this",
+  "that",
+  "these",
+  "those",
+  "the",
+  "here",
+  "there",
+  "we",
+  "i",
+  "my",
+  "our",
+  "and",
+  "but",
+  "so",
+  "also",
+  "with",
+  "both",
+  "each",
+  "all",
+  "tickets",
+  "orders",
+  "guests",
+]);
+const NAME_PHRASE =
+  /\b[A-Z][\p{L}\d'’&-]*(?:\s+(?:(?:at|of|the|and|on|in|de|du|la|le|&)\s+)*[A-Z][\p{L}\d'’&-]*)+/gu;
+
+type CountSubject =
+  | { kind: "row" | "scope"; title: string }
+  | { kind: "other" }
+  | null;
 
 /**
- * #4599 rework (tester X5): a retraction is removed only when it is about a
- * count just fixed: it names the old figure, its noun, or a count word.
+ * #4599 rework 2 (tester Y1): what a count is about: the title nearest
+ * before it in the sentence (else nearest after it), a title the reads know
+ * (a row or the event a whole read covered), another name, or nothing
+ * (a pronoun, "you").
+ */
+function countSubject(
+  clean: string,
+  scan: string,
+  index: number,
+  rowTitles: readonly string[],
+  scopeTitles: readonly string[],
+): CountSubject {
+  const lower = clean.toLowerCase();
+  const spans: Array<{ start: number; end: number; subject: CountSubject }> =
+    [];
+  const scopes = new Set(scopeTitles.map((title) => title.toLowerCase()));
+  for (const title of new Set([...scopeTitles, ...rowTitles])) {
+    const needle = title.toLowerCase();
+    let from = 0;
+    while (needle && (from = lower.indexOf(needle, from)) >= 0) {
+      spans.push({
+        start: from,
+        end: from + needle.length,
+        subject: { kind: scopes.has(needle) ? "scope" : "row", title },
+      });
+      from += needle.length;
+    }
+  }
+  NAME_PHRASE.lastIndex = 0;
+  for (const match of scan.matchAll(NAME_PHRASE)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (spans.some((span) => span.start < end && start < span.end)) continue;
+    const words = match[0].split(/\s+/);
+    while (words.length && SUBJECT_STOPWORDS.has(words[0].toLowerCase())) {
+      words.shift();
+    }
+    if (words.filter((word) => /^[A-Z]/.test(word)).length < 2) continue;
+    spans.push({ start, end, subject: { kind: "other" } });
+  }
+  const before = spans.filter((span) => span.end <= index)
+    .sort((a, b) => b.end - a.end)[0];
+  if (before) return before.subject;
+  const after = spans.filter((span) => span.start > index)
+    .sort((a, b) => a.start - b.start)[0];
+  return after?.subject ?? null;
+}
+
+/**
+ * #4599 rework (tester X5, rework 2 Y4): a retraction is removed only when
+ * it is about a count just fixed: it names the old figure, or a count of the
+ * fixed noun. A sentence with money in it always stays.
  */
 function retractsFixedCount(
   sentence: string,
@@ -5603,16 +5698,21 @@ function retractsFixedCount(
 ): boolean {
   if (fixed.length === 0) return false;
   const plain = withoutMarkdown(sentence);
-  if (/\b(?:count|total|number|figure|tally)\b/i.test(plain)) return true;
-  for (const match of plain.matchAll(/\d[\d,]*/g)) {
+  // #4599 rework 2 (tester Y4): a sentence with money corrects money, not
+  // the count, and is never removed.
+  MONEY_OR_PERCENT.lastIndex = 0;
+  const money = MONEY_OR_PERCENT.test(plain);
+  MONEY_OR_PERCENT.lastIndex = 0;
+  if (money) return false;
+  const scan = countScan(plain, []);
+  for (const match of scan.matchAll(/\d[\d,]*/g)) {
     const value = Number(match[0].replace(/,/g, ""));
     if (fixed.some((item) => item.value === value)) return true;
   }
   const families = new Set(fixed.map((item) => item.family));
-  return plain.toLowerCase().split(/[^a-z-]+/).some((word) => {
-    const family = word ? NOUN_TO_FAMILY.get(singularNoun(word)) : undefined;
-    return family !== undefined && families.has(family);
-  });
+  return replyCountFigures(plain, scan, { everySentence: true }).some((
+    count,
+  ) => families.has(count.family));
 }
 
 const COUNT_NOT_CONFIRMED =
@@ -5639,20 +5739,14 @@ function checkSentenceCounts(args: {
   const checked = new Set<number>();
   const counts = replyCountFigures(args.clean, args.scan);
   if (counts.length === 0) return { text: args.clean, reason: null, checked };
-  const lowerSentence = args.clean.toLowerCase();
   const edits: Array<{ index: number; length: number; text: string }> = [];
   const fixed: FixedCount[] = [];
   let unsupported = false;
   let inherited: string[] = [];
-  const named = (titles: readonly string[] | undefined) =>
-    [...new Set(titles ?? [])].filter((title) =>
-      lowerSentence.includes(title.toLowerCase())
-    );
-  const namedRows = named(args.rowTitles);
-  const namedScope = named(args.scopeTitles).length > 0;
   // #4599 rework (tester X3): a sentence about refunds or cancellations is
   // never fixed to the live total.
-  const aboutNotLive = NOT_LIVE_CONTEXT.test(args.clean);
+  const aboutNotLive = NOT_LIVE_CONTEXT.test(args.clean) ||
+    FAILED_MONEY_CONTEXT.test(args.clean);
   // #4599 rework (tester X4): a total the reply works out with the host's
   // own number ("with your 3 crew, that makes 14") is not the read's total.
   const hostNumbers = new Set<number>([
@@ -5672,19 +5766,36 @@ function checkSentenceCounts(args: {
       );
     }
     if (ofFamily.length === 0) continue;
-    // #4599 rework (tester X1): a row the sentence names that has no figure
-    // of this kind (sold not known, capacity only) cannot back or fix it.
-    if (
-      namedRows.length > 0 && !namedScope &&
-      !ofFamily.some((figure) => figure.row && namedRows.includes(figure.row))
-    ) continue;
+    // #4599 rework (tester X1, rework 2 Y1/Y3): a sold, order or guest count
+    // is held to the figures of what it is about. A count about a row the
+    // reads know is held to that row's figure (none: left unchecked), and a
+    // count about another name is left unchecked. Brand and event totals
+    // are never scoped to a name in the sentence.
+    let rowTitle: string | null = null;
+    if (ROW_SCOPED_FAMILIES.has(count.family)) {
+      const subject = countSubject(
+        args.clean,
+        args.scan,
+        count.index,
+        args.rowTitles ?? [],
+        args.scopeTitles ?? [],
+      );
+      if (subject?.kind === "other") continue;
+      if (subject?.kind === "row") {
+        rowTitle = subject.title;
+        ofFamily = ofFamily.filter((figure) => figure.row === rowTitle);
+        if (ofFamily.length === 0) continue;
+      }
+    }
+    // #4599 rework (tester X4, rework 2 Y2): a total worked out with a
+    // number the host typed is the reply's arithmetic, not the read's.
     const otherHostNumber = [...args.scan.matchAll(/\d[\d,]*/g)].some((
       match,
     ) =>
       match.index !== count.index &&
       hostNumbers.has(Number(match[0].replace(/,/g, "")))
     );
-    if (derived || otherHostNumber) continue;
+    if (derived && otherHostNumber) continue;
     checked.add(count.index);
     const qualifiersOf = new Set(
       ofFamily.flatMap((figure) =>
@@ -5717,25 +5828,29 @@ function checkSentenceCounts(args: {
     }
     const distinct = (values: number[]) => [...new Set(values)];
     let candidates: number[] = [];
-    const rows = distinct(
-      ofFamily.filter((figure) =>
-        figure.row && !figure.qualifier &&
-        lowerSentence.includes(figure.row.toLowerCase())
-      ).map((figure) =>
-        figure.value
-      ),
-    );
-    if (rows.length === 1) candidates = rows;
-    if (candidates.length === 0 && qualifiers.length > 0) {
+    if (rowTitle !== null) {
+      // Only that row's own figure, never another row's or a total.
+      const rows = distinct(
+        ofFamily.filter((figure) =>
+          !figure.qualifier
+        ).map((figure) => figure.value),
+      );
+      if (rows.length === 1) {
+        candidates = rows;
+      }
+    }
+    if (candidates.length === 0 && rowTitle === null && qualifiers.length > 0) {
       candidates = distinct(
         ofFamily.filter((figure) =>
           figure.qualifier !== null &&
           qualifiers.map(groupQualifier).includes(figure.qualifier) &&
           !figure.lowerBound
-        ).map((figure) => figure.value),
+        ).map((figure) =>
+          figure.value
+        ),
       );
     }
-    if (candidates.length === 0 && !aboutNotLive) {
+    if (candidates.length === 0 && rowTitle === null && !aboutNotLive) {
       const headlines = ofFamily.filter((figure) => figure.headline);
       const values = distinct(headlines.map((figure) => figure.value));
       if (
