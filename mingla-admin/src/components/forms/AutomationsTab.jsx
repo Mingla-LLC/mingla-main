@@ -317,7 +317,7 @@ export function AutomationsTab({ form, def, canEdit, flow, setFlow, stops, setSt
               {STOP_RULES.map((r) => (
                 <label key={r.id} className="flex items-center justify-between gap-3 text-sm">
                   <span>{r.label}{r.soon ? <span className="ml-1 text-xs text-[var(--color-text-tertiary)]">(Coming soon)</span> : null}{r.id === "stage" && !cardOn ? <span className="ml-1 text-xs text-[var(--color-text-tertiary)]">(only with a pipeline card)</span> : null}</span>
-                  <input type="checkbox" className="h-4 w-4 accent-[var(--a-text)]" aria-label={r.label} checked={r.id === "replied" ? false : r.id === "unsub" ? true : Boolean(stops?.[r.id])}
+                  <input type="checkbox" className="h-4 w-4 accent-[var(--a-text)]" aria-label={r.label} checked={r.id === "unsub" ? true : r.id === "replied" ? stops?.replied !== false : Boolean(stops?.[r.id])}
                     disabled={!canEdit || r.locked} onChange={(e) => setStops({ ...stops, [r.id]: e.target.checked })} />
                 </label>
               ))}

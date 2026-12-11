@@ -12,11 +12,36 @@ export const STEP_TYPES = Object.freeze([
   { type: "stage", label: "Move in the pipeline", hint: "Needs the pipeline card" },
 ]);
 
+// #4847 M6 (S23.9, S23.11): a card automation (Automations page) adds the
+// "task for the owner" step and can send From the card's main owner. Form
+// automations keep STEP_TYPES and FROM_OPTIONS (forms_validate_flow); card
+// flows are checked by automation_validate_flow.
+export const CARD_STEP_TYPES = Object.freeze([
+  ...STEP_TYPES,
+  { type: "task", label: "Task for the owner", hint: "Lands in their Next up" },
+]);
+export const TASK_VERBS = Object.freeze([
+  { id: "call", label: "Call" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "ask_again", label: "Ask again" },
+  { id: "open", label: "Open the card" },
+]);
+// #4847 M6 (S23.8): what starts a card automation.
+export const TRIGGER_KINDS = Object.freeze([
+  { id: "stage_entered", label: "Stage entered" },
+  { id: "grade_set", label: "Grade set" },
+  { id: "call_outcome", label: "Call outcome" },
+]);
+
 export const FROM_OPTIONS = Object.freeze([
   { id: "creators", label: "Mingla Creators" },
   { id: "locals", label: "Mingla Locals" },
   { id: "hosts", label: "Mingla Hosts" },
   { id: "seth", label: "Seth at Mingla" },
+]);
+export const CARD_FROM_OPTIONS = Object.freeze([
+  { id: "owner", label: "The card's owner" },
+  ...FROM_OPTIONS,
 ]);
 export const TEAM_TO = Object.freeze([
   { id: "creators_inbox", label: "Creators inbox" },
@@ -48,7 +73,8 @@ export const KIND_COPY = Object.freeze({
 export const SAVED_TOAST = "Saved. People already in the flow keep the emails they were sent; new steps apply from their next step.";
 export const STOP_RULES = Object.freeze([
   { id: "booked", label: "Book a call", locked: false },
-  { id: "replied", label: "Reply to any email", locked: true, soon: true },
+  // #4847 M6 (S23.17): a reply logged on the card (email, WhatsApp, Instagram or a call) stops it.
+  { id: "replied", label: "Reply (email, WhatsApp, Instagram or a call)", locked: false },
   { id: "unsub", label: "Unsubscribe", locked: true, always: true },
   { id: "stage", label: "Move past New in the pipeline", locked: false },
 ]);
@@ -92,6 +118,8 @@ export function newStep(type, flow, ctx = {}) {
       return { id, type, cond: { on: "booked", op: "is", value: "yes" }, yes: [], no: [] };
     case "stage":
       return { id, type, stage: ctx.firstStage || "" };
+    case "task":
+      return { id, type, name: "Task", title: "Call them", verb: "call", due_hours: 24 };
     default:
       throw new Error(`unknown step type ${type}`);
   }
@@ -161,6 +189,7 @@ export function stepTitle(s, fields = []) {
   if (s.type === "email" || s.type === "team") return s.name || (s.type === "team" ? "Team alert" : "Email");
   if (s.type === "wait") return `Wait ${s.n} ${s.n === 1 ? s.unit.replace(/s$/, "") : s.unit}`;
   if (s.type === "stage") return "Move in the pipeline";
+  if (s.type === "task") return s.title || s.name || "Task for the owner";
   if (s.type === "branch") {
     const c = s.cond || {};
     if (c.on === "answer") {
@@ -180,6 +209,7 @@ export function stepSub(s, kinds) {
   if (s.type === "wait") return `${s.at10 ? "Then at 10:00 in their time zone" : "Then at the same time of day"}${s.skip_weekends ? " · skips weekends" : ""}`;
   if (s.type === "branch") return "Yes and No each get their own steps";
   if (s.type === "stage") return s.stage ? `To ${s.stage}` : "Pick a stage";
+  if (s.type === "task") return `In the owner's Next up${s.due_hours ? `, due in ${s.due_hours} h` : ""}`;
   return "";
 }
 
@@ -205,9 +235,9 @@ export function totalWaitDays(steps) {
   return max;
 }
 
-/** The stops object the server stores (unsub always on, replied always off). */
+/** The stops object the server stores (unsub always on; #4847: replied on unless turned off). */
 export function normalizeStops(stops) {
-  return { booked: stops?.booked !== false, replied: false, unsub: true, stage: stops?.stage !== false };
+  return { booked: stops?.booked !== false, replied: stops?.replied !== false, unsub: true, stage: stops?.stage !== false };
 }
 
 /** The design's sample person for previews and "Send me this email" (§5.7). */
