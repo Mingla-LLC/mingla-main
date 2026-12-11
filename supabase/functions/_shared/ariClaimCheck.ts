@@ -5305,17 +5305,29 @@ const NOUN_AFTER = new RegExp(
  * or names, never the total.
  */
 export const BRAND_TOTAL_SENTENCE =
-  /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own|\s+can\s+access)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+)?(?:on|of|for|in)\s+|\byour\s+account\s+has\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)[*_]*(?<n>(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty))[*_]*\s+brands?\b(?=[*_]*(?:\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today|and)\b|\s*,\s*(?:and|but|including|each|all|you)\b|\s+[—–-]\s))/id;
+  /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own|\s+can\s+access)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+)?(?:on|of|for|in)\s+|\byour\s+account\s+has\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)[*_]*(?<n>(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty))[*_]*\s+brands?\b(?=[*_]*(?:\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today|and)\b|\s*,|\s+[—–-]\s))/id;
 
 /**
- * #4599 retest 3 (tester): whether a brand number is the host's total
- * depends on what the host asked. Only a question about all their brands
- * ("Which brands do I have on Mingla?", "How many brands do I have?",
- * "List my brands") makes a brand count the total; "Which brands do I
- * own?" or "Which of my brands have events this weekend?" ask for a subset.
+ * #4599 retest 3-4 (tester): whether a brand number is the host's total
+ * depends on what the host asked. A part of the host's latest message that
+ * names "brands" with the host as owner ("my brands", "brands I have",
+ * "brands on my account") and no subset word asks about all of them;
+ * "Which brands do I own?", "Which of my brands have events this weekend?"
+ * or a bare follow-up "Which brands?" do not.
  */
-export const HOST_ASKS_ALL_BRANDS =
-  /^\s*(?:(?:hey|hi|ok|okay|so|and|ari)[,!]?\s+)*(?:which|what|how\s+many|list|show(?:\s+me)?|tell\s+me|give\s+me)\s+(?:(?:all|every)\s+(?:of\s+)?)?(?:(?:my|the|your)\s+)?brands?\b(?:\s+(?:do|am|are|can)\s+(?:i|we)\s+(?:have|run|manage|access|see|belong\s+to|on|in|part\s+of|a\s+member\s+of)(?:\s+access\s+to)?)?(?:\s+(?:on|in)\s+mingla)?(?:\s+(?:i|we)\s+(?:have|run|manage|can\s+access))?\s*[?.!]*\s*$/i;
+const HOST_BRANDS = /\bbrands\b/i;
+const HOST_IS_OWNER = /\b(?:my|i|i['’]?m|i['’]?ve|me|mine|we|our)\b/i;
+const HOST_SUBSET =
+  /\b(?:with|without|that|own|owns|owned|owner|admin|admins|member|members|editor|manager|events?|shows|tickets?|orders?|live|selling|sold|sell|need|needs|needing|payouts?|paid|stripe|active|inactive|draft|pending|archived|deleted|top|biggest|largest|best|newest|oldest|most|least|first|last|other|rest|those|them|this|next|today|tonight|tomorrow|weekend|week|month|in\s+(?!total\b)[a-z]+)\b/i;
+
+export function hostAsksAllBrands(text: string): boolean {
+  return text.split(/[?!.\n;]+/).some((part) =>
+    HOST_BRANDS.test(part) && HOST_IS_OWNER.test(part) &&
+    !HOST_SUBSET.test(
+      part.replace(/\b(?:on|in)\s+(?:mingla|my\s+account)\b/gi, ""),
+    )
+  );
+}
 
 /** A lead-in that introduces a list of something other than brands. */
 const OTHER_LIST_NOUN =
@@ -5385,7 +5397,11 @@ function keepMarkdown(original: string, clean: string, fixed: string): string {
 }
 
 function withoutMarkdown(text: string): string {
-  return text.replace(/\*\*|__|`/g, "");
+  // Bold, code, and single-mark emphasis at a word edge ("*20*", "_20_").
+  return text.replace(/\*\*|__|`/g, "").replace(
+    /(?<=^|[\s(])[*_](?=\S)|(?<=\S)[*_](?=$|[\s.,!?:;)])/g,
+    "",
+  );
 }
 
 /**
@@ -6090,9 +6106,11 @@ function checkSentenceCounts(args: {
       // Only the number the total phrase states, and only when the host
       // asked about all their brands (#4599 retest 3, tester S1-S3).
       if (!args.brandTotalAsked) continue;
-      const total = BRAND_TOTAL_SENTENCE.exec(args.clean);
-      const at = total?.indices?.groups?.n?.[0];
-      if (at === undefined || at !== count.index) continue;
+      const totals = new RegExp(BRAND_TOTAL_SENTENCE.source, "gid");
+      const at = [...args.clean.matchAll(totals)].map((match) =>
+        match.indices?.groups?.n?.[0]
+      );
+      if (!at.includes(count.index)) continue;
     }
     let ofFamily = args.figures.filter((figure) =>
       figure.kind === "count" && figure.family === family
@@ -6283,7 +6301,7 @@ export function verifyAriTruthClaims(args: {
   // by money figures (and read numbers with no count meaning), the host's
   // own numbers, the host's tickets × price, or shown arithmetic.
   const reads = typedReadFigures(args.observations);
-  const brandTotalAsked = HOST_ASKS_ALL_BRANDS.test(
+  const brandTotalAsked = hostAsksAllBrands(
     args.ownerTexts.at(-1) ?? "",
   );
   const host = hostFigures(args.ownerTexts);

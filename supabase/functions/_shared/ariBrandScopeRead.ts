@@ -9,7 +9,7 @@
  */
 
 import type { AgentLoopObservation } from "./agentLoop.ts";
-import { BRAND_TOTAL_SENTENCE, HOST_ASKS_ALL_BRANDS } from "./ariClaimCheck.ts";
+import { BRAND_TOTAL_SENTENCE, hostAsksAllBrands } from "./ariClaimCheck.ts";
 
 /**
  * A sentence stating the host's brand total ("You have access to 18
@@ -38,7 +38,7 @@ export async function withBrandScopeRead(args: {
   ownerText?: string;
 }): Promise<readonly AgentLoopObservation[]> {
   if (
-    args.ownerText !== undefined && !HOST_ASKS_ALL_BRANDS.test(args.ownerText)
+    args.ownerText !== undefined && !hostAsksAllBrands(args.ownerText)
   ) return args.observations;
   // Gemini bolds figures ("You have **20 brands**"); markdown is not text.
   const plain = args.text.replace(/\*\*|__|`|\*/g, "");
