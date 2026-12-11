@@ -11,6 +11,7 @@
 // person, status, leads this week, and ▶ on whoever gets the next lead.
 // Pause, Remove, Move and + Add person, each with a reason. Anyone on the
 // team can edit (Q21). Changes: who, what, when and why.
+import { CalendarInput } from "@mingla/calendar-web";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Play } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -206,7 +207,7 @@ function RotationTab() {
         )}
         {sheet?.kind === "pause" && (
           <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Until (leave empty: until unpaused)
-            <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal" />
+            <CalendarInput mode="date" value={until} onChange={(e) => setUntil(e.target.value)} className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal" />
           </label>
         )}
       </ReasonSheet>

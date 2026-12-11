@@ -11,6 +11,7 @@
 // History: crm_history with filters, paging and pipeline tags (S28.3, S33.7).
 // On a phone the card is full screen (the workspace panel) with a sticky
 // "Log what happened" that opens the outcome sheet (S32.11).
+import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as crm from "../../services/crmService";
 import { CALL_OUTCOMES, errorWords } from "../../lib/crmModel";
@@ -268,7 +269,7 @@ export function HostOverview({ record, pipeline, def, config, me, onChanged, onL
           if (sheet.kind === "unpark") return run(() => crm.unparkRecord(record.id, pipeline, reason), `${record.name} is back`);
           return run(() => crm.addToPipeline(record.id, other, addStage, reason), `${record.name} is in ${PIPE_WORDS[other]} too`);
         }}>
-        {sheet?.kind === "park" && <label className="flex flex-col gap-1 text-[13px] font-semibold">Return date<input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2" /></label>}
+        {sheet?.kind === "park" && <label className="flex flex-col gap-1 text-[13px] font-semibold">Return date<CalendarInput mode="date" value={until} onChange={(e) => setUntil(e.target.value)} className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2" /></label>}
         {sheet?.kind === "add" && <label className="flex flex-col gap-1 text-[13px] font-semibold">Starting stage<select value={addStage} onChange={(e) => setAddStage(e.target.value)} className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)]">{(otherDef?.stages || []).filter((s) => !s.legacy && s.kind !== "state").map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>}
       </ReasonSheet>
       {/* S32.11: a sticky "Log what happened" in the thumb zone on a phone. */}
