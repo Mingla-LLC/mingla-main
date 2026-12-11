@@ -4847,9 +4847,12 @@ function addArrayFigures(args: {
   const live = objects.filter(isLiveRow);
   const cancelled = objects.length - live.length;
   const liveCount = objects.length > 0 ? live.length : args.rows.length;
+  // Rows of a read that returned fewer than its total are partial too.
+  const partialRows = args.lowerBound ||
+    (args.total !== null && args.total > liveCount);
   const push = (figure: Omit<TypedFigure, "lowerBound"> & {
     lowerBound?: boolean;
-  }) => args.out.figures.push({ lowerBound: args.lowerBound, ...figure });
+  }) => args.out.figures.push({ lowerBound: partialRows, ...figure });
   if (args.total !== null) {
     // The read said how many exist: that is the family's total.
     push({
@@ -5489,7 +5492,9 @@ function checkSentenceCounts(args: {
       ? own
       : inherited.filter((word) => qualifiersOf.has(word));
     if (own.length > 0) inherited = own.map(groupQualifier);
+    // A figure from a partial read's rows only says "at least".
     const supported = ofFamily.some((figure) =>
+        !(figure.lowerBound && !figure.headline) &&
         Math.abs(figure.value - count.value) <= 0.01
       ) ||
       args.hostTyped.some((figure) =>
