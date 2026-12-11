@@ -7,6 +7,9 @@ import { useEffect, useState } from 'react'
 import { BOOKING_ICPS } from '@/lib/booking-social'
 import { fetchQualify, qualifyCountry, type QualifyNext, type QualifyQuestion } from '@/lib/scheduler-qualify'
 
+// Seth's rule: every button is one line, so answers stack one per row.
+const ONE_PER_ROW = { gridTemplateColumns: '1fr', fontSize: 14 } as const
+
 export interface QualifyStepProps {
   icp: string
   onIcp: (icp: string) => void
@@ -40,26 +43,26 @@ export function QualifyStep({ icp, onIcp, formSubmissionId, onDone }: QualifySte
 
   const all = !!questions && questions.every((q) => answers[q.key])
   return (
-    <section className="sched-qualify" data-schedule-qualify="" aria-labelledby="qualify-title">
+    <section className="sched-state sched-qualify" data-schedule-qualify="" aria-labelledby="qualify-title">
       <h2 className="h3" id="qualify-title">A few quick questions</h2>
       <p className="muted">So the call is the right length for you. One tap each.</p>
       {!icp && (
-        <fieldset className="q-block" data-qualify-icp="">
-          <legend className="h6">What do you run?</legend>
-          <div className="q-chips">
+        <fieldset className="field full" data-qualify-icp="">
+          <legend className="h6" style={{ marginBottom: 8 }}>What do you run?</legend>
+          <div className="slots" role="group" style={ONE_PER_ROW}>
             {BOOKING_ICPS.map((o) => (
-              <button key={o.value} type="button" className="q-chip" aria-pressed={false} onClick={() => onIcp(o.value)}>{o.label}</button>
+              <button key={o.value} type="button" aria-pressed={false} onClick={() => onIcp(o.value)}>{o.label}</button>
             ))}
           </div>
         </fieldset>
       )}
       {icp && questions === null && <p className="muted" role="status">One moment…</p>}
       {questions?.map((q) => (
-        <fieldset key={q.key} className="q-block" data-qualify-question={q.key}>
-          <legend className="h6">{q.wording}</legend>
-          <div className="q-chips">
+        <fieldset key={q.key} className="field full" data-qualify-question={q.key}>
+          <legend className="h6" style={{ marginBottom: 8 }}>{q.wording}</legend>
+          <div className="slots" role="group" style={ONE_PER_ROW}>
             {q.answers.map((a) => (
-              <button key={a.key} type="button" className="q-chip" aria-pressed={answers[q.key] === a.key} data-qualify-answer={`${q.key}:${a.key}`}
+              <button key={a.key} type="button" className={answers[q.key] === a.key ? 'on' : undefined} aria-pressed={answers[q.key] === a.key} data-qualify-answer={`${q.key}:${a.key}`}
                 onClick={() => setAnswers((cur) => ({ ...cur, [q.key]: a.key }))}>{a.label}</button>
             ))}
           </div>
@@ -77,14 +80,14 @@ export function QualifyStep({ icp, onIcp, formSubmissionId, onDone }: QualifySte
 /** C: the walkthrough first, Start free, and a small way to talk to someone anyway (Q13). */
 export function Walkthrough({ url, onTalk }: { url: string; onTalk: () => void }) {
   return (
-    <section className="sched-qualify" data-schedule-walkthrough="">
+    <section className="sched-state sched-qualify" data-schedule-walkthrough="">
       <h2 className="h3">Start with the 4-minute walkthrough</h2>
       <p className="muted">It shows how hosts sell tickets and take bookings on Mingla. You can start free today.</p>
-      <div className="q-actions">
+      <div className="slots" role="group" style={ONE_PER_ROW}>
         <a className="btn ink" href={url} data-walkthrough-link="">Watch the walkthrough</a>
         <a className="btn" href="https://usemingla.com/start">Start free</a>
       </div>
-      <button type="button" className="linkish" data-talk-anyway="" onClick={onTalk}>Talk to someone anyway (15 minutes)</button>
+      <button type="button" className="btn ghost" data-talk-anyway="" onClick={onTalk}>Talk to someone anyway (15 minutes)</button>
     </section>
   )
 }
