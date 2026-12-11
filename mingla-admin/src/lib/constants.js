@@ -132,26 +132,26 @@ export const NAV_GROUPS = [
       // #4517: Messages (the page the top-bar button also opens) sits right
       // under Dashboard; its entry carries the unread count.
       { id: "messages",                  label: "Messages",           icon: "MessageSquareText" },
-      // #4270 (D20): the Work entry carries the count of your own open cards
-      // due today or overdue.
+      // #4847 S1.1: the Work entry carries my Next up items due today or
+      // overdue (work_next_up count, capped at 99).
       { id: "work-board",                label: "Work",               icon: "SquareKanban" },
     ],
   },
   {
     label: "Outreach",
     items: [
-      { id: "outreach",                  label: "Hosts and creators", icon: "Handshake" },
-      // #4130 + #3872: the Creator Program's working pages sit right under
-      // Hosts and creators, each its own page, with the access it shipped
-      // with (lib/access.js default). #/gig-queue opens Disputes.
-      { id: "program-creators",          label: "Creators",           icon: "BadgeCheck" },
-      { id: "program-gigs",              label: "Gigs",               icon: "Clapperboard" },
-      { id: "program-locals",            label: "Mingla Locals",      icon: "MapPin" },
-      { id: "program-disputes",          label: "Disputes",           icon: "Scale" },
-      // #4452 A1.8: the one Leads list (the id stays, so old links work).
-      { id: "inbound",                   label: "Leads",              icon: "Inbox" },
-      // #4452 §7.0: Forms, after Leads (a New tag for 14 days: NAV_NEW_UNTIL).
+      // #4847 S1: Hosts and creators, Creators, Mingla Locals and Leads left the
+      // menu; they live in Work › Pipeline (tabs Hosts, Creators, Locals; Leads
+      // is its Needs linking filter), and their old addresses redirect there
+      // (lib/adminRoutes.js). Grading and Automations sit before Forms: every
+      // door into the pipeline goes through them.
+      { id: "grading",                   label: "Grading",            icon: "ListChecks" },
+      { id: "automations",               label: "Automations",        icon: "Workflow" },
+      // #4452 §7.0: Forms (a New tag for 14 days: NAV_NEW_UNTIL).
       { id: "forms",                     label: "Forms",              icon: "FileText" },
+      // #4130 + #3872: Gigs and Disputes stay pages for now (S1.4, Q11).
+      { id: "program-gigs",              label: "Gigs",               icon: "Clapperboard" },
+      { id: "program-disputes",          label: "Disputes",           icon: "Scale" },
       { id: "content-calendar",          label: "Calendar",           icon: "CalendarClock" },
       // #4820: Booking (when people can book a call, who takes it), right
       // after Calendar. Owners and admins only (lib/access.js OWNER_ADMIN_PAGES).
@@ -246,6 +246,8 @@ export const NAV_GROUPS = [
 export const HEADER_PAGE_ITEMS = [
   { id: "agent", label: "My agent" },
   { id: "guide", label: "Guide" },
+  // #4847 S35/S38: Work › Settings (Stages, Lead rotation), opened from Work.
+  { id: "work-settings", label: "Work settings" },
 ];
 
 // Backward-compatible flat list (used by AppShell.currentTitle)

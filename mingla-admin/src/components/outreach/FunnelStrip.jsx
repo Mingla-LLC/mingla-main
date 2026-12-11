@@ -18,7 +18,7 @@ export function FunnelStrip({ def, stages, label }) {
             </span>
             <span className="block h-2 overflow-hidden rounded-full bg-[var(--gray-100)]" aria-hidden="true">
               <span
-                className={`block h-full rounded-full ${step.weakest ? "bg-[var(--color-error-500,#ef4444)]" : "bg-[var(--color-brand-500)]"}`}
+                className={`block h-full rounded-full ${step.weakest ? "bg-[var(--color-error-500)]" : "bg-[var(--color-brand-500)]"}`}
                 style={{ width: `${step.widthPercent}%` }}
               />
             </span>

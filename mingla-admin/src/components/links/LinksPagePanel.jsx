@@ -33,7 +33,7 @@ const LINKS_PAGE_URL = "https://usemingla.com/links";
 
 const FIELD = "h-10 w-full rounded-lg border bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition-all duration-150 focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]";
 const FIELD_OK = "border-[var(--gray-300)]";
-const FIELD_BAD = "border-[#ef4444]";
+const FIELD_BAD = "border-[var(--color-error-500)]";
 /**
  * Refresh usemingla.com/links after a change that already saved. A failed
  * refresh is never a failed save: it returns the fallback words instead.

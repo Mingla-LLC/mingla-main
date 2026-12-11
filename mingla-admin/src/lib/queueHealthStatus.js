@@ -36,9 +36,9 @@ export function verdictLabel(verdict) {
 export function verdictDotClass(verdictPayload) {
   const verdict = normalizeVerdict(verdictPayload);
   const windows = Number(verdictPayload?.queueWindowsObserved ?? 0);
-  if (verdict === "clean" && windows > 0) return "bg-[#22c55e]";
-  if (verdict === "stalled") return "bg-[#f59e0b]";
-  if (verdict === "orphaned") return "bg-[#ef4444]";
+  if (verdict === "clean" && windows > 0) return "bg-[var(--color-success-500)]";
+  if (verdict === "stalled") return "bg-[var(--color-warning-500)]";
+  if (verdict === "orphaned") return "bg-[var(--color-error-500)]";
   if (verdict === "insufficient_evidence") return "bg-[var(--gray-400)]";
   return "bg-[var(--gray-400)]";
 }

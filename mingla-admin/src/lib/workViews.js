@@ -9,13 +9,41 @@ import { isTicketCard } from "./ticketModel.js";
 const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+// #4847 S2.1: Work's four views. Each person's last view is remembered
+// (rememberedWorkView); Tasks is the default for everyone.
 export const WORK_VIEWS = Object.freeze([
+  Object.freeze({ value: "next_up", label: "Next up" }),
+  Object.freeze({ value: "pipeline", label: "Pipeline" }),
+  Object.freeze({ value: "calls", label: "Calls" }),
+  Object.freeze({ value: "tasks", label: "Tasks" }),
+]);
+const VIEW_VALUES = WORK_VIEWS.map((v) => v.value);
+export const DEFAULT_WORK_VIEW = "tasks";
+
+// #4847 S5.1, S18.6: today's Board, Today, This week and This month are the
+// Tasks sub-views: Board, Standup (today's Today view), This week, This month.
+export const WORK_TASK_VIEWS = Object.freeze([
   Object.freeze({ value: "board", label: "Board" }),
-  Object.freeze({ value: "today", label: "Today" }),
+  Object.freeze({ value: "today", label: "Standup" }),
   Object.freeze({ value: "week", label: "This week" }),
   Object.freeze({ value: "month", label: "This month" }),
 ]);
-const VIEW_VALUES = WORK_VIEWS.map((v) => v.value);
+const SUB_VALUES = WORK_TASK_VIEWS.map((v) => v.value);
+
+const VIEW_KEY = "mingla-work-view";
+/** The view this person used last (per person, in this browser), or Tasks. */
+export function rememberedWorkView(storage, email) {
+  try {
+    const v = storage?.getItem(`${VIEW_KEY}:${String(email || "").toLowerCase()}`);
+    return VIEW_VALUES.includes(v) ? v : DEFAULT_WORK_VIEW;
+  } catch {
+    return DEFAULT_WORK_VIEW;
+  }
+}
+export function rememberWorkView(storage, email, view) {
+  if (!VIEW_VALUES.includes(view)) return;
+  try { storage?.setItem(`${VIEW_KEY}:${String(email || "").toLowerCase()}`, view); } catch { /* a browser that refuses still works */ }
+}
 
 // #4255: one "Show" filter (Needs attention became one of its options, D9)
 // and one "Linked to" filter. With the owner and the search they filter every
@@ -56,17 +84,22 @@ const LINKED_VALUES = WORK_LINKED.map((o) => o.value).filter(Boolean);
  * `who=watching` is Show: Cards I watch. #4794: the retired message-draft
  * values (`draft`, `record`, `drafts=all`) are ignored, so the board opens.
  */
-export function parseWorkView(search) {
+export function parseWorkView(search, fallbackView = DEFAULT_WORK_VIEW) {
   const p = new URLSearchParams(typeof search === "string" ? search : "");
   const owner = String(p.get("owner") || "").trim().toLowerCase();
   const tab = p.get("tab");
-  let view = VIEW_VALUES.includes(p.get("view")) ? p.get("view") : "board";
-  if (tab === "activity") view = "today";
+  // #4847: view is one of the four; an old view=board|today|week|month (and
+  // tab=activity) is Tasks with that sub-view. No view: the caller's default.
+  const raw = p.get("view");
+  let view = VIEW_VALUES.includes(raw) ? raw : SUB_VALUES.includes(raw) ? "tasks" : fallbackView;
+  let sub = SUB_VALUES.includes(p.get("sub")) ? p.get("sub") : SUB_VALUES.includes(raw) ? raw : "board";
+  if (tab === "activity") { view = "tasks"; sub = "today"; }
   let show = SHOW_VALUES.includes(p.get("show")) ? p.get("show") : "";
   if (!show && tab === "attention") show = "attention";
   if (!show && p.get("who") === "watching") show = "watch";
   return {
     view,
+    sub,
     owner: owner && owner.includes("@") && owner.length <= 320 ? owner : null,
     q: String(p.get("q") || "").slice(0, 160),
     show,

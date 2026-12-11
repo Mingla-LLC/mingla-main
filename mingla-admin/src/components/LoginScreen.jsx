@@ -27,24 +27,24 @@ import minglaLogo from "../../../packages/brand-assets/mingla-wordmark.png";
    INLINE STYLE CONSTANTS — bulletproof, no Tailwind variable issues
    ═══════════════════════════════════════════════════════════════ */
 const COLORS = {
-  bg: "var(--color-background-secondary, #f8f9fb)",
-  cardBg: "var(--color-background-primary, #ffffff)",
-  border: "var(--gray-300, #d0d5dd)",
-  borderLight: "var(--gray-200, #e4e7ec)",
-  borderFocus: "#eb7825",
-  focusRing: "rgba(235, 120, 37, 0.15)",
-  text: "var(--color-text-primary, #101828)",
-  textSecondary: "var(--color-text-secondary, #475467)",
-  textMuted: "var(--color-text-muted, #98a2b3)",
-  brandOrange: "#eb7825",
-  brandGradStart: "#FF7043",
-  brandGradEnd: "#ea580c",
-  successGreen: "#22c55e",
-  errorRed: "#ef4444",
-  errorBg: "var(--color-error-50, #fef3f2)",
-  errorBorder: "rgba(239, 68, 68, 0.3)",
-  errorText: "#dc2626",
-  warmGlow: "rgba(249, 115, 22, 0.08)",
+  bg: "var(--color-background-secondary)",
+  cardBg: "var(--color-background-primary)",
+  border: "var(--gray-300)",
+  borderLight: "var(--gray-200)",
+  borderFocus: "var(--a-acc)",
+  focusRing: "color-mix(in srgb, var(--a-acc) 15%, transparent)",
+  text: "var(--color-text-primary)",
+  textSecondary: "var(--color-text-secondary)",
+  textMuted: "var(--color-text-muted)",
+  brandOrange: "var(--a-acc)",
+  brandGradStart: "var(--color-brand-400)",
+  brandGradEnd: "var(--color-brand-600)",
+  successGreen: "var(--color-success-500)",
+  errorRed: "var(--color-error-500)",
+  errorBg: "var(--color-error-50)",
+  errorBorder: "color-mix(in srgb, var(--color-error-500) 30%, transparent)",
+  errorText: "var(--color-error-600)",
+  warmGlow: "color-mix(in srgb, var(--color-brand-500) 8%, transparent)",
 };
 
 /* ── Shared styles ──────────────────────────────────────────── */
@@ -101,7 +101,7 @@ const btnStyle = {
   gap: 6,
   fontSize: 13,
   fontWeight: 600,
-  color: "#ffffff",
+  color: "var(--a-white)",
   background: `linear-gradient(135deg, ${COLORS.brandGradStart}, ${COLORS.brandGradEnd})`,
   border: "none",
   borderRadius: 10,
@@ -222,7 +222,7 @@ function PasswordStrength({ password }) {
 
   const barColor =
     strength <= 0.4 ? COLORS.errorRed
-    : strength <= 0.6 ? "#f59e0b"
+    : strength <= 0.6 ? "var(--color-warning-500)"
     : strength <= 0.8 ? COLORS.brandOrange
     : COLORS.successGreen;
 
@@ -294,7 +294,7 @@ function StepIndicator({ currentStep }) {
                   alignItems: "center",
                   justifyContent: "center",
                   backgroundColor: isDone ? COLORS.successGreen : isActive ? COLORS.brandOrange : "var(--gray-100)",
-                  color: isDone || isActive ? "#ffffff" : COLORS.textMuted,
+                  color: isDone || isActive ? "var(--a-white)" : COLORS.textMuted,
                   boxShadow: isActive ? `0 0 0 3px ${COLORS.focusRing}` : "none",
                   transition: "all 0.3s ease",
                 }}
@@ -520,7 +520,7 @@ export function LoginScreen() {
             backgroundColor: COLORS.cardBg,
             border: `1px solid ${COLORS.borderLight}`,
             borderRadius: 14,
-            boxShadow: "0 4px 24px rgba(0,0,0,0.06), 0 1px 4px rgba(0,0,0,0.04)",
+            boxShadow: "0 4px 24px color-mix(in srgb, var(--a-black) 6%, transparent), 0 1px 4px color-mix(in srgb, var(--a-black) 4%, transparent)",
             padding: "24px 24px 20px",
           }}
         >
@@ -566,7 +566,7 @@ export function LoginScreen() {
             <AlertBlock>
               <div>
                 <p style={{ fontSize: 12, fontWeight: 600, color: COLORS.errorText, margin: 0 }}>Account locked</p>
-                <p style={{ fontSize: 11, color: "#d92d20", margin: "3px 0 0" }}>{lockoutMsg}</p>
+                <p style={{ fontSize: 11, color: "var(--color-error-600)", margin: "3px 0 0" }}>{lockoutMsg}</p>
               </div>
             </AlertBlock>
           )}
@@ -585,8 +585,8 @@ export function LoginScreen() {
                 </p>
                 <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none" }}>
                   {passwordIssues.map((issue, i) => (
-                    <li key={i} style={{ fontSize: 11, color: "#d92d20", display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
-                      <span style={{ width: 4, height: 4, borderRadius: 99, backgroundColor: "#f97066", flexShrink: 0 }} />
+                    <li key={i} style={{ fontSize: 11, color: "var(--color-error-600)", display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
+                      <span style={{ width: 4, height: 4, borderRadius: 99, backgroundColor: "var(--color-brand-400)", flexShrink: 0 }} />
                       {issue}
                     </li>
                   ))}
@@ -681,7 +681,7 @@ export function LoginScreen() {
                   onMouseEnter={(e) => {
                     if (!loading && !lockoutMsg) {
                       e.currentTarget.style.transform = "translateY(-1px)";
-                      e.currentTarget.style.boxShadow = "0 4px 16px rgba(235,120,37,0.35)";
+                      e.currentTarget.style.boxShadow = "0 4px 16px color-mix(in srgb, var(--a-acc) 35%, transparent)";
                     }
                   }}
                   onMouseLeave={(e) => {
@@ -725,7 +725,7 @@ export function LoginScreen() {
                     padding: "12px 16px",
                     borderRadius: 8,
                     backgroundColor: COLORS.warmGlow,
-                    border: "1px solid rgba(235,120,37,0.12)",
+                    border: "1px solid color-mix(in srgb, var(--a-acc) 12%, transparent)",
                     marginBottom: 16,
                   }}
                 >
@@ -759,7 +759,7 @@ export function LoginScreen() {
                   onMouseEnter={(e) => {
                     if (!loading && otpCode.length === 6) {
                       e.currentTarget.style.transform = "translateY(-1px)";
-                      e.currentTarget.style.boxShadow = "0 4px 16px rgba(235,120,37,0.35)";
+                      e.currentTarget.style.boxShadow = "0 4px 16px color-mix(in srgb, var(--a-acc) 35%, transparent)";
                     }
                   }}
                   onMouseLeave={(e) => {
@@ -812,7 +812,7 @@ export function LoginScreen() {
                       transition: "color 0.15s",
                       fontFamily: "inherit",
                     }}
-                    onMouseEnter={(e) => { if (!loading) e.currentTarget.style.color = "#d6691f"; }}
+                    onMouseEnter={(e) => { if (!loading) e.currentTarget.style.color = "var(--color-warning-600)"; }}
                     onMouseLeave={(e) => (e.currentTarget.style.color = COLORS.brandOrange)}
                   >
                     Resend code

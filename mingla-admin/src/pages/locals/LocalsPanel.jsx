@@ -197,7 +197,7 @@ function CityCard({ program, onSave }) {
         <div>
           <label className="mb-1.5 block text-sm font-medium text-[var(--color-text-primary)]" htmlFor={`cur-${program.city_id}`}>Paid in</label>
           <select id={`cur-${program.city_id}`} className={selectClass} value={draft.currency} onChange={(event) => set("currency", event.target.value)}>{PAYOUT_CURRENCIES.map((currency) => <option key={currency} value={currency}>{currency}</option>)}</select>
-          {errors.currency ? <p className="mt-1 text-xs text-[#ef4444]">{errors.currency}</p> : null}
+          {errors.currency ? <p className="mt-1 text-xs text-[var(--color-error-500)]">{errors.currency}</p> : null}
         </div>
       </div>
       {errors.form ? <p role="alert" className="text-xs text-[var(--color-error-700)]">{errors.form}</p> : null}
@@ -231,7 +231,7 @@ function NewCityForm({ cities, onSave }) {
       <div className="md:col-span-2">
         <label className="mb-1.5 block text-sm font-medium text-[var(--color-text-primary)]" htmlFor="new-local-city">City</label>
         <select id="new-local-city" className={selectClass} value={draft.cityId} onChange={(event) => set("cityId", event.target.value)}><option value="">Choose a city</option>{cities.map((city) => <option key={city.id} value={city.id}>{city.name}</option>)}</select>
-        {errors.cityId ? <p className="mt-1 text-xs text-[#ef4444]">{errors.cityId}</p> : null}
+        {errors.cityId ? <p className="mt-1 text-xs text-[var(--color-error-500)]">{errors.cityId}</p> : null}
       </div>
       <Input label="Seats" inputMode="numeric" value={draft.seats} onChange={(event) => set("seats", event.target.value)} error={errors.seats} />
       <Input label="Monthly rate" inputMode="numeric" value={draft.rate} onChange={(event) => set("rate", event.target.value)} error={errors.rate} />

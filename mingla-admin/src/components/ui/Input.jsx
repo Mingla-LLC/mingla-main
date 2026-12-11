@@ -3,9 +3,9 @@ import { Eye, EyeOff } from "lucide-react";
 import { CalendarInput } from "@mingla/calendar-web";
 
 // #4452 §7.1: fields are 44 px, radius 12, a 1.5 px --a-line border, 14 px
-// text; focus is an ink border with a 4 px orange ring (rgba(235,120,37,.16)).
+// text; focus is an ink border with a 4 px orange ring (color-mix(in srgb, var(--a-acc) 16%, transparent)).
 const FIELD_OK = "border-[1.5px] border-[var(--a-line)] focus:border-[var(--a-text)] focus:shadow-[0_0_0_4px_rgba(235,120,37,.16)]";
-const FIELD_ERR = "border-[1.5px] border-[#ef4444] focus:border-[#ef4444] focus:shadow-[0_0_0_4px_rgba(239,68,68,.16)]";
+const FIELD_ERR = "border-[1.5px] border-[var(--color-error-500)] focus:border-[var(--color-error-500)] focus:shadow-[0_0_0_4px_rgba(239,68,68,.16)]";
 const LABEL = "block text-[12.5px] font-semibold text-[var(--a-text2)] mb-1.5";
 
 
@@ -80,7 +80,7 @@ export const Input = forwardRef(function Input(
           </button>
         )}
       </div>
-      {error && <p className="text-xs text-[#ef4444] mt-1">{error}</p>}
+      {error && <p className="text-xs text-[var(--color-error-500)] mt-1">{error}</p>}
       {helper && !error && <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{helper}</p>}
     </div>
   );
@@ -113,7 +113,7 @@ export const Textarea = forwardRef(function Textarea(
         onBlur={onBlur}
         {...props}
       />
-      {error && <p className="text-xs text-[#ef4444] mt-1">{error}</p>}
+      {error && <p className="text-xs text-[var(--color-error-500)] mt-1">{error}</p>}
       {helper && !error && <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{helper}</p>}
     </div>
   );
@@ -181,7 +181,7 @@ export const Select = forwardRef(function Select(
         ))}
         {children}
       </select>
-      {error && <p className="text-xs text-[#ef4444] mt-1">{error}</p>}
+      {error && <p className="text-xs text-[var(--color-error-500)] mt-1">{error}</p>}
       {helper && !error && <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{helper}</p>}
     </div>
   );

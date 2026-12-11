@@ -466,6 +466,26 @@ REVOKE ALL ON FUNCTION public.crm_stages_admin(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.crm_stages_admin(text) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
+-- 6b. Outreach › Automations, the list (the builder and Sends are P5/U7).
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.automations_list() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v record; v_rows jsonb;
+BEGIN
+  SELECT * INTO v FROM public.crm_ctx();
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'id', a.id, 'name', a.name, 'origin', a.origin, 'trigger', a.trigger, 'on', a.enabled, 'status', a.status,
+           'system', a.system_key IS NOT NULL, 'live_version', a.live_version, 'failing_since', a.failing_since,
+           'form_id', a.form_id) ORDER BY a.system_key IS NOT NULL, a.name, a.id), '[]'::jsonb)
+    INTO v_rows FROM public.automations a;
+  RETURN jsonb_build_object('automations', v_rows);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.automations_list() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.automations_list() TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
 -- 8 and 9. Patches to existing bodies, each checked: the exact text must be
 -- there once, or the migration stops (nothing is half-applied).
 -- ---------------------------------------------------------------------------

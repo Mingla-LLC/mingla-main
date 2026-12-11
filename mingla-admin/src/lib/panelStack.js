@@ -36,8 +36,8 @@ export const PANEL_NARROW_PX = 1024;
  */
 export const PANEL_WIDE_PX = 1600;
 
-/** The most panels a page shows at once. */
-export const PANEL_MAX = 3;
+// #4847 S14.5: there is no panel limit any more (PANEL_MAX is gone). The
+// workspace panels (lib/workspacePanels.js) hold any number, in the address.
 
 /** #4810: the Calendar also opens a booked call beside a day's list (`call:<id>`). */
 export const CALENDAR_SIDE_KINDS = Object.freeze([...SIDE_KINDS, "call"]);
@@ -184,10 +184,11 @@ export function sideHref(side) {
     // #4255 W3: a card's thread opens beside the card.
     case "thread":
       return `#/work-board?card=${s.id}&side=thread:${s.id}`;
+    // #4847: a host or creator opens as a workspace panel in Work › Pipeline.
     case "host":
-      return `#/outreach?tab=hosts&card=${s.id}`;
+      return `#/work-board?view=pipeline&tab=hosts&panels=host:${s.id}`;
     case "creator":
-      return `#/outreach?tab=creators&card=${s.id}`;
+      return `#/work-board?view=pipeline&tab=creators&panels=creator:${s.id}`;
     case "content":
       return `#/content-calendar?card=${s.id}`;
     case "event":

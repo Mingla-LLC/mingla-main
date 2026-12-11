@@ -5,10 +5,10 @@ import { useToast } from "../../context/ToastContext";
 import { EDGE_GAP, PANEL_GAP, stackPlace } from "../../lib/toastPlace";
 
 const VARIANT_CONFIG = {
-  success: { bg: "bg-[var(--color-success-50)]", border: "border-l-[#22c55e]", text: "text-[var(--color-success-700)]", Icon: CheckCircle },
-  error:   { bg: "bg-[var(--color-error-50)]",   border: "border-l-[#ef4444]", text: "text-[var(--color-error-700)]",   Icon: AlertCircle },
-  warning: { bg: "bg-[var(--color-warning-50)]", border: "border-l-[#f59e0b]", text: "text-[var(--color-warning-700)]", Icon: AlertTriangle },
-  info:    { bg: "bg-[var(--color-info-50)]",    border: "border-l-[#3b82f6]", text: "text-[var(--color-info-700)]",    Icon: Info },
+  success: { bg: "bg-[var(--color-success-50)]", border: "border-l-[var(--color-success-500)]", text: "text-[var(--color-success-700)]", Icon: CheckCircle },
+  error:   { bg: "bg-[var(--color-error-50)]",   border: "border-l-[var(--color-error-500)]", text: "text-[var(--color-error-700)]",   Icon: AlertCircle },
+  warning: { bg: "bg-[var(--color-warning-50)]", border: "border-l-[var(--color-warning-500)]", text: "text-[var(--color-warning-700)]", Icon: AlertTriangle },
+  info:    { bg: "bg-[var(--color-info-50)]",    border: "border-l-[var(--color-info-500)]", text: "text-[var(--color-info-700)]",    Icon: Info },
 };
 
 // The panel an open drawer or dialog puts keyboard focus on when it opens

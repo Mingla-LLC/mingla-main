@@ -68,7 +68,7 @@ function providerBadge(provider) {
   return <Badge variant={PROVIDER_VARIANT[provider] || "default"}>{provider || "none"}</Badge>;
 }
 function boolMark(v) {
-  return v ? <span className="text-[#22c55e] font-semibold">✓</span> : <span className="text-[var(--color-text-muted)]">✗</span>;
+  return v ? <span className="text-[var(--color-success-500)] font-semibold">✓</span> : <span className="text-[var(--color-text-muted)]">✗</span>;
 }
 
 // ── List columns / filters / csv (#4130 Wave 2a) ─────────────────────────────
@@ -260,9 +260,9 @@ function NextSteps({ requirements, chargesEnabled }) {
   }
 
   const groups = [
-    { label: "Past due", items: pastDue, className: "text-[#b91c1c]" },
-    { label: "Currently due", items: currentlyDue, className: "text-[#b45309]" },
-    { label: "Pending verification", items: pendingVerification, className: "text-[#1d4ed8]" },
+    { label: "Past due", items: pastDue, className: "text-[var(--color-error-700)]" },
+    { label: "Currently due", items: currentlyDue, className: "text-[var(--color-warning-700)]" },
+    { label: "Pending verification", items: pendingVerification, className: "text-[var(--color-info-700)]" },
     { label: "Eventually due", items: eventuallyDue, className: "text-[var(--color-text-tertiary)]" },
   ].filter((g) => g.items.length > 0);
 

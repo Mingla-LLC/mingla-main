@@ -55,7 +55,7 @@ function Kpi({ label, children, note, noteTone, action }) {
 
 function KpiFailed({ label, onRetry }) {
   return (
-    <div role="alert" className="flex min-h-[104px] min-w-0 flex-col justify-center gap-1.5 rounded-xl border border-[var(--color-error-200,#fecaca)] bg-[var(--color-background-primary)] p-4">
+    <div role="alert" className="flex min-h-[104px] min-w-0 flex-col justify-center gap-1.5 rounded-xl border border-[var(--color-error-200)] bg-[var(--color-background-primary)] p-4">
       <span className="text-[13px] text-[var(--color-text-secondary)]">{label}</span>
       <span className="text-sm font-semibold text-[var(--color-error-700)]">Couldn&apos;t load</span>
       <Button variant="secondary" size="sm" icon={RotateCcw} className="w-fit" onClick={onRetry}>Retry</Button>

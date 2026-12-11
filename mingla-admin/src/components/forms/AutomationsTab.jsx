@@ -80,11 +80,11 @@ export function FlowList({ steps, path, ctx }) {
           <div key={s.id}>
             <button type="button" onClick={() => ctx.select(s.id)} data-flow-step={s.id} data-step-type={s.type} data-step-error={err ? "" : undefined}
               aria-invalid={err ? "true" : undefined}
-              className={`w-full rounded-2xl border bg-[var(--color-background-primary)] p-3 text-left ${err ? "border-[#b91c1c] shadow-[0_0_0_3px_rgba(185,28,28,.14)]" : ctx.sel === s.id ? "border-[var(--a-text)] shadow-[0_0_0_3px_rgba(235,120,37,.16)]" : "border-[var(--a-line)]"}`}>
-              <span className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]"><Icon aria-hidden="true" className="h-4 w-4 text-[#eb7825]" /> {stepTitle(s, ctx.fields)}</span>
+              className={`w-full rounded-2xl border bg-[var(--color-background-primary)] p-3 text-left ${err ? "border-[var(--color-error-700)] shadow-[0_0_0_3px_rgba(185,28,28,.14)]" : ctx.sel === s.id ? "border-[var(--a-text)] shadow-[0_0_0_3px_rgba(235,120,37,.16)]" : "border-[var(--a-line)]"}`}>
+              <span className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]"><Icon aria-hidden="true" className="h-4 w-4 text-[var(--a-acc)]" /> {stepTitle(s, ctx.fields)}</span>
               <span className="mt-0.5 block text-xs text-[var(--color-text-tertiary)]">{stepSub(s, ctx.kinds)}</span>
               {stats && <span className="mt-1 block font-mono text-[11px] text-[var(--a-dim)]">{stats}</span>}
-              {err && <span className="mt-1.5 block text-xs font-medium text-[#991b1b]" data-step-error-reason="">{err}</span>}
+              {err && <span className="mt-1.5 block text-xs font-medium text-[var(--color-brand-800)]" data-step-error-reason="">{err}</span>}
             </button>
             {s.type === "branch" && (
               <div className="mt-2 grid grid-cols-2 gap-2 rounded-2xl border border-dashed border-[var(--a-line)] p-2">

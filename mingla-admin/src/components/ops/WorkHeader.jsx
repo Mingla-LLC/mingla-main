@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ClipboardCopy, LifeBuoy, ListTree, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { MenuItem, Popover } from "./Popover";
 import { activeFilterCount, headerFit } from "../../lib/workBoardModel";
-import { WORK_LINKED, WORK_SHOW, WORK_TYPE, WORK_VIEWS } from "../../lib/workViews";
+import { WORK_LINKED, WORK_SHOW, WORK_TYPE, WORK_TASK_VIEWS as WORK_VIEWS } from "../../lib/workViews";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
@@ -109,9 +109,9 @@ export function WorkHeader({
           {(close) => WORK_VIEWS.map((v) => <MenuItem key={v.value} onClick={() => { onView(v.value); close(); }}>{v.label}{v.value === view ? " ✓" : ""}</MenuItem>)}
         </Popover>
       ) : (
-        <nav role="tablist" aria-label="Work views" className="flex shrink-0 items-center gap-0.5 rounded-lg bg-[var(--gray-100)] p-0.5">
+        <nav role="tablist" aria-label="Tasks views" className="flex shrink-0 items-center gap-0.5 rounded-lg bg-[var(--gray-100)] p-0.5">
           {WORK_VIEWS.map((v) => (
-            <button key={v.value} type="button" role="tab" id={`tab-${v.value}`} aria-selected={view === v.value} aria-controls={`tabpanel-${v.value}`} tabIndex={view === v.value ? 0 : -1}
+            <button key={v.value} type="button" role="tab" id={`subtab-${v.value}`} aria-selected={view === v.value} aria-controls={`tabpanel-${v.value}`} tabIndex={view === v.value ? 0 : -1}
               onClick={() => onView(v.value)}
               onKeyDown={(e) => {
                 const i = WORK_VIEWS.findIndex((x) => x.value === view);

@@ -20,7 +20,7 @@ function InitialsFallback({ name, size, bordered = false }) {
       aria-label={name || "Avatar"}
       className={[
         "rounded-full flex items-center justify-center font-semibold shrink-0",
-        "bg-[#ffedd5] text-[#c2410c]",
+        "bg-[var(--color-brand-100)] text-[var(--color-brand-700)]",
         SIZES[size] || SIZES.md,
         bordered ? "border-2 border-[var(--color-background-primary)]" : "",
       ].join(" ")}

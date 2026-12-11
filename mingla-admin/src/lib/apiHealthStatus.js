@@ -42,15 +42,15 @@ export function signalLabel(svc) {
 // Status → dot Tailwind class. `alerting` forces red regardless. No signal →
 // grey. NEVER returns the green class for a service with no signal.
 export function statusDotClass(layers, alertState) {
-  if (alertState === "alerting") return "bg-[#ef4444]"; // red
+  if (alertState === "alerting") return "bg-[var(--color-error-500)]"; // red
   const worst = worstOfLayers(layers);
   switch (worst) {
     case "healthy":
-      return "bg-[#22c55e]"; // green
+      return "bg-[var(--color-success-500)]"; // green
     case "degraded":
-      return "bg-[#f59e0b]"; // amber
+      return "bg-[var(--color-warning-500)]"; // amber
     case "down":
-      return "bg-[#ef4444]"; // red
+      return "bg-[var(--color-error-500)]"; // red
     default:
       return "bg-[var(--gray-400)]"; // grey — unknown / no signal
   }

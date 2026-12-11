@@ -326,6 +326,15 @@ begin
 end;
 $t$;
 
+do $t$
+declare v jsonb;
+begin
+  v := pg_temp.person('tao', 'select public.automations_list()::text')::jsonb;
+  perform pg_temp.chk('STAGES', 'the Automations list has the system booking reminders',
+    ((select count(*) from jsonb_array_elements(v->'automations') a where (a->>'system')::boolean) >= 5)::text, 'true');
+end;
+$t$;
+
 -- ───────────────────────────── OWNERS ─────────────────────────────
 do $t$
 declare r public.crm_records; v jsonb;
@@ -358,6 +367,7 @@ begin
      or has_function_privilege('anon', 'public.crm_calls_list(text,text,text)', 'execute')
      or has_function_privilege('anon', 'public.crm_move_preview(uuid,text,text)', 'execute')
      or has_function_privilege('anon', 'public.crm_record_pick_up(uuid,text)', 'execute')
+     or has_function_privilege('anon', 'public.automations_list()', 'execute')
      or has_function_privilege('authenticated', 'public.crm_4847_flow_first(jsonb)', 'execute'))::text, 'false');
 end;
 $t$;

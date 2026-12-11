@@ -6,6 +6,8 @@ import { useAuth } from "../../context/AuthContext";
 import { pageTitle } from "../../lib/access";
 import { AlertCard } from "../ui/Card";
 import { tabCeiling } from "../../lib/requestCeiling";
+import { PanelBar, WorkspacePanels } from "../ui/WorkspacePanels";
+import { BottomBar } from "./BottomBar";
 
 export const CEILING_BANNER_TEXT = "Admin paused refreshing for a minute because this tab sent too many requests. Your work is safe.";
 
@@ -86,12 +88,24 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
         />
 
         <RequestCeilingBanner />
-        <main className="relative flex-1 overflow-y-auto">
-          <div className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)]">
-            {children}
+        {/* #4847 S14.1: the view and every open panel sit in ONE row, with one
+            sideways scroll (the row). The view keeps its full width
+            (min-w-full, and wider when its content is: data-wide-view); each
+            panel scrolls inside itself. Below 600px the bottom bar takes the
+            menu's place (S32.12), so the page leaves room for it. */}
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div data-workspace-row="" className="flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
+            <div data-workspace-view="" className="relative h-full min-w-full w-fit shrink-0 overflow-y-auto max-[599.98px]:pb-[calc(56px+env(safe-area-inset-bottom))]">
+              <div className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)] [[data-workspace-view]:has([data-wide-view])_&]:max-w-none">
+                {children}
+              </div>
+            </div>
+            <WorkspacePanels />
           </div>
+          <div className="hidden min-[900px]:block"><PanelBar /></div>
         </main>
       </div>
+      <BottomBar activeTab={activeTab} onOpenSearch={onOpenSearch} onOpenMore={handleMobileOpen} />
     </div>
   );
 }

@@ -32,12 +32,20 @@ export const RETIRED_PAGE_REDIRECTS = Object.freeze({
   "business-venues": Object.freeze({ page: "brands", tab: "venues" }),
   // #4711: Venue claims is its own page again (#/claims, in the menu); the
   // Brands tab address moves there (TAB_PAGE_REDIRECTS below).
-  "beta-leads": Object.freeze({ page: "inbound", tab: "beta" }),
-  "tool-leads": Object.freeze({ page: "inbound", tab: "tools" }),
-  // #4452 A1.8: Inbound leads is the Leads list; #/leads is its alias.
-  leads: Object.freeze({ page: "inbound" }),
-  hosts: Object.freeze({ page: "outreach", tab: "hosts" }),
-  creators: Object.freeze({ page: "outreach", tab: "creators" }),
+  // #4847 S1 (E2, E4): Hosts and creators, its Creators and Locals pages and
+  // the Leads list live in Work › Pipeline now. `params` are set on the new
+  // address; `keepTab` keeps the old address's own tab (hosts or creators).
+  // A link that named a card (`card=<id>`) opens it as a panel there.
+  outreach: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "hosts", keepTab: Object.freeze(["hosts", "creators"]) }),
+  hosts: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "hosts" }),
+  creators: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "creators" }),
+  "program-creators": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "creators" }),
+  "program-locals": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "locals" }),
+  inbound: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
+  // #4452 A1.8: #/leads was the Leads list's alias; beta and tool leads were its tabs.
+  leads: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
+  "beta-leads": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
+  "tool-leads": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
   "launch-cities": Object.freeze({ page: "placepool", tab: "cities" }),
   signals: Object.freeze({ page: "placepool", tab: "pipeline" }),
   // #4130 (Wave 4b): the Deck tuner is now an action on a place in Browse and map.
@@ -80,10 +88,7 @@ function splitRedirectFor(pageId) {
 
 // Hub page id -> its tabs, in order. The first tab is the default.
 export const PAGE_HUB_TABS = Object.freeze({
-  outreach: Object.freeze([
-    Object.freeze({ id: "hosts", label: "Hosts", hosts: "hosts" }),
-    Object.freeze({ id: "creators", label: "Creators", hosts: "creators" }),
-  ]),
+  // #4847: Hosts and creators is no longer a hub (Work › Pipeline holds both).
   // #4130 Wave 3: People and Brands are real pages now (PeoplePage,
   // BrandsPage), not hubs. Their tab values above stay valid addresses:
   // People reads explorers/hosts/..., Brands opens websites/venues/claims as
@@ -156,9 +161,22 @@ export function redirectHash(hash) {
   } catch {
     params = new URLSearchParams();
   }
+  const oldTab = params.get(HUB_TAB_PARAM);
   params.delete(HUB_TAB_PARAM);
   const next = new URLSearchParams();
-  if (target.tab) next.set(HUB_TAB_PARAM, target.tab);
+  // #4847: fixed values for the new address first (view=pipeline, a filter).
+  for (const [key, value] of Object.entries(target.params || {})) { next.set(key, value); params.delete(key); }
+  const tab = target.keepTab && oldTab && target.keepTab.includes(oldTab) ? oldTab : target.tab;
+  if (tab) next.set(HUB_TAB_PARAM, tab);
+  // #4847 S14: an old `card=<id>` opens that card as a workspace panel.
+  const card = params.get("card");
+  if (target.page === "work-board" && card && /^[0-9a-f-]{36}$/i.test(card)) {
+    params.delete("card");
+    const kind = tab === "creators" ? "creator" : "host";
+    const panels = params.get("panels");
+    params.delete("panels");
+    next.set("panels", [panels, `${kind}:${card.toLowerCase()}`].filter(Boolean).join(","));
+  }
   for (const [key, value] of params) next.append(key, value);
   const query = next.toString();
   return `#/${target.page}${query ? `?${query}` : ""}`;

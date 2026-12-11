@@ -11,15 +11,15 @@ import minglaLogo from "../../../packages/brand-assets/mingla-wordmark.png";
 // press. Every state says what happened and offers exactly one next step.
 
 const COLORS = {
-  cardBg: "var(--color-background-primary, #ffffff)",
-  borderLight: "var(--gray-200, #e4e7ec)",
-  text: "var(--color-text-primary, #101828)",
-  textSecondary: "var(--color-text-secondary, #475467)",
-  textMuted: "var(--color-text-muted, #98a2b3)",
-  brandOrange: "#eb7825",
-  brandGradStart: "#FF7043",
-  brandGradEnd: "#ea580c",
-  errorRed: "#ef4444",
+  cardBg: "var(--color-background-primary)",
+  borderLight: "var(--gray-200)",
+  text: "var(--color-text-primary)",
+  textSecondary: "var(--color-text-secondary)",
+  textMuted: "var(--color-text-muted)",
+  brandOrange: "var(--a-acc)",
+  brandGradStart: "var(--color-brand-400)",
+  brandGradEnd: "var(--color-brand-600)",
+  errorRed: "var(--color-error-500)",
 };
 
 const btnStyle = {
@@ -31,7 +31,7 @@ const btnStyle = {
   gap: 6,
   fontSize: 13,
   fontWeight: 600,
-  color: "#ffffff",
+  color: "var(--a-white)",
   background: `linear-gradient(135deg, ${COLORS.brandGradStart}, ${COLORS.brandGradEnd})`,
   border: "none",
   borderRadius: 10,
@@ -192,7 +192,7 @@ export function InviteAcceptScreen({ token, onDone }) {
             backgroundColor: COLORS.cardBg,
             border: `1px solid ${COLORS.borderLight}`,
             borderRadius: 14,
-            boxShadow: "0 4px 24px rgba(0,0,0,0.06), 0 1px 4px rgba(0,0,0,0.04)",
+            boxShadow: "0 4px 24px color-mix(in srgb, var(--a-black) 6%, transparent), 0 1px 4px color-mix(in srgb, var(--a-black) 4%, transparent)",
             padding: "24px 24px 20px",
           }}
         >
@@ -273,7 +273,7 @@ export function InviteAcceptScreen({ token, onDone }) {
                   lineHeight: "18px",
                   fontFamily: "inherit",
                   color: COLORS.text,
-                  backgroundColor: "var(--gray-50, #f9fafb)",
+                  backgroundColor: "var(--gray-50)",
                   border: `1px solid ${COLORS.borderLight}`,
                   borderRadius: 8,
                 }}

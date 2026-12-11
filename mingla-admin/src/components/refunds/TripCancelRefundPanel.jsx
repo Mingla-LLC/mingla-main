@@ -102,7 +102,7 @@ export function TripCancelRefundPanel({ detail, money, busy, error, onResolve })
           </tbody>
         </table>
         {error && (
-          <div role="alert" className="rounded-lg border border-[var(--color-error-200,#fecaca)] bg-[var(--color-error-50)] p-3 text-sm">
+          <div role="alert" className="rounded-lg border border-[var(--color-error-200)] bg-[var(--color-error-50)] p-3 text-sm">
             {error}
           </div>
         )}
@@ -149,7 +149,7 @@ export function TripCancelRefundPanel({ detail, money, busy, error, onResolve })
                     {option.label}
                   </label>
                 ))}
-                {fieldErrors.outcome && <p role="alert" className="text-[var(--color-error-600,#dc2626)]">{fieldErrors.outcome}</p>}
+                {fieldErrors.outcome && <p role="alert" className="text-[var(--color-error-600)]">{fieldErrors.outcome}</p>}
               </fieldset>
               {chosenOutcome === "refunded_elsewhere" && (
                 <Input

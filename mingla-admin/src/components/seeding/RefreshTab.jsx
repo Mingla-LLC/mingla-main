@@ -577,7 +577,7 @@ export function RefreshTab({ city, cities: _cities, onRefresh, onRefreshChange, 
             <SectionCard title="Preparation Failed">
               <div className="rounded-lg p-4 bg-[var(--color-error-50)] border border-[var(--color-error-200)]">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-[#ef4444] shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-[var(--color-error-500)] shrink-0 mt-0.5" />
                   <div>
                     <div className="text-sm font-medium text-[var(--color-error-700)]">Batch creation failed</div>
                     <div className="text-xs text-[var(--color-text-secondary)] mt-1">

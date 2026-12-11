@@ -124,6 +124,12 @@ export const PAGE_AREA_OVERRIDES = {
   "agent-log": AREA.CRM,
   // My agent (issue #3802, Wave 4): everyone who works the pipelines.
   agent: AREA.CRM,
+  // #4847 S1.9, S23, S35: Grading, Automations and Work › Settings are for
+  // everyone with the Hosts and Creators area (Q15, Q21, Q30); every write
+  // asks a reason on the server.
+  grading: AREA.CRM,
+  automations: AREA.CRM,
+  "work-settings": AREA.CRM,
   guide: AREA.CRM,
 };
 
@@ -135,8 +141,6 @@ export const PAGE_AREA_OVERRIDES = {
 // carry its access exactly; each tab inside stays gated by its own area
 // (lib/communitySupportAccess.js). Kept in step with PAGE_HUB_TABS in lib/adminRoutes.js (tested).
 export const PAGE_ACCESS_UNION = Object.freeze({
-  outreach: Object.freeze(["hosts", "creators"]),
-  inbound: Object.freeze(["beta-leads", "tool-leads"]),
   people: Object.freeze(["users", "business-people"]),
   brands: Object.freeze(["business-brands", "brand-sites", "business-venues", "claims"]),
   placepool: Object.freeze(["placepool", "launch-cities", "signals", "deck-tuner", "place-intelligence-trial"]),

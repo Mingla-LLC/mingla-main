@@ -124,7 +124,7 @@ function KeyForm({ row, onSaved, onClose }) {
         Stored encrypted. It is never shown again, not even in part.
       </p>
       {error && (
-        <p role="alert" className="mt-1 text-xs text-[#ef4444]">
+        <p role="alert" className="mt-1 text-xs text-[var(--color-error-500)]">
           {error}
         </p>
       )}
@@ -214,7 +214,7 @@ function SigninPanel({ row, onChanged }) {
         )}
       </div>
       {error && (
-        <p role="alert" className="mt-1 text-xs text-[#ef4444]">
+        <p role="alert" className="mt-1 text-xs text-[var(--color-error-500)]">
           {error}
         </p>
       )}
@@ -420,7 +420,7 @@ function ToolRow({ row, onChanged }) {
       )}
 
       {error && (
-        <p role="alert" className="mt-2 text-sm text-[#ef4444]">
+        <p role="alert" className="mt-2 text-sm text-[var(--color-error-500)]">
           {error}
         </p>
       )}
@@ -499,7 +499,7 @@ function AddTool({ onAdded }) {
         </div>
       </fieldset>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-[#ef4444]">
+        <p role="alert" className="mt-2 text-sm text-[var(--color-error-500)]">
           {error}
         </p>
       )}

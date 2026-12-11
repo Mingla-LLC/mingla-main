@@ -46,7 +46,7 @@ export function ReportedEnquiryThread({ row, state, onClose, onDismiss, onAskBlo
       </div>
 
       {confirming ? (
-        <div role="alertdialog" aria-label="Confirm block everywhere" className="m-4 rounded-lg border border-[var(--color-error-200,#fecaca)] bg-[var(--color-error-50)] p-3">
+        <div role="alertdialog" aria-label="Confirm block everywhere" className="m-4 rounded-lg border border-[var(--color-error-200)] bg-[var(--color-error-50)] p-3">
           <p className="text-sm font-semibold text-[var(--color-error-700)]">Block {e.guest_name || "this sender"} everywhere?</p>
           <p className="mt-1 text-sm text-[var(--color-error-700)]">
             They won't be able to send an enquiry to any brand on Mingla{e.guest_email ? ` from ${e.guest_email}` : ""}{e.has_account ? " or from their Mingla account" : ""}. This also closes the report.

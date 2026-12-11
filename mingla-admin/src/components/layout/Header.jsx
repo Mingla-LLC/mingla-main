@@ -50,7 +50,7 @@ export function Header({ activeTab, title, collapsed, onToggleCollapsed, onMobil
       <button
         type="button"
         onClick={onMobileMenuOpen}
-        className={`${ICON_BUTTON} -ml-2 lg:hidden`}
+        className={`${ICON_BUTTON} -ml-2 lg:hidden max-[599.98px]:hidden`}
         aria-label="Open menu"
       >
         <Menu aria-hidden="true" className="h-4 w-4" />
@@ -78,7 +78,7 @@ export function Header({ activeTab, title, collapsed, onToggleCollapsed, onMobil
             // #4452 §7.1: search is radius 10 on --a-soft.
             "flex h-8 items-center gap-2 rounded-[10px] border border-transparent bg-[var(--a-soft)]",
             "text-[13px] text-[var(--color-text-tertiary)] hover:border-[var(--a-line)] hover:text-[var(--color-text-secondary)]",
-            "transition-colors duration-150 cursor-pointer w-8 justify-center px-0 md:w-60 md:justify-start md:px-2.5",
+            "transition-colors duration-150 cursor-pointer w-8 justify-center px-0 md:w-60 md:justify-start md:px-2.5 max-[599.98px]:hidden",
           ].join(" ")}
         >
           <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -89,7 +89,8 @@ export function Header({ activeTab, title, collapsed, onToggleCollapsed, onMobil
         </button>
 
         {/* #4255 W4 (D11): Messages, between Search and Live. */}
-        <MessagesButton active={activeTab === "messages"} />
+        {/* #4847 S32.12: under 600px the bottom bar carries Messages and Search. */}
+        <span className="contents max-[599.98px]:hidden"><MessagesButton active={activeTab === "messages"} /></span>
 
         {/* Live indicator */}
         <div className="flex items-center gap-1.5 rounded-full bg-[var(--color-success-50)] px-3 py-1 text-xs font-medium text-[var(--color-success-700)]">

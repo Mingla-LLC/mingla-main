@@ -573,7 +573,7 @@ export function SeedTab({ city, tiles, onRefresh, onDeleteCity, onSeedingChange 
                     }`}
                     style={{
                       ...(selectedCats.has(id) ? { backgroundColor: CATEGORY_COLORS[id] } : {}),
-                      ...(hasGap && !selectedCats.has(id) ? { borderColor: "#ef4444", borderWidth: 2 } : {}),
+                      ...(hasGap && !selectedCats.has(id) ? { borderColor: "var(--color-error-500)", borderWidth: 2 } : {}),
                     }}>
                     {CATEGORY_LABELS[id]}
                     {count !== null && (
@@ -581,8 +581,8 @@ export function SeedTab({ city, tiles, onRefresh, onDeleteCity, onSeedingChange 
                         selectedCats.has(id)
                           ? "bg-white/25 text-white"
                           : hasGap
-                            ? "bg-[#fef2f2] text-[#ef4444]"
-                            : "bg-[#f0fdf4] text-[#22c55e]"
+                            ? "bg-[var(--color-error-50)] text-[var(--color-error-500)]"
+                            : "bg-[var(--color-success-50)] text-[var(--color-success-500)]"
                       }`}>
                         {count}
                       </span>
@@ -596,7 +596,7 @@ export function SeedTab({ city, tiles, onRefresh, onDeleteCity, onSeedingChange 
           {/* Cost Preview + Start */}
           {preview && (
             <SectionCard title="Cost Preview">
-              <div className={`rounded-lg p-4 ${preview.exceedsHardCap ? "bg-[var(--color-error-50)] border border-[#ef4444]" : "bg-[var(--color-success-50)]"}`}>
+              <div className={`rounded-lg p-4 ${preview.exceedsHardCap ? "bg-[var(--color-error-50)] border border-[var(--color-error-500)]" : "bg-[var(--color-success-50)]"}`}>
                 <div className="grid grid-cols-4 gap-4 text-sm">
                   <div><span className="text-[var(--color-text-secondary)]">Tiles:</span> {preview.tileCount}</div>
                   <div><span className="text-[var(--color-text-secondary)]">Categories:</span> {preview.categoryCount}</div>
@@ -604,7 +604,7 @@ export function SeedTab({ city, tiles, onRefresh, onDeleteCity, onSeedingChange 
                   <div className="font-semibold">Total: {formatCost(preview.estimatedTotalCost)}</div>
                 </div>
                 {preview.exceedsHardCap && (
-                  <p className="mt-2 text-sm font-medium text-[#ef4444]">
+                  <p className="mt-2 text-sm font-medium text-[var(--color-error-500)]">
                     <AlertTriangle className="inline w-4 h-4 mr-1" />
                     Exceeds ${HARD_CAP_USD} per-city cap. Reduce tiles, radius, or categories.
                   </p>
@@ -647,7 +647,7 @@ export function SeedTab({ city, tiles, onRefresh, onDeleteCity, onSeedingChange 
             <SectionCard title="Preparation Failed">
               <div className="rounded-lg p-4 bg-[var(--color-error-50)] border border-[var(--color-error-200)]">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-[#ef4444] shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-[var(--color-error-500)] shrink-0 mt-0.5" />
                   <div>
                     <div className="text-sm font-medium text-[var(--color-error-700)]">Batch creation failed</div>
                     <div className="text-xs text-[var(--color-text-secondary)] mt-1">
@@ -822,9 +822,9 @@ export function SeedTab({ city, tiles, onRefresh, onDeleteCity, onSeedingChange 
                     b.status === "failed" ? "bg-[var(--color-error-50)]" : b.status === "skipped" ? "bg-[var(--gray-50)]" : ""
                   }`}>
                     {b.status === "completed" ? (
-                      <CheckCircle className="w-3.5 h-3.5 text-[#22c55e] shrink-0" />
+                      <CheckCircle className="w-3.5 h-3.5 text-[var(--color-success-500)] shrink-0" />
                     ) : b.status === "failed" ? (
-                      <AlertTriangle className="w-3.5 h-3.5 text-[#ef4444] shrink-0" />
+                      <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-error-500)] shrink-0" />
                     ) : (
                       <SkipForward className="w-3.5 h-3.5 text-[var(--color-text-secondary)] shrink-0" />
                     )}

@@ -59,7 +59,7 @@ export function LimitedText({ label, value, limit, onChange, disabled, multiline
     <label className="block" htmlFor={id}>
       <span className="mb-1.5 flex items-baseline justify-between gap-2 text-[12.5px] font-semibold text-[var(--a-text2)]">
         <span>{label}</span>
-        <span data-counter="" className={`font-mono text-[11px] font-medium ${n > limit ? "text-[#b91c1c]" : "text-[var(--a-dim)]"}`}>{n}/{limit}</span>
+        <span data-counter="" className={`font-mono text-[11px] font-medium ${n > limit ? "text-[var(--color-error-700)]" : "text-[var(--a-dim)]"}`}>{n}/{limit}</span>
       </span>
       {multiline ? (
         <textarea id={id} value={value || ""} maxLength={limit} disabled={disabled} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={`${cls} min-h-[88px] py-2.5`} />

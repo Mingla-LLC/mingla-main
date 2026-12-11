@@ -298,7 +298,7 @@ export function PlatformHealthPage() {
           <ul className="flex flex-col gap-2">
             {incidents.rows.map((row, i) => (
               <li key={i} className="flex items-start gap-3 border-b border-[var(--gray-100)] pb-2 text-sm">
-                <AlertCircle className={`mt-0.5 h-4 w-4 shrink-0 ${row.status === "down" ? "text-[#ef4444]" : "text-[#f59e0b]"}`} aria-hidden="true" />
+                <AlertCircle className={`mt-0.5 h-4 w-4 shrink-0 ${row.status === "down" ? "text-[var(--color-error-500)]" : "text-[var(--color-warning-500)]"}`} aria-hidden="true" />
                 <div className="min-w-0">
                   <p className="font-medium text-[var(--color-text-primary)]">
                     {row.status === "down" ? "Down" : "Slow or failing"}

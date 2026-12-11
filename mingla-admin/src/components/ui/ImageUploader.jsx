@@ -95,7 +95,7 @@ export function ImageUploader({ file, previewUrl, uploading, onFilePicked, onCle
         </div>
       )}
       {problems.map((p) => (
-        <p key={p} className="mt-2 text-xs text-[#ef4444]">{p}</p>
+        <p key={p} className="mt-2 text-xs text-[var(--color-error-500)]">{p}</p>
       ))}
       {warnings.map((w) => (
         <p key={w} className="mt-2 text-xs text-[var(--color-warning-700)]">{w}</p>

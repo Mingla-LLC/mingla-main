@@ -21,18 +21,20 @@ const app = code("App.jsx");
 
 // #4130 + #3872: the four pages sit right under Hosts and creators in the
 // Outreach group (no separate Programs group), each still its own page.
-test("Creators, Gigs, Mingla Locals and Disputes sit under Hosts and creators, each its own page", () => {
+// #4847 S1: Creators and Mingla Locals moved into Work › Pipeline (tabs
+// Creators and Locals); Gigs and Disputes stay their own pages in Outreach.
+test("Gigs and Disputes sit in Outreach; Creators and Mingla Locals open in Work › Pipeline", () => {
   const group = NAV_GROUPS.find((g) => g.label === "Outreach");
   assert.ok(group, "Outreach group");
   assert.equal(NAV_GROUPS.some((g) => g.label === "Programs"), false);
   const ids = group.items.map((i) => `${i.id}:${i.label}`);
-  const at = ids.indexOf("outreach:Hosts and creators");
-  assert.deepEqual(ids.slice(at + 1, at + 5), [
-    "program-creators:Creators", "program-gigs:Gigs", "program-locals:Mingla Locals", "program-disputes:Disputes",
-  ]);
-  for (const [id, page] of [["program-creators", "ProgramCreatorsPage"], ["program-gigs", "ProgramGigsPage"], ["program-locals", "ProgramLocalsPage"], ["program-disputes", "ProgramDisputesPage"]]) {
+  assert.ok(ids.includes("program-gigs:Gigs") && ids.includes("program-disputes:Disputes"));
+  assert.equal(ids.some((i) => i.startsWith("program-creators") || i.startsWith("program-locals")), false);
+  for (const [id, page] of [["program-gigs", "ProgramGigsPage"], ["program-disputes", "ProgramDisputesPage"]]) {
     assert.match(app, new RegExp(`"${id}": ${page},`));
   }
+  assert.equal(redirectHash("#/program-creators"), "#/work-board?view=pipeline&tab=creators");
+  assert.equal(redirectHash("#/program-locals"), "#/work-board?view=pipeline&tab=locals");
   assert.equal(NAV_GROUPS.flatMap((g) => g.items).some((i) => i.id === "gig-queue"), false, "the stacked page is gone from the menu");
   // #4130 + #3872: the old address is a retired id in lib/adminRoutes.js, query kept.
   assert.equal(redirectHash("#/gig-queue"), "#/program-disputes", "old #/gig-queue links open Disputes");

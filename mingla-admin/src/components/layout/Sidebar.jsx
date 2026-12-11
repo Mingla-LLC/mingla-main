@@ -4,8 +4,6 @@ import {
   MessageSquare,
   MessageSquareText,
   Home,
-  Handshake,
-  Inbox,
   BarChart3,
   Users,
   Building2,
@@ -32,11 +30,12 @@ import {
   FolderLock,
   SquareKanban,
   Briefcase,
-  // #4130 + #3872: the Creator Program pages under Hosts and creators.
-  BadgeCheck,
+  // #4130 + #3872: Gigs and Disputes (Creators and Mingla Locals moved into Work › Pipeline, #4847).
   Clapperboard,
-  MapPin,
   Scale,
+  // #4847 S1.9: Grading and Automations.
+  ListChecks,
+  Workflow,
   BrainCircuit,
   KeyRound,
   // #4383: the Communications group.
@@ -70,7 +69,7 @@ import {
 // The canonical wordmark from the brand package (ISSUE-1001): never a copy,
 // and never a typed "Mingla" beside it.
 import minglaLogo from "../../../../packages/brand-assets/mingla-wordmark.png";
-import { useReviewCount } from "../../hooks/useReviewCount";
+import { useNextUpBadge } from "../../hooks/useNextUp";
 import { useMessages } from "../../hooks/useMessages";
 import { messagesButtonLabel } from "../../lib/messagesModel";
 import { BRAND_GROUP_WAITING_EVENT, brandGroupWaiting } from "../../lib/brandGroupWaiting";
@@ -89,13 +88,11 @@ const ICON_MAP = {
   Home,
   LayoutDashboard,
   SquareKanban,
-  Handshake,
-  // #4130 + #3872: Creators, Gigs, Mingla Locals, Disputes.
-  BadgeCheck,
+  // #4130 + #3872: Gigs, Disputes. #4847: Grading, Automations.
   Clapperboard,
-  MapPin,
   Scale,
-  Inbox,
+  ListChecks,
+  Workflow,
   CalendarClock,
   CalendarCog,
   BarChart3,
@@ -166,7 +163,8 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
   const homeId = homePageFor(access);
   const [foldedGroups, setFoldedGroups] = useState(() => readFoldedGroups(browserStorage()));
   const [signingOut, setSigningOut] = useState(false);
-  const reviewCount = useReviewCount();
+  // #4847 S1.1: the Work entry counts my Next up items due today or overdue.
+  const nextUp = useNextUpBadge();
   // #4517: the Messages row shows the same unread count as the top-bar button.
   // useMessages is one shared store (one poll, one realtime channel for every
   // caller), so this adds no second query.
@@ -224,10 +222,10 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
   const renderNavItem = (item, rail) => {
     const Icon = ICON_MAP[item.icon];
     const isActive = activeTab === item.id;
-    // #4270 (D20): the Work entry counts this person's own open cards due
-    // today or overdue (useReviewCount().cards).
+    // #4847 S1.1: the Work entry counts my Next up items due today or
+    // overdue (work_next_up count, capped at 99 on the server).
     // #4711: Venue claims counts the claims waiting for review.
-    const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "work-board" ? reviewCount.cards || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;
+    const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "work-board" ? nextUp.count || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;
     const spokenLabel = item.id === "messages"
       ? messagesButtonLabel(waiting)
       : item.id === "claims" && waiting > 0 ? `${item.label}, ${waiting} waiting`
@@ -412,7 +410,7 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
     <>
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-[rgba(0,0,0,0.5)] backdrop-blur-sm lg:hidden animate-[overlay-fade-in_200ms_ease-out]"
+          className="fixed inset-0 bg-[color-mix(in srgb, var(--a-black) 50%, transparent)] backdrop-blur-sm lg:hidden animate-[overlay-fade-in_200ms_ease-out]"
           style={{ zIndex: "var(--z-overlay)" }}
           onClick={onMobileClose}
         />
@@ -445,7 +443,8 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
       <aside
         className={[
           "hidden h-screen shrink-0 flex-col bg-[var(--sidebar-bg)] lg:flex",
-          "border-r border-[var(--sidebar-border)] transition-[width] duration-200 ease-out",
+          // #4847 S1.6: a 1.5px ink edge, so the menu reads as its own section.
+          "border-r-[1.5px] border-[var(--a-rule)] transition-[width] duration-200 ease-out",
         ].join(" ")}
         style={{
           width: collapsed ? "var(--sidebar-collapsed-width)" : "var(--sidebar-width)",

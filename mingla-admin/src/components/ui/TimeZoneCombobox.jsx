@@ -137,7 +137,7 @@ export const TimeZoneCombobox = forwardRef(function TimeZoneCombobox({
         className={[
           "h-10 w-full rounded-lg border bg-[var(--color-background-primary)] pl-3 pr-9 text-sm text-[var(--color-text-primary)] outline-none transition-all duration-150",
           "focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]",
-          invalid ? "border-[#ef4444]" : "border-[var(--gray-300)]",
+          invalid ? "border-[var(--color-error-500)]" : "border-[var(--gray-300)]",
         ].join(" ")}
       />
       <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-tertiary)]" />

@@ -70,7 +70,7 @@ export function DropdownItem({ onClick, destructive = false, children, className
       className={[
         "flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-left text-sm cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-brand-500)]",
         destructive
-          ? "text-[#ef4444] hover:bg-[var(--color-error-50)]"
+          ? "text-[var(--color-error-500)] hover:bg-[var(--color-error-50)]"
           : "text-[var(--color-text-primary)] hover:bg-[var(--gray-50)]",
         className,
       ].join(" ")}

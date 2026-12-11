@@ -31,7 +31,7 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 const GROUP = "flex min-w-0 flex-col gap-3 border-t border-[var(--a-line)] pt-4 first:border-t-0 first:pt-0";
 const HEAD = "text-[13px] font-semibold text-[var(--color-text-primary)]";
 const HELP = "text-[12.5px] text-[var(--color-text-tertiary)]";
-const ERR = "text-xs text-[#ef4444]";
+const ERR = "text-xs text-[var(--color-error-500)]";
 const HOUR_OPTIONS = Array.from({ length: 25 }, (_, h) => ({ value: String(h), label: String(h) }));
 const CAP_MINUTE_OPTIONS = [0, 10, 20, 30, 40, 50].map((m) => ({ value: String(m), label: String(m) }));
 const FIELD_ORDER = ["days", "from", "to", "tz", "bookerTo", "length", "concurrent", "noticeHours", "lookahead", "openDays", "cap", "notifyTo",
@@ -371,7 +371,7 @@ export function SchedulerCard({ card: initial, eligible = [], onReload }) {
               <Button type="button" variant="secondary" className="min-h-11 min-w-11" aria-label="One fewer" disabled={noTeam || concurrent <= 1} onClick={() => set({ concurrent: String(Math.max(1, concurrent - 1)) })} icon={Minus} />
               <input type="number" min={1} max={5} step={1} inputMode="numeric" aria-labelledby={`${ids}-conc`} disabled={noTeam}
                 value={noTeam ? "1" : draft.concurrent} onChange={(e) => set({ concurrent: e.target.value })} {...errorProps("concurrent")}
-                className={`h-11 w-[72px] rounded-xl border-[1.5px] bg-[var(--color-background-primary)] px-3 text-center text-sm text-[var(--color-text-primary)] ${errors.concurrent ? "border-[#ef4444]" : "border-[var(--a-line)]"} ${FOCUS}`} />
+                className={`h-11 w-[72px] rounded-xl border-[1.5px] bg-[var(--color-background-primary)] px-3 text-center text-sm text-[var(--color-text-primary)] ${errors.concurrent ? "border-[var(--color-error-500)]" : "border-[var(--a-line)]"} ${FOCUS}`} />
               <Button type="button" variant="secondary" className="min-h-11 min-w-11" aria-label="One more" disabled={noTeam || concurrent >= 5} onClick={() => set({ concurrent: String(Math.min(5, concurrent + 1)) })} icon={Plus} />
             </div>
             {fieldError("concurrent")}

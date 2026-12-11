@@ -11,7 +11,7 @@ const VARIANTS = {
   ghost:
     "bg-transparent text-[var(--color-text-secondary)] border-transparent hover:bg-[var(--gray-100)] active:bg-[var(--gray-200)]",
   danger:
-    "bg-[#ef4444] text-white border-transparent hover:bg-[#dc2626] active:bg-[#b91c1c]",
+    "bg-[var(--color-error-500)] text-white border-transparent hover:bg-[var(--color-error-600)] active:bg-[var(--color-error-700)]",
   brandContrast:
     "min-h-11 bg-[var(--color-brand-800)] text-white border-transparent hover:bg-[var(--color-brand-900)] active:bg-[var(--color-brand-900)]",
   link:

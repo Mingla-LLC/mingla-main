@@ -1,0 +1,256 @@
+// Issue #4847 S3, S11, S12, S15, S18, S24, S33 — Work › Pipeline.
+//
+// Tabs Hosts, Creators and Locals (underline). Columns come from the stages
+// table (crm_config): active stages in order; a card still in a legacy stage
+// sits in the column that stage is shown in, with the dashed Needs review
+// chip. Parked and Show Lost are filters; Overdue replaces the Stale column.
+// The stage strip (one cell per column with its count) replaces the funnel.
+// Each card: grade disc, type and city, source, due, owner and last note,
+// Parked chip, "Also Creators · Replied", Needs review. Drag to move, or the
+// card's Move menu (keyboard and touch). Every move first asks the server what
+// it needs and what it starts (crm_move_preview): missing proof opens "Log it
+// first", Lost asks a reason, an automation shows "This starts …" with Move
+// and Move without automations (logged). Park is a button on the card, never
+// a drop target. A card opens as a workspace panel.
+import { Suspense, lazy, useMemo, useState } from "react";
+import { useHashQuery } from "../../hooks/useHashQuery";
+import { useOpsPoll } from "../../hooks/useOpsWork";
+import { useCrmConfig } from "../../hooks/useCrmConfig";
+import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
+import { useToast } from "../../context/ToastContext";
+import { useAuth } from "../../context/AuthContext";
+import { canOpenPage } from "../../lib/access";
+import * as crm from "../../services/crmService";
+import { errorWords } from "../../lib/crmModel";
+import { filterRows, parseFilters, withFilters } from "../../lib/workFilters";
+import { Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SOURCE_WORDS, SourceChip, shortDate } from "./WorkKit";
+import { FilterBar } from "./FilterBar";
+import { DemosBanner } from "../leads/DemosBanner";
+import { EmbeddedPageContext } from "../layout/embeddedPage";
+
+const ProgramCreatorsPage = lazy(() => import("../../pages/ProgramCreatorsPage").then((m) => ({ default: m.ProgramCreatorsPage })));
+const ProgramLocalsPage = lazy(() => import("../../pages/ProgramLocalsPage").then((m) => ({ default: m.ProgramLocalsPage })));
+const InboundLeadsPage = lazy(() => import("../../pages/InboundLeadsPage").then((m) => ({ default: m.InboundLeadsPage })));
+
+const TABS = [["hosts", "Hosts"], ["creators", "Creators"], ["locals", "Locals"]];
+
+/** The board's columns: active, non-legacy stages; Lost only when shown. */
+export function boardStages(def, showLost) {
+  return (def?.stages || []).filter((s) => !s.legacy && !s.retired && (s.kind !== "state" || (showLost && (s.id === "lost" || s.id === "passed"))));
+}
+
+function BoardCard({ row, stages, today, onOpen, onMove, canDrag }) {
+  const owner = row.owners?.[0];
+  const other = row.other?.[0];
+  return (
+    <article data-record-id={row.id} draggable={canDrag} onDragStart={(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; }}
+      className="flex min-w-0 flex-col gap-1.5 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] p-2.5">
+      <button type="button" onClick={() => onOpen(row)} className={`flex min-w-0 flex-col items-start gap-1 text-left ${FOCUS}`}>
+        <span className="flex w-full min-w-0 items-center gap-1.5">
+          <GradeDisc grade={row.grade} />
+          <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--a-ink)]">{row.name}</span>
+        </span>
+        <span className="truncate text-[12.5px] text-[var(--a-text2)]">{[row.icp_label, row.city].filter(Boolean).join(" · ")}</span>
+      </button>
+      <span className="flex min-w-0 flex-wrap items-center gap-1">
+        <SourceChip source={row.source} />
+        <DueChip due={row.due_on} today={today} />
+        {row.parked_until && <Chip tone="due">Parked until {shortDate(row.parked_until)}{row.parked_reason ? ` · ${row.parked_reason}` : ""}</Chip>}
+        {row.review_state === "needs_review" && <Chip dashed title={`Was ${row.legacy_stage || row.stage}`}>Needs review</Chip>}
+        {other && <Chip tone="info">Also {other.pipeline === "creators" ? "Creators" : "Hosts"} · {other.stage_label}</Chip>}
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        {owner ? <OwnerAvatar owner={owner} /> : <NoOwner />}
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--a-text2)]">{row.last?.body || ""}</span>
+        <label className="sr-only" htmlFor={`mv-${row.id}`}>Move {row.name}</label>
+        <select id={`mv-${row.id}`} data-move={row.id} value="" onChange={(e) => { if (e.target.value) onMove(row, e.target.value); }}
+          className="!h-9 !min-h-0 w-[5.25rem] shrink-0 !rounded-md border border-[var(--a-line)] bg-[var(--a-panel)] !pl-2 !pr-5 text-[12px]">
+          <option value="">Move…</option>
+          {stages.filter((s) => s.id !== row.stage).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+      </span>
+    </article>
+  );
+}
+
+export function PipelineView({ me }) {
+  const { access } = useAuth();
+  const { addToast } = useToast();
+  const [search, setSearch] = useHashQuery("work-board");
+  const params = useMemo(() => new URLSearchParams(search), [search]);
+  const tab = TABS.some(([id]) => id === params.get("tab")) ? params.get("tab") : "hosts";
+  const program = params.get("program") === "1";
+  const needsLinking = params.get("filter") === "needs_linking";
+  const filters = useMemo(() => parseFilters(search), [search]);
+  const cfg = useCrmConfig();
+  const pipeline = tab === "creators" ? "creators" : "hosts";
+  const def = cfg.config?.pipelines?.[pipeline] || null;
+  const board = useOpsPoll(() => crm.fetchBoard(pipeline), { key: `board|${pipeline}`, intervalMs: 60_000, enabled: tab !== "locals" && !program });
+  const ws = useWorkspacePanels();
+  const [move, setMove] = useState(null); // { row, to, preview }
+  const [dragOver, setDragOver] = useState("");
+  const canDrag = typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
+
+  const icpLabel = useMemo(() => Object.fromEntries((def?.icps || []).map((i) => [i.id, i.label])), [def]);
+  const allRows = useMemo(() => (board.data?.records || []).map((r) => ({ ...r, icp_label: icpLabel[r.icp] || "" })), [board.data, icpLabel]);
+  const today = board.data?.today || "";
+  const rows = useMemo(() => filterRows(allRows, filters, { me, today }), [allRows, filters, me, today]);
+  const stages = boardStages(def, filters.lost);
+  const columns = stages.map((s) => ({ ...s, cards: rows.filter((r) => (r.column || r.stage) === s.id) }));
+  const shownTotal = allRows.filter((r) => !r.parked_until && r.stage !== "lost" && r.stage !== "passed").length;
+
+  const setTab = (id) => {
+    const p = new URLSearchParams(search);
+    p.set("tab", id); p.delete("program");
+    setSearch(p.toString(), { replace: true });
+  };
+  const setProgram = (on) => { const p = new URLSearchParams(search); if (on) p.set("program", "1"); else p.delete("program"); setSearch(p.toString(), { replace: true }); };
+  const setF = (next) => setSearch(withFilters(search, next), { replace: true });
+  const open = (row) => ws.open({ kind: pipeline === "creators" ? "creator" : "host", id: row.id });
+
+  const doMove = async (row, to, { reason = null, skip = false } = {}) => {
+    try {
+      const res = await crm.moveInPipeline(row.id, pipeline, to, { reason, expectedFrom: row.stage, skipAutomations: skip });
+      const label = stages.find((s) => s.id === to)?.label || def?.stages?.find((s) => s.id === to)?.label || to;
+      addToast({ variant: "success", title: res?.changed === false ? `${row.name} is already in ${label}` : `${row.name} moved to ${label}`, description: skip ? "Moved without automations. That is logged." : undefined });
+      board.refetch({ quiet: true });
+      return "";
+    } catch (e) {
+      if (e?.token === "proof_required") { setMove({ row, to, preview: { proof_words: e.message } , refused: true }); return ""; }
+      board.refetch({ quiet: true });
+      return errorWords(e);
+    }
+  };
+  const requestMove = async (row, to) => {
+    if (row.stage === to) return;
+    let preview;
+    try { preview = await crm.previewMove(row.id, pipeline, to); }
+    catch (e) { addToast({ variant: "error", title: `${row.name} didn’t move`, description: errorWords(e) }); return; }
+    if (preview.proof_missing || preview.terminal || (preview.starts || []).length) { setMove({ row, to, preview }); return; }
+    const failure = await doMove(row, to);
+    if (failure) addToast({ variant: "error", title: `${row.name} didn’t move`, description: failure });
+  };
+
+  const tabs = (
+    <div role="tablist" aria-label="Pipeline" className="flex min-w-0 gap-1 overflow-x-auto border-b-[1.5px] border-[var(--a-rule)]">
+      {TABS.map(([id, w]) => (
+        <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+          className={`min-h-11 shrink-0 px-3 text-[14px] font-semibold ${tab === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
+      ))}
+      {tab === "creators" && canOpenPage(access, "program-gigs") && (
+        <button type="button" aria-pressed={program} onClick={() => setProgram(!program)} className={`ml-auto min-h-11 shrink-0 px-3 text-[13px] font-semibold underline ${FOCUS}`}>{program ? "Back to the creator cards" : "Creator Program"}</button>
+      )}
+    </div>
+  );
+
+  if (tab === "locals" || (tab === "creators" && program)) {
+    return (
+      <div className="flex min-w-0 flex-col gap-4">
+        {tabs}
+        <EmbeddedPageContext.Provider value={true}>
+          <Suspense fallback={<LateSkeleton label="Loading" />}>{tab === "locals" ? <ProgramLocalsPage /> : <ProgramCreatorsPage />}</Suspense>
+        </EmbeddedPageContext.Provider>
+      </div>
+    );
+  }
+
+  const preview = move?.preview;
+  return (
+    <div data-pipeline={pipeline} data-wide-view="" className="flex min-w-0 flex-col gap-3">
+      {tabs}
+      {pipeline === "hosts" && <DemosBanner />}
+      {needsLinking && (
+        <EmbeddedPageContext.Provider value={true}>
+          <Suspense fallback={<LateSkeleton label="Loading the leads" />}><InboundLeadsPage /></Suspense>
+        </EmbeddedPageContext.Provider>
+      )}
+      <FilterBar scope="pipeline" rows={allRows} filters={filters} onChange={setF} shown={rows.length} total={shownTotal} me={me} today={today}
+        onApplyView={(p) => setF(p)}
+        fields={[
+          { key: "owner", label: "Owner", options: [{ value: "me", label: "Me" }, { value: "none", label: "No owner" }, ...(cfg.config?.team || []).filter((t) => t.email !== me).map((t) => ({ value: t.email, label: t.display_name || t.email }))] },
+          { key: "stage", label: "Stage", options: boardStages(def, true).map((s) => ({ value: s.id, label: s.label })) },
+          { key: "grade", label: "Grade", options: [["A", "A"], ["B", "B"], ["C", "C"], ["none", "Not graded"]].map(([value, label]) => ({ value, label })) },
+          { key: "source", label: "Source", options: Object.entries(SOURCE_WORDS).map(([value, label]) => ({ value, label })) },
+          { key: "country", label: "Country", options: [{ value: "NG", label: "Nigeria" }, { value: "US", label: "United States" }, { value: "none", label: "No city" }] },
+          { key: "city", label: "City", options: (cfg.config?.regions || []).map((r) => ({ value: r.name, label: r.name })) },
+        ]}
+        toggles={[
+          { key: "overdue", label: "Overdue" },
+          { key: "parked", label: "Parked", count: allRows.filter((r) => r.parked_until).length },
+          { key: "lost", label: "Show Lost" },
+        ]} />
+      {board.loading || cfg.loading ? <LateSkeleton rows={4} label="Loading the board" /> : board.error || cfg.error ? (
+        <ScreenError title="Couldn’t load the board" error={board.error || cfg.error} onRetry={() => { board.refetch(); cfg.retry(); }} />
+      ) : (
+        <>
+          <ol data-stage-strip="" aria-label="Cards per stage" className="flex w-max min-w-full gap-1.5">
+            {columns.map((c) => (
+              <li key={c.id} className="flex w-[264px] shrink-0 items-center justify-between rounded-lg bg-[var(--a-well)] px-3 py-1.5 text-[13px]">
+                <span className="font-semibold text-[var(--a-ink)]">{c.label}</span><span className="tabular-nums">{c.cards.length}</span>
+              </li>
+            ))}
+          </ol>
+          {rows.length === 0 ? (
+            <div className="flex flex-col items-start gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] p-6">
+              <p className="text-[14px] text-[var(--a-text2)]">No cards match these filters.</p>
+              <button type="button" onClick={() => setF({})} className={`min-h-11 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Clear filters</button>
+            </div>
+          ) : (
+            <div data-board="" className="flex w-max min-w-full items-start gap-1.5 pb-4">
+              {columns.map((c) => (
+                <section key={c.id} data-column={c.id} aria-label={c.label}
+                  onDragOver={(e) => { if (canDrag) { e.preventDefault(); setDragOver(c.id); } }} onDragLeave={() => setDragOver("")}
+                  onDrop={(e) => { e.preventDefault(); setDragOver(""); const id = e.dataTransfer.getData("text/plain"); const row = allRows.find((r) => r.id === id); if (row) requestMove(row, c.id); }}
+                  className={`flex w-[264px] shrink-0 flex-col overflow-hidden rounded-[10px] border-[1.5px] ${dragOver === c.id ? "border-[var(--a-acc)]" : "border-[var(--a-rule)]"} bg-[var(--a-well)]`}>
+                  <header className="bg-[var(--a-head)] px-3 py-2 text-[var(--a-head-ink)]">
+                    <span className="flex items-center justify-between text-[13.5px] font-semibold"><span>{c.label}</span><span className="tabular-nums">{c.cards.length}</span></span>
+                    {c.hint && <span className="block truncate text-[11.5px] opacity-80">{c.hint}</span>}
+                  </header>
+                  <div className="flex flex-col gap-1.5 p-1.5">
+                    {c.cards.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">No cards here.</p> : c.cards.map((r) => (
+                      <BoardCard key={r.id} row={r} stages={boardStages(def, true)} today={today} onOpen={open} onMove={requestMove} canDrag={canDrag} />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {move && (preview?.proof_missing || move.refused) ? (
+        <ReasonSheet open needReason={false} title="Log it first" saveLabel="Open the card"
+          intro={move.refused ? preview.proof_words : `${move.row.name} can move to ${preview.to_label} once it has ${preview.proof_words}. Log it on the card, then move it.`}
+          onCancel={() => setMove(null)} onSave={async () => { open(move.row); setMove(null); return ""; }} />
+      ) : move && preview?.terminal ? (
+        <ReasonSheet open title={`Move ${move.row.name} to ${preview.to_label}`} saveLabel={`Move to ${preview.to_label}`}
+          intro="Lost needs one reason. It stays in History." onCancel={() => setMove(null)}
+          onSave={async (reason) => { const f = await doMove(move.row, move.to, { reason }); if (!f) setMove(null); return f; }} />
+      ) : move ? (
+        <MoveStarts move={move} onCancel={() => setMove(null)} onMove={async (skip) => { const f = await doMove(move.row, move.to, { skip }); if (!f) setMove(null); return f; }} />
+      ) : null}
+    </div>
+  );
+}
+
+/** S24.6: "This starts What we need (email in 1 hour)". Move, or Move without automations (logged). */
+function MoveStarts({ move, onCancel, onMove }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const starts = move.preview.starts || [];
+  const go = async (skip) => { setBusy(true); setError(""); const f = await onMove(skip); setBusy(false); if (f) setError(f); };
+  return (
+    <div data-move-preview="" role="dialog" aria-modal="true" aria-label={`Move ${move.row.name}`} className="fixed inset-0 grid place-items-center p-4" style={{ zIndex: "var(--z-modal)" }}>
+      <button type="button" aria-label="Cancel" onClick={onCancel} className="absolute inset-0 cursor-default bg-[var(--a-scrim)]" />
+      <div className="relative flex w-full max-w-[440px] flex-col gap-3 rounded-[16px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] p-5">
+        <h2 className="text-[17px] font-semibold text-[var(--a-ink)]">Move {move.row.name} to {move.preview.to_label}</h2>
+        {starts.map((s) => <p key={s.id} className="text-[14px] text-[var(--a-text2)]">This starts <b className="text-[var(--a-ink)]">{s.name}</b> ({s.first}).</p>)}
+        {error && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{error}</p>}
+        <div className="flex flex-col gap-2 pt-1">
+          <button type="button" disabled={busy} onClick={() => go(false)} className={`h-11 rounded-lg bg-[var(--a-acc)] font-semibold text-[var(--a-ink)] disabled:opacity-60 ${FOCUS}`}>{busy ? "Moving…" : "Move"}</button>
+          <button type="button" disabled={busy} onClick={() => go(true)} className={`h-11 rounded-lg border-[1.5px] border-[var(--a-rule)] font-semibold disabled:opacity-60 ${FOCUS}`}>Move without automations</button>
+          <button type="button" disabled={busy} onClick={onCancel} className={`h-11 rounded-lg font-semibold text-[var(--a-text2)] ${FOCUS}`}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}

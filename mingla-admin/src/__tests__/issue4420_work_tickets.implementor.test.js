@@ -126,7 +126,9 @@ describe("T-1 the Type filter and Linked to: Support conversations", () => {
     const v = parseWorkView("view=week&type=tickets&linked=support&show=attention");
     assert.equal(v.type, "tickets");
     assert.equal(v.linked, "support");
-    assert.equal(v.view, "week");
+    // #4847: the old view=week is Tasks with its This week sub-view.
+    assert.equal(v.view, "tasks");
+    assert.equal(v.sub, "week");
     // the page writes the same keys back (go({ type }) / go({ linked })).
     const p = new URLSearchParams();
     p.set("type", v.type); p.set("linked", v.linked);
@@ -406,7 +408,9 @@ describe("T-6 ordinary cards behave as before", () => {
     assert.match(hook, /cards: work\.status === "ready" \? workMenuCount\(work\.dueToday \+ work\.overdue, ticketsNew\) : null,/);
     assert.match(hook, /tickets\.data\?\.tickets_new_mine/);
     assert.match(code("services/opsService.js"), /supabase\.rpc\("ops_ticket_counts"\)/);
-    assert.match(code("components/layout/Sidebar.jsx"), /item\.id === "work-board" \? reviewCount\.cards \|\| 0/);
+    // #4847 S1.1: the Work menu entry now counts my Next up items due today or
+    // overdue (work_next_up); the cards-plus-tickets count stays on the Dashboard.
+    assert.match(code("components/layout/Sidebar.jsx"), /item\.id === "work-board" \? nextUp\.count \|\| 0/);
   });
 });
 

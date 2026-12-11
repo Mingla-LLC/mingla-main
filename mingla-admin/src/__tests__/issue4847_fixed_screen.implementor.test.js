@@ -6,7 +6,7 @@
 // positioned, so a screen-reader-only label (position: absolute) cannot escape them and stretch
 // the window (proven on Messages, 9 Dec 2026: 2,544px window on an 865px screen).
 //
-//   F-1  <main> is the page's scroll box and is positioned (relative)
+//   F-1  <main> and the page's scroll box inside it ([data-workspace-view], #4847 P4) are positioned (relative)
 //   F-2  the menu <nav> is its scroll box and is positioned (relative)
 //   F-3  the shell root is one screen tall, clips, and carries data-admin-shell
 //   F-4  globals.css locks html, body and #root while the shell is on the page,
@@ -36,9 +36,14 @@ function classesOf(src, tag) {
   return m ? m[1].split(/\s+/) : null;
 }
 
+// #4847 P4 (S14.1): <main> holds the workspace row; the page's own scroll box
+// is the view inside it ([data-workspace-view]). Both are positioned.
 function mainIsPositionedScroller(shellSrc) {
   const c = classesOf(shellSrc, "main");
-  return Boolean(c && c.includes("relative") && c.includes("overflow-y-auto") && c.includes("flex-1"));
+  const v = shellSrc.match(/<div data-workspace-view="" className="([^"]+)"/);
+  const vc = v ? v[1].split(/\s+/) : [];
+  return Boolean(c && c.includes("relative") && c.includes("flex-1") && c.includes("overflow-hidden")
+    && vc.includes("relative") && vc.includes("overflow-y-auto"));
 }
 
 function navIsPositionedScroller(sidebarSrc) {
@@ -92,6 +97,8 @@ describe("#4847 S0.9 one fixed screen", () => {
   it("F-5 adversarial: each mutation is caught", () => {
     assert.equal(mainIsPositionedScroller(SHELL.replace('<main className="relative ', '<main className="')), false,
       "deleting relative from main must fail");
+    assert.equal(mainIsPositionedScroller(SHELL.replace('<div data-workspace-view="" className="relative ', '<div data-workspace-view="" className="')), false,
+      "deleting relative from the view's scroll box must fail");
     assert.equal(navIsPositionedScroller(SIDEBAR.replace('<nav className="relative ', '<nav className="')), false,
       "deleting relative from the menu must fail");
     assert.equal(rootIsOneScreen(SHELL.replace(' data-admin-shell=""', "")), false, "dropping the shell marker must fail");

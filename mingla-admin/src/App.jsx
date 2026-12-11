@@ -15,9 +15,11 @@ import { NAV_ITEMS } from "./lib/constants";
 import { applyRouteFallback, pageTitle, resolveRoute } from "./lib/access";
 // Issue #4130 (Wave 0) — retired page ids and where they now live.
 import { isRetiredPageId, redirectFallback, redirectHash } from "./lib/adminRoutes";
+import { carryPanels } from "./lib/workspacePanels";
 // #4130 Wave 4a: Hosts and creators and Inbound leads are built pages now.
-import { OutreachPage } from "./pages/HostsAndCreatorsHub";
-import { InboundLeadsPage } from "./pages/InboundLeadsPage";
+import { GradingPage } from "./pages/GradingPage";
+import { AutomationsPage } from "./pages/AutomationsPage";
+import { WorkSettingsPage } from "./pages/WorkSettingsPage";
 // #4130 (Wave 4b): the System and Explorer app pages, built as designed.
 import { PlacePoolPage } from "./pages/PlacePoolPage";
 import { PlatformHealthPage } from "./pages/PlatformHealthPage";
@@ -88,9 +90,7 @@ import { AriImprovementLabPage } from "./pages/AriImprovementLabPage";
 import { CareersPage } from "./pages/CareersPage";
 // Issue #3872 — the Creator Program pages: Creators, Gigs, Mingla Locals,
 // Disputes. #4130 + #3872: listed under Hosts and creators in Outreach.
-import { ProgramCreatorsPage } from "./pages/ProgramCreatorsPage";
 import { ProgramGigsPage } from "./pages/ProgramGigsPage";
-import { ProgramLocalsPage } from "./pages/ProgramLocalsPage";
 import { ProgramDisputesPage } from "./pages/ProgramDisputesPage";
 // ORCH-1008: 6 pages deleted (Seed, ContentModeration, Analytics, Reports,
 //   BetaFeedback, TableBrowser). Sidebar flattened; System dropdown removed.
@@ -110,15 +110,15 @@ const PAGES = {
   // opens Work (lib/adminRoutes.js).
   "work-board": WorkBoardPage,
   messages: MessagesPage,
-  // ── Outreach ── #4130: Hosts and creators (two tabs) and Inbound leads.
-  outreach: OutreachPage,
-  // Issue #3872: the Creator Program pages (#4130 + #3872: under Hosts and
-  // creators). #/gig-queue redirects to Disputes (lib/adminRoutes.js).
-  "program-creators": ProgramCreatorsPage,
+  // ── Outreach ── #4847 S1: Hosts and creators, Creators, Mingla Locals and
+  // Leads live in Work › Pipeline (their addresses redirect, lib/adminRoutes.js).
+  // Grading and Automations are Outreach pages; Work › Settings opens from Work.
+  grading: GradingPage,
+  automations: AutomationsPage,
+  "work-settings": WorkSettingsPage,
+  // Issue #3872: Gigs and Disputes stay pages (S1.4). #/gig-queue redirects to Disputes.
   "program-gigs": ProgramGigsPage,
-  "program-locals": ProgramLocalsPage,
   "program-disputes": ProgramDisputesPage,
-  inbound: InboundLeadsPage,
   "content-calendar": ContentCalendarPage,
   // #4820: Outreach › Booking (owners and admins only, lib/access.js).
   booking: BookingSettingsPage,
@@ -409,7 +409,8 @@ export default function App() {
 
   // State → hash sync (activeTab change writes hash)
   const handleTabChange = useCallback((tabId) => {
-    window.location.hash = `#/${tabId}`;
+    // #4847 S14.9: opening another page keeps the workspace panels open.
+    window.location.hash = carryPanels(`#/${tabId}`, window.location.hash);
     // hashchange event fires → the handler above records it — no direct setState needed
   }, []);
 

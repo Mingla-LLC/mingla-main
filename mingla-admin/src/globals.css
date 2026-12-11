@@ -74,18 +74,36 @@
      variables below map onto them so every page inherits the refresh.
      Invariant I-4452-ADMIN-CONTRAST (declared in its test): every admin text/background
      token pair is >= 4.5:1 in light and dark (issue4452_admin_contrast test). */
-  --a-bg:#f6f5f1;
+  /* #4847 S36 (Q6): black and white for all of Admin. Design v21's token table:
+     white panels, 1.5px ink rules (--a-rule), ink header bars (--a-head), grey
+     wells (--a-well); orange (--a-acc) is a stamp, never a fill. Dark swaps the
+     same names. Every Admin file reads only these tokens: the palette gate
+     src/__tests__/issue4847_palette.implementor.test.js fails on any colour
+     written anywhere else (INVARIANT admin-palette-tokens-only). */
+  --a-bg:#ffffff;
   --a-panel:#ffffff;
-  --a-line:#e7e3da;
+  --a-line:#c9c6bf;
   --a-text:#141413;
-  --a-text2:#4d4943;
+  --a-text2:#3d3b37;
   --a-muted:#66625a;
   --a-dim:#6f6a62;
-  --a-soft:#f1efe9;
+  --a-soft:#f3f3f1;
   --a-active:#141413;
   --a-accent:#eb7825;
   --a-chip:#fff4ea;
   --a-chip-ink:#9a4810;
+  --a-ink:#141413;
+  --a-rule:#141413;
+  --a-head:#141413;
+  --a-head-ink:#ffffff;
+  --a-well:#f3f3f1;
+  --a-acc:#eb7825;
+  --a-due:#a8450e;
+  --a-duebg:#fdeee2;
+  --a-white:#ffffff;
+  --a-black:#000000;
+  --a-scrim:rgba(0,0,0,.5);
+  --a-focus-ring:color-mix(in srgb, var(--a-acc) 18%, transparent);
   --a-shadow:0 1px 2px rgba(20,20,19,.04),0 8px 24px rgba(20,20,19,.05);
   --a-live-ink:#166534;
   --a-live-bg:#dcfce7;
@@ -100,28 +118,29 @@
 
   --color-background-primary:   var(--a-panel);
   --color-background-secondary: var(--a-bg);
-  --color-background-tertiary:  #f5f0ec;
+  --color-background-tertiary:  var(--a-soft);
 
   --color-text-primary:   var(--a-text);
   --color-text-secondary: var(--a-text2);
   --color-text-tertiary:  var(--a-muted);
-  --color-text-inverse:   #ffffff;
+  --color-text-inverse:   var(--a-white);
   --color-text-muted:     var(--a-dim);
   /* #3697 — tertiary text on the new Creative Library and Builder video
      screens only. Same as tertiary in light mode; readable (6.1:1) in dark.
      The global --color-text-tertiary is unchanged. */
-  --color-text-tertiary-strong: #6b7280;
+  --color-text-tertiary-strong: #6f6a62;
 
-  --gray-50:  #f9fafb;
-  --gray-100: #f3f4f6;
-  --gray-200: #e5e7eb;
-  --gray-300: #d1d5db;
-  --gray-400: #9ca3af;
-  --gray-500: #6b7280;
-  --gray-600: #4b5563;
-  --gray-700: #374151;
-  --gray-800: #1f2937;
-  --gray-900: #111827;
+  /* #4847 S36: greys are warm neutrals (no blue cast), ending in ink. */
+  --gray-50:  #f7f7f5;
+  --gray-100: #f3f3f1;
+  --gray-200: #e4e2dd;
+  --gray-300: #c9c6bf;
+  --gray-400: #9c978d;
+  --gray-500: #6f6a62;
+  --gray-600: #4d4943;
+  --gray-700: #3d3b37;
+  --gray-800: #262523;
+  --gray-900: #141413;
 
   --transition-fast:   150ms ease;
   --transition-normal: 200ms ease;
@@ -179,17 +198,24 @@
 /* #4452 §7.1 dark tokens: the OS choice before the theme is set, and the toggle. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --a-bg:#0f0f0e;
-    --a-panel:#181816;
-    --a-line:#2b2a26;
-    --a-text:#eeece7;
-    --a-text2:#c9c5bc;
+    --a-bg:#000000;
+    --a-panel:#0e0e0e;
+    --a-line:#3a3a38;
+    --a-text:#f4f4f2;
+    --a-text2:#d2cfc9;
     --a-muted:#9c978d;
     --a-dim:#8f8a80;
-    --a-soft:#201f1c;
-    --a-active:#eeece7;
-    --a-chip:#2b1d15;
+    --a-soft:#161615;
+    --a-active:#f4f4f2;
+    --a-chip:#2b1a0d;
     --a-chip-ink:#f0904a;
+    --a-ink:#f4f4f2;
+    --a-rule:#f4f4f2;
+    --a-head:#f4f4f2;
+    --a-head-ink:#000000;
+    --a-well:#161615;
+    --a-due:#f0904a;
+    --a-duebg:#2b1a0d;
     --a-shadow:0 1px 2px rgba(0,0,0,.4);
     --a-live-ink:#86efac;
     --a-live-bg:#052e16;
@@ -201,17 +227,24 @@
 }
 
 [data-theme="dark"] {
-  --a-bg:#0f0f0e;
-  --a-panel:#181816;
-  --a-line:#2b2a26;
-  --a-text:#eeece7;
-  --a-text2:#c9c5bc;
+  --a-bg:#000000;
+  --a-panel:#0e0e0e;
+  --a-line:#3a3a38;
+  --a-text:#f4f4f2;
+  --a-text2:#d2cfc9;
   --a-muted:#9c978d;
   --a-dim:#8f8a80;
-  --a-soft:#201f1c;
-  --a-active:#eeece7;
-  --a-chip:#2b1d15;
+  --a-soft:#161615;
+  --a-active:#f4f4f2;
+  --a-chip:#2b1a0d;
   --a-chip-ink:#f0904a;
+  --a-ink:#f4f4f2;
+  --a-rule:#f4f4f2;
+  --a-head:#f4f4f2;
+  --a-head-ink:#000000;
+  --a-well:#161615;
+  --a-due:#f0904a;
+  --a-duebg:#2b1a0d;
   --a-shadow:0 1px 2px rgba(0,0,0,.4);
   --a-live-ink:#86efac;
   --a-live-bg:#052e16;
@@ -222,24 +255,24 @@
 
   --color-background-primary:   var(--a-panel);
   --color-background-secondary: var(--a-bg);
-  --color-background-tertiary:  #242833;
+  --color-background-tertiary:  var(--a-soft);
 
   --color-text-primary:   var(--a-text);
   --color-text-secondary: var(--a-text2);
   --color-text-tertiary:  var(--a-muted);
   --color-text-muted:     var(--a-dim);
-  --color-text-tertiary-strong: #8b93a1;
+  --color-text-tertiary-strong: #9c978d;
 
-  --gray-50:  #1a1d27;
-  --gray-100: #242833;
-  --gray-200: #2d3241;
-  --gray-300: #3d4354;
-  --gray-400: #6b7280;
-  --gray-500: #9ca3af;
-  --gray-600: #d1d5db;
-  --gray-700: #e5e7eb;
-  --gray-800: #f3f4f6;
-  --gray-900: #f3f4f6;
+  --gray-50:  #0e0e0e;
+  --gray-100: #161615;
+  --gray-200: #262523;
+  --gray-300: #3a3a38;
+  --gray-400: #6f6a62;
+  --gray-500: #9c978d;
+  --gray-600: #c9c6bf;
+  --gray-700: #e4e2dd;
+  --gray-800: #f3f3f1;
+  --gray-900: #f4f4f2;
 
   --color-success-50: rgba(34, 197, 94, 0.1);
   --color-success-700: #4ade80;
@@ -275,8 +308,8 @@
 
   --table-header-bg: var(--a-panel);
   --table-border:    var(--a-line);
-  --table-row-hover: #1a1d27;
-  --table-stripe:    #141720;
+  --table-row-hover: var(--gray-50);
+  --table-stripe:    var(--gray-50);
 }
 
 /* The page gutter narrows on phones. One rule, used by the header and the
@@ -314,13 +347,13 @@
   ::-webkit-scrollbar-thumb { background: var(--gray-300); border-radius: 9999px; }
   ::-webkit-scrollbar-thumb:hover { background: var(--gray-400); }
 
-  ::selection { background: #ffedd5; color: #7c2d12; }
+  ::selection { background: var(--color-brand-100); color: var(--color-brand-900); }
   [data-theme="dark"] ::selection {
-    background: rgba(249, 115, 22, 0.3);
+    background: color-mix(in srgb, var(--a-acc) 30%, transparent);
     color: var(--color-text-primary);
   }
 
-  :focus-visible { outline: 2px solid #f97316; outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--a-acc); outline-offset: 2px; }
 }
 
 /* ─── Animations ─── */
@@ -415,7 +448,7 @@
   100% { transform: translate(0, 0) scale(1); }
 }
 
-.login-screen-bg { background-color: #ffffff; min-height: 100dvh; }
+.login-screen-bg { background-color: var(--a-panel); min-height: 100dvh; }
 [data-theme="dark"] .login-screen-bg { background-color: var(--color-background-primary); }
 
 .login-bg-pattern {
@@ -426,12 +459,12 @@
 .login-bg-glow {
   position: absolute; top: 20%; left: 50%; width: 600px; height: 600px;
   transform: translate(-50%, -30%);
-  background: radial-gradient(circle, rgba(249, 115, 22, 0.06) 0%, transparent 70%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--a-acc) 6%, transparent) 0%, transparent 70%);
   pointer-events: none; animation: loginBgDrift 20s ease-in-out infinite;
 }
 [data-theme="dark"] .login-bg-pattern { opacity: 0.15; }
 [data-theme="dark"] .login-bg-glow {
-  background: radial-gradient(circle, rgba(249, 115, 22, 0.04) 0%, transparent 70%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--a-acc) 4%, transparent) 0%, transparent 70%);
 }
 
 /* ISSUE-1184 Phase A actions only — WCAG-AA contrast without a global button change. */
@@ -458,7 +491,7 @@
   border-radius: 0.5rem;
 }
 .phase-a-success { border-color: var(--color-success-500); }
-.phase-a-error { border-color: #ef4444; }
+.phase-a-error { border-color: var(--color-error-500); }
 .phase-a-preview-tabs {
   display: flex;
   gap: 0.25rem;
@@ -470,11 +503,11 @@
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
   color: var(--color-brand-700);
-  background: white;
+  background: var(--a-panel);
   border: 1px solid var(--gray-200);
 }
 .phase-a-preview-tab[aria-selected="true"] {
-  color: white;
+  color: var(--a-white);
   background: var(--color-brand-700);
 }
 .phase-a-preview-tab:focus-visible {
@@ -483,10 +516,10 @@
 }
 [data-theme="dark"] .phase-a-preview-tab {
   color: var(--color-brand-400);
-  background: #0f1117;
+  background: var(--a-bg);
 }
 [data-theme="dark"] .phase-a-preview-tab[aria-selected="true"] {
-  color: #0f1117;
+  color: var(--a-bg);
   background: var(--color-brand-400);
 }
 @media (max-width: 639px) {

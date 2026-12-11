@@ -296,3 +296,140 @@ export function runSweepDryRun() {
 export function configureSweep(mode, reportCardId = null) {
   return call(() => supabase.rpc("crm_cadence_sweep_configure", { p_mode: mode, p_report_card_id: reportCardId }));
 }
+
+// ── #4847 P4: the rebuilt Work screens ──────────────────────────────────
+// Next up (S2), the Pipeline board per pipeline (S3, S33), Calls (S4), the
+// host card (S6, S22, S24, S26, S33, S34), Up for grabs (S15), saved views
+// (S18.8), Work › Settings (S35, S38). Every edit sends a reason; the server
+// refuses one without it.
+export function fetchNextUp(scope = "mine", owner = null) {
+  return call(() => supabase.rpc("work_next_up", { p_owner: owner, p_scope: scope }));
+}
+export function fetchBoard(pipeline) {
+  return call(() => supabase.rpc("crm_board_list", { p_pipeline: pipeline }));
+}
+export function previewMove(recordId, pipeline, to) {
+  return call(() => supabase.rpc("crm_move_preview", { p_record: recordId, p_pipeline: pipeline, p_to: to }));
+}
+export function moveInPipeline(recordId, pipeline, to, { reason = null, expectedFrom = null, skipAutomations = false } = {}) {
+  return call(() =>
+    supabase.rpc("crm_record_move_stage", {
+      p_id: recordId, p_to: to, p_reason: reason, p_expected_from: expectedFrom, p_pipeline: pipeline, p_skip_automations: !!skipAutomations,
+    })
+  );
+}
+export function fetchCalls(scope = "mine", owner = null, country = null) {
+  return call(() => supabase.rpc("crm_calls_list", { p_scope: scope, p_owner: owner, p_country: country }));
+}
+export function placePoolLoad(cityId, minScore, n, reason, dryRun) {
+  return call(() => supabase.rpc("crm_place_pool_load", { p_city: cityId, p_min_score: minScore, p_n: n, p_reason: reason, p_dry_run: dryRun }));
+}
+export function winback(reasons, n, reason, dryRun) {
+  return call(() => supabase.rpc("crm_winback", { p_reasons: reasons, p_n: n, p_reason: reason, p_dry_run: dryRun }));
+}
+export function pickUp(recordId, pipeline) {
+  return call(() => supabase.rpc("crm_record_pick_up", { p_record: recordId, p_pipeline: pipeline }));
+}
+export function assignTo(recordId, pipeline, email, reason = null) {
+  return call(() => supabase.rpc("crm_record_assign", { p_record: recordId, p_pipeline: pipeline, p_email: email, p_reason: reason }));
+}
+export function ownerLoads() {
+  return call(() => supabase.rpc("crm_owner_loads"));
+}
+export function clearAlert(alertId, reason) {
+  return call(() => supabase.rpc("crm_alert_clear", { p_alert: alertId, p_reason: reason }));
+}
+export function setDemoOutcome(bookingId, outcome, reason) {
+  return call(() => supabase.rpc("crm_demo_set_outcome", { p_booking: bookingId, p_outcome: outcome, p_reason: reason }));
+}
+export function fetchHistory(recordId, { filter = null, pipeline = null, before = null, limit = 30 } = {}) {
+  return call(() => supabase.rpc("crm_history", { p_record: recordId, p_filter: filter, p_pipeline: pipeline, p_before: before, p_limit: limit }));
+}
+export function fetchRecordPipelines(recordId) {
+  return call(() => supabase.rpc("crm_record_pipelines_get", { p_record: recordId }));
+}
+export function addToPipeline(recordId, pipeline, stage, reason) {
+  return call(() => supabase.rpc("crm_record_pipeline_add", { p_record: recordId, p_pipeline: pipeline, p_stage: stage, p_reason: reason }));
+}
+export function parkRecord(recordId, pipeline, until, reason) {
+  return call(() => supabase.rpc("crm_record_park", { p_record: recordId, p_pipeline: pipeline, p_until: until, p_reason: reason }));
+}
+export function unparkRecord(recordId, pipeline, reason) {
+  return call(() => supabase.rpc("crm_record_unpark", { p_record: recordId, p_pipeline: pipeline, p_reason: reason }));
+}
+export function setOwnersInPipeline(recordId, pipeline, emails, main, reason) {
+  return call(() => supabase.rpc("crm_record_owners_set", { p_id: recordId, p_pipeline: pipeline, p_owner_emails: emails, p_main: main, p_reason: reason }));
+}
+export function setIcps(recordId, pipeline, icps, main, reason) {
+  return call(() => supabase.rpc("crm_record_icp_set", { p_record: recordId, p_pipeline: pipeline, p_icps: icps, p_main: main, p_reason: reason }));
+}
+export function createIcpAndSet(recordId, pipeline, label, reason) {
+  return call(() => supabase.rpc("crm_icp_create_and_set", { p_record: recordId, p_pipeline: pipeline, p_label: label, p_reason: reason }));
+}
+export function similarIcps(pipeline, text) {
+  return call(() => supabase.rpc("crm_icp_similar", { p_pipeline: pipeline, p_text: text }));
+}
+export function gradeCard(recordId, pipeline) {
+  return call(() => supabase.rpc("grading_card_get", { p_record: recordId, p_pipeline: pipeline }));
+}
+export function saveAnswers(recordId, pipeline, answers) {
+  return call(() => supabase.rpc("grading_answers_save", { p_record: recordId, p_pipeline: pipeline, p_answers: answers, p_source: "admin", p_dates: null }));
+}
+export function gradeByHand(recordId, pipeline, grade, reason) {
+  return call(() => supabase.rpc("crm_record_set_grade_by_hand", { p_record: recordId, p_pipeline: pipeline, p_grade: grade, p_reason: reason }));
+}
+export function fetchRubrics(pipeline) {
+  return call(() => supabase.rpc("grading_rubrics_get", { p_pipeline: pipeline }));
+}
+export function identifierMatches(pipeline, idents) {
+  return call(() => supabase.rpc("crm_identifier_matches", { p_pipeline: pipeline, p_idents: idents, p_exclude: null }));
+}
+export function fetchSavedViews() {
+  return call(() => supabase.rpc("ops_saved_views_list"));
+}
+export function saveView(id, name, params, shared) {
+  return call(() => supabase.rpc("ops_saved_view_save", { p_id: id, p_name: name, p_params: params, p_shared: !!shared }));
+}
+export function deleteView(id) {
+  return call(() => supabase.rpc("ops_saved_view_delete", { p_id: id }));
+}
+// Work › Settings › Stages (S35) and Lead rotation (S38).
+export function fetchStagesAdmin(pipeline) {
+  return call(() => supabase.rpc("crm_stages_admin", { p_pipeline: pipeline }));
+}
+export function stageRename(pipeline, id, label, hint, reason) {
+  return call(() => supabase.rpc("crm_stage_rename", { p_pipeline: pipeline, p_id: id, p_label: label, p_hint: hint, p_reason: reason }));
+}
+export function stageMove(pipeline, ids, reason) {
+  return call(() => supabase.rpc("crm_stage_move", { p_pipeline: pipeline, p_ids: ids, p_reason: reason }));
+}
+export function stageAdd(pipeline, label, after, hint, proofRule, reason) {
+  return call(() => supabase.rpc("crm_stage_add", { p_pipeline: pipeline, p_label: label, p_after: after, p_hint: hint, p_proof_rule: proofRule, p_id: null, p_reason: reason }));
+}
+export function stageRetire(pipeline, id, reason) {
+  return call(() => supabase.rpc("crm_stage_retire", { p_pipeline: pipeline, p_id: id, p_reason: reason }));
+}
+export function stageRestore(versionId, reason) {
+  return call(() => supabase.rpc("crm_stage_restore", { p_version_id: versionId, p_reason: reason }));
+}
+export function fetchRotation(country) {
+  return call(() => supabase.rpc("crm_rotation_get", { p_country: country }));
+}
+export function rotationAdd(country, email, reason) {
+  return call(() => supabase.rpc("crm_rotation_add", { p_country: country, p_email: email, p_reason: reason }));
+}
+export function rotationRemove(country, email, reason) {
+  return call(() => supabase.rpc("crm_rotation_remove", { p_country: country, p_email: email, p_reason: reason }));
+}
+export function rotationPause(country, email, until, reason) {
+  return call(() => supabase.rpc("crm_rotation_pause", { p_country: country, p_email: email, p_until: until, p_reason: reason }));
+}
+export function rotationUnpause(country, email, reason) {
+  return call(() => supabase.rpc("crm_rotation_unpause", { p_country: country, p_email: email, p_reason: reason }));
+}
+export function rotationMove(country, email, position, reason) {
+  return call(() => supabase.rpc("crm_rotation_move", { p_country: country, p_email: email, p_position: position, p_reason: reason }));
+}
+export function fetchAutomations() {
+  return call(() => supabase.rpc("automations_list"));
+}

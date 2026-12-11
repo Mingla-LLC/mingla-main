@@ -307,8 +307,8 @@ describe("S-1 the Work card opens over the record and goes back", () => {
   it("a host or creator linked on the Work card opens here, or switches tab", () => {
     const H = "11111111-1111-4111-8111-111111111111", C = "22222222-2222-4222-8222-222222222222", W = "33333333-3333-4333-8333-333333333333";
     assert.deepEqual(recordSideRoute({ kind: "host", id: H }, "hosts"), { kind: "here", id: H });
-    assert.deepEqual(recordSideRoute({ kind: "creator", id: C }, "hosts"), { kind: "tab", hash: `#/outreach?tab=creators&card=${C}` });
-    assert.deepEqual(recordSideRoute({ kind: "host", id: H }, "creators"), { kind: "tab", hash: `#/outreach?tab=hosts&card=${H}` });
+    assert.deepEqual(recordSideRoute({ kind: "creator", id: C }, "hosts"), { kind: "tab", hash: `#/work-board?view=pipeline&tab=creators&panels=creator:${C}` }); // #4847
+    assert.deepEqual(recordSideRoute({ kind: "host", id: H }, "creators"), { kind: "tab", hash: `#/work-board?view=pipeline&tab=hosts&panels=host:${H}` }); // #4847
     assert.deepEqual(recordSideRoute({ kind: "card", id: W }, "hosts"), { kind: "side" });
     assert.deepEqual(recordSideRoute({ kind: "host", id: "not-an-id" }, "hosts"), { kind: "side" }, "a malformed id is never routed");
     assert.match(read("pages/PipelinePage.jsx"), /<PanelLinksContext\.Provider value=\{recordLinks\}>/);

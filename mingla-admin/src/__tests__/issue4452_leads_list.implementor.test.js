@@ -52,8 +52,10 @@ describe("#4452 L-1 the address and the filter", () => {
 
 describe("#4452 L-2 old addresses", () => {
   it("Beta and Tool leads open on their source; #/leads is the list", () => {
-    assert.equal(redirectHash("#/leads"), "#/inbound");
-    assert.equal(redirectHash("#/beta-leads"), "#/inbound?tab=beta");
+    // #4847 S1.3 (E4): the Leads list lives in Work › Pipeline's Needs linking filter.
+    assert.equal(redirectHash("#/leads"), "#/work-board?view=pipeline&filter=needs_linking&tab=hosts");
+    assert.equal(redirectHash("#/beta-leads"), "#/work-board?view=pipeline&filter=needs_linking&tab=hosts");
+    assert.equal(redirectHash("#/inbound"), "#/work-board?view=pipeline&filter=needs_linking&tab=hosts");
     assert.deepEqual(filterFromQuery("tab=beta").sources, ["beta"]);
     assert.deepEqual(filterFromQuery("tab=tools").sources, ["tool"]);
   });
@@ -137,8 +139,9 @@ describe("#4452 L-6 the composer hand-off", () => {
 });
 
 describe("#4452 L-7 the page and the menu", () => {
-  it("is called Leads, keeps its id and renders the one list", () => {
-    assert.equal(NAV_ITEMS.find((i) => i.id === "inbound").label, "Leads");
+  it("is called Leads and renders the one list (#4847: inside Work › Pipeline, not the menu)", () => {
+    assert.equal(NAV_ITEMS.some((i) => i.id === "inbound"), false);
+    assert.match(read("components/work/PipelineView.jsx"), /needsLinking && \(/);
     const page = read("pages/InboundLeadsPage.jsx");
     assert.match(page, /title="Leads"/);
     assert.match(page, /description="Every lead in one list: forms, calls, free tools and beta\. Labelled, filterable, emailable\."/);
