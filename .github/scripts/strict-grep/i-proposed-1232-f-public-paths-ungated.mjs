@@ -101,6 +101,9 @@ const EXPECTED_BUYER = [
   "/receipt/",
   // #4514 — /form/{formId}, a brand form's personal link (token in the URL fragment, anon).
   "/form/",
+  // #4847 S10 — /setup/{token}, a host's "What we need" upload page (token in the path, anon,
+  // web only; checked by its hash in the database). [TEST-MOD #4847]
+  "/setup/",
 ].sort();
 const EXPECTED_CONNECT = [
   "/connect-onboarding",

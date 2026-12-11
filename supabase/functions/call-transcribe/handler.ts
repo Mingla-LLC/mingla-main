@@ -9,6 +9,10 @@
 // Model ids are config (ops_settings.call_ai); the key is the existing GEMINI_API_KEY.
 // Logs carry call ids only, never transcript text.
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
+import {
+  GEMINI_MODEL_ID,
+  geminiGenerateContentUrl,
+} from "../_shared/geminiModel.ts";
 
 export type Rpc = (
   name: string,
@@ -128,8 +132,6 @@ export interface TranscribeDeps {
   log?: (line: string) => void;
 }
 
-const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models";
-
 async function gemini(
   fetcher: typeof fetch,
   key: string,
@@ -140,7 +142,7 @@ async function gemini(
 ): Promise<string> {
   const res = await fetchWithTimeout(
     fetcher,
-    `${GEMINI}/${encodeURIComponent(model)}:generateContent`,
+    geminiGenerateContentUrl(encodeURIComponent(model)),
     {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": key },
@@ -237,8 +239,9 @@ export async function handleTranscribe(
         await fail("recording over 20 MB for inline audio");
         continue;
       }
-      const tModel = ctx.model?.transcribe_model ?? "gemini-3.5-transcribe";
-      const sModel = ctx.model?.summary_model ?? "gemini-3.8-flash";
+      // Model ids are config (ops_settings.call_ai); the repo's pinned model is the fallback.
+      const tModel = ctx.model?.transcribe_model ?? GEMINI_MODEL_ID;
+      const sModel = ctx.model?.summary_model ?? GEMINI_MODEL_ID;
       const names = [ctx.business, ctx.contact, ...ctx.team].filter(Boolean)
         .join(", ");
       const transcript = await gemini(

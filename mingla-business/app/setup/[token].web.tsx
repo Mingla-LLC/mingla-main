@@ -10,10 +10,11 @@
  * An expired link (30 days) shows "This link has expired" and nothing else.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { color } from "../../src/constants/designSystem";
+import { ScrollView } from "../../src/wrappers/SmartScrollView";
 
 type Item = { key: string; label: string; hint: string; kind: "file" | "text" | "date"; accept: "image" | "any" | null; done: boolean; files: number };
 type View_ = { brand: string; items: Item[]; done: number; total: number };
