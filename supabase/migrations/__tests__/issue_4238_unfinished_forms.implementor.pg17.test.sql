@@ -187,11 +187,15 @@ BEGIN
   v_card := s.crm_record_id;
   PERFORM pg_temp.u_assert(s.status = 'unfinished' AND s.outcome = 'card_made' AND v_card IS NOT NULL AND s.card_made_at IS NOT NULL
                            AND s.work_card_id IS NULL, 'U-4 a valid name and phone makes a pipeline card');
+  -- #4847 P2 (M10): the follow-up and its due time are a Next up item (crm_alerts follow_up), not next_action/due_on.
   PERFORM pg_temp.u_assert((SELECT pipeline = 'hosts' AND stage = 'prospect' AND source = 'unfinished_form'
-                              AND next_action LIKE 'WhatsApp them: they stopped the Host demo form at step 4 of 6'
+                              AND next_action IS NULL
                               AND contact = 'ada@adaevents.ng' AND source_detail->>'utm_content' = 'video-a'
-                              AND due_on BETWEEN (now() AT TIME ZONE 'UTC')::date AND (now() AT TIME ZONE 'UTC')::date + 1
-                            FROM public.crm_records WHERE id = v_card), 'U-4 the card: New lead, source, follow-up, contact, utm_content, due');
+                            FROM public.crm_records WHERE id = v_card)
+                           AND EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = v_card AND a.kind = 'follow_up' AND a.cleared_at IS NULL
+                                         AND a.title = 'WhatsApp them: they stopped the Host demo form at step 4 of 6'
+                                         AND a.due_by BETWEEN now() AND now() + interval '2 hours'),
+                           'U-4 the card: New lead, source, follow-up, contact, utm_content, due');
   PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.crm_record_identifiers WHERE record_id = v_card AND value_key = '+2348012345678'),
                            'U-4 the card holds the WhatsApp number');
   PERFORM pg_temp.u_assert(NOT EXISTS (SELECT 1 FROM public.crm_record_owners WHERE record_id = v_card), 'U-4 with no routing owner, nobody owns the card (Up for grabs)');
@@ -248,7 +252,7 @@ BEGIN
   SELECT * INTO s FROM public.form_sessions WHERE session_key = k_ada;
   PERFORM pg_temp.u_assert(s.status = 'finished' AND s.submission_id = v_sub AND s.finished_at IS NOT NULL AND s.came_back, 'U-5 the submit finishes its session');
   PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.crm_activity WHERE record_id = v_card AND kind = 'note' AND body LIKE 'Finished the form at % UTC.')
-                       AND (SELECT next_action IS NULL AND due_on IS NULL FROM public.crm_records WHERE id = v_card),
+                       AND NOT EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = v_card AND a.kind = 'follow_up' AND a.cleared_at IS NULL),  -- #4847 P2
                            'U-5 the card is noted "Finished the form at" and its follow-up is cleared');
   PERFORM pg_temp.u_assert((SELECT status = 'finished' AND came_back AND submission_id = v_sub FROM public.form_sessions WHERE session_key = k_ada2), 'U-5 the same phone on another device finishes too');
   v := pg_temp.u_save(v_form, k_ada, '{"name":"Changed Name"}');
