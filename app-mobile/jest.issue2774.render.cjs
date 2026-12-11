@@ -146,6 +146,9 @@ module.exports = {
     // with a sheet up, Schedule's picker, the tab bar in a handoff gap, and one
     // instant close per open.
     "**/__tests__/issue_4832_rework8_*.test.tsx",
+    // issue #4832 rework 9 — on Android a modal sheet's scroll ends above the
+    // navigation bar, so the schedule picker's Done can be tapped.
+    "**/__tests__/issue_4832_rework9_*.test.tsx",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

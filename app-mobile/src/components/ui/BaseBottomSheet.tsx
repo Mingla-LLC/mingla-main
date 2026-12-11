@@ -834,6 +834,35 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   // the scroll body above it only needs footer clearance — see the sticky branch.
   const tabBarExtra = tabBarAware ? BOTTOM_NAV_CONTENT_HEIGHT : 0;
   const bottomInset = safeBottomInset + tabBarExtra;
+  // #4832 rework 9 (I-4832-MODAL-SHEET-SCROLL-ENDS-ABOVE-NAV-BAR) — Android,
+  // wrapInRNModal, fixed snap points. The RN Modal window is drawn under the
+  // system navigation bar (`navigationBarTranslucent` below), so gorhom's sheet
+  // and its scroll viewport reach the physical screen bottom and the viewport's
+  // last `insets.bottom` dp sit UNDER the nav bar. The inset used to be only
+  // scroll-content paddingBottom, which clears the nav bar once the body is
+  // scrolled to its end — at rest, a body taller than its viewport (the
+  // schedule date picker at 85%) kept its last control (Done) under the nav
+  // bar, where the system takes every tap. iOS lets taps through the home
+  // indicator, so only Android broke. The fix reserves that strip OUTSIDE the
+  // scroll: a non-scrolling spacer sibling after the scrollable, painted by the
+  // sheet's own background, so the viewport itself ends above the nav bar; the
+  // content then only needs the 16 dp floor. Dynamically sized sheets are left
+  // as they were (their height already follows content + padding, so their last
+  // control sits above the nav bar), as are inline sheets and iOS.
+  const navBarReserve =
+    Platform.OS === 'android' && wrapInRNModal && !enableDynamicSizing
+      ? Math.max(0, insets.bottom)
+      : 0;
+  const contentBottomInset =
+    (navBarReserve > 0 ? 16 : safeBottomInset) + tabBarExtra;
+  const navBarSpacer =
+    navBarReserve > 0 ? (
+      <View
+        pointerEvents="none"
+        testID="base-bottom-sheet-nav-bar-reserve"
+        style={{ height: navBarReserve }}
+      />
+    ) : null;
   // ORCH-1157 Round-13 [android-sheet-gap] — HOST REACHES THE PHYSICAL SCREEN
   // BOTTOM ON ANDROID (the iOS mirror). SUPERSEDES Rounds 8–12 (every in-tree
   // filler AND the Round-12 full-screen RN-Modal wrap, all proven to leave the
@@ -877,7 +906,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     const flat = StyleSheet.flatten(cc) as ViewStyle | undefined;
     const existing =
       typeof flat?.paddingBottom === 'number' ? flat.paddingBottom : 0;
-    const paddingBottom = Math.max(existing, bottomInset);
+    const paddingBottom = Math.max(existing, contentBottomInset);
     return cc === undefined || cc === null
       ? { paddingBottom }
       : [cc, { paddingBottom }];
@@ -1069,10 +1098,18 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
             <>
               {header}
               {scroll}
+              {navBarSpacer}
             </>
           );
         }
-        return scroll;
+        return navBarSpacer ? (
+          <>
+            {scroll}
+            {navBarSpacer}
+          </>
+        ) : (
+          scroll
+        );
       }
       case 'flatlist': {
         const flatProps = scrollProps as React.ComponentProps<
@@ -1117,10 +1154,11 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
         // list = flex:1 scrollable, STILL a direct child of <BottomSheet>. No
         // intermediate View is introduced at any point — I-SHEET-SCROLLABLE-DIRECT-CHILD
         // is satisfied more strongly than before, not less.
-        return hasHeader ? (
+        return hasHeader || navBarSpacer ? (
           <>
             {header}
             {list}
+            {navBarSpacer}
           </>
         ) : (
           list
@@ -1155,6 +1193,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
                 )}
               />
             ) : null}
+            {navBarSpacer}
           </>
         );
       }
@@ -1173,6 +1212,8 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     // `withBottomInset` is a plain closure over `bottomInset`; depend on the
     // scalar so the body re-memoizes when the inset changes (rotation / nav).
     bottomInset,
+    contentBottomInset,
+    navBarReserve,
   ]);
 
   // #4473 — Android, inside the wrapInRNModal window, the window NEVER
