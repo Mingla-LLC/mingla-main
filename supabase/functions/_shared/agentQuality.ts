@@ -29,7 +29,11 @@ export type AriQualitySignal =
   | "brand_question_in_scope"
   | "claim_check_unverified"
   | "brand_scope_repaired"
-  | "prose_codes_stripped";
+  | "prose_codes_stripped"
+  // #4599 follow-up (spec §4.3): Ari corrected itself inside a reply, and
+  // the fact check corrected or removed a count.
+  | "self_correction"
+  | "figure_corrected";
 
 export interface AriQualityInput {
   userId: string;
@@ -226,6 +230,41 @@ export function ariQualityTrace(
   ];
 }
 
+// MINGLA-INVARIANT: I-ARI-SELF-CORRECTION-GRADED | issue #4599 | A reply in which Ari corrects itself ("2 Dec... no, 10 Dec", "my count of 48 above was off") is graded self_correction (high severity) in the training turn; ordinary "no" / "sorry" sentences are not (enforced by supabase/functions/_shared/__tests__/issue_4599_self_correction.implementor.test.ts).
+
+/** (c)-(e): a sentence that retracts an earlier figure or statement. */
+const RETRACTION_PATTERNS: readonly RegExp[] = [
+  /\b(?:my|the)\s+(?:count|total|number|figure|tally|math|maths|calculation)\b[^.\n]{0,30}\b(?:was|is)\s+(?:off|wrong|incorrect|a mistake|mistaken)\b/i,
+  /\bI\s+(?:miscounted|made a mistake|got that wrong|was wrong|misspoke|mis-spoke)\b/i,
+  /(?:\bcorrection:|\blet me correct (?:that|myself)\b|\bscratch that\b|\bstrike that\b)/i,
+];
+/** (a) an ellipsis then a reversal; (b) a figure, a reversal, a figure. */
+const SELF_CORRECTION_INLINE: readonly RegExp[] = [
+  /(?:\.{2,}|…)\s*(?:no|wait|sorry|actually|i mean|correction)\b/i,
+  /\d[^.\n]{0,20}?[,;]?\s+(?:no|sorry|i mean|or rather|wait)[,:]\s+\d/i,
+];
+
+function withoutAriMarkdown(text: string): string {
+  return String(text ?? "").replace(/\*\*|__|`/g, "");
+}
+
+/** #4599 (spec §4.3): the reply corrects itself mid-answer. */
+export function detectsSelfCorrection(text: string): boolean {
+  const plain = withoutAriMarkdown(text);
+  return [...SELF_CORRECTION_INLINE, ...RETRACTION_PATTERNS].some((pattern) =>
+    pattern.test(plain)
+  );
+}
+
+/**
+ * #4599 (spec §4.1.6): one sentence that only retracts an earlier figure,
+ * forms (c)-(e) of the self-correction detector.
+ */
+export function isAriRetractionSentence(sentence: string): boolean {
+  const plain = withoutAriMarkdown(sentence);
+  return RETRACTION_PATTERNS.some((pattern) => pattern.test(plain));
+}
+
 function normalized(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ")
     .trim();
@@ -294,6 +333,9 @@ export function detectAriQualitySignals(
   if (input.activeBrandSet && asksWhichBrand(input.assistantText)) {
     signals.add("brand_question_in_scope");
   }
+  if (detectsSelfCorrection(input.assistantText)) {
+    signals.add("self_correction");
+  }
   if (
     request.length > 12 &&
     (input.previousUserTexts ?? []).some((value) =>
@@ -327,6 +369,8 @@ const SIGNAL_TITLE: Record<AriQualitySignal, string> = {
   claim_check_unverified: "Ari's fact check did not finish",
   brand_scope_repaired: "Ari's brand question needed a repair",
   prose_codes_stripped: "Ari's reply had engine codes removed",
+  self_correction: "Ari corrected itself inside a reply",
+  figure_corrected: "Ari's figure was corrected by the fact check",
 };
 
 function stableGapHash(value: string): string {
@@ -388,7 +432,8 @@ function severityFor(
     signals.includes("unverified_claim") ||
     signals.includes("claim_check_unverified") ||
     signals.includes("raw_code_in_card") ||
-    signals.includes("brand_question_in_scope")
+    signals.includes("brand_question_in_scope") ||
+    signals.includes("self_correction")
   ) return "high";
   if (
     signals.includes("tool_failure") || signals.includes("repeated_request") ||
@@ -400,7 +445,8 @@ function severityFor(
   ) return "high";
   if (
     signals.includes("generic_error") ||
-    signals.includes("unsupported_capability")
+    signals.includes("unsupported_capability") ||
+    signals.includes("figure_corrected")
   ) return "medium";
   return "low";
 }
