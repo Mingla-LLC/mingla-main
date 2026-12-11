@@ -5,6 +5,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
 import { handleAdmin, SAMPLE_ANSWERS } from "./admin.ts";
+import type { GateSend } from "../forms-automation-sender/sender.ts";
 
 /** Only the names this function reads, each read statically (the env contract). */
 function staticEnv(values: Record<string, string | undefined>): (n: string) => string | undefined {
@@ -31,7 +32,8 @@ export async function handler(req: Request): Promise<Response> {
     loadForm: async (formId) => {
       const { data: f } = await service().from("forms").select("id,key,name,audience,draft,live_version_id").eq("id", formId).maybeSingle();
       if (!f) return null;
-      const { data: a } = await service().from("form_automations").select("draft,live_version").eq("form_id", formId).maybeSingle();
+      // #4847 M6: form automations live in automations (one row per form at most).
+      const { data: a } = await service().from("automations").select("draft,live_version").eq("form_id", formId).maybeSingle();
       return { ...f, flow: a?.draft ?? null, automation_live: a?.live_version ?? null };
     },
     sendEmail: async (email) => {
@@ -55,6 +57,13 @@ export async function handler(req: Request): Promise<Response> {
         }).catch(() => {});
       }
       return (data as string | null) ?? null;
+    },
+    // #4847 M6: the preview context is read as the caller (automation_preview_context checks their area).
+    previewContext: async (automationId, stepId, recordId) => {
+      const { data, error } = await user().rpc("automation_preview_context", {
+        p_automation: automationId, p_step: stepId, p_record: recordId,
+      });
+      return { data: (data ?? null) as GateSend | null, error: error ? (error.message ?? "preview_failed") : null };
     },
     env: staticEnv({ UNSUBSCRIBE_TOKEN_SECRET: Deno.env.get("UNSUBSCRIBE_TOKEN_SECRET") }),
     trackBase: `${url}/functions/v1/forms-track`,

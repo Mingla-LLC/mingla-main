@@ -1,20 +1,27 @@
-// #4847 outreach-runner (Spec 5/8 E10), steps (b) to (d).
+// #4847 outreach-runner (Spec 5/8 E10), steps (a) to (d).
 //
 // pg_cron job `issue_4847_outreach_runner` posts here every 5 minutes with the
 // vault service_role_key (the #3200 scheduled-caller rule, cronCallerAuth.ts).
 // Each step is ONE rpc call, so each runs in its own transaction and one
 // failing step never rolls back or blocks the others:
+//   (a) automations    card events (stage entered, grade set, call outcome)
+//                      start Pipeline and Grading automations, once per card (M6)
 //   (b) unpark         parked cards come back as Next up items
 //   (c) a_leads        an A lead that has no alert yet gets one (the grade
 //                      trigger raises it at once; this is the safety net)
 //   (d) stale_answers  answers gone stale become "Ask again" items
 // The SQL side (outreach_runner_step) does nothing until
 // ops_settings.outreach_runner.on is true, which ships false (Spec 5/8).
-// Step (a), automation triggers, arrives with M6 (P3); step (e), the
-// qualified-lead ad event, with E11 (P5). This function reads no channel key.
+// Step (e), the qualified-lead ad event, arrives with E11 (P5). This function
+// reads no channel key.
 // Logs carry the step name and counts only.
 
-export const RUNNER_STEPS = ["unpark", "a_leads", "stale_answers"] as const;
+export const RUNNER_STEPS = [
+  "automations",
+  "unpark",
+  "a_leads",
+  "stale_answers",
+] as const;
 export type RunnerStep = typeof RUNNER_STEPS[number];
 
 export interface StepResult {

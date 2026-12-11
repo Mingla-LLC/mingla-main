@@ -26,11 +26,18 @@ export function restSenderDb(supabase: Client): SenderDb {
       if (error) throw new Error("gate_failed");
       return data as GateSend | { action: "skip" | "cancel"; reason: string };
     },
-    async finish(sendId, status, err, providerId) {
+    async finish(sendId, status, err, providerId, html, subject) {
       const { error } = await supabase.rpc("forms_finish_send", {
         p_send_id: sendId, p_status: status, p_skip_reason: null, p_error: err, p_provider_id: providerId,
+        // #4847 M6 S25.8: the exact copy that went.
+        p_html: html ?? null, p_subject: subject ?? null,
       });
       if (error) console.error(`[forms-automation-sender] finish_failed send=${sendId}`);
+    },
+    // #4847 M6 S25.5: a blank holds the send and gives the card's owner a task.
+    async hold(sendId, fields) {
+      const { error } = await supabase.rpc("forms_hold_send", { p_send_id: sendId, p_fields: fields });
+      if (error) throw new Error("hold_failed");
     },
   };
 }

@@ -1,4 +1,8 @@
 // #4452 §5.8 forms-admin: "Send me this email" and "Test the whole flow".
+// #4847 M6 (S25, SC-32): "preview" renders an automation's email step with the
+// sender's own renderer, filled from a picked card or the Harmattan Club sample
+// card, and lists its blanks. The context comes from automation_preview_context
+// through the caller's own JWT (it checks the Hosts and Creators area).
 //
 // Signed-in staff only: the caller's JWT must pass forms_can_edit() (checked
 // through the caller's own client). Test emails go only to the caller's own
@@ -28,6 +32,33 @@ export interface AdminDeps {
   env: (n: string) => string | undefined;
   signUnsubscribe: (email: string, formKey: string) => Promise<string>;
   trackBase: string;
+  /** #4847 M6: the preview's gate payload, read through the caller's JWT. */
+  previewContext?: (automationId: string, stepId: string, recordId: string | null) => Promise<
+    { data: GateSend | null; error: string | null }
+  >;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** #4847 M6 S25: the exact email, before it goes. */
+async function handlePreview(body: Record<string, unknown>, deps: AdminDeps): Promise<Response> {
+  const automationId = typeof body.automation_id === "string" ? body.automation_id : "";
+  const stepId = typeof body.step_id === "string" ? body.step_id : "";
+  const recordId = typeof body.record_id === "string" && body.record_id !== "" ? body.record_id : null;
+  if (!UUID.test(automationId) || !/^[a-z0-9_-]{2,40}$/.test(stepId) || (recordId !== null && !UUID.test(recordId))) {
+    return Response.json({ error: "validation", message: "Pick an automation, an email step and (optionally) a card." }, { status: 400 });
+  }
+  if (!deps.previewContext) return Response.json({ error: "unavailable" }, { status: 503 });
+  const ctx = await deps.previewContext(automationId, stepId, recordId);
+  if (ctx.error || !ctx.data) {
+    return Response.json({ error: "preview_failed", message: ctx.error ?? "That email could not be filled." }, { status: 409 });
+  }
+  // The same renderer the sender uses, so the preview is the email that goes.
+  const email = await renderFormEmail(ctx.data, deps);
+  return Response.json({
+    subject: email.subject, html: email.html, from: email.from, reply_to: email.replyTo,
+    blanks: email.blanks, sample: ctx.data.sample === true,
+  });
 }
 
 function emailSteps(steps: unknown): Array<Record<string, unknown>> {
@@ -63,11 +94,18 @@ export async function handleAdmin(req: Request, deps: AdminDeps): Promise<Respon
 
 async function handleAdminPost(req: Request, deps: AdminDeps): Promise<Response> {
   if (req.method !== "POST") return Response.json({ error: "method" }, { status: 405 });
+  let body: Record<string, unknown> | null;
+  try { body = await req.json(); } catch { body = null; }
+  // #4847 M6: a preview needs a signed-in caller; its RPC checks the Hosts and
+  // Creators area (automations are not form edits) and it sends nothing.
+  if (body?.action === "preview") {
+    if (!(await deps.callerEmail())) return Response.json({ error: "forbidden" }, { status: 403 });
+    return await handlePreview(body, deps);
+  }
   if (!(await deps.canEdit())) return Response.json({ error: "forbidden", message: "You don't have edit access" }, { status: 403 });
   const me = await deps.callerEmail();
   if (!me) return Response.json({ error: "forbidden" }, { status: 403 });
-  let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return Response.json({ error: "validation" }, { status: 400 }); }
+  if (!body || typeof body !== "object") return Response.json({ error: "validation" }, { status: 400 });
   const formId = typeof body.form_id === "string" ? body.form_id : "";
   const form = formId ? await deps.loadForm(formId) : null;
   if (!form) return Response.json({ error: "form_not_found" }, { status: 404 });

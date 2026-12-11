@@ -118,6 +118,7 @@ import {
   startBookingLifecycle,
 } from "./schedulerProfile.ts";
 import { insideBookerWindow, withinLookahead } from "./bookerWindow.ts";
+import { handleHostConfirm } from "./hostConfirm.ts";
 import {
   type BookedByDay,
   capDayKeyOf,
@@ -1788,6 +1789,16 @@ async function handleProbeCalendars(
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
+  }
+  // #4847 M6 (S16.3): the Confirm link in a reminder email.
+  if (req.method === "GET") {
+    const token = new URL(req.url).searchParams.get("confirm");
+    if (token !== null) {
+      return await handleHostConfirm(
+        token,
+        (args) => serviceRpc("booking_host_confirm", args),
+      );
+    }
   }
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
