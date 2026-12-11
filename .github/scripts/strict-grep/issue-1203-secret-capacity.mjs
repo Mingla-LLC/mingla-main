@@ -166,7 +166,8 @@ export function check({
     // (GOOGLE_SEEDING_API_KEY); the absolute ceiling moves 90 -> 91.
     // #4334: Seth approved unsetting the retired map-vendor token on 2026-11-20 in chat; the declared set was exactly 90 under the unchanged 87/91 ceilings.
     // #4599: ARI_MODEL_KEYS is the 91st governed name; the declared set is exactly 91 under the 99-name ceiling.
-    if (names.length !== 91 || new Set(names).size !== 91) {
+    // #4847: OUTREACH_CHANNEL_KEYS is the 92nd governed name (Seth approved, relayed by the #4847 conductor); the declared set is exactly 92 under the 99-name ceiling.
+    if (names.length !== 92 || new Set(names).size !== 92) {
       violations.push(`${MANIFEST}:target_must_be_91_unique_names`);
     }
     if (names.includes(FORBIDDEN_DIRECT_PAYSTACK_CONTROL)) {
@@ -335,7 +336,7 @@ function selfTest() {
             "supabase/functions/offering-invite-dispatch/index.ts",
           ],
         },
-        ...Array.from({ length: 88 }, (_, index) => ({ name: `SYNTH_${index}` })),
+        ...Array.from({ length: 89 }, (_, index) => ({ name: `SYNTH_${index}` })),
       ],
     }),
     clientFiles: [{ path: "app-mobile/src/ok.ts", text: "export const ok = true;" }],
