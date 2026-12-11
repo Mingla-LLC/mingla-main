@@ -1432,26 +1432,50 @@ function cardKey(raw: string): string {
     .trim();
 }
 
-/** The names a card shows: list items, event rows and first table cells. */
-function cardKeys(rendition: unknown): string[] {
-  const keys: string[] = [];
-  const add = (value: unknown) => {
-    if (typeof value !== "string" || MORE_ITEM.test(value.trim())) return;
-    const key = cardKey(value.split(" · ")[0] ?? "");
-    if (key) keys.push(key);
+interface CardEntry {
+  /** The row's name: a list item before " · " / " — ", a title, a cell. */
+  name: string;
+  /** Every word the card shows for that row. */
+  words: ReadonlySet<string>;
+}
+
+function cardWordsOf(values: readonly unknown[]): Set<string> {
+  return new Set(
+    values.flatMap((value) =>
+      typeof value === "string" ? cardKey(value).split(" ") : []
+    ).filter(Boolean),
+  );
+}
+
+/** The rows a card shows: list items, event rows and table rows. */
+function cardEntries(rendition: unknown): CardEntry[] {
+  const entries: CardEntry[] = [];
+  const add = (name: unknown, values: readonly unknown[]) => {
+    if (typeof name !== "string" || MORE_ITEM.test(name.trim())) return;
+    const key = cardKey(name.split(/ · | — /)[0] ?? "");
+    if (key) entries.push({ name: key, words: cardWordsOf([name, ...values]) });
   };
   const blocks = record(rendition)?.blocks;
-  if (!Array.isArray(blocks)) return keys;
+  if (!Array.isArray(blocks)) return entries;
   for (const raw of blocks) {
     const block = record(raw);
     if (!block) continue;
     if (block.type === "list" && Array.isArray(block.items)) {
-      for (const item of block.items) add(item);
+      for (const item of block.items) add(item, []);
     } else if (block.type === "event_list" && Array.isArray(block.groups)) {
       for (const group of block.groups) {
         const rows = record(group)?.rows;
         if (!Array.isArray(rows)) continue;
-        for (const row of rows) add(record(row)?.title);
+        for (const value of rows) {
+          const row = record(value);
+          add(row?.title, [
+            row?.when,
+            row?.when_extra,
+            row?.status_label,
+            row?.sold,
+            row?.place,
+          ]);
+        }
       }
     } else if (block.type === "table" && Array.isArray(block.rows)) {
       const columns = Array.isArray(block.columns) ? block.columns : [];
@@ -1463,11 +1487,12 @@ function cardKeys(rendition: unknown): string[] {
           typeof firstKey === "string"
             ? cells[firstKey]
             : Object.values(cells)[0],
+          Object.values(cells),
         );
       }
     }
   }
-  return keys;
+  return entries;
 }
 
 function proseItemKey(item: string): string {
@@ -1486,17 +1511,34 @@ function sameItem(prose: string, card: string): boolean {
 }
 
 /**
+ * #4599 rework (tester X6): a list line repeats the card only when every
+ * word it says is on the card for that row (a currency code in brackets
+ * included). "Brand 1 is your busiest, with 4 live events" says more.
+ */
+function repeatsCardRow(item: string, entries: readonly CardEntry[]): boolean {
+  const key = proseItemKey(item);
+  const words = cardKey(
+    item.replace(/\((?:[A-Z]{3}|no currency set)\)/g, " ")
+      .replace(/\b[A-Z]{3}\b/g, " "),
+  ).split(" ").filter(Boolean);
+  return entries.some((entry) =>
+    sameItem(key, entry.name) && words.every((word) => entry.words.has(word))
+  );
+}
+
+/**
  * #4599 (spec §4.4.2): the reply text without the list lines its card
  * already shows. A run of two or more list lines is trimmed only when at
- * least 60% of its lines are on the card; lines the card does not show stay.
+ * least 60% of its lines are on the card; lines the card does not show, or
+ * that say more than the card does, stay.
  */
 export function dropProseListShownOnCard(
   text: string,
   rendition: unknown,
 ): { text: string; removed: number } {
   const unchanged = { text, removed: 0 };
-  const keys = cardKeys(rendition);
-  if (keys.length === 0 || typeof text !== "string") return unchanged;
+  const entries = cardEntries(rendition);
+  if (entries.length === 0 || typeof text !== "string") return unchanged;
   const lines = text.split("\n");
   const drop = new Set<number>();
   let index = 0;
@@ -1513,8 +1555,7 @@ export function dropProseListShownOnCard(
     const matched: number[] = [];
     for (let line = start; line < index; line += 1) {
       const item = PROSE_LIST_LINE.exec(lines[line])?.[1] ?? "";
-      const key = proseItemKey(item);
-      if (keys.some((card) => sameItem(key, card))) matched.push(line);
+      if (repeatsCardRow(item, entries)) matched.push(line);
     }
     if (matched.length / (index - start) < 0.6) continue;
     for (const line of matched) drop.add(line);

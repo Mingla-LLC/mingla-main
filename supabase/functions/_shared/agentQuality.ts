@@ -232,9 +232,25 @@ export function ariQualityTrace(
 
 // MINGLA-INVARIANT: I-ARI-SELF-CORRECTION-GRADED | issue #4599 | A reply in which Ari corrects itself ("2 Dec... no, 10 Dec", "my count of 48 above was off") is graded self_correction (high severity) in the training turn; ordinary "no" / "sorry" sentences are not (enforced by supabase/functions/_shared/__tests__/issue_4599_self_correction.implementor.test.ts).
 
-/** (c)-(e): a sentence that retracts an earlier figure or statement. */
+/**
+ * (c): "my count of 48 above was off". #4599 rework (tester X5): "the
+ * number is off by default" or "the total is wrong in the old export" is
+ * not Ari retracting itself, so a "the …" form needs a pointer back to an
+ * earlier figure ("above", "earlier", "I gave") or the figure itself.
+ */
+const FIGURE_RETRACTION =
+  /\b(my|the)\s+(?:count|total|number|figure|tally|math|maths|calculation)\b[^.\n]{0,30}\b(?:was|is)\s+(?:off|wrong|incorrect|a mistake|mistaken)\b/i;
+const POINTS_BACK =
+  /\b(?:above|earlier|before|previous(?:ly)?|I\s+(?:gave|said|mentioned|quoted|listed|wrote))\b|\d/i;
+
+function retractsFigure(plain: string): boolean {
+  const match = FIGURE_RETRACTION.exec(plain);
+  if (!match) return false;
+  return match[1].toLowerCase() === "my" || POINTS_BACK.test(plain);
+}
+
+/** (d)-(e): a sentence that retracts an earlier statement. */
 const RETRACTION_PATTERNS: readonly RegExp[] = [
-  /\b(?:my|the)\s+(?:count|total|number|figure|tally|math|maths|calculation)\b[^.\n]{0,30}\b(?:was|is)\s+(?:off|wrong|incorrect|a mistake|mistaken)\b/i,
   /\bI\s+(?:miscounted|made a mistake|got that wrong|was wrong|misspoke|mis-spoke)\b/i,
   /(?:\bcorrection:|\blet me correct (?:that|myself)\b|\bscratch that\b|\bstrike that\b)/i,
 ];
@@ -251,9 +267,10 @@ function withoutAriMarkdown(text: string): string {
 /** #4599 (spec §4.3): the reply corrects itself mid-answer. */
 export function detectsSelfCorrection(text: string): boolean {
   const plain = withoutAriMarkdown(text);
-  return [...SELF_CORRECTION_INLINE, ...RETRACTION_PATTERNS].some((pattern) =>
-    pattern.test(plain)
-  );
+  return retractsFigure(plain) ||
+    [...SELF_CORRECTION_INLINE, ...RETRACTION_PATTERNS].some((pattern) =>
+      pattern.test(plain)
+    );
 }
 
 /**
@@ -262,7 +279,8 @@ export function detectsSelfCorrection(text: string): boolean {
  */
 export function isAriRetractionSentence(sentence: string): boolean {
   const plain = withoutAriMarkdown(sentence);
-  return RETRACTION_PATTERNS.some((pattern) => pattern.test(plain));
+  return retractsFigure(plain) ||
+    RETRACTION_PATTERNS.some((pattern) => pattern.test(plain));
 }
 
 function normalized(text: string): string {

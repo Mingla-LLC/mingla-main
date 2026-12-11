@@ -140,7 +140,13 @@ Deno.test("#4599 C2: lines the card does not show stay", () => {
       version: 1,
       id: "read-list",
       style: "bullet",
-      items: [...titles.slice(0, 12), "and 3 more"],
+      // The events fallback card's own item shape (ariEventCards).
+      items: [
+        ...titles.slice(0, 12).map((title, index) =>
+          `${title} — Sat ${index + 1} Dec`
+        ),
+        "and 3 more",
+      ],
     }],
   };
   const eventListCard = {
@@ -152,7 +158,10 @@ Deno.test("#4599 C2: lines the card does not show stay", () => {
       groups: [{
         id: "upcoming",
         label: "Upcoming",
-        rows: titles.slice(0, 12).map((title) => ({ title, when: "Sat" })),
+        rows: titles.slice(0, 12).map((title, index) => ({
+          title,
+          when: `Sat ${index + 1} Dec`,
+        })),
       }],
     }],
   };
@@ -169,6 +178,21 @@ Deno.test("#4599 C2: lines the card does not show stay", () => {
       ].join("\n"),
     );
   }
+  // #4599 rework (tester X6): a card that shows only the names does not
+  // show the dates, so the dated lines stay.
+  const namesOnly = {
+    blocks: [{
+      type: "list",
+      version: 1,
+      id: "read-list",
+      style: "bullet",
+      items: titles.slice(0, 12),
+    }],
+  };
+  assertEquals(dropProseListShownOnCard(text, namesOnly), {
+    text,
+    removed: 0,
+  });
 });
 
 Deno.test("#4599 C3: a list the card does not show is unchanged", () => {
@@ -278,6 +302,10 @@ Deno.test("#4599 P2: '8pm ET', '8pm Eastern' and 'Lagos 8pm' name a zone; 'Easte
       "Join us at 8pm",
       "Meet at the Eastern Bypass, Lekki-Epe",
       "Middle Eastern food from 8",
+      // #4599 rework: a zone word names a zone only after a clock time.
+      "Middle Eastern night 7pm",
+      "Mountain 6pm",
+      "Pacific Lounge at 9pm",
     ]
   ) assertEquals(hostNamedTimezone([text]), false, text);
 });

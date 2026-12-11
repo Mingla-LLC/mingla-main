@@ -4766,6 +4766,24 @@ function isLiveRow(row: Record<string, unknown>): boolean {
   return true;
 }
 
+/**
+ * #4599 rework (tester X2/X3): why a row is not live. Its money and counts
+ * are still figures, under this qualifier, never part of the live total.
+ */
+function notLiveCategory(row: Record<string, unknown>): string {
+  if (row.cancelled_at !== null && row.cancelled_at !== undefined) {
+    return "cancelled";
+  }
+  for (const key of ["status", "payment_status"]) {
+    const value = row[key];
+    if (typeof value === "string" && NOT_LIVE_STATUS.test(value)) {
+      const lower = value.toLowerCase();
+      return lower === "canceled" ? "cancelled" : lower;
+    }
+  }
+  return "cancelled";
+}
+
 const GROUP_SKIP_VALUE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^\d{4}-\d{2}-\d{2}/i;
 
@@ -4811,6 +4829,10 @@ interface ReadFigures {
   figures: TypedFigure[];
   /** Read numbers with no count or percent meaning (money safety net). */
   other: number[];
+  /** Titles of the named rows the reads returned (events, brands). */
+  rowTitles: string[];
+  /** Titles a whole read is about (an order read's event_title). */
+  scopeTitles: string[];
 }
 
 function partialRead(
@@ -4884,14 +4906,98 @@ function addArrayFigures(args: {
       lowerBound: args.lowerBound,
     });
   }
+  for (const title of objects.map(rowTitle)) {
+    if (title) args.out.rowTitles.push(title);
+  }
   if (cancelled > 0) {
-    push({
-      value: cancelled,
-      kind: "count",
-      family,
-      qualifier: "cancelled",
-      headline: false,
-    });
+    // #4599 rework (tester X2/X3): rows that are not live (refunded,
+    // cancelled, failed) give their own counts and money under their
+    // status; money over every row ("gross before refunds") is a figure too,
+    // and so are the counts of every row that was not cancelled ("sold 5, 3
+    // refunded").
+    const byCategory = new Map<string, Record<string, unknown>[]>();
+    for (const row of objects) {
+      if (isLiveRow(row)) continue;
+      const category = notLiveCategory(row);
+      byCategory.set(category, [...(byCategory.get(category) ?? []), row]);
+    }
+    const sumRows = (
+      rows: readonly Record<string, unknown>[],
+      kind: "count" | "money",
+    ) => {
+      const totals = new Map<
+        string,
+        { family: string | null; value: number }
+      >();
+      for (const row of rows) {
+        for (const leaf of rowNumbers(row)) {
+          const cls = classifyKey(leaf.key, leaf.parent);
+          if (cls.kind !== kind) continue;
+          if (cls.kind === "count" && cls.capacity) continue;
+          const value = cls.kind === "money"
+            ? leaf.value / cls.scale
+            : leaf.value;
+          const key = `${leaf.parent}.${leaf.key}`;
+          totals.set(key, {
+            family: cls.kind === "count" ? cls.family : null,
+            value: (totals.get(key)?.value ?? 0) + value,
+          });
+        }
+      }
+      return [...totals.values()];
+    };
+    for (const [category, rows] of byCategory) {
+      push({
+        value: rows.length,
+        kind: "count",
+        family,
+        qualifier: category,
+        headline: false,
+      });
+      for (const kind of ["count", "money"] as const) {
+        for (const total of sumRows(rows, kind)) {
+          push({
+            value: total.value,
+            kind,
+            family: total.family,
+            qualifier: category,
+            headline: false,
+          });
+        }
+      }
+      for (const row of rows) {
+        for (const total of sumRows([row], "money")) {
+          push({
+            value: total.value,
+            kind: "money",
+            family: null,
+            qualifier: category,
+            headline: false,
+          });
+        }
+      }
+    }
+    for (const total of sumRows(objects, "money")) {
+      push({
+        value: total.value,
+        kind: "money",
+        family: null,
+        qualifier: null,
+        headline: false,
+      });
+    }
+    const notCancelled = objects.filter((row) =>
+      isLiveRow(row) || notLiveCategory(row) !== "cancelled"
+    );
+    for (const total of sumRows(notCancelled, "count")) {
+      push({
+        value: total.value,
+        kind: "count",
+        family: total.family,
+        qualifier: null,
+        headline: false,
+      });
+    }
   }
   // A sum across several named rows ("tickets sold across your events") is
   // a figure, but never the one total a sentence about one row is fixed to.
@@ -4911,6 +5017,9 @@ function addArrayFigures(args: {
         continue;
       }
       if (cls.kind === "percent") continue;
+      // #4599 rework (tester X1): capacity is never a sold, held or guest
+      // count, so it backs none and is never a correction.
+      if (cls.kind === "count" && cls.capacity) continue;
       const value = cls.kind === "money" ? leaf.value / cls.scale : leaf.value;
       push({
         value,
@@ -4953,7 +5062,7 @@ function addArrayFigures(args: {
       kind: cls.kind,
       family: cls.kind === "count" ? cls.family : null,
       qualifier: null,
-      headline: sumsHeadline && !(cls.kind === "count" && cls.capacity),
+      headline: sumsHeadline,
     });
   }
   for (const [qualifier, rows] of groups) {
@@ -5015,7 +5124,12 @@ function addArrayFigures(args: {
 export function typedReadFigures(
   observations: readonly AriTruthObservation[],
 ): ReadFigures {
-  const out: ReadFigures = { figures: [], other: [] };
+  const out: ReadFigures = {
+    figures: [],
+    other: [],
+    rowTitles: [],
+    scopeTitles: [],
+  };
   for (const observation of observations) {
     if (observation.error) continue;
     const result = observation.result;
@@ -5038,6 +5152,12 @@ export function typedReadFigures(
     }
     if (!result || typeof result !== "object") continue;
     const top = result as Record<string, unknown>;
+    for (const key of ["event_title", "title", "name"]) {
+      const scope = top[key];
+      if (typeof scope === "string" && scope.trim().length >= 4) {
+        out.scopeTitles.push(scope.trim());
+      }
+    }
     const totalValue = [top.total, top.total_count].find((value) =>
       typeof value === "number" && Number.isFinite(value)
     ) as number | undefined;
@@ -5092,6 +5212,7 @@ export function typedReadFigures(
       ) continue;
       const cls = classifyKey(leaf.key, leaf.parent);
       if (cls.kind === "never" || cls.kind === "percent") continue;
+      if (cls.kind === "count" && cls.capacity) continue;
       if (cls.kind === "other") {
         out.other.push(leaf.value);
         continue;
@@ -5101,8 +5222,7 @@ export function typedReadFigures(
         kind: cls.kind,
         family: cls.kind === "count" ? cls.family : null,
         qualifier: null,
-        headline: leaf.parent === "" &&
-          !(cls.kind === "count" && cls.capacity),
+        headline: leaf.parent === "",
         lowerBound: false,
       });
     }
@@ -5156,6 +5276,19 @@ const NOUN_IS_FORM = new RegExp(
   `(?<![\\w-])(${FAMILY_NOUN})((?:\\s+${MODIFIER}){0,3}?)\\s*(?:\\b(?:is|are|was|were|of|totals?|totall?ing)\\b|:|=)\\s*${COUNT_NUMBER}`,
   "gi",
 );
+/**
+ * #4599 rework (tester X7): "places", "spots", "entries" and "passes" are
+ * tickets only beside ticket words ("spots sold", "places booked").
+ */
+const WEAK_TICKET_NOUN = new Set(["place", "spot", "entry", "pass"]);
+const TICKET_CONTEXT =
+  /\b(?:sold|sells?|selling|tickets?|booked|claimed|taken|reserved|rsvps?|admissions?|guest[- ]?list|door|check(?:ed)?[- ]?in)\b/i;
+
+function weakTicketNoun(noun: string, sentence: string): boolean {
+  return WEAK_TICKET_NOUN.has(singularNoun(noun)) &&
+    !TICKET_CONTEXT.test(sentence);
+}
+
 const NOUN_AFTER = new RegExp(
   `^\\s+(?:${MODIFIER}\\s+){0,2}?(?:${FAMILY_NOUN})(?![\\w-])`,
   "i",
@@ -5178,6 +5311,9 @@ const DATE_FIGURE = new RegExp(
     String.raw`\b(?:${MONTH_NAMES})\.?\s+\d{1,2}(?:st|nd|rd|th)?\b`,
     String.raw`\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b`,
     String.raw`\b(?:19|20)\d{2}\b`,
+    // #4599 rework (tester X8): "Friday 12", "Sat the 13th".
+    String
+      .raw`\b(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\.?,?\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b`,
   ].join("|"),
   "gi",
 );
@@ -5303,6 +5439,7 @@ export function replyCountFigures(
     }
     const value = countValue(match[1]);
     if (value === null) continue;
+    if (weakTicketNoun(match[3], clean)) continue;
     add({
       value,
       family: ariCountFamilyOf(match[3]),
@@ -5348,6 +5485,7 @@ export function replyCountFigures(
     if (NOT_A_TOTAL_AFTER.test(after)) continue;
     // "Brands of 5 people": the number names another noun.
     if (NOUN_AFTER.test(after)) continue;
+    if (weakTicketNoun(match[1], clean)) continue;
     const value = countValue(raw);
     if (value === null) continue;
     add({
@@ -5422,8 +5560,15 @@ function hostNumbersWithoutDates(ownerTexts: readonly string[]): number[] {
   return out;
 }
 
+interface FixedCount {
+  value: number;
+  family: string;
+}
+
 interface CountOutcome {
   text: string;
+  /** The counts this sentence had fixed or left out (#4599 rework X5). */
+  fixed?: FixedCount[];
   reason:
     | "count_corrected"
     | "unsupported_count_figure"
@@ -5443,6 +5588,33 @@ export const ARI_COUNT_FIX_REASONS: ReadonlySet<string> = new Set([
   "unverified_count_figure",
 ]);
 
+const NOT_LIVE_CONTEXT =
+  /(?<!\bnon-|\bnot\s|\bun|\bexcluding\s|\bwithout\s)\b(?:refund\w*|cancel\w*|void\w*|fail\w*|declined|charge ?backs?)\b/i;
+const DERIVED_TOTAL =
+  /\b(?:that makes|which makes|making|in total with|plus|altogether|combined|together with|including (?:your|the)|with your|add(?:ing)? (?:your|the))\b|[+=×]/i;
+
+/**
+ * #4599 rework (tester X5): a retraction is removed only when it is about a
+ * count just fixed: it names the old figure, its noun, or a count word.
+ */
+function retractsFixedCount(
+  sentence: string,
+  fixed: readonly FixedCount[],
+): boolean {
+  if (fixed.length === 0) return false;
+  const plain = withoutMarkdown(sentence);
+  if (/\b(?:count|total|number|figure|tally)\b/i.test(plain)) return true;
+  for (const match of plain.matchAll(/\d[\d,]*/g)) {
+    const value = Number(match[0].replace(/,/g, ""));
+    if (fixed.some((item) => item.value === value)) return true;
+  }
+  const families = new Set(fixed.map((item) => item.family));
+  return plain.toLowerCase().split(/[^a-z-]+/).some((word) => {
+    const family = word ? NOUN_TO_FAMILY.get(singularNoun(word)) : undefined;
+    return family !== undefined && families.has(family);
+  });
+}
+
 const COUNT_NOT_CONFIRMED =
   "I don't have a confirmed figure for that, so I've left it out.";
 
@@ -5460,14 +5632,34 @@ function checkSentenceCounts(args: {
   hostUntyped: readonly number[];
   /** The claim check did not finish (keeps origin/main's reason name). */
   unverified?: boolean;
+  /** Named read rows and whole-read titles (#4599 rework X1). */
+  rowTitles?: readonly string[];
+  scopeTitles?: readonly string[];
 }): CountOutcome {
   const checked = new Set<number>();
   const counts = replyCountFigures(args.clean, args.scan);
   if (counts.length === 0) return { text: args.clean, reason: null, checked };
   const lowerSentence = args.clean.toLowerCase();
   const edits: Array<{ index: number; length: number; text: string }> = [];
+  const fixed: FixedCount[] = [];
   let unsupported = false;
   let inherited: string[] = [];
+  const named = (titles: readonly string[] | undefined) =>
+    [...new Set(titles ?? [])].filter((title) =>
+      lowerSentence.includes(title.toLowerCase())
+    );
+  const namedRows = named(args.rowTitles);
+  const namedScope = named(args.scopeTitles).length > 0;
+  // #4599 rework (tester X3): a sentence about refunds or cancellations is
+  // never fixed to the live total.
+  const aboutNotLive = NOT_LIVE_CONTEXT.test(args.clean);
+  // #4599 rework (tester X4): a total the reply works out with the host's
+  // own number ("with your 3 crew, that makes 14") is not the read's total.
+  const hostNumbers = new Set<number>([
+    ...args.hostUntyped,
+    ...args.hostTyped.map((figure) => figure.value),
+  ]);
+  const derived = DERIVED_TOTAL.test(args.scan);
   for (const count of counts) {
     let family = count.family;
     let ofFamily = args.figures.filter((figure) =>
@@ -5480,6 +5672,19 @@ function checkSentenceCounts(args: {
       );
     }
     if (ofFamily.length === 0) continue;
+    // #4599 rework (tester X1): a row the sentence names that has no figure
+    // of this kind (sold not known, capacity only) cannot back or fix it.
+    if (
+      namedRows.length > 0 && !namedScope &&
+      !ofFamily.some((figure) => figure.row && namedRows.includes(figure.row))
+    ) continue;
+    const otherHostNumber = [...args.scan.matchAll(/\d[\d,]*/g)].some((
+      match,
+    ) =>
+      match.index !== count.index &&
+      hostNumbers.has(Number(match[0].replace(/,/g, "")))
+    );
+    if (derived || otherHostNumber) continue;
     checked.add(count.index);
     const qualifiersOf = new Set(
       ofFamily.flatMap((figure) =>
@@ -5530,13 +5735,14 @@ function checkSentenceCounts(args: {
         ).map((figure) => figure.value),
       );
     }
-    if (candidates.length === 0) {
+    if (candidates.length === 0 && !aboutNotLive) {
       const headlines = ofFamily.filter((figure) => figure.headline);
       const values = distinct(headlines.map((figure) => figure.value));
       if (
         values.length === 1 && headlines.every((figure) => !figure.lowerBound)
       ) candidates = values;
     }
+    fixed.push({ value: count.value, family });
     if (candidates.length !== 1) {
       unsupported = true;
       break;
@@ -5562,6 +5768,7 @@ function checkSentenceCounts(args: {
         ? "unverified_count_figure"
         : "unsupported_count_figure",
       checked,
+      fixed,
     };
   }
   if (edits.length === 0) return { text: args.clean, reason: null, checked };
@@ -5571,7 +5778,7 @@ function checkSentenceCounts(args: {
       text.slice(edit.index + edit.length)
     }`;
   }
-  return { text, reason: "count_corrected", checked };
+  return { text, reason: "count_corrected", checked, fixed };
 }
 
 export function verifyAriTruthClaims(args: {
@@ -5617,6 +5824,7 @@ export function verifyAriTruthClaims(args: {
   const reads = typedReadFigures(args.observations);
   const host = hostFigures(args.ownerTexts);
   const readTokens = digitTokens(args.observations);
+  const fixedCounts: FixedCount[] = [];
   const moneySupported = new Set<number>([
     ...reads.figures.flatMap((figure) =>
       figure.kind === "money" ? [figure.value] : []
@@ -5802,10 +6010,13 @@ export function verifyAriTruthClaims(args: {
         hostTyped: host.typed,
         hostUntyped: host.untyped,
         unverified: args.unverified === true,
+        rowTitles: reads.rowTitles,
+        scopeTitles: reads.scopeTitles,
       });
       if (counted.reason) {
         next = counted.text;
         reason = counted.reason;
+        fixedCounts.push(...(counted.fixed ?? []));
       } else if (args.unverified) {
         // #4599 W2: with no finished check, a count of a kind no read
         // returned is held to the reads' and the host's numbers (dates out).
@@ -5842,7 +6053,10 @@ export function verifyAriTruthClaims(args: {
   // 48 above was off") would contradict the corrected reply, so it goes.
   if (replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))) {
     for (let index = out.length - 1; index >= 0; index -= 1) {
-      if (!isAriRetractionSentence(out[index])) continue;
+      if (
+        !isAriRetractionSentence(out[index]) ||
+        !retractsFixedCount(out[index], fixedCounts)
+      ) continue;
       replacements.push({ reason: "retraction_removed", sentence: out[index] });
       const lead = leads[index];
       out.splice(index, 1);

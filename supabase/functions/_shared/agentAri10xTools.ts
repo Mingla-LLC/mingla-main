@@ -1695,7 +1695,16 @@ const ZONE_ABBREVIATION =
   "wat|cat|eat|sast|bst|gmt|utc|est|edt|cst|cdt|mst|mdt|pst|pdt|cet|cest|eet|eest|ist|jst|aest|aedt";
 const CLOCK = String.raw`\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\.?)?`;
 /** "Join us at 8pm": a place word that is also a pronoun is not a zone. */
-const PRONOUN_PLACE: ReadonlySet<string> = new Set(["us"]);
+const PRONOUN_PLACE: ReadonlySet<string> = new Set([
+  "us",
+  // #4599 rework: "Middle Eastern night 7pm", "Mountain 6pm". These name a
+  // zone only right after a clock time ("8pm Eastern").
+  "eastern",
+  "central",
+  "mountain",
+  "pacific",
+  "atlantic",
+]);
 /** #4599 (spec §4.8): a clock time with am/pm or minutes, never a bare number. */
 const STRICT_CLOCK = String
   .raw`\b\d{1,2}(?:(?:[:.]\d{2})?\s*[ap]\.?m\b\.?|:\d{2}\b)`;

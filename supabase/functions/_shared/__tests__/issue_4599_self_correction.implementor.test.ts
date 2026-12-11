@@ -115,6 +115,9 @@ Deno.test("#4599 S3: ordinary 'no' and 'sorry' sentences are not self-correction
       "This is your #1 event this month.",
       "You have 3 events: Rooftop, Garden Party and Afrobeats Live.",
       "Here are your events.",
+      // #4599 rework (tester X5): not Ari retracting a figure.
+      "The number is off by default.",
+      "The total is wrong in the old export, so use the new one.",
     ]
   ) {
     assertEquals(detectsSelfCorrection(text), false, text);
