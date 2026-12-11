@@ -13,6 +13,7 @@
 //   C-6  the host card makes a What we need link; the card's runs have Pause, Skip and Stop
 //   C-7  Health shows storage, cron, PressOne (with the back-fill), Gmail, WhatsApp and webhooks
 //   C-8  the words: reply window, send states (S31.22), a call's line
+//   C-10 History never renders an edit's metadata object (it crashed the card)
 //   C-9  blanks are highlighted inside the email preview (the server's marked copy); Send me a test
 //
 // Run: node --test src/__tests__/issue4847_p6_channels.implementor.test.js (from mingla-admin).
@@ -21,7 +22,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { callLine, sendStateWords, windowWords } from "../lib/channelsModel.js";
+import { callLine, historyDetail, sendStateWords, windowWords } from "../lib/channelsModel.js";
 import { MESSAGES_TABS } from "../lib/messagesModel.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -97,6 +98,15 @@ describe("#4847 P6 channels", () => {
     assert.match(a, /highlighted in the email below/);
     assert.match(a, /data-send-test=""/);
     assert.match(read("services/crmService.js"), /invokeFn\("forms-admin", \{ action: "test_card_email"/);
+  });
+
+  it("C-10 a History row never renders an object (an edit's metadata crashed the host card)", () => {
+    assert.equal(historyDetail({ detail: { expires_at: "2029-02-01" }, reason: "Made a What we need link" }), "Made a What we need link");
+    assert.equal(historyDetail({ detail: { call_id: "x" } }), "");
+    assert.equal(historyDetail({ detail: "Missed call" }), "Missed call");
+    const ho = read("components/work/HostOverview.jsx");
+    assert.match(ho, /historyDetail\(h\)/);
+    assert.doesNotMatch(ho, /\{h\.detail\}/, "the raw detail is never a React child");
   });
 
   it("C-8 the words", () => {

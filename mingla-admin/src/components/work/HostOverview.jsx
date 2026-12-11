@@ -13,6 +13,7 @@
 // "Log what happened" that opens the outcome sheet (S32.11).
 import { CardAutomations, DemoSteps } from "./CardAutomations";
 import { CallRow } from "./CallRow";
+import { historyDetail } from "../../lib/channelsModel";
 import { UploadLinkBox } from "./UploadLinkBox";
 import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -321,7 +322,8 @@ export function HistorySection({ recordId, tick }) {
               {pages.items.map((h) => (
                 <li key={h.id} data-history-row={h.kind} className="flex min-w-0 flex-col gap-0.5 p-2.5 text-[13px]">
                   <span className="flex flex-wrap items-center gap-1.5"><b className="text-[var(--a-ink)]">{h.what}</b><span className="text-[var(--a-text2)]">{h.who} · {new Date(h.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>{h.pipeline && <Chip>{h.pipeline}</Chip>}</span>
-                  {h.detail && !h.call && <span className="break-words text-[var(--a-text2)]">{h.detail}</span>}
+                  {/* #4847 P6: an edit's detail is the audit metadata (an object); only words are shown, never an object (it crashed the card). */}
+                  {!h.call && historyDetail(h) && <span className="break-words text-[var(--a-text2)]">{historyDetail(h)}</span>}
                   {h.call && <CallRow call={h.call} onChanged={() => load()} />}
                 </li>
               ))}

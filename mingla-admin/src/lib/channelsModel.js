@@ -49,3 +49,11 @@ export const OUTCOME_WORDS = Object.freeze({
 export function recordingWords(status) {
   return { stored: "Recording kept", pending: "Recording on its way", failed: "Recording failed", expired: "Recording expired at PressOne", none: "" }[status] ?? "";
 }
+
+/** The words under a History row: its own text, or the reason for an edit; never a raw object
+ *  (an edit's detail is its audit metadata, an object, which crashed the card: #4847 P6). */
+export function historyDetail(h) {
+  if (typeof h?.detail === "string") return h.detail;
+  if (typeof h?.reason === "string" && h.reason) return h.reason;
+  return "";
+}
