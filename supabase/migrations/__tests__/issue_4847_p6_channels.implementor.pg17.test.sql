@@ -345,20 +345,22 @@ begin
     (select count(*)::text from public.crm_activity where record_id = pg_temp.id('lantern') and kind = 'touch' and channel = 'email' and direction = 'inbound'), '1');
   v := public.gmail_ingest_message('kemi.p64847@usemingla.com', '{"gmail_id":"g1","thread_id":"t1","from":"tunde@lantern-p6.test","to":["kemi.p64847@usemingla.com"],"subject":"Re","sent_at":"2029-01-14T09:00:00Z"}');
   perform pg_temp.chk('SC39', 'the same message again is stored once', v->>'logged', '0');
+  v := public.gmail_ingest_message('kemi.p64847@usemingla.com', '{"gmail_id":"g1b","thread_id":"t9","from":"Tunde <TUNDE@lantern-p6.test>","to":["Kemi <kemi.p64847@usemingla.com>"],"subject":"Display names","sent_at":"2029-01-14T08:00:00Z"}');
+  perform pg_temp.chk('SC39', 'a From with a display name still matches the card', (v->>'logged') || ':' || (v->>'direction'), '1:inbound');
   v := public.gmail_ingest_message('kemi.p64847@usemingla.com', '{"gmail_id":"g2","thread_id":"t2","from":"seth@usemingla.com","to":["kemi.p64847@usemingla.com"],"subject":"Team only","sent_at":"2029-01-14T09:30:00Z","body":"internal"}');
   perform pg_temp.chk('SC39', 'internal-only mail is not stored', (v->>'logged') || ':' || (select count(*)::text from public.crm_email_log where gmail_id = 'g2'), '0:0');
   v := public.gmail_ingest_message('kemi.p64847@usemingla.com', '{"gmail_id":"g3","from":"stranger@nowhere-p6.test","to":["kemi.p64847@usemingla.com"],"subject":"Hello","sent_at":"2029-01-14T09:40:00Z"}');
   perform pg_temp.chk('SC39', 'mail from an address on no card is not stored', v->>'logged', '0');
   v := public.gmail_ingest_message('kemi.p64847@usemingla.com', '{"gmail_id":"g4","thread_id":"t1","from":"kemi.p64847@usemingla.com","to":["tunde@lantern-p6.test"],"subject":"Re: Two things left","sent_at":"2029-01-14T10:00:00Z","body":"Thanks!"}');
   perform pg_temp.chk('SC39', 'our reply is logged outbound with no inbound touch', (v->>'direction') || ':' ||
-    (select count(*)::text from public.crm_activity where record_id = pg_temp.id('lantern') and kind = 'touch' and channel = 'email'), 'outbound:1');
+    (select count(*)::text from public.crm_activity where record_id = pg_temp.id('lantern') and kind = 'touch' and channel = 'email'), 'outbound:2');
   perform pg_temp.chk('SC39', 'Messages › Email shows the thread to the owner, newest first',
-    (select (i->>'thread') || ':' || (i->>'count') || ':' || (i->>'direction') from jsonb_array_elements(pg_temp.person('kemi', 'select public.admin_email_inbox(''mine'', ''all'', NULL, 50)::text')::jsonb->'items') i limit 1), 't1:2:outbound');
+    (select (i->>'thread') || ':' || (i->>'count') || ':' || (i->>'direction') from jsonb_array_elements(pg_temp.person('kemi', 'select public.admin_email_inbox(''mine'', ''all'', NULL, 50)::text')::jsonb->'items') i where i->>'thread' = 't1'), 't1:2:outbound');
   perform pg_temp.chk('SC39', 'the thread reads both messages with bodies',
     (select string_agg(m->>'body', ' / ' order by m->>'at') from jsonb_array_elements(pg_temp.person('kemi', 'select public.admin_email_thread(''t1'')::text')::jsonb->'messages') m),
     'Here is the logo. Menu tomorrow. / Thanks!');
   perform pg_temp.chk('SC39', 'and the History of the card has both', (select count(*)::text from jsonb_array_elements(pg_temp.person('kemi',
-    format('select public.crm_history(%L::uuid, %L, NULL, NULL, 50)::text', pg_temp.id('lantern'), 'emails'))::jsonb->'items')), '2');
+    format('select public.crm_history(%L::uuid, %L, NULL, NULL, 50)::text', pg_temp.id('lantern'), 'emails'))::jsonb->'items')), '3');
   perform pg_temp.lk('SC39', 'only admins switch a mailbox on', pg_temp.person('kemi', 'select public.gmail_sync_admin(''kemi.p64847@usemingla.com'', true)::text'), 'ERR:42501%');
   perform pg_temp.lk('SC39', 'an outside mailbox is refused', pg_temp.person('seth', 'select public.gmail_sync_admin(''someone@gmail.com'', true)::text'), 'ERR:22023:invalid_mailbox%');
   perform pg_temp.chk('SC39', 'an admin switches one on: back-fill from 12 months ago, not done yet',

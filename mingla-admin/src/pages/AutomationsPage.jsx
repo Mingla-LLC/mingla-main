@@ -394,12 +394,12 @@ function EmailPreview({ automationId, step, pipeline, saved }) {
           <dl className="grid grid-cols-[5rem_1fr] gap-x-2 gap-y-1 text-[13px]">
             <dt className="font-semibold">To</dt><dd className="break-words">{state.data?.to || (state.rec ? name : "Harmattan Club")}</dd>
             <dt className="font-semibold">From</dt><dd className="break-words">{state.data?.from}</dd>
-            <dt className="font-semibold">Subject</dt><dd className="break-words">{state.data?.subject}</dd>
+            <dt className="font-semibold">Subject</dt><dd className="break-words">{((state.data?.blanks || []).length > 0 && state.data?.marked_subject) || state.data?.subject}</dd>
           </dl>
           {(state.data?.blanks || []).length > 0 && (
-            <p role="status" data-preview-blanks="" className="text-[13px] text-[var(--a-due)]">Blank for this card: {state.data.blanks.join(", ")}. It waits, and the owner gets a task to fill it.</p>
+            <p role="status" data-preview-blanks="" className="text-[13px] text-[var(--a-due)]">Blank for this card: {state.data.blanks.join(", ")}, highlighted in the email below. It waits, and the owner gets a task to fill it.</p>
           )}
-          <iframe title="Email preview" sandbox="" srcDoc={state.data?.html || ""} className={`h-[520px] rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] ${width === "phone" ? "w-[375px]" : "w-full"}`} />
+          <iframe title="Email preview" sandbox="" data-preview-marked={state.data?.marked_html && (state.data?.blanks || []).length > 0 ? "true" : "false"} srcDoc={((state.data?.blanks || []).length > 0 && state.data?.marked_html) || state.data?.html || ""} className={`h-[520px] rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] ${width === "phone" ? "w-[375px]" : "w-full"}`} />
         </div>
       )}
     </section>

@@ -70,9 +70,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
   v_mailbox text := lower(btrim(p_mailbox));
-  v_from text := lower(btrim(COALESCE(p_msg->>'from', '')));
-  v_to text[] := ARRAY(SELECT lower(btrim(x)) FROM jsonb_array_elements_text(COALESCE(p_msg->'to', '[]'::jsonb)) x);
-  v_cc text[] := ARRAY(SELECT lower(btrim(x)) FROM jsonb_array_elements_text(COALESCE(p_msg->'cc', '[]'::jsonb)) x);
+  -- "Name <a@b>" or "a@b": the address only, lower case.
+  v_from text := lower(btrim(COALESCE(substring(p_msg->>'from' FROM '<([^>]+)>'), p_msg->>'from', '')));
+  v_to text[] := ARRAY(SELECT lower(btrim(COALESCE(substring(x FROM '<([^>]+)>'), x))) FROM jsonb_array_elements_text(COALESCE(p_msg->'to', '[]'::jsonb)) x);
+  v_cc text[] := ARRAY(SELECT lower(btrim(COALESCE(substring(x FROM '<([^>]+)>'), x))) FROM jsonb_array_elements_text(COALESCE(p_msg->'cc', '[]'::jsonb)) x);
   v_dir text; v_addr text; v_rec uuid; v_logged integer := 0; v_id uuid; v_stage text; v_body text;
   v_names text[] := ARRAY(SELECT x FROM jsonb_array_elements_text(COALESCE(p_msg->'attachment_names', '[]'::jsonb)) x);
   v_sent timestamptz := COALESCE((p_msg->>'sent_at')::timestamptz, now());

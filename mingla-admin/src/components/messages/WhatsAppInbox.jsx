@@ -66,7 +66,7 @@ export function WhatsAppInbox() {
                 ) : items.length === 0 ? <p className="p-4 text-[14px] text-[var(--a-text2)]">{filter === "needs_reply" ? "No chats need a reply" : "No WhatsApp chats here yet"}</p>
                   : items.map((t) => (
                     <button key={t.id} type="button" data-wa-row={t.id} onClick={() => setOpenId(t.id)} aria-current={openId === t.id ? "true" : undefined}
-                      className={`flex w-full min-w-0 flex-col gap-0.5 border-b border-[var(--a-line)] px-3 py-2.5 text-left ${openId === t.id ? "bg-[var(--a-hover-bg)] shadow-[inset_3px_0_0_var(--a-ink)]" : ""} ${FOCUS}`}>
+                      className={`flex w-full min-w-0 flex-col gap-0.5 border-b border-[var(--a-line)] px-3 py-2.5 text-left ${openId === t.id ? "bg-[var(--a-well)] shadow-[inset_3px_0_0_var(--a-ink)]" : ""} ${FOCUS}`}>
                       <span className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--a-text2)]">WhatsApp{t.record_id ? "" : " · Needs linking"}</span>
                       <span className="flex min-w-0 items-start gap-2">
                         <b className="min-w-0 flex-1 break-words text-[14px] text-[var(--a-ink)]">{t.name || t.number}</b>

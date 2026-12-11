@@ -14,7 +14,7 @@ import { useToast } from "../../context/ToastContext";
 import { Box, Chip, FOCUS, LateSkeleton, ScreenError } from "./WorkKit";
 
 const BTN = `min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`;
-const gb = (n) => (Number(n) || 0) >= 1e9 ? `${((Number(n) || 0) / 1e9).toFixed(1)} GB` : `${Math.round((Number(n) || 0) / 1e6)} MB`;
+const gb = (n) => { const b = Number(n) || 0; return b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} KB`; };
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never");
 
 export function ChannelsHealth() {

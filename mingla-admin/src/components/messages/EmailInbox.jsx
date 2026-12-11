@@ -52,7 +52,7 @@ export function EmailInbox() {
                   <p className="p-4 text-[14px] text-[var(--a-text2)]">{on === 0 ? "No mailbox is synced yet. An admin switches a mailbox on in Automations › Health; until then emails logged by the connector show here." : "No messages here yet"}</p>
                 ) : items.map((t) => (
                   <button key={t.thread} type="button" data-email-row={t.thread} onClick={() => setOpen(t)} aria-current={open?.thread === t.thread ? "true" : undefined}
-                    className={`flex w-full min-w-0 flex-col gap-0.5 border-b border-[var(--a-line)] px-3 py-2.5 text-left ${open?.thread === t.thread ? "bg-[var(--a-hover-bg)] shadow-[inset_3px_0_0_var(--a-ink)]" : ""} ${FOCUS}`}>
+                    className={`flex w-full min-w-0 flex-col gap-0.5 border-b border-[var(--a-line)] px-3 py-2.5 text-left ${open?.thread === t.thread ? "bg-[var(--a-well)] shadow-[inset_3px_0_0_var(--a-ink)]" : ""} ${FOCUS}`}>
                     <span className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--a-text2)]">Email{t.direction === "inbound" ? " · needs a reply" : ""}</span>
                     <span className="flex min-w-0 items-start gap-2">
                       <b className="min-w-0 flex-1 break-words text-[14px] text-[var(--a-ink)]">{t.name || "Needs linking"}</b>

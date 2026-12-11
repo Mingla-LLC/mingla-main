@@ -293,14 +293,37 @@ export interface RenderedEmail {
   headers: Record<string, string>;
 }
 
+/** #4847 P6 (S25.5): in a preview, a blank shows as ⟦token⟧ in the words and is marked in the HTML. */
+export const BLANK_OPEN = "\u27e6";
+export const BLANK_CLOSE = "\u27e7";
+const BLANK_MARK = new RegExp(`${BLANK_OPEN}([a-z0-9_]+)${BLANK_CLOSE}`, "g");
+
 export async function renderFormEmail(
   g: GateSend,
   deps: Pick<SenderDeps, "signUnsubscribe" | "trackBase" | "env">,
+  opts: { markBlanks?: boolean } = {},
+): Promise<RenderedEmail> {
+  const out = await renderFormEmailCore(g, deps, opts.markBlanks === true);
+  if (!opts.markBlanks) return out;
+  return {
+    ...out,
+    // A blank is shown in the preview frame as a highlighted name, never sent (a send with a blank is held).
+    html: out.html.replace(BLANK_MARK, (_m, t: string) =>
+      `<mark data-blank="${t}" style="background:#fde68a;color:#111110;border-radius:3px;padding:0 3px;">${t.replace(/_/g, " ")}</mark>`),
+    subject: out.subject.replace(BLANK_MARK, (_m, t: string) => `[${t.replace(/_/g, " ")}]`),
+  };
+}
+
+async function renderFormEmailCore(
+  g: GateSend,
+  deps: Pick<SenderDeps, "signUnsubscribe" | "trackBase" | "env">,
+  markBlanks: boolean,
 ): Promise<RenderedEmail> {
   // #4847 M6: a card gets its country's version of the step.
   if (g.card) g = { ...g, step: pickVersion(g.step, g.card.country).step };
   const blanks = blanksFor(g);
   const values = tokenValues(g);
+  if (markBlanks) for (const t of blanks) values[t] = `${BLANK_OPEN}${t}${BLANK_CLOSE}`;
   const secret = deps.env("UNSUBSCRIBE_TOKEN_SECRET") ?? "";
   const testPrefix = g.is_test ? "[Test] " : "";
   if (g.email_kind === "team_alert") {

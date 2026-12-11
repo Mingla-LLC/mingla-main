@@ -442,7 +442,7 @@ BEGIN
                'last', (SELECT CASE WHEN m.kind = 'text' THEN m.body WHEN m.kind = 'template' THEN 'Template: ' || m.template_name
                                     ELSE initcap(m.kind) END
                           FROM public.whatsapp_messages m WHERE m.thread_id = t.id ORDER BY m.occurred_at DESC LIMIT 1),
-               'assignee', public.ops_name(t.assignee_email), 'assignee_email', t.assignee_email,
+               'assignee', CASE WHEN t.assignee_email IS NOT NULL THEN public.ops_name(t.assignee_email) END, 'assignee_email', t.assignee_email,
                'window_left_seconds', CASE WHEN t.last_inbound_at IS NULL THEN 0
                                             ELSE GREATEST(0, floor(extract(epoch FROM (t.last_inbound_at + interval '24 hours' - now())))::integer) END,
                'opted_out', t.opted_out_at IS NOT NULL)) ORDER BY t.last_message_at DESC NULLS LAST)
@@ -468,7 +468,7 @@ BEGIN
   SELECT * INTO x FROM public.crm_record_pipelines WHERE record_id = t.record_id AND is_home;
   RETURN jsonb_build_object(
     'thread', jsonb_strip_nulls(jsonb_build_object('id', t.id, 'number', t.wa_e164, 'name', COALESCE(r.name, t.profile_name),
-                'record_id', t.record_id, 'assignee_email', t.assignee_email, 'assignee', public.ops_name(t.assignee_email),
+                'record_id', t.record_id, 'assignee_email', t.assignee_email, 'assignee', CASE WHEN t.assignee_email IS NOT NULL THEN public.ops_name(t.assignee_email) END,
                 'opted_out', t.opted_out_at IS NOT NULL, 'country', public.whatsapp_4847_country(t.wa_e164),
                 'window_left_seconds', CASE WHEN t.last_inbound_at IS NULL THEN 0
                                              ELSE GREATEST(0, floor(extract(epoch FROM (t.last_inbound_at + interval '24 hours' - now())))::integer) END)),

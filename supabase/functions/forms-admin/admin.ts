@@ -55,9 +55,12 @@ async function handlePreview(body: Record<string, unknown>, deps: AdminDeps): Pr
   }
   // The same renderer the sender uses, so the preview is the email that goes.
   const email = await renderFormEmail(ctx.data, deps);
+  // #4847 P6 (S25.5): the same email with each blank marked where it sits, for the preview frame.
+  const marked = email.blanks.length ? await renderFormEmail(ctx.data, deps, { markBlanks: true }) : email;
   return Response.json({
     subject: email.subject, html: email.html, from: email.from, reply_to: email.replyTo,
     blanks: email.blanks, sample: ctx.data.sample === true,
+    marked_html: marked.html, marked_subject: marked.subject,
   });
 }
 

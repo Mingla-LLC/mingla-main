@@ -13,6 +13,7 @@
 //   C-6  the host card makes a What we need link; the card's runs have Pause, Skip and Stop
 //   C-7  Health shows storage, cron, PressOne (with the back-fill), Gmail, WhatsApp and webhooks
 //   C-8  the words: reply window, send states (S31.22), a call's line
+//   C-9  blanks are highlighted inside the email preview, using the server's marked copy
 //
 // Run: node --test src/__tests__/issue4847_p6_channels.implementor.test.js (from mingla-admin).
 import { describe, it } from "node:test";
@@ -88,6 +89,12 @@ describe("#4847 P6 channels", () => {
     assert.match(h, /data-pressone-backfill/);
     assert.match(h, /data-wa-import/);
     assert.match(read("pages/AutomationsPage.jsx"), /<ChannelsHealth \/>/);
+  });
+
+  it("C-9 blanks are highlighted inside the preview frame (S25.5)", () => {
+    const a = read("pages/AutomationsPage.jsx");
+    assert.match(a, /srcDoc=\{\(\(state\.data\?\.blanks \|\| \[\]\)\.length > 0 && state\.data\?\.marked_html\) \|\| state\.data\?\.html/);
+    assert.match(a, /highlighted in the email below/);
   });
 
   it("C-8 the words", () => {
