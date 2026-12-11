@@ -86,6 +86,18 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const BOARD_LIMIT = 300;
 
+/** #4847 S5.6: cards grouped by their first linked host (No host last). */
+function hostLanes(cards) {
+  const lanes = new Map();
+  for (const c of cards) {
+    const host = (Array.isArray(c.links) ? c.links : []).find((l) => l?.kind === "host");
+    const key = host ? host.id : "none";
+    if (!lanes.has(key)) lanes.set(key, { key, label: host ? host.label || "Host" : "No host", cards: [] });
+    lanes.get(key).cards.push(c);
+  }
+  return [...lanes.values()].sort((a, b) => (a.key === "none") - (b.key === "none") || a.label.localeCompare(b.label));
+}
+
 export function WorkBoardPage() {
   const [search, setSearch] = useHashQuery("work-board");
   const query = useMemo(() => parseWorkSearch(search), [search]);
@@ -480,19 +492,31 @@ export function WorkBoardPage() {
             ) : cards.length === 0 && !filtersOn && !query.week && !goalId && columns.length === 0 ? (
               <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">No cards yet. Add one, or set a host’s next event on their card: its steps appear here by themselves.</p></SectionCard>
             ) : (
-              <WorkBoard
-                columns={columns}
-                cards={cards}
-                info={view.show || view.linked || view.type ? null : list.data?.status_columns || null}
-                today={today}
-                selectedId={query.card}
-                onSelect={(card) => openCard(card.id)}
-                canChange={canChange}
-                online={online}
-                onMoveCard={onMoveCard}
-                onAddCard={(col) => go({ add: true, addcol: col.id })}
-                columnActions={columnActions}
-              />
+              <>
+              {/* #4847 S5.6: Group by host: one swimlane per host, the same columns. */}
+              <div className="flex items-center gap-2">
+                <button type="button" data-group-by-host="" aria-pressed={params.get("group") === "host"} onClick={() => setFilter({ group: params.get("group") === "host" ? null : "host" })}
+                  className={`h-9 rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${params.get("group") === "host" ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)] text-[var(--a-text2)]"} ${FOCUS}`}>Group by host</button>
+              </div>
+              {(params.get("group") === "host" ? hostLanes(cards) : [{ key: "all", label: "", cards }]).map((lane) => (
+                <div key={lane.key} data-host-lane={lane.key} className="flex min-w-0 flex-col gap-1.5">
+                  {lane.label && <h3 className="text-[14px] font-semibold text-[var(--a-ink)]">{lane.label} <span className="font-normal text-[var(--a-text2)]">· {lane.cards.length}</span></h3>}
+                  <WorkBoard
+                    columns={columns}
+                    cards={lane.cards}
+                    info={view.show || view.linked || view.type || lane.key !== "all" ? null : list.data?.status_columns || null}
+                    today={today}
+                    selectedId={query.card}
+                    onSelect={(card) => openCard(card.id)}
+                    canChange={canChange && lane.key === "all"}
+                    online={online}
+                    onMoveCard={onMoveCard}
+                    onAddCard={(col) => go({ add: true, addcol: col.id })}
+                    columnActions={columnActions}
+                  />
+                </div>
+              ))}
+              </>
             )}
           </div>
         ) : canBoard ? (

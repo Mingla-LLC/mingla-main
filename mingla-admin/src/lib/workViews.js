@@ -67,11 +67,20 @@ export const WORK_LINKED = Object.freeze([
   Object.freeze({ value: "support", label: "Support conversations" }),
 ]);
 // #4420: tickets are Work cards of kind "ticket"; this filter splits them from ordinary cards.
+// #4847 S5.2, S18.2d (Q5): Type defaults to Ops: engineering cards (a card
+// with a GitHub link) are hidden until Engineering or Everything is picked.
 export const WORK_TYPE = Object.freeze([
-  Object.freeze({ value: "", label: "All" }),
+  Object.freeze({ value: "", label: "Ops" }),
   Object.freeze({ value: "tickets", label: "Tickets" }),
   Object.freeze({ value: "cards", label: "Cards" }),
+  Object.freeze({ value: "engineering", label: "Engineering" }),
+  Object.freeze({ value: "all", label: "Everything" }),
 ]);
+
+/** An engineering card: one that links a GitHub issue or pull request. */
+export function isEngineeringCard(card) {
+  return (Array.isArray(card?.links) ? card.links : []).some((l) => l?.kind === "github");
+}
 const TYPE_VALUES = WORK_TYPE.map((o) => o.value).filter(Boolean);
 const SHOW_VALUES = WORK_SHOW.map((o) => o.value).filter(Boolean);
 const LINKED_VALUES = WORK_LINKED.map((o) => o.value).filter(Boolean);
@@ -154,6 +163,8 @@ export function workFilter(cards, { owner = null, show = "", linked = "", type =
     }
     if (type === "tickets" && !isTicketCard(c)) return false;
     if (type === "cards" && isTicketCard(c)) return false;
+    if (type === "engineering" && !isEngineeringCard(c)) return false;
+    if (type !== "engineering" && type !== "all" && isEngineeringCard(c)) return false;
     if (linked) {
       const kinds = linkKinds(c);
       if (linked === "calendar" ? !(kinds.has("event") || kinds.has("expected") || kinds.has("content")) : !kinds.has(linked === "support" ? "support_conversation" : linked)) return false;

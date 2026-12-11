@@ -27,6 +27,9 @@ import { Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, Re
 import { FilterBar } from "./FilterBar";
 import { DemosBanner } from "../leads/DemosBanner";
 import { EmbeddedPageContext } from "../layout/embeddedPage";
+import { Drawer } from "../ui/Drawer";
+import { AddRecordForm } from "../crm/AddRecordForm";
+import { useCrmPipeline, useOnline } from "../../hooks/useCrmPipeline";
 
 const ProgramCreatorsPage = lazy(() => import("../../pages/ProgramCreatorsPage").then((m) => ({ default: m.ProgramCreatorsPage })));
 const ProgramLocalsPage = lazy(() => import("../../pages/ProgramLocalsPage").then((m) => ({ default: m.ProgramLocalsPage })));
@@ -87,6 +90,10 @@ export function PipelineView({ me }) {
   const def = cfg.config?.pipelines?.[pipeline] || null;
   const board = useOpsPoll(() => crm.fetchBoard(pipeline), { key: `board|${pipeline}`, intervalMs: 60_000, enabled: tab !== "locals" && !program });
   const ws = useWorkspacePanels();
+  const online = useOnline();
+  const writer = useCrmPipeline(pipeline, { enabled: false });
+  const adding = params.get("addhost") === pipeline;
+  const closeAdd = () => { const q = new URLSearchParams(search); q.delete("addhost"); setSearch(q.toString(), { replace: true }); };
   const [move, setMove] = useState(null); // { row, to, preview }
   const [dragOver, setDragOver] = useState("");
   const canDrag = typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
@@ -158,6 +165,28 @@ export function PipelineView({ me }) {
   return (
     <div data-pipeline={pipeline} data-wide-view="" className="flex min-w-0 flex-col gap-3">
       {tabs}
+      <div className="flex">
+        <button type="button" data-add-host="" disabled={!online} onClick={() => { const q = new URLSearchParams(search); q.set("addhost", pipeline); setSearch(q.toString(), { replace: true }); }}
+          className={`h-11 rounded-lg bg-[var(--a-acc)] px-3 text-[13px] font-semibold text-[var(--a-ink)] disabled:opacity-50 ${FOCUS}`}>+ Add {pipeline === "creators" ? "creator" : "host"}</button>
+      </div>
+      {/* U9 S27.10-S31.14: Add a host — name plus one way to reach them; matching cards are checked before anything is saved. */}
+      {adding && def && cfg.config && (
+        <Drawer open onClose={closeAdd} title={pipeline === "creators" ? "Add a creator" : "Add a host"}>
+          <AddRecordForm pipeline={pipeline} def={def} config={cfg.config} records={allRows} defaults={{ icp: "", regionId: "", me }}
+            disabled={!online} canAddRegion={!!cfg.config?.me?.can_add_region} onRefreshRegions={cfg.retry}
+            onCreate={async (fields, requestKey) => {
+              let res;
+              try { res = await writer.create(fields, requestKey); } catch (err) { return { message: errorWords(err) }; }
+              if (res?.status === "duplicate") return { duplicate: res.existing, reason: res.reason || "name" };
+              addToast({ variant: "success", title: `Added ${res.record.name}`, description: "It is a New lead, and waits in Next up until it is graded." });
+              closeAdd(); board.refetch({ quiet: true });
+              ws.open({ kind: pipeline === "creators" ? "creator" : "host", id: res.record.id });
+              return { ok: true };
+            }}
+            onOpenExisting={(id) => { closeAdd(); ws.open({ kind: pipeline === "creators" ? "creator" : "host", id }); }}
+            onCancel={closeAdd} />
+        </Drawer>
+      )}
       {pipeline === "hosts" && <DemosBanner />}
       {needsLinking && (
         <EmbeddedPageContext.Provider value={true}>
