@@ -28,6 +28,8 @@
 import type { BookingContext, BookingExtras } from "./bookingContext.ts";
 
 export interface BookingLeadInput {
+  /** #4847 M14 (S19.14): the scheduler questions' answers, kept until the card is linked. */
+  qualifyAnswers?: Record<string, string> | null;
   eventId: string | null;
   startMs: number;
   name: string;
@@ -174,6 +176,7 @@ export function buildBookingLead(input: BookingLeadInput): BookingLeadRow {
       }
       : {}),
     ...(input.slotHoldId ? { slot_hold_id: input.slotHoldId } : {}),
+    ...(input.qualifyAnswers && Object.keys(input.qualifyAnswers).length > 0 ? { qualify_answers: input.qualifyAnswers } : {}),
     // #4452: present only when the page sent them, so an old-shape booking row is unchanged.
     ...(input.extras
       ? {

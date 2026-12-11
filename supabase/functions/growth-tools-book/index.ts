@@ -1604,6 +1604,7 @@ async function handleBook(
       eventUrl: ev.htmlLink ?? null,
       extras,
       formSubmissionId: formLink?.id ?? null,
+      qualifyAnswers: parseQualifyAnswers(body.qualify_answers),
       schedulerKey: profile.key,
       capHoldId,
       guestEmails: guests,
@@ -1786,6 +1787,48 @@ async function handleProbeCalendars(
   });
 }
 
+const QUESTION_KEY = /^[a-z][a-z0-9_]{1,39}$/;
+const ANSWER_KEY = /^[a-z0-9_]{1,20}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** #4847 M14: the scheduler questions' answers, bounded; anything else is dropped. */
+export function parseQualifyAnswers(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 12)) {
+    if (QUESTION_KEY.test(k) && typeof v === "string" && ANSWER_KEY.test(v)) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * #4847 M14 (S19.14 to S19.17): which rubric questions to ask, then where to go.
+ * The server answers a destination (this grade's scheduler, or the walkthrough
+ * with a short "Talk to someone anyway" scheduler), never the grade or a score.
+ */
+export async function handleQualify(
+  body: Record<string, unknown>,
+  rpc: (name: string, args: Record<string, unknown>) => Promise<{ ok: boolean; status: number; data: unknown }>,
+): Promise<Response> {
+  const icp = typeof body.booking_icp === "string" && /^[a-z]{2,20}$/.test(body.booking_icp) ? body.booking_icp : null;
+  if (!icp) return json({ error: "validation", message: "Pick what you run first." }, 400);
+  const sub = typeof body.form_submission_id === "string" && UUID_RE.test(body.form_submission_id) ? body.form_submission_id : null;
+  const country = body.country === "NG" || body.country === "US" ? body.country : null;
+  const res = await rpc("scheduler_qualify", {
+    p_booking_icp: icp,
+    p_answers: parseQualifyAnswers(body.answers) ?? {},
+    p_form_submission: sub,
+    p_country: country,
+  });
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    console.error(`[growth-tools-book] qualify_failed status=${res.status}`);
+    return json({ error: "qualify_unavailable" }, 503);
+  }
+  const d = res.data as { questions?: unknown; next?: unknown; answers?: unknown };
+  // Only the questions and the destination leave the server (never a grade or a score).
+  return json({ questions: Array.isArray(d.questions) ? d.questions : [], next: d.next ?? null, answers: d.answers ?? null });
+}
+
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -1819,6 +1862,10 @@ export async function handler(req: Request): Promise<Response> {
   // #4820: an owner or admin checking whether Mingla can read calendars.
   if (body.action === "probe_calendars") {
     return await handleProbeCalendars(req, body, requestedKey, profileConfig);
+  }
+  // #4847 M14 (S19.14 to S19.17, SC-29): the questions step before the time picker.
+  if (body.action === "qualify") {
+    return await handleQualify(body, (name, args) => serviceRpc(name, args));
   }
   // #4820: a switched-off scheduler is closed for slots, book and handoff; it
   // is never answered by the built-in legacy profile.
