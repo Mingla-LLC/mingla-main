@@ -507,6 +507,15 @@
         "supabase/functions/_shared/gigTimers.ts",
         "supabase/migrations/20280704004402_issue_4402_gig_posting_and_post_review.sql",
         "supabase/migrations/20280704104402_issue_4402_gig_min_fee_and_interest_edit.sql",
+        "supabase/migrations/20290112014844_issue_4844_gig_due_time_zone.sql",
+        "supabase/migrations/20290111054842_issue_4842_creator_bank_first_currency.sql",
+        "supabase/migrations/20290111064842_issue_4842_interest_quote_currency.sql",
+        "app-mobile/app/creator/index.tsx",
+        "app-mobile/app/creator/setup/index.tsx",
+        "app-mobile/src/components/creator/ratesCurrency.ts",
+        "app-mobile/src/components/creator/setupNav.ts",
+        "app-mobile/src/components/programs/programNav.ts",
+        "mingla-business/src/services/promoteListingService.ts",
         "supabase/migrations/20280704204402_issue_4402_local_pick_window.sql",
         "supabase/migrations/20280704404402_issue_4402_post_resubmit_and_payee_name_review.sql",
         "supabase/migrations/20280704504402_issue_4402_gig_min_fee_ngn_100.sql",
@@ -1795,7 +1804,6 @@
         "mingla-business/src/components/guests/GuestDaySelector.tsx",
         "mingla-business/src/components/guests/GuestRosterExperience.tsx",
         "mingla-business/src/services/guestRosterService.ts",
-        "mingla-business/src/services/guestRosterBookedStarts.ts",
         "mingla-business/src/hooks/useGuestRoster.ts",
         "mingla-business/src/types/guestRoster.ts",
         "mingla-business/src/utils/guestCsvDayOrder.ts",
@@ -1803,7 +1811,9 @@
         "mingla-business/src/components/guests/AddCompGuestSheet.tsx",
         "mingla-business/src/components/guests/TicketLinkRequestsSheet.tsx",
         "mingla-business/src/components/guests/TicketLinksSheet.tsx",
-        "supabase/migrations/20281127004573_issue_4573_form_request_safeupdate.sql"
+        "supabase/migrations/20281127004573_issue_4573_form_request_safeupdate.sql",
+        "supabase/migrations/20290111013281_issue_3281_roster_booked_start.sql",
+        "supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql"
       ]
     },
     {

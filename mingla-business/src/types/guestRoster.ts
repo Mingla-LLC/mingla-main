@@ -1,3 +1,5 @@
+import type { DoorPaymentMethod } from "./doorSales";
+
 export type GuestRosterPrimaryStatus =
   | "bought_ticket"
   | "going"
@@ -52,7 +54,9 @@ export type GuestRosterSort =
   | "action_priority"
   | "name_asc"
   | "name_desc"
-  | "recent_first";
+  | "recent_first"
+  /** issue #3281 item 7 — earliest booked start first, guests with none last. */
+  | "booked_start";
 
 export interface GuestRosterChannelAttempt {
   channel: "email" | "sms" | "push";
@@ -87,9 +91,9 @@ export interface GuestRosterRow {
   rsvpApprovalStatus: "pending" | "approved" | "denied" | null;
   orderIds: string[];
   /**
-   * issue #3281 — the guest-chosen start(s) of this person's orders
-   * (orders.booked_start_at), distinct and in order; absent when none or
-   * when the read failed. Attached by guestRosterService.withBookedStarts.
+   * issue #3281 — the guest-chosen start(s) of this person's paid orders
+   * (orders.booked_start_at), distinct and in order, from biz_guest_roster_list
+   * itself; [] when none. Optional: a server without #3281 item 7 omits it.
    */
   bookedStarts?: string[];
   latestActivityAt: string;
@@ -108,6 +112,14 @@ export interface GuestRosterRow {
   viaLinkLabel?: string | null;
   /** Issue #3827 — named guest's group lead, when this person came with one. */
   cameWithName?: string | null;
+  /**
+   * issue #3281 — the door payment methods of this row's orders (cash, manual,
+   * card_reader, pay_code, tap_to_pay), [] for online-only rows. Optional: a
+   * server before 20290113003281 omits it.
+   */
+  paymentMethods?: DoorPaymentMethod[];
+  /** issue #3281 — the event days this row's passes name; [] = every day. */
+  eventDateIds?: string[];
 }
 
 export interface GuestRosterSummary {
@@ -120,6 +132,17 @@ export interface GuestRosterSummary {
   sending: number;
   inviteFailed: number;
   watermark: number;
+  /**
+   * issue #3281 — the guest-count rule (#4830): live tickets (valid, used or
+   * transferred) on paid or partly refunded orders, door sales once through
+   * their order. Absent on older servers.
+   */
+  guests?: number;
+  /**
+   * issue #3281 — guests per event day by the same rule (event_dates.id -> count); a
+   * ticket that names no day counts on every day. Absent on older servers.
+   */
+  days?: Record<string, number>;
   generatedAt: string;
 }
 

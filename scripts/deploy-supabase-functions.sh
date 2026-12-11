@@ -10,7 +10,9 @@ remediation=false
 governed_bundle_deploy=false
 transition_inputs=false
 preflight_only=false
+rollback_commit=""
 functions=()
+governed_functions=()
 coordinator_args=()
 config_file="${repo_root}/supabase/config.toml"
 config_lock_dir="${config_file}.materialization.lock"
@@ -60,6 +62,19 @@ while [[ "$#" -gt 0 ]]; do
       [[ "$#" -ge 2 && -n "$2" ]] || { echo "FAIL deploy: --function requires a name" >&2; exit 2; }
       functions+=("$2")
       coordinator_args+=("--function" "$2")
+      shift 2
+      ;;
+    --governed)
+      # #4835 — a selected function that needs a governed bundle. The normal
+      # lane deploys it after the digest preflight, watches it, and rolls it
+      # back to --rollback-commit if the post-deploy watch fails.
+      [[ "$#" -ge 2 && -n "$2" ]] || { echo "FAIL deploy: --governed requires a name" >&2; exit 2; }
+      governed_functions+=("$2")
+      shift 2
+      ;;
+    --rollback-commit)
+      [[ "$#" -ge 2 && "$2" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL deploy: --rollback-commit requires a 40-hex commit" >&2; exit 2; }
+      rollback_commit="$2"
       shift 2
       ;;
     --project-ref)
@@ -119,6 +134,14 @@ done
 
 [[ -n "$project_ref" ]] || { echo "FAIL deploy: explicit production project ref required" >&2; exit 2; }
 [[ "${#functions[@]}" -gt 0 ]] || { echo "FAIL deploy: explicit --function selection required; deploy-all is forbidden" >&2; exit 2; }
+
+for governed_name in "${governed_functions[@]+"${governed_functions[@]}"}"; do
+  found=false
+  for function_name in "${functions[@]}"; do
+    [[ "$function_name" == "$governed_name" ]] && found=true
+  done
+  [[ "$found" == true ]] || { echo "FAIL deploy: --governed ${governed_name} is not a selected --function" >&2; exit 2; }
+done
 
 trap restore_tracked_inputs EXIT
 trap 'exit 130' INT
@@ -248,6 +271,52 @@ for function_name in "${functions[@]}"; do
   echo "PASS deployed ${function_name}"
 done
 
+# #4835 — put the governed functions this run deployed back to the code at
+# --rollback-commit. Runs while the generated config is still in place, so the
+# rollback deploys with the same JWT policy. Any function it cannot restore is
+# named; the caller exits red whatever happens here.
+rollback_governed() {
+  if [[ "${#governed_functions[@]}" -eq 0 ]]; then
+    return 0
+  fi
+  if [[ -z "$rollback_commit" ]]; then
+    echo "FAIL rollback: no --rollback-commit; governed function(s) NOT rolled back: ${governed_functions[*]}" >&2
+    return 1
+  fi
+  local rollback_dir rollback_status=0
+  rollback_dir="$(mktemp -d "${TMPDIR:-/tmp}/mingla-edge-rollback.XXXXXX")"
+  if ! git -C "$repo_root" archive "$rollback_commit" supabase/functions | tar -x -C "$rollback_dir"; then
+    echo "FAIL rollback: could not read ${rollback_commit}; governed function(s) NOT rolled back: ${governed_functions[*]}" >&2
+    rm -rf "$rollback_dir"
+    return 1
+  fi
+  cp "$config_file" "${rollback_dir}/supabase/config.toml"
+  local rollback_bake="${rollback_dir}/supabase/functions/_shared/releaseAttestationBake.ts"
+  if [[ -f "$rollback_bake" ]]; then
+    perl -pi -e "s{^export const BAKED_RELEASE_SHA = .*\$}{export const BAKED_RELEASE_SHA = \"${rollback_commit}\";}" \
+      "$rollback_bake"
+  fi
+  local function_name
+  for function_name in "${governed_functions[@]}"; do
+    if [[ ! -f "${rollback_dir}/supabase/functions/${function_name}/index.ts" ]]; then
+      echo "FAIL rollback: ${function_name} did not exist at ${rollback_commit}; the new version stays live" >&2
+      rollback_status=1
+      continue
+    fi
+    if supabase functions deploy "$function_name" \
+      --project-ref "$project_ref" \
+      --workdir "$rollback_dir" \
+      --use-api >/dev/null 2>&1; then
+      echo "ROLLBACK redeployed ${function_name} from ${rollback_commit}"
+    else
+      echo "FAIL rollback: redeploy of ${function_name} from ${rollback_commit} failed" >&2
+      rollback_status=1
+    fi
+  done
+  rm -rf "$rollback_dir"
+  return "$rollback_status"
+}
+
 # #2241 replacement observation. Normal-mode live-name parity now ACCEPTS the
 # approved two-name migration band instead of refusing the deploy, so the risk
 # that strictness was holding — a function passing while it silently reads the
@@ -255,5 +324,19 @@ done
 # `governed_ad_legacy_fallback` / `governed_ad_bundle_invalid` exactly when that
 # happens; observing either fails this deploy job. It fails closed: no
 # credential, no traffic, or an unreadable response is a failure, not a skip.
+#
+# #4835: when the watch fails, the governed functions this run deployed are
+# redeployed from --rollback-commit, and the run is red either way.
+set +e
 node "${repo_root}/scripts/secrets/postdeploy-governed-fallback-watch.mjs" \
   --project-ref "$project_ref"
+watch_status=$?
+set -e
+if [[ "$watch_status" -ne 0 ]]; then
+  echo "FAIL deploy: post-deploy fallback watch failed (exit ${watch_status})" >&2
+  if rollback_governed; then
+    [[ "${#governed_functions[@]}" -gt 0 ]] && \
+      echo "FAIL deploy: governed function(s) rolled back to ${rollback_commit}: ${governed_functions[*]}" >&2
+  fi
+  exit 1
+fi

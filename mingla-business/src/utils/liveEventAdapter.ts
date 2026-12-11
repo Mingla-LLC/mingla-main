@@ -34,6 +34,7 @@ import {
   refundPoliciesEqual,
   refundPolicyDisplayName,
 } from "./refundPolicyTerms";
+import { multiDatesWithoutCancelledFlag } from "./multiDatePricingMode";
 
 // #4334 — the event pin rules. They live here, not in serverDraftEventMapper,
 // because liveEventStore imports this adapter: an adapter -> mapper import
@@ -487,7 +488,13 @@ export const editableDraftToPatch = (
   if (!deepEqual(original.recurrenceRule, edited.recurrenceRule)) {
     patch.recurrenceRule = edited.recurrenceRule;
   }
-  if (!deepEqual(original.multiDates, edited.multiDates)) {
+  // issue #3281 — the display-only `cancelled` flag is never a change.
+  if (
+    !deepEqual(
+      multiDatesWithoutCancelledFlag(original.multiDates),
+      multiDatesWithoutCancelledFlag(edited.multiDates),
+    )
+  ) {
     patch.multiDates = edited.multiDates;
   }
   if (original.venueName !== edited.venueName) patch.venueName = edited.venueName;

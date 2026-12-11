@@ -45,7 +45,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
+import { createHash } from "node:crypto";
 import test from "node:test";
 
 import {
@@ -1632,11 +1633,32 @@ test("#2241 happy: complete AD and delivery objects validate without value outpu
     true,
   );
   let capturedInput = "";
+  // [TEST-MOD-APPROVED #4835] the setter now reads the live digest back and
+  // records it; the mock answers the read-back with the digest of what it got.
+  const digestsPath = join(
+    mkdtempSync(join(tmpdir(), "mingla-4835-2241-")),
+    "digests.json",
+  );
+  writeFileSync(
+    digestsPath,
+    JSON.stringify({ schema_version: 1, project_ref: projectRef, bundles: {} }),
+  );
   const result = applyPreparedGovernedBundle({
     prepared: ad,
     projectRef,
     liveNames: manifest.secrets.map((record) => record.name),
+    digestsPath,
     spawn: (_command, args, options) => {
+      if (args[1] === "list") {
+        return {
+          status: 0,
+          stdout: JSON.stringify([{
+            name: "AD_CONVERSION_TOKENS",
+            value: createHash("sha256").update(JSON.stringify(ad.bundleObject))
+              .digest("hex"),
+          }]),
+        };
+      }
       capturedInput = options.input;
       assert.deepEqual(args.slice(-2), ["--env-file", "/dev/stdin"]);
       assert(!args.join(" ").includes("synthetic-ATTENDANCE_CLAIM_PEPPER"));
@@ -1645,6 +1667,11 @@ test("#2241 happy: complete AD and delivery objects validate without value outpu
   });
   assert.equal(result.bundleName, "AD_CONVERSION_TOKENS");
   assert(capturedInput.includes("AD_CONVERSION_TOKENS="));
+  assert.equal(
+    JSON.parse(readFileSync(digestsPath, "utf8")).bundles.AD_CONVERSION_TOKENS
+      .sha256,
+    createHash("sha256").update(JSON.stringify(ad.bundleObject)).digest("hex"),
+  );
 });
 
 test("#2241 happy: godotenv v1.5.1 quoted transport round-trips metacharacters", () => {

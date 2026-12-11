@@ -18,6 +18,8 @@ on:
       - 'scripts/ops/verify-production-supabase-authority.mjs'
       - 'scripts/deploy-supabase-functions.sh'
       - 'scripts/ci/select-changed-edge-functions.mjs'
+      # #4835 — the digest proof that lets governed functions deploy here.
+      - 'scripts/secrets/preflight-function-secret-readiness.mjs'
       - '.github/scripts/ci-discovery/**'
       # #994's rule: a gate that cannot run on the file class its bug lives in
       # is theatre. The 06:48 breakage was a wrapper-vs-caller mismatch, so
@@ -55,6 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       edge_deployed: ${{ steps.deploy-marker.outputs.deployed }}
+      blocked: ${{ steps.select.outputs.blocked }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,6 +110,8 @@ jobs:
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
           MINGLA_DEPLOY_SELECTION_PATH: ${{ runner.temp }}/edge-deploy-functions
           MINGLA_PREFLIGHT_ONLY: ${{ inputs.preflight_only || 'false' }}
+          MINGLA_DEPLOY_EVENT: ${{ github.event_name }}
+          MINGLA_DEPLOY_BEFORE: ${{ github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
@@ -121,6 +126,19 @@ jobs:
             echo "FAIL deploy: selection file is empty but the selector reported functions" >&2
             exit 2
           fi
+          # #4835 — governed functions are deployed here after the digest
+          # preflight; the wrapper watches them and, if the watch fails,
+          # redeploys them from the code main had before this push.
+          while IFS= read -r function_name; do
+            [ -n "$function_name" ] || continue
+            args+=(--governed "$function_name")
+          done < "${MINGLA_DEPLOY_SELECTION_PATH}.governed"
+          if [[ "$MINGLA_DEPLOY_EVENT" == "push" ]]; then
+            rollback_commit="$MINGLA_DEPLOY_BEFORE"
+          else
+            rollback_commit="$(git rev-parse HEAD~1)"
+          fi
+          args+=(--rollback-commit "$rollback_commit")
           preflight_arg=""
           if [[ "${MINGLA_PREFLIGHT_ONLY:-false}" == "true" ]]; then
             preflight_arg="--preflight-only"
@@ -134,6 +152,18 @@ jobs:
         id: deploy-marker
         if: success() && steps.select.outputs.count != '0' && inputs.preflight_only != true
         run: echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Fail when a selected function was not deployed
+        # #4835 — there is no green skip. The selector names every selected
+        # function this lane did not deploy (no recorded bundle digest, or a
+        # held Sites function) and reports the count; the rest deploy first,
+        # then this step turns the run red so the alert below fires.
+        if: always() && steps.select.outputs.blocked_count != '' && steps.select.outputs.blocked_count != '0'
+        env:
+          BLOCKED: ${{ steps.select.outputs.blocked }}
+        run: |
+          echo "FAIL deploy: selected function(s) NOT deployed by this run: ${BLOCKED}" >&2
+          exit 1
 
       - name: Attest a superseding edge deployment
         if: success() && steps.select.outputs.count != '0' && inputs.supersedes_pr != '' && inputs.preflight_only != true
@@ -167,11 +197,24 @@ jobs:
           MINGLA_EDGE_DEPLOY_ALERT_ISSUE: '2909'
           DEPLOY_RESULT: ${{ needs.deploy.result }}
           EDGE_DEPLOY_COMPLETED: ${{ needs.deploy.outputs.edge_deployed }}
+          EDGE_DEPLOY_BLOCKED: ${{ needs.deploy.outputs.blocked }}
         shell: bash
         run: |
           set -euo pipefail
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          if [[ "${EDGE_DEPLOY_COMPLETED:-false}" == "true" ]]; then
+          if [[ -n "${EDGE_DEPLOY_BLOCKED:-}" ]]; then
+            body=$(printf '%s\n' \
+              "EDGE_DEPLOY_ALERT error_code=EDGE_FUNCTION_SELECTED_NOT_DEPLOYED" \
+              "" \
+              "- result: ${DEPLOY_RESULT}" \
+              "- commit: ${GITHUB_SHA}" \
+              "- pushed by: ${GITHUB_ACTOR}" \
+              "- run: ${run_url}" \
+              "- not deployed: ${EDGE_DEPLOY_BLOCKED}" \
+              "" \
+              "These functions changed but were not deployed (no recorded bundle digest, or a held Sites function)." \
+              "Production still runs their previous version. The run's summary says what each one needs.")
+          elif [[ "${EDGE_DEPLOY_COMPLETED:-false}" == "true" ]]; then
             body=$(printf '%s\n' \
               "EDGE_DEPLOY_ALERT error_code=EDGE_DEPLOY_ATTESTATION_FAILED" \
               "" \

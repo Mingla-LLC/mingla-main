@@ -40,8 +40,9 @@ INSERT INTO public.creator_profiles(creator_account_id,mode_enabled,display_name
   ('38725000-0000-4000-8000-0000000000a4',true,'Bo Clips','38725000-0000-4000-8000-0000000000c1',ARRAY['music'],'verified','1995-01-01','v1',now());
 INSERT INTO public.creator_packages(id,creator_account_id,format_key,platforms,price_minor,currency,turnaround_days) VALUES
   ('38725000-0000-4000-8000-0000000000d3','38725000-0000-4000-8000-0000000000a3','date_idea',ARRAY['instagram'],30000,'USD',5);
-INSERT INTO public.payee_accounts(user_id,stripe_account_id,stripe_status) VALUES
-  ('38725000-0000-4000-8000-0000000000a3','acct_r2a1','active');
+-- #4842: an active Stripe bank names its payout country; rates are priced in its currency (USD).
+INSERT INTO public.payee_accounts(user_id,stripe_account_id,stripe_status,stripe_country) VALUES
+  ('38725000-0000-4000-8000-0000000000a3','acct_r2a1','active','US');
 INSERT INTO public.gigs(id,brand_id,listing_kind,listing_id,title_public,brief_public,format_key,deliverables,city_id,category,shoot_window_start,shoot_window_end,post_by,pay_up_to_minor,currency,slots,status,created_by) VALUES
   ('38725000-0000-4000-8000-0000000000f1','38725000-0000-4000-8000-0000000000b1','event','38725000-0000-4000-8000-0000000000e1',
    'A rooftop date night','Show a relaxed evening on a rooftop with music, drinks and the view across the city.','date_idea','["1 reel"]'::jsonb,

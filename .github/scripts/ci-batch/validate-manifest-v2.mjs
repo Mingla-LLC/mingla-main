@@ -874,7 +874,20 @@ export function phase3dContractDigest(manifest) {
 // #4820: re-sealed after registering 20290108004820, 20290108014820, 20290108024820 and 20290108034820 (skipped in both filtered replays) and the five #4820 pg17 suites; MANIFEST.json phase3eContractSha256 matches.
 // #4557 / #4828 visibility and guest adding: re-sealed after registering 20290109004828 in the #1857, #1931 and #2117 lanes and its pg17 suite and sidecar in the #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
 // #4830 Buy X, get Y: re-sealed after registering the seven 20290110*4830 migrations in the #1857, #1931 and #2117 lanes, the ten #4830 pg17 suites and sidecars in the #1931 and #2117 inventories, and skipping the #4830 migrations by exact filename in the filtered #1931 (all seven) and #2117 (S2-S2f) replays; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "7a5f40123f88c9cec53a5a7b1b1421be803f904ca50c9e29eb09e6c2e0c1a5eb";
+// #4599 Ari routing pilot: re-sealed after listing migration 20290111004599, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #3281 item 7 roster booked start: re-sealed after listing migration 20290111013281, skipping it in the filtered pre-#1931 replay and registering its pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #3281 roster cursor zone: re-sealed after listing migration 20290111023281 after 20290111013281 and skipping it in the filtered pre-#1931 replay; MANIFEST.json phase3eContractSha256 matches.
+// #3281 all-brand roster: re-sealed after listing migrations 20290111033281 and 20290111043281 after 20290111023281, skipping both in the filtered pre-#1931 replay and registering the roster parity pg17 suite; MANIFEST.json phase3eContractSha256 matches.
+// #3281 all-brand roster: re-sealed after skipping 20290111043281 in the #2117 filtered replay; MANIFEST.json phase3eContractSha256 matches.
+// #3281 rework: re-sealed after renaming the GA migration to 20290112003281 (applied last, after 20290111043281) and registering the tester's roster parity adversarial suite; MANIFEST.json phase3eContractSha256 matches.
+// #3281 retest P2-1: re-sealed after renumbering the roster migrations to 20290113003281 (parity) and 20290113013281 (GA), after production's 20290112014844; MANIFEST.json phase3eContractSha256 matches.
+// #4599 Ari shadow slots: re-sealed after listing migration 20290113024599 after 20290111023281 in the #1857, #1931 and #2117 lanes and its pg17 suite in the #1931 and #2117 lanes; MANIFEST.json phase3eContractSha256 matches.
+// #3281 merge of origin/main 90c1f396a3 (#4846): re-sealed with 20290113003281, 20290113013281 and 20290113024599 in version order in each lane; MANIFEST.json phase3eContractSha256 matches.
+// #4844 gig due time zone: re-sealed after listing migration 20290112014844 after 20290111023281, skipping it in the filtered pre-#1931 replay and registering its pg17 suite and sidecar; MANIFEST.json phase3eContractSha256 matches.
+// #4842 creator bank first currency: re-sealed after listing migrations 20290111054842 and 20290111064842 after 20290111023281 (before 20290112014844), skipping both in the filtered pre-#1931 replay and registering the implementor and tester pg17 suites and sidecars; MANIFEST.json phase3eContractSha256 matches.
+// #4842 + #4844 merge of origin/main 90c1f396a3 (#4599 20290113024599): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113024599; #4599 kept unskipped in the filtered replay as main has it; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4842 + #4844 merge of origin/main 88852ff8a2 (#4848, #3281 20290113003281 and 20290113013281): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113003281, 20290113013281, 20290113024599; both sides' filtered-replay skips kept; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "eb8822a9ccaa8232a4e279499d2fc4a05f0b6b7c0ae382248cff6f483b918890";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

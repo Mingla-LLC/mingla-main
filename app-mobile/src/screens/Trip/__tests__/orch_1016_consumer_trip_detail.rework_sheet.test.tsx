@@ -98,7 +98,9 @@ ok(
 // guard under the restored direct-child structure.
 ok(
   "R1f the populated trip detail sheet renders the gorhom BottomSheetScrollView as a DIRECT child of <BaseBottomSheet> (scrollMode='view' + hidesBottomNav), composing the shared @mingla/offering-rendering primitives around it",
-  /import\s*\{[\s\S]*?OfferingChrome[\s\S]*?\}\s*from\s*["']@mingla\/offering-rendering["']/.test(
+  // [TEST-MOD-APPROVED #3281] the chrome is the shared glass header
+  // (OfferingChrome inside OfferingPremiumHeader), deep-imported.
+  /import\s*\{[\s\S]*?OfferingPremiumHeader[\s\S]*?\}\s*from\s*["']@mingla\/offering-rendering\/OfferingPremiumHeader["']/.test(
     detailSrc,
   ) &&
     /<BaseBottomSheet[\s\S]*?scrollMode="view"[\s\S]*?<BottomSheetScrollView/.test(

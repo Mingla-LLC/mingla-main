@@ -39,9 +39,21 @@ type Row = Record<string, unknown>;
 const mockState: {
   tickets: { data: Row[] | undefined; isLoading: boolean };
   freshDetail: Row | null;
+  cta: Row;
+  profile: Row | null;
 } = {
   tickets: { data: [], isLoading: false },
   freshDetail: null,
+  cta: {},
+  profile: null,
+};
+
+// [TEST-MOD-APPROVED #3281] the default bar state this suite was written with.
+const DEFAULT_CTA: Row = {
+  kind: "buy",
+  title: "Reserve",
+  subline: null,
+  tappable: true,
 };
 
 jest.mock("react-native", () => {
@@ -64,6 +76,11 @@ jest.mock("react-native", () => {
       Value: class {
         setValue(): void {
           // the text-safe zone tracks the sheet; nothing to draw here
+        }
+        // [TEST-MOD-APPROVED #3281] the glass header's band opacity follows
+        // the scroll (usePremiumHeaderSolid); its range is recorded here.
+        interpolate(config: Row): Row {
+          return { interpolated: config };
         }
       },
     },
@@ -108,7 +125,9 @@ jest.mock("@mingla/offering-rendering", () => {
     ExperienceOfferingBody: nothing,
     OfferingChrome: nothing,
     ThemeEntranceAnimation: nothing,
-    TripReserveBar: nothing,
+    // [TEST-MOD-APPROVED #3281] recorded, so the bar's note can be read.
+    TripReserveBar: (props: Row) =>
+      React.createElement("mock-reserve-bar", props),
     boldFontFamily: () => "System",
     computeOfferingVariant: () => "paid",
     createThemePalette: () => ({
@@ -121,12 +140,7 @@ jest.mock("@mingla/offering-rendering", () => {
     }),
     isOpenDailyExperience: () => false,
     offeringSurfaceStyles: () => ({}),
-    resolveOfferingCta: () => ({
-      kind: "buy",
-      title: "Reserve",
-      subline: null,
-      tappable: true,
-    }),
+    resolveOfferingCta: () => mockState.cta,
     resolveTheme: () => ({ fontFamilyValue: "System" }),
     useResponsiveLayout: () => ({ isDesktop: false }),
   };
@@ -228,8 +242,24 @@ jest.mock("../../../components/ui/Toast", () => ({
 }));
 jest.mock("../../../store/appStore", () => ({
   useAppStore: (select: (s: Row) => unknown) =>
-    select({ user: null, profile: null }),
+    select({ user: null, profile: mockState.profile }),
 }));
+// [TEST-MOD-APPROVED #3281] a fixed rate table (1 USD = N units) for the
+// bar's converted note; no network.
+jest.mock("../../../services/currencyService", () => ({
+  getServableRate: (code: string) =>
+    (({ USD: 1, NGN: 1500 }) as Record<string, number>)[code] ?? null,
+  convertBetween: (amount: number) => amount,
+}));
+// #3281 — the shared glass header is recorded; its scroll state is the REAL
+// hook, so the solid flip below is the shipped rule.
+jest.mock("@mingla/offering-rendering/OfferingPremiumHeader", () => {
+  const React = require("react");
+  return {
+    OfferingPremiumHeader: (props: Row) =>
+      React.createElement("mock-premium-header", props),
+  };
+});
 jest.mock("../../../services/weatherService", () => ({
   weatherService: { getWeatherForecast: () => Promise.resolve(null) },
 }));
@@ -333,6 +363,8 @@ let consoleError: jest.SpyInstance;
 beforeEach(() => {
   mockState.tickets = TICKETS_LOADED;
   mockState.freshDetail = null;
+  mockState.cta = DEFAULT_CTA;
+  mockState.profile = null;
   // A render that throws is the failure under test; React's own console
   // report of it would only repeat the thrown error.
   consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
@@ -439,5 +471,117 @@ describe("#3321 the hero is named for the media it actually shows", () => {
     expect(coverLabels(renderer)).toEqual([
       "Video cover 1 of 2 for Sunset Supper: Candlelit table on a rooftop at dusk",
     ]);
+  });
+});
+
+const typed = (renderer: ReactTestRenderer, type: string): { props: Row }[] =>
+  renderer.root.findAll((node: { type: unknown }) => node.type === type);
+
+describe("#3281 the experience bar's note converts the price the bar shows", () => {
+  it("free first option + paid option, dollar viewer: the note converts the paid price", async () => {
+    mockState.profile = { currency: "USD" };
+    // The real resolver priced the paid option (the free one is first).
+    mockState.cta = {
+      kind: "buy",
+      label: "Reserve",
+      price: "From ₦21,000",
+      tappable: true,
+      priceBasis: { allInMajor: 21000, currency: "NGN" },
+    };
+    mockState.tickets = {
+      data: [
+        { id: "kids", name: "Kids", isFree: true, priceGbp: 0, currency: "NGN", visibility: "visible" },
+        { id: "adult", name: "Adult", isFree: false, priceGbp: 20000, priceAllInGbp: 21000, currency: "NGN", visibility: "visible" },
+      ],
+      isLoading: false,
+    };
+
+    const renderer = await mount(seed({ currency: "NGN" }));
+
+    const kickers = typed(renderer, "mock-reserve-bar").map((n) => n.props.kicker);
+    expect(kickers.length).toBeGreaterThan(0);
+    // 21,000 NGN at 1,500 per USD = $14 (this lane's i18n mock prints the
+    // currency's code where the app prints "naira").
+    for (const kicker of kickers) {
+      expect(kicker).toBe("≈ $14 · charged in NGN at checkout");
+    }
+  });
+});
+
+describe("#3281 the experience header turns solid once the cover scrolls away", () => {
+  const scrollTo = async (renderer: ReactTestRenderer, y: number): Promise<void> => {
+    const scroll = typed(renderer, "mock-sheet-scroll")[0];
+    await TestRenderer.act(async () => {
+      (scroll.props.onScroll as (e: Row) => void)({ nativeEvent: { contentOffset: { y } } });
+    });
+  };
+  const header = (renderer: ReactTestRenderer): Row => {
+    const found = typed(renderer, "mock-premium-header");
+    expect(found).toHaveLength(1);
+    return found[0].props;
+  };
+  const layout = async (renderer: ReactTestRenderer, cover: number, viewport: number, content: number) => {
+    const scroll = typed(renderer, "mock-sheet-scroll")[0] as unknown as {
+      props: Row;
+      findAll: (match: (node: { props: Row }) => boolean) => { props: Row }[];
+    };
+    // The cover spacer is the first view inside the scroll that is measured.
+    const spacer = scroll.findAll(
+      (node) => node !== scroll && typeof node.props.onLayout === "function",
+    )[0];
+    await TestRenderer.act(async () => {
+      (spacer.props.onLayout as (e: Row) => void)({ nativeEvent: { layout: { height: cover } } });
+      (scroll.props.onLayout as (e: Row) => void)({ nativeEvent: { layout: { height: viewport } } });
+      (scroll.props.onContentSizeChange as (w: number, h: number) => void)(375, content);
+    });
+  };
+
+  it("glass over the cover, solid past the threshold, glass again back at the top", async () => {
+    const renderer = await mount(seed());
+    expect(header(renderer).solid).toBe(false);
+    // Unmeasured page: the shared fallback point (300).
+    await scrollTo(renderer, 300);
+    expect(header(renderer).solid).toBe(false);
+    await scrollTo(renderer, 301);
+    expect(header(renderer).solid).toBe(true);
+    expect(header(renderer).title).toBe("Sunset Supper");
+    await scrollTo(renderer, 0);
+    expect(header(renderer).solid).toBe(false);
+  });
+
+  it("the threshold follows the measured cover and a short page's end", async () => {
+    const renderer = await mount(seed());
+    // cover 469 − seam 28 − header (0 inset + 56) = 385; content 2000 − 800.
+    await layout(renderer, 469, 800, 2000);
+    await scrollTo(renderer, 385);
+    expect(header(renderer).solid).toBe(false);
+    await scrollTo(renderer, 386);
+    expect(header(renderer).solid).toBe(true);
+    // A short page (max scroll 100) turns solid by its end: 98.
+    await scrollTo(renderer, 0);
+    await layout(renderer, 469, 800, 900);
+    await scrollTo(renderer, 98);
+    expect(header(renderer).solid).toBe(false);
+    await scrollTo(renderer, 99);
+    expect(header(renderer).solid).toBe(true);
+  });
+
+  it("the pause control rides in the header, and the loading chrome stays glass", async () => {
+    const renderer = await mount(seed());
+    const props = header(renderer);
+    expect(props.entranceAnimationKey).toBe("experience:experience-3321");
+    expect(props.chromeTestID).toBe("orch-1138-consumer-experience-chrome");
+    // nothing floats a second pause control over the page
+    const src = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "ConsumerExperienceDetailScreen.tsx"),
+      "utf8",
+    ) as string;
+    expect(src).not.toContain("styles.motionPause");
+    await TestRenderer.act(async () => renderer.unmount());
+    tree = null;
+
+    mockState.tickets = TICKETS_LOADING;
+    const loading = await mount(seed());
+    expect(typed(loading, "mock-premium-header")).toHaveLength(0);
   });
 });

@@ -45,14 +45,15 @@ export default function CreatorSetupChecklist(): React.ReactElement {
       case 'rates': return pick(cheapest ? `${packages.length} format${packages.length === 1 ? '' : 's'} from ${formatMoney(cheapest.price_minor, cheapest.currency)}` : 'Set a price for the formats you make');
       case 'showcase': return pick(ready ? `${ready} ready${processing ? ` · ${processing} processing` : ''}` : processing ? 'Processing your video' : 'Add one vertical video');
       case 'socials': return pick(verifiedHandles.length ? verifiedHandles.map((h) => `${platformLabel(h.platform)} verified`).join(' · ') : handles.length ? 'Add the code to your bio, then check' : 'Add a code to your bio');
-      case 'payout': return pick(payout.data?.summary ?? (done ? 'Connected' : 'Not connected'));
+      // #4842: the bank comes first and sets the currency of every rate.
+      case 'payout': return pick(done && payout.data?.connected ? payout.data.summary : 'Where your gig money goes. Sets your currency.');
       case 'agreement': return pick(done ? 'Signed' : 'Not signed');
       default: return pick(done ? 'Done' : 'Not done');
     }
   };
 
   const footer = next
-    ? <ProgramButton label={doneCount === 0 ? 'Start with your profile' : `Continue: ${checks.find((c) => c.key === next)?.label ?? 'next step'}`} onPress={() => router.push(`/creator/setup/${next}` as never)} />
+    ? <ProgramButton label={doneCount === 0 ? 'Start with your bank' : `Continue: ${checks.find((c) => c.key === next)?.label ?? 'next step'}`} onPress={() => router.push(`/creator/setup/${next}` as never)} />
     : verification === 'verified'
       ? <ProgramButton label="Back to Creator" onPress={() => router.replace('/creator' as never)} />
       : <ProgramButton label="See verification status" onPress={() => router.push('/creator/status' as never)} />;

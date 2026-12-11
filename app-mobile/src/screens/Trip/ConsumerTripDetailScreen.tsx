@@ -112,7 +112,11 @@ import { withCurrencyGlyph } from "@mingla/offering-rendering/currencyGlyph";
 // ships the business/web page — SPEC OQ-4 / DO-NOT-TOUCH packages/*), so we
 // compose AROUND it: the gorhom scroll host is a DIRECT child of <BaseBottomSheet>
 // and the themed cover/chrome/reserve are absolute sibling direct children.
-import { OfferingChrome } from "@mingla/offering-rendering";
+// #3281 — the chrome is the shared glass header (OfferingChrome in a band that
+// turns solid once the cover scrolls away). Deep paths, so the suites that
+// mock the barrel stay untouched.
+import { OfferingPremiumHeader } from "@mingla/offering-rendering/OfferingPremiumHeader";
+import { usePremiumHeaderSolid } from "@mingla/offering-rendering/usePremiumHeaderSolid";
 
 import { Icon } from "../../components/ui/Icon";
 import { PresentedByFollowAndMessage } from "../../components/brandEnquiry/PresentedByFollowAndMessage";
@@ -602,6 +606,10 @@ export default function ConsumerTripDetailScreen({
   const motionSheetTop = useRef(new Animated.Value(100000)).current;
   const motionSpacerH = useRef(0);
   const motionScrollY = useRef(0);
+  // #3281 — the header turns solid (page-colour band, plain icons, title)
+  // once the cover has scrolled away, as on the web page.
+  const header = usePremiumHeaderSolid({ safeAreaTop: insets.top, seam: SEAM });
+  const { onCoverHeight, onViewportHeight, onContentHeight, onScrollY } = header;
   const syncMotionSheetTop = useCallback((): void => {
     if (motionSpacerH.current > 0) {
       motionSheetTop.setValue(motionSpacerH.current - SEAM - motionScrollY.current);
@@ -611,20 +619,26 @@ export default function ConsumerTripDetailScreen({
     (e: LayoutChangeEvent): void => {
       motionSpacerH.current = e.nativeEvent.layout.height;
       syncMotionSheetTop();
+      onCoverHeight(e.nativeEvent.layout.height);
     },
-    [syncMotionSheetTop],
+    [syncMotionSheetTop, onCoverHeight],
   );
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
       motionScrollY.current = e.nativeEvent.contentOffset.y;
       syncMotionSheetTop();
       setScrollY(e.nativeEvent.contentOffset.y);
+      onScrollY(e.nativeEvent.contentOffset.y);
     },
-    [syncMotionSheetTop],
+    [syncMotionSheetTop, onScrollY],
   );
   const handleScrollLayout = useCallback((e: LayoutChangeEvent): void => {
     setViewportH(e.nativeEvent.layout.height);
-  }, []);
+    onViewportHeight(e.nativeEvent.layout.height);
+  }, [onViewportHeight]);
+  const handleContentSize = useCallback((_w: number, h: number): void => {
+    onContentHeight(h);
+  }, [onContentHeight]);
 
   // META-ORCH-1174 — native render is always single-column immersive (the shared
   // TripOfferingBody is mounted with variant="phone"); useResponsiveLayout is no
@@ -1311,6 +1325,7 @@ export default function ConsumerTripDetailScreen({
           onScroll={handleScroll}
           scrollEventThrottle={16}
           onLayout={handleScrollLayout}
+          onContentSizeChange={handleContentSize}
           testID="orch-1138-consumer-trip-scroll"
         >
           {/* spacer holding the pinned-cover height (4:5). issue #868 —
@@ -1402,29 +1417,28 @@ export default function ConsumerTripDetailScreen({
           />
         </View>
 
-        {/* (3) chrome — absolute sibling above the cover + scroll, padded by the
-            safe-area top. Reuses the shared OfferingChrome (close/share/mute). */}
-        <View
-          style={[styles.nativeChrome, { top: insets.top + 12 }]}
-          pointerEvents="box-none"
-        >
-          <OfferingChrome
-            palette={palette}
-            showMute={showMute}
-            muted={muted}
-            onClose={onBack}
-            onShare={handleShare}
-            onToggleMute={toggleMute}
-            closeAccessibilityLabel="Close"
-            testID="orch-1138-consumer-trip-chrome"
-          />
-        </View>
-        <View
-          style={[styles.motionPause, { top: insets.top + 64 }]}
-          pointerEvents="box-none"
-        >
-          <ThemeEntranceAnimation theme={theme} sessionKey={`trip:${detail.tripId}`} part="pauseButton" />
-        </View>
+        {/* (3) chrome — #3281 the shared glass header, absolute above the
+            cover, the scroll and the motion, padded by the safe-area top:
+            frosted circles over the cover, a solid page-colour band with the
+            title once it has scrolled away. The motion's pause control sits in
+            its icon row. */}
+        <OfferingPremiumHeader
+          palette={palette}
+          theme={theme}
+          entranceAnimationKey={`trip:${detail.tripId}`}
+          showMute={showMute}
+          muted={muted}
+          onClose={onBack}
+          onShare={handleShare}
+          onToggleMute={toggleMute}
+          closeAccessibilityLabel="Close"
+          solid={header.solid}
+          title={detail.title}
+          bandOpacity={header.bandOpacity}
+          safeAreaTop={insets.top}
+          testID="issue-3281-trip-header"
+          chromeTestID="orch-1138-consumer-trip-chrome"
+        />
 
         {/* (4) FLOATING reserve PILL — absolute sibling, JUST the button (no
             full-width bar bg), shown ONLY while the docked CTA (last scroll child)
@@ -1560,8 +1574,6 @@ const styles = StyleSheet.create({
   nativeScroll: { zIndex: 2 },
   nativeScrollContent: { flexGrow: 1 },
   coverSpacer: { width: "100%", aspectRatio: 4 / 5 },
-  // issue #1023 — the entrance motion's pause control over the cover.
-  motionPause: { position: "absolute", right: 12, zIndex: 70 },
   // issue #1023 — full-screen motion: over the cover and the scroll (2), under
   // the floating Buy/Reserve bar (6+), the chrome (70) and overlays (100)
   motionOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 5 },
@@ -1574,12 +1586,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
     paddingTop: 24,
     paddingHorizontal: 20,
-  },
-  nativeChrome: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    zIndex: 70,
   },
   closeChrome: {
     position: "absolute",

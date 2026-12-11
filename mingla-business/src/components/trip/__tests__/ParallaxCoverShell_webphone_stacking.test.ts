@@ -49,11 +49,19 @@ const SHELL_PATH = join(
 );
 const SRC = readFileSync(SHELL_PATH, "utf8");
 
-/** Extract `export const NAME = <int>;` from the shell source. */
+/**
+ * Extract `export const NAME = <int>;` from the shell source.
+ * [TEST-MOD-APPROVED #3281] CHROME_Z now names its one owner,
+ * OFFERING_CHROME_Z in offeringFrameMetrics.ts (shared with the glass header).
+ */
+const METRICS = readFileSync(join(SHELL_PATH, "..", "offeringFrameMetrics.ts"), "utf8");
 function constValue(name: string): number {
-  const m = SRC.match(new RegExp(`export const ${name} = (\\d+);`));
+  const m = SRC.match(new RegExp(`export const ${name} = (\\d+|OFFERING_CHROME_Z);`));
   if (m == null) throw new Error(`constant ${name} not exported`);
-  return Number(m[1]);
+  if (m[1] !== "OFFERING_CHROME_Z") return Number(m[1]);
+  const owner = METRICS.match(/export const OFFERING_CHROME_Z = (\d+);/);
+  if (owner == null) throw new Error("OFFERING_CHROME_Z not exported");
+  return Number(owner[1]);
 }
 
 /** Extract the body of a StyleSheet.create entry `NAME: { ... }`. */

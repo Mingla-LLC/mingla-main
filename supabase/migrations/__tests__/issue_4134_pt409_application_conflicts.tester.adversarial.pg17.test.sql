@@ -421,6 +421,12 @@ $fn$;
 -- (read from the migration file itself, not copied) and restored the same way.
 -------------------------------------------------------------------------------
 \set t4134_tac `sed -n '/^CREATE OR REPLACE FUNCTION public.team_agent_call(p_key_hash text, p_tool text, p_args jsonb, p_client text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
+-- [TEST-MOD #3281] #3281 item 7 (20290111013281_issue_3281_roster_booked_start.sql)
+-- re-defines biz_guest_roster_list (booked starts: a bookedStarts field, the
+-- booked_start sort and booked time search), so it is put back from section B
+-- (read from the migration file itself, not copied) and restored and
+-- md5-checked the same way. No assertion changed.
+\set t4134_grl `sed -n '/^CREATE OR REPLACE FUNCTION public.biz_guest_roster_list(p_event_id uuid, p_filter text DEFAULT/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 -- [TEST-MOD #4794] Phase 2 (20290105004794) dropped public.team_drafts and
 -- every team_draft_* function. Two of the 77 targets are team_draft_save and
 -- team_draft_unsend, whose section B bodies declare a public.team_drafts row,
@@ -450,7 +456,8 @@ SELECT p.oid, pg_temp.t4134_def(p.oid) AS def, md5(pg_temp.t4134_def(p.oid)) AS 
                  'public.issue_1389_cancel(uuid,text,text,text,uuid)'::regprocedure,
                  'public.issue_1389_cancel_preview(uuid,uuid[],bigint,uuid)'::regprocedure,
                  'public.issue_1389_prepare_payment(uuid,text,bigint,uuid)'::regprocedure,
-                 'public.team_agent_call(text,text,jsonb,text)'::regprocedure);
+                 'public.team_agent_call(text,text,jsonb,text)'::regprocedure,
+                 'public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure);
 
 BEGIN;
 SET LOCAL search_path TO pg_catalog, pg_temp;
@@ -4534,6 +4541,8 @@ $function$
 ;
 -- #4571 W3: team_agent_call as section B wrote it.
 :t4134_tac
+-- [TEST-MOD #3281] biz_guest_roster_list as section B wrote it.
+:t4134_grl
 -- [TEST-MOD #4794] the stand-in draft table and the two draft targets as
 -- section B wrote them; Phase 2 dropped all three.
 CREATE TABLE public.team_drafts (id uuid PRIMARY KEY);

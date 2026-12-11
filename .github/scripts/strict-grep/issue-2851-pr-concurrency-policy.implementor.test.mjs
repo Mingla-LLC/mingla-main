@@ -1308,7 +1308,12 @@ const DENIED_FULL_SHA256 = [
   // reviewed deploy workflow gained its guarded exact-PR supersession path. Re-derived after adding the guarded exact-PR
   // supersession input and post-deploy attestation. The denied concurrency
   // classification and its adversarial reversions are unchanged.
-  "bb873da6e52da751278c7f37538bc240446704c591fac53a3f78bb641b88de7f",
+  // [TEST-MOD-APPROVED #4835] Re-derived after the deploy lane started passing
+  // governed functions and a rollback commit to the wrapper, gained a final
+  // step that turns the run red when a selected function was not deployed, and
+  // its alert names those functions. Concurrency and the denied classification
+  // are unchanged.
+  "1d69bdbc35be7f6aa92be90aa66433c41102109a20cc501cfa77cceada28ed19",
   "0ca059b1118b93b455ee539ff31c28b2fe6ad53c61c5f61faee5c5eccb9cb7f5",
   "ae053d47c1cea32c1889cc00eba1ed11b5bbec30dd726c3d078af92f3dfdf76a",
   "c6056ea23b01ad1e38e2cfe94891872dbed9dba94c9d7e5464c354f1563fc132",

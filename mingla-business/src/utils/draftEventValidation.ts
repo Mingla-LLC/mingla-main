@@ -367,10 +367,12 @@ const validateWhenMultiDate = (d: DraftEvent): ValidationError[] => {
     });
     return errs;
   }
-  // No past dates
+  // No past dates. issue #3281 — a cancelled date (read from its event_dates
+  // row) is locked in the editor, so a past one must not block every save.
   const today = startOfToday();
   for (let i = 0; i < dates.length; i++) {
     const e = dates[i];
+    if (e.cancelled === true) continue;
     if (parseDateString(e.date) < today) {
       errs.push({
         fieldKey: `multiDates[${i}].date`,

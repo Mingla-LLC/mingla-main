@@ -14,6 +14,8 @@ export type PublicGig = {
   saved?: boolean;
   /** The most the host pays each creator, in the gig's currency (null on gigs saved before pay existed). */
   pay_up_to_minor?: number | null; currency?: string | null;
+  /** #4842: false when the creator's bank can't receive this gig's currency (server rule issue_4842_creator_can_be_paid). */
+  can_be_paid?: boolean | null;
 };
 
 export type CreatorHomeContract = {

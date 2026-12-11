@@ -1,7 +1,10 @@
 // [TEST-MOD-APPROVED #3720] Completion Wave 6 extends the existing governed
 // Google Drive object with the private Data room folder authority.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { loadEffectiveFunctionPolicy } from "../../.github/scripts/ci-discovery/function-policy.mjs";
@@ -179,15 +182,35 @@ test("#3720 Google bundle apply sends one value through stdin and returns names 
   const manifest = loadManifest();
   const prepared = prepareGovernedBundle({ ...googleInput(), manifest });
   let invocation;
+  // [TEST-MOD-APPROVED #4835] the setter reads the live digest back and
+  // records it; the mock answers with the digest of the serialized bundle.
+  const serialized = serializeGoogleCredentialBundle(prepared.bundleObject);
+  const digest = createHash("sha256").update(serialized).digest("hex");
+  const digestsPath = join(mkdtempSync(join(tmpdir(), "mingla-4835-3720-")), "d.json");
+  writeFileSync(
+    digestsPath,
+    JSON.stringify({ schema_version: 1, project_ref: PROJECT_REF, bundles: {} }),
+  );
   const result = applyPreparedGovernedBundle({
     prepared,
     projectRef: PROJECT_REF,
     liveNames: ["GOOGLE_CALENDAR_KEYS"],
+    digestsPath,
     spawn(command, args, options) {
+      if (args[1] === "list") {
+        return {
+          status: 0,
+          stdout: JSON.stringify([{ name: "GOOGLE_CALENDAR_KEYS", value: digest }]),
+        };
+      }
       invocation = { command, args, options };
       return { status: 0, stdout: "", stderr: "" };
     },
   });
+  const recorded = JSON.parse(readFileSync(digestsPath, "utf8")).bundles
+    .GOOGLE_CALENDAR_KEYS;
+  assert.equal(recorded.sha256, digest);
+  assert.deepEqual(recorded.field_names, prepared.fieldNames);
   assert.equal(invocation.command, "supabase");
   assert.deepEqual(invocation.args, [
     "secrets",

@@ -25,6 +25,7 @@ import type {
 // TRIP render suite for exactly one commit.
 import {
   draftMultiDatePricingMode,
+  multiDatesWithoutCancelledFlag,
   whenModeFromColumns,
   type MultiDatePricingMode,
 } from "../utils/multiDatePricingMode";
@@ -1392,7 +1393,19 @@ export const patchPublishedEventAtomically = (
 ): Promise<Record<string, unknown>> =>
   callLiveEventPatchRpc("business_update_live_event_atomic", {
     p_event_id: eventId,
-    p_patch: withThemeGradient(patch),
+    p_patch: withThemeGradient(
+      // issue #3281 — every date goes, cancelled ones too, without the
+      // display-only flag.
+      patch.when === undefined
+        ? patch
+        : {
+            ...patch,
+            when: {
+              ...patch.when,
+              multiDates: multiDatesWithoutCancelledFlag(patch.when.multiDates),
+            },
+          },
+    ),
     p_reason: reason,
     p_client_revision: clientRevision,
   });
@@ -1633,6 +1646,9 @@ export const patchPublishedEventWhen = async (
     // CREATE OR REPLACE with no signature change / DROP.
     p_when_payload: {
       ...input.whenPayload,
+      // issue #3281 — every date goes, cancelled ones too, without the
+      // display-only flag.
+      multiDates: multiDatesWithoutCancelledFlag(input.whenPayload.multiDates),
       acknowledgeSoldImpact: input.acknowledgeSoldImpact ?? false,
     },
     p_reason: input.reason,

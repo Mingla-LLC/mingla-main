@@ -47,6 +47,12 @@ module.exports = {
     // issue #3281 — the fresh experience options keep their add-ons.
     "**/__tests__/issue_3281_fresh_options_add_ons.implementor.test.ts",
     "**/__tests__/issue_3281_page_party_counts.implementor.test.ts",
+    // issue #3281 — the experience bar's converted note quotes the price the
+    // bar shows (the lowest paid option), never the first option.
+    "**/__tests__/issue_3281_bar_kicker.implementor.test.ts",
+    // issue #3281 — Explorer offering screens wear the shared glass header
+    // that turns solid once the cover scrolls away.
+    "**/__tests__/issue_3281_explorer_glass_header.implementor.render.test.tsx",
     // issue #3281 — Explorer's trip cart keeps the add-ons picked on the page.
     "**/__tests__/issue_3281_trip_cart_add_ons.implementor.test.ts",
     // issue #3281 3d/3e — the experience page carries each stop's address
@@ -370,5 +376,9 @@ module.exports = {
     "**/__tests__/issue_3645_ticket_quote_provider_minimum.implementor.test.ts",
     "**/__tests__/issue_3645_cart_provider_minimum.implementor.render.test.tsx",
     "**/__tests__/issue_3645_native_provider_minimum.implementor.test.ts",
+    // issue #4842 — the bank comes first and sets the rates' currency: setup
+    // order, no currency chips, the no-bank notice, reprice rows, the refusal
+    // words, and a gig the bank can't receive (M2).
+    "**/__tests__/issue_4842_bank_first_currency.implementor.render.test.tsx",
   ],
 };

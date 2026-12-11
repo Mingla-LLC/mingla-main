@@ -19,7 +19,7 @@ export class ProgramActionError extends Error {
   /** #4430 D-9: for `stale_contract_state`, the state the server says the contract is in now. */
   readonly detail: string | null;
   constructor(code: string, options: { field?: string | null; reasons?: unknown; message?: string; detail?: string | null } = {}) {
-    super(options.message ?? programErrorMessage(code, { reasons: toReasons(options.reasons) }));
+    super(options.message ?? programErrorMessage(code, { reasons: toReasons(options.reasons), currency: currencyDetail(code, options.detail) }));
     this.name = 'ProgramActionError';
     this.code = code;
     this.field = options.field ?? null;
@@ -28,11 +28,19 @@ export class ProgramActionError extends Error {
   }
 }
 
+/** #4842: codes whose words name a currency. The server raises them as `<code>:<CUR>`. */
+const CURRENCY_CODES = new Set(['package_currency_mismatch', 'creator_cannot_be_paid', 'gig_cannot_be_paid']);
+const CURRENCY = /^[A-Z]{3}$/;
+
+function currencyDetail(code: string, detail: string | null | undefined): string | null {
+  return CURRENCY_CODES.has(code) && typeof detail === 'string' && CURRENCY.test(detail) ? detail : null;
+}
+
 function toReasons(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
-type OkFalse = { ok: false; error?: unknown; field?: unknown; reasons?: unknown };
+type OkFalse = { ok: false; error?: unknown; field?: unknown; reasons?: unknown; currency?: unknown };
 
 export function isOkFalse(value: unknown): value is OkFalse {
   return typeof value === 'object' && value !== null && (value as { ok?: unknown }).ok === false;
@@ -42,7 +50,10 @@ export function isOkFalse(value: unknown): value is OkFalse {
 export function unwrapProgramResult<T>(value: T): T {
   if (isOkFalse(value)) {
     const code = typeof value.error === 'string' && value.error ? value.error : 'unknown_error';
-    throw new ProgramActionError(code, { field: typeof value.field === 'string' ? value.field : null, reasons: value.reasons });
+    throw new ProgramActionError(code, {
+      field: typeof value.field === 'string' ? value.field : null, reasons: value.reasons,
+      detail: typeof value.currency === 'string' ? value.currency : null,
+    });
   }
   return value;
 }
@@ -98,6 +109,11 @@ const MESSAGES: Record<string, string> = {
   city_required: 'Choose your home city.',
   invalid_display_name: 'Use 2 to 40 characters for your name.',
   invalid_price: 'Enter a price above zero.',
+  // #4842: a rate is priced in the connected bank's currency.
+  payout_required: 'Add your bank first.',
+  package_currency_mismatch: 'Your rates must be in {CUR}.',
+  creator_cannot_be_paid: 'This creator can’t be paid in {CUR}.',
+  gig_cannot_be_paid: 'This gig pays in {CUR}, which your bank can’t receive.',
   // contract work
   disclosure_required: 'Add #ad or “paid partnership” to the script so viewers know it’s sponsored.',
   invalid_script_shape: 'Fill in at least one section of the script.',
@@ -162,11 +178,19 @@ const MESSAGES: Record<string, string> = {
   network: 'You’re offline. Check your connection and try again.',
 };
 
-export function programErrorMessage(code: string, extra: { reasons?: string[] } = {}): string {
+/** #4842: what `{CUR}` reads as when the server did not name the currency. */
+const CURRENCY_FALLBACK: Record<string, string> = {
+  package_currency_mismatch: 'your bank’s currency',
+  creator_cannot_be_paid: 'this gig’s currency',
+  gig_cannot_be_paid: 'a currency',
+};
+
+export function programErrorMessage(code: string, extra: { reasons?: string[]; currency?: string | null } = {}): string {
   if (code === 'note_not_anonymous' || code === 'public_brief_not_anonymous') {
     return `Remove ${reasonList(extra.reasons ?? [])} from your note. Notes can’t include contact details until you’re hired.`;
   }
-  return MESSAGES[code] ?? 'Something went wrong. Try again in a moment.';
+  const words = MESSAGES[code] ?? 'Something went wrong. Try again in a moment.';
+  return words.includes('{CUR}') ? words.replace(/\{CUR\}/g, extra.currency || CURRENCY_FALLBACK[code] || 'another currency') : words;
 }
 
 const RAISED_CODE = /^[a-z][a-z0-9_]{2,60}$/;
@@ -189,7 +213,10 @@ export function toProgramError(error: unknown, body?: unknown): ProgramActionErr
   const raised = message.split(':')[0];
   if (RAISED_CODE.test(raised) && (raised === message || MESSAGES[raised])) {
     const tail = message.slice(raised.length + 1).trim();
-    return new ProgramActionError(raised, raised === 'stale_contract_state' && RAISED_CODE.test(tail) ? { detail: tail } : {});
+    if (raised === 'stale_contract_state' && RAISED_CODE.test(tail)) return new ProgramActionError(raised, { detail: tail });
+    // #4842: `package_currency_mismatch:NGN` names the bank's currency.
+    if (currencyDetail(raised, tail)) return new ProgramActionError(raised, { detail: tail });
+    return new ProgramActionError(raised);
   }
   // #4430 L-7: the one-pick-per-month unique key keeps its meaning instead of becoming unknown_error.
   if (message.includes('local_months_local_id_month_key')) return new ProgramActionError('month_already_picked');

@@ -68,7 +68,8 @@ describe("O5 fix 2: guest list CSV text columns are formula-safe", () => {
   test("no text cell starts with a formula character, and the number columns stay numbers", () => {
     const record = splitCsvRecords(serializeGuestsToCsv([orderRow()]))[1];
     expect(record).not.toMatch(/(^|,)[=+\-@\t\r]/);
-    expect(record).toContain(",2,Paid,card,ord-1,");
+    // #4830 — the payment column carries the shared label, not the raw channel.
+    expect(record).toContain(",2,Paid,Card,ord-1,");
     expect(record).toContain(",100.00,NGN,0.00,NGN,100.00,NGN,");
   });
 

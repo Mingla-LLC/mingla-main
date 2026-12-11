@@ -293,8 +293,8 @@ function discountValue(row: Record<string, unknown>): string {
   }
   const currency = typeof row.currency === "string" ? row.currency : null;
   const amount = typeof row.value_minor === "number"
-    ? formatMinorWithCode(row.value_minor, currency) ??
-      `${row.value_minor} minor units`
+    // #4599 W4: never "N minor units" in the model's context.
+    ? formatMinorWithCode(row.value_minor, currency) ?? "amount not set"
     : "amount not set";
   return type === "set_price" ? `sale price ${amount}` : `${amount} off`;
 }

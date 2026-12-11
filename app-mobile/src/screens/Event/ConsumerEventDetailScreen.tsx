@@ -248,6 +248,10 @@ import {
 } from "../../components/addOns/publicAddOnsSlot";
 // issue #3281 S6 — the RSVP form's free add-on picker (deep paths, no barrel).
 import { RsvpAddOnsPicker } from "@mingla/offering-rendering/RsvpAddOnsPicker";
+// #3281 — the glass header that turns solid once the cover scrolls away (deep
+// paths, so the suites that mock the barrel stay untouched).
+import { OfferingPremiumHeader } from "@mingla/offering-rendering/OfferingPremiumHeader";
+import { usePremiumHeaderSolid } from "@mingla/offering-rendering/usePremiumHeaderSolid";
 import { rsvpAddOnLines, type RsvpAddOnPick } from "@mingla/offering-rendering/rsvpAddOnPicks";
 import { FEATURE_FLAG_ADD_ONS } from "../../config/featureFlags";
 import { rsvpAddOnsKeys } from "../../hooks/queryKeys";
@@ -601,6 +605,10 @@ export default function ConsumerEventDetailScreen({
   const motionSheetTop = useRef(new Animated.Value(100000)).current;
   const motionSpacerH = useRef(0);
   const motionScrollY = useRef(0);
+  // #3281 — the header turns solid (page-colour band, plain icons, title)
+  // once the cover has scrolled away, as on the web page.
+  const header = usePremiumHeaderSolid({ safeAreaTop: insets.top, seam: SEAM });
+  const { onCoverHeight, onViewportHeight, onContentHeight, onScrollY } = header;
   const syncMotionSheetTop = useCallback((): void => {
     if (motionSpacerH.current > 0) {
       motionSheetTop.setValue(motionSpacerH.current - SEAM - motionScrollY.current);
@@ -610,20 +618,26 @@ export default function ConsumerEventDetailScreen({
     (e: LayoutChangeEvent): void => {
       motionSpacerH.current = e.nativeEvent.layout.height;
       syncMotionSheetTop();
+      onCoverHeight(e.nativeEvent.layout.height);
     },
-    [syncMotionSheetTop],
+    [syncMotionSheetTop, onCoverHeight],
   );
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
       motionScrollY.current = e.nativeEvent.contentOffset.y;
       syncMotionSheetTop();
-      // No-op: no visibility math (bar persistent).
+      onScrollY(e.nativeEvent.contentOffset.y);
+      // No visibility math (bar persistent).
     },
-    [syncMotionSheetTop],
+    [syncMotionSheetTop, onScrollY],
   );
-  const handleScrollLayout = useCallback((_e: LayoutChangeEvent): void => {
-    // No-op: no visibility math (bar persistent).
-  }, []);
+  const handleScrollLayout = useCallback((e: LayoutChangeEvent): void => {
+    // No visibility math (bar persistent); the header reads the height.
+    onViewportHeight(e.nativeEvent.layout.height);
+  }, [onViewportHeight]);
+  const handleContentSize = useCallback((_w: number, h: number): void => {
+    onContentHeight(h);
+  }, [onContentHeight]);
 
   // issue #4508 R2 — an RSVP guest field (number or friend search) gained
   // focus: gorhom raises the sheet with the keyboard (BottomSheetTextInput),
@@ -2333,6 +2347,7 @@ export default function ConsumerEventDetailScreen({
           onScroll={handleScroll}
           scrollEventThrottle={16}
           onLayout={handleScrollLayout}
+          onContentSizeChange={handleContentSize}
           testID="orch-1138-consumer-event-scroll"
         >
           {/* issue #868 — spacer is pointerEvents:"none" in gallery mode so a
@@ -2509,25 +2524,27 @@ export default function ConsumerEventDetailScreen({
           />
         </View>
 
-        {/* (3) chrome — absolute sibling above the cover + scroll */}
-        <View style={[styles.nativeChrome, { top: insets.top + 12 }]} pointerEvents="box-none">
-          <OfferingChrome
-            palette={palette}
-            showMute={showMute}
-            muted={muted}
-            onClose={onBack}
-            onShare={handleShare}
-            onToggleMute={toggleMute}
-            closeAccessibilityLabel="Close"
-            testID="orch-1138-consumer-event-chrome"
-          />
-        </View>
-        <View
-          style={[styles.motionPause, { top: insets.top + 64 }]}
-          pointerEvents="box-none"
-        >
-          <ThemeEntranceAnimation theme={theme} sessionKey={`event:${seed.eventId}`} part="pauseButton" />
-        </View>
+        {/* (3) chrome — #3281 the shared glass header, absolute above the
+            cover, the scroll and the motion: frosted circles over the cover,
+            a solid page-colour band with the title once it has scrolled away.
+            The motion's pause control sits in its icon row. */}
+        <OfferingPremiumHeader
+          palette={palette}
+          theme={theme}
+          entranceAnimationKey={`event:${seed.eventId}`}
+          showMute={showMute}
+          muted={muted}
+          onClose={onBack}
+          onShare={handleShare}
+          onToggleMute={toggleMute}
+          closeAccessibilityLabel="Close"
+          solid={header.solid}
+          title={fnd.title}
+          bandOpacity={header.bandOpacity}
+          safeAreaTop={insets.top}
+          testID="issue-3281-event-header"
+          chromeTestID="orch-1138-consumer-event-chrome"
+        />
 
         {/* (4) FLOATING decision — ORCH-1167 the standard branch pins the shared
             EventOfferingFloatingBar (live Σ-all-in total + handleProceedToCart);
@@ -2705,8 +2722,6 @@ const styles = StyleSheet.create({
   nativeScroll: { zIndex: 2 },
   nativeScrollContent: { flexGrow: 1 },
   coverSpacer: { width: "100%", aspectRatio: 4 / 5 },
-  // issue #1023 — the entrance motion's pause control over the cover.
-  motionPause: { position: "absolute", right: 12, zIndex: 70 },
   // issue #1023 — full-screen motion: over the cover and the scroll (2), under
   // the floating Buy/Reserve bar (6+), the chrome (70) and overlays (100)
   motionOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 5 },

@@ -225,10 +225,10 @@ Deno.test("multi-model: cross_check drops the writer's provider and keeps Gemini
     ),
     undefined,
   );
-  // Gemini answered → the configured order, Gemini last.
+  // Gemini answered → the first configured model, then Gemini (#4599 W2:
+  // the claim check is a two-slot plan, never three models).
   assertEquals(ariClaimCheckChain(routing, "gemini", all), [
     sonnet,
-    OPENAI,
     ARI_GEMINI_DEFAULT_TARGET,
   ]);
   // cross_check alone: OpenAI answered, Gemini (another family) checks.

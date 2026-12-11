@@ -45,11 +45,17 @@ Deno.test("F-1 all four buyer offering previews opt into the premium frame", () 
 Deno.test("F-2 the pause control lives in the glass header, never floating over content", () => {
   assert(premium.length > 0, "premium section present");
   assert(!premium.includes("{motionPause("), "no floating pause in the premium frame");
-  assertStringIncludes(premium, 'part="pauseButton"');
-  assertStringIncludes(premium, "pauseSlot={");
+  // [TEST-MOD-APPROVED #3281] the glass header moved to OfferingPremiumHeader
+  // (shared with the Explorer offering screens); the shell mounts it.
+  assertStringIncludes(premium, "<OfferingPremiumHeader");
   // the header turns solid (plain icons, title) once the cover scrolls away
   assertStringIncludes(premium, "solid={solidHeader}");
-  assertStringIncludes(premium, "titleOpacity={bandOpacity}");
+  assertStringIncludes(premium, "bandOpacity={bandOpacity}");
+  const header = read("../OfferingPremiumHeader.tsx");
+  assertStringIncludes(header, 'part="pauseButton"');
+  assertStringIncludes(header, "pauseSlot={");
+  assertStringIncludes(header, "solid={solid}");
+  assertStringIncludes(header, "titleOpacity={bandOpacity}");
 });
 
 Deno.test("F-3 the motion covers the whole screen, under the header in every premium layout", () => {

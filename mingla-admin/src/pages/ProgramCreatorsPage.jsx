@@ -60,6 +60,7 @@ import {
   localSeatWord,
   missingSteps,
   money,
+  packageStatus,
   platformWord,
   profileUrl,
   programErrorMessage,
@@ -597,7 +598,7 @@ function Rates({ detail }) {
                   <td className="px-4 py-2.5 text-right tabular-nums text-[var(--color-text-secondary)]">{p.turnaround_days} day{p.turnaround_days === 1 ? "" : "s"}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums text-[var(--color-text-secondary)]">{p.includes_usage_days} days</td>
                   <td className="px-4 py-2.5 text-right tabular-nums text-[var(--color-text-secondary)]">{p.extra_usage_price_minor ? money(p.extra_usage_price_minor, p.currency) : "None"}</td>
-                  <td className="px-4 py-2.5"><Badge variant={p.active ? "success" : "default"}>{p.active ? "Active" : "Off"}</Badge></td>
+                  <td className="px-4 py-2.5"><Badge variant={packageStatus(p).variant}>{packageStatus(p).label}</Badge></td>
                 </tr>
               ))}
             </tbody>

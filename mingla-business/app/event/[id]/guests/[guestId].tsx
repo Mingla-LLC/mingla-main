@@ -43,7 +43,10 @@ import { useEventDoorSales } from "../../../../src/hooks/useEventDoorSales";
 import { formatCurrency } from "../../../../src/utils/currency";
 import { deferAfterDismiss } from "../../../../src/utils/deferAfterDismiss";
 import { expandDoorTickets } from "../../../../src/utils/expandDoorTickets";
-import { PAYMENT_METHOD_LABELS } from "../../../../src/utils/paymentMethodLabels";
+import {
+  PAYMENT_METHOD_LABELS,
+  orderPaymentMethodLabel,
+} from "../../../../src/utils/paymentMethodLabels";
 
 import { LazyDoorRefundSheet } from "../../../../src/components/door/LazyDoorRefundSheet";
 import { Button } from "../../../../src/components/ui/Button";
@@ -880,10 +883,7 @@ export default function GuestDetailRoute(): React.ReactElement {
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Payment method</Text>
                 <Text style={styles.summaryValue}>
-                  {order.paymentMethod === "pay_code" ||
-                  order.paymentMethod === "tap_to_pay"
-                    ? PAYMENT_METHOD_LABELS[order.paymentMethod]
-                    : order.paymentMethod}
+                  {orderPaymentMethodLabel(order)}
                 </Text>
               </View>
               <View style={styles.summaryRow}>

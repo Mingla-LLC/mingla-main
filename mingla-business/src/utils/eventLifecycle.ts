@@ -34,6 +34,7 @@ import {
   computeMasterStartAtUtc,
   localWallClockToUtcInstant,
 } from "./eventDateMath";
+import { shownMultiDateIndex } from "./eventDateDisplay";
 import { computeActiveDates } from "./scheduleDateExpansion";
 
 export type EventLifecycleStatus = "live" | "upcoming" | "past" | "cancelled";
@@ -150,7 +151,10 @@ export const withActiveDateFirst = (event: LiveEvent, nowMs: number = Date.now()
   if (i <= 0) return event;
   if (event.whenMode === "multi_date") {
     const list = event.multiDates ?? [];
-    return { ...event, multiDates: [list[i]!, ...list.filter((_, j) => j !== i)] };
+    // issue #3281 — a cancelled next date gives way to the next live one. `i`
+    // indexes the whole list, which lines up with the occurrences above.
+    const k = shownMultiDateIndex(list, i);
+    return { ...event, multiDates: [list[k]!, ...list.filter((_, j) => j !== k)] };
   }
   const date = computeActiveDates({
     whenMode: "recurring",

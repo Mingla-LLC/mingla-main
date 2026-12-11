@@ -36,6 +36,10 @@ INSERT INTO public.creator_accounts(id,email,display_name,deleted_at) VALUES
   ('44020000-0000-4000-8000-0000000000a3','i4402-former-host@mingla.test','Former Host',now());
 INSERT INTO public.seeding_cities(id,google_place_id,name,country,country_code,center_lat,center_lng,bbox_sw_lat,bbox_sw_lng,bbox_ne_lat,bbox_ne_lng,is_live_for_consumers) VALUES
   ('44020000-0000-4000-8000-0000000000c1','i4402-live','Lagos Test','Nigeria','NG',6.5,3.4,6.4,3.3,6.6,3.5,true);
+-- #4842: a rate is priced in the connected bank's currency, so the Explorer
+-- creator has a verified Nigerian bank before saving an NGN rate.
+INSERT INTO public.payee_accounts(user_id,paystack_recipient_code,paystack_status,paystack_country,paystack_currency) VALUES
+  ('44020000-0000-4000-8000-0000000000a1','RCP_i4402x_a1','verified','NG','NGN');
 SET LOCAL session_replication_role = origin;
 
 DO $test$

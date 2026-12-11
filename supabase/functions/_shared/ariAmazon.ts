@@ -29,6 +29,7 @@ import type {
 } from "./agentGemini.ts";
 import { aiCallCostMicros, aiModelSpec } from "./aiModels.ts";
 import { recordApiCall } from "./apiHealthLog.ts";
+import { ariCutoffHealthError } from "./ariModelDeadline.ts";
 import {
   ariAttemptController,
   ariProviderEffort,
@@ -43,8 +44,13 @@ import {
   toProviderJsonSchema,
 } from "./ariProviderTranscript.ts";
 
+// us-east-2: the region where Ergo was verified answering from the Mingla
+// AWS account (#4599, 6 Dec 2026). Bedrock model access is granted per source
+// region even for a US cross-Region profile, so the endpoint must be a region
+// the account has Ergo enabled in; us-west-2 was never verified.
+export const BEDROCK_REGION = "us-east-2";
 export const BEDROCK_CHAT_COMPLETIONS_URL =
-  "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/chat/completions";
+  `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai/v1/chat/completions`;
 
 /** Registry id (amazon:<id>) → the Bedrock US inference profile. */
 const BEDROCK_PROFILE: Readonly<Record<string, string>> = {
@@ -59,6 +65,11 @@ export interface AriAmazonDeps {
   apiKey: string;
   /** Tests only. */
   fetch?: typeof fetch;
+  /**
+   * #4599 W2: a label written to every API Health row of these calls (the
+   * claim-check shadow), so they can be measured apart from live calls.
+   */
+  healthTag?: string;
 }
 
 type ChatMessage =
@@ -200,6 +211,21 @@ async function postChat(
   signal: AbortSignal | undefined,
 ): Promise<ChatCompletion> {
   const started = Date.now();
+  const tag = deps.healthTag;
+  const record = (
+    ok: boolean,
+    status?: number,
+    err?: { code?: string; text?: string },
+  ): void => {
+    const text = tag ? [tag, err?.text].filter(Boolean).join(" ") : err?.text;
+    void recordApiCall(
+      "amazon",
+      ok,
+      Date.now() - started,
+      status,
+      err?.code || text ? { code: err?.code, text } : undefined,
+    );
+  };
   let response: Response;
   try {
     response = await (deps.fetch ?? fetch)(BEDROCK_CHAT_COMPLETIONS_URL, {
@@ -212,17 +238,20 @@ async function postChat(
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
-    void recordApiCall("amazon", false, Date.now() - started);
+    if (signal?.aborted) {
+      // #4599 W1: a cut-off attempt is a failed call in API Health too,
+      // marked so the probe never reads it as an outage.
+      record(false, undefined, ariCutoffHealthError(signal));
+      throw signal.reason ?? error;
+    }
+    record(false);
     throw ariProviderError("amazon", "http", "Amazon Ergo request failed", {
       detail: error instanceof Error ? error.message.slice(0, 500) : "",
     });
   }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
-    void recordApiCall("amazon", false, Date.now() - started, response.status, {
-      ...(text ? { text: text.slice(0, 300) } : {}),
-    });
+    record(false, response.status, text ? { text: text.slice(0, 300) } : {});
     throw ariProviderError(
       "amazon",
       "http",
@@ -234,15 +263,18 @@ async function postChat(
   try {
     payload = await response.json() as ChatCompletion;
   } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
-    void recordApiCall("amazon", false, Date.now() - started, response.status);
+    if (signal?.aborted) {
+      record(false, response.status, ariCutoffHealthError(signal));
+      throw signal.reason ?? error;
+    }
+    record(false, response.status);
     throw ariProviderError(
       "amazon",
       "malformed",
       "Amazon Ergo returned unreadable JSON",
     );
   }
-  void recordApiCall("amazon", true, Date.now() - started, response.status);
+  record(true, response.status);
   return payload;
 }
 

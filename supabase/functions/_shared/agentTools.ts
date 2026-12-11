@@ -253,14 +253,17 @@ const createBrand: AgentToolDefinition = {
 const createEvent: AgentToolDefinition = {
   name: "create_event",
   description:
-    "Create an event under a brand owned by the user. Start time must be in the future. Ask the owner for the end time and the time zone; never assume a length or a zone (#3355 P7).",
+    "Create an event under a brand owned by the user. Start time must be in the future. Ask the owner for the end time; never assume a length. The time zone is the brand's saved zone unless the owner names another (#4599, amends #3355 P7).",
   parameters: {
     type: "object",
-    required: ["brand_id", "title", "when_mode", "visibility", "timezone"],
+    // #4599: brand_id defaults to the active brand (W3) and timezone to the
+    // event's or brand's saved zone (W4); the server fills both.
+    required: ["title", "when_mode", "visibility"],
     properties: {
       brand_id: {
         type: "string",
-        description: "UUID of a brand owned by the user",
+        description:
+          "UUID of a brand owned by the user; defaults to the active brand",
       },
       title: { type: "string", description: "Event name (1-120 chars)" },
       when_mode: {
@@ -348,7 +351,7 @@ const createEvent: AgentToolDefinition = {
       timezone: {
         type: "string",
         description:
-          "IANA timezone (e.g., America/New_York): the brand's own time zone or the one the owner gave. Required; there is no default.",
+          "The event's or brand's time zone; filled by the server when the host did not name one.",
       },
       visibility: {
         type: "string",
