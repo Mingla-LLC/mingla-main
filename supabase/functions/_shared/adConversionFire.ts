@@ -64,6 +64,7 @@ import {
   HOST_FUNNEL_EVENT_TYPE,
   HOST_FUNNEL_GOOGLE_KIND,
   HOST_FUNNEL_LABEL,
+  QUALIFIED_KINDS,
   type ServerHostFunnelKind,
 } from "./adEventCatalog.ts";
 import { identityHashes } from "./adIdentity.ts";
@@ -89,7 +90,9 @@ export type EventType =
   | "host_first_publish"
   | "host_first_sale"
   // #4452: a booked call (the end goal), labelled like a Lead.
-  | "call_booked";
+  | "call_booked"
+  // #4847 E11: a card first graded A or B (HostQualifiedLead and its twins).
+  | "qualified_lead";
 export type Channel = "meta" | "tiktok" | "snap" | "reddit" | "google";
 
 /** The normalized conversion the senders POST. PII is already hashed (SC-9). */
@@ -118,6 +121,8 @@ export interface ConversionSendInput {
   eventTag?: string | null;
   /** #4452: `<form key>` | `book_a_call` | `tool:<tool>` (Meta custom property). */
   leadSource?: string | null;
+  /** #4847 E11: the grade of a qualified lead (A or B; Meta custom property lead_grade). */
+  leadGrade?: string | null;
   fbc: string | null; // UNHASHED (Meta only)
   fbp: string | null; // UNHASHED (Meta only)
   externalId?: string | null; // SHA-256 buyer user id (all three ad platforms)
@@ -188,6 +193,8 @@ export interface HostEventInput {
   provider?: "stripe" | "paystack" | null;
   /** #4452: where the lead came from (`<form key>`, `book_a_call`, `tool:<tool>`). */
   leadSource?: string | null;
+  /** #4847 E11: the grade a qualified lead carries (A or B). */
+  leadGrade?: string | null;
 }
 
 export interface SenderDeps {
@@ -570,6 +577,8 @@ interface ConversionContext {
   /** #4452: the label row (from the kind) and the lead source. */
   leadLabel?: "host" | "creator" | "local" | null;
   leadSource?: string | null;
+  /** #4847 E11: a qualified lead's grade. */
+  leadGrade?: string | null;
   /**
    * #4238 W3-3: no web match context exists for this host subject (a native-
    * only host, or a lead with no browser data): every channel is terminally
@@ -696,7 +705,8 @@ function googleKindFor(
 export function labelFields(ctx: {
   hostKind?: ServerHostFunnelKind | null;
   leadSource?: string | null;
-}): Pick<ConversionSendInput, "contentCategory" | "contentName" | "eventTag" | "leadSource"> {
+  leadGrade?: string | null;
+}): Pick<ConversionSendInput, "contentCategory" | "contentName" | "eventTag" | "leadSource" | "leadGrade"> {
   const row = ctx.hostKind ? HOST_FUNNEL_LABEL[ctx.hostKind] : undefined;
   if (!row) return {};
   return {
@@ -704,6 +714,7 @@ export function labelFields(ctx: {
     contentName: row.name,
     eventTag: row.value,
     ...(ctx.leadSource ? { leadSource: ctx.leadSource } : {}),
+    ...(ctx.leadGrade ? { leadGrade: ctx.leadGrade } : {}),
   };
 }
 
@@ -1150,11 +1161,34 @@ async function resolveStayContext(
  */
 async function resolveHostContext(
   supabase: SupabaseClient,
-  host: HostEventInput,
+  given: HostEventInput,
   input: FireAdConversionInput,
 ): Promise<ConversionContext | null> {
+  let host = given;
   const eventId = host.eventId.trim();
   if (!eventId || !host.subjectId) return null;
+  // #4847 E11: a qualified lead's id names the card (`qualified:<record>:<pipeline>`);
+  // its browser match keys and identity belong to the card's ad subject (the
+  // form `form:<id>` or the booking), which crm_qualified_leads holds, with the grade.
+  if (QUALIFIED_KINDS.has(host.kind)) {
+    try {
+      const { data } = await supabase
+        .from("crm_qualified_leads")
+        .select("subject_id,grade")
+        .eq("event_id", eventId)
+        .maybeSingle();
+      const row = (data ?? {}) as Record<string, unknown>;
+      if (typeof row.subject_id !== "string" || !row.subject_id) return null;
+      host = {
+        ...host,
+        subjectType: "lead",
+        subjectId: row.subject_id,
+        leadGrade: host.leadGrade ?? (typeof row.grade === "string" ? row.grade : null),
+      };
+    } catch {
+      return null;
+    }
+  }
   const eventType = HOST_FUNNEL_EVENT_TYPE[host.kind];
   const isCall = eventType === "call_booked";
   // #4452 §4.5: a booked call is tied to its lead's ad click. Its subject is the
@@ -1259,6 +1293,7 @@ async function resolveHostContext(
     hostKind: host.kind,
     leadLabel: HOST_FUNNEL_LABEL[host.kind]?.label ?? null,
     leadSource: typeof host.leadSource === "string" ? host.leadSource.slice(0, 80) : null,
+    leadGrade: host.leadGrade === "A" || host.leadGrade === "B" ? host.leadGrade : null,
     valueCents,
     currency: isSale ? (host.currency ?? str(prior.currency)) : null,
     ...(await identityHashes(email, phone)),

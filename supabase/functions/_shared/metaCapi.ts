@@ -100,6 +100,8 @@ export async function sendMetaConversion(
     content_category: input.contentCategory ?? undefined,
     content_name: input.contentName ?? undefined,
     lead_source: input.leadSource ?? undefined,
+    // #4847 E11: a qualified lead carries its grade (A or B).
+    lead_grade: input.leadGrade ?? undefined,
   } as Record<string, unknown>);
 
   const event = definedOnly({

@@ -54,7 +54,7 @@ Deno.test("POST only", async () => {
   assertEquals(res.status, 405);
 });
 
-Deno.test("runs steps (a), (b), (c), (d) in order, one call each (#4847 M6 adds (a))", async () => {
+Deno.test("runs steps (a) to (e) in order, one call each (#4847 M6 adds (a), P5 E11 adds (e))", async () => {
   const calls: RunnerStep[] = [];
   const res = await runRunner(
     req(),
@@ -64,7 +64,7 @@ Deno.test("runs steps (a), (b), (c), (d) in order, one call each (#4847 M6 adds 
     ),
   );
   assertEquals(res.status, 200);
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads"]);
   assertEquals([...RUNNER_STEPS], calls);
   const body = await res.json();
   assertEquals(body.ok, true);
@@ -97,7 +97,7 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
       logs,
     ),
   );
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads"]);
   assertEquals(res.status, 500);
   const body = await res.json();
   assertEquals(body.ok, false);
@@ -105,6 +105,7 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
     true,
     false,
     false,
+    true,
     true,
   ]);
   // Logs carry step names and counts only, never the error text.
