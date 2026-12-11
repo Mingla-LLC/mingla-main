@@ -3,12 +3,13 @@ import type { QueryClient } from '@tanstack/react-query';
 import { creatorProgramService, setupChecks, type CreatorSetupStatus } from '../../services/creatorProgramService';
 import { nextSetupNav, runProgramNav } from '../programs/programNav';
 
-export const SETUP_STEPS = ['profile', 'rates', 'showcase', 'socials', 'payout', 'agreement'] as const;
+// #4842: the bank comes first. It sets the currency every rate is priced in.
+export const SETUP_STEPS = ['payout', 'profile', 'rates', 'showcase', 'socials', 'agreement'] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 export const SETUP_STATUS_KEY = ['creator', 'status'] as const;
 
-/** "Your profile 1/6". */
+/** "Payout account 1/6". */
 export function stepTitle(step: SetupStep): string {
   const names: Record<SetupStep, string> = {
     profile: 'Your profile', rates: 'Your rates', showcase: 'Showcase video', socials: 'Verify a social account', payout: 'Payout account', agreement: 'Agreement',

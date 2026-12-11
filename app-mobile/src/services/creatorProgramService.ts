@@ -30,6 +30,8 @@ export type CreatorHandle = {
 export type CreatorPackage = {
   id: string; format_key: string; platforms: string[]; price_minor: number; currency: string; turnaround_days: number;
   includes_usage_days: 30 | 90 | 365; extra_usage_price_minor: number | null; active: boolean;
+  /** #4842: the rate's currency differs from the connected bank's, so hosts can't book it until it is repriced. */
+  needs_reprice?: boolean;
 };
 
 export type CreatorSetupStatus = {
@@ -78,14 +80,15 @@ export function setupChecks(status: CreatorSetupStatus | null | undefined): Setu
   if (status?.checks?.length) return status.checks;
   const missing = new Set(status?.missing ?? []);
   const legacy: Array<[string, string, boolean]> = [
+    ['payout', 'Payout account', !missing.has('active_payout')],
     ['profile', 'Profile', Boolean(status?.profile)],
     ['rates', 'Rates', !missing.has('package')],
     ['showcase', 'Showcase video', !missing.has('processed_showcase')],
     ['socials', 'Verify a social account', !missing.has('verified_handle')],
-    ['payout', 'Payout account', !missing.has('active_payout')],
     ['agreement', 'Agreement', !missing.has('signed_agreement')],
   ];
-  return legacy.map(([key, label, done]) => ({ key, label, done: Boolean(status?.profile) && done }));
+  // #4842: the bank step needs no profile, so it can be done first.
+  return legacy.map(([key, label, done]) => ({ key, label, done: (key === 'payout' || Boolean(status?.profile)) && done }));
 }
 
 export const creatorProgramService = {

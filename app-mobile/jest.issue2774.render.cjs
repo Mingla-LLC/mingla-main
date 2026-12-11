@@ -326,5 +326,9 @@ module.exports = {
     // issue #4541 R2.10 — a questions read that keeps failing never blocks
     // a purchase (CHECKOUT_FORM_READ_FAILURE_BLOCKS_PAY).
     "**/__tests__/CheckoutQuestionsReadFailure.issue4541.test.tsx",
+    // issue #4842 — the bank comes first and sets the rates' currency: setup
+    // order, no currency chips, the no-bank notice, reprice rows, the refusal
+    // words, and a gig the bank can't receive (M2).
+    "**/__tests__/issue_4842_bank_first_currency.implementor.render.test.tsx",
   ],
 };

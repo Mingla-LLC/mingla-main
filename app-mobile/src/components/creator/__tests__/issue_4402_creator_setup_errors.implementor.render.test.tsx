@@ -54,7 +54,8 @@ jest.mock("../../../services/creatorProgramService", () => ({
 
 jest.mock("../../../services/payoutService", () => ({
   payoutService: { status: jest.fn() },
-  payoutCountry: () => null,
+  // #4842: the rates step needs a connected bank; tests that reach the sheet use a Nigerian one.
+  payoutCountry: (code: string | null | undefined) => (code === "NG" ? { code: "NG", name: "Nigeria", currency: "NGN" } : null),
 }));
 
 jest.mock("../setupNav", () => ({
@@ -93,6 +94,7 @@ jest.mock("../../programs/ProgramUi", () => {
     ProgramNotice: host("ProgramNotice"),
     ProgramCard: host("ProgramCard"),
     ProgramRow: host("ProgramRow"),
+    ProgramPill: host("ProgramPill"),
   };
 });
 
@@ -209,6 +211,7 @@ describe("#4402 rates step", () => {
 
   it("with a profile, a refused Save rate shows the named error beside the button", async () => {
     mockQueries["creator/status"] = ok({ profile: true, packages: [] });
+    mockQueries["creator/payout"] = ok({ connected: true, summary: "GTBank", countryCode: "NG", pending: false });
     mockSavePackage.mockRejectedValue(new Error("creator_profile_required"));
     const r = await mount(React.createElement(CreatorRatesStep));
     const rows = r.root.findAll((n) => (n.type as unknown) === "ProgramRow");
