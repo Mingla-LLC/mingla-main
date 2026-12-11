@@ -281,3 +281,73 @@ Deno.test("#4599 T12: synthetic read only when needed; errored read replaced; th
   assertEquals(calls, 0);
   assert(true);
 });
+
+// ---- Retest of rework 1 (f61b16e48e): BRAND_TOTAL_SENTENCE -----------------
+
+// Totals the live models write that must be checked (host has 74).
+for (
+  const [text, expected] of [
+    ["You have **20 brands** on Mingla.", "You have **74 brands** on Mingla."],
+    ["You have **20** brands.", "You have **74** brands."],
+    ["You have a total of 20 brands.", "You have a total of 74 brands."],
+    ["You currently have 20 brands.", "You currently have 74 brands."],
+    [
+      "You have 20 brands on your account.",
+      "You have 74 brands on your account.",
+    ],
+    [
+      "You have 20 brands in your account.",
+      "You have 74 brands in your account.",
+    ],
+    ["You manage 20 brands.", "You manage 74 brands."],
+    ["You're an admin on 20 brands.", "You're an admin on 74 brands."],
+    ["Here are your 20 brands:", "Here are your 74 brands:"],
+  ]
+) {
+  Deno.test(`#4599 R1: a stated brand total is checked: ${text}`, async () => {
+    assertEquals((await check(text)).text, expected);
+  });
+}
+
+// Subsets that still match the total pattern and get rewritten to 74.
+for (
+  const [text, owner] of [
+    ["You have one brand selected: Lantern Room.", "Which brand am I on?"],
+    ["You have 3 brands live this weekend.", "What's live this weekend?"],
+    ["You have 2 brands awaiting approval.", "Anything waiting on me?"],
+    ["You have 3 brands selling tickets this week.", "Who is selling?"],
+    ["You have 3 brands to review.", "What should I look at?"],
+    ["You have 2 brands pending invites.", "Any open invites?"],
+    ["You have 2 brands set up for payouts.", "Which brands get paid out?"],
+    ["You've got 2 brands missing a cover photo.", "What needs fixing?"],
+    ["You have 2 brands using Stripe.", "Which brands use Stripe?"],
+    ["You have 3 brands running events.", "Which brands run events?"],
+  ]
+) {
+  Deno.test(`#4599 R2: a subset is not rewritten to the total: ${text}`, async () => {
+    assertEquals((await check(text, 74, owner)).text, text);
+  });
+}
+
+Deno.test("#4599 R3: subsets the rework now leaves alone (sanity)", async () => {
+  for (
+    const text of [
+      "You have 2 brands still needing payouts.",
+      "You have 2 brands left to set up.",
+      "You have 2 brands in draft.",
+      "Across your 3 Lagos brands, sales are up.",
+      "Payouts are on for 2 of your brands.",
+      "If you have 3 brands, you can switch between them.",
+      "Do you have 3 brands? I can only see one.",
+    ]
+  ) assertEquals((await check(text)).text, text, text);
+  assertEquals(
+    (await check("You've got access to 20 brands across Mingla.")).text,
+    "You've got access to 74 brands across Mingla.",
+  );
+});
+
+// Correcting the host's figure is not Ari's own self-correction.
+Deno.test('#4599 R4: "It\'s 120, not 100." answering the host is not graded as self-correction', () => {
+  assertFalse(detectsSelfCorrection("It's 120, not 100."));
+});
