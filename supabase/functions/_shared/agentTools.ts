@@ -562,10 +562,14 @@ const listBrands: AgentToolDefinition = {
         );
       },
     );
+    // #4599 (spec §4.5): the read says how many brands exist and whether
+    // it was cut short, so a count is never taken from a partial list.
     return {
       brands: scope.slice(0, limit).map((
         { cover_media_url: _cover, effective_rank, ...brand },
       ) => ({ ...brand, effective_rank })),
+      total: scope.length,
+      has_more: scope.length > limit,
     };
   },
 };
