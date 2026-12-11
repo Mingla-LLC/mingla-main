@@ -276,6 +276,18 @@ begin
   delete from tx_live_def;
 end;
 $fn$;
+-- TEST-MOD #4847: Onboarded is a legacy stage (M2): nothing moves a card into it any more, so a card
+-- "at Onboarded" here is placed there the way pre-#4847 data sits (triggers off, card and home row).
+create function pg_temp.legacy_onboarded(p_k text) returns void
+language plpgsql as $fn$
+begin
+  set local session_replication_role = replica;
+  update public.crm_records set stage = 'onboarded' where id = pg_temp.id(p_k);
+  update public.crm_record_pipelines set stage = 'onboarded' where record_id = pg_temp.id(p_k) and is_home;
+  set local session_replication_role = origin;
+end;
+$fn$;
+
 -- A host at Onboarded through a booked demo (the scheduler link).
 create function pg_temp.onboarded_by_demo(p_k text, p_name text) returns void
 language plpgsql as $fn$
@@ -284,7 +296,7 @@ begin
   perform pg_temp.booking('b' || p_k, 'Ada', p_k || '@w7f-demo.test', p_name);
   perform pg_temp.link_token('b' || p_k, p_k);
   perform pg_temp.move('tao', p_k, 'meeting');
-  perform pg_temp.move('tao', p_k, 'onboarded');
+  perform pg_temp.legacy_onboarded(p_k);  -- TEST-MOD #4847: legacy Onboarded is a fixture, not a move
 end;
 $fn$;
 
@@ -295,7 +307,7 @@ begin
   perform pg_temp.host('la', 'W7F Archived Brand Host', 'replied');
   perform pg_temp.brand('b_la', 'W7F Archived Brand', 'la@w7f-la.test');
   perform pg_temp.link_brand('la', 'b_la');
-  perform pg_temp.chk('LIVE', 'set-up: the brand-linked host is at Onboarded', pg_temp.stage('la'), 'onboarded');
+  perform pg_temp.chk('LIVE', 'set-up: the brand-linked host stays at Replied (no demo Yes)', pg_temp.stage('la'), 'replied'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
   update public.crm_records set archived_at = now(), archived_by = 'tao.w74571@test.local', archived_reason = 'Pruned' where id = pg_temp.id('la');
   perform pg_temp.host('lb', 'W7F Board Brand Host', 'replied');
   perform pg_temp.brand('b_lb', 'W7F Board Brand', 'lb@w7f-lb.test');
@@ -303,15 +315,15 @@ begin
   select count(*) into v_before from public.admin_audit_log l where l.action = 'crm.stage_auto_live' and l.target_id = pg_temp.id('la')::text;
   perform pg_temp.live_on();
   perform public.crm_reconcile_live();
-  perform pg_temp.chk('LIVE', 'the archived card stays at Onboarded with no went_live_at',
-    (select stage || '|' || coalesce(went_live_at::text, 'none') from public.crm_records where id = pg_temp.id('la')), 'onboarded|none');
+  perform pg_temp.chk('LIVE', 'the archived card stays where it was with no went_live_at',
+    (select stage || '|' || coalesce(went_live_at::text, 'none') from public.crm_records where id = pg_temp.id('la')), 'replied|none'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
   perform pg_temp.chk('LIVE', 'and no auto-live audit row',
     (select count(*)::integer - v_before from public.admin_audit_log l where l.action = 'crm.stage_auto_live' and l.target_id = pg_temp.id('la')::text)::text, '0');
   perform pg_temp.chk('LIVE', 'and no "went live" line',
     (select count(*)::text from public.crm_activity a where a.record_id = pg_temp.id('la') and a.to_stage = 'live'), '0');
   perform pg_temp.chk('LIVE', 'one card asked by id: 0 promoted', public.crm_reconcile_live(pg_temp.id('la'))::text, '0');
   perform pg_temp.chk('LIVE', 'crm_apply_brand_link leaves the archived card alone',
-    coalesce(public.crm_apply_brand_link(pg_temp.id('la')), '<none>') || '|' || pg_temp.stage('la'), '<none>|onboarded');
+    coalesce(public.crm_apply_brand_link(pg_temp.id('la')), '<none>') || '|' || pg_temp.stage('la'), '<none>|replied'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
   perform pg_temp.chk('LIVE', 'the card on the board is still promoted', pg_temp.stage('lb'), 'live');
   perform pg_temp.live_off();
 end;
@@ -324,13 +336,13 @@ begin
   perform pg_temp.host('mk', 'W7F Keeper Rooftop', 'replied');
   perform pg_temp.host('md', 'W7F Keeper Rooftop Lagos', 'replied');
   perform pg_temp.brand('b_md', 'W7F Rooftop Co', 'md@w7f-md.test');
-  perform pg_temp.chk('MERGE', 'set-up: the duplicate is Onboarded on its brand', pg_temp.link_brand('md', 'b_md') || '|' || pg_temp.stage('md'), 'onboarded|onboarded');
+  perform pg_temp.chk('MERGE', 'set-up: the duplicate keeps Replied on its brand (no demo Yes)', pg_temp.link_brand('md', 'b_md') || '|' || pg_temp.stage('md'), '<none>|replied'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
   v := pg_temp.merge('mk', 'md');
   perform pg_temp.lk('MERGE', 'the merge goes through', v, '{%');
   j := v::jsonb;
   perform pg_temp.chk('MERGE', 'the brand moved to the kept card, off the duplicate',
     (pg_temp.brand_of('mk') = pg_temp.id('b_md')::text)::text || '|' || pg_temp.brand_of('md'), 'true|none');
-  perform pg_temp.chk('MERGE', 'and the brand rule moved the kept card to Onboarded', pg_temp.stage('mk') || '|' || (j->>'stage_to'), 'onboarded|onboarded');
+  perform pg_temp.chk('MERGE', 'and the brand rule does not move the kept card without a demo Yes', pg_temp.stage('mk') || '|' || coalesce(j->>'stage_to', '<none>'), 'replied|<none>'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
   perform pg_temp.chk('MERGE', 'no stage note: nothing was left behind', coalesce(j->>'stage_note', '<none>'), '<none>');
   perform pg_temp.chk('MERGE', 'the kept card''s log names the brand',
     (select count(*)::text from public.crm_activity a where a.record_id = pg_temp.id('mk') and a.kind = 'note'
@@ -341,13 +353,12 @@ begin
     (pg_temp.brand_of('md') = pg_temp.id('b_md')::text)::text || '|' || pg_temp.brand_of('mk'), 'true|none');
   perform pg_temp.chk('MERGE', 'undo: the kept card is back at Replied, the duplicate at Onboarded on the board',
     pg_temp.stage('mk') || '|' || pg_temp.stage('md') || '|' || (select (archived_at is null)::text from public.crm_records where id = pg_temp.id('md')),
-    'replied|onboarded|true');
-  perform pg_temp.chk('MERGE', 'undo says so', u->>'stage_note',
-    'W7F Keeper Rooftop is back in Replied, where it was before the merge, and W7F Keeper Rooftop Lagos has its Mingla brand again.');
-  perform pg_temp.chk('MERGE', 'and the kept card''s log has the move back',
+    'replied|replied|true'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
+  perform pg_temp.chk('MERGE', 'undo has no stage to put back', coalesce(u->>'stage_note', '<none>'), '<none>'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
+  perform pg_temp.chk('MERGE', 'and the kept card''s log has no move back',
     (select count(*)::text from public.crm_activity a where a.record_id = pg_temp.id('mk') and a.kind = 'stage_move'
         and a.from_stage = 'onboarded' and a.to_stage = 'replied'
-        and a.body = 'Undid the merge: the Mingla brand went back to W7F Keeper Rooftop Lagos. Stage moved back to Replied.'), '1');
+        and a.body = 'Undid the merge: the Mingla brand went back to W7F Keeper Rooftop Lagos. Stage moved back to Replied.'), '0'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
 end;
 $t$;
 
@@ -422,8 +433,8 @@ begin
     'ERR:22023:demo_required: Onboarded needs%');
   perform pg_temp.chk('EXISTS', 'crm_demo_stage_allowed answers the same', public.crm_demo_stage_allowed(pg_temp.id('e2'), 'onboarded')::text, 'false');
   perform pg_temp.brand('b_e3', 'W7F Real Co', 'e3@w7f-e3.test');
-  perform pg_temp.chk('EXISTS', 'a brand that exists still opens it (control)',
-    pg_temp.try(format('update public.crm_records set brand_id = %L::uuid, stage = %L where id = %L::uuid', pg_temp.id('b_e3'), 'onboarded', pg_temp.id('e2'))), 'OK');
+  perform pg_temp.lk('EXISTS', 'a brand that exists no longer opens the legacy Onboarded either',
+    pg_temp.try(format('update public.crm_records set brand_id = %L::uuid, stage = %L where id = %L::uuid', pg_temp.id('b_e3'), 'onboarded', pg_temp.id('e2'))), 'ERR:22023:legacy_stage%'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
 end;
 $t$;
 
@@ -451,11 +462,12 @@ begin
   perform pg_temp.host('n1', 'W7F Unlinked Onboarded', 'replied');
   perform pg_temp.brand('b_n1', 'W7F Unlinked Co', 'n1@w7f-n1.test');
   perform pg_temp.link_brand('n1', 'b_n1');
+  perform pg_temp.legacy_onboarded('n1');  -- TEST-MOD #4847: a legacy Onboarded card with its brand
   update public.crm_records set brand_id = null where id = pg_temp.id('n1');
   perform pg_temp.chk('UNLINK', 'unlinking at Onboarded: the card stays', coalesce(public.crm_apply_brand_link(pg_temp.id('n1')), '<none>') || '|' || pg_temp.stage('n1'), '<none>|onboarded');
   perform pg_temp.chk('UNLINK', 'and one line says it shows Needs linking',
     (select count(*)::text from public.crm_activity a where a.record_id = pg_temp.id('n1') and a.kind = 'note' and a.via = 'system'
-        and a.body = 'Brand link removed. The card stays in Onboarded with no booked demo or Mingla brand linked, so it shows Needs linking. Link the brand or a booked demo.'), '1');
+        and a.body = 'Brand link removed. The card stays in Onboarded.'), '1');  -- TEST-MOD #4847: M3's one unlink line
   perform pg_temp.chk('UNLINK', 'the card shows Needs linking', pg_temp.gate('n1')->>'needs_linking', 'true');
   perform pg_temp.onboarded_by_demo('n2', 'W7F Unlinked With Demo');
   perform pg_temp.brand('b_n2', 'W7F Unlinked Demo Co', 'n2@w7f-n2.test');
@@ -464,7 +476,7 @@ begin
   perform public.crm_apply_brand_link(pg_temp.id('n2'));
   perform pg_temp.chk('UNLINK', 'with a booked demo the line says the demo holds it',
     (select count(*)::text from public.crm_activity a where a.record_id = pg_temp.id('n2') and a.kind = 'note'
-        and a.body = 'Brand link removed. The card stays in Onboarded on its linked demo.'), '1');
+        and a.body = 'Brand link removed. The card stays in Onboarded.'), '1');  -- TEST-MOD #4847: M3's one unlink line
 end;
 $t$;
 

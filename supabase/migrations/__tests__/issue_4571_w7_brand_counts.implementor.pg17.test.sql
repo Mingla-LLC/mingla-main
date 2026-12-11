@@ -260,6 +260,18 @@ $fn$;
 create function pg_temp.gate(p_k text) returns jsonb
 language sql as $fn$ select public.crm_record_json(c)->'demo_gate' from public.crm_records c where c.id = pg_temp.id(p_k) $fn$;
 
+-- TEST-MOD #4847: Onboarded is a legacy stage (M2): nothing moves a card into it any more, so a card
+-- "at Onboarded" here is placed there the way pre-#4847 data sits (triggers off, card and home row).
+create function pg_temp.legacy_onboarded(p_k text) returns void
+language plpgsql as $fn$
+begin
+  set local session_replication_role = replica;
+  update public.crm_records set stage = 'onboarded' where id = pg_temp.id(p_k);
+  update public.crm_record_pipelines set stage = 'onboarded' where record_id = pg_temp.id(p_k) and is_home;
+  set local session_replication_role = origin;
+end;
+$fn$;
+
 -- ───────────────────────────── SELF ─────────────────────────────
 do $t$
 declare v jsonb; v_card uuid;
@@ -269,10 +281,11 @@ begin
   perform pg_temp.chk('SELF', 'a self-serve brand with no host card makes one', v->>'status', 'created');
   select c.id into v_card from public.crm_records c where c.brand_id = pg_temp.id('b_new') and c.pipeline = 'hosts' and c.deleted_at is null;
   perform pg_temp.keep('c_new', v_card);
-  perform pg_temp.chk('SELF', 'the new host card lands at Onboarded, not Prospect', pg_temp.stage('c_new'), 'onboarded');
-  perform pg_temp.chk('SELF', 'its log says why',
-    (select count(*)::text from public.crm_activity a where a.record_id = v_card and a.kind = 'stage_move' and a.to_stage = 'onboarded'
-        and a.body = 'Linked to W7 Fresh Rooftop. Stage moved to Onboarded.'), '1');
+  perform pg_temp.chk('SELF', 'the new host card stays at New lead with no demo Yes', pg_temp.stage('c_new'), 'prospect'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
+  perform pg_temp.chk('SELF', 'its log says Brand linked, and no stage move',
+    (select count(*)::text from public.crm_activity a where a.record_id = v_card and a.kind = 'note'
+        and a.body like 'Brand linked: W7 Fresh Rooftop.%') || '|' ||
+    (select count(*)::text from public.crm_activity a where a.record_id = v_card and a.kind = 'stage_move'), '1|0'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
   perform pg_temp.chk('SELF', 'and it is not Needs linking', (pg_temp.gate('c_new')->>'needs_linking'), 'false');
 
   -- An existing Replied card matched exactly by email links by itself and moves.
@@ -282,12 +295,12 @@ begin
   perform pg_temp.brand('b_match', 'W7 Matched Lounge Brand', 'owner@w7-matched.test');
   v := public.ops_brand_autolink_one(pg_temp.id('b_match'));
   perform pg_temp.chk('SELF', 'the exact match links by itself', v->>'status', 'linked');
-  perform pg_temp.chk('SELF', 'and the Replied card moves to Onboarded', pg_temp.stage('c_old'), 'onboarded');
+  perform pg_temp.chk('SELF', 'and the Replied card stays at Replied (no demo Yes)', pg_temp.stage('c_old'), 'replied'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
 
   -- crm_apply_brand_link, the brand link every path calls.
   perform pg_temp.host('c_link', 'W7 Linked By Hand', 'contacted');
   perform pg_temp.brand('b_link', 'W7 Linked By Hand Brand', 'hand@w7-link.test');
-  perform pg_temp.chk('SELF', 'linking a brand moves a Contacted host to Onboarded', pg_temp.link_brand('c_link', 'b_link') || '|' || pg_temp.stage('c_link'), 'onboarded|onboarded');
+  perform pg_temp.chk('SELF', 'linking a brand leaves a Contacted host at Contacted (no demo Yes)', pg_temp.link_brand('c_link', 'b_link') || '|' || pg_temp.stage('c_link'), '<none>|contacted'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
 end;
 $t$;
 
@@ -330,8 +343,9 @@ begin
   perform pg_temp.chk('MEETING', 'the card stays at Replied', pg_temp.stage('m1'), 'replied');
   perform pg_temp.chk('MEETING', 'crm_demo_stage_allowed: Demo booked no, Onboarded yes',
     public.crm_demo_stage_allowed(pg_temp.id('m1'), 'meeting')::text || '/' || public.crm_demo_stage_allowed(pg_temp.id('m1'), 'onboarded')::text, 'false/true');
-  perform pg_temp.lk('MEETING', 'a person can move a brand-linked host to Onboarded', pg_temp.move('tao', 'm1', 'onboarded'), '{%');
-  perform pg_temp.chk('MEETING', 'it is there', pg_temp.stage('m1'), 'onboarded');
+  perform pg_temp.lk('MEETING', 'nobody moves a host into the legacy Onboarded, brand or not', pg_temp.move('tao', 'm1', 'onboarded'), 'ERR:22023:legacy_stage%'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
+  perform pg_temp.chk('MEETING', 'it stays at Replied', pg_temp.stage('m1'), 'replied'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
+  perform pg_temp.legacy_onboarded('m1');
   perform pg_temp.lk('MEETING', 'down from Onboarded into Demo booked is refused for a brand-only host',
     pg_temp.move('tao', 'm1', 'meeting'), 'ERR:22023:demo_required: Demo booked needs%');
   perform pg_temp.lk('MEETING', 'an insert at Demo booked is refused even with a brand',
@@ -365,7 +379,7 @@ begin
   perform pg_temp.booking('bg3', 'Ife', 'ife@w7-g3.test', 'W7 Gate Cancelled');
   perform pg_temp.link_token('bg3', 'g3');
   perform pg_temp.move('tao', 'g3', 'meeting');
-  perform pg_temp.move('tao', 'g3', 'onboarded');
+  perform pg_temp.legacy_onboarded('g3');  -- TEST-MOD #4847: legacy Onboarded is a fixture, not a move
   perform pg_temp.brand('b_g3', 'W7 Gate Cancelled Brand', 'g3@w7-g3.test');
   update public.crm_records set brand_id = pg_temp.id('b_g3') where id = pg_temp.id('g3');
   update public.book_call_leads set status = 'cancelled', status_changed_at = now() where id = pg_temp.id('bg3');
@@ -390,7 +404,7 @@ begin
   perform pg_temp.brand('b_f1', 'W7 Form Brand', 'f1@w7-f1.test');
   update public.crm_records set brand_id = pg_temp.id('b_f1') where id = pg_temp.id('f1');
   perform public.forms_move_stage(pg_temp.id('f1'), 'onboarded', 'form_w7');
-  perform pg_temp.chk('FORMS', 'the #4452 automation moves a brand-linked host to Onboarded', pg_temp.stage('f1'), 'onboarded');
+  perform pg_temp.chk('FORMS', 'the #4452 automation cannot move a host into the legacy Onboarded', pg_temp.stage('f1'), 'replied'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
   perform pg_temp.host('f2', 'W7 Form No Links', 'replied');
   perform public.forms_move_stage(pg_temp.id('f2'), 'onboarded', 'form_w7');
   perform pg_temp.chk('FORMS', 'a no-link host is still skipped, and audited',
@@ -407,7 +421,7 @@ begin
   perform pg_temp.booking('bu1', 'Ola', 'ola@w7-u1.test', 'W7 Unlink Brand');
   perform pg_temp.link_token('bu1', 'u1');
   perform pg_temp.move('tao', 'u1', 'meeting');
-  perform pg_temp.move('tao', 'u1', 'onboarded');
+  perform pg_temp.legacy_onboarded('u1');  -- TEST-MOD #4847: legacy Onboarded is a fixture, not a move
   perform pg_temp.brand('b_u1', 'W7 Unlink Brand Co', 'u1@w7-u1.test');
   update public.crm_records set brand_id = pg_temp.id('b_u1') where id = pg_temp.id('u1');
   v := pg_temp.person('tao', format('select public.crm_demo_unlink(%L::uuid)::text', pg_temp.id('bu1')));
@@ -435,7 +449,8 @@ begin
   perform pg_temp.brand('b_k1', 'W7 Keeper Grill Co', 'k1@w7-keeper.test');
   update public.crm_records set brand_id = pg_temp.id('b_k1') where id = pg_temp.id('k1');
   j := pg_temp.merge('k1', 'd1')::jsonb;
-  perform pg_temp.lk('UNMERGE', 'the kept card can then move to Onboarded', pg_temp.move('tao', 'k1', 'onboarded'), '{%');
+  perform pg_temp.lk('UNMERGE', 'the kept card cannot be moved into the legacy Onboarded', pg_temp.move('tao', 'k1', 'onboarded'), 'ERR:22023:legacy_stage%'); -- TEST-MOD #4847: Seth 11 Dec "Only if demo yes": a brand link moves a card (to Setting up) only on a demo outcome Yes; Onboarded is never set.
+  perform pg_temp.legacy_onboarded('k1');
   v := pg_temp.unmerge(j->>'merge_id');
   perform pg_temp.chk('UNMERGE', 'undoing leaves the kept Onboarded host with its brand: allowed',
     (v not like 'ERR:%')::text || '|' || pg_temp.stage('k1') || '|' || public.crm_record_has_demo(pg_temp.id('d1'))::text, 'true|onboarded|true');
