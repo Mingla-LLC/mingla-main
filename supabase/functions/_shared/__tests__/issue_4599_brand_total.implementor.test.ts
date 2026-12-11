@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-ARI-BRAND-COUNT-HAS-A-TOTAL | issue #4599 | A brand count in Ari's reply is checked against the host's real brand total even when Ari answered from its prompt without calling list_brands; "access to N brands" is a total, not a range; a corrected count followed by a shorter list adds "and N more"; and a self-correction about a fixed count ("I should correct myself", "That's X, not Y") is removed and graded.
+// MINGLA-INVARIANT: I-ARI-BRAND-COUNT-HAS-A-TOTAL | issue #4599 | When the host asks about all their brands, the brand total Ari states is checked against the real total even if Ari answered from its prompt without list_brands, and a shorter list after it gets "and N more"; a brand count answering any other question is never rewritten, and a self-correction about a fixed count is removed and graded.
 // #4599 live check (2026-12-11, comment 7630156861): on Lantern Room
 // (Gemini) Ari said "You have access to 20 brands" and on Harmattan Club
 // (Haiku) "18 brands … That's 20 in the list, not 18. I should correct
