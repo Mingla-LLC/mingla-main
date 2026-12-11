@@ -31,8 +31,17 @@ export function AddRecordForm({
   onCreate,
   onOpenExisting,
   onCancel,
+  // #4847 U9 (S27.10 to S27.12): Work's add form. The ICP is a row of one-tap
+  // choices with + New ICP… (onNewIcp(label, reason) makes it and returns its
+  // id), and the card needs its name plus one way to reach them.
+  icpChips = false,
+  onNewIcp = null,
+  requireReach = false,
 }) {
   const isHosts = pipeline === "hosts";
+  const [newIcp, setNewIcp] = useState(null); // { label, reason, busy, error }
+  // An ICP made here shows at once (the pipeline's list refreshes after the card is added).
+  const [madeIcps, setMadeIcps] = useState([]);
   const singular = def.singular;
   const first = def.stages[0];
   const id = useId();
@@ -131,6 +140,10 @@ export function AddRecordForm({
     if (!name) {
       setError("Add a name first.");
       nameRef.current?.focus();
+      return;
+    }
+    if (requireReach && values.identifiers.length === 0) {
+      setError("Add one way to reach them: a phone number, an email or a handle.");
       return;
     }
     if (exact) {
@@ -252,9 +265,45 @@ export function AddRecordForm({
             </div>
           )}
         </Field>
-        <Field label="ICP" htmlFor={`${id}-icp`}>
-          <Select id={`${id}-icp`} value={values.icp} disabled={disabled || busy} placeholder="Pick later" options={opt(def.icps)} onChange={set("icp")} />
-        </Field>
+        {icpChips ? (
+          <div className="flex flex-col gap-1.5 sm:col-span-2" role="group" aria-labelledby={`${id}-icp-label`} data-icp-chips="">
+            <span id={`${id}-icp-label`} className="text-[13px] font-semibold text-[var(--a-ink)]">ICP <span className="font-normal text-[var(--a-text2)]">(you can leave it blank: the card arrives with Pick an ICP)</span></span>
+            <span className="flex flex-wrap gap-1.5">
+              {[...(def.icps || []), ...madeIcps.filter((m) => !(def.icps || []).some((i) => i.id === m.id))].filter((i) => !i.retired).map((i) => (
+                <button key={i.id} type="button" data-icp-chip={i.id} aria-pressed={values.icp === i.id} disabled={disabled || busy}
+                  onClick={() => set("icp")({ target: { value: values.icp === i.id ? "" : i.id } })}
+                  className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full border-[1.5px] px-3 text-[13px] font-semibold ${values.icp === i.id ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-rule)] text-[var(--a-ink)]"}`}>{i.label}</button>
+              ))}
+              {onNewIcp && !newIcp && (
+                <button type="button" data-new-icp="" disabled={disabled || busy} onClick={() => setNewIcp({ label: "", reason: "", busy: false, error: "" })}
+                  className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full border-[1.5px] border-dashed border-[var(--a-rule)] px-3 text-[13px] font-semibold text-[var(--a-ink)]">+ New ICP…</button>
+              )}
+            </span>
+            {newIcp && (
+              <span className="flex flex-wrap items-end gap-2 rounded-lg border border-[var(--a-line)] p-2">
+                <label className="flex flex-col gap-1 text-[12.5px] font-semibold">New ICP
+                  <input data-new-icp-label="" value={newIcp.label} maxLength={60} onChange={(e) => setNewIcp({ ...newIcp, label: e.target.value })} className={CONTROL_CLASS} placeholder="For example Supper clubs" />
+                </label>
+                <label className="flex flex-col gap-1 text-[12.5px] font-semibold">Why
+                  <input data-new-icp-reason="" value={newIcp.reason} maxLength={300} onChange={(e) => setNewIcp({ ...newIcp, reason: e.target.value })} className={CONTROL_CLASS} placeholder="Kept in History" />
+                </label>
+                <Button type="button" size="sm" className="min-h-11" loading={newIcp.busy} disabled={!newIcp.label.trim() || !newIcp.reason.trim()}
+                  onClick={async () => {
+                    setNewIcp({ ...newIcp, busy: true, error: "" });
+                    const made = await onNewIcp(newIcp.label.trim(), newIcp.reason.trim());
+                    if (made?.id) { setMadeIcps((list) => [...list, { id: made.id, label: made.label || newIcp.label.trim() }]); set("icp")({ target: { value: made.id } }); setNewIcp(null); }
+                    else setNewIcp({ ...newIcp, busy: false, error: made?.message || "That ICP wasn’t added." });
+                  }}>Add ICP</Button>
+                <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => setNewIcp(null)}>Cancel</Button>
+                {newIcp.error && <span role="alert" className="w-full text-[13px] text-[var(--color-error-700)]">{newIcp.error}</span>}
+              </span>
+            )}
+          </div>
+        ) : (
+          <Field label="ICP" htmlFor={`${id}-icp`}>
+            <Select id={`${id}-icp`} value={values.icp} disabled={disabled || busy} placeholder="Pick later" options={opt(def.icps)} onChange={set("icp")} />
+          </Field>
+        )}
         <Field label="Region" htmlFor={`${id}-region`}>
           <Select
             id={`${id}-region`}
@@ -389,7 +438,7 @@ export function AddRecordForm({
         </Button>
       </div>
       <p className="text-xs text-[var(--color-text-tertiary)]">
-        Only the name is required. It starts in {first.label}.
+        {requireReach ? `The name and one way to reach them are required. It starts in ${first.label}.` : `Only the name is required. It starts in ${first.label}.`}
       </p>
     </form>
   );

@@ -433,3 +433,37 @@ export function rotationMove(country, email, position, reason) {
 export function fetchAutomations() {
   return call(() => supabase.rpc("automations_list"));
 }
+// #4847 U6 Grading (S8, S26, S27, S37). Anyone with the Hosts and creators
+// area edits, with a reason; every save is a new version (Seth's answer 2).
+export function fetchQuestions() {
+  return call(() => supabase.rpc("grading_questions_get"));
+}
+export function saveRubric(pipeline, icp, payload, reason) {
+  return call(() => supabase.rpc("grading_rubric_save", {
+    p_pipeline: pipeline, p_icp: icp, p_questions: payload.questions, p_cutoffs: payload.cutoffs,
+    p_rules: payload.rules, p_grade_actions: payload.grade_actions, p_reason: reason,
+  }));
+}
+export function saveQuestion(key, formWording, callWording, answers, expiresRule, reason) {
+  return call(() => supabase.rpc("grading_question_save", {
+    p_key: key, p_form_wording: formWording, p_call_wording: callWording, p_answers: answers, p_expires_rule: expiresRule, p_reason: reason,
+  }));
+}
+export function retireQuestion(key, reason) {
+  return call(() => supabase.rpc("grading_question_retire", { p_key: key, p_reason: reason }));
+}
+export function sendToOwners(pipeline, stage, reason) {
+  return call(() => supabase.rpc("grading_send_to_owners", { p_pipeline: pipeline, p_stage: stage, p_reason: reason }));
+}
+export function icpAdd(pipeline, label, copyFrom, reason) {
+  return call(() => supabase.rpc("crm_icp_add", { p_pipeline: pipeline, p_label: label, p_id: null, p_copy_rubric_from: copyFrom || null, p_reason: reason, p_needs_rubric: !copyFrom }));
+}
+export function icpRename(pipeline, id, label, reason) {
+  return call(() => supabase.rpc("crm_icp_rename", { p_pipeline: pipeline, p_id: id, p_label: label, p_reason: reason }));
+}
+export function icpRetire(pipeline, id, moveTo, reason) {
+  return call(() => supabase.rpc("crm_icp_retire", { p_pipeline: pipeline, p_id: id, p_move_to: moveTo || null, p_reason: reason }));
+}
+export function gradingDoors(pipeline) {
+  return call(() => supabase.rpc("grading_doors", { p_pipeline: pipeline }));
+}

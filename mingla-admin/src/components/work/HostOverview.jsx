@@ -112,7 +112,9 @@ function GradeBox({ recordId, pipeline, onChanged }) {
   if (error) return <p className="p-3 text-[13px] text-[var(--a-text2)]">{errorWords(error)}</p>;
   if (!card) return <p role="status" className="p-3 text-[13px]">Loading the questions…</p>;
   if (card.needs_icp) return <p className="p-3 text-[13px] text-[var(--a-text2)]">Pick an ICP below. Its rubric gives the questions.</p>;
-  const live = (card.questions || []).reduce((n, q) => n + ((q.answers || []).find((a) => a.key === q.answer)?.points || 0), 0);
+  // #4847 P5: grading_card_get returns each answer as {key, source, expires_at, ...}; the optimistic update sets the key.
+  const picked = (q) => (q.answer && typeof q.answer === "object" ? q.answer.key : q.answer) || null;
+  const live = (card.questions || []).reduce((n, q) => n + ((q.answers || []).find((a) => a.key === picked(q))?.points || 0), 0);
   return (
     <div className="flex flex-col">
       <p className="flex flex-wrap items-center gap-2 p-3 text-[13px]">
@@ -125,8 +127,8 @@ function GradeBox({ recordId, pipeline, onChanged }) {
           <span className="text-[13.5px] font-semibold text-[var(--a-ink)]">{q.call_wording || q.form_wording}</span>
           <span className="flex flex-wrap gap-1.5">
             {(q.answers || []).map((a) => (
-              <button key={a.key} type="button" aria-pressed={q.answer === a.key} onClick={() => answer(q, a)}
-                className={`min-h-11 rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${q.answer === a.key ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{a.shown || a.label}</button>
+              <button key={a.key} type="button" aria-pressed={picked(q) === a.key} onClick={() => answer(q, a)}
+                className={`min-h-11 rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${picked(q) === a.key ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{a.shown || a.label}</button>
             ))}
           </span>
         </div>

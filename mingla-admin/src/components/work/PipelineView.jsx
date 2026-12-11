@@ -177,11 +177,16 @@ export function PipelineView({ me }) {
               try { res = await writer.create(fields, requestKey); } catch (err) { return { message: errorWords(err) }; }
               if (res?.status === "duplicate") return { duplicate: res.existing, reason: res.reason || "name" };
               addToast({ variant: "success", title: `Added ${res.record.name}`, description: "It is a New lead, and waits in Next up until it is graded." });
-              closeAdd(); board.refetch({ quiet: true });
+              closeAdd(); board.refetch({ quiet: true }); cfg.retry();
               ws.open({ kind: pipeline === "creators" ? "creator" : "host", id: res.record.id });
               return { ok: true };
             }}
             onOpenExisting={(id) => { closeAdd(); ws.open({ kind: pipeline === "creators" ? "creator" : "host", id }); }}
+            icpChips requireReach
+            onNewIcp={async (label, reason) => {
+              try { const made = await crm.icpAdd(pipeline, label, null, reason); return { id: made?.id, label: made?.label }; }
+              catch (err) { return { message: errorWords(err) }; }
+            }}
             onCancel={closeAdd} />
         </Drawer>
       )}

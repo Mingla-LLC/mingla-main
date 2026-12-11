@@ -12,6 +12,8 @@
 //        title, the view tabs and the filters carry ws-pin, which the shell
 //        keeps in place (--ws-x, --ws-w)
 //   A-5  under 600px the Work header wraps so the four view tabs have a row
+//   A-6  U9 Add a host (S27.10 to S27.12): one tap per ICP plus + New ICP…, and the
+//        card needs its name plus one way to reach them
 //
 // Run: node --test src/__tests__/issue4847_p5_work_fixes.implementor.test.js (from mingla-admin).
 import { describe, it } from "node:test";
@@ -74,5 +76,14 @@ describe("#4847 P5 Part A: the Work pages", () => {
     assert.match(page, /<PageHeader title="Work" phoneWrap inline=/);
     assert.match(page, /aria-label="Work views" className="[^"]*max-\[599\.98px\]:order-last max-\[599\.98px\]:w-full/);
     assert.match(read("components/ui/PageHeader.jsx"), /phoneWrap \? "max-\[599\.98px\]:h-auto max-\[599\.98px\]:flex-wrap/);
+  });
+
+  it("A-6 Add a host: ICP chips with + New ICP…, and a name plus one way to reach them", () => {
+    const form = read("components/crm/AddRecordForm.jsx");
+    assert.match(form, /if \(requireReach && values\.identifiers\.length === 0\) \{\s*setError\("Add one way to reach them: a phone number, an email or a handle\."\);/);
+    assert.match(form, /data-new-icp=""[\s\S]{0,400}?>\+ New ICP…<\/button>/);
+    assert.match(form, /data-icp-chip=\{i\.id\}/);
+    assert.match(PIPE, /icpChips requireReach/);
+    assert.match(PIPE, /crm\.icpAdd\(pipeline, label, null, reason\)/);
   });
 });
