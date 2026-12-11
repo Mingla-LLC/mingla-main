@@ -362,7 +362,13 @@ begin
     (select payload->>'reason' from public.notification_outbox where category_key = 'business.team_mention' and (payload->>'record_id')::uuid = pg_temp.id('eo2')), 'a_lead');
   perform pg_temp.chk('SC26', 'nobody else is told', (select count(*)::text from public.notification_outbox where (payload->>'record_id')::uuid = pg_temp.id('eo2')), '2');
   perform pg_temp.chk('SC26', 'it is not in kemi''s Next up', pg_temp.section_has(pg_temp.next_up('kemi'), 'new_a_leads', 'eo2'), 'false');
-  perform pg_temp.chk('SC26', 'the badge counts it (due today)', ((nu->>'count')::integer >= 1)::text, 'true');
+  -- P8: the call-by is arrival + 15 minutes, which runs into tomorrow late in the evening (Lagos); the badge counts
+  -- the item exactly when its call-by falls on the owner's today, whatever the clock says when CI runs.
+  perform pg_temp.chk('SC26', 'the badge counts it when its call-by is today',
+    ((nu->>'count')::integer >= 1)::text,
+    (select (((i->>'due')::timestamptz at time zone (nu->>'time_zone'))::date <= (nu->>'today')::date)::text
+       from jsonb_array_elements(nu->'sections') x, jsonb_array_elements(x->'items') i
+      where x->>'key' = 'new_a_leads' and (i->>'record_id')::uuid = pg_temp.id('eo2')));
   -- A call outcome clears it.
   insert into public.crm_activity (record_id, kind, actor_email, body, channel, direction, occurred_at, call_outcome)
   values (pg_temp.id('eo2'), 'touch', 'tao.p14847@test.local', 'call', 'phone', 'outbound', now(), 'spoke_follow_up');
