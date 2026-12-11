@@ -155,7 +155,7 @@ describe("R-3 REGRESSION GUARD: Work is unchanged with the Support panel closed"
     assert.match(header, /data-show-subtasks=""/);
     assert.match(header, /aria-label="Copy standup"/);
     assert.match(header, /data-new-card=""/);
-    assert.deepEqual(WORK_TYPE.map((t) => t.value), ["", "tickets", "cards"]);
+    assert.deepEqual(WORK_TYPE.map((t) => t.value), ["", "tickets", "cards", "engineering", "all"]); // #4847 S5.2: Ops by default
     assert.deepEqual(WORK_LINKED.map((t) => t.value), ["", "host", "creator", "calendar", "support"]);
     assert.equal(WORK_SHOW.length, 7);
   });

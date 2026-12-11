@@ -348,12 +348,13 @@ describe("R-1 the most urgent status wins", () => {
 describe("J-1 the panel's section jump links", () => {
   it("hosts get their sections in body order; Needs attention only when it shows", () => {
     assert.deepEqual(jumpSections({ isHosts: true, hasAttention: true }).map((j) => j.label),
-      ["Needs attention", "Follow-up", "Contacts", "Work", "Demos", "Calls", "Plan", "On Mingla", "Team", "Details", "Activity"]);
-    assert.equal(jumpSections({ isHosts: true, hasAttention: false })[0].key, "followup");
+      // #4847 S6.2: Overview first; the log form is "Log"; History closes the card.
+      ["Overview", "Needs attention", "Follow-up", "Contacts", "Work", "Demos", "Calls", "Plan", "On Mingla", "Team", "Details", "Log", "History"]);
+    assert.equal(jumpSections({ isHosts: true, hasAttention: false })[1].key, "followup");
   });
   it("creators get Deal and Handle and reach, and no host-only sections", () => {
     assert.deepEqual(jumpSections({ isHosts: false, hasAttention: false }).map((j) => j.label),
-      ["Follow-up", "Deal", "Handle and reach", "Work", "Calls", "Details", "Activity"]);
+      ["Overview", "Follow-up", "Deal", "Handle and reach", "Work", "Calls", "Details", "Log", "History"]);
   });
   it("the active link is the last section that reached the top; the last one at the bottom", () => {
     const offsets = [{ key: "followup", top: -300 }, { key: "contacts", top: -20 }, { key: "work", top: 140 }];
@@ -363,7 +364,8 @@ describe("J-1 the panel's section jump links", () => {
     assert.equal(activeJump([]), "");
   });
   it("every link has a target in the panel body, and they are keyboard buttons that scroll and focus", () => {
-    const panel = read("components/crm/RecordPanel.jsx");
+    // #4847: Overview and History are drawn by components/work/HostOverview.jsx inside the panel.
+    const panel = read("components/crm/RecordPanel.jsx") + read("components/work/HostOverview.jsx");
     for (const j of jumpSections({ isHosts: true, hasAttention: true }).concat(jumpSections({ isHosts: false, hasAttention: false }))) {
       assert.match(panel, new RegExp(`data-jump="${j.key}"`), j.key);
     }

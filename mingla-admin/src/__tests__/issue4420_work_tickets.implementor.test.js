@@ -118,7 +118,8 @@ const card = (extra = {}) => boardRow(extra);
 
 describe("T-1 the Type filter and Linked to: Support conversations", () => {
   it("lists the options in the approved words", () => {
-    assert.deepEqual(WORK_TYPE.map((o) => [o.value, o.label]), [["", "All"], ["tickets", "Tickets"], ["cards", "Cards"]]);
+    // #4847 S5.2 (Q5): Type defaults to Ops (engineering hidden); Engineering and Everything are there too.
+    assert.deepEqual(WORK_TYPE.map((o) => [o.value, o.label]), [["", "Ops"], ["tickets", "Tickets"], ["cards", "Cards"], ["engineering", "Engineering"], ["all", "Everything"]]);
     assert.ok(WORK_LINKED.some((o) => o.value === "support" && o.label === "Support conversations"));
     assert.deepEqual(WORK_LINKED.slice(0, 4).map((o) => o.value), ["", "host", "creator", "calendar"], "the old options keep their order");
   });

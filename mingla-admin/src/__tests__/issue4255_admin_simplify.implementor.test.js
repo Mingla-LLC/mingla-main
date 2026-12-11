@@ -398,7 +398,9 @@ describe("S-3 Work: one filter, four tabs, one layout", () => {
     assert.match(page, /const cards = useMemo\(\(\) => workFilter\(allCards, filters\)/);
     assert.match(page, /const periodCards = useMemo\(\(\) => workFilter\(period\.data\?\.cards \|\| \[\], filters\)/);
     // #4255 W2: the board is WorkBoard (columns are statuses).
-    assert.match(page, /<WorkBoard\s+columns=\{columns\}\s+cards=\{cards\}/);
+    // #4847 S5.6: the board draws one WorkBoard per host lane (one lane, all cards, unless grouped).
+    assert.match(page, /<WorkBoard\s+columns=\{columns\}\s+cards=\{lane\.cards\}/);
+    assert.match(page, /hostLanes\(cards\) : \[\{ key: "all", label: "", cards \}\]/);
     assert.match(page, /<PeriodView win=\{win\} read=\{period\} cards=\{periodCards\}/);
     // #4255 W2 (rev2): the tabs and the one filter bar share ONE header line (WorkHeader).
     assert.equal((page.match(/<WorkHeader\b/g) || []).length, 1);

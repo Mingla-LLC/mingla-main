@@ -1,3 +1,4 @@
+// #4847 S36: the status dots read the palette tokens, not literal colours.
 // ORCH-1201 — I-PROPOSED-1201-NO-FABRICATED-HEALTH UI unit test.
 // The board NEVER renders a green/healthy dot for a service with no signal;
 // `unknown`/empty → grey. `alerting` forces red.
@@ -9,9 +10,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { signalLabel, statusDotClass, worstOfLayers } from "../apiHealthStatus.js";
 
-const GREEN = "bg-[#22c55e]";
-const AMBER = "bg-[#f59e0b]";
-const RED = "bg-[#ef4444]";
+const GREEN = "bg-[var(--color-success-500)]";
+const AMBER = "bg-[var(--color-warning-500)]";
+const RED = "bg-[var(--color-error-500)]";
 const GREY = "bg-[var(--gray-400)]";
 
 describe("ORCH-1201 — no fabricated health (status dot derivation)", () => {
