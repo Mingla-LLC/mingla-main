@@ -1654,6 +1654,16 @@
       "capability_keys": []
     },
     {
+      "pattern": "/setup/[token]",
+      "params": [
+        "token"
+      ],
+      "title": "Setup",
+      "title_source": "path",
+      "file": "mingla-business/app/setup/[token].tsx",
+      "capability_keys": []
+    },
+    {
       "pattern": "/stay/[groupId]",
       "params": [
         "groupId"

@@ -1029,6 +1029,10 @@ export const WORK_SCREEN_FUNCTION_PARITY: Readonly<
   ops_brand_cards_confirm: {
     excluded: "only the owner, in person, adds host cards for brands in bulk",
   },
+  // #4847 S14.6: the Pipeline's saved views (opsService.js sends them). A person's screen filters.
+  ops_saved_view_delete: { excluded: "saved views are a person's screen filters (#4847)" },
+  ops_saved_view_save: { excluded: "saved views are a person's screen filters (#4847)" },
+  ops_saved_views_list: { excluded: "saved views are a person's screen filters (#4847)" },
 };
 
 const WORK_BY_NAME = new Map(
