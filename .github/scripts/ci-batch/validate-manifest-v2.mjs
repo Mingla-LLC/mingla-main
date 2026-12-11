@@ -888,7 +888,8 @@ export function phase3dContractDigest(manifest) {
 // #4842 + #4844 merge of origin/main 90c1f396a3 (#4599 20290113024599): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113024599; #4599 kept unskipped in the filtered replay as main has it; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4842 + #4844 merge of origin/main 88852ff8a2 (#4848, #3281 20290113003281 and 20290113013281): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113003281, 20290113013281, 20290113024599; both sides' filtered-replay skips kept; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 outreach CRM: re-sealed after registering the 21 #4847 migrations (20290114014847..20290114214847) and their pg17 suites and sidecars in the #1857, #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "8f26bc4e2310c0c2baaa05397086f8d5ac361d018ff4ceac29b7d0f3f0939c4a";
+// #4847 P8: M22 and M23 (20290115014847, 20290115024847) and the review brand-evidence suite registered in the #1857, #1931 and #2117 inventories; all 23 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "3e48e63febcf2a2d264537426b6bc24bf7da9600a1cccaf93aad8cf46b1ebe08";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

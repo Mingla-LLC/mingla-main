@@ -631,7 +631,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4842 + #4844 merge of origin/main 90c1f396a3 (#4599 20290113024599): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113024599; #4599 kept unskipped in the filtered replay as main has it; re-sealed.
 // #4842 + #4844 merge of origin/main 88852ff8a2 (#4848, #3281 20290113003281 and 20290113013281): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113003281, 20290113013281, 20290113024599; both sides' filtered-replay skips kept; re-sealed.
 // #4847 outreach CRM: the 21 #4847 migrations (20290114014847..20290114214847) and their pg17 suites and sidecars registered in the #1857, #1931 and #2117 inventories the typed replay selects; re-sealed.
-export const BOOTSTRAP_SHA256 = "557cc2f8a088950875ea33dd63194a5be379d9a6de24faf4968e607e5e45f3b1";
+// #4847 P8: M22 and M23 (20290115014847, 20290115024847) and the review brand-evidence suite registered in the #1857, #1931 and #2117 inventories; all 23 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed.
+export const BOOTSTRAP_SHA256 = "fe4ff4db29d15cb54ff0af7886f26837452f70d12e8474a576f67d7df2c84754";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
