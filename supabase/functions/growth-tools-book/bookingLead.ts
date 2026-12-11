@@ -176,7 +176,9 @@ export function buildBookingLead(input: BookingLeadInput): BookingLeadRow {
       }
       : {}),
     ...(input.slotHoldId ? { slot_hold_id: input.slotHoldId } : {}),
-    ...(input.qualifyAnswers && Object.keys(input.qualifyAnswers).length > 0 ? { qualify_answers: input.qualifyAnswers } : {}),
+    ...(input.qualifyAnswers && Object.keys(input.qualifyAnswers).length > 0
+      ? { qualify_answers: input.qualifyAnswers }
+      : {}),
     // #4452: present only when the page sent them, so an old-shape booking row is unchanged.
     ...(input.extras
       ? {
