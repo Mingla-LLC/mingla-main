@@ -1,0 +1,113 @@
+// #4847 outreach-runner (Spec 5/8 E10, steps b to d) — implementor suite.
+// MINGLA-INVARIANT: outreach-runner-step-isolation | issue #4847 | each runner step is its own rpc call; a failing step never stops the next.
+// Hermetic: the real runner over a scripted step client and a scripted caller check.
+import {
+  assert,
+  assertEquals,
+} from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { RUNNER_STEPS, type RunnerStep, runRunner } from "./runner.ts";
+
+function req(method = "POST", auth = "Bearer service-key"): Request {
+  return new Request("https://example.test/functions/v1/outreach-runner", {
+    method,
+    headers: { authorization: auth },
+    body: method === "POST" ? "{}" : undefined,
+  });
+}
+
+function deps(
+  answer: (
+    step: RunnerStep,
+  ) => { data: unknown; error: { message?: string } | null } | "throw",
+  calls: RunnerStep[] = [],
+  logs: string[] = [],
+) {
+  return {
+    authorized: (a: string | null) =>
+      Promise.resolve(a === "Bearer service-key"),
+    runStep: (step: RunnerStep) => {
+      calls.push(step);
+      const r = answer(step);
+      if (r === "throw") return Promise.reject(new Error("network down"));
+      return Promise.resolve(r);
+    },
+    log: (l: string) => logs.push(l),
+  };
+}
+
+Deno.test("only the scheduled caller may run it", async () => {
+  const calls: RunnerStep[] = [];
+  const res = await runRunner(
+    req("POST", "Bearer someone-else"),
+    deps(() => ({ data: {}, error: null }), calls),
+  );
+  assertEquals(res.status, 401);
+  assertEquals((await res.json()).code, "unauthorized");
+  assertEquals(calls.length, 0);
+});
+
+Deno.test("POST only", async () => {
+  const res = await runRunner(
+    req("GET"),
+    deps(() => ({ data: {}, error: null })),
+  );
+  assertEquals(res.status, 405);
+});
+
+Deno.test("runs steps (b), (c), (d) in order, one call each", async () => {
+  const calls: RunnerStep[] = [];
+  const res = await runRunner(
+    req(),
+    deps(
+      (s) => ({ data: { step: s, done: s === "unpark" ? 2 : 0 }, error: null }),
+      calls,
+    ),
+  );
+  assertEquals(res.status, 200);
+  assertEquals(calls, ["unpark", "a_leads", "stale_answers"]);
+  assertEquals([...RUNNER_STEPS], calls);
+  const body = await res.json();
+  assertEquals(body.ok, true);
+  assertEquals(body.steps[0], { step: "unpark", ok: true, done: 2 });
+});
+
+Deno.test("switched off: every step reports skipped, nothing fails", async () => {
+  const res = await runRunner(
+    req(),
+    deps((s) => ({ data: { step: s, skipped: "off" }, error: null })),
+  );
+  assertEquals(res.status, 200);
+  const body = await res.json();
+  assert(body.steps.every((s: { skipped?: string }) => s.skipped === "off"));
+});
+
+Deno.test("a failing step is recorded and the next steps still run", async () => {
+  const calls: RunnerStep[] = [];
+  const logs: string[] = [];
+  const res = await runRunner(
+    req(),
+    deps(
+      (s) =>
+        s === "unpark"
+          ? { data: null, error: { message: "boom +2348000000000" } }
+          : s === "a_leads"
+          ? "throw"
+          : { data: { done: 1 }, error: null },
+      calls,
+      logs,
+    ),
+  );
+  assertEquals(calls, ["unpark", "a_leads", "stale_answers"]);
+  assertEquals(res.status, 500);
+  const body = await res.json();
+  assertEquals(body.ok, false);
+  assertEquals(body.steps.map((s: { ok: boolean }) => s.ok), [
+    false,
+    false,
+    true,
+  ]);
+  // Logs carry step names and counts only, never the error text.
+  assert(logs.every((l) => !l.includes("+234") && !l.includes("boom")));
+  assert(logs.some((l) => l.includes("step_failed step=unpark")));
+  assert(logs.some((l) => l.includes("step_threw step=a_leads")));
+});
