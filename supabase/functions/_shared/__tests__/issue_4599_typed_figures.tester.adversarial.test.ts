@@ -668,3 +668,78 @@ Deno.test("#4599 DEFECT Y4 (P2): the retraction clean-up keeps corrections of mo
     assert(result.text.includes(other), other);
   }
 });
+
+// ── Retest 2 (after f4ad024b9c) ─────────────────────────────────────────────
+
+/** list_events on path: four events, each with its own sold count. */
+const EVENTS_FOUR = {
+  tool: "list_events",
+  args: {},
+  result: {
+    events: [
+      ["Afrobeats Live at Harmattan Hall", 11, 100],
+      ["Lantern Jazz Night", 4, 60],
+      ["Rooftop Brunch", 0, 40],
+    ].map(([title, sold, capacity]) =>
+      eventRow(title as string, {
+        ticket_type_count: 2,
+        total_capacity: capacity,
+        all_free: false,
+        tickets_sold: sold,
+        tickets_sold_known: true,
+      })
+    ),
+  },
+};
+
+Deno.test("#4599 adversarial guard (retest 2): a count about a named event is held to that event's own figure", () => {
+  const read = [EVENTS_FOUR];
+  for (
+    const text of [
+      "Lantern Jazz Night has sold 4 tickets.",
+      "Lantern Jazz Night has sold 4 tickets and Rooftop Brunch has sold 0 tickets.",
+      "- Lantern Jazz Night: 4 tickets sold\n- Rooftop Brunch: 0 tickets sold\n- Afrobeats Live at Harmattan Hall: 11 tickets sold",
+    ]
+  ) assertEquals(check(text, read).replacements, [], text);
+  assertEquals(
+    check("Lantern Jazz Night has sold 11 tickets.", read).text,
+    "Lantern Jazz Night has sold 4 tickets.",
+  );
+  assertEquals(
+    check(
+      "Lantern Jazz Night has sold 4 tickets and Rooftop Brunch has sold 3 tickets.",
+      read,
+    ).text,
+    "Lantern Jazz Night has sold 4 tickets and Rooftop Brunch has sold 0 tickets.",
+  );
+});
+
+Deno.test("#4599 DEFECT Z1 (P1): a wrong count about the event the read covered is still fixed when the reply shortens its title or names a venue or heading", () => {
+  for (
+    const text of [
+      "Afrobeats Live has sold 10 tickets.",
+      "You have sold 10 tickets for Afrobeats Live.",
+      "Afrobeats Live sold 10 tickets at Harmattan Hall.",
+      "Great News: you sold 10 tickets.",
+      "**Ticket Sales:** 10 tickets sold.",
+    ]
+  ) {
+    const result = check(text, [ORDERS], [
+      "How many tickets has Afrobeats Live at Harmattan Hall sold?",
+    ]);
+    assertNotMatch(result.text, /\b10 tickets/, text);
+  }
+});
+
+Deno.test("#4599 DEFECT Z2 (P1): a correct count is never rewritten to the figure of an event named earlier in the sentence", () => {
+  for (
+    const text of [
+      "Compared with Lantern Jazz Night, your Afrobeats show has sold 11 tickets.",
+      "Lantern Jazz Night sold 4 tickets, while Rooftop Brunch sold none and the Afrobeats show sold 11 tickets.",
+      "Lantern Jazz Night is quieter than your Afrobeats night, which has sold 11 tickets.",
+    ]
+  ) {
+    const result = check(text, [EVENTS_FOUR]);
+    assertMatch(result.text, /sold 11 tickets/, text);
+  }
+});
