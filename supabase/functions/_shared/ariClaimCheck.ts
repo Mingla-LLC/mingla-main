@@ -5332,13 +5332,14 @@ const HOST_ALL_BRANDS_HEAD = new RegExp(
 const HOST_ALL_BRANDS_TAIL = new RegExp(
   "^" +
     String
-      .raw`(?: (?:do|am|are|can|have) (?:i|we)(?: got)?(?: (?:have|run|manage|access|see|belong to|on|in|part of|a member of|member of))?(?: access to)?` +
+      .raw`(?: (?:do|am|are|can|have) (?:i|we)(?: currently| now)?(?: got)?(?: (?:have|run|manage|access|see|belong to|on|in|part of|a member of|member of))?(?: access to)?` +
     String
-      .raw`| (?:i|we)(?:['’]m|['’]ve|['’]re| have| am| are)?(?: got)?(?: (?:on|in|have|run|manage|access|a member of|part of))?(?: access to)?` +
+      .raw`| (?:i|we)(?:['’]m|['’]ve|['’]re| have| am| are)?(?: currently| now)?(?: got)?(?: (?:on|in|have|run|manage|access|a member of|part of))?(?: access to)?` +
     String.raw`| (?:are|is|r) mine` +
     String.raw`| (?:are|is))?` +
-    String.raw`(?: (?:on|in) (?:mingla|(?:this|my|our) account))?` +
-    String.raw`(?: (?:in total|right now|currently))?` +
+    String
+      .raw`(?: (?:on|in) (?:mingla|mingla host|the app|(?:this|my|our) account))?` +
+    String.raw`(?: (?:in total|right now|rn|currently|now))?` +
     String
       .raw`(?: with (?:their|its) (?:currencies|currency|roles?|names?|links?|ids?|slugs?|details?|websites?))?` +
     String.raw`(?: (?:pls|please|thanks))?$`,
@@ -5361,10 +5362,12 @@ function partAsksAllBrands(part: string): boolean {
 }
 
 export function hostAsksAllBrands(text: string): boolean {
-  const plain = text.toLowerCase().replace(/\s+/g, " ").slice(0, 600);
-  if (HOST_OF_MY_BRANDS.test(plain)) return false;
-  const parts = plain.split(/[?!.;,]+/).map((part) => part.trim().slice(0, 200))
-    .filter(Boolean);
+  // Split on line breaks before collapsing them (tester X3).
+  const lower = text.slice(0, 2000).toLowerCase();
+  if (HOST_OF_MY_BRANDS.test(lower.replace(/\s+/g, " "))) return false;
+  const parts = lower.split(/[?!.;,\n]+/).map((part) =>
+    part.replace(/\s+/g, " ").trim().slice(0, 200)
+  ).filter(Boolean);
   const asks = parts.map(partAsksAllBrands);
   if (!asks.some(Boolean)) return false;
   return !parts.some((part, index) =>
