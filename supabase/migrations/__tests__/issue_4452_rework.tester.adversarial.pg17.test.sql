@@ -34,7 +34,15 @@ $a$;
 CREATE OR REPLACE FUNCTION pg_temp.t_drop_form(p_form uuid)
 RETURNS void LANGUAGE plpgsql AS $a$
 BEGIN
+  -- [TEST-MOD #4847] Spec 2/8 M20/M23: every creator or host form now opens a pipeline card (owned by
+  -- forms@usemingla.com, no rotation needed), so the committed race fixture removes its cards too; later suites
+  -- (the #3802 tester) start from an empty pipeline.
+  DELETE FROM public.crm_records WHERE id IN (SELECT a.record_id FROM public.crm_activity a
+     WHERE a.via = left('form-' || (SELECT f.key FROM public.forms f WHERE f.id = p_form), 40));
   PERFORM set_config('session_replication_role', 'replica', true);
+  -- [TEST-MOD #4847] and the card's create audit rows (append-only, so with triggers off like the form rows).
+  DELETE FROM public.admin_audit_log WHERE action LIKE 'crm.%'
+     AND metadata->>'via' = left('form-' || (SELECT f.key FROM public.forms f WHERE f.id = p_form), 40);
   DELETE FROM public.lead_events WHERE source_table = 'form_submissions'
      AND source_id IN (SELECT id FROM public.form_submissions WHERE form_id = p_form);
   DELETE FROM public.leads l WHERE l.email_key LIKE '%@fixture-4452r.org'
