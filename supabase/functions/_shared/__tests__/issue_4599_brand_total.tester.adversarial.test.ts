@@ -351,3 +351,102 @@ Deno.test("#4599 R3: subsets the rework now leaves alone (sanity)", async () => 
 Deno.test('#4599 R4: "It\'s 120, not 100." answering the host is not graded as self-correction', () => {
   assertFalse(detectsSelfCorrection("It's 120, not 100."));
 });
+
+// ---- Retest 2 (49f4ee1b29): phrase-final totals, new lead-ins, keepMarkdown --
+
+// Role-scoped and context-scoped counts the new allowlist accepts as the
+// total (host has 74 brands; the read counts every membership).
+for (
+  const [text, owner] of [
+    ["You own 3 brands.", "Which brands do I own?"],
+    ["You're an owner on 3 brands.", "Which brands do I own?"],
+    ["You're an admin on 5 brands.", "Where am I an admin?"],
+    ["You own 3 brands; you're a member of the rest.", "Which do I own?"],
+    ["You have 2 brands today: A and B.", "Which brands have events today?"],
+    ["You have 3 brands right now with live events.", "Which brands are live?"],
+    ["You have 2 brands, each with a live event.", "Which brands are live?"],
+    ["You have 2 brands, all with payouts on.", "Which brands have payouts?"],
+    [
+      "You have 2 brands - A and B - that need payouts.",
+      "Which brands need payouts?",
+    ],
+    [
+      "This weekend, you have 3 brands.",
+      "Which brands have events this weekend?",
+    ],
+    ["In Lagos you have 3 brands.", "Which brands are in Lagos?"],
+    ["Of those, you have 2 brands.", "Which of them need payouts?"],
+  ]
+) {
+  Deno.test(`#4599 S1: a scoped count is not rewritten to the total: ${text}`, async () => {
+    assertEquals((await check(text, 74, owner)).text, text);
+  });
+}
+
+Deno.test('#4599 S2: "Here are your 3 brands:" answering a subset question gets no total or tail', async () => {
+  const text = "Here are your 3 brands:\n1. A\n2. B\n3. C";
+  const result = await check(
+    text,
+    74,
+    "Which of my brands have events this weekend?",
+  );
+  assertEquals(result.text, text);
+});
+
+Deno.test("#4599 S3: a second, different number in the total sentence is not overwritten", async () => {
+  const result = await check("You have 18 brands: 20 are listed below.");
+  assertEquals(result.text, "You have 74 brands: 20 are listed below.");
+});
+
+// Totals still missed.
+for (
+  const [text, expected] of [
+    [
+      "You have **18 brands** and **20** events.",
+      "You have **74 brands** and **20** events.",
+    ],
+    ["You have *20 brands*.", "You have *74 brands*."],
+    ["You're on 20 brands.", "You're on 74 brands."],
+    ["Your account has 20 brands.", "Your account has 74 brands."],
+    ["You can access 20 brands.", "You can access 74 brands."],
+  ]
+) {
+  Deno.test(`#4599 S4: a stated total is checked: ${text}`, async () => {
+    assertEquals((await check(text)).text, expected);
+  });
+}
+
+Deno.test("#4599 S5: keepMarkdown keeps or safely drops formatting (sanity)", async () => {
+  const cases: [string, string, number?][] = [
+    [
+      "1. You have **18 brands** on Mingla.",
+      "1. You have **74 brands** on Mingla.",
+    ],
+    ["- You have **18** brands.", "- You have **74** brands."],
+    ["**You have 18 brands.**", "**You have 74 brands.**"],
+    ["You have __20__ brands.", "You have __74__ brands."],
+    ["You have `20` brands.", "You have `74` brands."],
+    [
+      "You have **18 brands**, and 2 are live.",
+      "You have **74 brands**, and 2 are live.",
+    ],
+    ["You have 18 brands (20 shown).", "You have 74 brands (20 shown)."],
+    ["You have **twenty** brands.", "You have 74 brands."],
+    ["You have **1 brand**.", "You have 3 brands.", 3],
+    ["You have 20 brands total.", "You have 74 brands total."],
+  ];
+  for (const [text, expected, n] of cases) {
+    assertEquals((await check(text, n ?? 74)).text, expected, text);
+  }
+});
+
+for (
+  const text of [
+    "Actually, it's 9, not 8.",
+    "No correction — that's right.",
+  ]
+) {
+  Deno.test(`#4599 S6: not Ari's own self-correction: ${text}`, () => {
+    assertFalse(detectsSelfCorrection(text), text);
+  });
+}
