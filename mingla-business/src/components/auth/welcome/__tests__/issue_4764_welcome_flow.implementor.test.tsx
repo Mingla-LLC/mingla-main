@@ -10,7 +10,10 @@
  * fails-on-revert: F2 (send with a half address), the double-tap guard, the
  * one-shot verify, F3 (wrong vs expired, and which send counts), the resend
  * hold, F5 (provider errors inline), the sign-up-started analytics, and the
- * #4677 report rules each have a test that goes red.
+ * #4677 report rules (which failures, under which code, and the reference
+ * body the host sees), showStep's guards (nothing moves while verifying, the
+ * code step only for the address the code went to) and onCodeVerified each
+ * have a test that goes red.
  */
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
@@ -19,7 +22,11 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globa
 jest.mock("react-native", () => ({ Keyboard: { dismiss: jest.fn() } }));
 jest.mock("../../../../utils/hapticFeedback", () => ({ HapticFeedback: { buttonPress: jest.fn() } }));
 jest.mock("../../../../analytics/webAnalytics", () => ({ fireHostSignUpStarted: jest.fn() }));
-jest.mock("../../../../utils/paidPublishGuards", () => ({ describeReportedError: jest.fn(() => "") }));
+jest.mock("../../../../utils/paidPublishGuards", () => ({
+  describeReportedError: jest.fn(
+    (input: { fallback: string }) => `${input.fallback} We've told the team. Reference TEST42.`,
+  ),
+}));
 
 import { fireHostSignUpStarted } from "../../../../analytics/webAnalytics";
 import { describeReportedError } from "../../../../utils/paidPublishGuards";
@@ -28,6 +35,7 @@ import { EMAIL_CODE_LIFETIME_MS } from "../welcomeNotices";
 import {
   RESEND_COOLDOWN_MS,
   reportEmailCodeFailure,
+  reportedAuthCode,
   useWelcomeFlow,
   type WelcomeFlow,
   type WelcomeFlowHandlers,
@@ -71,6 +79,7 @@ const mount = async (handlers: WelcomeFlowHandlers) => {
 };
 
 const flow = (): WelcomeFlow => latest;
+const told = (fallback: string): string => `${fallback} We've told the team. Reference TEST42.`;
 
 const step = async (fn: (f: WelcomeFlow) => unknown) => {
   await act(async () => {
@@ -353,28 +362,65 @@ describe("#4764 sign-up started (#4238 W3-4)", () => {
   });
 });
 
+describe("#4764 #4677 reportedAuthCode", () => {
+  test.each([
+    [new AuthFlowError("rate_limited", "x"), "rate_limited"],
+    [new AuthFlowError("code_rejected", "x"), "code_rejected"],
+    [new AuthFlowError("offline", "x"), "offline"],
+    [new AuthFlowError("unknown", "x"), "auth_unknown"],
+    [new AuthFlowError("unknown", "x", { cause: { code: "unexpected_failure" } }), "auth_unexpected_failure"],
+    [new AuthFlowError("unknown", "x", { cause: { code: "Over_Something_42" } }), "auth_over_something_42"],
+    [new AuthFlowError("unknown", "x", { cause: { code: "has spaces" } }), "auth_unknown"],
+    [new AuthFlowError("unknown", "x", { cause: { code: "a" } }), "auth_unknown"],
+    [new AuthFlowError("unknown", "x", { cause: { code: "x".repeat(49) } }), "auth_unknown"],
+    [new AuthFlowError("unknown", "x", { cause: { code: 500 } }), "auth_unknown"],
+    [new AuthFlowError("unknown", "x", { cause: "unexpected_failure" }), "auth_unknown"],
+    [Object.assign(new Error("supabase"), { code: "session_not_found" }), "auth_session_not_found"],
+    [new Error("plain"), "auth_unknown"],
+    [null, "auth_unknown"],
+    ["text", "auth_unknown"],
+  ] as [unknown, string][])("%p -> %s", (error, code) => {
+    expect(reportedAuthCode(error)).toBe(code);
+  });
+
+  test("an unmapped failure never reads as a Postgres code", () => {
+    for (const error of [new AuthFlowError("unknown", "x"), new Error("plain"), undefined]) {
+      expect(reportedAuthCode(error)).not.toMatch(/^pg_/);
+    }
+  });
+});
+
 describe("#4764 #4677 reportEmailCodeFailure", () => {
   test.each([
-    ["send", new AuthFlowError("rate_limited", "x"), "sign_in_send_code", "rate_limited"],
-    ["resend", new AuthFlowError("rate_limited", "x"), "sign_in_resend_code", "rate_limited"],
-    ["verify", new AuthFlowError("rate_limited", "x"), "sign_in_verify_code", "rate_limited"],
-    ["send", new Error("plain"), "sign_in_send_code", undefined],
-    ["resend", new Error("plain"), "sign_in_resend_code", undefined],
-    ["verify", new Error("plain"), "sign_in_verify_code", undefined],
-    ["send", new AuthFlowError("unknown", "x"), "sign_in_send_code", undefined],
-  ] as ["send" | "resend" | "verify", Error, string, string | undefined][])(
-    "%s %p -> reported as %s",
-    (action, error, screen, code) => {
-      reportEmailCodeFailure(error, action);
+    ["send", new AuthFlowError("rate_limited", "x"), "sign_in_send_code", "rate_limited", false],
+    ["resend", new AuthFlowError("rate_limited", "x"), "sign_in_resend_code", "rate_limited", false],
+    ["verify", new AuthFlowError("rate_limited", "x"), "sign_in_verify_code", "rate_limited", false],
+    ["send", new Error("plain"), "sign_in_send_code", "auth_unknown", true],
+    ["resend", new Error("plain"), "sign_in_resend_code", "auth_unknown", true],
+    ["verify", new Error("plain"), "sign_in_verify_code", "auth_unknown", true],
+    ["send", new AuthFlowError("unknown", "x"), "sign_in_send_code", "auth_unknown", true],
+    [
+      "verify",
+      new AuthFlowError("unknown", "x", { cause: { code: "unexpected_failure" } }),
+      "sign_in_verify_code",
+      "auth_unexpected_failure",
+      true,
+    ],
+  ] as ["send" | "resend" | "verify", Error, string, string, boolean][])(
+    "%s %p -> reported on %s as %s",
+    (action, error, screen, code, hostSeesReference) => {
+      const body = reportEmailCodeFailure(error, action, "Try again.");
       expect(reportMock).toHaveBeenCalledTimes(1);
-      expect(reportMock).toHaveBeenCalledWith({ cause: error, screen, fallback: "", code });
+      expect(reportMock).toHaveBeenCalledWith({ cause: error, screen, fallback: "Try again.", code });
+      // A rate limit is reported but its own note says it all (no reference).
+      expect(body).toBe(hostSeesReference ? told("Try again.") : null);
     },
   );
 
   test.each([["code_rejected"], ["offline"], ["email_invalid"], ["code_format"], ["cancelled"]] as [AuthFlowErrorCode][])(
-    "%s is not reported",
+    "%s is not reported and has no reference body",
     (code) => {
-      reportEmailCodeFailure(new AuthFlowError(code, "x"), "verify");
+      expect(reportEmailCodeFailure(new AuthFlowError(code, "x"), "verify", "Try again.")).toBeNull();
       expect(reportMock).not.toHaveBeenCalled();
     },
   );
@@ -392,5 +438,181 @@ describe("#4764 #4677 reportEmailCodeFailure", () => {
     expect(reportMock).toHaveBeenCalledTimes(1);
     expect(reportMock.mock.calls[0][0]).toMatchObject({ screen: "sign_in_verify_code", code: "rate_limited" });
     expect(flow().notice).toEqual({ key: "rateLimited", tone: "error" });
+  });
+
+  test("in the flow: an unmapped verify failure's note carries the reference body", async () => {
+    const error = new AuthFlowError("unknown", "x", { cause: { code: "unexpected_failure" } });
+    const handlers = makeHandlers({
+      onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(() => Promise.resolve({ error })),
+    });
+    await reachCode(handlers);
+    await step((f) => f.setCode("111111"));
+    expect(reportMock).toHaveBeenCalledWith({
+      cause: error,
+      screen: "sign_in_verify_code",
+      fallback: "Try again.",
+      code: "auth_unexpected_failure",
+    });
+    expect(flow().notice).toEqual({ key: "verifyFailed", tone: "error", body: told("Try again.") });
+  });
+
+  test("in the flow: a thrown verify failure is reported and carries the body", async () => {
+    const handlers = makeHandlers({
+      onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(() => Promise.reject(new Error("boom"))),
+    });
+    await reachCode(handlers);
+    await step((f) => f.setCode("111111"));
+    expect(reportMock).toHaveBeenCalledTimes(1);
+    expect(reportMock.mock.calls[0][0]).toMatchObject({ screen: "sign_in_verify_code", code: "auth_unknown" });
+    expect(flow().notice).toEqual({ key: "verifyFailed", tone: "error", body: told("Try again.") });
+    expect(flow().verifying).toBe(false);
+  });
+
+  test("in the flow: an unmapped send failure carries the sendFailed body; a resend one its own screen", async () => {
+    let calls = 0;
+    const handlers = makeHandlers({
+      onEmailSignIn: jest.fn<WelcomeFlowHandlers["onEmailSignIn"]>(() => {
+        calls += 1;
+        return Promise.resolve({ error: calls === 2 ? null : new Error("plain") });
+      }),
+    });
+    await mount(handlers);
+    await step((f) => f.startEmail());
+    await step((f) => f.setEmail("seth@usemingla.com"));
+    await step((f) => f.sendCode());
+    expect(flow().step).toBe("email");
+    expect(flow().notice).toEqual({ key: "sendFailed", tone: "error", body: told("Try again.") });
+    expect(reportMock.mock.calls[0][0]).toMatchObject({ screen: "sign_in_send_code", code: "auth_unknown" });
+    await step((f) => f.sendCode());
+    expect(flow().step).toBe("code");
+    await advanceTo(T0 + RESEND_COOLDOWN_MS);
+    await step((f) => f.resendCode());
+    expect(reportMock).toHaveBeenCalledTimes(2);
+    expect(reportMock.mock.calls[1][0]).toMatchObject({ screen: "sign_in_resend_code", code: "auth_unknown" });
+    expect(flow().notice?.body).toBe(told("Try again."));
+  });
+});
+
+describe("#4764 F13 showStep", () => {
+  const show = async (target: "choices" | "email" | "code") => {
+    let shown: string | undefined;
+    await step((f) => {
+      shown = f.showStep(target);
+    });
+    return shown;
+  };
+
+  test("the code step needs a code: with nothing sent it shows the email step", async () => {
+    await mount(makeHandlers());
+    expect(await show("code")).toBe("email");
+    expect(flow().step).toBe("email");
+  });
+
+  test("the code step needs the address the code went to", async () => {
+    await reachCode(makeHandlers());
+    expect(await show("email")).toBe("email");
+    await step((f) => f.setEmail("other@usemingla.com"));
+    expect(await show("code")).toBe("email");
+    expect(flow().step).toBe("email");
+    await step((f) => f.setEmail("seth@usemingla.com"));
+    expect(await show("code")).toBe("code");
+    expect(flow().step).toBe("code");
+  });
+
+  test("a failed send to a new address does not unlock the code step for it", async () => {
+    let calls = 0;
+    const handlers = makeHandlers({
+      onEmailSignIn: jest.fn<WelcomeFlowHandlers["onEmailSignIn"]>(() => {
+        calls += 1;
+        return Promise.resolve({ error: calls === 1 ? null : new AuthFlowError("offline", "x") });
+      }),
+    });
+    await reachCode(handlers);
+    await show("email");
+    await step((f) => f.setEmail("other@usemingla.com"));
+    await step((f) => f.sendCode());
+    expect(flow().step).toBe("email");
+    expect(await show("code")).toBe("email");
+  });
+
+  test("leaving the code step clears the digits and the note; choices too", async () => {
+    const handlers = makeHandlers({ onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(rejected) });
+    await reachCode(handlers);
+    await step((f) => f.setCode("111111"));
+    expect(flow().notice?.key).toBe("codeWrong");
+    await step((f) => f.setCode("123"));
+    expect(await show("email")).toBe("email");
+    expect(flow().code).toBe("");
+    expect(flow().notice).toBeNull();
+    expect(await show("code")).toBe("code");
+    await step((f) => f.setCode("45"));
+    expect(await show("choices")).toBe("choices");
+    expect(flow().code).toBe("");
+    expect(flow().email).toBe("seth@usemingla.com");
+  });
+
+  test("nothing moves while the code is being checked", async () => {
+    const pending = deferred<Result>();
+    const handlers = makeHandlers({ onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(() => pending.promise) });
+    await reachCode(handlers);
+    await step((f) => f.setCode("123456"));
+    expect(flow().verifying).toBe(true);
+    for (const target of ["choices", "email", "code"] as const) {
+      expect(await show(target)).toBe("code");
+      expect(flow().step).toBe("code");
+      expect(flow().code).toBe("123456");
+    }
+    await act(async () => {
+      pending.resolve({ error: null });
+      await pending.promise;
+    });
+  });
+});
+
+describe("#4764 F13 onCodeVerified", () => {
+  test("called once when the code is accepted", async () => {
+    const onCodeVerified = jest.fn();
+    const handlers = { ...makeHandlers(), onCodeVerified };
+    await reachCode(handlers);
+    await step((f) => f.setCode("123456"));
+    expect(handlers.onVerifyEmailOtp).toHaveBeenCalledTimes(1);
+    expect(onCodeVerified).toHaveBeenCalledTimes(1);
+    // The screen keeps "Signing you in…" until the route moves on.
+    expect(flow().verifying).toBe(true);
+  });
+
+  test("not before the server has answered", async () => {
+    const pending = deferred<Result>();
+    const onCodeVerified = jest.fn();
+    const handlers = {
+      ...makeHandlers({ onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(() => pending.promise) }),
+      onCodeVerified,
+    };
+    await reachCode(handlers);
+    await step((f) => f.setCode("123456"));
+    expect(onCodeVerified).not.toHaveBeenCalled();
+    await act(async () => {
+      pending.resolve({ error: null });
+      await pending.promise;
+    });
+    expect(onCodeVerified).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["returned", () => Promise.resolve({ error: new AuthFlowError("code_rejected", "x") })],
+    ["thrown", () => Promise.reject(new Error("boom"))],
+  ] as [string, () => Promise<Result>][])("never on a %s failure", async (_label, impl) => {
+    const onCodeVerified = jest.fn();
+    const handlers = { ...makeHandlers({ onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(impl) }), onCodeVerified };
+    await reachCode(handlers);
+    await step((f) => f.setCode("111111"));
+    expect(onCodeVerified).not.toHaveBeenCalled();
+  });
+
+  test("optional: a success without it still works", async () => {
+    await reachCode(makeHandlers());
+    await step((f) => f.setCode("123456"));
+    expect(flow().verifying).toBe(true);
+    expect(flow().notice).toBeNull();
   });
 });

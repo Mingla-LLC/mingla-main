@@ -6,7 +6,8 @@
  * window (location, sessionStorage, localStorage, history, setTimeout, fetch),
  * so this tests what ships, not a description of it.
  *
- * fails-on-revert: wait 2.5 s on a cancel again, stop recording the reason
+ * fails-on-revert: wait 2.5 s on a cancel again, call an Apple cancel
+ * (user_cancelled_authorize / user_cancelled) a failure, stop recording the reason
  * (or put it in the URL), forget the stored next (or leave it behind for the
  * next sign-in), accept a stored value that is not a path, or stop persisting
  * the session.
@@ -125,6 +126,33 @@ describe("#4764 F6 a cancelled or failed sign-in comes back with a reason", () =
     expect(r.replace).toHaveBeenCalledWith("/");
     expect(r.sessionStorage.getItem(RETURN_KEY)).toBe("cancelled");
   });
+
+  // Apple's own cancel values (Supabase passes the provider's error on): a
+  // person who backed out of Apple is told "cancelled", at once, not "failed".
+  test.each([
+    ["?error=user_cancelled_authorize&error_description=x"],
+    ["#error=user_cancelled_authorize"],
+    ["?error=user_cancelled"],
+    ["#error=user_cancelled&error_description=The+user+cancelled"],
+  ])("Apple cancel %s -> / immediately, reason cancelled", async (part) => {
+    const r = await runCallback(part.startsWith("?") ? { search: part } : { hash: part });
+    expect(r.timers).toHaveLength(1);
+    expect(r.timers[0].ms).toBe(0);
+    r.timers[0].fn();
+    expect(r.replace).toHaveBeenCalledWith("/");
+    expect(r.sessionStorage.getItem(RETURN_KEY)).toBe("cancelled");
+  });
+
+  test.each([["?error=User_Cancelled"], ["?error=user_cancelled_authorize_x"], ["?error_code=user_cancelled"], ["?error=cancelled"]])(
+    "only the exact cancel values count: %s -> failed after 2500 ms",
+    async (search) => {
+      const r = await runCallback({ search });
+      expect(r.timers).toHaveLength(1);
+      expect(r.timers[0].ms).toBe(2500);
+      r.timers[0].fn();
+      expect(r.sessionStorage.getItem(RETURN_KEY)).toBe("failed");
+    },
+  );
 
   test("?error=server_error -> / after 2500 ms, reason failed", async () => {
     const r = await runCallback({ search: "?error=server_error&error_description=boom" });

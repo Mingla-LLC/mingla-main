@@ -5,18 +5,26 @@
  * stays), and the address typed must never reach history.
  *
  * fails-on-revert: push `{ step }` alone (router id lost, expo-router resets
- * its stack), pass a `?step=` URL, strip other keys on load, or restamp when
- * the step is already there.
+ * its stack), pass a `?step=` URL, restamp when the step is already there, or
+ * rewind by the wrong number of entries (a reload on a step, or a signed-in
+ * redirect, must land on the first step's own entry: code 2, email 1, choices
+ * none), report a step for a load that was not a reload, report it twice in
+ * one page load, or write anything but the step to storage.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 import {
   WELCOME_STEP_KEY,
-  clearWelcomeStepOnLoad,
+  WELCOME_STEP_STORAGE_KEY,
   popWelcomeStep,
   pushWelcomeStep,
+  rememberWelcomeStep,
+  resetReloadCheckForTests,
   restampWelcomeStep,
+  rewindWelcomeSteps,
   stepFromHistoryState,
+  takeReloadedWelcomeStep,
+  welcomeStepDepth,
 } from "../welcomeHistory";
 
 type Call = unknown[];
@@ -27,6 +35,7 @@ const makeHistory = (initial: unknown) => {
     pushCalls: [] as Call[],
     replaceCalls: [] as Call[],
     backCalls: 0,
+    goCalls: [] as number[],
     pushState: jest.fn((...args: Call) => {
       fake.pushCalls.push(args);
       fake.state = args[0];
@@ -37,6 +46,9 @@ const makeHistory = (initial: unknown) => {
     }),
     back: jest.fn(() => {
       fake.backCalls += 1;
+    }),
+    go: jest.fn((delta: number) => {
+      fake.goCalls.push(delta);
     }),
   };
   return fake;
@@ -143,24 +155,147 @@ describe("#4764 F13 restampWelcomeStep", () => {
   });
 });
 
-describe("#4764 F13 clearWelcomeStepOnLoad", () => {
-  test("strips only our key, with replaceState and no URL", () => {
-    install({ id: "router-entry-3", other: 1, [WELCOME_STEP_KEY]: "code" });
-    clearWelcomeStepOnLoad();
-    expect(history.replaceCalls).toHaveLength(1);
-    expect(history.replaceCalls[0]).toHaveLength(2);
-    expect(history.replaceCalls[0]).toEqual([{ id: "router-entry-3", other: 1 }, ""]);
+describe("#4764 F13 welcomeStepDepth", () => {
+  test.each([
+    ["choices", 0],
+    ["email", 1],
+    ["code", 2],
+  ] as ["choices" | "email" | "code", number][])("%s sits %i entries above the first step's own entry", (step, depth) => {
+    expect(welcomeStepDepth(step)).toBe(depth);
+  });
+});
+
+describe("#4764 F13 rewindWelcomeSteps", () => {
+  test.each([
+    ["code", -2],
+    ["email", -1],
+  ] as ["email" | "code", number][])("from %s goes back to the first step's entry (history.go(%i)), in one move", (step, delta) => {
+    expect(rewindWelcomeSteps(step)).toBe(true);
+    expect(history.goCalls).toEqual([delta]);
+    expect(history.backCalls).toBe(0);
     expect(history.pushCalls).toHaveLength(0);
+    expect(history.replaceCalls).toHaveLength(0);
   });
 
-  test.each([[{ id: "router-entry-3" }], [null], [{ [WELCOME_STEP_KEY]: "choices", id: "x" }]])(
-    "leaves an entry with no step alone (%p)",
-    (state) => {
-      install(state);
-      clearWelcomeStepOnLoad();
-      expect(history.replaceCalls).toHaveLength(0);
+  test("from the first step does nothing and says so", () => {
+    expect(rewindWelcomeSteps("choices")).toBe(false);
+    expect(history.go).not.toHaveBeenCalled();
+    expect(history.backCalls).toBe(0);
+  });
+
+});
+
+class FakeStorage {
+  readonly map = new Map<string, string>();
+  writes: [string, string][] = [];
+  getItem(key: string): string | null {
+    return this.map.has(key) ? this.map.get(key)! : null;
+  }
+  setItem(key: string, value: string): void {
+    this.writes.push([key, value]);
+    this.map.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+}
+
+describe("#4764 F13 reload: rememberWelcomeStep / takeReloadedWelcomeStep", () => {
+  let storage: FakeStorage;
+  let navigationType: string | null;
+  let getEntries: jest.SpiedFunction<typeof performance.getEntriesByType>;
+
+  beforeEach(() => {
+    resetReloadCheckForTests();
+    storage = new FakeStorage();
+    navigationType = "reload";
+    globalWithWindow.window = { history, sessionStorage: storage };
+    getEntries = jest
+      .spyOn(performance, "getEntriesByType")
+      .mockImplementation(((kind: string) =>
+        kind === "navigation" && navigationType !== null ? [{ type: navigationType }] : []) as never);
+  });
+  afterEach(() => {
+    getEntries.mockRestore();
+    resetReloadCheckForTests();
+    // Only the step ever reaches storage, never an address.
+    for (const [key, value] of storage.writes) {
+      expect(key).toBe(WELCOME_STEP_STORAGE_KEY);
+      expect(["email", "code"]).toContain(value);
+    }
+  });
+
+  test("the key", () => {
+    expect(WELCOME_STEP_STORAGE_KEY).toBe("mingla.biz.welcome.step");
+  });
+
+  test("remember: email and code are stored, choices removes the key", () => {
+    rememberWelcomeStep("email");
+    expect(storage.map.get(WELCOME_STEP_STORAGE_KEY)).toBe("email");
+    rememberWelcomeStep("code");
+    expect(storage.map.get(WELCOME_STEP_STORAGE_KEY)).toBe("code");
+    rememberWelcomeStep("choices");
+    expect(storage.map.has(WELCOME_STEP_STORAGE_KEY)).toBe(false);
+  });
+
+  test.each([
+    ["code", -2],
+    ["email", -1],
+  ] as ["email" | "code", number][])("a reload on %s: the stored step, consumed; rewinding goes %i", (step, delta) => {
+    rememberWelcomeStep(step);
+    const taken = takeReloadedWelcomeStep();
+    expect(taken).toBe(step);
+    expect(storage.map.has(WELCOME_STEP_STORAGE_KEY)).toBe(false);
+    expect(rewindWelcomeSteps(taken)).toBe(true);
+    expect(history.goCalls).toEqual([delta]);
+  });
+
+  test.each([["navigate"], ["back_forward"], ["prerender"], [null]] as [string | null][])(
+    "a %p load with a stored step: choices, and the key is cleared",
+    (type) => {
+      navigationType = type;
+      rememberWelcomeStep("code");
+      expect(takeReloadedWelcomeStep()).toBe("choices");
+      expect(storage.map.has(WELCOME_STEP_STORAGE_KEY)).toBe(false);
     },
   );
+
+  test("once per page load: a second mount sees choices even with a step stored again", () => {
+    rememberWelcomeStep("code");
+    expect(takeReloadedWelcomeStep()).toBe("code");
+    rememberWelcomeStep("code");
+    expect(takeReloadedWelcomeStep()).toBe("choices");
+    resetReloadCheckForTests();
+    expect(takeReloadedWelcomeStep()).toBe("code");
+  });
+
+  test.each([["choices"], ["admin"], [""]])("a stored %p reads as choices", (value) => {
+    storage.map.set(WELCOME_STEP_STORAGE_KEY, value);
+    expect(takeReloadedWelcomeStep()).toBe("choices");
+    expect(storage.map.has(WELCOME_STEP_STORAGE_KEY)).toBe(false);
+  });
+
+  test("nothing stored on a reload: choices", () => {
+    expect(takeReloadedWelcomeStep()).toBe("choices");
+  });
+
+  test("storage that throws, or no navigation timing: choices, no throw", () => {
+    globalWithWindow.window = {
+      history,
+      get sessionStorage(): never {
+        throw new Error("SecurityError");
+      },
+    };
+    expect(() => rememberWelcomeStep("code")).not.toThrow();
+    expect(takeReloadedWelcomeStep()).toBe("choices");
+    resetReloadCheckForTests();
+    globalWithWindow.window = { history, sessionStorage: storage };
+    storage.map.set(WELCOME_STEP_STORAGE_KEY, "code");
+    getEntries.mockImplementation(() => {
+      throw new Error("no timing");
+    });
+    expect(takeReloadedWelcomeStep()).toBe("choices");
+  });
 });
 
 describe("#4764 F13 popWelcomeStep", () => {
@@ -176,9 +311,14 @@ describe("#4764 F13 no window (native)", () => {
     expect(() => {
       pushWelcomeStep("email");
       restampWelcomeStep("code");
-      clearWelcomeStepOnLoad();
       popWelcomeStep();
     }).not.toThrow();
+    expect(rewindWelcomeSteps("code")).toBe(false);
+    expect(history.go).not.toHaveBeenCalled();
+    expect(() => rememberWelcomeStep("code")).not.toThrow();
+    resetReloadCheckForTests();
+    expect(takeReloadedWelcomeStep()).toBe("choices");
+    resetReloadCheckForTests();
     expect(history.pushCalls).toHaveLength(0);
     expect(history.replaceCalls).toHaveLength(0);
   });

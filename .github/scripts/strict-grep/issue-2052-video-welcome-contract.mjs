@@ -114,7 +114,6 @@ export function checkContract(fixture) {
     '"apple": "Continue with Apple"',
     '"google": "Continue with Google"',
     '"email": "Continue with email"',
-    '"logo": "Mingla Host"',
   ], "host copy");
   requireNeedles(s.hostOwner, [
     'import { HostLogo } from "../ui/HostLogo"',
@@ -223,7 +222,7 @@ export function checkContract(fixture) {
     'require("../../../assets/welcome/mingla-welcome-portrait-poster.jpg")',
     'require("../../../assets/welcome/mingla-welcome-landscape.mp4")',
     'require("../../../assets/welcome/mingla-welcome-landscape-poster.jpg")',
-    'const UPRIGHT_QUERY = "(orientation: portrait)"',
+    'const UPRIGHT_QUERY = "(orientation: portrait) and (max-width: 599px)"',
     "window.matchMedia(UPRIGHT_QUERY)",
     "const video = upright ? PORTRAIT_VIDEO : LANDSCAPE_VIDEO",
     "const poster = upright ? PORTRAIT_POSTER : LANDSCAPE_POSTER",

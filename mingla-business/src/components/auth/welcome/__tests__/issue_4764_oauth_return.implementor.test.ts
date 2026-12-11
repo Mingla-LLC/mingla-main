@@ -1,13 +1,15 @@
-// MINGLA-INVARIANT: I-4764-OAUTH-RETURN | issue #4764 | The sign-in screen takes the OAuth return reason from sessionStorage once per page load, removes it, and accepts only "cancelled" or "failed".
+// MINGLA-INVARIANT: I-4764-OAUTH-RETURN | issue #4764 | The sign-in screen takes the OAuth return reason from sessionStorage once per return (React's same-task double mount sees it too, a later mount does not), removes it, and accepts only "cancelled" or "failed".
 /**
  * #4764 Phase 1 (F6) — public/auth/callback.html writes why a web Google/Apple
  * sign-in came back to sessionStorage; `takeOAuthReturn` is the one reader.
  *
  * fails-on-revert: accept any value (a page that can write storage chooses the
- * words), leave the key behind (the note shows again on the next load), read
- * it twice in one load (a remount loses the note), or throw without storage.
+ * words), leave the key behind (the note shows again on the next load), lose
+ * it for React's dev double mount (read twice in the same task), keep handing
+ * it out after that task (sign out, or / <-> /auth, shows a stale note), cache
+ * "nothing stored", or throw without storage.
  */
-import { afterEach, beforeEach, describe, expect, test } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 import {
   OAUTH_RETURN_KEY,
@@ -36,11 +38,13 @@ const globalWithWindow = globalThis as unknown as { window?: unknown };
 let storage: FakeStorage;
 
 beforeEach(() => {
+  jest.useFakeTimers();
   resetOAuthReturnForTests();
   storage = new FakeStorage();
   globalWithWindow.window = { sessionStorage: storage };
 });
 afterEach(() => {
+  jest.useRealTimers();
   delete globalWithWindow.window;
   resetOAuthReturnForTests();
 });
@@ -85,19 +89,44 @@ describe("#4764 F6 takeOAuthReturn", () => {
     expect(takeOAuthReturn()).toBeNull();
   });
 
-  test("one answer per page load: a remount sees the same value without reading again", () => {
+  test("React's dev double mount (same task) sees the value twice, from one read", () => {
     storage.setItem(OAUTH_RETURN_KEY, "cancelled");
     expect(takeOAuthReturn()).toBe("cancelled");
     expect(takeOAuthReturn()).toBe("cancelled");
     expect(storage.reads).toBe(1);
   });
 
-  test("a value written after the first read waits for the next page load", () => {
+  test.each([["cancelled"], ["failed"]])("%s is handed out once: a mount after the task sees nothing", (value) => {
+    storage.setItem(OAUTH_RETURN_KEY, value);
+    expect(takeOAuthReturn()).toBe(value);
+    jest.runOnlyPendingTimers();
     expect(takeOAuthReturn()).toBeNull();
+    expect(takeOAuthReturn()).toBeNull();
+    expect(storage.map.has(OAUTH_RETURN_KEY)).toBe(false);
+  });
+
+  test("the hand-out ends at the end of the task, not before", () => {
     storage.setItem(OAUTH_RETURN_KEY, "failed");
-    expect(takeOAuthReturn()).toBeNull();
-    resetOAuthReturnForTests();
     expect(takeOAuthReturn()).toBe("failed");
+    expect(jest.getTimerCount()).toBe(1);
+    jest.advanceTimersByTime(0);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(takeOAuthReturn()).toBeNull();
+  });
+
+  test("nothing stored is not remembered: a value written later is read", () => {
+    expect(takeOAuthReturn()).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+    storage.setItem(OAUTH_RETURN_KEY, "failed");
+    expect(takeOAuthReturn()).toBe("failed");
+    expect(storage.reads).toBe(2);
+  });
+
+  test("an unknown value is not remembered either", () => {
+    storage.setItem(OAUTH_RETURN_KEY, "other");
+    expect(takeOAuthReturn()).toBeNull();
+    storage.setItem(OAUTH_RETURN_KEY, "cancelled");
+    expect(takeOAuthReturn()).toBe("cancelled");
   });
 
   test("no window (native) -> null, no throw", () => {

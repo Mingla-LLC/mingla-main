@@ -202,7 +202,8 @@ describe("ORCH-1102 — (d) BusinessWelcomeScreen never strands a cancelling use
 
   test("every step after the first shows the one back control, in both layouts", () => {
     // #4764 Phase 1: replaces the OTP-only "Back to sign-in options" link.
-    expect(screen).toContain('const showBack = step !== "choices" || onBack !== undefined;');
+    // Hidden only while the code is being checked (nothing moves then).
+    expect(screen).toContain('const showBack = !flow.verifying && (step !== "choices" || onBack !== undefined);');
     expect(screen).toContain("<WelcomeBack onPress={() => void goBack()}");
     // Phone (on the video) and panel layouts both render it.
     expect(screen).toContain("{back(true)}");

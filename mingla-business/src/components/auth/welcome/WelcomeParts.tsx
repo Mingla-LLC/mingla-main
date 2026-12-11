@@ -183,7 +183,7 @@ export function WelcomeNoticeView({
         {authT(`notice.${notice.key}.title`)}
       </Text>
       <Text style={[styles.noticeBody, { color: error ? theme.errorText : theme.text2 }]}>
-        {authT(`notice.${notice.key}.body`)}
+        {notice.body ?? authT(`notice.${notice.key}.body`)}
       </Text>
       {notice.action === "sendNewCode" && onAction ? (
         <WelcomeLink

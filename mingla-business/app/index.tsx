@@ -6,6 +6,7 @@ import AppRoutes from "../src/config/routes";
 import { useAuth } from "../src/context/AuthContext";
 import BusinessWelcomeScreen from "../src/components/auth/BusinessWelcomeScreen";
 import { AUTH_UI_GATE_EXPIRY_MS } from "../src/utils/coldLoadAuthGates";
+import { captureNextRoute } from "../src/utils/authNextHandoff";
 
 import { color } from "../src/constants/designSystem";
 // ORCH-1102 Wave 2 — REMOUNT-IMMUNE boot-loading deadline anchor (mirrors the
@@ -76,6 +77,13 @@ export default function Index() {
     }, BOOT_DEADLINE_POLL_MS);
     return () => clearInterval(interval);
   }, [isWeb, loading, bootDeadlineExpired]);
+
+  // #4764 F11 — a sign-in started here has no `next`. Forget one an earlier,
+  // abandoned /auth?next=… visit left in this tab, or the web OAuth return
+  // (public/auth/callback.html) would resume this sign-in there.
+  useEffect(() => {
+    captureNextRoute(null);
+  }, []);
 
   if (loading && !bootDeadlineExpired) {
     return (

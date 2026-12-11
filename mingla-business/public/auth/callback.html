@@ -134,8 +134,11 @@
           var next = takeStoredNext();
           return next ? "/auth?next=" + encodeURIComponent(next) : "/";
         }
+        // The person backed out: Google sends access_denied, Apple
+        // user_cancelled_authorize (Supabase passes the provider's error on).
+        var CANCELLED_ERRORS = ["access_denied", "user_cancelled_authorize", "user_cancelled"];
         function authErrorFor(params) {
-          return params.error === "access_denied" ? "cancelled" : "failed";
+          return CANCELLED_ERRORS.indexOf(params.error) !== -1 ? "cancelled" : "failed";
         }
         function recoverToSignIn(authError) {
           if (action) action.style.display = "block";

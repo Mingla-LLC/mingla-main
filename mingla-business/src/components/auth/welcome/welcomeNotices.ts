@@ -23,6 +23,11 @@ export type WelcomeNotice = {
   tone: "error" | "neutral";
   /** The one follow-up the notice offers, if any. */
   action?: "sendNewCode";
+  /**
+   * #4677: the body for a failure nobody mapped — the note's own words plus
+   * "We've told the team. Reference X." (set where it is reported).
+   */
+  body?: string;
 };
 
 export function noticeForFailure(

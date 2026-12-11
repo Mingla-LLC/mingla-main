@@ -71,7 +71,10 @@ export default function AuthIndex() {
 
   return (
     <BusinessWelcomeScreen
-      onBack={() => router.back()}
+      // #4764: Back only when there is somewhere to go. A signed-out deep link
+      // (the F11 gate) and the OAuth return open /auth with nothing behind it,
+      // where router.back() is a dead tap and would swallow Android back.
+      onBack={router.canGoBack() ? () => router.back() : undefined}
       onGoogleSignIn={signInWithGoogle}
       onAppleSignIn={signInWithApple}
       onEmailSignIn={signInWithEmail}

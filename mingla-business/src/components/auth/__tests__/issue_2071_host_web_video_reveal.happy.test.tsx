@@ -89,9 +89,9 @@ describe("issue #2071 Host web retained first-frame callback", () => {
       configurable: true,
       value: {
         // #4764 Phase 1 (F10): answer per query, so a test can make the
-        // window upright and turn it ("(orientation: portrait)").
+        // window upright and turn it ("(orientation: portrait) and (max-width: 599px)").
         matchMedia: (query: string) => ({
-          matches: query === "(orientation: portrait)" ? upright : false,
+          matches: query === "(orientation: portrait) and (max-width: 599px)" ? upright : false,
           addEventListener: (_type: string, listener: (event: { matches: boolean }) => void) => {
             mediaListeners[query] = listener;
           },

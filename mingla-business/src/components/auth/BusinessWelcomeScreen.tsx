@@ -27,6 +27,7 @@ import * as WebBrowser from "expo-web-browser";
 
 import { space } from "../../constants/designSystem";
 import { useHostTheme } from "../../hooks/useHostTheme";
+import { describeReportedError } from "../../utils/paidPublishGuards";
 import { vs } from "../../utils/responsive";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { HostLogo } from "../ui/HostLogo";
@@ -37,11 +38,13 @@ import { WelcomeCodeStep } from "./welcome/WelcomeCodeStep";
 import { WelcomeEmailStep } from "./welcome/WelcomeEmailStep";
 import { authT } from "./welcome/welcomeCopy";
 import {
-  clearWelcomeStepOnLoad,
   popWelcomeStep,
   pushWelcomeStep,
+  rememberWelcomeStep,
   restampWelcomeStep,
+  rewindWelcomeSteps,
   stepFromHistoryState,
+  takeReloadedWelcomeStep,
 } from "./welcome/welcomeHistory";
 import { pickWelcomeLayout } from "./welcome/welcomeLayout";
 import { takeOAuthReturn } from "./welcome/oauthReturn";
@@ -80,9 +83,31 @@ export default function BusinessWelcomeScreen({
   const windowSize = useWindowDimensions();
   const layout = pickWelcomeLayout(windowSize);
   const theme = useHostTheme();
+  // The step of the history entry we are on, as this screen knows it (the
+  // router may rewrite history.state, so it is not the source of truth).
+  const entryStep = useRef<WelcomeStep>("choices");
+  const setEntryStep = useCallback((next: WelcomeStep): void => {
+    entryStep.current = next;
+    if (Platform.OS === "web") rememberWelcomeStep(next);
+  }, []);
+  // Set once the code is accepted: the screen is on its way out.
+  const leaving = useRef(false);
   const handlers = useMemo(
-    () => ({ onGoogleSignIn, onAppleSignIn, onEmailSignIn, onVerifyEmailOtp }),
-    [onGoogleSignIn, onAppleSignIn, onEmailSignIn, onVerifyEmailOtp],
+    () => ({
+      onGoogleSignIn,
+      onAppleSignIn,
+      onEmailSignIn,
+      onVerifyEmailOtp,
+      // F13: take the step entries back before the signed-in redirect, so
+      // Back from home leaves instead of bouncing off them back to home.
+      onCodeVerified: () => {
+        if (Platform.OS !== "web") return;
+        leaving.current = true;
+        rewindWelcomeSteps(entryStep.current);
+        setEntryStep("choices");
+      },
+    }),
+    [onGoogleSignIn, onAppleSignIn, onEmailSignIn, onVerifyEmailOtp, setEntryStep],
   );
   const flow = useWelcomeFlow(handlers);
   const { step, setNotice, showStep } = flow;
@@ -94,8 +119,21 @@ export default function BusinessWelcomeScreen({
   // F6 (web): say once why a Google/Apple return came back without a session.
   useEffect(() => {
     if (Platform.OS !== "web") return;
-    const notice = noticeForOAuthReturn(takeOAuthReturn());
-    if (notice) setNotice(notice);
+    const value = takeOAuthReturn();
+    const notice = noticeForOAuthReturn(value);
+    if (notice === null) return;
+    if (value === "failed") {
+      // #4677: a failed return is reported, and the note carries its reference.
+      const body = describeReportedError({
+        cause: "oauth_return_failed",
+        screen: "sign_in_oauth_return",
+        fallback: authT(`notice.${notice.key}.body`),
+        code: "oauth_return_failed",
+      });
+      setNotice({ ...notice, body });
+    } else {
+      setNotice(notice);
+    }
   }, [setNotice]);
 
   useEffect(() => {
@@ -119,26 +157,36 @@ export default function BusinessWelcomeScreen({
   const fromHistory = useRef(false);
   const showStepRef = useRef(showStep);
   showStepRef.current = showStep;
-  // The step of the history entry we are on, as this screen knows it (the
-  // router may rewrite history.state, so it is not the source of truth).
-  const entryStep = useRef<WelcomeStep>("choices");
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
-    // Once per mount: a reload starts over at the first step.
-    clearWelcomeStepOnLoad();
+    // A reload on a step starts over at the first step, on the first step's
+    // own entry (the email lived in memory).
+    rewindWelcomeSteps(takeReloadedWelcomeStep());
     const onPop = (event: PopStateEvent): void => {
+      if (leaving.current) return;
       const target = stepFromHistoryState(event.state);
+      const shown = showStepRef.current(target);
       // Only a real step change consumes the flag (else the next forward
       // step would be mistaken for a history move and not pushed).
-      if (target !== previousStep.current) fromHistory.current = true;
-      entryStep.current = target;
-      showStepRef.current(target);
-      // After the router's own popstate handling has rewritten the entry.
-      setTimeout(() => restampWelcomeStep(target), 0);
+      if (shown !== previousStep.current) fromHistory.current = true;
+      setEntryStep(shown);
+      // After the router's own popstate handling has rewritten the entry:
+      // put the entry's step back first, so this entry still leads there.
+      setTimeout(() => {
+        restampWelcomeStep(target);
+        // Back while the code is being checked: stay, and add the entry back.
+        if (shown === "code" && target !== "code") pushWelcomeStep("code");
+        // Forward to the code step after the email changed (that code went
+        // to another address): return to the email step's entry.
+        else if (shown !== target) popWelcomeStep();
+      }, 0);
     };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      rememberWelcomeStep("choices");
+    };
+  }, [setEntryStep]);
   useEffect(() => {
     const from = previousStep.current;
     previousStep.current = step;
@@ -150,13 +198,15 @@ export default function BusinessWelcomeScreen({
     const forward = (from === "choices" && step !== "choices") || (from === "email" && step === "code");
     if (forward) {
       pushWelcomeStep(step);
-      entryStep.current = step;
+      setEntryStep(step);
     }
-  }, [step]);
+  }, [step, setEntryStep]);
 
   // One back for every step (F12): code → email → choices, then the route's
   // own back. On web it walks the history entries the steps added.
   const goBack = useCallback((): boolean => {
+    // Nothing moves while the code is being checked.
+    if (flow.verifying) return true;
     if (Platform.OS === "web" && entryStep.current !== "choices") {
       popWelcomeStep();
       return true;
@@ -261,7 +311,7 @@ export default function BusinessWelcomeScreen({
     </View>
   );
 
-  const showBack = step !== "choices" || onBack !== undefined;
+  const showBack = !flow.verifying && (step !== "choices" || onBack !== undefined);
   const back = (onVideo: boolean) =>
     showBack ? (
       <View style={styles.backRow}>

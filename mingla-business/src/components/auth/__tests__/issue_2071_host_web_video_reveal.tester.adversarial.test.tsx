@@ -93,9 +93,9 @@ describe("issue #2071 Host web retained callback across page lifecycle", () => {
       configurable: true,
       value: {
         // #4764 Phase 1 (F10): answer per query, so a test can make the
-        // window upright and turn it ("(orientation: portrait)").
+        // window upright and turn it ("(orientation: portrait) and (max-width: 599px)").
         matchMedia: (query: string) => ({
-          matches: query === "(orientation: portrait)" ? upright : false,
+          matches: query === "(orientation: portrait) and (max-width: 599px)" ? upright : false,
           addEventListener: (_type: string, listener: (event: { matches: boolean }) => void) => {
             mediaListeners[query] = listener;
           },
@@ -166,9 +166,9 @@ describe("issue #2071 Host web retained callback across page lifecycle", () => {
     expect(replaceAsync).toHaveBeenLastCalledWith(2071);
     expect(tree!.root.findByType("Image").props.source).toBe(2072);
 
-    expect(mediaListeners["(orientation: portrait)"]).toEqual(expect.any(Function));
+    expect(mediaListeners["(orientation: portrait) and (max-width: 599px)"]).toEqual(expect.any(Function));
     await act(async () => {
-      mediaListeners["(orientation: portrait)"]({ matches: true });
+      mediaListeners["(orientation: portrait) and (max-width: 599px)"]({ matches: true });
     });
     await flush();
     expect(replaceAsync).toHaveBeenCalledTimes(2);

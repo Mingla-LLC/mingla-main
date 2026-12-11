@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 
-import { authFlowErrorCode } from "../../../utils/authFlowError";
+import { AuthFlowError, authFlowErrorCode } from "../../../utils/authFlowError";
 import { HapticFeedback } from "../../../utils/hapticFeedback";
 import { describeReportedError } from "../../../utils/paidPublishGuards";
 // #4238 W3-4: host web sign-up started (browser only; a no-op on native).
@@ -17,25 +17,48 @@ import {
   type WelcomeNotice,
   type WelcomeStep,
 } from "./welcomeNotices";
+import { authT } from "./welcomeCopy";
 
 export const RESEND_COOLDOWN_MS = 60_000;
 
 /**
+ * The code a sign-in failure is reported under. AuthFlowError's own "unknown"
+ * would read as a Postgres code (pg_unknown), so an unmapped failure carries
+ * the Supabase reason it wrapped (`auth_<code>`), or `auth_unknown`.
+ */
+export function reportedAuthCode(error: unknown): string {
+  const code = authFlowErrorCode(error);
+  if (code !== null && code !== "unknown") return code;
+  const cause = error instanceof AuthFlowError ? error.cause : error;
+  const raw =
+    cause !== null && typeof cause === "object" ? (cause as { code?: unknown }).code : undefined;
+  return typeof raw === "string" && /^[A-Za-z0-9_]{2,48}$/.test(raw)
+    ? `auth_${raw.toLowerCase()}`
+    : "auth_unknown";
+}
+
+/**
  * #4677 — an email-code failure engineering must hear about: a rate limit
  * (a project-wide email cap locks every host out) or a reason nobody mapped.
- * The screen still shows its own note; this only reports.
+ * Returns the body the host sees for an unmapped failure (the note's words
+ * plus "We've told the team. Reference X."), so support can match it; null
+ * when the screen's own note says it all.
  */
-export function reportEmailCodeFailure(error: unknown, action: "send" | "resend" | "verify"): void {
+export function reportEmailCodeFailure(
+  error: unknown,
+  action: "send" | "resend" | "verify",
+  fallback: string,
+): string | null {
   const code = authFlowErrorCode(error);
-  if (code !== "rate_limited" && code !== "unknown" && code !== null) return;
-  const reported = code === "rate_limited" ? "rate_limited" : undefined;
-  if (action === "send") {
-    describeReportedError({ cause: error, screen: "sign_in_send_code", fallback: "", code: reported });
-  } else if (action === "resend") {
-    describeReportedError({ cause: error, screen: "sign_in_resend_code", fallback: "", code: reported });
-  } else {
-    describeReportedError({ cause: error, screen: "sign_in_verify_code", fallback: "", code: reported });
-  }
+  if (code !== "rate_limited" && code !== "unknown" && code !== null) return null;
+  const screen =
+    action === "send"
+      ? "sign_in_send_code"
+      : action === "resend"
+        ? "sign_in_resend_code"
+        : "sign_in_verify_code";
+  const body = describeReportedError({ cause: error, screen, fallback, code: reportedAuthCode(error) });
+  return code === "rate_limited" ? null : body;
 }
 
 type AuthResult = void | { error: Error | null };
@@ -45,6 +68,8 @@ export type WelcomeFlowHandlers = {
   onAppleSignIn: () => Promise<AuthResult>;
   onEmailSignIn: (email: string) => Promise<{ error: Error | null }>;
   onVerifyEmailOtp: (email: string, code: string) => Promise<{ error: Error | null }>;
+  /** The code was accepted (web: the screen takes its history entries back). */
+  onCodeVerified?: () => void;
 };
 
 export type ProviderKind = "apple" | "google";
@@ -72,9 +97,24 @@ export type WelcomeFlow = {
   changeEmail: () => void;
   /** Go one step back. Returns false on the first step (nothing to undo). */
   back: () => boolean;
-  /** Jump to a step (web history). The code step needs an email in memory. */
-  showStep: (step: WelcomeStep) => void;
+  /**
+   * Jump to a step (web history). Returns the step shown: nothing moves while
+   * a code is being checked, and the code step needs the address the code
+   * was sent to (else the email step).
+   */
+  showStep: (step: WelcomeStep) => WelcomeStep;
 };
+
+/** An unmapped failure's note carries the reference it was reported under. */
+function withReference(
+  notice: WelcomeNotice | null,
+  error: unknown,
+  action: "send" | "resend" | "verify",
+): WelcomeNotice | null {
+  const fallback = notice ? authT(`notice.${notice.key}.body`) : "";
+  const body = reportEmailCodeFailure(error, action, fallback);
+  return notice && body !== null ? { ...notice, body } : notice;
+}
 
 export function useWelcomeFlow(
   handlers: WelcomeFlowHandlers,
@@ -89,6 +129,8 @@ export function useWelcomeFlow(
   const [providerBusy, setProviderBusy] = useState<ProviderKind | null>(null);
   const [notice, setNotice] = useState<WelcomeNotice | null>(null);
   const [codeSentAt, setCodeSentAt] = useState<number | null>(null);
+  // The address the last code went to: the code step only ever verifies it.
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [resendCooldownEnd, setResendCooldownEnd] = useState<number | null>(null);
   const [resendSecondsLeft, setResendSecondsLeft] = useState(0);
   const mountedRef = useRef(true);
@@ -177,11 +219,11 @@ export function useWelcomeFlow(
         const { error } = await handlers.onEmailSignIn(email);
         if (!mountedRef.current) return;
         if (error) {
-          reportEmailCodeFailure(error, action);
-          setNotice(noticeForFailure(error, { action, codeSentAt, now: now() }));
+          setNotice(withReference(noticeForFailure(error, { action, codeSentAt, now: now() }), error, action));
           return;
         }
         const sentAt = now();
+        setSentTo(email);
         setCodeSentAt(sentAt);
         setResendCooldownEnd(sentAt + RESEND_COOLDOWN_MS);
         setCodeValue("");
@@ -208,19 +250,21 @@ export function useWelcomeFlow(
         const { error } = await handlers.onVerifyEmailOtp(email, value);
         if (error) {
           failed = true;
-          reportEmailCodeFailure(error, "verify");
+          const notice = withReference(noticeForFailure(error, { action: "verify", codeSentAt, now: now() }), error, "verify");
           if (mountedRef.current) {
-            setNotice(noticeForFailure(error, { action: "verify", codeSentAt, now: now() }));
+            setNotice(notice);
             setCodeValue("");
           }
+        } else {
+          // Success: AuthContext's SIGNED_IN listener sets the user and the
+          // route moves on; the screen keeps showing "Signing you in…".
+          handlers.onCodeVerified?.();
         }
-        // Success: AuthContext's SIGNED_IN listener sets the user and the route
-        // moves on; the screen keeps showing "Signing you in…" until then.
       } catch (error: unknown) {
         failed = true;
-        reportEmailCodeFailure(error, "verify");
+        const notice = withReference(noticeForFailure(error, { action: "verify", codeSentAt, now: now() }), error, "verify");
         if (mountedRef.current) {
-          setNotice(noticeForFailure(error, { action: "verify", codeSentAt, now: now() }));
+          setNotice(notice);
           setCodeValue("");
         }
       } finally {
@@ -271,16 +315,16 @@ export function useWelcomeFlow(
   }, [step]);
 
   const showStep = useCallback(
-    (next: WelcomeStep): void => {
+    (next: WelcomeStep): WelcomeStep => {
+      if (verifyingRef.current) return "code";
       setNotice(null);
-      if (next === "code" && !isSendableEmail(email)) {
-        setStep("email");
-        return;
-      }
-      if (next === "choices") Keyboard.dismiss();
-      setStep(next);
+      const shown = next === "code" && (sentTo === null || email !== sentTo) ? "email" : next;
+      if (shown === "choices") Keyboard.dismiss();
+      if (shown !== "code") setCodeValue("");
+      setStep(shown);
+      return shown;
     },
-    [email],
+    [email, sentTo],
   );
 
   return {

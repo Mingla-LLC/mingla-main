@@ -71,7 +71,7 @@ describe("issue #2073 Host web responsive media coverage", () => {
       value: {
         // #4764 Phase 1 (F10): answer the orientation query per test.
         matchMedia: (query: string) => ({
-          matches: query === "(orientation: portrait)" ? upright : false,
+          matches: query === "(orientation: portrait) and (max-width: 599px)" ? upright : false,
           addEventListener: jest.fn(),
           removeEventListener: jest.fn(),
         }),

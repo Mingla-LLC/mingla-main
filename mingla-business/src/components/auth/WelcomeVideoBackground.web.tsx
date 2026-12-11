@@ -12,10 +12,12 @@ import { useVideoPlayer, VideoView } from "expo-video";
 
 const LANDSCAPE_VIDEO = require("../../../assets/welcome/mingla-welcome-landscape.mp4");
 const LANDSCAPE_POSTER = require("../../../assets/welcome/mingla-welcome-landscape-poster.jpg");
-// #4764 F10 — a window taller than wide (a phone browser) plays the upright cut.
+// #4764 F10 — a phone-width window taller than wide plays the upright cut. An
+// upright tablet (600+ wide) shows the video in a wide band above the panel
+// (welcome/welcomeLayout.ts), so it keeps the landscape cut.
 const PORTRAIT_VIDEO = require("../../../assets/welcome/mingla-welcome-portrait.mp4");
 const PORTRAIT_POSTER = require("../../../assets/welcome/mingla-welcome-portrait-poster.jpg");
-const UPRIGHT_QUERY = "(orientation: portrait)";
+const UPRIGHT_QUERY = "(orientation: portrait) and (max-width: 599px)";
 const MEDIA_FILL_STYLE = { width: "100%", height: "100%" } as const;
 
 type NetworkInformation = {

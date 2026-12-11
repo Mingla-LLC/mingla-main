@@ -3,7 +3,7 @@
  * F2: Send code works only for an address that can be sent to; the hint shows
  * after the field loses focus. F9: the focus ring shows only while focused.
  */
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { radius, size, space, type } from "../../../constants/designSystem";
@@ -31,6 +31,14 @@ export function WelcomeEmailStep({
   onSend: () => void;
 }) {
   const [focused, setFocused] = useState(false);
+  const inputRef = useRef<TextInput>(null);
+  // The field is locked while sending, which drops focus; hand it back when a
+  // send fails, so Return (or the keyboard) works for the next try.
+  const wasSending = useRef(sending);
+  useEffect(() => {
+    if (wasSending.current && !sending) inputRef.current?.focus();
+    wasSending.current = sending;
+  }, [sending]);
   return (
     <View style={styles.group}>
       <Text style={[styles.title, { color: theme.text1 }]} accessibilityRole="header">
@@ -48,6 +56,7 @@ export function WelcomeEmailStep({
         ]}
       >
         <TextInput
+          ref={inputRef}
           style={[styles.input, { color: theme.text1 }]}
           value={email}
           onChangeText={onChange}
