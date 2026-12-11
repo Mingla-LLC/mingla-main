@@ -889,8 +889,8 @@ export function phase3dContractDigest(manifest) {
 // #4842 + #4844 merge of origin/main 88852ff8a2 (#4848, #3281 20290113003281 and 20290113013281): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113003281, 20290113013281, 20290113024599; both sides' filtered-replay skips kept; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 outreach CRM: re-sealed after registering the 21 #4847 migrations (20290114014847..20290114214847) and their pg17 suites and sidecars in the #1857, #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
 // #4847 P8: M22, M23 and M24 (20290115014847, 20290115024847, 20290115034847) and the review brand-evidence suite registered in the #1857, #1931 and #2117 inventories; all 23 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed. MANIFEST.json phase3eContractSha256 matches.
-// #4847 P9: M25 (20290115044847) and the P9 stage-proof suite registered in the #1857, #1931 and #2117 inventories; all 25 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "df2629878a71c7897c1f00fadce7963aff3cd8a4b183fd1087b7411e1689b48e";
+// #4847 P9: M24 and M25 (20290115034847, 20290115044847) and the P9 stage-proof suite registered in the #1857, #1931 and #2117 inventories; all 25 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "8990a8166a2b6bd8e03710b93295337f2f62c4183931125c24854944991a9c85";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
