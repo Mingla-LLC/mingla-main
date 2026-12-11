@@ -1,0 +1,498 @@
+// #4599 follow-up, tester adversarial pass (mingla-tester L3, 11 Dec 2026).
+//
+// Different angles from the implementor's T1-T13 / S1-S3 / C1-C5 / P1-P2:
+// the read shapes Ari really gets (list_events rows with capacity and
+// tickets_sold, refunded and cancelled orders, payout releases), derived
+// figures, retractions about other facts, and card lists whose lines carry
+// detail the card does not show.
+//
+// "guard" tests hold today and fail on origin/main 3a7c2ff723 (fails-on-revert).
+// "DEFECT" tests state the contract the build breaks today; they fail until
+// the rework lands. The worst outcome they guard against is a correct figure
+// a host sees being made wrong.
+
+import {
+  assert,
+  assertEquals,
+  assertMatch,
+  assertNotMatch,
+} from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { verifyAriTruthClaims } from "../ariClaimCheck.ts";
+import {
+  type AriUiCapabilitiesV2,
+  buildToolReadRendition,
+  dropProseListShownOnCard,
+} from "../ariRendition.ts";
+import { hostNamedTimezone } from "../agentAri10xTools.ts";
+
+const NOT_CONFIRMED =
+  "I don't have a confirmed figure for that, so I've left it out.";
+
+function check(
+  text: string,
+  observations: unknown[],
+  ownerTexts: string[] = ["How is it doing?"],
+  unverified = false,
+) {
+  return verifyAriTruthClaims({
+    text,
+    ownerTexts,
+    observations: observations as never,
+    unverified,
+  });
+}
+
+// ── fixtures ────────────────────────────────────────────────────────────────
+
+function order(n: number, fields: Record<string, unknown> = {}) {
+  return {
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    event_id: "11111111-1111-4111-8111-111111111111",
+    total_cents: 0,
+    currency: "NGN",
+    payment_method: "free",
+    payment_status: "paid",
+    created_at: "2026-12-02T18:00:00.000Z",
+    cancelled_at: null,
+    refunded_amount_cents: 0,
+    line_count: 1,
+    quantity_total: 1,
+    ...fields,
+  };
+}
+
+/** 11 tickets on 7 live orders, 5 free, NGN 110,200 paid. */
+const ORDERS = {
+  tool: "list_event_orders",
+  args: { event_id: "11111111-1111-4111-8111-111111111111" },
+  result: {
+    event_id: "11111111-1111-4111-8111-111111111111",
+    event_title: "Afrobeats Live at Harmattan Hall",
+    orders: [
+      order(1, {
+        payment_method: "card",
+        total_cents: 20_000,
+        quantity_total: 3,
+      }),
+      order(2),
+      order(3),
+      order(4),
+      order(5),
+      order(6),
+      order(7, {
+        payment_method: "cash",
+        total_cents: 11_000_000,
+        quantity_total: 3,
+      }),
+    ],
+  },
+};
+
+/** 2 live tickets; one refunded order (3 tickets, NGN 15,000); one cancelled. */
+const REFUNDS = {
+  tool: "list_event_orders",
+  args: { event_id: "11111111-1111-4111-8111-111111111111" },
+  result: {
+    event_title: "Lantern Jazz Night",
+    orders: [
+      order(1, {
+        payment_method: "card",
+        quantity_total: 2,
+        total_cents: 1_000_000,
+      }),
+      order(2, {
+        payment_method: "card",
+        quantity_total: 3,
+        total_cents: 1_500_000,
+        refunded_amount_cents: 1_500_000,
+        payment_status: "refunded",
+      }),
+      order(3, {
+        payment_method: "card",
+        quantity_total: 1,
+        total_cents: 500_000,
+        cancelled_at: "2026-12-03T00:00:00.000Z",
+      }),
+    ],
+  },
+};
+
+function eventRow(title: string, tickets: Record<string, unknown>) {
+  return {
+    id: crypto.randomUUID(),
+    brand_id: "22222222-2222-4222-8222-222222222222",
+    event_type: "event",
+    title,
+    status: "live",
+    visibility: "public",
+    timezone: "Africa/Lagos",
+    city: "Lagos",
+    when_mode: "single",
+    tickets,
+    updated_at: "2026-12-01T00:00:00.000Z",
+  };
+}
+
+/** list_events off path: the RPC's raw tickets object (count = tiers). */
+const EVENTS_RAW = {
+  tool: "list_events",
+  args: {},
+  result: {
+    events: [
+      eventRow("Afrobeats Live at Harmattan Hall", {
+        count: 2,
+        capacity: 100,
+        free: false,
+      }),
+      eventRow("Lantern Jazz Night", { count: 1, capacity: 60, free: false }),
+    ],
+  },
+};
+
+/** list_events on path (labelEventTickets): sold not known for Afrobeats. */
+const EVENTS_SOLD_UNKNOWN = {
+  tool: "list_events",
+  args: {},
+  result: {
+    events: [
+      eventRow("Afrobeats Live at Harmattan Hall", {
+        ticket_type_count: 2,
+        total_capacity: 100,
+        all_free: false,
+        tickets_sold: null,
+        tickets_sold_known: false,
+      }),
+      eventRow("Lantern Jazz Night", {
+        ticket_type_count: 1,
+        total_capacity: 60,
+        all_free: false,
+        tickets_sold: 4,
+        tickets_sold_known: true,
+      }),
+    ],
+  },
+};
+
+/** list_events on path with both sold counts known. */
+const EVENTS_SOLD = {
+  tool: "list_events",
+  args: {},
+  result: {
+    events: [
+      eventRow("Afrobeats Live at Harmattan Hall", {
+        ticket_type_count: 2,
+        total_capacity: 100,
+        all_free: false,
+        tickets_sold: 11,
+        tickets_sold_known: true,
+      }),
+      eventRow("Lantern Jazz Night", {
+        ticket_type_count: 1,
+        total_capacity: 60,
+        all_free: false,
+        tickets_sold: 4,
+        tickets_sold_known: true,
+      }),
+    ],
+  },
+};
+
+const PAYOUTS = {
+  tool: "get_brand_balances_reports",
+  args: { brand_id: "22222222-2222-4222-8222-222222222222" },
+  result: {
+    brand_id: "22222222-2222-4222-8222-222222222222",
+    balances: {
+      currency: "NGN",
+      available_minor: 4_500_000,
+      pending_minor: 120_000,
+      retrieved_at: "2026-12-10T10:00:00.000Z",
+    },
+    payout_releases: [
+      {
+        id: "44444444-4444-4444-8444-000000000001",
+        event_id: "11111111-1111-4111-8111-111111111111",
+        provider: "paystack",
+        currency: "NGN",
+        status: "released",
+        gross_cents: 5_000_000,
+        refunded_cents: 0,
+        net_release_cents: 4_800_000,
+        organiser_cash_delivered_cents: 0,
+      },
+      {
+        id: "44444444-4444-4444-8444-000000000002",
+        event_id: "11111111-1111-4111-8111-111111111112",
+        provider: "paystack",
+        currency: "NGN",
+        status: "failed",
+        gross_cents: 2_000_000,
+        refunded_cents: 0,
+        net_release_cents: 1_900_000,
+        organiser_cash_delivered_cents: 0,
+      },
+    ],
+  },
+};
+
+function brandRows(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `33333333-3333-4333-8333-${String(index + 1).padStart(12, "0")}`,
+    name: `Brand ${index + 1}`,
+    slug: `brand-${index + 1}`,
+    role: "brand_admin",
+    default_currency: "NGN",
+    effective_rank: 60,
+  }));
+}
+
+const CAPS: AriUiCapabilitiesV2 = {
+  protocol_version: 2,
+  max_schema_version: 2,
+  block_version: 1,
+  action_version: 1,
+  block_types: [
+    "paragraph",
+    "list",
+    "key_value",
+    "metrics",
+    "table",
+    "timeline",
+    "progress",
+    "choices",
+    "input",
+    "code",
+    "sources",
+    "callout",
+  ],
+  graphic_types: ["event", "media", "site", "research", "social"],
+  platform: "web",
+  app_version: "1.3.0",
+  runtime_version: null,
+};
+
+type ListBlock = { id: string; type: string; items: string[] };
+
+function brandsCard(shown: number, total: number) {
+  return buildToolReadRendition({
+    toolName: "list_brands",
+    result: {
+      brands: brandRows(shown),
+      total,
+      has_more: total > shown,
+    },
+    capabilities: CAPS,
+    hostMessage: "Which brands do I have on Mingla?",
+  });
+}
+
+// ── guards: hold on this build, fail on origin/main ─────────────────────────
+
+Deno.test("#4599 adversarial guard: no date form the host typed backs a count on an unfinished check", () => {
+  for (
+    const host of [
+      "How did the Dec 10th show do?",
+      "How did the show on 10/12 do?",
+      "How did the 10th December show go?",
+      "Anything from 10 Dec 2026?",
+    ]
+  ) {
+    const result = check("You have 10 tickets sold.", [], [host], true);
+    assertEquals(result.text, NOT_CONFIRMED, host);
+  }
+});
+
+Deno.test("#4599 adversarial guard: correct per-event counts on a list_events turn stay, a wrong one is never moved to another event's figure", () => {
+  const kept = check(
+    "- Afrobeats Live at Harmattan Hall: 11 tickets sold\n- Lantern Jazz Night: 4 tickets sold",
+    [EVENTS_SOLD],
+  );
+  assertEquals(kept.replacements, []);
+  const wrong = check(
+    "- Afrobeats Live at Harmattan Hall: 11 tickets sold\n- Lantern Jazz Night: 5 tickets sold",
+    [EVENTS_SOLD],
+  );
+  assertMatch(wrong.text, /Afrobeats Live at Harmattan Hall: 11 tickets sold/);
+  assertNotMatch(wrong.text, /Lantern Jazz Night: 11/);
+  assertNotMatch(wrong.text, /Lantern Jazz Night: 60/);
+});
+
+Deno.test("#4599 adversarial guard: money in every currency form the reply uses stays when it is right, and a ticket count never backs money", () => {
+  for (
+    const text of [
+      "It has made ₦110,200 so far.",
+      "It has made NGN 110,200.",
+      "Paid value is NGN 110,200.00.",
+      "Paid value is about NGN 110.2k.",
+      "Card brought in NGN 200 and cash NGN 110,000.",
+    ]
+  ) {
+    assertEquals(check(text, [ORDERS]).text, text, text);
+  }
+  const money = check("It made NGN 11.", [ORDERS]);
+  assertEquals(money.text, NOT_CONFIRMED);
+  assertEquals(money.replacements[0]?.reason, "unsupported_money_figure");
+});
+
+Deno.test("#4599 adversarial guard: limits, remainders, denominators, durations, ordinals and years are never rewritten", () => {
+  for (
+    const text of [
+      "It sold 11 of 100 tickets.",
+      "Only 89 tickets left.",
+      "It sold 11 tickets in 2 hours.",
+      "It sold 11 tickets, the 2nd best this year.",
+      "It sold 11 tickets, 3 of them on 10 December 2026.",
+      "Order #7 had 3 tickets.",
+      "Up to 4 tickets per person.",
+    ]
+  ) {
+    assertEquals(check(text, [ORDERS]).text, text, text);
+  }
+});
+
+Deno.test("#4599 adversarial guard: the brands card at 0, 1, 12, 13, 50 and 66 brands stays inside the client's parser limits", () => {
+  assertEquals(brandsCard(0, 0), null);
+  const cases: Array<[number, number, number[], string]> = [
+    [1, 1, [1], "Brand 1 · Admin · ₦"],
+    [12, 12, [12], "Brand 12 · Admin · ₦"],
+    [13, 13, [12, 1], "Brand 13 · Admin · ₦"],
+    [50, 50, [12, 12, 12, 12, 2], "Brand 50 · Admin · ₦"],
+    [50, 66, [12, 12, 12, 12, 3], "and 16 more"],
+    [20, 66, [12, 9], "and 46 more"],
+  ];
+  for (const [shown, total, sizes, last] of cases) {
+    const blocks = brandsCard(shown, total)?.blocks as ListBlock[];
+    assertEquals(blocks.map((block) => block.items.length), sizes, `${total}`);
+    assertEquals(blocks[0].id, "read-brands");
+    assertEquals(blocks.at(-1)?.items.at(-1), last);
+    // mingla-business ariRenditionProtocol: <= 20 items a block, <= 24 blocks.
+    assert(blocks.length <= 24);
+    assert(blocks.every((block) => block.items.length <= 20));
+  }
+});
+
+Deno.test("#4599 adversarial guard: numbered steps that share a word with a brand are not a card list", () => {
+  const card = brandsCard(3, 3);
+  const text =
+    "Your brands are on the card.\n\nNext steps:\n1. Open Brand settings\n2. Tap Payouts\n3. Add your bank";
+  assertEquals(dropProseListShownOnCard(text, card), { text, removed: 0 });
+});
+
+Deno.test("#4599 adversarial guard: '8pm ET' names a zone; 'Eastern Bypass' and 'Middle Eastern food' at a time do not", () => {
+  assert(hostNamedTimezone(["Friday 8pm ET"]));
+  assert(hostNamedTimezone(["Show is 8pm in New York"]));
+  assertEquals(hostNamedTimezone(["Eastern Bypass at 8pm"]), false);
+  assertEquals(
+    hostNamedTimezone(["Party near the Eastern Bypass, 8pm"]),
+    false,
+  );
+  assertEquals(hostNamedTimezone(["Middle Eastern food at 7pm"]), false);
+  assertEquals(hostNamedTimezone(["Join us at 8pm"]), false);
+  assertEquals(hostNamedTimezone(["Lagos Food Fest at 8pm"]), false);
+});
+
+// ── DEFECTS: fail on this build; the rework must make them pass ─────────────
+
+Deno.test("#4599 DEFECT X1: a capacity figure is never the number a sold count is corrected to", () => {
+  // list_events off path: the row's only ticket-family figure is capacity.
+  const raw = check(
+    "Afrobeats Live at Harmattan Hall has sold 11 tickets so far.",
+    [EVENTS_RAW],
+  );
+  assertNotMatch(raw.text, /sold 100 tickets/);
+  // on path, sold not known for this event.
+  const unknown = check(
+    "Afrobeats Live at Harmattan Hall has sold 11 tickets.",
+    [EVENTS_SOLD_UNKNOWN],
+  );
+  assertNotMatch(unknown.text, /sold 100 tickets/);
+  // list_events beside the orders read: a wrong 10 must become 11, not 100.
+  const both = check(
+    "Afrobeats Live at Harmattan Hall has sold 10 tickets.",
+    [EVENTS_RAW, ORDERS],
+  );
+  assertNotMatch(both.text, /100 tickets/);
+  // guests fall back to tickets; still never capacity.
+  const guests = check(
+    "Afrobeats Live at Harmattan Hall has 25 guests so far.",
+    [EVENTS_RAW],
+  );
+  assertNotMatch(guests.text, /100 guests/);
+});
+
+Deno.test("#4599 DEFECT X2: money on refunded, cancelled and failed rows is still backed by the read (origin/main kept these)", () => {
+  for (
+    const [text, read] of [
+      ["One order of NGN 15,000 was refunded.", REFUNDS],
+      ["The cancelled order was worth NGN 5,000.", REFUNDS],
+      ["Gross before refunds was NGN 30,000.", REFUNDS],
+      ["One payout of NGN 19,000 failed.", PAYOUTS],
+    ] as const
+  ) {
+    assertEquals(check(text, [read]).text, text, text);
+  }
+});
+
+Deno.test("#4599 DEFECT X3: a count of refunded tickets is never rewritten to the live total", () => {
+  const refunded = check("3 tickets were refunded.", [REFUNDS]);
+  assertNotMatch(refunded.text, /^2 tickets were refunded/);
+  const both = check(
+    "Lantern Jazz Night has sold 5 tickets, 3 of which were refunded.",
+    [REFUNDS],
+  );
+  // "sold 2 tickets, 3 of which were refunded" is self-contradictory.
+  assertNotMatch(both.text, /sold 2 tickets, 3 of which were refunded/);
+});
+
+Deno.test("#4599 DEFECT X4: a total that adds the host's own number is not rewritten to the read's total", () => {
+  const result = check(
+    "With your 3 crew, that makes 14 people in the room.",
+    [ORDERS],
+    ["I'll have 3 crew too. How many people in the room?"],
+  );
+  assertNotMatch(result.text, /11 people/);
+});
+
+Deno.test("#4599 DEFECT X5: the retraction clean-up drops only sentences that retract a figure", () => {
+  for (
+    const other of [
+      "Correction: the doors open at 7pm, not 8pm.",
+      "Scratch that idea about a second date, the venue is booked.",
+      "The total is wrong in the old export, so use the new one.",
+      "I was wrong about the payout date, it's Friday.",
+    ]
+  ) {
+    const result = check(`It sold 10 tickets.\n\n${other}`, [ORDERS]);
+    assertMatch(result.text, /It sold 11 tickets\./);
+    assert(result.text.includes(other), other);
+  }
+});
+
+Deno.test("#4599 DEFECT X6: card dedupe keeps a list line that says more than the card shows", () => {
+  const card = brandsCard(3, 3);
+  const text = [
+    "Here is where each brand stands:",
+    "- Brand 1 is your busiest, with 4 live events",
+    "- Brand 2 has no events yet",
+    "- Brand 3 still needs payouts set up",
+  ].join("\n");
+  const result = dropProseListShownOnCard(text, card);
+  assertMatch(result.text, /4 live events/);
+  assertMatch(result.text, /payouts set up/);
+});
+
+Deno.test("#4599 DEFECT X7: 'places' and 'spots' that are not tickets are not checked against ticket reads", () => {
+  for (
+    const text of [
+      "Lagos has 3 places I'd recommend for the after-party.",
+      "There are 2 spots to park near the venue.",
+    ]
+  ) {
+    assertEquals(check(text, [ORDERS]).text, text, text);
+  }
+});
+
+Deno.test("#4599 DEFECT X8: a day-of-month after a weekday is never a count", () => {
+  const result = check("The show on Friday 12 sold 11 tickets.", [ORDERS]);
+  assertEquals(result.text, "The show on Friday 12 sold 11 tickets.");
+});
