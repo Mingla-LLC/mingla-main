@@ -1834,6 +1834,8 @@ export async function handleQualify(
       UUID_RE.test(body.form_submission_id)
     ? body.form_submission_id
     : null;
+  // orch-strict-grep-allow stripe-country-out-of-scope — the grading money bands'
+  // country (naira or dollars), not a payments country list.
   const country = body.country === "NG" || body.country === "US"
     ? body.country
     : null;
