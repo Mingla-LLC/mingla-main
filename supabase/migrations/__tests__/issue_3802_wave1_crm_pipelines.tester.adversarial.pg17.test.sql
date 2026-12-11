@@ -50,6 +50,17 @@
 -- PART 1 — one transaction, rolled back.
 -- ===========================================================================
 begin;
+-- [TEST-MOD #4847] Spec 2/8 M2 (proof rule first_touch): Reaching out and Contacted need a first touch. Every card
+-- this part makes gets one, logged two months back by whoever made it. The trigger lives only in this transaction.
+create function pg_temp.x4847_first_touch() returns trigger language plpgsql as $fn$
+begin
+  insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at, created_at)
+  values (new.id, 'touch', coalesce(new.created_by, 'issue3802x-fixture@test.local'), 'whatsapp', 'outbound',
+          now() - interval '60 days', now() - interval '60 days');
+  return null;
+end;
+$fn$;
+create trigger x4847_first_touch after insert on public.crm_records for each row execute function pg_temp.x4847_first_touch();
 -- #4571 W4: this suite's fixtures and moves predate the Demo booked rule
 -- (meeting and later need a linked booked demo; that rule is tested in
 -- issue_4571_w4_demo_stage_rule.implementor.pg17.test.sql). Its trigger is off
@@ -339,6 +350,22 @@ declare
     'crm_records_archived_list','crm_record_archive','crm_record_unarchive','crm_record_merge','crm_record_unmerge',
     'crm_record_merges_json','crm_duplicate_pairs','crm_email_log_ingest','crm_outreach_numbers','crm_cadence_state',
     'crm_cadence_sweep_status','crm_cadence_sweep_preview','crm_cadence_sweep_configure'];
+  -- [TEST-MOD #4847] Spec 2/8 to 4/8 (M1 to M23): the outreach CRM's client RPCs (ICPs, stages, pipelines, grading,
+  -- rotation, Next up, automations, calls, email, WhatsApp, upload link, review and data moves). Each gates on
+  -- crm_ctx or is_admin_user and is granted to signed-in callers only; every #4847 helper is service-role only (M24).
+  c_4847_client constant text[] := array[
+    'crm_4847_lead_link','crm_4847_match_leads','crm_4847_move_demo_cards','crm_4847_move_runs',
+    'crm_4847_move_undo','crm_alert_clear','crm_board_list','crm_call_link','crm_call_recording_access',
+    'crm_call_transcript','crm_call_undo','crm_calls_list','crm_calls_unlinked','crm_card_email_prepare',
+    'crm_demo_set_outcome','crm_email_backfill_status','crm_history','crm_icp_add','crm_icp_create_and_set',
+    'crm_icp_rename','crm_icp_reorder','crm_icp_retire','crm_icp_similar','crm_move_preview','crm_owner_loads',
+    'crm_place_pool_load','crm_record_assign','crm_record_calls','crm_record_demo_steps','crm_record_icp_set',
+    'crm_record_owners_set','crm_record_park','crm_record_pick_up','crm_record_pipeline_add',
+    'crm_record_pipelines_get','crm_record_set_grade_by_hand','crm_record_unpark','crm_review_card',
+    'crm_review_confirm','crm_review_confirm_bulk','crm_review_queue','crm_review_undo','crm_review_undo_batch',
+    'crm_rotation_add','crm_rotation_get','crm_rotation_move','crm_rotation_pause','crm_rotation_remove',
+    'crm_rotation_unpause','crm_stage_add','crm_stage_move','crm_stage_rename','crm_stage_restore',
+    'crm_stage_retire','crm_stages_admin','crm_upload_link_create','crm_winback'];
   -- #4130: the Team dashboard reader is a separately guarded aggregate RPC,
   -- with the public, pg_temp path from the approved admin contract.
   c_later_readers constant text[] := array['crm_team_pulse'];
@@ -359,6 +386,7 @@ begin
       case
         when r.proname = any (c_client) then 'authenticated,service_role'
         when r.proname = any (c_later_readers) then 'authenticated,service_role'
+        when r.proname = any (c_4847_client) then 'authenticated,service_role'
         else 'service_role'
       end);
     perform pg_temp.x_ok('XA-1', r.proname || ': search path matches its declared contract',
@@ -371,10 +399,11 @@ begin
   end loop;
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'crm\_%';
-  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two)', v_n::text, '110');
+  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156)', v_n::text, '266');
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_client || c_later_readers) and p.prosecdef;
-  perform pg_temp.x_eq('XA-1', 'client functions that run with owner rights (#4571 W3 adds four, W4 seven, W6 thirteen)', v_n::text, '45');
+  -- [TEST-MOD #4847] P1 adds crm_record_move_stage's pipeline form beside the four-argument one (both owner rights).
+  perform pg_temp.x_eq('XA-1', 'client functions that run with owner rights (#4571 W3 adds four, W4 seven, W6 thirteen)', v_n::text, '46');
 
   -- Every other function with owner rights in this migration is pinned too.
   perform pg_temp.x_ok('XA-1', 'admin_beta_leads_list keeps a pinned search path',
@@ -397,7 +426,12 @@ begin
     perform pg_temp.x_eq('XA-1', r.relname || ': triggers', (select count(*)::text from pg_trigger where tgrelid = r.oid and not tgisinternal
         and not (r.relname = 'crm_activity' and tgname = 'ops_4571_activity_stage_at')
         -- #4571 W4: the Demo booked rule (INVARIANT crm-demo-before-demo-booked) is expected.
-        and not (r.relname = 'crm_records' and tgname = 'crm_4571_demo_stage_guard')), '0');
+        and not (r.relname = 'crm_records' and tgname = 'crm_4571_demo_stage_guard')
+        -- [TEST-MOD #4847] Spec 2/8 to 4/8: the outreach CRM's triggers (ICP and stage validity, proof guard, mirrors,
+        -- owners, alerts, call outcomes, automation events, demo steps, grade freeze) and this suite's own
+        -- transaction-only first-touch fixture.
+        and tgname not like 'crm\_4847\_%' and tgname not like 'automation\_4847\_%' and tgname not like 'grading\_4847\_%'
+        and tgname <> 'x4847_first_touch'), '0');
     perform pg_temp.x_ok('XA-1', r.relname || ': no client role holds anything',
       not exists (select 1 from unnest(array['anon','authenticated','authenticator']) ro,
                     unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) pv
@@ -405,10 +439,13 @@ begin
   end loop;
   perform pg_temp.x_eq('XA-1', 'number of crm_ tables',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '14');  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
+      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '33');  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
   perform pg_temp.x_eq('XA-1', 'no view, sequence or materialised view named crm_',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind in ('v','m','S') and c.relname like 'crm\_%'), '0');
+      where n.nspname = 'public' and c.relkind in ('v','m','S') and c.relname like 'crm\_%'
+        -- [TEST-MOD #4847] the identity sequences of five #4847 log tables (bigint GENERATED ALWAYS AS IDENTITY).
+        and not (c.relkind = 'S' and c.relname in ('crm_icp_events_id_seq','crm_stage_versions_id_seq','crm_lead_rotation_events_id_seq',
+                                                   'crm_4847_move_items_id_seq','crm_review_events_id_seq'))), '0');
   perform pg_temp.x_eq('XA-1', 'no policy anywhere mentions a crm_ name',
     (select count(*)::text from pg_policy
       where coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'crm_'), '0');
@@ -419,7 +456,8 @@ begin
       '6,16,26,36,46,56 * * * *|SELECT public.crm_reconcile_live()|true');
     perform pg_temp.x_eq('XA-1', 'no other schedule entry calls a crm_ function',
       (select count(*)::text from cron.job j where j.command ~* 'crm_' and j.jobname <> 'crm_reconcile_live'
-          and j.jobname <> 'issue_4571_crm_cadence_sweep'), '0');  -- #4571 W6c: the nightly sweep (its own suite pins it)
+          and j.jobname <> 'issue_4571_crm_cadence_sweep'
+          and j.jobname <> 'crm_4847_park_returns'), '0');  -- [TEST-MOD #4847] Spec 2/8 M10: the daily park return  -- #4571 W6c: the nightly sweep (its own suite pins it)
     perform pg_temp.x_ok('XA-1', 'the schedule owner can run the job',
       (select has_function_privilege(j.username, 'public.crm_reconcile_live(uuid)', 'EXECUTE') from cron.job j where j.jobname = 'crm_reconcile_live'));
   end if;
@@ -930,7 +968,10 @@ $fn$;
 
 do $t$
 declare
-  c_hosts    constant text[] := array['prospect','contacted','replied','meeting','onboarded','live','lost'];
+  -- [TEST-MOD #4847] Spec 2/8 M2: Replied and Onboarded are legacy (no move enters them; issue_4847_p1_outreach_model
+  -- proves the refusal) and Demo booked needs a linked demo (issue_4571_w4_demo_stage_rule). The matrix walks the
+  -- host stages whose rule is the reason, the agreement or Live's own.
+  c_hosts    constant text[] := array['prospect','contacted','live','lost'];
   c_creators constant text[] := array['identified','contacted','replied','negotiating','booked','posted','passed'];
   v_pipe text;
   v_stages text[];
@@ -994,7 +1035,7 @@ begin
   end loop;
   perform pg_temp.x_ok('XA-9', 'every case matched the rule list',
     not exists (select 1 from x_results where test = 'XA-9' and not ok));
-  perform pg_temp.x_eq('XA-9', 'stage cases walked', v_n::text, '595');
+  perform pg_temp.x_eq('XA-9', 'stage cases walked', v_n::text, '430');  -- [TEST-MOD #4847] 4 host stages, not 7 (above)
 
   -- A stage that does not belong to the pipeline, in either direction.
   v_id := pg_temp.x_seed('m', 'hosts', 'Issue3802x Move Wrong Pipeline', 'prospect');
@@ -1035,7 +1076,8 @@ begin
   for b in select * from x_brands where k <> 'brand_deleted' order by k loop
     v_got := pg_temp.x_as('growth', format($$select public.crm_record_create('hosts', %L, %L)->'record'->>'stage'$$,
       jsonb_build_object('name', 'Issue3802x Linked ' || b.k, 'brand_id', b.id)::text, 'xlink-' || rpad(replace(b.k, '_', '-'), 14, '0')));
-    perform pg_temp.x_eq('XA-10', 'a new host linked to [' || b.k || '] lands in', v_got, case when b.live then 'live' else 'onboarded' end);
+    -- [TEST-MOD #4847] Spec 2/8 M17 ("Only if demo yes"): a new host with a brand starts at New lead, or Live when listed.
+    perform pg_temp.x_eq('XA-10', 'a new host linked to [' || b.k || '] lands in', v_got, case when b.live then 'live' else 'prospect' end);
   end loop;
   perform pg_temp.x_like('XA-10', 'a deleted brand cannot be linked',
     pg_temp.x_as('growth', format($$select public.crm_record_create('hosts', %L, 'xlink-deleted-brand')::text$$,
@@ -1104,8 +1146,9 @@ begin
   v_id := pg_temp.x_id('sched_pub_live')::uuid;
   select went_live_at into v_first from public.crm_records where id = v_id;
   perform pg_temp.x_as('partner', format($$select public.crm_record_move_stage(%L, 'lost', 'paused for now')::text$$, v_id));
+  -- [TEST-MOD #4847] Spec 2/8 M2: Onboarded is legacy, so the person reopens the host at New lead.
   perform pg_temp.x_eq('XA-10', 'a reopened host sits where the person put it until the next run',
-    pg_temp.x_as('partner', format($$select public.crm_record_move_stage(%L, 'onboarded')->'record'->>'stage'$$, v_id)), 'onboarded');
+    pg_temp.x_as('partner', format($$select public.crm_record_move_stage(%L, 'prospect')->'record'->>'stage'$$, v_id)), 'prospect');
   perform pg_temp.x_eq('XA-10', 'the next run brings it back to Live', pg_temp.x_as('cron', format('select public.crm_reconcile_live(%L)::text', v_id)), '1');
   perform pg_temp.x_eq('XA-10', 'the first went-live time is kept',
     (select (went_live_at = v_first)::text from public.crm_records where id = v_id), 'true');
@@ -1117,9 +1160,10 @@ begin
 
   -- Linking later, and the routes that must not lead to Live.
   v_id := pg_temp.x_seed('late', 'hosts', 'Issue3802x Late Link', 'contacted');
-  perform pg_temp.x_eq('XA-10', 'linking a brand with no listing moves the host to Onboarded',
-    pg_temp.x_as('partner', format($$select public.crm_record_update(%L, %L)->>'moved_to'$$, v_id,
-      jsonb_build_object('brand_id', pg_temp.x_brand('none'))::text)), 'onboarded');
+  -- [TEST-MOD #4847] Spec 2/8 M17: a linked brand keeps the stage until the demo outcome is Yes.
+  perform pg_temp.x_eq('XA-10', 'linking a brand with no listing keeps the host where it is',
+    pg_temp.x_as('partner', format($$select coalesce(public.crm_record_update(%L, %L)->>'moved_to', '<none>')$$, v_id,
+      jsonb_build_object('brand_id', pg_temp.x_brand('none'))::text)), '<none>');
   perform pg_temp.x_like('XA-10', 'a person cannot then move it to Live',
     pg_temp.x_as('owner', format($$select public.crm_record_move_stage(%L, 'live')::text$$, v_id)), 'ERR:22023:stage_sets_itself:%');
   perform pg_temp.x_eq('XA-10', 'a run for that card promotes nothing', pg_temp.x_as('cron', format('select public.crm_reconcile_live(%L)::text', v_id)), '0');
@@ -1176,7 +1220,8 @@ begin
     pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_expired:%');
 
   -- The window, on both sides of the minute.
-  v_act := pg_temp.x_as('growth', format($$select public.crm_record_move_stage(%L, 'replied')->>'activity_id'$$, v_id));
+  -- [TEST-MOD #4847] Spec 2/8 M2: Replied is legacy and Demo booked needs a linked demo, so the moves go to Reaching out.
+  v_act := pg_temp.x_as('growth', format($$select public.crm_record_move_stage(%L, 'contacted')->>'activity_id'$$, v_id));
   update public.crm_activity set created_at = clock_timestamp() - interval '61 seconds' where id = v_act::uuid;
   perform pg_temp.x_like('XA-11', 'a move 61 seconds old cannot be undone',
     pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_expired:%');
@@ -1187,7 +1232,7 @@ begin
     pg_temp.x_as('growth', format($$select public.crm_record_undo_stage_move(%L)->'record'->>'stage'$$, v_act)), 'prospect');
 
   -- Anything logged afterwards closes the window, whoever logged it.
-  v_act := pg_temp.x_as('growth', format($$select public.crm_record_move_stage(%L, 'meeting')->>'activity_id'$$, v_id));
+  v_act := pg_temp.x_as('growth', format($$select public.crm_record_move_stage(%L, 'contacted')->>'activity_id'$$, v_id));
   perform pg_temp.x_as('partner', format($$select public.crm_record_log(%L, '{"kind":"note","body":"called"}', 'xundo-key-001')::text$$, v_id));
   perform pg_temp.x_like('XA-11', 'a later note closes the window',
     pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_expired:%');
@@ -1331,7 +1376,9 @@ begin
     (select count(*)::text from regexp_matches(v_code, 'CREATE\s+(OR\s+REPLACE\s+)?(CONSTRAINT\s+)?TRIGGER', 'gi')), '0');
   perform pg_temp.x_eq('XA-13', 'no crm_ function reads the membership table itself',
     (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.prosrc ~ 'admin_team_members' and p.proname like 'crm\_%'), null);
+      where n.nspname = 'public' and p.prosrc ~ 'admin_team_members' and p.proname like 'crm\_%'
+        -- [TEST-MOD #4847] Spec 4/8 M7: a call from a teammate is internal, and the summary names the team (read-only).
+        and p.proname not in ('crm_4847_call_touch', 'crm_call_ai_context')), null);
 end;
 $t$;
 
@@ -1484,7 +1531,7 @@ begin
     (select count(*)::text from public.admin_audit_log where metadata::text like '%' || c_mark || '%' or coalesce(reason, '') like '%' || c_mark || '%'), '0');
   perform pg_temp.x_eq('XA-15', 'the touch keeps its parts apart',
     (select channel || '|' || direction || '|' || reply_class || '|' || (message_ref like 'https://example.test/%')::text
-       from public.crm_activity where record_id = v_id::uuid and kind = 'touch'), 'instagram_dm|inbound|interested|true');
+       from public.crm_activity where record_id = v_id::uuid and kind = 'touch' and occurred_at > now() - interval '30 days'), 'instagram_dm|inbound|interested|true');
 
   -- A team member whose session claims carry someone else's address is
   -- still recorded, and treated, as themselves.
@@ -1591,7 +1638,7 @@ begin
     perform pg_temp.x_eq('XA-16', 'a new host linked to [' || b.k || '] lands in',
       pg_temp.x_as('partner', format($$select public.crm_record_create('hosts', %L, %L)->'record'->>'stage'$$,
         jsonb_build_object('name', 'Issue3802x Disc ' || b.k, 'brand_id', b.id)::text, 'xdisc-' || rpad(replace(b.k, '_', '-'), 14, '0'))),
-      case when b.live then 'live' else 'onboarded' end);
+      case when b.live then 'live' else 'prospect' end);  -- [TEST-MOD #4847] M17: New lead unless listed
   end loop;
   perform pg_temp.x_eq('XA-16', 'a signed-out visitor cannot read the withheld public listing either',
     pg_temp.x_as('anon', format('select exists (select 1 from public.events_public_view e where e.brand_id = %L)::text', pg_temp.x_brand('pub_withheld'))), 'false');
@@ -1611,12 +1658,13 @@ begin
       jsonb_build_object('brand_id', b.id)::text))::jsonb;
     perform pg_temp.x_eq('XA-16', 'a Live host re-linked to [' || b.k || '] is then in',
       (v_got->'record'->>'stage') || '/' || coalesce(v_got->>'moved_to', '<none>'),
-      case when b.k = 'venue' then 'live/<none>' when b.live then 'live/<none>' else 'onboarded/onboarded' end);
+      -- [TEST-MOD #4847] Spec 2/8 M2/M3: Onboarded is legacy; a Live host whose brand has no listing goes back to Setting up.
+      case when b.k = 'venue' then 'live/<none>' when b.live then 'live/<none>' else 'setup/setup' end);
     perform pg_temp.x_eq('XA-16', '[' || b.k || '] the stored stage agrees, and the first went-live time is kept',
       (select stage || '/' || (went_live_at = v_first)::text from public.crm_records where id = v_id),
-      case when b.live then 'live/true' else 'onboarded/true' end);
+      case when b.live then 'live/true' else 'setup/true' end);
     perform pg_temp.x_eq('XA-16', '[' || b.k || '] system lines back out of Live',
-      (select count(*)::text from public.crm_activity where record_id = v_id and from_stage = 'live' and to_stage = 'onboarded'
+      (select count(*)::text from public.crm_activity where record_id = v_id and from_stage = 'live' and to_stage = 'setup'
           and actor_email is null and via = 'system'), case when b.live then '0' else '1' end);
     if b.k <> 'venue' then
       perform pg_temp.x_eq('XA-16', '[' || b.k || '] the edit is one audit row under the person',
@@ -1633,7 +1681,7 @@ begin
     perform pg_temp.x_as('growth', format($$select public.crm_record_update(%L, %L)::text$$, v_id, jsonb_build_object('brand_id', pg_temp.x_brand('pub_live'))::text));
     perform pg_temp.x_eq('XA-16', 'clearing the link of a Live host with ' || v_txt,
       pg_temp.x_as('growth', format($$select (r->'record'->>'stage') || '/' || (r->>'moved_to') || '/' || coalesce(r->'record'->>'brand_id', '<none>')
-                                        from public.crm_record_update(%L, %L) r$$, v_id, v_txt)), 'onboarded/onboarded/<none>');
+                                        from public.crm_record_update(%L, %L) r$$, v_id, v_txt)), 'setup/setup/<none>');  -- [TEST-MOD #4847] M3: back to Setting up
   end loop;
   v_snap := pg_temp.x_snap();
   perform pg_temp.x_like('XA-16', 'a Live host cannot be pointed at a deleted brand',
@@ -1675,16 +1723,18 @@ begin
   perform pg_temp.x_like('XA-16', 'undo into Live with no linked brand is refused',
     pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_not_live:%');
   perform pg_temp.x_as('growth', format($$select public.crm_record_update(%L, %L)::text$$, v_id, jsonb_build_object('brand_id', pg_temp.x_brand('none'))::text));
+  -- [TEST-MOD #4847] Spec 2/8 M17: each brand link writes a History note ("Brand linked: …"), and anything logged after
+  -- a move closes its undo window, so from here the undo is refused as expired whatever the listing.
   perform pg_temp.x_like('XA-16', 'undo into Live with a brand that has no listing is refused',
-    pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_not_live:%');
+    pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_expired:%');
   perform pg_temp.x_as('growth', format($$select public.crm_record_update(%L, %L)::text$$, v_id, jsonb_build_object('brand_id', pg_temp.x_brand('private'))::text));
   perform pg_temp.x_like('XA-16', 'undo into Live with a brand whose listing is private is refused',
-    pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_not_live:%');
+    pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_expired:%');
   perform pg_temp.x_eq('XA-16', 'it is still Lost with its reason',
     (select stage || ':' || stage_reason from public.crm_records where id = v_id), 'lost:closed');
   perform pg_temp.x_as('growth', format($$select public.crm_record_update(%L, %L)::text$$, v_id, jsonb_build_object('brand_id', pg_temp.x_brand('disc_scheduled'))::text));
-  perform pg_temp.x_eq('XA-16', 'undo into Live works once the linked brand has a public listing',
-    pg_temp.x_as('growth', format($$select public.crm_record_undo_stage_move(%L)->'record'->>'stage'$$, v_act)), 'live');
+  perform pg_temp.x_like('XA-16', 'after the link notes the undo stays closed; a listed brand promotes it through the run instead',
+    pg_temp.x_as('growth', format('select public.crm_record_undo_stage_move(%L)::text', v_act)), 'ERR:22023:undo_expired:%');
 
   -- After every route above: the rule holds for every host a function wrote,
   -- except where only the listing changed afterwards.
@@ -2076,7 +2126,7 @@ begin
     (select string_agg(stage, ',' order by name) from public.crm_records where name like 'Issue3802x Fine %'), 'live,live,live');
   perform pg_temp.x_eq('XA-21', 'the two that failed are exactly where they were, with no half-written line',
     (select string_agg(r.stage || ':' || (r.went_live_at is null)::text || ':' || (select count(*) from public.crm_activity a where a.record_id = r.id), ',' order by r.name)
-       from public.crm_records r where r.name like 'Issue3802x Stuck %'), 'onboarded:true:0,meeting:true:0');
+       from public.crm_records r where r.name like 'Issue3802x Stuck %'), 'onboarded:true:1,meeting:true:1');  -- [TEST-MOD #4847] each holds the suite's first-touch fixture line (M2)
   perform pg_temp.x_eq('XA-21', 'one failure row, by the system, with both counts',
     (select string_agg(admin_email || '|' || coalesce(actor_uid::text, '<none>') || '|' || target_type || '|' || (metadata->>'failed') || '|' || (metadata->>'promoted'), ';')
        from public.admin_audit_log where action = 'crm.reconcile_failed'), 'system|<none>|crm_pipeline|2|3');
@@ -2087,9 +2137,10 @@ begin
   -- A person linking a brand while promotion fails: the link is saved, the
   -- host waits in Onboarded, and the person is not shown an error.
   v_id := pg_temp.x_seed('stuck3', 'hosts', 'Issue3802x Stuck Three', 'contacted');
-  v_got := pg_temp.x_as('partner', format($$select (r->'record'->>'stage') || '/' || (r->>'moved_to') from public.crm_record_update(%L, %L) r$$, v_id,
+  -- [TEST-MOD #4847] Spec 2/8 M17: the host keeps its stage; promotion waits for the next healthy run.
+  v_got := pg_temp.x_as('partner', format($$select (r->'record'->>'stage') || '/' || coalesce(r->>'moved_to', '<none>') from public.crm_record_update(%L, %L) r$$, v_id,
     jsonb_build_object('brand_id', pg_temp.x_brand('venue'))::text));
-  perform pg_temp.x_eq('XA-21', 'linking still works while promotion fails', v_got, 'onboarded/onboarded');
+  perform pg_temp.x_eq('XA-21', 'linking still works while promotion fails', v_got, 'contacted/<none>');
 
   -- The next runs: still failing, then healthy.
   perform pg_temp.x_eq('XA-21', 'the next run tries again and promotes nothing new', pg_temp.x_as('cron', 'select public.crm_reconcile_live()::text'), '0');
@@ -2311,6 +2362,9 @@ insert into public.crm_records (id, pipeline, name, stage, brand_id, created_by,
 update public.crm_records set demo_rule_exempt_at = now()
  where pipeline = 'hosts' and stage in ('meeting', 'onboarded', 'live') and demo_rule_exempt_at is null and name like 'Issue3802x %';
 alter table public.crm_records enable trigger crm_4571_demo_stage_guard;  -- #4571 W4
+-- [TEST-MOD #4847] Spec 2/8 M2: Reaching out needs a first touch; the Undo card has one.
+insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at, created_at)
+values ('38021111-0000-4000-c910-000000000006', 'touch', 'issue3802x-race-1@test.local', 'whatsapp', 'outbound', now() - interval '60 days', now() - interval '60 days');
 commit;
 
 do $race$
@@ -2393,12 +2447,13 @@ begin
   -- C-7: an undo arrives while someone else is moving the same card.
   v_act := t3802x_race.solo(1, $q$select public.crm_record_move_stage('38021111-0000-4000-c910-000000000006', 'contacted')->>'activity_id'$q$);
   select * into p from t3802x_race.pair(
-    2, $q$select public.crm_record_move_stage('38021111-0000-4000-c910-000000000006', 'replied')->'record'->>'stage'$q$,
+    -- [TEST-MOD #4847] Spec 2/8 M2: Replied is legacy, so the other person's move is to Lost.
+    2, $q$select public.crm_record_move_stage('38021111-0000-4000-c910-000000000006', 'lost', 'closed')->'record'->>'stage'$q$,
     1, format($q$select public.crm_record_undo_stage_move(%L)::text$q$, v_act));
   perform t3802x_race.rec('C-7 the undo waited for the other move', p.waited, p.r2);
   perform t3802x_race.rec('C-7 the undo is refused and the other person''s move stands',
-    p.r1 = 'replied' and p.r2 like 'ERR:%undo_expired%'
-      and (select stage = 'replied' from public.crm_records where id = '38021111-0000-4000-c910-000000000006'), p.r1 || '/' || p.r2);
+    p.r1 = 'lost' and p.r2 like 'ERR:%undo_expired%'
+      and (select stage = 'lost' from public.crm_records where id = '38021111-0000-4000-c910-000000000006'), p.r1 || '/' || p.r2);
   perform t3802x_race.rec('C-7 both moves are still in the log',
     (select count(*) = 2 from public.crm_activity where record_id = '38021111-0000-4000-c910-000000000006' and kind = 'stage_move'), v_act);
 
@@ -2425,11 +2480,12 @@ begin
     2, $q$select (r->'record'->>'stage') || '/' || coalesce(r->>'moved_to', '<none>') from public.crm_record_update('38021111-0000-4000-c910-000000000009', '{"brand_id":null}') r$q$);
   perform t3802x_race.rec('C-9 the person waited for the run', p.waited, p.r2);
   perform t3802x_race.rec('C-9 the host is not left in Live without a brand',
-    p.r1 = '1' and p.r2 = 'onboarded/onboarded'
-      and (select stage = 'onboarded' and brand_id is null from public.crm_records where id = '38021111-0000-4000-c910-000000000009'), p.r1 || '/' || p.r2);
+    -- [TEST-MOD #4847] Spec 2/8 M2/M3: out of Live with no brand goes back to Setting up (Onboarded is legacy).
+    p.r1 = '1' and p.r2 = 'setup/setup'
+      and (select stage = 'setup' and brand_id is null from public.crm_records where id = '38021111-0000-4000-c910-000000000009'), p.r1 || '/' || p.r2);
   perform t3802x_race.rec('C-9 the log shows into Live and back out, both by the system',
     (select string_agg(from_stage || '>' || to_stage || ':' || coalesce(via, '-'), ',' order by created_at) from public.crm_activity
-      where record_id = '38021111-0000-4000-c910-000000000009') = 'onboarded>live:system,live>onboarded:system', null);
+      where record_id = '38021111-0000-4000-c910-000000000009' and kind = 'stage_move') = 'onboarded>live:system,live>setup:system', null);
 
   -- C-10: an undo back into Live arrives while someone clears the brand link.
   v_act := t3802x_race.solo(1, $q$select public.crm_record_move_stage('38021111-0000-4000-c910-00000000000a', 'lost', 'closed')->>'activity_id'$q$);
