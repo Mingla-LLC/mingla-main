@@ -635,9 +635,10 @@ do $t$
 declare nu jsonb; v text;
 begin
   nu := pg_temp.person('seth', 'select public.work_next_up(NULL, ''team'')::text')::jsonb;
+  -- #4847 M6 (S16.3): Confirm demos (the demo steps that replaced the demo Work cards) comes after Up for grabs.
   perform pg_temp.chk('NEXTUP', 'the sections come in the S2 order',
     (select string_agg(s->>'key', ',' order by o) from jsonb_array_elements(nu->'sections') with ordinality t(s, o)),
-    'new_a_leads,up_for_grabs,set_outcome,grade,calls_due,answers_stale,back_from_park,follow_ups,build_setup,live_not_selling,work_cards_due');
+    'new_a_leads,up_for_grabs,confirm_demos,set_outcome,grade,calls_due,answers_stale,back_from_park,follow_ups,build_setup,live_not_selling,work_cards_due');
   perform pg_temp.chk('NEXTUP', 'the badge is capped at 99', ((nu->>'count')::integer <= 99)::text, 'true');
   -- 120 open items due yesterday on one card tao owns.
   insert into public.crm_alerts (record_id, pipeline, kind, title, due_by, dedupe_key)

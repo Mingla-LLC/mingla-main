@@ -73,7 +73,9 @@ function when(iso: string, zone: string | null): string {
 /** #4847 M6: the Confirm link, served by growth-tools-book (no sign-in). */
 export function confirmUrl(token: string): string {
   const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
-  return `${base}/functions/v1/growth-tools-book?confirm=${encodeURIComponent(token)}`;
+  return `${base}/functions/v1/growth-tools-book?confirm=${
+    encodeURIComponent(token)
+  }`;
 }
 
 export function reminderEmail(job: ReminderJob): GrowthToolsEmail {

@@ -1,7 +1,7 @@
 -- #4640 executable contract: hashed handoff, scheduler registry, reminders,
 -- and the two ordinary Work cards remain one idempotent booking lifecycle.
 -- MINGLA-INVARIANT: I-4640-HANDOFF-HASHED | issue #4640 | A form-to-scheduler bearer is stored only as SHA-256, expires within two hours and is resolved only by service-role RPCs.
--- MINGLA-INVARIANT: I-4640-BOOKING-ACTIONS-ONCE | issue #4640 | Each reminder and confirmation action is unique by booking and kind; Work actions create ordinary ops_work_cards linked to the booking.
+-- MINGLA-INVARIANT: I-4640-BOOKING-ACTIONS-ONCE | issue #4640 | Each reminder is unique by booking and kind. (#4847 M6: demo Work actions and cards are no longer made; the demo steps live on the host card.)
 BEGIN;
 
 CREATE FUNCTION pg_temp.issue_4640_assert(p_ok boolean, p_words text) RETURNS void
@@ -60,36 +60,20 @@ BEGIN
   v:=public.booking_lifecycle_start('gcal:issue-4640');
   PERFORM pg_temp.issue_4640_assert((v->>'started')::boolean,'the booking starts its lifecycle');
   PERFORM pg_temp.issue_4640_assert((SELECT count(*)=3 FROM public.booking_reminder_jobs WHERE booking_id=v_booking),'24h, 2h and 15m reminders are unique');
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=2 FROM public.booking_work_actions WHERE booking_id=v_booking),'the two confirmation actions are unique');
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=1 FROM public.ops_work_cards WHERE auto_key='demo_booked:'||v_booking),'booking creates one ordinary Work card');
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=2 FROM public.ops_work_people p JOIN public.ops_work_cards c ON c.id=p.card_id WHERE c.auto_key='demo_booked:'||v_booking AND ((p.email='kunle@usemingla.com' AND p.role='owner') OR (p.email='seth@usemingla.com' AND p.role='watcher'))),'Kunle owns and Seth watches the card');
-  PERFORM pg_temp.issue_4640_assert(EXISTS(SELECT 1 FROM public.ops_work_links l JOIN public.ops_work_cards c ON c.id=l.card_id WHERE c.auto_key='demo_booked:'||v_booking AND l.kind='booking' AND l.target_id=v_booking),'the standard panel links to the booking');
+  -- #4847 M6 (Q4, S16): a booking no longer makes demo Work actions or cards; the two
+  -- demo steps sit on the host card (issue_4847_automations SC34 proves them).
+  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=0 FROM public.booking_work_actions WHERE booking_id=v_booking),'#4847: no demo Work actions');
+  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=0 FROM public.ops_work_cards WHERE auto_key IN ('demo_booked:'||v_booking,'demo_hour:'||v_booking)),'#4847: booking creates no demo Work card');
   PERFORM public.booking_lifecycle_start('gcal:issue-4640');
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=3 FROM public.booking_reminder_jobs WHERE booking_id=v_booking) AND (SELECT count(*)=2 FROM public.booking_work_actions WHERE booking_id=v_booking),'replay makes no duplicate lifecycle rows');
+  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=3 FROM public.booking_reminder_jobs WHERE booking_id=v_booking),'replay makes no duplicate lifecycle rows');
 
   UPDATE public.booking_reminder_jobs SET state='sent',sent_at=now() WHERE booking_id=v_booking AND kind='24h';
   UPDATE public.book_call_leads SET call_at=call_at+interval '1 day',status='moved' WHERE id=v_booking;
   PERFORM pg_temp.issue_4640_assert((SELECT state='pending' AND sent_at IS NULL FROM public.booking_reminder_jobs WHERE booking_id=v_booking AND kind='24h'),'moving the call re-arms even a reminder already sent for the old time');
-  PERFORM pg_temp.issue_4640_assert((SELECT title LIKE '%Ada Hall%' FROM public.ops_work_cards WHERE auto_key='demo_booked:'||v_booking),'the familiar Work card is refreshed, not replaced');
-
-  SELECT id INTO v_hour FROM public.booking_work_actions WHERE booking_id=v_booking AND automation_kind='one_hour_confirmation';
-  UPDATE public.booking_work_actions SET due_at=now()-interval '1 minute' WHERE id=v_hour;
-  PERFORM public.booking_work_claim(30);
-  PERFORM public.booking_work_finish(v_hour);
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=1 FROM public.ops_work_cards WHERE auto_key='demo_hour:'||v_booking),'the one-hour action creates the second ordinary Work card');
-
-  UPDATE public.book_call_leads SET call_at=call_at+interval '2 days',status='moved' WHERE id=v_booking;
-  PERFORM pg_temp.issue_4640_assert((SELECT a.call_at=b.call_at AND a.due_at=b.call_at-interval '1 hour'
-    FROM public.booking_work_actions a JOIN public.book_call_leads b ON b.id=a.booking_id
-    WHERE a.id=v_hour),'a reschedule moves an already-created one-hour action');
-  PERFORM pg_temp.issue_4640_assert((SELECT c.due_on=(a.due_at AT TIME ZONE p.time_zone)::date
-    FROM public.booking_work_actions a JOIN public.ops_work_cards c ON c.id=a.card_id
-    JOIN public.book_call_leads b ON b.id=a.booking_id JOIN public.booking_scheduler_profiles p ON p.key=b.scheduler_key
-    WHERE a.id=v_hour),'the visible one-hour Work card follows the new call window');
+  PERFORM pg_temp.issue_4640_assert((SELECT due_at=b.call_at-interval '24 hours' FROM public.booking_reminder_jobs j JOIN public.book_call_leads b ON b.id=j.booking_id WHERE j.booking_id=v_booking AND j.kind='24h'),'the re-armed reminder follows the new call time');
 
   UPDATE public.book_call_leads SET status='cancelled' WHERE id=v_booking;
   PERFORM pg_temp.issue_4640_assert((SELECT bool_and(state='cancelled') FROM public.booking_reminder_jobs WHERE booking_id=v_booking),'cancelled calls cancel pending reminders');
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=2 FROM public.ops_work_cards WHERE auto_key IN ('demo_booked:'||v_booking,'demo_hour:'||v_booking) AND status='done' AND close_kind='system'),'cancellation closes both visible cards with history');
 END
 $test$;
 

@@ -229,7 +229,9 @@ export function blanksFor(g: GateSend): string[] {
   const { step, blank } = pickVersion(g.step, g.card.country);
   const values = cardTokenValues(g.card);
   const out = new Set<string>(blank ? [blank] : []);
-  for (const t of tokensUsed(step)) if ((values[t] ?? "").trim() === "") out.add(t);
+  for (const t of tokensUsed(step)) {
+    if ((values[t] ?? "").trim() === "") out.add(t);
+  }
   if (!g.to) out.add("email");
   if (
     (String(step.from ?? "") === "owner" ||
@@ -514,7 +516,9 @@ export async function runSender(
         if (deps.db.hold) await deps.db.hold(c.id, email.blanks);
         else await deps.db.finish(c.id, "failed", "blank_fields", null);
         out.held += 1;
-        log(`[forms-automation-sender] held send=${c.id} blanks=${email.blanks.length}`);
+        log(
+          `[forms-automation-sender] held send=${c.id} blanks=${email.blanks.length}`,
+        );
         continue;
       }
       // Re-check right before the POST (an unsubscribe while we rendered).

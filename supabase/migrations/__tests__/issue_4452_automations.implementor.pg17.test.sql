@@ -15,7 +15,7 @@
 -- T-5.5  SC-67  a booking stops the run (booked); no follow-up after it.
 -- A1-T-5d A1-SC-15, SC-68  the stage stop fires only with a CRM card, never without one; a stage step is
 --                      refused at save without the card (F-4).
--- T-5.6b SC-69  stops.unsub=false or replied=true is refused by the CHECK.
+-- T-5.6b SC-69  stops.unsub=false is refused by the CHECK (#4847 M6: replied=true is allowed, replies are a real stop).
 -- T-5.8  SC-71  a published flow that removes a scheduled step cancels it (step_removed); sent steps never resend.
 -- T-5.8b SC-72  a step inserted before the cursor is never sent to that run; one after it is.
 -- T-5.9  SC-73  paused: no claims; re-enabled: a send more than 72 h overdue is skipped/automation_paused.
@@ -106,9 +106,11 @@ BEGIN
   PERFORM pg_temp.a_assert(pg_temp.a_state($$INSERT INTO public.form_automations (form_id, draft, stops, updated_by)
       VALUES (gen_random_uuid(), '{}', '{"booked":true,"replied":false,"unsub":false,"stage":true}', gen_random_uuid())$$) LIKE '23514%',
     'T-5.6b SC-69 stops.unsub=false is refused by the CHECK');
+  -- #4847 M6 (S23.17): "they reply" became a real stop, so replied=true passes the CHECK;
+  -- this insert now fails only on its made-up form (23503), never on the stops rule.
   PERFORM pg_temp.a_assert(pg_temp.a_state($$INSERT INTO public.form_automations (form_id, draft, stops, updated_by)
-      VALUES (gen_random_uuid(), '{}', '{"booked":true,"replied":true,"unsub":true,"stage":true}', gen_random_uuid())$$) LIKE '23514%',
-    'T-5.6b SC-69 replied=true is refused by the CHECK');
+      VALUES (gen_random_uuid(), '{}', '{"booked":true,"replied":true,"unsub":true,"stage":true}', gen_random_uuid())$$) LIKE '23503%',
+    'T-5.6b SC-69 replied=true is allowed by the CHECK (#4847: replies are a real stop)');
 END
 $t$;
 ROLLBACK;

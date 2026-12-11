@@ -73,7 +73,7 @@ DECLARE v_t text; v_k text;
 BEGIN
   FOREACH v_t IN ARRAY ARRAY['forms','form_versions','form_page_slugs','form_submissions','form_submission_keys',
       'forms_submit_attempts','form_owner_rotation','site_page_drafts','site_page_versions','site_page_live',
-      'site_preview_tokens','form_automations','form_automation_versions','form_automation_runs',
+      'site_preview_tokens','automations','form_automation_versions','form_automation_runs',   -- #4847 M6: form_automations was renamed automations
       'form_automation_sends','form_funnel_events','leads','lead_events','lead_ingest_failures',
       'lead_audience_selections','leads_export_log'] LOOP
     PERFORM pg_temp.l_assert((SELECT relrowsecurity FROM pg_class WHERE oid = ('public.' || v_t)::regclass)
@@ -373,6 +373,8 @@ BEGIN
   VALUES (v_form, 1, '{"fields":[{"key":"name","type":"name","label":"Name"},{"key":"email","type":"email","label":"Email"}]}', repeat('b', 64), v_admin)
   RETURNING id INTO v_ver;
   UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_form;
+  -- #4847 M6: every run belongs to an automation, so the form gets its (off) automation first.
+  INSERT INTO public.form_automations (form_id, draft, updated_by) VALUES (v_form, '{"v":1,"steps":[]}', v_admin);
   FOREACH v_k IN ARRAY ARRAY['never','active','stopped','sent'] LOOP
     INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed)
     VALUES (v_form, v_ver, 'creator', gen_random_uuid(), format('st-%s@x-fixture.org', v_k), 'St ' || v_k, '{}', '/creators', 'inline', false)

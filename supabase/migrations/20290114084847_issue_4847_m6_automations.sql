@@ -691,7 +691,7 @@ BEGIN
              OR k.form_submission_id = v_sub.id))
     OR (v_run.record_id IS NOT NULL AND v_run.trigger_event->>'kind' IS DISTINCT FROM 'booking' AND EXISTS (
          SELECT 1 FROM public.crm_record_demos d JOIN public.book_call_leads k ON k.id = d.booking_id
-          WHERE d.record_id = v_run.record_id AND k.created_at >= v_run.started_at AND k.status IN ('booked','moved')))) THEN
+          WHERE d.record_id = v_run.record_id AND k.created_at > v_run.started_at AND k.status IN ('booked','moved')))) THEN
     UPDATE public.form_automation_sends SET status = 'skipped', skip_reason = 'booked', lease_until = NULL WHERE id = p_send_id;
     PERFORM public.forms_stop_run(v_run.id, 'booked');
     RETURN jsonb_build_object('action', 'skip', 'reason', 'booked');

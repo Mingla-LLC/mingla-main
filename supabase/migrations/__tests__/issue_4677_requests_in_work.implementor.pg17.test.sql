@@ -564,12 +564,12 @@ begin
       'done_means', 'Never made.', 'kind', 'ticket', 'owners', jsonb_build_array(pg_temp.email('tao')), 'watchers', jsonb_build_array(pg_temp.email('kun')),
       'due_on', (current_date + 6)::text)), 'T4677-guard-0003'));
   perform pg_temp.lk('T-GUARD', 'add_work still refuses kind ticket', v, '%Tickets are made with Create ticket in Admin.%');
-  -- The demo booking still makes its automatic card (#4640).
+  -- #4847 M6 (Q4): a demo booking no longer makes an automatic Work card (the steps live on the host card).
   insert into public.book_call_leads(booking_key,audience,name,email,venue,icp,social_platform,social_handle,social_url,call_at,booker_time_zone,meet_url,phone_e164,scheduler_key)
   values('gcal:issue-4677-guard','host','Ada Host','ada4677@example.com','Ada Hall','events','instagram','@adahall','https://instagram.com/adahall',now()+interval '30 hours','Africa/Lagos','https://meet.google.com/abc-defg-hij','+2348012345678','host-demo') returning id into v_booking;
   j := public.booking_lifecycle_start('gcal:issue-4677-guard');
-  perform pg_temp.chk('T-GUARD', 'the demo booking still makes its demo_booked card',
-    (select count(*)::text from public.ops_work_cards where auto_key = 'demo_booked:' || v_booking and kind = 'task'), '1');
+  perform pg_temp.chk('T-GUARD', 'the demo booking makes no demo_booked card (#4847)',
+    (select count(*)::text from public.ops_work_cards where auto_key = 'demo_booked:' || v_booking and kind = 'task'), '0');
   -- None of these is a request.
   j := pg_temp.person('kun', 'select public.issue_4677_requests(''open'')::text')::jsonb;
   perform pg_temp.chk('T-GUARD', 'ordinary, agent and demo cards never list as requests',
