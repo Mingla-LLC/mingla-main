@@ -799,3 +799,18 @@ Deno.test("#4599 DEFECT Z5 (P2): with one event-scoped read, 'it' is that event 
   );
   assertNotMatch(result.text, /sold 10 tickets/);
 });
+
+// ── Retest 4 (after 66b3c1abe7) ─────────────────────────────────────────────
+
+Deno.test("#4599 DEFECT Z6 (P1): 'You've' is a pronoun, so a wrong count after it is still fixed", () => {
+  for (
+    const text of [
+      "You've sold 10 tickets.",
+      "You’ve sold 10 tickets for Afrobeats.",
+      "You've had 10 orders.",
+    ]
+  ) {
+    const result = check(text, [ORDERS], ["How many tickets have I sold?"]);
+    assertNotMatch(result.text, /\b10\b/, text);
+  }
+});
