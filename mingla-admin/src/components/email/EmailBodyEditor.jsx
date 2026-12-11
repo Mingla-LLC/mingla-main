@@ -147,8 +147,9 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
       </div>
 
       <div className="min-h-[260px] space-y-2 p-4">
-        {value.map((block) => (
-          <div key={block.id} className="group relative">
+        {value.map((block, i) => (
+          // #4847 P8: an automation step's saved words may carry blocks without an id; the index keeps React's keys unique.
+          <div key={block.id ?? `block-${i}`} className="group relative">
             {block.type === "rich_text" && (
               <EditableRichBlock
                 html={block.html}
