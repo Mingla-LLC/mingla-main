@@ -1694,6 +1694,20 @@ const ZONE_PLACES: ReadonlySet<string> = new Set([
 const ZONE_ABBREVIATION =
   "wat|cat|eat|sast|bst|gmt|utc|est|edt|cst|cdt|mst|mdt|pst|pdt|cet|cest|eet|eest|ist|jst|aest|aedt";
 const CLOCK = String.raw`\d{1,2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\.?)?`;
+/** "Join us at 8pm": a place word that is also a pronoun is not a zone. */
+const PRONOUN_PLACE: ReadonlySet<string> = new Set([
+  "us",
+  // #4599 rework: "Middle Eastern night 7pm", "Mountain 6pm". These name a
+  // zone only right after a clock time ("8pm Eastern").
+  "eastern",
+  "central",
+  "mountain",
+  "pacific",
+  "atlantic",
+]);
+/** #4599 (spec §4.8): a clock time with am/pm or minutes, never a bare number. */
+const STRICT_CLOCK = String
+  .raw`\b\d{1,2}(?:(?:[:.]\d{2})?\s*[ap]\.?m\b\.?|:\d{2}\b)`;
 
 function namesPlace(words: string): boolean {
   const parts = words.toLowerCase().trim().split(/\s+/);
@@ -1756,6 +1770,50 @@ export function hostNamedTimezone(texts: readonly string[]): boolean {
       for (let size = Math.min(3, words.length); size >= 1; size -= 1) {
         if (ZONE_PLACES.has(words.slice(0, size).join(" ").toLowerCase())) {
           return true;
+        }
+      }
+    }
+    // #4599 (spec §4.8, P3-2): "8pm ET", "start at 8pm Eastern".
+    if (
+      new RegExp(String.raw`${STRICT_CLOCK}\s*(?:ET|PT|CT|MT)\b`).test(text) ||
+      new RegExp(
+        String.raw`${STRICT_CLOCK}\s*(?:eastern|pacific|central|mountain)\b`,
+        "i",
+      ).test(text)
+    ) return true;
+    // "Lagos 8pm", "Lagos at 8pm": a place directly before a clock time,
+    // with at most one word between.
+    for (
+      const match of text.matchAll(
+        new RegExp(String.raw`((?:[A-Za-z'-]+\s+){1,4})${STRICT_CLOCK}`, "gi"),
+      )
+    ) {
+      const words = match[1].trim().split(/\s+/);
+      for (const drop of [0, 1]) {
+        const head = words.slice(0, words.length - drop);
+        if (drop === 1 && words.length < 2) continue;
+        for (let size = Math.min(3, head.length); size >= 1; size -= 1) {
+          const place = head.slice(-size).join(" ").toLowerCase();
+          if (ZONE_PLACES.has(place) && !PRONOUN_PLACE.has(place)) {
+            return true;
+          }
+        }
+      }
+    }
+    // "I'm in Lagos, start 8pm": "in <place>" and a clock in one sentence.
+    for (const sentence of text.split(/[.!?\n]+/)) {
+      if (!new RegExp(STRICT_CLOCK, "i").test(sentence)) continue;
+      for (
+        const match of sentence.matchAll(
+          /\bin\s+((?:[A-Za-z'-]+\s*){1,3})/gi,
+        )
+      ) {
+        const words = match[1].trim().split(/\s+/);
+        for (let size = Math.min(3, words.length); size >= 1; size -= 1) {
+          const place = words.slice(0, size).join(" ").toLowerCase();
+          if (ZONE_PLACES.has(place) && !PRONOUN_PLACE.has(place)) {
+            return true;
+          }
         }
       }
     }

@@ -44,7 +44,9 @@ export type AriRuntimeQualitySignalCode =
   // #4599 W3: a "which brand" sentence was removed while a brand was set.
   | "brand_scope_repaired"
   // #4599 rework (gate P2-1): engine codes were removed from a reply.
-  | "prose_codes_stripped";
+  | "prose_codes_stripped"
+  // #4599 follow-up (spec §4.3): the fact check corrected or removed a count.
+  | "figure_corrected";
 
 const ariRequestStore = new AsyncLocalStorage<AriRequestState>();
 

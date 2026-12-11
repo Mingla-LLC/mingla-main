@@ -1358,11 +1358,17 @@ function currencySymbol(code: unknown): string | null {
   }
 }
 
-/** #4599 W4: "Harmattan Club · Admin · ₦" per brand; no slug, no raw role. */
+/**
+ * #4599 W4: "Harmattan Club · Admin · ₦" per brand; no slug, no raw role.
+ * #4599 follow-up (spec §4.4.1): every brand the read returned, in list
+ * blocks of at most MAX_ROWS ("read-brands", "read-brands-2", …), and an
+ * "and N more" line when the host has more brands than the read returned.
+ */
 function listBrandsCard(result: unknown): AriRenditionV2 | null {
-  const brands = record(result)?.brands;
+  const top = record(result);
+  const brands = top?.brands;
   if (!Array.isArray(brands)) return null;
-  const items = brands.slice(0, MAX_ROWS).flatMap((entry) => {
+  const items = brands.flatMap((entry) => {
     const brand = record(entry);
     const nested = record(brand?.brand);
     const name = boundedText(brand?.name ?? nested?.name, 120);
@@ -1376,6 +1382,32 @@ function listBrandsCard(result: unknown): AriRenditionV2 | null {
     return [[name, role, symbol].filter(Boolean).join(" · ")];
   });
   if (items.length === 0) return null;
+  const maxBlocks = MAX_BLOCKS - 1;
+  const shown = items.slice(0, maxBlocks * MAX_ROWS);
+  const blocks: Array<Record<string, unknown> & { items: string[] }> = [];
+  for (let start = 0; start < shown.length; start += MAX_ROWS) {
+    const index = blocks.length;
+    blocks.push({
+      type: "list",
+      version: 1,
+      id: index === 0 ? "read-brands" : `read-brands-${index + 1}`,
+      style: "bullet",
+      items: shown.slice(start, start + MAX_ROWS),
+    });
+  }
+  const total = typeof top?.total === "number" && Number.isFinite(top.total)
+    ? top.total
+    : null;
+  const hidden = total !== null
+    ? Math.max(0, total - shown.length)
+    : top?.has_more === true || shown.length < items.length
+    ? null
+    : 0;
+  if (hidden !== 0) {
+    blocks[blocks.length - 1].items.push(
+      hidden === null ? "and more" : `and ${hidden} more`,
+    );
+  }
   return {
     schema_version: 2,
     rendition_id: stableRenditionId("read", "list_brands"),
@@ -1384,14 +1416,164 @@ function listBrandsCard(result: unknown): AriRenditionV2 | null {
     title: READ_TITLES.list_brands.title,
     body: READ_TITLES.list_brands.body,
     state: "ready",
-    blocks: [{
-      type: "list",
-      version: 1,
-      id: "read-brands",
-      style: "bullet",
-      items,
-    }],
+    blocks,
   };
+}
+
+// I-ARI-CARD-LIST-NOT-REPEATED is declared in issue_4599_card_prose_dedupe.implementor.test.ts.
+
+const PROSE_LIST_LINE = /^\s*(?:\d{1,3}[.)]|[-*•])\s+(.*)$/;
+const MORE_ITEM = /^and\s+(?:\d[\d,]*\s+)?more$/i;
+
+function cardKey(raw: string): string {
+  return raw.normalize("NFKC").toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+interface CardEntry {
+  /** The row's name: a list item before " · " / " — ", a title, a cell. */
+  name: string;
+  /** Every word the card shows for that row. */
+  words: ReadonlySet<string>;
+}
+
+function cardWordsOf(values: readonly unknown[]): Set<string> {
+  return new Set(
+    values.flatMap((value) =>
+      typeof value === "string" ? cardKey(value).split(" ") : []
+    ).filter(Boolean),
+  );
+}
+
+/** The rows a card shows: list items, event rows and table rows. */
+function cardEntries(rendition: unknown): CardEntry[] {
+  const entries: CardEntry[] = [];
+  const add = (name: unknown, values: readonly unknown[]) => {
+    if (typeof name !== "string" || MORE_ITEM.test(name.trim())) return;
+    const key = cardKey(name.split(/ · | — /)[0] ?? "");
+    if (key) entries.push({ name: key, words: cardWordsOf([name, ...values]) });
+  };
+  const blocks = record(rendition)?.blocks;
+  if (!Array.isArray(blocks)) return entries;
+  for (const raw of blocks) {
+    const block = record(raw);
+    if (!block) continue;
+    if (block.type === "list" && Array.isArray(block.items)) {
+      for (const item of block.items) add(item, []);
+    } else if (block.type === "event_list" && Array.isArray(block.groups)) {
+      for (const group of block.groups) {
+        const rows = record(group)?.rows;
+        if (!Array.isArray(rows)) continue;
+        for (const value of rows) {
+          const row = record(value);
+          add(row?.title, [
+            row?.when,
+            row?.when_extra,
+            row?.status_label,
+            row?.sold,
+            row?.place,
+          ]);
+        }
+      }
+    } else if (block.type === "table" && Array.isArray(block.rows)) {
+      const columns = Array.isArray(block.columns) ? block.columns : [];
+      const firstKey = record(columns[0])?.key;
+      for (const row of block.rows) {
+        const cells = record(record(row)?.cells);
+        if (!cells) continue;
+        add(
+          typeof firstKey === "string"
+            ? cells[firstKey]
+            : Object.values(cells)[0],
+          Object.values(cells),
+        );
+      }
+    }
+  }
+  return entries;
+}
+
+function proseItemKey(item: string): string {
+  const cut = item.search(/\s\(|\s-\s|\s—\s|:/);
+  return cardKey(cut >= 0 ? item.slice(0, cut) : item);
+}
+
+function sameItem(prose: string, card: string): boolean {
+  if (!prose || !card) return false;
+  if (prose === card) return true;
+  const [short, long] = prose.length <= card.length
+    ? [prose, card]
+    : [card, prose];
+  return short.length >= 4 && long.startsWith(short) &&
+    long.charAt(short.length) === " ";
+}
+
+/**
+ * #4599 rework (tester X6): a list line repeats the card only when every
+ * word it says is on the card for that row (a currency code in brackets
+ * included). "Brand 1 is your busiest, with 4 live events" says more.
+ */
+function repeatsCardRow(item: string, entries: readonly CardEntry[]): boolean {
+  const key = proseItemKey(item);
+  const words = cardKey(
+    item.replace(/\((?:[A-Z]{3}|no currency set)\)/g, " ")
+      .replace(/\b[A-Z]{3}\b/g, " "),
+  ).split(" ").filter(Boolean);
+  return entries.some((entry) =>
+    sameItem(key, entry.name) && words.every((word) => entry.words.has(word))
+  );
+}
+
+/**
+ * #4599 (spec §4.4.2): the reply text without the list lines its card
+ * already shows. A run of two or more list lines is trimmed only when at
+ * least 60% of its lines are on the card; lines the card does not show, or
+ * that say more than the card does, stay.
+ */
+export function dropProseListShownOnCard(
+  text: string,
+  rendition: unknown,
+): { text: string; removed: number } {
+  const unchanged = { text, removed: 0 };
+  const entries = cardEntries(rendition);
+  if (entries.length === 0 || typeof text !== "string") return unchanged;
+  const lines = text.split("\n");
+  const drop = new Set<number>();
+  let index = 0;
+  while (index < lines.length) {
+    if (!PROSE_LIST_LINE.test(lines[index])) {
+      index += 1;
+      continue;
+    }
+    const start = index;
+    while (index < lines.length && PROSE_LIST_LINE.test(lines[index])) {
+      index += 1;
+    }
+    if (index - start < 2) continue;
+    const matched: number[] = [];
+    for (let line = start; line < index; line += 1) {
+      const item = PROSE_LIST_LINE.exec(lines[line])?.[1] ?? "";
+      if (repeatsCardRow(item, entries)) matched.push(line);
+    }
+    if (matched.length / (index - start) < 0.6) continue;
+    for (const line of matched) drop.add(line);
+    if (matched.length === index - start) {
+      for (let before = start - 1; before >= 0; before -= 1) {
+        if (!lines[before].trim()) continue;
+        if (/:\s*$/.test(lines[before])) {
+          lines[before] = lines[before].replace(/:\s*$/, ".");
+        }
+        break;
+      }
+    }
+  }
+  if (drop.size === 0) return unchanged;
+  const kept = lines.filter((_, line) => !drop.has(line)).join("\n")
+    .replace(/\n{3,}/g, "\n\n").trim();
+  if (!kept) return unchanged;
+  return { text: kept, removed: drop.size };
 }
 
 export function buildToolReadRendition(args: {
