@@ -496,3 +496,175 @@ Deno.test("#4599 DEFECT X8: a day-of-month after a weekday is never a count", ()
   const result = check("The show on Friday 12 sold 11 tickets.", [ORDERS]);
   assertEquals(result.text, "The show on Friday 12 sold 11 tickets.");
 });
+
+// ── Retest 1 (after 72fe9d0af4) ─────────────────────────────────────────────
+
+/** list_events on path, both events' sold counts known. */
+const EVENTS_BOTH_SOLD = {
+  tool: "list_events",
+  args: {},
+  result: {
+    events: [
+      eventRow("Afrobeats Live at Harmattan Hall", {
+        ticket_type_count: 2,
+        total_capacity: 100,
+        all_free: false,
+        tickets_sold: 11,
+        tickets_sold_known: true,
+      }),
+      eventRow("Lantern Jazz Night", {
+        ticket_type_count: 1,
+        total_capacity: 60,
+        all_free: false,
+        tickets_sold: 4,
+        tickets_sold_known: true,
+      }),
+    ],
+  },
+};
+
+Deno.test("#4599 adversarial guard (retest 1): beside a capacity-only list_events read, a wrong sold count is fixed to the orders' 11", () => {
+  const result = check(
+    "Afrobeats Live at Harmattan Hall has sold 10 tickets.",
+    [EVENTS_RAW, ORDERS],
+  );
+  assertEquals(
+    result.text,
+    "Afrobeats Live at Harmattan Hall has sold 11 tickets.",
+  );
+  const brands = check("You have 48 brands on Mingla.", [{
+    tool: "list_brands",
+    args: { limit: 50 },
+    result: { brands: brandRows(50), total: 50, has_more: false },
+  }], ["Which brands do I have on Mingla?"]);
+  assertEquals(brands.text, "You have 50 brands on Mingla.");
+});
+
+Deno.test("#4599 adversarial guard (retest 1): event-card dedupe removes lines the row shows and keeps lines that say more", () => {
+  const text = (lines: string[]) => ["Your events:", ...lines].join("\n");
+  const rows = [
+    { title: "Afrobeats Live", when: "Sun 20 Dec, 8:00 PM WAT" },
+    { title: "Lantern Jazz Night", when: "Sun 20 Dec, 8:00 PM WAT" },
+    { title: "Rooftop Brunch", when: "Sun 20 Dec, 8:00 PM WAT" },
+  ].map((row) => ({
+    ...row,
+    status_label: "Live now",
+    sold: "11 of 100 sold",
+    place: "Lagos",
+  }));
+  const rich = {
+    blocks: [{
+      type: "event_list",
+      version: 1,
+      id: "events",
+      total: 3,
+      groups: [{ id: "upcoming", label: "Upcoming", rows }],
+    }],
+  };
+  const fallback = {
+    blocks: [{
+      type: "list",
+      version: 1,
+      id: "events-upcoming",
+      style: "bullet",
+      items: rows.map((row) =>
+        `${row.title} — ${row.when} · ${row.status_label} · ${row.sold} · ${row.place}`
+      ),
+    }],
+  };
+  for (const card of [rich, fallback]) {
+    const shown = dropProseListShownOnCard(
+      text(rows.map((row) => `- ${row.title} — Sun 20 Dec`)),
+      card,
+    );
+    assertEquals(shown, { text: "Your events.", removed: 3 });
+    const more = text([
+      "- Afrobeats Live: 11 sold, NGN 110,200",
+      "- Lantern Jazz Night: 4 sold",
+      "- Rooftop Brunch: 0 sold",
+    ]);
+    assertEquals(dropProseListShownOnCard(more, card).removed, 0);
+  }
+});
+
+Deno.test("#4599 DEFECT Y1 (P1): another event's sold count is never rewritten to the total of the event the read covered", () => {
+  // Only Afrobeats' orders were read; Lantern's count is not that read's.
+  const other = check("Lantern Jazz Night has sold 2 tickets.", [ORDERS]);
+  assertNotMatch(other.text, /Lantern Jazz Night has sold 11 tickets/);
+  const compared = check(
+    "Lantern Jazz Night sold 4 tickets, fewer than Afrobeats Live at Harmattan Hall.",
+    [EVENTS_RAW, ORDERS],
+  );
+  assertNotMatch(compared.text, /Lantern Jazz Night sold 11 tickets/);
+  const both = check(
+    "Afrobeats Live at Harmattan Hall sold 11 tickets, more than Lantern Jazz Night's 4 tickets.",
+    [EVENTS_RAW, ORDERS],
+  );
+  assertNotMatch(both.text, /Lantern Jazz Night's 11 tickets/);
+});
+
+Deno.test("#4599 DEFECT Y2 (P2): ordinary wording does not switch the count check off", () => {
+  for (
+    const [text, owner] of [
+      ["It has sold 10 tickets, including the free ones.", "How many sold?"],
+      [
+        "It has sold 10 tickets, plus NGN 110,200 in paid value.",
+        "How many sold?",
+      ],
+      ["It has sold 10 tickets across 7 orders.", "Show me the 7 orders"],
+    ] as const
+  ) {
+    const result = check(text, [ORDERS], [owner]);
+    assertNotMatch(result.text, /sold 10 tickets/, text);
+  }
+  // A real derived total with the host's own number still stays.
+  const derived = check(
+    "With your 3 crew, that makes 14 people in the room.",
+    [ORDERS],
+    ["I'll have 3 crew too. How many people in the room?"],
+  );
+  assertMatch(derived.text, /14 people/);
+  // Both sold counts known and right: kept.
+  assertEquals(
+    check(
+      "Lantern Jazz Night sold 4 tickets and Afrobeats Live at Harmattan Hall sold 11 tickets.",
+      [EVENTS_BOTH_SOLD],
+    ).replacements,
+    [],
+  );
+});
+
+Deno.test("#4599 DEFECT Y3 (P2): naming a brand or an event does not exempt the brand or event count", () => {
+  const brands = check("Harmattan Club is one of your 48 brands.", [{
+    tool: "list_brands",
+    args: { limit: 50 },
+    result: {
+      brands: [
+        { ...brandRows(1)[0], name: "Harmattan Club" },
+        ...brandRows(50).slice(1),
+      ],
+      total: 50,
+      has_more: false,
+    },
+  }], ["Which brands do I have?"]);
+  assertNotMatch(brands.text, /48 brands/);
+  const events = check(
+    "You have 5 events, and Lantern Jazz Night is the next one.",
+    [EVENTS_BOTH_SOLD],
+    ["What events do I have?"],
+  );
+  assertNotMatch(events.text, /5 events/);
+});
+
+Deno.test("#4599 DEFECT Y4 (P2): the retraction clean-up keeps corrections of money and other facts", () => {
+  for (
+    const other of [
+      "I was wrong about the ticket price, it's NGN 200.",
+      "Correction: your total revenue is NGN 110,200.",
+    ]
+  ) {
+    const result = check(`It sold 10 tickets. ${other}`, [ORDERS]);
+    assertMatch(result.text, /It sold 11 tickets\./);
+    assert(result.text.includes(other), other);
+  }
+});
