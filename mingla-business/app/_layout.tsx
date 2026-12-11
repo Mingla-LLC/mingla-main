@@ -138,7 +138,7 @@ import {
   isWebAuthResolving,
   shouldRedirectToSignInFromRoute,
 } from "../src/utils/coldLoadAuthGates";
-import { signInResumeTarget } from "../src/utils/nextRoute";
+import { useSignedOutRedirect } from "../src/hooks/useSignedOutRedirect";
 // META-ORCH-1235 (§5.2) — single canonical strict stored-web-session predicate.
 import { hasUsableStoredWebSession } from "../src/utils/authReadiness";
 // ORCH-1246 (Apple 2.1) — gate the ATT request on foreground-active state.
@@ -354,10 +354,7 @@ function RootLayoutInner(): React.ReactElement {
   // #4764 F11 — once this tab has had a user, a later sign-out never carries
   // the page as `next` (the next person to sign in here must not land on the
   // previous person's brand; useSwitchAccount avoids `next` for the same reason).
-  const tabHadUserRef = useRef(false);
-  useEffect(() => {
-    if (user) tabHadUserRef.current = true;
-  }, [user]);
+  const signedOutTarget = useSignedOutRedirect(user);
   const currentBrandId = useCurrentBrandId();
   useEffect(() => {
     const nextUserId = user?.id ?? null;
@@ -892,8 +889,8 @@ function RootLayoutInner(): React.ReactElement {
     // is already false when at `/` (ORCH-1103 loop guard), so this never targets
     // the route it is on. #4764 F11: a cold visit to an allowlisted page goes
     // to /auth?next=<page> instead, so sign-in resumes there.
-    const resume = tabHadUserRef.current ? null : signInResumeTarget(pathname);
-    if (resume !== null) return <Redirect href={resume as never} />;
+    const resume = signedOutTarget(pathname);
+    if (resume !== "/") return <Redirect href={resume as never} />;
     return <Redirect href="/" />;
   }
   if (nativeRedirectToSignIn) {

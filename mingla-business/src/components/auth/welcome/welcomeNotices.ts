@@ -2,7 +2,7 @@
  * #4764 Phase 1 — turns a sign-in failure into the few words the screen shows.
  * Pure, so every code and the F3 time boundary are unit tests.
  */
-import { authFlowErrorCode } from "../../../utils/authFlowError";
+import { EMAIL_SHAPE, authFlowErrorCode } from "../../../utils/authFlowError";
 import type { WelcomeNoticeKey } from "./welcomeCopy";
 
 /**
@@ -80,8 +80,6 @@ export function noticeForOAuthReturn(value: string | null): WelcomeNotice | null
   if (value === "failed") return { key: "providerFailed", tone: "error" };
   return null;
 }
-
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** F2: Send code lights up only for an address that can be sent to. */
 export const isSendableEmail = (value: string): boolean => EMAIL_SHAPE.test(value.trim());

@@ -7,32 +7,40 @@
  * now maps `code` to its own words; `message` keeps the old English sentence so
  * callers that only read `.message` (the Till's `WhoIsSelling`) are unchanged.
  */
-export type AuthFlowErrorCode =
+export const AUTH_FLOW_ERROR_CODES = [
   /** No address typed. */
-  | "email_empty"
+  "email_empty",
   /** The address is not shaped like an email. */
-  | "email_invalid"
+  "email_invalid",
   /** Too many codes sent or too many tries (Supabase 429 / over_*_rate_limit). */
-  | "rate_limited"
+  "rate_limited",
   /** The code typed is not 6 digits. */
-  | "code_format"
+  "code_format",
   /**
    * The server refused the code. Supabase answers `otp_expired` for a wrong
    * code AND an expired one, so the screen decides which to say from when the
    * code was sent (see welcomeNotices.ts).
    */
-  | "code_rejected"
+  "code_rejected",
   /** The person backed out of the Google / Apple sheet. Not a failure. */
-  | "cancelled"
+  "cancelled",
   /** No connection reached Mingla. */
-  | "offline"
+  "offline",
   /** The automatic retries ran out. */
-  | "retry_exhausted"
+  "retry_exhausted",
   /** Google / Apple / Supabase refused, for any other reason. */
-  | "provider_failed"
+  "provider_failed",
   /** Apple off iOS, Play Services missing, or Google Sign-In not configured. */
-  | "provider_unavailable"
-  | "unknown";
+  "provider_unavailable",
+  "unknown",
+] as const;
+export type AuthFlowErrorCode = (typeof AUTH_FLOW_ERROR_CODES)[number];
+
+/**
+ * The one email check: AuthContext refuses to send to anything else, and the
+ * sign-in screen only lights up Send code for what it accepts (F2).
+ */
+export const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class AuthFlowError extends Error {
   readonly code: AuthFlowErrorCode;

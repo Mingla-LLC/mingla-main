@@ -12,16 +12,19 @@ registerBusinessEnglish(english);
 export const authT = (key: string, variables?: Record<string, string | number>): string =>
   businessT(`auth.${key}`, variables);
 
-export type WelcomeNoticeKey =
-  | "emailInvalid"
-  | "rateLimited"
-  | "codeWrong"
-  | "codeExpired"
-  | "codeFormat"
-  | "offline"
-  | "retryExhausted"
-  | "providerFailed"
-  | "providerUnavailable"
-  | "cancelled"
-  | "sendFailed"
-  | "verifyFailed";
+/** Every notice the screen can show; each has title and body in en/auth.json. */
+export const WELCOME_NOTICE_KEYS = [
+  "emailInvalid",
+  "rateLimited",
+  "codeWrong",
+  "codeExpired",
+  "codeFormat",
+  "offline",
+  "retryExhausted",
+  "providerFailed",
+  "providerUnavailable",
+  "cancelled",
+  "sendFailed",
+  "verifyFailed",
+] as const;
+export type WelcomeNoticeKey = (typeof WELCOME_NOTICE_KEYS)[number];

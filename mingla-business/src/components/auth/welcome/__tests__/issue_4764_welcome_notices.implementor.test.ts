@@ -8,12 +8,16 @@
  * millisecond, show raw text for a plain Error, loosen or tighten the email
  * shape away from AuthContext's, or delete a notice from auth.json.
  */
-import fs from "node:fs";
-import path from "node:path";
 
 import { describe, expect, test } from "@jest/globals";
 
-import { AuthFlowError, type AuthFlowErrorCode } from "../../../../utils/authFlowError";
+import {
+  AUTH_FLOW_ERROR_CODES,
+  AuthFlowError,
+  EMAIL_SHAPE,
+  type AuthFlowErrorCode,
+} from "../../../../utils/authFlowError";
+import { WELCOME_NOTICE_KEYS } from "../welcomeCopy";
 import english from "../../../../i18n/locales/en/auth.json";
 import {
   EMAIL_CODE_LIFETIME_MS,
@@ -24,25 +28,11 @@ import {
   type WelcomeNotice,
 } from "../welcomeNotices";
 
-const SRC = path.join(__dirname, "..", "..", "..", "..");
-const read = (relative: string): string => fs.readFileSync(path.join(SRC, relative), "utf8");
+/** Every code AuthContext can return. */
+const sourceCodes = (): string[] => [...AUTH_FLOW_ERROR_CODES];
 
-/** The AuthFlowErrorCode union, read from the shipped source. */
-const sourceCodes = (): string[] => {
-  const source = read("utils/authFlowError.ts");
-  const match = source.match(/export type AuthFlowErrorCode =([\s\S]*?);/);
-  expect(match).not.toBeNull();
-  const withoutComments = match![1].replace(/\/\*[\s\S]*?\*\//g, "");
-  return [...withoutComments.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-};
-
-/** The WelcomeNoticeKey union, read from the shipped source. */
-const sourceNoticeKeys = (): string[] => {
-  const source = read("components/auth/welcome/welcomeCopy.ts");
-  const match = source.match(/export type WelcomeNoticeKey =([\s\S]*?);/);
-  expect(match).not.toBeNull();
-  return [...match![1].matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]);
-};
+/** Every notice the screen can show. */
+const sourceNoticeKeys = (): string[] => [...WELCOME_NOTICE_KEYS];
 
 const NOW = 1_800_000_000_000;
 const ACTIONS: WelcomeAction[] = ["provider", "send", "resend", "verify"];
@@ -166,20 +156,13 @@ describe("#4764 F6 noticeForOAuthReturn", () => {
   });
 });
 
-describe("#4764 F2 isSendableEmail matches AuthContext's email check", () => {
-  const authContextRegex = (): RegExp => {
-    const match = read("context/AuthContext.tsx").match(/const emailRegex = (\/.+\/[a-z]*);/);
-    expect(match).not.toBeNull();
-    const literal = match![1];
-    const lastSlash = literal.lastIndexOf("/");
-    return new RegExp(literal.slice(1, lastSlash), literal.slice(lastSlash + 1));
-  };
-
-  /** What AuthContext.signInWithEmail accepts before it calls Supabase. */
+describe("#4764 F2 isSendableEmail is AuthContext's email check", () => {
+  // AuthContext.signInWithEmail and the screen share EMAIL_SHAPE
+  // (utils/authFlowError.ts); this is what AuthContext accepts before it
+  // calls Supabase (trimmed, lower-cased).
   const authContextAccepts = (value: string): boolean => {
     const trimmed = value.trim().toLowerCase();
-    if (!trimmed) return false;
-    return authContextRegex().test(trimmed);
+    return trimmed !== "" && EMAIL_SHAPE.test(trimmed);
   };
 
   const CORPUS: [string, boolean][] = [
@@ -211,14 +194,6 @@ describe("#4764 F2 isSendableEmail matches AuthContext's email check", () => {
     ["seth@usemingla.com ", true],
     ["se th@usemingla.com", false],
   ];
-
-  test("the two regexes are the same literal", () => {
-    const shipped = read("components/auth/welcome/welcomeNotices.ts").match(
-      /const EMAIL_SHAPE = (\/.+\/[a-z]*);/,
-    );
-    expect(shipped).not.toBeNull();
-    expect(shipped![1]).toBe(String(authContextRegex()));
-  });
 
   test.each(CORPUS)("%p -> %s on both", (value, expected) => {
     expect(isSendableEmail(value)).toBe(expected);

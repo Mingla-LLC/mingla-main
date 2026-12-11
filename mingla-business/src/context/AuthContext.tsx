@@ -84,6 +84,7 @@ import { creatorAccountKeys } from "../hooks/creatorAccountKeys";
 import { withTimeout, AUTH_PROBE_TIMEOUT_MS } from "../utils/withTimeout";
 import {
   AuthFlowError,
+  EMAIL_SHAPE,
   classifySendCodeError,
   classifyVerifyCodeError,
 } from "../utils/authFlowError";
@@ -1403,8 +1404,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!trimmed) {
         return { error: new AuthFlowError("email_empty", "Enter your email address.") };
       }
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(trimmed)) {
+      if (!EMAIL_SHAPE.test(trimmed)) {
         return { error: new AuthFlowError("email_invalid", "That doesn't look like a valid email.") };
       }
       // ORCH-1220 — reviewer bypass: SKIP the real OTP send so NO email goes

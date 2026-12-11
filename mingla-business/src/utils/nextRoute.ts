@@ -281,3 +281,14 @@ export const signInResumeTarget = (pathname: string | null | undefined): string 
   const safe = sanitizeNextRoute(pathname ?? null);
   return safe === null ? null : `/auth?next=${encodeURIComponent(safe)}`;
 };
+
+/**
+ * #4764 F11 — where a signed-out web visit to `pathname` goes: an allowlisted
+ * page resumes after sign-in (/auth?next=…), anything else goes to /. Once the
+ * tab has had a user, a sign-out never carries the page as `next` (the next
+ * person to sign in here must not land on the previous person's page).
+ */
+export const signedOutRedirectTarget = (
+  pathname: string | null | undefined,
+  tabHadUser: boolean,
+): string => (tabHadUser ? null : signInResumeTarget(pathname)) ?? "/";

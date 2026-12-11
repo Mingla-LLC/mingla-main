@@ -19,6 +19,7 @@ import ts from "typescript";
 
 import {
   AuthFlowError,
+  EMAIL_SHAPE,
   classifySendCodeError,
   classifyVerifyCodeError,
   type AuthFlowErrorCode,
@@ -77,6 +78,7 @@ const makeHarness = (options: { otpError?: unknown; verifyError?: unknown; invok
   const deps = {
     supabase: { auth: { signInWithOtp, verifyOtp, setSession }, functions: { invoke } },
     AuthFlowError,
+    EMAIL_SHAPE,
     classifySendCodeError,
     classifyVerifyCodeError,
   };

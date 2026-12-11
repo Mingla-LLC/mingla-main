@@ -18,7 +18,7 @@ import { BUTTON_MAX_FONT_SCALE } from "../../../constants/dynamicType";
 import { radius, size, space, type } from "../../../constants/designSystem";
 import type { HostTheme } from "../../../hooks/useHostTheme";
 import { Icon } from "../../ui/Icon";
-import { authT, type WelcomeNoticeKey } from "./welcomeCopy";
+import { authT, WELCOME_NOTICE_KEYS } from "./welcomeCopy";
 import type { WelcomeNotice } from "./welcomeNotices";
 
 export type WelcomeButtonVariant = "primary" | "secondary";
@@ -140,20 +140,7 @@ export function WelcomeBack({
   );
 }
 
-const NOTICE_KEYS: Record<WelcomeNoticeKey, true> = {
-  emailInvalid: true,
-  rateLimited: true,
-  codeWrong: true,
-  codeExpired: true,
-  codeFormat: true,
-  offline: true,
-  retryExhausted: true,
-  providerFailed: true,
-  providerUnavailable: true,
-  cancelled: true,
-  sendFailed: true,
-  verifyFailed: true,
-};
+const NOTICE_KEYS: ReadonlySet<string> = new Set(WELCOME_NOTICE_KEYS);
 
 /** F5: one inline note on every platform — never a native Alert. */
 export function WelcomeNoticeView({
@@ -165,7 +152,7 @@ export function WelcomeNoticeView({
   theme: HostTheme;
   onAction?: () => void;
 }) {
-  if (notice === null || NOTICE_KEYS[notice.key] !== true) return null;
+  if (notice === null || !NOTICE_KEYS.has(notice.key)) return null;
   const error = notice.tone === "error";
   return (
     <View
