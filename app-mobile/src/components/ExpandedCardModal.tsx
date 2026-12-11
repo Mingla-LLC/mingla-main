@@ -96,7 +96,7 @@ import { ImageLightbox } from "./ImageLightbox";
 // issue #2468 / #4347 wave 2 — every maps link on this sheet goes through
 // expandedCard/placeDirections (openPlaceDirections), which wraps the ONE host
 // effect, openMapsTarget.
-import ActionButtons from "./expandedCard/ActionButtons";
+import ActionButtons, { SchedulePickerSheet, useCardScheduleFlow } from "./expandedCard/ActionButtons";
 import { pinnedPrimaryStyles } from "./expandedCard/pinnedPrimary";
 import InAppBrowserModal from "./InAppBrowserModal";
 // #4261: rows inside the sheet (LinkRow, price attribution) open links through
@@ -677,7 +677,14 @@ export default function ExpandedCardModal({
   const [ticketBrowserUrl, setTicketBrowserUrl] = useState<string | null>(null);
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const [browserTitle, setBrowserTitle] = useState('');
-  const [isSchedulePickerOpen, setIsSchedulePickerOpen] = useState(false);
+  // #4832 rework 8 (D2): the Schedule flow and its date picker belong to the
+  // card, not to the action bar inside the card's sheet. On iOS the sheet
+  // steps aside while the picker is up (one presented window at a time), and
+  // stepping aside unmounts the bar: a picker drawn by the bar went with it,
+  // so Schedule never opened anything. The picker is the sheet's sibling now.
+  const scheduleFlow = useCardScheduleFlow();
+  const closeSchedulePicker = scheduleFlow.closePicker;
+  const isSchedulePickerOpen = Platform.OS === 'ios' && scheduleFlow.pickerVisible;
   // #4347 wave 2 — the "When you'd go" time; back to Now for every new card.
   const [whenKey, setWhenKey] = useState<WhenKey>('now');
   const reducedMotion = useReducedMotion();
@@ -1096,7 +1103,7 @@ export default function ExpandedCardModal({
       setTicketBrowserUrl(null);
       setBrowserUrl(null);
       setBrowserTitle('');
-      setIsSchedulePickerOpen(false);
+      closeSchedulePicker();
       setCuratedLightbox({ visible: false, images: [], initialIndex: 0 });
     }
   }, [visible, card, viewerLoc?.lat, viewerLoc?.lng, effectiveTravelMode]);
@@ -2031,7 +2038,7 @@ export default function ExpandedCardModal({
                 currentMode={currentMode}
                 onCardRemoved={onCardRemoved}
                 onScheduleSuccess={() => closeFromUser()}
-                onSchedulePickerModalVisibilityChange={setIsSchedulePickerOpen}
+                scheduleFlow={scheduleFlow}
                 onPaywallRequired={onPaywallRequired}
                 canAccessCurated={canAccessCurated}
                 onShare={() => admitExpandedShare(card)}
@@ -2133,7 +2140,7 @@ export default function ExpandedCardModal({
                 currentMode={currentMode}
                 onCardRemoved={onCardRemoved}
                 onScheduleSuccess={() => closeFromUser()}
-                onSchedulePickerModalVisibilityChange={setIsSchedulePickerOpen}
+                scheduleFlow={scheduleFlow}
                 onPaywallRequired={onPaywallRequired}
                 canAccessCurated={canAccessCurated}
                 onShare={() => admitExpandedShare(card)}
@@ -2613,6 +2620,11 @@ export default function ExpandedCardModal({
             }}
           />
         )}
+
+      {/* #4832 rework 8 (D2): the Schedule date picker, a sibling of the root
+          sheet like the browser and share surfaces (the root steps aside on
+          iOS while it is up: isSchedulePickerOpen is in anyChildModalOpen). */}
+      <SchedulePickerSheet flow={scheduleFlow} />
 
       {/* META-ORCH-0991 Wave A — child RN Modals moved to siblings of the sheet.
           They render in their own OS overlay window regardless of tree position,

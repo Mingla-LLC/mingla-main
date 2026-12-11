@@ -302,8 +302,9 @@ describe("#4832 rework 7 (Seth's pick A): the opened card closes instantly", () 
     expect(modal).toMatch(/<ExpandedCardHeader onClose=\{closeFromUser\} \/>/);
     expect(modal).not.toMatch(/<PlaceGallery[\s\S]{0,400}?onClose=\{onClose\}/);
     const actions = fs.readFileSync(path.join(__dirname, "..", "expandedCard", "ActionButtons.tsx"), "utf8");
-    expect(actions).toMatch(/const pickerMounted = useLatchedValue\(showDateTimePicker \? true : null\);/);
-    expect(actions).toMatch(/\{pickerMounted \? \(\s*<BaseBottomSheet\s+visible=\{showDateTimePicker\}/);
+    // #4832 rework 8: the picker moved into the card-owned schedule flow.
+    expect(actions).toMatch(/const pickerMounted = useLatchedValue\(pickerVisible \? true : null\) === true;/);
+    expect(actions).toMatch(/\{flow\.pickerMounted \? \(\s*<BaseBottomSheet\s+visible=\{flow\.pickerVisible\}/);
   });
 });
 
