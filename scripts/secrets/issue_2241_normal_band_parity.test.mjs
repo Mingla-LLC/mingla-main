@@ -26,6 +26,7 @@
  * stays empty, remediation is exactly 90, and any undeclared name still fails.
  *
  * [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the
+// [TEST-MOD-APPROVED #4847] #4847 [secret count 92 approved by Seth, relayed by the conductor]: OUTREACH_CHANNEL_KEYS is the 92nd governed name; the exact-count assertions follow the governed manifest.
  * 91st declared name under the 99-name ceiling; the band stays empty and remediation is exactly 91.
  */
 
@@ -90,17 +91,17 @@ function readinessCode(code, detail = null) {
 // ---------------------------------------------------------------------------
 
 test("#2241 happy: normal mode accepts the approved migration band", () => {
-  assert.equal(declared.length, 91);
+  assert.equal(declared.length, 92);
   assert.deepEqual([...ISSUE_2241_EXTRA_NAMES], []);
 
   // 91 — the approved production state; the band adds nothing under the 91 ceiling.
   const full = parity([...declared, ...ISSUE_2241_EXTRA_NAMES]);
-  assert.equal(full.liveUserManaged.length, 91);
+  assert.equal(full.liveUserManaged.length, 92);
 
   // The empty in-band subset is the only permitted state at the ceiling.
   for (const band of [[]]) {
     const result = parity([...declared, ...band]);
-    assert.equal(result.liveUserManaged.length, 91 + band.length);
+    assert.equal(result.liveUserManaged.length, 92 + band.length);
   }
 
   // Platform-managed names are still excluded before the comparison, so the
@@ -110,7 +111,7 @@ test("#2241 happy: normal mode accepts the approved migration band", () => {
     ...ISSUE_2241_EXTRA_NAMES,
     ...contract.platform_managed,
   ]);
-  assert.equal(withPlatform.liveUserManaged.length, 91);
+  assert.equal(withPlatform.liveUserManaged.length, 92);
 });
 
 // ---------------------------------------------------------------------------
@@ -189,12 +190,12 @@ test("#2241 adversarial: normal mode still rejects a missing declared name", () 
 // Remediation mode is untouched by the relaxation.
 // ---------------------------------------------------------------------------
 
-test("#2241 regression: remediation mode still REQUIRES exactly 91", () => {
+test("#2241 regression: remediation mode still REQUIRES exactly 92", () => {
   const result = parity(
     [...declared, ...ISSUE_2241_EXTRA_NAMES],
     "issue-2241-remediation",
   );
-  assert.equal(result.liveUserManaged.length, 91);
+  assert.equal(result.liveUserManaged.length, 92);
 
   assert.throws(
     () => parity(declared.slice(1), "issue-2241-remediation"),
@@ -210,7 +211,7 @@ test("#2241 regression: every out-of-scope secret invariant is unchanged", () =>
   // [TEST-MOD-APPROVED #1643] one 99-name ceiling replaced 87/91.
   assert.equal(manifest.policy.normal_ceiling, 99);
   assert.equal(manifest.policy.absolute_ceiling, 99);
-  assert.equal(manifest.secrets.length, 91);
+  assert.equal(manifest.secrets.length, 92);
   assert.equal(contract.remediation.allowed_extra_live_names.length, 0);
   assert.equal(contract.remediation.production_ref, projectRef);
   assert.equal(contract.remediation.issue, 2241);
@@ -222,8 +223,8 @@ test("#2241 regression: every out-of-scope secret invariant is unchanged", () =>
   );
   for (
     const token of [
-      "remediation_requires_exact_91",
-      "liveUserManaged.length !== 91",
+      "remediation_requires_exact_92",
+      "liveUserManaged.length !== 92",
       "wrong_project",
       "`missing:${name}`",
       "`unexpected:${name}`",

@@ -353,7 +353,7 @@ test("#2241 happy: checked contract classifies the complete production import gr
   // new function's contract entry and the deepEqual above fails with
   // `contract:function_set_mismatch` before this line is ever reached.
   assert.deepEqual(Object.keys(contract.functions).sort(), effectivePolicy.diskFunctions);
-  assert.equal(manifest.secrets.length, 91);
+  assert.equal(manifest.secrets.length, 92);
 });
 
 test("#2241 happy: every exact direct reader is bundle-first with only its matching fallback", () => {
@@ -1365,12 +1365,12 @@ test("#2241 happy: normal deploy accepts a selected function with every required
     mergedCommit,
   });
   assert.deepEqual(result.selected_functions, ["admin-place-search"]);
-  assert.equal(result.live_user_managed_count, 91);
+  assert.equal(result.live_user_managed_count, 92);
   assert.equal(result.bundle_receipts, 0);
 });
 
 // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
-test("#2241 happy: exact 91 remediation and protected receipt set pass once", () => {
+test("#2241 happy: exact 92 remediation and protected receipt set pass once", () => {
   const set = receiptSet();
   const result = evaluateFunctionReadiness({
     contract,
@@ -1390,7 +1390,7 @@ test("#2241 happy: exact 91 remediation and protected receipt set pass once", ()
     },
     verifyReceiptSet: set.authority.verifyReceiptSet,
   });
-  assert.equal(result.live_user_managed_count, 91);
+  assert.equal(result.live_user_managed_count, 92);
   assert.equal(result.selected_functions.length, 23);
   assert.throws(
     () =>
@@ -1482,7 +1482,7 @@ test("#2241 adversarial: exact live/project/function sets and in-memory authorit
 });
 
 // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
-test("#2241 adversarial: exact 91 cardinality rejects both off-by-one directions", () => {
+test("#2241 adversarial: exact 92 cardinality rejects both off-by-one directions", () => {
   const normal = manifest.secrets.map((record) => record.name);
   const remediation = [...normal, ...ISSUE_2241_EXTRA_NAMES];
   for (const liveNames of [normal.slice(1), [...normal, "UNAPPROVED_EXTRA"]]) {
@@ -2466,7 +2466,7 @@ const ISSUE_2913_EXACT_PLATFORM_MANAGED = Object.freeze([
 ]);
 
 // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
-test("#2913 happy: exact provider defaults preserve 91-name user-managed parity", () => {
+test("#2913 happy: exact provider defaults preserve 92-name user-managed parity", () => {
   assert.deepEqual(
     contract.platform_managed,
     ISSUE_2913_EXACT_PLATFORM_MANAGED,
@@ -2490,8 +2490,8 @@ test("#2913 happy: exact provider defaults preserve 91-name user-managed parity"
     mode: "issue-2241-remediation",
   });
 
-  assert.equal(normal.liveUserManaged.length, 91);
-  assert.equal(remediation.liveUserManaged.length, 91);
+  assert.equal(normal.liveUserManaged.length, 92);
+  assert.equal(remediation.liveUserManaged.length, 92);
 });
 
 test("#2913 adversarial: each new provider default is required by exact name", () => {
@@ -2620,10 +2620,11 @@ test("#2241 regression: the migration band is empty at the absolute ceiling", ()
 });
 
 // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
-test("#2241 regression: remediation parity passes at exactly 91 and rejects 94", () => {
+// [TEST-MOD-APPROVED #4847] #4847 [secret count 92 approved by Seth, relayed by the conductor]: OUTREACH_CHANNEL_KEYS is the 92nd governed name; the exact-count assertions follow the governed manifest.
+test("#2241 regression: remediation parity passes at exactly 92 and rejects 94", () => {
   const declared = manifest.secrets.map((record) => record.name);
   const live = [...declared, ...ISSUE_2241_EXTRA_NAMES];
-  assert.equal(live.length, 91);
+  assert.equal(live.length, 92);
 
   const result = assertLiveNameParity({
     contract,
@@ -2632,7 +2633,7 @@ test("#2241 regression: remediation parity passes at exactly 91 and rejects 94",
     projectRef,
     mode: "issue-2241-remediation",
   });
-  assert.equal(result.liveUserManaged.length, 91);
+  assert.equal(result.liveUserManaged.length, 92);
 
   // The pre-narrowing live set can no longer satisfy the band: those three
   // names are gone from production, so expecting them is unsatisfiable.

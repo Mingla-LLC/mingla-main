@@ -108,15 +108,16 @@ const EXPECTED_FIELDS = [
 // [TEST-MOD-APPROVED #4334] #4334 [secret count 90 approved by Seth]: the retired map-vendor token
 // leaves the top-level names (pinned digest re-derived); the AD envelope and #1772 field are unchanged.
 // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st name;
+// [TEST-MOD-APPROVED #4847] #4847 [secret count 92 approved by Seth, relayed by the conductor]: OUTREACH_CHANNEL_KEYS is the 92nd governed name; the exact-count assertions follow the governed manifest.
 // the pinned digest is re-derived and the AD envelope and #1772 field are unchanged.
-test("#1772 keeps the exact governed 91-name envelope with no direct erasure secret", () => {
+test("#1772 keeps the exact governed 92-name envelope with no direct erasure secret", () => {
   const names = manifest.secrets.map((entry) => entry.name);
-  assert.equal(names.length, 91);
+  assert.equal(names.length, 92);
   assert.equal(
     crypto.createHash("sha256").update(JSON.stringify(names)).digest("hex"),
-    "93019bb3b4f0fa9ce47a94df3dce72f9c2f192edc67b18c446e4611dcb8dc38d",
+    "0f82a455413279d8463cd18efafd42fdbdd328f5500291a3fb0da6c4afb300b2",
   );
-  assert.equal(manifest.rollout.expected_user_managed_count, 91);
+  assert.equal(manifest.rollout.expected_user_managed_count, 92);
   // [TEST-MOD-APPROVED #1643] the #2830 dated exception expired and the mechanism is retired.
   assert.deepEqual(manifest.exceptions, []);
   assert.equal(names.includes(FIELD), false);

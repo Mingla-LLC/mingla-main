@@ -10,8 +10,9 @@
       "CRON_SECRET"
     ],
     "required_bundle_fields": {
-      "OUTREACH_CHANNEL_KEYS": [
-        "google_workspace_sa_json"
+      "GOOGLE_CALENDAR_KEYS": [
+        "drive_storage.client_email",
+        "drive_storage.private_key"
       ]
     },
     "required_top_level": []

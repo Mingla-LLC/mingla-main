@@ -32,21 +32,22 @@ const PAYMENT_FIELDS = [
 // [TEST-MOD-APPROVED #4334] #4334 [secret count 90 approved by Seth]: the retired map-vendor token is unset, so the manifest is exactly 90 under the unchanged 87/91 ceilings.
 
 // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st name; the exact-count assertions follow the governed manifest.
+// [TEST-MOD-APPROVED #4847] #4847 [secret count 92 approved by Seth, relayed by the conductor]: OUTREACH_CHANNEL_KEYS is the 92nd governed name; the exact-count assertions follow the governed manifest.
 
 function record(name) {
   return manifest.secrets.find((entry) => entry.name === name);
 }
 
-test("issue #1436: final manifest is exactly 91 unique names", () => {
+test("issue #1436: final manifest is exactly 92 unique names", () => {
   const names = manifest.secrets.map((entry) => entry.name);
   assert.equal(manifest.rollout.live_audit_mode, "enforced");
   assert.equal(manifest.rollout.transition_stage, "complete");
-  assert.equal(manifest.rollout.expected_user_managed_count, 91);
+  assert.equal(manifest.rollout.expected_user_managed_count, 92);
   // [TEST-MOD-APPROVED #1643] Seth decided 2026-11-28: one 99-name ceiling, no exceptions.
   assert.equal(manifest.policy.normal_ceiling, 99);
   assert.equal(manifest.policy.absolute_ceiling, 99);
-  assert.equal(names.length, 91);
-  assert.equal(new Set(names).size, 91);
+  assert.equal(names.length, 92);
+  assert.equal(new Set(names).size, 92);
   assert.deepEqual(manifest.exceptions, []);
   for (const name of RETIRED_DIRECT_NAMES) {
     assert.equal(names.includes(name), false, `${name} must remain absent`);
@@ -136,7 +137,7 @@ test("issue #1436: exact live-set parity passes and any retired direct-name retu
     nowMs: Date.parse("2026-08-03T00:00:00Z"),
   });
   assert.equal(exact.ok, true);
-  assert.equal(exact.count, 91);
+  assert.equal(exact.count, 92);
 
   for (const retired of RETIRED_DIRECT_NAMES) {
     const restored = auditSecretBudget({

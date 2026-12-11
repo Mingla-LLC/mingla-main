@@ -121,3 +121,48 @@ Deno.test("safeEqual is exact", () => {
   assert(!safeEqual("abc", "abd"));
   assert(!safeEqual("abc", "abcd"));
 });
+
+// #4847 P7 (Seth, via the conductor): Gmail reuses the GOOGLE_CALENDAR_KEYS drive_storage service account; the
+// OUTREACH bundle has no Google field.
+Deno.test("Gmail is not in the OUTREACH bundle; its 503 names the drive_storage account", async () => {
+  const { OUTREACH_KEY_FIELDS } = await import("../_shared/outreachKeys.ts");
+  assertEquals([...OUTREACH_KEY_FIELDS].sort(), ["pressone_api_key", "pressone_webhook_secret", "whatsapp_app_secret", "whatsapp_system_user_token"]);
+  const r = await handleGmail(post("https://x.test/?mode=renew"), {
+    isCron: () => Promise.resolve(true),
+    settings: () => Promise.resolve({ topic: "projects/x/topics/y" }),
+    jwks: () => Promise.resolve({ keys: [] }),
+    rpc,
+    token: () => Promise.resolve(null),
+  });
+  assertEquals(r.status, 503);
+  const b = await r.json();
+  assertEquals(b.code, "keys_missing");
+  assert(b.message.includes("GOOGLE_CALENDAR_KEYS drive_storage"));
+});
+
+Deno.test("the delegated Gmail token is signed for one mailbox (sub) with gmail.readonly only", async () => {
+  const { delegatedToken } = await import("../gmail-sync/handler.ts");
+  const pair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----\n`;
+  let sent = "";
+  const fetcher = ((_u: string, init?: RequestInit) => {
+    sent = String(init?.body ?? "");
+    return Promise.resolve(new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 })));
+  }) as unknown as typeof fetch;
+  const token = await delegatedToken(
+    JSON.stringify({ client_email: "drive-storage@example.iam.test", private_key: pem }),
+    "ada.owner@example.test",
+    fetcher,
+  );
+  assertEquals(token, "tok");
+  const assertion = new URLSearchParams(sent).get("assertion") ?? "";
+  const payload = JSON.parse(atob(assertion.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  assertEquals(payload.iss, "drive-storage@example.iam.test");
+  assertEquals(payload.sub, "ada.owner@example.test");
+  assertEquals(payload.scope, "https://www.googleapis.com/auth/gmail.readonly");
+});

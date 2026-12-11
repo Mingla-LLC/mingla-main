@@ -10,9 +10,20 @@
 // ?mode=renew   (scheduled) users.watch per enabled mailbox: a watch lasts 7 days.
 // ?mode=backfill (scheduled) 12 months per mailbox, 100 a page, 2 mailboxes a run, resumable.
 // Auth to Gmail: a service-account JWT with sub = the mailbox (domain-wide delegation, scope
-// gmail.readonly). The key is google_workspace_sa_json in OUTREACH_CHANNEL_KEYS until Seth answers
-// whether GOOGLE_CALENDAR_KEYS holds the same delegated account (Spec 5/8 §4). Missing: 503.
-import { keysMissingResponse } from "../_shared/outreachKeys.ts";
+// gmail.readonly). #4847 P7: the GOOGLE_CALENDAR_KEYS drive_storage account (Seth, via the conductor);
+// its delegation already grants gmail.readonly. Missing or unreadable: 503.
+/** 503 while the Workspace service account (GOOGLE_CALENDAR_KEYS drive_storage) is not readable; never a crash. */
+export function workspaceKeyMissing(): Response {
+  return new Response(
+    JSON.stringify({
+      ok: false,
+      code: "keys_missing",
+      message:
+        "Gmail sync is not connected yet: the Workspace service account (GOOGLE_CALENDAR_KEYS drive_storage) is not readable.",
+    }),
+    { status: 503, headers: { "content-type": "application/json" } },
+  );
+}
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
 
 export type Rpc = (
@@ -250,7 +261,7 @@ export async function handleGmail(
     const box = boxes.find((b) => b.mailbox === mailbox);
     if (!box) return json(200, { ok: true, ignored: "mailbox_off" }); // ack so Pub/Sub stops retrying
     const token = await deps.token(mailbox);
-    if (!token) return keysMissingResponse("google_workspace_sa_json");
+    if (!token) return workspaceKeyMissing();
     try {
       let logged = 0;
       if (box.history_id) {
@@ -321,7 +332,7 @@ export async function handleGmail(
     let renewed = 0;
     for (const b of boxes) {
       const token = await deps.token(b.mailbox);
-      if (!token) return keysMissingResponse("google_workspace_sa_json");
+      if (!token) return workspaceKeyMissing();
       const res = await fetchWithTimeout(
         deps.fetcher ?? fetch,
         `${GMAIL}/${encodeURIComponent(b.mailbox)}/watch`,
@@ -363,7 +374,7 @@ export async function handleGmail(
     let pages = 0, logged = 0;
     for (const b of boxes.filter((x) => !x.backfill_done_at).slice(0, 2)) {
       const token = await deps.token(b.mailbox);
-      if (!token) return keysMissingResponse("google_workspace_sa_json");
+      if (!token) return workspaceKeyMissing();
       const after = (b.backfill_from ??
         new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10))
         .replace(/-/g, "/");

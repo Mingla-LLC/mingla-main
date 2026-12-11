@@ -8,8 +8,7 @@
 //   pressone_webhook_secret     E1
 //   whatsapp_system_user_token  E7 (media), E8, E9, the template sync
 //   whatsapp_app_secret         E7
-//   google_workspace_sa_json    E5, only if Seth confirms GOOGLE_CALENDAR_KEYS is not the
-//                               Workspace delegated account (Spec 5/8 §4 open question)
+//   (Gmail, E5, uses the GOOGLE_CALENDAR_KEYS drive_storage account instead: #4847 P7.)
 //
 // Values are never logged. The HMAC and constant-time helpers live here so E1 and E7 check
 // signatures the same way (invariant webhook-signed-or-refused).
@@ -19,7 +18,6 @@ export const OUTREACH_KEY_FIELDS = [
   "pressone_webhook_secret",
   "whatsapp_system_user_token",
   "whatsapp_app_secret",
-  "google_workspace_sa_json",
 ] as const;
 export type OutreachKeyField = typeof OUTREACH_KEY_FIELDS[number];
 

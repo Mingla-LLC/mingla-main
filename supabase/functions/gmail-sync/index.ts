@@ -3,7 +3,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { isAuthorizedCronCaller } from "../_shared/cronCallerAuth.ts";
-import { outreachKey } from "../_shared/outreachKeys.ts";
+import { parseDriveCredentialBundle } from "../brand-group-files/drive.ts";
 import { fetchWithTimeout } from "../_shared/outreachHttp.ts";
 import { delegatedToken, GOOGLE_CERTS, handleGmail } from "./handler.ts";
 
@@ -41,12 +41,23 @@ export async function handler(req: Request): Promise<Response> {
       return { keys: certs.keys };
     },
     rpc: async (name, args) => await service.rpc(name, args),
+    // #4847 P7 (Seth, via the conductor): Gmail reuses the GOOGLE_CALENDAR_KEYS drive_storage service account
+    // (its domain-wide delegation has gmail.readonly), read through the existing Drive reader. It signs with
+    // sub = each mailbox, one at a time. Missing or unreadable: null, and the handler answers 503.
     token: async (mailbox) => {
-      const sa = outreachKey("google_workspace_sa_json");
-      if (!sa) return null;
+      let sa: { client_email: string; private_key: string; token_uri?: string };
+      try {
+        sa = parseDriveCredentialBundle(Deno.env.get("GOOGLE_CALENDAR_KEYS") ?? "");
+      } catch {
+        return null;
+      }
+      if (!sa.client_email || !sa.private_key) return null;
       const hit = tokens.get(mailbox);
       if (hit && Date.now() - hit.at < 50 * 60_000) return hit.token;
-      const token = await delegatedToken(sa, mailbox);
+      const token = await delegatedToken(
+        JSON.stringify({ client_email: sa.client_email, private_key: sa.private_key, token_uri: sa.token_uri }),
+        mailbox,
+      );
       tokens.set(mailbox, { at: Date.now(), token });
       return token;
     },
