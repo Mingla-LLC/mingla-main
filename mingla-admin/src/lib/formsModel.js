@@ -23,6 +23,8 @@ export const TYPE_LABEL = Object.freeze({
   name: "Name", email: "Email", phone: "Phone", short: "Short text", long: "Long text",
   single: "Single choice", multi: "Multiple choice", dropdown: "Dropdown", social: "URL or social",
   date: "Date", consent: "Consent checkbox",
+  // #4847 U10: the qualifier block asks a grading rubric's questions (one ICP, or "what do you run" first).
+  qualifier: "Qualifier questions",
 });
 
 const VALIDATION_LINE = Object.freeze({
@@ -34,6 +36,7 @@ const VALIDATION_LINE = Object.freeze({
   date: "No past dates.",
   name: "2 to 80 characters. First name is used in emails.",
   consent: "Never pre-ticked, never required.",
+  qualifier: "The rubric's live questions; the server scores the answers. The visitor never sees a grade.",
 });
 
 /** The props panel's Validation line for a field type (design `val`). */
@@ -42,7 +45,7 @@ export function validationLine(type) {
 }
 
 export const CHOICE_TYPES = Object.freeze(["single", "multi", "dropdown"]);
-const SINGLETONS = Object.freeze(["name", "email", "phone", "consent"]);
+const SINGLETONS = Object.freeze(["name", "email", "phone", "consent", "qualifier"]);
 
 export const LOCKED_HINT = "Locked by the Creators template: name, email and phone are always required.";
 export const CONSENT_HINT = "Consent can never be required.";
@@ -70,10 +73,12 @@ const NEW_FIELD_LABEL = Object.freeze({
   name: "Your name", email: "Email", phone: "Phone", short: "Short answer", long: "Tell us more",
   single: "Pick one", multi: "Pick any", dropdown: "Choose one", social: "Your main social",
   date: "When?", consent: "Send me occasional emails from Mingla. Unsubscribe anytime.",
+  qualifier: "A few questions about your business",
 });
 
-/** Can another field of this type be added? (R-2: one name, email, phone and consent.) */
-export function canAddType(fields, type) {
+/** Can another field of this type be added? (R-2: one name, email, phone and consent; #4847: one qualifier, Host and Creator forms only.) */
+export function canAddType(fields, type, audience = null) {
+  if (type === "qualifier" && audience !== null && audience !== "host" && audience !== "creator") return false;
   if (!SINGLETONS.includes(type)) return (fields || []).length < 40;
   return !(fields || []).some((f) => f.type === type) && (fields || []).length < 40;
 }
@@ -85,6 +90,7 @@ export function newField(type, fields) {
   const field = { key, type, label, required: type === "email" };
   if (type === "single" || type === "multi" || type === "dropdown") field.options = ["Option 1", "Option 2"];
   if (type === "dropdown") field.source = "options";
+  if (type === "qualifier") { field.required = true; field.mode = "ask"; }     // #4847 U10: asks "what do you run" first
   return field;
 }
 
@@ -120,6 +126,7 @@ export function fieldSummary(f) {
   const parts = [TYPE_LABEL[f.type] || f.type];
   if (Array.isArray(f.options) && f.options.length) parts.push(f.options.join(" · "));
   if (f.type === "dropdown" && f.source === "google_city") parts.push("Google city search");
+  if (f.type === "qualifier") parts.push(f.mode === "fixed" ? `one ICP: ${f.icp || "pick one"}` : "asks what they run first");
   if (f.show_if) parts.push(`only when "${f.show_if.field_key}" ${f.show_if.op.replace("_", " ")} ${f.show_if.value}`);
   if (f.help) parts.push(f.help);
   return parts.join(" · ");
@@ -754,4 +761,15 @@ export function sessionCardFields(s) {
   if (s?.phone) { fields.channel = "whatsapp"; fields.contact = s.phone; }
   else if (s?.email) { fields.channel = "email"; fields.contact = s.email; }
   return fields;
+}
+
+// ── #4847 U10: the qualifier block ─────────────────────────────────────────
+export const QUALIFIER_MODES = Object.freeze([
+  Object.freeze({ value: "ask", label: "Ask what they run first" }),
+  Object.freeze({ value: "fixed", label: "One ICP" }),
+]);
+/** A mode change keeps the field valid: fixed takes an ICP (the first one), ask carries none. */
+export function qualifierPatch(mode, icps) {
+  if (mode === "fixed") return { mode: "fixed", icp: icps?.[0]?.id || "" };
+  return { mode: "ask", icp: undefined };
 }

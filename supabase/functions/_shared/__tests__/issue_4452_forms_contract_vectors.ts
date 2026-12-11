@@ -218,6 +218,18 @@ export function definitionVectors(): DefinitionVector[] {
     ["video hero captions not vtt", (d) => (d.design = { hero: { captions: "1\n00:00:00,000 --> 00:00:02,000\nHi\n" } })],
     ["video hero captions too long", (d) => (d.design = { hero: { captions: "WEBVTT\n" + "x".repeat(12000) } })],
     ["video hero bad split", (d) => (d.design = { hero: { show_to: "some" } })],
+    // TEST-MOD #4847 U10: the qualifier block (a rubric's questions on a form); the SQL mirror is M20's wrapper.
+    ["qualifier fixed ok", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A few questions", required: true, mode: "fixed", icp: "ambassador" })],
+    ["qualifier ask ok", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A few questions", required: false, mode: "ask" })],
+    ["qualifier fixed without an icp", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A few questions", required: true, mode: "fixed" })],
+    ["qualifier fixed with a bad icp", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A few questions", required: true, mode: "fixed", icp: "Bad ICP" })],
+    ["qualifier ask with an icp", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A few questions", required: true, mode: "ask", icp: "ambassador" })],
+    ["qualifier with no mode", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A few questions", required: true })],
+    ["two qualifiers", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A", required: true, mode: "ask" }, { key: "qualify2", type: "qualifier", label: "B", required: false, mode: "ask" })],
+    ["qualifier on a local form", (d) => (d.audience = "local", d.fields.push({ key: "qualify", type: "qualifier", label: "A", required: true, mode: "ask" }))],
+    ["qualifier with options", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "A", required: true, mode: "ask", options: ["a"] })],
+    ["qualifier label too long", (d) => d.fields.push({ key: "qualify", type: "qualifier", label: "x".repeat(121), required: true, mode: "ask" })],
+    ["mode on a text field", (d) => (d.fields[8].mode = "ask")],
   ];
   return cases.map(([name, mutate]) => {
     const d = clone(CREATORS_DEF) as unknown as Record<string, any>;

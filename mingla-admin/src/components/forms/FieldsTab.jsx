@@ -8,12 +8,16 @@ import { Button } from "../ui/Button";
 import { Input, Select, Toggle } from "../ui/Input";
 import { Panel } from "./formsUi";
 import {
-  CONSENT_HINT, FIELD_TYPES, LOCKED_HINT, TYPE_LABEL, canAddType, fieldSummary, moveField, newField, patchField, removeField,
-  showIfTargets, validationLine,
+  CONSENT_HINT, FIELD_TYPES, LOCKED_HINT, QUALIFIER_MODES, TYPE_LABEL, canAddType, fieldSummary, moveField, newField, patchField, qualifierPatch,
+  removeField, showIfTargets, validationLine,
 } from "../../lib/formsModel";
+import { useCrmConfig } from "../../hooks/useCrmConfig";
 
 export function FieldsTab({ def, edit, canEdit, form }) {
   const fields = def.fields;
+  // #4847 U10: the ICPs a qualifier block can be fixed to (the pipeline of the form's audience).
+  const cfg = useCrmConfig();
+  const icps = (cfg.config?.pipelines?.[def.audience === "creator" ? "creators" : "hosts"]?.icps || []).filter((i) => !i.retired);
   const [sel, setSel] = useState(fields[1]?.key || fields[0]?.key || null);
   const [drag, setDrag] = useState(null);
   const f = fields.find((x) => x.key === sel) || null;
@@ -26,7 +30,7 @@ export function FieldsTab({ def, edit, canEdit, form }) {
       <Panel title="Add a field">
         <div className="flex flex-col gap-1">
           {FIELD_TYPES.map((t) => (
-            <button key={t} type="button" disabled={!canEdit || !canAddType(fields, t)} data-add-field={t}
+            <button key={t} type="button" disabled={!canEdit || !canAddType(fields, t, def.audience)} data-add-field={t}
               onClick={() => { const nf = newField(t, fields); set([...fields, nf]); setSel(nf.key); }}
               className="flex h-9 items-center justify-between rounded-[10px] px-2.5 text-left text-sm text-[var(--color-text-primary)] hover:bg-[var(--a-soft)] disabled:cursor-not-allowed disabled:opacity-50">
               {TYPE_LABEL[t]} <Plus aria-hidden="true" className="h-4 w-4 text-[var(--a-dim)]" />
@@ -74,6 +78,18 @@ export function FieldsTab({ def, edit, canEdit, form }) {
               <Select label="Choices come from" value={f.source || "options"} disabled={!canEdit}
                 onChange={(e) => set(patchField(fields, f.key, e.target.value === "google_city" ? { source: "google_city", options: undefined } : { source: "options", options: f.options?.length ? f.options : ["Option 1", "Option 2"] }))}
                 options={[{ value: "options", label: "A list of options" }, { value: "google_city", label: "Google city search" }]} />
+            )}
+            {f.type === "qualifier" && (
+              <div data-qualifier-props="" className="flex flex-col gap-3">
+                <Select label="Questions for" value={f.mode || "ask"} disabled={!canEdit}
+                  onChange={(e) => set(patchField(fields, f.key, qualifierPatch(e.target.value, icps)))} options={QUALIFIER_MODES.map((m) => ({ ...m }))} />
+                {f.mode === "fixed" && (
+                  <Select label="ICP" value={f.icp || ""} disabled={!canEdit} placeholder="Pick an ICP"
+                    onChange={(e) => set(patchField(fields, f.key, { icp: e.target.value }))}
+                    options={icps.map((i) => ({ value: i.id, label: i.label }))} />
+                )}
+                <p className="text-xs text-[var(--color-text-tertiary)]">The questions come from the ICP's live rubric in Grading, so a new rubric version changes the form at once. Answers land on the card and set its grade.</p>
+              </div>
             )}
             {Array.isArray(f.options) && (
               <div>

@@ -130,6 +130,11 @@ BEGIN
   PERFORM pg_temp.a_as(v_web);
   v := public.admin_form_create('Creators: join', 'creator', 'creators');
   v_form := (v->>'id')::uuid;
+  -- TEST-MOD #4847 U10 (Q20): new Creator forms make a card by default; this suite's form is the card-off case.
+  RESET ROLE;
+  UPDATE public.forms SET draft = jsonb_set(draft, '{routing}', '{"card":{"on":false}}'::jsonb) WHERE id = v_form;
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.a_as(v_web);
   PERFORM public.admin_form_mark_tested(v_form);
   PERFORM public.admin_form_publish(v_form, 1);
   v_flow := '{"v":1,"steps":[

@@ -95,7 +95,7 @@ DECLARE
   v_sid    uuid;
 BEGIN
   -- ── U-1 the contract ──
-  v_def := public.forms_default_definition('host', NULL);
+  v_def := public.forms_default_definition('host', NULL) - 'capture';   -- TEST-MOD #4847 U10: new Host forms save unfinished answers by default; this suite's "off" form switches it off
   PERFORM pg_temp.u_assert((public.forms_validate_definition(v_def || '{"capture":{"unfinished":true}}')->>'ok')::boolean, 'U-1 capture.unfinished true is valid');
   PERFORM pg_temp.u_assert((public.forms_validate_definition(v_def || '{"capture":{"unfinished":false}}')->>'ok')::boolean, 'U-1 capture.unfinished false is valid');
   PERFORM pg_temp.u_assert((public.forms_validate_definition(v_def || '{"capture":{"unfinished":"yes"}}')->'errors') @> '[{"code":"bad_capture"}]', 'U-1 a non-boolean switch is bad_capture');

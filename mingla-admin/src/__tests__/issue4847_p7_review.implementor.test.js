@@ -11,6 +11,7 @@
 //        in History (S41.9, S41.12)
 //   R-7  the WhatsApp import sits in Review › Tools, not in Automations › Health (U8)
 //   R-8  Next up lateness reads hours past 60 minutes ("6 h late", never "368 min late")
+//   R-10 U10: the Forms qualifier block in the builder: one per form, Host and Creator only, ask or one ICP
 //   R-9  E6: Email on a card sends through Mingla (admin-send-email card_send), tracked; the mail app stays a choice
 //
 // Run: node --test src/__tests__/issue4847_p7_review.implementor.test.js (from mingla-admin).
@@ -21,6 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bulkStageFor, evidenceSummary, needsWords, reviewBatchButton } from "../lib/reviewModel.js";
 import { callByWords, durationWords } from "../lib/nextUp.js";
+import { canAddType, newField, qualifierPatch, validationLine } from "../lib/formsModel.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -107,6 +109,21 @@ describe("#4847 P7 Work › Review", () => {
     assert.match(sheet, />Use my mail app<\/a>/);
     assert.match(sheet, /e\?\.words \|\|/);
     assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId/);
+  });
+
+  it("R-10 the qualifier block in the Forms builder", () => {
+    const fields = [{ key: "email", type: "email", label: "Email", required: true }];
+    assert.equal(canAddType(fields, "qualifier", "host"), true);
+    assert.equal(canAddType(fields, "qualifier", "local"), false, "Locals have no rubric");
+    const q = newField("qualifier", fields);
+    assert.deepEqual({ type: q.type, required: q.required, mode: q.mode }, { type: "qualifier", required: true, mode: "ask" });
+    assert.equal(canAddType([...fields, q], "qualifier", "host"), false, "one per form");
+    assert.deepEqual(qualifierPatch("fixed", [{ id: "restaurant_bar", label: "Restaurant or bar" }]), { mode: "fixed", icp: "restaurant_bar" });
+    assert.deepEqual(qualifierPatch("ask", []), { mode: "ask", icp: undefined });
+    assert.match(validationLine("qualifier"), /never sees a grade/);
+    const tab = read("components/forms/FieldsTab.jsx");
+    assert.match(tab, /data-qualifier-props=""/);
+    assert.match(tab, /canAddType\(fields, t, def\.audience\)/);
   });
 
   it("R-8 Next up lateness reads hours past 60 minutes", () => {
