@@ -10,7 +10,7 @@ import {
   assertMatch,
   assertNotMatch,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { verifyAriTruthClaims } from "../ariClaimCheck.ts";
+import { hostAsksAllBrands, verifyAriTruthClaims } from "../ariClaimCheck.ts";
 import { type ScopedBrand, withBrandScopeRead } from "../ariBrandScopeRead.ts";
 import { detectsSelfCorrection } from "../agentQuality.ts";
 import type { AgentLoopObservation } from "../agentLoop.ts";
@@ -654,4 +654,76 @@ Deno.test("#4599 V3: comma endings, emphasis and other counts (sanity)", async (
       ["*You sold 11 tickets.*", "*You sold 12 tickets.*"],
     ]
   ) assertEquals((await checkAsked(text, ask, sold)).text, expected, text);
+});
+
+// ---- Retest 5 (a31c415d4c): hostAsksAllBrands by shape ---------------------
+
+// Subset questions that the "with the <words>" tail or the comma split let
+// through as all-brands questions.
+for (
+  const ask of [
+    "Which brands do I have with the most sales?",
+    "show my brands with the events this weekend",
+    "List my brands, the ones with events",
+    "Of my brands, which are verified?",
+    "Which events, of my brands, are live?",
+  ]
+) {
+  Deno.test(`#4599 W1: a subset question is not all brands: ${ask}`, async () => {
+    assertFalse(hostAsksAllBrands(ask), ask);
+    const text = "Here are your 2 brands:\n1. A\n2. B";
+    assertEquals((await checkAsked(text, [ask])).text, text);
+  });
+}
+
+// All-brands questions the shape still misses.
+for (
+  const ask of [
+    "Which brands are mine?",
+    "How many brands do I have in total?",
+    "How many brands am I on right now?",
+    "Can you show me all the brands I have access to",
+    "what brands r mine",
+  ]
+) {
+  Deno.test(`#4599 W2: an all-brands question is recognised: ${ask}`, () => {
+    assert(hostAsksAllBrands(ask), ask);
+  });
+}
+
+// A run of spaces in the host's message (pasted text) must not stall the
+// check: ~300 spaces took seconds and the cost grows ~n^4.
+Deno.test("#4599 W3: a long whitespace run in the host message is fast", () => {
+  const text = `which brands do i ${" ".repeat(300)}x`;
+  const started = performance.now();
+  hostAsksAllBrands(text);
+  const ms = performance.now() - started;
+  assert(ms < 100, `took ${ms.toFixed(0)} ms`);
+});
+
+Deno.test("#4599 W4: the shape still recognises the usual wordings (sanity)", () => {
+  for (
+    const ask of [
+      "Which brands do I have on Mingla?",
+      "which brands do i have",
+      "What are my brands?",
+      "How many brands do I have?",
+      "list my brands pls",
+      "Which brands am I a member of?",
+      "show me every brand I'm on",
+      "List all brands on my account",
+      "show all my brands with their currencies",
+      "what brands do I manage on Mingla",
+      "my brands",
+    ]
+  ) assert(hostAsksAllBrands(ask), ask);
+  for (
+    const ask of [
+      "Which brands do I have with events?",
+      "How many brands do I own",
+      "Which brands am I an admin on?",
+      "Which brands do I have access to on Mingla that are live",
+      "hi, brands?",
+    ]
+  ) assertFalse(hostAsksAllBrands(ask), ask);
 });
