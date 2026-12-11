@@ -5856,7 +5856,12 @@
         "mingla-business/src/hooks/useHostTheme.ts",
         "mingla-business/src/i18n/locales/en/auth.json",
         "mingla-business/src/utils/authFlowError.ts",
-        "mingla-business/public/auth/callback.html"
+        "mingla-business/public/auth/callback.html",
+        "mingla-business/playwright.issue4764.config.ts",
+        "mingla-business/playwright/issue4764/globalSetup.mjs",
+        "mingla-business/playwright/issue4764/static-server.mjs",
+        "mingla-business/src/constants/authFailureCopy.ts",
+        "mingla-business/src/hooks/useSignedOutRedirect.ts"
       ]
     },
     {
