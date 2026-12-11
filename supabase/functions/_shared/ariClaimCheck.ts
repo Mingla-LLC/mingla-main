@@ -5317,42 +5317,59 @@ export const BRAND_TOTAL_SENTENCE =
  * do I own?", "Which brands have events?" and a bare follow-up "Which
  * brands?" (no owner) ask for a subset or nothing.
  */
+// The host's message is lower-cased, its whitespace collapsed and each part
+// capped before matching, and every optional piece below starts with a
+// literal space and its own word, so no input can make these backtrack
+// (#4599 retest 5, tester W3: a run of spaces took seconds).
 const HOST_ALL_BRANDS_HEAD = new RegExp(
   String
-    .raw`^\s*(?:(?:hey|hi|ok|okay|so|and|also|ari|please|pls|can\s+you|could\s+you|would\s+you|can\s+i|could\s+i)[,!]?\s+)*` +
+    .raw`^(?:(?:hey|hi|ok|okay|so|and|also|ari|please|pls|can you|could you|would you|can i|could i),? )*` +
     String
-      .raw`(?:which|wich|what|wat|how\s+many|list|show(?:\s+me)?|see|give\s+me|tell\s+me(?:\s+about)?|do\s+(?:i|we)\s+have\s+any)\s+` +
-    String
-      .raw`(?:are\s+)?(?:(?:all|every)\s+(?:of\s+)?)?(?:(?:my|our|the)\s+)?` +
-    String.raw`(?:brands|(?<=\bevery\s)brand)\b(?<tail>.*)$`,
-  "i",
+      .raw`(?:which|wich|what|wat|how many|list|show(?: me)?|see|give me|tell me(?: about)?|do (?:i|we) have any) ` +
+    String.raw`(?:are )?(?:(?:all|every) (?:of )?)?(?:(?:my|our|the) )?` +
+    String.raw`(?:brands|(?<=\bevery )brand)\b(?<tail>.*)$`,
 );
 const HOST_ALL_BRANDS_TAIL = new RegExp(
-  String.raw`^\s*` +
+  "^" +
     String
-      .raw`(?:(?:do|am|are|can|have)\s+(?:i|we)\s+(?:got\s+)?(?:have|run|manage|access|see|belong\s+to|on|in|part\s+of|a\s+member\s+of|member\s+of)?(?:\s+access\s+to)?\s*)?` +
+      .raw`(?: (?:do|am|are|can|have) (?:i|we)(?: got)?(?: (?:have|run|manage|access|see|belong to|on|in|part of|a member of|member of))?(?: access to)?` +
     String
-      .raw`(?:(?:i|we)\s*(?:['’]?m|['’]?ve|['’]?re|have|am|are)?\s*(?:got\s+)?(?:on|in|have|run|manage|access|a\s+member\s+of|part\s+of)?\s*)?` +
+      .raw`| (?:i|we)(?:['’]m|['’]ve|['’]re| have| am| are)?(?: got)?(?: (?:on|in|have|run|manage|access|a member of|part of))?(?: access to)?` +
+    String.raw`| (?:are|is|r) mine` +
+    String.raw`| (?:are|is))?` +
+    String.raw`(?: (?:on|in) (?:mingla|(?:this|my|our) account))?` +
+    String.raw`(?: (?:in total|right now|currently))?` +
     String
-      .raw`(?:(?:are|is)\s+)?(?:(?:on|in)\s+(?:mingla|(?:this|my|our)\s+account)\s*)?` +
-    String
-      .raw`(?:with\s+(?:their|its|the)\s+[a-z\s]+)?\s*(?:pls|please|thanks)?\s*$`,
-  "i",
+      .raw`(?: with (?:their|its) (?:currencies|currency|roles?|names?|links?|ids?|slugs?|details?|websites?))?` +
+    String.raw`(?: (?:pls|please|thanks))?$`,
 );
-const HOST_OWNER_WORD = /\b(?:my|our|i|i['’]?m|i['’]?ve|we)\b/i;
+const HOST_OWNER_WORD = /\b(?:my|our|i|i['’]?m|i['’]?ve|we|mine)\b/;
+/** "of my brands" (not "all of my brands") always asks for some of them. */
+const HOST_OF_MY_BRANDS = /(?<!\ball )\bof (?:my|our|the) brands\b/;
+/** "List my brands, the ones with events": a part that narrows the list. */
+const HOST_NARROWING_PART =
+  /^(?:(?:and|but) )?(?:the ones?|those|ones?|only|just)\b/;
+
+function partAsksAllBrands(part: string): boolean {
+  if (/^(?:all )?my brands$/.test(part)) return true;
+  const head = HOST_ALL_BRANDS_HEAD.exec(part);
+  if (!head) return false;
+  const rest = (head.groups?.tail ?? "").trim();
+  if (!HOST_ALL_BRANDS_TAIL.test(rest ? ` ${rest}` : "")) return false;
+  // "Which brands?" on its own names no owner: a follow-up, not all.
+  return HOST_OWNER_WORD.test(part) || /^do (?:i|we) have any\b/.test(part);
+}
 
 export function hostAsksAllBrands(text: string): boolean {
-  return text.split(/[?!.;,\n]+/).some((raw) => {
-    const part = raw.trim();
-    if (/^(?:all\s+)?(?:of\s+)?my\s+brands$/i.test(part)) return true;
-    const head = HOST_ALL_BRANDS_HEAD.exec(part);
-    if (!head) return false;
-    const tail = head.groups?.tail ?? "";
-    if (!HOST_ALL_BRANDS_TAIL.test(tail)) return false;
-    // "Which brands?" on its own names no owner: a follow-up, not all.
-    return HOST_OWNER_WORD.test(part) ||
-      /^\s*do\s+(?:i|we)\s+have\s+any\b/i.test(part);
-  });
+  const plain = text.toLowerCase().replace(/\s+/g, " ").slice(0, 600);
+  if (HOST_OF_MY_BRANDS.test(plain)) return false;
+  const parts = plain.split(/[?!.;,]+/).map((part) => part.trim().slice(0, 200))
+    .filter(Boolean);
+  const asks = parts.map(partAsksAllBrands);
+  if (!asks.some(Boolean)) return false;
+  return !parts.some((part, index) =>
+    !asks[index] && HOST_NARROWING_PART.test(part)
+  );
 }
 
 /** A lead-in that introduces a list of something other than brands. */
