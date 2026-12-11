@@ -5722,6 +5722,9 @@ const NOT_A_NAME_WORDS = new Set([
 const CLAUSE_BREAK =
   /[,;]|\bwhile\b|\bwhereas\b|\band the\b|\bwhich\b|\bthan\b|\bcompared (?:with|to)\b|\bbut\b/gi;
 const SUBJECT_PRONOUNS = new Set([
+  "there",
+  "y'all",
+  "yall",
   "it",
   "they",
   "you",
@@ -5773,6 +5776,17 @@ const LABEL_WORDS = new Set([
   "so",
   "far",
 ]);
+/**
+ * #4599 rework 5 (tester Z6): "You've", "You’ve", "We've", "There're",
+ * "It's", "Y'all" are pronouns. The contraction is stripped only to test
+ * for a pronoun, so "Lantern's 4 tickets" stays a name.
+ */
+function isSubjectPronoun(word: string): boolean {
+  const plain = word.toLowerCase().replace(/’/g, "'");
+  if (SUBJECT_PRONOUNS.has(plain)) return true;
+  return SUBJECT_PRONOUNS.has(plain.replace(/'(?:ve|re|d|ll|s|m)$/, ""));
+}
+
 /** "has sold", "'s", ":" between a subject and its count. */
 const DIRECT_BEFORE =
   /(?:['’]s)?\s*:?\s+(?:(?:has|have|had)\s+)?(?:(?:already|now|only|just)\s+)?(?:sold\s+)?$/i;
@@ -5867,15 +5881,14 @@ function countSubject(args: {
     while (words.length) {
       const word = words[words.length - 1];
       const bare = word.toLowerCase().replace(/['’]s$/, "");
+      if (isSubjectPronoun(word)) {
+        if (subject.length === 0) subject = [word];
+        break;
+      }
       if (/^[A-Z]/.test(word) || GENERIC_TITLE_WORDS.has(bare)) {
         subject.unshift(word);
         words.pop();
-      } else {
-        if (subject.length === 0 && SUBJECT_PRONOUNS.has(bare)) {
-          subject = [word];
-        }
-        break;
-      }
+      } else break;
     }
     // A label or heading ("Ticket Sales:", "Great News:") is no subject.
     if (
@@ -5885,8 +5898,7 @@ function countSubject(args: {
   }
   // "You sold 2 tickets for Lantern": the event after "for" is what the
   // count is about, not "you".
-  const pronounOnly = subject.length === 1 &&
-    SUBJECT_PRONOUNS.has(subject[0].toLowerCase());
+  const pronounOnly = subject.length === 1 && isSubjectPronoun(subject[0]);
   if ((subject.length === 0 || pronounOnly) && count.noun !== null) {
     const after = scan.slice(count.noun.index + count.noun.text.length);
     const lead = /^\s+(?:sold\s+)?for\s+((?:[A-Z][\p{L}\d'’&-]*\s*)+)/u
@@ -5894,8 +5906,7 @@ function countSubject(args: {
     if (lead) subject = lead[1].trim().split(/\s+/);
   }
   const bare = (word: string) => word.toLowerCase().replace(/['’]s$/, "");
-  const isPronoun = subject.length === 1 &&
-    SUBJECT_PRONOUNS.has(bare(subject[0]));
+  const isPronoun = subject.length === 1 && isSubjectPronoun(subject[0]);
   if (subject.length > 0 && !isPronoun) {
     const capitals = subject.filter((word) => /^[A-Z]/.test(word)).map(bare);
     const scopeWords = new Set(scopes.flatMap(significantWords));

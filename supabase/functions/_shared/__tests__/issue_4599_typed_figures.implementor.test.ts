@@ -828,3 +828,30 @@ Deno.test("#4599 rework 4 (Z5): a pronoun is the one event a read covered; with 
     "It has sold 12 tickets.",
   );
 });
+
+Deno.test("#4599 rework 5 (Z6): a contracted pronoun is still a pronoun; '<Name>'s N' is still a name", () => {
+  for (
+    const [text, fixed] of [
+      ["You've sold 10 tickets.", "You've sold 11 tickets."],
+      [
+        "You’ve sold 10 tickets for Afrobeats.",
+        "You’ve sold 11 tickets for Afrobeats.",
+      ],
+      ["You've had 10 orders.", "You've had 7 orders."],
+      ["We've sold 10 tickets.", "We've sold 11 tickets."],
+      ["There're 10 orders.", "There're 7 orders."],
+      ["Y'all sold 10 tickets.", "Y'all sold 11 tickets."],
+      ["It's sold 10 tickets.", "It's sold 11 tickets."],
+      ["They'd sold 10 tickets.", "They'd sold 11 tickets."],
+      ["We'll have 10 orders.", "We'll have 7 orders."],
+      ["I'm at 10 tickets sold.", "I'm at 11 tickets sold."],
+    ]
+  ) assertEquals(ladderCheck(text, [ORDERS]), fixed, text);
+  // Another event's possessive stays another event: unchecked.
+  for (
+    const text of [
+      "Lantern's 2 tickets sold out fast.",
+      "Lantern’s 2 tickets sold out fast.",
+    ]
+  ) assertEquals(ladderCheck(text, [ORDERS]), text, text);
+});
