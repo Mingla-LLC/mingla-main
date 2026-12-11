@@ -5305,7 +5305,17 @@ const NOUN_AFTER = new RegExp(
  * or names, never the total.
  */
 export const BRAND_TOTAL_SENTENCE =
-  /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+(?:on|of|for)\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)\s+brands?\b(?=\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today)\b|\s*,\s*(?:and|but|including|each|all|you)\b|\s+[—–-]\s)/i;
+  /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own|\s+can\s+access)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+)?(?:on|of|for|in)\s+|\byour\s+account\s+has\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)[*_]*(?<n>(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty))[*_]*\s+brands?\b(?=[*_]*(?:\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today|and)\b|\s*,\s*(?:and|but|including|each|all|you)\b|\s+[—–-]\s))/id;
+
+/**
+ * #4599 retest 3 (tester): whether a brand number is the host's total
+ * depends on what the host asked. Only a question about all their brands
+ * ("Which brands do I have on Mingla?", "How many brands do I have?",
+ * "List my brands") makes a brand count the total; "Which brands do I
+ * own?" or "Which of my brands have events this weekend?" ask for a subset.
+ */
+export const HOST_ASKS_ALL_BRANDS =
+  /^\s*(?:(?:hey|hi|ok|okay|so|and|ari)[,!]?\s+)*(?:which|what|how\s+many|list|show(?:\s+me)?|tell\s+me|give\s+me)\s+(?:(?:all|every)\s+(?:of\s+)?)?(?:(?:my|the|your)\s+)?brands?\b(?:\s+(?:do|am|are|can)\s+(?:i|we)\s+(?:have|run|manage|access|see|belong\s+to|on|in|part\s+of|a\s+member\s+of)(?:\s+access\s+to)?)?(?:\s+(?:on|in)\s+mingla)?(?:\s+(?:i|we)\s+(?:have|run|manage|can\s+access))?\s*[?.!]*\s*$/i;
 
 /** A lead-in that introduces a list of something other than brands. */
 const OTHER_LIST_NOUN =
@@ -6053,6 +6063,8 @@ function checkSentenceCounts(args: {
   scopeTitles?: readonly string[];
   /** Every short string the reads returned (venues, cities, statuses). */
   readStrings?: ReadonlySet<string>;
+  /** The host's latest message asks about all their brands. */
+  brandTotalAsked?: boolean;
 }): CountOutcome {
   const checked = new Set<number>();
   const counts = replyCountFigures(args.clean, args.scan);
@@ -6074,7 +6086,14 @@ function checkSentenceCounts(args: {
   const derived = DERIVED_TOTAL.test(args.scan);
   for (const count of counts) {
     let family = count.family;
-    if (family === "brand" && !BRAND_TOTAL_SENTENCE.test(args.clean)) continue;
+    if (family === "brand") {
+      // Only the number the total phrase states, and only when the host
+      // asked about all their brands (#4599 retest 3, tester S1-S3).
+      if (!args.brandTotalAsked) continue;
+      const total = BRAND_TOTAL_SENTENCE.exec(args.clean);
+      const at = total?.indices?.groups?.n?.[0];
+      if (at === undefined || at !== count.index) continue;
+    }
     let ofFamily = args.figures.filter((figure) =>
       figure.kind === "count" && figure.family === family
     );
@@ -6264,6 +6283,9 @@ export function verifyAriTruthClaims(args: {
   // by money figures (and read numbers with no count meaning), the host's
   // own numbers, the host's tickets × price, or shown arithmetic.
   const reads = typedReadFigures(args.observations);
+  const brandTotalAsked = HOST_ASKS_ALL_BRANDS.test(
+    args.ownerTexts.at(-1) ?? "",
+  );
   const host = hostFigures(args.ownerTexts);
   const readTokens = digitTokens(args.observations);
   const fixedCounts: FixedCount[] = [];
@@ -6466,6 +6488,7 @@ export function verifyAriTruthClaims(args: {
         rowTitles: reads.rowTitles,
         scopeTitles: reads.scopeTitles,
         readStrings,
+        brandTotalAsked,
       });
       if (counted.reason) {
         next = keepMarkdown(next, clean, counted.text);
@@ -6526,7 +6549,11 @@ export function verifyAriTruthClaims(args: {
   // to the read's total, followed by a list of fewer brands than that
   // total, says how many it left out, so the list never reads as all of
   // them. Brands only: a ticket or order count is followed by order lines.
-  for (const fixed of fixedCounts.filter((item) => item.family === "brand")) {
+  for (
+    const fixed of fixedCounts.filter((item) =>
+      item.family === "brand" && brandTotalAsked
+    )
+  ) {
     const total = reads.figures.find((figure) =>
       figure.kind === "count" && figure.family === "brand" &&
       figure.headline && !figure.lowerBound && figure.qualifier === null

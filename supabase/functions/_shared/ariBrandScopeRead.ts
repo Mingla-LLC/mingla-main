@@ -9,7 +9,7 @@
  */
 
 import type { AgentLoopObservation } from "./agentLoop.ts";
-import { BRAND_TOTAL_SENTENCE } from "./ariClaimCheck.ts";
+import { BRAND_TOTAL_SENTENCE, HOST_ASKS_ALL_BRANDS } from "./ariClaimCheck.ts";
 
 /**
  * A sentence stating the host's brand total ("You have access to 18
@@ -31,9 +31,17 @@ export async function withBrandScopeRead(args: {
   observations: readonly AgentLoopObservation[];
   /** The caller's brands, the same list list_brands reads. */
   resolveBrands: () => Promise<readonly ScopedBrand[]>;
+  /**
+   * The host's latest message. When given, the read is added only if it
+   * asks about all their brands (the fact check checks nothing else).
+   */
+  ownerText?: string;
 }): Promise<readonly AgentLoopObservation[]> {
+  if (
+    args.ownerText !== undefined && !HOST_ASKS_ALL_BRANDS.test(args.ownerText)
+  ) return args.observations;
   // Gemini bolds figures ("You have **20 brands**"); markdown is not text.
-  const plain = args.text.replace(/\*\*|__|`/g, "");
+  const plain = args.text.replace(/\*\*|__|`|\*/g, "");
   if (!BRAND_COUNT_IN_REPLY.test(plain)) return args.observations;
   if (
     args.observations.some((item) => item.tool === "list_brands" && !item.error)

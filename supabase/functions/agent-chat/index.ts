@@ -10469,6 +10469,7 @@ async function guardReplyClaimsChecked(args: {
         observations,
         resolveBrands: () =>
           resolveAccessibleAgentBrands(args.userClient, args.userId),
+        ownerText: args.current,
       }),
       teamOrSupportReceipt: observations.some((item) =>
         !item.error && [
@@ -10671,6 +10672,7 @@ async function guardReplyClaimsChecked(args: {
       observations,
       resolveBrands: () =>
         resolveAccessibleAgentBrands(args.userClient, args.userId),
+      ownerText: args.current,
     }),
     teamOrSupportReceipt: states.some((state) =>
       state.status === "executed" &&
