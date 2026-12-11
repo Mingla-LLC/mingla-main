@@ -157,8 +157,9 @@ export function WorkspacePanels() {
       if (e.key === "[") { e.preventDefault(); ws.step(-1); }
       if (e.key === "]") { e.preventDefault(); ws.step(1); }
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Capture phase, so a panel's own handlers cannot swallow the row's keys.
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [count, ws.focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const slots = useMemo(() => ws.panels.map((p, i) => ({

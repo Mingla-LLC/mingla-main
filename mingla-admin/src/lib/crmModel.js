@@ -89,7 +89,9 @@ export function nextStage(def, record) {
   const i = stages.findIndex((s) => s.id === record?.stage);
   if (i < 0) return null;
   if (stages[i].terminal) return null;
-  const next = stages[i + 1];
+  // #4847: a legacy stage (Replied, Onboarded) is never a move target; the
+  // arrow skips to the next real stage.
+  const next = stages.slice(i + 1).find((s) => !s.legacy);
   if (!next || next.terminal || next.auto) return null;
   return next;
 }

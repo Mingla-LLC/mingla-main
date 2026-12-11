@@ -317,6 +317,12 @@
 @media (max-width: 639px) {
   :root { --page-gutter: 16px; }
 }
+/* #4847 S32.12: the phone bottom bar's height, so a page that fills the
+   screen (Messages) leaves room for it. */
+:root { --bottom-bar: 0px; }
+@media (max-width: 599.98px) {
+  :root { --bottom-bar: calc(56px + env(safe-area-inset-bottom)); }
+}
 
 /* ─── Global Reset & Base ─── */
 @layer base {

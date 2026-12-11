@@ -29,9 +29,11 @@ export function MessagesPage() {
     setSearch(q.toString(), { replace: true });
   };
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    // #4847 S13.1 (SC-49): one page, no page scroll. It fills the screen under
+    // the top bar; only the list and the open chat scroll inside themselves.
+    <div data-messages-fill="" className="flex h-[calc(100dvh-var(--header-height)-2*var(--page-gutter)-var(--bottom-bar))] min-h-0 min-w-0 flex-col gap-4">
       <PageHeader title="Messages" description="Notifications for you, team chats and your settings. The same as the Messages button at the top." />
-      <div data-messages-page="" className="flex h-[calc(100dvh-var(--header-height)-10rem)] min-h-[480px] min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] pt-2">
+      <div data-messages-page="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--color-background-primary)] pt-2">
         <MessagesBody messages={messages} tab={tab} threadId={threadId}
           onChange={(t, id) => write(t, id)} />
       </div>

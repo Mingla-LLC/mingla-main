@@ -19,7 +19,7 @@ import { FileTile, ImageViewer } from "../ops/CardFiles";
 import { useToast } from "../../context/ToastContext";
 import { supabase } from "../../lib/supabase";
 import * as team from "../../services/teamChatService";
-import { announceMessagesChange, useMessages } from "../../hooks/useMessages";
+import { MESSAGES_CHANGED, announceMessagesChange, useMessages } from "../../hooks/useMessages";
 import { opsErrorWords } from "../../lib/opsModel";
 import { openExternal } from "../../lib/openExternal";
 import { REACTIONS, clockTime, dayHeading, fileMime, threadDays } from "../../lib/workBoardModel";
@@ -121,8 +121,17 @@ function ChatList({ onOpen }) {
   useEffect(() => {
     team.listPeople().then((rows) => setPeople(Array.isArray(rows) ? rows : [])).catch((error) => console.warn("[Messages] teammates not loaded:", error?.message || error));
   }, []);
+  // #4847 S17.7: a chat read in any panel or page reads the list again here,
+  // so its unread count clears everywhere at once (also without realtime).
   useEffect(() => {
-    const ch = supabase.channel("admin-team-list")
+    const again = () => { void load(); };
+    window.addEventListener(MESSAGES_CHANGED, again);
+    return () => window.removeEventListener(MESSAGES_CHANGED, again);
+  }, [load]);
+  // #4847: the list can be on the page and in a panel at once; each has its own channel.
+  const channelName = useRef(`admin-team-list-${Math.random().toString(36).slice(2, 10)}`).current;
+  useEffect(() => {
+    const ch = supabase.channel(channelName)
       .on("postgres_changes", { event: "*", schema: "public", table: "team_messages" }, () => { void load(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "team_threads" }, () => { void load(); })
       .subscribe();
