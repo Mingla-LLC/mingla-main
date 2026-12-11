@@ -22,9 +22,19 @@ Deno.test("orderDayCell collapses full pass to All N dates and sorts by map orde
 });
 
 Deno.test("guests roster uses Day selector above 7 dates", () => {
+  // #3281 roster switch-on: the day row moved into GuestDayChips, which both
+  // the legacy screen and the server roster (GuestRosterExperience) render.
   const text = Deno.readTextFileSync(GUESTS);
-  assert(text.includes("LazyGuestDaySelector"));
-  assert(text.includes("occurrences.length > 7"));
+  assert(text.includes("<GuestDayChips"));
+  const roster = Deno.readTextFileSync(
+    "mingla-business/src/components/guests/GuestRosterExperience.tsx",
+  );
+  assert(roster.includes("<GuestDayChips"));
+  const chips = Deno.readTextFileSync(
+    "mingla-business/src/components/guests/GuestDayChips.tsx",
+  );
+  assert(chips.includes("LazyGuestDaySelector"));
+  assert(chips.includes("occurrences.length > 7"));
   const selector = Deno.readTextFileSync(
     "mingla-business/src/components/guests/GuestDaySelector.tsx",
   );
