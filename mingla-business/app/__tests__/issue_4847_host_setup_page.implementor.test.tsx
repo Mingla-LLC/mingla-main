@@ -9,13 +9,16 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const TestRenderer = require("react-test-renderer") as {
-  create: (node: React.ReactElement) => { root: { findAll: (p: (n: { type: unknown; props: Record<string, unknown> }) => boolean) => { props: Record<string, unknown> }[] }; toJSON: () => unknown; unmount: () => void };
+  create: (node: React.ReactElement, opts?: { createNodeMock?: () => unknown }) => { root: { findAll: (p: (n: { type: unknown; props: Record<string, unknown> }) => boolean) => { props: Record<string, unknown> }[] }; toJSON: () => unknown; unmount: () => void };
   act: (callback: () => void | Promise<void>) => Promise<void>;
 };
 
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
 
 jest.mock("expo-router", () => ({ useLocalSearchParams: () => ({ token: "AbCdEfGhIjKlMnOpQrStUvWxYz012345" }) }));
+// The page is web only: render it through react-native-web, as the web bundle does.
+jest.mock("react-native", () => require("react-native-web"));
+
 
 import { isAdPixelRoute, isPublicBuyerRoute } from "../../src/utils/coldLoadAuthGates";
 
@@ -34,7 +37,7 @@ describe("#4847 S10 host setup page", () => {
 
   test("no useAuth on the page; the native route renders not-found", () => {
     const web = readFileSync(resolve(__dirname, "../setup/[token].web.tsx"), "utf8");
-    expect(web).not.toMatch(/useAuth/);
+    expect(web).not.toMatch(/useAuth\(|from "[^"]*AuthContext"/);
     expect(web).toMatch(/We never ask for them here\./);
     const native = readFileSync(resolve(__dirname, "../setup/[token].tsx"), "utf8");
     expect(native).toMatch(/return <NotFoundScreen \/>/);
@@ -61,17 +64,24 @@ describe("#4847 S10 host setup page", () => {
       { key: "team_emails", label: "Team emails", hint: "Who should manage bookings", kind: "text", accept: null, done: false, files: 0 },
       { key: "first_paid_date", label: "First paid date", hint: "When your first paid event or booking night is", kind: "date", accept: null, done: false, files: 0 },
     ] };
-    globalThis.fetch = jest.fn(async () => ({ status: 200, ok: true, json: async () => view })) as unknown as typeof fetch;
+    const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (n: React.ReactElement) => string };
+    const { SetupView } = require("../setup/[token].web") as { SetupView: React.ComponentType<Record<string, unknown>> };
+    const html = renderToStaticMarkup(<SetupView view={view} busy={null} note={null} answers={{}} onAnswerChange={() => {}} onAnswer={() => {}} onPick={() => {}} onFile={() => {}} />);
+    expect(html).toContain("Lantern Room: five things, about ten minutes");
+    for (const label of ["Logo", "Photos", "Menu or prices", "Team emails", "First paid date"]) expect(html).toContain(label);
+    expect(html).toMatch(/2 of 5/);
+    expect(html).toContain("Bank details: add them yourself in the Mingla Host app under Payouts.");
+    expect(html).toContain('aria-valuenow="2"');
+  });
+
+  test("the page asks the upload server by the token in the path", async () => {
+    globalThis.fetch = jest.fn(async () => ({ status: 200, ok: true, json: async () => ({ brand: "Lantern Room", done: 0, total: 5, items: [] }) })) as unknown as typeof fetch;
     const Page = page();
     let r: ReturnType<typeof TestRenderer.create> | null = null;
     await TestRenderer.act(async () => { r = TestRenderer.create(<Page />); });
     await TestRenderer.act(async () => { await Promise.resolve(); });
-    const out = texts(r!.toJSON());
-    expect(out).toContain("Lantern Room: five things, about ten minutes");
-    for (const label of ["Logo", "Photos", "Menu or prices", "Team emails", "First paid date"]) expect(out).toContain(label);
-    expect(out).toMatch(/"2 of 5"/);
-    expect(out).toContain("Bank details: add them yourself in the Mingla Host app under Payouts.");
     expect((globalThis.fetch as jest.Mock).mock.calls[0][0]).toContain("/functions/v1/host-setup-upload?token=AbCdEfGhIjKlMnOpQrStUvWxYz012345");
+    expect(texts(r!.toJSON())).toContain("five things, about ten minutes");
     r!.unmount();
   });
 });

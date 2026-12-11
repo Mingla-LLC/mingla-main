@@ -13,7 +13,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
-import { color, palette } from "../../src/constants/designSystem";
+import { color } from "../../src/constants/designSystem";
 
 type Item = { key: string; label: string; hint: string; kind: "file" | "text" | "date"; accept: "image" | "any" | null; done: boolean; files: number };
 type View_ = { brand: string; items: Item[]; done: number; total: number };
@@ -89,14 +89,14 @@ export default function HostSetupRoute(): React.ReactElement {
   };
 
   if (load.state === "loading") {
-    return <View style={styles.page}><ActivityIndicator color={palette.graphite[975]} /></View>;
+    return <View style={styles.page}><ActivityIndicator color={color.ink} /></View>;
   }
   if (load.state !== "ready") {
     const words = load.state === "expired" ? "This link has expired"
       : load.state === "invalid" ? "This link is not valid"
         : load.message;
     return (
-      <View style={styles.page} accessibilityRole="main">
+      <View style={styles.page}>
         <View style={styles.col}>
           <Text style={styles.logo}>Mingla</Text>
           <Text style={styles.title} accessibilityRole="header" testID="setup-message">{words}</Text>
@@ -109,15 +109,29 @@ export default function HostSetupRoute(): React.ReactElement {
       </View>
     );
   }
-  const v = load.view;
+  return (
+    <SetupView view={load.view} busy={busy} note={note} answers={answers} picker={picker}
+      onAnswerChange={(key, t) => setAnswers((a) => ({ ...a, [key]: t }))}
+      onAnswer={(item) => void answer(item)}
+      onPick={(item) => { pickFor.current = item; if (picker.current) { picker.current.accept = item.accept === "image" ? "image/*" : "image/*,application/pdf"; picker.current.click(); } }}
+      onFile={(f) => { const item = pickFor.current; if (f && item) void upload(item, f); }} />
+  );
+}
+
+/** The page body for a live link (named, so it can be rendered on its own). */
+export function SetupView({ view: v, busy, note, answers, picker, onAnswerChange, onAnswer, onPick, onFile }: {
+  view: View_; busy: string | null; note: { key: string; text: string } | null; answers: Record<string, string>;
+  picker?: React.MutableRefObject<HTMLInputElement | null>;
+  onAnswerChange: (key: string, text: string) => void; onAnswer: (item: Item) => void; onPick: (item: Item) => void; onFile: (f: File | undefined) => void;
+}): React.ReactElement {
   const pct = v.total > 0 ? Math.round((v.done / v.total) * 100) : 0;
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.page} accessibilityRole="main">
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.page}>
       <View style={styles.col}>
         <Text style={styles.logo}>Mingla</Text>
         <Text style={styles.title} accessibilityRole="header">{v.brand}: five things, about ten minutes</Text>
         <Text style={styles.lead}>We build your page within 48 hours of your last upload. You review it before anything goes public.</Text>
-        <View style={styles.bar} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: v.total, now: v.done }}>
+        <View style={styles.bar} role="progressbar" aria-valuemin={0} aria-valuemax={v.total} aria-valuenow={v.done} aria-label="Progress">
           <View style={[styles.barFill, { width: `${pct}%` }]} />
         </View>
         <Text style={styles.count} testID="setup-progress"><Text style={styles.strong}>{v.done} of {v.total}</Text> done</Text>
@@ -134,11 +148,11 @@ export default function HostSetupRoute(): React.ReactElement {
                   <TextInput
                     accessibilityLabel={item.label}
                     value={answers[item.key] ?? ""}
-                    onChangeText={(t) => setAnswers((a) => ({ ...a, [item.key]: t }))}
+                    onChangeText={(t) => onAnswerChange(item.key, t)}
                     placeholder={item.kind === "date" ? "YYYY-MM-DD" : "name@yourvenue.com, name@yourvenue.com"}
                     style={styles.input}
                   />
-                  <Pressable accessibilityRole="button" disabled={busy === item.key} onPress={() => void answer(item)} style={styles.btn}>
+                  <Pressable accessibilityRole="button" disabled={busy === item.key} onPress={() => onAnswer(item)} style={styles.btn}>
                     <Text style={styles.btnText}>{busy === item.key ? "Saving…" : item.done ? "Change" : "Save"}</Text>
                   </Pressable>
                 </View>
@@ -147,7 +161,7 @@ export default function HostSetupRoute(): React.ReactElement {
             </View>
             {item.kind === "file" ? (
               <Pressable accessibilityRole="button" accessibilityLabel={`${item.done ? "Add more" : "Add"}: ${item.label}`} disabled={busy !== null}
-                onPress={() => { pickFor.current = item; if (picker.current) { picker.current.accept = item.accept === "image" ? "image/*" : "image/*,application/pdf"; picker.current.click(); } }}
+                onPress={() => onPick(item)}
                 style={styles.btn}>
                 <Text style={styles.btnText}>{busy === item.key ? "Adding…" : item.done ? "Add more" : "Add"}</Text>
               </Pressable>
@@ -159,9 +173,8 @@ export default function HostSetupRoute(): React.ReactElement {
           ref: picker, type: "file", hidden: true, "data-testid": "setup-file",
           onChange: (e: { target: HTMLInputElement }) => {
             const f = e.target.files?.[0];
-            const item = pickFor.current;
             e.target.value = "";
-            if (f && item) void upload(item, f);
+            onFile(f);
           },
         })}
       </View>
@@ -169,14 +182,15 @@ export default function HostSetupRoute(): React.ReactElement {
   );
 }
 
-const INK = palette.graphite[975];
+const INK = color.ink;
+const MUTED = color.text4;      // graphite 700: secondary words on the paper page
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: color.paper },
   page: { flexGrow: 1, minHeight: "100%", backgroundColor: color.paper, alignItems: "center", justifyContent: "flex-start", paddingHorizontal: 20, paddingVertical: 28 },
   col: { width: "100%", maxWidth: 560, gap: 8 },
   logo: { fontFamily: "Instrument Serif, Georgia, serif", fontSize: 22, fontWeight: "700", color: color.accent },
   title: { fontFamily: "Instrument Serif, Georgia, serif", fontSize: 30, lineHeight: 33, color: INK, marginTop: 6 },
-  lead: { fontSize: 14, lineHeight: 21, color: palette.graphite[700] },
+  lead: { fontSize: 14, lineHeight: 21, color: MUTED },
   bar: { height: 10, borderWidth: 1.5, borderColor: INK, borderRadius: 6, overflow: "hidden", marginTop: 6 },
   barFill: { height: "100%", backgroundColor: INK },
   count: { fontSize: 13, color: INK, marginBottom: 4 },
@@ -187,11 +201,11 @@ const styles = StyleSheet.create({
   checkText: { fontWeight: "800", fontSize: 13, color: INK },
   checkTextDone: { color: color.paper },
   rowBody: { flex: 1, minWidth: 0, gap: 2 },
-  hint: { fontSize: 13, color: palette.graphite[700] },
+  hint: { fontSize: 13, color: MUTED },
   inline: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6 },
-  input: { flexGrow: 1, minWidth: 160, minHeight: 44, borderWidth: 1, borderColor: palette.graphite[300], borderRadius: 8, paddingHorizontal: 10, fontSize: 15, color: INK },
+  input: { flexGrow: 1, minWidth: 160, minHeight: 44, borderWidth: 1, borderColor: color.controlOutline, borderRadius: 8, paddingHorizontal: 10, fontSize: 15, color: INK },
   btn: { minHeight: 44, minWidth: 64, borderWidth: 1.5, borderColor: INK, borderRadius: 8, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
   btnText: { fontWeight: "600", fontSize: 14, color: INK },
-  note: { fontSize: 13, color: palette.graphite[700], marginTop: 4 },
-  bank: { fontSize: 13, lineHeight: 19, color: palette.graphite[700], marginTop: 12 },
+  note: { fontSize: 13, color: MUTED, marginTop: 4 },
+  bank: { fontSize: 13, lineHeight: 19, color: MUTED, marginTop: 12 },
 });
