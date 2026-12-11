@@ -10,6 +10,7 @@
 //      sent to Gemini (I-ARI-USER-DATA-WRAP).
 
 // deno-lint-ignore-file no-explicit-any
+import { withBrandScopeRead } from "../_shared/ariBrandScopeRead.ts";
 import { prepareBrandResearch } from "../_shared/ariBrandResearch.ts";
 import { withBrandSetupTools } from "../_shared/agentBrandSetupTools.ts";
 import {
@@ -10463,7 +10464,13 @@ async function guardReplyClaimsChecked(args: {
     const truth = verifyAriTruthClaims({
       text: preserveSafety(args.text),
       ownerTexts: ownerWords,
-      observations,
+      observations: await withBrandScopeRead({
+        text: args.text,
+        observations,
+        resolveBrands: () =>
+          resolveAccessibleAgentBrands(args.userClient, args.userId),
+        ownerText: args.current,
+      }),
       teamOrSupportReceipt: observations.some((item) =>
         !item.error && [
           "tell_owner_in_brand_group",
@@ -10660,7 +10667,13 @@ async function guardReplyClaimsChecked(args: {
   const truth = verifyAriTruthClaims({
     text: check.text,
     ownerTexts: ownerWords,
-    observations,
+    observations: await withBrandScopeRead({
+      text: check.text,
+      observations,
+      resolveBrands: () =>
+        resolveAccessibleAgentBrands(args.userClient, args.userId),
+      ownerText: args.current,
+    }),
     teamOrSupportReceipt: states.some((state) =>
       state.status === "executed" &&
       ["tell_owner_in_brand_group", "create_support_ticket"].includes(

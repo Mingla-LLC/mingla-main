@@ -5294,12 +5294,102 @@ const NOUN_AFTER = new RegExp(
   "i",
 );
 /** A count that is a limit, a remainder or a denominator, not a total. */
+/**
+ * #4599 live check retest (tester P1): a brand count is checked only where
+ * the sentence states the host's total ("You have 20 brands", "You've got
+ * access to 18 brands on Mingla", "one of your 48 brands", "Here are your
+ * 20 brands:") and nothing qualifies it after "brands" (retest 2, tester
+ * P1: "You have 3 brands live this weekend" is a subset). The sentence ends,
+ * or a colon, "in total", "on Mingla" or "on your account" follows. "3 of your brands have live events",
+ * "2 brands need payout setup" or a title ("5 Brands Showcase") are subsets
+ * or names, never the total.
+ */
+export const BRAND_TOTAL_SENTENCE =
+  /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own|\s+can\s+access)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+)?(?:on|of|for|in)\s+|\byour\s+account\s+has\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)[*_]*(?<n>(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty))[*_]*\s+brands?\b(?=[*_]*(?:\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today|and)\b|\s*,|\s+[—–-]\s))/id;
+
+/**
+ * #4599 retest 3-5 (tester): whether a brand number is the host's total
+ * depends on what the host asked. A part of the host's latest message asks
+ * about all their brands only when it has that shape: "which / what / how
+ * many / list / show [all | every] [my] brands", then nothing, or who has
+ * them ("do I have", "I'm on", "am I a member of", "on my account"), or
+ * "with their <detail>". "Which of my brands are verified?", "Which brands
+ * do I own?", "Which brands have events?" and a bare follow-up "Which
+ * brands?" (no owner) ask for a subset or nothing.
+ */
+// The host's message is lower-cased, its whitespace collapsed and each part
+// capped before matching, and every optional piece below starts with a
+// literal space and its own word, so no input can make these backtrack
+// (#4599 retest 5, tester W3: a run of spaces took seconds).
+const HOST_ALL_BRANDS_HEAD = new RegExp(
+  String
+    .raw`^(?:(?:hey|hi|ok|okay|so|and|also|ari|please|pls|can you|could you|would you|can i|could i),? )*` +
+    String
+      .raw`(?:which|wich|what|wat|how many|list|show(?: me)?|see|give me|tell me(?: about)?|do (?:i|we) have any) ` +
+    String.raw`(?:are )?(?:(?:all|every) (?:of )?)?(?:(?:my|our|the) )?` +
+    String.raw`(?:brands|(?<=\bevery )brand)\b(?<tail>.*)$`,
+);
+const HOST_ALL_BRANDS_TAIL = new RegExp(
+  "^" +
+    String
+      .raw`(?: (?:do|am|are|can|have) (?:i|we)(?: currently| now)?(?: got)?(?: (?:have|run|manage|access|see|belong to|on|in|part of|a member of|member of))?(?: access to)?` +
+    String
+      .raw`| (?:i|we)(?:['’]m|['’]ve|['’]re| have| am| are)?(?: currently| now)?(?: got)?(?: (?:on|in|have|run|manage|access|a member of|part of))?(?: access to)?` +
+    String.raw`| (?:are|is|r) mine` +
+    String.raw`| (?:are|is))?` +
+    String
+      .raw`(?: (?:on|in) (?:mingla|mingla host|the app|(?:this|my|our) account))?` +
+    String.raw`(?: (?:in total|right now|rn|currently|now))?` +
+    String
+      .raw`(?: with (?:their|its) (?:currencies|currency|roles?|names?|links?|ids?|slugs?|details?|websites?))?` +
+    String.raw`(?: (?:pls|please|thanks))?$`,
+);
+const HOST_OWNER_WORD = /\b(?:my|our|i|i['’]?m|i['’]?ve|we|mine)\b/;
+/** "of my brands" (not "all of my brands") always asks for some of them. */
+const HOST_OF_MY_BRANDS = /(?<!\ball )\bof (?:my|our|the) brands\b/;
+/** "List my brands, the ones with events": a part that narrows the list. */
+const HOST_NARROWING_PART =
+  /^(?:(?:and|but) )?(?:the ones?|those|ones?|only|just)\b/;
+
+function partAsksAllBrands(part: string): boolean {
+  if (/^(?:all )?my brands$/.test(part)) return true;
+  const head = HOST_ALL_BRANDS_HEAD.exec(part);
+  if (!head) return false;
+  const rest = (head.groups?.tail ?? "").trim();
+  if (!HOST_ALL_BRANDS_TAIL.test(rest ? ` ${rest}` : "")) return false;
+  // "Which brands?" on its own names no owner: a follow-up, not all.
+  return HOST_OWNER_WORD.test(part) || /^do (?:i|we) have any\b/.test(part);
+}
+
+export function hostAsksAllBrands(text: string): boolean {
+  // Split on line breaks before collapsing them (tester X3).
+  const lower = text.slice(0, 2000).toLowerCase();
+  if (HOST_OF_MY_BRANDS.test(lower.replace(/\s+/g, " "))) return false;
+  const parts = lower.split(/[?!.;,\n]+/).map((part) =>
+    part.replace(/\s+/g, " ").trim().slice(0, 200)
+  ).filter(Boolean);
+  const asks = parts.map(partAsksAllBrands);
+  if (!asks.some(Boolean)) return false;
+  return !parts.some((part, index) =>
+    !asks[index] && HOST_NARROWING_PART.test(part)
+  );
+}
+
+/** A lead-in that introduces a list of something other than brands. */
+const OTHER_LIST_NOUN =
+  /\b(?:events?|tickets?|orders?|guests?|shows?|trips?|experiences?|stays?|venues?|members?|teammates?|codes?|payouts?|refunds?|campaigns?|blasts?)\b/i;
+/** A list's existing tail: "and 13 more", "…and 13 more", "Plus 13 others". */
+const LIST_TAIL =
+  /^\s*(?:…|\.{3})?\s*(?:and|plus)\s+\d[\d,]*\s+(?:more|others?)\b/i;
+
 const NOT_A_TOTAL_MODIFIER =
   /\b(?:per|more|left|remaining|available|extra|spare|unsold|max|maximum|min|minimum|other|first|last|next|top)\b/i;
 const NOT_A_TOTAL_AFTER =
   /^\s*(?:left|remaining|available|still|to go|to sell|per\b|each\b|max\b|at most\b|or (?:more|fewer|less))/i;
+// #4599 live check: "to" ends a range ("10 to 20 tickets"), but "you have
+// access to 20 brands" states a total, so "access to" is not a range.
 const NOT_A_TOTAL_BEFORE =
-  /(?:\bof|\bout of|\/|\bup to|\bmax(?:imum)?|\bcapacity(?: of)?|\blimit(?: of)?|\bunder|\bover|\bbetween|\bevery|\bonly|\bfirst|\blast|\btop|\bnext|\bto|\bfrom|\band|#)\s*$/i;
+  /(?:\b(?<!\btotal\s+)of|\bout of|\/|\bup to|\bmax(?:imum)?|\bcapacity(?: of)?|\blimit(?: of)?|\bunder|\bover|\bbetween|\bevery|\bonly|\bfirst|\blast|\btop|\bnext|\b(?<!\baccess\s+)to|\bfrom|\band|#)\s*$/i;
 const SKIP_SENTENCE =
   /^(?:if|when|once|each|per|for example|e\.g\.|say|suppose|imagine)\b/i;
 const CLOCK_TIME =
@@ -5330,8 +5420,34 @@ function blankOut(text: string, pattern: RegExp): string {
 }
 
 /** Markdown removed, positions kept by the caller (same length is not kept). */
+/**
+ * #4599 retest 2 (tester R1): a count fixed in the plain sentence keeps the
+ * reply's bold ("You have **20 brands**" becomes "You have **74 brands**").
+ * When only numbers changed, they are swapped in the original; otherwise
+ * the plain fixed sentence is used.
+ */
+function keepMarkdown(original: string, clean: string, fixed: string): string {
+  if (original === clean) return fixed;
+  const NUMBER = /\d[\d,]*/g;
+  const words = (text: string) => text.split(NUMBER);
+  const before = words(clean);
+  const after = words(fixed);
+  if (
+    before.length !== after.length ||
+    before.some((part, index) => part !== after[index])
+  ) return fixed;
+  const values = fixed.match(NUMBER) ?? [];
+  let index = 0;
+  const out = original.replace(NUMBER, (match) => values[index++] ?? match);
+  return withoutMarkdown(out) === fixed ? out : fixed;
+}
+
 function withoutMarkdown(text: string): string {
-  return text.replace(/\*\*|__|`/g, "");
+  // Bold, code, and single-mark emphasis at a word edge ("*20*", "_20_").
+  return text.replace(/\*\*|__|`/g, "").replace(
+    /(?<=^|[\s(])[*_](?=\S)|(?<=\S)[*_](?=$|[\s.,!?:;)])/g,
+    "",
+  );
 }
 
 /**
@@ -5975,7 +6091,7 @@ function retractsFixedCount(
   // #4599 rework 3: "Sorry, my count above was off", "I miscounted the
   // brands earlier": Ari pointing back at its own count, with no number.
   const pointsBack =
-    /\bmy\b[^.\n]{0,40}\b(?:above|earlier|before)\b|\bearlier\b|\bI\s+(?:gave|said|mentioned|quoted|listed|wrote)\b|\bI\s+mis-?counted\b/i
+    /\bmy\b[^.\n]{0,40}\b(?:above|earlier|before)\b|\bearlier\b|\bI\s+(?:gave|said|mentioned|quoted|listed|wrote)\b|\bI\s+mis-?counted\b|\bI\s+(?:should|need to|must|have to|want to)\s+correct\b/i
       .test(plain);
   if (!pointsBack) return false;
   if (/\b(?:count|number|total|tally|mis-?count\w*)\b/i.test(plain)) {
@@ -6009,6 +6125,8 @@ function checkSentenceCounts(args: {
   scopeTitles?: readonly string[];
   /** Every short string the reads returned (venues, cities, statuses). */
   readStrings?: ReadonlySet<string>;
+  /** The host's latest message asks about all their brands. */
+  brandTotalAsked?: boolean;
 }): CountOutcome {
   const checked = new Set<number>();
   const counts = replyCountFigures(args.clean, args.scan);
@@ -6030,6 +6148,16 @@ function checkSentenceCounts(args: {
   const derived = DERIVED_TOTAL.test(args.scan);
   for (const count of counts) {
     let family = count.family;
+    if (family === "brand") {
+      // Only the number the total phrase states, and only when the host
+      // asked about all their brands (#4599 retest 3, tester S1-S3).
+      if (!args.brandTotalAsked) continue;
+      const totals = new RegExp(BRAND_TOTAL_SENTENCE.source, "gid");
+      const at = [...args.clean.matchAll(totals)].map((match) =>
+        match.indices?.groups?.n?.[0]
+      );
+      if (!at.includes(count.index)) continue;
+    }
     let ofFamily = args.figures.filter((figure) =>
       figure.kind === "count" && figure.family === family
     );
@@ -6219,6 +6347,9 @@ export function verifyAriTruthClaims(args: {
   // by money figures (and read numbers with no count meaning), the host's
   // own numbers, the host's tickets × price, or shown arithmetic.
   const reads = typedReadFigures(args.observations);
+  const brandTotalAsked = hostAsksAllBrands(
+    args.ownerTexts.at(-1) ?? "",
+  );
   const host = hostFigures(args.ownerTexts);
   const readTokens = digitTokens(args.observations);
   const fixedCounts: FixedCount[] = [];
@@ -6421,9 +6552,10 @@ export function verifyAriTruthClaims(args: {
         rowTitles: reads.rowTitles,
         scopeTitles: reads.scopeTitles,
         readStrings,
+        brandTotalAsked,
       });
       if (counted.reason) {
-        next = counted.text;
+        next = keepMarkdown(next, clean, counted.text);
         reason = counted.reason;
         fixedCounts.push(...(counted.fixed ?? []));
       } else if (args.unverified) {
@@ -6476,6 +6608,66 @@ export function verifyAriTruthClaims(args: {
         leads[index] === " "
       ) leads[index] = lead;
     }
+  }
+  // #4599 live check (Seth's §9 Q5: show "and N more"): a brand total fixed
+  // to the read's total, followed by a list of fewer brands than that
+  // total, says how many it left out, so the list never reads as all of
+  // them. Brands only: a ticket or order count is followed by order lines.
+  for (
+    const fixed of fixedCounts.filter((item) =>
+      item.family === "brand" && brandTotalAsked
+    )
+  ) {
+    const total = reads.figures.find((figure) =>
+      figure.kind === "count" && figure.family === "brand" &&
+      figure.headline && !figure.lowerBound && figure.qualifier === null
+    )?.value;
+    if (total === undefined) continue;
+    const states = new RegExp(String.raw`\b${total}\s+brands?\b`, "i");
+    const at = out.findIndex((line) =>
+      states.test(withoutMarkdown(line)) &&
+      BRAND_TOTAL_SENTENCE.test(withoutMarkdown(line))
+    );
+    if (at < 0) continue;
+    let end = at + 1;
+    // One lead-in sentence may sit between the total and its list ("You're
+    // a brand admin on each one:"), unless it introduces something else
+    // ("Your 20 events across them:", tester P2).
+    if (
+      !/:\s*$/.test(out[at]) && end < out.length &&
+      /:\s*$/.test(out[end]) && !OTHER_LIST_NOUN.test(out[end])
+    ) end += 1;
+    // Items come through as "1. Item" or as a bare "1." then "Item". Only
+    // items of the list's own marker kind count (tester P3: a nested
+    // "- role: admin" under a numbered list is detail, not a brand).
+    const kindOf = (line: string): "number" | "bullet" | null => {
+      const trimmed = line.trim();
+      if (/^\d+[.)](?:\s|$)/.test(trimmed)) return "number";
+      if (/^[-*•](?:\s|$)/.test(trimmed)) return "bullet";
+      return null;
+    };
+    const listKind = end < out.length ? kindOf(out[end]) : null;
+    if (listKind === null) continue;
+    let listed = 0;
+    let last = end;
+    while (end < out.length) {
+      const kind = kindOf(out[end]);
+      if (kind === null) break;
+      const bare = /^(?:\d+[.)]|[-*•])$/.test(out[end].trim());
+      const step = bare && end + 1 < out.length ? 2 : 1;
+      if (kind === listKind) listed += 1;
+      end += step;
+      last = end;
+    }
+    if (listed === 0 || listed >= total) continue;
+    // An "and 13 more" / "Plus 13 others" tail is already there.
+    if (last < out.length && LIST_TAIL.test(withoutMarkdown(out[last]))) {
+      continue;
+    }
+    const more = `and ${total - listed} more.`;
+    out.splice(last, 0, more);
+    leads.splice(last, 0, "\n");
+    replacements.push({ reason: "list_more_added", sentence: more });
   }
   // #4599 W3: a reply that was only an unread capability claim still says
   // something true rather than nothing.
