@@ -15,6 +15,7 @@ import { useLocalSearchParams } from "expo-router";
 
 import { color } from "../../src/constants/designSystem";
 import { ScrollView } from "../../src/wrappers/SmartScrollView";
+import { DateField } from "../../src/components/ui/DateField";
 
 type Item = { key: string; label: string; hint: string; kind: "file" | "text" | "date"; accept: "image" | "any" | null; done: boolean; files: number };
 type View_ = { brand: string; items: Item[]; done: number; total: number };
@@ -147,13 +148,11 @@ export function SetupView({ view: v, busy, note, answers, picker, onAnswerChange
               {item.kind !== "file" ? (
                 <View style={styles.inline}>
                   {item.kind === "date" ? (
-                    // #4847 P7: a real, visible date picker (the browser's own), never a typed YYYY-MM-DD field.
-                    React.createElement("input", {
-                      type: "date", "aria-label": item.label, "data-testid": `setup-date-${item.key}`,
-                      value: answers[item.key] ?? "",
-                      onChange: (e: { target: HTMLInputElement }) => onAnswerChange(item.key, e.target.value),
-                      style: DATE_INPUT,
-                    })
+                    // #4847 P7: the date is picked from the Mingla calendar (I-4523-DATES-ARE-PICKED), never typed as YYYY-MM-DD.
+                    <View style={styles.dateWrap}>
+                      <DateField label="Pick the date" accessibilityLabel={item.label} value={answers[item.key] ?? ""}
+                        onChangeValue={(v) => onAnswerChange(item.key, v)} testID={`setup-date-${item.key}`} />
+                    </View>
                   ) : (
                     <TextInput
                       accessibilityLabel={item.label}
@@ -195,14 +194,6 @@ export function SetupView({ view: v, busy, note, answers, picker, onAnswerChange
 
 const INK = color.ink;
 const MUTED = color.text4;      // graphite 700: secondary words on the paper page
-// The date field is a DOM <input type="date"> (web only), so its look is a plain style object
-// matching styles.input on the paper page.
-const DATE_INPUT = {
-  flexGrow: 1, minWidth: 160, minHeight: 44, boxSizing: "border-box" as const, borderWidth: 1, borderStyle: "solid" as const,
-  borderColor: color.controlOutline, borderRadius: 8, paddingLeft: 10, paddingRight: 10, fontSize: 15, color: INK,
-  backgroundColor: color.paper, colorScheme: "light" as const,
-};
-
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: color.paper },
   page: { flexGrow: 1, minHeight: "100%", backgroundColor: color.paper, alignItems: "center", justifyContent: "flex-start", paddingHorizontal: 20, paddingVertical: 28 },
@@ -222,6 +213,7 @@ const styles = StyleSheet.create({
   rowBody: { flex: 1, minWidth: 0, gap: 2 },
   hint: { fontSize: 13, color: MUTED },
   inline: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6 },
+  dateWrap: { flexGrow: 1, minWidth: 200 },
   input: { flexGrow: 1, minWidth: 160, minHeight: 44, borderWidth: 1, borderColor: color.controlOutline, borderRadius: 8, paddingHorizontal: 10, fontSize: 15, color: INK },
   btn: { minHeight: 44, minWidth: 64, borderWidth: 1.5, borderColor: INK, borderRadius: 8, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
   btnText: { fontWeight: "600", fontSize: 14, color: INK },
