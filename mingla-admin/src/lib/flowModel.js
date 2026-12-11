@@ -245,3 +245,44 @@ export const SAMPLE_VALUES = Object.freeze({
   first_name: "Ada", name: "Ada Okafor", page: "/creators", spot: "after the steps",
   utm_source: "meta", utm_campaign: "creators-lagos-nov", form_name: "Creators: join the program",
 });
+
+// ── #4847 P7: branch steps in the card builder ─────────────────────────────
+/** What a card automation can branch on (automation_validate_flow, forms_branch_true). */
+export const CARD_BRANCH_ON = Object.freeze([
+  Object.freeze({ id: "replied", label: "They replied since it started" }),
+  Object.freeze({ id: "booked", label: "A demo was booked since it started" }),
+  Object.freeze({ id: "uploads_done", label: "All five setup items are uploaded" }),
+  Object.freeze({ id: "grade", label: "The card's grade is" }),
+  Object.freeze({ id: "opened_last", label: "They opened the last email" }),
+  Object.freeze({ id: "clicked_last", label: "They clicked the last email" }),
+]);
+/** Branches nest at most three deep (F-1). */
+export const CARD_BRANCH_MAX_DEPTH = 3;
+
+/** A card branch's question, as a line ("They replied since it started?", "Not: the card's grade is A?"). */
+export function cardBranchLine(cond) {
+  const c = cond || {};
+  const on = CARD_BRANCH_ON.find((b) => b.id === c.on)?.label || "Branch";
+  const what = c.on === "grade" ? `${on} ${c.value || "…"}` : on;
+  return `${c.op === "is_not" ? "Not: " : ""}${what}?`;
+}
+
+/** A new card branch: Yes and No each start empty. */
+export function newCardBranch(flow) {
+  return { id: mintId("branch", allIds(flow.steps)), type: "branch", cond: { on: "replied", op: "is" }, yes: [], no: [] };
+}
+
+/** Move a step up or down inside the list it is in (top level or a branch path). */
+export function moveStepInList(flow, id, by) {
+  const shift = (list) => {
+    const i = list.findIndex((s) => s.id === id);
+    if (i < 0) return list.map((s) => (s.type === "branch" ? { ...s, yes: shift(s.yes || []), no: shift(s.no || []) } : s));
+    const j = i + by;
+    if (j < 0 || j >= list.length) return list;
+    const next = list.slice();
+    const [x] = next.splice(i, 1);
+    next.splice(j, 0, x);
+    return next;
+  };
+  return { ...flow, steps: shift(flow.steps || []) };
+}

@@ -28,7 +28,7 @@ import { useCrmConfig } from "../hooks/useCrmConfig";
 import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
-import { CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, insertStep, newStep, removeStep, updateStep } from "../lib/flowModel";
+import { CARD_BRANCH_MAX_DEPTH, CARD_BRANCH_ON, CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, cardBranchLine, insertStep, moveStepInList, newCardBranch, newStep, removeStep, updateStep } from "../lib/flowModel";
 import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, madeIn, sendsHealth, startsCounts, startsGroup, startsWords, statusOf } from "../lib/automationModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { ChannelsHealth } from "../components/work/ChannelsHealth";
@@ -40,8 +40,9 @@ const LINE_BTN = `${BTN} border-[1.5px] border-[var(--a-rule)] text-[var(--a-ink
 const PILL = (on) => `inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${on ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-rule)] text-[var(--a-ink)] hover:bg-[var(--a-well)]"} ${FOCUS}`;
 const INPUT = "min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] text-[var(--a-ink)]";
 const STATUS_TONE = { On: "live", Off: "plain", Draft: "plain", Failing: "due" };
-// The builder adds these step kinds (a branch on opens or clicks stays in the form builder for now).
-const ADDABLE = CARD_STEP_TYPES.filter((t) => t.type !== "branch");
+// The builder adds every card step kind. #4847 P7: a branch splits into Yes and No on the card's own data
+// (a reply, a demo booked, the five uploads, the grade, the last email), nested at most three deep.
+const ADDABLE = CARD_STEP_TYPES.map((t) => (t.type === "branch" ? { ...t, hint: "Split on a reply, a demo, the uploads or the grade" } : t));
 
 export function AutomationsPage() {
   const [search, setSearch] = useHashQuery("automations");
@@ -154,18 +155,14 @@ function AutomationEditor({ id, row, startKind, onClose, onSaved }) {
   const steps = draft.flow?.steps || [];
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const setTrigger = (t) => set({ trigger: t, origin: t.kind === "grade_set" ? "grading" : "pipeline" });
-  const addStep = (type) => {
-    const s = newStep(type, draft.flow, { from: "owner", teamTo: "owner" });
+  // path: [] for the top level, [branchId, "yes" | "no"] for a branch's path.
+  const addStep = (type, path = [], at = null) => {
+    const s = type === "branch" ? newCardBranch(draft.flow) : newStep(type, draft.flow, { from: "owner", teamTo: "owner" });
     const step = type === "stage" ? { ...s, stage: stages[0]?.id || "" } : s;
-    setDraft((d) => ({ ...d, flow: insertStep(d.flow, [], (d.flow.steps || []).length, step) }));
+    setDraft((d) => ({ ...d, flow: insertStep(d.flow, path, at ?? Number.MAX_SAFE_INTEGER, step) }));
     setSel(step.id);
   };
-  const move = (i, by) => setDraft((d) => {
-    const list = (d.flow.steps || []).slice(); const j = i + by;
-    if (j < 0 || j >= list.length) return d;
-    const [x] = list.splice(i, 1); list.splice(j, 0, x);
-    return { ...d, flow: { ...d.flow, steps: list } };
-  });
+  const move = (sid, by) => setDraft((d) => ({ ...d, flow: moveStepInList(d.flow, sid, by) }));
   const selected = steps.find((s) => s.id === sel) || null;
   const canSave = draft.name.trim().length > 0 && steps.length > 0;
   // automation_get returns step numbers keyed by step id (an object), or as a list.
@@ -229,31 +226,10 @@ function AutomationEditor({ id, row, startKind, onClose, onSaved }) {
       </div>
       <Box title="Steps" count={steps.length}>
         {steps.length === 0 && <p className="p-3 text-[14px] text-[var(--a-text2)]">No steps yet. Add the first one.</p>}
-        {steps.map((s, i) => {
-          const st = statsOf(s.id);
-          return (
-            <div key={s.id} data-automation-step={s.id} className={`flex min-w-0 flex-col ${sel === s.id ? "bg-[var(--a-well)]" : ""}`}>
-              <div className="flex min-w-0 items-center gap-2 px-3 py-2">
-                <button type="button" onClick={() => setSel(sel === s.id ? "" : s.id)} className={`flex min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
-                  <span className="break-words text-[14px] font-semibold text-[var(--a-ink)]">{i + 1}. {stepLine(s)}</span>
-                  {st && <span className="font-mono text-[11.5px] text-[var(--a-text2)]">{st.sent ?? 0} sent · {st.opened ?? 0} opened · {st.clicked ?? 0} clicked{st.held ? ` · ${st.held} held` : ""}</span>}
-                </button>
-                <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowUp aria-hidden="true" className="h-4 w-4" /></button>
-                <button type="button" aria-label="Move down" disabled={i === steps.length - 1} onClick={() => move(i, 1)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowDown aria-hidden="true" className="h-4 w-4" /></button>
-                <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => setDraft((d) => ({ ...d, flow: removeStep(d.flow, s.id) }))} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] ${FOCUS}`}><X aria-hidden="true" className="h-4 w-4" /></button>
-              </div>
-              {sel === s.id && (
-                <div className="flex flex-col gap-3 px-3 pb-3">
-                  <StepFields step={s} stages={stages} onChange={(patch) => setDraft((d) => ({ ...d, flow: updateStep(d.flow, s.id, patch) }))} />
-                  {s.type === "email" && <EmailPreview automationId={id} step={s} pipeline={pipeline} saved={!!id} />}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        <div className="flex flex-wrap gap-1.5 p-3">
-          {ADDABLE.map((t) => <button key={t.type} type="button" data-add-step={t.type} onClick={() => addStep(t.type)} className={PILL(false)}>+ {t.label}</button>)}
-        </div>
+        <StepTree list={steps} path={[]} depth={0} number="" sel={sel} setSel={setSel} statsOf={statsOf} stages={stages}
+          onMove={move} onRemove={(sid) => setDraft((d) => ({ ...d, flow: removeStep(d.flow, sid) }))}
+          onChange={(sid, patch) => setDraft((d) => ({ ...d, flow: updateStep(d.flow, sid, patch) }))}
+          onAdd={addStep} preview={(st) => (st.type === "email" ? <EmailPreview automationId={id} step={st} pipeline={pipeline} saved={!!id} /> : null)} />
       </Box>
       {draft.versions?.length > 0 && (
         <Box title="Versions" count={draft.versions.length}>
@@ -284,6 +260,77 @@ function AutomationEditor({ id, row, startKind, onClose, onSaved }) {
           } catch (e) { return errorWords(e); }
         }} />
     </section>
+  );
+}
+
+/**
+ * #4847 P7: the steps as a tree. A branch shows its question, then a Yes path and a No path, each with its own steps
+ * and its own "+ add" row (a branch inside a branch up to three deep). Up and down move a step within its own list.
+ */
+function StepTree({ list, path, depth, number, sel, setSel, statsOf, stages, onMove, onRemove, onChange, onAdd, preview }) {
+  const addable = ADDABLE.filter((t) => t.type !== "branch" || depth < CARD_BRANCH_MAX_DEPTH);
+  return (
+    <div data-step-list={path.length ? path.join(":") : "top"} className={depth ? "ml-3 border-l-[1.5px] border-[var(--a-rule)] pl-2" : ""}>
+      {list.map((s, i) => {
+        const st = statsOf(s.id);
+        const n = `${number}${i + 1}`;
+        return (
+          <div key={s.id} data-automation-step={s.id} className={`flex min-w-0 flex-col ${sel === s.id ? "bg-[var(--a-well)]" : ""}`}>
+            <div className="flex min-w-0 items-center gap-2 px-3 py-2">
+              <button type="button" onClick={() => setSel(sel === s.id ? "" : s.id)} className={`flex min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
+                <span className="break-words text-[14px] font-semibold text-[var(--a-ink)]">{n}. {s.type === "branch" ? `Branch: ${cardBranchLine(s.cond)}` : stepLine(s)}</span>
+                {st && <span className="font-mono text-[11.5px] text-[var(--a-text2)]">{st.sent ?? 0} sent · {st.opened ?? 0} opened · {st.clicked ?? 0} clicked{st.held ? ` · ${st.held} held` : ""}</span>}
+              </button>
+              <button type="button" aria-label={`Move step ${n} up`} disabled={i === 0} onClick={() => onMove(s.id, -1)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowUp aria-hidden="true" className="h-4 w-4" /></button>
+              <button type="button" aria-label={`Move step ${n} down`} disabled={i === list.length - 1} onClick={() => onMove(s.id, 1)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowDown aria-hidden="true" className="h-4 w-4" /></button>
+              <button type="button" aria-label={`Remove step ${n}`} onClick={() => onRemove(s.id)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] ${FOCUS}`}><X aria-hidden="true" className="h-4 w-4" /></button>
+            </div>
+            {sel === s.id && s.type !== "branch" && (
+              <div className="flex flex-col gap-3 px-3 pb-3">
+                <StepFields step={s} stages={stages} onChange={(patch) => onChange(s.id, patch)} />
+                {preview(s)}
+              </div>
+            )}
+            {s.type === "branch" && (
+              <div className="flex flex-col gap-2 px-3 pb-3">
+                {sel === s.id && <BranchFields step={s} onChange={(patch) => onChange(s.id, patch)} />}
+                {["yes", "no"].map((side) => (
+                  <div key={side} data-branch-path={`${s.id}:${side}`} className="flex flex-col">
+                    <span className="px-1 text-[12.5px] font-semibold text-[var(--a-text2)]">{side === "yes" ? "Yes" : "No"}</span>
+                    <StepTree list={s[side] || []} path={[s.id, side]} depth={depth + 1} number={`${n}.${side === "yes" ? "Y" : "N"}`} sel={sel} setSel={setSel}
+                      statsOf={statsOf} stages={stages} onMove={onMove} onRemove={onRemove} onChange={onChange} onAdd={onAdd} preview={preview} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="flex flex-wrap gap-1.5 p-3">
+        {addable.map((t) => <button key={t.type} type="button" data-add-step={t.type} data-add-in={path.length ? path.join(":") : "top"} onClick={() => onAdd(t.type, path)} className={PILL(false)}>+ {t.label}</button>)}
+      </div>
+    </div>
+  );
+}
+
+/** #4847 P7: what a card branch asks (automation_validate_flow checks the same list). */
+function BranchFields({ step, onChange }) {
+  const c = step.cond || {};
+  return (
+    <div data-branch-fields="" className="flex flex-wrap items-end gap-2 text-[13px]">
+      <select aria-label="Yes or not" value={c.op || "is"} onChange={(e) => onChange({ cond: { ...c, op: e.target.value } })} className={INPUT}>
+        <option value="is">Yes when</option><option value="is_not">Yes when not</option>
+      </select>
+      <select aria-label="Branch on" value={c.on || "replied"} onChange={(e) => onChange({ cond: e.target.value === "grade" ? { on: "grade", op: c.op || "is", value: "A" } : { on: e.target.value, op: c.op || "is" } })} className={INPUT}>
+        {CARD_BRANCH_ON.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+      </select>
+      {c.on === "grade" && (
+        <select aria-label="Grade" value={c.value || "A"} onChange={(e) => onChange({ cond: { ...c, value: e.target.value } })} className={INPUT}>
+          {["A", "B", "C"].map((g) => <option key={g} value={g}>{g}</option>)}
+        </select>
+      )}
+      <p className="w-full text-[12.5px] text-[var(--a-text2)]">Checked when the card reaches this step, so a reply or an upload that comes later changes the path from there.</p>
+    </div>
   );
 }
 

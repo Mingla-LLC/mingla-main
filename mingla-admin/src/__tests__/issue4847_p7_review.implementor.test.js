@@ -12,6 +12,7 @@
 //   R-7  the WhatsApp import sits in Review › Tools, not in Automations › Health (U8)
 //   R-8  Next up lateness reads hours past 60 minutes ("6 h late", never "368 min late")
 //   R-10 U10: the Forms qualifier block in the builder: one per form, Host and Creator only, ask or one ICP
+//   R-11 branch steps in the card builder: Yes and No paths, the card conditions, moves within a path
 //   R-9  E6: Email on a card sends through Mingla (admin-send-email card_send), tracked; the mail app stays a choice
 //
 // Run: node --test src/__tests__/issue4847_p7_review.implementor.test.js (from mingla-admin).
@@ -23,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { bulkStageFor, evidenceSummary, needsWords, reviewBatchButton } from "../lib/reviewModel.js";
 import { callByWords, durationWords } from "../lib/nextUp.js";
 import { canAddType, newField, qualifierPatch, validationLine } from "../lib/formsModel.js";
+import { cardBranchLine, insertStep, moveStepInList, newCardBranch, CARD_BRANCH_ON } from "../lib/flowModel.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -124,6 +126,23 @@ describe("#4847 P7 Work › Review", () => {
     const tab = read("components/forms/FieldsTab.jsx");
     assert.match(tab, /data-qualifier-props=""/);
     assert.match(tab, /canAddType\(fields, t, def\.audience\)/);
+  });
+
+  it("R-11 branch steps in the card automation builder", () => {
+    assert.deepEqual(CARD_BRANCH_ON.map((b) => b.id), ["replied", "booked", "uploads_done", "grade", "opened_last", "clicked_last"]);
+    let flow = { v: 1, steps: [{ id: "e1", type: "email" }] };
+    const b = newCardBranch(flow);
+    assert.deepEqual({ type: b.type, cond: b.cond, yes: b.yes, no: b.no }, { type: "branch", cond: { on: "replied", op: "is" }, yes: [], no: [] });
+    flow = insertStep(flow, [], 1, b);
+    flow = insertStep(flow, [b.id, "yes"], 0, { id: "t1", type: "task" });
+    flow = insertStep(flow, [b.id, "yes"], 1, { id: "t2", type: "task" });
+    flow = moveStepInList(flow, "t2", -1);
+    assert.deepEqual(flow.steps[1].yes.map((s) => s.id), ["t2", "t1"], "a step moves inside its own path");
+    assert.equal(cardBranchLine({ on: "grade", op: "is_not", value: "A" }), "Not: The card's grade is A?");
+    const page = read("pages/AutomationsPage.jsx");
+    assert.match(page, /const ADDABLE = CARD_STEP_TYPES\.map\(/, "branch is addable");
+    assert.match(page, /data-branch-path=\{`\$\{s\.id\}:\$\{side\}`\}/);
+    assert.match(page, /depth < CARD_BRANCH_MAX_DEPTH/);
   });
 
   it("R-8 Next up lateness reads hours past 60 minutes", () => {
