@@ -59,8 +59,14 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
   // Community are real pages now, so no page stands in for another).
   const currentTitle = pageTitle(activeTab, access, [...NAV_ITEMS, ...HEADER_PAGE_ITEMS]);
 
+  // #4847 S0.9 (INVARIANT admin-one-screen): one fixed screen. The window never
+  // scrolls; only <main> and the menu scroll inside themselves. Both are
+  // positioned (relative) so an sr-only label (position: absolute) stays inside
+  // its own scroll box instead of stretching the window. data-admin-shell turns
+  // on the html/body lock in globals.css. Test:
+  // src/__tests__/issue4847_fixed_screen.implementor.test.js.
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--color-background-secondary)]">
+    <div className="flex h-screen overflow-hidden bg-[var(--color-background-secondary)]" data-admin-shell="">
       <Sidebar
         activeTab={activeTab}
         onTabChange={onTabChange}
@@ -80,7 +86,7 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
         />
 
         <RequestCeilingBanner />
-        <main className="flex-1 overflow-y-auto">
+        <main className="relative flex-1 overflow-y-auto">
           <div className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)]">
             {children}
           </div>

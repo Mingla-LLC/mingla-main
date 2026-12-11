@@ -706,6 +706,8 @@ export const SESSION_BADGES = {
   in_progress: ["warning", "Filling in"],
   unfinished: ["warning", "Unfinished"],
   expired: ["default", "Expired"],
+  // #4847: the sweep could not make the card; the session keeps its error.
+  failed: ["error", "Card not made"],
 };
 
 export const TIMELINE_WORDS = {
@@ -713,7 +715,7 @@ export const TIMELINE_WORDS = {
   contact_saved: "Name and number saved",
   last_answer: "Last answer",
   marked_unfinished: "Marked unfinished",
-  card_made: "Work card made",
+  card_made: "Pipeline card made", // #4847: the sweep makes pipeline cards, not Work cards
   finished: "Finished the form",
 };
 

@@ -615,7 +615,7 @@ describe("#3802 TA-9: nothing inside the shell adds a second frame", () => {
   it("the shell's page area is the only scroller, and it cannot grow wider than the window", () => {
     assert.match(SHELL, /<div className="flex h-screen overflow-hidden /);
     assert.match(SHELL, /<div className="flex min-w-0 flex-1 flex-col overflow-hidden">/);
-    assert.match(SHELL, /<main className="flex-1 overflow-y-auto">/);
+    assert.match(SHELL, /<main className="relative flex-1 overflow-y-auto">/); // #4847 S0.9 adds relative
     assert.match(SHELL, /className="w-full min-w-0 max-w-\[var\(--content-max-width\)\] p-\[var\(--page-gutter\)\]"/);
   });
 });

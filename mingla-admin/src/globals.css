@@ -289,6 +289,17 @@
 @layer base {
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
+  /* #4847 S0.9 (INVARIANT admin-one-screen): while the Admin shell is on the
+     page, the window is exactly one screen tall and never scrolls; the page
+     area and the menu scroll inside themselves. Sign-in and other screens
+     outside the shell keep normal page scrolling. */
+  html:has([data-admin-shell]),
+  html:has([data-admin-shell]) body,
+  html:has([data-admin-shell]) #root {
+    height: 100%;
+    overflow: hidden;
+  }
+
   body {
     font-size: 1rem;
     line-height: 1.5rem;

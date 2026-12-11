@@ -307,7 +307,7 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
         )}
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 pb-4 pt-2.5" aria-label="Main">
+      <nav className="relative flex-1 overflow-y-auto px-3 pb-4 pt-2.5" aria-label="Main">
         <ul className="flex flex-col gap-0.5">
           {groups.map((group, gi) => {
             const hasLabel = typeof group.label === "string" && group.label !== "";

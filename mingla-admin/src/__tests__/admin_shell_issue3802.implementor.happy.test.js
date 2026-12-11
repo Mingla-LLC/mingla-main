@@ -758,7 +758,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
     // Logo row: 24px of padding in both forms.
     assert.ok(code.includes('rail ? "pl-6 pr-0" : "px-6",'));
     // Menu rows: 12px of menu padding + 12px inside the row, in both forms.
-    assert.ok(code.includes('<nav className="flex-1 overflow-y-auto px-3 pb-4 pt-2.5"'));
+    assert.ok(code.includes('<nav className="relative flex-1 overflow-y-auto px-3 pb-4 pt-2.5"')); // #4847 S0.9 adds relative
     assert.ok(code.includes('rail ? "pl-3 pr-0" : "px-3",'));
     assert.equal(/rail \? "justify-center/.test(code), false, "nothing in the rail is centred to a different edge");
   });

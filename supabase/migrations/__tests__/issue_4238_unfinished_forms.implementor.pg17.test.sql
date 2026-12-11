@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-4238-UNFINISHED-ONE-CARD | issue #4238 | An unfinished form session makes a Work card only with a valid name and phone, at most one open card per person per form, never when the person is already on the pipeline, and its submit closes that card.
+-- MINGLA-INVARIANT: I-4238-UNFINISHED-ONE-CARD | issue #4238 (amended by #4847) | An unfinished form session makes a pipeline card only with a name and a phone or email, never a second card for a person already on the pipeline (a note instead), and its submit notes that card and clears the follow-up.
 \set ON_ERROR_STOP on
 -- #4238 unfinished form sessions: executable PostgreSQL 17 proof, after the full migration replay.
 --
@@ -6,10 +6,11 @@
 -- U-2  grants: form_sessions has RLS and no client access; the save is service-role only.
 -- U-3  save: switch off saves nothing; unknown keys are dropped; contact columns only when valid;
 --      an invalid value keeps the last valid one; malformed or oversize input is 22023.
--- U-4  sweep: quiet 30 min -> unfinished; a valid name + phone -> one Work card (Send tag, #4238,
---      owner Seth or the routing owner); a test, no contact or an existing pipeline match -> no card
---      (the match gets a crm_activity note); a second session of the same person joins the open card;
---      a second sweep adds nothing.
+-- U-4  sweep: quiet 30 min -> unfinished; a valid name + phone -> one Hosts pipeline card at New
+--      lead (#4847: never a Work card; owner the routing owner when on the team, else nobody);
+--      a test, no contact or an existing pipeline match -> no card (the match gets a crm_activity
+--      note); a second session of the same person is noted on that card; a second sweep adds nothing.
+--      [#4847 changed U-4 to U-7: the sweep makes pipeline cards, not Work cards (Spec 4/8 M11, S19.11).]
 -- U-5  submit: forms_submit_core with the session key finishes the session, links the submission and
 --      closes the card; a session of the same phone on another device finishes too (came back);
 --      a later save on a finished session is ignored.
@@ -129,7 +130,7 @@ BEGIN
   INSERT INTO public.form_versions(id, form_id, version, definition, definition_sha256, published_by) VALUES
     (v_ver, v_form, 1, v_def || '{"capture":{"unfinished":true}}', repeat('a', 64), v_actor),
     (v_offver, v_off, 1, v_def, repeat('b', 64), v_actor),
-    (v_ownver, v_own, 1, v_def || '{"capture":{"unfinished":true},"routing":{"card":{"on":true,"pipeline":"hosts"},"owner":{"mode":"person","emails":["kunle@usemingla.com"]}}}', repeat('c', 64), v_actor);
+    (v_ownver, v_own, 1, v_def || '{"capture":{"unfinished":true},"routing":{"card":{"on":true,"pipeline":"hosts"},"owner":{"mode":"person","emails":["u4238-admin@mingla-fixture.org"]}}}', repeat('c', 64), v_actor);
   UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_form;
   UPDATE public.forms SET status = 'live', live_version_id = v_offver WHERE id = v_off;
   UPDATE public.forms SET status = 'live', live_version_id = v_ownver WHERE id = v_own;
@@ -181,38 +182,37 @@ BEGIN
   UPDATE public.form_sessions SET last_activity_at = now() - interval '31 minutes';
   v := public.forms_sessions_sweep();
   PERFORM pg_temp.u_assert((v->>'unfinished')::int = 5 AND (v->>'cards')::int = 2 AND (v->>'noted')::int = 1, 'U-4 five sessions marked, two cards, one pipeline note: ' || v::text);
+  SET CONSTRAINTS ALL IMMEDIATE;  -- #4847: the deferred checks fire now, as at the cron COMMIT
   SELECT * INTO s FROM public.form_sessions WHERE session_key = k_ada;
-  v_card := s.work_card_id;
-  PERFORM pg_temp.u_assert(s.status = 'unfinished' AND s.outcome = 'card_made' AND v_card IS NOT NULL AND s.card_made_at IS NOT NULL, 'U-4 a valid name and phone makes a card');
-  PERFORM pg_temp.u_assert((SELECT title = 'Follow up: Ada Okafor started the ''Host demo'' form and stopped at step 4 of 6' AND status = 'todo'
-                              AND person_reason = 'send' AND auto_key = 'form_unfinished:' || s.id
-                              AND instructions LIKE '%+2348012345678%' AND instructions LIKE '%https://wa.me/2348012345678%'
-                              AND instructions LIKE '%ada@adaevents.ng%' AND instructions LIKE '%video-a%'
-                              AND instructions LIKE '%1. WhatsApp them a short note offering to hold a demo time.%'
-                              AND jsonb_array_length(plan) = 4
+  v_card := s.crm_record_id;
+  PERFORM pg_temp.u_assert(s.status = 'unfinished' AND s.outcome = 'card_made' AND v_card IS NOT NULL AND s.card_made_at IS NOT NULL
+                           AND s.work_card_id IS NULL, 'U-4 a valid name and phone makes a pipeline card');
+  PERFORM pg_temp.u_assert((SELECT pipeline = 'hosts' AND stage = 'prospect' AND source = 'unfinished_form'
+                              AND next_action LIKE 'WhatsApp them: they stopped the Host demo form at step 4 of 6'
+                              AND contact = 'ada@adaevents.ng' AND source_detail->>'utm_content' = 'video-a'
                               AND due_on BETWEEN (now() AT TIME ZONE 'UTC')::date AND (now() AT TIME ZONE 'UTC')::date + 1
-                            FROM public.ops_work_cards WHERE id = v_card), 'U-4 the card: title, Send tag, WhatsApp, email, utm_content, steps, due');
-  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.ops_work_people WHERE card_id = v_card AND email = 'seth@usemingla.com' AND role = 'owner'), 'U-4 with no routing owner, Seth owns the card');
-  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.ops_work_github WHERE card_id = v_card AND number = 4238 AND kind = 'issue'), 'U-4 the card links #4238');
-  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.ops_work_people p JOIN public.form_sessions x ON x.work_card_id = p.card_id
-                                    WHERE x.session_key = k_own AND p.email = 'kunle@usemingla.com' AND p.role = 'owner')
-                       AND EXISTS (SELECT 1 FROM public.ops_work_people p JOIN public.form_sessions x ON x.work_card_id = p.card_id
-                                    WHERE x.session_key = k_own AND p.email = 'seth@usemingla.com' AND p.role = 'watcher'), 'U-4 the form''s routing owner owns the card; Seth watches');
+                            FROM public.crm_records WHERE id = v_card), 'U-4 the card: New lead, source, follow-up, contact, utm_content, due');
+  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.crm_record_identifiers WHERE record_id = v_card AND value_key = '+2348012345678'),
+                           'U-4 the card holds the WhatsApp number');
+  PERFORM pg_temp.u_assert(NOT EXISTS (SELECT 1 FROM public.crm_record_owners WHERE record_id = v_card), 'U-4 with no routing owner, nobody owns the card (Up for grabs)');
+  PERFORM pg_temp.u_assert(NOT EXISTS (SELECT 1 FROM public.ops_work_cards WHERE auto_key LIKE 'form_unfinished:%'), 'U-4 no Work card is made');
+  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.crm_record_owners o JOIN public.form_sessions x ON x.crm_record_id = o.record_id
+                                    WHERE x.session_key = k_own AND o.owner_email = 'u4238-admin@mingla-fixture.org'), 'U-4 the form''s routing owner owns the card');
   PERFORM pg_temp.u_assert((SELECT outcome = 'test' AND work_card_id IS NULL FROM public.form_sessions WHERE session_key = k_test), 'U-4 a test person gets no card');
   PERFORM pg_temp.u_assert((SELECT outcome = 'no_contact' AND work_card_id IS NULL FROM public.form_sessions WHERE session_key = k_name), 'U-4 a name without a phone gets no card');
   PERFORM pg_temp.u_assert((SELECT outcome = 'noted_existing' AND work_card_id IS NULL AND crm_record_id = v_rec FROM public.form_sessions WHERE session_key = k_crm), 'U-4 a pipeline match is linked, no card');
   PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.crm_activity WHERE record_id = v_rec AND kind = 'note'
                                      AND body = 'Started the form ''Host demo'' on /host and stopped at 2 of 6.'), 'U-4 the pipeline record gets the note');
   v := public.forms_sessions_sweep();
-  PERFORM pg_temp.u_assert((v->>'cards')::int = 0 AND (SELECT count(*) FROM public.ops_work_cards WHERE auto_key LIKE 'form_unfinished:%') = 2, 'U-4 a second sweep makes no new card');
+  PERFORM pg_temp.u_assert((v->>'cards')::int = 0 AND (SELECT count(*) FROM public.crm_records WHERE source = 'unfinished_form') = 2, 'U-4 a second sweep makes no new card');
 
-  -- The same person on another device: joins the open card.
+  -- The same person on another device: noted on the card the first session made.
   PERFORM pg_temp.u_save(v_form, k_ada2, jsonb_build_object('name', 'Ada O.', 'phone', pg_temp.u_phone('+234 801 234 5678')));
   UPDATE public.form_sessions SET last_activity_at = now() - interval '31 minutes' WHERE session_key = k_ada2;
   v := public.forms_sessions_sweep();
-  PERFORM pg_temp.u_assert((v->>'attached')::int = 1 AND (v->>'cards')::int = 0, 'U-4 the same phone joins the open card');
-  PERFORM pg_temp.u_assert((SELECT work_card_id = v_card AND outcome = 'attached_to_card' FROM public.form_sessions WHERE session_key = k_ada2), 'U-4 one card per person per form');
-  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.ops_work_events WHERE card_id = v_card AND action = 'note' AND body LIKE 'Started the form again%'), 'U-4 the card gets a note');
+  PERFORM pg_temp.u_assert((v->>'noted')::int = 1 AND (v->>'cards')::int = 0, 'U-4 the same phone is noted on the card');
+  PERFORM pg_temp.u_assert((SELECT crm_record_id = v_card AND outcome = 'noted_existing' FROM public.form_sessions WHERE session_key = k_ada2), 'U-4 one card per person');
+  PERFORM pg_temp.u_assert((SELECT count(*) FROM public.crm_activity WHERE record_id = v_card AND kind = 'note' AND body LIKE 'Started the form%') = 2, 'U-4 the card gets a note');
 
   -- A name-only session that comes back with a number is looked at again.
   PERFORM pg_temp.u_save(v_form, k_name, jsonb_build_object('name', 'Nnamdi Only', 'phone', pg_temp.u_phone('0807 777 8888')));
@@ -229,10 +229,10 @@ BEGIN
   PERFORM pg_temp.u_assert((v->'stats'->>'started_7d')::int = 4 AND (v->'stats'->>'left_with_contact_7d')::int = 3 AND (v->>'count')::int = 3,
                            'U-7 stats leave the test person out: ' || (v->'stats')::text);
   PERFORM pg_temp.u_assert(jsonb_array_length(v->'rows') = 4 AND (v->>'can_add_to_pipeline')::boolean, 'U-7 rows and the pipeline right');
-  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(v->'rows') r WHERE r->>'name' = 'Ada Okafor' AND r->>'badge' = 'card_made' AND (r->>'card_number') IS NOT NULL)
+  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(v->'rows') r WHERE r->>'name' = 'Ada Okafor' AND r->>'badge' = 'card_made' AND (r->>'crm_record_id')::uuid = v_card)
                        AND EXISTS (SELECT 1 FROM jsonb_array_elements(v->'rows') r WHERE r->>'name' = 'Chidi Okeke' AND r->>'badge' = 'noted_existing'), 'U-7 badges');
   v := public.admin_form_session_get(v_sid);
-  PERFORM pg_temp.u_assert(v->'session'->>'phone' = '+2348012345678' AND jsonb_array_length(v->'fields') = 6 AND v->'card'->>'id' = v_card::text, 'U-7 the detail has answers, fields and the card');
+  PERFORM pg_temp.u_assert(v->'session'->>'phone' = '+2348012345678' AND jsonb_array_length(v->'fields') = 6 AND (v->'session'->>'crm_record_id')::uuid = v_card, 'U-7 the detail has answers, fields and the card');
   PERFORM pg_temp.u_assert((SELECT array_agg(e->>'kind' ORDER BY ord) FROM jsonb_array_elements(v->'timeline') WITH ORDINALITY AS t(e, ord))
                            @> ARRAY['opened','contact_saved','last_answer','marked_unfinished','card_made'], 'U-7 the timeline');
   RESET ROLE;
@@ -247,22 +247,24 @@ BEGIN
   v_sub := (v->>'submission_id')::uuid;
   SELECT * INTO s FROM public.form_sessions WHERE session_key = k_ada;
   PERFORM pg_temp.u_assert(s.status = 'finished' AND s.submission_id = v_sub AND s.finished_at IS NOT NULL AND s.came_back, 'U-5 the submit finishes its session');
-  PERFORM pg_temp.u_assert((SELECT status = 'done' AND close_kind = 'system' AND person_reason IS NULL AND close_reason LIKE 'Finished the form at % UTC.'
-                            FROM public.ops_work_cards WHERE id = v_card), 'U-5 the open card closes with "Finished the form at"');
+  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.crm_activity WHERE record_id = v_card AND kind = 'note' AND body LIKE 'Finished the form at % UTC.')
+                       AND (SELECT next_action IS NULL AND due_on IS NULL FROM public.crm_records WHERE id = v_card),
+                           'U-5 the card is noted "Finished the form at" and its follow-up is cleared');
   PERFORM pg_temp.u_assert((SELECT status = 'finished' AND came_back AND submission_id = v_sub FROM public.form_sessions WHERE session_key = k_ada2), 'U-5 the same phone on another device finishes too');
   v := pg_temp.u_save(v_form, k_ada, '{"name":"Changed Name"}');
   PERFORM pg_temp.u_assert(v->>'saved' = 'false' AND v->>'reason' = 'finished'
                        AND (SELECT name = 'Ada Okafor' FROM public.form_sessions WHERE session_key = k_ada), 'U-5 a finished session ignores later saves');
-  PERFORM pg_temp.u_assert(public.forms_session_close_card(v_card, 'again') = false, 'U-5 a closed card is not closed twice');
 
   -- ── U-6 retention ──
   PERFORM pg_temp.u_save(v_form, k_old, '{"name":"Old Visitor"}');
   UPDATE public.form_sessions SET status = 'unfinished', outcome = 'no_contact', unfinished_at = now() - interval '31 days',
          created_at = now() - interval '31 days', last_activity_at = now() - interval '31 days' WHERE session_key = k_old;
   UPDATE public.form_sessions SET finished_at = now() - interval '91 days' WHERE session_key = k_ada2;
-  SELECT work_card_id INTO v_card2 FROM public.form_sessions WHERE session_key = k_own;
-  PERFORM public.forms_session_close_card(v_card2, 'Closed by staff.');
-  UPDATE public.ops_work_cards SET closed_at = now() - interval '31 days' WHERE id = v_card2;
+  -- #4847: a session that made a pipeline card is kept 90 days.
+  UPDATE public.form_sessions SET created_at = now() - interval '89 days' WHERE session_key = k_own;
+  v := public.forms_sessions_sweep();
+  PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.form_sessions WHERE session_key = k_own), 'U-6 a pipeline-card session stays for 90 days');
+  UPDATE public.form_sessions SET created_at = now() - interval '91 days' WHERE session_key = k_own;
   v := public.forms_sessions_sweep();
   PERFORM pg_temp.u_assert(NOT EXISTS (SELECT 1 FROM public.form_sessions WHERE session_key IN (k_old, k_ada2, k_own)), 'U-6 old sessions are deleted: ' || v::text);
   PERFORM pg_temp.u_assert(EXISTS (SELECT 1 FROM public.form_sessions WHERE session_key = k_ada) AND EXISTS (SELECT 1 FROM public.form_sessions WHERE session_key = k_crm), 'U-6 recent sessions stay');
