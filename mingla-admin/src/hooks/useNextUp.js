@@ -9,6 +9,7 @@ import { useAuth } from "../context/AuthContext";
 import { canOpenPage } from "../lib/access";
 import { fetchNextUp } from "../services/crmService";
 import { useOpsPoll } from "./useOpsWork";
+import { nextUpBadgeCount } from "../lib/nextUp";
 
 export const NEXT_UP_CHANGED = "mingla:next-up-changed";
 
@@ -39,6 +40,6 @@ export function useNextUp({ scope = "mine", owner = null, enabled = true } = {})
 
 export function useNextUpBadge() {
   const read = useNextUp({ scope: "mine" });
-  const count = read.data && Number.isFinite(Number(read.data.count)) ? Math.min(Number(read.data.count), 99) : 0;
+  const count = nextUpBadgeCount(read.data);
   return { count, capped: !!read.data?.count_capped, loaded: read.data != null };
 }

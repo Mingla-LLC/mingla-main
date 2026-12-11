@@ -44,7 +44,7 @@ export function ClaimRow({
 
   return (
     <tr
-      className="border-b border-white/5 hover:bg-white/[0.04] cursor-pointer"
+      className="border-b border-[var(--a-line)] hover:bg-[var(--a-well)] cursor-pointer"
       onClick={onSelect}
     >
       <td className="py-3 pr-4 font-medium text-[var(--color-text-primary)]">

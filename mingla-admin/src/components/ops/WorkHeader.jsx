@@ -27,7 +27,7 @@ export function FilterChip({ name, label, value, options, onChange, disabled = f
       <span className="max-w-[9rem] truncate font-semibold text-[var(--color-text-primary)]">{shown}</span>
       <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
       <select data-filter={name} aria-label={label} value={value || ""} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
-        {options.map((o) => <option key={o.value || "all"} value={o.value}>{o.label}</option>)}
+        {options.map((o) => <option key={o.value || "_none"} value={o.value}>{o.label}</option>)}
       </select>
     </label>
   );
@@ -111,7 +111,7 @@ export function WorkHeader({
       ) : (
         <nav role="tablist" aria-label="Tasks views" className="flex shrink-0 items-center gap-0.5 rounded-lg bg-[var(--gray-100)] p-0.5">
           {WORK_VIEWS.map((v) => (
-            <button key={v.value} type="button" role="tab" id={`subtab-${v.value}`} aria-selected={view === v.value} aria-controls={`tabpanel-${v.value}`} tabIndex={view === v.value ? 0 : -1}
+            <button key={v.value} type="button" role="tab" id={`subtab-${v.value}`} aria-selected={view === v.value} aria-controls="tabpanel-tasks" tabIndex={view === v.value ? 0 : -1}
               onClick={() => onView(v.value)}
               onKeyDown={(e) => {
                 const i = WORK_VIEWS.findIndex((x) => x.value === view);
