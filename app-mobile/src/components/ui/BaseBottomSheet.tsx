@@ -25,6 +25,7 @@
  */
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -104,7 +105,7 @@ export { BottomSheetScrollView };
 export { BottomSheetFlatList };
 
 import { glass } from '../../constants/designSystem';
-import { useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
+import { EnclosingWindowClosingContext, useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
 
 // ── Snap/settle motion: STOCK gorhom default ────────────────────────────────
 // META-ORCH-0991 Wave A REWORK (operator decision 2026-05-29): the custom
@@ -536,22 +537,37 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   // #4832 rework 7 (pick A): a user close hides the window in this sheet's own
   // commit; `visible` below is what the window and the store see.
   const [hiddenByUser, setHiddenByUser] = React.useState(false);
+  // #4832 rework 8 (D4): one instant close per open cycle. Two closes before
+  // the hide commits (an X tapped twice, swipe-down then Android back in one
+  // frame) run the parent's close once.
+  const instantClosePendingRef = useRef(false);
   useLayoutEffect(() => {
-    if (!visibleProp) setHiddenByUser(false);
+    if (!visibleProp) {
+      setHiddenByUser(false);
+      instantClosePendingRef.current = false;
+    }
   }, [visibleProp]);
-  const visible = visibleProp && !hiddenByUser;
+  // #4832 rework 8 (D1): the window this sheet is presented from is closing,
+  // so this sheet's window leaves first (see EnclosingWindowClosingContext).
+  const enclosingWindowClosing = useContext(EnclosingWindowClosingContext);
+  const visible = visibleProp && !hiddenByUser && !enclosingWindowClosing;
   const instantCloseEnabled =
     props.variant !== 'center-dialog' && props.wrapInRNModal === true && props.instantClose === true;
   const visiblePropRef = useRef(visibleProp);
   visiblePropRef.current = visibleProp;
   const closeInstantlyThen = useCallback((after: () => void): void => {
+    if (instantClosePendingRef.current) return;
+    instantClosePendingRef.current = true;
     setHiddenByUser(true);
     setTimeout(() => {
       after();
       // A parent that kept the sheet open after all (it refused the close)
-      // gets it back rather than a sheet hidden under an open state.
+      // gets it back rather than a sheet hidden under an open state, and may
+      // close it again.
       setTimeout(() => {
-        if (visiblePropRef.current) setHiddenByUser(false);
+        if (!visiblePropRef.current) return;
+        instantClosePendingRef.current = false;
+        setHiddenByUser(false);
       }, INSTANT_CLOSE_REFUSAL_MS);
     }, 0);
   }, []);

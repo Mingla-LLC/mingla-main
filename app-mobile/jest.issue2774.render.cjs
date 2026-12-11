@@ -142,6 +142,10 @@ module.exports = {
     "**/__tests__/issue_4832_preferences_stays_mounted.test.tsx",
     "**/__tests__/issue_4832_conditional_mounts_retained.test.tsx",
     "**/__tests__/issue_4832_close_after_share.test.tsx",
+    // issue #4832 rework 8 — Share inside a collab session, closing the session
+    // with a sheet up, Schedule's picker, the tab bar in a handoff gap, and one
+    // instant close per open.
+    "**/__tests__/issue_4832_rework8_*.test.tsx",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

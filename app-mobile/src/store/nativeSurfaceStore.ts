@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { createContext, useRef } from 'react';
 import { create } from 'zustand';
 
 /**
@@ -75,6 +75,10 @@ export const topSurface = (s: EntriesState): string => {
   }
   return 'deck';
 };
+
+/** A native window is up or on its way (shown, closing, or a live request). */
+export const isAnyWindowUp = (s: EntriesState): boolean =>
+  s.entries.some((entry) => entry.phase === 'shown' || entry.phase === 'closing' || (entry.phase === 'requested' && entry.stale !== true));
 
 export const hasSurfaceEntry = (s: EntriesState, id: string): boolean => s.entries.some((entry) => entry.id === id);
 export const surfacePhaseOf = (s: EntriesState, id: string): SurfacePhase | null =>
@@ -238,6 +242,19 @@ export function useLatchedValue<T>(value: T | null | undefined): T | null {
   if (value !== null && value !== undefined) lastRef.current = value;
   return lastRef.current;
 }
+
+/**
+ * #4832 rework 8 (D1) — true while the native window that encloses this
+ * subtree (a full-screen RN Modal such as the collab deck) is closing. iOS
+ * presents a sheet inside such a window FROM that window, so the window must
+ * not be dismissed while a sheet it presents is still up: dismissing a
+ * presenter whose child is still presented (or still dismissing) dismisses the
+ * child only and leaves the presenter on screen with nothing in it, which
+ * swallows every tap until the app is killed. A sheet that reads true here
+ * commits `visible=false` at once; the enclosing window holds itself open with
+ * `runAfterClosingWindowsGone` until those windows have natively gone.
+ */
+export const EnclosingWindowClosingContext = createContext(false);
 
 /** React: does a native surface cover the deck right now? */
 export const useIsDeckCovered = (): boolean => useNativeSurfaceStore(isDeckCovered);

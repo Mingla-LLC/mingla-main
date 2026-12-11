@@ -1,4 +1,4 @@
-import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, Clipboard, Easing, findNodeHandle, Linking, Platform, Pressable, StyleSheet, Switch, Text, View, useColorScheme, useWindowDimensions, ActivityIndicator, type LayoutChangeEvent, type ListRenderItem } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { Image as ExpoImage } from 'expo-image';
@@ -19,7 +19,8 @@ import {
   sendContentShareToRecipients, subscribeContentShareRecipientInvalidation, type ContentShareRecipient,
 } from '../../services/contentShareDeliveryService';
 import { registerContentShareHandler, type ContentShareProducerSurface, type OpenContentShareInput, type OpenContentShareResult } from '../../services/contentShareController';
-import { useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
+import { hasSurfaceEntry, useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
+import { ROOT_SHARE_SHEET_HOST, topShareSheetHost, useShareSheetHostStore } from './shareSheetHost';
 import { closeSheetOnIncomingLink, incomingLinkOpensPage } from '../deckCard/deckNavigation';
 import { HapticFeedback } from '../../utils/hapticFeedback';
 import { contentShareRecipientKeys } from '../../hooks/queryKeys';
@@ -79,6 +80,7 @@ function shareFailureReasonOf(error: unknown): ShareFailureReason {
 
 /** #4832 — the share sheet's id in nativeSurfaceStore (the one touch owner). */
 export const SHARE_SHEET_SURFACE_ID = 'share-sheet';
+
 
 /** #4832 C5 — how long a Share tap waits for an in-flight preview check. */
 const SHARE_TAP_READINESS_WAIT_MS = 1500;
@@ -318,6 +320,17 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listHeaderHeight = useRef(0);
   const [visible, setVisible] = useState(false);
+  // #4832 rework 8 (D1): the host the sheet is mounted in. It follows the
+  // newest ShareSheetHost only while the sheet has no window (not visible and
+  // no store entry: openContentShare requests the entry before setVisible), so
+  // a mounted window is never moved.
+  const topHost = useShareSheetHostStore(topShareSheetHost);
+  const shareWindowEntry = useNativeSurfaceStore((state) => hasSurfaceEntry(state, SHARE_SHEET_SURFACE_ID));
+  const placementRef = useRef(ROOT_SHARE_SHEET_HOST);
+  if (!visible && !shareWindowEntry) placementRef.current = topHost;
+  const placement = placementRef.current;
+  const placementGone = useShareSheetHostStore((state) =>
+    placement !== ROOT_SHARE_SHEET_HOST && !state.hosts.includes(placement));
   const [nativeCycleId, setNativeCycleId] = useState<string | null>(null);
   const [input, setInput] = useState<OpenContentShareInput | null>(null);
   const [prepared, setPrepared] = useState<PreparedContentShare | null>(null);
@@ -788,8 +801,7 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     () => ({ openContentShare, beginExpandedPresentation }),
     [beginExpandedPresentation, openContentShare],
   );
-  const close = useCallback(() => {
-    if (sending) return;
+  const closeSheet = useCallback(() => {
     const attempt = activePresentationAttempt.current;
     attempt?.dismissalRequested.resolve();
     if (attempt && !attempt.presented.settled) {
@@ -799,7 +811,11 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     afterOpenQueue.current = [];
     flushAfterOpen();
     setVisible(false);
-  }, [flushAfterOpen, sending]);
+  }, [flushAfterOpen]);
+  const close = useCallback(() => {
+    if (sending) return;
+    closeSheet();
+  }, [closeSheet, sending]);
 
   // #4832 R-6 (Seth's pick 1): a link that opens a page (a shared card's /s/
   // link included) closes this sheet so the page or card can open on top; a
@@ -1157,9 +1173,29 @@ export function UnifiedShareProvider({ children }: { children: React.ReactNode }
     onMomentumScrollEnd: endShareSheetScroll,
   }), [fixedRows, getItemLayout, listData, listEmpty, listHeader, renderRecipient, styles.body]);
 
+  const sheet = <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} surfaceId={SHARE_SHEET_SURFACE_ID} snapPoints={snapPoints} initialIndex={sheetInitialIndex} restingKey={restingKey} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer ?? undefined} scrollProps={scrollProps} />;
+
+  // #4832 rework 8 (D1): the sheet's mount point follows the newest host only
+  // while it has no window; a pinned host that unmounts closes the sheet.
+  const nestedPlacement = placement !== ROOT_SHARE_SHEET_HOST;
+  useLayoutEffect(() => {
+    const nextSheet = nestedPlacement ? sheet : null;
+    const current = useShareSheetHostStore.getState();
+    if (current.placement !== placement || current.sheet !== nextSheet) {
+      useShareSheetHostStore.setState({ placement, sheet: nextSheet });
+    }
+  });
+  useEffect(() => {
+    if (!placementGone || !visible) return;
+    closeSheet();
+    // The host took the sheet's window with it: that is this cycle's dismissal
+    // (a no-op when the window already reported its native dismiss).
+    handleNativeDismiss(nativeCycleId);
+  }, [closeSheet, handleNativeDismiss, nativeCycleId, placementGone, visible]);
+
   return <UnifiedShareContext.Provider value={value}>
     {children}
-    <BaseBottomSheet accessibilityLabel={`Share ${prepared?.title ?? input?.kind ?? ''}`} visible={visible} onClose={close} onChange={handleSheetChange} onNativeShow={() => handleNativeShow(nativeCycleId)} onNativeDismiss={() => handleNativeDismiss(nativeCycleId)} theme={dark ? 'dark' : 'light'} surfaceId={SHARE_SHEET_SURFACE_ID} snapPoints={snapPoints} initialIndex={sheetInitialIndex} restingKey={restingKey} enablePanDownToClose={!sending} scrollMode="flatlist" wrapInRNModal keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize" header={header} stickyFooter={footer ?? undefined} scrollProps={scrollProps} />
+    {nestedPlacement ? null : sheet}
   </UnifiedShareContext.Provider>;
 }
 
