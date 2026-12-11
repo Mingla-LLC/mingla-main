@@ -730,3 +730,101 @@ Deno.test("#4599 rework 3: a retraction pointing back at the fixed count goes, m
     assertEquals(result.text, `You have 50 brands. ${money}`, money);
   }
 });
+
+function ladderRow(title: string, sold: number | null) {
+  return {
+    id: crypto.randomUUID(),
+    title,
+    status: "live",
+    city: "Lagos",
+    tickets: sold === null ? { count: 2, capacity: 100, free: false } : {
+      ticket_type_count: 2,
+      total_capacity: 100,
+      tickets_sold: sold,
+      tickets_sold_known: true,
+    },
+  };
+}
+
+function ladderEvents(...rows: ReturnType<typeof ladderRow>[]) {
+  return { tool: "list_events", args: {}, result: { events: rows } };
+}
+
+function ladderCheck(text: string, observations: unknown[]) {
+  return verifyAriTruthClaims({
+    text,
+    ownerTexts: ["How is it doing?"],
+    observations: observations as never,
+  }).text;
+}
+
+Deno.test("#4599 rework 4 (Z3): a lowercase word, a read place or a word elsewhere in the clause never picks a row", () => {
+  const reads = [
+    ladderEvents(
+      ladderRow("Afrobeats Live at Harmattan Hall", null),
+      ladderRow("Lagos Jazz Brunch", 40),
+    ),
+    ORDERS,
+  ];
+  for (
+    const text of [
+      "It has sold 11 tickets in Lagos.",
+      "It has sold 11 tickets to jazz lovers.",
+      "It has sold 11 tickets to Jazz fans.",
+      "Lagos has sold 11 tickets.",
+    ]
+  ) assertEquals(ladderCheck(text, reads), text, text);
+  // "Lagos" is the read's city: never the Lagos Jazz Brunch row.
+  assertNotMatch(ladderCheck("Lagos has sold 12 tickets.", reads), /\b40\b/);
+  // A capitalised title word as the direct subject does pick its row.
+  assertEquals(
+    ladderCheck("Jazz Brunch has sold 12 tickets.", reads),
+    "Jazz Brunch has sold 40 tickets.",
+  );
+});
+
+Deno.test("#4599 rework 4 (Z4): a one-word name for another event is left unchecked", () => {
+  for (
+    const text of ["Lantern has sold 2 tickets.", "- Lantern: 2 tickets sold"]
+  ) {
+    assertEquals(ladderCheck(text, [ORDERS]), text, text);
+  }
+  // The same word as a known row's direct subject is that row.
+  const three = ladderEvents(
+    ladderRow("Afrobeats Live at Harmattan Hall", 11),
+    ladderRow("Lantern Jazz Night", 4),
+    ladderRow("Rooftop Brunch", 0),
+  );
+  assertEquals(
+    ladderCheck("Lantern has sold 7 tickets.", [three]),
+    "Lantern has sold 4 tickets.",
+  );
+});
+
+Deno.test("#4599 rework 4 (Z5): a pronoun is the one event a read covered; with no such read it is held", () => {
+  const reads = [
+    ladderEvents(
+      ladderRow("Afrobeats Live at Harmattan Hall", null),
+      ladderRow("Lantern Jazz Night", null),
+    ),
+    ORDERS,
+  ];
+  assertEquals(
+    ladderCheck("It has sold 10 tickets, more than Lantern Jazz Night.", reads),
+    "It has sold 11 tickets, more than Lantern Jazz Night.",
+  );
+  assertEquals(
+    ladderCheck("In Lagos, it has sold 10 tickets.", reads),
+    "In Lagos, it has sold 11 tickets.",
+  );
+  // No event-scoped read and several events: held, never rewritten.
+  const three = ladderEvents(
+    ladderRow("Afrobeats Live at Harmattan Hall", 11),
+    ladderRow("Lantern Jazz Night", 4),
+    ladderRow("Rooftop Brunch", 0),
+  );
+  assertEquals(
+    ladderCheck("It has sold 12 tickets.", [three]),
+    "It has sold 12 tickets.",
+  );
+});
