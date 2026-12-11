@@ -253,6 +253,11 @@ function retractsFigure(plain: string): boolean {
 const RETRACTION_PATTERNS: readonly RegExp[] = [
   /\bI\s+(?:miscounted|made a mistake|got that wrong|was wrong|misspoke|mis-spoke)\b/i,
   /(?:\bcorrection:|\blet me correct (?:that|myself)\b|\bscratch that\b|\bstrike that\b)/i,
+  // #4599 live check: "I should correct myself: …", "I need to correct that".
+  /\bI\s+(?:should|need to|must|have to|want to)\s+correct\s+(?:myself|that|this|my\s+(?:count|total|number))\b/i,
+  // #4599 live check: "That's 20 in the list, not 18." (a figure, then the
+  // figure it replaces).
+  /\b(?:that['’]s|that is|it['’]s|it is)\s+\d[\d,]*\b[^.\n]{0,40},\s*not\s+\d/i,
 ];
 /** (a) an ellipsis then a reversal; (b) a figure, a reversal, a figure. */
 const SELF_CORRECTION_INLINE: readonly RegExp[] = [

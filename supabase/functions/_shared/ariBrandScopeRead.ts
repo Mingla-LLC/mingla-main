@@ -1,0 +1,63 @@
+/**
+ * #4599 live check (2026-12-11): Ari can answer "which brands do I have"
+ * from the brand list in its prompt (the first 20) without calling
+ * list_brands, so the fact check had no brand total to compare with and
+ * kept "20 brands" when the host has 74. When a reply states a brand count
+ * and no list_brands read ran this turn, the fact check is given the read
+ * list_brands would return: the caller's first 20 brands, the real total
+ * and whether there are more.
+ */
+
+import type { AgentLoopObservation } from "./agentLoop.ts";
+
+/** A count of brands in the reply ("20 brands", "access to 18 brands"). */
+export const BRAND_COUNT_IN_REPLY =
+  /\b(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty)\s+(?:[\w&'’-]+\s+){0,2}?brands?\b/i;
+
+/** list_brands' default page size (agentTools.ts). */
+const BRAND_PAGE = 20;
+
+export interface ScopedBrand {
+  id: string;
+  name: string;
+  role?: string | null;
+}
+
+export async function withBrandScopeRead(args: {
+  text: string;
+  observations: readonly AgentLoopObservation[];
+  /** The caller's brands, the same list list_brands reads. */
+  resolveBrands: () => Promise<readonly ScopedBrand[]>;
+}): Promise<readonly AgentLoopObservation[]> {
+  if (!BRAND_COUNT_IN_REPLY.test(args.text)) return args.observations;
+  if (
+    args.observations.some((item) => item.tool === "list_brands" && !item.error)
+  ) return args.observations;
+  try {
+    const scope = await args.resolveBrands();
+    const read: AgentLoopObservation = {
+      tool: "list_brands",
+      args: {},
+      result: {
+        brands: scope.slice(0, BRAND_PAGE).map((brand) => ({
+          id: brand.id,
+          name: brand.name,
+          role: brand.role ?? null,
+        })),
+        total: scope.length,
+        has_more: scope.length > BRAND_PAGE,
+      },
+      elapsedMs: 0,
+    };
+    return [...args.observations, read];
+  } catch (error) {
+    console.warn(
+      "[ari] brand scope for the fact check",
+      JSON.stringify({
+        issue: "4599",
+        error: error instanceof Error ? error.message : "unknown",
+      }),
+    );
+    return args.observations;
+  }
+}

@@ -5298,8 +5298,10 @@ const NOT_A_TOTAL_MODIFIER =
   /\b(?:per|more|left|remaining|available|extra|spare|unsold|max|maximum|min|minimum|other|first|last|next|top)\b/i;
 const NOT_A_TOTAL_AFTER =
   /^\s*(?:left|remaining|available|still|to go|to sell|per\b|each\b|max\b|at most\b|or (?:more|fewer|less))/i;
+// #4599 live check: "to" ends a range ("10 to 20 tickets"), but "you have
+// access to 20 brands" states a total, so "access to" is not a range.
 const NOT_A_TOTAL_BEFORE =
-  /(?:\bof|\bout of|\/|\bup to|\bmax(?:imum)?|\bcapacity(?: of)?|\blimit(?: of)?|\bunder|\bover|\bbetween|\bevery|\bonly|\bfirst|\blast|\btop|\bnext|\bto|\bfrom|\band|#)\s*$/i;
+  /(?:\bof|\bout of|\/|\bup to|\bmax(?:imum)?|\bcapacity(?: of)?|\blimit(?: of)?|\bunder|\bover|\bbetween|\bevery|\bonly|\bfirst|\blast|\btop|\bnext|\b(?<!\baccess\s+)to|\bfrom|\band|#)\s*$/i;
 const SKIP_SENTENCE =
   /^(?:if|when|once|each|per|for example|e\.g\.|say|suppose|imagine)\b/i;
 const CLOCK_TIME =
@@ -5975,7 +5977,7 @@ function retractsFixedCount(
   // #4599 rework 3: "Sorry, my count above was off", "I miscounted the
   // brands earlier": Ari pointing back at its own count, with no number.
   const pointsBack =
-    /\bmy\b[^.\n]{0,40}\b(?:above|earlier|before)\b|\bearlier\b|\bI\s+(?:gave|said|mentioned|quoted|listed|wrote)\b|\bI\s+mis-?counted\b/i
+    /\bmy\b[^.\n]{0,40}\b(?:above|earlier|before)\b|\bearlier\b|\bI\s+(?:gave|said|mentioned|quoted|listed|wrote)\b|\bI\s+mis-?counted\b|\bI\s+(?:should|need to|must|have to|want to)\s+correct\b/i
       .test(plain);
   if (!pointsBack) return false;
   if (/\b(?:count|number|total|tally|mis-?count\w*)\b/i.test(plain)) {
@@ -6476,6 +6478,48 @@ export function verifyAriTruthClaims(args: {
         leads[index] === " "
       ) leads[index] = lead;
     }
+  }
+  // #4599 live check (Seth's §9 Q5: show "and N more"): a brand count fixed
+  // to the read's total, followed by a list of fewer brands than that
+  // total, says how many it left out, so the list never reads as all of
+  // them.
+  // Brands only: a ticket or order count is followed by order lines, not a
+  // list of the counted things.
+  for (const fixed of fixedCounts.filter((item) => item.family === "brand")) {
+    const total = reads.figures.find((figure) =>
+      figure.kind === "count" && figure.family === fixed.family &&
+      figure.headline && !figure.lowerBound && figure.qualifier === null
+    )?.value;
+    if (total === undefined) continue;
+    const nouns = ARI_COUNT_FAMILIES[fixed.family] ?? [fixed.family];
+    const states = new RegExp(
+      String.raw`\b${total}\s+(?:[\w&'’-]+\s+){0,2}?(?:${nouns.join("|")})s?\b`,
+      "i",
+    );
+    const at = out.findIndex((line) => states.test(withoutMarkdown(line)));
+    if (at < 0) continue;
+    // List items come through as "1. Item" or as a bare "1." then "Item".
+    let end = at + 1;
+    // One lead-in sentence may sit between the count and its list ("You're
+    // a brand admin on each one:").
+    if (
+      !/:\s*$/.test(out[at]) && end < out.length && /:\s*$/.test(out[end])
+    ) end += 1;
+    let listed = 0;
+    while (end < out.length) {
+      if (/^(?:\d+[.)]|[-*•])$/.test(out[end].trim()) && end + 1 < out.length) {
+        end += 2;
+      } else if (LIST_MARKER.test(out[end])) {
+        end += 1;
+      } else break;
+      listed += 1;
+    }
+    if (listed === 0 || listed >= total) continue;
+    if (end < out.length && /^\s*(?:…\s*)?and\s+\d/i.test(out[end])) continue;
+    const more = `and ${total - listed} more.`;
+    out.splice(end, 0, more);
+    leads.splice(end, 0, "\n");
+    replacements.push({ reason: "list_more_added", sentence: more });
   }
   // #4599 W3: a reply that was only an unread capability claim still says
   // something true rather than nothing.
