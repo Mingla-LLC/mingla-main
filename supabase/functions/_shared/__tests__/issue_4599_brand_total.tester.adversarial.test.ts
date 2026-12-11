@@ -26,7 +26,10 @@ function scope(n: number): ScopedBrand[] {
 }
 
 function numbered(n: number): string {
-  return Array.from({ length: n }, (_, i) => `${i + 1}. Placeholder Brand ${i + 1}`)
+  return Array.from(
+    { length: n },
+    (_, i) => `${i + 1}. Placeholder Brand ${i + 1}`,
+  )
     .join("\n");
 }
 
@@ -59,8 +62,14 @@ for (
     ["2 brands need payout setup.", "Which brands still need payouts?"],
     ["Your other 5 brands have no events.", "What about the rest?"],
     ["Your 3 biggest brands are A, B and C.", "Which are my biggest brands?"],
-    ["3 brands have events this weekend.", "Which brands have events this weekend?"],
-    ["I count 10 brands with live events this week.", "How many brands are live?"],
+    [
+      "3 brands have events this weekend.",
+      "Which brands have events this weekend?",
+    ],
+    [
+      "I count 10 brands with live events this week.",
+      "How many brands are live?",
+    ],
   ]
 ) {
   Deno.test(`#4599 T1: a subset of brands is not rewritten to the total: ${text}`, async () => {
@@ -103,15 +112,30 @@ Deno.test('#4599 T3: "access to" tickets / teammates, and ranges, are untouched'
 // ---- Totals that should be corrected (sanity) ------------------------------
 
 Deno.test("#4599 T4: single brand, number words, exactly 20 and 21", async () => {
-  assertEquals((await check("You have 1 brand.", 3)).text, "You have 3 brands.");
+  assertEquals(
+    (await check("You have 1 brand.", 3)).text,
+    "You have 3 brands.",
+  );
   assertEquals(
     (await check("You have one brand: Lantern Room.", 1)).text,
     "You have one brand: Lantern Room.",
   );
-  assertEquals((await check("You have two brands.", 74)).text, "You have 74 brands.");
-  assertEquals((await check("You have 20 brands.", 20)).text, "You have 20 brands.");
-  assertEquals((await check("You have 20 brands.", 21)).text, "You have 21 brands.");
-  assertEquals((await check("You have 21 brands.", 20)).text, "You have 20 brands.");
+  assertEquals(
+    (await check("You have two brands.", 74)).text,
+    "You have 74 brands.",
+  );
+  assertEquals(
+    (await check("You have 20 brands.", 20)).text,
+    "You have 20 brands.",
+  );
+  assertEquals(
+    (await check("You have 20 brands.", 21)).text,
+    "You have 21 brands.",
+  );
+  assertEquals(
+    (await check("You have 21 brands.", 20)).text,
+    "You have 20 brands.",
+  );
   // 20 listed of 20: no "and N more".
   const full = await check(`You have 18 brands:\n\n${numbered(20)}`, 20);
   assertMatch(full.text, /^You have 20 brands:/);
@@ -126,18 +150,29 @@ Deno.test('#4599 T5: "and N more" with bullet variants and an existing tail', as
   );
   assertMatch(dash.text, /- Placeholder Brand 20\nand 54 more\.$/);
   const star = await check(
-    `You have 18 brands:\n\n${scope(5).map((b) => `* ${b.name}`).join("\n")}\n\nAnything else?`,
+    `You have 18 brands:\n\n${
+      scope(5).map((b) => `* ${b.name}`).join("\n")
+    }\n\nAnything else?`,
   );
-  assertMatch(star.text, /\* Placeholder Brand 5\nand 69 more\.\n\nAnything else\?$/);
+  assertMatch(
+    star.text,
+    /\* Placeholder Brand 5\nand 69 more\.\n\nAnything else\?$/,
+  );
   // An "and N more" already there is not doubled.
-  const tail = await check(`You have 18 brands:\n${numbered(5)}\n\nand 69 more.`);
+  const tail = await check(
+    `You have 18 brands:\n${numbered(5)}\n\nand 69 more.`,
+  );
   assertEquals(tail.text.match(/more\./g)?.length, 1);
-  const ellipsis = await check(`You have 18 brands:\n${numbered(5)}\n…and 13 more.`);
+  const ellipsis = await check(
+    `You have 18 brands:\n${numbered(5)}\n…and 13 more.`,
+  );
   assertEquals(ellipsis.text.match(/more\./g)?.length, 1);
 });
 
 Deno.test('#4599 T6: a different "N others" tail is not doubled with "and N more"', async () => {
-  const result = await check(`You have 18 brands:\n${numbered(5)}\nPlus 13 others.`);
+  const result = await check(
+    `You have 18 brands:\n${numbered(5)}\nPlus 13 others.`,
+  );
   assertFalse(
     /and 69 more\./.test(result.text) && /Plus 13 others/.test(result.text),
     result.text,
@@ -145,13 +180,16 @@ Deno.test('#4599 T6: a different "N others" tail is not doubled with "and N more
 });
 
 Deno.test('#4599 T7: "and N more" is not attached to a list of events', async () => {
-  const events = Array.from({ length: 5 }, (_, i) => `${i + 1}. Event ${i + 1}`).join("\n");
-  const result = await check(`You have 18 brands. Your 20 events across them:\n${events}`);
+  const events = Array.from({ length: 5 }, (_, i) => `${i + 1}. Event ${i + 1}`)
+    .join("\n");
+  const result = await check(
+    `You have 18 brands. Your 20 events across them:\n${events}`,
+  );
   assertMatch(result.text, /^You have 74 brands\./);
   assertNotMatch(result.text, /and 69 more/);
 });
 
-Deno.test('#4599 T8: nested detail bullets are not counted as brands', async () => {
+Deno.test("#4599 T8: nested detail bullets are not counted as brands", async () => {
   const result = await check(
     "You have 18 brands:\n\n1. A\n2. B\n   - role: admin\n\nAnything else?",
   );
@@ -171,9 +209,13 @@ Deno.test("#4599 T9: a true ticket sentence is not removed because it shares a f
 });
 
 Deno.test("#4599 T10: self-correction unrelated to the fixed count stays", async () => {
-  const text = "You have 18 brands. I should correct myself: the venue closes at 11 pm.";
+  const text =
+    "You have 18 brands. I should correct myself: the venue closes at 11 pm.";
   const result = await check(text);
-  assertEquals(result.text, "You have 74 brands. I should correct myself: the venue closes at 11 pm.");
+  assertEquals(
+    result.text,
+    "You have 74 brands. I should correct myself: the venue closes at 11 pm.",
+  );
 });
 
 // ---- Grader signal false positives -----------------------------------------
