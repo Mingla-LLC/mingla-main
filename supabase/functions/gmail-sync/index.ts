@@ -7,23 +7,36 @@ import { outreachKey } from "../_shared/outreachKeys.ts";
 import { fetchWithTimeout } from "../_shared/outreachHttp.ts";
 import { delegatedToken, GOOGLE_CERTS, handleGmail } from "./handler.ts";
 
-let certs: { at: number; keys: (JsonWebKey & { kid?: string })[] } | null = null;
+let certs: { at: number; keys: (JsonWebKey & { kid?: string })[] } | null =
+  null;
 const tokens = new Map<string, { at: number; token: string }>();
 
 export async function handler(req: Request): Promise<Response> {
-  const service = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  const service = createClient(
+    Deno.env.get("SUPABASE_URL") ?? "",
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    {
+      auth: { autoRefreshToken: false, persistSession: false },
+    },
+  );
   return await handleGmail(req, {
     isCron: (a) => isAuthorizedCronCaller(a),
     settings: async () => {
-      const { data } = await service.from("ops_settings").select("value").eq("key", "gmail").maybeSingle();
+      const { data } = await service.from("ops_settings").select("value").eq(
+        "key",
+        "gmail",
+      ).maybeSingle();
       return (data?.value ?? {}) as Record<string, string | null>;
     },
     jwks: async () => {
       if (!certs || Date.now() - certs.at > 3_600_000) {
         const res = await fetchWithTimeout(fetch, GOOGLE_CERTS);
-        certs = { at: Date.now(), keys: ((await res.json()) as { keys: (JsonWebKey & { kid?: string })[] }).keys };
+        certs = {
+          at: Date.now(),
+          keys:
+            ((await res.json()) as { keys: (JsonWebKey & { kid?: string })[] })
+              .keys,
+        };
       }
       return { keys: certs.keys };
     },

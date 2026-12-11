@@ -15,7 +15,10 @@
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
 
-export type Rpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
+export type Rpc = (
+  name: string,
+  args: Record<string, unknown>,
+) => Promise<{ data: unknown; error: { message?: string } | null }>;
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users";
 export const GOOGLE_CERTS = "https://www.googleapis.com/oauth2/v3/certs";
 const enc = new TextEncoder();
@@ -31,112 +34,219 @@ export function bytesToB64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export interface OidcExpect { audience: string; email: string }
-export type JwksFetch = () => Promise<{ keys: (JsonWebKey & { kid?: string })[] }>;
+export interface OidcExpect {
+  audience: string;
+  email: string;
+}
+export type JwksFetch = () => Promise<
+  { keys: (JsonWebKey & { kid?: string })[] }
+>;
 
 /** Verifies a Google-signed OIDC token. Returns the claims, or null for anything that fails. */
-export async function verifyGoogleOidc(token: string, expect: OidcExpect, jwks: JwksFetch, nowS = Math.floor(Date.now() / 1000)): Promise<Record<string, unknown> | null> {
+export async function verifyGoogleOidc(
+  token: string,
+  expect: OidcExpect,
+  jwks: JwksFetch,
+  nowS = Math.floor(Date.now() / 1000),
+): Promise<Record<string, unknown> | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   let header: Record<string, unknown>, claims: Record<string, unknown>;
   try {
     header = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[0])));
     claims = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1])));
-  } catch { return null; }
+  } catch {
+    return null;
+  }
   if (header.alg !== "RS256") return null;
   const key = (await jwks()).keys.find((k) => k.kid === header.kid);
   if (!key) return null;
-  const pub = await crypto.subtle.importKey("jwk", { ...key, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", pub, b64urlToBytes(parts[2]).slice().buffer as ArrayBuffer, enc.encode(`${parts[0]}.${parts[1]}`));
+  const pub = await crypto.subtle.importKey(
+    "jwk",
+    { ...key, alg: "RS256", ext: true },
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  const ok = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    pub,
+    b64urlToBytes(parts[2]).slice().buffer as ArrayBuffer,
+    enc.encode(`${parts[0]}.${parts[1]}`),
+  );
   if (!ok) return null;
-  if (claims.iss !== "https://accounts.google.com" && claims.iss !== "accounts.google.com") return null;
+  if (
+    claims.iss !== "https://accounts.google.com" &&
+    claims.iss !== "accounts.google.com"
+  ) return null;
   if (claims.aud !== expect.audience) return null;
-  if (claims.email !== expect.email || claims.email_verified !== true) return null;
+  if (claims.email !== expect.email || claims.email_verified !== true) {
+    return null;
+  }
   const exp = Number(claims.exp), iat = Number(claims.iat ?? 0);
   if (!Number.isFinite(exp) || exp < nowS - 60 || iat > nowS + 300) return null;
   return claims;
 }
 
-type Part = { mimeType?: string; filename?: string; body?: { data?: string; size?: number }; parts?: Part[]; headers?: { name: string; value: string }[] };
-export interface GmailMessage { id: string; threadId?: string; internalDate?: string; payload?: Part }
+type Part = {
+  mimeType?: string;
+  filename?: string;
+  body?: { data?: string; size?: number };
+  parts?: Part[];
+  headers?: { name: string; value: string }[];
+};
+export interface GmailMessage {
+  id: string;
+  threadId?: string;
+  internalDate?: string;
+  payload?: Part;
+}
 
 const addr = (v: string | undefined): string[] =>
-  (v ?? "").split(",").map((x) => (x.match(/<([^>]+)>/)?.[1] ?? x).trim().toLowerCase()).filter((x) => x.includes("@"));
+  (v ?? "").split(",").map((x) =>
+    (x.match(/<([^>]+)>/)?.[1] ?? x).trim().toLowerCase()
+  ).filter((x) => x.includes("@"));
 
 /** Gmail's message → the ingest shape (plain body, attachment names only). */
 export function parseGmail(m: GmailMessage): Record<string, unknown> {
-  const headers = new Map((m.payload?.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]));
+  const headers = new Map(
+    (m.payload?.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]),
+  );
   const texts: string[] = [];
   const files: string[] = [];
   const walk = (p: Part | undefined) => {
     if (!p) return;
     if (p.filename) files.push(p.filename.slice(0, 200));
-    else if (p.mimeType === "text/plain" && p.body?.data) texts.push(new TextDecoder().decode(b64urlToBytes(p.body.data)));
+    else if (p.mimeType === "text/plain" && p.body?.data) {
+      texts.push(new TextDecoder().decode(b64urlToBytes(p.body.data)));
+    }
     for (const c of p.parts ?? []) walk(c);
   };
   walk(m.payload);
   return {
-    gmail_id: m.id, thread_id: m.threadId ?? null, message_id: headers.get("message-id") ?? null,
-    from: addr(headers.get("from"))[0] ?? "", to: addr(headers.get("to")), cc: addr(headers.get("cc")),
+    gmail_id: m.id,
+    thread_id: m.threadId ?? null,
+    message_id: headers.get("message-id") ?? null,
+    from: addr(headers.get("from"))[0] ?? "",
+    to: addr(headers.get("to")),
+    cc: addr(headers.get("cc")),
     subject: (headers.get("subject") ?? "").slice(0, 500),
-    sent_at: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null,
-    body: texts.join("\n").slice(0, 100_000), attachment_names: files,
+    sent_at: m.internalDate
+      ? new Date(Number(m.internalDate)).toISOString()
+      : null,
+    body: texts.join("\n").slice(0, 100_000),
+    attachment_names: files,
   };
 }
 
 export interface GmailDeps {
   isCron: (authorization: string | null) => Promise<boolean>;
-  settings: () => Promise<{ push_audience?: string | null; push_service_account?: string | null; topic?: string | null }>;
+  settings: () => Promise<
+    {
+      push_audience?: string | null;
+      push_service_account?: string | null;
+      topic?: string | null;
+    }
+  >;
   jwks: JwksFetch;
   rpc: Rpc;
-  token: (mailbox: string) => Promise<string | null>;   // null: no key
+  token: (mailbox: string) => Promise<string | null>; // null: no key
   fetcher?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
 }
 
-async function gget(deps: GmailDeps, token: string, url: string): Promise<Record<string, unknown>> {
-  const res = await fetchWithTimeout(deps.fetcher ?? fetch, url, { headers: { authorization: `Bearer ${token}` } });
+async function gget(
+  deps: GmailDeps,
+  token: string,
+  url: string,
+): Promise<Record<string, unknown>> {
+  const res = await fetchWithTimeout(deps.fetcher ?? fetch, url, {
+    headers: { authorization: `Bearer ${token}` },
+  });
   if (!res.ok) throw new Error(`gmail ${res.status}`);
   return await res.json();
 }
 
-async function ingestIds(deps: GmailDeps, token: string, mailbox: string, ids: string[]): Promise<number> {
+async function ingestIds(
+  deps: GmailDeps,
+  token: string,
+  mailbox: string,
+  ids: string[],
+): Promise<number> {
   let logged = 0;
   for (const id of ids) {
-    const m = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(id)}?format=full`) as unknown as GmailMessage;
-    const r = await deps.rpc("gmail_ingest_message", { p_mailbox: mailbox, p_msg: parseGmail(m) });
+    const m = await gget(
+      deps,
+      token,
+      `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${
+        encodeURIComponent(id)
+      }?format=full`,
+    ) as unknown as GmailMessage;
+    const r = await deps.rpc("gmail_ingest_message", {
+      p_mailbox: mailbox,
+      p_msg: parseGmail(m),
+    });
     if (r.error) throw new Error(r.error.message ?? "ingest");
     logged += Number((r.data as { logged?: number })?.logged ?? 0);
   }
   return logged;
 }
 
-export async function handleGmail(req: Request, deps: GmailDeps): Promise<Response> {
+export async function handleGmail(
+  req: Request,
+  deps: GmailDeps,
+): Promise<Response> {
   const log = deps.log ?? ((l: string) => console.log(l));
-  if (req.method !== "POST") return json(405, { ok: false, code: "method", message: "POST only." });
+  if (req.method !== "POST") {
+    return json(405, { ok: false, code: "method", message: "POST only." });
+  }
   const mode = new URL(req.url).searchParams.get("mode") ?? "push";
   const auth = req.headers.get("authorization") ?? "";
 
   if (mode === "push") {
     const s = await deps.settings();
-    if (!s.push_audience || !s.push_service_account) return json(503, { ok: false, code: "not_set_up", message: "Gmail push is not set up." });
+    if (!s.push_audience || !s.push_service_account) {
+      return json(503, {
+        ok: false,
+        code: "not_set_up",
+        message: "Gmail push is not set up.",
+      });
+    }
     const claims = auth.startsWith("Bearer ")
-      ? await verifyGoogleOidc(auth.slice(7), { audience: s.push_audience, email: s.push_service_account }, deps.jwks, Math.floor((deps.now?.() ?? Date.now()) / 1000))
+      ? await verifyGoogleOidc(
+        auth.slice(7),
+        { audience: s.push_audience, email: s.push_service_account },
+        deps.jwks,
+        Math.floor((deps.now?.() ?? Date.now()) / 1000),
+      )
       : null;
     if (!claims) {
       log("[gmail-sync] push refused: token");
-      return json(401, { ok: false, code: "bad_token", message: "Not a Google push for this endpoint." });
+      return json(401, {
+        ok: false,
+        code: "bad_token",
+        message: "Not a Google push for this endpoint.",
+      });
     }
     let note: { emailAddress?: string; historyId?: string | number };
     try {
       const body = await req.json() as { message?: { data?: string } };
-      note = JSON.parse(new TextDecoder().decode(b64urlToBytes(body.message?.data ?? "")));
+      note = JSON.parse(
+        new TextDecoder().decode(b64urlToBytes(body.message?.data ?? "")),
+      );
     } catch {
-      return json(400, { ok: false, code: "bad_body", message: "Not a Gmail notification." });
+      return json(400, {
+        ok: false,
+        code: "bad_body",
+        message: "Not a Gmail notification.",
+      });
     }
     const mailbox = String(note.emailAddress ?? "").toLowerCase();
-    const boxes = (await deps.rpc("gmail_sync_mailboxes", {})).data as { mailbox: string; history_id: string | null }[] ?? [];
+    const boxes = (await deps.rpc("gmail_sync_mailboxes", {})).data as {
+      mailbox: string;
+      history_id: string | null;
+    }[] ?? [];
     const box = boxes.find((b) => b.mailbox === mailbox);
     if (!box) return json(200, { ok: true, ignored: "mailbox_off" }); // ack so Pub/Sub stops retrying
     const token = await deps.token(mailbox);
@@ -146,42 +256,105 @@ export async function handleGmail(req: Request, deps: GmailDeps): Promise<Respon
       if (box.history_id) {
         let page: string | null = null;
         do {
-          const q = new URLSearchParams({ startHistoryId: box.history_id, historyTypes: "messageAdded" });
+          const q = new URLSearchParams({
+            startHistoryId: box.history_id,
+            historyTypes: "messageAdded",
+          });
           if (page) q.set("pageToken", page);
-          const h = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/history?${q}`) as { history?: { messagesAdded?: { message: { id: string } }[] }[]; nextPageToken?: string };
-          const ids = (h.history ?? []).flatMap((x) => (x.messagesAdded ?? []).map((a) => a.message.id));
+          const h = await gget(
+            deps,
+            token,
+            `${GMAIL}/${encodeURIComponent(mailbox)}/history?${q}`,
+          ) as {
+            history?: { messagesAdded?: { message: { id: string } }[] }[];
+            nextPageToken?: string;
+          };
+          const ids = (h.history ?? []).flatMap((x) =>
+            (x.messagesAdded ?? []).map((a) => a.message.id)
+          );
           logged += await ingestIds(deps, token, mailbox, [...new Set(ids)]);
           page = h.nextPageToken ?? null;
         } while (page);
       }
-      await deps.rpc("gmail_sync_state_set", { p_mailbox: mailbox, p_patch: { history_id: String(note.historyId ?? box.history_id ?? "") } });
+      await deps.rpc("gmail_sync_state_set", {
+        p_mailbox: mailbox,
+        p_patch: { history_id: String(note.historyId ?? box.history_id ?? "") },
+      });
       return json(200, { ok: true, logged });
     } catch (e) {
       const msg = String((e as Error).message ?? e).slice(0, 200);
-      await deps.rpc("gmail_sync_state_set", { p_mailbox: mailbox, p_patch: { error: msg } });
+      await deps.rpc("gmail_sync_state_set", {
+        p_mailbox: mailbox,
+        p_patch: { error: msg },
+      });
       log(`[gmail-sync] push failed for a mailbox: ${msg}`);
-      return json(500, { ok: false, code: "sync_failed", message: "Sync failed; Pub/Sub will retry." });
+      return json(500, {
+        ok: false,
+        code: "sync_failed",
+        message: "Sync failed; Pub/Sub will retry.",
+      });
     }
   }
 
-  if (!(await deps.isCron(auth))) return json(401, { ok: false, code: "unauthorized", message: "Scheduled caller only." });
-  const boxes = (await deps.rpc("gmail_sync_mailboxes", {})).data as { mailbox: string; backfill_from: string | null; backfill_cursor: string | null; backfill_done_at: string | null }[] ?? [];
+  if (!(await deps.isCron(auth))) {
+    return json(401, {
+      ok: false,
+      code: "unauthorized",
+      message: "Scheduled caller only.",
+    });
+  }
+  const boxes = (await deps.rpc("gmail_sync_mailboxes", {})).data as {
+    mailbox: string;
+    backfill_from: string | null;
+    backfill_cursor: string | null;
+    backfill_done_at: string | null;
+  }[] ?? [];
   if (mode === "renew") {
     const s = await deps.settings();
-    if (!s.topic) return json(503, { ok: false, code: "not_set_up", message: "Set the Pub/Sub topic in settings first." });
+    if (!s.topic) {
+      return json(503, {
+        ok: false,
+        code: "not_set_up",
+        message: "Set the Pub/Sub topic in settings first.",
+      });
+    }
     let renewed = 0;
     for (const b of boxes) {
       const token = await deps.token(b.mailbox);
       if (!token) return keysMissingResponse("google_workspace_sa_json");
-      const res = await fetchWithTimeout(deps.fetcher ?? fetch, `${GMAIL}/${encodeURIComponent(b.mailbox)}/watch`, {
-        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ topicName: s.topic, labelFilterBehavior: "exclude", labelIds: ["SPAM", "TRASH"] }),
-      });
-      if (!res.ok) { await deps.rpc("gmail_sync_state_set", { p_mailbox: b.mailbox, p_patch: { error: `watch ${res.status}` } }); continue; }
+      const res = await fetchWithTimeout(
+        deps.fetcher ?? fetch,
+        `${GMAIL}/${encodeURIComponent(b.mailbox)}/watch`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            topicName: s.topic,
+            labelFilterBehavior: "exclude",
+            labelIds: ["SPAM", "TRASH"],
+          }),
+        },
+      );
+      if (!res.ok) {
+        await deps.rpc("gmail_sync_state_set", {
+          p_mailbox: b.mailbox,
+          p_patch: { error: `watch ${res.status}` },
+        });
+        continue;
+      }
       const w = await res.json() as { historyId?: string; expiration?: string };
-      await deps.rpc("gmail_sync_state_set", { p_mailbox: b.mailbox, p_patch: {
-        ...(w.historyId ? { history_id: String(w.historyId) } : {}),
-        watch_expires_at: w.expiration ? new Date(Number(w.expiration)).toISOString() : null } });
+      await deps.rpc("gmail_sync_state_set", {
+        p_mailbox: b.mailbox,
+        p_patch: {
+          ...(w.historyId ? { history_id: String(w.historyId) } : {}),
+          watch_expires_at: w.expiration
+            ? new Date(Number(w.expiration)).toISOString()
+            : null,
+        },
+      });
       renewed++;
     }
     return json(200, { ok: true, renewed });
@@ -191,43 +364,100 @@ export async function handleGmail(req: Request, deps: GmailDeps): Promise<Respon
     for (const b of boxes.filter((x) => !x.backfill_done_at).slice(0, 2)) {
       const token = await deps.token(b.mailbox);
       if (!token) return keysMissingResponse("google_workspace_sa_json");
-      const after = (b.backfill_from ?? new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10)).replace(/-/g, "/");
+      const after = (b.backfill_from ??
+        new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10))
+        .replace(/-/g, "/");
       const q = new URLSearchParams({ q: `after:${after}`, maxResults: "100" });
       if (b.backfill_cursor) q.set("pageToken", b.backfill_cursor);
       try {
-        const list = await gget(deps, token, `${GMAIL}/${encodeURIComponent(b.mailbox)}/messages?${q}`) as { messages?: { id: string }[]; nextPageToken?: string };
+        const list = await gget(
+          deps,
+          token,
+          `${GMAIL}/${encodeURIComponent(b.mailbox)}/messages?${q}`,
+        ) as { messages?: { id: string }[]; nextPageToken?: string };
         const ids = (list.messages ?? []).map((m) => m.id);
         logged += await ingestIds(deps, token, b.mailbox, ids);
         pages++;
-        await deps.rpc("gmail_sync_state_set", { p_mailbox: b.mailbox, p_patch: {
-          backfill_cursor: list.nextPageToken ?? null, seen_add: ids.length,
-          ...(list.nextPageToken ? {} : { backfill_done_at: new Date(deps.now?.() ?? Date.now()).toISOString() }) } });
+        await deps.rpc("gmail_sync_state_set", {
+          p_mailbox: b.mailbox,
+          p_patch: {
+            backfill_cursor: list.nextPageToken ?? null,
+            seen_add: ids.length,
+            ...(list.nextPageToken ? {} : {
+              backfill_done_at: new Date(deps.now?.() ?? Date.now())
+                .toISOString(),
+            }),
+          },
+        });
       } catch (e) {
-        await deps.rpc("gmail_sync_state_set", { p_mailbox: b.mailbox, p_patch: { error: String((e as Error).message ?? e).slice(0, 200) } });
+        await deps.rpc("gmail_sync_state_set", {
+          p_mailbox: b.mailbox,
+          p_patch: { error: String((e as Error).message ?? e).slice(0, 200) },
+        });
       }
     }
     return json(200, { ok: true, pages, logged });
   }
-  return json(400, { ok: false, code: "mode", message: "mode is push, renew or backfill." });
+  return json(400, {
+    ok: false,
+    code: "mode",
+    message: "mode is push, renew or backfill.",
+  });
 }
 
 /** A Gmail access token for one mailbox through domain-wide delegation (sub = mailbox). */
-export async function delegatedToken(saJson: string, mailbox: string, fetcher: typeof fetch = fetch): Promise<string> {
-  const sa = JSON.parse(saJson) as { client_email: string; private_key: string; token_uri?: string };
+export async function delegatedToken(
+  saJson: string,
+  mailbox: string,
+  fetcher: typeof fetch = fetch,
+): Promise<string> {
+  const sa = JSON.parse(saJson) as {
+    client_email: string;
+    private_key: string;
+    token_uri?: string;
+  };
   const now = Math.floor(Date.now() / 1000);
-  const head = bytesToB64url(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const head = bytesToB64url(
+    enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })),
+  );
   const body = bytesToB64url(enc.encode(JSON.stringify({
-    iss: sa.client_email, sub: mailbox, scope: "https://www.googleapis.com/auth/gmail.readonly",
-    aud: sa.token_uri ?? "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600,
+    iss: sa.client_email,
+    sub: mailbox,
+    scope: "https://www.googleapis.com/auth/gmail.readonly",
+    aud: sa.token_uri ?? "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
   })));
-  const pem = sa.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
-  const key = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)).buffer as ArrayBuffer,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
-  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(`${head}.${body}`)));
-  const res = await fetchWithTimeout(fetcher, sa.token_uri ?? "https://oauth2.googleapis.com/token", {
-    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${head}.${body}.${bytesToB64url(sig)}` }),
-  });
+  const pem = sa.private_key.replace(/-----[^-]+-----/g, "").replace(
+    /\s+/g,
+    "",
+  );
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)).buffer as ArrayBuffer,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(
+    await crypto.subtle.sign(
+      "RSASSA-PKCS1-v1_5",
+      key,
+      enc.encode(`${head}.${body}`),
+    ),
+  );
+  const res = await fetchWithTimeout(
+    fetcher,
+    sa.token_uri ?? "https://oauth2.googleapis.com/token",
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion: `${head}.${body}.${bytesToB64url(sig)}`,
+      }),
+    },
+  );
   if (!res.ok) throw new Error(`token ${res.status}`);
   return (await res.json() as { access_token: string }).access_token;
 }

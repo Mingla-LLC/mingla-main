@@ -5,13 +5,18 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { handleUpload } from "./handler.ts";
 
 export async function handler(req: Request): Promise<Response> {
-  const service = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  const service = createClient(
+    Deno.env.get("SUPABASE_URL") ?? "",
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    {
+      auth: { autoRefreshToken: false, persistSession: false },
+    },
+  );
   return await handleUpload(req, {
     rpc: async (name, args) => await service.rpc(name, args),
     signUpload: async (bucket, path) => {
-      const { data, error } = await service.storage.from(bucket).createSignedUploadUrl(path);
+      const { data, error } = await service.storage.from(bucket)
+        .createSignedUploadUrl(path);
       return error || !data ? null : { url: data.signedUrl, token: data.token };
     },
   });

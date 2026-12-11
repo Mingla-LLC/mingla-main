@@ -14,53 +14,105 @@
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
 
-export type Rpc = (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
+export type Rpc = (
+  name: string,
+  args: Record<string, unknown>,
+) => Promise<{ data: unknown; error: { message?: string } | null }>;
 export const GRAPH = "https://graph.facebook.com/v21.0";
 
 export interface SendDeps {
   token: () => string | null;
   phoneNumberId: () => Promise<string | null>;
-  rpc: Rpc;                                 // service role
-  userRpc: (authorization: string) => Rpc;  // as the caller
-  sign: (bucket: string, path: string, seconds: number) => Promise<string | null>;
+  rpc: Rpc; // service role
+  userRpc: (authorization: string) => Rpc; // as the caller
+  sign: (
+    bucket: string,
+    path: string,
+    seconds: number,
+  ) => Promise<string | null>;
   fetcher?: typeof fetch;
   log?: (line: string) => void;
 }
 
-const refusal = (m: string) => ({ code: m.split(":")[0] || "refused", message: m.split(":").slice(1).join(":").trim() || m });
+const refusal = (m: string) => ({
+  code: m.split(":")[0] || "refused",
+  message: m.split(":").slice(1).join(":").trim() || m,
+});
 
-export async function handleWhatsAppSend(req: Request, deps: SendDeps): Promise<Response> {
+export async function handleWhatsAppSend(
+  req: Request,
+  deps: SendDeps,
+): Promise<Response> {
   const log = deps.log ?? ((l: string) => console.log(l));
-  if (req.method !== "POST") return json(405, { ok: false, code: "method", message: "POST only." });
+  if (req.method !== "POST") {
+    return json(405, { ok: false, code: "method", message: "POST only." });
+  }
   const auth = req.headers.get("authorization");
-  if (!auth) return json(401, { ok: false, code: "sign_in", message: "Sign in first." });
+  if (!auth) {
+    return json(401, { ok: false, code: "sign_in", message: "Sign in first." });
+  }
   let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return json(400, { ok: false, code: "bad_json", message: "Send JSON." }); }
+  try {
+    body = await req.json();
+  } catch {
+    return json(400, { ok: false, code: "bad_json", message: "Send JSON." });
+  }
   const as = deps.userRpc(auth);
   const me = await as("outreach_whoami", {});
-  if (me.error) return json(403, { ok: false, ...refusal(me.error.message ?? "forbidden: No access.") });
+  if (me.error) {
+    return json(403, {
+      ok: false,
+      ...refusal(me.error.message ?? "forbidden: No access."),
+    });
+  }
   const who = me.data as { email: string; name: string };
 
   if (body.action === "media_url") {
     const r = await as("whatsapp_media_access", { p_message: body.message_id });
-    if (r.error) return json(404, { ok: false, ...refusal(r.error.message ?? "no_media: Not found.") });
+    if (r.error) {
+      return json(404, {
+        ok: false,
+        ...refusal(r.error.message ?? "no_media: Not found."),
+      });
+    }
     const { bucket, path } = r.data as { bucket: string; path: string };
     const url = await deps.sign(bucket, path, 300);
-    return url ? json(200, { ok: true, url, expires_in: 300 }) : json(502, { ok: false, code: "sign_failed", message: "Could not open the file." });
+    return url ? json(200, { ok: true, url, expires_in: 300 }) : json(502, {
+      ok: false,
+      code: "sign_failed",
+      message: "Could not open the file.",
+    });
   }
 
   const token = deps.token();
   if (!token) return keysMissingResponse("whatsapp_system_user_token");
   const phoneId = await deps.phoneNumberId();
-  if (!phoneId) return json(503, { ok: false, code: "not_set_up", message: "Set the WhatsApp phone number id in settings first." });
+  if (!phoneId) {
+    return json(503, {
+      ok: false,
+      code: "not_set_up",
+      message: "Set the WhatsApp phone number id in settings first.",
+    });
+  }
   const fetcher = deps.fetcher ?? fetch;
   const graph = async (path: string, payload: unknown) => {
     const res = await fetchWithTimeout(fetcher, `${GRAPH}/${phoneId}/${path}`, {
-      method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(payload),
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(payload),
     });
-    const out = await res.json().catch(() => ({})) as { messages?: { id: string }[]; error?: { code?: number; message?: string; error_user_msg?: string } };
+    const out = await res.json().catch(() => ({})) as {
+      messages?: { id: string }[];
+      error?: { code?: number; message?: string; error_user_msg?: string };
+    };
     if (res.status === 401 || out.error?.code === 190) {
-      await deps.rpc("whatsapp_set_connection", { p_ok: false, p_reason: "Meta refused the token." });
+      await deps.rpc("whatsapp_set_connection", {
+        p_ok: false,
+        p_reason: "Meta refused the token.",
+      });
     }
     return { ok: res.ok && !out.error, out, status: res.status };
   };
@@ -69,35 +121,107 @@ export async function handleWhatsAppSend(req: Request, deps: SendDeps): Promise<
     const kind = body.kind === "template" ? "template" : "text";
     // The thread read runs as the caller: it refuses anyone outside the Hosts and creators area.
     const t = await as("whatsapp_thread", { p_thread: body.thread_id });
-    if (t.error) return json(404, { ok: false, ...refusal(t.error.message ?? "not_found: Chat not found.") });
-    const check = await deps.rpc("whatsapp_send_check", { p_thread: body.thread_id, p_kind: kind });
-    const c = (check.data ?? {}) as { ok?: boolean; code?: string; message?: string; wa_e164?: string };
-    if (check.error || !c.ok) {
-      return json(409, { ok: false, code: c.code ?? "refused", message: c.message ?? check.error?.message ?? "Not allowed." });
+    if (t.error) {
+      return json(404, {
+        ok: false,
+        ...refusal(t.error.message ?? "not_found: Chat not found."),
+      });
     }
-    let payload: Record<string, unknown>, text: string | null = null, tplName: string | null = null;
+    const check = await deps.rpc("whatsapp_send_check", {
+      p_thread: body.thread_id,
+      p_kind: kind,
+    });
+    const c = (check.data ?? {}) as {
+      ok?: boolean;
+      code?: string;
+      message?: string;
+      wa_e164?: string;
+    };
+    if (check.error || !c.ok) {
+      return json(409, {
+        ok: false,
+        code: c.code ?? "refused",
+        message: c.message ?? check.error?.message ?? "Not allowed.",
+      });
+    }
+    let payload: Record<string, unknown>,
+      text: string | null = null,
+      tplName: string | null = null;
     if (kind === "text") {
       const raw = String(body.body ?? "").trim();
-      if (raw.length < 1 || raw.length > 4000) return json(400, { ok: false, code: "bad_text", message: "Write a message (up to 4,000 characters)." });
+      if (raw.length < 1 || raw.length > 4000) {
+        return json(400, {
+          ok: false,
+          code: "bad_text",
+          message: "Write a message (up to 4,000 characters).",
+        });
+      }
       text = `${raw}\n\n${who.name}`;
-      payload = { messaging_product: "whatsapp", to: c.wa_e164!.slice(1), type: "text", text: { body: text, preview_url: false } };
+      payload = {
+        messaging_product: "whatsapp",
+        to: c.wa_e164!.slice(1),
+        type: "text",
+        text: { body: text, preview_url: false },
+      };
     } else {
-      const tpl = (body.template ?? {}) as { name?: string; language?: string; params?: string[] };
-      if (!tpl.name || !tpl.language) return json(400, { ok: false, code: "bad_template", message: "Pick a template." });
+      const tpl = (body.template ?? {}) as {
+        name?: string;
+        language?: string;
+        params?: string[];
+      };
+      if (!tpl.name || !tpl.language) {
+        return json(400, {
+          ok: false,
+          code: "bad_template",
+          message: "Pick a template.",
+        });
+      }
       tplName = tpl.name;
       text = (tpl.params ?? []).join(" · ") || null;
-      payload = { messaging_product: "whatsapp", to: c.wa_e164!.slice(1), type: "template", template: {
-        name: tpl.name, language: { code: tpl.language },
-        components: tpl.params?.length ? [{ type: "body", parameters: tpl.params.map((p) => ({ type: "text", text: String(p).slice(0, 1000) })) }] : [] } };
+      payload = {
+        messaging_product: "whatsapp",
+        to: c.wa_e164!.slice(1),
+        type: "template",
+        template: {
+          name: tpl.name,
+          language: { code: tpl.language },
+          components: tpl.params?.length
+            ? [{
+              type: "body",
+              parameters: tpl.params.map((p) => ({
+                type: "text",
+                text: String(p).slice(0, 1000),
+              })),
+            }]
+            : [],
+        },
+      };
     }
     const sent = await graph("messages", payload);
     const wamid = sent.out.messages?.[0]?.id ?? null;
-    const reason = sent.ok ? null : (sent.out.error?.error_user_msg ?? sent.out.error?.message ?? `Meta ${sent.status}`);
-    await deps.rpc("whatsapp_record_outbound", { p_thread: body.thread_id, p_kind: kind, p_body: text, p_template: tplName,
-      p_wamid: wamid, p_sender: who.email, p_status: sent.ok ? "sent" : "failed", p_error: reason ? `${reason}${sent.out.error?.code ? ` (${sent.out.error.code})` : ""}` : null });
+    const reason = sent.ok
+      ? null
+      : (sent.out.error?.error_user_msg ?? sent.out.error?.message ??
+        `Meta ${sent.status}`);
+    await deps.rpc("whatsapp_record_outbound", {
+      p_thread: body.thread_id,
+      p_kind: kind,
+      p_body: text,
+      p_template: tplName,
+      p_wamid: wamid,
+      p_sender: who.email,
+      p_status: sent.ok ? "sent" : "failed",
+      p_error: reason
+        ? `${reason}${sent.out.error?.code ? ` (${sent.out.error.code})` : ""}`
+        : null,
+    });
     if (!sent.ok) {
       log(`[whatsapp-send] Meta refused a send for a thread: ${sent.status}`);
-      return json(502, { ok: false, code: "meta_refused", message: `Not sent: ${reason}` });
+      return json(502, {
+        ok: false,
+        code: "meta_refused",
+        message: `Not sent: ${reason}`,
+      });
     }
     return json(200, { ok: true, wamid });
   }
@@ -105,25 +229,62 @@ export async function handleWhatsAppSend(req: Request, deps: SendDeps): Promise<
   if (body.action === "call") {
     const step = String(body.step ?? "");
     if (step === "answer" || step === "decline") {
-      const r = await as("whatsapp_call_take", { p_call_id: body.call_id, p_action: step });
-      if (r.error) return json(409, { ok: false, ...refusal(r.error.message ?? "taken: Someone else answered.") });
+      const r = await as("whatsapp_call_take", {
+        p_call_id: body.call_id,
+        p_action: step,
+      });
+      if (r.error) {
+        return json(409, {
+          ok: false,
+          ...refusal(r.error.message ?? "taken: Someone else answered."),
+        });
+      }
       if (step === "decline") return json(200, { ok: true });
       return json(200, { ok: true, ...(r.data as Record<string, unknown>) });
     }
     if (step === "accept") {
       const sdp = String(body.sdp ?? "");
-      if (!sdp.startsWith("v=0")) return json(400, { ok: false, code: "bad_sdp", message: "The browser's answer is missing." });
+      if (!sdp.startsWith("v=0")) {
+        return json(400, {
+          ok: false,
+          code: "bad_sdp",
+          message: "The browser's answer is missing.",
+        });
+      }
       for (const action of ["pre_accept", "accept"]) {
-        const r = await graph("calls", { messaging_product: "whatsapp", call_id: body.call_id, action, session: { sdp_type: "answer", sdp } });
-        if (!r.ok) return json(502, { ok: false, code: "meta_refused", message: `Could not connect the call (${action}).` });
+        const r = await graph("calls", {
+          messaging_product: "whatsapp",
+          call_id: body.call_id,
+          action,
+          session: { sdp_type: "answer", sdp },
+        });
+        if (!r.ok) {
+          return json(502, {
+            ok: false,
+            code: "meta_refused",
+            message: `Could not connect the call (${action}).`,
+          });
+        }
       }
       return json(200, { ok: true });
     }
     if (step === "end") {
-      await graph("calls", { messaging_product: "whatsapp", call_id: body.call_id, action: "terminate" });
+      await graph("calls", {
+        messaging_product: "whatsapp",
+        call_id: body.call_id,
+        action: "terminate",
+      });
       return json(200, { ok: true });
     }
-    return json(400, { ok: false, code: "bad_step", message: "answer, decline, accept or end." });
+    return json(400, {
+      ok: false,
+      code: "bad_step",
+      message: "answer, decline, accept or end.",
+    });
   }
-  return json(400, { ok: false, code: "bad_action", message: "send, media_url or call." });
+  return json(400, {
+    ok: false,
+    code: "bad_action",
+    message: "send, media_url or call.",
+  });
 }

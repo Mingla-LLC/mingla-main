@@ -2,7 +2,11 @@
 // for E1 and E7, bounded fetches, JSON answers, CORS). No environment reads: the key reader is
 // outreachKeys.ts, so functions that need no key do not carry it in their import closure.
 
-export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+export function json(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json", ...headers },
@@ -18,14 +22,27 @@ export function toHex(bytes: ArrayBuffer | Uint8Array): string {
   return s;
 }
 
-export async function hmacSha256Hex(secret: string, data: Uint8Array): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return toHex(await crypto.subtle.sign("HMAC", key, data.slice().buffer as ArrayBuffer));
+export async function hmacSha256Hex(
+  secret: string,
+  data: Uint8Array,
+): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return toHex(
+    await crypto.subtle.sign("HMAC", key, data.slice().buffer as ArrayBuffer),
+  );
 }
 
 export async function sha256Hex(data: Uint8Array | string): Promise<string> {
   const bytes = typeof data === "string" ? enc.encode(data) : data;
-  return toHex(await crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer));
+  return toHex(
+    await crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer),
+  );
 }
 
 /** Constant-time compare of two strings (length difference still takes the full loop). */
@@ -67,7 +84,8 @@ export async function fetchWithTimeout(
 /** Admin-facing functions answer the browser's preflight and carry CORS headers. */
 export const OUTREACH_CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 export function withCors(res: Response): Response {

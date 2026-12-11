@@ -1,7 +1,10 @@
 // #4847 P6 (S25.5) — blanks are highlighted INSIDE the preview frame, never sent.
 // MINGLA-INVARIANT: preview-blanks-marked-never-sent | issue #4847 | the preview's marked copy shows
 //   each blank where it sits; the sender's copy never carries a marker (a blank holds the send).
-import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import {
+  assert,
+  assertEquals,
+} from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { BLANK_OPEN, type GateSend, renderFormEmail } from "./sender.ts";
 import { type AdminDeps, handleAdmin } from "../forms-admin/admin.ts";
 
@@ -82,15 +85,24 @@ function cardGate(
   };
 }
 
-const deps = { signUnsubscribe: () => Promise.resolve("TOKEN"), trackBase: "https://x/functions/v1/forms-track", env: () => undefined };
+const deps = {
+  signUnsubscribe: () => Promise.resolve("TOKEN"),
+  trackBase: "https://x/functions/v1/forms-track",
+  env: () => undefined,
+};
 
 Deno.test("a blank is marked where it sits in the preview, and the plain render has no marker", async () => {
   const g = cardGate({ contact: null, city: null });
   const plain = await renderFormEmail(g, deps);
   const marked = await renderFormEmail(g, deps, { markBlanks: true });
   assertEquals(plain.blanks, ["city", "first_name"]);
-  assert(!plain.html.includes(BLANK_OPEN) && !plain.html.includes("data-blank"));
-  assert(marked.html.includes('<mark data-blank="first_name"'), "first name is marked");
+  assert(
+    !plain.html.includes(BLANK_OPEN) && !plain.html.includes("data-blank"),
+  );
+  assert(
+    marked.html.includes('<mark data-blank="first_name"'),
+    "first name is marked",
+  );
   assert(marked.html.includes('<mark data-blank="city"'), "city is marked");
   assert(!marked.html.includes(BLANK_OPEN), "no raw marker left");
 });
@@ -104,35 +116,76 @@ Deno.test("a filled card shows no marks", async () => {
 Deno.test("forms-admin preview returns the marked copy beside the exact one", async () => {
   const g = cardGate({ contact: null });
   const d: AdminDeps = {
-    canEdit: () => Promise.resolve(false), callerEmail: () => Promise.resolve("staff@usemingla.com"),
-    loadForm: () => Promise.resolve(null), sendEmail: () => Promise.resolve(false), markTested: () => Promise.resolve(),
-    startTestFlow: () => Promise.resolve(null), env: () => undefined, signUnsubscribe: () => Promise.resolve("TOKEN"),
-    trackBase: "https://x/functions/v1/forms-track", previewContext: () => Promise.resolve({ data: g, error: null }),
+    canEdit: () => Promise.resolve(false),
+    callerEmail: () => Promise.resolve("staff@usemingla.com"),
+    loadForm: () => Promise.resolve(null),
+    sendEmail: () => Promise.resolve(false),
+    markTested: () => Promise.resolve(),
+    startTestFlow: () => Promise.resolve(null),
+    env: () => undefined,
+    signUnsubscribe: () => Promise.resolve("TOKEN"),
+    trackBase: "https://x/functions/v1/forms-track",
+    previewContext: () => Promise.resolve({ data: g, error: null }),
   };
-  const res = await handleAdmin(new Request("https://fn/", { method: "POST", body: JSON.stringify({ action: "preview", automation_id: "48470000-0000-4000-8000-0000000003ab", step_id: "what-we-need" }) }), d);
+  const res = await handleAdmin(
+    new Request("https://fn/", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "preview",
+        automation_id: "48470000-0000-4000-8000-0000000003ab",
+        step_id: "what-we-need",
+      }),
+    }),
+    d,
+  );
   const out = await res.json();
   assertEquals(out.blanks, ["first_name"]);
-  assert(!String(out.html).includes("data-blank"), "the exact copy is untouched");
+  assert(
+    !String(out.html).includes("data-blank"),
+    "the exact copy is untouched",
+  );
   assert(String(out.marked_html).includes('<mark data-blank="first_name"'));
 });
 
 Deno.test("Send me a test: a card automation's email goes only to the caller, [Test] first; a blank is refused", async () => {
   const sent: { to: string[]; subject: string }[] = [];
   const mk = (g: GateSend): AdminDeps => ({
-    canEdit: () => Promise.resolve(false), callerEmail: () => Promise.resolve("staff@usemingla.com"),
-    loadForm: () => Promise.resolve(null), sendEmail: (e) => { sent.push({ to: e.to, subject: e.subject }); return Promise.resolve(true); },
-    markTested: () => Promise.resolve(), startTestFlow: () => Promise.resolve(null), env: () => undefined,
-    signUnsubscribe: () => Promise.resolve("TOKEN"), trackBase: "https://x/functions/v1/forms-track",
+    canEdit: () => Promise.resolve(false),
+    callerEmail: () => Promise.resolve("staff@usemingla.com"),
+    loadForm: () => Promise.resolve(null),
+    sendEmail: (e) => {
+      sent.push({ to: e.to, subject: e.subject });
+      return Promise.resolve(true);
+    },
+    markTested: () => Promise.resolve(),
+    startTestFlow: () => Promise.resolve(null),
+    env: () => undefined,
+    signUnsubscribe: () => Promise.resolve("TOKEN"),
+    trackBase: "https://x/functions/v1/forms-track",
     previewContext: () => Promise.resolve({ data: g, error: null }),
   });
-  const req = () => new Request("https://fn/", { method: "POST", body: JSON.stringify({ action: "test_card_email", automation_id: "48470000-0000-4000-8000-0000000003ab", step_id: "what-we-need" }) });
+  const req = () =>
+    new Request("https://fn/", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "test_card_email",
+        automation_id: "48470000-0000-4000-8000-0000000003ab",
+        step_id: "what-we-need",
+      }),
+    });
   const ok = await handleAdmin(req(), mk(cardGate()));
   assertEquals(ok.status, 200);
-  assertEquals(sent, [{ to: ["staff@usemingla.com"], subject: "[Test] Let's get Lantern Room live" }]);
+  assertEquals(sent, [{
+    to: ["staff@usemingla.com"],
+    subject: "[Test] Let's get Lantern Room live",
+  }]);
   const blank = await handleAdmin(req(), mk(cardGate({ contact: null })));
   assertEquals(blank.status, 409);
   assertEquals((await blank.json()).blanks, ["first_name"]);
   assertEquals(sent.length, 1);
-  const anon = await handleAdmin(req(), { ...mk(cardGate()), callerEmail: () => Promise.resolve(null) });
+  const anon = await handleAdmin(req(), {
+    ...mk(cardGate()),
+    callerEmail: () => Promise.resolve(null),
+  });
   assertEquals(anon.status, 403);
 });

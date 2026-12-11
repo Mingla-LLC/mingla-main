@@ -9,13 +9,20 @@ import { handleWhatsAppWebhook } from "./handler.ts";
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export async function handler(req: Request): Promise<Response> {
-  const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  const supabase = createClient(
+    Deno.env.get("SUPABASE_URL") ?? "",
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    {
+      auth: { autoRefreshToken: false, persistSession: false },
+    },
+  );
   return await handleWhatsAppWebhook(req, {
     appSecret: () => outreachKey("whatsapp_app_secret"),
     verifyToken: async () => {
-      const { data } = await supabase.from("ops_settings").select("value").eq("key", "whatsapp").maybeSingle();
+      const { data } = await supabase.from("ops_settings").select("value").eq(
+        "key",
+        "whatsapp",
+      ).maybeSingle();
       const t = (data?.value as { verify_token?: string } | null)?.verify_token;
       return typeof t === "string" && t.length >= 16 ? t : null;
     },
@@ -23,17 +30,34 @@ export async function handler(req: Request): Promise<Response> {
     saveMedia: async (mediaId, messageId) => {
       const token = outreachKey("whatsapp_system_user_token");
       if (!token) return null;
-      const meta = await fetchWithTimeout(fetch, `${GRAPH}/${encodeURIComponent(mediaId)}`, { headers: { authorization: `Bearer ${token}` } });
+      const meta = await fetchWithTimeout(
+        fetch,
+        `${GRAPH}/${encodeURIComponent(mediaId)}`,
+        { headers: { authorization: `Bearer ${token}` } },
+      );
       if (!meta.ok) throw new Error(`media lookup ${meta.status}`);
-      const info = await meta.json() as { url?: string; mime_type?: string; file_size?: number };
+      const info = await meta.json() as {
+        url?: string;
+        mime_type?: string;
+        file_size?: number;
+      };
       if (!info.url || (info.file_size ?? 0) > 25 * 1024 * 1024) return null;
-      const file = await fetchWithTimeout(fetch, info.url, { headers: { authorization: `Bearer ${token}` } }, 30_000);
+      const file = await fetchWithTimeout(fetch, info.url, {
+        headers: { authorization: `Bearer ${token}` },
+      }, 30_000);
       if (!file.ok) throw new Error(`media download ${file.status}`);
       const now = new Date();
-      const path = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${messageId}`;
-      const { error } = await supabase.storage.from("whatsapp-media").upload(path, await file.arrayBuffer(), {
-        contentType: info.mime_type ?? "application/octet-stream", upsert: false,
-      });
+      const path = `${now.getUTCFullYear()}/${
+        String(now.getUTCMonth() + 1).padStart(2, "0")
+      }/${messageId}`;
+      const { error } = await supabase.storage.from("whatsapp-media").upload(
+        path,
+        await file.arrayBuffer(),
+        {
+          contentType: info.mime_type ?? "application/octet-stream",
+          upsert: false,
+        },
+      );
       if (error) throw new Error(error.message);
       return path;
     },
