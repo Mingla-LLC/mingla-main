@@ -105,6 +105,24 @@ async function handleAdminPost(req: Request, deps: AdminDeps): Promise<Response>
     if (!(await deps.callerEmail())) return Response.json({ error: "forbidden" }, { status: 403 });
     return await handlePreview(body, deps);
   }
+  // #4847 P6 (S25): "Send me a test" for a card automation's email step: the same render as the
+  // preview, to the caller only, "[Test]" first. A step with a blank is not sent (it would be held).
+  if (body?.action === "test_card_email") {
+    const me = await deps.callerEmail();
+    if (!me) return Response.json({ error: "forbidden" }, { status: 403 });
+    const preview = await handlePreview(body, deps);
+    if (preview.status !== 200) return preview;
+    const ctx = await deps.previewContext!(String(body.automation_id), String(body.step_id), typeof body.record_id === "string" && body.record_id ? body.record_id : null);
+    if (!ctx.data) return Response.json({ error: "preview_failed" }, { status: 409 });
+    const email = await renderFormEmail({ ...ctx.data, is_test: true, to: me }, deps);
+    if (email.blanks.length > 0) {
+      return Response.json({ error: "blanks", blanks: email.blanks, message: `Fill ${email.blanks.join(", ")} first: an email with a blank is held, not sent.` }, { status: 409 });
+    }
+    email.to = [me];   // a test never reaches the card or a team inbox
+    if (!email.subject.startsWith("[Test]")) email.subject = `[Test] ${email.subject}`;
+    const ok = await deps.sendEmail(email);
+    return Response.json({ sent: ok ? 1 : 0, to: me }, { status: ok ? 200 : 502 });
+  }
   if (!(await deps.canEdit())) return Response.json({ error: "forbidden", message: "You don't have edit access" }, { status: 403 });
   const me = await deps.callerEmail();
   if (!me) return Response.json({ error: "forbidden" }, { status: 403 });

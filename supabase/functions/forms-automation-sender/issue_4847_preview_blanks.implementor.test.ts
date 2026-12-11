@@ -115,3 +115,24 @@ Deno.test("forms-admin preview returns the marked copy beside the exact one", as
   assert(!String(out.html).includes("data-blank"), "the exact copy is untouched");
   assert(String(out.marked_html).includes('<mark data-blank="first_name"'));
 });
+
+Deno.test("Send me a test: a card automation's email goes only to the caller, [Test] first; a blank is refused", async () => {
+  const sent: { to: string[]; subject: string }[] = [];
+  const mk = (g: GateSend): AdminDeps => ({
+    canEdit: () => Promise.resolve(false), callerEmail: () => Promise.resolve("staff@usemingla.com"),
+    loadForm: () => Promise.resolve(null), sendEmail: (e) => { sent.push({ to: e.to, subject: e.subject }); return Promise.resolve(true); },
+    markTested: () => Promise.resolve(), startTestFlow: () => Promise.resolve(null), env: () => undefined,
+    signUnsubscribe: () => Promise.resolve("TOKEN"), trackBase: "https://x/functions/v1/forms-track",
+    previewContext: () => Promise.resolve({ data: g, error: null }),
+  });
+  const req = () => new Request("https://fn/", { method: "POST", body: JSON.stringify({ action: "test_card_email", automation_id: "48470000-0000-4000-8000-0000000003ab", step_id: "what-we-need" }) });
+  const ok = await handleAdmin(req(), mk(cardGate()));
+  assertEquals(ok.status, 200);
+  assertEquals(sent, [{ to: ["staff@usemingla.com"], subject: "[Test] Let's get Lantern Room live" }]);
+  const blank = await handleAdmin(req(), mk(cardGate({ contact: null })));
+  assertEquals(blank.status, 409);
+  assertEquals((await blank.json()).blanks, ["first_name"]);
+  assertEquals(sent.length, 1);
+  const anon = await handleAdmin(req(), { ...mk(cardGate()), callerEmail: () => Promise.resolve(null) });
+  assertEquals(anon.status, 403);
+});

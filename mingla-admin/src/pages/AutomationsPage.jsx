@@ -365,6 +365,14 @@ function EmailPreview({ automationId, step, pipeline, saved }) {
     try { setState({ status: "ok", rec, data: await crm.previewAutomationEmail(automationId, step.id, rec || null) }); }
     catch (e) { setState({ status: "error", rec, error: e }); }
   };
+  const { addToast } = useToast();
+  const [testing, setTesting] = useState(false);
+  const sendTest = async () => {
+    setTesting(true);
+    try { const r = await crm.sendCardAutomationTest(automationId, step.id, record || null); addToast({ variant: "success", title: "Test sent", description: `To ${r.to}. Check your inbox.` }); }
+    catch (e) { addToast({ variant: "error", title: "No test sent", description: errorWords(e) }); }
+    finally { setTesting(false); }
+  };
   const cards = (board.data?.records || []).slice(0, 200);
   const name = cards.find((c) => c.id === state.rec)?.name;
   return (
@@ -376,6 +384,8 @@ function EmailPreview({ automationId, step, pipeline, saved }) {
           {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <button type="button" data-preview-run="" disabled={!saved} onClick={() => run(record)} className={INK_BTN}>Preview</button>
+        {/* #4847 P6 (S25): Send me a test, to my own address, "[Test]" first; a blank is refused. */}
+        <button type="button" data-send-test="" disabled={!saved || testing} onClick={sendTest} className={LINE_BTN}>{testing ? "Sending…" : "Send me a test"}</button>
         <span className="ml-auto flex gap-1">{["desktop", "phone"].map((w) => <button key={w} type="button" aria-pressed={width === w} onClick={() => setWidth(w)} className={PILL(width === w)}>{w === "desktop" ? "Desktop" : "Phone"}</button>)}</span>
       </span>
       {!saved && <p className="text-[12.5px] text-[var(--a-text2)]">Save the draft first: the preview fills the saved email.</p>}

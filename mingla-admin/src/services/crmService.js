@@ -623,3 +623,7 @@ export function importWhatsAppExport(fileName, text, recordId = null) {
 export function fetchOutreachHealth() {
   return call(() => supabase.rpc("outreach_health"));
 }
+/** S25: "Send me a test" for a card automation's email (to me only, "[Test]" first; a blank is refused). */
+export function sendCardAutomationTest(automationId, stepId, recordId = null) {
+  return invokeFn("forms-admin", { action: "test_card_email", automation_id: automationId, step_id: stepId, record_id: recordId || "" });
+}
