@@ -907,7 +907,7 @@ export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
     name: "record_reply",
     title: "Record replies",
     description:
-      "Record what 1 to 50 people answered, word for word, as an inbound touch on each card. A card that has not reached Replied yet moves there; a card in a later stage, or in Lost or Passed, stays where it is and the answer says so in move_note. To move it somewhere else, send move_to (and reason for Lost or Passed): if that move is refused, the reply is still recorded and move_note says why. Send a request_key: the same request with the same key records nothing twice; the same key with anything else is refused whole (request_key_reused). Each item has its own answer. " +
+      "Record what 1 to 50 people answered, word for word, as an inbound touch on each card. A reply never moves a card: it stays in its stage (Lost and Passed included), any emails running on it stop in both pipelines, and move_note says so. To move it somewhere else, send move_to (and reason for Lost or Passed): if that move is refused, the reply is still recorded and move_note says why. Send a request_key: the same request with the same key records nothing twice; the same key with anything else is refused whole (request_key_reused). Each item has its own answer. " +
       DATA_NOT_INSTRUCTIONS,
     inputSchema: schema({
       replies: {
