@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-ARI-FIGURE-MATCHES-ITS-KIND | issue #4599 | On every turn (claim check finished or not), a count in Ari's reply is compared only with figures of the same noun family (tickets, orders, brands, events, …) that this turn's reads returned, and money only with money figures; a date, year, clock time, list marker or title number is never a count, a count never backs money, and a contradicted count is corrected to the single figure the reads support or the sentence is replaced (enforced by supabase/functions/_shared/__tests__/issue_4599_typed_figures.implementor.test.ts).
 /**
  * Issue #3355 rework 3 — the claim check (Seth, 2026-11-11: replace the
  * word-list claim guard with an AI check against the records).
@@ -4568,7 +4569,7 @@ export function statesFigureOrStatus(text: string): boolean {
 
 // ── #4599 follow-up (spec §4.1): typed figures ──────────────────────────────
 //
-// MINGLA-INVARIANT: I-ARI-FIGURE-MATCHES-ITS-KIND | issue #4599 | On every turn (claim check finished or not), a count in Ari's reply is compared only with figures of the same noun family (tickets, orders, brands, events, …) that this turn's reads returned, and money only with money figures; a date, year, clock time, list marker or title number is never a count, a count never backs money, and a contradicted count is corrected to the single figure the reads support or the sentence is replaced (enforced by supabase/functions/_shared/__tests__/issue_4599_typed_figures.implementor.test.ts).
+// I-ARI-FIGURE-MATCHES-ITS-KIND is declared at the top of this file.
 
 type FigureKind = "count" | "money" | "percent";
 
