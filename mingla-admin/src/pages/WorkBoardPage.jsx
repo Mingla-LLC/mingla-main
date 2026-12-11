@@ -416,9 +416,11 @@ export function WorkBoardPage() {
             ))}
           </nav>
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
-            <a href="#/work-review" data-work-review-link="" className={`hidden h-9 items-center whitespace-nowrap rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold min-[900px]:inline-flex ${FOCUS}`}
+            {/* #4847 P8: Review and Settings sit on the title line at every width (S32.2 phone top bar): one line each,
+                44px tall on a phone, so a phone or tablet can reach both without the desktop header. */}
+            <a href="#/work-review" data-work-review-link="" className={`inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold max-[599.98px]:h-11 max-[599.98px]:px-2.5 ${FOCUS}`}
               onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels("#/work-review", window.location.hash); }}>Review</a>
-            <a href="#/work-settings" className={`hidden h-9 items-center rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold min-[900px]:inline-flex ${FOCUS}`}
+            <a href="#/work-settings" data-work-settings-link="" className={`inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold max-[599.98px]:h-11 max-[599.98px]:px-2.5 ${FOCUS}`}
               onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels("#/work-settings", window.location.hash); }}>Settings</a>
             {/* #4847 S2.12: + New: Work card, Host, Creator, Add from place pool, Bring back Lost. */}
             <Popover label="New" role="menu" width="w-56" align="right" dataAttr="work-new" disabled={!online} rootClassName="shrink-0"

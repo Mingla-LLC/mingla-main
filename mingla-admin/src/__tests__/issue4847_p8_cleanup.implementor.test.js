@@ -36,3 +36,17 @@ describe("C-3 the email editor keys every block", () => {
     assert.match(read("components/email/EmailBodyEditor.jsx"), /\{value\.map\(\(block, i\) => \([\s\S]{0,200}key=\{block\.id \?\? `block-\$\{i\}`\}/);
   });
 });
+
+describe("C-4 Review and Settings on every width (S32.2)", () => {
+  it("both header links show below 900px, one line each, 44px on a phone", () => {
+    const page = read("pages/WorkBoardPage.jsx");
+    for (const attr of ["data-work-review-link", "data-work-settings-link"]) {
+      const m = page.match(new RegExp(`${attr}="" className=\\{\`([^\`]*)\``));
+      assert.ok(m, attr);
+      assert.doesNotMatch(m[1], /(^|\s)hidden(\s|$)/, `${attr} must not be hidden on small screens`);
+      assert.match(m[1], /inline-flex/);
+      assert.match(m[1], /whitespace-nowrap/);
+      assert.match(m[1], /max-\[599\.98px\]:h-11/);
+    }
+  });
+});
