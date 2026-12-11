@@ -148,8 +148,11 @@ BEGIN
   PERFORM pg_temp.w_assert(NOT EXISTS (SELECT 1 FROM public.crm_record_owners o WHERE o.record_id = r.id), 'W-2 no owner (Up for grabs)');
   PERFORM pg_temp.w_assert(s.work_card_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.ops_work_cards w WHERE w.auto_key LIKE 'form_unfinished:%'),
                            'W-2 no Work card is made');
-  PERFORM pg_temp.w_assert(r.next_action LIKE 'WhatsApp them: they stopped the Host demo W form at step%' AND r.due_on IS NOT NULL AND r.channel = 'whatsapp',
-                           'W-2 the follow-up is on the card');
+  -- #4847 P2 (M10): the follow-up is a Next up item (crm_alerts follow_up), not next_action/due_on.
+  PERFORM pg_temp.w_assert(r.channel = 'whatsapp' AND r.next_action IS NULL AND EXISTS (
+      SELECT 1 FROM public.crm_alerts a WHERE a.record_id = r.id AND a.kind = 'follow_up' AND a.cleared_at IS NULL AND a.due_by IS NOT NULL
+         AND a.title LIKE 'WhatsApp them: they stopped the Host demo W form at step%' AND a.dedupe_key = 'follow_up:form_session:' || s.id::text),
+                           'W-2 the follow-up is a Next up item on the card');
   PERFORM pg_temp.w_assert(r.source_detail->>'form_key' = 'w4847-host' AND r.source_detail->>'utm_content' = 'video-b'
                            AND r.source_detail->>'form_session_id' = s.id::text, 'W-2 source_detail holds the form and utm');
   PERFORM pg_temp.w_assert(EXISTS (SELECT 1 FROM public.crm_record_identifiers i WHERE i.record_id = r.id AND i.kind = 'phone' AND i.value_key = '+2348010000002'),
@@ -161,7 +164,8 @@ BEGIN
   -- ── W-3 email only ──
   SELECT * INTO s FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a3';
   SELECT * INTO r FROM public.crm_records WHERE id = s.crm_record_id;
-  PERFORM pg_temp.w_assert(s.outcome = 'card_made' AND r.channel = 'email' AND r.next_action LIKE 'Email them:%',
+  PERFORM pg_temp.w_assert(s.outcome = 'card_made' AND r.channel = 'email'
+                           AND EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = r.id AND a.kind = 'follow_up' AND a.title LIKE 'Email them:%'),
                            'W-3 an email-only session makes a card with an Email them follow-up');
   PERFORM pg_temp.w_assert(EXISTS (SELECT 1 FROM public.crm_record_identifiers i WHERE i.record_id = r.id AND i.kind = 'email'), 'W-3 the email is on the card');
   PERFORM pg_temp.w_assert((SELECT outcome FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a7') = 'no_contact',
@@ -221,7 +225,8 @@ BEGIN
   PERFORM pg_temp.w_assert(s.status = 'finished', 'W-8 the submit finishes the session');
   PERFORM pg_temp.w_assert(EXISTS (SELECT 1 FROM public.crm_activity a WHERE a.record_id = s.crm_record_id AND a.kind = 'note' AND a.body LIKE 'Finished the form at %'),
                            'W-8 the pipeline card gets a Finished note');
-  PERFORM pg_temp.w_assert((SELECT next_action IS NULL AND due_on IS NULL FROM public.crm_records WHERE id = s.crm_record_id),
+  PERFORM pg_temp.w_assert(NOT EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = s.crm_record_id AND a.kind = 'follow_up' AND a.cleared_at IS NULL)
+                           AND EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = s.crm_record_id AND a.kind = 'follow_up' AND a.clear_reason = 'They finished the form.'),
                            'W-8 the follow-up the sweep set is cleared');
 END
 $t3$;

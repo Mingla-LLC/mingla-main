@@ -38,9 +38,9 @@
 --   7. Parked cards come back: crm_4847_park_returns() (pg_cron daily) clears
 --      the park and puts the card back on its owner's list; from the third
 --      return it asks "Park again or Lost" (Q9).
---      [TRANSITIONAL] "back on its owner's list" is the card's next_action and
---      due_on until M10 (P2 of #4847) adds the Next up item. Exit: that
---      migration replaces crm_4847_park_returns.
+--      "Back on its owner's list" is the card's next_action and due_on here;
+--      M10 (20290114074847, P2 of #4847) replaces crm_4847_park_returns so it
+--      is a Next up item (crm_alerts park_return) instead.
 --   8. Call outcomes are applied on the server (S24.10, SC-20): the trigger
 --      crm_4847_apply_call_outcome on crm_activity (AFTER INSERT of a touch
 --      with a call_outcome). crm_record_log is unchanged.

@@ -26,7 +26,8 @@
 --   SC19  the demo rule still refuses Demo booked without a linked demo.
 --   SC20  the six call outcomes apply their rules on the server.
 --   SC21  park sets the return date (90 days by default), refuses a second park, and the
---         daily return brings the card back; from the third round it asks Park again or Lost.
+--         daily return brings the card back as a Next up item (P2: crm_alerts park_return);
+--         from the third round it asks Park again or Lost.
 --   SC22  a move "without automations" is logged.
 --   REVIEW every card already there sits in Needs review with its old stage; a new card does not.
 --
@@ -483,17 +484,20 @@ begin
   perform public.crm_4847_home_sync(false);
   update public.crm_record_pipelines set parked_until = public.ops_today(NULL) where record_id = pg_temp.id('old') and is_home;
   perform pg_temp.chk('SC21', 'the daily return brings it back', public.crm_4847_park_returns()::text, '1');
+  -- #4847 P2 (M10): the return is a Next up item (crm_alerts park_return), no longer next_action/due_on.
   perform pg_temp.chk('SC21', 'to its owner''s list, unparked',
-    (select coalesce(x.parked_until::text, 'none') || '/' || c.next_action || '/' || c.due_on::text
-       from public.crm_record_pipelines x join public.crm_records c on c.id = x.record_id where x.record_id = pg_temp.id('old') and x.is_home),
-    'none/Back from park: get back in touch/' || public.ops_today(NULL)::text);
+    (select coalesce(x.parked_until::text, 'none') || '/' || a.title || '/' || (a.due_by <= now())::text
+       from public.crm_record_pipelines x join public.crm_alerts a on a.record_id = x.record_id and a.pipeline = x.pipeline and a.kind = 'park_return'
+      where x.record_id = pg_temp.id('old') and x.is_home and a.cleared_at is null),
+    'none/Back from park: get back in touch/true');
   -- Third round: the question.
   update public.crm_record_pipelines set park_rounds = 2 where record_id = pg_temp.id('old') and is_home;
   v := pg_temp.person('tao', format($q$select public.crm_record_park(%L, 'hosts', %L, 'Still closed')::text$q$, pg_temp.id('old'), public.ops_today(NULL) + 5));
   update public.crm_record_pipelines set parked_until = public.ops_today(NULL) where record_id = pg_temp.id('old') and is_home;
   perform public.crm_4847_park_returns();
   perform pg_temp.chk('SC21', 'from the third return it asks Park again or Lost',
-    (select next_action from public.crm_records where id = pg_temp.id('old')), 'Back from park again: park again or mark Lost');
+    (select a.title from public.crm_alerts a where a.record_id = pg_temp.id('old') and a.kind = 'park_return' and a.cleared_at is null
+      order by a.created_at desc limit 1), 'Back from park again: park again or mark Lost');
 end;
 $t$;
 

@@ -353,8 +353,8 @@ BEGIN
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('crm_icps:' || p_pipeline, 0));
   SELECT COALESCE(max(i.position), 0) + 1 INTO v_pos FROM public.crm_icps i WHERE i.pipeline = p_pipeline;
-  -- [TRANSITIONAL] copy_rubric_from is recorded on the event; the rubric copy
-  -- itself is made by M4 (P2 of #4847), which reads this event.
+  -- copy_rubric_from is recorded on the event; M4 (20290114054847) copies
+  -- the rubric from it (trigger crm_4847_icp_rubric_copy).
   INSERT INTO public.crm_icps (pipeline, id, label, position, needs_rubric, created_by)
   VALUES (p_pipeline, v_id, v_label, v_pos, COALESCE(p_needs_rubric, false), v.actor_email)
   RETURNING * INTO v_row;
@@ -458,9 +458,8 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM public.crm_targets o WHERE o.pipeline = t.pipeline AND o.region_id = t.region_id AND o.icp = p_move_to);
     INSERT INTO public.crm_icp_events (pipeline, icp_id, action, before, after, actor_email, via, reason)
     VALUES (p_pipeline, p_id, 'move_cards', NULL, jsonb_build_object('move_to', p_move_to, 'cards', v_moved), v.actor_email, v.via, v_reason);
-    -- [TRANSITIONAL] each moved card is re-graded and put in its owner's Next
-    -- up under Grade by P2 of #4847 (M4 grading, M10 Next up), which reads
-    -- this move_cards event.
+    -- Each moved card is re-graded by M4's trigger, and M10 (20290114074847)
+    -- replaces this function to put it in its owner's Next up under Grade.
   END IF;
 
   UPDATE public.crm_icps SET retired_at = now(), retired_by = v.actor_email, retire_reason = v_reason
@@ -569,7 +568,7 @@ BEGIN
   v_res := public.crm_4847_record_icp_set_core(p_record, p_pipeline, p_icps, p_main, v.actor_email);
   PERFORM public.crm_4847_audit(v.actor_email, 'crm.record_icps_set', 'crm_record', p_record::text,
     jsonb_strip_nulls(jsonb_build_object('pipeline', p_pipeline, 'via', v.via)) || v_res, v_reason);
-  -- [TRANSITIONAL] a new main ICP re-grades the card on that rubric in P2 of #4847 (M4).
+  -- A new main ICP re-grades the card on that rubric (M4's trigger crm_4847_main_icp_regrade).
   RETURN v_res || jsonb_build_object('record_id', p_record, 'pipeline', p_pipeline);
 END;
 $$;

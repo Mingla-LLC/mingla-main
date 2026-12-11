@@ -18,10 +18,9 @@
 --      'unfinished_form', never a Work card. Owner: the form's routing owner
 --      when that person is on the team, otherwise nobody (Up for grabs). There
 --      is no hard-coded person anywhere in this path.
---      [TRANSITIONAL] The follow-up is the card's next_action + due_on until
---      P2 (M5 rotation, M10 crm_alerts / Next up) replaces this function again
---      to pick the rotation's next person and add a Next up item. Exit
---      condition: the P2 migration of #4847 that creates crm_alerts.
+--      The follow-up here is the card's next_action + due_on; M10
+--      (20290114074847, P2 of #4847) replaces this function so the follow-up
+--      is a Next up item (crm_alerts follow_up) instead.
 --   4. forms_sessions_sweep: each session runs in its own sub-transaction that
 --      ends with SET CONSTRAINTS ALL IMMEDIATE, so a deferred check fails INSIDE
 --      the block and is caught. A failure marks that session outcome='failed'
