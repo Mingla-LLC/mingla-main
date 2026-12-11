@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy",
+  "name": "whatsapp-webhook",
+  "verify_jwt": false,
+  "gateway_reason": "Meta calls without a Supabase token; the function checks X-Hub-Signature-256 with the app secret before storing anything, and answers Meta's verify handshake (#4847 E7).",
+  "env": {
+    "migration_fallback_top_level": [],
+    "optional_top_level": [],
+    "required_bundle_fields": {
+      "OUTREACH_CHANNEL_KEYS": [
+        "whatsapp_app_secret",
+        "whatsapp_system_user_token"
+      ]
+    },
+    "required_top_level": []
+  }
+}

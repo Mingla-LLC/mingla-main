@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy",
+  "name": "call-recording-fetch",
+  "verify_jwt": true,
+  "gateway_reason": "The scheduled service-role caller fetches recordings; a signed-in teammate may only ask for Play, which the database checks as them (admins and card owners) (#4847 E2).",
+  "env": {
+    "migration_fallback_top_level": [],
+    "optional_top_level": [
+      "CRON_SECRET"
+    ],
+    "required_bundle_fields": {
+      "OUTREACH_CHANNEL_KEYS": [
+        "pressone_api_key"
+      ]
+    },
+    "required_top_level": []
+  }
+}

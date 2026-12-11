@@ -1,0 +1,7 @@
+{
+  "_note": "ASSUMED PressOne shapes (event names from the dashboard: call.completed, call.missed, recording.ready). Field names are UNVERIFIED until Seth's webhook.test capture; the mapping is rewritten from the captured rows (redacted) before mode=process. Fake numbers only.",
+  "call_completed": {"id":"evt_fake_0001","event":"call.completed","data":{"call_id":"call_fake_0001","direction":"outbound","from":"+2340000000000","to":"08000000101","extension":"101","started_at":"2029-01-14T10:00:00Z","duration":95,"status":"answered","recording_id":"rec_fake_0001"}},
+  "call_missed": {"id":"evt_fake_0002","event":"call.missed","data":{"call_id":"call_fake_0002","direction":"inbound","from":"+2348000000999","to":"+2340000000000","started_at":"2029-01-14T11:00:00Z","duration":0,"status":"missed"}},
+  "recording_ready": {"id":"evt_fake_0003","event":"recording.ready","data":{"call_id":"call_fake_0001","recording_id":"rec_fake_0001"}},
+  "webhook_test": {"id":"evt_fake_0000","event":"webhook.test","data":{}}
+}

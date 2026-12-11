@@ -387,6 +387,11 @@ BEGIN
 END;
 $$;
 
+-- E7: the stored copy of a message's photo or file.
+CREATE FUNCTION public.whatsapp_media_set(p_message uuid, p_path text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = ''
+AS $$ UPDATE public.whatsapp_messages SET media_path = p_path WHERE id = p_message $$;
+
 DO $g$
 DECLARE f text;
 BEGIN
@@ -394,7 +399,8 @@ BEGIN
                            'public.whatsapp_send_check(uuid,text)',
                            'public.whatsapp_record_outbound(uuid,text,text,text,text,text,text,text)',
                            'public.whatsapp_import_lines(text,text,jsonb,text,uuid)', 'public.whatsapp_call_event(jsonb)',
-                           'public.whatsapp_set_connection(boolean,text)', 'public.whatsapp_templates_sync(jsonb)'] LOOP
+                           'public.whatsapp_set_connection(boolean,text)', 'public.whatsapp_templates_sync(jsonb)',
+                           'public.whatsapp_media_set(uuid,text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
   END LOOP;
@@ -404,6 +410,17 @@ $g$;
 -- ---------------------------------------------------------------------------
 -- Team RPCs (Admin)
 -- ---------------------------------------------------------------------------
+-- E8, E9: who is sending (the Hosts and creators area), for the signature line and the log.
+CREATE FUNCTION public.outreach_whoami() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v record;
+BEGIN
+  SELECT * INTO v FROM public.crm_ctx();
+  RETURN jsonb_build_object('email', v.actor_email, 'name', public.ops_name(v.actor_email), 'via', v.via);
+END;
+$$;
+
 CREATE FUNCTION public.whatsapp_inbox(p_scope text DEFAULT 'mine', p_filter text DEFAULT 'all', p_search text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -600,7 +617,7 @@ BEGIN
   FOREACH f IN ARRAY ARRAY['public.whatsapp_inbox(text,text,text)', 'public.whatsapp_thread(uuid)', 'public.whatsapp_thread_read(uuid)',
                            'public.whatsapp_thread_assign(uuid,text)', 'public.whatsapp_thread_link(uuid,uuid)',
                            'public.whatsapp_templates_list(uuid)', 'public.whatsapp_ringing_for_me()',
-                           'public.whatsapp_call_take(text,text)', 'public.whatsapp_media_access(uuid)'] LOOP
+                           'public.whatsapp_call_take(text,text)', 'public.whatsapp_media_access(uuid)', 'public.outreach_whoami()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', f);
   END LOOP;

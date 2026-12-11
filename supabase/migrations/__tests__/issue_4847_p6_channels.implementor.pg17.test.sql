@@ -474,6 +474,13 @@ begin
 end;
 $t$;
 
+create function pg_temp.up(p_f jsonb) returns uuid language plpgsql as $fn$
+begin
+  insert into storage.objects (bucket_id, name, metadata) values ('ops-work-files', p_f->>'path', '{"size": 100}');
+  return (p_f->>'file_id')::uuid;
+end;
+$fn$;
+
 -- ───────────────────────────── SC51 store side: the What we need link ─────────────────────────────
 do $t$
 declare v jsonb; v_tok text; v_hash text; v_tok_b text; v_f jsonb; v_fb jsonb;
@@ -490,7 +497,8 @@ begin
   perform pg_temp.chk('SC51', 'a file lands on the host card''s files', (select record_id::text from public.ops_work_files where id = (v_f->>'file_id')::uuid), pg_temp.id('harmattan')::text);
   perform pg_temp.lk('SC51', 'a PDF is refused for the logo', pg_temp.raw(format('select public.crm_upload_file_add(%L, %L, %L, %L, 10)::text', v_hash, 'logo', 'x.pdf', 'application/pdf')), 'ERR:22023:invalid_file%');
   perform pg_temp.lk('SC51', 'an oversize file is refused', pg_temp.raw(format('select public.crm_upload_file_add(%L, %L, %L, %L, 30000000)::text', v_hash, 'menu', 'm.pdf', 'application/pdf')), 'ERR:22023:file_too_big%');
-  v := public.crm_upload_file_done(v_hash, 'logo', (v_f->>'file_id')::uuid);
+  perform pg_temp.lk('SC51', 'an upload that never finished is not counted', pg_temp.raw(format('select public.crm_upload_file_done(%L, %L, %L::uuid)::text', v_hash, 'logo', v_f->>'file_id')), 'ERR:22023:not_uploaded%');
+  v := public.crm_upload_file_done(v_hash, 'logo', pg_temp.up(v_f));
   perform pg_temp.chk('SC51', 'the item is in: 1 of 5', v->>'done', '1');
   -- A link for another card cannot claim this card's file.
   v := pg_temp.person('kemi', format('select public.crm_upload_link_create(%L::uuid)::text', pg_temp.id('lantern')))::jsonb;
@@ -499,8 +507,8 @@ begin
   v_fb := public.crm_upload_file_add(v_tok_b, 'photos', 'room.jpg', 'image/jpeg', 100);
   perform pg_temp.chk('SC51', 'card B''s upload lands on card B', (select record_id::text from public.ops_work_files where id = (v_fb->>'file_id')::uuid), pg_temp.id('lantern')::text);
   -- The rest.
-  v_f := public.crm_upload_file_add(v_hash, 'photos', 'p1.jpg', 'image/jpeg', 100); perform public.crm_upload_file_done(v_hash, 'photos', (v_f->>'file_id')::uuid);
-  v_f := public.crm_upload_file_add(v_hash, 'menu', 'menu.pdf', 'application/pdf', 100); perform public.crm_upload_file_done(v_hash, 'menu', (v_f->>'file_id')::uuid);
+  v_f := public.crm_upload_file_add(v_hash, 'photos', 'p1.jpg', 'image/jpeg', 100); perform public.crm_upload_file_done(v_hash, 'photos', pg_temp.up(v_f));
+  v_f := public.crm_upload_file_add(v_hash, 'menu', 'menu.pdf', 'application/pdf', 100); perform public.crm_upload_file_done(v_hash, 'menu', pg_temp.up(v_f));
   perform public.crm_upload_answer(v_hash, 'team_emails', 'bookings@harmattan-p6.test');
   perform pg_temp.lk('SC51', 'a date item takes a date', pg_temp.raw(format('select public.crm_upload_answer(%L, %L, %L)::text', v_hash, 'first_paid_date', 'next week')), 'ERR:22023:invalid_answer%');
   perform pg_temp.chk('SC51', 'Build page is not there before the fifth', (select count(*)::text from public.crm_alerts where dedupe_key = 'build_page:' || pg_temp.id('harmattan')), '0');

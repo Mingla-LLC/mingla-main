@@ -452,13 +452,51 @@ BEGIN
 END;
 $$;
 
+-- E3: calls waiting for their summary (only while call_ai is on).
+CREATE FUNCTION public.crm_calls_ai_due(p_limit integer DEFAULT 5) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT jsonb_build_object(
+    'on', COALESCE((SELECT (s.value->>'on')::boolean FROM public.ops_settings s WHERE s.key = 'call_ai'), false),
+    'calls', COALESCE((SELECT jsonb_agg(c.id ORDER BY c.created_at)
+                         FROM (SELECT x.id, x.created_at FROM public.crm_calls x WHERE x.ai_status = 'queued' AND x.recording_status = 'stored'
+                                ORDER BY x.created_at LIMIT LEAST(GREATEST(COALESCE(p_limit, 5), 1), 20)) c), '[]'::jsonb))
+$$;
+
+-- E1, E4, E7: the channel settings (not credentials). Only these keys, merged.
+CREATE FUNCTION public.outreach_setting_patch(p_key text, p_patch jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v jsonb;
+BEGIN
+  IF p_key NOT IN ('pressone','whatsapp','gmail','call_ai') OR jsonb_typeof(p_patch) <> 'object' THEN
+    RAISE EXCEPTION 'invalid_setting' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.ops_settings SET value = value || p_patch, updated_by = 'system', updated_at = now() WHERE key = p_key RETURNING value INTO v;
+  RETURN v;
+END;
+$$;
+
+-- Admin-only edge actions (the PressOne back-fill button) ask this with the caller's token.
+CREATE FUNCTION public.outreach_admin_check() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v record;
+BEGIN
+  SELECT * INTO v FROM public.crm_ctx();
+  IF NOT public.is_admin_user() THEN RAISE EXCEPTION 'forbidden: Only admins can do this.' USING ERRCODE = '42501'; END IF;
+  RETURN jsonb_build_object('email', v.actor_email);
+END;
+$$;
+
 DO $g$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['public.provider_webhook_record(text,text,text,boolean,jsonb)', 'public.provider_webhook_done(bigint,text)',
                            'public.crm_call_ingest(text,jsonb,text)', 'public.crm_call_recording_ready(text,text,text)',
                            'public.crm_calls_recordings_due(integer)', 'public.crm_call_recording_set(uuid,text,text,bigint,text)',
-                           'public.crm_call_ai_context(uuid)', 'public.crm_call_ai_result(uuid,text,text,text,jsonb,text)'] LOOP
+                           'public.crm_call_ai_context(uuid)', 'public.crm_call_ai_result(uuid,text,text,text,jsonb,text)',
+                           'public.crm_calls_ai_due(integer)', 'public.outreach_setting_patch(text,jsonb)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
   END LOOP;
@@ -591,7 +629,8 @@ DO $g$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['public.crm_call_recording_access(uuid)', 'public.crm_call_transcript(uuid)', 'public.crm_call_undo(uuid,text)',
-                           'public.crm_calls_unlinked(integer)', 'public.crm_call_link(uuid,uuid)', 'public.crm_record_calls(uuid)'] LOOP
+                           'public.crm_calls_unlinked(integer)', 'public.crm_call_link(uuid,uuid)', 'public.crm_record_calls(uuid)',
+                           'public.outreach_admin_check()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', f);
   END LOOP;

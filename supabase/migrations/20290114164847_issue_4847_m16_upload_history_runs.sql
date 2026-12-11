@@ -159,6 +159,9 @@ BEGIN
   t := public.crm_4847_upload_token(p_hash, true);
   SELECT * INTO f FROM public.ops_work_files x WHERE x.id = p_file AND x.record_id = t.record_id AND x.archived_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'not_found: That upload is not on this link.' USING ERRCODE = 'P0002'; END IF;
+  IF NOT public.ops_file_uploaded(f.storage_path) THEN
+    RAISE EXCEPTION 'not_uploaded: The file did not finish uploading. Try again.' USING ERRCODE = '22023';
+  END IF;
   SELECT COALESCE(i->'files', '[]'::jsonb) INTO v_files FROM jsonb_array_elements(t.items) i WHERE i->>'key' = p_item;
   IF v_files IS NULL THEN RAISE EXCEPTION 'invalid_item: Pick one of the items on the page.' USING ERRCODE = '22023'; END IF;
   IF NOT v_files @> jsonb_build_array(p_file::text) THEN v_files := v_files || jsonb_build_array(p_file::text); END IF;
