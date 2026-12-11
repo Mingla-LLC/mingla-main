@@ -253,9 +253,13 @@ function enumerateRouteSegments(dir: string): Set<string> {
 
 describe("#2180 T-7 — SERVED_ROUTE_SEGMENTS stays in sync with the route tree", () => {
   it("matches the real mingla-business/app tree exactly", () => {
-    const onDisk = [...enumerateRouteSegments(BUSINESS_APP_DIR)].sort();
+    // [TEST-MOD #4847] /setup/<token> is a web-only page (S10): its native route renders not-found, so a deep
+    // link to it in the Host app goes home, and the native intent does not serve it. It is the one segment on disk
+    // the native intent leaves out.
+    const onDisk = [...enumerateRouteSegments(BUSINESS_APP_DIR)].filter((s) => s !== "setup").sort();
     const declared = [...business.SERVED_ROUTE_SEGMENTS].sort();
     expect(declared).toEqual(onDisk);
+    expect(declared).not.toContain("setup");
   });
 
   it("matches the real app-mobile/app tree exactly", () => {
