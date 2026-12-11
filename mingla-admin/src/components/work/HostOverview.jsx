@@ -11,6 +11,7 @@
 // History: crm_history with filters, paging and pipeline tags (S28.3, S33.7).
 // On a phone the card is full screen (the workspace panel) with a sticky
 // "Log what happened" that opens the outcome sheet (S32.11).
+import { CardAutomations, DemoSteps } from "./CardAutomations";
 import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as crm from "../../services/crmService";
@@ -71,6 +72,11 @@ function StageRow({ row, def, recordId, name, onChanged }) {
         {row.main_owner && <Chip>★ {row.main_owner.split("@")[0]}</Chip>}
         {row.parked_until && <Chip tone="due">Parked until {shortDate(row.parked_until)}</Chip>}
         {row.review_state === "needs_review" && <Chip dashed>Needs review · was {row.legacy_stage}</Chip>}
+        {/* #4847 S6 (Close in one pipeline): Lost here only; the card stays in the other pipeline. */}
+        {row.stage !== "lost" && (def?.stages || []).some((s) => s.id === "lost") && (
+          <button type="button" data-lost-in={row.pipeline} onClick={() => pick("lost")}
+            className={`ml-auto min-h-9 whitespace-nowrap rounded-lg border border-[var(--a-line)] px-2.5 text-[12.5px] font-semibold ${FOCUS}`}>Lost in {PIPE_WORDS[row.pipeline]}…</button>
+        )}
       </span>
       <ol aria-label={`${PIPE_WORDS[row.pipeline]} stages`} className="flex min-w-0 gap-1 overflow-x-auto pb-1">
         {stages.map((s, i) => (
@@ -260,6 +266,9 @@ export function HostOverview({ record, pipeline, def, config, me, onChanged, onL
         ))}
       </Box>
       <Box title="Grade"><GradeBox recordId={record.id} pipeline={pipeline} onChanged={changed} /></Box>
+      {/* #4847 S6.7, S23.20: what is running on this card; S16.2: the demo steps. */}
+      <Box title="Automation"><CardAutomations recordId={record.id} /></Box>
+      <Box title="Demo steps"><DemoSteps recordId={record.id} /></Box>
       <Box title="Owners and ICP"><OwnersIcps record={record} row={here} config={config} def={def} onChanged={changed} /></Box>
       <OutcomeSheet open={!!outcomeOpen} row={{ ...record, record_id: record.id }} onClose={() => setOutcomeOpen(false)} onLogged={changed} onOpenCard={() => onLog?.()} />
       <ReasonSheet open={!!sheet} title={sheet?.kind === "park" ? `Park in ${PIPE_WORDS[pipeline]}` : sheet?.kind === "unpark" ? "Unpark now" : `Add to ${PIPE_WORDS[other]}`}

@@ -256,7 +256,7 @@ describe("B-7 Due today for you", () => {
     assert.match(page, /<KpiFailed label="Due today for you"/);
     assert.ok(!/Waiting on you/.test(page));
     // #4452 §7.2: Brand groups says "waiting"; Work still says "due".
-    assert.match(code("components/layout/Sidebar.jsx"), /`\$\{item\.label\}, \$\{waiting\} \$\{item\.id === "brand-groups" \? "waiting" : "due"\}`/);
+    assert.match(code("components/layout/Sidebar.jsx"), /* #4847 S23.1: the Automations entry says "failing" */ /`\$\{item\.label\}, \$\{waiting\} \$\{item\.id === "brand-groups" \? "waiting" : item\.id === "automations" \? "failing" : "due"\}`/);
   });
   it("the Dashboard item names what is due today and how much is overdue", () => {
     const items = needsYouToday({ work: { status: "ready", data: { dueToday: 1, overdue: 4 } } });

@@ -11,6 +11,8 @@
 --   SC29     the scheduler asks only what the form's card has not answered; A and B go to their
 --            grade's scheduler, C to the walkthrough with a 15-minute talk scheduler; never a grade.
 --   CARRY    a booking's answers are saved on its card (source scheduler) when the card is linked.
+--   DEMO     M15: crm_record_demo_steps lists the card's demo steps, ticked or not, for a person
+--            in the area; a tick (crm_alert_clear) shows who ticked it.
 --   GRANTS   only the service role calls scheduler_qualify; nobody signed in reads the doors.
 --
 -- FAILS-ON-REVERT: without M14 the first block fails (crm_icp_doors does not exist).
@@ -246,6 +248,25 @@ begin
   perform pg_temp.chk('CARRY', 'the booking''s answers are on the card, from the scheduler', v, 'rb_book=b:scheduler,rb_rev=a:scheduler');
   perform pg_temp.lk('CARRY', 'the booking keeps at most a small answers object',
     pg_temp.raw(format($q$update public.book_call_leads set qualify_answers = '"x"' where id = %L returning 'x'$q$, '48470000-0000-4000-e000-000000000620')), 'ERR:23514:%');
+end;
+$t$;
+
+-- ───────────────────────────── DEMO (M15) ─────────────────────────────
+do $t$
+declare v_rec uuid; v jsonb; v_id uuid;
+begin
+  v_rec := pg_temp.card('demo', 'hosts', 'Lantern Garden P6', 'tao.p14847@test.local');
+  insert into public.crm_alerts (record_id, pipeline, kind, title, due_by, dedupe_key)
+  values (v_rec, 'hosts', 'demo_step', 'Confirm the booking', now() + interval '1 day', 'p64847-demo-1') returning id into v_id;
+  insert into public.crm_alerts (record_id, pipeline, kind, title, due_by, dedupe_key)
+  values (v_rec, 'hosts', 'demo_step', 'Reconfirm 1 hour before', now() + interval '2 days', 'p64847-demo-2');
+  v := pg_temp.person('tao', format('select public.crm_record_demo_steps(%L::uuid)::text', v_rec))::jsonb;
+  perform pg_temp.chk('DEMO', 'the card''s demo steps, in order', (select string_agg(e->>'title' || ':' || (e->>'done'), ',' order by o) from jsonb_array_elements(v) with ordinality x(e, o)),
+    'Confirm the booking:false,Reconfirm 1 hour before:false');
+  perform pg_temp.person('tao', format('select public.crm_alert_clear(%L::uuid, %L)::text', v_id, 'Host confirmed on WhatsApp'));
+  v := pg_temp.person('tao', format('select public.crm_record_demo_steps(%L::uuid)::text', v_rec))::jsonb;
+  perform pg_temp.chk('DEMO', 'a tick shows who and why', (v->0->>'done') || ' ' || (v->0->>'done_by') || ' ' || (v->0->>'reason'), 'true tao.p14847@test.local Host confirmed on WhatsApp');
+  perform pg_temp.chk('DEMO', 'anon cannot read demo steps', has_function_privilege('anon', 'public.crm_record_demo_steps(uuid)', 'execute')::text, 'false');
 end;
 $t$;
 

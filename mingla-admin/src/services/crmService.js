@@ -505,3 +505,11 @@ export async function previewAutomationEmail(automationId, stepId, recordId = nu
   }
   return data;
 }
+/** #4847 S4.1: the weekly call target the Calls progress reads (Team dashboard sets it). */
+export function setCallTarget(email, target, reason) {
+  return call(() => supabase.rpc("outreach_call_target_set", { p_email: email, p_target: target, p_reason: reason }));
+}
+/** #4847 S16.2: the card's demo steps; a person ticks one with clearAlert. */
+export function fetchDemoSteps(recordId) {
+  return call(() => supabase.rpc("crm_record_demo_steps", { p_record: recordId }));
+}

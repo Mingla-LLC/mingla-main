@@ -57,6 +57,8 @@ export const WORK_SHOW = Object.freeze([
   Object.freeze({ value: "needs_ok", label: "Needs your OK" }),
   Object.freeze({ value: "overdue", label: "Overdue" }),
   Object.freeze({ value: "blocked", label: "Blocked" }),
+  // #4847 S15, S18.1: open cards nobody owns yet.
+  Object.freeze({ value: "up_for_grabs", label: "Up for grabs" }),
 ]);
 export const WORK_LINKED = Object.freeze([
   Object.freeze({ value: "", label: "Anything" }),
@@ -183,6 +185,8 @@ export function workFilter(cards, { owner = null, show = "", linked = "", type =
         return isOverdue(c, today);
       case "blocked":
         return c.status !== "done" && !!c.blocked;
+      case "up_for_grabs":
+        return c.status !== "done" && !(c.owners || []).length;
       default:
         return true;
     }
@@ -378,22 +382,34 @@ const NO_OWNER = "";
  * on the team come after them. `totals` count each card once.
  */
 export function periodRows(cards, win, people = []) {
-  const totals = { done: 0, doing: 0, blocked: 0, waiting: 0 };
+  // #4847 S18.6: the Standup (win.view "today") lists Up for grabs first, and each row
+  // also shows the open cards due today or overdue.
+  const standup = win?.view === "today";
+  const totals = { done: 0, doing: 0, blocked: 0, waiting: 0, ...(standup ? { due: 0 } : {}) };
   const byEmail = new Map();
   const names = new Map();
   const row = (email, name) => {
-    if (!byEmail.has(email)) byEmail.set(email, { email, name, done: [], doing: [], blocked: [], waiting: [] });
+    if (!byEmail.has(email)) byEmail.set(email, { email, name, done: [], doing: [], blocked: [], waiting: [], ...(standup ? { due: [] } : {}) });
     return byEmail.get(email);
   };
   for (const p of Array.isArray(people) ? people : []) if (p?.email && !p.invited) names.set(String(p.email).toLowerCase(), p.name || p.email);
   for (const card of Array.isArray(cards) ? cards : []) {
+    const dueToday = standup && card.status !== "done" && card.due_on && String(card.due_on).slice(0, 10) <= win.dueBy;
+    if (dueToday) {
+      totals.due += 1;
+      const owners = Array.isArray(card.owners) && card.owners.length ? card.owners : [{ email: NO_OWNER, name: "Up for grabs" }];
+      for (const o of owners) {
+        const email = String(o.email || "").toLowerCase();
+        row(email, email ? names.get(email) || o.name || email : "Up for grabs").due.push(card);
+      }
+    }
     const bucket = periodBucket(card, win);
     if (!bucket) continue;
     totals[bucket] += 1;
     const owners = Array.isArray(card.owners) && card.owners.length ? card.owners : [{ email: NO_OWNER, name: "No owner" }];
     for (const o of owners) {
       const email = String(o.email || "").toLowerCase();
-      row(email, email ? names.get(email) || o.name || email : "No owner")[bucket].push(card);
+      row(email, email ? names.get(email) || o.name || email : standup ? "Up for grabs" : "No owner")[bucket].push(card);
     }
   }
   const byDue = (a, b) => String(a.due_on || "9999").localeCompare(String(b.due_on || "9999")) || (Number(a.number) || 0) - (Number(b.number) || 0);
@@ -403,11 +419,12 @@ export function periodRows(cards, win, people = []) {
     r.doing.sort(byDue);
     r.blocked.sort(byDue);
     r.waiting.sort(byDue);
+    if (r.due) r.due.sort(byDue);
   }
   const order = [...names.keys()];
   const rows = [...byEmail.values()].sort((a, b) => {
-    if (a.email === NO_OWNER) return 1;
-    if (b.email === NO_OWNER) return -1;
+    if (a.email === NO_OWNER) return standup ? -1 : 1;
+    if (b.email === NO_OWNER) return standup ? 1 : -1;
     const ia = order.indexOf(a.email);
     const ib = order.indexOf(b.email);
     if (ia !== ib) return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib);

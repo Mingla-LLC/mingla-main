@@ -157,7 +157,8 @@ describe("R-3 REGRESSION GUARD: Work is unchanged with the Support panel closed"
     assert.match(header, /data-new-card=""/);
     assert.deepEqual(WORK_TYPE.map((t) => t.value), ["", "tickets", "cards", "engineering", "all"]); // #4847 S5.2: Ops by default
     assert.deepEqual(WORK_LINKED.map((t) => t.value), ["", "host", "creator", "calendar", "support"]);
-    assert.equal(WORK_SHOW.length, 7);
+    // #4847 S15: Show gains Up for grabs (the eighth option).
+    assert.equal(WORK_SHOW.length, 8);
   });
   it("+ New offers Card (unchanged) and Request (it was Ticket); the toggle is the only other addition", () => {
     const items = [...header.matchAll(/<MenuItem onClick=\{\(\) => \{ (on\w+)\(\); close\(\); \}\}>(\w+)<\/MenuItem>/g)].map((m) => [m[1], m[2]]);
