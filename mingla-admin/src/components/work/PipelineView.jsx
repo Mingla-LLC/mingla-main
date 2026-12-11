@@ -15,7 +15,7 @@
 import { Suspense, lazy, useMemo, useState } from "react";
 import { useHashQuery } from "../../hooks/useHashQuery";
 import { useOpsPoll } from "../../hooks/useOpsWork";
-import { useCrmConfig } from "../../hooks/useCrmConfig";
+import { refreshStages, useCrmConfig } from "../../hooks/useCrmConfig";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { carryPanels } from "../../lib/workspacePanels";
 import { useToast } from "../../context/ToastContext";
@@ -26,6 +26,10 @@ import { errorWords } from "../../lib/crmModel";
 import { filterRows, parseFilters, withFilters } from "../../lib/workFilters";
 import { Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SOURCE_WORDS, SourceChip, shortDate } from "./WorkKit";
 import { FilterBar } from "./FilterBar";
+import { StageSheet } from "./StageSheet";
+import { MenuItem, Popover } from "../ops/Popover";
+import { stageAbilities, stageAutomationsHref, stageOrderAfterMove } from "../../lib/stageEdits";
+import { MoreHorizontal } from "lucide-react";
 import { DemosBanner } from "../leads/DemosBanner";
 import { EmbeddedPageContext } from "../layout/embeddedPage";
 import { Drawer } from "../ui/Drawer";
@@ -95,6 +99,7 @@ export function PipelineView({ me }) {
   const closeAdd = () => { const q = new URLSearchParams(search); q.delete("addhost"); setSearch(q.toString(), { replace: true }); };
   const [move, setMove] = useState(null); // { row, to, preview }
   const [dragOver, setDragOver] = useState("");
+  const [stageSheet, setStageSheet] = useState(null);
   const canDrag = typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
 
   const icpLabel = useMemo(() => Object.fromEntries((def?.icps || []).map((i) => [i.id, i.label])), [def]);
@@ -138,35 +143,57 @@ export function PipelineView({ me }) {
   };
 
   const tabs = (
-    <div role="tablist" aria-label="Pipeline" className="ws-pin flex min-w-0 gap-1 overflow-x-auto border-b-[1.5px] border-[var(--a-rule)]">
+    <div role="tablist" aria-label="Pipeline" className="flex shrink-0 gap-1 overflow-x-auto">
       {TABS.map(([id, w]) => (
         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-          className={`min-h-11 shrink-0 px-3 text-[14px] font-semibold ${tab === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
+          className={`h-9 shrink-0 whitespace-nowrap px-2.5 text-[14px] font-semibold ${tab === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "border-b-[3px] border-transparent text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
       ))}
       {tab === "creators" && canOpenPage(access, "program-gigs") && (
-        <button type="button" aria-pressed={program} onClick={() => setProgram(!program)} className={`ml-auto min-h-11 shrink-0 px-3 text-[13px] font-semibold underline ${FOCUS}`}>{program ? "Back to the creator cards" : "Creator Program"}</button>
+        <button type="button" aria-pressed={program} onClick={() => setProgram(!program)} className={`h-9 shrink-0 whitespace-nowrap px-2.5 text-[13px] font-semibold underline ${FOCUS}`}>{program ? "Back to the creator cards" : "Creator Program"}</button>
       )}
     </div>
   );
 
   if (tab === "locals" || (tab === "creators" && program)) {
     return (
-      <div className="flex min-w-0 flex-col gap-4">
-        {tabs}
-        <EmbeddedPageContext.Provider value={true}>
-          <Suspense fallback={<LateSkeleton label="Loading" />}>{tab === "locals" ? <ProgramLocalsPage /> : <ProgramCreatorsPage />}</Suspense>
-        </EmbeddedPageContext.Provider>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        <div className="shrink-0 border-b-[1.5px] border-[var(--a-rule)]">{tabs}</div>
+        <div data-work-scroll="" className="min-h-0 flex-1 overflow-auto">
+          <EmbeddedPageContext.Provider value={true}>
+            <Suspense fallback={<LateSkeleton label="Loading" />}>{tab === "locals" ? <ProgramLocalsPage /> : <ProgramCreatorsPage />}</Suspense>
+          </EmbeddedPageContext.Provider>
+        </div>
       </div>
     );
   }
 
   const preview = move?.preview;
+  const needsReview = allRows.filter((r) => r.review_state === "needs_review").length;
+  const allStages = def?.stages || [];
+  const editStages = online && !!def;
   return (
-    <div data-pipeline={pipeline} data-wide-view="" className="flex min-w-0 flex-col gap-3">
-      {tabs}
-      <div className="ws-pin flex">
+    <div data-pipeline={pipeline} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+      {/* #4847 P9 (S3.1, S3.2, Seth 11 Dec): ONE row: the pipeline tabs, the filters (what does not fit
+          folds behind Filters) and + Add host. Then one line of notices, then the board takes the rest. */}
+      <div className="flex min-w-0 shrink-0 items-center gap-3 border-b-[1.5px] border-[var(--a-rule)] pb-1.5 max-[599.98px]:flex-wrap max-[599.98px]:gap-y-1.5">
+        {tabs}
+        <FilterBar scope="pipeline" rows={allRows} filters={filters} onChange={setF} shown={rows.length} total={shownTotal} me={me} today={today}
+          onApplyView={(p) => setF(p)}
+          fields={[
+            { key: "owner", label: "Owner", options: [{ value: "me", label: "Me" }, { value: "none", label: "No owner" }, ...(cfg.config?.team || []).filter((t) => t.email !== me).map((t) => ({ value: t.email, label: t.display_name || t.email }))] },
+            { key: "stage", label: "Stage", options: boardStages(def, true).map((s) => ({ value: s.id, label: s.label })) },
+            { key: "grade", label: "Grade", options: [["A", "A"], ["B", "B"], ["C", "C"], ["none", "Not graded"]].map(([value, label]) => ({ value, label })) },
+            { key: "source", label: "Source", options: Object.entries(SOURCE_WORDS).map(([value, label]) => ({ value, label })) },
+            { key: "country", label: "Country", options: [{ value: "NG", label: "Nigeria" }, { value: "US", label: "United States" }, { value: "none", label: "No city" }] },
+            { key: "city", label: "City", options: (cfg.config?.regions || []).map((r) => ({ value: r.name, label: r.name })) },
+          ]}
+          toggles={[
+            { key: "overdue", label: "Overdue" },
+            { key: "parked", label: "Parked", count: allRows.filter((r) => r.parked_until).length },
+            { key: "lost", label: "Show Lost" },
+          ]} />
         <button type="button" data-add-host="" disabled={!online} onClick={() => { const q = new URLSearchParams(search); q.set("addhost", pipeline); setSearch(q.toString(), { replace: true }); }}
-          className={`h-11 rounded-lg bg-[var(--a-acc)] px-3 text-[13px] font-semibold text-[var(--a-ink)] disabled:opacity-50 ${FOCUS}`}>+ Add {pipeline === "creators" ? "creator" : "host"}</button>
+          className={`h-9 shrink-0 whitespace-nowrap rounded-lg bg-[var(--a-acc)] px-3 text-[13px] font-semibold text-[var(--a-ink)] disabled:opacity-50 max-[599.98px]:ml-auto ${FOCUS}`}>+ Add {pipeline === "creators" ? "creator" : "host"}</button>
       </div>
       {/* U9 S27.10-S31.14: Add a host — name plus one way to reach them; matching cards are checked before anything is saved. */}
       {adding && def && cfg.config && (
@@ -191,82 +218,73 @@ export function PipelineView({ me }) {
             onCancel={closeAdd} />
         </Drawer>
       )}
-      {pipeline === "hosts" && <div className="ws-pin min-w-0"><DemosBanner /></div>}
-      {/* #4847 S41: cards still at their old stage; the Review queue moves each on evidence (every width). */}
-      {allRows.some((r) => r.review_state === "needs_review") && (
-        <div className="ws-pin min-w-0">
-          <p data-review-banner="" className="flex min-w-0 flex-wrap items-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-rule)] px-3 py-2 text-[13px]">
-            <span className="min-w-0 flex-1"><b>{allRows.filter((r) => r.review_state === "needs_review").length}</b> cards keep their old stage until a person reviews them.</span>
-            <a href="#/work-review" onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels(`#/work-review?batch=${pipeline === "creators" ? 5 : 1}`, window.location.hash); }}
-              className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 font-semibold ${FOCUS}`}>Open Review</a>
-          </p>
+      {/* #4847 S3.3, S41: the notices share one line. */}
+      {(pipeline === "hosts" || needsReview > 0) && (
+        <div data-notices="" className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden empty:hidden">
+          {pipeline === "hosts" && <DemosBanner compact />}
+          {needsReview > 0 && (
+            <p data-review-banner="" className="flex h-9 min-w-0 shrink items-center gap-2 rounded-lg border-[1.5px] border-dashed border-[var(--a-rule)] pl-2.5 pr-1 text-[12.5px]">
+              <span className="min-w-0 truncate"><b>{needsReview}</b> cards keep their old stage until a person reviews them.</span>
+              <a href="#/work-review" onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels(`#/work-review?batch=${pipeline === "creators" ? 5 : 1}`, window.location.hash); }}
+                className={`inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md px-2 font-semibold underline ${FOCUS}`}>Open Review</a>
+            </p>
+          )}
         </div>
       )}
       {needsLinking && (
-        <div className="ws-pin min-w-0"><EmbeddedPageContext.Provider value={true}>
+        <div className="max-h-[45%] min-w-0 shrink-0 overflow-auto"><EmbeddedPageContext.Provider value={true}>
           <Suspense fallback={<LateSkeleton label="Loading the leads" />}><InboundLeadsPage /></Suspense>
         </EmbeddedPageContext.Provider></div>
       )}
-      <div className="ws-pin min-w-0"><FilterBar scope="pipeline" rows={allRows} filters={filters} onChange={setF} shown={rows.length} total={shownTotal} me={me} today={today}
-        onApplyView={(p) => setF(p)}
-        fields={[
-          { key: "owner", label: "Owner", options: [{ value: "me", label: "Me" }, { value: "none", label: "No owner" }, ...(cfg.config?.team || []).filter((t) => t.email !== me).map((t) => ({ value: t.email, label: t.display_name || t.email }))] },
-          { key: "stage", label: "Stage", options: boardStages(def, true).map((s) => ({ value: s.id, label: s.label })) },
-          { key: "grade", label: "Grade", options: [["A", "A"], ["B", "B"], ["C", "C"], ["none", "Not graded"]].map(([value, label]) => ({ value, label })) },
-          { key: "source", label: "Source", options: Object.entries(SOURCE_WORDS).map(([value, label]) => ({ value, label })) },
-          { key: "country", label: "Country", options: [{ value: "NG", label: "Nigeria" }, { value: "US", label: "United States" }, { value: "none", label: "No city" }] },
-          { key: "city", label: "City", options: (cfg.config?.regions || []).map((r) => ({ value: r.name, label: r.name })) },
-        ]}
-        toggles={[
-          { key: "overdue", label: "Overdue" },
-          { key: "parked", label: "Parked", count: allRows.filter((r) => r.parked_until).length },
-          { key: "lost", label: "Show Lost" },
-        ]} /></div>
-      {board.loading || cfg.loading ? <LateSkeleton rows={4} label="Loading the board" /> : board.error || cfg.error ? (
+      {board.loading || (cfg.loading && !def) ? <LateSkeleton rows={4} label="Loading the board" /> : board.error || (cfg.error && !def) ? (
         <ScreenError title="Couldn’t load the board" error={board.error || cfg.error} onRetry={() => { board.refetch(); cfg.retry(); }} />
       ) : (
         <>
-          {/* #4847 S3.4: ONE strip, one cell per column (small label, big count, conversion on hover). It is
-              a summary of the board, not a second header: the column's own header is its ink bar (S3.6). */}
-          <ol data-stage-strip="" aria-label="Cards per stage" className="flex w-max min-w-full overflow-hidden rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]">
-            {columns.map((c, i) => {
-              const prev = i > 0 ? columns[i - 1].cards.length : 0;
-              const conv = i > 0 && prev > 0 ? `${Math.round((c.cards.length / prev) * 100)}% of ${columns[i - 1].label}` : "";
-              return (
-                <li key={c.id} title={conv || undefined} className={`flex w-[264px] shrink-0 flex-col gap-0.5 px-3 py-2 ${i ? "border-l border-[var(--a-line)]" : ""} ${i ? "ml-1.5" : ""}`}>
-                  <span className="text-[12px] text-[var(--a-text2)]">{c.label}</span>
-                  <span className="text-[18px] font-semibold tabular-nums text-[var(--a-ink)]">{c.cards.length}</span>
-                </li>
-              );
-            })}
-          </ol>
-          {rows.length === 0 ? (
-            <div className="ws-pin flex flex-col items-start gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] p-6">
+          {rows.length === 0 && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] px-3 py-2">
               <p className="text-[14px] text-[var(--a-text2)]">No cards match these filters.</p>
-              <button type="button" onClick={() => setF({})} className={`min-h-11 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Clear filters</button>
-            </div>
-          ) : (
-            <div data-board="" className="flex w-max min-w-full items-start gap-1.5 pb-4">
-              {columns.map((c) => (
-                <section key={c.id} data-column={c.id} aria-label={c.label}
-                  onDragOver={(e) => { if (canDrag) { e.preventDefault(); setDragOver(c.id); } }} onDragLeave={() => setDragOver("")}
-                  onDrop={(e) => { e.preventDefault(); setDragOver(""); const id = e.dataTransfer.getData("text/plain"); const row = allRows.find((r) => r.id === id); if (row) requestMove(row, c.id); }}
-                  className={`flex w-[264px] shrink-0 flex-col overflow-hidden rounded-[10px] border-[1.5px] ${dragOver === c.id ? "border-[var(--a-acc)]" : "border-[var(--a-rule)]"} bg-[var(--a-well)]`}>
-                  <header className="bg-[var(--a-head)] px-3 py-2 text-[var(--a-head-ink)]">
-                    <span className="flex items-center justify-between gap-2 text-[13.5px] font-semibold"><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--a-head-ink)]" />{c.label}</span><span className="tabular-nums">{c.cards.length}</span></span>
-                    {c.hint && <span className="block text-[11.5px] leading-snug opacity-80">{c.hint}</span>}
-                  </header>
-                  <div className="flex flex-col gap-1.5 p-1.5">
-                    {c.cards.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">No cards here.</p> : c.cards.map((r) => (
-                      <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} />
-                    ))}
-                  </div>
-                </section>
-              ))}
+              <button type="button" onClick={() => setF({})} className={`min-h-9 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Clear filters</button>
             </div>
           )}
+          {/* #4847 P9: the board fills what is left and scrolls inside its own box: sideways across the
+              columns, and each column down through its own cards. The page itself never scrolls. */}
+          <div data-board-scroll="" className="min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden pb-1">
+            <div data-board="" className="flex h-full w-max min-w-full items-stretch gap-1.5">
+              {columns.map((c, i) => {
+                const prev = i > 0 ? columns[i - 1].cards.length : 0;
+                const conv = i > 0 && prev > 0 ? `${Math.round((c.cards.length / prev) * 100)}% of ${columns[i - 1].label}` : "";
+                return (
+                  <section key={c.id} data-column={c.id} aria-label={c.label}
+                    onDragOver={(e) => { if (canDrag) { e.preventDefault(); setDragOver(c.id); } }} onDragLeave={() => setDragOver("")}
+                    onDrop={(e) => { e.preventDefault(); setDragOver(""); const id = e.dataTransfer.getData("text/plain"); const row = allRows.find((r) => r.id === id); if (row) requestMove(row, c.id); }}
+                    className={`flex h-full min-h-0 w-[264px] shrink-0 flex-col rounded-[10px] border-[1.5px] ${dragOver === c.id ? "border-[var(--a-acc)]" : "border-[var(--a-rule)]"} bg-[var(--a-well)]`}>
+                    <header className="relative shrink-0 rounded-t-[8px] bg-[var(--a-head)] py-2 pl-3 pr-1 text-[var(--a-head-ink)]">
+                      <span className="flex items-center justify-between gap-1 text-[13.5px] font-semibold">
+                        <span className="inline-flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--a-head-ink)]" /><span data-column-label="" className="min-w-0 truncate">{c.label}</span></span>
+                        <span className="flex shrink-0 items-center gap-0.5">
+                          <span className="tabular-nums" title={conv || undefined}>{c.cards.length}</span>
+                          <ColumnMenu pipeline={pipeline} stage={c} stages={allStages} disabled={!editStages} onEdit={setStageSheet} />
+                        </span>
+                      </span>
+                      {c.hint && <span className="block truncate text-[11.5px] leading-snug opacity-80" title={c.hint}>{c.hint}</span>}
+                    </header>
+                    <div data-column-body="" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
+                      {c.cards.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">No cards here.</p> : c.cards.map((r) => (
+                        <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} />
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
+              {/* #4847 P9 (S35 from the board): a new stage, with a name, a place and an optional proof rule. */}
+              <button type="button" data-add-stage="" disabled={!editStages} onClick={() => setStageSheet({ kind: "add" })}
+                className={`flex h-full w-[200px] shrink-0 items-start justify-center rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] pt-3 text-[13.5px] font-semibold text-[var(--a-ink)] hover:bg-[var(--a-well)] disabled:opacity-50 ${FOCUS}`}>+ Add stage</button>
+            </div>
+          </div>
         </>
       )}
+      <StageSheet pipeline={pipeline} stages={allStages} sheet={stageSheet} onCancel={() => setStageSheet(null)}
+        onDone={(words) => { setStageSheet(null); refreshStages(); board.refetch({ quiet: true }); addToast({ variant: "success", title: words, description: "Every change is a version in Work › Settings › Stages." }); }} />
       {move && (preview?.proof_missing || move.refused) ? (
         <ReasonSheet open needReason={false} title="Log it first" saveLabel="Open the card"
           intro={move.refused ? preview.proof_words : `${move.row.name} can move to ${preview.to_label} once it has ${preview.proof_words}. Log it on the card, then move it.`}
@@ -279,6 +297,33 @@ export function PipelineView({ me }) {
         <MoveStarts move={move} onCancel={() => setMove(null)} onMove={async (skip) => { const f = await doMove(move.row, move.to, { skip }); if (!f) setMove(null); return f; }} />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * #4847 P9 (Seth 11 Dec): a column's menu: Rename, Move left or right, Edit
+ * proof rule and Automations for this stage. Automatic stages (Live), legacy
+ * stages and states can be renamed only, and the menu says why.
+ */
+function ColumnMenu({ pipeline, stage, stages, disabled, onEdit }) {
+  const can = stageAbilities(stages, stage.id);
+  const moveTo = (dir) => { const ids = stageOrderAfterMove(stages, stage.id, dir); if (ids) onEdit({ kind: "move", stage, ids, dir }); };
+  return (
+    <Popover label={`${stage.label}: stage menu`} role="menu" width="w-60" align="right" dataAttr={`column-menu-${stage.id}`} disabled={disabled}
+      button={<MoreHorizontal aria-hidden="true" className="h-4 w-4" />}
+      buttonClassName="grid h-7 w-7 place-items-center rounded-md hover:bg-[color-mix(in_srgb,var(--a-head-ink)_18%,transparent)] disabled:opacity-50">
+      {(close) => (
+        <div className="text-[var(--a-ink)]">
+          <MenuItem onClick={() => { close(); onEdit({ kind: "rename", stage }); }}>Rename</MenuItem>
+          <MenuItem disabled={!can.left} onClick={() => { close(); moveTo(-1); }}>Move left</MenuItem>
+          <MenuItem disabled={!can.right} onClick={() => { close(); moveTo(1); }}>Move right</MenuItem>
+          <MenuItem disabled={!can.proof} onClick={() => { close(); onEdit({ kind: "proof", stage }); }}>Edit proof rule</MenuItem>
+          <a role="menuitem" href={stageAutomationsHref(pipeline, stage.id)} onClick={() => close()}
+            className={`flex min-h-10 w-full items-center rounded-lg px-2.5 text-[13px] hover:bg-[var(--gray-100)] ${FOCUS}`}>Automations for this stage</a>
+          {can.why && <p className="px-2.5 pb-1 pt-1.5 text-[12px] leading-snug text-[var(--a-text2)]">{can.why}</p>}
+        </div>
+      )}
+    </Popover>
   );
 }
 

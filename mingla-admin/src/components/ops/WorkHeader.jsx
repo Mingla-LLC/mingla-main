@@ -88,7 +88,21 @@ export function WorkHeader({
 }) {
   const ref = useRef(null);
   const width = useFrameWidth(ref);
-  const fit = forcedFit || headerFit(width);
+  // #4847 P9: Work is one fixed screen, so this row is as wide as the space an
+  // open panel leaves. When it still does not fit, it folds one step more.
+  const [squeeze, setSqueeze] = useState({ w: 0, n: 0 });
+  const steps = ["full", "folded", "compact"];
+  const extra = squeeze.w === width ? squeeze.n : 0;
+  const fit = forcedFit || steps[Math.min(2, steps.indexOf(headerFit(width)) + extra)];
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || forcedFit || typeof ResizeObserver !== "function") return undefined;
+    const ro = new ResizeObserver(() => {
+      if (el.scrollWidth > el.clientWidth + 1 && el.getAttribute("data-fit") !== "compact") setSqueeze((s) => ({ w: width, n: (s.w === width ? s.n : 0) + 1 }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [width, fit, forcedFit]);
   const count = activeFilterCount({ owner, show, linked, type });
   const onBoard = view === "board";
   const chips = (

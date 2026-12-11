@@ -24,11 +24,13 @@ import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
 import { carryPanels } from "../lib/workspacePanels";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
+import { StageSheet } from "../components/work/StageSheet";
+import { stageAbilities, stageOrderAfterMove } from "../lib/stageEdits";
+import { refreshStages } from "../hooks/useCrmConfig";
 
 const TABS = [["stages", "Stages"], ["rotation", "Lead rotation"]];
 const PIPES = [["hosts", "Hosts"], ["creators", "Creators"], ["locals", "Locals"]];
 const COUNTRIES = [["NG", "Nigeria"], ["US", "United States"]];
-const PROOFS = [["none", "Nothing"], ["first_touch", "A first touch logged"], ["linked_demo", "A linked demo"], ["demo_outcome_yes", "Demo outcome Yes"], ["brand_on_sale", "Brand linked and on sale"]];
 
 function TabRow({ tabs, value, onChange, label }) {
   return (
@@ -45,51 +47,40 @@ function StagesTab() {
   const { addToast } = useToast();
   const [pipeline, setPipeline] = useState("hosts");
   const read = useOpsPoll(() => crm.fetchStagesAdmin(pipeline), { key: `stages-admin|${pipeline}`, intervalMs: 120_000 });
-  const [sheet, setSheet] = useState(null); // { kind, stage }
-  const [label, setLabel] = useState("");
-  const [proof, setProof] = useState("none");
+  const [sheet, setSheet] = useState(null); // { kind, stage, ids, dir, version }
   const stages = read.data?.stages || [];
-  const active = stages.filter((s) => s.status !== "retired" && s.kind !== "derived" && !s.built_in && s.status !== "legacy");
   const editable = pipeline !== "locals";
-  const open = (kind, stage = null) => { setLabel(stage?.label || ""); setProof("none"); setSheet({ kind, stage }); };
-  const run = async (task, done) => {
-    try { await task(); setSheet(null); read.refetch({ quiet: true }); addToast({ variant: "success", title: done }); return ""; }
-    catch (e) { return errorWords(e); }
-  };
+  // #4847 P9: the same rules and calls as the Pipeline column menu (lib/stageEdits, StageSheet).
   const move = (s, dir) => {
-    const ids = active.map((x) => x.id);
-    const i = ids.indexOf(s.id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    setSheet({ kind: "move", stage: s, ids });
+    const ids = stageOrderAfterMove(stages, s.id, dir);
+    if (ids) setSheet({ kind: "move", stage: s, ids, dir });
   };
-  const titles = { rename: "Rename stage", add: "Add a stage", retire: "Retire stage", move: "Move stage", restore: "Restore this version" };
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <TabRow tabs={PIPES} value={pipeline} onChange={setPipeline} label="Pipeline" />
       {read.loading ? <LateSkeleton label="Loading stages" /> : read.error ? <ScreenError title="Couldn’t load the stages" error={read.error} onRetry={read.refetch} /> : (
         <>
-          <Box title="Stages" count={stages.length} action={editable ? <Button size="sm" className="min-h-9" onClick={() => open("add")}>+ Add stage</Button> : null}>
+          <Box title="Stages" count={stages.length} action={editable ? <Button size="sm" className="min-h-9" onClick={() => setSheet({ kind: "add" })}>+ Add stage</Button> : null}>
             {stages.map((s) => {
               const greyed = s.built_in || s.status === "retired" || s.status === "legacy";
-              const i = active.findIndex((x) => x.id === s.id);
+              const can = stageAbilities(stages, s.id);
               return (
                 <div key={s.id} data-stage-row={s.id} className={`flex min-w-0 flex-wrap items-center gap-2 p-3 ${greyed ? "greyed opacity-60" : ""}`}>
                   <span className="w-6 shrink-0 tabular-nums text-[13px] text-[var(--a-text2)]">{s.position}</span>
                   <span className="min-w-[140px] flex-1">
                     <span className="block text-[14px] font-semibold text-[var(--a-ink)]">{s.label}</span>
-                    <span className="block font-mono text-[11.5px] text-[var(--a-text2)]">{s.id}{s.status === "legacy" ? ` · shown in ${s.shown_in} until reviewed` : s.status === "retired" ? " · retired" : s.built_in ? " · built in" : ""}</span>
+                    <span className="block font-mono text-[11.5px] text-[var(--a-text2)]">{s.id}{s.status === "legacy" ? ` · shown in ${s.shown_in} until reviewed` : s.status === "retired" ? " · retired" : s.auto ? " · moves by itself" : s.built_in ? " · built in" : ""}</span>
                   </span>
                   <span className="text-[12.5px] text-[var(--a-text2)]">Proof: {s.proof_rule === "none" || s.proof_rule === "reason" ? (s.proof_rule === "reason" ? "a reason" : "nothing") : s.proof_words}</span>
                   {s.automations.map((a) => <Chip key={a.id} tone={a.on ? "live" : "plain"}>{a.name}</Chip>)}
                   <Chip>{s.cards} {s.cards === 1 ? "card" : "cards"}</Chip>
-                  {editable && !greyed && (
+                  {editable && s.status !== "retired" && (
                     <span className="flex gap-1">
-                      <button type="button" aria-label={`Move ${s.label} up`} disabled={i <= 0} onClick={() => move(s, -1)} className={`grid h-11 w-11 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowUp aria-hidden="true" className="h-4 w-4" /></button>
-                      <button type="button" aria-label={`Move ${s.label} down`} disabled={i < 0 || i >= active.length - 1} onClick={() => move(s, 1)} className={`grid h-11 w-11 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowDown aria-hidden="true" className="h-4 w-4" /></button>
-                      <Button variant="secondary" size="sm" className="min-h-11" onClick={() => open("rename", s)}>Rename</Button>
-                      <Button variant="secondary" size="sm" className="min-h-11" onClick={() => open("retire", s)}>Retire</Button>
+                      {!greyed && <button type="button" aria-label={`Move ${s.label} up`} disabled={!can.left} onClick={() => move(s, -1)} className={`grid h-11 w-11 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowUp aria-hidden="true" className="h-4 w-4" /></button>}
+                      {!greyed && <button type="button" aria-label={`Move ${s.label} down`} disabled={!can.right} onClick={() => move(s, 1)} className={`grid h-11 w-11 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowDown aria-hidden="true" className="h-4 w-4" /></button>}
+                      <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setSheet({ kind: "rename", stage: s })}>Rename</Button>
+                      {can.proof && <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setSheet({ kind: "proof", stage: s })}>Proof</Button>}
+                      {!greyed && <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setSheet({ kind: "retire", stage: s })}>Retire</Button>}
                     </span>
                   )}
                 </div>
@@ -108,32 +99,8 @@ function StagesTab() {
           </Box>
         </>
       )}
-      <ReasonSheet open={!!sheet} title={sheet ? titles[sheet.kind] : ""} saveLabel={sheet?.kind === "retire" ? "Retire" : "Save"}
-        extraValid={sheet?.kind === "rename" || sheet?.kind === "add" ? label.trim().length > 0 : true}
-        intro={sheet?.kind === "retire" ? `Cards in ${sheet.stage.label} must be moved first, and automations that start on it must point elsewhere.` : sheet?.kind === "move" ? `Move ${sheet.stage.label}. The board's columns follow.` : sheet?.kind === "restore" ? "Puts this version of the stages back." : ""}
-        onCancel={() => setSheet(null)}
-        onSave={(reason) => {
-          if (!sheet) return "";
-          if (sheet.kind === "rename") return run(() => crm.stageRename(pipeline, sheet.stage.id, label.trim(), sheet.stage.hint || null, reason), `Renamed ${sheet.stage.label} → ${label.trim()}`);
-          if (sheet.kind === "add") return run(() => crm.stageAdd(pipeline, label.trim(), active[active.length - 1]?.id || null, null, proof, reason), `Added ${label.trim()}`);
-          if (sheet.kind === "retire") return run(() => crm.stageRetire(pipeline, sheet.stage.id, reason), `Retired ${sheet.stage.label}`);
-          if (sheet.kind === "move") return run(() => crm.stageMove(pipeline, sheet.ids, reason), `Moved ${sheet.stage.label}`);
-          if (sheet.kind === "restore") return run(() => crm.stageRestore(sheet.version.id, reason), "Restored");
-          return "";
-        }}>
-        {(sheet?.kind === "rename" || sheet?.kind === "add") && (
-          <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Name
-            <input data-stage-name="" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal" />
-          </label>
-        )}
-        {sheet?.kind === "add" && (
-          <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">What proves a move into it
-            <select value={proof} onChange={(e) => setProof(e.target.value)} className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] text-[14px] font-normal">
-              {PROOFS.map(([v, w]) => <option key={v} value={v}>{w}</option>)}
-            </select>
-          </label>
-        )}
-      </ReasonSheet>
+      <StageSheet pipeline={pipeline} stages={stages} sheet={sheet} onCancel={() => setSheet(null)}
+        onDone={(words) => { setSheet(null); read.refetch({ quiet: true }); refreshStages(); addToast({ variant: "success", title: words }); }} />
     </div>
   );
 }

@@ -583,3 +583,41 @@
   width: calc(var(--ws-w, 100%) - 2 * var(--page-gutter));
   max-width: calc(var(--ws-w, 100%) - 2 * var(--page-gutter));
 }
+
+/* #4847 P9 (S0.9, Seth 11 Dec): a page marked data-fit-view (Work, Messages)
+   is one fixed screen at every width. The view takes the width the open panels
+   leave (they stay on screen at the right, full height), it never scrolls, and
+   the page fills it: its board, lists and threads scroll inside their own
+   boxes. data-bleed drops the gutter (Messages runs edge to edge, S13.1).
+   Test: src/__tests__/issue4847_p9_fit.implementor.test.js and the browser
+   check issue4847_work_fits_screen.browser.test.mjs. */
+[data-workspace-view]:has([data-fit-view]) {
+  min-width: 0;
+  width: auto;
+  flex: 1 1 0%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+[data-workspace-view]:has([data-fit-view]) > [data-workspace-frame] {
+  max-width: none;
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The app's own wrappers between the frame and the page pass the height down. */
+[data-workspace-frame] :where(*):has([data-fit-view]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+[data-workspace-view]:has([data-fit-view][data-bleed]) > [data-workspace-frame] {
+  padding: 0;
+}
+[data-fit-view] {
+  flex: 1 1 0%;
+  min-height: 0;
+}

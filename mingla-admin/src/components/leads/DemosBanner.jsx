@@ -11,7 +11,7 @@ import { bannerWords } from "./demoLinkModel";
 import { useAuth } from "../../context/AuthContext";
 import { canOpenPage } from "../../lib/access";
 
-export function DemosBanner() {
+export function DemosBanner({ compact = false }) {
   // #4820: owners and admins also get the Booking settings link.
   const { access } = useAuth();
   const canBooking = canOpenPage(access, "booking");
@@ -27,6 +27,15 @@ export function DemosBanner() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  if (state.status === "error" && compact) {
+    // #4847 P9: Work › Pipeline keeps the notice to one line.
+    return (
+      <p role="alert" data-demos-banner="error" className="flex h-9 min-w-0 shrink-0 items-center gap-2 rounded-lg border-[1.5px] border-[var(--a-rule)] px-2.5 text-[12.5px]">
+        <span className="min-w-0 truncate">Couldn’t check for demos that need linking.</span>
+        <button type="button" onClick={load} className="shrink-0 whitespace-nowrap font-semibold underline">Retry</button>
+      </p>
+    );
+  }
   if (state.status === "error") {
     return (
       <AlertCard variant="warning" title="Couldn't check for booked demos that need linking"
@@ -37,6 +46,16 @@ export function DemosBanner() {
   }
   const words = state.status === "ready" ? bannerWords(state.count) : "";
   if (!words) return null;
+  if (compact) {
+    // #4847 P9 (S3.3): one line with an orange left edge, its link at the end.
+    return (
+      <p role="note" data-demos-banner={state.count} className="flex h-9 min-w-0 shrink items-center gap-2 rounded-lg border-l-[3px] border-[var(--a-acc)] bg-[var(--a-sched-bg)] pl-2.5 pr-1 text-[12.5px] text-[var(--a-sched-ink)]">
+        <Flag aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+        <b title="They came in from the scheduler, and Mingla could not be sure which host they belong to." className="min-w-0 truncate">{words}</b>
+        <a href="#/inbound" className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md px-2 font-semibold underline">Review</a>
+      </p>
+    );
+  }
   return (
     <div role="note" data-demos-banner={state.count} className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl bg-[var(--a-sched-bg)] px-4 py-3 text-[var(--a-sched-ink)]">
       <Flag aria-hidden="true" className="h-4 w-4 shrink-0" />

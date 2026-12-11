@@ -5,9 +5,10 @@
 // one from its picker or all from the bar. Save view keeps the filters under a
 // name (ops_saved_views: personal, or shared with the team); Share link copies
 // the address with every filter in it; "9 of 14 cards" says how much is hidden.
-import { useMemo, useState } from "react";
-import { Check, ChevronDown, Link2, Search, Star } from "lucide-react";
-import { Popover } from "../ops/Popover";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, Link2, Search, SlidersHorizontal, Star } from "lucide-react";
+import { MenuItem, Popover } from "../ops/Popover";
+import { fitCount } from "../../lib/fitRow";
 import { useToast } from "../../context/ToastContext";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import * as crm from "../../services/crmService";
@@ -44,6 +45,29 @@ function Picker({ field, label, options, value, counts, onChange }) {
   );
 }
 
+/** #4847 P9: how many of the row's controls fit its width, from the hidden copy. */
+function useFitCount(total) {
+  const boxRef = useRef(null);
+  const measureRef = useRef(null);
+  const [count, setCount] = useState(total);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const m = measureRef.current;
+    if (!box || !m) return undefined;
+    const apply = () => {
+      const kids = [...m.children];
+      const more = kids.pop();
+      const widths = kids.map((k) => k.getBoundingClientRect().width);
+      setCount(fitCount(widths, box.clientWidth, more ? more.getBoundingClientRect().width : 0, 6));
+    };
+    apply();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    ro?.observe(box); ro?.observe(m);
+    return () => ro?.disconnect();
+  }, [total]);
+  return [boxRef, measureRef, Math.min(count, total)];
+}
+
 function Toggle({ label, on, onChange, count }) {
   return (
     <button type="button" aria-pressed={on ? "true" : "false"} onClick={() => onChange(!on)}
@@ -76,37 +100,62 @@ export function FilterBar({ scope, fields, toggles = [], rows, filters, onChange
       addToast({ variant: "error", title: "Couldn’t copy the link", description: "Your browser blocked copying. Copy the address bar instead." });
     }
   };
+  // #4847 P9 (Seth 11 Dec): ONE row that never wraps. The controls that fit
+  // are drawn in order; the rest fold behind "Filters" (priority plus). A
+  // hidden copy of every control measures them, so the fold follows the real
+  // width (a panel opening, a phone). Nothing here clips: menus open below.
+  const items = [
+    { key: "q", ghost: <span className="block h-9 w-[11rem]" />, node: (
+      <form role="search" className="relative flex w-[11rem] shrink-0 items-center" onSubmit={(e) => { e.preventDefault(); onChange({ ...filters, q: typed.trim().slice(0, 160) }); }}>
+        <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--a-text2)]" />
+        <label className="sr-only" htmlFor={`fb-${scope}-q`}>Search</label>
+        <input id={`fb-${scope}-q`} type="search" value={typed} placeholder="Search" maxLength={160}
+          onChange={(e) => { setTyped(e.target.value); if (!e.target.value) onChange({ ...filters, q: "" }); }}
+          onBlur={() => onChange({ ...filters, q: typed.trim().slice(0, 160) })}
+          className={`h-9 w-full rounded-full border border-[var(--a-line)] bg-[var(--a-panel)] pl-8 pr-2 text-[13px] ${FOCUS}`} />
+      </form>
+    ) },
+    ...fields.map((f) => ({ key: `f-${f.key}`, node: (
+      <Picker field={f.key} label={f.label} options={f.options} value={filters[f.key] || []}
+        counts={valueCounts(rows, filters, f.key, { me, today })} onChange={(v) => onChange({ ...filters, [f.key]: v })} />
+    ) })),
+    ...toggles.map((t) => ({ key: `t-${t.key}`, node: <Toggle label={t.label} count={t.count} on={!!filters[t.key]} onChange={(v) => onChange({ ...filters, [t.key]: v })} /> })),
+    ...(n > 0 ? [{ key: "clear", node: <button type="button" data-clear-filters="" onClick={() => { setTyped(""); onChange({}); }} className={`h-9 shrink-0 whitespace-nowrap rounded-md px-2 text-[12.5px] font-semibold underline ${FOCUS}`}>Clear filters</button> }] : []),
+    { key: "count", node: <span data-result-count="" className="shrink-0 whitespace-nowrap text-[13px] tabular-nums text-[var(--a-text2)]">{resultWords(shown, total, noun)}</span> },
+    ...(mine.length > 0 ? [{ key: "views", node: (
+      <Popover label="Saved views" role="menu" width="w-64" dataAttr="saved-views" rootClassName="shrink-0"
+        button={<span className="inline-flex items-center gap-1 whitespace-nowrap"><Star aria-hidden="true" className="h-3.5 w-3.5" />Views<ChevronDown aria-hidden="true" className="h-3.5 w-3.5" /></span>}
+        buttonClassName="inline-flex h-9 items-center rounded-lg border border-[var(--a-line)] px-2.5 text-[12.5px] font-semibold">
+        {(close) => mine.map((v) => <MenuItem key={v.id} onClick={() => { close(); onApplyView?.(v.params); }}>{v.name}{v.shared ? " · team" : ""}</MenuItem>)}
+      </Popover>
+    ) }] : []),
+    { key: "share", node: <button type="button" data-share-link="" onClick={copyLink} className={`inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--a-line)] px-2.5 text-[12.5px] font-semibold ${FOCUS}`}><Link2 aria-hidden="true" className="h-3.5 w-3.5" />Share link</button> },
+    { key: "save", node: <button type="button" data-save-view="" onClick={() => { setName(""); setShared(false); setSaving(true); }} className={`inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--a-line)] px-2.5 text-[12.5px] font-semibold ${FOCUS}`}><Star aria-hidden="true" className="h-3.5 w-3.5" />Save view</button> },
+  ];
+  const [boxRef, measureRef, fitN] = useFitCount(items.length);
+  const shownItems = items.slice(0, fitN);
+  const folded = items.slice(fitN);
+  const foldedOn = folded.filter((it) => /^[ft]-/.test(it.key) && (it.key.startsWith("f-") ? (filters[it.key.slice(2)] || []).length > 0 : !!filters[it.key.slice(2)])).length;
   return (
-    <div data-filter-bar={scope} className="flex min-w-0 flex-col gap-2">
-      {mine.length > 0 && (
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5" aria-label="Saved views">
-          {mine.map((v) => (
-            <button key={v.id} type="button" onClick={() => onApplyView?.(v.params)} className={`inline-flex h-9 items-center gap-1 rounded-full border border-[var(--a-line)] px-3 text-[12.5px] font-semibold ${FOCUS}`}>
-              <Star aria-hidden="true" className="h-3.5 w-3.5" />{v.name}{v.shared ? " · team" : ""}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <form role="search" className="relative flex min-w-[9rem] max-w-[14rem] flex-1 items-center" onSubmit={(e) => { e.preventDefault(); onChange({ ...filters, q: typed.trim().slice(0, 160) }); }}>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--a-text2)]" />
-          <label className="sr-only" htmlFor={`fb-${scope}-q`}>Search</label>
-          <input id={`fb-${scope}-q`} type="search" value={typed} placeholder="Search" maxLength={160}
-            onChange={(e) => { setTyped(e.target.value); if (!e.target.value) onChange({ ...filters, q: "" }); }}
-            onBlur={() => onChange({ ...filters, q: typed.trim().slice(0, 160) })}
-            className={`h-9 w-full rounded-full border border-[var(--a-line)] bg-[var(--a-panel)] pl-8 pr-2 text-[13px] ${FOCUS}`} />
-        </form>
-        {fields.map((f) => (
-          <Picker key={f.key} field={f.key} label={f.label} options={f.options} value={filters[f.key] || []}
-            counts={valueCounts(rows, filters, f.key, { me, today })} onChange={(v) => onChange({ ...filters, [f.key]: v })} />
-        ))}
-        {toggles.map((t) => <Toggle key={t.key} label={t.label} count={t.count} on={!!filters[t.key]} onChange={(v) => onChange({ ...filters, [t.key]: v })} />)}
-        {n > 0 && <button type="button" data-clear-filters="" onClick={() => { setTyped(""); onChange({}); }} className={`h-9 rounded-md px-2 text-[12.5px] font-semibold underline ${FOCUS}`}>Clear filters</button>}
-        <span className="flex shrink-0 items-center gap-1.5">
-          <span data-result-count="" className="text-[13px] tabular-nums text-[var(--a-text2)]">{resultWords(shown, total, noun)}</span>
-          <button type="button" data-share-link="" onClick={copyLink} className={`inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--a-line)] px-2.5 text-[12.5px] font-semibold ${FOCUS}`}><Link2 aria-hidden="true" className="h-3.5 w-3.5" />Share link</button>
-          <button type="button" data-save-view="" onClick={() => { setName(""); setShared(false); setSaving(true); }} className={`inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--a-line)] px-2.5 text-[12.5px] font-semibold ${FOCUS}`}><Star aria-hidden="true" className="h-3.5 w-3.5" />Save view</button>
-        </span>
+    <div data-filter-bar={scope} ref={boxRef} className="relative flex min-w-[8rem] flex-1 flex-col max-[599.98px]:order-last max-[599.98px]:basis-full">
+      <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
+        {shownItems.map((it) => <span key={it.key} className="inline-flex shrink-0">{it.node}</span>)}
+        {folded.length > 0 && (
+          <Popover label="More filters" width="w-[min(22rem,90vw)]" align="right" dataAttr="more-filters" rootClassName="ml-auto shrink-0"
+            button={<span className="inline-flex items-center gap-1 whitespace-nowrap"><SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />Filters{foldedOn ? ` · ${foldedOn}` : ""}</span>}
+            buttonClassName={`inline-flex h-9 items-center rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${foldedOn ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)] text-[var(--a-ink)]"}`}>
+            {() => (
+              <div data-folded-filters="" className="flex flex-wrap items-center gap-1.5 p-1">
+                {folded.map((it) => <span key={it.key} className="inline-flex shrink-0">{it.node}</span>)}
+              </div>
+            )}
+          </Popover>
+        )}
+      </div>
+      {/* The measuring copy: invisible, not focusable, not read out. */}
+      <div ref={measureRef} aria-hidden="true" inert className="pointer-events-none invisible absolute left-0 top-0 flex flex-nowrap items-center gap-1.5">
+        {items.map((it) => <span key={it.key} className="inline-flex shrink-0">{it.ghost || it.node}</span>)}
+        <span data-measure-more="" className="inline-flex shrink-0"><span className="inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold"><SlidersHorizontal className="h-3.5 w-3.5" />Filters · 99</span></span>
       </div>
       <ReasonSheet open={saving} needReason={false} title="Save this view" saveLabel="Save view" extraValid={name.trim().length > 0}
         intro="Keeps these filters under a name, at the top of this screen."

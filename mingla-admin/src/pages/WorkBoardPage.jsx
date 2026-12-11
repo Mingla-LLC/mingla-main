@@ -401,14 +401,16 @@ export function WorkBoardPage() {
   const firstSize = planning || (query.card && focus) ? "full" : query.card ? "card" : "default";
 
   return (
-    <div className="flex min-w-0 flex-col gap-5" data-work-page={view.view} {...(view.view === "pipeline" || onBoard ? { "data-wide-view": "" } : {})}>
-      {/* #4847 Part A: the title, the view tabs and (below) the filters carry ws-pin, so with a panel
-          open only the board and the panels scroll sideways. Under 600px the tabs take their own row
-          under the title, so all four views are on screen (S32.2). */}
-      <div className="ws-pin min-w-0"><PageHeader title="Work" phoneWrap inline={
-        <div className="flex min-w-0 flex-1 items-center gap-2 max-[599.98px]:contents">
+    <div className="@container/work flex min-w-0 flex-col gap-3" data-work-page={view.view} data-fit-view="">
+      {/* #4847 P9 (S0.9, Seth 11 Dec): Work is one fixed screen. The title row, the view tabs and the
+          filters keep their height; the view under them takes the rest and scrolls inside itself (a
+          board sideways and per column), so the page never scrolls and an open panel stays at the
+          right. Under 600px the tabs take their own row under the title, so all four views are on
+          screen (S32.2). */}
+      <div className="min-w-0 shrink-0"><PageHeader title="Work" phoneWrap inline={
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-[599.98px]:contents @max-[780px]/work:contents">
           {/* #4847 S2.1, S32.2: the four views; the one on screen is ink filled, 36px; a row that scrolls sideways on a phone (44px). */}
-          <nav role="tablist" aria-label="Work views" className="flex min-w-0 shrink gap-1.5 overflow-x-auto max-[599.98px]:order-last max-[599.98px]:w-full">
+          <nav role="tablist" aria-label="Work views" className="flex min-w-0 shrink gap-1.5 overflow-x-auto max-[599.98px]:order-last max-[599.98px]:w-full @max-[780px]/work:order-last @max-[780px]/work:w-full">
             {WORK_VIEWS.map((v) => (
               <button key={v.value} type="button" role="tab" id={`tab-${v.value}`} aria-selected={view.view === v.value} aria-controls={`tabpanel-${v.value}`}
                 onClick={() => go({ view: v.value }, { replace: true })}
@@ -439,13 +441,13 @@ export function WorkBoardPage() {
           </span>
         </div>
       } /></div>
-      {!online && <div className="ws-pin"><AlertCard variant="warning" title="You’re offline">You’re offline. You can read Work; adding and changes need a connection.</AlertCard></div>}
-      {view.view === "next_up" && <div role="tabpanel" id="tabpanel-next_up" aria-labelledby="tab-next_up"><NextUpView me={people.me} /></div>}
-      {view.view === "pipeline" && <div role="tabpanel" id="tabpanel-pipeline" aria-labelledby="tab-pipeline"><PipelineView me={people.me} /></div>}
-      {view.view === "calls" && <div role="tabpanel" id="tabpanel-calls" aria-labelledby="tab-calls"><CallsView me={people.me} /></div>}
+      {!online && <div className="shrink-0"><AlertCard variant="warning" title="You’re offline">You’re offline. You can read Work; adding and changes need a connection.</AlertCard></div>}
+      {view.view === "next_up" && <div role="tabpanel" id="tabpanel-next_up" aria-labelledby="tab-next_up" data-work-scroll="" className="min-h-0 min-w-0 flex-1 overflow-y-auto"><NextUpView me={people.me} /></div>}
+      {view.view === "pipeline" && <div role="tabpanel" id="tabpanel-pipeline" aria-labelledby="tab-pipeline" className="flex min-h-0 min-w-0 flex-1 flex-col"><PipelineView me={people.me} /></div>}
+      {view.view === "calls" && <div role="tabpanel" id="tabpanel-calls" aria-labelledby="tab-calls" data-work-scroll="" className="min-h-0 min-w-0 flex-1 overflow-y-auto"><CallsView me={people.me} /></div>}
       <PlacePoolSheet open={sheet === "pool"} onClose={() => setSheet("")} onDone={() => {}} />
       <WinbackSheet open={sheet === "winback"} onClose={() => setSheet("")} onDone={() => {}} />
-      {onTasks && <div data-work-frame="" className="ws-pin min-w-0"><WorkHeader
+      {onTasks && <div data-work-frame="" className="min-w-0 shrink-0"><WorkHeader
         view={view.sub}
         onView={(v) => go({ sub: v }, { replace: true })}
         typed={typed}
@@ -473,10 +475,10 @@ export function WorkBoardPage() {
         online={online}
       /></div>}
 
-      {onTasks && <div role="tabpanel" id="tabpanel-tasks" aria-labelledby="tab-tasks" className="min-w-0">
+      {onTasks && <div role="tabpanel" id="tabpanel-tasks" aria-labelledby="tab-tasks" data-work-scroll="" className="min-h-0 min-w-0 flex-1 overflow-auto">
         {onBoard ? (
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="ws-pin min-w-0"><SprintBar
+            <div className="sticky left-0 min-w-0"><SprintBar
               sprint={sprint}
               plan={plan.data && (isThisWeek || plan.data?.sprint?.starts_on === sprint?.starts_on) ? plan.data : null}
               today={today}
@@ -501,7 +503,7 @@ export function WorkBoardPage() {
             ) : (
               <>
               {/* #4847 S5.6: Group by host: one swimlane per host, the same columns. */}
-              <div className="ws-pin flex items-center gap-2">
+              <div className="sticky left-0 flex items-center gap-2">
                 <button type="button" data-group-by-host="" aria-pressed={params.get("group") === "host"} onClick={() => setFilter({ group: params.get("group") === "host" ? null : "host" })}
                   className={`h-9 rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${params.get("group") === "host" ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)] text-[var(--a-text2)]"} ${FOCUS}`}>Group by host</button>
               </div>

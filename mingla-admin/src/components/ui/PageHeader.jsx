@@ -47,7 +47,7 @@ export function PageHeader({ title, description, meta, actions, back, tabs, titl
   );
   if (inline) {
     return (
-      <header data-page-header="inline" className={`flex h-12 min-w-0 flex-nowrap items-center gap-3 ${phoneWrap ? "max-[599.98px]:h-auto max-[599.98px]:flex-wrap max-[599.98px]:gap-y-2" : ""}`}>
+      <header data-page-header="inline" className={`flex h-12 min-w-0 flex-nowrap items-center gap-3 ${phoneWrap ? "max-[599.98px]:h-auto max-[599.98px]:flex-wrap max-[599.98px]:gap-y-2 @max-[780px]/work:h-auto @max-[780px]/work:flex-wrap @max-[780px]/work:gap-y-2" : ""}`}>
         {heading}
         {inline}
       </header>

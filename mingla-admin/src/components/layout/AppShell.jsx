@@ -132,11 +132,15 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
             sideways scroll (the row). The view keeps its full width
             (min-w-full, and wider when its content is: data-wide-view); each
             panel scrolls inside itself. Below 600px the bottom bar takes the
-            menu's place (S32.12), so the page leaves room for it. */}
+            menu's place (S32.12), so the page leaves room for it.
+            #4847 P9 (S0.9, Seth 11 Dec): a page marked data-fit-view (Work,
+            Messages) is one fixed screen: the view takes the width the open
+            panels leave, never scrolls, and the page scrolls inside its own
+            boxes; the panels stay on screen at the right (globals.css). */}
         <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <div data-workspace-row="" className="flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden" ref={pinned.rowRef}>
             <div data-workspace-view="" className="relative h-full min-w-full w-full shrink-0 overflow-y-auto [&:has([data-wide-view])]:w-fit max-[599.98px]:pb-[calc(56px+env(safe-area-inset-bottom))]" ref={pinned.viewRef}>
-              <div className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)] [[data-workspace-view]:has([data-wide-view])_&]:max-w-none">
+              <div data-workspace-frame="" className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)] [[data-workspace-view]:has([data-wide-view])_&]:max-w-none">
                 {children}
               </div>
             </div>

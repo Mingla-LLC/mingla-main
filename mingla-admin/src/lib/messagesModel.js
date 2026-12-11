@@ -54,23 +54,76 @@ function time(iso) {
   return Number.isFinite(t) ? t : 0;
 }
 
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const CHANNEL_WORDS = Object.freeze({ whatsapp: "WhatsApp", email: "email", call: "a call" });
+
+/**
+ * #4847 P9 (Seth 11 Dec): a Work board alert told through the team path (M10:
+ * crm_4847_alert_notify) is not a teammate's mention. A host's WhatsApp reply
+ * reads "Harmattan Night Market replied on WhatsApp", with the card it is
+ * about; a missed call, an A lead or a task says what it is. team_inbox gives
+ * the alert's kind, channel, title and card (M25 'crm'); without it (an older
+ * server) the row still never says "mentioned you".
+ */
+export function cardAlertWords(m) {
+  const crm = m?.crm || null;
+  const name = crm?.record_name || "";
+  const kind = crm?.alert_kind || "";
+  const verb = crm?.verb || "";
+  if (kind === "follow_up" && (verb === "whatsapp" || verb === "email")) {
+    const channel = verb === "whatsapp" ? "WhatsApp" : "Email";
+    return { label: `${channel} reply`, title: name ? `${name} replied on ${CHANNEL_WORDS[verb]}` : `A reply on ${CHANNEL_WORDS[verb]}`, source: channel };
+  }
+  if (kind === "missed_wa_call") return { label: "Missed call", title: name ? `Missed WhatsApp call from ${name}` : "Missed WhatsApp call", source: "WhatsApp" };
+  if (kind === "a_lead") return { label: "A lead", title: crm?.title || (name ? `${name} is an A lead` : "A new A lead"), source: "Card" };
+  if (crm) return { label: kind === "task" ? "Task" : "Card alert", title: crm.title || (name ? `${name} needs you` : "A card needs you"), source: "Card" };
+  return { label: "Card alert", title: "A card needs you", source: "Card" };
+}
+
+function cardAlertRow(m) {
+  const words = cardAlertWords(m);
+  const recordId = m.crm?.record_id || (String(m.deep_link || "").match(/[?&]card=([^&#]+)/)?.[1] || "").match(UUID)?.[0] || null;
+  return {
+    key: `m-${m.id}`,
+    group: "mention",
+    kind: "record",
+    label: words.label,
+    source: { type: "mention", id: m.id, read_at: m.read_at },
+    sourceWords: words.source,
+    isNew: !m.read_at,
+    at: m.created_at,
+    actor: m.crm?.record_name || "",
+    title: words.title,
+    detail: m.body_excerpt || "",
+    cardId: null,
+    recordId,
+    pipeline: m.crm?.pipeline === "creators" ? "creators" : "hosts",
+    threadId: null,
+    link: m.deep_link || null,
+  };
+}
+
 function mentionRow(m, group) {
+  // #4847 P9: a card alert (a reply, a missed call, a task) and an assignment say what they are.
+  if (m.source_kind === "crm_record" && m.event_kind === "alert") return cardAlertRow(m);
   const actor = m.actor_name || "A teammate";
   const chat = m.source_kind === "team_message";
-  const label = group === "decide" ? "Needs your OK" : group === "late" ? "Due and late" : group === "status" ? "Changed" : chat ? "Team chat" : "Mentioned you";
+  const assigned = m.source_kind === "crm_record" && m.event_kind === "assigned";
+  const label = group === "decide" ? "Needs your OK" : group === "late" ? "Due and late" : group === "status" ? "Changed" : chat ? "Team chat" : assigned ? "Assigned to you" : "Mentioned you";
   return {
     key: `m-${m.id}`,
     group,
-    kind: chat ? "chat" : "card",
+    kind: chat ? "chat" : assigned ? "link" : "card",
     label,
     isNew: !m.read_at,
     at: m.created_at,
     actor,
-    title: group === "decide" ? `${actor} needs your decision` : group === "late" ? "Your cards due and late" : group === "status" ? `${actor} changed a card` : `${actor} mentioned you`,
+    title: group === "decide" ? `${actor} needs your decision` : group === "late" ? "Your cards due and late" : group === "status" ? `${actor} changed a card` : assigned ? `${actor} gave you a card` : `${actor} mentioned you`,
     detail: m.body_excerpt || "",
     cardId: m.card_id || null,
     threadId: m.thread_id || null,
     link: m.deep_link || null,
+    sourceWords: chat ? "Team" : "Work card",
     source: { type: "mention", id: m.id, read_at: m.read_at },
   };
 }
@@ -90,6 +143,7 @@ function alertRow(a) {
     threadId: null,
     link: a.deep_link || null,
     alert: a,
+    sourceWords: "Support",
     source: { type: "support", id: a.id, read_at: a.read_at, ticket_resolved: !!a.ticket_resolved },
   };
 }
@@ -99,7 +153,7 @@ function groupByCard(rows) {
   const out = [];
   const at = new Map();
   for (const row of rows) {
-    const anchor = row.cardId ? `card:${row.cardId}` : row.threadId ? `thread:${row.threadId}` : null;
+    const anchor = row.cardId ? `card:${row.cardId}` : row.recordId ? `record:${row.recordId}` : row.threadId ? `thread:${row.threadId}` : null;
     if (anchor && at.has(anchor)) {
       const lead = out[at.get(anchor)];
       lead.more.push(row);
@@ -154,6 +208,8 @@ export function messagesButtonLabel(count) {
 /** Where a row opens. A card's mention opens its thread; a decision opens the card. */
 export function rowTarget(row) {
   if (!row) return null;
+  // #4847 P9: a card alert opens its host or creator card as a panel, beside Messages.
+  if (row.kind === "record" && row.recordId) return { panel: { kind: row.pipeline === "creators" ? "creator" : "host", id: row.recordId } };
   if (row.kind === "chat" && row.threadId) return { tab: "chats", threadId: row.threadId };
   if (row.kind === "card" && row.cardId) {
     return { hash: row.group === "mention" ? `#/work-board?card=${row.cardId}&side=thread:${row.cardId}` : `#/work-board?card=${row.cardId}` };

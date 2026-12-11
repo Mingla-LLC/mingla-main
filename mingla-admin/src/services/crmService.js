@@ -399,6 +399,10 @@ export function stageMove(pipeline, ids, reason) {
 export function stageAdd(pipeline, label, after, hint, proofRule, reason) {
   return call(() => supabase.rpc("crm_stage_add", { p_pipeline: pipeline, p_label: label, p_after: after, p_hint: hint, p_proof_rule: proofRule, p_id: null, p_reason: reason }));
 }
+/** #4847 P9 (M25): what proves a move into a stage, with a reason; a new version. */
+export function stageSetProof(pipeline, id, proofRule, reason) {
+  return call(() => supabase.rpc("crm_stage_set_proof", { p_pipeline: pipeline, p_id: id, p_proof_rule: proofRule, p_reason: reason }));
+}
 export function stageRetire(pipeline, id, reason) {
   return call(() => supabase.rpc("crm_stage_retire", { p_pipeline: pipeline, p_id: id, p_reason: reason }));
 }
