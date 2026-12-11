@@ -180,9 +180,9 @@ Deno.test("#4599 L6: the new self-correction forms are graded, ordinary sentence
   for (
     const text of [
       "That's 20 in the list, not 18.",
-      "It's 11 tickets, not 10.",
+      "That's 20, not 18.",
       "I should correct myself: the list above has 20 entries.",
-      "I need to correct that, the total is 12.",
+      "I need to correct my count: the total is 12.",
     ]
   ) {
     assert(detectsSelfCorrection(text), text);
@@ -194,6 +194,9 @@ Deno.test("#4599 L6: the new self-correction forms are graded, ordinary sentence
       "That's a great question, not a problem at all.",
       "You can correct the date in Edit.",
       "I should check the orders first.",
+      "I should correct this before publishing.",
+      "That's 5 orders, not 5 tickets.",
+      "It's 20 tickets, not 18 as you said.",
     ]
   ) {
     assertFalse(detectsSelfCorrection(text), text);

@@ -5294,6 +5294,24 @@ const NOUN_AFTER = new RegExp(
   "i",
 );
 /** A count that is a limit, a remainder or a denominator, not a total. */
+/**
+ * #4599 live check retest (tester P1): a brand count is checked only where
+ * the sentence states the host's total ("You have 20 brands", "You've got
+ * access to 18 brands on Mingla", "one of your 48 brands", "across your 74
+ * brands"). "3 of your brands have live events",
+ * "2 brands need payout setup" or a title ("5 Brands Showcase") are subsets
+ * or names, never the total.
+ */
+export const BRAND_TOTAL_SENTENCE =
+  /(?:\byou(?:['’]ve|\s+have)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\b(?:of|across|among)\s+(?:all\s+)?your\s+)(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)\s+brands?\b(?!\s+(?:with|that|which|where|who|need|needs|needing|have|has|had|without|in\s+(?!total\b)|on\s+(?!mingla\b)))/i;
+
+/** A lead-in that introduces a list of something other than brands. */
+const OTHER_LIST_NOUN =
+  /\b(?:events?|tickets?|orders?|guests?|shows?|trips?|experiences?|stays?|venues?|members?|teammates?|codes?|payouts?|refunds?|campaigns?|blasts?)\b/i;
+/** A list's existing tail: "and 13 more", "…and 13 more", "Plus 13 others". */
+const LIST_TAIL =
+  /^\s*(?:…|\.{3})?\s*(?:and|plus)\s+\d[\d,]*\s+(?:more|others?)\b/i;
+
 const NOT_A_TOTAL_MODIFIER =
   /\b(?:per|more|left|remaining|available|extra|spare|unsold|max|maximum|min|minimum|other|first|last|next|top)\b/i;
 const NOT_A_TOTAL_AFTER =
@@ -6032,6 +6050,7 @@ function checkSentenceCounts(args: {
   const derived = DERIVED_TOTAL.test(args.scan);
   for (const count of counts) {
     let family = count.family;
+    if (family === "brand" && !BRAND_TOTAL_SENTENCE.test(args.clean)) continue;
     let ofFamily = args.figures.filter((figure) =>
       figure.kind === "count" && figure.family === family
     );
@@ -6479,46 +6498,60 @@ export function verifyAriTruthClaims(args: {
       ) leads[index] = lead;
     }
   }
-  // #4599 live check (Seth's §9 Q5: show "and N more"): a brand count fixed
+  // #4599 live check (Seth's §9 Q5: show "and N more"): a brand total fixed
   // to the read's total, followed by a list of fewer brands than that
   // total, says how many it left out, so the list never reads as all of
-  // them.
-  // Brands only: a ticket or order count is followed by order lines, not a
-  // list of the counted things.
+  // them. Brands only: a ticket or order count is followed by order lines.
   for (const fixed of fixedCounts.filter((item) => item.family === "brand")) {
     const total = reads.figures.find((figure) =>
-      figure.kind === "count" && figure.family === fixed.family &&
+      figure.kind === "count" && figure.family === "brand" &&
       figure.headline && !figure.lowerBound && figure.qualifier === null
     )?.value;
     if (total === undefined) continue;
-    const nouns = ARI_COUNT_FAMILIES[fixed.family] ?? [fixed.family];
-    const states = new RegExp(
-      String.raw`\b${total}\s+(?:[\w&'’-]+\s+){0,2}?(?:${nouns.join("|")})s?\b`,
-      "i",
+    const states = new RegExp(String.raw`\b${total}\s+brands?\b`, "i");
+    const at = out.findIndex((line) =>
+      states.test(withoutMarkdown(line)) &&
+      BRAND_TOTAL_SENTENCE.test(withoutMarkdown(line))
     );
-    const at = out.findIndex((line) => states.test(withoutMarkdown(line)));
     if (at < 0) continue;
-    // List items come through as "1. Item" or as a bare "1." then "Item".
     let end = at + 1;
-    // One lead-in sentence may sit between the count and its list ("You're
-    // a brand admin on each one:").
+    // One lead-in sentence may sit between the total and its list ("You're
+    // a brand admin on each one:"), unless it introduces something else
+    // ("Your 20 events across them:", tester P2).
     if (
-      !/:\s*$/.test(out[at]) && end < out.length && /:\s*$/.test(out[end])
+      !/:\s*$/.test(out[at]) && end < out.length &&
+      /:\s*$/.test(out[end]) && !OTHER_LIST_NOUN.test(out[end])
     ) end += 1;
+    // Items come through as "1. Item" or as a bare "1." then "Item". Only
+    // items of the list's own marker kind count (tester P3: a nested
+    // "- role: admin" under a numbered list is detail, not a brand).
+    const kindOf = (line: string): "number" | "bullet" | null => {
+      const trimmed = line.trim();
+      if (/^\d+[.)](?:\s|$)/.test(trimmed)) return "number";
+      if (/^[-*•](?:\s|$)/.test(trimmed)) return "bullet";
+      return null;
+    };
+    const listKind = end < out.length ? kindOf(out[end]) : null;
+    if (listKind === null) continue;
     let listed = 0;
+    let last = end;
     while (end < out.length) {
-      if (/^(?:\d+[.)]|[-*•])$/.test(out[end].trim()) && end + 1 < out.length) {
-        end += 2;
-      } else if (LIST_MARKER.test(out[end])) {
-        end += 1;
-      } else break;
-      listed += 1;
+      const kind = kindOf(out[end]);
+      if (kind === null) break;
+      const bare = /^(?:\d+[.)]|[-*•])$/.test(out[end].trim());
+      const step = bare && end + 1 < out.length ? 2 : 1;
+      if (kind === listKind) listed += 1;
+      end += step;
+      last = end;
     }
     if (listed === 0 || listed >= total) continue;
-    if (end < out.length && /^\s*(?:…\s*)?and\s+\d/i.test(out[end])) continue;
+    // An "and 13 more" / "Plus 13 others" tail is already there.
+    if (last < out.length && LIST_TAIL.test(withoutMarkdown(out[last]))) {
+      continue;
+    }
     const more = `and ${total - listed} more.`;
-    out.splice(end, 0, more);
-    leads.splice(end, 0, "\n");
+    out.splice(last, 0, more);
+    leads.splice(last, 0, "\n");
     replacements.push({ reason: "list_more_added", sentence: more });
   }
   // #4599 W3: a reply that was only an unread capability claim still says

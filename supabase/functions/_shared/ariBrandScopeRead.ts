@@ -9,10 +9,13 @@
  */
 
 import type { AgentLoopObservation } from "./agentLoop.ts";
+import { BRAND_TOTAL_SENTENCE } from "./ariClaimCheck.ts";
 
-/** A count of brands in the reply ("20 brands", "access to 18 brands"). */
-export const BRAND_COUNT_IN_REPLY =
-  /\b(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty)\s+(?:[\w&'’-]+\s+){0,2}?brands?\b/i;
+/**
+ * A sentence stating the host's brand total ("You have access to 18
+ * brands"); subsets ("3 of your brands have live events") never fetch.
+ */
+export const BRAND_COUNT_IN_REPLY = BRAND_TOTAL_SENTENCE;
 
 /** list_brands' default page size (agentTools.ts). */
 const BRAND_PAGE = 20;
