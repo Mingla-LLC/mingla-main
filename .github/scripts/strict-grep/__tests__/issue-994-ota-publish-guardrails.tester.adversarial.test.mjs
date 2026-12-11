@@ -549,6 +549,19 @@ const HEALTHY_VALUES = {
   ].join("\n"),
 };
 
+// The publish wrappers check the #4736 critical-index floor against what the
+// production channel serves. Read live, that index moves with every real OTA
+// (a Host OTA at criticalIndex 7 on 11 Dec 2026 failed this suite on every
+// PR), so the suite serves a fixed index 0 through the script's own fixture
+// switch (MINGLA_OTA_SERVED_RESPONSE_FILE). The floor itself is proven in
+// issue-2107-critical-index-publish-guard.test.mjs.
+const SERVED_FLOOR_FIXTURE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "issue994-served-")), "served-0.json");
+fs.writeFileSync(SERVED_FLOOR_FIXTURE, JSON.stringify({
+  status: 200,
+  contentType: "application/expo+json",
+  rawBody: JSON.stringify({ extra: { eas: {}, expoClient: { extra: { criticalIndex: 0 } } } }),
+}));
+
 function drive(app, args, env = {}, opts = {}) {
   const r = spawnSync(BASH, [path.join(repoRoot, WRAPPERS[app]), ...args], {
     encoding: "utf8",
@@ -558,6 +571,7 @@ function drive(app, args, env = {}, opts = {}) {
       MINGLA_EAS_BIN: STUB,
       STUB_ENVLIST: HEALTHY_ENV[app],
       STUB_VALUES: HEALTHY_VALUES[app],
+      MINGLA_OTA_SERVED_RESPONSE_FILE: SERVED_FLOOR_FIXTURE,
       ...env,
     },
   });
@@ -574,6 +588,7 @@ function driveAsync(app, args, env = {}) {
         MINGLA_EAS_BIN: STUB,
         STUB_ENVLIST: HEALTHY_ENV[app],
         STUB_VALUES: HEALTHY_VALUES[app],
+        MINGLA_OTA_SERVED_RESPONSE_FILE: SERVED_FLOOR_FIXTURE,
         ...env,
       },
     });
@@ -753,7 +768,7 @@ test("A-3 PROOF — a symlinked invocation fails closed rather than publishing u
     const r = spawnSync(BASH, [link, "ios", "tester probe"], {
       encoding: "utf8",
       cwd: repoRoot,
-      env: { ...process.env, MINGLA_EAS_BIN: STUB, STUB_ENVLIST: HEALTHY_ENV[app], STUB_VALUES: HEALTHY_VALUES[app] },
+      env: { ...process.env, MINGLA_EAS_BIN: STUB, STUB_ENVLIST: HEALTHY_ENV[app], STUB_VALUES: HEALTHY_VALUES[app], MINGLA_OTA_SERVED_RESPONSE_FILE: SERVED_FLOOR_FIXTURE },
     });
     assert.notEqual(r.status, 0, `${app}: a symlinked invocation must not publish:\n${r.stdout}${r.stderr}`);
     assert.doesNotMatch(`${r.stdout}${r.stderr}`, /NEVER PUBLISHES/, `${app}: reached publish via a symlink`);
