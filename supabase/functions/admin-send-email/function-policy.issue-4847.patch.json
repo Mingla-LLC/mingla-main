@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4847",
+  "target": {
+    "kind": "function",
+    "name": "admin-send-email"
+  },
+  "basePolicySha256": "75b88c621884a5b1ddb6aa1651d6f3513d4160dd9031a56ca5c054478c7bad3c",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "UNSUBSCRIBE_TOKEN_SECRET",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "6231284e6d34cc001c405708839f319ee347f917b1b4b2369e29e6f5c3120f9b",
+  "reason": "E6: an email from a card signs its forms-track links and open pixel with the existing tracking key; without it the email still goes, untracked."
+}

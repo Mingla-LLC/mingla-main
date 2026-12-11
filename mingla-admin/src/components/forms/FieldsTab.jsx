@@ -11,13 +11,13 @@ import {
   CONSENT_HINT, FIELD_TYPES, LOCKED_HINT, QUALIFIER_MODES, TYPE_LABEL, canAddType, fieldSummary, moveField, newField, patchField, qualifierPatch,
   removeField, showIfTargets, validationLine,
 } from "../../lib/formsModel";
-import { useCrmConfig } from "../../hooks/useCrmConfig";
+import { useIcpList } from "../../hooks/useIcpList";
 
 export function FieldsTab({ def, edit, canEdit, form }) {
   const fields = def.fields;
   // #4847 U10: the ICPs a qualifier block can be fixed to (the pipeline of the form's audience).
-  const cfg = useCrmConfig();
-  const icps = (cfg.config?.pipelines?.[def.audience === "creator" ? "creators" : "hosts"]?.icps || []).filter((i) => !i.retired);
+  const icpList = useIcpList(def.audience === "creator" ? "creators" : "hosts");
+  const icps = icpList.icps;
   const [sel, setSel] = useState(fields[1]?.key || fields[0]?.key || null);
   const [drag, setDrag] = useState(null);
   const f = fields.find((x) => x.key === sel) || null;
@@ -88,6 +88,7 @@ export function FieldsTab({ def, edit, canEdit, form }) {
                     onChange={(e) => set(patchField(fields, f.key, { icp: e.target.value }))}
                     options={icps.map((i) => ({ value: i.id, label: i.label }))} />
                 )}
+                {f.mode === "fixed" && icpList.error && <p role="alert" className="text-xs text-[var(--color-error-700)]">The ICP list didn’t load. Reload the page to pick one.</p>}
                 <p className="text-xs text-[var(--color-text-tertiary)]">The questions come from the ICP's live rubric in Grading, so a new rubric version changes the form at once. Answers land on the card and set its grade.</p>
               </div>
             )}
