@@ -120,14 +120,15 @@ describe("#3802 A-1: who may open My agent, and where it sits", () => {
   it("sits in the header's profile menu, beside the ? Guide button, for each role that may open it", () => {
     const groups = (a) => visibleNavGroups(NAV_GROUPS, a);
     for (const a of [growth, partner]) {
-      assert.deepEqual(groups(a).flatMap((g) => g.items).map((i) => i.id), ["home", "work-board", "outreach", "inbound", "forms", "content-calendar", "website-pages"], a.role); // #4452 §7.0
+      assert.deepEqual(groups(a).flatMap((g) => g.items).map((i) => i.id), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"], a.role); // #4452 §7.0; [TEST-MOD #4847] S1
     }
     for (const a of [owner, admin, growth, partner]) {
       assert.equal(groups(a).some((g) => g.items.some((i) => i.id === "agent" || i.id === "guide")), false, a.role);
       assert.equal(canOpenPage(a, "agent"), true, a.role);
     }
     // #4517: Messages moved from the header list to the menu (Home, under Dashboard).
-    assert.deepEqual(HEADER_PAGE_ITEMS, [{ id: "agent", label: "My agent" }, { id: "guide", label: "Guide" }]);
+    // [TEST-MOD #4847] S35, S41: + Work settings and Review.
+    assert.deepEqual(HEADER_PAGE_ITEMS, [{ id: "agent", label: "My agent" }, { id: "guide", label: "Guide" }, { id: "work-settings", label: "Work settings" }, { id: "work-review", label: "Review" }]);
     assert.ok(HEADER.includes('canOpenPage(access, "agent")') && HEADER.includes('openPage("agent")'));
     assert.ok(HEADER.includes('canOpenPage(access, "guide")') && HEADER.includes('openPage("guide")'));
     assert.equal(NAV_GROUPS.some((g) => g.label === "Help"), false);
@@ -763,7 +764,7 @@ describe("#3802 PR-D: Guide, prompts and counts-only agent outcomes", () => {
     assert.ok(APP.includes('import { GuidePage } from "./pages/GuidePage";'));
     assert.match(APP, /\n {2}guide: GuidePage,/);
     // #4130: Guide opens from the header's ? help button, after My agent in HEADER_PAGE_ITEMS.
-    assert.deepEqual(HEADER_PAGE_ITEMS.map((item) => item.id), ["agent", "guide"]); // #4517: Messages is a menu entry now
+    assert.deepEqual(HEADER_PAGE_ITEMS.map((item) => item.id), ["agent", "guide", "work-settings", "work-review"]); // [TEST-MOD #4847] // #4517: Messages is a menu entry now
     assert.deepEqual(GUIDE_TABS.map((tab) => tab.id), ["stages", "icp", "agent", "rules"]);
     assert.match(GUIDE_PAGE, /requested && requested !== tab[\s\S]*setSearch\("tab=stages", \{ replace: true \}\)/);
     assert.match(GUIDE_PAGE, /const changeTab = \(next\) => setSearch\(`tab=\$\{next\}`\)/);

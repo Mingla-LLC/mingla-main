@@ -54,15 +54,12 @@ Deno.test("#3980 the Pipeline menu: To review, Work board, Agent log, Calendar, 
   assertEquals(
     outreach?.items.map((i: { id: string; label: string; icon: string }) => `${i.id}:${i.label}:${i.icon}`),
     [
-      "outreach:Hosts and creators:Handshake",
-      // #4130 + #3872: the Creator Program pages sit under Hosts and creators.
-      "program-creators:Creators:BadgeCheck",
-      "program-gigs:Gigs:Clapperboard",
-      "program-locals:Mingla Locals:MapPin",
-      "program-disputes:Disputes:Scale",
-      // #4452 A1.8 / §7.0: Inbound leads is the one Leads list, and Forms follows it.
-      "inbound:Leads:Inbox",
+    // [TEST-MOD #4847] S1: Hosts and creators, Creators, Mingla Locals and Leads moved into Work › Pipeline.
+      "grading:Grading:ListChecks",
+      "automations:Automations:Workflow",
       "forms:Forms:FileText",
+      "program-gigs:Gigs:Clapperboard",
+      "program-disputes:Disputes:Scale",
       "content-calendar:Calendar:CalendarClock",
       // [TEST-MOD] #4820: Outreach › Booking, right after Calendar.
       "booking:Booking:CalendarCog",
@@ -95,7 +92,8 @@ Deno.test("#3980 the pages are registered and their icons exist in the one icon 
   // [TEST-MOD-APPROVED #3980] synced Wave 3 (D-11): the Agent log left the menu, so its icon is no longer registered.
   assertNotMatch(map, /\bScrollText,/);
   // #4130: the count moved to Work and holds only this person's own waiting cards.
-  assertMatch(sidebar, /item\.id === "work-board" \? reviewCount\.cards/);
+  // [TEST-MOD #4847] S1.1: the Work count is my Next up items due today or overdue.
+  assertMatch(sidebar, /item\.id === "work-board" \? nextUp\.count/);
 });
 
 Deno.test("#3980 opsService.js is the only browser caller of ops_ functions", () => {

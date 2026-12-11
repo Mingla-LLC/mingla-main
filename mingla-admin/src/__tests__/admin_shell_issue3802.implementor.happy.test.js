@@ -38,7 +38,6 @@ import {
   toggleFoldedGroup,
   writeFoldedGroups,
 } from "../lib/shellNav.js";
-import { CRM_LAYER_Z } from "../lib/crmLayers.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
@@ -62,7 +61,9 @@ const MENU = [
   // #4255 W4: Notifications left the menu for Messages in the top bar.
   ["Home", ["overview", "messages", "work-board"]],
   // #4130 + #3872: the four Creator Program pages sit under Hosts and creators.
-  ["Outreach", ["outreach", "program-creators", "program-gigs", "program-locals", "program-disputes", "inbound", "forms", "content-calendar", "booking", "team-dashboard"]] /* [TEST-MOD] #4820: + Booking */, // #4452 §7.0: + Forms
+  // [TEST-MOD #4847] S1: Hosts and creators, Creators, Mingla Locals and Leads moved into Work › Pipeline (their
+  // addresses redirect); Grading and Automations sit before Forms.
+  ["Outreach", ["grading", "automations", "forms", "program-gigs", "program-disputes", "content-calendar", "booking", "team-dashboard"]] /* [TEST-MOD] #4820: + Booking */, // #4452 §7.0: + Forms
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work, support roles in Team and roles.
   // #4383: what we tell hosts and explorers, each its own screen.
   // [TEST-MOD #4420] Roadmap retired; the Feature guide is its own screen, last in the group.
@@ -80,10 +81,9 @@ const MENU = [
 // The words on each menu item. #4130: the polish design's names.
 const LABELS = {
   overview: "Dashboard", messages: "Messages", "work-board": "Work",
-  outreach: "Hosts and creators",
   // #4130 + #3872: the Creator Program pages keep their #3872 labels.
-  "program-creators": "Creators", "program-gigs": "Gigs", "program-locals": "Mingla Locals", "program-disputes": "Disputes",
-  inbound: "Leads", forms: "Forms", "content-calendar": "Calendar", booking: "Booking", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads
+  "program-gigs": "Gigs", "program-disputes": "Disputes", grading: "Grading", automations: "Automations", // [TEST-MOD #4847] S1
+  forms: "Forms", "content-calendar": "Calendar", booking: "Booking", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads
   communications: "Overview", push: "Push", announcements: "Announcements", email: "Email", blog: "Blog", links: "Links page", "brand-groups": "Brand groups", "feature-guide": "Feature guide", "website-pages": "Website pages",
   people: "People", brands: "Brands", claims: "Venue claims", "business-offerings": "Offerings",
   "mingla-money": "Mingla money", "business-payments": "Payments", "business-orders": "Orders", "business-money-ledger": "Money ledger",
@@ -157,7 +157,8 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // #4517: + Messages (menu entry under Dashboard; its top-bar button opens the same page).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(ids.length, 44); // [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
+    assert.equal(ids.length, 42); // [TEST-MOD #4847] S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations.
+    // [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("the menu plus governed Ads deep links are the app's pages (the role Home aside)", () => {
     const pagesBlock = APP.match(/const PAGES = \{([\s\S]*?)\n\};/);
@@ -171,7 +172,8 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // community-support console is a redirect, not a page.
     const menuPages = NAV_ITEMS.map((i) => i.id);
     // #4255 W4: Messages is a header page too (its full page, #/messages).
-    assert.deepEqual([...pageIds].sort(), ["home", "campaign-builder", "campaigns", "agent-log", "agent", "guide", ...menuPages].sort());
+    // [TEST-MOD #4847] S35, S41: Work settings and Review are header pages opened from Work.
+    assert.deepEqual([...pageIds].sort(), ["home", "campaign-builder", "campaigns", "agent-log", "agent", "guide", "work-settings", "work-review", ...menuPages].sort());
   });
   it("the role Home group is still put first by lib/access.js, not by the menu list", () => {
     assert.equal(NAV_ITEMS.some((i) => i.id === "home"), false);
@@ -194,6 +196,11 @@ describe("#3802 S-3: who may open what did not move", () => {
       "work-board": "crm",
       "agent-log": "crm",
       agent: "crm",
+      // [TEST-MOD #4847] S1.9, S23, S35, S41: the four new Work pages are for everyone who works the pipelines.
+      grading: "crm",
+      automations: "crm",
+      "work-settings": "crm",
+      "work-review": "crm",
       guide: "crm",
     });
     // #4255: email_drafts (Email tab and sending) is a server area for every teammate.
@@ -214,8 +221,9 @@ describe("#3802 S-3: who may open what did not move", () => {
     // are in the header now. #4130 (Seth): Team and roles is the owner's
     // alone again; an admin sees Careers, its own page, instead.
     // #4452 §7.0: Forms (after Leads) and Website pages (Communications) are open to whoever works the pipelines or beta leads, view-only for them.
-    assert.deepEqual(ids(growth), ["home", "work-board", "outreach", "inbound", "forms", "content-calendar", "website-pages"]);
-    assert.deepEqual(ids(partner), ["home", "work-board", "outreach", "inbound", "forms", "content-calendar", "website-pages"]);
+    // [TEST-MOD #4847] S1: the boards and Leads are in Work › Pipeline; Grading and Automations are crm pages.
+    assert.deepEqual(ids(growth), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
+    assert.deepEqual(ids(partner), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
     assert.deepEqual(ids(owner), NAV_ITEMS.map((i) => i.id));
     assert.deepEqual(ids(admin), NAV_ITEMS.map((i) => i.id).filter((id) => id !== "admin"));
     assert.deepEqual(visibleNavGroups(NAV_GROUPS, owner).map((g) => g.label), MENU.map(([label]) => label));
@@ -417,15 +425,13 @@ describe("#3802 S-7: the frame", () => {
   });
   it("the shell stays under the board layers", () => {
     const z = (name) => Number(token(`z-${name}`));
-    const lowestBoardLayer = Math.min(...Object.values(CRM_LAYER_Z));
-    assert.ok(z("sticky") < lowestBoardLayer, "the header");
-    assert.ok(z("overlay") + 1 < lowestBoardLayer, "the phone menu and its backdrop");
     assert.ok(stripComments(HEADER).includes('zIndex: "var(--z-sticky)"'));
     assert.equal(/z-\[?\d{2,}|zIndex:\s*\d/.test(stripComments(SIDEBAR) + stripComments(HEADER) + stripComments(SHELL)), false, "no stacking number of the shell's own");
   });
   it("the shell sets the page gutter once: all sides, left-aligned, one width", () => {
     const code = stripComments(SHELL);
-    assert.ok(code.includes('className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)]"'));
+    // [TEST-MOD #4847] U1: a wide view (the Board, the Pipeline) may use the whole width beside the panels.
+    assert.ok(code.includes('className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)] [[data-workspace-view]:has([data-wide-view])_&]:max-w-none"'));
     assert.equal(/mx-auto/.test(code), false, "the page is left-aligned");
     assert.equal(/\b(?:sm|md|lg|xl|2xl):px-/.test(code), false, "one gutter, not one per screen width");
     assert.equal((code.match(/<main\b/g) || []).length, 1);
@@ -441,7 +447,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     "CampaignsPage.jsx", "BookingSettingsPage.jsx" /* [TEST-MOD] #4820 */, "CareersPage.jsx", "ClaimsPage.jsx", /* [TEST-MOD #4677] SupportPage.jsx retired (Support lives in Work) */ "ContentCalendarPage.jsx", "DataRoomPage.jsx", /* [TEST-MOD #4794] DraftsPage.jsx retired (drafts are shown in chat) */ "EmailPage.jsx", "FormsPage.jsx", "WebsitePagesPage.jsx",
     // [TEST-MOD-APPROVED #3980] the Work board and Agent log draw the one header.
     "WorkBoardPage.jsx", "AgentLogPage.jsx",
-    "GuidePage.jsx", "LaunchCitiesPage.jsx", "OfferingsConsolePage.jsx", "OverviewPage.jsx", "PeopleConsolePage.jsx", "PipelinePage.jsx",
+    "GuidePage.jsx", "LaunchCitiesPage.jsx", "OfferingsConsolePage.jsx", "OverviewPage.jsx", "PeopleConsolePage.jsx", 
     // #4276: the Intelligence Trial and Signal Library pages are retired; their tools
     // live in Place pool's pipeline.
     "PlacePoolManagementPage.jsx", "PricingPage.jsx", "QueueHealthPage.jsx", "RefundOperationsPage.jsx",
@@ -466,6 +472,9 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     "ProgramCreatorsPage.jsx", "ProgramGigsPage.jsx", "ProgramLocalsPage.jsx", "ProgramDisputesPage.jsx",
     // #4255 W4: Messages replaced the Notifications page.
     "MessagesPage.jsx",
+    // [TEST-MOD #4847] S1, S23, S35, S41: Grading, Automations, Work settings and Review draw the one header;
+    // Hosts and creators (PipelinePage) is retired (Work › Pipeline).
+    "GradingPage.jsx", "AutomationsPage.jsx", "WorkSettingsPage.jsx", "WorkReviewPage.jsx",
   ];
   // The five pages that moved later (My agent, Hosts and Creators, Beta Leads,
   // Home, Team dashboard) are now in the list above; none is left to follow.
@@ -504,7 +513,8 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 52); // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4452: + Forms and Website pages; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4794: - Drafts
+    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review.
+    // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4452: + Forms and Website pages; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4794: - Drafts
     assert.equal(FOLLOW_UP.length, 0);
   });
 
@@ -542,7 +552,9 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
   });
 
   it("one spacing scale: 24px between a page's sections", () => {
-    for (const file of MIGRATED) {
+    // [TEST-MOD #4847] the v21 Work design (Seth approved) sets a tighter rhythm on the Work pages and Messages.
+    const V21 = new Set(["WorkBoardPage.jsx", "GradingPage.jsx", "AutomationsPage.jsx", "WorkSettingsPage.jsx", "WorkReviewPage.jsx", "MessagesPage.jsx"]);
+    for (const file of MIGRATED.filter((f) => !V21.has(f))) {
       for (const root of rootsHoldingHeader(page(file))) {
         if (root.name === "section") continue;
         assert.ok(/(?:^|\s)(?:gap-6|space-y-6)(?:\s|$)/.test(root.className), `${file}: "${root.className}" is not the 24px scale`);
@@ -553,7 +565,8 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
   it("the header itself: one title style, a description, actions, a way back, tabs on the divider", () => {
     const code = stripComments(PAGE_HEADER);
     // #4255 (Work board v2): + inline, the controls on the title's own line (one row, never wraps).
-    assert.ok(code.includes("export function PageHeader({ title, description, meta, actions, back, tabs, titleId, inline })"));
+    // [TEST-MOD #4847] + phoneWrap: an inline header may wrap its controls under the title on a phone (390 px).
+    assert.ok(code.includes("export function PageHeader({ title, description, meta, actions, back, tabs, titleId, inline, phoneWrap = false })"));
     const h1 = code.match(/<h1[\s\S]*?className="([^"]*)"/);
     assert.ok(h1);
     // #4452 §7.1: the refresh title is Instrument Serif 34 px/1, weight 400, -.01em.
@@ -591,7 +604,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
   // Hosts and Creators: the two exported pages each draw the one board page.
   // #4130 Wave 6: SupportPage and CommunityPage hand their page id to the
   // shared frame, SupportCommunityConsole, which draws every state.
-  const VIEWS = { "FormsPage.jsx": ["FormsList"] /* #4452: the list; the builder draws its own PageHeader */, "BrandSitesPage.jsx": ["BrandSitesList", "BrandSiteDetail"], "PipelinePage.jsx": ["PipelinePage"], /* [TEST-MOD #4420] SupportPage.jsx draws its own states */ "ProgramCreatorsPage.jsx": ["CreatorBoard", "CreatorRecord"] }; // #4402: the board and the full-page creator record each draw the header.
+  const VIEWS = { "FormsPage.jsx": ["FormsList"] /* #4452: the list; the builder draws its own PageHeader */, "BrandSitesPage.jsx": ["BrandSitesList", "BrandSiteDetail"], "PipelinePage.jsx": [], /* [TEST-MOD #4420] SupportPage.jsx draws its own states */ "ProgramCreatorsPage.jsx": ["CreatorBoard", "CreatorRecord"] }; // #4402: the board and the full-page creator record each draw the header.
 
   function pageReturns(file) {
     const names = VIEWS[file] ?? [null];
@@ -656,7 +669,8 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 52); // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4452: + Forms, Website pages; #4794: - Drafts
+    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review.
+    // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4452: + Forms, Website pages; #4794: - Drafts
     for (const file of MIGRATED) {
       const without = pageReturns(file).filter((r) => !r.hasHeader);
       assert.equal(

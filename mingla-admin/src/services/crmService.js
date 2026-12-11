@@ -384,15 +384,8 @@ export function fetchRubrics(pipeline) {
 export function identifierMatches(pipeline, idents) {
   return call(() => supabase.rpc("crm_identifier_matches", { p_pipeline: pipeline, p_idents: idents, p_exclude: null }));
 }
-export function fetchSavedViews() {
-  return call(() => supabase.rpc("ops_saved_views_list"));
-}
-export function saveView(id, name, params, shared) {
-  return call(() => supabase.rpc("ops_saved_view_save", { p_id: id, p_name: name, p_params: params, p_shared: !!shared }));
-}
-export function deleteView(id) {
-  return call(() => supabase.rpc("ops_saved_view_delete", { p_id: id }));
-}
+// #4847 S14.6: saved views are ops_ functions, so opsService.js (the one ops_ caller) sends them.
+export { fetchSavedViews, saveView, deleteView } from "./opsService";
 // Work › Settings › Stages (S35) and Lead rotation (S38).
 export function fetchStagesAdmin(pipeline) {
   return call(() => supabase.rpc("crm_stages_admin", { p_pipeline: pipeline }));

@@ -206,7 +206,6 @@ describe("C-1 card order, weight and the moves", () => {
   });
   it("Mark signed opens the card on the agreement field", () => {
     assert.match(read("components/crm/RecordCard.jsx"), /onOpen\(record, \{ field: "agreement" \}\)/);
-    assert.match(read("pages/PipelinePage.jsx"), /openCard\(record\.id, \{ field: opts\?\.field \|\| null \}\)/);
   });
 });
 
@@ -299,9 +298,6 @@ describe("S-1 the Work card opens over the record and goes back", () => {
     assert.match(h.stack({ over: false }), /data-panel-stack="side-by-side"/);
   });
   it("the Hosts page stacks a Work card over the record and Back closes it", () => {
-    const page = read("pages/PipelinePage.jsx");
-    assert.match(page, /over=\{stack\.side\?\.kind === "card" \|\| stack\.side\?\.kind === "thread"\}/);
-    assert.match(page, /firstTitle=\{openRecordInList\?\.name \|\| ""\}/);
     assert.match(read("components/ui/PanelStack.jsx"), /\{ label: `Back to \$\{titles\[1\] \|\| firstTitle \|\| "the first panel"\}`, onClick: stack\.closeSide \}/);
   });
   it("a host or creator linked on the Work card opens here, or switches tab", () => {
@@ -311,7 +307,6 @@ describe("S-1 the Work card opens over the record and goes back", () => {
     assert.deepEqual(recordSideRoute({ kind: "host", id: H }, "creators"), { kind: "tab", hash: `#/work-board?view=pipeline&tab=hosts&panels=host:${H}` }); // #4847
     assert.deepEqual(recordSideRoute({ kind: "card", id: W }, "hosts"), { kind: "side" });
     assert.deepEqual(recordSideRoute({ kind: "host", id: "not-an-id" }, "hosts"), { kind: "side" }, "a malformed id is never routed");
-    assert.match(read("pages/PipelinePage.jsx"), /<PanelLinksContext\.Provider value=\{recordLinks\}>/);
   });
 });
 

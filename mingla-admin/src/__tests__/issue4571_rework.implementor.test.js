@@ -83,7 +83,6 @@ describe("R-1 the demo lock is never offered as a move", () => {
 describe("R-2 a tile's hidden text stays inside the board", () => {
   it("the tile and the board scroller are positioned", () => {
     assert.match(read("components/crm/RecordCard.jsx"), /"relative group flex min-w-0 flex-col gap-2/);
-    assert.match(read("components/crm/PipelineBoard.jsx"), /className="relative max-w-full overflow-x-auto/);
   });
 });
 
@@ -158,7 +157,6 @@ describe("R-7 small fixes", () => {
   });
   it("Duplicate pairs and Show archived reload after archive, merge or undo", () => {
     assert.match(read("components/crm/RecordPanel.jsx"), /pipe\.refetch\(\{ quiet: true \}\); onHygieneChanged\?\.\(\);/);
-    assert.match(read("pages/PipelinePage.jsx"), /onHygieneChanged=\{\(\) => setActivityTick\(\(n\) => n \+ 1\)\}/);
   });
   it("the sign-in inputs use border longhands", () => {
     for (const f of ["components/LoginScreen.jsx", "components/InviteSetupScreen.jsx"]) {

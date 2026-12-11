@@ -48,9 +48,6 @@ describe("A-1 archive and merge", () => {
     assert.equal(parseCrmSearch("view=duplicates").view, "duplicates");
     assert.equal(parseCrmSearch("view=everything").view, "");
     assert.equal(buildCrmSearch({ view: "duplicates" }), "view=duplicates");
-    const page = read("pages/PipelinePage.jsx");
-    assert.match(page, /\["duplicates", "Duplicate pairs"\], \["archived", "Show archived"\]/);
-    assert.match(page, /state\.view === "archived" \?[\s\S]*<ArchivedList/);
   });
   it("the merge words read the server's counts", () => {
     assert.equal(mergeMovedWords({ activity: 4, identifiers: 1, demos: 1 }), "Moved 4 touches and notes, 1 contact and 1 demo.");
@@ -63,7 +60,7 @@ describe("A-1 archive and merge", () => {
     assert.equal(pairReasonWords("anything"), "Possible duplicate");
   });
   it("no typed date field is added", () => {
-    for (const f of ["components/crm/RecordHygiene.jsx", "components/crm/HygieneViews.jsx"]) {
+    for (const f of ["components/crm/RecordHygiene.jsx"]) {
       assert.doesNotMatch(read(f), /type="date"/);
     }
   });

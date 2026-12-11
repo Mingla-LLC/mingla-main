@@ -79,10 +79,14 @@ const drafts = [
 
 describe("W1-1 the Work address", () => {
   it("four views, Board by default; no By person view", () => {
-    assert.deepEqual(WORK_VIEWS.map((v) => v.label), ["Board", "Today", "This week", "This month"]);
-    assert.equal(parseWorkView("").view, "board");
-    assert.equal(parseWorkView("view=today").view, "today");
-    assert.equal(parseWorkView("view=person").view, "board");
+    // [TEST-MOD #4847] S2: Work has four views (Next up, Pipeline, Calls, Tasks); the old Board, Today, This week and
+    // This month are Tasks' sub-views, and an old view= link opens Tasks on that sub-view.
+    assert.deepEqual(WORK_VIEWS.map((v) => v.label), ["Next up", "Pipeline", "Calls", "Tasks"]);
+    assert.equal(parseWorkView("").view, "tasks");
+    assert.equal(parseWorkView("").sub, "board");
+    assert.equal(parseWorkView("view=today").view, "tasks");
+    assert.equal(parseWorkView("view=today").sub, "today");
+    assert.equal(parseWorkView("view=person").view, "tasks");
   });
   it("the person filter is a teammate's address; search is capped; old draft values are ignored", () => {
     assert.equal(parseWorkView("owner=Abi@X.test").owner, "abi@x.test");
@@ -91,7 +95,8 @@ describe("W1-1 the Work address", () => {
     // #4794: an old #/drafts link (draft, record, drafts=all) opens the board.
     for (const old of [`draft=${D1}`, `record=${HOST1}`, "drafts=all"]) {
       const v = parseWorkView(old);
-      assert.equal(v.view, "board", old);
+      assert.equal(v.view, "tasks", old); // [TEST-MOD #4847] the board is Tasks › Board
+      assert.equal(v.sub, "board", old);
       assert.ok(!("draft" in v) && !("record" in v) && !("allDrafts" in v), old);
     }
   });

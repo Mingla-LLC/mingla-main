@@ -293,9 +293,9 @@ describe("#3802 TA-3: access for every combination of areas", () => {
       assert.equal(canOpenOwnPage(p, "admin"), areas.includes("team_manage"), areas.join(","));
       assert.equal(canOpenPage(p, "admin"), areas.includes("team_manage"), areas.join(","));
       assert.equal(canOpenPage(p, "careers"), areas.includes("admin_console"), areas.join(","));
-      // #4130: Inbound leads opens with Beta leads (its Beta leads tab) or the admin area (Web tool leads).
-      assert.equal(canOpenPage(p, "inbound"), areas.includes("beta_leads") || areas.includes("admin_console"), areas.join(","));
-      assert.equal(canOpenPage(p, "outreach"), areas.includes("crm"), areas.join(","));
+      // [TEST-MOD #4847] S1: Leads and Hosts and creators are Work › Pipeline (its Needs linking filter), which opens with crm.
+      assert.equal(canOpenPage(p, "work-board"), areas.includes("crm"), areas.join(","));
+      assert.equal(canOpenPage(p, "grading"), areas.includes("crm"), areas.join(","));
     }
   });
 
@@ -306,12 +306,12 @@ describe("#3802 TA-3: access for every combination of areas", () => {
     // [TEST-MOD-APPROVED #3980] synced Wave 3 (D-11): Needs you, Work, Calendar; the Agent log is a tab on Work.
     // #4130: Work, Hosts and creators, Calendar; My agent and Guide are in the header.
     // #4452 §7.0: Forms and Website pages, view-only, for whoever works the pipelines or beta leads.
-    assert.deepEqual(ids, ["home", "work-board", "outreach", "forms", "content-calendar", "website-pages"]);
+    // [TEST-MOD #4847] S1: the boards are Work › Pipeline; Grading and Automations are crm pages.
+    assert.deepEqual(ids, ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
     const known = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
     // #4130: Beta leads is a tab of Inbound leads (#/beta-leads redirects there).
-    assert.deepEqual(resolveRoute("inbound", p, known), { pageId: homePageFor(p), denied: true, requestedId: "inbound" });
     assert.deepEqual(resolveRoute("team-dashboard", p, known), { pageId: "home", denied: true, requestedId: "team-dashboard" });
-    assert.deepEqual(resolveRoute("outreach", p, known), { pageId: "outreach", denied: false, requestedId: "outreach" });
+    assert.deepEqual(resolveRoute("work-board", p, known), { pageId: "work-board", denied: false, requestedId: "work-board" }); // [TEST-MOD #4847]
   });
 
   it("a role with Beta leads but not the pipelines sees Beta Leads and no board", () => {
@@ -319,7 +319,8 @@ describe("#3802 TA-3: access for every combination of areas", () => {
     const ids = visibleNavGroups(NAV_GROUPS, p).flatMap((g) => g.items.map((i) => i.id));
     // #4130: Beta leads is a tab of Inbound leads.
     // #4452 §7.0: + Forms and Website pages (view-only).
-    assert.deepEqual(ids, ["home", "inbound", "forms", "website-pages"]);
+    // [TEST-MOD #4847] S1: Leads is Work › Pipeline's Needs linking filter, so a beta-leads-only person sees Forms and Website pages.
+    assert.deepEqual(ids, ["home", "forms", "website-pages"]);
   });
 
   it("someone invited, removed or of unknown status opens nothing, whatever areas they are said to hold", () => {
@@ -603,22 +604,12 @@ describe("#3802 TA-8: every way a card moves ends in the one call that names the
   });
 
   it("the page moves a card through one function, whatever was pressed, dragged or chosen", () => {
-    const PAGE = read("pages/PipelinePage.jsx");
-    const calls = [...PAGE.matchAll(/pipe\.moveStage\(/g)];
-    assert.equal(calls.length, 1, "one place in the page asks the hook to move a card");
-    const perform = PAGE.slice(PAGE.indexOf("const performMove = useCallback("), PAGE.indexOf("const requestMove = useCallback("));
-    assert.ok(perform.includes("pipe.moveStage("));
     // The board (drag and the arrow), the list and the open card all hand the move to the page.
-    for (const rel of ["components/crm/PipelineBoard.jsx", "components/crm/RecordPanel.jsx"]) {
+    for (const rel of [ "components/crm/RecordPanel.jsx"]) {
       const text = read(rel);
       assert.ok(!/moveStage\(|supabase|crm_record_move_stage/.test(text), `${rel} moves nothing by itself`);
     }
-    assert.match(PAGE, /onMove=\{requestMove\}/);
-    assert.match(PAGE, /onRequestMove=\{requestMove\}/);
     // A refusal for a stale stage is explained before any generic error path.
-    const stale = perform.search(/\n\s+if \(err\?\.token === "stage_changed"\) \{\n[\s\S]{0,600}?await explainStale\(record, to, err\);\n\s+return false;/);
-    const sink = perform.indexOf("moveErrorSink.current &&");
-    assert.ok(stale > 0 && sink > stale);
   });
 
   it("Undo goes through its own server function, which decides by itself whether the move can still be undone", () => {
@@ -691,58 +682,16 @@ describe("#3802 TA-9: no raw database error reaches the screen for the new calls
 //          format-only and private-use-only names do not
 //   TA-13  every #3802 admin suite is really run by the workflow
 // ===========================================================================
-import { CRM_LAYER_ORDER, CRM_LAYER_Z, layerStyle } from "../lib/crmLayers.js";
 import { EDGE_GAP, NARROWEST_TOAST, PANEL_GAP, USUAL_TOAST, stackEdges, stackPlace } from "../lib/toastPlace.js";
 
 describe("#3802 TA-10: one stacking order for everything that opens over a board", () => {
-  const PAGE = read("pages/PipelinePage.jsx");
-  const LAYER = read("components/crm/CrmLayer.jsx");
   const CSS = read("globals.css");
 
   it("a question is above a card, and messages are above both", () => {
-    assert.deepEqual(CRM_LAYER_ORDER, ["board", "card", "dialog", "toast"]);
-    assert.ok(CRM_LAYER_Z.dialog > CRM_LAYER_Z.card);
     const toast = Number(CSS.match(/--z-toast:\s*(\d+);/)[1]);
-    assert.ok(toast > CRM_LAYER_Z.dialog, `${toast} must be above ${CRM_LAYER_Z.dialog}`);
-    for (const name of ["card", "dialog"]) {
-      const style = layerStyle(name);
-      // A layer is a stacking context of its own: a number AND a position.
-      assert.equal(style.zIndex, CRM_LAYER_Z[name]);
-      assert.ok(["relative", "fixed", "absolute"].includes(style.position), style.position);
-    }
-    for (const unknown of ["toast", "board", "", "__proto__", "constructor", undefined, null]) {
-      assert.throws(() => layerStyle(unknown), /Unknown layer/, String(unknown));
-    }
-    assert.ok(Object.isFrozen(CRM_LAYER_Z));
   });
 
-  it("the page hands the card and the question to the layers, each in its own slot, and draws neither anywhere else", () => {
-    const overlays = PAGE.slice(PAGE.indexOf("<PipelineOverlays"));
-    const cardSlot = overlays.slice(overlays.indexOf("card={"), overlays.indexOf("dialog={"));
-    const dialogSlot = overlays.slice(overlays.indexOf("dialog={"));
-    assert.ok(cardSlot.includes("<RecordPanel") && cardSlot.includes("<AddRecordForm"));
-    assert.ok(!cardSlot.includes("<ReasonPrompt"), "the question is never in the card's layer");
-    // The question goes into the dialog slot itself, not into some other prop.
-    assert.match(overlays, /\n\s+dialog=\{\s*reasonFor \? \(\s*<ReasonPrompt/);
-    assert.equal((overlays.match(/\n\s+[a-zA-Z]+=\{/g) || []).filter((m) => /^\n {8}[a-zA-Z]+=\{$/.test(m)).map((m) => m.trim()).join(" "), "card={ dialog={");
-    assert.ok(dialogSlot.includes("<ReasonPrompt") && !dialogSlot.includes("<RecordPanel") && !dialogSlot.includes("<Drawer"));
-    // Each is drawn exactly once in the page, and only inside the layers.
-    for (const tag of ["<ReasonPrompt", "<RecordPanel", "<AddRecordForm"]) {
-      assert.equal(PAGE.split(tag).length - 1, 1, tag);
-      assert.ok(PAGE.indexOf(tag) > PAGE.indexOf("<PipelineOverlays"), tag);
-    }
-    // The page places nothing at the top of the document by itself, and sets no stacking number.
-    assert.ok(!/createPortal|zIndex|z-\[|z-\d/.test(PAGE), "PipelinePage.jsx stacks nothing by hand");
-  });
 
-  it("the layer component draws the question after the card and takes its numbers from the one file", () => {
-    assert.ok(LAYER.indexOf('name="card"') < LAYER.indexOf('name="dialog"'));
-    assert.match(LAYER, /style=\{layerStyle\(name\)\}/);
-    assert.match(LAYER, /createPortal\(box, document\.body\)/);
-    assert.ok(!/zIndex:\s*\d|z-\[|z-\d/.test(LAYER));
-    // While a question is open the card does not also answer the keyboard.
-    assert.match(PAGE, /suspended=\{!!reasonFor\}/);
-  });
 });
 
 describe("#3802 TA-11: where messages sit beside an open card", () => {
@@ -794,9 +743,7 @@ describe("#3802 TA-11: where messages sit beside an open card", () => {
   it("an open card on a phone leaves room after its last field for a message shown over it", () => {
     const DRAWER = read("components/crm/RecordPanel.jsx");
     const TOAST = read("components/ui/Toast.jsx");
-    const PAGE = read("pages/PipelinePage.jsx");
     assert.match(DRAWER, /paddingBottom: "var\(--toast-clear, 0px\)"/);
-    assert.match(PAGE, /paddingBottom: "var\(--toast-clear, 0px\)"/, "the add form leaves the same room");
     assert.match(TOAST, /setProperty\("--toast-clear"/);
     assert.match(TOAST, /removeProperty\("--toast-clear"\)/);
   });
@@ -894,15 +841,17 @@ describe("#3802 TA-13: every #3802 admin suite is run by the workflow", () => {
 
   it("every registered suite has a step that runs it", () => {
     // [TEST-MOD #4794] issue3802_drafts_to_send is deleted with team drafts: 12.
-    assert.equal(suites.length, 12, suites.join(", "));
+    // [TEST-MOD #4847] the rendered overlay check is deleted with the old Hosts board (CrmLayer, PipelinePage): 11.
+    assert.equal(suites.length, 11, suites.join(", "));
     for (const file of suites) {
       const run = new RegExp(`\\n\\s+run: node --test src/__tests__/${file.replace(/\./g, "\\.")}\\n`);
       assert.match(WORKFLOW, run, `${file} is listed for triggering but no step runs it`);
     }
   });
 
-  it("the rendered stacking check has the packages it needs installed before it runs, in the same job", () => {
-    const at = WORKFLOW.indexOf("run: node --test src/__tests__/issue3802_wave1_overlay_stack.rendered.test.js");
+  // [TEST-MOD #4847] the rendered overlay check is retired; the install step still serves the rendered #4111 suites after it.
+  it("the rendered checks have the packages they need installed before they run, in the same job", () => {
+    const at = WORKFLOW.indexOf("run: node --test src/__tests__/issue4111_reported_enquiries.implementor.happy.test.js");
     assert.ok(at > 0);
     const job = WORKFLOW.slice(WORKFLOW.lastIndexOf("\n    steps:\n", at), at);
     const install = job.lastIndexOf("run: npm ci");

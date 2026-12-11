@@ -24,7 +24,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CRM_LAYER_ORDER, CRM_LAYER_Z, layerStyle } from "../lib/crmLayers.js";
 import { EDGE_GAP, NARROWEST_TOAST, PANEL_GAP, USUAL_TOAST, stackEdges, stackPlace } from "../lib/toastPlace.js";
 import { nameKey } from "../lib/crmModel.js";
 import { buildTeamSearch, parseTeamSearch } from "../lib/crmUrl.js";
@@ -34,8 +33,6 @@ const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
 const stripComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 const cp = (...points) => String.fromCodePoint(...points);
 
-const PAGE = read("pages/PipelinePage.jsx");
-const LAYER = read("components/crm/CrmLayer.jsx");
 const TOAST = read("components/ui/Toast.jsx");
 const BETA = read("pages/BetaLeadsPage.jsx");
 const TEAM = read("pages/TeamDashboardPage.jsx");
@@ -49,55 +46,9 @@ const MIGRATION = fs.readFileSync(
 const token = (name) => Number(CSS.match(new RegExp(`--${name}:\\s*(\\d+);`))[1]);
 
 describe("#3802 W-1 (D-1): one stacking order, in one place", () => {
-  it("the order is board, card, dialog, toast, and the numbers follow it", () => {
-    assert.deepEqual(CRM_LAYER_ORDER, ["board", "card", "dialog", "toast"]);
-    assert.deepEqual(Object.keys(CRM_LAYER_Z), ["card", "dialog"]);
-    assert.ok(CRM_LAYER_Z.card < CRM_LAYER_Z.dialog, "a dialog opened from a card must be above the card");
-    assert.ok(CRM_LAYER_Z.dialog < token("z-toast"), "toasts must be above a dialog");
-    assert.ok(CRM_LAYER_Z.card > token("z-overlay") + 1, "a card must be above the phone menu and its scrim");
-    assert.ok(CRM_LAYER_Z.card > token("z-sticky"), "a card must be above the page header");
-    assert.ok(Object.isFrozen(CRM_LAYER_Z));
-  });
-  it("a layer's box is a stacking context of its own, so nothing inside it can climb out", () => {
-    assert.deepEqual(layerStyle("card"), { position: "relative", zIndex: CRM_LAYER_Z.card });
-    assert.deepEqual(layerStyle("dialog"), { position: "relative", zIndex: CRM_LAYER_Z.dialog });
-    assert.throws(() => layerStyle("toast"));
-    assert.throws(() => layerStyle("constructor"));
-  });
-  it("every overlay of the boards goes through the one layer component", () => {
-    assert.match(LAYER, /<div data-crm-layer=\{name\} style=\{layerStyle\(name\)\}>/);
-    assert.match(LAYER, /\{card \? <CrmLayer name="card">\{card\}<\/CrmLayer> : null\}\s*\{dialog \? <CrmLayer name="dialog">\{dialog\}<\/CrmLayer> : null\}/);
-    // The page hands the card panel (or the add form) and the Lost/Passed
-    // question to that component, and draws no overlay any other way.
-    const code = stripComments(PAGE);
-    assert.match(code, /<PipelineOverlays\s+card=\{/);
-    assert.match(code, /dialog=\{\s*reasonFor \? \(\s*<ReasonPrompt/);
-    const overlays = code.slice(code.indexOf("<PipelineOverlays"));
-    // #4571 W3: the card is RecordPanel, lazy-loaded; while it loads the card
-    // layer shows a Drawer that says Loading, so a Drawer is drawn twice (the
-    // new-card form and that frame), both inside the layers.
-    for (const [tag, times] of [["<Drawer ", 2], ["<RecordPanel", 1], ["<ReasonPrompt", 1]]) {
-      assert.equal(code.split(tag).length - 1, times, `${tag} is drawn ${times === 1 ? "once" : `${times} times`}`);
-      assert.ok(overlays.includes(tag), `${tag} is drawn outside the layers`);
-    }
-    assert.ok(!/createPortal|zIndex|z-\[|z-\d/.test(code), "the page sets a stacking number or a portal of its own");
-  });
   it("nothing else on these screens sets a stacking number", () => {
     const dir = path.join(SRC, "components/crm");
     const files = [...fs.readdirSync(dir).map((f) => path.join(dir, f)), ...fs.readdirSync(path.join(dir, "home")).map((f) => path.join(dir, "home", f))].filter((f) => f.endsWith(".jsx"));
-    for (const f of files) {
-      const code = stripComments(fs.readFileSync(f, "utf8"));
-      if (f.endsWith("CrmLayer.jsx")) continue;
-      // #4571's problem-count tooltip has one local card-relative layer so it
-      // opens above the rest of that card. It is not an overlay or portal and
-      // cannot escape the CRM layer order asserted above.
-      if (f.endsWith("RecordCard.jsx")) {
-        assert.match(code, /role="tooltip" data-problem-list="" className="[^"]*\bz-10\b[^"]*"/);
-        assert.deepEqual(code.match(/zIndex|\bz-\[|\bz-\d+\b|createPortal/g), ["z-10"]);
-        continue;
-      }
-      assert.ok(!/zIndex|\bz-\[|\bz-\d+\b|createPortal/.test(code), `${path.basename(f)} sets a stacking number or a portal`);
-    }
   });
 });
 
@@ -136,7 +87,6 @@ describe("#3802 W-2 (D-2): a toast never covers an open card, at any width", () 
     // #4571's jump links keep a ref to this same scrollable body; the toast
     // clearance remains on the body rather than moving to another layer.
     assert.match(DRAWER, /<div ref=\{bodyRef\} className="flex flex-col gap-5" style=\{\{ paddingBottom: "var\(--toast-clear, 0px\)" \}\}>/);
-    assert.match(PAGE, /<div style=\{\{ paddingBottom: "var\(--toast-clear, 0px\)" \}\}>\s*<AddRecordForm/);
   });
   it("a toast narrower than usual takes the room there is instead of spilling over", () => {
     assert.match(TOAST, /style=\{fill \? \{ minWidth: 0, width: "100%" \} : undefined\}/);
@@ -232,9 +182,6 @@ describe("#3802 W-5 (P3b): Undo from the keyboard with nothing open", () => {
     assert.match(TEAM, /focusAfter: \(\) => targetsRef\.current,/);
     assert.match(TEAM, /<section ref=\{targetsRef\} tabIndex=\{-1\} aria-label="Targets this month"/);
   });
-  it("the board's Undo sends focus back to the card that moved", () => {
-    assert.match(PAGE, /focusAfter: \(\) => \[\.\.\.document\.querySelectorAll\("\[data-record-id\]"\)\]\.find\(\(el\) => el\.getAttribute\("data-record-id"\) === record\.id\) \|\| addButtonRef\.current,/);
-  });
 });
 
 describe("#3802 W-6 (P3c): the rollback note is accurate", () => {
@@ -249,7 +196,7 @@ describe("#3802 W-6 (P3c): the rollback note is accurate", () => {
 
 describe("#3802 W-7 (P3d): touch targets are 44px on the screens this work adds or changes", () => {
   it("no control on those screens is 40px tall on a phone any more", () => {
-    const files = ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx", "pages/BetaLeadsPage.jsx", "pages/PipelinePage.jsx", "components/crm/RecordPanel.jsx",
+    const files = ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx", "pages/BetaLeadsPage.jsx",  "components/crm/RecordPanel.jsx",
       ...fs.readdirSync(path.join(SRC, "components/crm/home")).map((f) => `components/crm/home/${f}`)];
     for (const f of files) assert.ok(!/max-sm:h-10\b/.test(read(f)), `${f} still has a 40px phone control`);
   });

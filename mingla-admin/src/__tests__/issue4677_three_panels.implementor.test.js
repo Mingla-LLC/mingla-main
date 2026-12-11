@@ -361,9 +361,6 @@ describe("P-4 Support on the shared panels; Calendar and Hosts and creators gain
   });
   it("Calendar and Hosts and creators pass panel three and route its links", () => {
     assert.match(read("pages/ContentCalendarPage.jsx"), /third=\{third\}/);
-    const pipeline = read("pages/PipelinePage.jsx");
-    assert.match(pipeline, /third=\{stack\.third \? <SidePanel/);
-    assert.match(pipeline, /else stack\.openFrom\(slot, side\);/);
   });
 });
 

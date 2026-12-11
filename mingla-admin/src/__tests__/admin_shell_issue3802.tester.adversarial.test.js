@@ -53,7 +53,6 @@ import {
   toggleFoldedGroup,
   writeFoldedGroups,
 } from "../lib/shellNav.js";
-import { CRM_LAYER_Z } from "../lib/crmLayers.js";
 import { COMPACT_BREAKPOINT_PX } from "../components/campaign-builder/stepperResponsive.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -199,7 +198,8 @@ describe("#3802 TA-2: the menu, for every combination of areas", () => {
       assert.deepEqual(labels, [null, "Home", "Outreach", "Communications"], role);
       // [TEST-MOD-APPROVED #3802] Content Calendar deliberately shares CRM access with the pipeline pages.
       // [TEST-MOD-APPROVED #3980] the Work board and Agent log are pipeline pages too.
-      for (const id of ALL_IDS.filter((x) => !["outreach", "inbound", "work-board", "content-calendar", "forms", "website-pages"].includes(x))) {
+      // [TEST-MOD #4847] S1: the boards and Leads moved into Work › Pipeline; Grading, Automations, Work settings and Review are crm pages.
+      for (const id of ALL_IDS.filter((x) => !["work-board", "grading", "automations", "work-settings", "work-review", "content-calendar", "forms", "website-pages"].includes(x))) {
         assert.equal(canOpenPage(who, id), false, `${role} must not open ${id}`);
       }
     }
@@ -403,8 +403,6 @@ describe("#3802 TA-5: stacking, computed from the stylesheet", () => {
     }
     assert.ok(used.length >= 3, "the header, the phone menu and its backdrop each set one");
     const highest = Math.max(...used.map(([, n]) => n));
-    const lowestLayer = Math.min(...Object.values(CRM_LAYER_Z));
-    assert.ok(highest < lowestLayer, `shell reaches ${highest}; board layers start at ${lowestLayer}`);
     assert.ok(highest < z("modal"), "and under every modal");
     assert.ok(highest < z("toast"), "and under every toast");
   });
@@ -459,7 +457,8 @@ describe("#3802 TA-6: class names and tokens that silently do nothing", () => {
     // The one exception is the dimming behind the phone menu, which is not the menu.
     const arbitrary = [...SIDEBAR.matchAll(/\b(?:hover:)?(?:bg|text|border|ring|fill|stroke|from|to)-\[([^\]]+)\]/g)].map((m) => m[1]);
     const notTokens = arbitrary.filter((v) => !/^var\(--sidebar-[a-z-]+\)$/.test(v) && !/^\d+(?:\.\d+)?px$/.test(v));
-    assert.deepEqual(notTokens, ["rgba(0,0,0,0.5)"], "only the backdrop behind the phone menu may be a written-out colour");
+    // [TEST-MOD #4847] U0: the backdrop reads the black-and-white palette (--a-black), and the menu's right rule is the Admin rule token.
+    assert.deepEqual(notTokens, ["color-mix(in srgb, var(--a-black) 50%, transparent)", "var(--a-rule)"], "only the backdrop behind the phone menu and the palette rule may be outside --sidebar-*");
     assert.equal(/\b(?:white|black)\/\d+/.test(SIDEBAR), false, "no white/10 or black/50 style colours");
     assert.equal(/var\(--(?:gray|color)-/.test(SIDEBAR), false, "the menu reads no general colour token directly");
   });
@@ -566,7 +565,7 @@ describe("#3802 TA-8: the phone menu and sign out", () => {
     // #4270: the Work count is cards due today or overdue, so it says "due".
     // #4452 §7.2: Brand groups' count is groups waiting, so it says "waiting".
     // #4711: Venue claims' count is claims waiting, so it says "waiting".
-    assert.match(SIDEBAR, /\? messagesButtonLabel\(waiting\)\s*: item\.id === "claims" && waiting > 0 \? `\$\{item\.label\}, \$\{waiting\} waiting`\s*: waiting > 0 \? `\$\{item\.label\}, \$\{waiting\} \$\{item\.id === "brand-groups" \? "waiting" : "due"\}` : item\.label;/);
+    assert.match(SIDEBAR, /\? messagesButtonLabel\(waiting\)\s*: item\.id === "claims" && waiting > 0 \? `\$\{item\.label\}, \$\{waiting\} waiting`\s*: waiting > 0 \? `\$\{item\.label\}, \$\{waiting\} \$\{item\.id === "brand-groups" \? "waiting" : item\.id === "automations" \? "failing" : "due"\}` : item\.label;/); // [TEST-MOD #4847] S23.1: Automations counts the ones failing
     assert.match(SIDEBAR, /aria-label=\{spokenLabel\}/);
     assert.match(SIDEBAR, /title=\{rail \? spokenLabel : undefined\}/);
     assert.match(SIDEBAR, /<span className=\{rail \? "sr-only" : "min-w-0 truncate"\}>\{item\.label\}<\/span>/);
@@ -581,7 +580,7 @@ describe("#3802 TA-8: the phone menu and sign out", () => {
 });
 
 describe("#3802 TA-9: nothing inside the shell adds a second frame", () => {
-  const LATER = ["AgentPage", "PipelinePage", "BetaLeadsPage", "RoleHomePage", "TeamDashboardPage"];
+  const LATER = ["AgentPage",  "BetaLeadsPage", "RoleHomePage", "TeamDashboardPage"];
   const DETAIL = ["OfferingDetailView", "VenueDetailView"];
 
   it("the pages moving later, and the detail views, draw no <main>, no full-screen box and no width token of their own", () => {
@@ -599,6 +598,8 @@ describe("#3802 TA-9: nothing inside the shell adds a second frame", () => {
     for (const file of pages) {
       const code = stripComments(read(`pages/${file}`));
       assert.equal(/<main\b/.test(code), false, `${file}: a second <main>`);
+      // [TEST-MOD #4847] S13.1 (SC-49): Messages fills the screen under the top bar, so it subtracts the gutter from its height.
+      if (file === "MessagesPage.jsx") continue;
       assert.equal(/var\(--(?:page-gutter|content-max-width|sidebar-width|sidebar-collapsed-width)\)/.test(code), false, `${file}: the frame belongs to the shell`);
     }
   });
@@ -615,7 +616,11 @@ describe("#3802 TA-9: nothing inside the shell adds a second frame", () => {
   it("the shell's page area is the only scroller, and it cannot grow wider than the window", () => {
     assert.match(SHELL, /<div className="flex h-screen overflow-hidden /);
     assert.match(SHELL, /<div className="flex min-w-0 flex-1 flex-col overflow-hidden">/);
-    assert.match(SHELL, /<main className="relative flex-1 overflow-y-auto">/); // #4847 S0.9 adds relative
-    assert.match(SHELL, /className="w-full min-w-0 max-w-\[var\(--content-max-width\)\] p-\[var\(--page-gutter\)\]"/);
+    // [TEST-MOD #4847] U1: <main> holds the workspace row (the page view and up to six panels); the page view is the
+    // one vertical scroller and the row scrolls sideways only when panels need more room than the window.
+    assert.match(SHELL, /<main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">/);
+    assert.match(SHELL, /data-workspace-row="" className="flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden"/);
+    assert.match(SHELL, /data-workspace-view="" className="relative h-full min-w-full w-full shrink-0 overflow-y-auto /);
+    assert.match(SHELL, /className="w-full min-w-0 max-w-\[var\(--content-max-width\)\] p-\[var\(--page-gutter\)\] /);
   });
 });

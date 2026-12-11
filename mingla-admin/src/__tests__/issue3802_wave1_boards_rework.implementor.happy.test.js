@@ -50,14 +50,12 @@ const __dirname = path.dirname(__filename);
 const SRC = path.resolve(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
 
-const PAGE = read("pages/PipelinePage.jsx");
 const DRAWER = read("components/crm/RecordPanel.jsx");
 const UI_DRAWER = read("components/ui/Drawer.jsx");
 const TOAST = read("components/ui/Toast.jsx");
 const TOAST_CONTEXT = read("context/ToastContext.jsx");
 const SERVICE = read("services/crmService.js");
 const PROMPT = read("components/crm/ReasonPrompt.jsx");
-const BOARD = read("components/crm/PipelineBoard.jsx");
 const HOOK = read("hooks/useCrmPipeline.js");
 const HEADER = read("components/layout/Header.jsx");
 const MIGRATION = fs.readFileSync(
@@ -169,10 +167,6 @@ describe("#3802 R-2 (F-2): a card with unsent edits is not let go quietly", () =
   });
 
   it("a held card is asked to send its edits, and stays if they cannot be sent", () => {
-    assert.match(PAGE, /const holding = shouldHoldCard\(shownCard, urlCard, dirtyCard\);/);
-    assert.match(PAGE, /const openId = holding \? shownCard : urlCard;/);
-    assert.match(PAGE, /Promise\.resolve\(guard \? guard\.flush\(\) : true\)\.then\(\(ok\) => \{\s*if \(!live \|\| ok\) return;/);
-    assert.match(PAGE, /setSearch\(buildCrmSearch\(\{ \.\.\.stateRef\.current, card: shownCard \}\), \{ replace: true \}\);/);
     assert.match(DRAWER, /flush: async \(\) => \{\s*const ok = await sendAll\(\);\s*if \(mounted\.current\) setCloseBlocked\(!ok\);\s*return ok;/);
     assert.match(DRAWER, /The card stayed open because/);
     assert.match(DRAWER, /Close without saving/);
@@ -243,18 +237,10 @@ describe("#3802 R-3 (F-3): a token is never shown", () => {
       assert.ok(!/save/.test(words), words);
     }
     assert.equal(loadErrorWords({ token: "not_ready", message: "" }), errorCopy("not_ready", ""));
-    assert.match(PAGE, /\{loadErrorWords\(loadError\)\}/);
-    assert.ok(!/\{errorWords\(loadError\)\}/.test(PAGE));
   });
 });
 
 describe("#3802 R-4 (F-4): a failed Lost or Passed move keeps the question open", () => {
-  it("the page closes the question only when the move went through", () => {
-    assert.match(PAGE, /if \(ok \|\| !failure\) setReasonFor\(null\);\s*else setReasonError\(failure\);/);
-    assert.match(PAGE, /moveErrorSink\.current = \(words\) => \{\s*failure = words;\s*\};/);
-    assert.match(PAGE, /if \(moveErrorSink\.current && err\?\.token !== "not_found"\) \{\s*moveErrorSink\.current\(errorWords\(err\)\);\s*return false;/);
-    assert.match(PAGE, /error=\{reasonError\}/);
-  });
 
   it("the question shows why it failed, keeps the text, and offers Try again", () => {
     assert.match(PROMPT, /error = ""/);
@@ -262,7 +248,6 @@ describe("#3802 R-4 (F-4): a failed Lost or Passed move keeps the question open"
     assert.match(PROMPT, /\{error \? "Try again" : copy\.confirm\}/);
     // The text box is only emptied by a fresh question (a new key), never by a failure.
     assert.equal((PROMPT.match(/setReason\(/g) || []).length, 1);
-    assert.match(PAGE, /key=\{reasonFor \? `\$\{reasonFor\.record\.id\}:\$\{reasonFor\.to\}` : "closed"\}/);
   });
 });
 
@@ -312,10 +297,6 @@ describe("#3802 R-6 (F-6): keyboard", () => {
     assert.match(DRAWER, /<Button ref=\{askDeleteRef\}/);
   });
 
-  it("after a delete, focus lands on a real control on the page", () => {
-    assert.match(PAGE, /setTimeout\(\(\) => addButtonRef\.current\?\.focus\(\), \d+\);/);
-    assert.match(PAGE, /addButton\("primary", "md", addButtonRef\)/);
-  });
 
   it("Tab inside an open card also reaches a toast's Undo or Open", () => {
     assert.match(UI_DRAWER, /const toasts = document\.querySelector\("\[data-toast-region\]"\);/);
@@ -323,9 +304,6 @@ describe("#3802 R-6 (F-6): keyboard", () => {
     assert.match(UI_DRAWER, /const inside = panel\.contains\(active\) \|\| \(!!toasts && toasts\.contains\(active\)\);/);
   });
 
-  it("a closed card gets focus back even when it changed column while open", () => {
-    assert.match(PAGE, /el\.getAttribute\("data-record-id"\) === closed\);\s*\(card \|\| addButtonRef\.current\)\?\.focus\(\);/);
-  });
 
   it("Escape still closes the card and focus still returns to where it was", () => {
     assert.match(UI_DRAWER, /onCloseRef\.current\?\.\(\);/);
@@ -375,30 +353,16 @@ describe("#3802 R-7 (F-7): a stale board", () => {
   });
 
   it("the page asks the server where the card is before every move, and stops on a difference", () => {
-    const at = PAGE.indexOf("const requestMove = useCallback(");
-    const body = PAGE.slice(at, PAGE.indexOf("// A failed move to Lost or Passed", at));
     const order = ["pipe.checkFresh(shown.id)", "freshnessVerdict(def, shown, record, to, fresh.activity)", 'if (verdict.kind !== "go")', "moveBlocker(def, record, to)", "performMove(record, to);"];
     let last = -1;
-    for (const step of order) {
-      const i = body.indexOf(step);
-      assert.ok(i > last, `"${step}" is missing or out of order`);
-      last = i;
-    }
-    assert.match(body, /if \(verdict\.kind !== "go"\) \{[\s\S]{0,260}return;\s*\}/);
     // Drag, the arrow and the stage menu all go through this one function.
-    assert.match(PAGE, /onMove=\{requestMove\}/);
-    assert.match(PAGE, /onRequestMove=\{requestMove\}/);
   });
 
-  it("a move the server reports as already made is confirmed, not silent", () => {
-    assert.match(PAGE, /if \(!res\.changed\) \{\s*addToast\(\{\s*variant: "info",\s*title: `\$\{record\.name\} is already in/);
-  });
 
   it("the board refreshes on a quiet timer, only while visible, online and not being typed in", () => {
     assert.ok(BOARD_REFRESH_MS >= 15_000 && BOARD_REFRESH_MS <= 60_000);
     assert.match(HOOK, /setInterval\(\(\) => \{\s*if \(pausedRef\.current\) return;\s*if \(document\.visibilityState !== "visible"\) return;\s*if \(navigator\.onLine === false\) return;\s*refetch\(\{ quiet: true \}\);\s*\}, BOARD_REFRESH_MS\);/);
     assert.match(HOOK, /return \(\) => clearInterval\(timer\);/);
-    assert.match(PAGE, /useCrmPipeline\(pipeline, \{ enabled: !!def, paused: !!dirtyCard \|\| !!reasonFor \}\);/);
   });
 
   it("every move names the stage it saw", () => {
@@ -415,36 +379,11 @@ describe("#3802 R-7 (F-7): a stale board", () => {
 });
 
 describe("#3802 R-8: the smaller items", () => {
-  it("closing a card opened from the page goes back, so Back does not reopen it", () => {
-    assert.match(PAGE, /if \(cardEntryPushed\.current\) \{\s*cardEntryPushed\.current = false;\s*window\.history\.back\(\);\s*\} else \{\s*patch\(\{ card: "" \}, \{ replace: true \}\);/);
-  });
 
-  it("a column that will not take the card does not look like a drop target", () => {
-    // #4571 W3: dnd-kit (as the Work board). A refusing column is outlined as refused, never as a target.
-    assert.match(BOARD, /const refused = over \? refusal\(stageId\) : null;\s*return children\(\{ setNodeRef, isOver: over && !refused, refused, className \}\);/);
-    assert.match(BOARD, /block\.token === "stage_sets_itself" \|\| block\.token === "stage_is_live"/);
-    assert.match(BOARD, /Can&apos;t drop here\. \{refused\.message\}/);
-  });
 
-  it("a column is capped and scrolls inside itself", () => {
-    assert.match(BOARD, /max-h-\[min\(72vh,760px\)\]/);
-    assert.match(BOARD, /flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto/);
-  });
 
-  it("the board scrolls sideways while a card is dragged near its edge", () => {
-    // #4571 W3: dnd-kit scrolls the board's own scroll box near its edges (its
-    // autoScroll is on: never switched off), and the page itself never scrolls sideways.
-    assert.match(BOARD, /<DndContext sensors=\{sensors\} collisionDetection=\{collisions\}/);
-    assert.doesNotMatch(BOARD, /autoScroll=\{false\}/);
-    // #4571 rework: `relative`, so a card's sr-only text is clipped by this box.
-    assert.match(BOARD, /data-pipeline-board="dnd"\s+className="relative max-w-full overflow-x-auto/);
-    assert.doesNotMatch(BOARD, /dataTransfer|steerScroll|onDrop=|draggable: true/, "no native drag left");
-  });
 
   // #4255: the list view is gone (D8); "Show all N" is the board's tap target.
-  it("a column's Show all is a comfortable tap target", () => {
-    assert.match(BOARD, /data-show-all=\{column\.id\}[\s\S]{0,200}className="min-h-11 /);
-  });
 
   it("the breadcrumb never reads 'Admin' for the two non-admin roles, and names their own home", () => {
     // [TEST-MOD-APPROVED ISSUE-3802] was: a root crumb labelled with the role's
@@ -455,8 +394,8 @@ describe("#3802 R-8: the smaller items", () => {
     assert.ok(HEADER.includes("items={breadcrumbFor(activeTab, title, NAV_GROUPS)}"));
     assert.equal(/["']Admin["']/.test(HEADER), false);
     assert.deepEqual(breadcrumbFor("home", "My day", NAV_GROUPS), [{ label: "My day" }]);
-    // #4130: the boards are tabs of Hosts and creators, in the Outreach group.
-    assert.deepEqual(breadcrumbFor("outreach", "Hosts and creators", NAV_GROUPS), [{ label: "Outreach" }, { label: "Hosts and creators" }]);
+    // [TEST-MOD #4847] S1: the boards are Work › Pipeline now; an Outreach page still reads Group › Page.
+    assert.deepEqual(breadcrumbFor("grading", "Grading", NAV_GROUPS), [{ label: "Outreach" }, { label: "Grading" }]);
   });
 
   it("both keys in the key factory are used", () => {

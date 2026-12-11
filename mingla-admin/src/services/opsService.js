@@ -46,6 +46,10 @@ async function call(run) {
   return readPersonAsTodo(result.data);
 }
 
+// #4847 S14.6: the Pipeline's saved views (re-exported by crmService.js for the filter bar).
+export const fetchSavedViews = () => call(() => supabase.rpc("ops_saved_views_list"));
+export const saveView = (id, name, params, shared) => call(() => supabase.rpc("ops_saved_view_save", { p_id: id, p_name: name, p_params: params, p_shared: !!shared }));
+export const deleteView = (id) => call(() => supabase.rpc("ops_saved_view_delete", { p_id: id }));
 export const fetchOpsConfig = (today) => call(() => supabase.rpc("ops_config", { p_today: today || null }));
 export const listWork = (query = {}) => call(() => supabase.rpc("ops_work_list", { p_query: query }));
 

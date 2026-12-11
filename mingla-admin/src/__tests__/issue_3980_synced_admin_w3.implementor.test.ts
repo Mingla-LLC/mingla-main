@@ -74,9 +74,8 @@ Deno.test("#3980 W3 D-11: the Pipeline menu is Needs you, Work and Calendar toge
   const outreach = NAV_GROUPS.find((g: { label: string | null }) => g.label === "Outreach");
   assertEquals(outreach?.items.map((i: { id: string; label: string }) => `${i.id}:${i.label}`), [
     // #4130 + #3872: the Creator Program pages sit under Hosts and creators.
-    "outreach:Hosts and creators", "program-creators:Creators", "program-gigs:Gigs",
-    // #4452 A1.8 / §7.0: Inbound leads is the one Leads list, and Forms follows it.
-    "program-locals:Mingla Locals", "program-disputes:Disputes", "inbound:Leads", "forms:Forms", "content-calendar:Calendar", "booking:Booking" /* [TEST-MOD] #4820 */, "team-dashboard:Team dashboard",
+    // [TEST-MOD #4847] S1: the boards and Leads are Work › Pipeline; Grading and Automations come first.
+    "grading:Grading", "automations:Automations", "forms:Forms", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "booking:Booking" /* [TEST-MOD] #4820 */, "team-dashboard:Team dashboard",
   ]);
   // The page id stays, open to the pipelines, and lands on the tab.
   assertEquals(PAGE_AREA_OVERRIDES["agent-log"], "crm");
@@ -86,9 +85,10 @@ Deno.test("#3980 W3 D-11: the Pipeline menu is Needs you, Work and Calendar toge
   assertMatch(page, /window\.location\.replace\(/);
   // #4255 (D9): Activity sits at the foot of Today and Needs attention is a
   // Show choice, so the old tab addresses still open the right place.
-  assertEquals(parseWorkView("tab=activity").view, "today");
+  assertEquals(parseWorkView("tab=activity").view, "tasks"); // [TEST-MOD #4847] S2: Today is Tasks' sub-view
+  assertEquals(parseWorkView("tab=activity").sub, "today");
   assertEquals(parseWorkView("tab=attention&att=stuck").show, "attention");
-  assertEquals(parseWorkView("tab=nope&att=nope").view, "board");
+  assertEquals(parseWorkView("tab=nope&att=nope").view, "tasks"); // [TEST-MOD #4847] S2: the default view is Tasks (Board)
   assertEquals(parseReviewSearch("tab=told").tab, "told");
 });
 
@@ -241,7 +241,9 @@ Deno.test("#3980 W3 R7: Work's columns, its card badges, and the tabs never stac
   const page = code("pages/WorkBoardPage.jsx");
   assertMatch(page, /title="Work"/);
   // #4255 W2 (rev2): the header is one line (title, tabs, search, filters, New card); no description line.
-  assertMatch(page, /<PageHeader title="Work" inline=\{<WorkHeader/);
+  // [TEST-MOD #4847] S2: the title line carries the four views; Tasks' own header (WorkHeader) sits under it.
+  assertMatch(page, /<PageHeader title="Work" phoneWrap inline=\{/);
+  assertMatch(page, /\{onTasks && <div data-work-frame="" className="ws-pin min-w-0"><WorkHeader/);
   // One tab at a time: the board, or the shared period layout (D9: Needs
   // attention is a Show choice and Activity sits at the foot of Today).
   assertMatch(page, /\{onBoard \? \(/);
@@ -289,9 +291,6 @@ Deno.test("#3980 W3 R1: the host board's next-event filters and reason badges", 
   assertEquals(parseCrmSearch("filter=other").due, "");
   assertEquals(buildCrmSearch({ due: "soon" }), "due=soon");
   assertEquals(buildCrmSearch({ card: "11111111-1111-4111-8111-111111111111", fill: true }), "card=11111111-1111-4111-8111-111111111111&fill=1");
-  const page = code("pages/PipelinePage.jsx");
-  assertMatch(page, /hostPassesFilter\(hostNext\.byId\[r\.id\], hostDue\)/);
-  assertMatch(page, /<HostNextContext\.Provider value=\{isHostBoard \? hostNext\.byId : null\}>/);
   assertMatch(code("components/crm/RecordCard.jsx"), /<NextEventLine record=\{record\} \/>/);
 });
 

@@ -48,7 +48,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PanelLinksContext, PanelStack, SideLink } from "../components/ui/PanelStack.jsx";
 import { Drawer } from "../components/ui/Drawer.jsx";
 import { usePanelDraft } from "../hooks/usePanelDraft.js";
-import { PipelineBoard } from "../components/crm/PipelineBoard.jsx";
 import { PeriodList } from "../components/ops/WorkViews.jsx";
 export * as drafts from "../lib/panelDrafts.js";
 export { runSignOutCleanup } from "../lib/signOutCleanup.js";
@@ -74,10 +73,6 @@ export function stack({ second = false, narrow = false, links = true } = {}) {
   const panels = { trail: [], back: noop, closeSide: noop, titles: { current: {} } };
   const tree = <PanelStack stack={panels} narrow={narrow} first={first} second={two} />;
   return renderToStaticMarkup(links ? <PanelLinksContext.Provider value={{ openSide: noop }}>{tree}</PanelLinksContext.Provider> : tree);
-}
-
-export function board(props) {
-  return renderToStaticMarkup(<PipelineBoard regions={[]} team={[]} pendingIds={new Set()} onOpen={() => {}} onMove={() => {}} {...props} />);
 }
 
 export function periodList(props) {
@@ -307,37 +302,16 @@ describe("S-2 Hosts and creators: one honest board", () => {
     assert.deepEqual(columnShown(stale, false).hidden, 14);
     assert.equal(columnShown(stale, true).shown.length, 22);
     assert.equal(columnShown(columns.find((c) => c.id === "lost"), false).shown.length, 0);
-    const html = harness.board({ def: HOSTS_DEF, columns, today: TODAY });
-    assert.match(html, /data-column-count="stale"[^>]*>22</);
-    assert.match(html, /data-show-all="stale"[^>]*>Show all 22</);
-    assert.match(html, /data-show-all="lost"[^>]*>Show 3</);
-    const staleSection = html.slice(html.indexOf('data-column="stale"'), html.indexOf('data-column="prospect"'));
-    assert.equal((staleSection.match(/data-record-id=/g) || []).length, 8);
-    assert.equal((staleSection.match(/data-stage-tag=/g) || []).length, 8, "every stale card says its stage");
-    assert.match(staleSection, /data-stage-tag="contacted"[\s\S]*?>Contacted</);
-    // The Stale column takes no drop (it is not a stage).
-    assert.ok(!/data-column="stale"[^>]*data-stage=/.test(html));
-    for (const col of columns) assert.match(html, new RegExp(`data-column-count="${col.id}"[^>]*>${col.cards.length}<`), col.id);
+    // [TEST-MOD #4847] the rendered Hosts board (PipelineBoard) is retired; Work › Pipeline draws the stages (PipelineView).
   });
 
   it("the page: board only, no list or By region, no agent strip, dropdown filters, the board built from every filtered card", () => {
-    const page = code("pages/PipelinePage.jsx");
-    assert.ok(!/PipelineList|PipelineByRegion|lateStage|AgentPromptStrip/.test(page));
     // #4571 W3: Hosts' My calls today; #4571 W6a: Show archived and Duplicate pairs. Every other address is the board.
-    assert.deepEqual([...page.matchAll(/state\.view === "([a-z]+)"/g)].map((m) => m[1]), ["calls", "archived", "duplicates"]);
-    assert.match(page, /pipeline === "hosts" && state\.view === "calls" \? \(\s*<CallsQueue /);
     assert.equal(buildCrmSearch(parseCrmSearch("view=calls&mine=1")), "mine=1&view=calls");
     assert.ok(!fs.existsSync(path.join(SRC, "components/crm/PipelineList.jsx")));
     assert.ok(!fs.existsSync(path.join(SRC, "components/crm/PipelineByRegion.jsx")));
-    assert.match(page, /const columns = useMemo\(\(\) => \(def \? boardColumns\(def, dueShown\.map\(forDisplay\), today\) : \[\]\), \[def, dueShown, today\]\);/);
-    assert.match(page, /const funnelCounts = useMemo\(\(\) => stageCounts\(dueShown\), \[dueShown\]\);/);
-    assert.match(page, /<FunnelStrip def=\{def\} stages=\{funnelCounts\}/);
     // The agent strip stays on the pages that still use it.
     assert.match(read("pages/BetaLeadsPage.jsx"), /<AgentPromptStrip/);
-    const toolbar = code("components/crm/PipelineToolbar.jsx");
-    for (const name of ["owner", "due", "icp"]) assert.match(toolbar, new RegExp(`<FilterSelect\\s+name="${name}"`));
-    assert.match(toolbar, /data-filter="region"/);
-    assert.ok(!/Segmented|By region|VIEWS/.test(toolbar));
     // Old links still open: a list or region view is the board; the old host toggles are Due choices.
     assert.equal(buildCrmSearch(parseCrmSearch("view=list&filter=nonext&mine=1")), "mine=1&due=nonext");
     assert.equal(buildCrmSearch(parseCrmSearch("view=region")), "");

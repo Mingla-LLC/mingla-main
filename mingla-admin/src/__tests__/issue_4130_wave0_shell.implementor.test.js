@@ -54,7 +54,8 @@ const MENU = [
   // #4255 W4: Notifications left the menu for Messages in the top bar.
   ["Home", ["overview:Dashboard", "messages:Messages", "work-board:Work"]],
   // #4130 + #3872: the Creator Program pages sit right under Hosts and creators.
-  ["Outreach", ["outreach:Hosts and creators", "program-creators:Creators", "program-gigs:Gigs", "program-locals:Mingla Locals", "program-disputes:Disputes", "inbound:Leads", "forms:Forms", "content-calendar:Calendar", "booking:Booking", "team-dashboard:Team dashboard"]] /* [TEST-MOD] #4820 */,
+  // [TEST-MOD #4847] S1: Hosts and creators, Creators, Mingla Locals and Leads live in Work › Pipeline now.
+  ["Outreach", ["grading:Grading", "automations:Automations", "forms:Forms", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "booking:Booking", "team-dashboard:Team dashboard"]] /* [TEST-MOD] #4820 */,
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
   // #4383: what we tell hosts and explorers, each its own screen.
   ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "feature-guide:Feature guide"]], // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
@@ -80,11 +81,17 @@ const REDIRECTS = {
   "brand-sites": ["brands", "websites"],
   "business-venues": ["brands", "venues"],
   // #4711: claims is its own page again (#/brands?tab=claims moves to it).
-  "beta-leads": ["inbound", "beta"],
-  "tool-leads": ["inbound", "tools"],
-  leads: ["inbound", undefined], // #4452 A1.8: #/leads is the Leads list
-  hosts: ["outreach", "hosts"],
-  creators: ["outreach", "creators"],
+  // [TEST-MOD #4847] S1 (E2, E4): the boards, Creators, Mingla Locals and the Leads list open Work › Pipeline
+  // (view=pipeline; the Leads addresses with the Needs linking filter).
+  outreach: ["work-board", "hosts"],
+  hosts: ["work-board", "hosts"],
+  creators: ["work-board", "creators"],
+  "program-creators": ["work-board", "creators"],
+  "program-locals": ["work-board", "locals"],
+  inbound: ["work-board", "hosts"],
+  leads: ["work-board", "hosts"],
+  "beta-leads": ["work-board", "hosts"],
+  "tool-leads": ["work-board", "hosts"],
   "launch-cities": ["placepool", "cities"],
   signals: ["placepool", "pipeline"],
   // #4130 (Wave 4b): the Deck tuner is an action on a place in Browse and map.
@@ -119,13 +126,14 @@ describe("#4130 W0-1: the menu is the approved sidebar", () => {
     // #4255 W4: - Notifications (Messages is in the top bar).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(NAV_ITEMS.length, 44); // [TEST-MOD] #4820: + Booking; // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
+    assert.equal(NAV_ITEMS.length, 42); // [TEST-MOD #4847] S1: - 4 boards and lists, + Grading, + Automations.
+    // [TEST-MOD] #4820: + Booking; // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("Needs you, My agent and Guide are not menu entries; My agent and Guide keep their pages in the header", () => {
     const ids = NAV_ITEMS.map((i) => i.id);
     for (const gone of ["drafts", "agent", "guide"]) assert.equal(ids.includes(gone), false, gone);
     // #4255 W4: + Messages (its button in the top bar, #/messages its full page).
-    assert.deepEqual(HEADER_PAGE_ITEMS.map((i) => i.id), ["agent", "guide"]); // #4517: Messages is a menu entry now
+    assert.deepEqual(HEADER_PAGE_ITEMS.map((i) => i.id), ["agent", "guide", "work-settings", "work-review"]); // #4517: Messages is a menu entry now; [TEST-MOD #4847] S35, S41
     for (const id of ["agent", "guide"]) assert.ok(PAGE_IDS.includes(id), `${id} keeps its route`);
     const header = stripComments(read("components/layout/Header.jsx"));
     assert.ok(header.includes('openPage("guide")') && header.includes('openPage("agent")'));
@@ -154,13 +162,18 @@ describe("#4130 W0-2: retired page ids redirect to their new homes", () => {
   });
   it("each old address lands on its page and tab", () => {
     for (const [id, [page, tab]] of Object.entries(REDIRECTS)) {
-      assert.equal(redirectHash(`#/${id}`), tab ? `#/${page}?tab=${tab}` : `#/${page}`, id);
+      // [TEST-MOD #4847] fixed values on the new address (view=pipeline, a filter) come first.
+      const fixed = new URLSearchParams(RETIRED_PAGE_REDIRECTS[id].params || {}).toString();
+      const q = [fixed, tab ? `tab=${tab}` : ""].filter(Boolean).join("&");
+      assert.equal(redirectHash(`#/${id}`), q ? `#/${page}?${q}` : `#/${page}`, id);
     }
   });
   it("deep links keep every query value; a stale tab gives way to the new one", () => {
     assert.equal(redirectHash("#/business-venues?venueId=v1"), "#/brands?tab=venues&venueId=v1");
     assert.equal(redirectHash("#/users?userId=u1"), "#/people?tab=explorers&userId=u1");
-    assert.equal(redirectHash("#/hosts?view=list&card=new"), "#/outreach?tab=hosts&view=list&card=new");
+    // [TEST-MOD #4847] the old view gives way to view=pipeline; a card id opens as a panel (S14).
+    assert.equal(redirectHash("#/hosts?view=list&card=new"), "#/work-board?view=pipeline&tab=hosts&card=new");
+    assert.equal(redirectHash("#/outreach?tab=creators&card=11111111-1111-4111-8111-111111111111"), "#/work-board?view=pipeline&tab=creators&panels=creator%3A11111111-1111-4111-8111-111111111111");
     // #4130 (Seth): #/careers is a page again; an old Team and roles Careers-tab link moves to it.
     assert.equal(redirectHash("#/careers?tab=roles&x=1"), null);
     assert.equal(redirectHash("#/admin?tab=careers&x=1"), "#/careers?x=1");
@@ -207,12 +220,8 @@ describe("#4130 W0-3: every redirect lands somewhere real", () => {
     // and still draws each old board as a tab; Inbound leads is one page now.
     // #4130 (integration): every other hub became a real page, so Hosts and
     // creators is the only page still holding old pages as tabs.
-    assert.deepEqual(Object.keys(PAGE_HUB_TABS), ["outreach"]);
-    for (const [hub, tabs] of Object.entries(PAGE_HUB_TABS)) {
-      assert.ok(PAGE_IDS.includes(hub), hub);
-      const hubs = read("pages/HostsAndCreatorsHub.jsx");
-      for (const t of tabs) assert.ok(new RegExp(`(?:"${t.hosts}"|\\b${t.hosts}): [A-Z]\\w+Page\\b`).test(hubs), `${hub}: ${t.hosts} has no component`);
-    }
+    // [TEST-MOD #4847] S1: Hosts and creators is Work › Pipeline, so no page holds old pages as tabs any more.
+    assert.deepEqual(Object.keys(PAGE_HUB_TABS), []);
   });
 });
 
@@ -258,14 +267,12 @@ describe("#4130 W0-4: access is the union of the replaced pages, never wider", (
     assert.equal(adminMenu.includes("admin"), false, "an admin does not see Team and roles");
     // #4130 (integration): the generic PageHub is retired with shellHubs; the
     // one hub left (Hosts and creators) applies the same per-tab rule.
-    const hub = stripComments(read("pages/HostsAndCreatorsHub.jsx"));
-    assert.ok(hub.includes("canOpenOwnPage(access, tab.hosts)"), "a hub shows a tab only to whoever could open its old page");
   });
   it("the two non-admin roles see Home, Work, Hosts and creators, Inbound leads and Calendar", () => {
     const ids = visibleNavGroups(NAV_GROUPS, growth).flatMap((g) => g.items.map((i) => i.id));
     // #4452 §7.0: Forms (after Leads) and Website pages (Communications) are open to whoever works the pipelines or beta leads, view-only for them.
-    assert.deepEqual(ids, ["home", "work-board", "outreach", "inbound", "forms", "content-calendar", "website-pages"]);
-    assert.equal(canOpenOwnPage(growth, "tool-leads"), false, "Web tool leads stays admin-only inside Inbound leads");
+    // [TEST-MOD #4847] S1: the boards and Leads are Work › Pipeline; Grading and Automations are crm pages.
+    assert.deepEqual(ids, ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
     assert.deepEqual(visibleNavGroups(NAV_GROUPS, owner).flatMap((g) => g.items.map((i) => i.id)), NAV_ITEMS.map((i) => i.id));
   });
 });
@@ -314,7 +321,9 @@ describe("#4130 W0-7: the Work entry counts only your own waiting cards", () => 
     const sidebar = stripComments(read("components/layout/Sidebar.jsx"));
     // #4452 §7.2: + Brand groups' waiting count, from its own panel.
     // #4711: + Venue claims' waiting count.
-    assert.ok(sidebar.includes('const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "work-board" ? reviewCount.cards || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;'));
+    // [TEST-MOD #4847] S1.1: Work counts my Next up items due today or overdue (useNextUpBadge); S23.1: Automations counts the failing ones.
+    assert.ok(sidebar.includes('const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "automations" ? automationsFailing : item.id === "work-board" ? nextUp.count || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;'));
+    assert.ok(sidebar.includes("const nextUp = useNextUpBadge();"));
     assert.equal(sidebar.includes('item.id === "drafts"'), false);
     const hook = stripComments(read("hooks/useReviewCount.js"));
     // #4270 (D20): the count is your own open cards due today or overdue.

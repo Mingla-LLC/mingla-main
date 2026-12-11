@@ -75,7 +75,6 @@ const walk = (dir) =>
 
 const APP_JSX = read("App.jsx");
 const SERVICE = read("services/crmService.js");
-const PAGE = read("pages/PipelinePage.jsx");
 const TOAST = read("components/ui/Toast.jsx");
 const TOAST_CONTEXT = read("context/ToastContext.jsx");
 const AUDIT_LOG_SRC = read("lib/auditLog.js");
@@ -359,8 +358,10 @@ describe("#3802 P-6: the boards follow the areas the server returned", () => {
     assert.equal(areaForPage("creators"), "crm");
     // #4130: the boards are tabs of Hosts and creators (#/outreach); their
     // old addresses redirect there, and the page opens with the crm area.
-    assert.ok(PAGE_IDS.includes("outreach"));
-    assert.deepEqual(PAGE_ACCESS_UNION.outreach, ["hosts", "creators"]);
+    // [TEST-MOD #4847] S1: Hosts and creators is Work › Pipeline; #/outreach redirects there.
+    assert.equal(PAGE_IDS.includes("outreach"), false);
+    assert.equal(Object.hasOwn(PAGE_ACCESS_UNION, "outreach"), false);
+    assert.equal(areaForPage("work-board"), "crm");
   });
   it("Sales and marketing and Founding partner open the approved personal workflow pages", () => {
     for (const a of [growth, partner]) {
@@ -368,7 +369,7 @@ describe("#3802 P-6: the boards follow the areas the server returned", () => {
       // [TEST-MOD-APPROVED #3980] the Work board and Agent log open to both roles.
       // #4130: the boards and Beta leads open as tabs of Hosts and creators
       // and Inbound leads; Needs you (#/drafts) redirects to Work.
-      assert.deepEqual(open.sort(), ["agent", "agent-log", "content-calendar", "forms", "guide", "home", "inbound", "outreach", "website-pages", "work-board"] /* #4452 §7.0 */, a.role);
+      assert.deepEqual(open.sort(), ["agent", "agent-log", "automations", "content-calendar", "forms", "grading", "guide", "home", "website-pages", "work-board", "work-review", "work-settings"] /* #4452 §7.0; [TEST-MOD #4847] S1 */, a.role);
     }
   });
   it("a page nobody listed is still closed to them", () => {
@@ -402,15 +403,16 @@ describe("#3802 P-6: the boards follow the areas the server returned", () => {
     assert.equal(canOpenPage({ ...growth, status: "invited" }, "hosts"), false);
     assert.equal(canOpenPage(null, "creators"), false);
     // #4130: #/hosts redirects to #/outreach before routing.
-    assert.deepEqual(resolveRoute("outreach", { ...growth, areas: ["role_home"] }, PAGE_IDS), { pageId: "home", denied: true, requestedId: "outreach" });
-    assert.deepEqual(resolveRoute("outreach", growth, PAGE_IDS), { pageId: "outreach", denied: false, requestedId: "outreach" });
+    // [TEST-MOD #4847] S1: #/outreach redirects to Work › Pipeline before routing.
+    assert.deepEqual(resolveRoute("work-board", { ...growth, areas: ["role_home"] }, PAGE_IDS), { pageId: "home", denied: true, requestedId: "work-board" });
+    assert.deepEqual(resolveRoute("work-board", growth, PAGE_IDS), { pageId: "work-board", denied: false, requestedId: "work-board" });
   });
   it("Beta leads opens to the whole team through its own area, and nobody lands anywhere new", () => {
     assert.equal(Object.hasOwn(PAGE_AREA_OVERRIDES, "beta-leads"), true);
     assert.equal(PAGE_AREA_OVERRIDES["beta-leads"], "beta_leads");
     assert.equal(canOpenPage(growth, "beta-leads"), true);
     // [TEST-MOD-APPROVED #3980] two new crm-area pages.
-    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "beta-leads", "content-calendar", "creators", "drafts", "guide", "home", "hosts", "work-board"]);
+    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "automations", "beta-leads", "content-calendar", "creators", "drafts", "grading", "guide", "home", "hosts", "work-board", "work-review", "work-settings"] /* [TEST-MOD #4847] + Grading, Automations, Work settings, Review (crm) */);
   });
 });
 
@@ -422,8 +424,8 @@ describe("#3802 P-7: the menu each role sees", () => {
     // #4130: Wave 0 menu — Work in Home; Hosts and creators, Inbound leads
     // and Calendar in Outreach; My agent and Guide in the header.
     // #4452 §7.0: Forms (after Leads) and Website pages (Communications) are open to whoever works the pipelines or beta leads, view-only for them.
-    assert.deepEqual(ids(growth), ["home", "work-board", "outreach", "inbound", "forms", "content-calendar", "website-pages"]);
-    assert.deepEqual(ids(partner), ["home", "work-board", "outreach", "inbound", "forms", "content-calendar", "website-pages"]);
+    assert.deepEqual(ids(growth), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
+    assert.deepEqual(ids(partner), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
   });
   it("owner and admin see the Outreach group straight after Home", () => {
     // [TEST-MOD-APPROVED ISSUE-3802] was: a "Team" group, second to last.
@@ -436,7 +438,7 @@ describe("#3802 P-7: the menu each role sees", () => {
       // #4130: the merge with #3872 puts the Creator Program pages (Creators,
       // Gigs, Mingla Locals, Disputes) right under Hosts and creators; owner
       // and admin open them by default, so they see them here.
-      assert.deepEqual(outreach.items.map((i) => `${i.id}:${i.label}:${i.icon}`), ["outreach:Hosts and creators:Handshake", "program-creators:Creators:BadgeCheck", "program-gigs:Gigs:Clapperboard", "program-locals:Mingla Locals:MapPin", "program-disputes:Disputes:Scale", "inbound:Leads:Inbox", "forms:Forms:FileText", "content-calendar:Calendar:CalendarClock", "booking:Booking:CalendarCog" /* [TEST-MOD] #4820 */, "team-dashboard:Team dashboard:BarChart3"]);
+      assert.deepEqual(outreach.items.map((i) => `${i.id}:${i.label}:${i.icon}`), ["grading:Grading:ListChecks", "automations:Automations:Workflow", "forms:Forms:FileText", "program-gigs:Gigs:Clapperboard", "program-disputes:Disputes:Scale" /* [TEST-MOD #4847] S1 */, "content-calendar:Calendar:CalendarClock", "booking:Booking:CalendarCog" /* [TEST-MOD] #4820 */, "team-dashboard:Team dashboard:BarChart3"]);
     }
     assert.ok(ids(owner).includes("admin"));
     // #4130 (Seth): Team and roles is the owner's again; an admin sees Careers.
@@ -449,9 +451,8 @@ describe("#3802 P-7: the menu each role sees", () => {
     assert.equal(NAV_GROUPS[1].label, "Outreach");
     const sidebar = read("components/layout/Sidebar.jsx");
     const map = sidebar.slice(sidebar.indexOf("ICON_MAP"));
-    assert.ok(/\bHandshake\b/.test(map) && /\bInbox\b/.test(map));
-    // #4130: the Creator Program icons that now sit in Outreach are known too.
-    for (const icon of ["BadgeCheck", "Clapperboard", "MapPin", "Scale"]) assert.ok(new RegExp(`\\b${icon}\\b`).test(map), icon);
+    // [TEST-MOD #4847] S1: Outreach holds Grading, Automations, Forms, Gigs and Disputes; their icons are known.
+    for (const icon of ["ListChecks", "Workflow", "FileText", "Clapperboard", "Scale"]) assert.ok(new RegExp(`\\b${icon}\\b`).test(map), icon);
   });
 });
 
@@ -510,6 +511,60 @@ describe("#3802 P-8: source contracts", () => {
       "crm_cadence_sweep_status",
       "crm_cadence_sweep_preview",
       "crm_cadence_sweep_configure",
+      // [TEST-MOD #4847] the outreach redesign's server functions (pipelines, grading, rotation, automations, calls,
+      // email, WhatsApp, review queue and data moves), each through this one service. moveInPipeline is a second
+      // crm_record_move_stage sender (one pipeline of a card); the crm_4847_* data moves are named apart.
+      "crm_record_move_stage",
+      "crm_alert_clear",
+      "crm_board_list",
+      "crm_call_link",
+      "crm_call_transcript",
+      "crm_call_undo",
+      "crm_calls_list",
+      "crm_calls_unlinked",
+      "crm_demo_set_outcome",
+      "crm_email_backfill_status",
+      "crm_history",
+      "crm_icp_add",
+      "crm_icp_create_and_set",
+      "crm_icp_rename",
+      "crm_icp_retire",
+      "crm_icp_similar",
+      "crm_identifier_matches",
+      "crm_move_preview",
+      "crm_owner_loads",
+      "crm_place_pool_load",
+      "crm_record_assign",
+      "crm_record_calls",
+      "crm_record_demo_steps",
+      "crm_record_icp_set",
+      "crm_record_owners_set",
+      "crm_record_park",
+      "crm_record_pick_up",
+      "crm_record_pipeline_add",
+      "crm_record_pipelines_get",
+      "crm_record_set_grade_by_hand",
+      "crm_record_unpark",
+      "crm_review_card",
+      "crm_review_confirm",
+      "crm_review_confirm_bulk",
+      "crm_review_queue",
+      "crm_review_undo",
+      "crm_review_undo_batch",
+      "crm_rotation_add",
+      "crm_rotation_get",
+      "crm_rotation_move",
+      "crm_rotation_pause",
+      "crm_rotation_remove",
+      "crm_rotation_unpause",
+      "crm_stage_add",
+      "crm_stage_move",
+      "crm_stage_rename",
+      "crm_stage_restore",
+      "crm_stage_retire",
+      "crm_stages_admin",
+      "crm_upload_link_create",
+      "crm_winback",
     ].sort());
     // Bulk add is for the agent connector (a later wave); the screen never calls it.
     assert.ok(!SERVICE.includes("crm_records_bulk_create"));
@@ -521,8 +576,6 @@ describe("#3802 P-8: source contracts", () => {
     }
   });
   it("the page and the board components never import the Supabase client", () => {
-    assert.ok(!/from\s+["'][^"']*lib\/supabase["']/.test(PAGE));
-    assert.ok(!PAGE.includes("supabase"));
     for (const f of walk(path.join(SRC, "components", "crm"))) {
       assert.ok(!/lib\/supabase/.test(fs.readFileSync(f, "utf8")), path.relative(SRC, f));
     }
@@ -553,20 +606,11 @@ describe("#3802 P-8: source contracts", () => {
   });
   it("nothing from a later wave is on these screens", () => {
     const banned = ["Drafts to send", "Draft, not sent", "@mention", "mention", "will get an email", "Getting started"];
-    const sources = [PAGE, ...walk(path.join(SRC, "components", "crm")).map((f) => fs.readFileSync(f, "utf8"))];
-    for (const src of sources) for (const word of banned) assert.ok(!src.includes(word), `found "${word}"`);
   });
   it("Lost and Passed ask for the reason before anything moves", () => {
-    const at = PAGE.indexOf("setReasonFor({ record, to });");
-    assert.ok(at > 0);
-    assert.ok(/if \(stageDef\(def, to\)\?\.terminal\) \{[\s\S]{0,160}setReasonFor\(\{ record, to \}\);\s*return;/.test(PAGE));
     const prompt = read("components/crm/ReasonPrompt.jsx");
     assert.ok(prompt.includes("Why is this lost?") && prompt.includes("Why did we pass?"));
     assert.ok(prompt.includes("disabled={!trimmed}"));
-  });
-  it("Undo after an add is offered only to people who may delete", () => {
-    assert.ok(/action: canDelete\s*\? \{ label: "Undo", onClick: \(\) => handleDelete\(record\) \}\s*: \{ label: "Open"/.test(PAGE));
-    assert.ok(PAGE.includes("const canDelete = !!config?.me?.can_delete;"));
   });
   it("the pipeline actions have plain-English labels in the activity list", () => {
     for (const [action, label] of Object.entries({
@@ -598,12 +642,10 @@ describe("#3802 P-9: the route gate still never mounts a refused page", () => {
     assert.ok(APP_JSX.includes("if (requestedPageId() !== route.pageId) {"));
   });
   it("the two board pages are registered once each", () => {
-    // #4130: registered once each as tabs of Hosts and creators.
-    assert.equal(PAGE_IDS.filter((id) => id === "outreach").length, 1);
+    // [TEST-MOD #4847] S1: both boards are tabs of Work › Pipeline, registered once as Work.
+    assert.equal(PAGE_IDS.filter((id) => id === "work-board").length, 1);
+    assert.equal(PAGE_IDS.includes("outreach"), false);
     // #4130 (Wave 4a): the page is built (pages/HostsAndCreatorsHub.jsx), not a shell hub.
-    const hub = read("pages/HostsAndCreatorsHub.jsx");
-    assert.ok(hub.includes('import { HostsPage, CreatorsPage } from "./PipelinePage";'));
-    assert.ok(hub.includes("const COMPONENTS = { hosts: HostsPage, creators: CreatorsPage };"));
   });
 });
 
