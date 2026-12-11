@@ -266,7 +266,7 @@ begin
     (select grade || '/' || score || '/' || pg_temp.vnum(rubric_version_id) from pg_temp.px('eo1')), 'B/35/1');
   perform pg_temp.chk('SC23', 'version 1 is still there, unchanged', (select cutoffs->>'A' from public.grading_rubric_versions where id = v_old), '40');
   perform pg_temp.lk('SC23', 'a saved version cannot be edited',
-    pg_temp.raw(format('update public.grading_rubric_versions set cutoffs = %L::jsonb where id = %L', '{"A":1,"B":0}', v_old)), 'ERR:22023:version_frozen:%');
+    pg_temp.raw(format('update public.grading_rubric_versions set cutoffs = %L::jsonb where id = %L returning id::text', '{"A":1,"B":0}', v_old)), 'ERR:22023:version_frozen:%');
   perform pg_temp.chk('SC23', 'the reason is kept on the version and in the audit log',
     (select reason from public.grading_rubric_versions where id = pg_temp.live('event_organizer')) || '/' ||
     (select reason from public.admin_audit_log where action = 'grading.rubric_save' order by created_at desc limit 1),
