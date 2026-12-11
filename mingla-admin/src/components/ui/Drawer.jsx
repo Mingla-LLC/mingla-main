@@ -195,7 +195,7 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
         )}
         {/* A drawer opened from inside a panel is an ordinary drawer again. */}
         <PanelSlotContext.Provider value={null}>
-          <div className={bare ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
+          <div className={bare ? "relative flex min-h-0 flex-1 flex-col overflow-hidden" : "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
           {footer && (
             <div ref={footerRef} className="shrink-0 border-t border-[var(--gray-200)] px-4 py-3 sm:px-5">
               {footer}
@@ -254,7 +254,7 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
           </button>
         </div>
         )}
-        <div className={bare ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
+        <div className={bare ? "relative flex min-h-0 flex-1 flex-col overflow-hidden" : "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
         {footer && (
           <div ref={footerRef} className="shrink-0 border-t border-[var(--gray-200)] px-4 py-3 sm:px-5">
             {footer}

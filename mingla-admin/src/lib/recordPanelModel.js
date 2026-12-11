@@ -18,7 +18,7 @@ export function jumpSections({ isHosts, hasAttention }) {
     isHosts && { key: "onmingla", label: "On Mingla" },
     isHosts && { key: "team", label: "Team" },
     { key: "details", label: "Details" },
-    { key: "activity", label: "Log" },
+    // #4847 P9 (Seth 11 Dec): History replaces Activity; its composer (note or touch) sits at its top.
     { key: "history", label: "History" },
   ].filter(Boolean);
 }

@@ -343,13 +343,14 @@ describe("R-1 the most urgent status wins", () => {
 describe("J-1 the panel's section jump links", () => {
   it("hosts get their sections in body order; Needs attention only when it shows", () => {
     assert.deepEqual(jumpSections({ isHosts: true, hasAttention: true }).map((j) => j.label),
-      // #4847 S6.2: Overview first; the log form is "Log"; History closes the card.
-      ["Overview", "Needs attention", "Follow-up", "Contacts", "Work", "Demos", "Calls", "Plan", "On Mingla", "Team", "Details", "Log", "History"]);
+      // #4847 S6.2: Overview first; History closes the card. [TEST-MOD #4847] P9: History replaces Activity
+      // (its composer is at its top), so the "Log" link is gone.
+      ["Overview", "Needs attention", "Follow-up", "Contacts", "Work", "Demos", "Calls", "Plan", "On Mingla", "Team", "Details", "History"]);
     assert.equal(jumpSections({ isHosts: true, hasAttention: false })[1].key, "followup");
   });
   it("creators get Deal and Handle and reach, and no host-only sections", () => {
     assert.deepEqual(jumpSections({ isHosts: false, hasAttention: false }).map((j) => j.label),
-      ["Overview", "Follow-up", "Deal", "Handle and reach", "Work", "Calls", "Details", "Log", "History"]);
+      ["Overview", "Follow-up", "Deal", "Handle and reach", "Work", "Calls", "Details", "History"]);
   });
   it("the active link is the last section that reached the top; the last one at the bottom", () => {
     const offsets = [{ key: "followup", top: -300 }, { key: "contacts", top: -20 }, { key: "work", top: 140 }];

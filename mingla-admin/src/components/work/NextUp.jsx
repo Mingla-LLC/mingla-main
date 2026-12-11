@@ -18,6 +18,7 @@ import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
 import { Popover } from "../ops/Popover";
 import { Box, Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SourceChip } from "./WorkKit";
+import { TranscriptToggle } from "./CallRow";
 import { OutcomeSheet } from "./OutcomeSheet";
 
 const VERB_WORDS = { call: "Call", grade: "Grade", pick_icp: "Pick ICP", set_outcome: "Set outcome", pick_up: "Pick up", confirm_demo: "Confirm", ask_again: "Ask again", follow_up: "Open", open: "Open" };
@@ -65,7 +66,10 @@ function Row({ item, section, now, onOpen, onVerb, busy, onDone }) {
   const isWork = item.kind === "work_card";
   const verb = item.verb || "open";
   const aLead = section === "new_a_leads";
+  // #4847 P9 (S29.7): an item about a call (its outcome to check, a promise made on it) reads its transcript inline.
+  const callId = item.meta?.call_id || null;
   return (
+    <div data-next-item="" className="flex min-w-0 flex-col">
     <div data-next-row={item.record_id || item.card_id} className="flex min-h-16 min-w-0 items-center gap-2 px-3 py-2">
       <button type="button" onClick={() => onOpen(item)} className={`flex min-w-0 flex-1 flex-col items-start gap-1 text-left ${FOCUS}`}>
         <span className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -95,6 +99,8 @@ function Row({ item, section, now, onOpen, onVerb, busy, onDone }) {
           {VERB_WORDS[verb] || "Open"}
         </button>
       )}
+    </div>
+    {callId && <div className="px-3 pb-2"><TranscriptToggle callId={callId} /></div>}
     </div>
   );
 }

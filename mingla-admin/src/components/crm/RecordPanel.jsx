@@ -20,7 +20,6 @@ import { HostTeamSection } from "./HostTeamSection";
 import { HostPlanSection } from "./HostPlanSection";
 import { RecordHygiene } from "./RecordHygiene";
 import { hostMissing } from "../../lib/opsModel";
-import { ActivityLog } from "./ActivityLog";
 import { CardFiles } from "../ops/CardFiles";
 import { useCardUploads } from "../../hooks/useCardFiles";
 import { CardDue } from "./RecordCard";
@@ -65,7 +64,7 @@ import {
   terminalStage,
 } from "../../lib/crmModel";
 import { buildCrmHash } from "../../lib/crmUrl";
-import { demoUnlink, getRecord, newRequestKey, recordWork, setFollowers, setRecordPeople } from "../../services/crmService";
+import { demoUnlink, getRecord, recordWork, setFollowers, setRecordPeople } from "../../services/crmService";
 import { demoStatusWords, linkSourceWords, schedulerLink } from "../leads/demoLinkModel";
 
 // What someone typed on a card that could not be sent before the card went
@@ -109,7 +108,6 @@ function DetailsFold({ isHosts, detailsRef, fid, children }) {
 
 const SECTION = "flex min-w-0 flex-col gap-2 border-t border-[var(--gray-200)] pt-3";
 const H3 = "flex min-w-0 flex-wrap items-center justify-between gap-2 text-[14px] font-semibold text-[var(--color-text-primary)]";
-const ACTIVITY_FILTERS = [["all", "All"], ["call", "Calls"], ["touch", "Touches"], ["stage", "Stage"], ["note", "Notes"]];
 
 /** #4571 W3: which activity filter an entry falls under. */
 export function activityFilterKind(a) {
@@ -483,7 +481,6 @@ export function RecordPanel({
     el.focus?.({ preventScroll: true });
   };
   const directory = usePeopleDirectory();
-  const [activityFilter, setActivityFilter] = useState("all");
   const [peopleBusy, setPeopleBusy] = useState(false);
   const logRef = useRef(null);
   const demosRef = useRef(null);
@@ -498,18 +495,14 @@ export function RecordPanel({
   };
   // #4571 W3: the record's files, the Work card's files model (same bucket and limits).
   const fileUploads = useCardUploads(record?.id || null, () => setReloadTick((n) => n + 1), { record: true });
-  // #4571 W3: the notes composer at the top of the timeline; Thread focuses it.
-  const noteRef = useRef(null);
-  const [note, setNote] = useState("");
-  const [noteBusy, setNoteBusy] = useState(false);
-  const noteKey = useRef({ key: null, value: "" });
+  const [historyTick, setHistoryTick] = useState(0);
+  // #4847 P9: Thread focuses History's one composer (LogForm opens on Note).
   const focusNote = () => {
-    const box = noteRef.current;
+    const box = logRef.current;
     const fold = box?.closest?.("details");
     if (fold && !fold.open) fold.open = true;
-    setActivityFilter("all");
     box?.scrollIntoView?.({ block: "center" });
-    box?.focus?.();
+    box?.querySelector?.("textarea")?.focus?.();
   };
 
   // The latest values, for code that runs later (a close, an unmount).
@@ -821,20 +814,6 @@ export function RecordPanel({
   });
   const fieldError = (key) => (Object.hasOwn(unsent, key) ? unsent[key].message : "");
 
-  /** #4571 W3: a note from the timeline's composer; the same request key until it is sent. */
-  const addNote = async () => {
-    const body = note.trim();
-    if (!body || noteBusy || !record) return;
-    if (noteKey.current.value !== body) noteKey.current = { key: newRequestKey(), value: body };
-    setNoteBusy(true);
-    const res = await submitLog({ kind: "note", body }, noteKey.current.key);
-    if (mounted.current) {
-      setNoteBusy(false);
-      if (res.ok) { setNote(""); noteKey.current = { key: null, value: "" }; }
-      else addToast({ variant: "error", title: "Note not added", description: res.message });
-    }
-  };
-
   /** #4571 W3: owners and watchers in one step (crm_record_set_people). */
   const savePeople = async (owners, watchers, words) => {
     if (!record || peopleBusy) return;
@@ -873,8 +852,9 @@ export function RecordPanel({
             ? { ...d, data: { ...d.data, activity: [res.activity, ...(d.data.activity || []).filter((a) => a.id !== res.activity.id)] } }
             : d
         );
-        addToast({ variant: "success", title: "Added to the log" });
+        addToast({ variant: "success", title: "Added to History" });
         setWorkTick((n) => n + 1);
+        setHistoryTick((n) => n + 1); // #4847 P9: the new note or touch shows in History at once
       }
       // #4571 W2: the answer goes back to the form (a call's suggested next step).
       return { ok: true, result: res };
@@ -1462,49 +1442,25 @@ export function RecordPanel({
 
         </DetailsFold>
         </div>
-        {/* #4571 design v5: Activity is its own section after Details (the log form, the note composer and the timeline). */}
-        <section aria-label="Activity" data-record-section="activity" data-jump="activity" className={SECTION}>
-          <h3 className={H3}>Activity</h3>
-        <RecentTouchNotice key={`signals-${record.id}`} record={record} online={online} />
-
-        <div ref={logRef} data-record-section="log" className="border-t border-[var(--gray-200)] pt-4">
-          <LogForm key={record.id} record={record} config={config} def={def} disabled={locked} onSubmit={submitLog} callTick={callTick} />
-        </div>
-
-        <div data-record-section="note" className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-[var(--gray-200)] p-2">
-          <label htmlFor={fid("note")} className="sr-only">Add a note</label>
-          <textarea ref={noteRef} id={fid("note")} rows={2} maxLength={2000} value={note} disabled={locked || noteBusy}
-            placeholder="Add a note for the team" onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); addNote(); } }}
-            className={`${CONTROL_CLASS} min-h-[44px] py-2`} />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" className="min-h-11" loading={noteBusy} disabled={locked || noteBusy || !note.trim()} onClick={addNote}>Add note</Button>
-            <span className="text-[12px] text-[var(--color-text-tertiary)]">Touches, stage moves, calls and notes in one list.</span>
+        {/* #4847 P9 (S28.3, Seth 11 Dec): ONE History, which replaces Activity: one composer (a note, or log a
+            touch: LogForm), then the card's one timeline with the design's filters (HistorySection). No second
+            note box, no Activity chips, no raw message ids. */}
+        <section aria-label="History" data-record-section="history-card" data-jump="history" className={SECTION}>
+          <h3 className={H3}>History</h3>
+          <RecentTouchNotice key={`signals-${record.id}`} record={record} online={online} />
+          <div ref={logRef} data-record-section="log" className="min-w-0">
+            <LogForm key={record.id} record={record} config={config} def={def} disabled={locked} onSubmit={submitLog} callTick={callTick} />
           </div>
-        </div>
-        <div role="group" aria-label="Filter activity" className="flex flex-wrap gap-1">
-          {ACTIVITY_FILTERS.map(([k, l]) => (
-            <button key={k} type="button" aria-pressed={activityFilter === k} onClick={() => setActivityFilter(k)}
-              className={`min-h-9 rounded-full border px-2.5 text-[12px] font-semibold ${activityFilter === k ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-200)] text-[var(--color-text-secondary)]"}`}>{l}</button>
-          ))}
-        </div>
-        <ActivityLog
-          activity={(current.data?.activity || []).filter((a) => activityFilter === "all" || activityFilterKind(a) === activityFilter)}
-          def={def}
-          config={config}
-          loading={current.status === "loading"}
-        />
-        {current.status === "error" && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-error-700)]" role="alert">
-            <span>Couldn&apos;t load the activity. {current.message}</span>
-            <Button variant="secondary" size="sm" className="max-sm:h-11" onClick={() => setReloadTick((n) => n + 1)}>
-              Try again
-            </Button>
-          </div>
-        )}
+          {current.status === "error" && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-error-700)]" role="alert">
+              <span>Couldn&apos;t load the card. {current.message}</span>
+              <Button variant="secondary" size="sm" className="max-sm:h-11" onClick={() => setReloadTick((n) => n + 1)}>
+                Try again
+              </Button>
+            </div>
+          )}
+          <HistorySection recordId={record.id} tick={reloadTick * 1000 + historyTick} embedded />
         </section>
-        {/* #4847 S28.3, S33.7: History, one timeline for the card, tagged by pipeline. */}
-        <HistorySection recordId={record.id} tick={reloadTick} />
         {/* #4571 W3: Files, the Work card's files section on a host or creator. */}
         <div data-record-section="files" className="border-t border-[var(--gray-200)] pt-3">
           <CardFiles card={record} record files={current.data?.files || []} disabled={locked} uploads={fileUploads} onChanged={() => setReloadTick((n) => n + 1)} />

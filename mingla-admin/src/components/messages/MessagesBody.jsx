@@ -15,6 +15,8 @@ import { AlertCard } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { STALE_PAUSED_WORDS } from "../../lib/requestCeiling";
 
+// #4847 P9 (S13.2): the quick panel names the inboxes as the full page does, in the black-and-white style.
+const PANEL_WORDS = { notifications: "Alerts", chats: "Team", activity: "Mingla activity" };
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
 export function MessagesBody({ messages, tab, threadId, onChange }) {
@@ -35,9 +37,9 @@ export function MessagesBody({ messages, tab, threadId, onChange }) {
         {MESSAGES_TABS.map((t) => (
           <button key={t.id} type="button" role="tab" id={`${base}-tab-${t.id}`} aria-selected={tab === t.id ? "true" : "false"} aria-controls={`${base}-panel`}
             data-messages-tab={t.id} onClick={() => onChange(t.id, null)}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] ${t.id === "settings" ? "ml-auto" : ""} ${tab === t.id ? "bg-[var(--gray-100)] font-semibold text-[var(--color-text-primary)]" : "text-[var(--color-text-secondary)] hover:bg-[var(--gray-50)]"} ${FOCUS}`}>
-            {t.label}
-            {counts[t.id] > 0 && <span className="min-w-[18px] rounded-full bg-[var(--color-brand-500)] px-1.5 text-center text-[11px] font-bold tabular-nums text-white">{counts[t.id]}</span>}
+            className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-semibold ${t.id === "settings" ? "ml-auto" : ""} ${tab === t.id ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-ink)] hover:bg-[var(--a-well)]"} ${FOCUS}`}>
+            {PANEL_WORDS[t.id] || t.label}
+            {counts[t.id] > 0 && <span className="min-w-[18px] rounded-full bg-[var(--a-acc)] px-1.5 text-center text-[11px] font-bold tabular-nums text-[var(--a-ink)]">{counts[t.id]}</span>}
           </button>
         ))}
       </div>

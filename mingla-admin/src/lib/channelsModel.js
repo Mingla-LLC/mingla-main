@@ -53,7 +53,32 @@ export function recordingWords(status) {
 /** The words under a History row: its own text, or the reason for an edit; never a raw object
  *  (an edit's detail is its audit metadata, an object, which crashed the card: #4847 P6). */
 export function historyDetail(h) {
-  if (typeof h?.detail === "string") return h.detail;
-  if (typeof h?.reason === "string" && h.reason) return h.reason;
+  if (typeof h?.detail === "string") return withoutRawIds(h.detail);
+  if (typeof h?.reason === "string" && h.reason) return withoutRawIds(h.reason);
   return "";
+}
+
+const RAW_REF = /\b(?:wa|wamid|msg|email|call):[0-9a-z._-]{8,}\b|\bwamid\.[A-Za-z0-9=_-]{8,}|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+/** #4847 P9 (Seth 11 Dec): no raw ids anywhere on the card ("Message: wa:<uuid>"). */
+export function withoutRawIds(text) {
+  return String(text || "").replace(RAW_REF, "").replace(/\s{2,}/g, " ").replace(/\s+([.,;:])/g, "$1").trim();
+}
+
+const CHANNEL = { whatsapp: "WhatsApp", email: "Email", phone: "Call", sms: "Text", instagram: "Instagram", in_person: "In person" };
+
+/** #4847 P9: a History row's headline in words: "WhatsApp · they replied", "Email · we wrote". */
+export function historyWhat(h) {
+  if (h?.kind === "touch" && !h.call && !h.call_outcome && h.channel) {
+    const ch = CHANNEL[h.channel] || String(h.channel).replace(/_/g, " ");
+    if (h.channel === "phone" || h.channel === "in_person") return h.direction === "inbound" ? `${ch} · they called` : h.direction === "outbound" ? `${ch} · we called` : ch;
+    if (h.direction === "inbound") return `${ch} · they replied`;
+    if (h.direction === "outbound") return `${ch} · we wrote`;
+    return ch;
+  }
+  const what = withoutRawIds(h?.what || "");
+  // An edit's action in words ("file add" → "File added").
+  const EDITS = { "file add": "File added", "file archive": "File removed", "link add": "Link added" };
+  if (h?.kind === "change" && EDITS[what]) return EDITS[what];
+  return what ? what.charAt(0).toUpperCase() + what.slice(1) : "";
 }

@@ -303,7 +303,7 @@ export function LogForm({ record, config, def = null, disabled = false, onSubmit
       )}
       <div>
         <Button type="submit" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled}>
-          Add to log
+          {kind === "note" ? "Add note" : "Log touch"}
         </Button>
       </div>
     </form>

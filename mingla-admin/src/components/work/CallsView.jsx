@@ -21,6 +21,7 @@ import { CardPicker } from "../messages/CardPicker";
 import { callLine } from "../../lib/channelsModel";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { FilterBar } from "./FilterBar";
+import { TranscriptToggle } from "./CallRow";
 import { Button } from "../ui/Button";
 
 const OUTCOME_WORDS = { no_answer: "No answer", call_back: "Call back", spoke_follow_up: "Spoke", demo_booked: "Demo booked", not_interested: "Not interested", wrong_number: "Wrong number" };
@@ -203,6 +204,7 @@ function UnlinkedCalls() {
         <div key={c.id} data-unlinked-call={c.id} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
           <span className="min-w-0 flex-1 break-words"><b>{c.number || "Unknown number"}</b> · {callLine(c)}{c.summary ? ` · ${c.summary}` : ""}</span>
           <button type="button" onClick={() => setPick(c)} className={`min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 font-semibold ${FOCUS}`}>Link to a card</button>
+          {c.has_transcript && c.can_hear && <div className="basis-full"><TranscriptToggle callId={c.id} /></div>}
         </div>
       ))}
       <CardPicker open={!!pick} title={`Link the call with ${pick?.number || "this number"}`} onClose={() => setPick(null)}

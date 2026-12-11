@@ -182,7 +182,7 @@ export function WorkspacePanels() {
         data-workspace-panel={panelKey(p)} data-focused={focused ? "true" : undefined}
         onFocusCapture={() => ws.setFocus(i)} onMouseDown={() => ws.setFocus(i)}
         className={[
-          "relative flex h-full min-h-0 shrink-0 flex-col border-l-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]",
+          "relative flex h-full min-h-0 shrink-0 flex-col overflow-clip border-l-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]", // #4847 P9: nothing inside a panel stretches the row
           narrow ? "w-full" : "w-[440px]",
           "data-[flash]:outline data-[flash]:outline-2 data-[flash]:outline-[var(--a-acc)]",
         ].join(" ")}>

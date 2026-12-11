@@ -161,9 +161,10 @@ describe("F-1 files and the thread on a host or creator card", () => {
   it("Thread focuses the notes composer at the top of the timeline", () => {
     // #4571 design v5: Thread is an icon button on the header's one row.
     assert.match(panel, /data-thread-button="" title="Thread" aria-label="Thread" onClick=\{focusNote\} \/>/);
-    assert.match(panel, /const focusNote = \(\) => \{[\s\S]*?if \(fold && !fold\.open\) fold\.open = true;[\s\S]*?box\?\.focus\?\.\(\);/);
-    assert.match(panel, /<textarea ref=\{noteRef\} id=\{fid\("note"\)\}/);
-    assert.ok(panel.indexOf('data-record-section="note"') < panel.indexOf("<ActivityLog"), "the composer sits above the timeline");
-    assert.match(panel, /submitLog\(\{ kind: "note", body \}, noteKey\.current\.key\)/);
+    // [TEST-MOD #4847] P9 (Seth 11 Dec): one composer. The second note box is gone; Thread focuses History's
+    // composer (LogForm, which opens on Note), which sits above the timeline.
+    assert.match(panel, /const focusNote = \(\) => \{[\s\S]*?if \(fold && !fold\.open\) fold\.open = true;[\s\S]*?box\?\.querySelector\?\.\("textarea"\)\?\.focus\?\.\(\);/);
+    assert.doesNotMatch(panel, /data-record-section="note"|Add a note for the team/);
+    assert.ok(panel.indexOf('data-record-section="log"') < panel.indexOf("<HistorySection"), "the composer sits above the timeline");
   });
 });

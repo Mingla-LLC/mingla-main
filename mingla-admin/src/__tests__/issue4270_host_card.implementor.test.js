@@ -99,8 +99,9 @@ describe("C-1 the host card's order", () => {
     const fold = drawer.slice(drawer.indexOf("<DetailsFold isHosts detailsRef"), drawer.indexOf("</DetailsFold>"));
     for (const words of ['label="ICP"', 'label="Region"', "<IdentifiersField", "<ContactRuleField", "Preferred channel", 'label="Source"', "Channels used", "<MinglaLinkField", "Imported from ClickUp"]) assert.ok(fold.includes(words), words);
     // #4571 design v5: Activity (signals, the log form, notes, the timeline) is its own section after Details.
-    const activity = drawer.slice(drawer.indexOf('data-record-section="activity"'));
-    for (const words of ["<RecentTouchNotice", "<LogForm", "<ActivityLog"]) assert.ok(activity.includes(words) && !fold.includes(words), words);
+    // [TEST-MOD #4847] P9 (S28.3, Seth 11 Dec): it is History now: signals, the one composer, then the timeline.
+    const activity = drawer.slice(drawer.indexOf('data-record-section="history-card"'));
+    for (const words of ["<RecentTouchNotice", "<LogForm", "<HistorySection"]) assert.ok(activity.includes(words) && !fold.includes(words), words);
     assert.match(drawer, /Details · contact, type, region, contact rule, channels and imports/);
   });
   it("a deep link to a folded field opens Details first", () => {

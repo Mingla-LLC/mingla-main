@@ -13,7 +13,7 @@
 // "Log what happened" that opens the outcome sheet (S32.11).
 import { CardAutomations, DemoSteps } from "./CardAutomations";
 import { CallRow } from "./CallRow";
-import { historyDetail } from "../../lib/channelsModel";
+import { historyDetail, historyWhat } from "../../lib/channelsModel";
 import { UploadLinkBox } from "./UploadLinkBox";
 import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -328,7 +328,7 @@ export function ReviewUndoButton({ recordId, pipeline, name, oldLabel = "", onDo
 
 const HISTORY_FILTERS = [["all", "All"], ["calls_messages", "Calls and messages"], ["changes", "Changes"], ["emails", "Emails"], ["automations", "Automations"]];
 
-export function HistorySection({ recordId, tick }) {
+export function HistorySection({ recordId, tick, embedded = false }) {
   const [filter, setFilter] = useState("all");
   const [pipe, setPipe] = useState(null);
   const [pages, setPages] = useState({ items: [], next: null, error: null, loading: true });
@@ -340,8 +340,8 @@ export function HistorySection({ recordId, tick }) {
   }, [recordId, filter, pipe]);
   useEffect(() => { setPages({ items: [], next: null, error: null, loading: true }); void load(); }, [load, tick]);
   return (
-    <section aria-label="History" data-record-section="history" data-jump="history" className="flex min-w-0 flex-col gap-2">
-      <h3 className="text-[15px] font-semibold text-[var(--a-ink)]">History</h3>
+    <section aria-label={embedded ? "History list" : "History"} data-record-section="history" data-jump={embedded ? undefined : "history"} className="flex min-w-0 flex-col gap-2">
+      {!embedded && <h3 className="text-[15px] font-semibold text-[var(--a-ink)]">History</h3>}
       <span role="group" aria-label="Filter history" className="flex flex-wrap gap-1">
         {HISTORY_FILTERS.map(([k, w]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} className={`min-h-9 rounded-full border px-2.5 text-[12px] font-semibold ${filter === k ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{w}</button>)}
         {[[null, "Both"], ["hosts", "Hosts"], ["creators", "Creators"]].map(([k, w]) => <button key={w} type="button" aria-pressed={pipe === k} onClick={() => setPipe(k)} className={`min-h-9 rounded-full border px-2.5 text-[12px] font-semibold ${pipe === k ? "border-[var(--a-ink)]" : "border-transparent"} ${FOCUS}`}>{w}</button>)}
@@ -352,9 +352,11 @@ export function HistorySection({ recordId, tick }) {
             <ol className="flex flex-col divide-y divide-[var(--a-line)] rounded-[10px] border-[1.5px] border-[var(--a-rule)]">
               {pages.items.map((h) => (
                 <li key={h.id} data-history-row={h.kind} className="flex min-w-0 flex-col gap-0.5 p-2.5 text-[13px]">
-                  <span className="flex flex-wrap items-center gap-1.5"><b className="text-[var(--a-ink)]">{h.what}</b><span className="text-[var(--a-text2)]">{h.who} · {new Date(h.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>{h.pipeline && <Chip>{h.pipeline}</Chip>}</span>
+                  <span className="flex flex-wrap items-center gap-1.5"><b className="text-[var(--a-ink)]">{historyWhat(h)}</b><span className="text-[var(--a-text2)]">{h.who} · {new Date(h.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>{h.pipeline && <Chip>{h.pipeline}</Chip>}</span>
                   {/* #4847 P6: an edit's detail is the audit metadata (an object); only words are shown, never an object (it crashed the card). */}
                   {!h.call && historyDetail(h) && <span className="break-words text-[var(--a-text2)]">{historyDetail(h)}</span>}
+                  {/* #4847 P9: a WhatsApp message opens its chat; never a raw message id. */}
+                  {h.kind === "touch" && h.channel === "whatsapp" && !h.call && <a href="#/messages?tab=whatsapp" className={`self-start text-[12.5px] font-semibold underline ${FOCUS}`}>Open chat</a>}
                   {h.call && <CallRow call={h.call} onChanged={() => load()} />}
                   {/* #4847 S41.9: a review can be put back later, from History. */}
                   {h.review_id && <span><ReviewUndoButton recordId={recordId} pipeline={h.pipeline && h.pipeline !== "Both" ? h.pipeline.toLowerCase() : null} name="This card" onDone={() => load()} /></span>}

@@ -28,6 +28,8 @@ import { cardAlertWords, notificationGroups, rowTarget } from "../lib/messagesMo
 import { afterOptions, defaultAfter, stageAbilities, stageAutomationsHref, stageOrderAfterMove } from "../lib/stageEdits.js";
 import { blankAutomation, startsOnStage } from "../lib/automationModel.js";
 import { fitCount } from "../lib/fitRow.js";
+import { transcriptLines } from "../lib/transcriptLines.js";
+import { historyDetail, historyWhat, withoutRawIds } from "../lib/channelsModel.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
@@ -166,5 +168,48 @@ describe("W: Work and Messages are one fixed screen", () => {
     assert.match(pipe, /<StageSheet /);
     assert.match(read("pages/WorkSettingsPage.jsx"), /<StageSheet /);
     assert.match(read("services/crmService.js"), /supabase\.rpc\("crm_stage_set_proof"/);
+  });
+});
+
+// #4847 P9, Seth's card-panel feedback (11 Dec): the transcript, one History, the uploader.
+describe("C: the card panel", () => {
+  const read2 = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
+  it("C-1 a transcript reads as Host and Mingla lines; an unlabelled line continues the turn", () => {
+    assert.deepEqual(transcriptLines("Host: yes, set us up.\nMingla: Great, I will send the form\nby email today.\n\nhost: thanks"), [
+      { speaker: "Host", text: "yes, set us up." },
+      { speaker: "Mingla", text: "Great, I will send the form by email today." },
+      { speaker: "Host", text: "thanks" },
+    ]);
+    assert.deepEqual(transcriptLines(""), []);
+  });
+  it("C-2 Read transcript is one toggle on every call row: collapsed first, aria-expanded, a 320px box", () => {
+    const row = read2("components/work/CallRow.jsx");
+    assert.match(row, /aria-expanded=\{open \? "true" : "false"\}/);
+    assert.match(row, /\{open \? "Hide transcript" : "Read transcript"\}/);
+    assert.match(row, /useState\(false\)/);
+    assert.match(row, /max-h-\[320px\][^"]*overflow-y-auto/);
+    for (const f of ["components/work/CallRow.jsx", "components/work/CallsView.jsx", "components/work/NextUp.jsx"]) assert.match(read2(f), /<TranscriptToggle callId=/, f);
+  });
+  it("C-3 History replaces Activity: one composer, one list, no second note box, no raw ids", () => {
+    const panel = read2("components/crm/RecordPanel.jsx");
+    assert.doesNotMatch(panel, /aria-label="Activity"|Add a note for the team|<ActivityLog|ACTIVITY_FILTERS/);
+    assert.equal((panel.match(/<LogForm /g) || []).length, 1);
+    assert.match(panel, /<HistorySection recordId=\{record\.id\} tick=\{[^}]+\} embedded \/>/);
+    assert.equal(fs.existsSync(path.join(SRC, "components/crm/ActivityLog.jsx")), false);
+    assert.equal(withoutRawIds("Message: wa:7a98e369-298d-49a8-9b1c-5fcd15f48a6f"), "Message:");
+    assert.equal(historyDetail({ detail: "Sent wamid.HBgLMjM0ODAxMjM0NTY3FQIAERgSQ0 ok" }), "Sent ok");
+    assert.equal(historyWhat({ kind: "touch", channel: "whatsapp", direction: "inbound", what: "Inbound whatsapp" }), "WhatsApp · they replied");
+    assert.equal(historyWhat({ kind: "touch", channel: "phone", direction: "outbound", what: "Outbound phone" }), "Call · we called");
+    assert.equal(historyWhat({ kind: "change", what: "file add" }), "File added");
+  });
+  it("C-4 Files and links: one drop line (Browse, Add link), a drag-over state, a moving bar while uploading, a list with remove", () => {
+    const f = read2("components/ops/CardFiles.jsx");
+    assert.match(f, /Drop files here or/);
+    assert.match(f, />Browse<\/button>/);
+    assert.match(f, /data-over=\{over \? "true" : "false"\}/);
+    assert.match(f, /Drop to upload/);
+    assert.match(f, /role="progressbar"/);
+    assert.match(f, /<FileChip key=\{f\.id\}/);
+    assert.doesNotMatch(f, /Drop files or click to upload|Add a link<\/button>/);
   });
 });
