@@ -17,10 +17,13 @@ import { FOCUS, ReasonSheet } from "./WorkKit";
 
 function Picker({ field, label, options, value, counts, onChange }) {
   const on = value.length > 0;
-  const words = on ? options.filter((o) => value.includes(o.value)).map((o) => o.label).join(", ") : "";
+  const picked = options.filter((o) => value.includes(o.value)).map((o) => o.label);
+  const words = picked.join(", ");
+  // Part A: the button always shows its whole label. One value is named; more say how many.
+  const shortWords = picked.length === 1 ? picked[0] : `${picked.length}`;
   return (
     <Popover label={`${label}${on ? `: ${words}` : ""}`} width="w-64" dataAttr={`filter-${field}`} rootClassName="shrink-0"
-      button={<span className="inline-flex max-w-[14rem] items-center gap-1 truncate">{label}{on ? <b className="truncate">: {words}</b> : null}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /></span>}
+      button={<span title={on ? words : undefined} className="inline-flex items-center gap-1 whitespace-nowrap">{label}{on ? <b>{picked.length === 1 ? ": " : " · "}{shortWords}</b> : null}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /></span>}
       buttonClassName={`inline-flex h-9 items-center rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${on ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)] text-[var(--a-text2)]"}`}>
       {() => (
         <div role="group" aria-label={label} className="flex max-h-[60vh] flex-col overflow-y-auto p-1">
@@ -29,7 +32,7 @@ function Picker({ field, label, options, value, counts, onChange }) {
             return (
               <label key={o.value} data-filter-option={`${field}:${o.value}`} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-[13.5px] hover:bg-[var(--a-well)]">
                 <input type="checkbox" checked={checked} onChange={() => onChange(checked ? value.filter((v) => v !== o.value) : [...value, o.value])} className="h-4 w-4 accent-[var(--a-ink)]" />
-                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                <span className="min-w-0 flex-1 break-words">{o.label}</span>
                 <span className="tabular-nums text-[12.5px] text-[var(--a-text2)]">{counts.get(o.value) || 0}</span>
               </label>
             );

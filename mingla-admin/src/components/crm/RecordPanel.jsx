@@ -1090,7 +1090,7 @@ export function RecordPanel({
       )}
       {nameNote && <p className="px-2 text-xs text-[var(--color-text-tertiary)]">{nameNote}</p>}
       {/* #4571 design v5: Stage, the one next move, Log call, Thread and ⋯ on ONE row. */}
-      <div data-record-section="stage" className="mt-2 flex min-w-0 flex-nowrap items-center gap-1.5 px-1">
+      <div data-record-section="stage" className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-1">
         <PropChip label="Stage" value={here?.label || record.stage} disabled={locked || pending} width="w-60">
           {(closeIt) => stageOptions.map((o) => (
             <button key={o.value} type="button" disabled={o.disabled || o.value === record.stage} aria-pressed={o.value === record.stage}
@@ -1099,23 +1099,23 @@ export function RecordPanel({
           ))}
         </PropChip>
         {nextLocked ? (
-          <Button size="sm" className="min-h-11 min-w-0 shrink" icon={Lock} data-gate-action="" data-next-locked="" disabled={locked}
+          <Button size="sm" className="min-h-11 shrink-0" icon={Lock} data-gate-action="" data-next-locked="" disabled={locked}
             title={`${next.label} is locked until a demo is linked. Book one.`} aria-label={`${next.label} locked. Book a demo`}
             onClick={() => { const box = demosRef.current; box?.scrollIntoView?.({ block: "center" }); box?.querySelector?.("a, button")?.focus?.(); }}>
-            <span className="truncate">Book a demo</span>
+            <span className="whitespace-nowrap">Book a demo</span>
           </Button>
         ) : signGate ? (
-          <Button size="sm" className="min-h-11 min-w-0 shrink" icon={Lock} data-sign-gate="" disabled={locked}
+          <Button size="sm" className="min-h-11 shrink-0" icon={Lock} data-sign-gate="" disabled={locked}
             title={`${next.label} needs the agreement marked as signed`} aria-label={`${next.label} locked. Mark the agreement signed`}
             onClick={() => { const box = document.getElementById(fid("agreement")); box?.scrollIntoView?.({ block: "center" }); box?.focus?.(); }}>
-            <span className="truncate">Mark signed</span>
+            <span className="whitespace-nowrap">Mark signed</span>
           </Button>
         ) : next ? (
           <Button size="sm" className="min-h-11 max-sm:h-11" iconRight={ArrowRight} disabled={locked || pending} title={`Move to ${next.label}`} onClick={() => onRequestMove(record, next.id)}>
-            <span className="truncate">Move to {next.label}</span>
+            <span className="whitespace-nowrap">Move to {next.label}</span>
           </Button>
         ) : null}
-        <span className="flex-1" />
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
         <Button variant="secondary" size="sm" className={ICON_BTN} icon={Phone} disabled={locked} data-log-call="" title="Log call" aria-label="Log call" onClick={openLogCall} />
         <Button variant="ghost" size="sm" className={ICON_BTN} icon={MessageSquare} data-thread-button="" title="Thread" aria-label="Thread" onClick={focusNote} />
         <Popover label="More actions" role="menu" align="right" width="w-56" dataAttr="record-more"
@@ -1130,6 +1130,7 @@ export function RecordPanel({
             </>
           )}
         </Popover>
+        </span>
       </div>
       <nav aria-label="Sections" data-jump-links="" className="-mx-1 mt-2 flex gap-0.5 overflow-x-auto px-1 [scrollbar-width:none]">
         {jumpSections({ isHosts, hasAttention: isHosts && (!(record.owners || []).length || hostMissing(record).length > 0) }).map((j) => (

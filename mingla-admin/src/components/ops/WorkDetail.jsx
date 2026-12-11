@@ -135,7 +135,7 @@ export function PropChip({ label, value, empty, children, disabled, danger = fal
   return (
     <Popover label={label} width={width} disabled={disabled} dataAttr={`prop:${label}`}
       button={value
-        ? <span className="inline-flex min-w-0 items-center gap-1"><span className="text-[var(--color-text-tertiary)]">{label}</span><span className={`truncate font-semibold ${danger ? "text-[var(--color-error-700)]" : "text-[var(--color-text-primary)]"}`}>{value}</span></span>
+        ? <span className="inline-flex min-w-0 items-center gap-1"><span className="text-[var(--color-text-tertiary)]">{label}</span><span className={`whitespace-nowrap font-semibold ${danger ? "text-[var(--color-error-700)]" : "text-[var(--color-text-primary)]"}`}>{value}</span></span>
         : <span className="text-[var(--color-text-tertiary)]">+ {empty || label}</span>}
       buttonClassName={`${CHIP} ${danger ? "bg-[var(--color-error-50)]" : value ? "bg-[var(--gray-50)]" : ""}`}>
       {(close) => <div className="flex flex-col gap-2 p-1">{typeof children === "function" ? children(close) : children}</div>}

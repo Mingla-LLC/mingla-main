@@ -14,7 +14,7 @@ export function Box({ title, count = null, action = null, children, className = 
   return (
     <section id={id} data-box="" className={`min-w-0 overflow-hidden rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] ${className}`}>
       <header className="flex min-h-10 items-center gap-2 bg-[var(--a-head)] px-3 text-[var(--a-head-ink)]">
-        <h3 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{title}</h3>
+        <h3 className="min-w-0 flex-1 break-words text-[13.5px] font-semibold">{title}</h3>
         {count != null && <span data-box-count="" className="tabular-nums text-[13px] font-semibold">{count}</span>}
         {action}
       </header>
@@ -42,7 +42,7 @@ export function Chip({ children, tone = "plain", dashed = false, title, ...rest 
     info: "border-transparent bg-[var(--a-sched-bg)] text-[var(--a-sched-ink)]",
   };
   return (
-    <span title={title} {...rest} className={`inline-flex h-6 max-w-full items-center gap-1 truncate rounded-full border px-2 text-[11.5px] font-semibold ${dashed ? "border-dashed" : ""} ${tones[tone] || tones.plain}`}>{children}</span>
+    <span title={title} {...rest} className={`inline-flex min-h-6 max-w-full items-center gap-1 break-words rounded-full border px-2 py-0.5 text-[11.5px] font-semibold leading-tight ${dashed ? "border-dashed" : ""} ${tones[tone] || tones.plain}`}>{children}</span>
   );
 }
 

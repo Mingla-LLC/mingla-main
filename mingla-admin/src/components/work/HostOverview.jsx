@@ -215,7 +215,7 @@ export function HostOverview({ record, pipeline, def, config, me, onChanged, onL
           const phone = ids.find((i) => i.kind === "phone")?.value || "";
           const email = ids.find((i) => i.kind === "email")?.value || "";
           const digits = phone.replace(/[^\d+]/g, "");
-          const btn = `inline-flex h-11 items-center justify-center truncate rounded-lg px-2 text-[14px] font-semibold ${FOCUS}`;
+          const btn = `inline-flex h-11 items-center justify-center whitespace-nowrap rounded-lg px-2 text-[14px] font-semibold ${FOCUS}`;
           return (
             <>
               {phone ? <a href={`tel:${digits}`} onClick={() => { navigator.clipboard?.writeText(phone).catch(() => {}); }} className={`${btn} bg-[var(--a-acc)] text-[var(--a-ink)]`}>Call</a> : <span aria-disabled="true" title="No phone number on the card" className={`${btn} border border-[var(--a-line)] opacity-50`}>Call</span>}

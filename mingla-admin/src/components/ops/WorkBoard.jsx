@@ -47,6 +47,8 @@ import {
 import { isTicketCard } from "../../lib/ticketModel";
 import { TicketChip } from "./TicketChip";
 import { LinkChips } from "./CardSubtasks";
+import { workspace } from "../../hooks/useWorkspacePanels";
+import { linkChips } from "../../lib/opsModel";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 const WORDS = "break-normal [overflow-wrap:anywhere] hyphens-none";
@@ -91,7 +93,8 @@ export function BoardCardFace({ card, today, columns = [], onMove = null, showPi
       {card.parent && <span className={`text-[11px] text-[var(--color-text-tertiary)] ${WORDS}`}>↳ #{card.parent.number} {card.parent.title}</span>}
       <span className={`line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--color-text-primary)] ${WORDS}`}>{card.title}</span>
       {/* #4571 W2: what the card is about, at most two links then +N (the tile opens the card). */}
-      <LinkChips links={card.links} />
+      {/* #4847 S5.5a: hosts show as their own chips under the tile (HostChips), which open the host. */}
+      <LinkChips links={(card.links || []).filter((l) => l?.kind !== "host" && l?.kind !== "creator")} />
       <DuePill card={card} today={today} />
       {(isTagged(card) || card.goal || left !== null || card.auto || isTicketCard(card)) && (
         <span className="flex min-w-0 flex-wrap items-center gap-1">
@@ -148,10 +151,28 @@ export function StatusPill({ card, columns, onMove, disabled = false }) {
   );
 }
 
+/**
+ * #4847 S5.5a: the first two linked hosts (or creators) by name, then +n. A chip
+ * is its own button under the tile and opens that host beside the board (S6).
+ */
+export function HostChips({ links }) {
+  const { shown, more } = linkChips((links || []).filter((l) => l?.kind === "host" || l?.kind === "creator"), 2);
+  if (!shown.length) return null;
+  return (
+    <span data-host-chips="" className="flex min-w-0 flex-wrap items-center gap-1 px-2.5 pb-2.5">
+      {shown.map((l) => (
+        <button key={`${l.kind}:${l.id}`} type="button" data-host-chip={l.id} onClick={() => workspace.open({ kind: l.kind, id: l.id })}
+          className={`inline-flex min-h-7 max-w-full items-center break-words rounded-full border-[1.5px] border-[var(--a-rule)] px-2 text-left text-[11.5px] font-semibold leading-tight text-[var(--a-ink)] hover:bg-[var(--a-well)] ${FOCUS}`}>{l.label}</button>
+      ))}
+      {more > 0 && <span data-links-more="" aria-label={`and ${more} more hosts`} className="inline-flex min-h-7 items-center rounded-full border-[1.5px] border-[var(--a-rule)] px-2 text-[11.5px] font-semibold text-[var(--a-ink)]">+{more}</span>}
+    </span>
+  );
+}
+
 function DraggableCard({ card, today, selected, onSelect, canDrag, dimmed }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `card:${card.id}`, data: { type: "card", card }, disabled: !canDrag });
   return (
-    <li className="min-w-0">
+    <li className={`min-w-0 rounded-[10px] border-[1.5px] bg-[var(--a-panel)] ${selected ? "border-[var(--a-acc)]" : "border-[var(--a-rule)]"} ${isDragging || dimmed ? "opacity-40" : ""}`}>
       <button
         ref={setNodeRef}
         type="button"
@@ -161,10 +182,11 @@ function DraggableCard({ card, today, selected, onSelect, canDrag, dimmed }) {
         {...attributes}
         {...listeners}
         onClick={() => onSelect(card)}
-        className={`flex w-full min-w-0 flex-col rounded-xl border bg-[var(--color-background-primary)] p-2.5 text-left shadow-[var(--shadow-xs,none)] hover:border-[var(--gray-300)] ${selected ? "border-[var(--color-brand-500)] shadow-[inset_0_0_0_1px_var(--color-brand-500)]" : "border-[var(--gray-200)]"} ${isDragging || dimmed ? "opacity-40" : ""} ${canDrag ? "cursor-grab active:cursor-grabbing" : ""} ${FOCUS}`}
+        className={`flex w-full min-w-0 flex-col rounded-[9px] p-2.5 text-left ${canDrag ? "cursor-grab active:cursor-grabbing" : ""} ${FOCUS}`}
       >
         <BoardCardFace card={card} today={today} />
       </button>
+      <HostChips links={card.links} />
     </li>
   );
 }
@@ -187,17 +209,18 @@ function BoardColumn({ col, columns, today, selectedId, onSelect, canChange, can
       data-column-group={col.grp}
       aria-labelledby={`work-col-${col.id}`}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`flex h-full w-[280px] shrink-0 flex-col rounded-xl border bg-[var(--gray-50)] ${lit ? "border-[var(--color-brand-500)] ring-2 ring-[var(--color-brand-100)]" : "border-[var(--gray-200)]"} ${isDragging ? "opacity-60" : ""}`}
+      className={`flex h-full w-[280px] shrink-0 flex-col overflow-hidden rounded-[10px] border-[1.5px] bg-[var(--a-well)] ${lit ? "border-[var(--a-acc)]" : "border-[var(--a-rule)]"} ${isDragging ? "opacity-60" : ""}`}
     >
-      <header data-column-header="" className="flex shrink-0 items-center gap-1.5 border-b border-[var(--gray-200)] px-2.5 py-2">
+      {/* #4847 S5.4: the new look: an ink header bar (dot, name, count), 1.5px edges, a grey well. */}
+      <header data-column-header="" className="flex min-h-10 shrink-0 items-center gap-1.5 bg-[var(--a-head)] px-2.5 py-2 text-[var(--a-head-ink)]">
         {canChange && (
-          <button type="button" aria-label={`Drag to move the ${col.name} column`} {...attributes} {...listeners} className={`-ml-1 inline-grid h-7 w-5 cursor-grab place-items-center rounded text-[var(--color-text-tertiary)] hover:bg-[var(--gray-100)] ${FOCUS}`}>
+          <button type="button" aria-label={`Drag to move the ${col.name} column`} {...attributes} {...listeners} className={`-ml-1 inline-grid h-7 w-5 cursor-grab place-items-center rounded text-[var(--a-head-ink)] opacity-70 hover:opacity-100 ${FOCUS}`}>
             <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         )}
-        <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: col.color }} />
-        <h2 id={`work-col-${col.id}`} className={`min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--color-text-primary)]`} title={`${col.name} · ${GROUP_LABELS[col.grp]}`}>{col.name}</h2>
-        <span className="shrink-0 rounded-full bg-[var(--color-background-primary)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--color-text-secondary)]" aria-label={`${col.count} ${col.count === 1 ? "card" : "cards"}`}>{col.count}</span>
+        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--a-head-ink)]" />
+        <h2 id={`work-col-${col.id}`} className={`min-w-0 flex-1 break-words text-[13.5px] font-semibold text-[var(--a-head-ink)]`} title={`${col.name} · ${GROUP_LABELS[col.grp]}`}>{col.name}</h2>
+        <span className="shrink-0 text-[13px] font-semibold tabular-nums text-[var(--a-head-ink)]" aria-label={`${col.count} ${col.count === 1 ? "card" : "cards"}`}>{col.count}</span>
         {canChange && <ColumnMenu col={col} columns={columns} actions={columnActions} />}
       </header>
       {col.cut && (
@@ -207,7 +230,7 @@ function BoardColumn({ col, columns, today, selectedId, onSelect, canChange, can
       )}
       <div data-column-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
         {empty ? (
-          <p className="px-1 py-2 text-[12.5px] text-[var(--color-text-tertiary)]">Nothing here.{canDrag ? " Drop a card." : ""}</p>
+          <p className="px-1 py-2 text-[12.5px] text-[var(--a-text2)]">Nothing here.{canDrag ? " Drop a card." : ""}</p>
         ) : (
           <ul className="flex min-w-0 flex-col gap-1.5">
             {list.map((card) => card.__ghost
@@ -217,7 +240,7 @@ function BoardColumn({ col, columns, today, selectedId, onSelect, canChange, can
         )}
       </div>
       {onAddCard && (
-        <button type="button" onClick={() => onAddCard(col)} className={`flex min-h-10 shrink-0 items-center gap-1 rounded-b-xl border-t border-[var(--gray-200)] px-3 text-[12.5px] font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)] ${FOCUS}`}>
+        <button type="button" onClick={() => onAddCard(col)} className={`flex min-h-10 shrink-0 items-center gap-1 border-t-[1.5px] border-[var(--a-rule)] px-3 text-[12.5px] font-semibold text-[var(--a-ink)] hover:bg-[var(--a-panel)] ${FOCUS}`}>
           <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Add card
         </button>
       )}
@@ -235,7 +258,7 @@ function ColumnMenu({ col, columns, actions }) {
   return (
     <Popover label={`${col.name} column options`} role="menu" align="right" width="w-64" dataAttr={`column:${col.id}`}
       button={<MoreHorizontal aria-hidden="true" className="h-4 w-4" />}
-      buttonClassName="inline-grid h-7 w-7 place-items-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--gray-100)]">
+      buttonClassName="inline-grid h-7 w-7 place-items-center rounded-md text-[var(--a-head-ink)] opacity-80 hover:opacity-100">
       {(close) => (
         <div className="flex flex-col gap-1">
           {renaming ? (

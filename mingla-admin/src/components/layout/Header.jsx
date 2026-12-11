@@ -78,11 +78,11 @@ export function Header({ activeTab, title, collapsed, onToggleCollapsed, onMobil
             // #4452 §7.1: search is radius 10 on --a-soft.
             "flex h-8 items-center gap-2 rounded-[10px] border border-transparent bg-[var(--a-soft)]",
             "text-[13px] text-[var(--color-text-tertiary)] hover:border-[var(--a-line)] hover:text-[var(--color-text-secondary)]",
-            "transition-colors duration-150 cursor-pointer w-8 justify-center px-0 md:w-60 md:justify-start md:px-2.5 max-[599.98px]:hidden",
+            "transition-colors duration-150 cursor-pointer w-8 justify-center px-0 md:w-auto md:min-w-60 md:justify-start md:px-2.5 max-[599.98px]:hidden",
           ].join(" ")}
         >
           <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden truncate md:inline">{searchLabel}</span>
+          <span className="hidden whitespace-nowrap md:inline">{searchLabel}</span>
           <kbd className="ml-auto hidden rounded border border-[var(--gray-300)] px-1.5 font-mono text-[10.5px] md:inline">
             {searchShortcut()}
           </kbd>

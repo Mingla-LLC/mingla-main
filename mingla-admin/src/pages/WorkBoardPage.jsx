@@ -402,14 +402,17 @@ export function WorkBoardPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5" data-work-page={view.view} {...(view.view === "pipeline" || onBoard ? { "data-wide-view": "" } : {})}>
-      <PageHeader title="Work" inline={
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      {/* #4847 Part A: the title, the view tabs and (below) the filters carry ws-pin, so with a panel
+          open only the board and the panels scroll sideways. Under 600px the tabs take their own row
+          under the title, so all four views are on screen (S32.2). */}
+      <div className="ws-pin min-w-0"><PageHeader title="Work" phoneWrap inline={
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-[599.98px]:contents">
           {/* #4847 S2.1, S32.2: the four views; the one on screen is ink filled, 36px; a row that scrolls sideways on a phone (44px). */}
-          <nav role="tablist" aria-label="Work views" className="flex min-w-0 shrink overflow-x-auto">
+          <nav role="tablist" aria-label="Work views" className="flex min-w-0 shrink gap-1.5 overflow-x-auto max-[599.98px]:order-last max-[599.98px]:w-full">
             {WORK_VIEWS.map((v) => (
               <button key={v.value} type="button" role="tab" id={`tab-${v.value}`} aria-selected={view.view === v.value} aria-controls={`tabpanel-${v.value}`}
                 onClick={() => go({ view: v.value }, { replace: true })}
-                className={`h-9 shrink-0 whitespace-nowrap rounded-lg px-3 text-[14px] font-semibold max-[599.98px]:h-11 ${view.view === v.value ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-text2)] hover:text-[var(--a-ink)]"} ${FOCUS}`}>{v.label}</button>
+                className={`h-9 shrink-0 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[14px] font-semibold max-[599.98px]:h-11 max-[599.98px]:px-2.5 ${view.view === v.value ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-ink)] hover:bg-[var(--a-well)]"} ${FOCUS}`}>{v.label}</button>
             ))}
           </nav>
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -431,14 +434,14 @@ export function WorkBoardPage() {
             </Popover>
           </span>
         </div>
-      } />
-      {!online && <AlertCard variant="warning" title="You’re offline">You’re offline. You can read Work; adding and changes need a connection.</AlertCard>}
+      } /></div>
+      {!online && <div className="ws-pin"><AlertCard variant="warning" title="You’re offline">You’re offline. You can read Work; adding and changes need a connection.</AlertCard></div>}
       {view.view === "next_up" && <div role="tabpanel" id="tabpanel-next_up" aria-labelledby="tab-next_up"><NextUpView me={people.me} /></div>}
       {view.view === "pipeline" && <div role="tabpanel" id="tabpanel-pipeline" aria-labelledby="tab-pipeline"><PipelineView me={people.me} /></div>}
       {view.view === "calls" && <div role="tabpanel" id="tabpanel-calls" aria-labelledby="tab-calls"><CallsView me={people.me} /></div>}
       <PlacePoolSheet open={sheet === "pool"} onClose={() => setSheet("")} onDone={() => {}} />
       <WinbackSheet open={sheet === "winback"} onClose={() => setSheet("")} onDone={() => {}} />
-      {onTasks && <div className="min-w-0"><WorkHeader
+      {onTasks && <div data-work-frame="" className="ws-pin min-w-0"><WorkHeader
         view={view.sub}
         onView={(v) => go({ sub: v }, { replace: true })}
         typed={typed}
@@ -469,7 +472,7 @@ export function WorkBoardPage() {
       {onTasks && <div role="tabpanel" id="tabpanel-tasks" aria-labelledby="tab-tasks" className="min-w-0">
         {onBoard ? (
           <div className="flex min-w-0 flex-col gap-2">
-            <SprintBar
+            <div className="ws-pin min-w-0"><SprintBar
               sprint={sprint}
               plan={plan.data && (isThisWeek || plan.data?.sprint?.starts_on === sprint?.starts_on) ? plan.data : null}
               today={today}
@@ -481,7 +484,7 @@ export function WorkBoardPage() {
               onWeek={(d) => go({ week: addDays(query.week || thisWeek, d) === thisWeek ? null : addDays(query.week || thisWeek, d), goal: null }, { replace: true })}
               onThisWeek={() => go({ week: null, goal: null }, { replace: true })}
               onPlan={() => go({ plan: true })}
-            />
+            /></div>
             {list.stale && <AlertCard variant="warning" title="The board may be out of date" action={<Button variant="secondary" className="min-h-11" onClick={() => list.refetch()}>Try again</Button>}>{list.paused ? STALE_PAUSED_WORDS : null}</AlertCard>}
             {list.loading || (statuses.loading && !columns.length) ? (
               <div className="flex gap-2.5 overflow-hidden" aria-busy="true" aria-label="Loading the board"><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="hidden w-[280px] shrink-0 md:block"><Skeleton height={320} /></div></div>
@@ -494,7 +497,7 @@ export function WorkBoardPage() {
             ) : (
               <>
               {/* #4847 S5.6: Group by host: one swimlane per host, the same columns. */}
-              <div className="flex items-center gap-2">
+              <div className="ws-pin flex items-center gap-2">
                 <button type="button" data-group-by-host="" aria-pressed={params.get("group") === "host"} onClick={() => setFilter({ group: params.get("group") === "host" ? null : "host" })}
                   className={`h-9 rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${params.get("group") === "host" ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)] text-[var(--a-text2)]"} ${FOCUS}`}>Group by host</button>
               </div>

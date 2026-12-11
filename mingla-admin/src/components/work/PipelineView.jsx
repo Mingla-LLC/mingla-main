@@ -42,36 +42,34 @@ export function boardStages(def, showLost) {
   return (def?.stages || []).filter((s) => !s.legacy && !s.retired && (s.kind !== "state" || (showLost && (s.id === "lost" || s.id === "passed"))));
 }
 
-function BoardCard({ row, stages, today, onOpen, onMove, canDrag }) {
+function BoardCard({ row, today, onOpen, canDrag }) {
   const owner = row.owners?.[0];
   const other = row.other?.[0];
+  // #4847 S3.7 (Part A): the name and the last note wrap instead of being cut;
+  // the card has no move control of its own: drag it, or open it and use the
+  // stage stepper (S6.3), which works by keyboard and touch.
   return (
     <article data-record-id={row.id} draggable={canDrag} onDragStart={(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; }}
-      className="flex min-w-0 flex-col gap-1.5 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] p-2.5">
-      <button type="button" onClick={() => onOpen(row)} className={`flex min-w-0 flex-col items-start gap-1 text-left ${FOCUS}`}>
-        <span className="flex w-full min-w-0 items-center gap-1.5">
+      className="min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]">
+      <button type="button" onClick={() => onOpen(row)} aria-label={`Open ${row.name}`}
+        className={`flex w-full min-w-0 flex-col items-start gap-1.5 rounded-[9px] p-2.5 text-left ${FOCUS}`}>
+        <span data-card-name="" className="w-full min-w-0 break-words text-[14px] font-semibold leading-snug text-[var(--a-ink)]">{row.name}</span>
+        <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
           <GradeDisc grade={row.grade} />
-          <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--a-ink)]">{row.name}</span>
+          {(row.icp_label || row.city) && <Chip>{[row.icp_label, row.city].filter(Boolean).join(" · ")}</Chip>}
         </span>
-        <span className="truncate text-[12.5px] text-[var(--a-text2)]">{[row.icp_label, row.city].filter(Boolean).join(" · ")}</span>
+        <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
+          <SourceChip source={row.source} />
+          <DueChip due={row.due_on} today={today} />
+          {row.parked_until && <Chip tone="due">Parked until {shortDate(row.parked_until)}{row.parked_reason ? ` · ${row.parked_reason}` : ""}</Chip>}
+          {row.review_state === "needs_review" && <Chip dashed title={`Was ${row.legacy_stage || row.stage}`}>Needs review</Chip>}
+          {other && <Chip tone="info">Also {other.pipeline === "creators" ? "Creators" : "Hosts"} · {other.stage_label}</Chip>}
+        </span>
+        <span className="flex w-full min-w-0 items-start gap-1.5">
+          {owner ? <OwnerAvatar owner={owner} /> : <NoOwner />}
+          {row.last?.body && <span data-card-note="" className="min-w-0 flex-1 break-words text-[12.5px] leading-snug text-[var(--a-text2)] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:3] overflow-hidden">{row.last.body}</span>}
+        </span>
       </button>
-      <span className="flex min-w-0 flex-wrap items-center gap-1">
-        <SourceChip source={row.source} />
-        <DueChip due={row.due_on} today={today} />
-        {row.parked_until && <Chip tone="due">Parked until {shortDate(row.parked_until)}{row.parked_reason ? ` · ${row.parked_reason}` : ""}</Chip>}
-        {row.review_state === "needs_review" && <Chip dashed title={`Was ${row.legacy_stage || row.stage}`}>Needs review</Chip>}
-        {other && <Chip tone="info">Also {other.pipeline === "creators" ? "Creators" : "Hosts"} · {other.stage_label}</Chip>}
-      </span>
-      <span className="flex min-w-0 items-center gap-1.5">
-        {owner ? <OwnerAvatar owner={owner} /> : <NoOwner />}
-        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--a-text2)]">{row.last?.body || ""}</span>
-        <label className="sr-only" htmlFor={`mv-${row.id}`}>Move {row.name}</label>
-        <select id={`mv-${row.id}`} data-move={row.id} value="" onChange={(e) => { if (e.target.value) onMove(row, e.target.value); }}
-          className="!h-9 !min-h-0 w-[5.25rem] shrink-0 !rounded-md border border-[var(--a-line)] bg-[var(--a-panel)] !pl-2 !pr-5 text-[12px]">
-          <option value="">Move…</option>
-          {stages.filter((s) => s.id !== row.stage).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select>
-      </span>
     </article>
   );
 }
@@ -139,7 +137,7 @@ export function PipelineView({ me }) {
   };
 
   const tabs = (
-    <div role="tablist" aria-label="Pipeline" className="flex min-w-0 gap-1 overflow-x-auto border-b-[1.5px] border-[var(--a-rule)]">
+    <div role="tablist" aria-label="Pipeline" className="ws-pin flex min-w-0 gap-1 overflow-x-auto border-b-[1.5px] border-[var(--a-rule)]">
       {TABS.map(([id, w]) => (
         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
           className={`min-h-11 shrink-0 px-3 text-[14px] font-semibold ${tab === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
@@ -165,7 +163,7 @@ export function PipelineView({ me }) {
   return (
     <div data-pipeline={pipeline} data-wide-view="" className="flex min-w-0 flex-col gap-3">
       {tabs}
-      <div className="flex">
+      <div className="ws-pin flex">
         <button type="button" data-add-host="" disabled={!online} onClick={() => { const q = new URLSearchParams(search); q.set("addhost", pipeline); setSearch(q.toString(), { replace: true }); }}
           className={`h-11 rounded-lg bg-[var(--a-acc)] px-3 text-[13px] font-semibold text-[var(--a-ink)] disabled:opacity-50 ${FOCUS}`}>+ Add {pipeline === "creators" ? "creator" : "host"}</button>
       </div>
@@ -187,13 +185,13 @@ export function PipelineView({ me }) {
             onCancel={closeAdd} />
         </Drawer>
       )}
-      {pipeline === "hosts" && <DemosBanner />}
+      {pipeline === "hosts" && <div className="ws-pin min-w-0"><DemosBanner /></div>}
       {needsLinking && (
-        <EmbeddedPageContext.Provider value={true}>
+        <div className="ws-pin min-w-0"><EmbeddedPageContext.Provider value={true}>
           <Suspense fallback={<LateSkeleton label="Loading the leads" />}><InboundLeadsPage /></Suspense>
-        </EmbeddedPageContext.Provider>
+        </EmbeddedPageContext.Provider></div>
       )}
-      <FilterBar scope="pipeline" rows={allRows} filters={filters} onChange={setF} shown={rows.length} total={shownTotal} me={me} today={today}
+      <div className="ws-pin min-w-0"><FilterBar scope="pipeline" rows={allRows} filters={filters} onChange={setF} shown={rows.length} total={shownTotal} me={me} today={today}
         onApplyView={(p) => setF(p)}
         fields={[
           { key: "owner", label: "Owner", options: [{ value: "me", label: "Me" }, { value: "none", label: "No owner" }, ...(cfg.config?.team || []).filter((t) => t.email !== me).map((t) => ({ value: t.email, label: t.display_name || t.email }))] },
@@ -207,20 +205,27 @@ export function PipelineView({ me }) {
           { key: "overdue", label: "Overdue" },
           { key: "parked", label: "Parked", count: allRows.filter((r) => r.parked_until).length },
           { key: "lost", label: "Show Lost" },
-        ]} />
+        ]} /></div>
       {board.loading || cfg.loading ? <LateSkeleton rows={4} label="Loading the board" /> : board.error || cfg.error ? (
         <ScreenError title="Couldn’t load the board" error={board.error || cfg.error} onRetry={() => { board.refetch(); cfg.retry(); }} />
       ) : (
         <>
-          <ol data-stage-strip="" aria-label="Cards per stage" className="flex w-max min-w-full gap-1.5">
-            {columns.map((c) => (
-              <li key={c.id} className="flex w-[264px] shrink-0 items-center justify-between rounded-lg bg-[var(--a-well)] px-3 py-1.5 text-[13px]">
-                <span className="font-semibold text-[var(--a-ink)]">{c.label}</span><span className="tabular-nums">{c.cards.length}</span>
-              </li>
-            ))}
+          {/* #4847 S3.4: ONE strip, one cell per column (small label, big count, conversion on hover). It is
+              a summary of the board, not a second header: the column's own header is its ink bar (S3.6). */}
+          <ol data-stage-strip="" aria-label="Cards per stage" className="flex w-max min-w-full overflow-hidden rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]">
+            {columns.map((c, i) => {
+              const prev = i > 0 ? columns[i - 1].cards.length : 0;
+              const conv = i > 0 && prev > 0 ? `${Math.round((c.cards.length / prev) * 100)}% of ${columns[i - 1].label}` : "";
+              return (
+                <li key={c.id} title={conv || undefined} className={`flex w-[264px] shrink-0 flex-col gap-0.5 px-3 py-2 ${i ? "border-l border-[var(--a-line)]" : ""} ${i ? "ml-1.5" : ""}`}>
+                  <span className="text-[12px] text-[var(--a-text2)]">{c.label}</span>
+                  <span className="text-[18px] font-semibold tabular-nums text-[var(--a-ink)]">{c.cards.length}</span>
+                </li>
+              );
+            })}
           </ol>
           {rows.length === 0 ? (
-            <div className="flex flex-col items-start gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] p-6">
+            <div className="ws-pin flex flex-col items-start gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] p-6">
               <p className="text-[14px] text-[var(--a-text2)]">No cards match these filters.</p>
               <button type="button" onClick={() => setF({})} className={`min-h-11 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Clear filters</button>
             </div>
@@ -232,12 +237,12 @@ export function PipelineView({ me }) {
                   onDrop={(e) => { e.preventDefault(); setDragOver(""); const id = e.dataTransfer.getData("text/plain"); const row = allRows.find((r) => r.id === id); if (row) requestMove(row, c.id); }}
                   className={`flex w-[264px] shrink-0 flex-col overflow-hidden rounded-[10px] border-[1.5px] ${dragOver === c.id ? "border-[var(--a-acc)]" : "border-[var(--a-rule)]"} bg-[var(--a-well)]`}>
                   <header className="bg-[var(--a-head)] px-3 py-2 text-[var(--a-head-ink)]">
-                    <span className="flex items-center justify-between text-[13.5px] font-semibold"><span>{c.label}</span><span className="tabular-nums">{c.cards.length}</span></span>
-                    {c.hint && <span className="block truncate text-[11.5px] opacity-80">{c.hint}</span>}
+                    <span className="flex items-center justify-between gap-2 text-[13.5px] font-semibold"><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--a-head-ink)]" />{c.label}</span><span className="tabular-nums">{c.cards.length}</span></span>
+                    {c.hint && <span className="block text-[11.5px] leading-snug opacity-80">{c.hint}</span>}
                   </header>
                   <div className="flex flex-col gap-1.5 p-1.5">
                     {c.cards.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">No cards here.</p> : c.cards.map((r) => (
-                      <BoardCard key={r.id} row={r} stages={boardStages(def, true)} today={today} onOpen={open} onMove={requestMove} canDrag={canDrag} />
+                      <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} />
                     ))}
                   </div>
                 </section>

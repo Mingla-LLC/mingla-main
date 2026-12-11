@@ -573,3 +573,13 @@
     min-width: 44px;
   }
 }
+
+/* #4847 Part A: in a wide Work view (the board is wider than the screen) the
+   title, view tabs and filters stay put while the board and the panels scroll
+   sideways. AppShell's usePinnedWorkspace sets --ws-x (how far the row has
+   scrolled) and --ws-w (how much of the view is still on screen). */
+[data-workspace-view]:has([data-wide-view]) .ws-pin {
+  transform: translateX(var(--ws-x, 0px));
+  width: calc(var(--ws-w, 100%) - 2 * var(--page-gutter));
+  max-width: calc(var(--ws-w, 100%) - 2 * var(--page-gutter));
+}

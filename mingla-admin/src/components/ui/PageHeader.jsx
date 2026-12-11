@@ -24,7 +24,7 @@ import { EmbeddedPageContext } from "../layout/embeddedPage";
 //
 // A page puts nothing around this: no outer padding, width or centring. The
 // shell sets those once (components/layout/AppShell.jsx).
-export function PageHeader({ title, description, meta, actions, back, tabs, titleId, inline }) {
+export function PageHeader({ title, description, meta, actions, back, tabs, titleId, inline, phoneWrap = false }) {
   // #4130 (Wave 4b): inside another page's tab, only the controls are drawn;
   // the holding page owns the title.
   const embedded = useContext(EmbeddedPageContext);
@@ -47,7 +47,7 @@ export function PageHeader({ title, description, meta, actions, back, tabs, titl
   );
   if (inline) {
     return (
-      <header data-page-header="inline" className="flex h-12 min-w-0 flex-nowrap items-center gap-3">
+      <header data-page-header="inline" className={`flex h-12 min-w-0 flex-nowrap items-center gap-3 ${phoneWrap ? "max-[599.98px]:h-auto max-[599.98px]:flex-wrap max-[599.98px]:gap-y-2" : ""}`}>
         {heading}
         {inline}
       </header>

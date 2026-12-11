@@ -59,7 +59,7 @@ export function OutcomeSheet({ open, row, onClose, onLogged, onOpenCard }) {
         <div className="flex flex-col gap-2">
           {CALL_OUTCOMES.map((o) => (
             <button key={o.value} type="button" data-outcome={o.value} disabled={!!busy} onClick={() => pick(o)}
-              className={`h-12 w-full truncate rounded-[10px] border-[1.5px] border-[var(--a-rule)] px-3 text-left text-[15px] font-semibold text-[var(--a-ink)] hover:bg-[var(--a-well)] disabled:opacity-60 ${FOCUS}`}>
+              className={`min-h-12 w-full whitespace-nowrap rounded-[10px] border-[1.5px] border-[var(--a-rule)] px-3 text-left text-[15px] font-semibold text-[var(--a-ink)] hover:bg-[var(--a-well)] disabled:opacity-60 ${FOCUS}`}>
               {busy === o.value ? "Saving…" : o.label}
             </button>
           ))}

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useSyncExternalStore } from "react";
+import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { HEADER_PAGE_ITEMS, NAV_ITEMS } from "../../lib/constants";
@@ -23,6 +23,42 @@ function useCeilingTripped() {
     return () => clearTimeout(t);
   }, [tripped]);
   return tripped;
+}
+
+/**
+ * #4847 Part A (S14.1 with the conductor's rule): with a panel open only the
+ * board and the panels move sideways. Whatever a wide view marks `ws-pin`
+ * (the page title, the view tabs, the filters) stays where it is: the row
+ * tells it how far the row has scrolled (--ws-x) and how wide the part of the
+ * view still on screen is (--ws-w), so it moves with the scroll, never under a
+ * panel, and its filters wrap inside that width.
+ */
+export function usePinnedWorkspace() {
+  const rowRef = useRef(null);
+  const viewRef = useRef(null);
+  useEffect(() => {
+    const row = rowRef.current;
+    const view = viewRef.current;
+    if (!row || !view) return undefined;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const x = row.scrollLeft;
+      const viewW = view.offsetWidth;
+      const panelsOnScreen = Math.max(0, x + row.clientWidth - viewW);
+      row.style.setProperty("--ws-x", `${x}px`);
+      row.style.setProperty("--ws-w", `${Math.max(280, row.clientWidth - panelsOnScreen)}px`);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(apply); };
+    apply();
+    row.addEventListener("scroll", schedule, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    ro?.observe(row); ro?.observe(view);
+    const mo = new MutationObserver(schedule);
+    mo.observe(row, { childList: true });
+    return () => { row.removeEventListener("scroll", schedule); ro?.disconnect(); mo.disconnect(); if (frame) cancelAnimationFrame(frame); };
+  }, []);
+  return { rowRef, viewRef };
 }
 
 export function RequestCeilingBanner() {
@@ -59,6 +95,7 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
 
   // #4130 Wave 6: every page lights its own menu entry (Support and
   // Community are real pages now, so no page stands in for another).
+  const pinned = usePinnedWorkspace();
   const currentTitle = pageTitle(activeTab, access, [...NAV_ITEMS, ...HEADER_PAGE_ITEMS]);
 
   // #4847 S0.9 (INVARIANT admin-one-screen): one fixed screen. The window never
@@ -94,8 +131,8 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
             panel scrolls inside itself. Below 600px the bottom bar takes the
             menu's place (S32.12), so the page leaves room for it. */}
         <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div data-workspace-row="" className="flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
-            <div data-workspace-view="" className="relative h-full min-w-full w-full shrink-0 overflow-y-auto [&:has([data-wide-view])]:w-fit max-[599.98px]:pb-[calc(56px+env(safe-area-inset-bottom))]">
+          <div data-workspace-row="" className="flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden" ref={pinned.rowRef}>
+            <div data-workspace-view="" className="relative h-full min-w-full w-full shrink-0 overflow-y-auto [&:has([data-wide-view])]:w-fit max-[599.98px]:pb-[calc(56px+env(safe-area-inset-bottom))]" ref={pinned.viewRef}>
               <div className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)] [[data-workspace-view]:has([data-wide-view])_&]:max-w-none">
                 {children}
               </div>

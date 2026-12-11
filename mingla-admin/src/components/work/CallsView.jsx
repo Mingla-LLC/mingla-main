@@ -155,9 +155,9 @@ export function CallsView({ me }) {
                 return (
                   <div key={r.record_id} data-call-row={r.record_id} className="flex min-h-16 min-w-0 items-center gap-2 px-3 py-2">
                     <button type="button" onClick={() => open(r)} className={`flex min-w-0 flex-1 flex-col items-start gap-1 text-left ${FOCUS}`}>
-                      <span className="flex w-full min-w-0 items-baseline gap-2">
-                        <span className="truncate text-[15px] font-semibold text-[var(--a-ink)]">{r.name}</span>
-                        <span className="truncate text-[13px] text-[var(--a-text2)]">{r.last?.outcome ? `${OUTCOME_WORDS[r.last.outcome] || r.last.outcome} last time` : r.last ? "Touched before" : "Never called"}</span>
+                      <span className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="break-words text-[15px] font-semibold text-[var(--a-ink)]">{r.name}</span>
+                        <span className="break-words text-[13px] text-[var(--a-text2)]">{r.last?.outcome ? `${OUTCOME_WORDS[r.last.outcome] || r.last.outcome} last time` : r.last ? "Touched before" : "Never called"}</span>
                       </span>
                       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <GradeDisc grade={r.grade} />
