@@ -1,4 +1,3 @@
-// MINGLA-INVARIANT: I-ARI-SELF-CORRECTION-GRADED | issue #4599 | A reply in which Ari corrects itself ("2 Dec... no, 10 Dec", "my count of 48 above was off") is graded self_correction (high severity) in the training turn; ordinary "no" / "sorry" sentences are not (enforced by supabase/functions/_shared/__tests__/issue_4599_self_correction.implementor.test.ts).
 // Issue #3355 — deterministic quality detection and the independent sanitised
 // improvement archive. No raw transcript is copied into these tables.
 
@@ -231,7 +230,7 @@ export function ariQualityTrace(
   ];
 }
 
-// I-ARI-SELF-CORRECTION-GRADED is declared at the top of this file.
+// I-ARI-SELF-CORRECTION-GRADED is declared in issue_4599_self_correction.implementor.test.ts.
 
 /**
  * (c): "my count of 48 above was off". #4599 rework (tester X5): "the

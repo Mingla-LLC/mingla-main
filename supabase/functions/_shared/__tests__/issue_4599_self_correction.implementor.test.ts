@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-ARI-SELF-CORRECTION-GRADED | issue #4599 | A reply in which Ari corrects itself ("2 Dec... no, 10 Dec", "my count of 48 above was off") is graded self_correction (high severity) in the training turn; ordinary "no" / "sorry" sentences are not.
 // #4599 follow-up (spec §4.3, §6 S1-S3): the grader flags a reply in which
 // Ari corrects itself. Invariant I-ARI-SELF-CORRECTION-GRADED is declared
 // beside the detector in ../agentQuality.ts and enforced here.

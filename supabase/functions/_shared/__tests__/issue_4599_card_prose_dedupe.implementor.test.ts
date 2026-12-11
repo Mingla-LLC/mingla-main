@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-ARI-CARD-LIST-NOT-REPEATED | issue #4599 | When a reply's card shows a list, the reply text does not repeat that list: list lines in the text whose item the card shows are removed (only when at least 60% of the run is on the card), lines the card does not show stay.
 // #4599 follow-up (spec §4.4, §4.6, §4.7, §4.8, §6 C1-C5, P1, P2): the
 // brands card shows every brand the read returned, the reply text does not
 // repeat a list its card shows, and the two final-gate P3 leftovers (Seth's

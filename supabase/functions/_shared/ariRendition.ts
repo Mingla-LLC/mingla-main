@@ -1,4 +1,3 @@
-// MINGLA-INVARIANT: I-ARI-CARD-LIST-NOT-REPEATED | issue #4599 | When a reply's card shows a list, the reply text does not repeat that list: list lines in the text whose item the card shows are removed (only when at least 60% of the run is on the card), lines the card does not show stay (enforced by supabase/functions/_shared/__tests__/issue_4599_card_prose_dedupe.implementor.test.ts).
 // #3355 — server-owned Ari structured-response adapter.
 //
 // The installed client advertises the bounded vocabulary it can render. The
@@ -1421,7 +1420,7 @@ function listBrandsCard(result: unknown): AriRenditionV2 | null {
   };
 }
 
-// I-ARI-CARD-LIST-NOT-REPEATED is declared at the top of this file.
+// I-ARI-CARD-LIST-NOT-REPEATED is declared in issue_4599_card_prose_dedupe.implementor.test.ts.
 
 const PROSE_LIST_LINE = /^\s*(?:\d{1,3}[.)]|[-*•])\s+(.*)$/;
 const MORE_ITEM = /^and\s+(?:\d[\d,]*\s+)?more$/i;

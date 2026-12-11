@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-ARI-FIGURE-MATCHES-ITS-KIND | issue #4599 | On every turn (claim check finished or not), a count in Ari's reply is compared only with figures of the same noun family (tickets, orders, brands, events, …) that this turn's reads returned, and money only with money figures; a date, year, clock time, list marker or title number is never a count, a count never backs money, and a contradicted count is corrected to the single figure the reads support or the sentence is replaced.
 // #4599 follow-up (spec §4.1, §4.2, §4.5, §6 T1-T13): Ari's truth check
 // compares each count in a reply with figures of the same kind from this
 // turn's reads, and money only with money. Invariant
