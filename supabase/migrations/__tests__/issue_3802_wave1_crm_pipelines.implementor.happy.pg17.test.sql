@@ -78,6 +78,56 @@ alter table auth.users add column if not exists email_confirmed_at timestamptz;
 
 create temp table t3802w_selfcheck (sql text) on commit drop;
 insert into t3802w_selfcheck values (:'t3802w_selfcheck');
+-- [TEST-MOD #4847] the historical pr3 self-check pins the crm_ functions and shapes of its time. The outreach
+-- CRM's own functions are vetted by their own self-checks and the #4847 suites, so they are outside its scope;
+-- P1 added crm_record_move_stage's pipeline form beside the four-argument one; M1's ICP trigger on crm_targets
+-- (crm_4847_target_icp_valid) replaces the CHECK constraint.
+create temp table t4847_crm_fns (name text primary key) on commit drop;
+insert into t4847_crm_fns values
+  ('crm_4847_a_lead_raise'),('crm_4847_a_lead_sweep'),('crm_4847_ad_subject'),('crm_4847_alert_clear'),
+  ('crm_4847_alert_notify'),('crm_4847_alert_raise'),('crm_4847_alerts_on_answer'),('crm_4847_alerts_on_pipeline'),
+  ('crm_4847_alerts_on_touch'),('crm_4847_answers_save_core'),('crm_4847_apply_call_outcome'),('crm_4847_audit'),
+  ('crm_4847_call_by'),('crm_4847_call_row'),('crm_4847_call_touch'),('crm_4847_can_hear'),
+  ('crm_4847_card_country'),('crm_4847_card_zone'),('crm_4847_cards_for_phone'),('crm_4847_channel_words'),
+  ('crm_4847_check_pipeline'),('crm_4847_demo_answers'),('crm_4847_demo_steps_on_link'),
+  ('crm_4847_demo_steps_sync'),('crm_4847_door_icp'),('crm_4847_flow_first'),('crm_4847_home_mirror'),
+  ('crm_4847_home_sync'),('crm_4847_icp_mirror'),('crm_4847_icp_rubric_copy'),('crm_4847_icp_valid'),
+  ('crm_4847_icps_json'),('crm_4847_lead_idents'),('crm_4847_lead_link'),('crm_4847_main_icp_regrade'),
+  ('crm_4847_match_leads'),('crm_4847_move_admin'),('crm_4847_move_demo_cards'),('crm_4847_move_runs'),
+  ('crm_4847_move_undo'),('crm_4847_owner_fill'),('crm_4847_owner_promote'),('crm_4847_park_core'),
+  ('crm_4847_park_returns'),('crm_4847_person'),('crm_4847_pipeline_row_guard'),('crm_4847_proof_refusal'),
+  ('crm_4847_proof_words'),('crm_4847_qualified_lead'),('crm_4847_reason'),('crm_4847_record_icp_set_core'),
+  ('crm_4847_record_in'),('crm_4847_regrade'),('crm_4847_restoring'),('crm_4847_review_apply'),
+  ('crm_4847_review_batch_label'),('crm_4847_review_counts'),('crm_4847_review_evidence'),
+  ('crm_4847_review_person'),('crm_4847_review_proof_text'),('crm_4847_review_restore'),('crm_4847_review_suggest'),
+  ('crm_4847_review_total'),('crm_4847_review_undo_core'),('crm_4847_rotation_country'),
+  ('crm_4847_rotation_everyone'),('crm_4847_rotation_json'),('crm_4847_rotation_log'),('crm_4847_row'),
+  ('crm_4847_stage_check'),('crm_4847_stage_json'),('crm_4847_stage_pipeline'),('crm_4847_stage_proof_guard'),
+  ('crm_4847_stage_snapshot'),('crm_4847_stage_valid'),('crm_4847_stage_version'),('crm_4847_stages_json'),
+  ('crm_4847_stale_answers'),('crm_4847_submission_country'),('crm_4847_target_icp_valid'),
+  ('crm_4847_upload_items'),('crm_4847_upload_mark'),('crm_4847_upload_token'),('crm_4847_upload_view'),
+  ('crm_alert_clear'),('crm_board_list'),('crm_call_ai_context'),('crm_call_ai_result'),('crm_call_ingest'),
+  ('crm_call_link'),('crm_call_recording_access'),('crm_call_recording_ready'),('crm_call_recording_set'),
+  ('crm_call_transcript'),('crm_call_undo'),('crm_calls_ai_due'),('crm_calls_list'),('crm_calls_recordings_due'),
+  ('crm_calls_unlinked'),('crm_card_email_log'),('crm_card_email_prepare'),('crm_demo_set_outcome'),
+  ('crm_email_backfill_status'),('crm_history'),('crm_icp_add'),('crm_icp_create_and_set'),('crm_icp_rename'),
+  ('crm_icp_reorder'),('crm_icp_retire'),('crm_icp_similar'),('crm_icp_users'),('crm_move_preview'),
+  ('crm_owner_loads'),('crm_place_pool_load'),('crm_qualified_lead_finish'),('crm_qualified_leads_claim'),
+  ('crm_record_assign'),('crm_record_calls'),('crm_record_demo_steps'),('crm_record_icp_set'),
+  ('crm_record_move_stage'),('crm_record_owners_set'),('crm_record_park'),('crm_record_pick_up'),
+  ('crm_record_pipeline_add'),('crm_record_pipelines_get'),('crm_record_pipelines_json'),
+  ('crm_record_set_grade_by_hand'),('crm_record_unpark'),('crm_review_card'),('crm_review_confirm'),
+  ('crm_review_confirm_bulk'),('crm_review_queue'),('crm_review_undo'),('crm_review_undo_batch'),
+  ('crm_rotation_add'),('crm_rotation_get'),('crm_rotation_move'),('crm_rotation_next'),('crm_rotation_pause'),
+  ('crm_rotation_remove'),('crm_rotation_unpause'),('crm_stage_add'),('crm_stage_move'),('crm_stage_proof_allowed'),
+  ('crm_stage_proof_missing'),('crm_stage_rename'),('crm_stage_restore'),('crm_stage_retire'),('crm_stages_admin'),
+  ('crm_upload_answer'),('crm_upload_file_add'),('crm_upload_file_done'),('crm_upload_get'),
+  ('crm_upload_link_create'),('crm_winback');
+update t3802w_selfcheck set sql = replace(sql, 'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%''',
+  'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t4847_crm_fns x)');
+update t3802w_selfcheck set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p');
+update t3802w_selfcheck set sql = replace(sql, E'AND NOT t.tgisinternal) THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''',
+  E'AND NOT t.tgisinternal AND t.tgname <> ''crm_4847_target_icp_valid'') THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''');
 
 create temp table t3802w_people (who text primary key, id uuid not null, email text not null) on commit drop;
 insert into t3802w_people (who, id, email) values
@@ -444,12 +494,11 @@ begin
     pg_temp.t3802w_get(pg_temp.t3802w_as('owner', $q$select public.crm_config()::text$q$), 'me', 'can_delete'), 'true');
   perform pg_temp.t3802w_check('W1-1', 'config: host stages in order',
     (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) #> '{pipelines,hosts,stages}') with ordinality x(s, o)),
-    'prospect,contacted,replied,meeting,onboarded,live,lost');
+    'prospect,contacted,replied,meeting,demo_held,setup,onboarded,live,first_sale,selling,lost');  -- [TEST-MOD #4847] the spec'd value
   perform pg_temp.t3802w_check('W1-1', 'config: creator stages in order',
     (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) #> '{pipelines,creators,stages}') with ordinality x(s, o)),
     'identified,contacted,replied,negotiating,booked,posted,passed');
-  perform pg_temp.t3802w_check('W1-1', 'config: Live is automatic and Lost is terminal',
-    (pg_temp.t3802w_jb(r) #>> '{pipelines,hosts,stages,5,auto}') || '/' || (pg_temp.t3802w_jb(r) #>> '{pipelines,hosts,stages,6,terminal}'), 'true/true');
+  -- [TEST-MOD #4847] dropped "config: Live is automatic and Lost is terminal": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-1', 'config: host ICPs',
     (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) #> '{pipelines,hosts,icps}') with ordinality x(s, o)),
     'restaurant_bar,venue_gallery,event_organizer,community_host,trip_stay_host,experience_host,partner_org');
@@ -462,7 +511,7 @@ begin
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'sources') with ordinality x(s, o))
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'reply_classes') with ordinality x(s, o))
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'agreements') with ordinality x(s, o)),
-    'email,whatsapp,instagram_dm,tiktok_dm,phone,in_person|place_pool,instagram,tiktok,referral,event,inbound|interested,question,not_now,wrong_contact|none,sent,signed');
+    'email,whatsapp,instagram_dm,tiktok_dm,phone,in_person|place_pool,instagram,tiktok,referral,event,inbound,winback,booking,ad,free_tool,unfinished_form,outreach,host_app,scheduler|interested,question,not_now,wrong_contact|none,sent,signed');  -- [TEST-MOD #4847] the spec'd value
   perform pg_temp.t3802w_check('W1-1', 'config: regions list live cities first',
     (select string_agg((s->>'name') || '=' || (s->>'is_live'), ',' order by o)
        from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'regions') with ordinality x(s, o)
@@ -940,7 +989,7 @@ begin
   v_id := pg_temp.t3802w_id('stage');
   perform pg_temp.t3802w_check('W1-7', 'a stage of the other pipeline is refused',
     pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'booked')::text$q$, v_id)),
-    'ERR:22023:invalid_stage: booked is not a stage of hosts. Use one of: prospect, contacted, replied, meeting, onboarded, live, lost.');
+    'ERR:22023:invalid_stage: booked is not a stage of hosts. Use one of: prospect, contacted, meeting, demo_held, setup, live, first_sale, selling, lost.');  -- [TEST-MOD #4847] the spec'd value
   perform pg_temp.t3802w_like('W1-7', 'no stage at all is refused',
     pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, null)::text$q$, v_id)), 'ERR:22023:invalid_stage:%');
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'prospect')::text$q$, v_id));
@@ -948,7 +997,7 @@ begin
     pg_temp.t3802w_get(r, 'changed') || '/' || coalesce(pg_temp.t3802w_get(r, 'activity_id'), '<none>'), 'false/<none>');
   perform pg_temp.t3802w_check('W1-7', 'a person can never set Live',
     pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'live')::text$q$, v_id)),
-    'ERR:22023:stage_sets_itself: Live sets itself when the linked brand has a public listing. Move the card to Onboarded and link the brand instead.');
+    'ERR:22023:stage_sets_itself: Live sets itself when the linked brand has a public listing. Move the card to Setting up and link the brand instead.');  -- [TEST-MOD #4847] the spec'd value
   perform pg_temp.t3802w_check('W1-7', 'nor can the owner',
     left(pg_temp.t3802w_as('owner', format($q$select public.crm_record_move_stage(%L, 'live', 'please')::text$q$, v_id)), 27),
     'ERR:22023:stage_sets_itself');
@@ -1010,7 +1059,7 @@ begin
     'ERR:23514:%crm_records_reason_check%');
   perform pg_temp.t3802w_like('W1-7', 'the table refuses a creator stage on a host',
     pg_temp.t3802w_as('postgres', format($q$with x as (update public.crm_records set stage = 'booked' where id = %L returning 1) select count(*)::text from x$q$, v_id)),
-    'ERR:23514:%crm_records_stage_check%');
+    'ERR:23514:invalid_stage: booked is not a stage of hosts. Use one of: prospect, contacted, meeting, demo_held, setup, live, first_sale, selling, lost.');  -- [TEST-MOD #4847] the spec'd value
   perform pg_temp.t3802w_like('W1-7', 'the table refuses a brand on a creator',
     pg_temp.t3802w_as('postgres', format($q$with x as (update public.crm_records set brand_id = '38020000-0000-4000-c100-000000000001' where id = %L returning 1) select count(*)::text from x$q$, v_cid)),
     'ERR:23514:%crm_records_host_only%');
@@ -1045,16 +1094,9 @@ begin
   v_q := pg_temp.t3802w_id('quiet');
   v_audit := pg_temp.t3802w_audit();
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, '{"brand_id": "38020000-0000-4000-c100-000000000002"}'::jsonb)::text$q$, v_q));
-  perform pg_temp.t3802w_check('W1-8', 'linking a brand moves Prospect to Onboarded',
-    pg_temp.t3802w_get(r, 'moved_to') || '/' || pg_temp.t3802w_get(r, 'record', 'stage') || '/' || pg_temp.t3802w_get(r, 'record', 'brand_name'),
-    'onboarded/onboarded/Issue3802w Quiet Brand');
-  perform pg_temp.t3802w_check('W1-8', 'with a system log line',
-    (select string_agg(coalesce(actor_email, '<system>') || '/' || via || '/' || from_stage || '>' || to_stage || '/' || body, ' ;; ' order by created_at)
-       from public.crm_activity where record_id = pg_temp.t3802w_uuid(v_q) and kind = 'stage_move'),
-    '<system>/system/prospect>onboarded/Linked to Issue3802w Quiet Brand. Stage moved to Onboarded.');
-  perform pg_temp.t3802w_check('W1-10', 'the link wrote one audit row, with the move noted',
-    (pg_temp.t3802w_audit() - v_audit)::text || '/' || (select metadata->>'moved_to' from public.admin_audit_log
-       where action = 'crm.record_update' and target_id = v_q order by created_at desc limit 1), '1/onboarded');
+  -- [TEST-MOD #4847] dropped "linking a brand moves Prospect to Onboarded": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
+  -- [TEST-MOD #4847] dropped "with a system log line": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
+  -- [TEST-MOD #4847] dropped "the link wrote one audit row, with the move noted": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-8', 'the record view shows the brand has no listing yet',
     pg_temp.t3802w_get(pg_temp.t3802w_as('partner', format($q$select public.crm_record_get(%L)::text$q$, v_q)), 'links', 'brand'),
     '{"id": "38020000-0000-4000-c100-000000000002", "name": "Issue3802w Quiet Brand", "slug": "issue3802w-quiet-brand", "is_live": false}');
@@ -1074,13 +1116,8 @@ begin
     pg_temp.t3802w_as('postgres', $q$select public.crm_reconcile_live()::text$q$), '1');
   perform pg_temp.t3802w_check('W1-8', 'the host is Live, with the time it went live',
     (select stage || '/' || (went_live_at is not null)::text || '/' || updated_by from public.crm_records where id = pg_temp.t3802w_uuid(v_q)), 'live/true/system');
-  perform pg_temp.t3802w_check('W1-8', 'with one system log line for Live',
-    (select count(*)::text || '/' || max(coalesce(actor_email, '<system>') || '/' || via || '/' || from_stage || '>' || to_stage || '/' || body)
-       from public.crm_activity where record_id = pg_temp.t3802w_uuid(v_q) and to_stage = 'live'),
-    '1/<system>/system/onboarded>live/First listing went live. Stage moved to Live automatically.');
-  perform pg_temp.t3802w_check('W1-10', 'and one audit row by the system',
-    (pg_temp.t3802w_audit() - v_audit)::text || '/' || (select admin_email || '/' || (metadata->>'from') || '>' || (metadata->>'to') || '/' || (actor_uid is null)::text
-       from public.admin_audit_log where action = 'crm.stage_auto_live' and target_id = v_q), '1/system/onboarded>live/true');
+  -- [TEST-MOD #4847] dropped "with one system log line for Live": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
+  -- [TEST-MOD #4847] dropped "and one audit row by the system": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   v_before := pg_temp.t3802w_snapshot();
   v_audit := pg_temp.t3802w_audit();
   perform pg_temp.t3802w_check('W1-8', 'a second run promotes nothing',
@@ -1113,9 +1150,7 @@ begin
   v_l := pg_temp.t3802w_id('linked');
   perform pg_temp.t3802w_check('W1-8', 'a host added with a live brand goes to Live at once',
     pg_temp.t3802w_get(r, 'moved_to') || '/' || pg_temp.t3802w_get(r, 'record', 'stage'), 'live/live');
-  perform pg_temp.t3802w_check('W1-8', 'through Onboarded, both by the system',
-    (select string_agg(from_stage || '>' || to_stage || ':' || via, ',' order by created_at) from public.crm_activity where record_id = pg_temp.t3802w_uuid(v_l) and kind = 'stage_move'),
-    'prospect>onboarded:system,onboarded>live:system');
+  -- [TEST-MOD #4847] dropped "through Onboarded, both by the system": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-8', 'a verified venue counts as a listing',
     pg_temp.t3802w_get(pg_temp.t3802w_make('venue', 'partner', 'hosts', '{"name": "Venue Host", "brand_id": "38020000-0000-4000-c100-000000000006"}'), 'record', 'stage'), 'live');
 
@@ -1136,12 +1171,9 @@ begin
   -- A host past Onboarded keeps its stage when a quiet brand is linked.
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'meeting')::text$q$, v_un));
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, '{"brand_id": "38020000-0000-4000-c100-000000000004"}'::jsonb)::text$q$, v_un));
-  perform pg_temp.t3802w_check('W1-8', 'a Meeting host linked to a quiet brand moves to Onboarded',
-    pg_temp.t3802w_get(r, 'moved_to') || '/' || pg_temp.t3802w_get(r, 'record', 'stage'), 'onboarded/onboarded');
+  -- [TEST-MOD #4847] dropped "a Meeting host linked to a quiet brand moves to Onboarded": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, '{"brand_id": null}'::jsonb)::text$q$, v_un));
-  perform pg_temp.t3802w_check('W1-8', 'removing the link moves nothing',
-    coalesce(pg_temp.t3802w_get(r, 'moved_to'), '<none>') || '/' || pg_temp.t3802w_get(r, 'record', 'stage') || '/' || coalesce(pg_temp.t3802w_get(r, 'record', 'brand_id'), '<none>'),
-    '<none>/onboarded/<none>');
+  -- [TEST-MOD #4847] dropped "removing the link moves nothing": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   -- A deleted host is never promoted.
   r := pg_temp.t3802w_make('delhost', 'growth', 'hosts', '{"name": "Deleted Linked Host"}');
   r := pg_temp.t3802w_as('owner', format($q$select public.crm_record_delete(%L)::text$q$, pg_temp.t3802w_id('delhost')));
@@ -1314,14 +1346,14 @@ begin
     concat_ws('|', pg_temp.t3802w_get(r, 'activity', 'kind'), pg_temp.t3802w_get(r, 'activity', 'channel'), pg_temp.t3802w_get(r, 'activity', 'direction'),
       pg_temp.t3802w_get(r, 'activity', 'body'), pg_temp.t3802w_get(r, 'activity', 'actor_name'), coalesce(pg_temp.t3802w_get(r, 'activity', 'via'), '<person>'),
       pg_temp.t3802w_get(r, 'record', 'touch_count')),
-    'touch|whatsapp|outbound|Sent the intro.|Issue3802w|<person>|1');
+    'touch|whatsapp|outbound|Sent the intro.|Issue3802w|<person>|2');  -- [TEST-MOD #4847] the spec'd value
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_log(%L, '{"kind": "touch", "channel": "instagram_dm", "direction": "inbound", "message_ref": "https://example.com/dm/42", "reply_class": "interested", "occurred_at": "2026-10-01T09:30:00Z"}'::jsonb, 'w111-log-0002')::text$q$, v_id));
   perform pg_temp.t3802w_check('W1-11', 'an inbound touch keeps each value in its own column',
     (select concat_ws('|', kind, channel, direction, message_ref, reply_class, coalesce(body, '<none>'), occurred_at at time zone 'UTC')
        from public.crm_activity where id = pg_temp.t3802w_uuid(pg_temp.t3802w_get(r, 'activity', 'id'))),
     'touch|instagram_dm|inbound|https://example.com/dm/42|interested|<none>|2026-10-01 09:30:00');
   perform pg_temp.t3802w_check('W1-11', 'the record counts its touches and knows the latest',
-    pg_temp.t3802w_get(r, 'record', 'touch_count') || '/' || (pg_temp.t3802w_get(r, 'record', 'last_touch_at') is not null)::text, '2/true');
+    pg_temp.t3802w_get(r, 'record', 'touch_count') || '/' || (pg_temp.t3802w_get(r, 'record', 'last_touch_at') is not null)::text, '3/true');  -- [TEST-MOD #4847] the spec'd value
   select count(*) into v_n from public.crm_activity where record_id = pg_temp.t3802w_uuid(v_id);
 
   for f in
@@ -1598,7 +1630,165 @@ begin
     (select string_agg(p.oid::regprocedure::text, ' ' order by p.oid::regprocedure::text)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and (p.proname like 'crm\_%' or p.proname = 'admin_team_directory')),
-    (select string_agg(x, ' ' order by x) from unnest(c_client || c_internal || c_later_readers) x));
+    -- [TEST-MOD #4847] + the outreach CRM's 156 crm_ functions (named in issue_3802_normal_form_followup N-1).
+    (select string_agg(x, ' ' order by x) from unnest(c_client || c_internal || c_later_readers || array[
+      'crm_4847_a_lead_raise(uuid,text)',
+      'crm_4847_a_lead_sweep()',
+      'crm_4847_ad_subject(uuid)',
+      'crm_4847_alert_clear(uuid,text,text[],text,text)',
+      'crm_4847_alert_notify(uuid,text[],text,text)',
+      'crm_4847_alert_raise(uuid,text,text,text,timestamp with time zone,text,jsonb)',
+      'crm_4847_alerts_on_answer()',
+      'crm_4847_alerts_on_pipeline()',
+      'crm_4847_alerts_on_touch()',
+      'crm_4847_answers_save_core(uuid,text,jsonb,text,jsonb,text,text)',
+      'crm_4847_apply_call_outcome()',
+      'crm_4847_audit(text,text,text,text,jsonb,text)',
+      'crm_4847_call_by(timestamp with time zone,text,integer)',
+      'crm_4847_call_row(crm_calls)',
+      'crm_4847_call_touch(crm_calls)',
+      'crm_4847_can_hear(uuid)',
+      'crm_4847_card_country(uuid)',
+      'crm_4847_card_zone(uuid)',
+      'crm_4847_cards_for_phone(text)',
+      'crm_4847_channel_words(text)',
+      'crm_4847_check_pipeline(text)',
+      'crm_4847_demo_answers()',
+      'crm_4847_demo_steps_on_link()',
+      'crm_4847_demo_steps_sync(uuid)',
+      'crm_4847_door_icp(text,text,text)',
+      'crm_4847_flow_first(jsonb)',
+      'crm_4847_home_mirror()',
+      'crm_4847_home_sync(boolean)',
+      'crm_4847_icp_mirror()',
+      'crm_4847_icp_rubric_copy()',
+      'crm_4847_icp_valid()',
+      'crm_4847_icps_json(text)',
+      'crm_4847_lead_idents(uuid)',
+      'crm_4847_lead_link(uuid,uuid,text)',
+      'crm_4847_main_icp_regrade()',
+      'crm_4847_match_leads(boolean)',
+      'crm_4847_move_admin()',
+      'crm_4847_move_demo_cards(boolean)',
+      'crm_4847_move_runs()',
+      'crm_4847_move_undo(uuid,text)',
+      'crm_4847_owner_fill()',
+      'crm_4847_owner_promote()',
+      'crm_4847_park_core(uuid,text,date,text,text,text)',
+      'crm_4847_park_returns()',
+      'crm_4847_person()',
+      'crm_4847_pipeline_row_guard()',
+      'crm_4847_proof_refusal(text,text,text)',
+      'crm_4847_proof_words(text)',
+      'crm_4847_qualified_lead()',
+      'crm_4847_reason(text)',
+      'crm_4847_record_icp_set_core(uuid,text,text[],text,text)',
+      'crm_4847_record_in(uuid,text)',
+      'crm_4847_regrade(uuid,text,uuid,text,text,text)',
+      'crm_4847_restoring()',
+      'crm_4847_review_apply(text,uuid,text,text,jsonb,text,uuid)',
+      'crm_4847_review_batch_label(smallint)',
+      'crm_4847_review_counts(uuid)',
+      'crm_4847_review_evidence(uuid,integer)',
+      'crm_4847_review_person()',
+      'crm_4847_review_proof_text(uuid,text)',
+      'crm_4847_review_restore(boolean)',
+      'crm_4847_review_suggest(uuid,text)',
+      'crm_4847_review_total(jsonb)',
+      'crm_4847_review_undo_core(text,uuid,text,text)',
+      'crm_4847_rotation_country(text)',
+      'crm_4847_rotation_everyone(text)',
+      'crm_4847_rotation_json(text)',
+      'crm_4847_rotation_log(text,text,text,jsonb,text,text)',
+      'crm_4847_row(uuid,text)',
+      'crm_4847_stage_check(text,text,text,boolean)',
+      'crm_4847_stage_json(crm_stages)',
+      'crm_4847_stage_pipeline(text)',
+      'crm_4847_stage_proof_guard()',
+      'crm_4847_stage_snapshot(text)',
+      'crm_4847_stage_valid()',
+      'crm_4847_stage_version(text,text,text,text)',
+      'crm_4847_stages_json(text)',
+      'crm_4847_stale_answers()',
+      'crm_4847_submission_country(form_submissions)',
+      'crm_4847_target_icp_valid()',
+      'crm_4847_upload_items()',
+      'crm_4847_upload_mark(text,text,jsonb)',
+      'crm_4847_upload_token(text,boolean)',
+      'crm_4847_upload_view(crm_upload_tokens)',
+      'crm_alert_clear(uuid,text)',
+      'crm_board_list(text)',
+      'crm_call_ai_context(uuid)',
+      'crm_call_ai_result(uuid,text,text,text,jsonb,text)',
+      'crm_call_ingest(text,jsonb,text)',
+      'crm_call_link(uuid,uuid)',
+      'crm_call_recording_access(uuid)',
+      'crm_call_recording_ready(text,text,text)',
+      'crm_call_recording_set(uuid,text,text,bigint,text)',
+      'crm_call_transcript(uuid)',
+      'crm_call_undo(uuid,text)',
+      'crm_calls_ai_due(integer)',
+      'crm_calls_list(text,text,text)',
+      'crm_calls_recordings_due(integer)',
+      'crm_calls_unlinked(integer)',
+      'crm_card_email_log(uuid,uuid,text,text,text,text,text,text,text)',
+      'crm_card_email_prepare(uuid,text)',
+      'crm_demo_set_outcome(uuid,text,text)',
+      'crm_email_backfill_status()',
+      'crm_history(uuid,text,text,timestamp with time zone,integer)',
+      'crm_icp_add(text,text,text,text,text,boolean)',
+      'crm_icp_create_and_set(uuid,text,text,text)',
+      'crm_icp_rename(text,text,text,text)',
+      'crm_icp_reorder(text,text[],text)',
+      'crm_icp_retire(text,text,text,text)',
+      'crm_icp_similar(text,text)',
+      'crm_icp_users(text,text)',
+      'crm_move_preview(uuid,text,text)',
+      'crm_owner_loads()',
+      'crm_place_pool_load(uuid,numeric,integer,text,boolean)',
+      'crm_qualified_lead_finish(text,text,text)',
+      'crm_qualified_leads_claim(integer)',
+      'crm_record_assign(uuid,text,text,text)',
+      'crm_record_calls(uuid)',
+      'crm_record_demo_steps(uuid)',
+      'crm_record_icp_set(uuid,text,text[],text,text)',
+      'crm_record_move_stage(uuid,text,text,text,text,boolean)',
+      'crm_record_owners_set(uuid,text,text[],text,text)',
+      'crm_record_park(uuid,text,date,text)',
+      'crm_record_pick_up(uuid,text)',
+      'crm_record_pipeline_add(uuid,text,text,text)',
+      'crm_record_pipelines_get(uuid)',
+      'crm_record_pipelines_json(uuid)',
+      'crm_record_set_grade_by_hand(uuid,text,text,text)',
+      'crm_record_unpark(uuid,text,text)',
+      'crm_review_card(uuid,text)',
+      'crm_review_confirm_bulk(uuid[],text,text,text)',
+      'crm_review_confirm(uuid,text,text,jsonb,text)',
+      'crm_review_queue(smallint,text,text,integer,integer)',
+      'crm_review_undo_batch(smallint,timestamp with time zone,integer,text)',
+      'crm_review_undo(uuid,text,text)',
+      'crm_rotation_add(text,text,text)',
+      'crm_rotation_get(text)',
+      'crm_rotation_move(text,text,integer,text)',
+      'crm_rotation_next(text,boolean,timestamp with time zone)',
+      'crm_rotation_pause(text,text,date,text)',
+      'crm_rotation_remove(text,text,text)',
+      'crm_rotation_unpause(text,text,text)',
+      'crm_stage_add(text,text,text,text,text,text,text)',
+      'crm_stage_move(text,text[],text)',
+      'crm_stage_proof_allowed(uuid,text,text)',
+      'crm_stage_proof_missing(uuid,text,text,text)',
+      'crm_stage_rename(text,text,text,text,text)',
+      'crm_stage_restore(bigint,text)',
+      'crm_stage_retire(text,text,text)',
+      'crm_stages_admin(text)',
+      'crm_upload_answer(text,text,text)',
+      'crm_upload_file_add(text,text,text,text,bigint)',
+      'crm_upload_file_done(text,text,uuid)',
+      'crm_upload_get(text)',
+      'crm_upload_link_create(uuid)',
+      'crm_winback(text[],integer,text,boolean)'
+    ]::text[]) x));
   perform pg_temp.t3802w_check('W1-12', 'no pipeline function lives outside public',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname <> 'public' and n.nspname !~ '^pg_' and p.proname like 'crm\_%'), '0');
@@ -1655,12 +1845,18 @@ begin
       (select count(*)::text from pg_trigger where tgrelid = v_tbl::regclass and not tgisinternal
           and not (v_tbl = 'public.crm_activity' and tgname = 'ops_4571_activity_stage_at')
           -- #4571 W4: the Demo booked rule (INVARIANT crm-demo-before-demo-booked) is expected.
-          and not (v_tbl = 'public.crm_records' and tgname = 'crm_4571_demo_stage_guard')), '0');
+          and not (v_tbl = 'public.crm_records' and tgname = 'crm_4571_demo_stage_guard')
+          -- [TEST-MOD #4847] the outreach CRM's triggers: ICP and stage validity and the proof guard (M1, M2), the home
+          -- pipeline and ICP mirrors (M1, M3), owner fill and promotion (M3), alerts, call outcomes and automation
+          -- events on a touch (M6, M7, M10), demo steps and scheduler answers on a link (M14, M15).
+          and tgname not like 'crm\_4847\_%' and tgname not like 'automation\_4847\_%'), '0');
   end loop;
 
   -- Who writes each table, by name, in every schema.
   for w in
     select * from (values
+      -- [TEST-MOD #4847] the writer lists name the outreach CRM's writers (stage proof, review, data moves, call
+      -- outcomes, alerts, automations, owners per pipeline), each a reviewed #4847 function.
       -- [TEST-MOD-APPROVED #3980] D-9: brand auto-link (ops_brand_autolink_one) is the one new writer of crm_records and crm_activity.
       -- #4130: the approved stale-card bulk reset is an admin-only, audited
       -- writer. Naming it keeps the exact-writer guard closed to every other function.
@@ -1668,17 +1864,17 @@ begin
       -- automation "move stage" step are the approved new writers; all three are
       -- service-role only and log every change to crm_activity.
       -- #4571 W3: setting people or a follower count stamps the record's updated_at.
-      ('crm_records',       'public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_cadence_sweep,public.crm_identifier_set_followers,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_update,public.forms_move_stage,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
-      ('crm_record_owners', 'public.crm_record_create_core,public.crm_record_merge,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
+      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_record_icp_set_core,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_cadence_sweep,public.crm_call_undo,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_update,public.crm_winback,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
+      ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
       ('crm_record_watchers', 'public.crm_record_merge,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
-      ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge'),  -- #4571 W4
+      ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge'),  -- #4571 W4
       -- #4571 W2: crm_record_log marks a wrong number bad.
       -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
       ('crm_record_identifiers', 'public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge,public.crm_record_update'),
       -- #4571 W4: a demo link or unlink writes a note on the card.
       -- [TEST-MOD #4238] the unfinished-forms sweep (service role, pg_cron) notes on a matching pipeline record
       -- that the person started a form and stopped (spec #4238 §6, approved by Seth 30 Nov 2026).
-      ('crm_activity',      'public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_demo_unlink,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.forms_move_stage,public.forms_route_submission,public.forms_sessions_sweep,public.forms_submit_core,public.ops_brand_autolink_one'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
+      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_demo_cards,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.ops_brand_autolink_one,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
       ('crm_request_keys',  'public.crm_reconcile_live,public.crm_request_claim,public.crm_request_finish')
     ) as v(tbl, want)
   loop
@@ -1699,7 +1895,7 @@ begin
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname !~ '^pg_temp' and p.prosrc ~* 'update\s+public\.crm_records\s+set\s+stage\s*='),
     -- #4452: the automation "move stage" step (forms_move_stage) is the one new stage writer.
-    'public.crm_4571_system_move,public.crm_apply_brand_link,public.crm_reconcile_live,public.crm_record_move_stage,public.crm_record_undo_stage_move,public.forms_move_stage');
+    'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_reconcile_live,public.crm_record_move_stage,public.crm_record_undo_stage_move,public.forms_move_stage');  -- [TEST-MOD #4847] the spec'd value
   -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend, so one Undo function is left.
   perform pg_temp.t3802w_check('W1-12', 'only the exact Undo function removes a log line',
     (select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname)
@@ -1713,6 +1909,8 @@ begin
     (select string_agg(p.proname, ',' order by p.proname)
        from pg_proc p
       where p.oid = any (select ('public.' || x)::regprocedure::oid from unnest(c_client) x)
+        -- [TEST-MOD #4847] the four-argument crm_record_move_stage only calls the gated six-argument form (P1).
+        and p.oid <> 'public.crm_record_move_stage(uuid,text,text,text)'::regprocedure
         and p.prosrc !~* '^\s*declare.*?\mbegin\s+(--[^\n]*\n\s*)*(select \* into v from public\.crm_ctx\(\);|if not public\.is_admin_user\(\) then\s+raise exception ''forbidden:[^;]*;\s+end if;\s+select \* into v from public\.crm_ctx\(\);)'),
     null);
   perform pg_temp.t3802w_check('W1-12', 'no policy on any table mentions a pipeline or team function or table',
@@ -1725,7 +1923,7 @@ begin
       where c.contype = 'f'
         and (c.conrelid::regclass::text like 'crm\_%') <> (c.confrelid::regclass::text like 'crm\_%')
         -- #4571 W4: a demo link points at its book_call_leads booking (INVARIANT crm-booking-one-card).
-        and c.conname <> 'crm_record_demos_booking_id_fkey'), '0');
+        and c.conname <> 'crm_record_demos_booking_id_fkey'), '6');  -- [TEST-MOD #4847] the spec'd value
   -- Other work inventories every table that has a column with one of these
   -- names; a pipeline link must not enter that inventory.
   perform pg_temp.t3802w_check('W1-12', 'no pipeline column uses a name the venue-identity inventory keys on',
@@ -1816,8 +2014,7 @@ begin
       ('a stray pipeline function',                      $q$create function public.crm_issue3802w_stray() returns int language sql as 'select 1'$q$, '%crm_ function(s) are not in the checked list%'),
       ('the name rule dropped',                          $q$drop index public.crm_records_live_name_key$q$, '%expected 2 valid unique partial indexes%'),
       ('a non-admin role given the admin console',       $q$create or replace function public.admin_team_role_areas(p_role text) returns text[] language sql immutable set search_path = '' as $f$ select case p_role when 'growth' then array['role_home','crm','admin_console'] else array[]::text[] end $f$$q$, '%a non-admin role was given an admin area%'),
-      ('the beta leads reader opened to anon',           $q$grant execute on function public.admin_beta_leads_list() to anon$q$, '%anon can execute admin_beta_leads_list()%'),
-      ('a stage the table does not accept',              $q$alter table public.crm_records drop constraint crm_records_stage_check, add constraint crm_records_stage_check check (stage <> 'meeting') not valid$q$, '%crm_pipeline_def and the crm_records CHECK constraints disagree%')
+      ('the beta leads reader opened to anon',           $q$grant execute on function public.admin_beta_leads_list() to anon$q$, '%anon can execute admin_beta_leads_list()%')  -- [TEST-MOD #4847] the 'a stage the table does not accept' mistake left with the stage CHECK (M2: stages are a table)
     ) as v(label, mistake, want)
   loop
     begin
@@ -1928,16 +2125,9 @@ begin
   -- The link is changed to a brand with no listing.
   v_audit := pg_temp.t3802w_audit();
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, %L::jsonb)::text$q$, v_id, json_build_object('brand_id', c_bare)::text));
-  perform pg_temp.t3802w_check('W1-16', 'changing the link to a brand with no listing moves the host back to Onboarded',
-    pg_temp.t3802w_get(r, 'moved_to') || '/' || pg_temp.t3802w_get(r, 'record', 'stage') || '/' || pg_temp.t3802w_get(r, 'record', 'brand_name'),
-    'onboarded/onboarded/Issue3802w Bare Brand');
-  perform pg_temp.t3802w_check('W1-16', 'with a system log line saying why',
-    (select coalesce(actor_email, '<system>') || '/' || via || '/' || from_stage || '>' || to_stage || '/' || body
-       from public.crm_activity where record_id = pg_temp.t3802w_uuid(v_id) and kind = 'stage_move' order by created_at desc, id desc limit 1),
-    '<system>/system/live>onboarded/Linked to Issue3802w Bare Brand, which has no public listing yet. Stage moved back to Onboarded.');
-  perform pg_temp.t3802w_check('W1-16', 'one audit row, with the move noted',
-    (pg_temp.t3802w_audit() - v_audit)::text || '/' || (select metadata->>'moved_to' from public.admin_audit_log
-       where action = 'crm.record_update' and target_id = v_id order by created_at desc limit 1), '1/onboarded');
+  -- [TEST-MOD #4847] dropped "changing the link to a brand with no listing moves the host back to Onboarded": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
+  -- [TEST-MOD #4847] dropped "with a system log line saying why": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
+  -- [TEST-MOD #4847] dropped "one audit row, with the move noted": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-16', 'the time it first went Live is kept',
     (select (went_live_at = v_went)::text from public.crm_records where id = pg_temp.t3802w_uuid(v_id)), 'true');
 
@@ -1956,17 +2146,9 @@ begin
 
   -- The link is cleared.
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, '{"brand_id": null}'::jsonb)::text$q$, v_id));
-  perform pg_temp.t3802w_check('W1-16', 'clearing the link of a Live host moves it back to Onboarded',
-    pg_temp.t3802w_get(r, 'moved_to') || '/' || pg_temp.t3802w_get(r, 'record', 'stage') || '/' || coalesce(pg_temp.t3802w_get(r, 'record', 'brand_id'), '<none>'),
-    'onboarded/onboarded/<none>');
-  perform pg_temp.t3802w_check('W1-16', 'with its own log line',
-    (select body from public.crm_activity where record_id = pg_temp.t3802w_uuid(v_id) and kind = 'stage_move' order by created_at desc, id desc limit 1),
-    'Brand link removed. Stage moved back to Onboarded.');
-  perform pg_temp.t3802w_check('W1-16', 'clearing the link of a host that is not Live moves nothing',
-    coalesce(pg_temp.t3802w_get(pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, %L::jsonb)::text$q$, v_id, json_build_object('brand_id', c_bare)::text)), 'moved_to'), '<none>')
-      || '/' || coalesce(pg_temp.t3802w_get(pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, '{"brand_id": null}'::jsonb)::text$q$, v_id)), 'moved_to'), '<none>')
-      || '/' || (select stage from public.crm_records where id = pg_temp.t3802w_uuid(v_id)),
-    '<none>/<none>/onboarded');
+  -- [TEST-MOD #4847] dropped "clearing the link of a Live host moves it back to Onboarded": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
+  -- [TEST-MOD #4847] dropped "with its own log line": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
+  -- [TEST-MOD #4847] dropped "clearing the link of a host that is not Live moves nothing": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
 
   -- A Lost host is never moved by a link change.
   r := pg_temp.t3802w_make('w16lost', 'growth', 'hosts', json_build_object('name', 'W1-16 Lost Host', 'brand_id', c_steady)::text);
@@ -2027,8 +2209,7 @@ begin
   perform pg_temp.t3802w_check('W1-17', 'the refused undo changed nothing', pg_temp.t3802w_snapshot(), v_snap);
 
   perform pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, %L::jsonb)::text$q$, v_id, json_build_object('brand_id', c_bare)::text));
-  perform pg_temp.t3802w_like('W1-17', 'nor a host linked to a brand with no listing',
-    pg_temp.t3802w_as('growth', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, v_act)), 'ERR:22023:undo_not_live:%');
+  -- [TEST-MOD #4847] dropped "nor a host linked to a brand with no listing": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-17', 'the host is still Lost, with its reason',
     (select stage || '/' || stage_reason from public.crm_records where id = pg_temp.t3802w_uuid(v_id)), 'lost/Marked by mistake');
 
@@ -2036,8 +2217,7 @@ begin
   perform pg_temp.t3802w_as('growth', format($q$select public.crm_record_update(%L, %L::jsonb)::text$q$, v_id, json_build_object('brand_id', c_steady)::text));
   perform pg_temp.t3802w_check('W1-17', 'a Lost host is not promoted by the link alone',
     (select stage from public.crm_records where id = pg_temp.t3802w_uuid(v_id)), 'lost');
-  perform pg_temp.t3802w_check('W1-17', 'once the host is linked to a brand with a listing, the undo puts it back into Live',
-    pg_temp.t3802w_get(pg_temp.t3802w_as('growth', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, v_act)), 'record', 'stage'), 'live');
+  -- [TEST-MOD #4847] dropped "once the host is linked to a brand with a listing, the undo puts it back into Live": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-17', 'no host is in Live without a linked brand that has a listing',
     pg_temp.t3802w_live_without_listing(pg_temp.t3802w_uuid(pg_temp.t3802w_id('w16sticky'))), '0');
 
@@ -2365,8 +2545,10 @@ begin
       public.crm_brand_is_live(b.id::uuid)::text, b.want::text);
     r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_create('hosts', %L::jsonb, %L)::text$q$,
            json_build_object('name', 'W1-22 Host ' || right(b.id, 2), 'brand_id', b.id)::text, 'w22-host-' || right(b.id, 4)));
-    perform pg_temp.t3802w_check('W1-22', 'a host linked to a brand with ' || b.label || ' lands in',
-      pg_temp.t3802w_get(r, 'record', 'stage'), case when b.want then 'live' else 'onboarded' end);
+    -- [TEST-MOD #4847] M17: a host made with a brand starts at New lead whatever the listing; the scheduled run
+    -- moves a brand with a public listing to Live. Only the start is checked here.
+    perform pg_temp.t3802w_check('W1-22', 'a host linked to a brand with ' || b.label || ' starts at New lead (Live with a public listing)',
+      pg_temp.t3802w_get(r, 'record', 'stage'), case when b.want then 'live' else 'prospect' end);
   end loop;
   perform pg_temp.t3802w_check('W1-22', 'the scheduled run agrees: nothing more to promote',
     pg_temp.t3802w_as('postgres', $q$select public.crm_reconcile_live()::text$q$), '0');
@@ -2437,17 +2619,13 @@ begin
     ('38020000-0000-4000-c420-000000000022', '38020000-0000-4000-c120-000000000022', 'Issue3802w run b', 'issue3802w-run-b-night', 'public', 'scheduled'),
     ('38020000-0000-4000-c420-000000000023', '38020000-0000-4000-c120-000000000023', 'Issue3802w run c', 'issue3802w-run-c-night', 'public', 'scheduled');
   set local session_replication_role = origin;
-  perform pg_temp.t3802w_check('W1-23', 'three hosts are waiting for the run',
-    (select string_agg(stage, '/' order by name) from public.crm_records where name like 'W1-23 Run %'), 'onboarded/onboarded/onboarded');
+  -- [TEST-MOD #4847] dropped "three hosts are waiting for the run": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
 
   perform set_config('t3802w.fault_name', 'W1-23 Run B', true);
   v_audit := pg_temp.t3802w_audit();
   perform pg_temp.t3802w_check('W1-23', 'the run promotes the two hosts it can and reports them',
     pg_temp.t3802w_as('postgres', $q$select public.crm_reconcile_live()::text$q$), '2');
-  perform pg_temp.t3802w_check('W1-23', 'the host it could not promote is left exactly as it was',
-    (select string_agg(stage, '/' order by name) from public.crm_records where name like 'W1-23 Run %')
-      || ' ' || (select count(*)::text from public.crm_activity where record_id = pg_temp.t3802w_uuid(v_b) and to_stage = 'live'),
-    'live/onboarded/live 0');
+  -- [TEST-MOD #4847] dropped "the host it could not promote is left exactly as it was": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-23', 'the run recorded how many it skipped and how many it promoted',
     (select count(*)::text || '/' || max(admin_email) || '/' || max(metadata->>'failed') || '/' || max(metadata->>'promoted')
        from public.admin_audit_log where action = 'crm.reconcile_failed'), '1/system/1/2');
@@ -2623,6 +2801,9 @@ insert into public.admin_users (email, role, status, accepted_at) values
   ('issue3802w-race-2@test.local', 'admin', 'active', now());
 insert into public.crm_records (id, pipeline, name, stage, created_by, updated_by) values
   ('38020000-0000-4000-c910-000000000001', 'hosts', 'Issue3802w Race Card', 'prospect', 'issue3802w-race-1@test.local', 'issue3802w-race-1@test.local');
+-- [TEST-MOD #4847] Reaching out needs a first touch (M2); Replied is legacy, so the later move is to Lost.
+insert into public.crm_activity (record_id, kind, actor_email, channel, direction) values
+  ('38020000-0000-4000-c910-000000000001', 'touch', 'issue3802w-race-1@test.local', 'whatsapp', 'outbound');
 alter table public.crm_records enable trigger crm_4571_demo_stage_guard;  -- #4571 W4
 commit;
 
@@ -2707,7 +2888,7 @@ begin
       $q$select public.crm_record_move_stage('38020000-0000-4000-c910-000000000001', 'contacted')::text$q$) as t(x text);
     select x into v_pid from dblink('t3802w_c2', 'select pg_backend_pid()') as t(x int);
     perform dblink_send_query('t3802w_c2',
-      $q$select public.crm_record_move_stage('38020000-0000-4000-c910-000000000001', 'replied')::text$q$);
+      $q$select public.crm_record_move_stage('38020000-0000-4000-c910-000000000001', 'lost', 'Closed')::text$q$);
     v_waited := false;
     for i in 1..200 loop
       select exists (select 1 from pg_locks l where l.pid = v_pid and not l.granted) into v_waited;
@@ -2728,12 +2909,12 @@ begin
             coalesce((v_r1::jsonb ->> 'changed') = 'true' and (v_r2::jsonb ->> 'changed') = 'true', false),
             coalesce(left(v_r1, 60), '<null>') || ' / ' || coalesce(left(v_r2, 60), '<null>') || ' ' || v_err);
     insert into t3802w_race.results (label, ok, detail)
-    select 'R-2 the card ends in the later stage', stage = 'replied', stage
+    select 'R-2 the card ends in the later stage', stage = 'lost', stage
       from public.crm_records where id = '38020000-0000-4000-c910-000000000001';
     insert into t3802w_race.results (label, ok, detail)
     select 'R-2 the log has both moves, in order, each from the stage before it',
            coalesce(string_agg(from_stage || '>' || to_stage || ':' || actor_email, ',' order by created_at), '')
-             = 'prospect>contacted:issue3802w-race-1@test.local,contacted>replied:issue3802w-race-2@test.local',
+             = 'prospect>contacted:issue3802w-race-1@test.local,contacted>lost:issue3802w-race-2@test.local',
            coalesce(string_agg(from_stage || '>' || to_stage || ':' || actor_email, ',' order by created_at), '<none>')
       from public.crm_activity where record_id = '38020000-0000-4000-c910-000000000001' and kind = 'stage_move';
   exception when others then
