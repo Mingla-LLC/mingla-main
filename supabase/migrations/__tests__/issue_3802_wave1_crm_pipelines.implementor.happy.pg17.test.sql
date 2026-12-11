@@ -259,6 +259,13 @@ begin
   r := pg_temp.t3802w_as(p_who, format($q$select public.crm_record_create(%L, %L::jsonb, %L)::text$q$,
                                         p_pipeline, p_fields, 'mk-' || p_k || '-' || p_who));
   perform pg_temp.t3802w_keep(p_k, pg_temp.t3802w_get(r, 'record', 'id'));
+  -- [TEST-MOD #4847] Reaching out and Contacted need a first touch (M2): each card made here has one, logged
+  -- two months back so this suite's counts of today's lines are untouched.
+  if pg_temp.t3802w_get(r, 'record', 'id') is not null then
+    insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at, created_at)
+    values (pg_temp.t3802w_get(r, 'record', 'id')::uuid, 'touch', 'issue3802w-' || p_who || '@test.local', 'whatsapp', 'outbound',
+            now() - interval '60 days', now() - interval '60 days');
+  end if;
   return r;
 end;
 $fn$;
@@ -340,7 +347,7 @@ begin
     pg_temp.t3802w_get(r, 'record', 'owners'), '["issue3802w-owner@test.local"]');
   perform pg_temp.t3802w_check('W1-1', 'a new record gets a created log line',
     (select kind || '/' || actor_email || '/' || coalesce(via, '<person>') || '/' || body
-       from public.crm_activity where record_id = pg_temp.t3802w_uuid(pg_temp.t3802w_id('base'))),
+       from public.crm_activity where record_id = pg_temp.t3802w_uuid(pg_temp.t3802w_id('base')) and kind = 'created'),  -- [TEST-MOD #4847] beside the fixture touch
     'created/issue3802w-owner@test.local/<person>/Added to the pipeline.');
 
   -- Allowed callers. Each function is called with a request that is valid
@@ -1430,7 +1437,9 @@ begin
     pg_temp.t3802w_as('growth', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, v_act)), 'ERR:22023:undo_expired:%');
 
   -- After a later log entry.
-  r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'replied')::text$q$, v_id));
+  -- [TEST-MOD #4847] Replied, Onboarded and a Demo booked with no demo are refused now (M2), so this card moves
+  -- between New lead and Reaching out.
+  r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'contacted')::text$q$, v_id));
   v_act := pg_temp.t3802w_get(r, 'activity_id');
   r := pg_temp.t3802w_as('partner', format($q$select public.crm_record_log(%L, '{"kind": "note", "body": "They called back."}'::jsonb, 'w113-log-0001')::text$q$, v_id));
   perform pg_temp.t3802w_like('W1-13', 'not after something else was logged',
@@ -1439,7 +1448,7 @@ begin
     coalesce(pg_temp.t3802w_get(pg_temp.t3802w_as('growth', format($q$select public.crm_record_get(%L)::text$q$, v_id)), 'undoable_activity_id'), '<none>'), '<none>');
 
   -- After a minute.
-  r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'meeting')::text$q$, v_id));
+  r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'prospect')::text$q$, v_id));
   v_act := pg_temp.t3802w_get(r, 'activity_id');
   -- (Every line of this card is aged together, so the move stays the newest.)
   update public.crm_activity set created_at = created_at - interval '61 seconds' where record_id = pg_temp.t3802w_uuid(v_id);
@@ -1449,18 +1458,18 @@ begin
   -- (51 seconds old now: still inside the window; the next case reuses it.)
 
   -- After the stage changed underneath it.
-  update public.crm_records set stage = 'onboarded' where id = pg_temp.t3802w_uuid(v_id);
+  update public.crm_records set stage = 'lost', stage_reason = 'x' where id = pg_temp.t3802w_uuid(v_id);
   perform pg_temp.t3802w_like('W1-13', 'not when the card has moved since',
     pg_temp.t3802w_as('growth', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, v_act)), 'ERR:22023:undo_expired:%');
-  update public.crm_records set stage = 'meeting' where id = pg_temp.t3802w_uuid(v_id);
+  update public.crm_records set stage = 'prospect', stage_reason = null where id = pg_temp.t3802w_uuid(v_id);
   perform pg_temp.t3802w_check('W1-13', 'inside the minute, with the stage as it was, it works',
-    pg_temp.t3802w_get(pg_temp.t3802w_as('growth', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, v_act)), 'record', 'stage'), 'replied');
+    pg_temp.t3802w_get(pg_temp.t3802w_as('growth', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, v_act)), 'record', 'stage'), 'contacted');
 
   -- Undoing a move to Lost, and a move out of Lost.
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'lost', 'Wrong number')::text$q$, v_id));
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, pg_temp.t3802w_get(r, 'activity_id')));
   perform pg_temp.t3802w_check('W1-13', 'undoing a move to Lost clears the reason',
-    pg_temp.t3802w_get(r, 'record', 'stage') || '/' || coalesce(pg_temp.t3802w_get(r, 'record', 'stage_reason'), '<none>'), 'replied/<none>');
+    pg_temp.t3802w_get(r, 'record', 'stage') || '/' || coalesce(pg_temp.t3802w_get(r, 'record', 'stage_reason'), '<none>'), 'contacted/<none>');
   r := pg_temp.t3802w_as('growth', format($q$select public.crm_record_move_stage(%L, 'lost', 'Wrong number')::text$q$, v_id));
   r := pg_temp.t3802w_as('partner', format($q$select public.crm_record_move_stage(%L, 'contacted')::text$q$, v_id));
   r := pg_temp.t3802w_as('partner', format($q$select public.crm_record_undo_stage_move(%L)::text$q$, pg_temp.t3802w_get(r, 'activity_id')));

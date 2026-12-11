@@ -129,7 +129,7 @@ begin
   -- a new or dropped function shows by name. It is the same inventory as
   -- issue_3802_wave1_crm_pipelines W1-12 (c_client || c_internal ||
   -- c_later_readers): 53 before #4571, then W3 seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two.
-  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2: 110)',
+  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 156: 266)',
     (select string_agg(p.oid::regprocedure::text, ' ' order by p.oid::regprocedure::text)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'),
     (select string_agg(x, ' ' order by x) from unnest(array[
@@ -179,10 +179,74 @@ begin
       -- #4571 W7
       'crm_4571_stage_move_ok(uuid,text,text,text,timestamp with time zone,uuid)', 'crm_4571_stage_refusal(text)',
     -- #4571 hosts board speed
-    'crm_4571_record_work_pairs(uuid[])', 'crm_4571_records_json(uuid[])'
+    'crm_4571_record_work_pairs(uuid[])', 'crm_4571_records_json(uuid[])',
+    -- [TEST-MOD #4847] the outreach CRM (M1 to M23): 156 crm_ functions for ICPs, stages, pipelines, grading,
+    -- rotation, Next up, automations, calls, email, WhatsApp, the upload link, review and the data moves.
+    'crm_4847_a_lead_raise(uuid,text)', 'crm_4847_a_lead_sweep()', 'crm_4847_ad_subject(uuid)',
+    'crm_4847_alert_clear(uuid,text,text[],text,text)', 'crm_4847_alert_notify(uuid,text[],text,text)',
+    'crm_4847_alert_raise(uuid,text,text,text,timestamp with time zone,text,jsonb)', 'crm_4847_alerts_on_answer()',
+    'crm_4847_alerts_on_pipeline()', 'crm_4847_alerts_on_touch()',
+    'crm_4847_answers_save_core(uuid,text,jsonb,text,jsonb,text,text)', 'crm_4847_apply_call_outcome()',
+    'crm_4847_audit(text,text,text,text,jsonb,text)', 'crm_4847_call_by(timestamp with time zone,text,integer)',
+    'crm_4847_call_row(crm_calls)', 'crm_4847_call_touch(crm_calls)', 'crm_4847_can_hear(uuid)',
+    'crm_4847_card_country(uuid)', 'crm_4847_card_zone(uuid)', 'crm_4847_cards_for_phone(text)',
+    'crm_4847_channel_words(text)', 'crm_4847_check_pipeline(text)', 'crm_4847_demo_answers()',
+    'crm_4847_demo_steps_on_link()', 'crm_4847_demo_steps_sync(uuid)', 'crm_4847_door_icp(text,text,text)',
+    'crm_4847_flow_first(jsonb)', 'crm_4847_home_mirror()', 'crm_4847_home_sync(boolean)', 'crm_4847_icp_mirror()',
+    'crm_4847_icp_rubric_copy()', 'crm_4847_icp_valid()', 'crm_4847_icps_json(text)', 'crm_4847_lead_idents(uuid)',
+    'crm_4847_lead_link(uuid,uuid,text)', 'crm_4847_main_icp_regrade()', 'crm_4847_match_leads(boolean)',
+    'crm_4847_move_admin()', 'crm_4847_move_demo_cards(boolean)', 'crm_4847_move_runs()',
+    'crm_4847_move_undo(uuid,text)', 'crm_4847_owner_fill()', 'crm_4847_owner_promote()',
+    'crm_4847_park_core(uuid,text,date,text,text,text)', 'crm_4847_park_returns()', 'crm_4847_person()',
+    'crm_4847_pipeline_row_guard()', 'crm_4847_proof_refusal(text,text,text)', 'crm_4847_proof_words(text)',
+    'crm_4847_qualified_lead()', 'crm_4847_reason(text)', 'crm_4847_record_icp_set_core(uuid,text,text[],text,text)',
+    'crm_4847_record_in(uuid,text)', 'crm_4847_regrade(uuid,text,uuid,text,text,text)', 'crm_4847_restoring()',
+    'crm_4847_review_apply(text,uuid,text,text,jsonb,text,uuid)', 'crm_4847_review_batch_label(smallint)',
+    'crm_4847_review_counts(uuid)', 'crm_4847_review_evidence(uuid,integer)', 'crm_4847_review_person()',
+    'crm_4847_review_proof_text(uuid,text)', 'crm_4847_review_restore(boolean)', 'crm_4847_review_suggest(uuid,text)',
+    'crm_4847_review_total(jsonb)', 'crm_4847_review_undo_core(text,uuid,text,text)',
+    'crm_4847_rotation_country(text)', 'crm_4847_rotation_everyone(text)', 'crm_4847_rotation_json(text)',
+    'crm_4847_rotation_log(text,text,text,jsonb,text,text)', 'crm_4847_row(uuid,text)',
+    'crm_4847_stage_check(text,text,text,boolean)', 'crm_4847_stage_json(crm_stages)',
+    'crm_4847_stage_pipeline(text)', 'crm_4847_stage_proof_guard()', 'crm_4847_stage_snapshot(text)',
+    'crm_4847_stage_valid()', 'crm_4847_stage_version(text,text,text,text)', 'crm_4847_stages_json(text)',
+    'crm_4847_stale_answers()', 'crm_4847_submission_country(form_submissions)', 'crm_4847_target_icp_valid()',
+    'crm_4847_upload_items()', 'crm_4847_upload_mark(text,text,jsonb)', 'crm_4847_upload_token(text,boolean)',
+    'crm_4847_upload_view(crm_upload_tokens)', 'crm_alert_clear(uuid,text)', 'crm_board_list(text)',
+    'crm_call_ai_context(uuid)', 'crm_call_ai_result(uuid,text,text,text,jsonb,text)',
+    'crm_call_ingest(text,jsonb,text)', 'crm_call_link(uuid,uuid)', 'crm_call_recording_access(uuid)',
+    'crm_call_recording_ready(text,text,text)', 'crm_call_recording_set(uuid,text,text,bigint,text)',
+    'crm_call_transcript(uuid)', 'crm_call_undo(uuid,text)', 'crm_calls_ai_due(integer)',
+    'crm_calls_list(text,text,text)', 'crm_calls_recordings_due(integer)', 'crm_calls_unlinked(integer)',
+    'crm_card_email_log(uuid,uuid,text,text,text,text,text,text,text)', 'crm_card_email_prepare(uuid,text)',
+    'crm_demo_set_outcome(uuid,text,text)', 'crm_email_backfill_status()',
+    'crm_history(uuid,text,text,timestamp with time zone,integer)', 'crm_icp_add(text,text,text,text,text,boolean)',
+    'crm_icp_create_and_set(uuid,text,text,text)', 'crm_icp_rename(text,text,text,text)',
+    'crm_icp_reorder(text,text[],text)', 'crm_icp_retire(text,text,text,text)', 'crm_icp_similar(text,text)',
+    'crm_icp_users(text,text)', 'crm_move_preview(uuid,text,text)', 'crm_owner_loads()',
+    'crm_place_pool_load(uuid,numeric,integer,text,boolean)', 'crm_qualified_lead_finish(text,text,text)',
+    'crm_qualified_leads_claim(integer)', 'crm_record_assign(uuid,text,text,text)', 'crm_record_calls(uuid)',
+    'crm_record_demo_steps(uuid)', 'crm_record_icp_set(uuid,text,text[],text,text)',
+    'crm_record_move_stage(uuid,text,text,text,text,boolean)', 'crm_record_owners_set(uuid,text,text[],text,text)',
+    'crm_record_park(uuid,text,date,text)', 'crm_record_pick_up(uuid,text)',
+    'crm_record_pipeline_add(uuid,text,text,text)', 'crm_record_pipelines_get(uuid)',
+    'crm_record_pipelines_json(uuid)', 'crm_record_set_grade_by_hand(uuid,text,text,text)',
+    'crm_record_unpark(uuid,text,text)', 'crm_review_card(uuid,text)',
+    'crm_review_confirm_bulk(uuid[],text,text,text)', 'crm_review_confirm(uuid,text,text,jsonb,text)',
+    'crm_review_queue(smallint,text,text,integer,integer)',
+    'crm_review_undo_batch(smallint,timestamp with time zone,integer,text)', 'crm_review_undo(uuid,text,text)',
+    'crm_rotation_add(text,text,text)', 'crm_rotation_get(text)', 'crm_rotation_move(text,text,integer,text)',
+    'crm_rotation_next(text,boolean,timestamp with time zone)', 'crm_rotation_pause(text,text,date,text)',
+    'crm_rotation_remove(text,text,text)', 'crm_rotation_unpause(text,text,text)',
+    'crm_stage_add(text,text,text,text,text,text,text)', 'crm_stage_move(text,text[],text)',
+    'crm_stage_proof_allowed(uuid,text,text)', 'crm_stage_proof_missing(uuid,text,text,text)',
+    'crm_stage_rename(text,text,text,text,text)', 'crm_stage_restore(bigint,text)',
+    'crm_stage_retire(text,text,text)', 'crm_stages_admin(text)', 'crm_upload_answer(text,text,text)',
+    'crm_upload_file_add(text,text,text,text,bigint)', 'crm_upload_file_done(text,text,uuid)', 'crm_upload_get(text)',
+    'crm_upload_link_create(uuid)', 'crm_winback(text[],integer,text,boolean)'
     ]::text[]) x));
-  perform pg_temp.t3802c_check('N-1', 'and that is 110 crm_ functions',
-    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '110');
+  perform pg_temp.t3802c_check('N-1', 'and that is 266 crm_ functions (#4847 adds 156, TEST-MOD)',
+    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '266');
   perform pg_temp.t3802c_check('N-1', 'is_admin_user() has the source it had before Wave 4',
     (select md5(prosrc) from pg_proc where oid = 'public.is_admin_user()'::regprocedure), 'dc5465a20a4246c6921be0469e261a8b');
 end;

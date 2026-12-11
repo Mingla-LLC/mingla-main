@@ -88,6 +88,56 @@ insert into t3802h_src values
   ('selfcheck', :'t3802h_selfcheck'),
   ('rekey', :'t3802h_rekey'),
   ('oldkey', :'t3802h_oldkey');
+-- [TEST-MOD #4847] the historical pr3 self-check pins the crm_ functions and shapes of its time. The outreach
+-- CRM's own functions are vetted by their own self-checks and the #4847 suites, so they are outside its scope;
+-- P1 added crm_record_move_stage's pipeline form beside the four-argument one; M1's ICP trigger on crm_targets
+-- (crm_4847_target_icp_valid) replaces the CHECK constraint.
+create temp table t4847_crm_fns (name text primary key) on commit drop;
+insert into t4847_crm_fns values
+  ('crm_4847_a_lead_raise'),('crm_4847_a_lead_sweep'),('crm_4847_ad_subject'),('crm_4847_alert_clear'),
+  ('crm_4847_alert_notify'),('crm_4847_alert_raise'),('crm_4847_alerts_on_answer'),('crm_4847_alerts_on_pipeline'),
+  ('crm_4847_alerts_on_touch'),('crm_4847_answers_save_core'),('crm_4847_apply_call_outcome'),('crm_4847_audit'),
+  ('crm_4847_call_by'),('crm_4847_call_row'),('crm_4847_call_touch'),('crm_4847_can_hear'),
+  ('crm_4847_card_country'),('crm_4847_card_zone'),('crm_4847_cards_for_phone'),('crm_4847_channel_words'),
+  ('crm_4847_check_pipeline'),('crm_4847_demo_answers'),('crm_4847_demo_steps_on_link'),
+  ('crm_4847_demo_steps_sync'),('crm_4847_door_icp'),('crm_4847_flow_first'),('crm_4847_home_mirror'),
+  ('crm_4847_home_sync'),('crm_4847_icp_mirror'),('crm_4847_icp_rubric_copy'),('crm_4847_icp_valid'),
+  ('crm_4847_icps_json'),('crm_4847_lead_idents'),('crm_4847_lead_link'),('crm_4847_main_icp_regrade'),
+  ('crm_4847_match_leads'),('crm_4847_move_admin'),('crm_4847_move_demo_cards'),('crm_4847_move_runs'),
+  ('crm_4847_move_undo'),('crm_4847_owner_fill'),('crm_4847_owner_promote'),('crm_4847_park_core'),
+  ('crm_4847_park_returns'),('crm_4847_person'),('crm_4847_pipeline_row_guard'),('crm_4847_proof_refusal'),
+  ('crm_4847_proof_words'),('crm_4847_qualified_lead'),('crm_4847_reason'),('crm_4847_record_icp_set_core'),
+  ('crm_4847_record_in'),('crm_4847_regrade'),('crm_4847_restoring'),('crm_4847_review_apply'),
+  ('crm_4847_review_batch_label'),('crm_4847_review_counts'),('crm_4847_review_evidence'),
+  ('crm_4847_review_person'),('crm_4847_review_proof_text'),('crm_4847_review_restore'),('crm_4847_review_suggest'),
+  ('crm_4847_review_total'),('crm_4847_review_undo_core'),('crm_4847_rotation_country'),
+  ('crm_4847_rotation_everyone'),('crm_4847_rotation_json'),('crm_4847_rotation_log'),('crm_4847_row'),
+  ('crm_4847_stage_check'),('crm_4847_stage_json'),('crm_4847_stage_pipeline'),('crm_4847_stage_proof_guard'),
+  ('crm_4847_stage_snapshot'),('crm_4847_stage_valid'),('crm_4847_stage_version'),('crm_4847_stages_json'),
+  ('crm_4847_stale_answers'),('crm_4847_submission_country'),('crm_4847_target_icp_valid'),
+  ('crm_4847_upload_items'),('crm_4847_upload_mark'),('crm_4847_upload_token'),('crm_4847_upload_view'),
+  ('crm_alert_clear'),('crm_board_list'),('crm_call_ai_context'),('crm_call_ai_result'),('crm_call_ingest'),
+  ('crm_call_link'),('crm_call_recording_access'),('crm_call_recording_ready'),('crm_call_recording_set'),
+  ('crm_call_transcript'),('crm_call_undo'),('crm_calls_ai_due'),('crm_calls_list'),('crm_calls_recordings_due'),
+  ('crm_calls_unlinked'),('crm_card_email_log'),('crm_card_email_prepare'),('crm_demo_set_outcome'),
+  ('crm_email_backfill_status'),('crm_history'),('crm_icp_add'),('crm_icp_create_and_set'),('crm_icp_rename'),
+  ('crm_icp_reorder'),('crm_icp_retire'),('crm_icp_similar'),('crm_icp_users'),('crm_move_preview'),
+  ('crm_owner_loads'),('crm_place_pool_load'),('crm_qualified_lead_finish'),('crm_qualified_leads_claim'),
+  ('crm_record_assign'),('crm_record_calls'),('crm_record_demo_steps'),('crm_record_icp_set'),
+  ('crm_record_move_stage'),('crm_record_owners_set'),('crm_record_park'),('crm_record_pick_up'),
+  ('crm_record_pipeline_add'),('crm_record_pipelines_get'),('crm_record_pipelines_json'),
+  ('crm_record_set_grade_by_hand'),('crm_record_unpark'),('crm_review_card'),('crm_review_confirm'),
+  ('crm_review_confirm_bulk'),('crm_review_queue'),('crm_review_undo'),('crm_review_undo_batch'),
+  ('crm_rotation_add'),('crm_rotation_get'),('crm_rotation_move'),('crm_rotation_next'),('crm_rotation_pause'),
+  ('crm_rotation_remove'),('crm_rotation_unpause'),('crm_stage_add'),('crm_stage_move'),('crm_stage_proof_allowed'),
+  ('crm_stage_proof_missing'),('crm_stage_rename'),('crm_stage_restore'),('crm_stage_retire'),('crm_stages_admin'),
+  ('crm_upload_answer'),('crm_upload_file_add'),('crm_upload_file_done'),('crm_upload_get'),
+  ('crm_upload_link_create'),('crm_winback');
+update t3802h_src set sql = replace(sql, 'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%''',
+  'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t4847_crm_fns x)') where k = 'selfcheck';
+update t3802h_src set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p') where k = 'selfcheck';
+update t3802h_src set sql = replace(sql, E'AND NOT t.tgisinternal) THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''',
+  E'AND NOT t.tgisinternal AND t.tgname <> ''crm_4847_target_icp_valid'') THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''') where k = 'selfcheck';
 
 create temp table t3802h_people (who text primary key, id uuid not null, email text not null) on commit drop;
 insert into t3802h_people (who, id, email) values
@@ -280,10 +330,28 @@ begin
   r := pg_temp.t3802h_as(p_who, format($q$select public.crm_record_create(%L, %L::jsonb, %L)::text$q$,
                                         p_pipeline, p_fields::text, 'hk-' || p_k || '-' || p_who));
   perform pg_temp.t3802h_keep(p_k, pg_temp.t3802h_get(r, 'record', 'id'));
+  -- [TEST-MOD #4847] Reaching out needs a first touch (M2's proof rule): each card made here has one, as a card
+  -- a teammate has messaged would.
+  if pg_temp.t3802h_get(r, 'record', 'id') is not null then
+    insert into public.crm_activity (record_id, kind, actor_email, channel, direction, body)
+    values (pg_temp.t3802h_get(r, 'record', 'id')::uuid, 'touch', 'issue3802h-' || p_who || '@test.local', 'whatsapp', 'outbound', 'First message');
+  end if;
   return r;
 end;
 $fn$;
 
+-- [TEST-MOD #4847] a card at the legacy Onboarded stage, as pre-#4847 data holds it.
+create function pg_temp.t3802h_legacy_onboard(p_k text) returns void
+language plpgsql as $fn$
+begin
+  set local session_replication_role = replica;
+  update public.crm_records set stage = 'onboarded' where id = pg_temp.t3802h_id(p_k)::uuid;
+  update public.crm_record_pipelines set stage = 'onboarded' where record_id = pg_temp.t3802h_id(p_k)::uuid and is_home;
+  insert into public.crm_activity (record_id, kind, actor_email, from_stage, to_stage)
+  values (pg_temp.t3802h_id(p_k)::uuid, 'stage_move', 'issue3802h-growth@test.local', 'prospect', 'onboarded');
+  set local session_replication_role = origin;
+end;
+$fn$;
 create function pg_temp.t3802h_move(p_who text, p_k text, p_to text, p_reason text, p_expected text) returns text
 language sql as $fn$
   select pg_temp.t3802h_as(p_who, format(
@@ -333,7 +401,7 @@ begin
   perform pg_temp.t3802h_check('H-1', 'the move function exists once, with four arguments',
     (select count(*)::text || '/' || max(pronargs)::text || '/' || max(pg_get_function_identity_arguments(oid))
        from pg_proc where pronamespace = 'public'::regnamespace and proname = 'crm_record_move_stage'),
-    '1/4/p_id uuid, p_to text, p_reason text, p_expected_from text');
+    '2/6/p_id uuid, p_to text, p_reason text, p_expected_from text, p_pipeline text, p_skip_automations boolean'); -- [TEST-MOD #4847] P1 adds the pipeline form beside the four-argument one
   perform pg_temp.t3802h_like('H-1', 'the move function says how to use the expected stage',
     obj_description('public.crm_record_move_stage(uuid,text,text,text)'::regprocedure, 'pg_proc'),
     '%p_expected_from is the stage the caller last saw the card in%stage_changed%');
@@ -362,7 +430,7 @@ begin
       || '/' || (select count(*)::text from pg_trigger where tgrelid = 'public.crm_targets'::regclass and not tgisinternal)
       || '/' || (select count(*)::text from pg_constraint where contype = 'f'
                   and (conrelid = 'public.crm_targets'::regclass or confrelid = 'public.crm_targets'::regclass)),
-    'true/0/0/0');
+    'true/0/1/0'); -- [TEST-MOD #4847] M1: one ICP-validating trigger (crm_4847_target_icp_valid) replaces the CHECK
   perform pg_temp.t3802h_check('H-1', 'no view reads crm_targets',
     (select count(*)::text from pg_views where schemaname not in ('pg_catalog', 'information_schema') and definition ~* '\mcrm_targets\M'), '0');
 
@@ -409,16 +477,17 @@ begin
   -- Wrong stage: refused, nothing written.
   v_snap := pg_temp.t3802h_snapshot();
   v_audit := pg_temp.t3802h_audit();
-  r := pg_temp.t3802h_move('partner', 'h2', 'replied', null, 'prospect');
+  -- [TEST-MOD #4847] Replied is a legacy stage (M2), so the stale move names Lost; the M2 labels.
+  r := pg_temp.t3802h_move('partner', 'h2', 'lost', 'No budget', 'prospect');
   perform pg_temp.t3802h_check('H-2', 'naming a stage the card has left is refused in plain words', r,
-    'ERR:22023:stage_changed: This card is in Contacted now, not Prospect, so nothing was moved. Read the card again and move it from where it is.');
+    'ERR:22023:stage_changed: This card is in Reaching out now, not New lead, so nothing was moved. Read the card again and move it from where it is.');
   perform pg_temp.t3802h_check('H-2', 'the refusal carries the stage the card is in now', pg_temp.t3802h_detail(), 'contacted');
   perform pg_temp.t3802h_check('H-2', 'the refusal wrote no row, no log line and no audit row',
     pg_temp.t3802h_snapshot() || '/' || (pg_temp.t3802h_audit() - v_audit)::text, v_snap || '/0');
 
   -- A move into a stage that needs a reason is still refused first for the stale stage.
   r := pg_temp.t3802h_move('growth', 'h2', 'lost', 'No budget', 'meeting');
-  perform pg_temp.t3802h_like('H-2', 'a stale move to Lost is refused the same way', r, 'ERR:22023:stage_changed: This card is in Contacted now, not Demo booked (Google Meet),%');  -- #4571 W4: the meeting stage's label
+  perform pg_temp.t3802h_like('H-2', 'a stale move to Lost is refused the same way', r, 'ERR:22023:stage_changed: This card is in Reaching out now, not Demo booked,%'); -- [TEST-MOD #4847] the M2 labels  -- #4571 W4: the meeting stage's label
 
   -- "Already there" stays an answer whatever stage was named.
   r := pg_temp.t3802h_move('growth', 'h2', 'contacted', null, 'meeting');
@@ -444,7 +513,8 @@ begin
   -- Callers that send two or three arguments behave as before.
   r := pg_temp.t3802h_as('growth', format($q$select public.crm_record_move_stage(%L, 'contacted')::text$q$, pg_temp.t3802h_id('h2old')));
   perform pg_temp.t3802h_check('H-2', 'two positional arguments still move the card', pg_temp.t3802h_get(r, 'changed'), 'true');
-  r := pg_temp.t3802h_as('growth', format($q$select public.crm_record_move_stage(p_id => %L, p_to => 'replied', p_reason => null)::text$q$, pg_temp.t3802h_id('h2old')));
+  -- [TEST-MOD #4847] Replied is legacy (M2): the deployed client's three named arguments move the card back to New lead.
+  r := pg_temp.t3802h_as('growth', format($q$select public.crm_record_move_stage(p_id => %L, p_to => 'prospect', p_reason => null)::text$q$, pg_temp.t3802h_id('h2old')));
   perform pg_temp.t3802h_check('H-2', 'three named arguments (the deployed client) still move the card', pg_temp.t3802h_get(r, 'changed'), 'true');
   r := pg_temp.t3802h_as('growth', format($q$select public.crm_record_move_stage(%L, 'lost', 'Closed down')::text$q$, pg_temp.t3802h_id('h2old')));
   perform pg_temp.t3802h_check('H-2', 'three positional arguments still carry the reason',
@@ -806,7 +876,7 @@ begin
   perform pg_temp.t3802h_check('H-5', 'two more scheduled runs with the same stuck host add no row',
     pg_temp.t3802h_failed('scheduled') || '/' || (pg_temp.t3802h_audit() - v_audit)::text, '1/2');
   perform pg_temp.t3802h_check('H-5', 'the stuck host is still where it was, with its link',
-    (select stage || '/' || (brand_id is not null)::text from public.crm_records where id = v_one::uuid), 'onboarded/true');
+    (select stage || '/' || (brand_id is not null)::text from public.crm_records where id = v_one::uuid), 'prospect/true'); -- [TEST-MOD #4847] M17: a linked brand keeps the stage until the demo outcome is Yes
 
   -- A run for the one host reports every time.
   perform pg_temp.t3802h_check('H-5', 'a run for the one host promotes nothing and still answers',
@@ -1086,11 +1156,13 @@ begin
   perform pg_temp.t3802h_make('h7c', 'growth', 'hosts', jsonb_build_object('name', 'H7 Then Lost',  'icp', 'event_organizer', 'region_id', c_lagos));
   perform pg_temp.t3802h_make('h7d', 'growth', 'hosts', jsonb_build_object('name', 'H7 Still Early', 'icp', 'event_organizer', 'region_id', c_lagos));
   perform pg_temp.t3802h_make('h7e', 'growth', 'hosts', jsonb_build_object('name', 'H7 Other Region', 'icp', 'event_organizer', 'region_id', c_durham));
-  perform pg_temp.t3802h_move('growth', 'h7a', 'onboarded', null, 'prospect');
-  perform pg_temp.t3802h_move('growth', 'h7b', 'onboarded', null, 'prospect');
-  perform pg_temp.t3802h_move('growth', 'h7c', 'onboarded', null, 'prospect');
+  -- [TEST-MOD #4847] Onboarded is a legacy stage (M2): nothing moves a card into it now. These cards reach it the
+  -- way pre-#4847 rows sit: the stage and its stage_move line, written whole (triggers off).
+  perform pg_temp.t3802h_legacy_onboard('h7a');
+  perform pg_temp.t3802h_legacy_onboard('h7b');
+  perform pg_temp.t3802h_legacy_onboard('h7c');
   perform pg_temp.t3802h_move('growth', 'h7c', 'lost', 'Changed their mind', 'onboarded');
-  perform pg_temp.t3802h_move('growth', 'h7e', 'onboarded', null, 'prospect');
+  perform pg_temp.t3802h_legacy_onboard('h7e');
   update public.crm_activity set created_at = date_trunc('month', now() at time zone 'utc') at time zone 'utc' - interval '1 second'
    where record_id = pg_temp.t3802h_id('h7b')::uuid and kind = 'stage_move';
 
@@ -1572,6 +1644,8 @@ begin
         insert into public.crm_records (id, pipeline, name, stage, stage_reason, agreement, created_by, updated_by)
         values (v_id, 'creators', 'H11 Creator ' || v_n, v_from, case when v_from = 'passed' then 'seeded' end, v_agr,
                 'issue3802h-growth@test.local', 'issue3802h-growth@test.local');
+        -- [TEST-MOD #4847] Contacted needs a first touch (M2): every creator here has one.
+        insert into public.crm_activity (record_id, kind, actor_email, channel, direction) values (v_id, 'touch', 'issue3802h-growth@test.local', 'instagram_dm', 'outbound');
         r := pg_temp.t3802h_as('growth', format(
           $q$select public.crm_record_move_stage(p_id => %L, p_to => %L, p_reason => %L, p_expected_from => %L)::text$q$,
           v_id, v_to, case when v_to = 'passed' then 'Not a fit' end, v_from));
@@ -1676,7 +1750,7 @@ begin
       ('the home summary opened to anon',               $q$grant execute on function public.crm_home_summary(date) to anon$q$, '%anon can execute public.crm_home_summary(date)%'),
       ('Add to Hosts opened to everyone',               $q$grant execute on function public.crm_beta_lead_to_host(uuid) to public$q$, '%can execute public.crm_beta_lead_to_host(uuid)%'),
       ('the team dashboard closed to signed-in users',  $q$revoke execute on function public.crm_team_summary(date) from authenticated$q$, '%authenticated cannot execute public.crm_team_summary(date)%'),
-      ('a second move function',                        $q$create function public.crm_record_move_stage(p_id uuid, p_to text) returns jsonb language sql set search_path = '' as 'select null::jsonb'$q$, '%crm_ function(s) are not in the checked list%'),
+      ('a second move function',                        $q$create function public.crm_record_move_stage(p_id uuid, p_to text) returns jsonb language sql set search_path = '' as 'select null::jsonb'$q$, '%expected exactly one crm_record_move_stage%'), -- [TEST-MOD #4847] the count check (two forms now) objects first
       ('a stray pipeline function',                     $q$create function public.crm_issue3802h_stray() returns int language sql as 'select 1'$q$, '%crm_ function(s) are not in the checked list%'),
       ('the invitation issuer opened to anon',          $q$grant execute on function public.admin_team_issue_invite(text, text, text) to anon$q$, '%admin_team_issue_invite(text,text,text) grants changed%'),
       ('the full-admin beta leads reader opened to anon', $q$grant execute on function public.admin_beta_leads_list() to anon$q$, '%anon can execute admin_beta_leads_list()%'),
@@ -1787,6 +1861,9 @@ insert into public.admin_users (email, role, status, accepted_at) values
   ('issue3802h-race-2@test.local', 'admin', 'active', now());
 insert into public.crm_records (id, pipeline, name, stage, created_by, updated_by) values
   ('38020000-0000-4000-d910-000000000001', 'hosts', 'Issue3802h Race Card', 'prospect', 'issue3802h-race-1@test.local', 'issue3802h-race-1@test.local');
+-- [TEST-MOD #4847] Reaching out needs a first touch (M2).
+insert into public.crm_activity (record_id, kind, actor_email, channel, direction) values
+  ('38020000-0000-4000-d910-000000000001', 'touch', 'issue3802h-race-1@test.local', 'whatsapp', 'outbound');
 insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
   ('38020000-0000-4000-d920-000000000001', array['restaurant'], 'Issue3802h Race Lead', 'Race', 'Nowhere', 'issue3802h-race-lead@test.local', true, 'organiser_marketing');
 set local session_replication_role = replica;
@@ -1827,7 +1904,7 @@ begin
       $q$select public.crm_record_move_stage('38020000-0000-4000-d910-000000000001', 'contacted', null, 'prospect')::text$q$) as t(x text);
     select x into v_pid from dblink('t3802h_c2', 'select pg_backend_pid()') as t(x int);
     perform dblink_send_query('t3802h_c2',
-      $q$select public.crm_record_move_stage('38020000-0000-4000-d910-000000000001', 'replied', null, 'prospect')::text$q$);
+      $q$select public.crm_record_move_stage('38020000-0000-4000-d910-000000000001', 'lost', 'Closed', 'prospect')::text$q$); -- [TEST-MOD #4847] Replied is legacy
     v_waited := false;
     for i in 1..200 loop
       select exists (select 1 from pg_locks l where l.pid = v_pid and not l.granted) into v_waited;
@@ -1852,7 +1929,7 @@ begin
     values ('R-1 the first move went through', coalesce((v_r1::jsonb ->> 'changed') = 'true', false), coalesce(left(v_r1, 80), '<null>'));
     insert into t3802h_race.results (label, ok, detail)
     values ('R-1 the second move is refused: the card is no longer where it was seen',
-            v_r2 is null and v_err like '%stage_changed: This card is in Contacted now, not Prospect%',
+            v_r2 is null and v_err like '%stage_changed: This card is in Reaching out now, not New lead%', -- [TEST-MOD #4847] M2 labels
             coalesce(left(v_r2, 80), '<no answer>') || ' / ' || left(v_err, 160));
     insert into t3802h_race.results (label, ok, detail)
     select 'R-1 the card is in the first mover''s stage', stage = 'contacted', stage

@@ -316,7 +316,10 @@ begin
     -- It writes nothing: the writer list above is unchanged.
     -- [TEST-MOD-APPROVED #4637] Ari health checks whether a user belongs to an
     -- active host team; the helper is read-only, so the writer list stays fixed.
-    'public.admin_team_activate_self,public.admin_team_directory,public.admin_team_guard_exclusive,public.admin_team_last_active,public.admin_team_list,public.admin_team_my_access,public.admin_team_role,public.admin_team_set_member,public.ari_health_user_is_outside_host,public.issue_3720_active_team_member,public.issue_3720_log_data_room_access');
+    -- [TEST-MOD #4847] four read-only active-member checks: a call or WhatsApp line from a teammate is internal
+    -- (crm_4847_call_touch, whatsapp_4847_touch), the call summary names the team (crm_call_ai_context), and a
+    -- chat is only given to an active teammate (whatsapp_thread_assign). None writes the table.
+    'public.admin_team_activate_self,public.admin_team_directory,public.admin_team_guard_exclusive,public.admin_team_last_active,public.admin_team_list,public.admin_team_my_access,public.admin_team_role,public.admin_team_set_member,public.ari_health_user_is_outside_host,public.crm_4847_call_touch,public.crm_call_ai_context,public.issue_3720_active_team_member,public.issue_3720_log_data_room_access,public.whatsapp_4847_touch,public.whatsapp_thread_assign');
   perform pg_temp.t3802x_check('X-1', 'no function builds a statement on the full-admin table at run time',
     (select count(*)::text from pg_proc p
       where p.prokind in ('f', 'p') and p.prolang = (select oid from pg_language where lanname = 'plpgsql')

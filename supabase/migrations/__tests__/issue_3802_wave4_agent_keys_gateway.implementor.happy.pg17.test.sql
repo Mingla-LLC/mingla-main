@@ -322,9 +322,9 @@ begin
   -- [TEST-MOD-APPROVED #3802] Wave 6 adds one closed source-summary helper.
   -- #4130: the separately guarded Team dashboard aggregate adds exactly one
   -- crm_ reader and does not broaden the agent gateway.
-  perform pg_temp.t3802k_check('K-1', 'there are exactly 110 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two)',
+  perform pg_temp.t3802k_check('K-1', 'there are exactly 266 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 156, none an agent gateway)',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.proname like 'crm\_%'), '110');
+      where n.nspname = 'public' and p.proname like 'crm\_%'), '266');
 
   foreach t in array array['public.team_agent_keys', 'public.team_agent_calls'] loop
     perform pg_temp.t3802k_check('K-1', t || ': row security on, no policy, no trigger',
@@ -867,6 +867,11 @@ begin
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and (p.proname like 'crm\_%' or p.proname like 'team\_agent\_%')
         and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+        -- [TEST-MOD #4847] these name the TEAMMATE acted on (who joins or leaves a country's rotation, who gets a
+        -- card, whose call list to show), never the caller: the caller is still read from the session (crm_ctx).
+        and p.oid::regprocedure::text not in ('crm_rotation_add(text,text,text)', 'crm_rotation_remove(text,text,text)',
+              'crm_rotation_pause(text,text,date,text)', 'crm_rotation_unpause(text,text,text)', 'crm_rotation_move(text,text,integer,text)',
+              'crm_calls_list(text,text,text)', 'crm_record_assign(uuid,text,text,text)')
         and exists (select 1 from unnest(p.proargnames) a
                      where a ~* '^p_(via|actor|actor_email|actor_uid|uid|user_id|owner|owner_email|email|key_hash|agent_name|as_user)$')), '0');
   perform pg_temp.t3802k_check('K-6', 'the gateway takes a key digest, a tool, arguments and a client label, and nothing that names a person',

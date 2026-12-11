@@ -41,6 +41,7 @@
 -- Checks are RECORDED and reported together.
 
 \set ON_ERROR_STOP on
+-- [TEST-MOD #4847] expected refusals use the M2 stage labels (New lead, Reaching out, Demo booked, Found).
 \getenv t3802y_pw PGPASSWORD
 
 -- ===========================================================================
@@ -160,6 +161,19 @@ begin
 end;
 $fn$;
 
+-- [TEST-MOD #4847] a card at the legacy Onboarded stage, as pre-#4847 data holds it (stage and its log line).
+create function pg_temp.y_legacy_onboard(p_id uuid) returns void
+language plpgsql as $fn$
+declare v_from text;
+begin
+  select stage into v_from from public.crm_records where id = p_id;
+  set local session_replication_role = replica;
+  update public.crm_records set stage = 'onboarded' where id = p_id;
+  update public.crm_record_pipelines set stage = 'onboarded' where record_id = p_id and is_home;
+  insert into public.crm_activity (record_id, kind, actor_email, from_stage, to_stage) values (p_id, 'stage_move', 'issue3802y-growth@test.local', v_from, 'onboarded');
+  set local session_replication_role = origin;
+end;
+$fn$;
 create function pg_temp.y_make(p_who text, p_pipeline text, p_fields jsonb) returns uuid
 language plpgsql as $fn$
 declare
@@ -167,6 +181,11 @@ declare
 begin
   r := pg_temp.y_as(p_who, format($q$select public.crm_record_create(%L, %L::jsonb, %L)::text$q$,
                                   p_pipeline, p_fields::text, 'yk-' || gen_random_uuid()::text));
+  -- [TEST-MOD #4847] Reaching out and Contacted need a first touch (M2): each card made here has one.
+  -- (Logged two months back, so this week's and this month's numbers below are untouched.)
+  insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at, created_at)
+  values ((r::jsonb #>> '{record,id}')::uuid, 'touch', 'issue3802y-' || p_who || '@test.local', 'whatsapp', 'outbound',
+          now() - interval '60 days', now() - interval '60 days');
   return (r::jsonb #>> '{record,id}')::uuid;
 exception when others then
   raise exception 'y_make failed for %: %', p_fields, r;
@@ -228,14 +247,14 @@ begin
       || '/' || (select count(*) from pg_trigger where tgrelid = 'public.crm_targets'::regclass and not tgisinternal)
       || '/' || (select count(*) from pg_constraint where conrelid = 'public.crm_targets'::regclass and contype = 'f')
       || '/' || (select count(*) from information_schema.column_privileges where table_schema = 'public' and table_name = 'crm_targets' and grantee in ('anon', 'authenticated', 'PUBLIC')),
-    'true/0/0/0/0');
+    'true/0/1/0/0'); -- [TEST-MOD #4847] M1: the one ICP-validating trigger replaces the CHECK
   perform pg_temp.y_eq('XB-1', 'no new function builds a statement at run time',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and (p.proname like 'crm\_%' or p.proname = 'admin_team_invite_address_verdict')
         and p.prosrc ~* '\mexecute\M'), '0');
   perform pg_temp.y_eq('XB-1', 'exactly one move function, four arguments, the last two optional',
     (select count(*)::text || '/' || max(pronargs)::text || '/' || max(pronargdefaults)::text from pg_proc where proname = 'crm_record_move_stage'),
-    '1/4/2');
+    '2/6/2'); -- [TEST-MOD #4847] P1 adds the pipeline form beside the four-argument one
 
   -- Every direct statement at the table, by every client caller, is refused
   -- outright (not answered with zero rows).
@@ -341,13 +360,14 @@ begin
   v_before := pg_temp.y_print(v_id);
 
   -- A stale move, to every stage it could be aimed at, with and without a reason.
-  foreach v_to in array array['replied', 'meeting', 'onboarded', 'live', 'lost', 'prospect'] loop
+  -- [TEST-MOD #4847] Replied and Onboarded are legacy stages (M2): a move into them is refused as legacy first.
+  foreach v_to in array array['meeting', 'live', 'lost', 'prospect'] loop
     perform pg_temp.y_like('XB-3', 'a stale move to ' || v_to || ' is refused as stale, whatever else is wrong with it',
       pg_temp.y_move('partner', v_id, v_to, case when v_to = 'lost' then 'a reason' end, 'prospect'),
-      'ERR:22023:stage_changed: This card is in Contacted now, not Prospect, so nothing was moved.%');
+      'ERR:22023:stage_changed: This card is in Reaching out now, not New lead, so nothing was moved.%');
   end loop;
   perform pg_temp.y_like('XB-3', 'a stale move to Lost with no reason is still refused as stale, not for the reason',
-    pg_temp.y_move('partner', v_id, 'lost', null, 'meeting'), 'ERR:22023:stage_changed: This card is in Contacted now, not Demo booked (Google Meet)%');  -- #4571 W4: the meeting stage's label
+    pg_temp.y_move('partner', v_id, 'lost', null, 'meeting'), 'ERR:22023:stage_changed: This card is in Reaching out now, not Demo booked%');  -- #4571 W4: the meeting stage's label
 
   -- Values that are not a stage of this pipeline.
   foreach v_bad in array array['', ' ', 'CONTACTED', 'contacted ', 'booked', 'identified', 'null', 'contacted; drop table x', U&'contacted\200B'] loop
@@ -355,7 +375,7 @@ begin
       pg_temp.y_move('partner', v_id, 'meeting', null, v_bad), 'ERR:22023:invalid_stage: %');
   end loop;
   perform pg_temp.y_like('XB-3', 'a creator stage named for a creator card of another stage is stale, and names both stages',
-    pg_temp.y_move('growth', v_cr, 'replied', null, 'contacted'), 'ERR:22023:stage_changed: This card is in Identified now, not Contacted%');
+    pg_temp.y_move('growth', v_cr, 'replied', null, 'contacted'), 'ERR:22023:stage_changed: This card is in Found now, not Contacted%');
   perform pg_temp.y_like('XB-3', 'the agreement rule still holds when the expected stage is right',
     pg_temp.y_move('growth', v_cr, 'booked', null, 'identified'), 'ERR:22023:agreement_required:%');
 
@@ -368,20 +388,21 @@ begin
   perform pg_temp.y_eq('XB-3', 'and that wrote nothing either', pg_temp.y_print(v_id), v_before);
 
   -- The right expected stage moves it, once.
+  -- [TEST-MOD #4847] Demo booked needs a linked demo and Replied is legacy (M2), so the moves go back to New lead.
   perform pg_temp.y_eq('XB-3', 'the right expected stage moves the card',
-    pg_temp.y_move('partner', v_id, 'meeting', null, 'contacted')::jsonb ->> 'changed', 'true');
+    pg_temp.y_move('partner', v_id, 'prospect', null, 'contacted')::jsonb ->> 'changed', 'true');
   perform pg_temp.y_like('XB-3', 'the same call again is now stale',
-    pg_temp.y_move('growth', v_id, 'replied', null, 'contacted'), 'ERR:22023:stage_changed: This card is in Demo booked (Google Meet) now, not Contacted%');  -- #4571 W4: the meeting stage's label
+    pg_temp.y_move('growth', v_id, 'lost', 'a reason', 'contacted'), 'ERR:22023:stage_changed: This card is in New lead now, not Reaching out%');
   perform pg_temp.y_eq('XB-3', 'two moves were logged in all',
     (select count(*)::text from public.crm_activity where record_id = v_id and kind = 'stage_move'), '2');
 
   -- Callers that send two or three arguments are as before.
   perform pg_temp.y_eq('XB-3', 'three arguments, by position, still move the card',
-    pg_temp.y_as('growth', format('select public.crm_record_move_stage(%L, %L, null)::text', v_id, 'onboarded'))::jsonb ->> 'changed', 'true');
+    pg_temp.y_as('growth', format('select public.crm_record_move_stage(%L, %L, null)::text', v_id, 'contacted'))::jsonb ->> 'changed', 'true');
   perform pg_temp.y_eq('XB-3', 'three arguments, by name, still move the card',
-    pg_temp.y_as('growth', format('select public.crm_record_move_stage(p_id => %L, p_to => %L, p_reason => null)::text', v_id, 'meeting'))::jsonb ->> 'changed', 'true');
+    pg_temp.y_as('growth', format('select public.crm_record_move_stage(p_id => %L, p_to => %L, p_reason => null)::text', v_id, 'prospect'))::jsonb ->> 'changed', 'true');
   perform pg_temp.y_eq('XB-3', 'two arguments, by name, still move the card',
-    pg_temp.y_as('growth', format('select public.crm_record_move_stage(p_to => %L, p_id => %L)::text', 'replied', v_id))::jsonb ->> 'changed', 'true');
+    pg_temp.y_as('growth', format('select public.crm_record_move_stage(p_to => %L, p_id => %L)::text', 'contacted', v_id))::jsonb ->> 'changed', 'true');
   perform pg_temp.y_like('XB-3', 'a signed-in account with no team access is refused before anything is read',
     pg_temp.y_move('consumer', v_id, 'meeting', null, 'replied'), 'ERR:42501:%');
   perform pg_temp.y_like('XB-3', 'a signed-out caller is refused', pg_temp.y_move('anon', v_id, 'meeting', null, 'replied'), 'ERR:42501:%');
@@ -611,7 +632,7 @@ begin
         and (l.metadata::text ~* 'stuck|planted|55000' or l.metadata::text like '%' || v_one::text || '%' or l.metadata::text like '%' || v_two::text || '%'
              or (select count(*) from jsonb_object_keys(l.metadata)) <> 4)), '0');
   perform pg_temp.y_eq('XB-5', 'the stuck host is untouched and still linked',
-    (select stage || '/' || (brand_id is not null)::text from public.crm_records where id = v_one), 'onboarded/true');
+    (select stage || '/' || (brand_id is not null)::text from public.crm_records where id = v_one), 'prospect/true'); -- [TEST-MOD #4847] M17: a brand link keeps the stage until demo Yes
 
   drop trigger t3802y_fault on public.crm_records;
   perform pg_temp.y_eq('XB-5', 'with the fault gone the host is promoted and nothing more is reported',
@@ -751,8 +772,9 @@ begin
                                  ('XB6T reached then moved back', c_region), ('XB6T other region', c_other), ('XB6T reached then ICP changed', c_region),
                                  ('XB6T never reached', c_region)) as t(name, region) loop
     v_id := pg_temp.y_make('growth', 'hosts', jsonb_build_object('name', r.name, 'icp', 'event_organizer', 'region_id', r.region));
+    -- [TEST-MOD #4847] Onboarded is legacy (M2): a card reaches it the way pre-#4847 rows sit.
     if r.name <> 'XB6T never reached' then
-      perform pg_temp.y_move('growth', v_id, 'onboarded', null, 'prospect');
+      perform pg_temp.y_legacy_onboard(v_id);
     end if;
     if r.name = 'XB6T first microsecond' then
       update public.crm_activity set created_at = v_month where record_id = v_id and to_stage = 'onboarded';
@@ -760,14 +782,14 @@ begin
       update public.crm_activity set created_at = v_month - interval '1 microsecond' where record_id = v_id and to_stage = 'onboarded';
     elsif r.name = 'XB6T earlier, left, came back' then
       update public.crm_activity set created_at = v_month - interval '20 days' where record_id = v_id and to_stage = 'onboarded';
-      perform pg_temp.y_move('growth', v_id, 'meeting', null, 'onboarded');
-      perform pg_temp.y_move('growth', v_id, 'onboarded', null, 'meeting');
+      perform pg_temp.y_move('growth', v_id, 'contacted', null, 'onboarded');
+      perform pg_temp.y_legacy_onboard(v_id);
     elsif r.name = 'XB6T reached then lost' then
       perform pg_temp.y_move('growth', v_id, 'lost', 'closed', 'onboarded');
     elsif r.name = 'XB6T reached then deleted' then
       perform pg_temp.y_as('owner', format('select public.crm_record_delete(%L)::text', v_id));
     elsif r.name = 'XB6T reached then moved back' then
-      perform pg_temp.y_move('growth', v_id, 'replied', null, 'onboarded');
+      perform pg_temp.y_move('growth', v_id, 'contacted', null, 'onboarded');
     elsif r.name = 'XB6T reached then ICP changed' then
       perform pg_temp.y_as('growth', format($q$select public.crm_record_update(%L, '{"icp": "venue_gallery"}')::text$q$, v_id));
     end if;
@@ -1352,6 +1374,7 @@ alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
 delete from public.crm_activity where record_id in (select id from public.crm_records where created_by like 'issue3802y-race-%');
 delete from public.crm_record_owners where record_id in (select id from public.crm_records where created_by like 'issue3802y-race-%');
 delete from public.crm_records where created_by like 'issue3802y-race-%';
+delete from public.book_call_leads where id = '38020000-0000-4000-e940-000000000001';  -- [TEST-MOD #4847]
 delete from public.crm_targets where created_by like 'issue3802y-race-%' or updated_by like 'issue3802y-race-%';
 set local session_replication_role = replica;
 delete from public.admin_audit_log where admin_email like 'issue3802y-race-%';
@@ -1371,6 +1394,15 @@ insert into public.seeding_cities (id, google_place_id, name, country, country_c
   ('38020000-0000-4000-e930-000000000001', 'issue3802y-race-city', 'Issue3802y Race City', 'Nigeria', 'NG', 1, 1, 0, 0, 2, 2, false);
 insert into public.crm_records (id, pipeline, name, stage, created_by, updated_by) values
   ('38020000-0000-4000-e910-000000000001', 'hosts', 'Issue3802y Race Card', 'prospect', 'issue3802y-race-1@test.local', 'issue3802y-race-1@test.local');
+-- [TEST-MOD #4847] Reaching out needs a first touch (M2).
+insert into public.crm_activity (record_id, kind, actor_email, channel, direction) values
+  ('38020000-0000-4000-e910-000000000001', 'touch', 'issue3802y-race-1@test.local', 'whatsapp', 'outbound');
+-- [TEST-MOD #4847] and a linked demo, so Demo booked is a third move the card may make (Replied is legacy).
+insert into public.book_call_leads (id, booking_key, audience, name, email, venue, icp, social_platform, social_url, call_at, created_at)
+values ('38020000-0000-4000-e940-000000000001', 'slot:issue3802y-race', 'host', 'Race Host', 'issue3802y-race-host@test.local', 'Race Venue',
+        'restaurants', 'instagram', 'https://instagram.com/issue3802yrace', now() + interval '2 days', now());
+insert into public.crm_record_demos (booking_id, record_id, link_source, linked_by)
+values ('38020000-0000-4000-e940-000000000001', '38020000-0000-4000-e910-000000000001', 'picked', 'issue3802y-race-1@test.local');
 alter table public.crm_records enable trigger crm_4571_demo_stage_guard;  -- #4571 W4
 commit;
 
@@ -1380,7 +1412,7 @@ declare
   c_card constant text := '38020000-0000-4000-e910-000000000001';
   c_city constant text := '38020000-0000-4000-e930-000000000001';
   c_conns constant text[] := array['t3802y_c1', 't3802y_c2', 't3802y_c3'];
-  c_to constant text[] := array['contacted', 'replied', 'lost'];
+  c_to constant text[] := array['contacted', 'meeting', 'lost'];  -- [TEST-MOD #4847] Replied is legacy (M2)
   v_c text;
   v_n int;
   v_r text;
@@ -1429,7 +1461,7 @@ begin
         if v_r is not null and (v_r::jsonb ->> 'changed') = 'true' then
           v_moved := v_moved + 1;
           perform dblink_exec(v_c, 'commit');
-        elsif v_err like '%stage_changed: This card is in % now, not Prospect, so nothing was moved.%' then
+        elsif v_err like '%stage_changed: This card is in % now, not New lead, so nothing was moved.%' then
           v_stale := v_stale + 1;
           perform dblink_exec(v_c, 'rollback');
         else
@@ -1540,6 +1572,7 @@ alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
 delete from public.crm_activity where record_id in (select id from public.crm_records where created_by like 'issue3802y-race-%');
 delete from public.crm_record_owners where record_id in (select id from public.crm_records where created_by like 'issue3802y-race-%');
 delete from public.crm_records where created_by like 'issue3802y-race-%';
+delete from public.book_call_leads where id = '38020000-0000-4000-e940-000000000001';  -- [TEST-MOD #4847]
 delete from public.crm_targets where created_by like 'issue3802y-race-%' or updated_by like 'issue3802y-race-%';
 set local session_replication_role = replica;
 delete from public.admin_audit_log where admin_email like 'issue3802y-race-%';

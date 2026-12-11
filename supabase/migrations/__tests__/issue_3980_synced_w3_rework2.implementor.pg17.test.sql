@@ -231,7 +231,7 @@ begin
   perform pg_temp.w3b_check('N2', 'the same Nigerian number, 0803 on a Lagos card and +234 on the brand, links',
     pg_temp.w3b_brand_of('39910000-0000-4000-c100-000000000003'), '39910000-0000-4000-b100-000000000003');
   perform pg_temp.w3b_check('N2', 'the link note names the phone',
-    (select string_agg(body, ' | ') from public.crm_activity where record_id = '39910000-0000-4000-c100-000000000003' and body like 'Brand %'),
+    (select string_agg(body, ' | ') from public.crm_activity where record_id = '39910000-0000-4000-c100-000000000003' and body like 'Brand % linked by itself%'),  -- [TEST-MOD #4847] beside M17's stage note
     'Brand W3B Naija Plus linked by itself: same phone as this card.');
   perform pg_temp.w3b_check('N2', 'the same Nigerian number, +234 on the card and 0804 on a brand in a Lagos launch city, links',
     pg_temp.w3b_brand_of('39910000-0000-4000-c100-000000000004'), '39910000-0000-4000-b100-000000000004');
@@ -245,7 +245,7 @@ begin
   perform pg_temp.w3b_check('N2', 'the same Instagram handle links (the phones differ)',
     pg_temp.w3b_brand_of('39910000-0000-4000-c100-000000000007'), '39910000-0000-4000-b100-000000000007');
   perform pg_temp.w3b_check('N2', 'and its note names the Instagram handle, not the phone',
-    (select string_agg(body, ' | ') from public.crm_activity where record_id = '39910000-0000-4000-c100-000000000007' and body like 'Brand %'),
+    (select string_agg(body, ' | ') from public.crm_activity where record_id = '39910000-0000-4000-c100-000000000007' and body like 'Brand % linked by itself%'),  -- [TEST-MOD #4847] beside M17's stage note
     'Brand W3B Insta Brand linked by itself: same Instagram handle as this card.');
   perform pg_temp.w3b_check('N2', 'a US number written nationally on a Memphis card links its +1 form',
     pg_temp.w3b_brand_of('39910000-0000-4000-c100-000000000008'), '39910000-0000-4000-b100-000000000008');
