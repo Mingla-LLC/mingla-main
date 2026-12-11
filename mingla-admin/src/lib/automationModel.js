@@ -1,0 +1,105 @@
+// Issue #4847 U7 (S23, S25, S31.5 to S31.10) — the pure rules the Automations page uses.
+//
+// What starts an automation, in words and as filter groups with counts (S23.3);
+// its status (On, Off, Draft, Failing: S23.5); where it was made (S23.6); a
+// blank card automation for a trigger (S23.7, S31.6); and the sending health
+// per kind over the last 30 days (S23.16).
+
+export const STARTS = Object.freeze([
+  { id: "stage_entered", label: "Stage entered" },
+  { id: "grade_set", label: "Grade set" },
+  { id: "call_outcome", label: "Call outcome" },
+  { id: "form_submitted", label: "Form sent" },
+  { id: "booking", label: "Booking" },
+]);
+
+export const OUTCOMES = Object.freeze([
+  ["demo_booked", "Demo booked"], ["spoke_follow_up", "Spoke, follow up"], ["call_back", "Call back"],
+  ["no_answer", "No answer"], ["not_interested", "Not interested"], ["wrong_number", "Wrong number"],
+]);
+
+/** The tokens a card email may use (automation_validate_flow's list). */
+export const CARD_TOKENS = Object.freeze([
+  { value: "{first_name}", label: "First name", example: "Ada" },
+  { value: "{name}", label: "Their name", example: "Ada Okafor" },
+  { value: "{card_name}", label: "Card name", example: "Harmattan Club" },
+  { value: "{city}", label: "City", example: "Lagos" },
+  { value: "{owner_name}", label: "Owner's name", example: "Kunle Adebayo" },
+  { value: "{owner_first_name}", label: "Owner's first name", example: "Kunle" },
+]);
+
+/** The filter group an automation sits in. System rows are booking reminders. */
+export function startsGroup(a) {
+  if (a?.system) return "booking";
+  const k = a?.trigger?.kind || (a?.form_id ? "form_submitted" : "");
+  return STARTS.some((s) => s.id === k) ? k : a?.form_id ? "form_submitted" : "booking";
+}
+
+/** S23.4: what starts it, in words. */
+export function startsWords(a, stageLabel = (p, s) => s) {
+  const t = a?.trigger || {};
+  if (a?.system) return "A demo is booked";
+  if (t.kind === "stage_entered") return `${t.pipeline === "creators" ? "Creators" : "Hosts"} enters ${stageLabel(t.pipeline, t.stage)}`;
+  if (t.kind === "grade_set") return `Graded ${t.grade}`;
+  if (t.kind === "call_outcome") return `Call outcome: ${(OUTCOMES.find(([id]) => id === t.outcome) || [null, t.outcome])[1]}`;
+  if (a?.form_id || t.kind === "form_submitted") return "A form is sent";
+  return t.kind || "Not set";
+}
+
+/** S23.5: On, Off, Draft or Failing. Failing wins: its last run errored. */
+export function statusOf(a) {
+  if (a?.failing_since) return "Failing";
+  if (a?.system) return "On";
+  if (a?.status === "draft" || (!a?.live_version && !a?.on)) return "Draft";
+  return a?.on ? "On" : "Off";
+}
+
+/** S23.6: where it was made. */
+export function madeIn(a) {
+  if (a?.system) return "System";
+  if (a?.form_id || a?.origin === "form") return "Forms";
+  if (a?.origin === "grading") return "Grading";
+  return "Pipeline";
+}
+
+/** S23.3: the count per group, every group listed even at 0. */
+export function startsCounts(list) {
+  const counts = Object.fromEntries(STARTS.map((s) => [s.id, 0]));
+  for (const a of list || []) counts[startsGroup(a)] = (counts[startsGroup(a)] || 0) + 1;
+  return counts;
+}
+
+/** S31.6: a blank card automation that starts on `kind`. */
+export function blankAutomation(kind = "stage_entered") {
+  const trigger = kind === "grade_set" ? { kind, grade: "A" }
+    : kind === "call_outcome" ? { kind, outcome: "spoke_follow_up" }
+    : { kind: "stage_entered", pipeline: "hosts", stage: "contacted" };
+  return { id: null, name: "", origin: kind === "grade_set" ? "grading" : "pipeline", trigger, filters: {}, stops: { booked: true, replied: true, unsub: true, stage: true }, flow: { v: 1, steps: [] }, draft_rev: 0 };
+}
+
+/** S23.16: sent, skipped, stopped and waiting per kind, last 30 days. */
+export function sendsHealth(rows, now = Date.now()) {
+  const since = now - 30 * 86_400_000;
+  const out = {};
+  for (const r of rows || []) {
+    const at = Date.parse(r.sent_at || r.due_at || "") || now;
+    if (at < since) continue;
+    const kind = r.kind === "booking_reminder" ? "Booking reminders" : "Automation emails";
+    const bucket = (out[kind] ||= { sent: 0, skipped: 0, stopped: 0, waiting: 0, held: 0 });
+    const s = String(r.status || "");
+    if (s === "sent") bucket.sent += 1;
+    else if (s === "skipped") bucket.skipped += 1;
+    else if (s === "cancelled" || s === "stopped") bucket.stopped += 1;
+    else if (s === "held") bucket.held += 1;
+    else bucket.waiting += 1;
+  }
+  return out;
+}
+
+/** The email steps of a flow, in order (branches walked). */
+export function emailStepsOf(flow) {
+  const out = [];
+  const walk = (list) => (list || []).forEach((s) => { if (s.type === "email") out.push(s); if (s.type === "branch") { walk(s.yes); walk(s.no); } });
+  walk(flow?.steps);
+  return out;
+}

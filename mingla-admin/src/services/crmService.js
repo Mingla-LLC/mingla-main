@@ -467,3 +467,41 @@ export function icpRetire(pipeline, id, moveTo, reason) {
 export function gradingDoors(pipeline) {
   return call(() => supabase.rpc("grading_doors", { p_pipeline: pipeline }));
 }
+// #4847 U7 Automations (S23, S25). Card automations are edited here with a
+// reason; a form's own automations stay in its form; system reminders change
+// words and timing only (Q27).
+export function fetchAutomation(id) {
+  return call(() => supabase.rpc("automation_get", { p_id: id }));
+}
+export function saveAutomation(id, a, expectedRev, reason) {
+  return call(() => supabase.rpc("automation_save", {
+    p_id: id || null, p_name: a.name, p_origin: a.origin || "pipeline", p_trigger: a.trigger, p_filters: a.filters || {},
+    p_flow: a.flow, p_stops: a.stops || {}, p_expected_rev: expectedRev ?? 0, p_reason: reason,
+  }));
+}
+export function publishCardAutomation(id, expectedRev, reason) {
+  return call(() => supabase.rpc("automation_publish", { p_id: id, p_expected_rev: expectedRev, p_reason: reason }));
+}
+export function setAutomationOn(id, on, reason) {
+  return call(() => supabase.rpc("automation_set_on", { p_id: id, p_on: on, p_reason: reason }));
+}
+export function saveSystemAutomation(key, words, timing, reason) {
+  return call(() => supabase.rpc("automation_system_save", { p_key: key, p_words: words, p_timing: timing, p_reason: reason }));
+}
+export function fetchAutomationSends(automationId = null, recordId = null, limit = 200) {
+  return call(() => supabase.rpc("automation_sends", { p_automation: automationId, p_record: recordId, p_limit: limit }));
+}
+export function viewAutomationSend(id) {
+  return call(() => supabase.rpc("automation_send_view", { p_send: id }));
+}
+/** S25: the sender's own renderer in preview mode (forms-admin "preview"); nothing is sent. */
+export async function previewAutomationEmail(automationId, stepId, recordId = null) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) throw new CrmError({ token: "network", message: "" });
+  const { data, error } = await supabase.functions.invoke("forms-admin", { body: { action: "preview", automation_id: automationId, step_id: stepId, record_id: recordId || "" } });
+  if (error) {
+    let message = "";
+    try { const body = await error.context?.json?.(); message = body?.message || ""; } catch { message = ""; }
+    throw new CrmError({ token: "preview_failed", message: message || "The email could not be filled. The step is held until it can." });
+  }
+  return data;
+}

@@ -57,7 +57,9 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { NAV_GROUPS, NAV_NEW_UNTIL } from "../../lib/constants";
-import { ROLE_LABELS, homePageFor, visibleNavGroups } from "../../lib/access";
+import { ROLE_LABELS, canOpenPage, homePageFor, visibleNavGroups } from "../../lib/access";
+import { useOpsPoll } from "../../hooks/useOpsWork";
+import { fetchAutomations } from "../../services/crmService";
 import {
   browserStorage,
   canFoldGroup,
@@ -165,6 +167,9 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
   const [signingOut, setSigningOut] = useState(false);
   // #4847 S1.1: the Work entry counts my Next up items due today or overdue.
   const nextUp = useNextUpBadge();
+  // #4847 S23.1: the Automations entry counts the automations failing now.
+  const automations = useOpsPoll(() => fetchAutomations(), { key: "automations", intervalMs: 300_000, enabled: canOpenPage(access, "automations") });
+  const automationsFailing = (automations.data?.automations || []).filter((a) => a.failing_since).length;
   // #4517: the Messages row shows the same unread count as the top-bar button.
   // useMessages is one shared store (one poll, one realtime channel for every
   // caller), so this adds no second query.
@@ -225,11 +230,11 @@ export function Sidebar({ activeTab, onTabChange, collapsed, mobileOpen, onMobil
     // #4847 S1.1: the Work entry counts my Next up items due today or
     // overdue (work_next_up count, capped at 99 on the server).
     // #4711: Venue claims counts the claims waiting for review.
-    const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "work-board" ? nextUp.count || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;
+    const waiting = item.id === "claims" ? claimsWaiting.count || 0 : item.id === "automations" ? automationsFailing : item.id === "work-board" ? nextUp.count || 0 : item.id === "brand-groups" ? groupsWaiting : item.id === "messages" ? messages.count || 0 : 0;
     const spokenLabel = item.id === "messages"
       ? messagesButtonLabel(waiting)
       : item.id === "claims" && waiting > 0 ? `${item.label}, ${waiting} waiting`
-      : waiting > 0 ? `${item.label}, ${waiting} ${item.id === "brand-groups" ? "waiting" : "due"}` : item.label;
+      : waiting > 0 ? `${item.label}, ${waiting} ${item.id === "brand-groups" ? "waiting" : item.id === "automations" ? "failing" : "due"}` : item.label;
 
     return (
       <li key={item.id}>
