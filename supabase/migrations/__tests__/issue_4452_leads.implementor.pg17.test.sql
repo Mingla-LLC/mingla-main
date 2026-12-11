@@ -72,7 +72,8 @@ DO $t$
 DECLARE v_t text; v_k text;
 BEGIN
   FOREACH v_t IN ARRAY ARRAY['forms','form_versions','form_page_slugs','form_submissions','form_submission_keys',
-      'forms_submit_attempts','form_owner_rotation','site_page_drafts','site_page_versions','site_page_live',
+      'forms_submit_attempts',   -- TEST-MOD #4847 P8 (M23): form_owner_rotation is retired
+      'site_page_drafts','site_page_versions','site_page_live',
       'site_preview_tokens','automations','form_automation_versions','form_automation_runs',   -- #4847 M6: form_automations was renamed automations
       'form_automation_sends','form_funnel_events','leads','lead_events','lead_ingest_failures',
       'lead_audience_selections','leads_export_log'] LOOP

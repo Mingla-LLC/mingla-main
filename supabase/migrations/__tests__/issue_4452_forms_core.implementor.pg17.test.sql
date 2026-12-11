@@ -90,7 +90,7 @@ DECLARE
   v_t text;
 BEGIN
   FOREACH v_t IN ARRAY ARRAY['forms','form_versions','form_page_slugs','form_submissions','form_submission_keys',
-                             'forms_submit_attempts','form_owner_rotation'] LOOP
+                             'forms_submit_attempts'] LOOP   -- TEST-MOD #4847 P8 (M23): form_owner_rotation is retired
     PERFORM pg_temp.f_assert((SELECT relrowsecurity FROM pg_class WHERE oid = ('public.' || v_t)::regclass), 'T-1.1a RLS on ' || v_t);
     PERFORM pg_temp.f_assert((SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = v_t) = 0, 'T-1.1a no policies on ' || v_t);
     PERFORM pg_temp.f_assert(NOT has_table_privilege('anon', 'public.' || v_t, 'SELECT,INSERT,UPDATE,DELETE')

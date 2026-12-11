@@ -177,7 +177,7 @@ $t$;
 
 -- ───────────────────────────── ROUTE ─────────────────────────────
 do $t$
-declare v_ver uuid; r jsonb;
+declare v_ver uuid; r jsonb; v_s1 uuid; v_s2 uuid;
 begin
   perform pg_temp.person('seth', $q$select public.crm_rotation_add('NG', 'tao.p14847@test.local', 'Lagos list')::text$q$);
   perform pg_temp.person('seth', $q$select public.crm_rotation_add('NG', 'kemi.p14847@test.local', 'Lagos list')::text$q$);
@@ -189,7 +189,17 @@ begin
   perform pg_temp.chk('ROUTE', 'its ICP came from the doors', (select icp from public.crm_records where id = (r->>'crm_record_id')::uuid), 'venue_gallery');
   r := pg_temp.submit(v_ver, 'lantern2@p64847.test', 'restaurant_bar', null, 'Europe/London');
   perform pg_temp.chk('ROUTE', 'no country: no owner (Up for grabs)', pg_temp.owner_of(r->>'crm_record_id'), 'none');
-  perform pg_temp.chk('ROUTE', 'form_owner_rotation is no longer written', (select count(*)::text from public.form_owner_rotation where owner_email like '%p14847%'), '0');
+  -- TEST-MOD #4847 P8 (M23): the table is retired, not just unwritten.
+  perform pg_temp.chk('ROUTE', 'form_owner_rotation is gone', coalesce(to_regclass('public.form_owner_rotation')::text, 'gone'), 'gone');
+  -- #4847 P8 (M23): an unfinished form on the same round robin reads the lead rotation too.
+  v_s1 := gen_random_uuid(); v_s2 := gen_random_uuid();
+  insert into public.form_sessions (id, form_id, form_version_id, session_key, name, email, phone_e164, phone_country, answered_count, field_count, page_path)
+  values (v_s1, (select form_id from public.form_versions where id = v_ver), v_ver, gen_random_uuid(), 'Lantern Unfinished', 'lantern7@p64847.test', '+2340000006007', 'NG', 2, 6, '/demo'),
+         (v_s2, (select form_id from public.form_versions where id = v_ver), v_ver, gen_random_uuid(), 'Lantern Unfinished Two', 'lantern8@p64847.test', null, null, 1, 6, '/demo');
+  perform pg_temp.chk('ROUTE', 'an unfinished form''s card skips the paused person (the lead rotation)',
+    pg_temp.owner_of(public.forms_session_make_card(v_s1)::text), 'kemi.p14847@test.local');
+  perform pg_temp.chk('ROUTE', 'an unfinished form with no phone country: no owner (Up for grabs)',
+    pg_temp.owner_of(public.forms_session_make_card(v_s2)::text), 'none');
 end;
 $t$;
 
