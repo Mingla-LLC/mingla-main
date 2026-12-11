@@ -10,7 +10,11 @@ import {
   assertMatch,
   assertNotMatch,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { hostAsksAllBrands, verifyAriTruthClaims } from "../ariClaimCheck.ts";
+import {
+  BRAND_TOTAL_SENTENCE,
+  hostAsksAllBrands,
+  verifyAriTruthClaims,
+} from "../ariClaimCheck.ts";
 import { type ScopedBrand, withBrandScopeRead } from "../ariBrandScopeRead.ts";
 import { detectsSelfCorrection } from "../agentQuality.ts";
 import type { AgentLoopObservation } from "../agentLoop.ts";
@@ -727,3 +731,116 @@ Deno.test("#4599 W4: the shape still recognises the usual wordings (sanity)", ()
     ]
   ) assertFalse(hostAsksAllBrands(ask), ask);
 });
+
+// ---- Retest 6 (bf92edfc9b): no backtracking, narrowing parts ---------------
+
+Deno.test("#4599 X1: long inputs stay fast everywhere (host check, total phrase, fact check)", () => {
+  const time = (run: () => void) => {
+    const started = performance.now();
+    run();
+    return performance.now() - started;
+  };
+  const budget = 100;
+  const cases: [string, () => unknown][] = [
+    [
+      "host 5,000 spaces",
+      () => hostAsksAllBrands(`which brands do i ${" ".repeat(5000)}x`),
+    ],
+    [
+      "host 5,000 chars",
+      () =>
+        hostAsksAllBrands(
+          `which brands do i have with their ${"a ".repeat(100)}, `.repeat(50),
+        ),
+    ],
+    [
+      "total phrase spaces",
+      () => BRAND_TOTAL_SENTENCE.test(`You have${" ".repeat(5000)}x`),
+    ],
+    [
+      "total phrase you×2500",
+      () => BRAND_TOTAL_SENTENCE.test("you ".repeat(2500)),
+    ],
+    [
+      "total phrase marks",
+      () =>
+        BRAND_TOTAL_SENTENCE.test(
+          `you have ${"*".repeat(3000)}20${"*".repeat(3000)} brandsx`,
+        ),
+    ],
+    [
+      "fact check 5,000 spaces",
+      () =>
+        verifyAriTruthClaims({
+          text: `You have${" ".repeat(5000)}18 brands.`,
+          ownerTexts: ["Which brands do I have?"],
+          observations: [{
+            tool: "list_brands",
+            args: {},
+            result: { brands: [], total: 74, has_more: true },
+            elapsedMs: 0,
+          }],
+        }),
+    ],
+  ];
+  for (const [label, run] of cases) {
+    const ms = time(run);
+    assert(ms < budget, `${label}: ${ms.toFixed(0)} ms`);
+  }
+  // A 300-item list reply.
+  const long = `You have 18 brands:\n\n${
+    Array.from({ length: 300 }, (_, i) =>
+      `${i + 1}. **Brand ${i + 1}** (NGN), ${i} events`)
+      .join("\n")
+  }`;
+  const ms = time(() =>
+    verifyAriTruthClaims({
+      text: long,
+      ownerTexts: ["Which brands do I have?"],
+      observations: [{
+        tool: "list_brands",
+        args: {},
+        result: { brands: [], total: 74, has_more: true },
+        elapsedMs: 0,
+      }],
+    })
+  );
+  assert(ms < 1000, `300 items: ${ms.toFixed(0)} ms`);
+});
+
+Deno.test("#4599 X2: narrowing and subset wordings (sanity)", () => {
+  for (
+    const ask of [
+      "List my brands, only the live ones",
+      "List my brands, but only those with events",
+      "List my brands and only the ones with events",
+      "Which brands do I have with their payouts?",
+      "list my brands with their events",
+      "Of my brands, which are verified?",
+    ]
+  ) assertFalse(hostAsksAllBrands(ask), ask);
+  for (
+    const ask of [
+      "WHICH BRANDS DO I HAVE?",
+      "Show me my brands with their currencies",
+      "List my brands with their links",
+      "What brands do I have access to on Mingla?",
+      "how many brands are on my account",
+      "Which brands am I on",
+    ]
+  ) assert(hostAsksAllBrands(ask), ask);
+});
+
+// P3 notes: all-brands wordings still missed (the count goes unchecked).
+for (
+  const ask of [
+    "Which brands do I have\nAlso what's selling",
+    "Which brands do I currently have?",
+    "which brands do I have rn",
+    "Which brands do I have on the app?",
+  ]
+) {
+  Deno.test(`#4599 X3 (P3): an all-brands question is recognised: ${JSON.stringify(ask)}`, () => {
+    assert(hostAsksAllBrands(ask), ask);
+  });
+}
