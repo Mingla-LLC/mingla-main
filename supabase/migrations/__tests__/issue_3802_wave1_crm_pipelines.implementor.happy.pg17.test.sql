@@ -1321,6 +1321,9 @@ begin
   perform pg_temp.t3802w_check('W1-10', 'every pipeline audit row names a real team member or the system',
     (select count(*)::text from public.admin_audit_log l
       where l.action like 'crm.%' and l.admin_email <> 'system'
+        -- [TEST-MOD #4847] M20: a host or creator form makes a card by default, written by the forms router as
+        -- forms@usemingla.com (an earlier suite in the lane leaves one), so that system writer is named too.
+        and l.admin_email <> 'forms@usemingla.com'
         and not exists (select 1 from t3802w_people p where p.email = l.admin_email)), '0');
   perform pg_temp.t3802w_check('W1-10', 'no pipeline row was written by a person as the system',
     (select count(*)::text from public.admin_audit_log l where l.action like 'crm.%' and l.admin_email = 'system' and l.action <> 'crm.stage_auto_live'
