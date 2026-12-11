@@ -1,3 +1,4 @@
+import { HistorySection, HostOverview } from "../work/HostOverview";
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, Calendar, Copy, ExternalLink, Globe, Lock, Mail, MessageSquare, MoreHorizontal, Phone, Plus } from "lucide-react";
 import { Drawer } from "../ui/Drawer";
@@ -1196,6 +1197,10 @@ export function RecordPanel({
             <span className="min-w-0 break-words">{rule.banner.slice(rule.label.length).replace(/^ \u00b7 /, "")}</span>
           </p>
         )}
+        {/* #4847 S6: Overview is first on the card (pipelines, next step, outcomes, grade, owners and ICP). */}
+        <HostOverview record={record} pipeline={pipeline} def={def} config={config} me={config?.me?.email}
+          onChanged={() => { setReloadTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }}
+          onLog={() => openLogCall()} />
         {/* #4571 design v5: the reply nudge and archive state first (RecordHygiene; Merge and Archive come from the ⋯ menu). */}
         <RecordHygiene record={record} pipeline={pipeline} disabled={locked || pending} request={hygieneAsk} inMenu
           onChanged={() => { setReloadTick((n) => n + 1); pipe.refetch({ quiet: true }); onHygieneChanged?.(); }}
@@ -1497,6 +1502,8 @@ export function RecordPanel({
           </div>
         )}
         </section>
+        {/* #4847 S28.3, S33.7: History, one timeline for the card, tagged by pipeline. */}
+        <HistorySection recordId={record.id} tick={reloadTick} />
         {/* #4571 W3: Files, the Work card's files section on a host or creator. */}
         <div data-record-section="files" className="border-t border-[var(--gray-200)] pt-3">
           <CardFiles card={record} record files={current.data?.files || []} disabled={locked} uploads={fileUploads} onChanged={() => setReloadTick((n) => n + 1)} />

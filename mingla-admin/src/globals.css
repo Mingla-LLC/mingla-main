@@ -562,3 +562,14 @@
 .mingla-prose blockquote { border-left: 3px solid var(--gray-300); padding-left: 0.7em; color: var(--color-text-secondary); }
 .mingla-prose .mention, .mingla-mention { background: var(--color-info-50); color: var(--color-info-700); border-radius: 5px; padding: 0 3px; font-weight: 600; }
 .mingla-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--color-text-tertiary); float: left; height: 0; pointer-events: none; }
+
+/* #4847 S32.13: at phone width every target is at least 44 by 44, whatever
+   size the control was drawn at for a mouse. */
+@media (max-width: 599.98px) {
+  [data-admin-shell] :is(button, a[href], select, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]), textarea, [role="tab"]) {
+    min-height: 44px;
+  }
+  [data-admin-shell] :is(button, [role="tab"]) {
+    min-width: 44px;
+  }
+}

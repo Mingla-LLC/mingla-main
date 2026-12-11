@@ -95,7 +95,7 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
             menu's place (S32.12), so the page leaves room for it. */}
         <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <div data-workspace-row="" className="flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
-            <div data-workspace-view="" className="relative h-full min-w-full w-fit shrink-0 overflow-y-auto max-[599.98px]:pb-[calc(56px+env(safe-area-inset-bottom))]">
+            <div data-workspace-view="" className="relative h-full min-w-full w-full shrink-0 overflow-y-auto [&:has([data-wide-view])]:w-fit max-[599.98px]:pb-[calc(56px+env(safe-area-inset-bottom))]">
               <div className="w-full min-w-0 max-w-[var(--content-max-width)] p-[var(--page-gutter)] [[data-workspace-view]:has([data-wide-view])_&]:max-w-none">
                 {children}
               </div>

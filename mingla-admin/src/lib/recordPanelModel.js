@@ -5,6 +5,8 @@
 /** The jump links for one record, only for sections it shows. */
 export function jumpSections({ isHosts, hasAttention }) {
   return [
+    // #4847 S6.2: Overview first; History closes the card (S28.3).
+    { key: "overview", label: "Overview" },
     hasAttention && { key: "attention", label: "Needs attention" },
     { key: "followup", label: "Follow-up" },
     !isHosts && { key: "deal", label: "Deal" },
@@ -16,7 +18,8 @@ export function jumpSections({ isHosts, hasAttention }) {
     isHosts && { key: "onmingla", label: "On Mingla" },
     isHosts && { key: "team", label: "Team" },
     { key: "details", label: "Details" },
-    { key: "activity", label: "Activity" },
+    { key: "activity", label: "Log" },
+    { key: "history", label: "History" },
   ].filter(Boolean);
 }
 
