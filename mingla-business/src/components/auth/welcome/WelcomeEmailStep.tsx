@@ -4,10 +4,11 @@
  * after the field loses focus. F9: the focus ring shows only while focused.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { radius, size, space, type } from "../../../constants/designSystem";
 import type { HostTheme } from "../../../hooks/useHostTheme";
+import { signInFieldFocusChanged } from "./signInDoneBar";
 import { authT } from "./welcomeCopy";
 import { WelcomeButton } from "./WelcomeParts";
 
@@ -31,6 +32,9 @@ export function WelcomeEmailStep({
   onSend: () => void;
 }) {
   const [focused, setFocused] = useState(false);
+  // A field that leaves the screen while focused never blurs: lower the
+  // Android Done-bar flag on unmount too (signInDoneBar.ts).
+  useEffect(() => () => signInFieldFocusChanged(Platform.OS, false), []);
   const inputRef = useRef<TextInput>(null);
   // The field is locked while sending, which drops focus; hand it back when a
   // send fails, so Return (or the keyboard) works for the next try.
@@ -60,9 +64,13 @@ export function WelcomeEmailStep({
           style={[styles.input, { color: theme.text1 }]}
           value={email}
           onChangeText={onChange}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            signInFieldFocusChanged(Platform.OS, true);
+          }}
           onBlur={() => {
             setFocused(false);
+            signInFieldFocusChanged(Platform.OS, false);
             onBlur();
           }}
           placeholder={authT("email.placeholder")}

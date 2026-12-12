@@ -5863,7 +5863,9 @@
         "mingla-business/src/constants/authFailureCopy.ts",
         "mingla-business/src/hooks/useSignedOutRedirect.ts",
         "mingla-business/src/components/auth/welcome/signedInRedirectHold.ts",
-        "mingla-business/src/components/auth/LazyBusinessWelcomeScreen.tsx"
+        "mingla-business/src/components/auth/LazyBusinessWelcomeScreen.tsx",
+        "mingla-business/src/components/auth/welcome/signInDoneBar.ts",
+        "mingla-business/src/components/auth/welcome/signInDoneBar.native.ts"
       ]
     },
     {

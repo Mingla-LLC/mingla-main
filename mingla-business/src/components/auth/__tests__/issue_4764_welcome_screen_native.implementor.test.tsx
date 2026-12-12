@@ -21,6 +21,7 @@
  */
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { getDoneBarSuppressed, setDoneBarSuppressed } from "../../../wrappers/doneBarSuppression";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -105,6 +106,8 @@ jest.mock("react-native-safe-area-context", () => {
   };
 });
 jest.mock("../../../constants/designSystem", () => jest.requireActual("../../../constants/designSystem"));
+// Metro picks signInDoneBar.native.ts on iOS and Android; plain ts-jest would load the web twin.
+jest.mock("../welcome/signInDoneBar", () => jest.requireActual("../welcome/signInDoneBar.native"));
 jest.mock("../../../utils/responsive", () => ({ s: (value: number) => value, vs: (value: number) => value }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 jest.mock("../../../utils/hapticFeedback", () => ({ HapticFeedback: { buttonPress: jest.fn() } }));
@@ -120,6 +123,9 @@ jest.mock("../WelcomeVideoBackground", () => ({
 
 import BusinessWelcomeScreen from "../BusinessWelcomeScreen";
 import { pickWelcomeLayout } from "../welcome/welcomeLayout";
+import { space } from "../../../constants/designSystem";
+import { EMAIL_CODE_LIFETIME_MS } from "../welcome/welcomeNotices";
+import { AuthFlowError } from "../../../utils/authFlowError";
 
 const flush = async () => {
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -408,6 +414,8 @@ describe.each(["ios", "android", "web"])("#4764 PR review: every step scrolls on
     windowSize = { width: 390, height: 844 };
     focusSpy = jest.fn();
     scrollToEndSpy = jest.fn();
+    setDoneBarSuppressed(false);
+    setDoneBarSuppressed(false, "signIn");
   });
   afterEach(() => {
     act(() => { for (const tree of mounted.splice(0)) tree.unmount(); });
@@ -472,6 +480,166 @@ describe.each(["ios", "android", "web"])("#4764 PR review: every step scrolls on
       expect(scrollToEndSpy).not.toHaveBeenCalled();
       await openKeyboard(tree);
       expect(scrollToEndSpy).toHaveBeenCalledWith({ animated: false });
+    });
+  }
+
+  // #4764 follow-up (Seth, 7653065561 / 7653917460).
+  const field = (tree: TestRenderer.ReactTestRenderer, testID: string) => hostBy(tree, (p) => p.testID === testID);
+  const sheetPad = (tree: TestRenderer.ReactTestRenderer) =>
+    flattenStyle(hostBy(tree, (p) => p.testID === "welcome-sheet").props.style).paddingBottom as number;
+
+  test.each([
+    { width: 820, height: 1180, kind: "tabletPortrait" },
+    { width: 1180, height: 820, kind: "wide" },
+    { width: 844, height: 390, kind: "phoneLandscape" },
+  ])("P-1 $kind: the back arrow sits above the scroll, so the keyboard never scrolls it away", async ({ width, height }) => {
+    windowSize = { width, height };
+    const tree = await mount();
+    await toEmailStep(tree);
+    await openKeyboard(tree);
+    expect(countID(tree, "welcome-back")).toBe(1);
+    expect(insideScroll(tree, "welcome-back")).toBe(false);
+    await typeEmail(tree, "host@example.com");
+    await press(tree, "Send code");
+    expect(onStep(tree)).toBe("code");
+    expect(countID(tree, "welcome-back")).toBe(1);
+    expect(insideScroll(tree, "welcome-back")).toBe(false);
+  });
+
+  test("P-2 portrait phone keeps its back arrow over the video (unchanged; passed on iPhone SE)", async () => {
+    const tree = await mount();
+    await toEmailStep(tree);
+    expect(insideScroll(tree, "welcome-back")).toBe(true);
+  });
+
+  test("P-3 the panel's first step with no onBack shows no back row and keeps its top room", async () => {
+    windowSize = { width: 820, height: 1180 };
+    const tree = await mount();
+    expect(countID(tree, "welcome-back")).toBe(0);
+  });
+
+  test("D-1 the email and code fields raise the Done-bar flag only on Android, and lower it on blur and unmount", async () => {
+    const tree = await mount();
+    await toEmailStep(tree);
+    await act(async () => field(tree, "welcome-email-field").props.onFocus?.());
+    expect(getDoneBarSuppressed()).toBe(os === "android");
+    await act(async () => field(tree, "welcome-email-field").props.onBlur?.());
+    expect(getDoneBarSuppressed()).toBe(false);
+    await typeEmail(tree, "host@example.com");
+    await press(tree, "Send code");
+    await act(async () => field(tree, "welcome-code-field").props.onFocus?.());
+    expect(getDoneBarSuppressed()).toBe(os === "android");
+    // Leaving while focused: the field unmounts without a blur.
+    act(() => tree.unmount());
+    mounted.splice(mounted.indexOf(tree), 1);
+    expect(getDoneBarSuppressed()).toBe(false);
+  });
+
+  // Native only: web has no Done bar, and its Change email goes through browser history.
+  if (os !== "web") test("D-3 the code field's blur lowers the flag; the email field unmounting while focused lowers it", async () => {
+    const tree = await mount();
+    await toCodeStep(tree);
+    await act(async () => field(tree, "welcome-code-field").props.onFocus?.());
+    expect(getDoneBarSuppressed()).toBe(os === "android");
+    await act(async () => field(tree, "welcome-code-field").props.onBlur?.());
+    expect(getDoneBarSuppressed()).toBe(false);
+    // Change email → the email field, focused; then back to the choices unmounts it with no blur.
+    await press(tree, "Change email");
+    await act(async () => field(tree, "welcome-email-field").props.onFocus?.());
+    expect(getDoneBarSuppressed()).toBe(os === "android");
+    await press(tree, "Back");
+    expect(onStep(tree)).toBe("choices");
+    expect(getDoneBarSuppressed()).toBe(false);
+  });
+
+  test("D-4 sign-in never lowers another owner's claim (Ari's composer)", async () => {
+    setDoneBarSuppressed(true); // Ari's call: no owner → "ariComposer"
+    const tree = await mount();
+    await toEmailStep(tree);
+    await act(async () => field(tree, "welcome-email-field").props.onFocus?.());
+    await act(async () => field(tree, "welcome-email-field").props.onBlur?.());
+    act(() => tree.unmount());
+    mounted.splice(mounted.indexOf(tree), 1);
+    expect(getDoneBarSuppressed()).toBe(true);
+  });
+
+  const panelBody = (tree: TestRenderer.ReactTestRenderer) =>
+    flattenStyle(hostBy(tree, (p) => p.testID === "welcome-panel-body").props.style);
+  const panelBack = (tree: TestRenderer.ReactTestRenderer) =>
+    tree.root.findAll((n: any) => typeof n.type === "string" && n.props.testID === "welcome-panel-back");
+
+  test.each([
+    { width: 820, height: 1180 },
+    { width: 1180, height: 820 },
+    { width: 844, height: 390 },
+  ])("P-4 $width×$height: top room is the panel's own with no arrow, and moves to the arrow row with one", async ({ width, height }) => {
+    windowSize = { width, height };
+    const top = pickWelcomeLayout(windowSize).compact ? space[2] : space[4];
+    const side = pickWelcomeLayout(windowSize).compact ? space[6] : space[8];
+    const tree = await mount();
+    // First step, no onBack: no arrow row, the body keeps its top room.
+    expect(panelBack(tree)).toHaveLength(0);
+    expect(panelBody(tree).paddingTop).toBe(top);
+    await toEmailStep(tree);
+    // With the arrow: the row carries the top room and the body none (no double gap).
+    expect(panelBack(tree)).toHaveLength(1);
+    const row = flattenStyle(panelBack(tree)[0].props.style);
+    expect(row.paddingTop).toBe(top);
+    expect(row.paddingHorizontal).toBe(side);
+    expect(panelBody(tree).paddingTop).toBe(0);
+  });
+
+  test("P-5 while 'Signing you in…' the panel shows no arrow row and gets its top room back", async () => {
+    windowSize = { width: 820, height: 1180 };
+    const tree = await mount({ onVerifyEmailOtp: jest.fn(() => new Promise(() => undefined)) });
+    await toCodeStep(tree);
+    await typeCode(tree, "123456");
+    expect(onStep(tree)).toBe("verifying");
+    expect(panelBack(tree)).toHaveLength(0);
+    expect(panelBody(tree).paddingTop).toBe(space[4]);
+  });
+
+  test("H-1 the expired note's button sends a new code even while the Resend countdown still runs", async () => {
+    let clock = 5_000_000;
+    jest.spyOn(Date, "now").mockImplementation(() => clock);
+    const onEmailSignIn = jest.fn(() => Promise.resolve({ error: null }));
+    const tree = await mount({
+      onEmailSignIn,
+      onVerifyEmailOtp: jest.fn(() =>
+        Promise.resolve({ error: new AuthFlowError("code_rejected", "Token has expired or is invalid") }),
+      ),
+    });
+    await toCodeStep(tree);
+    // The clock jumps (the app was in the background) before the countdown ticks again.
+    clock += EMAIL_CODE_LIFETIME_MS;
+    await typeCode(tree, "123456");
+    expect(textShown(tree, "Code expired")).toBe(true);
+    expect(textShown(tree, "Resend in 60s")).toBe(true);
+    await act(async () => hostBy(tree, (p) => p.testID === "welcome-notice-action").props.onPress());
+    expect(onEmailSignIn).toHaveBeenCalledTimes(2);
+    expect(textShown(tree, "Code expired")).toBe(false);
+    (Date.now as unknown as jest.Mock).mockRestore?.();
+  });
+
+  if (os !== "web") {
+    test.each([
+      { width: 820, height: 1180 },
+      { width: 1180, height: 820 },
+    ])("D-5 $width×$height panel: keyboard room adds 42pt only where the Done bar draws", async ({ width, height }) => {
+      windowSize = { width, height };
+      const tree = await mount();
+      await toEmailStep(tree);
+      const closed = panelBody(tree).paddingBottom as number;
+      await openKeyboard(tree);
+      expect((panelBody(tree).paddingBottom as number) - closed).toBe(KEYBOARD + (os === "android" ? 0 : 42));
+    });
+
+    test("D-2 keyboard room adds the Done bar's 42pt only where the bar draws (not Android)", async () => {
+      const tree = await mount();
+      await toEmailStep(tree);
+      const closed = sheetPad(tree);
+      await openKeyboard(tree);
+      expect(sheetPad(tree) - closed).toBe(KEYBOARD + (os === "android" ? 0 : 42));
     });
   }
 });
