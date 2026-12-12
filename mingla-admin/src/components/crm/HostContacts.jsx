@@ -64,7 +64,7 @@ function RouteRows({ record, disabled, onFollowers }) {
                   <input type="text" inputMode="numeric" maxLength={9} defaultValue={handle.followers ?? ""} disabled={disabled}
                     aria-label={`Followers of ${handle.value}`} placeholder="e.g. 2400" data-followers=""
                     onBlur={(e) => { if (String(handle.followers ?? "") !== e.target.value.trim()) onFollowers(handle, e.target.value); }}
-                    className={`${CONTROL_CLASS} !h-7 w-24 !py-0 text-[12px] max-sm:!h-11`} />
+                    className={`${CONTROL_CLASS} !h-7 !min-h-0 w-24 !rounded-md !py-0 text-[12px] max-sm:!h-11`} />
                 </label>
               )}
             </span>
