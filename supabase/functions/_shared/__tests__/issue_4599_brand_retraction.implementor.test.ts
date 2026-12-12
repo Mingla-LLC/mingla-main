@@ -131,3 +131,26 @@ Deno.test("#4599 R6: with no brand total to compare, the correction is left alon
   });
   assertEquals(result.text, text);
 });
+
+Deno.test("#4599 R7: the live Haiku turn 2 after #4858 (lead-in, 'never called the tool', 'account context shows 18') goes whole", async () => {
+  const result = await check(
+    `Correction first: my earlier answer was wrong. I said you have 76 brands, but I never called the brand list tool. Your account context shows 18 brands where you're a brand admin. I can run the full brand list if you want it confirmed.\n\n${WEEKEND}`,
+    SUBSET,
+    76,
+  );
+  assertEquals(result.text, WEEKEND);
+  assertEquals(result.reads, 1);
+});
+
+Deno.test("#4599 R8: the same shapes stay when they land on the real total or name no figure", async () => {
+  for (
+    const line of [
+      "Correction: I said you have 76 brands, and that's right, you have 76 brands.",
+      "Your account context shows 76 brands.",
+      "I never called the events tool, so I only checked upcoming events.",
+    ]
+  ) {
+    const result = await check(`${WEEKEND}\n\n${line}`, SUBSET, 76);
+    assertMatch(result.text, new RegExp(line.replace(/[.,']/g, "\\$&")), line);
+  }
+});

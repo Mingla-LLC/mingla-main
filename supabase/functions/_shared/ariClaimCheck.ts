@@ -6198,7 +6198,8 @@ const OLD_FIGURES: readonly RegExp[] = [
   /\bthe\s+(\d[\d,]*)(?:\s+brands?)?\s+(?:that\s+)?I\s+(?:(?:previously|earlier)\s+)?(?:said|quoted|gave(?:\s+you)?|mentioned|told\s+you|reported|stated)\b/gi,
 ];
 const WEAK_TOTALS: readonly RegExp[] = [
-  /\blist\b[^.;!?\n]{0,40}?\b(?:shows?|has|lists?|contains?|includes?)\s+(?:only\s+)?(\d[\d,]*)/gi,
+  // "The list shows 19", "your account context shows 18".
+  /\b(?:list|context|account|records?|data|profile)\b[^.;!?\n]{0,40}?\b(?:shows?|has|lists?|contains?|includes?)\s+(?:only\s+)?(\d[\d,]*)/gi,
   /\bI(?:['’]m|\s+am)?\s+(?:can\s+)?(?:only\s+)?(?:see|seeing|count|counting|confirm|verify|find|finding|have\s+access\s+to|have)\s+(?:only\s+)?(\d[\d,]*)/gi,
   // Not "it's actually 2 brands", which may answer the subset question.
   /(?<!\b(?:it['’]s|that['’]s|it\s+is|that\s+is)\s+)\b(?:actually|really)\s+(?:have\s+)?(?:only\s+)?(\d[\d,]*)/gi,
@@ -6212,11 +6213,11 @@ const STATED_TOTALS: readonly RegExp[] = [
   /\b(?:real|correct|actual|right|full)\s+(?:brand\s+)?(?:total|count)\s+is\s+(\d[\d,]*)/gi,
 ];
 const DOUBTS_FIGURE =
-  /\b(?:can['’]?t|cannot|couldn['’]t|unable\s+to)\s+(?:confirm|verify)\b|\bnot\s+(?:sure|certain)\b|\b(?:was|is|may\s+be|might\s+be|could\s+be|(?:may|might|could)\s+have\s+been)\s+(?:wrong|incorrect|off|inaccurate)\b|\b(?:may|might|could)\s+not\s+be\s+(?:right|correct|accurate)\b|\bthat\s+was\s+(?:a\s+)?mistake\b|\bmis-?count|\b(?:isn['’]t|is\s+not|wasn['’]t|was\s+not)\s+(?:right|correct|accurate)\b/i;
+  /\b(?:can['’]?t|cannot|couldn['’]t|unable\s+to)\s+(?:confirm|verify)\b|\bnot\s+(?:sure|certain)\b|\b(?:was|is|may\s+be|might\s+be|could\s+be|(?:may|might|could)\s+have\s+been)\s+(?:wrong|incorrect|off|inaccurate)\b|\b(?:may|might|could)\s+not\s+be\s+(?:right|correct|accurate)\b|\bthat\s+was\s+(?:a\s+)?mistake\b|\bmis-?count|\b(?:isn['’]t|is\s+not|wasn['’]t|was\s+not)\s+(?:right|correct|accurate)\b|\b(?:never|didn['’]t|did\s+not)\s+(?:actually\s+)?(?:call(?:ed)?|r[au]n|check(?:ed)?|used?|load(?:ed)?|pull(?:ed)?|fetch(?:ed)?|look(?:ed)?\s+(?:at|up))\b[^.;!?]{0,40}?\b(?:tool|list|brands?|count)\b/i;
 const OFFERS_ACTOR =
   /\b(?:would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to|I\s+can|I['’]ll|I\s+will|I\s+could|let\s+me|want\s+me\s+to|shall\s+I|should\s+I)\b/i;
 const OFFERS_RECHECK =
-  /\b(?:confirm|re-?check|double-?check|verify|recount|re-?run)\b|\brun\b.{0,40}?\bagain\b/i;
+  /\b(?:confirm(?:ed)?|re-?check|double-?check|verif(?:y|ied)|recount|re-?run)\b|\brun\b.{0,40}?\b(?:again|list)\b/i;
 const OFFERS_SUBJECT = /\b(?:count|total|number|brands?)\b/i;
 
 interface BrandClaims {
@@ -6383,7 +6384,9 @@ function brandRetractionVerdict(
         : "keep";
     }
     if (now.length > 0) return "drop";
-    return claims.doubt ? "drop" : "keep";
+    // "Correction first: my earlier answer was wrong. I said you have 76
+    // brands, but …": the total is taken back by the lead-in.
+    return claims.doubt || signal ? "drop" : "keep";
   }
   // A correction with no old total is judged only on whole-account claims:
   // "My mistake: that's 2 brands" corrects a subset on the subset turn.
