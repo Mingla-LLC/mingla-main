@@ -3,6 +3,7 @@ import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import { supabase } from './supabase'
 import { resolveOneLinkDestination, OneLinkDestination } from './oneLinkResolver'
+import { rememberPendingRsvpInvite } from './pendingRsvpInvite'
 import { captureNativeOneLinkAttribution } from './nativeAdAttributionService'
 import {
   clearPeopleJourneyState,
@@ -636,6 +637,10 @@ function registerOneLinkDeepLink(): void {
         if (!dest) {
           if (__DEV__) console.log('[AppsFlyer] onDeepLink FOUND but unresolvable payload:', data)
           return
+        }
+        // #4764 — keep an invited guest's invite for that event's RSVP.
+        if (dest.kind === 'entity' && dest.entity === 'event' && dest.inviteToken) {
+          rememberPendingRsvpInvite(dest.brandSlug, dest.entitySlug, dest.inviteToken)
         }
         if (_oneLinkSink) {
           _oneLinkSink(dest)

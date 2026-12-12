@@ -19,6 +19,8 @@ import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import {
   PRIVATE_NOT_READY_HELPER,
   canSelectPrivateVisibility,
+  RSVP_PRIVATE_HELPER,
+  TICKETED_PRIVATE_LOCKED_HELPER,
 } from "../../services/privateEventAccessService";
 import {
   saveOfferingVisibility,
@@ -62,6 +64,8 @@ export function visibilitySheetHelper(
   kind: OfferingVisibilityKind,
   choice: DraftEventVisibility,
 ): string {
+  // #4764 C3 — an RSVP's Guest list only opens only from a guest's own invite link.
+  if (kind === "rsvp" && choice === "private") return RSVP_PRIVATE_HELPER;
   return kind === "rsvp" && choice !== "public"
     ? RSVP_DISCOVERY_UNAVAILABLE[choice]
     : VISIBILITY_HELPERS[choice];
@@ -99,8 +103,9 @@ export function OfferingVisibilityControl({
   }, [open, current]);
 
   // #1931 — a ticketed event cannot be made Private yet: the choice stays shown
-  // but locked, exactly as in Edit. #4764: an RSVP has no guest path for Guest list only yet, so it is locked too.
-  const privateLocked = !canSelectPrivateVisibility();
+  // but locked, exactly as in Edit. #4764 C3 — an RSVP's Guest list only is
+  // selectable behind its own ready flag (the guest's own invite link opens it).
+  const privateLocked = !canSelectPrivateVisibility(kind);
 
   const handleOpen = useCallback((): void => setOpen(true), []);
   useEffect(() => {
@@ -247,7 +252,7 @@ export function OfferingVisibilityControl({
             </Text>
             {privateLocked && choice !== "private" ? (
               <Text style={styles.helper} testID={`${testID}-guest-list-only-locked`}>
-                {PRIVATE_NOT_READY_HELPER}
+                {TICKETED_PRIVATE_LOCKED_HELPER}
               </Text>
             ) : null}
             {error !== null ? (

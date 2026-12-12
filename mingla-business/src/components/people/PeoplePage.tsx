@@ -60,6 +60,9 @@ import {
   PeopleRow,
 } from "./PeoplePrimitives";
 import { useMarketingBrandSwitcher } from "./MarketingBrandSwitcherContext";
+import { EmptyBookContactsTile } from "./EmptyBookContactsTile";
+import { LazyPhoneContactsFlow } from "../../features/phone-contacts/LazyPhoneContactsFlow";
+import { useCanUsePhoneContacts } from "../invites/ContactImportSheet";
 
 // The create/add workflow includes contact-import parsing and is only needed
 // after an operator opens it. Keeping this boundary here prevents Metro from
@@ -224,6 +227,9 @@ export function PeoplePage(): React.ReactElement {
     online,
   );
   const groups=useAudienceList(user?.id??null,brand?.id??null);
+  // #4764 — "Add from my contacts" (phone only), mode "book".
+  const [contactsOpen, setContactsOpen] = React.useState(false);
+  const phoneContacts = useCanUsePhoneContacts();
   const manualFlag = useFeatureFlag("manual_contact_groups_v1");
   const manualEnabled = authorized && manualFlag.data === true;
   const [manualGroupsState, setManualGroupsState] = React.useState<{
@@ -495,6 +501,15 @@ export function PeoplePage(): React.ReactElement {
               testID="people-book-column"
               style={isWideDesktop ? styles.bookColumnWide : styles.compactColumn}
             >
+              <EmptyBookContactsTile
+                surface="people"
+                userId={user?.id ?? null}
+                bookCount={book.kind === "success" || book.kind === "refreshing" ? book.bookTotal : null}
+                onAddFromContacts={() => setContactsOpen(true)}
+                onImportFile={importEnabled && authorized ? () => router.push(
+                  `/(tabs)/people/import?returnTo=marketingPeople&brandId=${brand.id}` as never,
+                ) : undefined}
+              />
               <PeopleBlock
                 title="Your book"
                 caption="People who gave your brand their details."
@@ -589,6 +604,19 @@ export function PeoplePage(): React.ReactElement {
                       }}
                     />
                   </View>
+                  {phoneContacts ? (
+                    <View style={regularActionCell}>
+                      <Button
+                        label="Add from my contacts"
+                        leadingIcon="plus"
+                        variant="secondary"
+                        fullWidth
+                        disabled={!authorized || !online}
+                        testID="people-add-from-contacts"
+                        onPress={() => setContactsOpen(true)}
+                      />
+                    </View>
+                  ) : null}
                   <View style={regularActionCell}>
                     {importEnabled ? (
                       <Button
@@ -821,6 +849,16 @@ export function PeoplePage(): React.ReactElement {
             },
           }}
         />
+      ) : null}
+      {brand && phoneContacts ? (
+        <LazyPhoneContactsFlow visible={contactsOpen} brandId={brand.id} brandName={brand.displayName}
+          mode="book" event={null} onClose={() => setContactsOpen(false)}
+          onAdded={() => { setContactsOpen(false); void book.refetch(); }}
+          onImportFile={() => {
+            setContactsOpen(false);
+            router.push(`/(tabs)/people/import?returnTo=marketingPeople&brandId=${brand.id}` as never);
+          }}
+          onAddPerson={() => { setContactsOpen(false); setAddOpen(true); }} />
       ) : null}
       {addOpen ? <RetryableLazyErrorBoundary loader={loadAddPersonSheet} accessibilityLiveRegion="polite" loadingLabel="Opening Add person…" componentProps={{ visible: true, onClose: () => setAddOpen(false), brandId: brand.id, online, authorized, onCompleted: addDone }} /> : null}
       <View style={styles.toast}>

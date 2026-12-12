@@ -22,6 +22,13 @@
  */
 
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import {
+  handleInviteOpen,
+  INVITE_TOKEN_HASH_HEADER,
+  inviteRefusal,
+  inviteTokenHash,
+  isPlausibleInviteToken,
+} from "./inviteLink.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // ORCH-1163 [rsvp-shared-body] — REUSE the existing pepper helper (the same one
 // the Stripe/Paystack webhook routers use); do NOT inline a new env read.
@@ -172,6 +179,27 @@ export const handler = async (req: Request): Promise<Response> => {
     return json(400, { error: "invalid_json" });
   }
 
+  // #4764 S2 — open a Guest list only RSVP from its per-person invite link.
+  if (
+    body && typeof body === "object" &&
+    (body as unknown as Record<string, unknown>).op === "invite_open"
+  ) {
+    const openAdmin = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false },
+    });
+    const opened = await handleInviteOpen(
+      body as unknown as Record<string, unknown>,
+      {
+        rpc: async (name, args) => {
+          const { data, error } = await openAdmin.rpc(name, args);
+          return { data, error: error ? { message: error.message } : null };
+        },
+        hash: (token) => inviteTokenHash(token),
+      },
+    );
+    return json(opened.status, opened.body);
+  }
+
   // Issue #4508 — guest_lookup / guest_bring.
   if (isGuestOp(body)) {
     const opAdmin = createClient(supabaseUrl, serviceKey, {
@@ -234,6 +262,7 @@ export const handler = async (req: Request): Promise<Response> => {
         "brandFormStep",
         "brandForm",
         "rsvpAddOns",
+        "inviteToken",
       ].includes(key)
     )
   ) {
@@ -457,7 +486,21 @@ export const handler = async (req: Request): Promise<Response> => {
     },
   });
   if (gate !== null) return json(gate.status, gate.body);
-  const rsvpArgs = {
+    // #4764 S1 — the invite link (if any) travels as its hash only.
+  let inviteHash = "";
+  const rawInviteToken = (body as unknown as Record<string, unknown>).inviteToken;
+  if (rawInviteToken !== undefined && rawInviteToken !== null) {
+    if (!isPlausibleInviteToken(rawInviteToken)) {
+      return json(403, { error: "rsvp_invite_required" });
+    }
+    try {
+      inviteHash = await inviteTokenHash(rawInviteToken);
+    } catch (err) {
+      console.error("[public-submit-rsvp] invite pepper unavailable", String(err));
+      return json(503, { error: "invite_unavailable" });
+    }
+  }
+const rsvpArgs = {
     p_event_id: eventId,
     p_user_id: userId,
     p_guest_name: guestName.length > 0 ? guestName : null,
@@ -475,8 +518,10 @@ export const handler = async (req: Request): Promise<Response> => {
   let { data, error } = parsedAddOns.addOns === null
     ? await admin.rpc("submit_event_rsvp_with_form", rsvpArgs)
       .setHeader("x-mingla-rsvp-client", inviterClient)
+      .setHeader(INVITE_TOKEN_HASH_HEADER, inviteHash)
     : await admin.rpc(RSVP_ADD_ONS_RPC, { ...rsvpArgs, p_add_ons: parsedAddOns.addOns })
-      .setHeader("x-mingla-rsvp-client", inviterClient);
+      .setHeader("x-mingla-rsvp-client", inviterClient)
+      .setHeader(INVITE_TOKEN_HASH_HEADER, inviteHash);
   // #3281 (T3-10) — add-ons sent while RSVP add-ons are switched off (a
   // reader/switch race), or on a database without them: the wrapper undid the
   // RSVP, so it is submitted again exactly as without add-ons. The RSVP and its
@@ -485,10 +530,14 @@ export const handler = async (req: Request): Promise<Response> => {
   if (error !== null && parsedAddOns.addOns !== null && rsvpAddOnsUnavailable(error)) {
     rsvpAddOnsIgnored = true;
     ({ data, error } = await admin.rpc("submit_event_rsvp_with_form", rsvpArgs)
-      .setHeader("x-mingla-rsvp-client", inviterClient));
+      .setHeader("x-mingla-rsvp-client", inviterClient)
+      .setHeader(INVITE_TOKEN_HASH_HEADER, inviteHash));
   }
 
   if (error !== null) {
+    // #4764 S1 — a Guest list only RSVP refused by the invite gate.
+    const inviteRefused = inviteRefusal(String(error.message ?? ""));
+    if (inviteRefused !== null) return json(inviteRefused.status, inviteRefused.body);
     const addOnRefusal = parsedAddOns.addOns === null || rsvpAddOnsIgnored ? null : rsvpAddOnRefusal(error);
     if (addOnRefusal !== null) return json(addOnRefusal.status, addOnRefusal.body);
     const formRefusal = rsvpBrandFormRefusal(error);

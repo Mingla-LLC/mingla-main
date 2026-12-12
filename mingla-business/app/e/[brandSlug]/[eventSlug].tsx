@@ -9,7 +9,7 @@
 
 // orch-strict-grep-allow safearea-on-fullscreen-routes — design-intent full-bleed cover image on the public event share-link page; the X close + share buttons + clock overlap with the cover photo at the top is the intended banner-style buyer aesthetic (matches /b/ + /t/ + /checkout/* pattern). Per ORCH-0859 [Tr2 Minimum Viable Trip] REWORK 5b operator design ruling 2026-05-17 (QA report §1) + pixel verification on iPhone 17 Pro Max sim (screenshot 17-PUBLIC-EVENT-PAGE.png).
 
-import React, { useEffect, useRef } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
@@ -40,12 +40,65 @@ import { isConnectionFailure } from "../../../src/services/connectionFailure";
 import { loadOfferingRefundLadder } from "@mingla/offering-rendering/LazyOfferingRefundLadder";
 import { PublicGlassProvider } from "../../../src/components/offering/PublicGlassProvider";
 import { useWebDocumentTitle } from "../../../src/hooks/useWebDocumentTitle";
+// #4764 S1/S2 — the Guest list only invite link (`?oi=`). An open invite shows
+// the EXISTING public RSVP page with the token kept for its submit; proving the
+// number happens in the Explorer app through that page's existing hand-off.
+import {
+  inviteSubmitOutcome,
+  readInviteTokenParam,
+  type InviteOutcomePage,
+} from "../../../src/components/event/invite/rsvpInviteModel";
+import type { InviteRouteState } from "../../../src/services/rsvpInviteService";
+
+const LazyInviteOutcomeNotice = React.lazy(
+  () => import("../../../src/components/event/invite/InviteOutcomeNotice"),
+);
+
+/** Opens the invite once per token (anonymous-tolerant; no auth gate). */
+function useRsvpInviteOpen(
+  inviteToken: string | null,
+): { state: InviteRouteState | "loading" | null; retry: () => void } {
+  const [state, setState] = useState<InviteRouteState | "loading" | null>(
+    inviteToken === null ? null : "loading",
+  );
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (inviteToken === null) {
+      setState(null);
+      return;
+    }
+    let active = true;
+    setState("loading");
+    void import("../../../src/services/rsvpInviteService")
+      .then((m) => m.openRsvpInvite(inviteToken))
+      .catch((): InviteRouteState => ({ kind: "unavailable", connection: true }))
+      .then((next) => {
+        if (active) setState(next);
+      });
+    return () => {
+      active = false;
+    };
+  }, [inviteToken, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { state, retry };
+}
 
 function PublicEventRouteBody(): React.ReactElement {
   const params = useLocalSearchParams<{
     brandSlug: string | string[];
     eventSlug: string | string[];
+    oi?: string | string[];
   }>();
+  const inviteToken = readInviteTokenParam(params.oi);
+  const invite = useRsvpInviteOpen(inviteToken);
+  // #4764 — a submit refused by the invite gate replaces the page.
+  const [inviteOutcome, setInviteOutcome] = useState<InviteOutcomePage | null>(null);
+  const handleInviteRefusal = useCallback((code: string): void => {
+    const outcome = inviteSubmitOutcome(code);
+    if (outcome === "not_invited" || outcome === "wrong_number" || outcome === "inactive") {
+      setInviteOutcome(outcome);
+    }
+  }, []);
   const brandSlug = Array.isArray(params.brandSlug)
     ? params.brandSlug[0]
     : params.brandSlug;
@@ -163,6 +216,61 @@ function PublicEventRouteBody(): React.ReactElement {
   // #4518 — fetch the designed notice once the page is idle (best effort).
   useEffect(preloadBuyerConnectionNotice, []);
 
+  // #4764 S1/S2 — a Guest list only invite link. "ordinary" falls through to
+  // the normal page below, which keeps the token for its RSVP submit.
+  const routeBrandSlug = typeof brandSlug === "string" ? brandSlug : null;
+  if (inviteOutcome !== null || (invite.state !== null && invite.state !== "loading" && invite.state.kind === "invalid")) {
+    return (
+      <Suspense fallback={<View style={styles.stateWrap}><ActivityIndicator /></View>}>
+        <LazyInviteOutcomeNotice
+          outcome={inviteOutcome ?? "not_invited"}
+          brandName={
+            invite.state !== null && invite.state !== "loading" && invite.state.kind === "ok"
+              ? invite.state.detail.brand.displayName
+              : (publicEventQuery.data?.brand?.displayName ?? null)
+          }
+          brandSlug={routeBrandSlug}
+        />
+      </Suspense>
+    );
+  }
+  if (invite.state === "loading") {
+    return (
+      <View style={styles.stateWrap} testID="invite-loading">
+        <ActivityIndicator />
+      </View>
+    );
+  }
+  if (invite.state !== null && invite.state.kind === "unavailable") {
+    return (
+      <View style={styles.noticeHost}>
+        <BuyerConnectionNotice
+          variant={invite.state.connection ? "connection" : "server"}
+          onRetry={invite.retry}
+          testID="invite-connection-notice"
+        />
+      </View>
+    );
+  }
+  if (invite.state !== null && invite.state.kind === "ok") {
+    const detail = invite.state.detail;
+    return (
+      <PublicEventPage
+        event={detail.event}
+        brand={detail.brand}
+        bookable={detail.bookable}
+        terminalSource={detail.terminalSource}
+        occurrences={detail.occurrences}
+        multiDatePricingMode={detail.multiDatePricingMode}
+        allDaysPass={detail.allDaysPass}
+        refundPolicyState={detail.refundPolicyState}
+        bundleHideRemainingCount={detail.hideRemainingCount}
+        inviteToken={inviteToken}
+        onInviteRefusal={handleInviteRefusal}
+      />
+    );
+  }
+
   // #4518 — one notice for a page that could not load. Kept on screen while
   // Try again re-reads (the query stays in error until it succeeds), so the
   // buyer sees "Trying again…" rather than a spinner swap.
@@ -222,6 +330,9 @@ function PublicEventRouteBody(): React.ReactElement {
       refundPolicyState={publicEventQuery.data.refundPolicyState}
       // issue #3314 — and so does the organiser's "Hide remaining count".
       bundleHideRemainingCount={publicEventQuery.data.hideRemainingCount}
+      // #4764 S1 — a Public/Unlisted invitee's RSVP joins their invite.
+      inviteToken={inviteToken}
+      onInviteRefusal={inviteToken !== null ? handleInviteRefusal : undefined}
     />
   );
 }

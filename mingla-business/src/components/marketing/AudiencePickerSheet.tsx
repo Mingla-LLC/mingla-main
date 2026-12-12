@@ -47,7 +47,8 @@ import { Skeleton } from "../ui/Skeleton";
 import { supabase } from "../../services/supabase";
 import { getOrCreateMarketingBookAudience } from "../../services/marketing/marketingCampaignService";
 import { getCombinedAudienceSummary } from "../../services/marketing/marketingCombinedAudienceService";
-import { listEventAudiences } from "../../services/marketing/marketingAudienceService";
+import { listEventAudiences, listEventInviteeAudiences } from "../../services/marketing/marketingAudienceService";
+import { inviteeAudienceOptions } from "../../features/marketing/inviteesAudience";
 import {
   eventAudienceShape,
   eventRowMeaning,
@@ -67,6 +68,7 @@ import { describeUserFacingError } from "../../utils/paidPublishGuards";
 export type AudienceOptionKind =
   | "brand_buyers"
   | "event_buyers"
+  | "event_invitees"
   | "all_brand_people"
   | "manual_group"
   | "brand_followers"
@@ -422,7 +424,17 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
           return a.name.localeCompare(b.name);
         });
 
-        setOptions([...built, ...eventOptions]);
+        // #4764 C6 — "Invited to {event}" rows (combined lane only). A server
+        // without the reader yet, or a refusal, just leaves them out.
+        const inviteeOptions: AudienceOption[] =
+          actorId == null || eventAudiencesAllowed === false || bookBlastEnabled !== true
+            ? []
+            : inviteeAudienceOptions(
+                await listEventInviteeAudiences({ actor_id: actorId, brand_id: brandId }).catch(() => []),
+              );
+        if (cancelled) return;
+
+        setOptions([...built, ...eventOptions, ...inviteeOptions]);
       } catch (err) {
         if (cancelled) return;
         setErrorMessage(
@@ -713,7 +725,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
               { title: "Your brand", data: options.filter((option) => option.kind === "all_brand_people") },
               { title: "Mingla reach", data: options.filter((option) => option.kind === "brand_followers" || option.kind === "brand_circle_extended") },
               { title: "Groups", data: options.filter((option) => option.kind === "manual_group") },
-              { title: "Automatic", data: options.filter((option) => option.kind === "brand_buyers" || option.kind === "event_buyers") },
+              { title: "Automatic", data: options.filter((option) => option.kind === "brand_buyers" || option.kind === "event_buyers" || option.kind === "event_invitees") },
             ].map((section) => (
               <View key={section.title} style={styles.section}>
                 <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>
@@ -734,7 +746,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
             )) : manualGroupsEnabled === true ? [
               { title: "Your Book", data: options.filter((option) => option.kind === "all_brand_people") },
               { title: "Manual groups", data: options.filter((option) => option.kind === "manual_group") },
-              { title: "Automatic groups", data: options.filter((option) => option.kind === "brand_buyers" || option.kind === "event_buyers") },
+              { title: "Automatic groups", data: options.filter((option) => option.kind === "brand_buyers" || option.kind === "event_buyers" || option.kind === "event_invitees") },
             ].map((section) => (
               <View key={section.title} style={styles.section}>
                 <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>

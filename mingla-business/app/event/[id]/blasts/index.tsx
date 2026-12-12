@@ -59,6 +59,16 @@ import {
 } from "../../../../src/features/marketing/eventBlastsNotes";
 import { useCurrentBrandStore } from "../../../../src/store/currentBrandStore";
 import type { BlastAudienceKind } from "../../../../src/components/marketing/BlastCustomersCta";
+import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
+import { LazyInvitePeopleController } from "../../../../src/components/invites/LazyInvitePeopleEntry";
+import { nextToastEntryId, useToastStore } from "../../../../src/components/ui/toastStore";
+import {
+  BLAST_EMPTY_TITLE,
+  blastEmptyBody,
+  invitedToast,
+  inviteesComposeRoute,
+} from "../../../../src/features/marketing/inviteesAudience";
+import { formatShortDate } from "../../../../src/utils/eventDateDisplay";
 
 export default function EventBlastsRoute(): React.ReactElement {
   const router = useRouter();
@@ -69,6 +79,31 @@ export default function EventBlastsRoute(): React.ReactElement {
     typeof idParam === "string" && idParam.length > 0 ? idParam : null;
 
   const countQuery = useEventAudienceCount(eventId);
+  // #4764 — the empty audience invites people instead of a dead end.
+  const routeEvent = useManagedEventRoute(eventId);
+  const [inviteOpen, setInviteOpen] = React.useState(false);
+  const inviteEvent = routeEvent.event !== null
+    ? {
+      id: routeEvent.event.id,
+      name: routeEvent.event.name,
+      dateLabel: routeEvent.event.date ? formatShortDate(routeEvent.event.date) : "",
+      isDraft: false,
+    }
+    : null;
+  const handleInvited = useCallback(
+    (r: { textCount: number; otherCount: number }): void => {
+      if (eventId === null) return;
+      const id = nextToastEntryId();
+      useToastStore.getState().upsert({
+        id,
+        kind: "success",
+        message: invitedToast(r.textCount + r.otherCount),
+        onDismiss: () => useToastStore.getState().remove(id),
+      });
+      router.push(inviteesComposeRoute(eventId) as never);
+    },
+    [eventId, router],
+  );
 
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) router.back();
@@ -172,14 +207,19 @@ export default function EventBlastsRoute(): React.ReactElement {
         <View style={styles.centerHost}>
           <EmptyState
             illustration="users"
-            title={isRsvpEvent ? "No guests yet." : "No buyers yet."}
-            description={
-              isRsvpEvent
-                ? "When people RSVP, they show up here."
-                : "When tickets sell, buyers show up here."
-            }
+            title={BLAST_EMPTY_TITLE}
+            description={blastEmptyBody(inviteEvent?.name ?? "this event")}
+            cta={routeEvent.brand !== null && inviteEvent !== null
+              ? { label: "Invite people", onPress: () => setInviteOpen(true), variant: "primary" }
+              : undefined}
+            testID="event-blasts-empty"
           />
         </View>
+        {routeEvent.brand !== null && inviteEvent !== null ? (
+          <LazyInvitePeopleController open={inviteOpen} brandId={routeEvent.brand.id}
+            brandName={routeEvent.brand.displayName} event={inviteEvent}
+            onClose={() => setInviteOpen(false)} onSent={handleInvited} />
+        ) : null}
       </View>
     );
   }

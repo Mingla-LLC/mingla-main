@@ -35,7 +35,24 @@ export const PRIVATE_NEEDS_SETUP_ACTION = "Set up private access" as const;
  * True when the creator may select Private and publish it. False for the whole of this
  * release.
  */
-export const canSelectPrivateVisibility = (): boolean => PRIVATE_EVENT_ACCESS_READY;
+export const canSelectPrivateVisibility = (kind: "event" | "rsvp" = "event"): boolean =>
+  kind === "rsvp" ? RSVP_GUEST_LIST_ONLY_READY : PRIVATE_EVENT_ACCESS_READY;
+
+/**
+ * #4764 C3 — "Guest list only" (Private) for RSVPs. Ready once S1/S2 are live:
+ * the per-person invite link opens the page and the server refuses an RSVP
+ * without that guest's own invite (I-4764-PRIVATE-RSVP-INVITE-ONLY). Like the
+ * flag above this is a UX affordance, never the authority. Ticketed stays on
+ * PRIVATE_EVENT_ACCESS_READY (#1931, C2).
+ */
+export const RSVP_GUEST_LIST_ONLY_READY = true as const;
+
+/** #4764 C3 — the RSVP Private helper. `[TRANSITIONAL] Seth approves the words`. */
+export const RSVP_PRIVATE_HELPER = "Only guests you invite can open it." as const;
+
+/** #4764 C3 — why Private is locked on a ticketed event while RSVPs have it. */
+export const TICKETED_PRIVATE_LOCKED_HELPER =
+  "Coming later for ticketed events. RSVP events can use it now." as const;
 
 /**
  * Publish gate for a draft. A legacy draft already stored as `private` stays SELECTED —

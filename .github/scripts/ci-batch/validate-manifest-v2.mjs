@@ -890,7 +890,8 @@ export function phase3dContractDigest(manifest) {
 // #4844 gig today in listing zone: re-sealed after listing migration 20290114014844 after 20290113024599, skipping it in the filtered pre-#1931 replay and registering its pg17 suite and sidecar; MANIFEST.json phase3eContractSha256 matches.
 // #4842 rates follow bank: re-sealed after listing migration 20290115004842 after 20290114014844, skipping it in the filtered pre-#1931 replay and registering its pg17 suite and sidecar; MANIFEST.json phase3eContractSha256 matches.
 // #4764 Feature Guide visibility words: listed migration 20290116034764 after 20290115004842 in the #1857, #1931 and #2117 lanes (a data-only UPDATE, so no lane skips it) and registered its pg17 suite and sidecar; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "c14a95eec52605b4a98610701f797928c488cb5f6ddd3077fb2054fca8352147";
+// #4764 contacts to guest list: listed migrations 20290116044764, 20290116054764, 20290116064764 and 20290116074764 (renamed from 20290116004764-20290116034764 so they sort after the Feature Guide words migration 20290116034764) after 20290115004842 in the #1857, #1931 and #2117 lanes, skipped all four in the filtered pre-#1931 replay (044764 patches #1931-era bodies by exact anchors; the rest build on it), and registered their four pg17 suites and sidecars; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "780c9b2dc7242956a05b865285eb9c33f4b691bda6c93e9eeaf3090123678193";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
@@ -1432,8 +1433,11 @@ export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
   "app-mobile/package-lock.json": "c465d2910b861255de3e5d02ae51edef604070d7a6ab9cf048b47566165dd7c5",
 // [TEST-MOD-APPROVED #4814] Re-banked the two mingla-business files only: "qrcode": "^1.5.4" becomes a direct
 // dependency (already in the lockfile at 1.5.4 via react-native-qrcode-svg; one lock line). app-mobile unchanged.
-  "mingla-business/package.json": "411a5479d5a28a93c9943a3621903700b07a59505a611a822b790f84bb577559",
-  "mingla-business/package-lock.json": "9455869b36414b7adb0a41faacc768ee0acfec1031042f4272374168b69604f2",
+// [TEST-MOD-APPROVED #4764] Re-banked the two mingla-business files only: Host declares expo-contacts ~15.0.11
+// (the Expo SDK 54 version, phone contacts to guest list; the lock adds that one package). npm re-sorted four
+// existing dependency keys alphabetically; no other version moved. app-mobile unchanged.
+  "mingla-business/package.json": "5be73aa1cc856ed6cc224bdb05075d411fdeb4da0c228fff517b70883509267b",
+  "mingla-business/package-lock.json": "b111a1feb722c87d4dad1eb4fb1b03bba41ec1bbab4e0f4cf381a92af508edeb",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other

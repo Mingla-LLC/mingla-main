@@ -29,6 +29,7 @@ import {
 import {
   PRIVATE_INVITE_NOW_HINT,
   PRIVATE_NOT_READY_HELPER,
+  TICKETED_PRIVATE_LOCKED_HELPER,
   canSelectPrivateVisibility,
 } from "../../services/privateEventAccessService";
 import type { DraftEventVisibility } from "../../store/draftEventStore";
@@ -130,7 +131,7 @@ export const CreatorStep6Settings: React.FC<CreatorStep6SettingsProps> = ({
   // #1931 — Private ticket sales are not ready. The row stays VISIBLE but disabled, and a
   // legacy draft already stored as `private` stays SELECTED rather than being silently
   // rewritten; Publish is blocked separately with the same actionable copy.
-  const privateSelectable = canSelectPrivateVisibility();
+  const privateSelectable = canSelectPrivateVisibility("event");
   // Q1 (#3827) — "Hide remaining count" is locked on while the list is
   // private. An older private event saved before this rule keeps an unlocked
   // switch showing its real state; turning it on then locks it.
@@ -286,8 +287,9 @@ export const CreatorStep6Settings: React.FC<CreatorStep6SettingsProps> = ({
             : VISIBILITY_HELPERS[draft.visibility]}
         </Text>
         {!privateSelectable && draft.visibility !== "private" ? (
-          <Text style={styles.visibilityHelper}>
-            {PRIVATE_NOT_READY_HELPER}
+          // #4764 C3 — ticketed stays locked; RSVPs have Guest list only now.
+          <Text style={styles.visibilityHelper} testID="event-visibility-private-locked">
+            {TICKETED_PRIVATE_LOCKED_HELPER}
           </Text>
         ) : null}
         {!privateSelectable ? (

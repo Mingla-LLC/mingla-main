@@ -154,6 +154,7 @@ import {
   submitDeckRsvp,
   fetchRsvpAddOnsBySlug,
 } from "../../services/rsvpDeckService";
+import { clearPendingRsvpInvite, pendingRsvpInviteFor } from "../../services/pendingRsvpInvite";
 // #4541 R1.14 — the RSVP page's form is read through the edge, never the
 // server-only database function.
 import { fetchPageForm } from "../../services/brandFormService";
@@ -1284,6 +1285,8 @@ export default function ConsumerEventDetailScreen({
       if (seed === null) throw new Error("rsvp_not_open");
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       let result: Awaited<ReturnType<typeof submitDeckRsvp>>;
+      // #4764 — an invite carried here from the RSVP page's hand-off.
+      const inviteToken = pendingRsvpInviteFor(seed.brandSlug, seed.eventSlug);
       try {
         result = await submitDeckRsvp(
           seed.eventId,
@@ -1297,7 +1300,9 @@ export default function ConsumerEventDetailScreen({
           },
           rsvpBrandFormPayload,
           input.rsvpStatus === "going" ? rsvpAddOnsRef.current.picks : undefined,
+          inviteToken,
         );
+        if (inviteToken !== undefined) clearPendingRsvpInvite(inviteToken);
       } catch (error) {
         // The host changed the form (or the answers were refused): refetch it so
         // the guest sees the current questions; typed answers whose question

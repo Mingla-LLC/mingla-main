@@ -44,6 +44,8 @@ export type OneLinkDestination =
        * extended IN PLACE, no second parser anywhere).
        */
       landing?: 'guest-list';
+      /** #4764 — a Guest list only invite token carried from the RSVP page (deep_link_sub4). */
+      inviteToken?: string;
     }
   | { kind: 'internal'; url: string } // a mingla:// path → deepLinkService
   | { kind: 'referral'; referralCode: string }
@@ -152,6 +154,9 @@ export function resolveOneLinkDestination(data: Record<string, any>): OneLinkDes
         // garbage / future tokens → field omitted, destination unchanged.
         const landing = str(data.deep_link_sub3);
         if (landing === 'guest-list') dest.landing = 'guest-list';
+        // #4764 — the invite rides along only on an event, only when well formed.
+        const invite = str(data.deep_link_sub4);
+        if (entity === 'event' && invite && /^[A-Za-z0-9_-]{32,128}$/.test(invite)) dest.inviteToken = invite;
         return dest;
       }
 
