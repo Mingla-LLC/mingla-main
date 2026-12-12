@@ -107,6 +107,9 @@ const EXPECTED_BUYER = [
   // #4847 B2 — /s/{code}, a host's setup page (12-character code in the path, anon, web only;
   // checked by its hash in the database). [TEST-MOD #4847]
   "/s/",
+  // #4847 B3 — /u/{code}, a host's upload page (12-character code in the path, anon, web only, upload only;
+  // checked by its hash in the database). [TEST-MOD #4847]
+  "/u/",
 ].sort();
 const EXPECTED_CONNECT = [
   "/connect-onboarding",
