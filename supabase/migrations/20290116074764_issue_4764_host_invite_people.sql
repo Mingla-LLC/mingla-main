@@ -307,3 +307,46 @@ SELECT pg_temp.issue_4764_patch(
                  WHERE e.id = substr(p_key, 10)::uuid AND e.brand_id = p_brand_id), ''Untitled event'')
     WHEN p_key LIKE ''group:%'' THEN'
   ]);
+
+-- ── C6 picker row: "Invited to {event}" ─────────────────────────────────────
+-- The Blast audience picker lists one "Invited to {event}" row per event that
+-- has active invites, with how many people that source holds. Same gate as an
+-- event: source (event_manager and up; issue_4273_assert_sources_allowed).
+CREATE OR REPLACE FUNCTION public.biz_marketing_event_invitee_audiences_v1(p_actor_id uuid, p_brand_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  v_event record; v_out jsonb := '[]'::jsonb; v_count integer;
+BEGIN
+  IF auth.uid() IS DISTINCT FROM p_actor_id
+     OR COALESCE(public.biz_brand_effective_rank(p_brand_id, p_actor_id), -1) < public.biz_role_rank('event_manager') THEN
+    RAISE EXCEPTION 'book_blast_forbidden' USING ERRCODE = '42501';
+  END IF;
+  FOR v_event IN
+    SELECT e.id, e.title, e.event_type,
+      (SELECT min(d.start_at) FROM public.event_dates d WHERE d.event_id = e.id) AS starts_at
+      FROM public.events e
+     WHERE e.brand_id = p_brand_id AND e.deleted_at IS NULL
+       AND EXISTS (SELECT 1 FROM public.brand_offering_invites i
+                    WHERE i.event_id = e.id AND i.brand_id = p_brand_id
+                      AND i.status = 'active' AND i.superseded_by_invite_id IS NULL)
+     ORDER BY 4 DESC NULLS LAST, e.title, e.id
+  LOOP
+    SELECT count(DISTINCT i.brand_person_id)::integer INTO v_count
+      FROM public.issue_4273_combined_identities(p_brand_id, jsonb_build_array('invitees:' || v_event.id::text)) i;
+    IF v_count > 0 THEN
+      v_out := v_out || jsonb_build_array(jsonb_build_object(
+        'eventId', v_event.id, 'title', v_event.title, 'eventType', v_event.event_type,
+        'name', public.issue_4273_source_name(p_brand_id, 'invitees:' || v_event.id::text),
+        'startsAt', v_event.starts_at, 'inviteeCount', v_count));
+    END IF;
+  END LOOP;
+  RETURN v_out;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.biz_marketing_event_invitee_audiences_v1(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.biz_marketing_event_invitee_audiences_v1(uuid, uuid) TO authenticated, service_role;

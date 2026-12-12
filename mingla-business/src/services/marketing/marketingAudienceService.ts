@@ -28,6 +28,7 @@
  * SPEC reference: SPEC §5.7 (Brand Customers), §5.8 (Event Buyers), §11 T-01..T-04.
  */
 
+import type { EventInviteeAudience } from "../../features/marketing/inviteesAudience";
 import { supabase } from "../supabase";
 import type {
   AudienceListEntry,
@@ -541,6 +542,29 @@ export async function listEventAudiences(input: {
     peopleCount: toCount(row.peopleCount),
     pendingReviewCount: toCount(row.pendingReviewCount),
     addingCount: toCount(row.addingCount),
+  }));
+}
+
+/**
+ * #4764 C6 — every event with active invites, as "Invited to {event}" picker
+ * rows: biz_marketing_event_invitee_audiences_v1 (event_manager and up).
+ */
+export async function listEventInviteeAudiences(input: {
+  actor_id: string;
+  brand_id: string;
+}): Promise<EventInviteeAudience[]> {
+  assertUuid(input.actor_id, "listEventInviteeAudiences.actor_id");
+  assertUuid(input.brand_id, "listEventInviteeAudiences.brand_id");
+  const { data, error } = await supabase.rpc("biz_marketing_event_invitee_audiences_v1", {
+    p_actor_id: input.actor_id,
+    p_brand_id: input.brand_id,
+  });
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error("EVENT_INVITEE_AUDIENCES_INVALID_RESPONSE");
+  return (data as Array<Record<string, unknown>>).map((row) => ({
+    eventId: String(row.eventId),
+    title: typeof row.title === "string" ? row.title : null,
+    inviteeCount: toCount(row.inviteeCount),
   }));
 }
 

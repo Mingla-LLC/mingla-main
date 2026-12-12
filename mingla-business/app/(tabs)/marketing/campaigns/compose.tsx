@@ -2284,6 +2284,9 @@ export default function ComposeCampaignRoute(): React.ReactElement {
       }
       setBookQuote(null);
       setIsDirty(true);
+      // #4764 C6 — "Invited to {event}" rides the combined lane (its effect owns
+      // audienceId); there is no saved buyers audience to create.
+      if (option.kind === "event_invitees") return;
       if (option.existing_audience_id !== null) {
         setAudienceId(option.existing_audience_id);
         return;

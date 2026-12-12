@@ -24,6 +24,8 @@
 --   H-08 remove is refused when the guest is going
 --   H-09 C6: 'invitees:<event>' reaches a phone-contacts-only invitee; a general
 --        Book Blast still refuses them (invite_only_contact)
+--   H-10 C6 picker: biz_marketing_event_invitee_audiences_v1 lists the event as
+--        "Invited to {event}" with its invitee count; a stranger is refused
 --
 -- The execution snapshot is normally built and hashed by the edge (TypeScript);
 -- inside this rolled-back transaction biz_seal_offering_execution_snapshot is
@@ -281,5 +283,27 @@ BEGIN
    WHERE d.brand_person_id = (SELECT v FROM fx WHERE k = 'p4') AND d.allowed;
   PERFORM pg_temp.ok(n = 0, 'H-09f a Your Book Blast does not reach them');
 END $h9$;
+
+-- H-10 C6 picker row.
+DO $h10$
+DECLARE r jsonb; row jsonb; refused text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT v FROM fx WHERE k = 'owner')::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT v FROM fx WHERE k = 'owner'))::text, true);
+  r := public.biz_marketing_event_invitee_audiences_v1((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'brand'));
+  SELECT x INTO row FROM jsonb_array_elements(r) x WHERE x ->> 'eventId' = (SELECT v FROM fx WHERE k = 'event')::text;
+  PERFORM pg_temp.ok(row IS NOT NULL AND row ->> 'name' = 'Invited to Invite night'
+      AND (row ->> 'inviteeCount')::int = (SELECT count(DISTINCT i.brand_person_id) FROM public.brand_offering_invites i
+        WHERE i.event_id = (SELECT v FROM fx WHERE k = 'event') AND i.status = 'active' AND i.superseded_by_invite_id IS NULL),
+    'H-10a the picker lists Invited to Invite night with its active invitee count (' || COALESCE(row::text, 'none') || ')');
+  PERFORM set_config('request.jwt.claim.sub', (SELECT v FROM fx WHERE k = 'stranger')::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT v FROM fx WHERE k = 'stranger'))::text, true);
+  BEGIN
+    PERFORM public.biz_marketing_event_invitee_audiences_v1((SELECT v FROM fx WHERE k = 'stranger'), (SELECT v FROM fx WHERE k = 'brand'));
+    refused := 'no';
+  EXCEPTION WHEN OTHERS THEN refused := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(refused = 'book_blast_forbidden', 'H-10b a stranger cannot list invitee audiences (' || refused || ')');
+END $h10$;
 
 ROLLBACK;
