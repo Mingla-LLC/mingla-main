@@ -118,7 +118,7 @@ export function HelpTips() {
   return (
     <div role="tooltip" data-help-tip=""
       style={{ left: tip.x, top: tip.y, transform: `translate(-50%, ${tip.below ? "0" : "-100%"})` }}
-      className="pointer-events-none fixed z-[90] max-w-[280px] rounded-lg bg-[var(--gray-900,#111)] px-3 py-2 text-[12.5px] leading-[18px] text-white shadow-[var(--shadow-lg)] motion-safe:animate-[fadeIn_120ms_ease-out] dark:bg-[var(--gray-100,#f2f2f2)] dark:text-[var(--gray-900,#111)]">
+      className="pointer-events-none fixed z-[90] max-w-[280px] rounded-lg bg-[var(--gray-900)] px-3 py-2 text-[12.5px] leading-[18px] text-white shadow-[var(--shadow-lg)] motion-safe:animate-[fadeIn_120ms_ease-out] dark:bg-[var(--gray-100)] dark:text-[var(--gray-900)]">
       {tip.text}
     </div>
   );

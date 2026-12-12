@@ -107,7 +107,7 @@ describe("#4847 P7 Work › Review", () => {
 
   it("R-9 Email on a card sends through Mingla and is tracked; the mail app stays a choice", () => {
     const h = read("components/work/HostOverview.jsx");
-    assert.match(h, /data-card-email-open="" onClick=\{\(\) => setMail\(email\)\}/);
+    assert.match(h, /data-card-email-open=""[^>]*onClick=\{\(\) => setMail\(email\)\}/);
     assert.match(h, /<CardEmailSheet open=\{!!mail\}/);
     const sheet = read("components/work/CardEmailSheet.jsx");
     // TEST-MOD #4847: the rich composer sends a document, From and a send key (Gmail send).

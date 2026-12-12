@@ -43,7 +43,6 @@ import {
   TEXT_FIELDS,
 
   badRouteWords,
-  callOutcomeLabel,
   clockTime,
   quickLinks,
   demoLocked,
@@ -136,40 +135,6 @@ function useRecordWork(recordId, tick) {
     return () => { live = false; };
   }, [recordId, tick, again]);
   return { ...state, retry: () => setAgain((n) => n + 1) };
-}
-
-/** #4571 W3: calls on this card: outcome, when, who, length, PressOne. */
-function CallsSection({ activity, onLogCall, disabled }) {
-  const calls = (Array.isArray(activity) ? activity : []).filter((a) => activityFilterKind(a) === "call");
-  return (
-    <section aria-label="Calls" data-record-section="calls" className={SECTION}>
-      <h3 className={H3}>
-        <span>Calls <span className="font-medium text-[var(--color-text-tertiary)]">· {calls.length}</span></span>
-        <Button variant="ghost" size="sm" className="min-h-11" icon={Phone} disabled={disabled} onClick={onLogCall}>Log call</Button>
-      </h3>
-      {calls.length === 0 ? <p className="text-[13px] text-[var(--color-text-tertiary)]">No calls logged yet.</p> : (
-        <ul className="flex min-w-0 flex-col gap-1.5">
-          {calls.map((a) => (
-            <li key={a.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gray-200)] px-3 py-2 text-[12.5px]">
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-[var(--gray-100)] px-2 py-px font-semibold text-[var(--color-text-primary)]">{callOutcomeLabel(a.outcome) || "Logged"}</span>
-                  <span className="text-[var(--color-text-tertiary)]">{[localWhen(a.occurred_at), a.actor_name, a.direction === "inbound" ? "Inbound" : "Outbound",
-                    Number(a.duration_seconds) > 0 ? `${Math.round(Number(a.duration_seconds) / 60)} min` : ""].filter(Boolean).join(" · ")}</span>
-                </span>
-                {a.body ? <span className="break-words text-[var(--color-text-secondary)]">{a.body}</span> : null}
-              </span>
-              {a.message_ref && /^https?:\/\//i.test(a.message_ref) && (
-                <a href={a.message_ref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-semibold text-[var(--color-brand-700)] hover:bg-[var(--color-brand-50)]">
-                  Open in PressOne <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
-                </a>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
 }
 
 /**

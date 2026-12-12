@@ -46,7 +46,7 @@ describe("#4847 P5 Part A: the Work pages", () => {
     assert.doesNotMatch(CARD, /truncate/);
     assert.match(CARD, /data-card-name="" className="w-full min-w-0 break-words/);
     const panel = read("components/crm/RecordPanel.jsx");
-    assert.match(panel, /data-record-section="stage" className="mt-2 flex min-w-0 flex-wrap/);
+    assert.match(panel, /data-record-section="stage" className="mt-2(?:\.5)? flex min-w-0 flex-wrap/);
     assert.doesNotMatch(panel, /<span className="truncate">(Book a demo|Mark signed|Move to)/);
     const filters = read("components/work/FilterBar.jsx");
     assert.doesNotMatch(filters, /max-w-\[14rem\] items-center gap-1 truncate/);

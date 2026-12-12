@@ -69,7 +69,7 @@ export function HostToDoRow({ card, today = todayIso(), onUnlink = null, unlinki
         data-host-todo={card.id}
         className={`flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-[var(--gray-50)] ${onUnlink ? "pr-9" : ""} ${FOCUS}`}
       >
-        <span aria-hidden="true" className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border-[1.5px] ${done ? "border-[var(--color-success-600,#16a34a)] bg-[var(--color-success-600,#16a34a)]" : card.status === "doing" ? "border-[var(--color-brand-500)] bg-[linear-gradient(90deg,var(--color-brand-500)_50%,transparent_50%)]" : late ? "border-[var(--color-error-500)]" : "border-[var(--gray-400,#a3a3a3)]"}`} />
+        <span aria-hidden="true" className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border-[1.5px] ${done ? "border-[var(--color-success-600)] bg-[var(--color-success-600)]" : card.status === "doing" ? "border-[var(--color-brand-500)] bg-[linear-gradient(90deg,var(--color-brand-500)_50%,transparent_50%)]" : late ? "border-[var(--color-error-500)]" : "border-[var(--gray-400)]"}`} />
         <span className={`min-w-0 flex-1 truncate text-[13px] text-[var(--color-text-primary)] ${demo ? "min-w-[7rem]" : ""} ${done ? "line-through opacity-60" : ""}`} title={card.title}>
           {card.parent_number ? <span className="mr-1 text-[var(--color-text-tertiary)]">↳ #{card.parent_number}</span> : card.number ? <span className="mr-1 tabular-nums text-[var(--color-text-tertiary)]">#{card.number}</span> : null}
           {card.title}
@@ -314,7 +314,7 @@ export function HostToDoSection({ record, read, online, onAdded, onLinksChanged 
 
       {/* #4847 (Seth 11 Dec): one line adds a task; its details are chips that open small menus. */}
       <form data-host-add-form="" onSubmit={submit} noValidate
-        className={`min-w-0 rounded-xl border transition-[border-color,box-shadow] ${adding ? "border-[var(--gray-300)] bg-[var(--color-background-primary)] shadow-[0_1px_3px_rgba(0,0,0,0.06)]" : "border-dashed border-[var(--gray-300)] hover:border-[var(--gray-400,#a3a3a3)]"}`}
+        className={`min-w-0 rounded-xl border transition-[border-color,box-shadow] ${adding ? "border-[var(--gray-300)] bg-[var(--color-background-primary)] shadow-[0_1px_3px_rgba(0,0,0,0.06)]" : "border-dashed border-[var(--gray-300)] hover:border-[var(--gray-400)]"}`}
         onKeyDown={(e) => { if (e.key === "Escape" && adding && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); cancel(); } }}>
         <label htmlFor={fid("title")} className="flex min-h-10 min-w-0 items-center gap-2.5 px-3">
           <Plus className={`h-4 w-4 shrink-0 ${adding ? "text-[var(--color-brand-700)]" : "text-[var(--color-text-tertiary)]"}`} aria-hidden="true" />
@@ -359,7 +359,7 @@ export function HostToDoSection({ record, read, online, onAdded, onLinksChanged 
             {!isCreator && (
               <button type="button" role="switch" aria-checked={form.hostSees} id={fid("host-sees")} disabled={busy} onClick={() => set({ hostSees: !form.hostSees })}
                 data-help="Show this task to the host on their plan in the Host app. Off: only the team sees it."
-                className={CHIP(form.hostSees, false) + (form.hostSees ? " !border-[var(--color-success-500,#22c55e)] !bg-[var(--color-success-50)] !text-[var(--color-success-700)]" : "")}>
+                className={CHIP(form.hostSees, false) + (form.hostSees ? " !border-[var(--color-success-500)] !bg-[var(--color-success-50)] !text-[var(--color-success-700)]" : "")}>
                 Host sees
               </button>
             )}
