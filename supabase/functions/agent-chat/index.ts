@@ -10,6 +10,7 @@
 //      sent to Gemini (I-ARI-USER-DATA-WRAP).
 
 // deno-lint-ignore-file no-explicit-any
+import { withBrandScopeRead } from "../_shared/ariBrandScopeRead.ts";
 import { prepareBrandResearch } from "../_shared/ariBrandResearch.ts";
 import { withBrandSetupTools } from "../_shared/agentBrandSetupTools.ts";
 import {
@@ -223,6 +224,7 @@ import {
   type AriUiCapabilitiesV2,
   buildGenericProposalRendition,
   buildToolReadRendition,
+  dropProseListShownOnCard,
   parseAriUiCapabilities,
 } from "../_shared/ariRendition.ts";
 import {
@@ -468,6 +470,7 @@ import {
   writeStatesFromHistory,
 } from "../_shared/ariTruthGuards.ts";
 import {
+  ARI_COUNT_FIX_REASONS,
   buildClaimEvidence,
   checkReplyClaims,
   claimKindOfTool,
@@ -1726,9 +1729,20 @@ async function commitTextTurnBase(
   if (codeStrip.removed > 0) {
     noteAriRuntimeQualitySignal("prose_codes_stripped");
   }
+  // #4599 follow-up (spec §4.4.2 / §4.6, I-ARI-CARD-LIST-NOT-REPEATED): the
+  // text does not repeat a list its card already shows.
+  const cardRendition = (enrichedArgs.structuredData as
+    | { rendition?: unknown }
+    | undefined)?.rendition;
+  const cardDedupe = legacyText || !cardRendition
+    ? { text: codeStrip.text, removed: 0 }
+    : dropProseListShownOnCard(codeStrip.text, cardRendition);
+  if (cardDedupe.removed > 0) {
+    noteAriRuntimeQualitySignal("answer_shape_repaired");
+  }
   const args: CommitTextTurnArgs = {
     ...enrichedArgs,
-    text: codeStrip.text,
+    text: cardDedupe.text,
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
     flowArtefact: routeGuard.flowArtefact,
@@ -10450,7 +10464,13 @@ async function guardReplyClaimsChecked(args: {
     const truth = verifyAriTruthClaims({
       text: preserveSafety(args.text),
       ownerTexts: ownerWords,
-      observations,
+      observations: await withBrandScopeRead({
+        text: args.text,
+        observations,
+        resolveBrands: () =>
+          resolveAccessibleAgentBrands(args.userClient, args.userId),
+        ownerText: args.current,
+      }),
       teamOrSupportReceipt: observations.some((item) =>
         !item.error && [
           "tell_owner_in_brand_group",
@@ -10458,6 +10478,11 @@ async function guardReplyClaimsChecked(args: {
         ].includes(item.tool)
       ),
     });
+    if (
+      truth.replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))
+    ) {
+      noteAriRuntimeQualitySignal("figure_corrected");
+    }
     return preserveSafety(truth.text);
   }
   const evidence = claimEvidenceFromHistory(args.history);
@@ -10642,7 +10667,13 @@ async function guardReplyClaimsChecked(args: {
   const truth = verifyAriTruthClaims({
     text: check.text,
     ownerTexts: ownerWords,
-    observations,
+    observations: await withBrandScopeRead({
+      text: check.text,
+      observations,
+      resolveBrands: () =>
+        resolveAccessibleAgentBrands(args.userClient, args.userId),
+      ownerText: args.current,
+    }),
     teamOrSupportReceipt: states.some((state) =>
       state.status === "executed" &&
       ["tell_owner_in_brand_group", "create_support_ticket"].includes(
@@ -10652,6 +10683,13 @@ async function guardReplyClaimsChecked(args: {
     // #4599 W2: an unfinished check holds counts to this turn's reads too.
     unverified,
   });
+  // #4599 follow-up (spec §4.3): a count the fact check fixed or removed is
+  // recorded on the turn.
+  if (
+    truth.replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))
+  ) {
+    noteAriRuntimeQualitySignal("figure_corrected");
+  }
   if (truth.replacements.length > 0) {
     console.info(
       "[agent-chat] truth verifier",

@@ -20,6 +20,7 @@
 import { markAriSignalDeadline } from "./ariModelDeadline.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import type { SoldCountFact } from "./ariEventSales.ts";
+import { isAriRetractionSentence } from "./agentQuality.ts";
 import {
   TRUE_STATE_NOTHING_SAVED,
   type WriteState,
@@ -4022,9 +4023,14 @@ const NUMBER_WORDS: Readonly<Record<string, number>> = Object.freeze({
 const SOLD_NUMBER =
   "(\\d{1,3}(?:,\\d{3})+|\\d{1,6}|no|zero|one|two|three|four|five|six|seven|eight|nine|ten)";
 const SOLD_UNIT = "(tickets?|seats?|spots?|places?|passes)";
-/** "1 ticket sold", "40 tickets have been sold", "sold 12 tickets". */
+/**
+ * "1 ticket sold", "40 tickets have been sold", "sold 12 tickets". #4599
+ * (spec §4.1.7): markdown bold or underline around the number and unit
+ * ("sold **10 tickets**") no longer hides the claim.
+ */
+const SOLD_MARK = "(?:\\*\\*|__)?";
 const SOLD_CLAIM = new RegExp(
-  `\\b${SOLD_NUMBER}\\s+${SOLD_UNIT}\\s+(?:have\\s+|has\\s+)?(?:already\\s+)?(?:been\\s+)?sold\\b|\\bsold\\s+${SOLD_NUMBER}\\s+${SOLD_UNIT}\\b`,
+  `\\b${SOLD_NUMBER}\\s+${SOLD_UNIT}\\s+(?:have\\s+|has\\s+)?(?:already\\s+)?(?:been\\s+)?sold\\b|\\bsold\\s+${SOLD_MARK}${SOLD_NUMBER}\\s+${SOLD_UNIT}\\b${SOLD_MARK}`,
   "giu",
 );
 
@@ -4560,6 +4566,1746 @@ export function statesFigureOrStatus(text: string): boolean {
   return found;
 }
 
+// ── #4599 follow-up (spec §4.1): typed figures ──────────────────────────────
+//
+// I-ARI-FIGURE-MATCHES-ITS-KIND is declared in issue_4599_typed_figures.implementor.test.ts.
+
+type FigureKind = "count" | "money" | "percent";
+
+/** One figure a read (or the host) stated, with what it counts. */
+export interface TypedFigure {
+  value: number;
+  kind: FigureKind;
+  /** The noun family for counts (ARI_COUNT_FAMILIES); null for money. */
+  family: string | null;
+  /** A group value ("free", "draft", "cash", "not-free", "cancelled"). */
+  qualifier: string | null;
+  /** The top-level total for that family in one read. */
+  headline: boolean;
+  /** The read was partial: the true figure is at least this value. */
+  lowerBound: boolean;
+  /** The title of the single read row this figure belongs to, if any. */
+  row?: string | null;
+}
+
+/**
+ * The noun families a count can belong to, shared by the read side and the
+ * reply side. Families not listed map to themselves.
+ */
+export const ARI_COUNT_FAMILIES: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    ticket: [
+      "ticket",
+      "seat",
+      "spot",
+      "place",
+      "pass",
+      "admission",
+      "entry",
+    ],
+    order: ["order", "booking", "reservation", "purchase"],
+    guest: [
+      "guest",
+      "attendee",
+      "rsvp",
+      "registrant",
+      "person",
+      "people",
+      "buyer",
+    ],
+    brand: ["brand"],
+    event: ["event", "show"],
+    ticket_type: ["ticket type", "tier"],
+    code: ["code", "discount", "promo"],
+    member: ["member", "teammate"],
+    trip: ["trip"],
+    experience: ["experience"],
+    stay: ["stay"],
+    venue: ["venue"],
+    refund: ["refund"],
+    payout: ["payout"],
+    blast: ["blast", "campaign"],
+  });
+
+/**
+ * List reads whose executor returns at most this many rows when the model
+ * passes no limit. A read that returns exactly this many rows is partial.
+ */
+export const ARI_READ_DEFAULT_CAPS: Readonly<Record<string, number>> = Object
+  .freeze({
+    list_brands: 20,
+    list_events: 20,
+    list_event_orders: 50,
+    list_brand_audit_log: 25,
+    list_guest_roster: 25,
+    list_partner_splits: 50,
+    list_trip_installments: 50,
+    get_brand_balances_reports: 20,
+    get_partner_status: 20,
+    manage_brand_people: 25,
+    manage_event_group_chat: 80,
+    manage_event_door_sale: 50,
+    manage_business_notifications: 50,
+    manage_ari_history: 50,
+    manage_support_inbox: 50,
+    manage_marketing_audiences: 100,
+    manage_marketing_templates: 100,
+    manage_venue_availability: 200,
+    manage_venue_menu: 200,
+    manage_venue_waitlist: 200,
+  });
+
+const NOUN_TO_FAMILY: ReadonlyMap<string, string> = new Map(
+  Object.entries(ARI_COUNT_FAMILIES).flatMap(([family, nouns]) =>
+    nouns.map((noun) => [noun, family] as [string, string])
+  ),
+);
+
+function nounPattern(noun: string): string {
+  if (noun === "people") return "people";
+  if (noun === "person") return "persons?";
+  if (noun === "entry") return "entr(?:y|ies)";
+  if (noun === "pass") return "pass(?:es)?";
+  if (noun === "ticket type") return "ticket[-\\s]types?";
+  return `${noun}s?`;
+}
+
+/** Longest nouns first, so "ticket types" wins over "ticket". */
+const FAMILY_NOUN = [...NOUN_TO_FAMILY.keys()]
+  .sort((a, b) => b.length - a.length)
+  .map(nounPattern)
+  .join("|");
+
+function singularNoun(word: string): string {
+  const lower = word.toLowerCase().replace(/[-_\s]+/g, " ").trim();
+  if (lower === "people" || lower === "persons") {
+    return lower === "people" ? "people" : "person";
+  }
+  if (lower.endsWith("entries")) return `${lower.slice(0, -7)}entry`;
+  if (lower.endsWith("passes")) return `${lower.slice(0, -6)}pass`;
+  if (lower.endsWith("ies")) return `${lower.slice(0, -3)}y`;
+  if (lower.endsWith("s") && !lower.endsWith("ss")) return lower.slice(0, -1);
+  return lower;
+}
+
+/** The family a noun (or an array key such as "orders") belongs to. */
+export function ariCountFamilyOf(word: string): string {
+  const noun = singularNoun(word);
+  if (noun === "tiers" || noun === "tier") return "ticket_type";
+  return NOUN_TO_FAMILY.get(noun) ?? noun;
+}
+
+function nounFor(noun: string, count: number): string {
+  const lower = noun.toLowerCase();
+  const cap = (word: string) =>
+    /^[A-Z]/.test(noun) ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+  const one = count === 1;
+  if (lower === "people" || lower === "person" || lower === "persons") {
+    return cap(one ? "person" : "people");
+  }
+  const base = singularNoun(noun);
+  if (base.endsWith("entry")) {
+    return cap(one ? base : `${base.slice(0, -1)}ies`);
+  }
+  if (base.endsWith("pass")) return cap(one ? base : `${base}es`);
+  const separator = /ticket[-\s]type/i.exec(noun)?.[0].charAt(6) ?? " ";
+  const word = base.replace(/ticket type$/, `ticket${separator}type`);
+  return cap(one ? word : `${word}s`);
+}
+
+// ── read side ───────────────────────────────────────────────────────────────
+
+/** Keys that are never a figure (ids, ranks, dates, coordinates, paging). */
+const NEVER_FIGURE_KEY =
+  /^(?:id|rank|effective_rank|version|year|month|day|line_count|limit|offset|lat|lng|lon|latitude|longitude|sort_order|position|index|page|per_page)$|_(?:id|at|rank|version|year|month|day|lat|lng)$/;
+const TICKET_COUNT_KEY =
+  /^(?:quantity|quantity_total|qty|tickets_sold|sold|sold_count|ticket_count|tickets|checked_in(?:_count)?|issued)$/;
+/** Capacity supports a ticket count but is never the total sold. */
+const TICKET_CAPACITY_KEY =
+  /^(?:capacity|total_capacity|quantity_available|quantity_limit|capacity_total|remaining|tickets_remaining|available)$/;
+const FAMILY_COUNT_KEY = /^([a-z_]+?)s?_count$/;
+const MINOR_MONEY_KEY = /_(?:cents|minor)$/;
+const MAJOR_MONEY_KEY =
+  /(?:^|_)(?:amount|price|total|gross|net|revenue|fees?|payouts?|balance)$/;
+const PERCENT_KEY = /_(?:percent|pct|rate)$/;
+const MINOR_MONEY_PARENT = /(?:^|_)(?:cents|minor)(?:_|$)/;
+
+type KeyClass =
+  | { kind: "count"; family: string; capacity?: boolean }
+  | { kind: "money"; scale: number }
+  | { kind: "percent" }
+  | { kind: "never" }
+  | { kind: "other" };
+
+function classifyKey(key: string, parent: string): KeyClass {
+  if (NEVER_FIGURE_KEY.test(key)) return { kind: "never" };
+  if (TICKET_COUNT_KEY.test(key)) return { kind: "count", family: "ticket" };
+  if (TICKET_CAPACITY_KEY.test(key)) {
+    return { kind: "count", family: "ticket", capacity: true };
+  }
+  const family = FAMILY_COUNT_KEY.exec(key);
+  if (family) return { kind: "count", family: ariCountFamilyOf(family[1]) };
+  if (MINOR_MONEY_KEY.test(key)) return { kind: "money", scale: 100 };
+  if (PERCENT_KEY.test(key)) return { kind: "percent" };
+  if (MAJOR_MONEY_KEY.test(key)) return { kind: "money", scale: 1 };
+  // "revenue_cents_by_currency": { "NGN": 11020000 }
+  if (MINOR_MONEY_PARENT.test(parent)) return { kind: "money", scale: 100 };
+  return { kind: "other" };
+}
+
+const NOT_LIVE_STATUS = /^(?:cancell?ed|refunded|failed|deleted)$/i;
+
+function isLiveRow(row: Record<string, unknown>): boolean {
+  if (row.cancelled_at !== null && row.cancelled_at !== undefined) {
+    return false;
+  }
+  for (const key of ["status", "payment_status"]) {
+    const value = row[key];
+    if (typeof value === "string" && NOT_LIVE_STATUS.test(value)) return false;
+  }
+  return true;
+}
+
+/**
+ * #4599 rework (tester X2/X3): why a row is not live. Its money and counts
+ * are still figures, under this qualifier, never part of the live total.
+ */
+function notLiveCategory(row: Record<string, unknown>): string {
+  if (row.cancelled_at !== null && row.cancelled_at !== undefined) {
+    return "cancelled";
+  }
+  for (const key of ["status", "payment_status"]) {
+    const value = row[key];
+    if (typeof value === "string" && NOT_LIVE_STATUS.test(value)) {
+      const lower = value.toLowerCase();
+      return lower === "canceled" ? "cancelled" : lower;
+    }
+  }
+  return "cancelled";
+}
+
+const GROUP_SKIP_VALUE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^\d{4}-\d{2}-\d{2}/i;
+
+function groupQualifier(value: string): string {
+  return value.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ")
+    .trim();
+}
+
+/** A row that names a thing (an event, a brand) rather than a transaction. */
+function namedRow(row: Record<string, unknown>): boolean {
+  return ["title", "name"].some((key) => typeof row[key] === "string");
+}
+
+function rowTitle(row: Record<string, unknown>): string | null {
+  for (const key of ["title", "name"]) {
+    const value = row[key];
+    if (typeof value === "string" && value.trim().length >= 4) {
+      return value.trim();
+    }
+  }
+  return null;
+}
+
+/** Numeric leaves of one row, nested objects included, never nested arrays. */
+function rowNumbers(
+  row: Record<string, unknown>,
+  parent = "",
+  out: Array<{ key: string; parent: string; value: number }> = [],
+  depth = 0,
+): Array<{ key: string; parent: string; value: number }> {
+  if (depth > 4) return out;
+  for (const [key, value] of Object.entries(row)) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      out.push({ key, parent, value });
+    } else if (value && typeof value === "object" && !Array.isArray(value)) {
+      rowNumbers(value as Record<string, unknown>, key, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+interface ReadFigures {
+  figures: TypedFigure[];
+  /** Read numbers with no count or percent meaning (money safety net). */
+  other: number[];
+  /** Titles of the named rows the reads returned (events, brands). */
+  rowTitles: string[];
+  /** Titles a whole read is about (an order read's event_title). */
+  scopeTitles: string[];
+}
+
+function partialRead(
+  tool: string,
+  toolArgs: Record<string, unknown> | undefined,
+  result: Record<string, unknown> | null,
+  length: number,
+): boolean {
+  if (result) {
+    if (result.has_more === true || result.truncated === true) return true;
+    for (const key of ["next_cursor", "nextCursor"]) {
+      if (result[key] !== null && result[key] !== undefined) return true;
+    }
+  }
+  const limit = toolArgs?.limit;
+  if (typeof limit === "number") return length > 0 && limit === length;
+  const cap = ARI_READ_DEFAULT_CAPS[tool];
+  return cap !== undefined && length === cap;
+}
+
+function addArrayFigures(args: {
+  rows: unknown[];
+  key: string;
+  top: boolean;
+  lowerBound: boolean;
+  total: number | null;
+  out: ReadFigures;
+  depth: number;
+}): void {
+  const family = ariCountFamilyOf(args.key);
+  const objects = args.rows.filter((row): row is Record<string, unknown> =>
+    !!row && typeof row === "object" && !Array.isArray(row)
+  );
+  const live = objects.filter(isLiveRow);
+  const cancelled = objects.length - live.length;
+  const liveCount = objects.length > 0 ? live.length : args.rows.length;
+  // Rows of a read that returned fewer than its total are partial too.
+  const partialRows = args.lowerBound ||
+    (args.total !== null && args.total > liveCount);
+  const push = (
+    figure: Omit<TypedFigure, "lowerBound"> & {
+      lowerBound?: boolean;
+    },
+  ) => args.out.figures.push({ lowerBound: partialRows, ...figure });
+  if (args.total !== null) {
+    // The read said how many exist: that is the family's total.
+    push({
+      value: args.total,
+      kind: "count",
+      family,
+      qualifier: null,
+      headline: args.top,
+      lowerBound: false,
+    });
+    if (args.total === liveCount) {
+      push({
+        value: liveCount,
+        kind: "count",
+        family,
+        qualifier: null,
+        headline: false,
+      });
+    }
+  } else {
+    push({
+      value: liveCount,
+      kind: "count",
+      family,
+      qualifier: null,
+      headline: args.top,
+      lowerBound: args.lowerBound,
+    });
+  }
+  for (const title of objects.map(rowTitle)) {
+    if (title) args.out.rowTitles.push(title);
+  }
+  if (cancelled > 0) {
+    // #4599 rework (tester X2/X3): rows that are not live (refunded,
+    // cancelled, failed) give their own counts and money under their
+    // status; money over every row ("gross before refunds") is a figure too,
+    // and so are the counts of every row that was not cancelled ("sold 5, 3
+    // refunded").
+    const byCategory = new Map<string, Record<string, unknown>[]>();
+    for (const row of objects) {
+      if (isLiveRow(row)) continue;
+      const category = notLiveCategory(row);
+      byCategory.set(category, [...(byCategory.get(category) ?? []), row]);
+    }
+    const sumRows = (
+      rows: readonly Record<string, unknown>[],
+      kind: "count" | "money",
+    ) => {
+      const totals = new Map<
+        string,
+        { family: string | null; value: number }
+      >();
+      for (const row of rows) {
+        for (const leaf of rowNumbers(row)) {
+          const cls = classifyKey(leaf.key, leaf.parent);
+          if (cls.kind !== kind) continue;
+          if (cls.kind === "count" && cls.capacity) continue;
+          const value = cls.kind === "money"
+            ? leaf.value / cls.scale
+            : leaf.value;
+          const key = `${leaf.parent}.${leaf.key}`;
+          totals.set(key, {
+            family: cls.kind === "count" ? cls.family : null,
+            value: (totals.get(key)?.value ?? 0) + value,
+          });
+        }
+      }
+      return [...totals.values()];
+    };
+    for (const [category, rows] of byCategory) {
+      push({
+        value: rows.length,
+        kind: "count",
+        family,
+        qualifier: category,
+        headline: false,
+      });
+      for (const kind of ["count", "money"] as const) {
+        for (const total of sumRows(rows, kind)) {
+          push({
+            value: total.value,
+            kind,
+            family: total.family,
+            qualifier: category,
+            headline: false,
+          });
+        }
+      }
+      for (const row of rows) {
+        for (const total of sumRows([row], "money")) {
+          push({
+            value: total.value,
+            kind: "money",
+            family: null,
+            qualifier: category,
+            headline: false,
+          });
+        }
+      }
+    }
+    for (const total of sumRows(objects, "money")) {
+      push({
+        value: total.value,
+        kind: "money",
+        family: null,
+        qualifier: null,
+        headline: false,
+      });
+    }
+    const notCancelled = objects.filter((row) =>
+      isLiveRow(row) || notLiveCategory(row) !== "cancelled"
+    );
+    for (const total of sumRows(notCancelled, "count")) {
+      push({
+        value: total.value,
+        kind: "count",
+        family: total.family,
+        qualifier: null,
+        headline: false,
+      });
+    }
+  }
+  // A sum across several named rows ("tickets sold across your events") is
+  // a figure, but never the one total a sentence about one row is fixed to.
+  const titled = live.some(namedRow);
+  const sumsHeadline = args.top && !args.lowerBound &&
+    (!titled || live.length === 1);
+  // Per row: leaves; across live rows: sums per key.
+  const sums = new Map<string, { cls: KeyClass; value: number }>();
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of live) {
+    const title = rowTitle(row);
+    for (const leaf of rowNumbers(row)) {
+      const cls = classifyKey(leaf.key, leaf.parent);
+      if (cls.kind === "never") continue;
+      if (cls.kind === "other") {
+        args.out.other.push(leaf.value);
+        continue;
+      }
+      if (cls.kind === "percent") continue;
+      // #4599 rework (tester X1): capacity is never a sold, held or guest
+      // count, so it backs none and is never a correction.
+      if (cls.kind === "count" && cls.capacity) continue;
+      const value = cls.kind === "money" ? leaf.value / cls.scale : leaf.value;
+      push({
+        value,
+        kind: cls.kind,
+        family: cls.kind === "count" ? cls.family : null,
+        qualifier: null,
+        headline: false,
+        row: title,
+      });
+      const sumKey = `${leaf.parent}.${leaf.key}`;
+      const prior = sums.get(sumKey);
+      sums.set(sumKey, { cls, value: (prior?.value ?? 0) + value });
+    }
+    for (const [key, value] of Object.entries(row)) {
+      if (
+        typeof value === "string" && value.trim() && value.length <= 40 &&
+        !NEVER_FIGURE_KEY.test(key) && !GROUP_SKIP_VALUE.test(value.trim()) &&
+        key !== "title" && key !== "name" && key !== "slug"
+      ) {
+        const qualifier = groupQualifier(value);
+        groups.set(qualifier, [...(groups.get(qualifier) ?? []), row]);
+      }
+      if (Array.isArray(value) && args.depth < 4) {
+        addArrayFigures({
+          rows: value,
+          key,
+          top: false,
+          lowerBound: false,
+          total: null,
+          out: args.out,
+          depth: args.depth + 1,
+        });
+      }
+    }
+  }
+  for (const { cls, value } of sums.values()) {
+    if (cls.kind !== "count" && cls.kind !== "money") continue;
+    push({
+      value,
+      kind: cls.kind,
+      family: cls.kind === "count" ? cls.family : null,
+      qualifier: null,
+      headline: sumsHeadline,
+    });
+  }
+  for (const [qualifier, rows] of groups) {
+    const groupSums = new Map<string, { cls: KeyClass; value: number }>();
+    for (const row of rows) {
+      for (const leaf of rowNumbers(row)) {
+        const cls = classifyKey(leaf.key, leaf.parent);
+        if (cls.kind !== "count" && cls.kind !== "money") continue;
+        if (cls.kind === "count" && cls.capacity) continue;
+        const value = cls.kind === "money"
+          ? leaf.value / cls.scale
+          : leaf.value;
+        const sumKey = `${leaf.parent}.${leaf.key}`;
+        const prior = groupSums.get(sumKey);
+        groupSums.set(sumKey, { cls, value: (prior?.value ?? 0) + value });
+      }
+    }
+    push({
+      value: rows.length,
+      kind: "count",
+      family,
+      qualifier,
+      headline: false,
+    });
+    push({
+      value: liveCount - rows.length,
+      kind: "count",
+      family,
+      qualifier: `not-${qualifier}`,
+      headline: false,
+    });
+    for (const [sumKey, { cls, value }] of groupSums) {
+      if (cls.kind !== "count" && cls.kind !== "money") continue;
+      const total = sums.get(sumKey)?.value ?? value;
+      push({
+        value,
+        kind: cls.kind,
+        family: cls.kind === "count" ? cls.family : null,
+        qualifier,
+        headline: false,
+      });
+      push({
+        value: total - value,
+        kind: cls.kind,
+        family: cls.kind === "count" ? cls.family : null,
+        qualifier: `not-${qualifier}`,
+        headline: false,
+      });
+    }
+  }
+}
+
+/**
+ * #4599 (spec §4.1.3): every figure this turn's reads state, typed by what it
+ * counts. Arrays give live-row counts (cancelled rows separately), numeric
+ * fields are typed by key, string fields give groups, and partial reads are
+ * lower bounds unless the read says its total.
+ */
+export function typedReadFigures(
+  observations: readonly AriTruthObservation[],
+): ReadFigures {
+  const out: ReadFigures = {
+    figures: [],
+    other: [],
+    rowTitles: [],
+    scopeTitles: [],
+  };
+  for (const observation of observations) {
+    if (observation.error) continue;
+    const result = observation.result;
+    if (Array.isArray(result)) {
+      addArrayFigures({
+        rows: result,
+        key: observation.tool.replace(/^(?:list|get|manage)_/, ""),
+        top: true,
+        lowerBound: partialRead(
+          observation.tool,
+          observation.args,
+          null,
+          result.length,
+        ),
+        total: null,
+        out,
+        depth: 0,
+      });
+      continue;
+    }
+    if (!result || typeof result !== "object") continue;
+    const top = result as Record<string, unknown>;
+    for (const key of ["event_title", "title", "name"]) {
+      const scope = top[key];
+      if (typeof scope === "string" && scope.trim().length >= 4) {
+        out.scopeTitles.push(scope.trim());
+      }
+    }
+    const totalValue = [top.total, top.total_count].find((value) =>
+      typeof value === "number" && Number.isFinite(value)
+    ) as number | undefined;
+    const arrays = Object.entries(top).filter(([, value]) =>
+      Array.isArray(value)
+    );
+    // Arrays inside nested objects ({ summary: { tiers: [...] } }) are
+    // figures too, never a headline.
+    const nestedArrays = (value: unknown, depth: number): void => {
+      if (!value || typeof value !== "object" || depth > 4) return;
+      for (const [key, child] of Object.entries(value)) {
+        if (Array.isArray(child)) {
+          if (depth > 0) {
+            addArrayFigures({
+              rows: child,
+              key,
+              top: false,
+              lowerBound: false,
+              total: null,
+              out,
+              depth: 1,
+            });
+          }
+        } else if (child && typeof child === "object") {
+          nestedArrays(child, depth + 1);
+        }
+      }
+    };
+    nestedArrays(top, 0);
+    for (const [key, value] of arrays) {
+      const rows = value as unknown[];
+      addArrayFigures({
+        rows,
+        key,
+        top: true,
+        lowerBound: totalValue === undefined &&
+          partialRead(observation.tool, observation.args, top, rows.length),
+        total: arrays.length === 1 && totalValue !== undefined
+          ? totalValue
+          : null,
+        out,
+        depth: 0,
+      });
+    }
+    // Top-level scalars (a reconciliation's sold_count) are the read's
+    // own totals; nested objects are walked as one row.
+    for (const leaf of rowNumbers(top)) {
+      if (
+        leaf.parent === "" && (leaf.key === "total" ||
+          leaf.key === "total_count") &&
+        arrays.length === 1
+      ) continue;
+      const cls = classifyKey(leaf.key, leaf.parent);
+      if (cls.kind === "never" || cls.kind === "percent") continue;
+      if (cls.kind === "count" && cls.capacity) continue;
+      if (cls.kind === "other") {
+        out.other.push(leaf.value);
+        continue;
+      }
+      out.figures.push({
+        value: cls.kind === "money" ? leaf.value / cls.scale : leaf.value,
+        kind: cls.kind,
+        family: cls.kind === "count" ? cls.family : null,
+        qualifier: null,
+        headline: leaf.parent === "",
+        lowerBound: false,
+      });
+    }
+  }
+  return out;
+}
+
+// ── reply side ──────────────────────────────────────────────────────────────
+
+const COUNT_WORDS: Readonly<Record<string, number>> = Object.freeze({
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20,
+  "a dozen": 12,
+});
+const COUNT_NUMBER =
+  `(?<![\\w#$₦£€/]|\\d[.,])(\\d{1,3}(?:,\\d{3})+|\\d+|a dozen|${
+    Object.keys(COUNT_WORDS).filter((word) => word !== "a dozen").join("|")
+  })(?![\\w%/]|[.,]\\d)`;
+const MODIFIER = "[a-z][a-z'-]*";
+
+/** (a) "4 free guest-list orders", "11 tickets". */
+const COUNT_NOUN_FORM = new RegExp(
+  `${COUNT_NUMBER}((?:\\s+${MODIFIER}){0,2}?)\\s+(${FAMILY_NOUN})(?![\\w-])`,
+  "gi",
+);
+/** (b) "sold 10", "10 sold". */
+const SOLD_FORM = new RegExp(
+  `\\bsold\\s+(?:(?:a total of|only|just|exactly|about|around|over)\\s+)?${COUNT_NUMBER}|${COUNT_NUMBER}\\s+(?:(?:were|have been|has been|are|got)\\s+)?sold\\b`,
+  "gi",
+);
+/** (c) "Tickets held count is 10", "Brands: 50". */
+const NOUN_IS_FORM = new RegExp(
+  `(?<![\\w-])(${FAMILY_NOUN})((?:\\s+${MODIFIER}){0,3}?)\\s*(?:\\b(?:is|are|was|were|of|totals?|totall?ing)\\b|:|=)\\s*${COUNT_NUMBER}`,
+  "gi",
+);
+/**
+ * #4599 rework (tester X7): "places", "spots", "entries" and "passes" are
+ * tickets only beside ticket words ("spots sold", "places booked").
+ */
+const WEAK_TICKET_NOUN = new Set(["place", "spot", "entry", "pass"]);
+const TICKET_CONTEXT =
+  /\b(?:sold|sells?|selling|tickets?|booked|claimed|taken|reserved|rsvps?|admissions?|guest[- ]?list|door|check(?:ed)?[- ]?in)\b/i;
+
+function weakTicketNoun(noun: string, sentence: string): boolean {
+  return WEAK_TICKET_NOUN.has(singularNoun(noun)) &&
+    !TICKET_CONTEXT.test(sentence);
+}
+
+const NOUN_AFTER = new RegExp(
+  `^\\s+(?:${MODIFIER}\\s+){0,2}?(?:${FAMILY_NOUN})(?![\\w-])`,
+  "i",
+);
+/** A count that is a limit, a remainder or a denominator, not a total. */
+/**
+ * #4599 live check retest (tester P1): a brand count is checked only where
+ * the sentence states the host's total ("You have 20 brands", "You've got
+ * access to 18 brands on Mingla", "one of your 48 brands", "Here are your
+ * 20 brands:") and nothing qualifies it after "brands" (retest 2, tester
+ * P1: "You have 3 brands live this weekend" is a subset). The sentence ends,
+ * or a colon, "in total", "on Mingla" or "on your account" follows. "3 of your brands have live events",
+ * "2 brands need payout setup" or a title ("5 Brands Showcase") are subsets
+ * or names, never the total.
+ */
+export const BRAND_TOTAL_SENTENCE =
+  /(?:\byou(?:['’]ve|\s+have|\s+currently\s+have|\s+now\s+have|\s+manage|\s+run|\s+own|\s+can\s+access)\s+(?:got\s+)?(?:access\s+to\s+)?(?:a\s+total\s+of\s+)?|\byou(?:['’]re|\s+are)\s+(?:(?:an?\s+)?(?:brand\s+)?(?:admin|owner|member|manager|editor)\s+)?(?:on|of|for|in)\s+|\byour\s+account\s+has\s+|\bhere\s+are\s+(?:all\s+)?your\s+|\b(?:of|across|among)\s+(?:all\s+)?your\s+)[*_]*(?<n>(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty))[*_]*\s+brands?\b(?=[*_]*(?:\s*(?:[.!:;(]|$)|\s+(?:in\s+total|total|on\s+mingla|across\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|so\s+far|right\s+now|today|and)\b|\s*,|\s+[—–-]\s))/id;
+
+/**
+ * #4599 retest 3-5 (tester): whether a brand number is the host's total
+ * depends on what the host asked. A part of the host's latest message asks
+ * about all their brands only when it has that shape: "which / what / how
+ * many / list / show [all | every] [my] brands", then nothing, or who has
+ * them ("do I have", "I'm on", "am I a member of", "on my account"), or
+ * "with their <detail>". "Which of my brands are verified?", "Which brands
+ * do I own?", "Which brands have events?" and a bare follow-up "Which
+ * brands?" (no owner) ask for a subset or nothing.
+ */
+// The host's message is lower-cased, its whitespace collapsed and each part
+// capped before matching, and every optional piece below starts with a
+// literal space and its own word, so no input can make these backtrack
+// (#4599 retest 5, tester W3: a run of spaces took seconds).
+const HOST_ALL_BRANDS_HEAD = new RegExp(
+  String
+    .raw`^(?:(?:hey|hi|ok|okay|so|and|also|ari|please|pls|can you|could you|would you|can i|could i),? )*` +
+    String
+      .raw`(?:which|wich|what|wat|how many|list|show(?: me)?|see|give me|tell me(?: about)?|do (?:i|we) have any) ` +
+    String.raw`(?:are )?(?:(?:all|every) (?:of )?)?(?:(?:my|our|the) )?` +
+    String.raw`(?:brands|(?<=\bevery )brand)\b(?<tail>.*)$`,
+);
+const HOST_ALL_BRANDS_TAIL = new RegExp(
+  "^" +
+    String
+      .raw`(?: (?:do|am|are|can|have) (?:i|we)(?: currently| now)?(?: got)?(?: (?:have|run|manage|access|see|belong to|on|in|part of|a member of|member of))?(?: access to)?` +
+    String
+      .raw`| (?:i|we)(?:['’]m|['’]ve|['’]re| have| am| are)?(?: currently| now)?(?: got)?(?: (?:on|in|have|run|manage|access|a member of|part of))?(?: access to)?` +
+    String.raw`| (?:are|is|r) mine` +
+    String.raw`| (?:are|is))?` +
+    String
+      .raw`(?: (?:on|in) (?:mingla|mingla host|the app|(?:this|my|our) account))?` +
+    String.raw`(?: (?:in total|right now|rn|currently|now))?` +
+    String
+      .raw`(?: with (?:their|its) (?:currencies|currency|roles?|names?|links?|ids?|slugs?|details?|websites?))?` +
+    String.raw`(?: (?:pls|please|thanks))?$`,
+);
+const HOST_OWNER_WORD = /\b(?:my|our|i|i['’]?m|i['’]?ve|we|mine)\b/;
+/** "of my brands" (not "all of my brands") always asks for some of them. */
+const HOST_OF_MY_BRANDS = /(?<!\ball )\bof (?:my|our|the) brands\b/;
+/** "List my brands, the ones with events": a part that narrows the list. */
+const HOST_NARROWING_PART =
+  /^(?:(?:and|but) )?(?:the ones?|those|ones?|only|just)\b/;
+
+function partAsksAllBrands(part: string): boolean {
+  if (/^(?:all )?my brands$/.test(part)) return true;
+  const head = HOST_ALL_BRANDS_HEAD.exec(part);
+  if (!head) return false;
+  const rest = (head.groups?.tail ?? "").trim();
+  if (!HOST_ALL_BRANDS_TAIL.test(rest ? ` ${rest}` : "")) return false;
+  // "Which brands?" on its own names no owner: a follow-up, not all.
+  return HOST_OWNER_WORD.test(part) || /^do (?:i|we) have any\b/.test(part);
+}
+
+export function hostAsksAllBrands(text: string): boolean {
+  // Split on line breaks before collapsing them (tester X3).
+  const lower = text.slice(0, 2000).toLowerCase();
+  if (HOST_OF_MY_BRANDS.test(lower.replace(/\s+/g, " "))) return false;
+  const parts = lower.split(/[?!.;,\n]+/).map((part) =>
+    part.replace(/\s+/g, " ").trim().slice(0, 200)
+  ).filter(Boolean);
+  const asks = parts.map(partAsksAllBrands);
+  if (!asks.some(Boolean)) return false;
+  return !parts.some((part, index) =>
+    !asks[index] && HOST_NARROWING_PART.test(part)
+  );
+}
+
+/** A lead-in that introduces a list of something other than brands. */
+const OTHER_LIST_NOUN =
+  /\b(?:events?|tickets?|orders?|guests?|shows?|trips?|experiences?|stays?|venues?|members?|teammates?|codes?|payouts?|refunds?|campaigns?|blasts?)\b/i;
+/** A list's existing tail: "and 13 more", "…and 13 more", "Plus 13 others". */
+const LIST_TAIL =
+  /^\s*(?:…|\.{3})?\s*(?:and|plus)\s+\d[\d,]*\s+(?:more|others?)\b/i;
+
+const NOT_A_TOTAL_MODIFIER =
+  /\b(?:per|more|left|remaining|available|extra|spare|unsold|max|maximum|min|minimum|other|first|last|next|top)\b/i;
+const NOT_A_TOTAL_AFTER =
+  /^\s*(?:left|remaining|available|still|to go|to sell|per\b|each\b|max\b|at most\b|or (?:more|fewer|less))/i;
+// #4599 live check: "to" ends a range ("10 to 20 tickets"), but "you have
+// access to 20 brands" states a total, so "access to" is not a range.
+const NOT_A_TOTAL_BEFORE =
+  /(?:\b(?<!\btotal\s+)of|\bout of|\/|\bup to|\bmax(?:imum)?|\bcapacity(?: of)?|\blimit(?: of)?|\bunder|\bover|\bbetween|\bevery|\bonly|\bfirst|\blast|\btop|\bnext|\b(?<!\baccess\s+)to|\bfrom|\band|#)\s*$/i;
+const SKIP_SENTENCE =
+  /^(?:if|when|once|each|per|for example|e\.g\.|say|suppose|imagine)\b/i;
+const CLOCK_TIME =
+  /\b\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\b\d{1,2}:\d{2}\b/gi;
+const DATE_FIGURE = new RegExp(
+  [
+    String
+      .raw`\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:${MONTH_NAMES})\b\.?`,
+    String.raw`\b(?:${MONTH_NAMES})\.?\s+\d{1,2}(?:st|nd|rd|th)?\b`,
+    String.raw`\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b`,
+    String.raw`\b(?:19|20)\d{2}\b`,
+    // #4599 rework (tester X8): "Friday 12", "Sat the 13th".
+    String
+      .raw`\b(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\.?,?\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b`,
+  ].join("|"),
+  "gi",
+);
+const DURATION_FIGURE =
+  /\b\d[\d,]*\s+(?:more\s+)?(?:days?|hours?|hrs?|weeks?|minutes?|mins?|nights?|months?|years?|seconds?|secs?)\b/gi;
+const PER_PERSON_FIGURE =
+  /\b(?:up to\s+)?\d[\d,]*\s+(?:[a-z-]+\s+){0,2}per\s+(?:person|buyer|guest|order|head|customer)\b/gi;
+const ORDINAL_FIGURE = /\b\d+(?:st|nd|rd|th)\b|#\s*\d+\b/gi;
+const LINE_MARKER_FIGURE = /^\s*\d+[.)](?=\s|$)/;
+
+function blankOut(text: string, pattern: RegExp): string {
+  pattern.lastIndex = 0;
+  return text.replace(pattern, (match) => " ".repeat(match.length));
+}
+
+/** Markdown removed, positions kept by the caller (same length is not kept). */
+/**
+ * #4599 retest 2 (tester R1): a count fixed in the plain sentence keeps the
+ * reply's bold ("You have **20 brands**" becomes "You have **74 brands**").
+ * When only numbers changed, they are swapped in the original; otherwise
+ * the plain fixed sentence is used.
+ */
+function keepMarkdown(original: string, clean: string, fixed: string): string {
+  if (original === clean) return fixed;
+  const NUMBER = /\d[\d,]*/g;
+  const words = (text: string) => text.split(NUMBER);
+  const before = words(clean);
+  const after = words(fixed);
+  if (
+    before.length !== after.length ||
+    before.some((part, index) => part !== after[index])
+  ) return fixed;
+  const values = fixed.match(NUMBER) ?? [];
+  let index = 0;
+  const out = original.replace(NUMBER, (match) => values[index++] ?? match);
+  return withoutMarkdown(out) === fixed ? out : fixed;
+}
+
+function withoutMarkdown(text: string): string {
+  // Bold, code, and single-mark emphasis at a word edge ("*20*", "_20_").
+  return text.replace(/\*\*|__|`/g, "").replace(
+    /(?<=^|[\s(])[*_](?=\S)|(?<=\S)[*_](?=$|[\s.,!?:;)])/g,
+    "",
+  );
+}
+
+/**
+ * #4599 (spec §4.1.4 step 2): the sentence with every number that is not a
+ * count blanked out (same length, so indexes match the cleaned sentence).
+ */
+function countScan(clean: string, readStrings: readonly string[]): string {
+  let scan = clean.replace(
+    LINE_MARKER_FIGURE,
+    (match) => " ".repeat(match.length),
+  );
+  scan = blankOut(scan, MONEY_OR_PERCENT);
+  scan = blankOut(scan, PER_PERSON_FIGURE);
+  scan = blankOut(scan, DATE_FIGURE);
+  scan = blankOut(scan, CLOCK_TIME);
+  scan = blankOut(scan, DURATION_FIGURE);
+  scan = blankOut(scan, ORDINAL_FIGURE);
+  const lower = scan.toLowerCase();
+  for (const token of readStrings) {
+    let from = 0;
+    const needle = token.toLowerCase();
+    while (needle && (from = lower.indexOf(needle, from)) >= 0) {
+      scan = `${scan.slice(0, from)}${" ".repeat(needle.length)}${
+        scan.slice(from + needle.length)
+      }`;
+      from += needle.length;
+    }
+  }
+  return scan;
+}
+
+/** Digit-bearing words of the reads' strings ("District10", "77Events"). */
+function digitTokens(observations: readonly AriTruthObservation[]): string[] {
+  const tokens = new Set<string>();
+  for (const item of observations) {
+    if (item.error) continue;
+    for (const leaf of stringLeaves(item.result)) {
+      if (leaf.length > 200 || !/\d/.test(leaf)) continue;
+      if (GROUP_SKIP_VALUE.test(leaf.trim())) continue;
+      for (const word of leaf.split(/[\s()[\],;:]+/)) {
+        if (/\d/.test(word) && /\p{L}/u.test(word) && word.length >= 3) {
+          tokens.add(word);
+        }
+      }
+      // A title whose number stands alone ("Room 101 Party").
+      if (/\p{L}/u.test(leaf) && /\s\d/.test(leaf) && leaf.length <= 80) {
+        tokens.add(leaf.trim());
+      }
+    }
+  }
+  return [...tokens].sort((a, b) => b.length - a.length);
+}
+
+interface ReplyCount {
+  value: number;
+  family: string;
+  /** Index and length of the number in the cleaned sentence. */
+  index: number;
+  length: number;
+  /** The noun after the number (form a), to fix singular/plural. */
+  noun: { index: number; text: string } | null;
+  qualifiers: string[];
+}
+
+function countValue(raw: string): number | null {
+  const lower = raw.toLowerCase();
+  if (lower in COUNT_WORDS) return COUNT_WORDS[lower];
+  const value = Number(lower.replace(/,/g, ""));
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+/** #4599 (spec §4.1.4): the counts a reply sentence states, typed. */
+export function replyCountFigures(
+  clean: string,
+  scan: string,
+  options: { everySentence?: boolean } = {},
+): ReplyCount[] {
+  const plain = clean.replace(LIST_MARKER, "").trim();
+  if (
+    !options.everySentence &&
+    (/\?\s*$/.test(plain) || SKIP_SENTENCE.test(plain))
+  ) return [];
+  const found = new Map<number, ReplyCount>();
+  /** Numbers that are a limit, a remainder or a denominator. */
+  const blocked = new Set<number>();
+  const add = (count: ReplyCount) => {
+    if (!found.has(count.index) && !blocked.has(count.index)) {
+      found.set(count.index, count);
+    }
+  };
+  const words = (raw: string) =>
+    raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  COUNT_NOUN_FORM.lastIndex = 0;
+  for (const match of scan.matchAll(COUNT_NOUN_FORM)) {
+    const index = match.index ?? 0;
+    const modifiers = match[2] ?? "";
+    const after = scan.slice(index + match[0].length);
+    const before = scan.slice(0, index);
+    if (
+      NOT_A_TOTAL_MODIFIER.test(modifiers) || NOT_A_TOTAL_AFTER.test(after) ||
+      NOT_A_TOTAL_BEFORE.test(before)
+    ) {
+      blocked.add(index);
+      continue;
+    }
+    const value = countValue(match[1]);
+    if (value === null) continue;
+    if (weakTicketNoun(match[3], clean)) continue;
+    add({
+      value,
+      family: ariCountFamilyOf(match[3]),
+      index,
+      length: match[1].length,
+      noun: {
+        index: index + match[0].length - match[3].length,
+        text: match[3],
+      },
+      qualifiers: words(modifiers),
+    });
+  }
+  SOLD_FORM.lastIndex = 0;
+  for (const match of scan.matchAll(SOLD_FORM)) {
+    const raw = match[1] ?? match[2];
+    if (!raw) continue;
+    const offset = match[1] !== undefined
+      ? match[0].lastIndexOf(raw)
+      : match[0].indexOf(raw);
+    const index = (match.index ?? 0) + offset;
+    if (found.has(index) || blocked.has(index)) continue;
+    const before = scan.slice(0, index);
+    if (NOT_A_TOTAL_BEFORE.test(before.replace(/\bsold\s*$/i, ""))) continue;
+    const value = countValue(raw);
+    if (value === null) continue;
+    add({
+      value,
+      family: "ticket",
+      index,
+      length: raw.length,
+      noun: null,
+      qualifiers: [],
+    });
+  }
+  NOUN_IS_FORM.lastIndex = 0;
+  for (const match of scan.matchAll(NOUN_IS_FORM)) {
+    const raw = match[3];
+    const index = (match.index ?? 0) + match[0].length - raw.length;
+    if (found.has(index) || blocked.has(index)) continue;
+    const modifiers = match[2] ?? "";
+    if (NOT_A_TOTAL_MODIFIER.test(modifiers)) continue;
+    const after = scan.slice(index + raw.length);
+    if (NOT_A_TOTAL_AFTER.test(after)) continue;
+    // "Brands of 5 people": the number names another noun.
+    if (NOUN_AFTER.test(after)) continue;
+    if (weakTicketNoun(match[1], clean)) continue;
+    const value = countValue(raw);
+    if (value === null) continue;
+    add({
+      value,
+      family: ariCountFamilyOf(match[1]),
+      index,
+      length: raw.length,
+      noun: null,
+      qualifiers: words(modifiers),
+    });
+  }
+  return [...found.values()].sort((a, b) => a.index - b.index);
+}
+
+/** Numbers the host typed, typed the same way; dates never count. */
+function hostFigures(ownerTexts: readonly string[]): {
+  typed: TypedFigure[];
+  untyped: number[];
+} {
+  const typed: TypedFigure[] = [];
+  const untyped: number[] = [];
+  for (const owner of ownerTexts) {
+    for (const line of owner.split("\n")) {
+      const clean = withoutMarkdown(line);
+      const scan = countScan(clean, []);
+      const counted = new Set<number>();
+      for (
+        const count of replyCountFigures(clean, scan, { everySentence: true })
+      ) {
+        typed.push({
+          value: count.value,
+          kind: "count",
+          family: count.family,
+          qualifier: null,
+          headline: false,
+          lowerBound: false,
+        });
+        counted.add(count.index);
+      }
+      for (const match of scan.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+        if (counted.has(match.index ?? -1)) continue;
+        const value = Number(match[0].replace(/,/g, ""));
+        if (Number.isFinite(value)) untyped.push(value);
+      }
+      for (const match of clean.matchAll(MONEY_OR_PERCENT)) {
+        const value = parsedFigure(match[0]);
+        if (value !== null) untyped.push(value);
+      }
+    }
+  }
+  return { typed, untyped };
+}
+
+/** Host numbers minus dates, times, years, list markers and ordinals. */
+function hostNumbersWithoutDates(ownerTexts: readonly string[]): number[] {
+  const out: number[] = [];
+  for (const owner of ownerTexts) {
+    for (const line of owner.split("\n")) {
+      let scan = line.replace(
+        LINE_MARKER_FIGURE,
+        (match) => " ".repeat(match.length),
+      );
+      scan = blankOut(scan, DATE_FIGURE);
+      scan = blankOut(scan, CLOCK_TIME);
+      scan = blankOut(scan, ORDINAL_FIGURE);
+      for (const match of scan.matchAll(/\d[\d,.]*(?:\.\d+)?/g)) {
+        const value = Number(match[0].replace(/,/g, "").replace(/\.$/, ""));
+        if (Number.isFinite(value)) out.push(value);
+      }
+    }
+  }
+  return out;
+}
+
+interface FixedCount {
+  value: number;
+  family: string;
+}
+
+interface CountOutcome {
+  text: string;
+  /** The counts this sentence had fixed or left out (#4599 rework X5). */
+  fixed?: FixedCount[];
+  reason:
+    | "count_corrected"
+    | "unsupported_count_figure"
+    | "unverified_count_figure"
+    | null;
+  /** Indexes of the numbers checked against a read of their family. */
+  checked: Set<number>;
+}
+
+/**
+ * #4599 (spec §4.1.5): the reasons a count was fixed or left out. On an
+ * unfinished check the reason keeps origin/main's name.
+ */
+export const ARI_COUNT_FIX_REASONS: ReadonlySet<string> = new Set([
+  "count_corrected",
+  "unsupported_count_figure",
+  "unverified_count_figure",
+]);
+
+const NOT_LIVE_CONTEXT =
+  /(?<!\bnon-|\bnot\s|\bun|\bexcluding\s|\bwithout\s)\b(?:refund\w*|cancel\w*|void\w*|charge ?backs?)\b/i;
+/** #4599 rework 2: "failed" is about money only beside a money word. */
+const FAILED_MONEY_CONTEXT =
+  /(?<!\bnon-|\bnot\s)\b(?:fail\w*|declined)\b[^.\n;,]{0,20}\b(?:orders?|tickets?|payouts?|payments?|charges?|releases?|transfers?|refunds?)\b|\b(?:orders?|tickets?|payouts?|payments?|charges?|releases?|transfers?|refunds?)\b[^.\n;,]{0,20}\b(?:fail\w*|declined)\b/i;
+/**
+ * #4599 rework 2 (tester Y2): wording that works a total out. It stops the
+ * check only together with an addend the host typed ("With your 3 crew,
+ * that makes 14 people").
+ */
+const DERIVED_TOTAL =
+  /\b(?:that makes|which makes|making|in total with|plus|altogether|combined|together with|with your|add(?:ing)? (?:your|the))\b|[+=×]/i;
+/** Families whose figures belong to one row (an event's sold count). */
+const ROW_SCOPED_FAMILIES = new Set(["ticket", "order", "guest"]);
+const SUBJECT_STOPWORDS = new Set([
+  "it",
+  "its",
+  "you",
+  "your",
+  "this",
+  "that",
+  "these",
+  "those",
+  "the",
+  "here",
+  "there",
+  "we",
+  "i",
+  "my",
+  "our",
+  "and",
+  "but",
+  "so",
+  "also",
+  "with",
+  "both",
+  "each",
+  "all",
+  "at",
+  "in",
+  "on",
+  "for",
+  "from",
+  "great",
+  "good",
+  "tickets",
+  "orders",
+  "guests",
+]);
+/** Title words that name no particular event ("Live", "Night", "Show"). */
+const GENERIC_TITLE_WORDS = new Set([
+  "live",
+  "night",
+  "nights",
+  "show",
+  "shows",
+  "event",
+  "events",
+  "party",
+  "the",
+  "at",
+  "of",
+  "and",
+  "in",
+  "on",
+  "for",
+  "with",
+  "hall",
+  "edition",
+  "fest",
+  "festival",
+  "session",
+  "sessions",
+  "day",
+  "weekend",
+  "special",
+]);
+/** App and product names, and calendar words: never another event. */
+const NOT_A_NAME_WORDS = new Set([
+  "mingla",
+  "host",
+  "ari",
+  "explorer",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "sept",
+  "oct",
+  "nov",
+  "dec",
+  "today",
+  "tonight",
+  "tomorrow",
+  "morning",
+  "afternoon",
+  "evening",
+  "midnight",
+  "noon",
+]);
+/** Where one clause of a sentence ends and the next begins. */
+const CLAUSE_BREAK =
+  /[,;]|\bwhile\b|\bwhereas\b|\band the\b|\bwhich\b|\bthan\b|\bcompared (?:with|to)\b|\bbut\b/gi;
+const SUBJECT_PRONOUNS = new Set([
+  "there",
+  "y'all",
+  "yall",
+  "it",
+  "they",
+  "you",
+  "we",
+  "this",
+  "that",
+  "which",
+  "he",
+  "she",
+  "i",
+]);
+/** Words of a label or heading ("Ticket Sales:", "Great News:"). */
+const LABEL_WORDS = new Set([
+  "ticket",
+  "tickets",
+  "sale",
+  "sales",
+  "sold",
+  "total",
+  "totals",
+  "revenue",
+  "order",
+  "orders",
+  "count",
+  "counts",
+  "summary",
+  "update",
+  "updates",
+  "news",
+  "status",
+  "overview",
+  "guest",
+  "guests",
+  "attendance",
+  "figure",
+  "figures",
+  "number",
+  "numbers",
+  "result",
+  "results",
+  "note",
+  "notes",
+  "highlight",
+  "highlights",
+  "headline",
+  "great",
+  "good",
+  "quick",
+  "so",
+  "far",
+]);
+/**
+ * #4599 rework 5 (tester Z6): "You've", "You’ve", "We've", "There're",
+ * "It's", "Y'all" are pronouns. The contraction is stripped only to test
+ * for a pronoun, so "Lantern's 4 tickets" stays a name.
+ */
+function isSubjectPronoun(word: string): boolean {
+  const plain = word.toLowerCase().replace(/’/g, "'");
+  if (SUBJECT_PRONOUNS.has(plain)) return true;
+  return SUBJECT_PRONOUNS.has(plain.replace(/'(?:ve|re|d|ll|s|m)$/, ""));
+}
+
+/** "has sold", "'s", ":" between a subject and its count. */
+const DIRECT_BEFORE =
+  /(?:['’]s)?\s*:?\s+(?:(?:has|have|had)\s+)?(?:(?:already|now|only|just)\s+)?(?:sold\s+)?$/i;
+
+type CountSubject =
+  | { kind: "row" | "scope"; title: string }
+  /** Another name, the count's own subject: left unchecked. */
+  | { kind: "other" }
+  /** Several events in play and none for this count: hold only. */
+  | { kind: "ambiguous" }
+  | null;
+
+function significantWords(title: string): string[] {
+  return title.toLowerCase().split(/[^\p{L}\d]+/u).filter((word) =>
+    word.length >= 3 && !GENERIC_TITLE_WORDS.has(word)
+  );
+}
+
+const WORD_RUN = /[\p{L}\d'’&-]+/gu;
+
+/**
+ * #4599 rework 4 (tester Z3-Z5): what a count is about, on a confidence
+ * ladder. Moving a count to a row's own figure is the riskiest step, so a
+ * row is chosen only when (a) its whole title is in the count's clause, or
+ * (b) a capitalised significant word of its title is the count's direct
+ * subject ("Lantern has sold N", "Lantern: N", "Lantern's N", "N tickets
+ * for Lantern") and is not a place the reads returned. A capitalised name
+ * in that position that matches no title is another event: the count is
+ * left unchecked. A pronoun, or no subject, is the one event a read
+ * covered; with no such read and other events named, the count is held.
+ */
+function countSubject(args: {
+  clean: string;
+  scan: string;
+  count: ReplyCount;
+  rowTitles: readonly string[];
+  scopeTitles: readonly string[];
+  readStrings: ReadonlySet<string>;
+}): CountSubject {
+  const { clean, scan, count } = args;
+  const lower = clean.toLowerCase();
+  const scopes = [...new Set(args.scopeTitles)];
+  const scopeSet = new Set(scopes);
+  const rows = [...new Set(args.rowTitles)].filter((title) =>
+    !scopeSet.has(title)
+  );
+  // The count's own clause.
+  let clauseStart = 0;
+  let clauseEnd = clean.length;
+  CLAUSE_BREAK.lastIndex = 0;
+  for (const match of clean.matchAll(CLAUSE_BREAK)) {
+    const at = match.index ?? 0;
+    if (at < count.index) clauseStart = at + match[0].length;
+    else if (at > count.index) {
+      clauseEnd = Math.min(clauseEnd, at);
+      break;
+    }
+  }
+  // (a) A whole title in the count's clause: the nearest one.
+  const whole: Array<{ start: number; end: number; title: string }> = [];
+  for (const title of [...scopes, ...rows]) {
+    const needle = title.toLowerCase();
+    let from = 0;
+    while (needle && (from = lower.indexOf(needle, from)) >= 0) {
+      whole.push({ start: from, end: from + needle.length, title });
+      from += needle.length;
+    }
+  }
+  const inClause = whole.filter((item) =>
+    item.start >= clauseStart && item.end <= clauseEnd
+  );
+  if (inClause.length > 0) {
+    const distance = (item: { start: number; end: number }) =>
+      item.end <= count.index
+        ? count.index - item.end
+        : (item.start - count.index) * 2;
+    const nearest = inClause.sort((a, b) => distance(a) - distance(b))[0];
+    return {
+      kind: scopeSet.has(nearest.title) ? "scope" : "row",
+      title: nearest.title,
+    };
+  }
+  // (b) The count's direct subject: the run of words right before "has
+  // sold N" / "N" / "'s N", or right after "N tickets for".
+  let subject: string[] = [];
+  const before = scan.slice(clauseStart, count.index);
+  const verb = DIRECT_BEFORE.exec(before);
+  if (verb) {
+    const words = [...before.slice(0, verb.index).matchAll(WORD_RUN)].map((
+      match,
+    ) => match[0]);
+    while (words.length) {
+      const word = words[words.length - 1];
+      const bare = word.toLowerCase().replace(/['’]s$/, "");
+      if (isSubjectPronoun(word)) {
+        if (subject.length === 0) subject = [word];
+        break;
+      }
+      if (/^[A-Z]/.test(word) || GENERIC_TITLE_WORDS.has(bare)) {
+        subject.unshift(word);
+        words.pop();
+      } else break;
+    }
+    // A label or heading ("Ticket Sales:", "Great News:") is no subject.
+    if (
+      /:\s*$/.test(before) &&
+      subject.some((word) => LABEL_WORDS.has(word.toLowerCase()))
+    ) subject = [];
+  }
+  // "You sold 2 tickets for Lantern": the event after "for" is what the
+  // count is about, not "you".
+  const pronounOnly = subject.length === 1 && isSubjectPronoun(subject[0]);
+  if ((subject.length === 0 || pronounOnly) && count.noun !== null) {
+    const after = scan.slice(count.noun.index + count.noun.text.length);
+    const lead = /^\s+(?:sold\s+)?for\s+((?:[A-Z][\p{L}\d'’&-]*\s*)+)/u
+      .exec(after);
+    if (lead) subject = lead[1].trim().split(/\s+/);
+  }
+  const bare = (word: string) => word.toLowerCase().replace(/['’]s$/, "");
+  const isPronoun = subject.length === 1 && isSubjectPronoun(subject[0]);
+  if (subject.length > 0 && !isPronoun) {
+    const capitals = subject.filter((word) => /^[A-Z]/.test(word)).map(bare);
+    const scopeWords = new Set(scopes.flatMap(significantWords));
+    if (capitals.some((word) => scopeWords.has(word))) {
+      return scopes.length === 1
+        ? { kind: "scope", title: scopes[0] }
+        : { kind: "ambiguous" };
+    }
+    const owners = new Set(
+      rows.filter((title) => {
+        const words = new Set(significantWords(title));
+        return capitals.some((word) =>
+          words.has(word) && !args.readStrings.has(word)
+        );
+      }),
+    );
+    if (owners.size === 1) return { kind: "row", title: [...owners][0] };
+    if (owners.size > 1) return { kind: "ambiguous" };
+    // A capitalised name that is no title the reads know: another event.
+    const head = subject[subject.length - 1];
+    const name = capitals.filter((word) =>
+      !NOT_A_NAME_WORDS.has(word) && !SUBJECT_STOPWORDS.has(word) &&
+      !LABEL_WORDS.has(word)
+    );
+    const phrase = capitals.join(" ");
+    if (
+      /^[A-Z]/.test(head) && name.length > 0 &&
+      !args.readStrings.has(phrase) &&
+      ![...args.readStrings].some((value) => value.includes(phrase))
+    ) return { kind: "other" };
+  }
+  // A pronoun or no subject: the one event a read covered.
+  if (scopes.length === 1) return { kind: "scope", title: scopes[0] };
+  return rows.length > 1 || scopes.length > 1 ? { kind: "ambiguous" } : null;
+}
+
+/**
+ * #4599 rework (tester X5, rework 2 Y4, rework 3): a retraction is removed
+ * only when it is about a count just fixed: it names the old figure, a count
+ * of the fixed noun, or points back at Ari's own count ("my count above",
+ * "I miscounted the brands"). A sentence with money in it always stays.
+ */
+function retractsFixedCount(
+  sentence: string,
+  fixed: readonly FixedCount[],
+): boolean {
+  if (fixed.length === 0) return false;
+  const plain = withoutMarkdown(sentence);
+  // #4599 rework 2 (tester Y4): a sentence with money corrects money, not
+  // the count, and is never removed.
+  MONEY_OR_PERCENT.lastIndex = 0;
+  const money = MONEY_OR_PERCENT.test(plain);
+  MONEY_OR_PERCENT.lastIndex = 0;
+  if (money) return false;
+  const scan = countScan(plain, []);
+  for (const match of scan.matchAll(/\d[\d,]*/g)) {
+    const value = Number(match[0].replace(/,/g, ""));
+    if (fixed.some((item) => item.value === value)) return true;
+  }
+  const families = new Set(fixed.map((item) => item.family));
+  if (
+    replyCountFigures(plain, scan, { everySentence: true }).some((count) =>
+      families.has(count.family)
+    )
+  ) return true;
+  // #4599 rework 3: "Sorry, my count above was off", "I miscounted the
+  // brands earlier": Ari pointing back at its own count, with no number.
+  const pointsBack =
+    /\bmy\b[^.\n]{0,40}\b(?:above|earlier|before)\b|\bearlier\b|\bI\s+(?:gave|said|mentioned|quoted|listed|wrote)\b|\bI\s+mis-?counted\b|\bI\s+(?:should|need to|must|have to|want to)\s+correct\b/i
+      .test(plain);
+  if (!pointsBack) return false;
+  if (/\b(?:count|number|total|tally|mis-?count\w*)\b/i.test(plain)) {
+    return true;
+  }
+  return plain.toLowerCase().split(/[^a-z-]+/).some((word) => {
+    const family = word ? NOUN_TO_FAMILY.get(singularNoun(word)) : undefined;
+    return family !== undefined && families.has(family);
+  });
+}
+
+const COUNT_NOT_CONFIRMED =
+  "I don't have a confirmed figure for that, so I've left it out.";
+
+/**
+ * #4599 (spec §4.1.5): each count in the sentence against the figures of its
+ * family from this turn's reads. Supported counts stay; a contradicted
+ * count is replaced by the one figure the reads support, or the sentence is
+ * replaced when there is no single figure.
+ */
+function checkSentenceCounts(args: {
+  clean: string;
+  scan: string;
+  figures: readonly TypedFigure[];
+  hostTyped: readonly TypedFigure[];
+  hostUntyped: readonly number[];
+  /** The claim check did not finish (keeps origin/main's reason name). */
+  unverified?: boolean;
+  /** Named read rows and whole-read titles (#4599 rework X1). */
+  rowTitles?: readonly string[];
+  scopeTitles?: readonly string[];
+  /** Every short string the reads returned (venues, cities, statuses). */
+  readStrings?: ReadonlySet<string>;
+  /** The host's latest message asks about all their brands. */
+  brandTotalAsked?: boolean;
+}): CountOutcome {
+  const checked = new Set<number>();
+  const counts = replyCountFigures(args.clean, args.scan);
+  if (counts.length === 0) return { text: args.clean, reason: null, checked };
+  const edits: Array<{ index: number; length: number; text: string }> = [];
+  const fixed: FixedCount[] = [];
+  let unsupported = false;
+  let inherited: string[] = [];
+  // #4599 rework (tester X3): a sentence about refunds or cancellations is
+  // never fixed to the live total.
+  const aboutNotLive = NOT_LIVE_CONTEXT.test(args.clean) ||
+    FAILED_MONEY_CONTEXT.test(args.clean);
+  // #4599 rework (tester X4): a total the reply works out with the host's
+  // own number ("with your 3 crew, that makes 14") is not the read's total.
+  const hostNumbers = new Set<number>([
+    ...args.hostUntyped,
+    ...args.hostTyped.map((figure) => figure.value),
+  ]);
+  const derived = DERIVED_TOTAL.test(args.scan);
+  for (const count of counts) {
+    let family = count.family;
+    if (family === "brand") {
+      // Only the number the total phrase states, and only when the host
+      // asked about all their brands (#4599 retest 3, tester S1-S3).
+      if (!args.brandTotalAsked) continue;
+      const totals = new RegExp(BRAND_TOTAL_SENTENCE.source, "gid");
+      const at = [...args.clean.matchAll(totals)].map((match) =>
+        match.indices?.groups?.n?.[0]
+      );
+      if (!at.includes(count.index)) continue;
+    }
+    let ofFamily = args.figures.filter((figure) =>
+      figure.kind === "count" && figure.family === family
+    );
+    if (ofFamily.length === 0 && family === "guest") {
+      family = "ticket";
+      ofFamily = args.figures.filter((figure) =>
+        figure.kind === "count" && figure.family === "ticket"
+      );
+    }
+    if (ofFamily.length === 0) continue;
+    // #4599 rework (tester X1, rework 2 Y1/Y3): a sold, order or guest count
+    // is held to the figures of what it is about. A count about a row the
+    // reads know is held to that row's figure (none: left unchecked), and a
+    // count about another name is left unchecked. Brand and event totals
+    // are never scoped to a name in the sentence.
+    let rowTitle: string | null = null;
+    let holdOnly = false;
+    if (ROW_SCOPED_FAMILIES.has(count.family)) {
+      const subject = countSubject({
+        clean: args.clean,
+        scan: args.scan,
+        count,
+        rowTitles: args.rowTitles ?? [],
+        scopeTitles: args.scopeTitles ?? [],
+        readStrings: args.readStrings ?? new Set(),
+      });
+      if (subject?.kind === "other") continue;
+      if (subject?.kind === "ambiguous") holdOnly = true;
+      if (subject?.kind === "row") {
+        rowTitle = subject.title;
+        ofFamily = ofFamily.filter((figure) => figure.row === rowTitle);
+        if (ofFamily.length === 0) continue;
+      }
+    }
+    // #4599 rework (tester X4, rework 2 Y2): a total worked out with a
+    // number the host typed is the reply's arithmetic, not the read's.
+    const otherHostNumber = [...args.scan.matchAll(/\d[\d,]*/g)].some((
+      match,
+    ) =>
+      match.index !== count.index &&
+      hostNumbers.has(Number(match[0].replace(/,/g, "")))
+    );
+    if (derived && otherHostNumber) continue;
+    checked.add(count.index);
+    const qualifiersOf = new Set(
+      ofFamily.flatMap((figure) =>
+        figure.qualifier && !figure.qualifier.startsWith("not-")
+          ? [figure.qualifier]
+          : []
+      ),
+    );
+    const own = count.qualifiers.filter((word) =>
+      qualifiersOf.has(groupQualifier(word))
+    );
+    const qualifiers = own.length > 0
+      ? own
+      : inherited.filter((word) => qualifiersOf.has(word));
+    if (own.length > 0) inherited = own.map(groupQualifier);
+    // A figure from a partial read's rows only says "at least".
+    const supported = ofFamily.some((figure) =>
+      !(figure.lowerBound && !figure.headline) &&
+      Math.abs(figure.value - count.value) <= 0.01
+    ) ||
+      args.hostTyped.some((figure) =>
+        figure.family === family && figure.value === count.value
+      ) ||
+      args.hostUntyped.includes(count.value) ||
+      ofFamily.some((figure) =>
+        figure.headline && figure.lowerBound && count.value >= figure.value
+      );
+    if (supported) {
+      continue;
+    }
+    // #4599 rework 3: with no title in its clause among several events, a
+    // count that no figure backs is left as it is, never fixed or removed.
+    if (holdOnly) {
+      continue;
+    }
+    const distinct = (values: number[]) => [...new Set(values)];
+    let candidates: number[] = [];
+    if (rowTitle !== null) {
+      // Only that row's own figure, never another row's or a total.
+      const rows = distinct(
+        ofFamily.filter((figure) =>
+          !figure.qualifier
+        ).map((figure) => figure.value),
+      );
+      if (rows.length === 1) {
+        candidates = rows;
+      }
+    }
+    if (candidates.length === 0 && rowTitle === null && qualifiers.length > 0) {
+      candidates = distinct(
+        ofFamily.filter((figure) =>
+          figure.qualifier !== null &&
+          qualifiers.map(groupQualifier).includes(figure.qualifier) &&
+          !figure.lowerBound
+        ).map((figure) =>
+          figure.value
+        ),
+      );
+    }
+    if (candidates.length === 0 && rowTitle === null && !aboutNotLive) {
+      const headlines = ofFamily.filter((figure) => figure.headline);
+      const values = distinct(headlines.map((figure) => figure.value));
+      if (
+        values.length === 1 && headlines.every((figure) => !figure.lowerBound)
+      ) candidates = values;
+    }
+    fixed.push({ value: count.value, family });
+    if (candidates.length !== 1) {
+      unsupported = true;
+      break;
+    }
+    const value = candidates[0];
+    edits.push({
+      index: count.index,
+      length: count.length,
+      text: value.toLocaleString("en-US"),
+    });
+    if (count.noun) {
+      edits.push({
+        index: count.noun.index,
+        length: count.noun.text.length,
+        text: nounFor(count.noun.text, value),
+      });
+    }
+  }
+  if (unsupported) {
+    return {
+      text: COUNT_NOT_CONFIRMED,
+      reason: args.unverified
+        ? "unverified_count_figure"
+        : "unsupported_count_figure",
+      checked,
+      fixed,
+    };
+  }
+  if (edits.length === 0) return { text: args.clean, reason: null, checked };
+  let text = args.clean;
+  for (const edit of edits.sort((a, b) => b.index - a.index)) {
+    text = `${text.slice(0, edit.index)}${edit.text}${
+      text.slice(edit.index + edit.length)
+    }`;
+  }
+  return { text, reason: "count_corrected", checked, fixed };
+}
+
 export function verifyAriTruthClaims(args: {
   text: string;
   ownerTexts: readonly string[];
@@ -4573,6 +6319,8 @@ export function verifyAriTruthClaims(args: {
 }): AriTruthVerification {
   const replacements: Array<{ reason: string; sentence: string }> = [];
   const settings = eventSettingsResult(args.observations);
+  // Percentages keep origin/main's untyped support: every number the host
+  // typed or a read returned (#4599 spec §4.1.5, percent unchanged).
   const supported = new Set<number>();
   for (const owner of args.ownerTexts) {
     for (const match of owner.matchAll(/\d[\d,.]*(?:\.\d+)?/g)) {
@@ -4580,13 +6328,50 @@ export function verifyAriTruthClaims(args: {
       if (Number.isFinite(value)) supported.add(value);
     }
   }
+  // #4599 (spec §4.1.5): shown arithmetic and the unverified fallback use
+  // the same untyped numbers minus the host's dates ("10 Dec" backs nothing).
+  const untypedNoDates = new Set<number>(
+    hostNumbersWithoutDates(args.ownerTexts),
+  );
   for (const observation of args.observations) {
     if (!observation.error) {
       finiteNumbers(observation.result, "", supported);
       derivedNumbers(observation.result, supported);
+      finiteNumbers(observation.result, "", untypedNoDates);
+      derivedNumbers(observation.result, untypedNoDates);
     }
   }
   addOwnerStatedTicketValue(args.ownerTexts, supported);
+  addOwnerStatedTicketValue(args.ownerTexts, untypedNoDates);
+  // #4599 (spec §4.1.3): what each read figure counts. Money is backed only
+  // by money figures (and read numbers with no count meaning), the host's
+  // own numbers, the host's tickets × price, or shown arithmetic.
+  const reads = typedReadFigures(args.observations);
+  const brandTotalAsked = hostAsksAllBrands(
+    args.ownerTexts.at(-1) ?? "",
+  );
+  const host = hostFigures(args.ownerTexts);
+  const readTokens = digitTokens(args.observations);
+  const fixedCounts: FixedCount[] = [];
+  const readStrings = new Set<string>(
+    args.observations.flatMap((item) =>
+      item.error
+        ? []
+        : stringLeaves(item.result).flatMap((value) =>
+          value.length <= 80 && /\p{L}/u.test(value)
+            ? [value.toLowerCase()]
+            : []
+        )
+    ),
+  );
+  const moneySupported = new Set<number>([
+    ...reads.figures.flatMap((figure) =>
+      figure.kind === "money" ? [figure.value] : []
+    ),
+    ...reads.other.flatMap((value) => [value]),
+    ...host.untyped,
+  ]);
+  addOwnerStatedTicketValue(args.ownerTexts, moneySupported);
   const sourceWords = `${args.ownerTexts.join("\n")}\n${
     args.observations.flatMap((item) =>
       !item.error ? stringLeaves(item.result) : []
@@ -4733,25 +6518,63 @@ export function verifyAriTruthClaims(args: {
     }
     if (!reason) {
       addShownArithmetic(next, supported);
+      const before = new Set(untypedNoDates);
+      addShownArithmetic(next, untypedNoDates);
+      for (const value of untypedNoDates) {
+        if (!before.has(value)) moneySupported.add(value);
+      }
       const figures = [...next.matchAll(MONEY_OR_PERCENT)];
       if (
         figures.some((match) => {
           const value = parsedFigure(match[0]);
-          return value !== null && !approximatelyIn(value, supported);
+          if (value === null) return false;
+          return /%\s*$/.test(match[0])
+            ? !approximatelyIn(value, supported)
+            : !approximatelyIn(value, moneySupported);
         })
       ) {
-        next = "I don't have a confirmed figure for that, so I've left it out.";
+        next = COUNT_NOT_CONFIRMED;
         reason = "unsupported_money_figure";
       }
     }
-    if (!reason && args.unverified) {
-      // #4599 W2: with no finished check, a count no read returned goes.
-      const counts = [...next.matchAll(COUNT_FIGURE)].map((match) =>
-        Number((match[1] ?? match[2] ?? "").replace(/,/g, ""))
-      ).filter((value) => Number.isFinite(value));
-      if (counts.some((value) => !approximatelyIn(value, supported))) {
-        next = "I don't have a confirmed figure for that, so I've left it out.";
-        reason = "unverified_count_figure";
+    if (!reason) {
+      // #4599 (spec §4.1.5): every count is held to this turn's reads of
+      // its own family, whether or not the claim check finished.
+      const clean = withoutMarkdown(next);
+      const scan = countScan(clean, readTokens);
+      const counted = checkSentenceCounts({
+        clean,
+        scan,
+        figures: reads.figures,
+        hostTyped: host.typed,
+        hostUntyped: host.untyped,
+        unverified: args.unverified === true,
+        rowTitles: reads.rowTitles,
+        scopeTitles: reads.scopeTitles,
+        readStrings,
+        brandTotalAsked,
+      });
+      if (counted.reason) {
+        next = keepMarkdown(next, clean, counted.text);
+        reason = counted.reason;
+        fixedCounts.push(...(counted.fixed ?? []));
+      } else if (args.unverified) {
+        // #4599 W2: with no finished check, a count of a kind no read
+        // returned is held to the reads' and the host's numbers (dates out).
+        COUNT_FIGURE.lastIndex = 0;
+        const counts = [...scan.matchAll(COUNT_FIGURE)].flatMap((match) => {
+          const raw = match[1] ?? match[2] ?? "";
+          const at = (match.index ?? 0) + match[0].indexOf(raw);
+          const value = Number(raw.replace(/,/g, ""));
+          return Number.isFinite(value) && !counted.checked.has(at)
+            ? [value]
+            : [];
+        });
+        COUNT_FIGURE.lastIndex = 0;
+        if (counts.some((value) => !approximatelyIn(value, untypedNoDates))) {
+          next = COUNT_NOT_CONFIRMED;
+          reason = "unverified_count_figure";
+        }
       }
     }
     if (reason) replacements.push({ reason, sentence });
@@ -4765,6 +6588,86 @@ export function verifyAriTruthClaims(args: {
       leads[out.length] = lead;
       out.push(next);
     }
+  }
+  // #4599 (spec §4.1.6, Seth's answer to §9 Q3): once a count was fixed or
+  // left out, a sentence that only retracts an earlier figure ("my count of
+  // 48 above was off") would contradict the corrected reply, so it goes.
+  if (replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))) {
+    for (let index = out.length - 1; index >= 0; index -= 1) {
+      if (
+        !isAriRetractionSentence(out[index]) ||
+        !retractsFixedCount(out[index], fixedCounts)
+      ) continue;
+      replacements.push({ reason: "retraction_removed", sentence: out[index] });
+      const lead = leads[index];
+      out.splice(index, 1);
+      leads.splice(index, 1);
+      // The next sentence keeps the removed one's line break.
+      if (
+        index < out.length && lead !== undefined && lead !== " " &&
+        leads[index] === " "
+      ) leads[index] = lead;
+    }
+  }
+  // #4599 live check (Seth's §9 Q5: show "and N more"): a brand total fixed
+  // to the read's total, followed by a list of fewer brands than that
+  // total, says how many it left out, so the list never reads as all of
+  // them. Brands only: a ticket or order count is followed by order lines.
+  for (
+    const fixed of fixedCounts.filter((item) =>
+      item.family === "brand" && brandTotalAsked
+    )
+  ) {
+    const total = reads.figures.find((figure) =>
+      figure.kind === "count" && figure.family === "brand" &&
+      figure.headline && !figure.lowerBound && figure.qualifier === null
+    )?.value;
+    if (total === undefined) continue;
+    const states = new RegExp(String.raw`\b${total}\s+brands?\b`, "i");
+    const at = out.findIndex((line) =>
+      states.test(withoutMarkdown(line)) &&
+      BRAND_TOTAL_SENTENCE.test(withoutMarkdown(line))
+    );
+    if (at < 0) continue;
+    let end = at + 1;
+    // One lead-in sentence may sit between the total and its list ("You're
+    // a brand admin on each one:"), unless it introduces something else
+    // ("Your 20 events across them:", tester P2).
+    if (
+      !/:\s*$/.test(out[at]) && end < out.length &&
+      /:\s*$/.test(out[end]) && !OTHER_LIST_NOUN.test(out[end])
+    ) end += 1;
+    // Items come through as "1. Item" or as a bare "1." then "Item". Only
+    // items of the list's own marker kind count (tester P3: a nested
+    // "- role: admin" under a numbered list is detail, not a brand).
+    const kindOf = (line: string): "number" | "bullet" | null => {
+      const trimmed = line.trim();
+      if (/^\d+[.)](?:\s|$)/.test(trimmed)) return "number";
+      if (/^[-*•](?:\s|$)/.test(trimmed)) return "bullet";
+      return null;
+    };
+    const listKind = end < out.length ? kindOf(out[end]) : null;
+    if (listKind === null) continue;
+    let listed = 0;
+    let last = end;
+    while (end < out.length) {
+      const kind = kindOf(out[end]);
+      if (kind === null) break;
+      const bare = /^(?:\d+[.)]|[-*•])$/.test(out[end].trim());
+      const step = bare && end + 1 < out.length ? 2 : 1;
+      if (kind === listKind) listed += 1;
+      end += step;
+      last = end;
+    }
+    if (listed === 0 || listed >= total) continue;
+    // An "and 13 more" / "Plus 13 others" tail is already there.
+    if (last < out.length && LIST_TAIL.test(withoutMarkdown(out[last]))) {
+      continue;
+    }
+    const more = `and ${total - listed} more.`;
+    out.splice(last, 0, more);
+    leads.splice(last, 0, "\n");
+    replacements.push({ reason: "list_more_added", sentence: more });
   }
   // #4599 W3: a reply that was only an unread capability claim still says
   // something true rather than nothing.
