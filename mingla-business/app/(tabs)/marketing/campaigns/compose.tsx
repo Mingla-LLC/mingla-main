@@ -163,6 +163,11 @@ import {
 } from "../../../../src/services/marketing/marketingCircleAudienceService";
 import { getTemplate } from "../../../../src/services/marketing/marketingTemplateService";
 import { listEventAudiences } from "../../../../src/services/marketing/marketingAudienceService";
+import {
+  INVITEES_ONLY_BANNER,
+  inviteesRowName,
+  inviteesSourceKey,
+} from "../../../../src/features/marketing/inviteesAudience";
 import { extractEmbeddedEventIds } from "../../../../src/services/marketing/tenTapTokenBridge";
 import {
   BLAST_FORM_SMS_LINE,
@@ -896,6 +901,19 @@ export default function ComposeCampaignRoute(): React.ReactElement {
           setSealedAudienceKind(audienceKind);
           setIsBookAudience(true);
           setPickedKeys([audienceKind === "brand_followers" ? "followers" : "extended"]);
+        } else if (audienceParam.kind === "invitees") {
+          // #4764 C6 — the event's invitees, on the combined lane (the lane
+          // effect owns audienceId). Only this event's people, never a general Blast.
+          if (!bookBlastEnabled) throw new Error("Blasts to invited guests aren't available yet.");
+          await assertEventBelongsToBrand({ event_id: audienceParam.id, brand_id: brandId });
+          const events = await listEventAudiences({ actor_id: accountId, brand_id: brandId });
+          if (cancelled) return;
+          const key = inviteesSourceKey(audienceParam.id);
+          const name = inviteesRowName(events.find((row) => row.eventId === audienceParam.id)?.title);
+          setAudienceName(name);
+          setPickedKeys([key]);
+          setPickedNames({ [key]: name });
+          return;
         } else if (audienceParam.kind === "brand") {
           // #3682 — refuse a deep-link that targets another brand's buyers.
           if (audienceParam.id !== brandId) {
@@ -2584,6 +2602,9 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         message={errorBanner ?? ""}
         onDismiss={() => setErrorBanner(null)}
       />
+      {pickedKeys.some((key) => key.startsWith("invitees:")) ? (
+        <Text style={styles.inviteesBanner} testID="compose-invitees-banner">{INVITEES_ONLY_BANNER}</Text>
+      ) : null}
       <KeyboardAvoidingView
         style={[styles.kavHost, isWideDesktop ? styles.desktopKavHost : null]}
         behavior="padding"
@@ -3194,6 +3215,13 @@ function stripHtml(input: string): string {
 }
 
 const styles = StyleSheet.create({
+  inviteesBanner: {
+    ...type.small,
+    color: color.text1,
+    fontWeight: "600",
+    paddingHorizontal: space[4],
+    paddingVertical: space[2],
+  },
   host: {
     flex: 1,
     backgroundColor: color.canvas,

@@ -121,6 +121,7 @@ import { canViewBrandPayments } from "../../src/utils/brandPaymentsPermission";
 // #4389 — Home setup card (H1), one-time sheet (H2), Tap to Pay card and
 // "Take a payment" (HT).
 import { HomeSetupCard } from "../../src/components/home/HomeSetupCard";
+import { isPhoneContactsAvailable } from "../../src/features/phone-contacts/phoneContactsAvailability";
 import {
   DoorTodayLine,
   TakePaymentButton,
@@ -167,6 +168,11 @@ const LazyBrandDeleteSheet = React.lazy(async () => {
 const LazyHomeTapToPayCard = React.lazy(async () => {
   const mod = await import("../../src/components/home/HomeTapToPayCard");
   return { default: mod.HomeTapToPayCard };
+});
+// #4764 — the empty-Book "Bring in your phone contacts" tile: phone only.
+const LazyHomeContactsTile = React.lazy(async () => {
+  const mod = await import("../../src/components/people/HomeContactsTile");
+  return { default: mod.HomeContactsTile };
 });
 const LazyHomeSetupPromptSheet = React.lazy(async () => {
   const mod = await import("../../src/components/home/HomeSetupPromptSheet");
@@ -794,6 +800,11 @@ export default function HomeTab(): React.ReactElement {
           // #4389 P2 — wide desktop: Continue sits in the title row.
           layout={isWideDesktop ? "inline" : "stacked"}
         />
+        {Platform.OS !== "web" && isPhoneContactsAvailable() ? (
+          <Suspense fallback={null}>
+            <LazyHomeContactsTile brandId={currentBrand.id} brandName={currentBrand.displayName} />
+          </Suspense>
+        ) : null}
         {tapCardMode !== null && (Platform.OS === "ios" || Platform.OS === "android") ? (
           <Suspense fallback={null}>
             <LazyHomeTapToPayCard

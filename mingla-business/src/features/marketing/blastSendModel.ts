@@ -119,6 +119,8 @@ export function needsCombinedLane(
 ): boolean {
   if (sourceKeys.length === 0) return false;
   if (sourceKeys.some((key) => key.startsWith("event:"))) return true;
+  // #4764 C6 — the event's invitees ride the combined lane too.
+  if (sourceKeys.some((key) => key.startsWith("invitees:"))) return true;
   if (sourceKeys.length > 1 || channels.length > 1) return true;
   return sourceKeys[0] === "followers" && followersAlsoInBook > 0;
 }
