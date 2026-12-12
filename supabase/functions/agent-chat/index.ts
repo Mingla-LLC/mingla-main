@@ -10,6 +10,20 @@
 //      sent to Gemini (I-ARI-USER-DATA-WRAP).
 
 // deno-lint-ignore-file no-explicit-any
+// #4764: create essentials, honest fallbacks and refusal truth.
+import {
+  continuationFallbackText,
+  continuationToolSet,
+  createEssentialsQuestion,
+  flowStartUnavailableReason,
+  flowStartUnavailableText,
+  safeRefusalReason,
+} from "../_shared/agentCreateEssentials.ts";
+import { geminiErrorSummary } from "../_shared/agentGemini.ts";
+import {
+  currentAriTurnRefusal,
+  noteAriTurnRefusal,
+} from "../_shared/agentReliabilityHttp.ts";
 import { withBrandScopeRead } from "../_shared/ariBrandScopeRead.ts";
 import { prepareBrandResearch } from "../_shared/ariBrandResearch.ts";
 import { withBrandSetupTools } from "../_shared/agentBrandSetupTools.ts";
@@ -1208,11 +1222,15 @@ async function failAttempt(args: {
   userId: string;
   attemptNumber: number;
   errorCode: string;
+  /** #4764: the host's failure reply keeps this code's copy when set. */
+  replyErrorCode?: string;
   training?: AriTrainingContext;
   expectedStatus?: "accepted" | "running";
 }): Promise<boolean> {
   const expectedStatus = args.expectedStatus ?? "running";
-  const failure = buildAriFailureReply({ errorCode: args.errorCode });
+  const failure = buildAriFailureReply({
+    errorCode: args.replyErrorCode ?? args.errorCode,
+  });
   currentAriSseSession()?.setFailureReply(failure.text);
   const stream = currentAriSseSession();
   const releasedStreamText = stream?.mode === "text"
@@ -2082,8 +2100,49 @@ function errorResponse(
   message: string,
   recovery?: { retry_after_seconds?: number; cooldown_until?: string },
 ): Response {
-  // Legacy `message` is intentionally discarded — registry owns user_message.
+  // Legacy `message` never reaches the host — registry owns user_message.
+  // #4764 W1: the code and a safe reason (no values, digits, emails or URLs)
+  // are logged and kept for this request's attempt record.
+  const reason = safeRefusalReason(message);
+  noteAriTurnRefusal({ code, status, reason });
+  console.warn(
+    "[agent-chat] turn refused",
+    JSON.stringify({ code, status, reason }),
+  );
   return ariErrorResponse(status, code, message, recovery);
+}
+
+/**
+ * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS): before a create_event /
+ * create_rsvp card, the host must have given the name and the date. Throws
+ * an owner-spoken refusal (Copy C1-C3) that the caller says as text.
+ */
+function assertCreateEssentials(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+  statedValues: unknown,
+): void {
+  const question = createEssentialsQuestion(
+    toolName,
+    args,
+    // Every recent owner message (an earlier card's name stays grounded).
+    ownerMessagesForProposal({
+      history,
+      toolName: "",
+      current,
+      limit: 12,
+    }),
+    statedValues && typeof statedValues === "object"
+      ? statedValues as Record<string, unknown>
+      : null,
+  );
+  if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
 }
 
 function tenantScopeResponse(
@@ -4271,6 +4330,17 @@ async function handle(req: Request): Promise<Response> {
         return await commitFlowProposal(decision);
       }
       if (decision.kind === "reply") return await commitFlowReply(decision);
+      // #4764 W1.5: say why the setup could not start (no host text logged).
+      console.warn(
+        "[agent-chat] flow_start_unavailable",
+        JSON.stringify({
+          reason: flowStartUnavailableReason({
+            allowed: startFlowAllowed,
+            parsed: parseStartFlowArgs(rawArgs) !== null,
+            hasActiveBrand: activeBrand !== null,
+          }),
+        }),
+      );
       return await commitTextTurn({
         understandFirst,
         client: serviceClient,
@@ -4281,8 +4351,8 @@ async function handle(req: Request): Promise<Response> {
         nextState: taskState,
         expectedRevision: taskStateRevision,
         previousSummary: conversationSummary,
-        text:
-          "I couldn't start that setup just now, so nothing was changed. Tell me what you'd like to create and I'll help with it here.",
+        // #4764 failure 4: an event or RSVP setup asks for its essentials.
+        text: flowStartUnavailableText(rawArgs),
         classification: "flow_start_unavailable",
         startedAt: turnStartedAt,
         meter: turnMeter,
@@ -7119,6 +7189,15 @@ ${boundedAgentContext}
             loopResult.toolCall.args,
             userClient,
           );
+          // #4764 W2.1: no invented name and no missing date on a create card.
+          proposalStage = "create_essentials";
+          assertCreateEssentials(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+            turnRoute.statedValues,
+          );
           proposalStage = "bind_timezone";
           loopResult.toolCall.args = await bindProposalTimezone(
             tool.name,
@@ -9461,6 +9540,15 @@ ${boundedAgentContext}
               !isAriTurnAgentStateCall(candidate.name, understandFirst)
             );
             if (writeTools.length > 0) {
+              // #4764 W2.2: declare the reads already in the history too; only
+              // the writes may be called.
+              const continuationTools = continuationToolSet(
+                writeTools,
+                followupContents,
+                (name) =>
+                  singleSelectedTools.find((item) => item.name === name) ??
+                    findTool(name),
+              );
               try {
                 const actionContinuation = await meteredAnswerCall({
                   meter: turnMeter,
@@ -9480,10 +9568,11 @@ ${boundedAgentContext}
                       }`,
                       contents: withTurnLocalTimes(followupContents),
                       tools: ariTurnToolDeclarations(
-                        writeTools,
+                        continuationTools.tools,
                         understandFirst,
                       ),
-                      allowedFunctionNames: writeTools.map((item) => item.name),
+                      allowedFunctionNames:
+                        continuationTools.allowedFunctionNames,
                       signal,
                       canRetry,
                     }),
@@ -9499,13 +9588,27 @@ ${boundedAgentContext}
                 answerIssue = checkAnswerShape({ text: answerText });
               } catch (error) {
                 noteAriRuntimeQualitySignal("action_continuation_failed");
+                // #4764 W1.3: the provider's own reason, never the raw body.
+                const provider = geminiErrorSummary(
+                  (error as { detail?: unknown } | null)?.detail,
+                );
                 console.warn(
                   "[agent-chat] action_continuation_failed",
-                  error instanceof Error
-                    ? error.message.slice(0, 120)
-                    : "unknown",
+                  JSON.stringify({
+                    message: error instanceof Error
+                      ? error.message.slice(0, 120)
+                      : "unknown",
+                    status: (error as { status?: unknown } | null)?.status ??
+                      null,
+                    provider_status: provider.status ?? null,
+                    provider_message: provider.message ?? null,
+                  }),
                 );
-                answerText = "Which event should I use for this change?";
+                // #4764 W3: the fallback matches the kind of write.
+                answerText = continuationFallbackText(
+                  writeTools.map((item) => item.name),
+                  firstRun?.stage === "empty_brand" ? false : null,
+                );
                 answerIssue = null;
               }
             }
@@ -9841,6 +9944,14 @@ ${boundedAgentContext}
           tool.name,
           gemini.toolCall.args,
           userClient,
+        );
+        // #4764 W2.1: no invented name and no missing date on a create card.
+        assertCreateEssentials(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+          turnRoute.statedValues,
         );
       } catch (err: unknown) {
         if (
@@ -10289,7 +10400,10 @@ ${boundedAgentContext}
         attemptId,
         userId,
         attemptNumber,
-        errorCode: "TURN_ABORTED",
+        // #4764 W1: the refusal's real code, not the catch-all; the host's
+        // failure reply keeps the TURN_ABORTED copy.
+        errorCode: currentAriTurnRefusal()?.code ?? "TURN_ABORTED",
+        replyErrorCode: "TURN_ABORTED",
         training: turnTraining(),
       });
       if (!failed) {

@@ -240,3 +240,26 @@ export function ariErrorResponse(
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
+
+// #4764 W1: the request's refusal (the code and a safe reason an
+// errorResponse exit carried), kept per request so the TURN_ABORTED guard
+// can record the real code. Request-scoped through the request store.
+export interface AriTurnRefusal {
+  code: string;
+  status: number;
+  reason: string;
+}
+
+const ariTurnRefusals = new WeakMap<AriRequestState, AriTurnRefusal>();
+
+/** Record this request's refusal. Outside a request it is a no-op. */
+export function noteAriTurnRefusal(refusal: AriTurnRefusal): void {
+  const state = ariRequestStore.getStore();
+  if (state) ariTurnRefusals.set(state, refusal);
+}
+
+/** The refusal noted in this request, or null. */
+export function currentAriTurnRefusal(): AriTurnRefusal | null {
+  const state = ariRequestStore.getStore();
+  return state ? ariTurnRefusals.get(state) ?? null : null;
+}
