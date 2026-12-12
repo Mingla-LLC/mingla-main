@@ -156,6 +156,9 @@ module.exports = {
     // closes the profile, not the app; sheets over it close first; leaving a
     // chat-opened profile reopens the chat.
     "**/__tests__/issue_4832_friend_profile_back.render.test.tsx",
+    // issue #4832 — a friend's saved card shares by its place identity (scope
+    // and record id together or not at all, on every share surface).
+    "**/__tests__/issue_4832_friend_save_share_identity.test.ts",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

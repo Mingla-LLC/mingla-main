@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ShareEntityKind } from '@mingla/sharing';
 import { useUnifiedShare } from './share/UnifiedShareProvider';
-import { curatedCompositionIdentity } from '../services/contentShareIdentity';
+import { curatedCompositionIdentity, savedSourceIdentity } from '../services/contentShareIdentity';
 import type { ContentShareIdentity, ShareMessageContext } from '../services/contentShareAdapter';
 
 interface ShareModalProps {
@@ -51,14 +51,15 @@ export function contentShareRequestForCard(experienceData: any, planningPreferen
       : curated !== null || experienceData.cardType === 'curated' || Array.isArray(experienceData.stops)
         ? 'curated'
         : 'place';
+  // #4832 — scope and record id together or not at all (a friend's save has no record id).
+  const savedSource: { sourceScope?: 'solo' | 'collaboration'; sourceRecordId?: string } = savedSourceIdentity(experienceData);
   const identity: ContentShareIdentity = kind === 'curated'
-    ? (experienceData.sourceRecordId
-        ? { sourceScope: experienceData.sourceScope ?? experienceData.source, sourceRecordId: experienceData.sourceRecordId }
+    ? (savedSource.sourceRecordId
+        ? savedSource
         : (curated ?? { stopPlaceIds: [] }))
     : kind === 'place'
       ? {
-          sourceScope: experienceData.sourceScope ?? experienceData.source,
-          sourceRecordId: experienceData.sourceRecordId,
+          ...savedSource,
           placePoolId: experienceData.placePoolId ?? experienceData.place_pool_id,
           googlePlaceId: experienceData.placeId ?? experienceData.googlePlaceId ?? experienceData.google_place_id,
           savedCardId: experienceData.savedCardId ?? experienceData.saved_card_id,
