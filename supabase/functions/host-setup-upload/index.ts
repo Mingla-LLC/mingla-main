@@ -19,6 +19,10 @@ export async function handler(req: Request): Promise<Response> {
         .createSignedUploadUrl(path);
       return error || !data ? null : { url: data.signedUrl, token: data.token };
     },
+    signRead: async (bucket, path) => {
+      const { data, error } = await service.storage.from(bucket).createSignedUrl(path, 300);
+      return error || !data ? null : data.signedUrl;
+    },
   });
 }
 

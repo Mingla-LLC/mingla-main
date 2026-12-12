@@ -102,7 +102,7 @@ export async function verifyGoogleOidc(
 type Part = {
   mimeType?: string;
   filename?: string;
-  body?: { data?: string; size?: number };
+  body?: { data?: string; size?: number; attachmentId?: string };
   parts?: Part[];
   headers?: { name: string; value: string }[];
 };
@@ -162,6 +162,11 @@ export interface GmailDeps {
   jwks: JwksFetch;
   rpc: Rpc;
   token: (mailbox: string) => Promise<string | null>; // null: no key
+  /**
+   * #4847 B2: stores bytes in the host library (a reply attachment on a card with an open setup request). Optional:
+   * without it attachments stay names only, as before.
+   */
+  putObject?: (bucket: string, path: string, bytes: Uint8Array, mime: string) => Promise<boolean>;
   fetcher?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
@@ -177,6 +182,58 @@ async function gget(
   });
   if (!res.ok) throw new Error(`gmail ${res.status}`);
   return await res.json();
+}
+
+/** Attachment parts of a message (name, type, size and Gmail's attachment id). */
+export function attachmentsOf(m: GmailMessage): Array<{ name: string; mime: string; size: number; id: string }> {
+  const out: Array<{ name: string; mime: string; size: number; id: string }> = [];
+  const walk = (p: Part | undefined) => {
+    if (!p) return;
+    if (p.filename && p.body?.attachmentId) {
+      out.push({ name: p.filename.slice(0, 200), mime: (p.mimeType ?? "").toLowerCase(), size: Number(p.body.size ?? 0), id: p.body.attachmentId });
+    }
+    for (const c of p.parts ?? []) walk(c);
+  };
+  walk(m.payload);
+  return out;
+}
+
+/**
+ * #4847 B2 (decision 19): a reply's attachments are kept ONLY when the card has an open setup request (the setup
+ * email's thread first, then the sender against the card's emails). They land in that host's library under To sort.
+ * Every other email keeps attachment names only. Our own outgoing mail is never kept.
+ */
+export async function keepSetupAttachments(
+  deps: GmailDeps,
+  token: string,
+  mailbox: string,
+  m: GmailMessage,
+): Promise<number> {
+  if (!deps.putObject) return 0;
+  const files = attachmentsOf(m).slice(0, 10);
+  if (!files.length) return 0;
+  const parsed = parseGmail(m);
+  const from = String(parsed.from ?? "");
+  if (!from || from.endsWith("@usemingla.com")) return 0;
+  const match = await deps.rpc("setup_reply_email_match", { p_thread: m.threadId ?? null, p_from: from });
+  const record = typeof match.data === "string" ? match.data : null;
+  if (match.error || !record) return 0;
+  let kept = 0;
+  for (const [n, f] of files.entries()) {
+    if (f.size < 1 || f.size > 26_214_400) continue;
+    const prep = await deps.rpc("setup_reply_file_prepare", {
+      p_record: record, p_source: "email_reply", p_name: f.name, p_mime: f.mime, p_size: f.size,
+      p_key: `gm_${m.id}_${n}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 70),
+    });
+    const row = prep.data as { file_id?: string; bucket?: string; path?: string } | null;
+    if (prep.error || !row?.file_id) continue;
+    const body = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(f.id)}`);
+    const bytes = b64urlToBytes(String(body.data ?? ""));
+    if (!bytes.length || !(await deps.putObject(String(row.bucket), String(row.path), bytes, f.mime))) continue;
+    const done = await deps.rpc("setup_reply_file_done", { p_file: row.file_id });
+    if (!done.error && done.data === true) kept++;
+  }
+  return kept;
 }
 
 async function ingestIds(
@@ -200,6 +257,11 @@ async function ingestIds(
     });
     if (r.error) throw new Error(r.error.message ?? "ingest");
     logged += Number((r.data as { logged?: number })?.logged ?? 0);
+    try {
+      await keepSetupAttachments(deps, token, mailbox, m);
+    } catch (e) {
+      (deps.log ?? console.log)(`[gmail-sync] setup attachment skipped: ${String((e as Error).message).slice(0, 60)}`);
+    }
   }
   return logged;
 }

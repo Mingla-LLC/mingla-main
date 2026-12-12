@@ -928,7 +928,8 @@ AS $$
 $$;
 
 -- A reply file for a card with an open setup request: a To sort row; the caller stores the bytes at the path.
-CREATE FUNCTION public.setup_reply_file_prepare(p_record uuid, p_source text, p_name text, p_mime text, p_size bigint)
+CREATE FUNCTION public.setup_reply_file_prepare(p_record uuid, p_source text, p_name text, p_mime text, p_size bigint,
+                                                p_key text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
@@ -941,11 +942,17 @@ BEGIN
   v_kind := public.host_library_kind(v_mime);
   IF v_kind IS NULL OR p_size IS NULL OR p_size < 1 OR p_size > public.host_library_max_bytes(v_kind) THEN RETURN NULL; END IF;
   IF v_name IS NULL OR char_length(v_name) > 200 THEN v_name := CASE v_kind WHEN 'image' THEN 'Photo' ELSE 'File' END; END IF;
+  -- The same reply seen twice (a push and a backfill) is kept once.
+  IF p_key IS NOT NULL AND (p_key !~ '^[A-Za-z0-9_-]{8,70}$' OR EXISTS (SELECT 1 FROM public.host_files x
+       WHERE x.added_by = CASE p_source WHEN 'whatsapp_reply' THEN 'whatsapp-reply@usemingla.com' ELSE 'email-reply@usemingla.com' END
+         AND x.request_key = p_key)) THEN
+    RETURN NULL;
+  END IF;
   INSERT INTO public.host_files (id, record_id, grp, kind, name, mime, size_bytes, bucket, storage_path, source, upload_token_sha256,
-                                 added_by, added_via)
+                                 added_by, added_via, request_key)
   VALUES (v_id, p_record, 'to_sort', v_kind, v_name, v_mime, p_size, 'host-library', 'r/' || p_record || '/' || v_id || '/source',
           p_source, t.token_sha256, CASE p_source WHEN 'whatsapp_reply' THEN 'whatsapp-reply@usemingla.com' ELSE 'email-reply@usemingla.com' END,
-          p_source)
+          p_source, p_key)
   RETURNING * INTO f;
   RETURN jsonb_build_object('file_id', f.id, 'bucket', 'host-library', 'path', f.storage_path, 'record_id', p_record);
 END;
@@ -986,7 +993,7 @@ BEGIN
   v_out := public.setup_reply_file_prepare(w.record_id, 'whatsapp_reply',
              COALESCE(NULLIF(btrim(COALESCE(m.body, '')), ''), CASE m.kind WHEN 'image' THEN 'WhatsApp photo' ELSE 'WhatsApp file' END)
                || CASE WHEN m.kind = 'image' AND m.body IS NULL THEN to_char(m.occurred_at, ' YYYY-MM-DD HH24.MI') ELSE '' END,
-             o.mime, o.size);
+             o.mime, o.size, 'wa_' || replace(m.id::text, '-', ''));
   IF v_out IS NULL THEN RETURN NULL; END IF;
   RETURN v_out || jsonb_build_object('from_bucket', 'whatsapp-media', 'from_path', m.media_path);
 END;
@@ -1335,7 +1342,7 @@ BEGIN
     'public.setup_file_add(text,text,text,text,bigint,boolean)', 'public.setup_file_done(text,text,uuid)',
     'public.setup_file_remove(text,text,uuid)', 'public.setup_finish(text)', 'public.setup_page_thumbs(text)',
     'public.setup_request_sent(uuid,text,uuid,text)', 'public.setup_reply_email_match(text,text)',
-    'public.setup_reply_file_prepare(uuid,text,text,text,bigint)', 'public.setup_reply_file_done(uuid)',
+    'public.setup_reply_file_prepare(uuid,text,text,text,bigint,text)', 'public.setup_reply_file_done(uuid)',
     'public.setup_reply_whatsapp(uuid)', 'public.setup_answer_text(jsonb)', 'public.setup_brand_values(uuid,text[])',
     'public.setup_sweep_claim(timestamptz)', 'public.setup_reminder_done(uuid,integer,text[],text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);

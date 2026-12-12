@@ -27,7 +27,30 @@ export interface WhatsAppWebhookDeps {
   rpc: Rpc;
   /** Copies a media id into storage; returns the stored path or null. Optional (needs the token). */
   saveMedia?: (mediaId: string, messageId: string) => Promise<string | null>;
+  /**
+   * #4847 B2: copies a stored object into the host library (a reply on a card with an open setup request lands in
+   * To sort). Optional: without it nothing is copied.
+   */
+  copyObject?: (fromBucket: string, fromPath: string, toBucket: string, toPath: string) => Promise<boolean>;
   log?: (line: string) => void;
+}
+
+/**
+ * #4847 B2: a stored WhatsApp photo or file on a card with an open setup request also goes to that host's library
+ * under To sort (setup_reply_whatsapp says where; nothing when there is no open request).
+ */
+export async function keepSetupReply(
+  messageId: string,
+  deps: Pick<WhatsAppWebhookDeps, "rpc" | "copyObject">,
+): Promise<boolean> {
+  if (!deps.copyObject) return false;
+  const r = await deps.rpc("setup_reply_whatsapp", { p_message: messageId });
+  const f = obj(r.data);
+  if (r.error || typeof f.file_id !== "string") return false;
+  const ok = await deps.copyObject(String(f.from_bucket), String(f.from_path), String(f.bucket), String(f.path));
+  if (!ok) return false;
+  const done = await deps.rpc("setup_reply_file_done", { p_file: f.file_id });
+  return !done.error && done.data === true;
 }
 
 type Obj = Record<string, unknown>;
@@ -200,6 +223,7 @@ export async function handleWhatsAppWebhook(
                   p_message: out.message_id,
                   p_path: path,
                 });
+                await keepSetupReply(out.message_id, deps);
               }
             } catch (e) {
               log(

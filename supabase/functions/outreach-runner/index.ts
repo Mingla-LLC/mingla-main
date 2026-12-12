@@ -16,6 +16,21 @@ export async function handler(req: Request): Promise<Response> {
   return await runRunner(req, {
     authorized: (authorization) => isAuthorizedCronCaller(authorization),
     runStep: async (step) => {
+      if (step === "setup_reminders") {
+        // #4847 B2: only when the runner is switched on (ops_settings.outreach_runner.on), like every other step.
+        const { data: on } = await supabase.from("ops_settings").select("value").eq("key", "outreach_runner").maybeSingle();
+        if ((on?.value as { on?: boolean } | null)?.on !== true) return { data: { done: 0, skipped: "off" }, error: null };
+        const res = await fetch(`${Deno.env.get("SUPABASE_URL") ?? ""}/functions/v1/setup-request`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ action: "sweep" }),
+        });
+        const out = await res.json().catch(() => ({})) as { sent?: number };
+        return res.ok ? { data: { done: out.sent ?? 0 }, error: null } : { data: null, error: { message: `setup sweep ${res.status}` } };
+      }
       if (step === "qualified_leads") {
         // #4847 E11: claim (off until the runner is switched on), fire, finish.
         const out = await sendQualifiedLeads({

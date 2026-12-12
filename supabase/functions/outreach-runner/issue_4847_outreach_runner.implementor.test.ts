@@ -54,7 +54,7 @@ Deno.test("POST only", async () => {
   assertEquals(res.status, 405);
 });
 
-Deno.test("runs steps (a) to (e) in order, one call each (#4847 M6 adds (a), P5 E11 adds (e))", async () => {
+Deno.test("runs steps (a) to (f) in order, one call each (#4847 M6 adds (a), P5 E11 adds (e), B2 adds (f) setup reminders)", async () => {
   const calls: RunnerStep[] = [];
   const res = await runRunner(
     req(),
@@ -64,7 +64,7 @@ Deno.test("runs steps (a) to (e) in order, one call each (#4847 M6 adds (a), P5 
     ),
   );
   assertEquals(res.status, 200);
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders"]);
   assertEquals([...RUNNER_STEPS], calls);
   const body = await res.json();
   assertEquals(body.ok, true);
@@ -97,7 +97,7 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
       logs,
     ),
   );
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders"]);
   assertEquals(res.status, 500);
   const body = await res.json();
   assertEquals(body.ok, false);
@@ -105,6 +105,7 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
     true,
     false,
     false,
+    true,
     true,
     true,
   ]);

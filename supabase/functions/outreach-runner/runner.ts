@@ -10,6 +10,9 @@
 //   (c) a_leads        an A lead that has no alert yet gets one (the grade
 //                      trigger raises it at once; this is the safety net)
 //   (d) stale_answers  answers gone stale become "Ask again" items
+//   (f) setup_reminders #4847 B2: posts to setup-request {action:"sweep"} as the
+//                      scheduled caller: setup reminders (day 3 and day 7), the day-10
+//                      call task and the expiry task (setup-request/handler.ts runSweep)
 //   (e) qualified_leads #4847 E11: a card's first A or B grade on a card from an
 //                      ad is sent once as HostQualifiedLead / CreatorQualifiedLead /
 //                      LocalQualifiedLead (qualifiedLeads.ts); claim, fire, finish
@@ -25,6 +28,7 @@ export const RUNNER_STEPS = [
   "a_leads",
   "stale_answers",
   "qualified_leads",
+  "setup_reminders",
 ] as const;
 export type RunnerStep = typeof RUNNER_STEPS[number];
 

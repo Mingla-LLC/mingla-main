@@ -42,6 +42,11 @@ export async function handler(req: Request): Promise<Response> {
       return { keys: certs.keys };
     },
     rpc: async (name, args) => await service.rpc(name, args),
+    // #4847 B2: a reply attachment on a card with an open setup request goes into the host library (To sort).
+    putObject: async (bucket, path, bytes, mime) => {
+      const { error } = await service.storage.from(bucket).upload(path, bytes, { contentType: mime, upsert: false });
+      return !error;
+    },
     // #4847 P7 (Seth, via the conductor): Gmail reuses the GOOGLE_CALENDAR_KEYS drive_storage service account
     // (its domain-wide delegation has gmail.readonly), read through the existing Drive reader. It signs with
     // sub = each mailbox, one at a time. Missing or unreadable: null, and the handler answers 503.
