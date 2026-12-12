@@ -6,12 +6,17 @@
 // cap became 0.
 //
 // WHAT THIS FILE PROVES (the REAL BusinessWelcomeScreen and the REAL
-// responsive helper, with the window 0 wide at module load, then a 1280
-// desktop window)
-//   SB-1 every sign-in button keeps a positive width cap.
+// responsive helper, with the window 0 wide at module load, then a 0-wide
+// first render and a 1280 desktop window)
+//   SB-1 every sign-in button is full width ("100%") inside a column capped
+//        at a positive width (>= 320), and nothing on the way caps it at 0.
 //
-// FAILS-ON-REVERT: restore `maxWidth: s(400)` in BusinessWelcomeScreen and
-// SB-1 goes red (maxWidth 0).
+// #4764 Phase 1: the buttons are now one WelcomeButton (width "100%"), and
+// the cap lives on the choices column (maxWidth CONTROL_MAX_WIDTH = 400, a
+// plain number, never s()). SB-1 walks from each button up to the first
+// maxWidth instead of reading it off the button.
+//
+// FAILS-ON-REVERT: make the column cap `s(400)` (or drop it) and SB-1 goes red.
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 
@@ -23,9 +28,11 @@ const pause = jest.fn();
 let statusListener: ((event: { status: string }) => void) | undefined;
 let firstFrame: (() => void) | undefined;
 const reducedMotion = false;
-let platformOS = "web";
-const windowWidth = 1280;
+const platformOS = "web";
+let windowSize = { width: 0, height: 0 };
+const colorScheme = "dark";
 const keyboardEvents: string[] = [];
+const keyboardListeners: Record<string, (event?: any) => void> = {};
 const mockAlert = jest.fn();
 
 jest.mock("react-native", () => {
@@ -42,8 +49,8 @@ jest.mock("react-native", () => {
   }
   const animation = () => ({ start: (done?: () => void) => done?.() });
   return {
-    View: host("View"), Text: host("Text"), TouchableOpacity: host("TouchableOpacity"),
-    Image: Object.assign(host("Image"), { resolveAssetSource: () => ({ uri: "wordmark.png" }) }),
+    View: host("View"), Text: host("Text"), Pressable: host("Pressable"),
+    Image: host("Image"),
     ActivityIndicator: host("ActivityIndicator"), ScrollView: host("ScrollView"),
     TextInput: host("TextInput"), StatusBar: host("StatusBar"),
     Animated: {
@@ -64,15 +71,17 @@ jest.mock("react-native", () => {
       addEventListener: () => ({ remove: jest.fn() }),
     },
     Keyboard: {
-      addListener: (event: string) => {
+      addListener: (event: string, listener: (event?: any) => void) => {
         keyboardEvents.push(event);
+        keyboardListeners[event] = listener;
         return { remove: jest.fn() };
       },
       dismiss: jest.fn(),
     },
     AppState: { currentState: "active", addEventListener: () => ({ remove: jest.fn() }) },
-    useWindowDimensions: () => ({ width: windowWidth, height: 844 }),
-    // The tab had no width yet when the bundle loaded.
+    useWindowDimensions: () => windowSize,
+    useColorScheme: () => colorScheme,
+    // The REAL responsive helper reads this once at module load: 0 wide.
     Dimensions: { get: () => ({ width: 0, height: 0 }) },
     PixelRatio: { roundToNearestPixel: (value: number) => value },
   };
@@ -88,9 +97,13 @@ jest.mock("react-native-safe-area-context", () => {
 jest.mock("../../../constants/designSystem", () => jest.requireActual("../../../constants/designSystem"));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 jest.mock("../../../utils/hapticFeedback", () => ({ HapticFeedback: { buttonPress: jest.fn() } }));
+jest.mock("../../../utils/paidPublishGuards", () => ({ describeReportedError: jest.fn() }));
+jest.mock("../../../analytics/webAnalytics", () => ({ fireHostSignUpStarted: jest.fn() }));
 jest.mock("../../ui/BrandIcons", () => ({ AppleLogo: () => React.createElement("AppleLogo") }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => React.createElement("Icon") }));
-jest.mock("@mingla/brand-assets", () => ({ MINGLA_WORDMARK: 2052 }));
+// #4764 Phase 1: the screen shows the Mingla Host logo (HostLogo), not the
+// Mingla wordmark.
+jest.mock("@mingla/brand-assets", () => ({ MINGLA_BUSINESS_LOGO: 4764 }));
 jest.mock("../../../../assets/google_icon.png", () => 2053);
 jest.mock("../../../../assets/welcome/mingla-welcome-portrait.mp4", () => 2054);
 jest.mock("../../../../assets/welcome/mingla-welcome-portrait-poster.jpg", () => 2055);
@@ -117,13 +130,19 @@ jest.mock("expo-video", () => ({
 
 import BusinessWelcomeScreen from "../BusinessWelcomeScreen";
 
-const flatten = (style: any): Record<string, unknown> =>
-  Array.isArray(style)
-    ? style.reduce((acc, item) => ({ ...acc, ...flatten(item) }), {})
-    : style && typeof style === "object" ? style : {};
+const flatten = (style: any): Record<string, unknown> => {
+  const resolved = typeof style === "function" ? style({ pressed: false }) : style;
+  return Array.isArray(resolved)
+    ? resolved.reduce((acc, item) => ({ ...acc, ...flatten(item) }), {})
+    : resolved && typeof resolved === "object" ? resolved : {};
+};
 
 describe("#4420 Host web sign-in buttons never collapse on first load", () => {
-  test("SB-1 each sign-in button keeps a positive width cap", async () => {
+  test.each([
+    ["a 0-wide first load", { width: 0, height: 0 }],
+    ["a 1280 desktop window", { width: 1280, height: 800 }],
+  ])("SB-1 each sign-in button keeps a positive width cap on %s", async (_label, size) => {
+    windowSize = size;
     let tree: TestRenderer.ReactTestRenderer;
     await act(async () => {
       tree = TestRenderer.create(
@@ -135,10 +154,28 @@ describe("#4420 Host web sign-in buttons never collapse on first load", () => {
         />,
       );
     });
-    for (const label of ["Continue with Apple", "Continue with Google", "Continue with Email"]) {
-      const style = flatten(tree!.root.findByProps({ accessibilityLabel: label }).props.style);
+    // #4764 Phase 1: "Continue with email" (lower-case e) is the en/auth.json word.
+    for (const label of ["Continue with Apple", "Continue with Google", "Continue with email"]) {
+      const button = tree!.root.find(
+        (n: any) => n.type === "Pressable" && n.props.accessibilityLabel === label,
+      );
+      const style = flatten(button.props.style);
       expect(style.width).toBe("100%");
-      expect(style.maxWidth).toBeGreaterThanOrEqual(320);
+      // The button's own cap, if any, and every cap above it are positive;
+      // the nearest one is at least 320.
+      const caps: unknown[] = [];
+      if (style.maxWidth !== undefined) caps.push(style.maxWidth);
+      for (let cur = button.parent; cur; cur = cur.parent) {
+        if (typeof cur.type !== "string") continue;
+        const maxWidth = flatten(cur.props.style).maxWidth;
+        if (maxWidth !== undefined) caps.push(maxWidth);
+      }
+      expect(caps.length).toBeGreaterThan(0);
+      expect(caps[0]).toBeGreaterThanOrEqual(320);
+      for (const cap of caps) {
+        if (typeof cap === "number") expect(cap).toBeGreaterThan(0);
+      }
     }
+    act(() => tree!.unmount());
   });
 });

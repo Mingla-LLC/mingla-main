@@ -83,10 +83,13 @@ describe("#4420 diff row columns shrink", () => {
 describe("#4420 sidebar logo", () => {
   test("the lockup is cropped to its art at the kit's widths, vector on web", () => {
     const src = read("src/components/ui/DesktopSidebar.tsx");
-    expect(src).toMatch(/const LOGO_ART = \{ x: 307, y: 628, w: 1386, h: 744 \} as const;/);
+    // #4764: the crop and the vector live in HostLogo, shared with sign-in.
+    const logo = read("src/components/ui/HostLogo.tsx");
+    expect(logo).toMatch(/const LOGO_ART = \{ x: 307, y: 628, w: 1386, h: 744 \} as const;/);
     expect(src).toMatch(/const LOGO_WIDTH_SIDEBAR = 64;/);
     expect(src).toMatch(/const LOGO_WIDTH_RAIL = 48;/);
-    expect(src).toMatch(/uri: "\/brand\/mingla-business-logo\.svg"/);
+    expect(src).toMatch(/import \{ HostLogo \} from "\.\/HostLogo";/);
+    expect(logo).toMatch(/uri: "\/brand\/mingla-business-logo\.svg"/);
     expect(src).not.toMatch(/styles\.logoMark/);
     // The served vector is the canon master (the #1001 parity gate pins bytes).
     expect(read("public/brand/mingla-business-logo.svg")).toBe(

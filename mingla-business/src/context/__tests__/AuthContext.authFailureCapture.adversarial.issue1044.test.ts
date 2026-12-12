@@ -2,20 +2,26 @@
  * #1044 [auth-failure-sentry-capture] — TESTER ADVERSARIAL suite, BUSINESS side.
  *
  * DIFFERENT ANGLE FROM THE IMPLEMENTOR'S SUITE (which asserts the POST-change
- * body against hand-written expectations). This suite never writes down what the
- * Alert copy "should" be. Instead it runs a DIFFERENTIAL:
+ * body against hand-written expectations). This suite runs a DIFFERENTIAL:
  *
  *   1. It slices the REAL shipped catch body out of AuthContext.tsx.
  *   2. It PROGRAMMATICALLY EXCISES the inserted
  *      `if (shouldReportAuthFailure(code)) { … }` block from that slice.
- *   3. [TEST-MOD-APPROVED #1881] It asserts the residue is BYTE-IDENTICAL to
- *      the frozen, approved post-#1881 opaque-copy catch baseline embedded
- *      below. That is a byte-level proof that #1044 capture remains additive
- *      to the new catch behavior — strictly stronger than a `+N/−0` numstat,
- *      because numstat cannot see a line MOVED between a branch and its Alert.
- *   4. It then EXECUTES both bodies over one input matrix and asserts the
- *      recorded `Alert.alert` argument arrays and the returned values are
- *      deep-equal, case by case.
+ *   3. It EXECUTES both the shipped body and the capture-excised residue over
+ *      one input matrix and asserts the returned notice code, message and
+ *      cause are identical, case by case, and that neither ever shows a native
+ *      Alert. That proves the #1044 capture stays ADDITIVE: removing it changes
+ *      nothing the person sees.
+ *   4. It pins every matrix entry's notice code to an explicit table, on both
+ *      providers, both SDK constant sets, and with and without transport
+ *      retries.
+ *
+ * #4764 F5 replaced this suite's frozen post-#1881 source baselines (which
+ * pinned the Alert copy selection byte-for-byte) with steps 3 and 4: the Host
+ * sign-in screen now shows ONE inline note on every platform, chosen from the
+ * returned `AuthFlowError.code`, so AuthContext never calls `Alert.alert`.
+ * No #1044 capture assertion, payload, fingerprint, ordering, or
+ * failure-safety behavior was weakened.
  *
  * Plus two attack surfaces the implementor's suite does not cover:
  *   - SDK-realistic exotic rejections (null / Symbol / BigInt / frozen / sealed /
@@ -24,11 +30,6 @@
  *   - Reporter breakage beyond "throws": returns `undefined`, returns a PENDING
  *     promise (hang), and returns a REJECTED promise (unhandled-rejection
  *     hazard). In every case sign-in must be untouched.
- *
- * [TEST-MOD-APPROVED #1881] This suite's provenance/dependency baseline was
- * rebaselined only because #1881 intentionally changed the product catch copy;
- * no #1044 capture assertion, payload, fingerprint, ordering, or failure-safety
- * behavior was weakened.
  */
 
 import fs from "node:fs";
@@ -40,7 +41,7 @@ jest.mock("../../diagnostics/sentry", () => ({
 
 import { captureException } from "../../diagnostics/sentry";
 import { reportNonFatal as realReportNonFatal } from "../../diagnostics/reportNonFatal";
-import { resolveAuthFailureCopy } from "../../constants/authFailureCopy";
+import { AuthFlowError, type AuthFlowErrorCode } from "../../utils/authFlowError";
 
 const SOURCE = fs.readFileSync(
   path.join(__dirname, "..", "AuthContext.tsx"),
@@ -50,106 +51,14 @@ const SOURCE = fs.readFileSync(
 jest.spyOn(console, "warn").mockImplementation(() => {});
 
 // ─────────────────────────────────────────────────────────────────────────────
-// [TEST-MOD-APPROVED #1881] Frozen approved post-#1881 catch baselines after the
-// #1044 capture block is excised. They deliberately include #1881's opaque-copy
-// selection and are NOT the raw-alert body from origin/main/the PR merge base.
-// The shipped side is always sliced live from the real file; this differential
-// proves the #1044 capture block remains additive to the approved #1881 catch.
-// ─────────────────────────────────────────────────────────────────────────────
-
-const PRE_GOOGLE_CATCH = `      const e = err instanceof Error ? err : new Error(String(err));
-      const code = (err as { code?: string })?.code;
-
-      if (code === statusCodes.SIGN_IN_CANCELLED) {
-        return { error: e };
-      }
-      if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-        Alert.alert(
-          "Google Play Services",
-          "Google Play Services is required. Install or update it from the Play Store."
-        );
-        return { error: e };
-      }
-
-      if (retryAbandoned) {
-        return { error: e };
-      }
-
-      const failure = classifyAuthFailure(
-        e.name,
-        code,
-        (err as { status?: unknown })?.status,
-        e.message,
-        Platform.OS,
-      );
-      const titleKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_failed_title"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_title"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_title"
-              : "auth:welcome.sign_in_failed_title";
-      const bodyKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_permanent_body"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_body"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_body"
-              : "auth:welcome.sign_in_failed_body";
-      Alert.alert(
-        resolveAuthFailureCopy(titleKey),
-        resolveAuthFailureCopy(bodyKey),
-        [{ text: resolveAuthFailureCopy("auth:welcome.sign_in_failed_ok") }],
-      );
-      return { error: e };`;
-
-const PRE_APPLE_CATCH = `      const e = err instanceof Error ? err : new Error(String(err));
-      const code = (err as { code?: string })?.code;
-      if (code === "ERR_REQUEST_CANCELED") {
-        return { error: e };
-      }
-      if (retryAbandoned) {
-        return { error: e };
-      }
-
-      const failure = classifyAuthFailure(
-        e.name,
-        code,
-        (err as { status?: unknown })?.status,
-        e.message,
-        Platform.OS,
-      );
-      const titleKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_failed_title"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_title"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_title"
-              : "auth:welcome.sign_in_failed_title";
-      const bodyKey =
-        failure === "permanent"
-          ? "auth:welcome.sign_in_permanent_body"
-          : transportRetryAttempts > 0
-            ? "auth:welcome.sign_in_retry_exhausted_body"
-            : failure === "transient-transport-offline"
-              ? "auth:welcome.sign_in_offline_body"
-              : "auth:welcome.sign_in_failed_body";
-      Alert.alert(
-        resolveAuthFailureCopy(titleKey),
-        resolveAuthFailureCopy(bodyKey),
-        [{ text: resolveAuthFailureCopy("auth:welcome.sign_in_failed_ok") }],
-      );
-      return { error: e };`;
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Slicing + excision
 // ─────────────────────────────────────────────────────────────────────────────
 
 const eraseTypeAssertions = (src: string): string =>
   src.replace(/\(err as \{[^}]*\}\)/g, "(err)");
+
+const stripComments = (src: string): string =>
+  src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 const between = (start: string, end: string): string => {
   const a = SOURCE.indexOf(start);
@@ -214,6 +123,9 @@ const exciseCaptureBlock = (body: string): string => {
   return [...lines.slice(0, startIdx), ...lines.slice(endIdx + 1)].join("\n");
 };
 
+const residueGoogleCatch = (): string => exciseCaptureBlock(liveGoogleCatch());
+const residueAppleCatch = (): string => exciseCaptureBlock(liveAppleCatch());
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Execution harness — compiles a catch body into a callable
 // ─────────────────────────────────────────────────────────────────────────────
@@ -233,7 +145,7 @@ interface Deps {
   retryAbandoned: boolean;
   transportRetryAttempts: number;
   classifyAuthFailure: (...args: unknown[]) => string;
-  resolveAuthFailureCopy: typeof resolveAuthFailureCopy;
+  AuthFlowError: typeof AuthFlowError;
 }
 
 const compileCatch = (
@@ -250,7 +162,7 @@ const compileCatch = (
     "retryAbandoned",
     "transportRetryAttempts",
     "classifyAuthFailure",
-    "resolveAuthFailureCopy",
+    "AuthFlowError",
     `"use strict";\n${eraseTypeAssertions(body)}`,
   ) as (...a: unknown[]) => unknown;
   return (err, d) =>
@@ -265,7 +177,7 @@ const compileCatch = (
       d.retryAbandoned,
       d.transportRetryAttempts,
       d.classifyAuthFailure,
-      d.resolveAuthFailureCopy,
+      d.AuthFlowError,
     );
 };
 
@@ -345,7 +257,7 @@ const makeDeps = (
     retryAbandoned: overrides.retryAbandoned ?? false,
     transportRetryAttempts: overrides.transportRetryAttempts ?? 0,
     classifyAuthFailure: overrides.classifyAuthFailure ?? compileClassifier(),
-    resolveAuthFailureCopy: overrides.resolveAuthFailureCopy ?? resolveAuthFailureCopy,
+    AuthFlowError: overrides.AuthFlowError ?? AuthFlowError,
   };
 };
 
@@ -355,20 +267,52 @@ const withCode = (message: string, code: unknown): Error => {
   return e;
 };
 
+const transportError = (status: number | undefined, message = "transport failed"): Error => {
+  const e = new Error(message);
+  e.name = "AuthRetryableFetchError";
+  (e as unknown as Record<string, unknown>).status = status;
+  return e;
+};
+
+/** The returned notice: an `AuthFlowError` (a plain Error fails here). */
+const noticeOf = (ret: unknown): AuthFlowError => {
+  const error = (ret as { error: unknown }).error;
+  expect(error).toBeInstanceOf(AuthFlowError);
+  return error as AuthFlowError;
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
-// SECTION A — byte-level "additive only" proof + differential execution
+// SECTION A — the capture is additive (excision differential) + the code table
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe("#1044 ADVERSARIAL A — the change is provably additive (byte-level, not numstat-level)", () => {
-  it("A1 — excising capture from the shipped Google catch reproduces the approved post-#1881 baseline byte-for-byte", () => {
-    // [TEST-MOD-APPROVED #1881] Frozen baseline includes the approved opaque-copy catch.
-    expect(exciseCaptureBlock(liveGoogleCatch())).toBe(PRE_GOOGLE_CATCH);
-  });
-
-  it("A2 — excising capture from the shipped Apple catch reproduces the approved post-#1881 baseline byte-for-byte", () => {
-    // [TEST-MOD-APPROVED #1881] Frozen baseline includes the approved opaque-copy catch.
-    expect(exciseCaptureBlock(liveAppleCatch())).toBe(PRE_APPLE_CATCH);
-  });
+describe("#1044 ADVERSARIAL A — the capture is provably additive", () => {
+  it.each([
+    ["Google", liveGoogleCatch, residueGoogleCatch, 4],
+    ["Apple", liveAppleCatch, residueAppleCatch, 3],
+  ] as const)(
+    "A1/A2 [%s] — excising the capture leaves a residue with no Sentry call, no Alert, and the same AuthFlowError returns",
+    (_provider, live, residue, returnCount) => {
+      const residueCode = stripComments(residue());
+      const liveCode = stripComments(live());
+      // The capture lives ONLY in the excised guard…
+      expect(residueCode).not.toMatch(/reportNonFatal|shouldReportAuthFailure/);
+      expect(liveCode).toMatch(/reportNonFatal\(/);
+      // …and neither side shows a native Alert or reads the old copy registry.
+      for (const body of [liveCode, residueCode]) {
+        expect(body).not.toMatch(/\bAlert\b/);
+        expect(body).not.toMatch(/resolveAuthFailureCopy/);
+      }
+      // Every return in the residue is the same set of AuthFlowError returns
+      // the shipped body has: the excision touched no return.
+      // (Google: cancel, Play Services, abandoned retry, classified failure;
+      // Apple: cancel, abandoned retry, classified failure.)
+      const returns = (src: string) =>
+        src.match(/return \{ error: [^\n]*\};|return \{\n[\s\S]*?\n {6}\};/g) ?? [];
+      expect(returns(residueCode)).toEqual(returns(liveCode));
+      expect(returns(liveCode)).toHaveLength(returnCount);
+      for (const r of returns(liveCode)) expect(r).toMatch(/new AuthFlowError\(/);
+    },
+  );
 
   it("A3 — the inserted block is a single self-contained guard: no return, no throw, no reassignment of e/code", () => {
     for (const body of [liveGoogleCatch(), liveAppleCatch()]) {
@@ -397,34 +341,49 @@ describe("#1044 ADVERSARIAL A — the change is provably additive (byte-level, n
 });
 
 /**
- * [TEST-MOD-APPROVED #1881] Every entry is executed by BOTH the frozen approved
- * post-#1881 catch baseline and the shipped catch; Alert/return behavior must
- * match exactly after capture is excised.
+ * Every entry is executed by BOTH the shipped catch and its capture-excised
+ * residue, and its notice code is pinned. `g` is the Google code with the
+ * Android SDK constants, `gIos` with the iOS constants (defaults to `g`), `a`
+ * the Apple code. `retried` is the code once a transport retry has run
+ * (`transportRetryAttempts = 2`); it defaults to the un-retried code, because
+ * only a transient failure turns into retry_exhausted.
  */
-const MATRIX: Array<{ name: string; make: () => unknown }> = [
-  { name: "Google DEVELOPER_ERROR (string code)", make: () => withCode("DEVELOPER_ERROR", "10") },
-  { name: "Android cancel (12501)", make: () => withCode("Sign in cancelled", "12501") },
-  { name: "IN_PROGRESS double-tap", make: () => withCode("in progress", "ASYNC_OP_IN_PROGRESS") },
-  { name: "no Play Services", make: () => withCode("no play services", "PLAY_SERVICES_NOT_AVAILABLE") },
-  { name: "Apple cancel", make: () => withCode("The user canceled", "ERR_REQUEST_CANCELED") },
-  { name: "codeless (the #1038 class)", make: () => new Error("Failed to create session") },
-  { name: "codeless — Unacceptable audience", make: () => new Error("Unacceptable audience in id_token") },
-  { name: "numeric code 10", make: () => withCode("DEVELOPER_ERROR", 10) },
-  { name: "null code", make: () => withCode("boom", null) },
-  { name: "explicit undefined code", make: () => withCode("boom", undefined) },
-  { name: "Symbol code", make: () => withCode("boom", Symbol("DEVELOPER_ERROR")) },
-  { name: "BigInt code", make: () => withCode("boom", BigInt(12501)) },
-  { name: "empty-string code", make: () => withCode("boom", "") },
-  { name: "SIGN_IN_REQUIRED (4)", make: () => withCode("sign in required", "4") },
-  { name: "NULL_PRESENTER", make: () => withCode("null presenter", "NULL_PRESENTER") },
-  { name: "bare-string rejection", make: () => "boom" },
-  { name: "plain object, no message", make: () => ({}) },
-  { name: "plain object carrying only a code", make: () => ({ code: "10" }) },
-  { name: "frozen error", make: () => Object.freeze(withCode("DEVELOPER_ERROR", "10")) },
-  { name: "sealed error", make: () => Object.seal(withCode("DEVELOPER_ERROR", "10")) },
+interface MatrixEntry {
+  name: string;
+  make: () => unknown;
+  g: AuthFlowErrorCode;
+  gIos?: AuthFlowErrorCode;
+  a: AuthFlowErrorCode;
+  retried?: AuthFlowErrorCode;
+}
+
+const MATRIX: MatrixEntry[] = [
+  { name: "Google DEVELOPER_ERROR (string code)", make: () => withCode("DEVELOPER_ERROR", "10"), g: "provider_failed", a: "provider_failed" },
+  { name: "Android cancel (12501)", make: () => withCode("Sign in cancelled", "12501"), g: "cancelled", gIos: "provider_failed", a: "provider_failed" },
+  { name: "iOS Google cancel (-5)", make: () => withCode("Sign in cancelled", "-5"), g: "provider_failed", gIos: "cancelled", a: "provider_failed" },
+  { name: "IN_PROGRESS double-tap", make: () => withCode("in progress", "ASYNC_OP_IN_PROGRESS"), g: "provider_failed", a: "provider_failed" },
+  { name: "no Play Services", make: () => withCode("no play services", "PLAY_SERVICES_NOT_AVAILABLE"), g: "provider_unavailable", a: "provider_failed" },
+  { name: "Apple cancel", make: () => withCode("The user canceled", "ERR_REQUEST_CANCELED"), g: "provider_failed", a: "cancelled" },
+  { name: "codeless (the #1038 class)", make: () => new Error("Failed to create session"), g: "provider_failed", a: "provider_failed" },
+  { name: "codeless — Unacceptable audience", make: () => new Error("Unacceptable audience in id_token"), g: "provider_failed", a: "provider_failed" },
+  { name: "numeric code 10", make: () => withCode("DEVELOPER_ERROR", 10), g: "provider_failed", a: "provider_failed" },
+  { name: "null code", make: () => withCode("boom", null), g: "provider_failed", a: "provider_failed" },
+  { name: "explicit undefined code", make: () => withCode("boom", undefined), g: "provider_failed", a: "provider_failed" },
+  { name: "Symbol code", make: () => withCode("boom", Symbol("DEVELOPER_ERROR")), g: "provider_failed", a: "provider_failed" },
+  { name: "BigInt code", make: () => withCode("boom", BigInt(12501)), g: "provider_failed", a: "provider_failed" },
+  { name: "empty-string code", make: () => withCode("boom", ""), g: "provider_failed", a: "provider_failed" },
+  { name: "SIGN_IN_REQUIRED (4)", make: () => withCode("sign in required", "4"), g: "provider_failed", a: "provider_failed" },
+  { name: "NULL_PRESENTER", make: () => withCode("null presenter", "NULL_PRESENTER"), g: "provider_failed", a: "provider_failed" },
+  { name: "bare-string rejection", make: () => "boom", g: "provider_failed", a: "provider_failed" },
+  { name: "plain object, no message", make: () => ({}), g: "provider_failed", a: "provider_failed" },
+  { name: "plain object carrying only a code", make: () => ({ code: "10" }), g: "provider_failed", a: "provider_failed" },
+  { name: "frozen error", make: () => Object.freeze(withCode("DEVELOPER_ERROR", "10")), g: "provider_failed", a: "provider_failed" },
+  { name: "sealed error", make: () => Object.seal(withCode("DEVELOPER_ERROR", "10")), g: "provider_failed", a: "provider_failed" },
   {
     name: "message CONTAINS 'cancel' but the code is a real failure",
     make: () => withCode("Sign-in cancelled by the DEVELOPER_ERROR handler", "10"),
+    g: "provider_failed",
+    a: "provider_failed",
   },
   {
     name: "code exposed via a getter",
@@ -433,79 +392,102 @@ const MATRIX: Array<{ name: string; make: () => unknown }> = [
       Object.defineProperty(e, "code", { get: () => "10", enumerable: true });
       return e;
     },
+    g: "provider_failed",
+    a: "provider_failed",
   },
-  { name: "String object code (typeof 'object')", make: () => withCode("boom", new String("12501")) },
+  { name: "String object code (typeof 'object')", make: () => withCode("boom", new String("12501")), g: "provider_failed", a: "provider_failed" },
+  // Transport and transient-provider classes: the only rows a retry changes.
+  { name: "transport offline (status 0)", make: () => transportError(0), g: "offline", a: "offline", retried: "retry_exhausted" },
+  { name: "transport offline (no status)", make: () => transportError(undefined), g: "offline", a: "offline", retried: "retry_exhausted" },
+  { name: "transport remote (status 504)", make: () => transportError(504), g: "provider_failed", a: "provider_failed", retried: "retry_exhausted" },
+  { name: "codeless 'Network request failed'", make: () => new Error("Network request failed"), g: "offline", a: "offline", retried: "retry_exhausted" },
+  { name: "Android GMS transient code 8", make: () => withCode("gms busy", "8"), g: "provider_failed", a: "provider_failed", retried: "retry_exhausted" },
 ];
 
-describe("#1044 ADVERSARIAL A — differential: sign-in behaviour is byte-identical", () => {
-  const cases: Array<[string, string, string]> = [
-    ["Google", "google", "apple"],
-  ];
-  void cases;
+const safe = (v: unknown) =>
+  JSON.stringify(v, (_k, x) =>
+    typeof x === "bigint" || typeof x === "symbol" ? String(x) : x,
+  );
 
+/** Run the shipped body and its residue on fresh copies of one input. */
+const differential = (
+  live: () => string,
+  residue: () => string,
+  c: MatrixEntry,
+  overrides: Partial<Deps> & { statusCodes?: Record<string, string | undefined> },
+) => {
+  const liveDeps = makeDeps(overrides);
+  const residueDeps = makeDeps(overrides);
+  const liveInput = c.make();
+  const residueInput = c.make();
+  const liveNotice = noticeOf(compileCatch(live())(liveInput, liveDeps));
+  const residueNotice = noticeOf(compileCatch(residue())(residueInput, residueDeps));
+
+  expect(liveDeps.alerts).toEqual([]);
+  expect(residueDeps.alerts).toEqual([]);
+  expect(liveNotice.code).toBe(residueNotice.code);
+  expect(liveNotice.message).toBe(residueNotice.message);
+  expect(safe(liveNotice)).toBe(safe(residueNotice));
+  // The original error rides along as `cause`: the very object when the
+  // rejection was an Error, the coerced Error otherwise.
+  for (const [input, notice] of [
+    [liveInput, liveNotice],
+    [residueInput, residueNotice],
+  ] as const) {
+    expect(notice.cause).toBeInstanceOf(Error);
+    if (input instanceof Error) expect(notice.cause).toBe(input);
+    expect(notice.message).toBe((notice.cause as Error).message);
+  }
+  return liveNotice.code;
+};
+
+describe("#1044 ADVERSARIAL A — differential + pinned notice-code table (#4764 F5)", () => {
   it.each(MATRIX.map((c) => [c.name, c] as const))(
-    "A4 [Google] %s — same Alerts/return as approved post-#1881 catch baseline",
+    "A4 [Google] %s — shipped and capture-excised catch return the same pinned notice code, never an Alert",
     (_name, c) => {
-      for (const sc of [ANDROID_STATUS_CODES, IOS_STATUS_CODES]) {
-        const pre = makeDeps({ statusCodes: sc });
-        const live = makeDeps({ statusCodes: sc });
-        const preFn = compileCatch(PRE_GOOGLE_CATCH);
-        const liveFn = compileCatch(liveGoogleCatch());
-
-        const preRet = preFn(c.make(), pre);
-        const liveRet = liveFn(c.make(), live);
-
-        const safe = (v: unknown) =>
-          JSON.stringify(v, (_k, x) =>
-            typeof x === "bigint" || typeof x === "symbol" ? String(x) : x,
-          );
-        expect(live.alerts).toEqual(pre.alerts);
-        expect(safe(liveRet)).toEqual(safe(preRet));
-        expect((liveRet as { error: Error }).error.message).toBe(
-          (preRet as { error: Error }).error.message,
-        );
+      for (const [sc, expected] of [
+        [ANDROID_STATUS_CODES, c.g],
+        [IOS_STATUS_CODES, c.gIos ?? c.g],
+      ] as const) {
+        expect(differential(liveGoogleCatch, residueGoogleCatch, c, { statusCodes: sc })).toBe(expected);
+        const retried = c.retried ?? expected;
+        expect(
+          differential(liveGoogleCatch, residueGoogleCatch, c, {
+            statusCodes: sc,
+            transportRetryAttempts: 2,
+          }),
+        ).toBe(retried);
       }
     },
   );
 
   it.each(MATRIX.map((c) => [c.name, c] as const))(
-    "A5 [Apple] %s — same Alerts/return as approved post-#1881 catch baseline",
+    "A5 [Apple] %s — shipped and capture-excised catch return the same pinned notice code, never an Alert",
     (_name, c) => {
-      const pre = makeDeps();
-      const live = makeDeps();
-      const preRet = compileCatch(PRE_APPLE_CATCH)(c.make(), pre);
-      const liveRet = compileCatch(liveAppleCatch())(c.make(), live);
-
-      expect(live.alerts).toEqual(pre.alerts);
-      expect((liveRet as { error: Error }).error.message).toBe(
-        (preRet as { error: Error }).error.message,
-      );
+      expect(differential(liveAppleCatch, residueAppleCatch, c, {})).toBe(c.a);
+      expect(
+        differential(liveAppleCatch, residueAppleCatch, c, { transportRetryAttempts: 2 }),
+      ).toBe(c.retried ?? c.a);
     },
   );
 
-  it("A6 — a rejection whose toString() throws fails IDENTICALLY before and after (no new hazard added)", () => {
+  it("A6 — a rejection whose toString() throws fails IDENTICALLY with and without the capture (no new hazard added)", () => {
     const hostile = () => ({
       toString() {
         throw new Error("hostile toString");
       },
     });
-    const preErr = (() => {
+    const outcome = (body: string) => {
       try {
-        compileCatch(PRE_GOOGLE_CATCH)(hostile(), makeDeps());
+        compileCatch(body)(hostile(), makeDeps());
         return null;
       } catch (x) {
         return (x as Error).message;
       }
-    })();
-    const liveErr = (() => {
-      try {
-        compileCatch(liveGoogleCatch())(hostile(), makeDeps());
-        return null;
-      } catch (x) {
-        return (x as Error).message;
-      }
-    })();
-    expect(liveErr).toBe(preErr);
+    };
+    expect(outcome(liveGoogleCatch())).toBe(outcome(residueGoogleCatch()));
+    expect(outcome(liveAppleCatch())).toBe(outcome(residueAppleCatch()));
+    expect(outcome(liveGoogleCatch())).toBe("hostile toString");
   });
 });
 
@@ -658,17 +640,17 @@ describe("#1044 ADVERSARIAL C — a broken reporter cannot degrade sign-in", () 
   ];
 
   it.each(BREAKAGES)(
-    "C1 [Google] captureException %s — Alerts, return value and control flow are unchanged",
+    "C1 [Google] captureException %s — notice code, return value and control flow are unchanged, never an Alert",
     (_label, impl) => {
       mockedCapture.mockReset();
       mockedCapture.mockImplementation(impl as () => string);
 
       const err = withCode("DEVELOPER_ERROR", "10");
 
-      const pre = makeDeps();
+      const excised = makeDeps();
       const live = makeDeps({ reportNonFatal: realReportNonFatal });
 
-      const preRet = compileCatch(PRE_GOOGLE_CATCH)(err, pre);
+      const excisedRet = compileCatch(exciseCaptureBlock(liveGoogleCatch()))(err, excised);
       let threw: unknown = null;
       let liveRet: unknown = null;
       try {
@@ -678,26 +660,30 @@ describe("#1044 ADVERSARIAL C — a broken reporter cannot degrade sign-in", () 
       }
 
       expect(threw).toBeNull();
-      expect(live.alerts).toEqual(pre.alerts);
-      expect((liveRet as { error: Error }).error).toBe(
-        (preRet as { error: Error }).error,
-      );
+      expect(live.alerts).toEqual([]);
+      expect(excised.alerts).toEqual([]);
+      const liveNotice = noticeOf(liveRet);
+      const excisedNotice = noticeOf(excisedRet);
+      expect(liveNotice.code).toBe("provider_failed");
+      expect(liveNotice.code).toBe(excisedNotice.code);
+      expect(liveNotice.cause).toBe(err);
+      expect(excisedNotice.cause).toBe(err);
       expect(mockedCapture).toHaveBeenCalledTimes(1);
     },
   );
 
   it.each(BREAKAGES)(
-    "C2 [Apple] captureException %s — Alerts, return value and control flow are unchanged",
+    "C2 [Apple] captureException %s — notice code, return value and control flow are unchanged, never an Alert",
     (_label, impl) => {
       mockedCapture.mockReset();
       mockedCapture.mockImplementation(impl as () => string);
 
       const err = withCode("ERR_INVALID_RESPONSE", "ERR_INVALID_RESPONSE");
 
-      const pre = makeDeps();
+      const excised = makeDeps();
       const live = makeDeps({ reportNonFatal: realReportNonFatal });
 
-      const preRet = compileCatch(PRE_APPLE_CATCH)(err, pre);
+      const excisedRet = compileCatch(exciseCaptureBlock(liveAppleCatch()))(err, excised);
       let threw: unknown = null;
       let liveRet: unknown = null;
       try {
@@ -707,10 +693,14 @@ describe("#1044 ADVERSARIAL C — a broken reporter cannot degrade sign-in", () 
       }
 
       expect(threw).toBeNull();
-      expect(live.alerts).toEqual(pre.alerts);
-      expect((liveRet as { error: Error }).error).toBe(
-        (preRet as { error: Error }).error,
-      );
+      expect(live.alerts).toEqual([]);
+      expect(excised.alerts).toEqual([]);
+      const liveNotice = noticeOf(liveRet);
+      const excisedNotice = noticeOf(excisedRet);
+      expect(liveNotice.code).toBe("provider_failed");
+      expect(liveNotice.code).toBe(excisedNotice.code);
+      expect(liveNotice.cause).toBe(err);
+      expect(excisedNotice.cause).toBe(err);
     },
   );
 

@@ -1,10 +1,18 @@
 /**
  * #1881 implementor happy-path guard. These tests slice and execute the real
  * AuthContext classifier and provider callbacks; no production logic is copied.
+ *
+ * #4764 F5: the Host sign-in screen shows ONE inline note on every platform, so
+ * AuthContext never shows a native Alert. Every failure now comes back as an
+ * `AuthFlowError` whose `.code` the welcome screen turns into words. Where this
+ * suite used to assert the Alert copy, it now asserts that `Alert.alert` is
+ * never called AND the exact returned notice code. The #1881 retry behaviour
+ * (three exchanges max, the delays, one provider call, the picker never
+ * replayed, cancellation stopping retries) is unchanged and still asserted.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { resolveAuthFailureCopy } from "../../constants/authFailureCopy";
+import { AuthFlowError, type AuthFlowErrorCode } from "../../utils/authFlowError";
 
 const SOURCE = fs.readFileSync(path.join(__dirname, "..", "AuthContext.tsx"), "utf8");
 
@@ -111,6 +119,21 @@ const authError = (
   return error;
 };
 
+/**
+ * The new contract in one place: the callback returned an `AuthFlowError` with
+ * exactly this code. A plain `Error` (the pre-#4764 shape) fails here.
+ */
+const expectNotice = (
+  result: { error: Error | null },
+  code: AuthFlowErrorCode,
+): AuthFlowError => {
+  expect(result.error).toBeInstanceOf(AuthFlowError);
+  const error = result.error as AuthFlowError;
+  expect(error.name).toBe("AuthFlowError");
+  expect(error.code).toBe(code);
+  return error;
+};
+
 interface HarnessOptions {
   readonly platform?: "android" | "ios" | "web";
   readonly exchanges?: readonly { data: unknown; error: unknown }[];
@@ -118,6 +141,9 @@ interface HarnessOptions {
   readonly existingSession?: unknown;
   readonly activeRef?: { current: boolean };
   readonly appState?: { currentState: string | null };
+  readonly webClientId?: unknown;
+  readonly appleAvailable?: boolean;
+  readonly webOAuthError?: { message: string } | null;
 }
 
 const makeGoogleHarness = (options: HarnessOptions = {}) => {
@@ -134,7 +160,7 @@ const makeGoogleHarness = (options: HarnessOptions = {}) => {
   const getSession = jest.fn(async () => ({
     data: { session: options.existingSession ?? null },
   }));
-  const oauth = jest.fn(async () => ({ error: null }));
+  const oauth = jest.fn(async () => ({ error: options.webOAuthError ?? null }));
   const GoogleSignin = {
     hasPlayServices: jest.fn(async () => true),
     hasPreviousSignIn: jest.fn(async () => false),
@@ -145,13 +171,18 @@ const makeGoogleHarness = (options: HarnessOptions = {}) => {
   const deps: Record<string, unknown> = {
     Platform: { OS: platform, Version: platform === "ios" ? "18.2" : 34 },
     AppState: options.appState ?? { currentState: "active" },
+    // Still injected as a spy: a native Alert coming back on any path is caught
+    // by `alert` being called, not hidden by a missing global.
     Alert: { alert },
     GoogleSignin,
     supabase: {
       auth: { signInWithIdToken, getSession, signInWithOAuth: oauth },
     },
     buildWebRedirectTo: () => "https://biz.usemingla.com/auth/callback",
-    webClientId: "123-client.apps.googleusercontent.com",
+    webClientId:
+      "webClientId" in options
+        ? options.webClientId
+        : "123-client.apps.googleusercontent.com",
     statusCodes,
     shouldReportAuthFailure,
     reportNonFatal: report,
@@ -159,7 +190,7 @@ const makeGoogleHarness = (options: HarnessOptions = {}) => {
     TRANSPORT_RETRY_MAX_ATTEMPTS: 2,
     TRANSPORT_RETRY_DELAYS_MS: Object.freeze([400, 1200]),
     authLifetimeActiveRef: options.activeRef ?? { current: true },
-    resolveAuthFailureCopy,
+    AuthFlowError,
   };
   return {
     run: compileCallback(googleBody(), deps),
@@ -171,6 +202,7 @@ const makeGoogleHarness = (options: HarnessOptions = {}) => {
     getSession,
     oauth,
     GoogleSignin,
+    token: "google-token",
   };
 };
 
@@ -185,13 +217,14 @@ const makeAppleHarness = (options: HarnessOptions = {}) => {
   const signInWithIdToken = jest.fn(async (_credentials: { provider: string; token: string }) =>
     exchanges.shift() ?? { data: null, error: new Error("unexpected exchange") },
   );
-  const oauth = jest.fn(async () => ({ error: null }));
+  const oauth = jest.fn(async () => ({ error: options.webOAuthError ?? null }));
+  const isAvailableAsync = jest.fn(async () => options.appleAvailable ?? true);
   const deps: Record<string, unknown> = {
     Platform: { OS: platform, Version: platform === "ios" ? "18.2" : 34 },
     AppState: options.appState ?? { currentState: "active" },
     Alert: { alert },
     AppleAuthentication: {
-      isAvailableAsync: jest.fn(async () => true),
+      isAvailableAsync,
       signInAsync,
       AppleAuthenticationScope: { FULL_NAME: "full", EMAIL: "email" },
     },
@@ -208,24 +241,22 @@ const makeAppleHarness = (options: HarnessOptions = {}) => {
     TRANSPORT_RETRY_MAX_ATTEMPTS: 2,
     TRANSPORT_RETRY_DELAYS_MS: Object.freeze([400, 1200]),
     authLifetimeActiveRef: options.activeRef ?? { current: true },
-    resolveAuthFailureCopy,
+    AuthFlowError,
   };
-  return { run: compileCallback(appleBody(), deps), alert, report, signInAsync, providerCall: signInAsync, signInWithIdToken, oauth };
+  return {
+    run: compileCallback(appleBody(), deps),
+    alert,
+    report,
+    signInAsync,
+    providerCall: signInAsync,
+    signInWithIdToken,
+    oauth,
+    isAvailableAsync,
+    token: "apple-token",
+  };
 };
 
-const permanentAlert = [
-  "Couldn't sign you in",
-  "That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.",
-  [{ text: "Got it" }],
-];
-
-const exhaustedAlert = [
-  "Still couldn't sign you in",
-  "We tried again and couldn't get through. Check your connection, then give it another tap in a moment.",
-  [{ text: "Got it" }],
-];
-
-describe("#1881 classifier and frozen copy", () => {
+describe("#1881 classifier and the #4764 no-Alert boundary", () => {
   it("SC-1/2/3 — exact classifier matrix keeps unknown and iOS Google codes permanent", () => {
     expect(classify("AuthRetryableFetchError", undefined, 0, "x", "android")).toBe("transient-transport-offline");
     expect(classify("AuthRetryableFetchError", undefined, undefined, "x", "ios")).toBe("transient-transport-offline");
@@ -251,15 +282,17 @@ describe("#1881 classifier and frozen copy", () => {
     expect(executable.match(/AppleAuthentication\.signInAsync\(/g)).toHaveLength(1);
   });
 
-  it("SC-11 — the Business registry resolves the exact eight fixed values", () => {
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_failed_title")).toBe("Couldn't sign you in");
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_failed_body")).toBe("Something didn't connect. Give it another tap.");
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_failed_ok")).toBe("Got it");
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_offline_title")).toBe("You're offline");
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_offline_body")).toBe("We couldn't reach Mingla. Check your connection and give it another tap.");
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_retry_exhausted_title")).toBe("Still couldn't sign you in");
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_retry_exhausted_body")).toBe("We tried again and couldn't get through. Check your connection, then give it another tap in a moment.");
-    expect(resolveAuthFailureCopy("auth:welcome.sign_in_permanent_body")).toBe("That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.");
+  it("SC-11 (#4764 F5) — AuthContext imports no Alert and no failure-copy registry; no sign-in body names Alert", () => {
+    const executable = stripComments(SOURCE);
+    const rnImport = executable.match(/import \{([^}]*)\} from "react-native";/);
+    expect(rnImport).not.toBeNull();
+    expect(rnImport![1]).not.toMatch(/\bAlert\b/);
+    expect(executable).not.toMatch(/\bAlert\.alert\s*\(/);
+    expect(executable).not.toMatch(/authFailureCopy|resolveAuthFailureCopy/);
+    for (const body of [googleBody(), appleBody()]) {
+      expect(stripComments(body)).not.toMatch(/\bAlert\b/);
+      expect(stripComments(body)).toMatch(/new AuthFlowError\(/);
+    }
   });
 });
 
@@ -267,7 +300,7 @@ describe("#1881 real provider callbacks", () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it.each(["google", "apple"] as const)("SC-4 — %s status-0 exchange retries once then succeeds without Alert/capture", async (provider) => {
+  it.each(["google", "apple"] as const)("SC-4 — %s status-0 exchange retries once then succeeds with no notice and no capture", async (provider) => {
     const options = {
       exchanges: [
         { data: null, error: authError("AuthRetryableFetchError", 0) },
@@ -284,48 +317,73 @@ describe("#1881 real provider callbacks", () => {
     expect(harness.report).not.toHaveBeenCalled();
   });
 
-  it.each(["google", "apple"] as const)("SC-5/7/13 — %s exhausts at three exchanges, one provider call, one fixed Alert and one capture", async (provider) => {
-    const failure = () => ({ data: null, error: authError("AuthRetryableFetchError", 504) });
+  it.each(["google", "apple"] as const)("SC-5/7/13 — %s exhausts at three exchanges, one provider call, notice code retry_exhausted, no Alert and one capture", async (provider) => {
+    const failures = [
+      authError("AuthRetryableFetchError", 504, "first"),
+      authError("AuthRetryableFetchError", 504, "second"),
+      authError("AuthRetryableFetchError", 504, "third"),
+    ];
+    const exchanges = failures.map((error) => ({ data: null, error }));
+    const harness = provider === "google"
+      ? makeGoogleHarness({ exchanges })
+      : makeAppleHarness({ exchanges });
+    const pending = harness.run();
+    await jest.advanceTimersByTimeAsync(1600);
+    const result = await pending;
+    expect(harness.signInWithIdToken).toHaveBeenCalledTimes(3);
+    expect(harness.providerCall).toHaveBeenCalledTimes(1);
+    expect(harness.alert).not.toHaveBeenCalled();
+    const notice = expectNotice(result, "retry_exhausted");
+    // The last exchange's error is the one carried, untouched.
+    expect(notice.cause).toBe(failures[2]);
+    expect(notice.message).toBe("third");
+    expect(harness.report).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["google", "apple"] as const)("SC-5 — %s status-0 failures that exhaust the retries say retry_exhausted, not offline", async (provider) => {
+    const failure = () => ({ data: null, error: authError("AuthRetryableFetchError", 0) });
     const harness = provider === "google"
       ? makeGoogleHarness({ exchanges: [failure(), failure(), failure()] })
       : makeAppleHarness({ exchanges: [failure(), failure(), failure()] });
     const pending = harness.run();
     await jest.advanceTimersByTimeAsync(1600);
-    await pending;
+    const result = await pending;
     expect(harness.signInWithIdToken).toHaveBeenCalledTimes(3);
-    expect(harness.providerCall).toHaveBeenCalledTimes(1);
-    expect(harness.alert).toHaveBeenCalledTimes(1);
-    expect(harness.alert).toHaveBeenCalledWith(...exhaustedAlert);
-    expect(harness.report).toHaveBeenCalledTimes(1);
+    expect(harness.alert).not.toHaveBeenCalled();
+    expectNotice(result, "retry_exhausted");
   });
 
-  it.each(["google", "apple"] as const)("SC-6/11 — %s unknown exchange error is permanent, un-retried, opaque", async (provider) => {
+  it.each(["google", "apple"] as const)("SC-6/11 — %s unknown exchange error is provider_failed, un-retried, and never carries the id token", async (provider) => {
     const secret = "https://gqnoajqerqhnvulmnyvv.supabase.co/blob/secret";
+    const original = new Error(secret);
     const harness = provider === "google"
-      ? makeGoogleHarness({ exchanges: [{ data: null, error: new Error(secret) }] })
-      : makeAppleHarness({ exchanges: [{ data: null, error: new Error(secret) }] });
-    await harness.run();
+      ? makeGoogleHarness({ exchanges: [{ data: null, error: original }] })
+      : makeAppleHarness({ exchanges: [{ data: null, error: original }] });
+    const result = await harness.run();
     expect(harness.signInWithIdToken).toHaveBeenCalledTimes(1);
-    expect(harness.alert).toHaveBeenCalledWith(...permanentAlert);
-    expect(JSON.stringify(harness.alert.mock.calls)).not.toContain(secret);
+    expect(harness.alert).not.toHaveBeenCalled();
+    const notice = expectNotice(result, "provider_failed");
+    expect(notice.cause).toBe(original);
+    // The screen picks its words from `code`; the code itself is never raw text.
+    expect(notice.code).not.toContain(secret);
+    expect(notice.message).not.toContain(harness.token);
+    expect(notice.code).not.toContain(harness.token);
     expect(harness.report).toHaveBeenCalledTimes(1);
   });
 
-  it("SC-2/7 — Android provider code 8 is fixed transient copy and never replays picker", async () => {
+  it("SC-2/7 — Android provider code 8 is provider_failed and never replays picker", async () => {
     const providerError = Object.assign(new Error("raw GMS text"), { code: "8" });
     const harness = makeGoogleHarness({ providerError });
-    await harness.run();
+    const result = await harness.run();
     expect(harness.signIn).toHaveBeenCalledTimes(1);
     expect(harness.signInWithIdToken).not.toHaveBeenCalled();
-    expect(harness.alert).toHaveBeenCalledWith(
-      "Couldn't sign you in",
-      "Something didn't connect. Give it another tap.",
-      [{ text: "Got it" }],
-    );
+    expect(harness.alert).not.toHaveBeenCalled();
+    const notice = expectNotice(result, "provider_failed");
+    expect(notice.cause).toBe(providerError);
     expect(harness.report).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["before", "after"] as const)("SC-9 — cancellation %s delay suppresses only Alert while preserving capture", async (checkpoint) => {
+  it.each(["before", "after"] as const)("SC-9 — cancellation %s delay returns cancelled (never a failure notice) while preserving capture", async (checkpoint) => {
     const activeRef = { current: checkpoint !== "before" };
     const appState = { currentState: "active" };
     const failure = authError("AuthRetryableFetchError", 0);
@@ -339,9 +397,28 @@ describe("#1881 real provider callbacks", () => {
       appState.currentState = "background";
       await jest.advanceTimersByTimeAsync(400);
     }
-    await pending;
+    const result = await pending;
     expect(harness.signInWithIdToken).toHaveBeenCalledTimes(1);
     expect(harness.alert).not.toHaveBeenCalled();
+    const notice = expectNotice(result, "cancelled");
+    expect(notice.cause).toBe(failure);
+    expect(harness.report).toHaveBeenCalledTimes(1);
+  });
+
+  it("SC-9 — Apple retry abandoned by a backgrounded app also returns cancelled", async () => {
+    const appState = { currentState: "active" };
+    const failure = authError("AuthRetryableFetchError", 504);
+    const harness = makeAppleHarness({
+      exchanges: [{ data: null, error: failure }, { data: null, error: failure }],
+      appState,
+    });
+    const pending = harness.run();
+    appState.currentState = "background";
+    await jest.advanceTimersByTimeAsync(400);
+    const result = await pending;
+    expect(harness.signInWithIdToken).toHaveBeenCalledTimes(1);
+    expect(harness.alert).not.toHaveBeenCalled();
+    expect(expectNotice(result, "cancelled").cause).toBe(failure);
     expect(harness.report).toHaveBeenCalledTimes(1);
   });
 
@@ -354,7 +431,7 @@ describe("#1881 real provider callbacks", () => {
     });
     const pending = harness.run();
     await jest.advanceTimersByTimeAsync(400);
-    await pending;
+    await expect(pending).resolves.toEqual({ error: null });
     expect(harness.signInWithIdToken).toHaveBeenCalledTimes(2);
     expect(harness.alert).not.toHaveBeenCalled();
   });
@@ -370,7 +447,7 @@ describe("#1881 real provider callbacks", () => {
     });
     const pending = harness.run();
     await jest.advanceTimersByTimeAsync(200);
-    await pending;
+    await expect(pending).resolves.toEqual({ error: null });
     expect(harness.signInWithIdToken).toHaveBeenCalledTimes(2);
     expect(harness.getSession).toHaveBeenCalledTimes(1);
     expect(harness.alert).not.toHaveBeenCalled();
@@ -380,10 +457,87 @@ describe("#1881 real provider callbacks", () => {
     const harness = provider === "google"
       ? makeGoogleHarness({ platform: "web" })
       : makeAppleHarness({ platform: "web" });
-    await harness.run();
+    await expect(harness.run()).resolves.toEqual({ error: null });
     expect(harness.oauth).toHaveBeenCalledTimes(1);
     expect(harness.signInWithIdToken).not.toHaveBeenCalled();
     expect(harness.providerCall).not.toHaveBeenCalled();
     expect(harness.alert).not.toHaveBeenCalled();
+  });
+
+  it.each(["google", "apple"] as const)("SC-14 (#4764) — %s web redirect refusal is provider_failed carrying the Supabase error", async (provider) => {
+    const webOAuthError = { message: "redirect refused" };
+    const harness = provider === "google"
+      ? makeGoogleHarness({ platform: "web", webOAuthError })
+      : makeAppleHarness({ platform: "web", webOAuthError });
+    const notice = expectNotice(await harness.run(), "provider_failed");
+    expect(notice.message).toBe("redirect refused");
+    expect(notice.cause).toBe(webOAuthError);
+    expect(harness.providerCall).not.toHaveBeenCalled();
+    expect(harness.report).not.toHaveBeenCalled();
+    expect(harness.alert).not.toHaveBeenCalled();
+  });
+});
+
+describe("#4764 F5 — native guards return provider_unavailable, never an Alert", () => {
+  it.each([undefined, null, ""])("Google with no web client id (%p) is provider_unavailable before the picker", async (webClientId) => {
+    // #4764 Phase 1: iPhone here; the Android case below checks the platform fields.
+    const harness = makeGoogleHarness({ platform: "ios", webClientId });
+    const notice = expectNotice(await harness.run(), "provider_unavailable");
+    expect(notice.message).toBe("Google Sign-In not configured");
+    expect(harness.alert).not.toHaveBeenCalled();
+    expect(harness.signIn).not.toHaveBeenCalled();
+    expect(harness.GoogleSignin.hasPlayServices).not.toHaveBeenCalled();
+    expect(harness.GoogleSignin.hasPreviousSignIn).not.toHaveBeenCalled();
+    // #4764 Phase 1: this used to be a native Alert and report nothing. With
+    // the quiet inline "not available" note, a build shipped without the
+    // client id must reach engineering: exactly one report, with the same
+    // error the screen gets.
+    expect(harness.report).toHaveBeenCalledTimes(1);
+    expect(harness.report).toHaveBeenCalledWith(
+      "auth.signInWithGoogle.native",
+      notice,
+      {
+        provider: "google",
+        code: "not_configured",
+        platform: "ios",
+        osVersion: "18.2",
+        webClientIdSuffix: "unset",
+      },
+      ["auth-signin", "google", "not_configured"],
+    );
+  });
+
+  it("Google with no web client id on Android reports its own platform and OS version", async () => {
+    // #4764 Phase 1: the report carries the platform it happened on.
+    const harness = makeGoogleHarness({ platform: "android", webClientId: undefined });
+    const notice = expectNotice(await harness.run(), "provider_unavailable");
+    expect(harness.signIn).not.toHaveBeenCalled();
+    expect(harness.GoogleSignin.hasPlayServices).not.toHaveBeenCalled();
+    expect(harness.report).toHaveBeenCalledTimes(1);
+    expect(harness.report.mock.calls[0][1]).toBe(notice);
+    expect(harness.report.mock.calls[0][2]).toEqual(
+      expect.objectContaining({ platform: "android", osVersion: "34", webClientIdSuffix: "unset" }),
+    );
+    expect(harness.alert).not.toHaveBeenCalled();
+  });
+
+  it("Apple off iOS (Android) is provider_unavailable before the Apple sheet", async () => {
+    const harness = makeAppleHarness({ platform: "android" });
+    const notice = expectNotice(await harness.run(), "provider_unavailable");
+    expect(notice.message).toBe("Apple only on iOS");
+    expect(harness.alert).not.toHaveBeenCalled();
+    expect(harness.isAvailableAsync).not.toHaveBeenCalled();
+    expect(harness.signInAsync).not.toHaveBeenCalled();
+    expect(harness.report).not.toHaveBeenCalled();
+  });
+
+  it("Apple unavailable on this iOS device is provider_unavailable before the Apple sheet", async () => {
+    const harness = makeAppleHarness({ appleAvailable: false });
+    const notice = expectNotice(await harness.run(), "provider_unavailable");
+    expect(notice.message).toBe("Apple not available");
+    expect(harness.alert).not.toHaveBeenCalled();
+    expect(harness.isAvailableAsync).toHaveBeenCalledTimes(1);
+    expect(harness.signInAsync).not.toHaveBeenCalled();
+    expect(harness.report).not.toHaveBeenCalled();
   });
 });

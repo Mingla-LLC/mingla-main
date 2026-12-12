@@ -82,6 +82,14 @@ jobs:
       - name: "#2756 public venue refresh retry focus semantics"
         working-directory: mingla-business
         run: npx playwright test -c playwright.issue2756.config.ts
+      # issue #4764 — the redesigned Host sign-in on the real export above:
+      # every size, light and dark, every state stays inside the window with
+      # one-line buttons, and browser Back/Forward walks the steps.
+      - name: "#4764 Host sign-in sweep (sizes, themes, history)"
+        working-directory: mingla-business
+        run: |
+          test -f playwright/issue4764/sign-in-sweep.spec.ts
+          npx playwright test -c playwright.issue4764.config.ts
       # ORCH-1083: initial-web-bundle budget guard (M-3 / I-PROPOSED-1083-A).
       # Fails if any deferred heavy dep (Stripe Connect web SDK, QR renderer, the
       # 14 theme fonts) reappears in the main entry chunk, the eager __common
