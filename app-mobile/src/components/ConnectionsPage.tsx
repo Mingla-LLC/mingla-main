@@ -23,6 +23,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Icon } from "./ui/Icon";
 import { useFriends, Friend as UseFriend } from "../hooks/useFriends";
 import { useAppStore } from "../store/appStore";
+import { runAfterClosingWindowsGone } from "../store/nativeSurfaceStore";
 import { messagingService, DirectMessage, MentionEntry, CardTagEntry, MESSAGE_PAGE_SIZE, type UnsendError } from "../services/messagingService";
 import { openChatRowTurnedUnread, sendFailureFeedback, toggleReactionRows, unsentStateOf } from "../utils/threadModel";
 import {
@@ -4410,11 +4411,11 @@ function ConnectionsPageRefactored({
               }}
               onOpenPaired={(friendUserId) => {
                 setShowFriendsModal(false);
-                onNavigateToFriendProfile?.(friendUserId, { focus: "paired" });
+                runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(friendUserId, { focus: "paired" }));
               }}
               onAvatarPress={(friendUserId) => {
                 setShowFriendsModal(false);
-                onNavigateToFriendProfile?.(friendUserId);
+                runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(friendUserId));
               }}
               onMessage={(friend) => {
                 setShowFriendsModal(false);
@@ -4716,11 +4717,11 @@ function ConnectionsPageRefactored({
             isFriend={true}
             onViewProfile={() => {
               setShowFriendsModal(false);
-              onNavigateToFriendProfile?.(fid);
+              runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(fid));
             }}
             onOpenPairedView={() => {
               setShowFriendsModal(false);
-              onNavigateToFriendProfile?.(fid, { focus: "paired" });
+              runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(fid, { focus: "paired" }));
             }}
           />
         );

@@ -17,7 +17,7 @@
  * deleted; a plan that needs directions opens through `utils/openMapsTarget`
  * (RsvpPassSheet), the one maps-link owner.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -39,6 +39,7 @@ import { useTranslation } from "react-i18next";
 
 import ProposeDateTimeModal from "./ProposeDateTimeModal";
 import ExpandedCardModal from "../ExpandedCardModal";
+import { useRetainedWhilePresented } from "../../store/nativeSurfaceStore";
 import { openExpandedCardContentShare } from "../../services/contentShareController";
 import { mixpanelService } from "../../services/mixpanelService";
 import { logAppsFlyerEvent } from "../../services/appsFlyerService";
@@ -218,6 +219,13 @@ const CalendarTab = ({
     ReservationPass | null
   >(null);
   const [isScheduling, setIsScheduling] = useState(false);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the reschedule sheet and
+  // the card stay mounted with visible=false until their native window is gone.
+  const surfaceKey = useId();
+  const rescheduleSurfaceId = `sheet:calendar-reschedule:${surfaceKey}`;
+  const cardSurfaceId = `expanded:calendar:${surfaceKey}`;
+  const { value: retainedRescheduleEntry } = useRetainedWhilePresented(entryToReschedule, rescheduleSurfaceId);
+  const { value: retainedModalTarget } = useRetainedWhilePresented(modalTarget, cardSurfaceId);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [attentionRefundId, setAttentionRefundId] = useState<string | null>(
     null,
@@ -1333,22 +1341,23 @@ const CalendarTab = ({
       />
 
       {/* Propose Date & Time Modal */}
-      {entryToReschedule && (
+      {retainedRescheduleEntry && (
         <ProposeDateTimeModal
-          visible={showProposeDateTimeModal}
+          visible={showProposeDateTimeModal && entryToReschedule !== null}
+          surfaceId={rescheduleSurfaceId}
           onClose={() => {
             setShowProposeDateTimeModal(false);
             setEntryToReschedule(null);
             setIsScheduling(false);
           }}
-          card={entryToCard(entryToReschedule)}
+          card={entryToCard(retainedRescheduleEntry)}
           isCurated={Array.isArray(
-            (entryToReschedule.experience as any)?.stops,
+            (retainedRescheduleEntry.experience as any)?.stops,
           ) &&
-            (entryToReschedule.experience as any).stops.length > 0}
-          currentScheduledDate={entryToReschedule.suggestedDates?.[0] ||
-            (entryToReschedule.date && entryToReschedule.time
-              ? `${entryToReschedule.date}T${entryToReschedule.time}`
+            (retainedRescheduleEntry.experience as any).stops.length > 0}
+          currentScheduledDate={retainedRescheduleEntry.suggestedDates?.[0] ||
+            (retainedRescheduleEntry.date && retainedRescheduleEntry.time
+              ? `${retainedRescheduleEntry.date}T${retainedRescheduleEntry.time}`
               : null)}
           onProposeDateTime={handleProposeDateTime}
           isScheduling={isScheduling}
@@ -1356,11 +1365,12 @@ const CalendarTab = ({
       )}
 
       {/* Expanded Card Modal - Global instance */}
-      {modalTarget && (
+      {retainedModalTarget && (
         <ExpandedCardModal
-          visible={isExpandedModalVisible}
+          visible={isExpandedModalVisible && modalTarget !== null}
+          surfaceId={cardSurfaceId}
           // ORCH-0828: discriminated-union target.
-          target={modalTarget}
+          target={retainedModalTarget}
           reservationPass={reservationPassForModal}
           onClose={handleCloseExpandedModal}
           onSave={handleSaveFromModal}
@@ -1373,7 +1383,7 @@ const CalendarTab = ({
           accountPreferences={accountPreferences}
           isSaved={true}
           currentMode={calendarEntries.find((e) =>
-              modalTarget.kind === "nightOut" && e.id === modalTarget.data.id
+              retainedModalTarget.kind === "nightOut" && e.id === retainedModalTarget.data.id
             )
               ?.source === "solo"
             ? "solo"

@@ -105,50 +105,49 @@ const Dropdown: React.FC<DropdownProps> = ({
         />
       </TouchableOpacity>
 
-      {isOpen && (
-        <Modal
-          visible={isOpen}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setIsOpen(false)}
+      {/* #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): always mounted, only `visible` flips. */}
+      <Modal
+        visible={isOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setIsOpen(false)}
         >
-          <TouchableOpacity
-            style={styles.modalOverlay}
-            activeOpacity={1}
-            onPress={() => setIsOpen(false)}
-          >
-            <View style={styles.dropdownMenu}>
-              <ScrollView style={styles.dropdownScrollView}>
-                {options.map((option) => (
-                  <TouchableOpacity
-                    key={option.value}
+          <View style={styles.dropdownMenu}>
+            <ScrollView style={styles.dropdownScrollView}>
+              {options.map((option) => (
+                <TouchableOpacity
+                  key={option.value}
+                  style={[
+                    styles.dropdownOption,
+                    value === option.value && styles.dropdownOptionActive,
+                  ]}
+                  onPress={() => {
+                    onSelect(option.value);
+                    setIsOpen(false);
+                  }}
+                >
+                  <Text
                     style={[
-                      styles.dropdownOption,
-                      value === option.value && styles.dropdownOptionActive,
+                      styles.dropdownOptionText,
+                      value === option.value && styles.dropdownOptionTextActive,
                     ]}
-                    onPress={() => {
-                      onSelect(option.value);
-                      setIsOpen(false);
-                    }}
                   >
-                    <Text
-                      style={[
-                        styles.dropdownOptionText,
-                        value === option.value && styles.dropdownOptionTextActive,
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                    {value === option.value && (
-                      <Icon name="checkmark" size={20} color="#eb7825" />
-                    )}
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-          </TouchableOpacity>
-        </Modal>
-      )}
+                    {option.label}
+                  </Text>
+                  {value === option.value && (
+                    <Icon name="checkmark" size={20} color="#eb7825" />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 };

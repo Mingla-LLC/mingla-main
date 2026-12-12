@@ -43,9 +43,41 @@ export class ContentShareReadError extends Error {
   }
 }
 
+const PRODUCTION_CONTENT_SHARE_ORIGIN = 'https://usemingla.com';
+
+/**
+ * #4832 R-9 — where the app reads a content share. Dev builds may point at a
+ * local responder through EXPO_PUBLIC_CONTENT_SHARE_ORIGIN (static access, so
+ * Babel inlines it) so a test never reaches production; release builds always
+ * read production. Only an http(s) origin with no path is accepted.
+ */
+export function resolveContentShareOrigin(isDev: boolean, override: string | undefined): { origin: string; source: 'local' | 'production' } {
+  if (!isDev || !override) return { origin: PRODUCTION_CONTENT_SHARE_ORIGIN, source: 'production' };
+  try {
+    const url = new URL(override);
+    const pathless = (url.pathname === '' || url.pathname === '/') && !url.search && !url.hash;
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && pathless && !url.username && !url.password) {
+      return { origin: url.origin, source: 'local' };
+    }
+  } catch {
+    // fall through to the warning below
+  }
+  console.warn('[content-share] EXPO_PUBLIC_CONTENT_SHARE_ORIGIN is not an http(s) origin; reading production');
+  return { origin: PRODUCTION_CONTENT_SHARE_ORIGIN, source: 'production' };
+}
+
+let contentShareOrigin: string | null = null;
+function readOrigin(): string {
+  if (contentShareOrigin !== null) return contentShareOrigin;
+  const resolved = resolveContentShareOrigin(typeof __DEV__ !== 'undefined' && __DEV__, process.env.EXPO_PUBLIC_CONTENT_SHARE_ORIGIN);
+  console.info('[content-share] read origin', resolved.source);
+  contentShareOrigin = resolved.origin;
+  return contentShareOrigin;
+}
+
 export async function readContentShare(code: string): Promise<ContentShareRead> {
   if (!isShortShareCode(code)) throw new ContentShareReadError('not_found');
-  const response = await fetch(`https://usemingla.com/api/content-share/${encodeURIComponent(code)}`, {
+  const response = await fetch(`${readOrigin()}/api/content-share/${encodeURIComponent(code)}`, {
     headers: { accept: 'application/json' },
   });
   if (!response.ok) {
