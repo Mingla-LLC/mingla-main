@@ -26,6 +26,7 @@ import { ariThread, color, radius, space } from "../../constants/designSystem";
 import type { AriFeedbackReason } from "../../services/ariFeedbackService";
 import { copyAddressText as copyTextToClipboard } from "../../utils/copyAddressText";
 import { ARI_TURN_COPY, type AriSuggestedPrompt } from "./ariTurnModel";
+import { useAriTheme } from "./ariTheme";
 // #4599 — kept out of the eager web icon shim (bundle-movement gate).
 import { Copy, Share2, ThumbsDown, ThumbsUp } from "./ariAnswerIcons";
 
@@ -90,6 +91,7 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
   onFeedback,
   onError,
 }) => {
+  const theme = useAriTheme();
   const [copied, setCopied] = useState(false);
   const [rating, setRating] = useState<Rating | null>(null);
   const [thanked, setThanked] = useState(false);
@@ -163,9 +165,9 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
           accessibilityLabel={copied ? "Copied" : "Copy answer"}
         >
           {copied ? (
-            <Check size={ICON} color={color.text1} strokeWidth={2} />
+            <Check size={ICON} color={theme.text1} strokeWidth={2} />
           ) : (
-            <Copy size={ICON} color={color.text2} strokeWidth={2} />
+            <Copy size={ICON} color={theme.text2} strokeWidth={2} />
           )}
         </Pressable>
         <Pressable
@@ -178,7 +180,7 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
           accessibilityRole="button"
           accessibilityLabel="Share answer"
         >
-          <Share2 size={ICON} color={color.text2} strokeWidth={2} />
+          <Share2 size={ICON} color={theme.text2} strokeWidth={2} />
         </Pressable>
         {onFeedback ? (
           <>
@@ -195,7 +197,7 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
             >
               <ThumbsUp
                 size={ICON}
-                color={goodSelected ? color.text1 : color.text2}
+                color={goodSelected ? theme.text1 : theme.text2}
                 strokeWidth={2}
               />
             </Pressable>
@@ -215,7 +217,7 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
             >
               <ThumbsDown
                 size={ICON}
-                color={notGoodSelected ? color.text1 : color.text2}
+                color={notGoodSelected ? theme.text1 : theme.text2}
                 strokeWidth={2}
               />
             </Pressable>
@@ -232,7 +234,7 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
             accessibilityRole="button"
             accessibilityLabel={ARI_TURN_COPY.tryAgain}
           >
-            <RotateCw size={ICON} color={color.text2} strokeWidth={2} />
+            <RotateCw size={ICON} color={theme.text2} strokeWidth={2} />
           </Pressable>
         ) : null}
       </View>
@@ -249,12 +251,16 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
               hitSlop={HIT_SLOP}
               style={({ pressed }) => [
                 styles.reason,
+                { borderColor: theme.line },
                 pressed && styles.pressed,
               ]}
               accessibilityRole="button"
               accessibilityLabel={`Ari feedback: ${label}`}
             >
-              <Text style={styles.reasonText} numberOfLines={1}>
+              <Text
+                style={[styles.reasonText, { color: theme.text1 }]}
+                numberOfLines={1}
+              >
                 {label}
               </Text>
             </Pressable>
@@ -262,7 +268,10 @@ export const AriAnswerActions: React.FC<AriAnswerActionsProps> = ({
         </ScrollView>
       ) : null}
       {thanked ? (
-        <Text style={styles.thanks} accessibilityLiveRegion="polite">
+        <Text
+          style={[styles.thanks, { color: theme.text3 }]}
+          accessibilityLiveRegion="polite"
+        >
           {ARI_TURN_COPY.feedbackThanks}
         </Text>
       ) : null}
@@ -276,6 +285,7 @@ export const AriNextPrompts: React.FC<{
   onSend?: (prompt: string) => void;
   onFill?: (prompt: string) => void;
 }> = ({ prompts, disabled = false, onSend, onFill }) => {
+  const theme = useAriTheme();
   if (prompts.length === 0) return null;
   return (
     <ScrollView
@@ -294,6 +304,7 @@ export const AriNextPrompts: React.FC<{
           hitSlop={HIT_SLOP}
           style={({ pressed }) => [
             styles.prompt,
+            { borderColor: theme.line },
             pressed && styles.pressed,
             disabled && styles.disabled,
           ]}
@@ -301,7 +312,10 @@ export const AriNextPrompts: React.FC<{
           accessibilityLabel={prompt.label}
           accessibilityState={{ disabled }}
         >
-          <Text style={styles.promptText} numberOfLines={1}>
+          <Text
+            style={[styles.promptText, { color: theme.text1 }]}
+            numberOfLines={1}
+          >
             {prompt.label}
           </Text>
         </Pressable>

@@ -66,7 +66,9 @@ describe("#1008 canonical turnout input", () => {
       draft: { ...draft, rsvpCapacity: null },
       brandDefaultCurrency: "GBP",
     });
-    expect(unlimited).toEqual({ ok: false, reason: "unlimited_capacity" });
+    // #4856: an open-ended RSVP is no longer blocked — it sends no capacity.
+    expect(unlimited).toMatchObject({ ok: true, input: { offering_type: "rsvp", ticket_price: 0 } });
+    expect(unlimited.ok && unlimited.input.capacity).toBeUndefined();
   });
 
   it("uses all tiers for capacity but only enabled paid tiers for minimum price", () => {

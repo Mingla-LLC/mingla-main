@@ -96,7 +96,7 @@ import { SITE_WORKSPACE_PROMPT_RULES } from "./agentSiteWorkspaceTools.ts";
 // guidance; website rules are loaded only for a website-relevant turn.
 // v46 (#4599 W3): the active brand is authoritative (never ask which brand
 // while one is set), and the time zone is the event's or the brand's own.
-export const PROMPT_VERSION = "v46";
+export const PROMPT_VERSION = "v47";
 export const PRE_W3_PROMPT_VERSION = "v44";
 
 /**
@@ -471,6 +471,8 @@ export interface OfferingSummary {
 
 export interface BusinessContext {
   brands: BrandSummary[];
+  /** #4599: how many brands the host has in all; the list may be a part. */
+  brandsTotal?: number;
   activeBrand?: BrandSummary | null;
   offerings: OfferingSummary[];
   payoutReady: boolean | null;
@@ -606,6 +608,19 @@ export function buildSystemPrompt(
     : "- (the user has no brands yet — they may want to create one first)";
 
   const biz = options.business;
+  // #4599: say how big the whole is and that a list is only part of it, so a
+  // later turn never "corrects" a right total from a partial list.
+  const brandsTotal = Math.max(biz?.brandsTotal ?? 0, brandsList.length);
+  const brandsCountNote = brandsList.length === 0
+    ? ""
+    : brandsTotal > brandsList.length
+    ? `; ${brandsTotal} in total, ${brandsList.length} shown here and the other ${
+      brandsTotal - brandsList.length
+    } exist too. Never count brands from this list; list_brands has the full total`
+    : `; all ${brandsTotal} shown`;
+  const offeringsCountNote = biz && biz.offerings.length > 0
+    ? "; only the most recent ones, not a full count. Count events with list_events"
+    : "";
   // Backward-compatible non-runtime path for older direct prompt-builder callers.
   // agent-chat always supplies activeBrand (including explicit null), so persisted
   // summaries never enter an actual scoped Gemini prompt.
@@ -679,10 +694,10 @@ ${userBlock}
 ACTIVE BRAND (authoritative conversation scope):
 ${activeBrandLine}
 
-ACCESSIBLE BRANDS (id : name; owner only where role says owner):
+ACCESSIBLE BRANDS (id : name; owner only where role says owner${brandsCountNote}):
 ${accessibleBrandsList}
 
-ACTIVE BRAND OFFERINGS (compact, no guest PII):
+ACTIVE BRAND OFFERINGS (compact, no guest PII${offeringsCountNote}):
 ${offeringsBlock}
 
 PAYOUT / ROLE:

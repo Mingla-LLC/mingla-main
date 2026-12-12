@@ -169,8 +169,9 @@ describe("turnout forecast never runs on a placeholder guest limit", () => {
     await act(async () => {
       mounted = create(tree(qc, source(null)));
     });
-    expect(latest?.state).toBe("idle");
-    expect(latest?.blockReason).toBe("unlimited_capacity");
+    // #4856: an open-ended RSVP is eligible (Ari models it) — "ready", no spinner.
+    expect(latest?.state).toBe("ready");
+    expect(latest?.blockReason).toBeNull();
 
     // "Limit the guest list" ON seeds Max guests = 1.
     await act(async () => {

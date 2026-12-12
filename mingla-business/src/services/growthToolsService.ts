@@ -150,6 +150,9 @@ export async function runGrowthTool<TReport = GraderReport>(
       brand_id: brandId,
       input,
       ...(options?.clientRef !== undefined ? { client_ref: options.clientRef } : {}),
+      // #4856: opt into Ari-derived turnout (optional capacity, brand history).
+      // Without it the server keeps the pre-#4856 contract for older builds.
+      ...(tool === "events" ? { read_contract: 2 } : {}),
       ...(options?.subject !== undefined ? { subject: options.subject } : {}),
     },
   });

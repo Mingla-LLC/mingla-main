@@ -148,9 +148,13 @@ Deno.test("#4599 tester: a follow-up after the window truncated the settings rea
     { role: "user", content: { text: "Check the settings for Sunday Brunch" } },
     settingsRow("e-brunch", "Sunday Brunch"),
   ];
-  // Precondition: the model window really loses the tool identity.
+  // Since #4599 (I-ARI-HISTORY-KEEPS-EVERY-READ) the model window keeps the
+  // tool identity and the event, so the trimmed history finds it too.
   const windowed = selectAriHistoryWindow(history);
-  assertEquals(previousEventSettingsSelection(windowed), null);
+  assertEquals(previousEventSettingsSelection(windowed), {
+    eventId: "e-brunch",
+    title: "Sunday Brunch",
+  });
   // The full history keeps it.
   assertEquals(previousEventSettingsSelection(history), {
     eventId: "e-brunch",

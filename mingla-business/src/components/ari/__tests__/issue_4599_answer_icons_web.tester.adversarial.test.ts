@@ -22,7 +22,9 @@ const { renderToStaticMarkup } = require("react-dom/server") as {
  * the four back to USED_ICONS fails the shim test.
  */
 
-const ICONS = ["Copy", "Share2", "ThumbsDown", "ThumbsUp"] as const;
+// #4599 one checked answer: Info (the scope line's info-circle) joined the
+// lazy Ari icon module on the same terms.
+const ICONS = ["Copy", "Info", "Share2", "ThumbsDown", "ThumbsUp"] as const;
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const web = require("../ariAnswerIcons.web") as Record<string, unknown>;
@@ -57,7 +59,7 @@ describe("#4599 Ari answer-row icons on business web", () => {
     expect(Object.keys(web).sort()).toEqual([...ICONS].sort());
   });
 
-  it("the eager web shim no longer carries the four action-row icons", () => {
+  it("the eager web shim does not carry the lazy Ari icons", () => {
     const shim = fs.readFileSync(
       path.join(__dirname, "../../../shims/lucideReactNativeWebStub.js"),
       "utf8",

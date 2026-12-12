@@ -5,13 +5,10 @@
 import { EMAIL_SHAPE, authFlowErrorCode } from "../../../utils/authFlowError";
 import type { WelcomeNoticeKey } from "./welcomeCopy";
 
-/**
- * How long an email sign-in code works. Today's email says 1 hour, and
- * supabase/config.toml leaves the auth OTP expiry at its default (3600 s).
- * Production's setting must be read before this ships: if it differs, change
- * this value and the email copy together.
- */
-export const EMAIL_CODE_LIFETIME_MS = 60 * 60 * 1000;
+import { EMAIL_CODE_LIFETIME_MS } from "./codeLifetime";
+
+// The lifetime lives in codeLifetime.ts; kept exported here for its readers.
+export { EMAIL_CODE_LIFETIME_MINUTES, EMAIL_CODE_LIFETIME_MS } from "./codeLifetime";
 
 export type WelcomeStep = "choices" | "email" | "code";
 /** What the person was doing when it failed. */

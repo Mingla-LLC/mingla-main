@@ -61,6 +61,7 @@ describe("#1742 independent Experience input adversary", () => {
         indoor_outdoor: "indoor",
         ticket_price: 25.5,
         capacity: 17,
+        offering_type: "experience",
         budget: 0,
         audience_size: null,
         lineup: null,

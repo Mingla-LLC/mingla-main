@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/growth-tools-events/__tests__/issue_4856_ari_turnout.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4856-ari-turnout",
+  "profile": "deno-2-unit"
+}

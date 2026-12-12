@@ -40,8 +40,9 @@ describe("#1742 pre-publish intelligence boot deferral", () => {
   it("keeps recommendation presentation out of the canonical boot input owner", () => {
     const input = read("src/utils/turnoutInput.ts");
     const recommendations = read("src/utils/turnoutGateRecommendations.ts");
-    const eventGate = read("src/components/intel/TurnoutGateSection.tsx");
-    const experienceGate = read("src/components/intel/PrePublishGateSheet.tsx");
+    // #4856: both gates render the one compact card, which owns presentation.
+    const eventGate = read("src/components/intel/TurnoutCompactCard.tsx");
+    const experienceGate = read("src/components/intel/TurnoutCompactCard.tsx");
 
     expect(input).not.toContain("buildTurnoutGateRecommendations");
     expect(input).not.toContain("classifyTurnoutGateTarget");

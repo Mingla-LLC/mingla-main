@@ -8,12 +8,29 @@ export interface TurnoutForecast {
   total_high?: number;
   baseline_low?: number;
   baseline_high?: number;
-  capacity?: number;
+  /** #4856: null when the offering is open-ended (no capacity sent). */
+  capacity?: number | null;
   pct_capacity_low?: number;
   pct_capacity_high?: number;
   confidence?: TurnoutConfidence;
   headline_read?: string;
+  /** #4856 Ari-derived turnout (all additive; absent on older servers). */
+  expected_low?: number;
+  expected_high?: number;
+  unit?: TurnoutUnit;
+  basis?: TurnoutBasis;
+  capacity_outlook?: TurnoutCapacityOutlook | null;
+  history?: { n?: number; median?: number; last_at?: string | null } | null;
+  /** Server-checked (whyIsGrounded) one-line reason for the range. */
+  why?: string;
+  /** Brand fact, only past the RSVP scan gate. Never a benchmark show rate. */
+  past_checkin_pct?: number;
 }
+
+export type TurnoutUnit = "signups" | "tickets" | "guests_per_session";
+export type TurnoutBasis = "brand_history" | "comparables" | "benchmark" | "insufficient";
+export type TurnoutCapacityOutlook = "likely_full" | "could_get_close" | "room_to_spare";
+export type TurnoutOfferingType = "event" | "rsvp" | "experience";
 
 export interface TurnoutFactor {
   key?: string;
@@ -101,7 +118,9 @@ export interface TurnoutPaidPlan {
 
 export interface TurnoutReport {
   event?: Record<string, unknown>;
-  forecast?: TurnoutForecast;
+  /** #4856: null when the server had not enough to go on (no number is shown). */
+  forecast?: TurnoutForecast | null;
+  forecast_status?: "ok" | "insufficient_data";
   plan?: TurnoutFreePlan | TurnoutPaidPlan;
   factors?: TurnoutFactor[];
   competitors?: TurnoutCompetitor[];
