@@ -639,7 +639,7 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M29 (a host card is a person): M29 (20290115084847) and the person-cards suite registered in the #1857, #1931 and #2117 inventories; M29 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
 // #4847 B1 (the host library): M30 (20290115094847) and M31 (20290115104847) registered in the #1857, #1931 and #2117 inventories and the host-library suite in the #1931 and #2117 ones; M30 and M31 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
 // #4847 B2 (setup packs): M32 (20290115114847) and M33 (20290115124847) registered in the #1857, #1931 and #2117 inventories and the setup-requests suite in the #1931 and #2117 ones; M32 and M33 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
-export const BOOTSTRAP_SHA256 = "3ed18eb9dff5d2106753f89c5515173b0fd0e83c80dc8a014bff6d8e9f9cae08";
+export const BOOTSTRAP_SHA256 = "6b3ef0b72e82bbb5501246f60379c6e8704e9e67261734a93bc8c94298c89a18";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
