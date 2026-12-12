@@ -29,6 +29,8 @@ let windowSize = { width: 390, height: 844 };
 const colorScheme = "dark";
 // RN calls the newest hardwareBackPress listener first, until one returns true.
 const backListeners: Array<() => boolean> = [];
+// Keyboard show/hide listeners, so a test can open the phone keyboard.
+const keyboardListeners: Array<{ event: string; listener: (e?: any) => void }> = [];
 
 jest.mock("react-native", () => {
   const ReactLocal = require("react");
@@ -77,7 +79,16 @@ jest.mock("react-native", () => {
       addEventListener: () => ({ remove: jest.fn() }),
     },
     Keyboard: {
-      addListener: () => ({ remove: jest.fn() }),
+      addListener: (event: string, listener: (e?: any) => void) => {
+        const entry = { event, listener };
+        keyboardListeners.push(entry);
+        return {
+          remove: () => {
+            const at = keyboardListeners.indexOf(entry);
+            if (at >= 0) keyboardListeners.splice(at, 1);
+          },
+        };
+      },
       dismiss: jest.fn(),
     },
     AppState: { currentState: "active", addEventListener: () => ({ remove: jest.fn() }) },
@@ -132,6 +143,7 @@ const textShown = (tree: TestRenderer.ReactTestRenderer, text: string) =>
 
 const mounted: TestRenderer.ReactTestRenderer[] = [];
 let focusSpy: jest.Mock;
+let scrollToEndSpy: jest.Mock = jest.fn();
 
 // react-test-renderer's own deprecation notice is noise; any other error shows.
 const realConsoleError = console.error;
@@ -158,7 +170,11 @@ const mount = async (props: Record<string, unknown> = {}) => {
       />,
       {
         createNodeMock: (element: any) =>
-          element.type === "TextInput" ? { focus: focusSpy, blur: jest.fn() } : null,
+          element.type === "TextInput"
+            ? { focus: focusSpy, blur: jest.fn() }
+            : element.type === "ScrollView"
+              ? { scrollToEnd: scrollToEndSpy }
+              : null,
       },
     );
   });
@@ -382,4 +398,80 @@ describe.each(["ios", "android", "web"])("#4764 email step refocus on %s", (os) 
     await typeEmail(tree, "host@example.com");
     expect(focusSpy).not.toHaveBeenCalled();
   });
+});
+
+describe.each(["ios", "android", "web"])("#4764 PR review: every step scrolls on %s", (os) => {
+  const KEYBOARD = 300;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    platformOS = os;
+    windowSize = { width: 390, height: 844 };
+    focusSpy = jest.fn();
+    scrollToEndSpy = jest.fn();
+  });
+  afterEach(() => {
+    act(() => { for (const tree of mounted.splice(0)) tree.unmount(); });
+  });
+
+  const scroll = (tree: TestRenderer.ReactTestRenderer) => hostBy(tree, (p) => p.testID === "welcome-scroll");
+  const insideScroll = (tree: TestRenderer.ReactTestRenderer, testID: string) =>
+    scroll(tree).findAll((node) => typeof node.type === "string" && node.props.testID === testID).length === 1;
+  /** Opens the keyboard; the keyboard room then grows the scroll's content. */
+  const openKeyboard = async (tree: TestRenderer.ReactTestRenderer) => {
+    await act(async () => {
+      for (const { event, listener } of [...keyboardListeners]) {
+        if (event.endsWith("Show")) listener({ endCoordinates: { height: KEYBOARD } });
+      }
+    });
+    await act(async () => {
+      scroll(tree).props.onContentSizeChange?.(390, 844 + KEYBOARD);
+    });
+  };
+
+  test("S-1 the email field, Send code, the code field, Resend and Change email all sit in the scroll", async () => {
+    const tree = await mount();
+    expect(insideScroll(tree, "welcome-choice-email")).toBe(true);
+    await toEmailStep(tree);
+    expect(insideScroll(tree, "welcome-email-field")).toBe(true);
+    expect(insideScroll(tree, "welcome-send-code")).toBe(true);
+    await typeEmail(tree, "host@example.com");
+    await press(tree, "Send code");
+    expect(onStep(tree)).toBe("code");
+    expect(insideScroll(tree, "welcome-code-field")).toBe(true);
+    expect(insideScroll(tree, "welcome-resend")).toBe(true);
+    expect(insideScroll(tree, "welcome-change-email")).toBe(true);
+  });
+
+  test("S-2 a notice on the code step is inside the scroll too", async () => {
+    const tree = await mount({ onVerifyEmailOtp: jest.fn(() => Promise.resolve({ error: new Error("bad") })) });
+    await toCodeStep(tree);
+    await typeCode(tree, "123456");
+    expect(insideScroll(tree, "welcome-auth-error")).toBe(true);
+  });
+
+  test("S-3 one keyboard offset: the scroll's own keyboard padding is off on native", async () => {
+    const tree = await mount();
+    await toEmailStep(tree);
+    if (os === "web") expect(scroll(tree).props.enabled).toBeUndefined();
+    else expect(scroll(tree).props.enabled).toBe(false);
+  });
+
+  if (os !== "web") {
+    test("S-4 the keyboard opening on the email or code step shows the end of the form", async () => {
+      const tree = await mount();
+      await openKeyboard(tree);
+      expect(scrollToEndSpy).not.toHaveBeenCalled();
+      await toEmailStep(tree);
+      // Keyboard closed: a content change (a notice) does not jump the scroll.
+      for (const { event, listener } of [...keyboardListeners]) {
+        if (event.endsWith("Hide")) await act(async () => listener());
+      }
+      await act(async () => {
+        scroll(tree).props.onContentSizeChange?.(390, 900);
+      });
+      expect(scrollToEndSpy).not.toHaveBeenCalled();
+      await openKeyboard(tree);
+      expect(scrollToEndSpy).toHaveBeenCalledWith({ animated: false });
+    });
+  }
 });

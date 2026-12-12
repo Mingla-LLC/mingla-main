@@ -232,11 +232,11 @@ export default function BusinessWelcomeScreen({
     // its button ride up WITH the keyboard animation. Android keeps Did.
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    // orch-strict-grep-allow orch-0892 — anchored sign-in (no ScrollView)
+    // orch-strict-grep-allow orch-0892 — sign-in owns its keyboard room (its scroll has the library off)
     const showSub = Keyboard.addListener(showEvent, (e) => {
       setKeyboardPad(e.endCoordinates.height);
     });
-    // orch-strict-grep-allow orch-0892 — anchored sign-in (no ScrollView)
+    // orch-strict-grep-allow orch-0892 — sign-in owns its keyboard room (its scroll has the library off)
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardPad(0);
     });
@@ -245,6 +245,14 @@ export default function BusinessWelcomeScreen({
       hideSub.remove();
     };
   }, []);
+
+  // With the keyboard open on the email or code step, show the end of the
+  // form (the field, Send code / Resend, Change email) rather than the top:
+  // the keyboard room grows the content, and that size change scrolls.
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView> | null>(null);
+  const keepFormInView = useCallback(() => {
+    if (keyboardPad > 0 && step !== "choices") scrollRef.current?.scrollToEnd({ animated: false });
+  }, [keyboardPad, step]);
 
   const phone = layout.kind === "phone";
   const split = layout.kind === "wide" || layout.kind === "phoneLandscape";
@@ -382,21 +390,24 @@ export default function BusinessWelcomeScreen({
       >
         <StatusBar barStyle={phone ? "light-content" : theme.statusBar} backgroundColor="transparent" translucent />
         <Animated.View style={[styles.fill, { opacity: fade }]}>
-          {/* The choices scroll when the window is short; the email and code
-              steps stay anchored above the keyboard (keyboardPad). */}
-          {step === "choices" ? (
-            <ScrollView
-              style={styles.fill}
-              contentContainerStyle={styles.grow}
-              bounces={false}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              {content}
-            </ScrollView>
-          ) : (
-            <View style={styles.fill}>{content}</View>
-          )}
+          {/* Every step scrolls when the window is too short for it (a long
+              notice, a short window, the phone keyboard). The keyboard room is
+              keyboardPad alone: the scroll's own keyboard handling is off on
+              native so the two never add up. */}
+          <ScrollView
+            ref={scrollRef}
+            onContentSizeChange={keepFormInView}
+            style={styles.fill}
+            contentContainerStyle={styles.grow}
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            // Native: the keyboard-aware scroll's own keyboard padding stays off.
+            {...(Platform.OS === "web" ? null : { enabled: false })}
+            testID="welcome-scroll"
+          >
+            {content}
+          </ScrollView>
         </Animated.View>
       </SafeAreaView>
     </View>

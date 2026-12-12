@@ -120,7 +120,19 @@ export function useWelcomeFlow(
   handlers: WelcomeFlowHandlers,
   now: () => number = Date.now,
 ): WelcomeFlow {
-  const [step, setStep] = useState<WelcomeStep>("choices");
+  const [step, setStepState] = useState<WelcomeStep>("choices");
+  // Every real step change bumps stepVisit, so a send that started on one
+  // visit to a step can tell the person has since left it (even if they came
+  // back) and drop its late answer instead of forcing the code step open.
+  const stepRef = useRef<WelcomeStep>("choices");
+  const stepVisitRef = useRef(0);
+  const setStep = useCallback((next: WelcomeStep): void => {
+    if (next !== stepRef.current) {
+      stepRef.current = next;
+      stepVisitRef.current += 1;
+    }
+    setStepState(next);
+  }, []);
   const [email, setEmailValue] = useState("");
   const [emailBlurred, setEmailBlurred] = useState(false);
   const [code, setCodeValue] = useState("");
@@ -194,7 +206,7 @@ export function useWelcomeFlow(
     setNotice(null);
     setEmailBlurred(false);
     setStep("email");
-  }, []);
+  }, [setStep]);
 
   const setEmail = useCallback((value: string): void => {
     setEmailValue(value);
@@ -215,9 +227,14 @@ export function useWelcomeFlow(
       setSending(true);
       setNotice(null);
       if (action === "send") fireHostSignUpStarted();
+      const visit = stepVisitRef.current;
       try {
         const { error } = await handlers.onEmailSignIn(email);
         if (!mountedRef.current) return;
+        // The person left this step while the code was sending: its answer
+        // no longer belongs on screen (a code may still arrive; Send code on
+        // the email step sends a fresh one).
+        if (stepVisitRef.current !== visit) return;
         if (error) {
           setNotice(withReference(noticeForFailure(error, { action, codeSentAt, now: now() }), error, action));
           return;
@@ -233,7 +250,7 @@ export function useWelcomeFlow(
         if (mountedRef.current) setSending(false);
       }
     },
-    [codeSentAt, email, handlers, now],
+    [codeSentAt, email, handlers, now, setStep],
   );
 
   const sendCode = useCallback(() => send("send"), [send]);
@@ -295,7 +312,7 @@ export function useWelcomeFlow(
     setNotice(null);
     setCodeValue("");
     setStep("email");
-  }, []);
+  }, [setStep]);
 
   const back = useCallback((): boolean => {
     if (verifyingRef.current) return true;
@@ -312,7 +329,7 @@ export function useWelcomeFlow(
       return true;
     }
     return false;
-  }, [step]);
+  }, [setStep, step]);
 
   const showStep = useCallback(
     (next: WelcomeStep): WelcomeStep => {
@@ -324,7 +341,7 @@ export function useWelcomeFlow(
       setStep(shown);
       return shown;
     },
-    [email, sentTo],
+    [email, sentTo, setStep],
   );
 
   return {

@@ -7,9 +7,9 @@
  * sign-out, never remember one, or ignore the memory.
  */
 import React from "react";
-import { describe, expect, test } from "@jest/globals";
+import { afterEach, describe, expect, test } from "@jest/globals";
 
-import { useSignedOutRedirect } from "../useSignedOutRedirect";
+import { resumablePage, useSignedOutRedirect } from "../useSignedOutRedirect";
 
 type RenderTree = { update: (element: React.ReactElement) => void; unmount: () => void };
 const TestRenderer = require("react-test-renderer") as {
@@ -80,5 +80,66 @@ describe("#4764 F11 useSignedOutRedirect", () => {
     second.render(null);
     expect(second.seen).toEqual([RESUME]);
     second.unmount();
+  });
+});
+
+describe("#4764 PR review: the resumed page keeps its query and fragment", () => {
+  const g = globalThis as { window?: unknown };
+  const original = g.window;
+  afterEach(() => {
+    if (original === undefined) delete g.window;
+    else g.window = original;
+  });
+
+  /** Where a fresh tab's signed-out visit goes, with the browser at `href`. */
+  const redirectFor = (pathname: string, location: { pathname: string; search: string; hash: string } | null) => {
+    if (location === null) delete g.window;
+    else g.window = { location };
+    let target: ((p: string) => string) | null = null;
+    function Grab() {
+      target = useSignedOutRedirect(null);
+      return null;
+    }
+    let tree: RenderTree | null = null;
+    TestRenderer.act(() => {
+      tree = TestRenderer.create(<Grab />);
+    });
+    const out = target!(pathname);
+    TestRenderer.act(() => tree?.unmount());
+    return out;
+  };
+
+  test("the bank-setup return keeps resume_brand", () => {
+    expect(redirectFor("/brand/new", { pathname: "/brand/new", search: "?resume_brand=b1", hash: "" })).toBe(
+      "/auth?next=%2Fbrand%2Fnew%3Fresume_brand%3Db1",
+    );
+  });
+
+  test("the Ari draft keeps its id, and a fragment survives", () => {
+    expect(redirectFor("/ari", { pathname: "/ari", search: "?draft=d1", hash: "" })).toBe("/auth?next=%2Fari%3Fdraft%3Dd1");
+    expect(redirectFor("/stay/abc", { pathname: "/stay/abc", search: "?x=1", hash: "#rooms" })).toBe(
+      "/auth?next=%2Fstay%2Fabc%3Fx%3D1%23rooms",
+    );
+  });
+
+  test("a browser on another path never lends its query", () => {
+    expect(redirectFor("/brand/123", { pathname: "/brand/new", search: "?resume_brand=b1", hash: "" })).toBe(
+      "/auth?next=%2Fbrand%2F123",
+    );
+  });
+
+  test("no browser (native): the pathname alone", () => {
+    expect(redirectFor("/brand/123", null)).toBe("/auth?next=%2Fbrand%2F123");
+  });
+
+  test("a query never turns a page off the allowlist into a resume", () => {
+    expect(redirectFor("/settings", { pathname: "/settings", search: "?next=/brand/1", hash: "" })).toBe("/");
+  });
+
+  test("resumablePage", () => {
+    expect(resumablePage("/a", { pathname: "/a", search: "?q=1", hash: "#h" })).toBe("/a?q=1#h");
+    expect(resumablePage("/a", { pathname: "/b", search: "?q=1", hash: "" })).toBe("/a");
+    expect(resumablePage(null, { pathname: "/a", search: "?q=1", hash: "" })).toBeNull();
+    expect(resumablePage("/a", null)).toBe("/a");
   });
 });

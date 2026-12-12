@@ -616,3 +616,127 @@ describe("#4764 F13 onCodeVerified", () => {
     expect(flow().notice).toBeNull();
   });
 });
+
+describe("#4764 PR review: a late Send code answer after leaving the step", () => {
+  /** Starts Send code on the email step and leaves its answer pending. */
+  const startPendingSend = async () => {
+    const pending = deferred<Result>();
+    const handlers = makeHandlers({ onEmailSignIn: jest.fn<WelcomeFlowHandlers["onEmailSignIn"]>(() => pending.promise) });
+    await mount(handlers);
+    await step((f) => f.startEmail());
+    await step((f) => f.setEmail("seth@usemingla.com"));
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = flow().sendCode();
+    });
+    expect(flow().sending).toBe(true);
+    const answer = async (result: Result) => {
+      await act(async () => {
+        pending.resolve(result);
+        await sending;
+      });
+    };
+    return { handlers, answer };
+  };
+
+  test("control: staying on the email step, the answer opens the code step", async () => {
+    const { answer } = await startPendingSend();
+    await answer({ error: null });
+    expect(flow().step).toBe("code");
+  });
+
+  test("back to the choices: a late success keeps the choices", async () => {
+    const { answer } = await startPendingSend();
+    await step((f) => f.back());
+    expect(flow().step).toBe("choices");
+    await answer({ error: null });
+    expect(flow().step).toBe("choices");
+    expect(flow().sending).toBe(false);
+  });
+
+  test("leave and come back to the email step: a late success keeps the email step", async () => {
+    const { answer } = await startPendingSend();
+    await step((f) => f.back());
+    await step((f) => f.startEmail());
+    expect(flow().step).toBe("email");
+    await answer({ error: null });
+    expect(flow().step).toBe("email");
+    expect(flow().email).toBe("seth@usemingla.com");
+    expect(flow().sending).toBe(false);
+  });
+
+  test("the left step's code is not remembered: Forward to the code step still needs a send", async () => {
+    const { answer } = await startPendingSend();
+    await step((f) => f.back());
+    await answer({ error: null });
+    let shown: string | undefined;
+    await step((f) => {
+      shown = f.showStep("code");
+    });
+    expect(shown).toBe("email");
+  });
+
+  test("a late failure after leaving shows no notice", async () => {
+    const { answer } = await startPendingSend();
+    await step((f) => f.back());
+    await answer({ error: new Error("boom") });
+    expect(flow().step).toBe("choices");
+    expect(flow().notice).toBeNull();
+  });
+
+  test("re-showing the same step is not leaving it: the answer still opens the code step", async () => {
+    const { answer } = await startPendingSend();
+    await step((f) => {
+      f.showStep("email");
+    });
+    await answer({ error: null });
+    expect(flow().step).toBe("code");
+  });
+
+  test("Resend, then Change email: a late success keeps the email step", async () => {
+    const pending = deferred<Result>();
+    const onEmailSignIn = jest
+      .fn<WelcomeFlowHandlers["onEmailSignIn"]>()
+      .mockImplementationOnce(ok)
+      .mockImplementationOnce(() => pending.promise);
+    const handlers = makeHandlers({ onEmailSignIn });
+    await reachCode(handlers);
+    await advanceTo(T0 + 61_000);
+    let resending!: Promise<void>;
+    await act(async () => {
+      resending = flow().resendCode();
+    });
+    expect(onEmailSignIn).toHaveBeenCalledTimes(2);
+    await step((f) => f.changeEmail());
+    expect(flow().step).toBe("email");
+    await act(async () => {
+      pending.resolve({ error: null });
+      await resending;
+    });
+    expect(flow().step).toBe("email");
+  });
+
+  test("after the dropped answer, Send code works again", async () => {
+    const pending = deferred<Result>();
+    const onEmailSignIn = jest
+      .fn<WelcomeFlowHandlers["onEmailSignIn"]>()
+      .mockImplementationOnce(() => pending.promise)
+      .mockImplementation(ok);
+    await mount(makeHandlers({ onEmailSignIn }));
+    await step((f) => f.startEmail());
+    await step((f) => f.setEmail("seth@usemingla.com"));
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = flow().sendCode();
+    });
+    await step((f) => f.back());
+    await step((f) => f.startEmail());
+    await act(async () => {
+      pending.resolve({ error: null });
+      await sending;
+    });
+    await step((f) => f.sendCode());
+    expect(onEmailSignIn).toHaveBeenCalledTimes(2);
+    expect(flow().step).toBe("code");
+  });
+});
