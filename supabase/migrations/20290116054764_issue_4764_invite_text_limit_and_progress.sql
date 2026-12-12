@@ -85,12 +85,23 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
-DECLARE v_brand uuid; v_cap integer; v_used integer;
+DECLARE v_brand uuid; v_origin text; v_cap integer; v_used integer;
 BEGIN
   IF NEW.channel <> 'sms' OR NEW.status = 'suppressed' THEN RETURN NEW; END IF;
-  SELECT brand_id INTO v_brand FROM public.brand_offering_invites WHERE id = NEW.invite_id;
+  SELECT brand_id, origin INTO v_brand, v_origin FROM public.brand_offering_invites WHERE id = NEW.invite_id;
   PERFORM pg_advisory_xact_lock(hashtextextended('invite_text_cap:' || v_brand::text, 4764));
   SELECT u.cap, u.used INTO v_cap, v_used FROM private.issue_4764_invite_text_usage(v_brand) u;
+  IF v_used + 1 > v_cap AND v_origin = 'wizard' THEN
+    -- A creator's Invite step splits instead of refusing: texts go out up to
+    -- the limit and the rest are reached by the plan's email / push (the app
+    -- adds both when the selection is over the limit). The over-limit text is
+    -- kept as a suppressed attempt so the guest list shows why.
+    NEW.status := 'suppressed';
+    NEW.is_retryable := false;
+    NEW.safe_reason_code := 'invite_text_limit';
+    NEW.next_attempt_at := NULL;
+    RETURN NEW;
+  END IF;
   IF v_used + 1 > v_cap THEN
     RAISE EXCEPTION USING
       ERRCODE = 'P0001',

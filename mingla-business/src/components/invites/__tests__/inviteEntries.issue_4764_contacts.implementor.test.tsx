@@ -54,6 +54,7 @@ import {
   EMPTY_BOOK_BODY_WEB,
   overTextLimit,
   selectionAfterContactsAdded,
+  splitChannelsForTextLimit,
   textsLeftLine,
 } from "../InvitePeopleStep";
 import InviteTextAllowanceLine from "../InviteTextAllowanceLine";
@@ -166,12 +167,24 @@ describe("Invite people step contacts rules (#4764)", () => {
     expect(overTextLimit(["email"], 30, 12)).toBe(false);
     expect(overTextLimit(["sms"], null, 12)).toBe(false);
   });
-  it("counter renders, with the over-limit line when needed (never blocks)", () => {
+  it("over the limit the creator step splits (texts up to the limit, the rest Email and Push), never just a warning", () => {
     mockAllowance.mockReturnValue({ data: { cap: 100, used: 88, remaining: 12, resetsAt: null, limitSource: null } });
-    let root = render(<InviteTextAllowanceLine brandId="b1" channels={["sms"]} smsReachable={30} />);
-    expect(texts(root)).toEqual(["12 texts left this month", "You can text 12 more this month."]);
-    root = render(<InviteTextAllowanceLine brandId="b1" channels={["sms"]} smsReachable={5} />);
+    const onSplit = jest.fn();
+    let root = render(<InviteTextAllowanceLine brandId="b1" channels={["sms"]} smsReachable={30} onSplitNeeded={onSplit} />);
+    expect(texts(root)).toEqual([
+      "12 texts left this month",
+      "Mingla texts 12 when it's published.",
+      "The other 18 get Email and Push. You can text them from your phone on the guest list.",
+    ]);
+    expect(texts(root)).not.toContain("You can text 12 more this month.");
+    expect(onSplit).toHaveBeenCalledTimes(1);
+    expect(splitChannelsForTextLimit(["sms"])).toEqual(["sms", "email", "push"]);
+    expect(splitChannelsForTextLimit(["sms", "push"])).toEqual(["sms", "push", "email"]);
+    expect(splitChannelsForTextLimit(["sms", "email", "push"])).toBeNull();
+    const fits = jest.fn();
+    root = render(<InviteTextAllowanceLine brandId="b1" channels={["sms"]} smsReachable={5} onSplitNeeded={fits} />);
     expect(texts(root)).toEqual(["12 texts left this month"]);
+    expect(fits).not.toHaveBeenCalled();
     mockAllowance.mockReturnValue({ data: undefined });
     root = render(<InviteTextAllowanceLine brandId="b1" channels={["sms"]} smsReachable={5} />);
     expect(texts(root)).toEqual([]);

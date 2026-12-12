@@ -16,6 +16,8 @@
 --   L-05 Blast's brand_messaging_limits is untouched (separate limits)
 --   L-06 allowance RPC: owner sees cap/used/remaining; a stranger is refused
 --   L-07 progress RPC: per-channel totals for one send; unknown request -> not_found
+--   L-08 a creator (wizard) invite over the cap splits: its text is kept as
+--        suppressed ('invite_text_limit'), its email still queues, nothing raises
 --
 -- FAILS-ON-REVERT: drop the trigger -> L-03 fails; count suppressed -> L-04 fails.
 \set ON_ERROR_STOP on
@@ -92,6 +94,28 @@ BEGIN
     'L-03 the fourth text is refused with cap and used (' || r || ')');
 END $l3$;
 SELECT pg_temp.ok(pg_temp.text_attempt(4, 'queued', 'email') = 'ok', 'L-04b email invites are not counted against texts');
+
+-- L-08 the creator's Invite step splits instead of refusing.
+DO $l8$
+DECLARE v_person uuid := gen_random_uuid(); v_contact uuid := gen_random_uuid(); v_email uuid := gen_random_uuid();
+  v_invite uuid := gen_random_uuid(); r text; a record;
+BEGIN
+  INSERT INTO public.brand_people(id, brand_id, display_name) VALUES (v_person, (SELECT v FROM fx WHERE k = 'brand'), 'Guest 7');
+  INSERT INTO public.brand_person_contact_methods(id, brand_id, brand_person_id, channel, normalized_value, provenance_scope, is_exportable, is_primary)
+    VALUES (v_contact, (SELECT v FROM fx WHERE k = 'brand'), v_person, 'phone', '+14155550107', 'brand_owned', true, true),
+           (v_email, (SELECT v FROM fx WHERE k = 'brand'), v_person, 'email', 'g7-4764@example.test', 'brand_owned', true, true);
+  INSERT INTO public.brand_offering_invites(id, brand_id, event_id, brand_person_id, origin)
+    VALUES (v_invite, (SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'event'), v_person, 'wizard');
+  INSERT INTO fx VALUES ('invite7', v_invite), ('contact7', v_contact);
+  r := pg_temp.text_attempt(7);
+  SELECT status, safe_reason_code, is_retryable INTO a FROM public.brand_offering_invite_delivery_attempts
+   WHERE invite_id = v_invite AND channel = 'sms';
+  INSERT INTO public.brand_offering_invite_delivery_attempts(invite_id, send_group_id, contact_method_id, channel, attempt_kind, attempt_ordinal, status)
+    VALUES (v_invite, (SELECT v FROM fx WHERE k = 'group'), v_email, 'email', 'initial', 1, 'queued');
+  PERFORM pg_temp.ok(r = 'ok' AND a.status = 'suppressed' AND a.safe_reason_code = 'invite_text_limit' AND NOT a.is_retryable
+      AND EXISTS (SELECT 1 FROM public.brand_offering_invite_delivery_attempts WHERE invite_id = v_invite AND channel = 'email' AND status = 'queued'),
+    'L-08 over the cap a creator invite keeps its text as suppressed (invite_text_limit) and still queues email (' || r || ' ' || COALESCE(a.status, '-') || ')');
+END $l8$;
 
 -- L-05
 SELECT pg_temp.ok((SELECT sms_monthly FROM public.brand_messaging_limits WHERE brand_id IS NULL) IS NOT NULL

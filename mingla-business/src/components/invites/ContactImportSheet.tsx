@@ -40,6 +40,27 @@ export function useCanUsePhoneContacts(): boolean {
 export const textsLeftLine = (left: number): string =>
   `${left} ${left === 1 ? "text" : "texts"} left this month`;
 export const canTextMoreLine = (left: number): string => `You can text ${left} more this month.`;
+
+/**
+ * #4764 — a creator's Invite step over the text limit splits like Text
+ * everyone: texts go to as many as the limit allows, everyone else is reached
+ * by Email and Push (added to the plan here), and can be texted from the
+ * host's phone on the guest list once it's live. Never just a warning.
+ */
+export const splitChannelsForTextLimit = (
+  channels: readonly WizardInviteChannel[],
+): WizardInviteChannel[] | null => {
+  const missing = (["email", "push"] as const).filter((c) => !channels.includes(c));
+  return missing.length === 0 ? null : [...channels, ...missing];
+};
+/** [TRANSITIONAL] Seth approves the words. */
+export const creatorSplitLines = (left: number, reachable: number): { text: string; rest: string } => {
+  const rest = Math.max(0, reachable - Math.max(0, left));
+  return {
+    text: `Mingla texts ${Math.max(0, left)} when it's published.`,
+    rest: `The other ${rest} get Email and Push. You can text them from your phone on the guest list.`,
+  };
+};
 /** #4764 — the over-limit line shows only when Text is on and more people can get a text than are left. */
 export const overTextLimit = (
   channels: readonly WizardInviteChannel[],

@@ -53,6 +53,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import {
   ADD_FROM_MY_CONTACTS,
   useCanUsePhoneContacts,
+  splitChannelsForTextLimit,
   ContactImportSheet,
   IMPORT_A_FILE,
 } from "./ContactImportSheet";
@@ -65,7 +66,7 @@ export const EMPTY_BOOK_BODY_WEB = "Upload a CSV of people you know. They're sav
 export const PHONE_CONTACTS_IN_APP = "Phone contacts are in the Mingla Host app.";
 export const addedAndSelectedBanner = (n: number): string =>
   `${n} ${n === 1 ? "person" : "people"} added to Your Book and selected.`;
-export { canTextMoreLine, overTextLimit, textsLeftLine } from "./ContactImportSheet";
+export { canTextMoreLine, overTextLimit, splitChannelsForTextLimit, textsLeftLine } from "./ContactImportSheet";
 
 /**
  * #4764 — after "Add from my contacts" in the creator: the picked people join
@@ -386,6 +387,19 @@ export function InvitePeopleStep({
     );
   }
 
+  // #4764 — over the text limit the step splits: Email and Push join the plan
+  // once per selection so everyone past the limit is still invited.
+  const splitAppliedFor = React.useRef<string | null>(null);
+  const applyTextLimitSplit = React.useCallback(() => {
+    if (!plan || isSaving || plan.state === "locked") return;
+    const next = splitChannelsForTextLimit(channels);
+    const key = `${plan.selectionRevision}`;
+    if (next === null || splitAppliedFor.current === key) return;
+    splitAppliedFor.current = key;
+    void persistSelection(wizardInviteSelection(persistedSources, next), null, "Unsaved delivery methods", false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, isSaving, channels, persistedSources]);
+
   function toggleChannel(channel: WizardInviteChannel) {
     const next = toggleWizardInviteChannel(channels, channel);
     // At least one method stays on; the last ticked chip is disabled anyway.
@@ -638,7 +652,8 @@ export function InvitePeopleStep({
         onToggle={toggleChannel} />
       {hasQueryClient && channels.includes("sms") ? (
         <React.Suspense fallback={null}><InviteTextAllowanceLine brandId={brandId} channels={channels}
-          smsReachable={quoteIsCurrent ? quote?.perChannelReachable.sms ?? null : null} /></React.Suspense>
+          smsReachable={quoteIsCurrent ? quote?.perChannelReachable.sms ?? null : null}
+          onSplitNeeded={applyTextLimitSplit} /></React.Suspense>
       ) : null}
       <InviteSelectionSummary
         selectedCount={isDirty ? visibleIds.length : plan.selectedCount}
