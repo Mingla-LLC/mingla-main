@@ -16,6 +16,7 @@
 --        invite allowed
 --   P-04 the same person after an RSVP link: Blast allowed again
 --   P-05 a file-imported person is unaffected
+--   P-06 the phone-contacts entry switch (phone_contacts_invites_v1) is seeded OFF
 --
 -- FAILS-ON-REVERT: drop the authority patch -> P-03a fails.
 \set ON_ERROR_STOP on
@@ -127,5 +128,12 @@ BEGIN
   SELECT * INTO b FROM public.biz_brand_person_authorized_contact_v2((SELECT v FROM fx WHERE k = 'brand'), (SELECT v FROM fx WHERE k = 'p2'), 'sms', 'marketing_blast');
   PERFORM pg_temp.ok(b.reason IS DISTINCT FROM 'invite_only_contact', 'P-05 a file-imported person is unaffected (' || b.reason || ')');
 END $p5$;
+
+-- P-06 the contacts entry ships dark: the switch row exists and is OFF.
+DO $p6$
+BEGIN
+  PERFORM pg_temp.ok((SELECT NOT is_enabled FROM public.feature_flags WHERE flag_key = 'phone_contacts_invites_v1') IS TRUE,
+    'P-06 phone_contacts_invites_v1 is seeded and OFF');
+END $p6$;
 
 ROLLBACK;

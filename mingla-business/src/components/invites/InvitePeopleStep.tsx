@@ -52,7 +52,7 @@ import { Sheet } from "../ui/Sheet";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
   ADD_FROM_MY_CONTACTS,
-  canUsePhoneContacts,
+  useCanUsePhoneContacts,
   ContactImportSheet,
   IMPORT_A_FILE,
 } from "./ContactImportSheet";
@@ -225,7 +225,7 @@ export function InvitePeopleStep({
   const [contactsOpen, setContactsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [addedBanner, setAddedBanner] = useState<string | null>(null);
-  const phoneContacts = canUsePhoneContacts();
+  const phoneContacts = useCanUsePhoneContacts();
   // The allowance reads react-query; mounted only under a QueryClient.
   const hasQueryClient = React.useContext(QueryClientContext) !== undefined;
   const [search, setSearch] = useState("");

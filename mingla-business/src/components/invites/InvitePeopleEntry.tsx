@@ -33,11 +33,11 @@ const BookPeoplePickerSheet = React.lazy(() =>
 
 export {
   ADD_FROM_MY_CONTACTS, CHOOSE_FROM_YOUR_BOOK, ContactImportSheet, IMPORT_A_FILE, INVITE_MENU_TITLE,
-  canUsePhoneContacts, inviteMenuBody, type InviteEvent, type InviteSent,
+  useCanUsePhoneContacts, inviteMenuBody, type InviteEvent, type InviteSent,
 } from "./ContactImportSheet";
 import {
   ADD_FROM_MY_CONTACTS, CHOOSE_FROM_YOUR_BOOK, ContactImportSheet, IMPORT_A_FILE, INVITE_MENU_TITLE,
-  canUsePhoneContacts, inviteMenuBody, type InviteEvent, type InviteSent,
+  useCanUsePhoneContacts, inviteMenuBody, type InviteEvent, type InviteSent,
 } from "./ContactImportSheet";
 
 export function personToInvitee(person: BrandPersonSummary): TextInvitesPerson {
@@ -61,7 +61,7 @@ export function InvitePeopleMenuSheet(props: {
   onImportFile: () => void;
   onChooseBook: () => void;
 }): React.ReactElement {
-  const phone = canUsePhoneContacts();
+  const phone = useCanUsePhoneContacts();
   return (
     <Sheet visible={props.visible} onClose={props.onClose} snapPoint="half" testID="invite-people-menu">
       <View style={styles.menu}>
@@ -106,6 +106,7 @@ export function InvitePeopleController(props: {
   onSent: (r: InviteSent) => void;
 }): React.ReactElement {
   const [step, setStep] = useState<Step>(null);
+  const phoneContactsOn = useCanUsePhoneContacts();
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [preselect, setPreselect] = useState<string[]>([]);
@@ -139,7 +140,7 @@ export function InvitePeopleController(props: {
       <InvitePeopleMenuSheet visible={step === "menu"} eventName={props.event.name} bookEmpty={bookTotal === 0}
         onClose={close} onContacts={() => setStep("contacts")} onImportFile={() => setStep("import")}
         onChooseBook={() => setStep("book")} />
-      {canUsePhoneContacts() ? (
+      {phoneContactsOn ? (
         <LazyPhoneContactsFlow visible={step === "contacts"} brandId={props.brandId} brandName={props.brandName}
           mode="event" event={props.event} onClose={close}
           onAdded={() => undefined}

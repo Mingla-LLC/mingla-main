@@ -7,6 +7,9 @@ import React, { useState } from "react";
 import { Platform } from "react-native";
 
 import { isPhoneContactsAvailable } from "../../features/phone-contacts/LazyPhoneContactsFlow";
+import {
+  isPhoneContactsSwitchOn, phoneContactsEntryAllowed, usePhoneContactsSwitch,
+} from "../../features/phone-contacts/phoneContactsSwitch";
 import type { ContactImportResult } from "../../services/contactImportService";
 import type { WizardInviteChannel } from "../../features/invites/inviteSelectionModel";
 import { RetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
@@ -22,8 +25,17 @@ export const CHOOSE_FROM_YOUR_BOOK = "Choose from Your Book";
 export type InviteEvent = { id: string; name: string; dateLabel: string; isDraft: boolean };
 export type InviteSent = { clientRequestId: string; textCount: number; otherCount: number };
 
-/** Phone contacts only on a phone binary that has the native module. */
-export const canUsePhoneContacts = (): boolean => Platform.OS !== "web" && isPhoneContactsAvailable();
+/**
+ * Phone contacts only on a phone binary that has the native module AND when
+ * the server switch phone_contacts_invites_v1 is on. Components use the hook
+ * (it re-renders when the switch answer arrives).
+ */
+export const canUsePhoneContacts = (): boolean =>
+  phoneContactsEntryAllowed(Platform.OS, Platform.OS !== "web" && isPhoneContactsAvailable(), isPhoneContactsSwitchOn());
+export function useCanUsePhoneContacts(): boolean {
+  const serverOn = usePhoneContactsSwitch();
+  return phoneContactsEntryAllowed(Platform.OS, Platform.OS !== "web" && isPhoneContactsAvailable(), serverOn);
+}
 
 export const textsLeftLine = (left: number): string =>
   `${left} ${left === 1 ? "text" : "texts"} left this month`;

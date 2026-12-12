@@ -62,7 +62,7 @@ import {
 import { useMarketingBrandSwitcher } from "./MarketingBrandSwitcherContext";
 import { EmptyBookContactsTile } from "./EmptyBookContactsTile";
 import { LazyPhoneContactsFlow } from "../../features/phone-contacts/LazyPhoneContactsFlow";
-import { canUsePhoneContacts } from "../invites/ContactImportSheet";
+import { useCanUsePhoneContacts } from "../invites/ContactImportSheet";
 
 // The create/add workflow includes contact-import parsing and is only needed
 // after an operator opens it. Keeping this boundary here prevents Metro from
@@ -229,7 +229,7 @@ export function PeoplePage(): React.ReactElement {
   const groups=useAudienceList(user?.id??null,brand?.id??null);
   // #4764 — "Add from my contacts" (phone only), mode "book".
   const [contactsOpen, setContactsOpen] = React.useState(false);
-  const phoneContacts = canUsePhoneContacts();
+  const phoneContacts = useCanUsePhoneContacts();
   const manualFlag = useFeatureFlag("manual_contact_groups_v1");
   const manualEnabled = authorized && manualFlag.data === true;
   const [manualGroupsState, setManualGroupsState] = React.useState<{

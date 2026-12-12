@@ -123,3 +123,14 @@ BEGIN
   EXECUTE v_def;
 END
 $c1$;
+
+-- ── Switch: the phone-contacts entry ships dark ─────────────────────────────
+-- I-4764-PHONE-CONTACTS-SWITCH: the Host app shows "Add from my contacts" only
+-- when this flag is on (and the binary carries expo-contacts). Seeded OFF; Seth
+-- switches it on after the store build ships:
+--   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'phone_contacts_invites_v1';
+-- The Guest list only RSVP rule, invite links and guest-list Resend/Remove are
+-- not behind it. Re-running never flips an existing value.
+INSERT INTO public.feature_flags(flag_key, is_enabled, description)
+VALUES ('phone_contacts_invites_v1', false, '#4764 dark launch: Host "Add from my contacts" (phone contacts to guest list)')
+ON CONFLICT (flag_key) DO NOTHING;

@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, space, type } from "../../constants/designSystem";
 import { useHomeSetupPromptStore } from "../../store/homeSetupPromptStore";
-import { canUsePhoneContacts } from "../invites/ContactImportSheet";
+import { useCanUsePhoneContacts } from "../invites/ContactImportSheet";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
@@ -49,12 +49,13 @@ export function EmptyBookContactsTile(props: {
   const hidden = useHomeSetupPromptStore((s) => props.userId !== null && s.contactsTileHidden[props.userId] === true);
   const hydrated = useHomeSetupPromptStore((s) => s.hasHydrated);
   const hide = useHomeSetupPromptStore((s) => s.hideContactsTile);
+  const phoneContactsOn = useCanUsePhoneContacts();
   const variant = emptyBookTileVariant({
     surface: props.surface,
     bookCount: props.bookCount,
     hidden,
     hydrated,
-    phoneContacts: canUsePhoneContacts(),
+    phoneContacts: phoneContactsOn,
   });
   if (variant === null || (variant === "file" && props.onImportFile === undefined)) return null;
   const close = () => {

@@ -9,6 +9,8 @@ const TestRenderer = require("react-test-renderer");
 const { act } = TestRenderer;
 
 const mockAvailable = jest.fn(() => true);
+const mockFlag = jest.fn(async (_key?: string): Promise<boolean> => true);
+jest.mock("../../../services/featureFlagService", () => ({ getFeatureFlag: (key: string) => mockFlag(key) }));
 const mockAllowance = jest.fn();
 let mockOS = "ios";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -76,6 +78,36 @@ function render(el: React.ReactElement): Node {
   act(() => { r = TestRenderer.create(el); });
   return (r as unknown as { root: Node }).root;
 }
+
+import { PHONE_CONTACTS_FLAG_KEY, refreshPhoneContactsSwitch, setPhoneContactsSwitch } from "../../../features/phone-contacts/phoneContactsSwitch";
+
+beforeEach(() => { mockOS = "ios"; mockFlag.mockImplementation(async () => true); act(() => { setPhoneContactsSwitch(true); }); });
+
+describe("contacts entry switch phone_contacts_invites_v1 (#4764)", () => {
+  const base = { visible: true, eventName: "Lantern Room Supper", onClose: jest.fn(), onContacts: jest.fn(), onImportFile: jest.fn(), onChooseBook: jest.fn() };
+  it("switch OFF hides Add from my contacts in the menu and the empty-Book tile, even with the module", () => {
+    mockAvailable.mockReturnValue(true);
+    mockFlag.mockImplementation(async () => false);
+    act(() => { setPhoneContactsSwitch(false); });
+    const root = render(<InvitePeopleMenuSheet {...base} bookEmpty={false} />);
+    expect(texts(root)).not.toContain("Add from my contacts");
+    act(() => { useHomeSetupPromptStore.setState({ hasHydrated: true, contactsTileHidden: {} }); });
+    const tile = render(<EmptyBookContactsTile surface="home" userId="u9" bookCount={0} onAddFromContacts={jest.fn()} />);
+    expect(texts(tile)).not.toContain("Bring in your phone contacts");
+  });
+  it("the server answer turns it on without a reload, and a failed read keeps it off", async () => {
+    mockAvailable.mockReturnValue(true);
+    act(() => { setPhoneContactsSwitch(false); });
+    mockFlag.mockImplementation(async () => { throw new Error("offline"); });
+    await act(async () => { await refreshPhoneContactsSwitch(); });
+    const off = render(<InvitePeopleMenuSheet {...base} bookEmpty={false} />);
+    expect(texts(off)).not.toContain("Add from my contacts");
+    mockFlag.mockImplementation(async () => true);
+    await act(async () => { await refreshPhoneContactsSwitch(); });
+    expect(mockFlag).toHaveBeenLastCalledWith(PHONE_CONTACTS_FLAG_KEY);
+    expect(texts(off)).toContain("Add from my contacts");
+  });
+});
 
 describe("Invite people menu (#4764)", () => {
   const base = { visible: true, eventName: "Lantern Room Supper", onClose: jest.fn(), onContacts: jest.fn(), onImportFile: jest.fn(), onChooseBook: jest.fn() };
