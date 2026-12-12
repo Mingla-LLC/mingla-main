@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4847",
+  "target": {
+    "kind": "function",
+    "name": "support-brand-person-erasure"
+  },
+  "basePolicySha256": "f7adedb403a3a0739e01dcc217b1acf701f6751c68708c8b0d0fe168d029d1f0",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "MINGLA_SEND_ALLOWLIST",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "2e0574deff206ba3e7350bd490f2683e3658f28164f9f56158fe609fa58fdfea",
+  "reason": "#4847 test send lock: the function reads the optional MINGLA_SEND_ALLOWLIST (unset in production, so nothing changes there); on a local or test copy it refuses any email or WhatsApp send to a recipient off the list. Not a secret; no new secret."
+}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4847",
+  "target": {
+    "kind": "function",
+    "name": "send-installment-reminder"
+  },
+  "basePolicySha256": "df8dea8a3a85052dbf54a5d8bb19f4bff41de42779b12d3fb58f5dac08175ea0",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "MINGLA_SEND_ALLOWLIST",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "d8595e9a00cdd050c6c77f6a60913398666bb764241174480ace351375c1e2cb",
+  "reason": "#4847 test send lock: the function reads the optional MINGLA_SEND_ALLOWLIST (unset in production, so nothing changes there); on a local or test copy it refuses any email or WhatsApp send to a recipient off the list. Not a secret; no new secret."
+}

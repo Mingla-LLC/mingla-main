@@ -9,6 +9,7 @@
     "optional_top_level": [
       "BUSINESS_WEB_ORIGIN",
       "MINGLA_BUSINESS_WEB_URL",
+      "MINGLA_SEND_ALLOWLIST",
       "RESEND_API_KEY",
       "RESEND_INVITE_FROM",
       "RESEND_MARKETING_FROM",

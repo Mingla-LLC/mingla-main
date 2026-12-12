@@ -13,6 +13,7 @@
 // A Meta auth error (401, or error code 190) marks WhatsApp disconnected for the banner (S31.21).
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
+import { checkRecipients } from "../_shared/sendGuard.ts";
 
 export type Rpc = (
   name: string,
@@ -32,6 +33,8 @@ export interface SendDeps {
   ) => Promise<string | null>;
   fetcher?: typeof fetch;
   log?: (line: string) => void;
+  /** The env the test send lock reads (MINGLA_SEND_ALLOWLIST); defaults to Deno.env. */
+  env?: (name: string) => string | undefined;
 }
 
 const refusal = (m: string) => ({
@@ -143,6 +146,15 @@ export async function handleWhatsAppSend(
         code: c.code ?? "refused",
         message: c.message ?? check.error?.message ?? "Not allowed.",
       });
+    }
+    // #4847 test send lock: nothing goes to Meta for a number off the allowlist.
+    const guard = checkRecipients([c.wa_e164], {
+      env: deps.env,
+      channel: "whatsapp",
+      log,
+    });
+    if (!guard.ok) {
+      return json(403, { ok: false, code: guard.code, message: guard.message });
     }
     let payload: Record<string, unknown>,
       text: string | null = null,

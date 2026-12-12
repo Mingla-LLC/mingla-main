@@ -47,6 +47,7 @@
 // → 400 {error:"validation"} | 409 {error:"slot_taken"} | 502 {error:"calendar_unavailable"}
 //   500 {error:"server"} · OPTIONS → 200 "ok" + CORS
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 // Branded email shell + senders + escape — reused by import (same infra the

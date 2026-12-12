@@ -6,7 +6,7 @@
   "gateway_reason": "Called only by the pg_cron job issue_4273_sms_price_refresh; the handler checks the service role key in code (constant time) and refuses every other caller.",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": [],
+    "optional_top_level": ["MINGLA_SEND_ALLOWLIST"],
     "required_bundle_fields": {},
     "required_top_level": [
       "RESEND_API_KEY",

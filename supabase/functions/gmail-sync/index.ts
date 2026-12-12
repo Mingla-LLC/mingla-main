@@ -1,5 +1,6 @@
 // #4847 E5 gmail-sync — see handler.ts. verify_jwt = false (function-policy.json): Pub/Sub pushes
 // carry a Google OIDC token that the function checks; renew and backfill need the scheduled caller.
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { isAuthorizedCronCaller } from "../_shared/cronCallerAuth.ts";

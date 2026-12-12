@@ -7,7 +7,8 @@
   "env": {
     "migration_fallback_top_level": [],
     "optional_top_level": [
-      "CRON_SECRET"
+      "CRON_SECRET",
+      "MINGLA_SEND_ALLOWLIST"
     ],
     "required_bundle_fields": {
       "GOOGLE_CALENDAR_KEYS": [

@@ -25,6 +25,7 @@
 // brand_form_blast_form as the service role; Blast replies go through the same
 // brand_form_submit_core (an Unknown reply needs the bot ticket, R8.5).
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { type BrandFormSubmitDb, handleBrandFormSubmit } from "./submit.ts";

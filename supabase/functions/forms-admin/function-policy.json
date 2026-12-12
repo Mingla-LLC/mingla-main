@@ -6,7 +6,7 @@
   "gateway_reason": "Signed-in staff test sends for #4452 forms; the caller must pass forms_can_edit() through their own JWT, and test emails go only to the caller.",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": [],
+    "optional_top_level": ["MINGLA_SEND_ALLOWLIST"],
     "required_bundle_fields": {},
     "required_top_level": ["RESEND_API_KEY", "UNSUBSCRIBE_TOKEN_SECRET"]
   }

@@ -6,6 +6,11 @@
 // Nothing here falls back to another provider: if Gmail can't send, the person is told why and nothing goes.
 import { delegatedToken } from "../gmail-sync/handler.ts";
 import { fetchWithTimeout } from "../_shared/outreachHttp.ts";
+import {
+  BLOCKED_BY_TEST_ALLOWLIST,
+  checkRecipients,
+  recipientsFromMime,
+} from "../_shared/sendGuard.ts";
 
 export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 export const GMAIL_READ_SCOPE =
@@ -188,7 +193,8 @@ export type GmailCode =
   | "gmail_not_allowed"
   | "gmail_no_mailbox"
   | "gmail_refused"
-  | "gmail_unsure";
+  | "gmail_unsure"
+  | typeof BLOCKED_BY_TEST_ALLOWLIST;
 
 export class GmailRefusal extends Error {
   constructor(
@@ -287,6 +293,8 @@ export interface GmailDepsIn {
   fetcher?: typeof fetch;
   /** Tests replace the token exchange; production signs a JWT (delegatedToken). */
   token?(address: string, scope: string): Promise<string>;
+  /** The env the test send lock reads (MINGLA_SEND_ALLOWLIST); defaults to Deno.env. */
+  env?: (name: string) => string | undefined;
 }
 
 const NOT_CONNECTED = new GmailRefusal(
@@ -341,6 +349,14 @@ export function makeGmailApi(d: GmailDepsIn): GmailApi {
       }
     },
     async send(address, mime) {
+      // #4847 test send lock: refused before any token or Gmail call when a recipient isn't allowed.
+      const guard = checkRecipients(recipientsFromMime(mime), {
+        env: d.env,
+        channel: "gmail",
+      });
+      if (!guard.ok) {
+        throw new GmailRefusal(guard.code, guard.message, 403);
+      }
       let t: string;
       try {
         t = await token(address, GMAIL_SEND_SCOPE);

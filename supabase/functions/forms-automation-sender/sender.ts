@@ -20,6 +20,7 @@
 //   and nothing is posted (S25.5). A sent email's exact subject and HTML are
 //   stored with it (S25.8). The preview (forms-admin) uses this same renderer.
 
+import { checkRecipients } from "../_shared/sendGuard.ts";
 import { escapeHtml } from "../_shared/email/escape.ts";
 import {
   renderDocumentHtml,
@@ -611,6 +612,17 @@ export async function runSender(
       const again = await deps.db.gate(c.id);
       if (again.action !== "send") {
         out.skipped += 1;
+        continue;
+      }
+      // #4847 test send lock: a recipient off MINGLA_SEND_ALLOWLIST fails the send; nothing is posted.
+      const guard = checkRecipients([email.to].flat(), {
+        env: deps.env,
+        channel: "forms",
+        log,
+      });
+      if (!guard.ok) {
+        await deps.db.finish(c.id, "failed", guard.code, null);
+        out.failed += 1;
         continue;
       }
       if (!resendKey) {

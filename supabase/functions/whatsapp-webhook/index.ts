@@ -1,5 +1,6 @@
 // #4847 E7 whatsapp-webhook — see handler.ts. verify_jwt = false (function-policy.json): Meta signs
 // each POST with the app secret; the function checks it before anything is stored.
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { outreachKey } from "../_shared/outreachKeys.ts";

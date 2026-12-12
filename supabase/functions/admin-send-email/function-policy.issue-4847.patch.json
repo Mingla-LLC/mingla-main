@@ -25,8 +25,14 @@
       "bundle": "GOOGLE_CALENDAR_KEYS",
       "field": "drive_storage.private_key",
       "expectedAbsent": true
+    },
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "MINGLA_SEND_ALLOWLIST",
+      "expectedAbsent": true
     }
   ],
-  "resultPolicySha256": "c1e032924abd26dade849735315ceeebab39328656253ec1c348b0ac73ed6d83",
-  "reason": "E6: an email from a card signs its forms-track links and open pixel with the existing tracking key (without it the email still goes, untracked), and is sent through Gmail as the chosen Mingla mailbox with the existing Workspace service account (GOOGLE_CALENDAR_KEYS drive_storage, the one gmail-sync uses); no new secret."
+  "resultPolicySha256": "f6070485711a75d9e6d020b07fd2c760593164a313312fa55499de6c1682cdf1",
+  "reason": "E6: an email from a card signs its forms-track links and open pixel with the existing tracking key (without it the email still goes, untracked), and is sent through Gmail as the chosen Mingla mailbox with the existing Workspace service account (GOOGLE_CALENDAR_KEYS drive_storage, the one gmail-sync uses); no new secret. #4847 test send lock: the function reads the optional MINGLA_SEND_ALLOWLIST (unset in production, so nothing changes there); on a local or test copy it refuses any email or WhatsApp send to a recipient off the list. Not a secret; no new secret."
 }
