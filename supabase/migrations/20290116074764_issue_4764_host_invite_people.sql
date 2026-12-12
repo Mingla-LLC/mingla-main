@@ -174,7 +174,7 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_brand uuid; v_rollout jsonb; v_prior public.guest_roster_invite_removals%ROWTYPE;
-  v_person uuid; v_invite public.brand_offering_invites%ROWTYPE; v_status text;
+  v_person uuid; v_invite public.brand_offering_invites%ROWTYPE; v_status text; v_cancelled integer := 0;
 BEGIN
   v_brand := public.issue_1770_offering_actor_brand(p_actor_id, p_event_id, true);
   v_rollout := public.biz_guest_roster_rollout(v_brand);
@@ -214,9 +214,19 @@ BEGIN
   UPDATE public.brand_offering_invite_tokens
      SET revoked_at = now()
    WHERE invite_id = v_invite.id AND revoked_at IS NULL;
+  -- Anything still waiting to go out to this person (a queued text, email or
+  -- push) is cancelled, so a removed guest never receives a late invite. Rows
+  -- already handed to a provider ('sending', 'sent', ...) are left as they are.
+  WITH cancelled AS (
+    UPDATE public.brand_offering_invite_delivery_attempts
+       SET status = 'suppressed', is_retryable = false, safe_reason_code = 'invite_removed',
+           next_attempt_at = NULL, updated_at = now()
+     WHERE invite_id = v_invite.id AND status = 'queued'
+    RETURNING 1)
+  SELECT count(*) INTO v_cancelled FROM cancelled;
   INSERT INTO public.guest_roster_invite_removals(client_request_id, actor_id, event_id, roster_key, invite_id)
     VALUES (p_client_request_id, p_actor_id, p_event_id, p_roster_key, v_invite.id);
-  RETURN jsonb_build_object('ok', true, 'inviteId', v_invite.id, 'replayed', false);
+  RETURN jsonb_build_object('ok', true, 'inviteId', v_invite.id, 'replayed', false, 'cancelledQueued', v_cancelled);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.biz_guest_roster_invite_remove(uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;

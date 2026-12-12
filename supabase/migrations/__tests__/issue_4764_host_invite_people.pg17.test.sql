@@ -19,6 +19,8 @@
 --        client request id, and the progress RPC finds it
 --   H-06 over the invite-text cap the whole send rolls back with cap/used
 --   H-07 remove: invite removed, tokens revoked, link inactive, idempotent
+--   H-07f remove cancels that person's still-queued texts (suppressed,
+--        'invite_removed'); another guest's queued texts are untouched
 --   H-08 remove is refused when the guest is going
 --   H-09 C6: 'invitees:<event>' reaches a phone-contacts-only invitee; a general
 --        Book Blast still refuses them (invite_only_contact)
@@ -182,7 +184,7 @@ END $h6$;
 
 -- H-07 remove one invite.
 DO $h7$
-DECLARE r jsonb; v_invite uuid; v_attempt uuid; o jsonb; refused text;
+DECLARE r jsonb; v_invite uuid; v_attempt uuid; o jsonb; refused text; v_queued integer; v_other integer;
 BEGIN
   SELECT i.id, a.id INTO v_invite, v_attempt FROM public.brand_offering_invites i
     JOIN public.brand_offering_invite_delivery_attempts a ON a.invite_id = i.id
@@ -190,6 +192,10 @@ BEGIN
   INSERT INTO public.brand_offering_invite_tokens(invite_id, delivery_attempt_id, token_hash, contact_method_id, expires_at)
     VALUES (v_invite, v_attempt, repeat('7', 64), (SELECT v FROM fx WHERE k = 'c1'), now() + interval '30 days');
   PERFORM pg_temp.ok(public.biz_offering_invite_open_v1(repeat('7', 64)) ->> 'state' = 'ok', 'H-07a the link opens before removal');
+  SELECT count(*) INTO v_queued FROM public.brand_offering_invite_delivery_attempts WHERE invite_id = v_invite AND status = 'queued';
+  SELECT count(*) INTO v_other FROM public.brand_offering_invite_delivery_attempts a
+    JOIN public.brand_offering_invites i ON i.id = a.invite_id
+   WHERE i.brand_person_id = (SELECT v FROM fx WHERE k = 'p2') AND a.status = 'queued';
   r := public.biz_guest_roster_invite_remove((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
     'person:' || (SELECT v FROM fx WHERE k = 'p1'), (SELECT v FROM fx WHERE k = 'rm1'));
   PERFORM pg_temp.ok((r ->> 'ok')::boolean AND (SELECT status = 'removed' AND removal_reason = 'host_removed'
@@ -197,6 +203,14 @@ BEGIN
     AND (SELECT revoked_at IS NOT NULL FROM public.brand_offering_invite_tokens WHERE token_hash = repeat('7', 64))
     AND public.biz_offering_invite_open_v1(repeat('7', 64)) ->> 'state' = 'invalid',
     'H-07b removed: invite inactive, token revoked, link reads invalid');
+  PERFORM pg_temp.ok(v_queued > 0 AND (r ->> 'cancelledQueued')::int = v_queued
+    AND NOT EXISTS (SELECT 1 FROM public.brand_offering_invite_delivery_attempts WHERE invite_id = v_invite AND status = 'queued')
+    AND (SELECT count(*) FROM public.brand_offering_invite_delivery_attempts
+          WHERE invite_id = v_invite AND status = 'suppressed' AND safe_reason_code = 'invite_removed' AND NOT is_retryable) = v_queued
+    AND v_other > 0 AND (SELECT count(*) FROM public.brand_offering_invite_delivery_attempts a
+          JOIN public.brand_offering_invites i ON i.id = a.invite_id
+         WHERE i.brand_person_id = (SELECT v FROM fx WHERE k = 'p2') AND a.status = 'queued') = v_other,
+    'H-07f removal cancels that person''s queued texts only (' || v_queued || ' cancelled, ' || v_other || ' other untouched)');
   r := public.biz_guest_roster_invite_remove((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
     'person:' || (SELECT v FROM fx WHERE k = 'p1'), (SELECT v FROM fx WHERE k = 'rm1'));
   PERFORM pg_temp.ok((r ->> 'replayed')::boolean, 'H-07c the same request replays');
