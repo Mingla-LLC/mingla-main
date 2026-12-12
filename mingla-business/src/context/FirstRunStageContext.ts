@@ -16,6 +16,8 @@ export interface FirstRunStageContextValue {
   userId: string | null;
   /** creator_accounts.display_name, for "Hi <first name>." */
   displayName: string | null;
+  /** #4764 — a locked host who may create by hand (Create tab + chip). */
+  canCreate: boolean;
 }
 
 export const FirstRunStageContext =
@@ -23,6 +25,7 @@ export const FirstRunStageContext =
     stage: "pending",
     userId: null,
     displayName: null,
+    canCreate: false,
   });
 
 export const useFirstRunStageContext = (): FirstRunStageContextValue =>
