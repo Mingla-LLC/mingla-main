@@ -252,7 +252,16 @@ function retractsFigure(plain: string): boolean {
 /** (d)-(e): a sentence that retracts an earlier statement. */
 const RETRACTION_PATTERNS: readonly RegExp[] = [
   /\bI\s+(?:miscounted|made a mistake|got that wrong|was wrong|misspoke|mis-spoke)\b/i,
-  /(?:\bcorrection:|\blet me correct (?:that|myself)\b|\bscratch that\b|\bstrike that\b)/i,
+  /(?:(?<!\bno\s)\bcorrection\s*(?::|[—–]|-\s)|\blet me correct (?:that|myself)\b|\bscratch that\b|\bstrike that\b)/i,
+  // #4599 live check: "I should correct myself: …" (retest, tester P2:
+  // "I should correct this before publishing" is not a self-correction).
+  /\bI\s+(?:should|need to|must|have to)\s+correct\s+(?:myself|my\s+(?:count|total|number|figure))\b/i,
+  // #4599 live check: "That's 20 in the list, not 18." A figure with a list
+  // or total word, then the bare figure it replaces. A bare "It's 120, not
+  // 100." or "Actually, it's 9, not 8." may answer the host's own number, so
+  // it never counts without that word; "That's 5 orders, not 5 tickets", "not 18 as you said"
+  // and "2 more than last week, not 3" are not this.
+  /(?:^|[.!?:]\s+|\n\s*)(?:(?:actually|sorry|oops|wait)[,—–-]?\s+)?(?:that['’]s|that is|it['’]s|it is)\s+\d[\d,]*\s+(?:(?:in|on)\s+the\s+list|in\s+total|brands?|entries|items),\s*not\s+\d[\d,]*\s*(?:[.!]|$)/im,
 ];
 /** (a) an ellipsis then a reversal; (b) a figure, a reversal, a figure. */
 const SELF_CORRECTION_INLINE: readonly RegExp[] = [
