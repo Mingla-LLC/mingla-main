@@ -155,12 +155,18 @@ export async function handleUpload(
     if (r.error) return fromError(r.error.message);
     const view = r.data as Record<string, unknown>;
     if (view.version === 2) {
-      return reply(200, { ok: true, ...view, thumbs: await thumbs(hash, deps) });
+      return reply(200, {
+        ok: true,
+        ...view,
+        thumbs: await thumbs(hash, deps),
+      });
     }
     return reply(200, { ok: true, ...view });
   }
   const action = body?.action;
-  if (body?.v === 2) return await setupAction(hash, String(action ?? ""), body!, deps);
+  if (body?.v === 2) {
+    return await setupAction(hash, String(action ?? ""), body!, deps);
+  }
   if (action === "file") {
     const r = await deps.rpc("crm_upload_file_add", {
       p_hash: hash,
@@ -223,7 +229,10 @@ async function thumbs(
   const r = await deps.rpc("setup_page_thumbs", { p_hash: hash });
   if (r.error || !Array.isArray(r.data)) return {};
   const out: Record<string, string> = {};
-  for (const t of (r.data as { id: string; bucket: string; path: string | null }[]).slice(0, 200)) {
+  for (
+    const t of (r.data as { id: string; bucket: string; path: string | null }[])
+      .slice(0, 200)
+  ) {
     if (!t.path) continue;
     const url = await deps.signRead(t.bucket, t.path);
     if (url) out[t.id] = url;
@@ -249,16 +258,28 @@ async function setupAction(
     });
   };
   if (action === "answer") {
-    return await view("setup_answer", { p_item: item, p_value: body.value ?? null });
+    return await view("setup_answer", {
+      p_item: item,
+      p_value: body.value ?? null,
+    });
   }
   if (action === "skip") {
-    return await view("setup_skip", { p_item: item, p_skip: body.skip !== false });
+    return await view("setup_skip", {
+      p_item: item,
+      p_skip: body.skip !== false,
+    });
   }
   if (action === "file_done") {
-    return await view("setup_file_done", { p_item: item, p_file: body.file_id });
+    return await view("setup_file_done", {
+      p_item: item,
+      p_file: body.file_id,
+    });
   }
   if (action === "file_remove") {
-    return await view("setup_file_remove", { p_item: item, p_file: body.file_id });
+    return await view("setup_file_remove", {
+      p_item: item,
+      p_file: body.file_id,
+    });
   }
   if (action === "finish") return await view("setup_finish", {});
   if (action === "file") {
@@ -278,7 +299,9 @@ async function setupAction(
       thumb_path: string | null;
     };
     const signed = await deps.signUpload(f.bucket, f.path);
-    const thumb = f.thumb_path ? await deps.signUpload(f.bucket, f.thumb_path) : null;
+    const thumb = f.thumb_path
+      ? await deps.signUpload(f.bucket, f.thumb_path)
+      : null;
     if (!signed) {
       return reply(502, {
         ok: false,

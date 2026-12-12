@@ -65,11 +65,23 @@ export async function handler(req: Request): Promise<Response> {
     // #4847 B2: a reply photo for a card with an open setup request is copied into the host library (To sort).
     copyObject: async (fromBucket, fromPath, toBucket, toPath) => {
       const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-      const res = await fetch(`${Deno.env.get("SUPABASE_URL") ?? ""}/storage/v1/object/copy`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${key}`, apikey: key, "content-type": "application/json" },
-        body: JSON.stringify({ bucketId: fromBucket, sourceKey: fromPath, destinationBucket: toBucket, destinationKey: toPath }),
-      });
+      const res = await fetch(
+        `${Deno.env.get("SUPABASE_URL") ?? ""}/storage/v1/object/copy`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${key}`,
+            apikey: key,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            bucketId: fromBucket,
+            sourceKey: fromPath,
+            destinationBucket: toBucket,
+            destinationKey: toPath,
+          }),
+        },
+      );
       await res.body?.cancel();
       return res.ok;
     },
