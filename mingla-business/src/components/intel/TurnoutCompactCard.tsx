@@ -15,7 +15,19 @@ import {
   View,
 } from "react-native";
 
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  runOnJS,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+
 import { color, radius, space, type } from "../../constants/designSystem";
+import { HapticFeedback } from "../../utils/hapticFeedback";
 import { postHogService } from "../../services/postHogService";
 import type { TurnoutConfidence, TurnoutReport } from "../../types/growthTools";
 import { formatRelativeTime } from "../../utils/relativeTime";
@@ -29,6 +41,31 @@ type Focus = "name" | "date" | "city" | "price" | "capacity";
 type Wizard = TurnoutIntelContextValue["wizard"];
 
 const RUN_STAGE_MS = 7_500;
+/** Design v3 §4: expand spring damping 20 / stiffness 220; shimmer 1.4 s. */
+const EXPAND_SPRING = { damping: 20, stiffness: 220 } as const;
+const SHIMMER_MS = 1_400;
+
+/** Running shimmer: a highlight band sweeps only while a request is live. */
+const TurnoutShimmer: React.FC<{ lightScheme?: boolean }> = ({ lightScheme = false }) => {
+  const reduceMotion = useReducedMotion();
+  const sweep = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion) return;
+    sweep.value = withRepeat(
+      withTiming(1, { duration: SHIMMER_MS, easing: Easing.inOut(Easing.ease) }),
+      -1,
+      false,
+    );
+  }, [reduceMotion, sweep]);
+  const band = useAnimatedStyle(() => ({
+    transform: [{ translateX: -120 + sweep.value * 240 }],
+  }));
+  return (
+    <View style={[styles.shimmer, lightScheme && light.shimmer]} accessibilityElementsHidden testID="turnout-shimmer">
+      {reduceMotion ? null : <Animated.View style={[styles.shimmerBand, band]} />}
+    </View>
+  );
+};
 const SLOW_AFTER_MS = 30_000;
 
 export const TURNOUT_PILL_NOTE = {
@@ -116,6 +153,12 @@ export interface TurnoutCompactCardProps {
   /** L-4: the gate reports every rendered state once per input key. */
   trackShown?: boolean;
   testID?: string;
+  /**
+   * Design v3 light theme (paper/ink, #4764 tokens). The card follows its
+   * host page: creator review steps are not themed yet (they stay dark), so
+   * they pass nothing; a light-themed page passes useHostTheme().scheme.
+   */
+  scheme?: "light" | "dark";
 }
 
 export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
@@ -123,9 +166,33 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
   onOpenReport,
   trackShown = true,
   testID = "turnout-gate-section",
+  scheme = "dark",
 }) => {
+  const L = scheme === "light";
   const intel = useTurnoutIntel();
   const [expanded, setExpanded] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const open = useSharedValue(0);
+  // Keeps the details mounted until the collapse spring settles.
+  const [showDetails, setShowDetails] = useState(false);
+  useEffect(() => {
+    if (expanded) setShowDetails(true);
+    if (reduceMotion) {
+      open.value = expanded ? 1 : 0;
+      if (!expanded) setShowDetails(false);
+      return;
+    }
+    open.value = withSpring(expanded ? 1 : 0, EXPAND_SPRING, (finished) => {
+      if (finished === true && !expanded) runOnJS(setShowDetails)(false);
+    });
+  }, [expanded, open, reduceMotion]);
+  const chevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${open.value * 180}deg` }],
+  }));
+  const expandedStyle = useAnimatedStyle(() => ({
+    opacity: open.value,
+    transform: [{ translateY: (1 - open.value) * -4 }],
+  }));
   const [pillNote, setPillNote] = useState(false);
   const [runMs, setRunMs] = useState(0);
   const shownKey = useRef<string | null>(null);
@@ -183,8 +250,8 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
     rowTestID?: string,
   ): React.ReactElement => (
     <View style={styles.slimRow} testID={rowTestID}>
-      <Icon name={icon} size={18} color={color.text2} />
-      <Text style={styles.slimText} numberOfLines={2}>
+      <Icon name={icon} size={18} color={L ? color.paperUi.text2 : color.text2} />
+      <Text style={[styles.slimText, L && light.slimText]} numberOfLines={2}>
         {copy}
       </Text>
       {action !== undefined ? (
@@ -193,15 +260,21 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
           accessibilityLabel={action.label}
           hitSlop={8}
           onPress={action.onPress}
-          style={styles.slimAction}
+          style={[styles.slimAction, L && light.slimAction]}
         >
-          <Text style={styles.slimActionText}>{action.label}</Text>
+          <Text style={[styles.slimActionText, L && light.slimActionText]}>{action.label}</Text>
         </Pressable>
       ) : null}
     </View>
   );
 
-  const wrap = (body: React.ReactNode): React.ReactElement => (
+  const wrap = (body: React.ReactNode): React.ReactElement => L ? (
+    <View style={[styles.card, light.card]} testID={testID}>
+      <View accessible={false} accessibilityLabel="Pre-publish intelligence" style={styles.content}>
+        {body}
+      </View>
+    </View>
+  ) : (
     <GlassCard
       variant="base"
       radius="lg"
@@ -242,7 +315,7 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
         const slow = runMs >= SLOW_AFTER_MS ? " · live research can take a minute" : "";
         return wrap(
           <View style={styles.stack} testID="turnout-gate-running">
-            <View style={styles.shimmer} accessibilityElementsHidden />
+            <TurnoutShimmer lightScheme={L} />
             {slim("sparkle", `Ari is checking turnout · step ${step} of 4${slow}`)}
           </View>,
         );
@@ -321,14 +394,14 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
   const headline = !hasNumber ? (
     <View style={styles.headRow}>
       <Icon name="sparkle" size={18} color={color.accent} />
-      <Text style={styles.insufficient} testID="turnout-gate-insufficient">
+      <Text style={[styles.insufficient, L && light.insufficient]} testID="turnout-gate-insufficient">
         Not enough to go on yet
       </Text>
     </View>
   ) : (
     <View style={styles.headRow}>
       <Text
-        style={styles.range}
+        style={[styles.range, L && light.range]}
         testID="turnout-gate-band"
         accessibilityLabel={
           capacity !== null
@@ -340,7 +413,7 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
           ? `${formatTurnoutCount(low)}–${formatTurnoutCount(high)}`
           : `~${formatTurnoutCount(low)}–${formatTurnoutCount(high)}`}
       </Text>
-      <Text style={styles.unit} numberOfLines={1}>
+      <Text style={[styles.unit, L && light.unit]} numberOfLines={1}>
         {capacity !== null
           ? `of ${formatTurnoutCount(capacity)}${forecast?.unit !== undefined ? ` ${unit}` : ""}`
           : unit}
@@ -350,10 +423,10 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
         accessibilityLabel={`${pill}. ${TURNOUT_PILL_NOTE[pill]}`}
         hitSlop={8}
         onPress={() => setPillNote((v) => !v)}
-        style={[styles.pill, early ? styles.pillEarly : null]}
+        style={[styles.pill, L && light.pill, early ? (L ? light.pillEarly : styles.pillEarly) : null]}
         testID="turnout-gate-pill"
       >
-        <Text style={styles.pillText}>{pill}</Text>
+        <Text style={[styles.pillText, L && light.pillText]}>{pill}</Text>
       </Pressable>
       <View
         style={styles.meter}
@@ -365,8 +438,9 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
             key={h}
             style={[
               styles.bar,
+              L && light.bar,
               { height: h },
-              i < confidenceBars(forecast?.confidence) ? styles.barOn : null,
+              i < confidenceBars(forecast?.confidence) ? (L ? light.barOn : styles.barOn) : null,
             ]}
           />
         ))}
@@ -377,14 +451,15 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
   const fitChip =
     capacity !== null && outlook !== null ? (
       <View
-        style={[styles.fit, outlook === "likely_full" ? styles.fitFull : null]}
+        style={[styles.fit, L && light.fit, outlook === "likely_full" ? (L ? light.fitFull : styles.fitFull) : null]}
         testID="turnout-gate-fit"
       >
         <Text
           style={[
             styles.fitText,
+            L && light.fitText,
             outlook === "likely_full"
-              ? styles.fitTextFull
+              ? (L ? light.fitTextFull : styles.fitTextFull)
               : outlook === "room_to_spare"
                 ? styles.fitTextSpare
                 : null,
@@ -407,7 +482,7 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
       onPress={() => navigate("capacity")}
       testID="turnout-gate-set-limit"
     >
-      <Text style={styles.tinyAction}>Set a limit</Text>
+      <Text style={[styles.tinyAction, L && light.tinyAction]}>Set a limit</Text>
     </Pressable>
   ) : null;
 
@@ -432,11 +507,11 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
   return wrap(
     <View style={styles.stack}>
       {headline}
-      {pillNote && hasNumber ? <Text style={styles.note}>{TURNOUT_PILL_NOTE[pill]}</Text> : null}
+      {pillNote && hasNumber ? <Text style={[styles.note, L && light.note]}>{TURNOUT_PILL_NOTE[pill]}</Text> : null}
       {basisRowText !== null || fitChip !== null || setLimit !== null ? (
         <View style={styles.basisRow}>
           {basisRowText !== null ? (
-            <Text style={styles.basis} numberOfLines={1}>
+            <Text style={[styles.basis, L && light.basis]} numberOfLines={1}>
               {basisRowText}
             </Text>
           ) : (
@@ -447,9 +522,9 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
       ) : null}
       {bestFix !== null ? (
         <View style={styles.fixRow} testID={`turnout-gate-reco-${bestFix.id}`}>
-          <Icon name="target" size={16} color={color.infoText} />
+          <Icon name="target" size={16} color={L ? color.onPaper.link : color.infoText} />
           <Text
-            style={styles.fixText}
+            style={[styles.fixText, L && light.fixText]}
             numberOfLines={1}
             accessibilityLabel={`${bestFix.severityWord}: ${bestFix.copy}`}
           >
@@ -471,41 +546,45 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
               }}
               style={styles.fixAction}
             >
-              <Text style={styles.tinyAction}>Review</Text>
-              <Icon name="chevR" size={14} color={color.text2} />
+              <Text style={[styles.tinyAction, L && light.tinyAction]}>Review</Text>
+              <Icon name="chevR" size={14} color={L ? color.paperUi.text2 : color.text2} />
             </Pressable>
           ) : null}
         </View>
       ) : null}
-      <View style={styles.divider} />
+      <View style={[styles.divider, L && light.divider]} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Details: competing that night, timing, top fix"
         accessibilityState={{ expanded }}
-        onPress={() => setExpanded((v) => !v)}
+        onPress={() => {
+          if (!expanded) HapticFeedback.buttonPress();
+          setExpanded((v) => !v);
+        }}
         style={styles.detailsRow}
         testID="turnout-gate-details"
       >
         <View style={styles.chips}>
           {chips.map((chip) => (
-            <View key={chip.label} style={[styles.chip, chip.warn === true ? styles.chipWarn : null]}>
-              <Icon name={chip.icon} size={12} color={chip.warn === true ? color.warningText : color.text2} />
-              <Text style={[styles.chipText, chip.warn === true ? styles.chipTextWarn : null]}>
+            <View key={chip.label} style={[styles.chip, L && light.chip, chip.warn === true ? (L ? light.chipWarn : styles.chipWarn) : null]}>
+              <Icon name={chip.icon} size={12} color={chip.warn === true ? (L ? color.onPaper.accent : color.warningText) : L ? color.paperUi.text2 : color.text2} />
+              <Text style={[styles.chipText, L && light.chipText, chip.warn === true ? (L ? light.chipTextWarn : styles.chipTextWarn) : null]}>
                 {chip.label}
               </Text>
             </View>
           ))}
         </View>
-        <View style={expanded ? styles.chevOpen : null}>
-          <Icon name="chevD" size={16} color={color.text2} />
-        </View>
+        <Animated.View style={chevronStyle}>
+          <Icon name="chevD" size={16} color={L ? color.paperUi.text2 : color.text2} />
+        </Animated.View>
       </Pressable>
-      {expanded ? (
-        <View style={styles.expanded} testID="turnout-gate-expanded">
+      {expanded || showDetails ? (
+        <Animated.View style={[styles.expanded, expandedStyle]} testID="turnout-gate-expanded">
           {hasNumber && forecast?.why !== undefined && forecast.why.length > 0 ? (
-            <Text style={styles.why}>{forecast.why}</Text>
+            <Text style={[styles.why, L && light.why]}>{forecast.why}</Text>
           ) : null}
           <ExpandedLine
+            L={L}
             icon="users"
             label="Competing"
             text={
@@ -518,6 +597,7 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
             }
           />
           <ExpandedLine
+            L={L}
             icon="clock"
             label="Timing"
             text={
@@ -530,17 +610,18 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
           />
           {typeof checkinPct === "number" ? (
             <ExpandedLine
+            L={L}
               icon="scan"
               label="No-shows"
               text={`Your past RSVPs: about ${checkinPct}% checked in`}
             />
           ) : null}
           {fixes.map((fix, i) => (
-            <ExpandedLine key={`${fix.title ?? ""}-${i}`} icon="target" label="Fix" text={fix.title ?? ""} />
+            <ExpandedLine L={L} key={`${fix.title ?? ""}-${i}`} icon="target" label="Fix" text={fix.title ?? ""} />
           ))}
-          {intel.sessionHonesty != null ? <Text style={styles.note}>{intel.sessionHonesty}</Text> : null}
+          {intel.sessionHonesty != null ? <Text style={[styles.note, L && light.note]}>{intel.sessionHonesty}</Text> : null}
           <View style={styles.footer}>
-            <Text style={styles.note}>
+            <Text style={[styles.note, L && light.note]}>
               {hasNumber
                 ? generatedAt !== undefined
                   ? `Checked ${formatRelativeTime(generatedAt)}`
@@ -554,26 +635,27 @@ export const TurnoutCompactCard: React.FC<TurnoutCompactCardProps> = ({
               onPress={openReport}
               style={styles.fixAction}
             >
-              <Text style={styles.tinyAction}>See full forecast</Text>
-              <Icon name="chevR" size={14} color={color.text2} />
+              <Text style={[styles.tinyAction, L && light.tinyAction]}>See full forecast</Text>
+              <Icon name="chevR" size={14} color={L ? color.paperUi.text2 : color.text2} />
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
       ) : null}
     </View>,
   );
 };
 
-const ExpandedLine: React.FC<{ icon: IconName; label: string; text: string }> = ({
+const ExpandedLine: React.FC<{ icon: IconName; label: string; text: string; L?: boolean }> = ({
   icon,
   label,
   text,
+  L = false,
 }) =>
   text.trim().length === 0 ? null : (
     <View style={styles.line}>
-      <Icon name={icon} size={16} color={color.text2} />
-      <Text style={styles.lineLabel}>{label}</Text>
-      <Text style={styles.lineText} numberOfLines={1}>
+      <Icon name={icon} size={16} color={L ? color.paperUi.text2 : color.text2} />
+      <Text style={[styles.lineLabel, L && light.lineLabel]}>{label}</Text>
+      <Text style={[styles.lineText, L && light.lineText]} numberOfLines={1}>
         {text}
       </Text>
     </View>
@@ -595,7 +677,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   slimActionText: { ...type.caption, fontWeight: "600", color: color.text1 },
-  shimmer: { height: 28, width: "55%", borderRadius: radius.sm, backgroundColor: color.fill.tile },
+  shimmer: {
+    height: 28,
+    width: "55%",
+    borderRadius: radius.sm,
+    backgroundColor: color.fill.tile,
+    overflow: "hidden",
+  },
+  shimmerBand: { width: 120, height: "100%", backgroundColor: color.fill.quietHover },
   headRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space[2], minHeight: 32 },
   range: { ...type.h1, fontWeight: "700", color: color.text1, fontVariant: ["tabular-nums"] },
   unit: { ...type.small, color: color.text2, flexShrink: 1 },
@@ -643,7 +732,6 @@ const styles = StyleSheet.create({
   chipWarn: { backgroundColor: color.warningTint },
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: "600", color: color.text2 },
   chipTextWarn: { color: color.warningText },
-  chevOpen: { transform: [{ rotate: "180deg" }] },
   expanded: { gap: 6 },
   why: { ...type.caption, color: color.text2 },
   line: { flexDirection: "row", alignItems: "center", gap: space[2] },
@@ -651,6 +739,49 @@ const styles = StyleSheet.create({
   lineText: { ...type.small, color: color.text1, flex: 1 },
   footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space[2] },
   note: { fontSize: 12, lineHeight: 16, color: color.text3 },
+});
+
+/** Light (paper/ink) overrides from designSystem's #4764 paper tokens. */
+const light = StyleSheet.create({
+  card: {
+    backgroundColor: color.paperUi.card,
+    borderRadius: radius.lg,
+    padding: space[3],
+    shadowColor: color.paperUi.text1,
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  slimText: { color: color.paperUi.text1 },
+  slimAction: { backgroundColor: color.paperUi.canvas },
+  slimActionText: { color: color.paperUi.text1 },
+  shimmer: { backgroundColor: color.paperUi.canvas },
+  range: { color: color.paperUi.text1 },
+  unit: { color: color.paperUi.text2 },
+  insufficient: { color: color.paperUi.text1 },
+  pill: { backgroundColor: color.paperUi.canvas },
+  pillEarly: { backgroundColor: color.onPaper.warningFill },
+  pillText: { color: color.paperUi.text2 },
+  bar: { backgroundColor: color.paperUi.line },
+  barOn: { backgroundColor: color.paperUi.text1 },
+  // Seth 12 Dec: light-theme notes use the darker grey (text3 fails AA on white).
+  basis: { color: color.paperUi.text2 },
+  fit: { backgroundColor: color.paperUi.canvas },
+  fitFull: { backgroundColor: color.paperUi.successFill },
+  fitText: { color: color.paperUi.text1 },
+  fitTextFull: { color: color.onPaper.success },
+  fitTextSpare: { color: color.paperUi.text2 },
+  tinyAction: { color: color.paperUi.text1 },
+  fixText: { color: color.paperUi.text1 },
+  divider: { backgroundColor: color.paperUi.line },
+  chip: { backgroundColor: color.paperUi.canvas },
+  chipWarn: { backgroundColor: color.onPaper.warningFill },
+  chipText: { color: color.paperUi.text2 },
+  chipTextWarn: { color: color.onPaper.accent },
+  why: { color: color.paperUi.text2 },
+  lineLabel: { color: color.paperUi.text2 },
+  lineText: { color: color.paperUi.text1 },
+  note: { color: color.paperUi.text2 },
 });
 
 export default TurnoutCompactCard;

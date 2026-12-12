@@ -232,3 +232,44 @@ describe("#4856 compact turnout card", () => {
     expect(t).not.toContain("Set a limit");
   });
 });
+
+describe("#4856 light theme and motion", () => {
+  afterEach(() => {
+    mockIntel = null;
+  });
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { TurnoutCompactCard } = require("../TurnoutCompactCard") as typeof import("../TurnoutCompactCard");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { color } = require("../../../constants/designSystem") as typeof import("../../../constants/designSystem");
+
+  test("scheme light paints the paper card and ink text; dark (default) keeps glass", () => {
+    mockIntel = base({ state: "ready", report: null, gateState: () => "ready" });
+    const lightTree = JSON.stringify(render(<TurnoutCompactCard scheme="light" />).toJSON());
+    expect(lightTree).toContain(color.paperUi.card);
+    expect(lightTree).toContain(color.paperUi.text1);
+    expect(lightTree).not.toContain("GlassCard");
+    const darkTree = JSON.stringify(render(<TurnoutCompactCard />).toJSON());
+    expect(darkTree).toContain("GlassCard");
+    expect(darkTree).not.toContain(color.paperUi.card);
+  });
+
+  test("running renders the shimmer; details expand and collapse", () => {
+    mockIntel = base({ state: "running", report: null, gateState: () => "running" });
+    const running = render();
+    expect(running.root.findAll((n) => n.props.testID === "turnout-shimmer").length).toBeGreaterThan(0);
+    mockIntel = base({
+      report: {
+        forecast: { expected_low: 30, expected_high: 45, unit: "signups", capacity: null, confidence: "low", basis: "benchmark" },
+        fixes: [{ title: "Post a teaser this week" }],
+        meta: { research_source: "grounded", generated_at: new Date().toISOString() },
+      },
+    });
+    const r = render();
+    const details = () => r.root.findAll((n) => typeof n.type === "string" && n.props.testID === "turnout-gate-details")[0];
+    expect(r.root.findAll((n) => n.props.testID === "turnout-gate-expanded")).toHaveLength(0);
+    act(() => (details().props.onPress as () => void)());
+    expect(r.root.findAll((n) => n.props.testID === "turnout-gate-expanded").length).toBeGreaterThan(0);
+    act(() => (details().props.onPress as () => void)());
+    expect(r.root.findAll((n) => n.props.testID === "turnout-gate-expanded")).toHaveLength(0);
+  });
+});
