@@ -238,7 +238,9 @@ describe("ORCH-1102 — (d) BusinessWelcomeScreen never strands a cancelling use
     const verify = flow.match(/const verify = useCallback\([\s\S]*?\n {2}\);/);
     expect(verify).not.toBeNull();
     expect(verify![0].match(/failed = true;/g)).toHaveLength(2);
-    expect(verify![0].match(/setCodeValue\(""\);/g)).toHaveLength(2);
+    // Both failure paths clear the code, plus #4764's clear of a code typed
+    // while a new one is sending (it is skipped, never left in the field).
+    expect(verify![0].match(/setCodeValue\(""\);/g)).toHaveLength(3);
   });
 });
 
