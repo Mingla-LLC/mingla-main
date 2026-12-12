@@ -5,16 +5,10 @@
 import { EMAIL_SHAPE, authFlowErrorCode } from "../../../utils/authFlowError";
 import type { WelcomeNoticeKey } from "./welcomeCopy";
 
-/**
- * How long an email sign-in code works: production's auth setting
- * `mailer_otp_exp` is 600 s (Seth's decision on #4854, 12 Dec: keep 10
- * minutes). The sign-in email and the expired note say the same number; change
- * all three together.
- */
-export const EMAIL_CODE_LIFETIME_MS = 10 * 60 * 1000;
+import { EMAIL_CODE_LIFETIME_MS } from "./codeLifetime";
 
-/** The lifetime in whole minutes, for the words that name it. */
-export const EMAIL_CODE_LIFETIME_MINUTES = EMAIL_CODE_LIFETIME_MS / 60_000;
+// The lifetime lives in codeLifetime.ts; kept exported here for its readers.
+export { EMAIL_CODE_LIFETIME_MINUTES, EMAIL_CODE_LIFETIME_MS } from "./codeLifetime";
 
 export type WelcomeStep = "choices" | "email" | "code";
 /** What the person was doing when it failed. */
