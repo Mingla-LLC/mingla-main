@@ -6103,6 +6103,329 @@ function retractsFixedCount(
   });
 }
 
+/**
+ * #4599 live check 2 (2026-12-11, comment 7638631822): on the turn after a
+ * correct "You have 75 brands", Haiku added "I also need to correct my
+ * earlier reply: I said you have 75 brands, but the brand list I have shows
+ * 19 brands". It counted the 20-brand list in its prompt, which has no
+ * total. On every turn, each number in a sentence about brands is read as
+ * what Ari said before ("I said 75 brands", "not 75", "75 as I said") or
+ * what it now says the total is ("You have 19 brands", "the list shows 19",
+ * "I can only see 19"). A sentence that takes back an earlier figure stays
+ * when what it now says is the real total, and goes when it says another
+ * number or only doubts a correct total. Subsets ("3 of your brands have
+ * events", "2 brands need payout setup") are neither, so they never count.
+ */
+const NUMBER_UNITS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+  "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
+  "nineteen",
+];
+const NUMBER_TENS = [
+  "",
+  "",
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
+];
+const NUMBER_WORD = new RegExp(
+  String.raw`\b(?:(${NUMBER_TENS.slice(2).join("|")})(?:[- ](${
+    NUMBER_UNITS.slice(1, 10).join("|")
+  }))?|(${NUMBER_UNITS.join("|")}))\b`,
+  "gi",
+);
+
+/** "seventy-five brands" reads as "75 brands" for this check only. */
+function wordsAsDigits(text: string): string {
+  return text.replace(NUMBER_WORD, (_all, tens, unit, small) => {
+    if (small) return String(NUMBER_UNITS.indexOf(small.toLowerCase()));
+    const ten = NUMBER_TENS.indexOf(String(tens).toLowerCase()) * 10;
+    return String(ten + (unit ? NUMBER_UNITS.indexOf(unit.toLowerCase()) : 0));
+  });
+}
+
+/** A claim sentence longer than this is never a short correction. */
+const BRAND_CLAIM_MAX = 600;
+const CORRECTS_EARLIER =
+  /\b(?:correct|update|revise|fix|amend)\s+(?:my|the)\s+(?:earlier|previous|last|first|original)\s+(?:reply|answer|message|response|count|total|number|figure)\b|\bcorrection\b|\bmy\s+(?:mistake|bad|error)\b|\bI\s+(?:over|under|mis)-?counted\b|\bscratch\s+that\b|\bI\s+made\s+(?:an?\s+)?(?:error|mistake)\b|\bsorry\s+for\s+the\s+confusion\b|\bI\s+mis-?spoke\b|\bto\s+correct\s+myself\b/i;
+/** After "N brands", what makes it a whole-account figure, not a subset. */
+const TOTAL_AFTER =
+  /^(?:\s*(?:[.!?:;,)]|$)|\s+(?:earlier|before|above|previously|in\s+total|total|on\s+mingla|on\s+(?:your|this)\s+account|in\s+(?:your|this)\s+account|here|in\s+(?:the|my|your)\s+list|on\s+(?:the|my|your)\s+list|but|however|and\s+not|not|as\s+I)\b|\s+[—–-]\s)/i;
+/**
+ * After "the list shows N" / "I can see N", what makes N a count of the
+ * host's brands: the sentence ends or a brand word or "where you're …"
+ * follows. "38 tickets", "20 at a time" and "3 with events" are not.
+ */
+const WEAK_AFTER =
+  /^(?:\s+brands?)?(?:\s+of\s+them)?(?:\s*(?:[.!?;:),]|$)|\s+(?:where|which|that\s+you|in\s+total|total|here|in\s+front\s+of\s+me|in\s+(?:the|my|this|your)\s+(?:list|chat|account|data|view)|on\s+(?:your|this)\s+account|for\s+you|under\s+your)\b|\s+[—–-]\s)/i;
+/** After "not N", what makes N the figure being replaced, not prose. */
+const NOT_FIGURE_AFTER =
+  /^(?:\s+brands?)?(?:\s*(?:[.!?)]|$)|\s+as\s+I\b|\s*[,;—–-]\s*(?:as\s+I|which|that\s+I)\b)/i;
+/**
+ * How many brands a list shows at once: the prompt and list_brands' default
+ * (20) and list_brands' maximum (50). "The list shows 20" is then true.
+ */
+const BRAND_PAGE_SIZES = [20, 50];
+const OLD_FIGURES: readonly RegExp[] = [
+  /\bI\s+(?:(?:previously|earlier|already|originally)\s+)?(?:said|told\s+you|mentioned|quoted|gave(?:\s+you)?|wrote|stated|reported|listed|counted)(?:\s+(?:earlier|before|above|previously))?,?(?:\s+(?:that|you\s+(?:have|had|manage|run|own)|there\s+(?:are|were)|(?:a\s+)?(?:total|count)\s+of)){0,2}\s+(\d[\d,]*)/gi,
+  /\b(?:not|rather\s+than|instead\s+of)\s+(?:the\s+)?(\d[\d,]*)/gi,
+  /\b(\d[\d,]*)(?:\s+brands?)?\s+as\s+I\s+(?:said|mentioned|told\s+you|wrote|stated)\b/gi,
+  // "so 75 may not be accurate": a bare figure being doubted.
+  /\b(\d[\d,]*)(?:\s+brands?)?\s+(?:may|might|could)\s+(?:not\s+be\s+(?:right|correct|accurate)|be\s+(?:wrong|off|incorrect|inaccurate))\b/gi,
+  /\bmy\s+(?:earlier|previous|original|first|last)\s+(?:figure|count|total|number|answer|reply)(?:\s+of)?\s+(\d[\d,]*)/gi,
+  /\bthe\s+(\d[\d,]*)(?:\s+brands?)?\s+(?:that\s+)?I\s+(?:(?:previously|earlier)\s+)?(?:said|quoted|gave(?:\s+you)?|mentioned|told\s+you|reported|stated)\b/gi,
+];
+const WEAK_TOTALS: readonly RegExp[] = [
+  /\blist\b[^.;!?\n]{0,40}?\b(?:shows?|has|lists?|contains?|includes?)\s+(?:only\s+)?(\d[\d,]*)/gi,
+  /\bI(?:['’]m|\s+am)?\s+(?:can\s+)?(?:only\s+)?(?:see|seeing|count|counting|confirm|verify|find|finding|have\s+access\s+to|have)\s+(?:only\s+)?(\d[\d,]*)/gi,
+  // Not "it's actually 2 brands", which may answer the subset question.
+  /(?<!\b(?:it['’]s|that['’]s|it\s+is|that\s+is)\s+)\b(?:actually|really)\s+(?:have\s+)?(?:only\s+)?(\d[\d,]*)/gi,
+  /\byou\s+(?:actually\s+|really\s+|only\s+)?(?:have|manage|run|own)\s+(?:only\s+)?(\d[\d,]*)/gi,
+];
+/** "It's 20": a figure only once an earlier total is being taken back. */
+const RESTATED_AFTER_OLD =
+  /\b(?:it['’]s|it\s+is|that['’]s|that\s+is)\s+(?:actually\s+|really\s+|only\s+)?(\d[\d,]*)/gi;
+const STATED_TOTALS: readonly RegExp[] = [
+  /\b(?:it['’]s|it\s+is|that['’]s|that\s+is|(?:you\s+)?(?:actually|really|only)\s+have|actually|really|only)\s+(?:actually\s+|really\s+|only\s+)?(\d[\d,]*)\s+brands?\b/gi,
+  /\b(?:real|correct|actual|right|full)\s+(?:brand\s+)?(?:total|count)\s+is\s+(\d[\d,]*)/gi,
+];
+const DOUBTS_FIGURE =
+  /\b(?:can['’]?t|cannot|couldn['’]t|unable\s+to)\s+(?:confirm|verify)\b|\bnot\s+(?:sure|certain)\b|\b(?:was|is|may\s+be|might\s+be|could\s+be|(?:may|might|could)\s+have\s+been)\s+(?:wrong|incorrect|off|inaccurate)\b|\b(?:may|might|could)\s+not\s+be\s+(?:right|correct|accurate)\b|\bthat\s+was\s+(?:a\s+)?mistake\b|\bmis-?count|\b(?:isn['’]t|is\s+not|wasn['’]t|was\s+not)\s+(?:right|correct|accurate)\b/i;
+const OFFERS_ACTOR =
+  /\b(?:would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to|I\s+can|I['’]ll|I\s+will|I\s+could|let\s+me|want\s+me\s+to|shall\s+I|should\s+I)\b/i;
+const OFFERS_RECHECK =
+  /\b(?:confirm|re-?check|double-?check|verify|recount|re-?run)\b|\brun\b.{0,40}?\bagain\b/i;
+const OFFERS_SUBJECT = /\b(?:count|total|number|brands?)\b/i;
+
+interface BrandClaims {
+  /** Figures Ari says it gave before, and whether each was a total. */
+  old: Array<{ value: number; total: boolean }>;
+  /** Totals Ari states now in a whole-account shape. */
+  strong: number[];
+  /** "The list shows N", "I can only see N": totals only after an old one. */
+  weak: number[];
+  /** Any other "N brands" with a total-shaped ending. */
+  bare: number[];
+  /** Whole-account totals ("you have N brands", "the real total is N"). */
+  account: number[];
+  /** "It's 20", counted only when an earlier total is taken back. */
+  restated: number[];
+  doubt: boolean;
+  signal: boolean;
+  brandWord: boolean;
+  reversal: boolean;
+}
+
+function brandClaims(sentence: string): BrandClaims | null {
+  const plain = wordsAsDigits(withoutMarkdown(sentence)).replace(/\s+/g, " ");
+  if (plain.length > BRAND_CLAIM_MAX) return null;
+  const value = (raw: string) => Number(raw.replace(/,/g, ""));
+  const oldAt = new Set<number>();
+  const old: BrandClaims["old"] = [];
+  for (const pattern of OLD_FIGURES) {
+    pattern.lastIndex = 0;
+    for (const match of plain.matchAll(pattern)) {
+      const at = (match.index ?? 0) + match[0].lastIndexOf(match[1]);
+      if (oldAt.has(at)) continue;
+      // "As I said, you have 75 brands" / "Like I said" restates the figure:
+      // it is what Ari says now, not a figure being taken back.
+      if (
+        pattern === OLD_FIGURES[0] &&
+        /\b(?:as|like)\s*$/i.test(
+          plain.slice(Math.max(0, (match.index ?? 0) - 8), match.index ?? 0),
+        )
+      ) continue;
+      oldAt.add(at);
+      const after = plain.slice(at + match[1].length);
+      const brands = /^\s+brands?\b/i.exec(after);
+      // "I said 75 brands earlier" or, in a sentence about brands, "I said
+      // 75, but …"; "I said 3 of your brands have …" is a subset.
+      const total = pattern === OLD_FIGURES[0]
+        ? brands !== null
+          ? TOTAL_AFTER.test(after.slice(brands[0].length))
+          : /\bbrands?\b/i.test(plain) && TOTAL_AFTER.test(after)
+        : pattern === OLD_FIGURES[1]
+        ? NOT_FIGURE_AFTER.test(after)
+        : pattern === OLD_FIGURES[2]
+        ? /\bbrands?\b/i.test(plain)
+        // "The 75 I quoted earlier": a figure pointed back at by name.
+        : true;
+      old.push({ value: value(match[1]), total });
+    }
+  }
+  const strong: number[] = [];
+  const account: number[] = [];
+  const totals = new RegExp(BRAND_TOTAL_SENTENCE.source, "gid");
+  for (const match of plain.matchAll(totals)) {
+    const at = match.indices?.groups?.n?.[0];
+    const raw = match.groups?.n ?? "";
+    if (at === undefined || oldAt.has(at) || !/^\d/.test(raw)) continue;
+    strong.push(value(raw));
+    account.push(value(raw));
+  }
+  for (const pattern of STATED_TOTALS) {
+    pattern.lastIndex = 0;
+    for (const match of plain.matchAll(pattern)) {
+      const at = (match.index ?? 0) + match[0].lastIndexOf(match[1]);
+      if (oldAt.has(at)) continue;
+      const tail = plain.slice((match.index ?? 0) + match[0].length);
+      if (pattern === STATED_TOTALS[0] && !TOTAL_AFTER.test(tail)) continue;
+      strong.push(value(match[1]));
+      if (pattern === STATED_TOTALS[1]) account.push(value(match[1]));
+    }
+  }
+  const weak: number[] = [];
+  const restated: number[] = [];
+  for (const pattern of WEAK_TOTALS) {
+    pattern.lastIndex = 0;
+    for (const match of plain.matchAll(pattern)) {
+      const at = (match.index ?? 0) + match[0].lastIndexOf(match[1]);
+      if (oldAt.has(at)) continue;
+      const tail = plain.slice((match.index ?? 0) + match[0].length);
+      if (!WEAK_AFTER.test(tail)) continue;
+      weak.push(value(match[1]));
+    }
+  }
+  RESTATED_AFTER_OLD.lastIndex = 0;
+  for (const match of plain.matchAll(RESTATED_AFTER_OLD)) {
+    const at = (match.index ?? 0) + match[0].lastIndexOf(match[1]);
+    if (oldAt.has(at)) continue;
+    const tail = plain.slice((match.index ?? 0) + match[0].length);
+    if (WEAK_AFTER.test(tail)) restated.push(value(match[1]));
+  }
+  const bare: number[] = [];
+  for (const match of plain.matchAll(/\b(\d[\d,]*)\s+brands?\b/gi)) {
+    const at = match.index ?? 0;
+    if (oldAt.has(at)) continue;
+    if (!TOTAL_AFTER.test(plain.slice(at + match[0].length))) continue;
+    if (/\b(?:of|first|top)\s*$/i.test(plain.slice(Math.max(0, at - 8), at))) {
+      continue;
+    }
+    bare.push(value(match[1]));
+  }
+  return {
+    old,
+    strong,
+    weak,
+    bare,
+    account,
+    restated,
+    reversal: /\b(?:but|however|actually|in\s+fact)\b/i.test(plain),
+    doubt: DOUBTS_FIGURE.test(plain),
+    signal: isAriRetractionSentence(plain) || CORRECTS_EARLIER.test(plain),
+    brandWord: /\bbrands?\b/i.test(plain),
+  };
+}
+
+/**
+ * "drop" only when the real total is what gets taken back: an earlier
+ * figure equal to the total is replaced by another number, doubted, or
+ * contradicted ("I said 75 brands, but you have 75 brands" after the count
+ * fix), or a correction lead states a whole-account total that is not the
+ * real one. `earlier` holds the old figures of the one or two sentences
+ * before it in the same paragraph.
+ */
+function brandRetractionVerdict(
+  claims: BrandClaims | null,
+  earlier: ReadonlyArray<{ value: number; total: boolean }>,
+  total: number,
+  earlierSignal = false,
+  pageSizes: ReadonlySet<number> = new Set(BRAND_PAGE_SIZES),
+): "drop" | "keep" | "not" {
+  if (!claims) return "not";
+  const oldTotals = [...claims.old, ...earlier].filter((item) => item.total);
+  if (!claims.brandWord && oldTotals.length === 0) return "not";
+  const signal = claims.signal || earlierSignal;
+  const takesBackTotal = oldTotals.some((item) => item.value === total);
+  // "The list shows 20" / "I can see 50" is true of a page, not a total,
+  // unless Ari is correcting itself ("Correction: …", "I said 75, but the
+  // list shows 20"): then the page size is the same false correction.
+  const notPage = (values: readonly number[]) =>
+    signal || claims.reversal
+      ? [...values]
+      : values.filter((value) =>
+        value === total || !(pageSizes.has(value) && value < total)
+      );
+  const weak = notPage(claims.weak);
+  const now = [
+    ...claims.strong,
+    ...(takesBackTotal || signal ? weak : []),
+    // "I said 75; … it's 20" restates the figure itself, page size or not.
+    ...(takesBackTotal ? [...claims.bare, ...claims.restated] : []),
+  ];
+  if (takesBackTotal) {
+    if (now.includes(total)) {
+      return claims.reversal && claims.strong.includes(total) &&
+          claims.old.some((item) => item.value === total)
+        ? "drop"
+        : "keep";
+    }
+    if (now.length > 0) return "drop";
+    return claims.doubt ? "drop" : "keep";
+  }
+  // A correction with no old total is judged only on whole-account claims:
+  // "My mistake: that's 2 brands" corrects a subset on the subset turn.
+  const stated = [...claims.account, ...weak];
+  if (signal && stated.length > 0 && !stated.includes(total)) return "drop";
+  return "keep";
+}
+
+/** A sentence offering to recount or confirm a count ("I can run … again"). */
+function offersRecount(sentence: string): boolean {
+  const plain = withoutMarkdown(sentence);
+  return plain.length <= 300 && !/\d/.test(plain) &&
+    OFFERS_ACTOR.test(plain) && OFFERS_RECHECK.test(plain) &&
+    OFFERS_SUBJECT.test(plain);
+}
+
+/** A lead-in with no figure ("I need to correct my earlier reply:"). */
+function retractionLeadIn(sentence: string): boolean {
+  const plain = withoutMarkdown(sentence);
+  if (plain.length > 200 || /\d/.test(plain)) return false;
+  return isAriRetractionSentence(plain) || CORRECTS_EARLIER.test(plain) ||
+    DOUBTS_FIGURE.test(plain) ||
+    /^\s*that\s+was\s+(?:wrong|incorrect|off)\b/i.test(plain);
+}
+
+/** For the fetch: some sentence may take back an earlier brand total. */
+export function replyRetractsBrandCount(text: string): boolean {
+  if (!/\bbrands?\b/i.test(text)) return false;
+  const parts = withoutMarkdown(text).split(/(?<=[.!?:])\s+|\n+/).slice(0, 200);
+  return parts.some((part, index) => {
+    const claims = brandClaims(part);
+    if (
+      claims && claims.strong.length > 0 && index > 0 &&
+      retractionLeadIn(parts[index - 1])
+    ) return true;
+    if (!claims) return false;
+    if (claims.old.some((item) => item.total)) return true;
+    return (claims.account.length > 0 || claims.weak.length > 0) &&
+      claims.signal;
+  });
+}
+
 const COUNT_NOT_CONFIRMED =
   "I don't have a confirmed figure for that, so I've left it out.";
 
@@ -6607,6 +6930,104 @@ export function verifyAriTruthClaims(args: {
         index < out.length && lead !== undefined && lead !== " " &&
         leads[index] === " "
       ) leads[index] = lead;
+    }
+  }
+  // #4599 live check 2: a sentence taking back a correct brand total ("I
+  // said you have 75 brands, but the list shows 19") goes, with a figure-free
+  // lead-in before it, an earlier sentence that only restates the old
+  // figure, a bare list marker, and an offer to recount after it.
+  const brandTotal = reads.figures.find((figure) =>
+    figure.kind === "count" && figure.family === "brand" &&
+    figure.headline && !figure.lowerBound && figure.qualifier === null
+  )?.value;
+  if (brandTotal !== undefined) {
+    const brandPageSizes = new Set<number>([
+      ...BRAND_PAGE_SIZES,
+      ...args.observations.flatMap((item) => {
+        const listed = !item.error && item.tool === "list_brands" &&
+            item.result && typeof item.result === "object"
+          ? (item.result as { brands?: unknown }).brands
+          : undefined;
+        return Array.isArray(listed) ? [listed.length] : [];
+      }),
+    ]);
+    const paragraphStart = (index: number) =>
+      leads[index] !== undefined && /\n\s*\n/.test(leads[index]);
+    const bareMarker = (line: string) =>
+      /^(?:\d+[.)]|[-*•])$/.test(line.trim());
+    for (let index = out.length - 1; index >= 0; index -= 1) {
+      const earlier: Array<{ value: number; total: boolean }> = [];
+      let earlierSignal = false;
+      for (let back = index - 1; back >= 0 && back >= index - 2; back -= 1) {
+        const joined = !paragraphStart(back + 1) ||
+          /:\s*$/.test(withoutMarkdown(out[back])) ||
+          (back === index - 1 && retractionLeadIn(out[back]));
+        if (!joined) break;
+        earlier.push(...(brandClaims(out[back])?.old ?? []));
+        if (retractionLeadIn(out[back])) earlierSignal = true;
+        if (paragraphStart(back + 1)) break;
+      }
+      const claims = brandClaims(out[index]);
+      if (
+        brandRetractionVerdict(
+          claims,
+          earlier,
+          brandTotal,
+          earlierSignal,
+          brandPageSizes,
+        ) !== "drop"
+      ) {
+        continue;
+      }
+      let from = index;
+      let to = index + 1;
+      for (let step = 0; step < 2 && from > 0; step += 1) {
+        const before = out[from - 1];
+        const endsInColon = /:\s*$/.test(withoutMarkdown(before));
+        // A lead-in that is its own paragraph ("I need to correct my earlier
+        // reply.") goes too; anything else stops at a paragraph break.
+        if (paragraphStart(from) && !endsInColon) {
+          if (step === 0 && retractionLeadIn(before)) from -= 1;
+          break;
+        }
+        const beforeClaims = brandClaims(before);
+        const onlyOld = beforeClaims !== null &&
+          beforeClaims.old.some((item) => item.total) &&
+          beforeClaims.strong.length === 0 && beforeClaims.weak.length === 0;
+        const joined = leads[from] === " " || endsInColon ||
+          !paragraphStart(from);
+        if (joined && (retractionLeadIn(before) || onlyOld)) from -= 1;
+        else break;
+      }
+      if (from > 0 && bareMarker(out[from - 1])) from -= 1;
+      // An offer to recount goes even in its own paragraph: with the
+      // correction gone it would offer to recheck nothing.
+      if (to < out.length && offersRecount(out[to])) to += 1;
+      // A heading paragraph ("**Note**", "### Correction") left with
+      // nothing under it goes too.
+      const heading = (line: string) =>
+        /^\s*(?:#{1,6}\s+[^\n]{1,60}|\*\*[^*\n]{1,60}\*\*:?|__[^_\n]{1,60}__:?)\s*$/
+          .test(line);
+      if (
+        from > 0 && heading(out[from - 1]) && paragraphStart(from) &&
+        (to >= out.length || paragraphStart(to))
+      ) from -= 1;
+      for (let at = from; at < to; at += 1) {
+        if (bareMarker(out[at])) continue;
+        replacements.push({
+          reason: "brand_retraction_removed",
+          sentence: out[at],
+        });
+      }
+      const lead = leads[from];
+      out.splice(from, to - from);
+      leads.splice(from, to - from);
+      if (from < out.length && lead !== undefined) {
+        const breaks = (value: string | undefined) =>
+          (value?.match(/\n/g) ?? []).length;
+        if (breaks(lead) > breaks(leads[from])) leads[from] = lead;
+      }
+      index = from;
     }
   }
   // #4599 live check (Seth's §9 Q5: show "and N more"): a brand total fixed
