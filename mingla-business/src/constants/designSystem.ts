@@ -1076,18 +1076,6 @@ export const ariThread = {
   chipPadH: 14,
   chipEdgeInset: 16,
   trailRule: 2,
-  /** #4599 one checked answer — "fixed N" / "N left out" in the done line and
-   *  the trail's fix rows (dark orange.300 7.8:1 on card; light paper accent
-   *  6.4:1 on card). */
-  fixText: { dark: palette.orange[300], light: palette.paperStatus.accent },
-  /** #4599 scope line (13/18 500 text2, info icon 14, 1 px line border). */
-  scopePadV: 8,
-  scopePadH: 10,
-  scopeRadius: 12,
-  scopeIcon: 14,
-  scopeBelow: 10,
-  /** #4599 the trail's 12 px fix (pencil) icon. */
-  fixIcon: 12,
   // Waiting thresholds (A1.2: quiet/elapsed/long-wait/no-word count from the
   // LAST real event; the hard timeout counts from send).
   quietMs: 5000,
@@ -1095,36 +1083,6 @@ export const ariThread = {
   longWaitMs: 15000,
   noWordMs: 20000,
   hardTimeoutMs: 45000,
-} as const;
-
-/**
- * #4599 — the Ari screen's semantic colours, dark and light (design token
- * table). Dark is today's graphite `color.*` exactly, so the dark thread is
- * pixel-identical. Light is `palette.paperUi`; light `text3` fails body-text
- * contrast on paper (3.4:1), so every readable tertiary line uses text2 there.
- * The user bubble (orange + ink) and the orb keep their colours in both.
- */
-export const ariScheme = {
-  dark: {
-    canvas: color.canvas,
-    card: color.card,
-    text1: color.text1,
-    text2: color.text2,
-    text3: color.text3,
-    line: color.line,
-    lineStrong: color.lineStrong,
-    fixText: ariThread.fixText.dark,
-  },
-  light: {
-    canvas: palette.paperUi.canvas,
-    card: palette.paperUi.card,
-    text1: palette.paperUi.text1,
-    text2: palette.paperUi.text2,
-    text3: palette.paperUi.text2,
-    line: "rgba(17, 17, 16, 0.10)",
-    lineStrong: palette.paperUi.line,
-    fixText: ariThread.fixText.light,
-  },
 } as const;
 
 /**

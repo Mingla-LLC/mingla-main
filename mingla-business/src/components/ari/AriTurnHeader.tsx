@@ -62,7 +62,7 @@ import {
 } from "../../services/ariPaceChoreography";
 import { AriOrb, type AriOrbState } from "./AriOrb";
 import { ariWaitLabel } from "./ariWaitLabel";
-import { useAriTheme, type AriTheme } from "./ariTheme";
+import { ariOneAnswerTokens, useAriTheme, type AriTheme } from "./ariTheme";
 import {
   ARI_TURN_COPY,
   ariElapsedSeconds,
@@ -333,7 +333,7 @@ const TrailDetail: React.FC<{
         >
           {row.kind === "fix" ? (
             <Pencil
-              size={ariThread.fixIcon}
+              size={ariOneAnswerTokens.fixIcon}
               color={theme.fixText}
               strokeWidth={2.2}
             />

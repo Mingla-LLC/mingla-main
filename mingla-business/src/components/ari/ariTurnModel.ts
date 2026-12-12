@@ -233,7 +233,7 @@ export interface AriTrailFixCounts {
 
 const NO_FIXES: AriTrailFixCounts = { fixed: 0, leftOut: 0 };
 
-/** One piece of the done line; `fix` pieces render in `ariThread.fixText`. */
+/** One piece of the done line; `fix` pieces render in the theme's `fixText`. */
 export interface AriTrailSegment {
   text: string;
   fix: boolean;

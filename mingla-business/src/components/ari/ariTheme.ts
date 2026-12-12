@@ -24,10 +24,10 @@
 import { createContext, useContext } from "react";
 import { Platform, useColorScheme } from "react-native";
 
-import { ariScheme } from "../../constants/designSystem";
-import { resolveHostScheme, type HostScheme } from "../../hooks/useHostTheme";
-
-export type AriScheme = HostScheme;
+import { color } from "../../constants/designSystem";
+// Not imported from hooks/useHostTheme: sharing that module with this lazy
+// chunk hoisted it into Host web's eager bundle (+1.7 KB, bundle-baseline).
+export type AriScheme = "light" | "dark";
 
 export type AriTheme = {
   scheme: AriScheme;
@@ -43,6 +43,54 @@ export type AriTheme = {
 };
 
 export const ARI_LIGHT_THEME_LIVE = false;
+
+/**
+ * #4599 Ari-only tokens. They live here, in the lazily loaded Ari chunk, and
+ * not in designSystem.ts, which every Host web page loads up front (the
+ * bundle-baseline gate holds that eager chunk to +1 KB per pull request).
+ */
+export const ariOneAnswerTokens = {
+  /** Scope line: 13/18 500 text2, info icon 14, 1 px line border. */
+  scopePadV: 8,
+  scopePadH: 10,
+  scopeRadius: 12,
+  scopeIcon: 14,
+  scopeBelow: 10,
+  /** The trail's 12 px fix (pencil) icon. */
+  fixIcon: 12,
+} as const;
+
+/**
+ * The Ari screen's semantic colours (design token table). Dark is today's
+ * graphite `color.*` exactly, so the dark thread is pixel-identical. Light is
+ * the paper palette; paper text3 fails body-text contrast (3.4:1), so every
+ * readable tertiary line uses text2 there. `?.`: several suites stub
+ * designSystem with a partial `color`; the thread then uses their stubs.
+ */
+export const ariScheme = {
+  dark: {
+    canvas: color?.canvas,
+    card: color?.card,
+    text1: color?.text1,
+    text2: color?.text2,
+    text3: color?.text3,
+    line: color?.line,
+    lineStrong: color?.lineStrong,
+    /** "fixed N" / "N left out": orange.300, 7.8:1 on card. */
+    fixText: color?.accentText ?? "#f39a55",
+  },
+  light: {
+    canvas: "#f6f5f2",
+    card: "#ffffff",
+    text1: "#111110",
+    text2: "#5f5b53",
+    text3: "#5f5b53",
+    line: "rgba(17, 17, 16, 0.10)",
+    lineStrong: "rgba(17, 17, 16, 0.16)",
+    /** Paper accent text, 6.4:1 on card. */
+    fixText: "#9a470a",
+  },
+} as const;
 
 // `?.`: several suites stub designSystem without the Ari scheme; the thread
 // then renders with their stubbed colours instead of failing to load.
@@ -68,11 +116,11 @@ export function resolveAriScheme(
   lightLive: boolean = ARI_LIGHT_THEME_LIVE,
 ): AriScheme {
   if (!lightLive) return "dark";
-  return resolveHostScheme(
-    platform,
-    deviceScheme,
-    nativeUserInterfaceStyle === "automatic",
-  );
+  // Same rule as useHostTheme's resolveHostScheme.
+  if (platform !== "web" && nativeUserInterfaceStyle !== "automatic") {
+    return "dark";
+  }
+  return deviceScheme === "light" ? "light" : "dark";
 }
 
 export function ariThemeFor(scheme: AriScheme): AriTheme {

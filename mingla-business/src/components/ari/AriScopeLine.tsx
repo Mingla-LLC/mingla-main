@@ -35,7 +35,7 @@ import {
 } from "../../constants/designSystem";
 import { useReducedMotionNative } from "../../hooks/useReducedMotionNative";
 import { Info } from "./ariAnswerIcons";
-import { useAriTheme } from "./ariTheme";
+import { ariOneAnswerTokens, useAriTheme } from "./ariTheme";
 import {
   ariScopeButtonLabel,
   ariScopeText,
@@ -110,7 +110,7 @@ export const AriScopeLine: React.FC<AriScopeLineProps> = ({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Info size={ariThread.scopeIcon} color={theme.text2} strokeWidth={2} />
+        <Info size={ariOneAnswerTokens.scopeIcon} color={theme.text2} strokeWidth={2} />
       </View>
       <Text style={[styles.text, { color: theme.text2 }]} numberOfLines={2}>
         {text}
@@ -147,20 +147,20 @@ const styles = StyleSheet.create({
   wrap: {
     marginTop: ariThread.proseToCard,
     // The action row below adds its own answerToActions (8); together 10.
-    marginBottom: ariThread.scopeBelow - ariThread.answerToActions,
+    marginBottom: ariOneAnswerTokens.scopeBelow - ariThread.answerToActions,
     flexDirection: "row",
     alignItems: "center",
     gap: space[2],
-    paddingVertical: ariThread.scopePadV,
-    paddingHorizontal: ariThread.scopePadH,
-    borderRadius: ariThread.scopeRadius,
+    paddingVertical: ariOneAnswerTokens.scopePadV,
+    paddingHorizontal: ariOneAnswerTokens.scopePadH,
+    borderRadius: ariOneAnswerTokens.scopeRadius,
     borderWidth: 1,
     alignSelf: "stretch",
     maxWidth: ariThread.bubbleMaxWidth,
   },
   icon: {
-    width: ariThread.scopeIcon,
-    height: ariThread.scopeIcon,
+    width: ariOneAnswerTokens.scopeIcon,
+    height: ariOneAnswerTokens.scopeIcon,
   },
   text: {
     flex: 1,
