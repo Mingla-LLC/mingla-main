@@ -29,6 +29,8 @@ export const WORKSPACE_KINDS = Object.freeze([
   "inbox", "chat", "local", "call",
   // #4847 B1: a host's library (id = the host card) and one library file (id = the file).
   "library", "file",
+  // #4847 B2: Review and apply a host's setup answers (id = the host card).
+  "setup",
 ]);
 
 /** Kinds whose id is a word, not a uuid. */
@@ -38,7 +40,7 @@ const WORD_IDS = Object.freeze({ inbox: Object.freeze(["all"]) });
 export const WORKSPACE_KIND_WORDS = Object.freeze({
   host: "Host", creator: "Creator", card: "Work card", thread: "Thread", content: "Post", event: "Event",
   expected: "Promised event", brand: "Brand", offering: "Offering", request: "Request", inbox: "Messages", chat: "Chat", local: "Local", call: "Call",
-  library: "Library", file: "File",
+  library: "Library", file: "File", setup: "Setup review",
 });
 
 /** Panel width at 900px and up (S14.4). */

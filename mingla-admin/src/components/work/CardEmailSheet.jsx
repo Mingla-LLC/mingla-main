@@ -20,6 +20,8 @@ import { EmailBodyEditor } from "../email/EmailBodyEditor";
 import { blockId, textBlock } from "../../lib/emailDocument";
 import { FOCUS } from "./WorkKit";
 import { CARD_EMAIL_TOKENS, fromOptions, hasWords } from "../../lib/cardEmailModel";
+import { CARD_EMAIL_TEMPLATES } from "../../lib/setupModel";
+import { askSetupSend } from "../../services/setupService";
 
 const PILL = (on) => `min-h-9 rounded-md px-3 text-[13px] font-semibold ${on ? "bg-[var(--a-panel)] text-[var(--a-ink)] shadow-sm" : "text-[var(--a-text2)]"} ${FOCUS}`;
 
@@ -111,6 +113,17 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
                 </select>
               )}
           </label>
+          {pipeline !== "creators" && (
+            <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Use a template
+              {/* #4847 B2: a template that needs its own link (the setup request) opens its own sheet. */}
+              <select data-card-email-template="" value="" disabled={busy}
+                onChange={(e) => { const t = CARD_EMAIL_TEMPLATES.find((x) => x.id === e.target.value); if (t?.id === "setup_request") { onClose(); askSetupSend(recordId); } }}
+                className={`min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal ${FOCUS}`}>
+                <option value="">None, write it yourself</option>
+                {CARD_EMAIL_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.label}: {t.help}</option>)}
+              </select>
+            </label>
+          )}
           <p className="break-words text-[13px] text-[var(--a-text2)]">To {email} · sent from Gmail as that address, so replies come back to it. Opens and clicks show on the card.</p>
           <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Subject
             <input data-card-email-subject="" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)}

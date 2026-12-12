@@ -21,8 +21,9 @@ import { Box, Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvata
 import { TranscriptToggle } from "./CallRow";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { PersonName } from "../crm/PersonName";
+import { askSetupSend } from "../../services/setupService";
 
-const VERB_WORDS = { call: "Call", grade: "Grade", pick_icp: "Pick ICP", set_outcome: "Set outcome", pick_up: "Pick up", confirm_demo: "Confirm", ask_again: "Ask again", follow_up: "Open", open: "Open" };
+const VERB_WORDS = { call: "Call", grade: "Grade", pick_icp: "Pick ICP", set_outcome: "Set outcome", pick_up: "Pick up", confirm_demo: "Confirm", ask_again: "Ask again", follow_up: "Open", open: "Open", review_setup: "Review", send_setup: "Send setup" };
 
 function useNow(ms = 15_000) {
   const [now, setNow] = useState(() => Date.now());
@@ -65,7 +66,9 @@ function AssignMenu({ item, onDone }) {
 function Row({ item, section, now, onOpen, onVerb, busy, onDone }) {
   const owner = Array.isArray(item.owners) && item.owners.length ? item.owners[0] : null;
   const isWork = item.kind === "work_card";
-  const verb = item.verb || "open";
+  // #4847 B2: a card in Setting up offers the setup request; the review task opens Review and apply.
+  const verb = item.kind === "setup" ? "send_setup" : item.verb || "open";
+  const brief = Array.isArray(item.meta?.brief) ? item.meta.brief : null;
   const aLead = section === "new_a_leads";
   // #4847 P9 (S29.7): an item about a call (its outcome to check, a promise made on it) reads its transcript inline.
   const callId = item.meta?.call_id || null;
@@ -102,6 +105,14 @@ function Row({ item, section, now, onOpen, onVerb, busy, onDone }) {
       )}
     </div>
     {callId && <div className="px-3 pb-2"><TranscriptToggle callId={callId} /></div>}
+    {brief && brief.length > 0 && (
+      <details data-build-brief="" className="px-3 pb-2 text-[13px]">
+        <summary className={`cursor-pointer font-semibold text-[var(--a-ink)] ${FOCUS}`}>Build brief · {brief.length}</summary>
+        <dl className="mt-1 grid min-w-0 grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-3 gap-y-1">
+          {brief.map((b) => <div key={b.item} className="contents"><dt className="text-[var(--a-text2)]">{b.label}</dt><dd className="min-w-0 break-words">{b.text || (b.files ? `${b.files} file${b.files === 1 ? "" : "s"} (Library)` : "—")}</dd></div>)}
+        </dl>
+      </details>
+    )}
     </div>
   );
 }
@@ -141,6 +152,8 @@ export function NextUpView({ me }) {
     }
     if (verb === "set_outcome" && item.kind === "demo_outcome") { setDemoOutcome("yes"); setDemoFor(item); return; }
     if (verb === "call" && item.kind !== "work_card") { openItem(item); setOutcomeFor(item); return; }
+    if (verb === "review_setup") { openItem(item); ws.open({ kind: "setup", id: item.record_id }); return; }
+    if (verb === "send_setup") { askSetupSend(item.record_id); openItem(item); return; }
     openItem(item);
   };
 

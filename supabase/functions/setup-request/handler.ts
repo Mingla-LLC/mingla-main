@@ -151,6 +151,7 @@ export async function handlePreview(body: Record<string, unknown>, auth: string,
       ok: true,
       record: p.record,
       pack: p.pack,
+      packs: (p as unknown as { packs?: unknown }).packs ?? [],
       version: p.version,
       items,
       summary,
@@ -346,6 +347,23 @@ interface DueReminder {
   record_id: string;
 }
 
+/** pack_preview (Work › Settings › Setup packs): a pack's words rendered with example values, nothing sent. */
+export async function handlePackPreview(body: Record<string, unknown>, auth: string, deps: SetupDeps): Promise<Result> {
+  const me = await deps.userRpc(auth)("outreach_whoami", {});
+  if (me.error) return refusal(me.error.message, 403);
+  const w = body.words as SetupWords | undefined;
+  if (!w || typeof w.subject !== "string" || typeof w.headline !== "string" || typeof w.button !== "string") {
+    return { status: 400, json: { error: "validation", message: "Add the subject, the headline and the button words first." } };
+  }
+  const summary = Array.isArray(body.summary)
+    ? (body.summary as SummaryLine[]).filter((l) => l && typeof l.label === "string" && typeof l.count === "number").slice(0, 4)
+    : [];
+  const kind = body.kind === "reminder" ? "reminder" : "request";
+  const values = { first_name: "Ada", name: "Ada Demo", business: "Lantern Room", city: "Lagos", owner_first_name: "Sam", owner_name: "Sam Demo" };
+  const email = renderSetupEmail({ words: w, values, link: null, summary, markBlanks: true });
+  return { status: 200, json: { ok: true, subject: email.subject, html: email.html, blanks: email.blanks, whatsapp: setupWhatsAppText(kind, values, null) } };
+}
+
 /** sweep: claim the due reminders, send each on the request's channels, write History. */
 export async function runSweep(deps: SetupDeps, now?: string): Promise<Record<string, unknown>> {
   const log = deps.log ?? ((l: string) => console.log(l));
@@ -417,5 +435,6 @@ export async function handleSetupRequest(req: Request, deps: SetupDeps): Promise
   if (body.action === "preview") return await handlePreview(body, auth, deps);
   if (body.action === "send") return await handleSend(body, auth, deps);
   if (body.action === "apply") return await handleApply(body, auth, deps);
-  return { status: 400, json: { error: "bad_action", message: "preview, send, apply or sweep." } };
+  if (body.action === "pack_preview") return await handlePackPreview(body, auth, deps);
+  return { status: 400, json: { error: "bad_action", message: "preview, send, apply, pack_preview or sweep." } };
 }

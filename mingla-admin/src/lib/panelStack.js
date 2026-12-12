@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What panel two can show. */
 // #4677: `request` is a Support request (a ticket card), drawn by Work.
 // #4794: `drafts` is retired; a stored or linked `drafts:` panel is dropped.
-export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request", "offering", "library", "file"]);
+export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request", "offering", "library", "file", "setup"]);
 
 /**
  * #4270 W7: a Brand group's side panel also opens a brand's own Calendar
@@ -58,6 +58,7 @@ export const SIDE_KIND_WORDS = Object.freeze({
   call: "call",
   library: "library",
   file: "file",
+  setup: "setup review",
 });
 
 function validId(kind, id) {

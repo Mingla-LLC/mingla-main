@@ -20,6 +20,8 @@ import { LogForm } from "./LogForm";
 import { RecentTouchNotice } from "./RecentTouchNotice";
 import { useHostOnMingla } from "../../hooks/useHostOnMingla";
 import { HostToDoSection } from "./HostToDoSection";
+import { SetupStrip } from "../setup/SetupStrip";
+import { askSetupSend } from "../../services/setupService";
 import { HostContacts } from "./HostContacts";
 import { useHostContacts } from "../../hooks/useHostContacts";
 import { HostPlanSection } from "./HostPlanSection";
@@ -1237,6 +1239,7 @@ export function RecordPanel({
           buttonClassName="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)] max-sm:h-11 max-sm:w-11">
           {(close) => (
             <>
+              {isHosts && !record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); askSetupSend(record.id); }}>Send setup request…</MenuItem>}
               {!record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); setHygieneAsk({ mode: "merge", tick: Date.now() }); }}>Merge a duplicate…</MenuItem>}
               {!record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); setHygieneAsk({ mode: "archive", tick: Date.now() }); }}>Archive…</MenuItem>}
               {closing && record.stage !== closing.id && <MenuItem danger disabled={locked || pending} onClick={() => { close(); setStageAsk({ to: closing.id, tick: Date.now() }); }}>Mark as {closing.label.toLowerCase()}…</MenuItem>}
@@ -1305,7 +1308,10 @@ export function RecordPanel({
                 onChanged={() => { setReloadTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }} />
             </div>
             <div data-jump="brands" className="min-w-0"><HostBrandsOfferings record={record} links={current.data?.links} onOpenSide={onOpenSide} disabled={locked} /></div>
-            <div data-setup-slot="" className="empty:hidden" />
+            {/* #4847 B2: the Setup strip (screens 3, 15, 16). */}
+            <div data-setup-slot="" className="min-w-0 empty:hidden">
+              <SetupStrip record={record} disabled={locked} onOpenSide={onOpenSide} onChanged={() => setReloadTick((n) => n + 1)} />
+            </div>
           </div>
         )}
         {/* #4847 S6: Overview is first on the card (pipelines, next step, outcomes, grade, owners and ICP). */}

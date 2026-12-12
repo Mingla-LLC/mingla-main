@@ -1008,8 +1008,10 @@ AS $$
     WHEN p_item->>'kind' = 'hours' THEN (SELECT string_agg((ARRAY['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])[(d->>'d')::int + 1] || ' ' || (d->>'open') || '–' || (d->>'close'), ', ' ORDER BY (d->>'d')::int)
                                            FROM jsonb_array_elements(p_item->'value'->'days') d)
     WHEN p_item->>'kind' = 'rows' THEN CASE WHEN COALESCE((p_item->'value'->>'none')::boolean, false) THEN COALESCE(p_item->'options'->>'none_label', 'None')
-                                       ELSE (SELECT string_agg((SELECT string_agg(v.value #>> '{}', ' · ') FROM jsonb_each(r) v), '; ')
-                                               FROM jsonb_array_elements(p_item->'value') r) END
+                                       ELSE (SELECT string_agg((SELECT string_agg(COALESCE(c->>'label', c->>'key') || ' ' || (r->>(c->>'key')), ', ' ORDER BY cn)
+                                                                  FROM jsonb_array_elements(COALESCE(p_item->'options'->'columns', '[]'::jsonb)) WITH ORDINALITY AS y(c, cn)
+                                                                 WHERE r ? (c->>'key')), '; ' ORDER BY rn)
+                                               FROM jsonb_array_elements(p_item->'value') WITH ORDINALITY AS z(r, rn)) END
     WHEN p_item->>'kind' = 'money' THEN concat_ws(' ', p_item->'value'->>'currency', p_item->'value'->>'amount', p_item->'value'->>'note')
     WHEN p_item->>'kind' = 'address' THEN p_item->'value'->>'text'
     WHEN p_item->>'kind' = 'multi' THEN (SELECT string_agg(x #>> '{}', ', ') FROM jsonb_array_elements(p_item->'value') x)
@@ -1038,7 +1040,9 @@ BEGIN
       SELECT f.id INTO v_file FROM public.host_files f
        WHERE f.id::text IN (SELECT jsonb_array_elements_text(COALESCE(i->'files', '[]'::jsonb))) AND f.archived_at IS NULL
        ORDER BY f.added_at DESC LIMIT 1;
-      v_new := (SELECT f.name FROM public.host_files f WHERE f.id = v_file);
+      v_new := CASE WHEN i->>'kind' = 'files' AND jsonb_array_length(COALESCE(i->'files', '[]'::jsonb)) > 1
+                    THEN jsonb_array_length(i->'files') || ' files (Library)'
+                    ELSE (SELECT f.name FROM public.host_files f WHERE f.id = v_file) END;
     ELSE
       v_new := public.setup_answer_text(i);
     END IF;
