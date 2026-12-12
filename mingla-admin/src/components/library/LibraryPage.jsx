@@ -2,9 +2,9 @@
 // their business), with a strip of up to four stored thumbnails, counts, setup progress and the last upload. Search
 // finds a person, business, brand or file name; filters (setup, files, Brand group, stage, owner), sort, Folders or
 // List, and the storage meter (60 GB, amber from 40 GB; uploads are never refused). A folder opens the host's
-// library in a side panel.
+// library in a side panel. #4847 B3: "Import from Drive" opens the Drive import review batch (DriveImportView).
 import { useEffect, useMemo, useState } from "react";
-import { FolderOpen, LayoutGrid, List, Search } from "lucide-react";
+import { FolderInput, FolderOpen, LayoutGrid, List, Search } from "lucide-react";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { useLibraryThumbs } from "../../hooks/useHostLibrary";
 import { useCrmConfig } from "../../hooks/useCrmConfig";
@@ -12,6 +12,7 @@ import { loadErrorWords } from "../../lib/crmModel";
 import { LIBRARY_FILTERS, LIBRARY_SORTS, agoWords, filtersToSend, folderCounts, initials, meterState, setupWords, sizeLabel } from "../../lib/hostLibraryModel";
 import { listHostLibrary } from "../../services/hostLibraryService";
 import { FileThumb, FOCUS } from "./LibraryBits";
+import { DriveImportView } from "./DriveImportView";
 
 const SELECT = `h-9 min-w-0 max-w-[13rem] rounded-lg border-[1.5px] border-[var(--a-rule,var(--gray-300))] bg-[var(--a-panel,var(--color-background-primary))] px-2 text-[13px] text-[var(--a-ink,var(--color-text-primary))] max-[599.98px]:h-11 ${FOCUS}`;
 const PAGE = 60;
@@ -71,6 +72,7 @@ export function LibraryPage() {
   const [mode, setMode] = useState(phone ? "list" : "folders");
   const [page, setPage] = useState(0);
   const [tick, setTick] = useState(0);
+  const [importing, setImporting] = useState(false);
   const sendKey = JSON.stringify([q, filtersToSend(filters), sort, page, tick]);
   const [state, setState] = useState({ key: null, data: null, error: null });
   useEffect(() => {
@@ -87,6 +89,9 @@ export function LibraryPage() {
   const set = (k, v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(0); };
   const open = (f) => ws.open({ kind: "library", id: f.record_id });
   const filtered = !!(q || Object.values(filters).some(Boolean));
+  if (importing) {
+    return <DriveImportView onBack={() => { setImporting(false); setTick((n) => n + 1); }} onOpenLibrary={(id) => ws.open({ kind: "library", id })} />;
+  }
   return (
     <div data-library-page="" className="flex min-w-0 flex-col gap-3 p-3 sm:p-6">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -121,6 +126,10 @@ export function LibraryPage() {
           ))}
         </div>
         <span className="flex-1" />
+        <button type="button" onClick={() => setImporting(true)} data-open-drive-import=""
+          className={`inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule,var(--gray-300))] px-2.5 text-[13px] font-semibold text-[var(--a-ink,var(--color-text-primary))] max-[599.98px]:h-11 ${FOCUS}`}>
+          <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />Import from Drive
+        </button>
         {state.data?.usage && <Meter usage={state.data.usage} />}
       </div>
       {state.error && !state.data ? (

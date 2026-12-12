@@ -290,3 +290,102 @@ export function initials(name, unknown = false) {
   if (!parts.length) return "?";
   return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0].slice(0, 2)).toUpperCase();
 }
+
+// ───────────────────────────── #4847 B3: upload links, share links, Used on, Drive import ─────────────────────────────
+
+/** Where an upload link's files go. Staff pick one every time (Seth, 12 Dec): there is no default. */
+export const UPLOAD_TARGETS = MOVE_TARGETS;
+export const MAX_OPEN_UPLOAD_LINKS = 5;
+
+/**
+ * A link the host sees, on the local test stack: host.usemingla.com and files.usemingla.com become the local
+ * servers when the env names them. Copy always gives the real address (what goes in a message).
+ */
+export function localWebUrl(url, env = {}) {
+  const u = String(url || "");
+  if (env.host && u.startsWith("https://host.usemingla.com")) return env.host.replace(/\/$/, "") + u.slice("https://host.usemingla.com".length);
+  if (env.files && u.startsWith("https://files.usemingla.com")) return env.files.replace(/\/$/, "") + u.slice("https://files.usemingla.com".length);
+  return u;
+}
+
+const timeWords = (iso, now = Date.now()) => {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const today = new Date(now);
+  const same = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+  return same ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} today` : shortDate(iso);
+};
+
+/** "6 files · last 10:20 today · to Brand assets › Photos · ends 11 Jan" (an upload link's line). */
+export function uploadLinkLine(link, now = Date.now()) {
+  const n = Number(link?.files_count) || 0;
+  const parts = [n ? `${n} ${n === 1 ? "file" : "files"}` : "No files yet"];
+  if (link?.last_upload_at) parts.push(`last ${timeWords(link.last_upload_at, now)}`);
+  if (link?.target_words) parts.push(`to ${link.target_words}`);
+  if (link?.state === "open" && link?.expires_at) parts.push(`ends ${shortDate(link.expires_at)}`);
+  if (link?.state === "expired") parts.push(`ended ${shortDate(link.expires_at)}`);
+  return parts.join(" · ");
+}
+
+/** "Made by Sam · 12 Dec" and, when stopped, "· stopped by Tao · 13 Dec". */
+export function linkWhoWords(link) {
+  const made = `Made by ${link?.created_by_name || "staff"}${link?.created_at ? ` · ${shortDate(link.created_at)}` : ""}`;
+  return link?.stopped_at ? `${made} · stopped by ${link.stopped_by_name || "staff"} · ${shortDate(link.stopped_at)}` : made;
+}
+
+/** The words a person sends with an upload link (WhatsApp prefill). Never sent by Mingla: a person presses send. */
+export function uploadLinkMessage(url, note, firstName) {
+  const hi = firstName ? `Hi ${firstName}, ` : "Hi, ";
+  return `${hi}${note ? `${note.replace(/[.!?]?$/, "")}: ` : "could you send me your files here? "}${url}\nNo sign-in needed. It works for 30 days.`;
+}
+
+export const SHARE_DAYS = Object.freeze([
+  Object.freeze({ value: 1, label: "1 day" }),
+  Object.freeze({ value: 7, label: "7 days" }),
+  Object.freeze({ value: 30, label: "30 days" }),
+  Object.freeze({ value: 90, label: "90 days" }),
+]);
+
+/** "2 files · opened 3 times · 1 download · ends 19 Dec". */
+export function shareLinkLine(s) {
+  const n = Number(s?.files) || 0;
+  const o = Number(s?.opened_count) || 0;
+  const d = Number(s?.downloads) || 0;
+  const parts = [`${n} ${n === 1 ? "file" : "files"}`, o ? `opened ${o} ${o === 1 ? "time" : "times"}` : "not opened yet"];
+  if (d) parts.push(`${d} ${d === 1 ? "download" : "downloads"}`);
+  if (s?.state === "open" && s?.expires_at) parts.push(`ends ${shortDate(s.expires_at)}`);
+  return parts.join(" · ");
+}
+
+/**
+ * "Used on" in plain data: each use with its words and the side panel it opens (a brand, an offering, the Brand
+ * assets copy), or none (a setup item).
+ */
+export function usedOnItems(usedOn) {
+  return (Array.isArray(usedOn) ? usedOn : []).map((u, i) => {
+    if (typeof u === "string") return { key: `u${i}`, words: u, open: null };
+    const open = u.kind === "brand" && u.brand_id ? { kind: "brand", id: u.brand_id }
+      : u.kind === "offering" && u.event_id ? { kind: "offering", id: u.event_id }
+        : u.kind === "assets" && u.file_id ? { kind: "file", id: u.file_id } : null;
+    return { key: `${u.kind || "u"}:${u.brand_id || u.event_id || u.file_id || i}:${u.role || ""}`, words: String(u.words || ""), open };
+  });
+}
+
+/** Why a Drive folder was proposed for a card. */
+export const IMPORT_WHY = Object.freeze({ same_folder: "Same Drive folder", same_name: "Same name", none: "No match" });
+
+/** "48 files · 610 MB" (and "· 3 contracts stay in Drive"). */
+export function importFolderLine(f) {
+  const n = Number(f?.files) || 0;
+  const parts = [`${n} ${n === 1 ? "file" : "files"} · ${sizeLabel(f?.bytes)}`];
+  if (Number(f?.copy_files) !== n) parts.push(`${Number(f?.copy_files) || 0} to copy`);
+  if (Number(f?.contract_files)) parts.push(`${f.contract_files} ${f.contract_files === 1 ? "contract stays" : "contracts stay"} in Drive`);
+  if (Number(f?.chat?.files)) parts.push(`${f.chat.files} chat ${f.chat.files === 1 ? "file" : "files"} on Drive`);
+  return parts.join(" · ");
+}
+
+/** A Drive import batch's headline: "38 folders · 612 files · 9.8 GB · contracts are not copied". */
+export function importTotalsLine(t) {
+  if (!t) return "";
+  return `${Number(t.folders) || 0} folders · ${Number(t.files) || 0} files · ${sizeLabel(t.bytes)} · contracts are not copied`;
+}

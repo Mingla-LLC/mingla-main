@@ -142,3 +142,36 @@ export async function storeThumbFor(hostFileId, blob, kind) {
   await storageCall(() => supabase.storage.from(where.bucket || "host-library").upload(where.path, thumb.blob, { contentType: "image/jpeg", upsert: false }));
   return true;
 }
+
+// ───────────────────────────── #4847 B3 ─────────────────────────────
+// Upload links (M34): host.usemingla.com/u/<code>; staff pick where the files go every time; at most 5 open per card.
+export const createUploadLink = (recordId, note, target) =>
+  call(() => supabase.rpc("host_upload_link_create", { p_record: recordId, p_note: note || null, p_target: target || null }));
+export const listUploadLinks = (recordId) => call(() => supabase.rpc("host_upload_links", { p_record: recordId }));
+export const stopUploadLink = (id, reason) => call(() => supabase.rpc("host_upload_link_stop", { p_id: id, p_reason: reason || null }));
+
+// Share links (M35): files.usemingla.com/f/<code>, streamed through our own web.
+export const createShareLink = (recordId, fileIds, label, days, folder) =>
+  call(() => supabase.rpc("host_file_share_create", { p_record: recordId, p_files: fileIds, p_label: label, p_days: days, p_folder: folder || null }));
+export const listShareLinks = (recordId) => call(() => supabase.rpc("host_file_shares", { p_record: recordId }));
+export const stopShareLink = (id) => call(() => supabase.rpc("host_file_share_stop", { p_id: id }));
+
+// Drive import (M37): the dry run and the copy run in the brand-group-files function (Drive read only).
+export const getImportBatch = () => call(() => supabase.rpc("host_library_import_batch", {}));
+export const decideImportFolder = (folderId, decision, recordId) =>
+  call(() => supabase.rpc("host_library_import_decide", { p_folder: folderId, p_decision: decision, p_record: recordId || null }));
+export const matchSureImportFolders = (runId) => call(() => supabase.rpc("host_library_import_match_sure", { p_run: runId }));
+export const searchImportCards = (query) => call(() => supabase.rpc("host_library_import_card_search", { p_query: query }));
+
+async function importCall(body) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) throw new CrmError({ token: "network", message: "" });
+  const { data, error } = await supabase.functions.invoke("brand-group-files", { body });
+  if (error) {
+    let detail = null;
+    try { detail = await error.context?.json?.(); } catch { /* not JSON */ }
+    throw new CrmError({ token: String(detail?.code || "try_again").toLowerCase(), message: detail?.message || "The Drive import didn’t answer. Try again." });
+  }
+  return data;
+}
+export const runImportDryRun = () => importCall({ action: "import_scan" });
+export const copyImportFolder = (folderId) => importCall({ action: "import_copy", folder_id: folderId });

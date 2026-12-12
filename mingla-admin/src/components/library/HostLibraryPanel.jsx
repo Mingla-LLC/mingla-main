@@ -3,6 +3,8 @@
 // Documents; To sort), stored thumbnails in a grid for pictures, a drop zone with Browse and "Add to", uploads with
 // Retry, a link into Documents, the Drive folder for contracts (contracts stay in Drive), and files deleted in the
 // last 30 days with Restore. A file opens the preview panel beside. Call recordings stay in History.
+// #4847 B3: Upload links (Get upload link; the open ones with who made them, when, files in, Stop) and Share links
+// (share a group of the library on files.usemingla.com; the open ones with Stop).
 import { useState } from "react";
 import { ExternalLink, Link2, RotateCcw } from "lucide-react";
 import { Drawer } from "../ui/Drawer";
@@ -13,6 +15,7 @@ import { requestKey } from "../../lib/opsModel";
 import { libraryChanged, useHostLibrary, useLibraryUploads } from "../../hooks/useHostLibrary";
 import { addHostLink, restoreHostFile } from "../../services/hostLibraryService";
 import { DropZone, FileRow, FileThumb, FOCUS, PendingUploads } from "./LibraryBits";
+import { ShareLinkMaker, ShareLinksList, UploadLinkMaker, UploadLinksList } from "./LinkTools";
 
 const SUBHEAD = "flex min-h-7 items-center justify-between gap-2 text-[12px] font-semibold text-[var(--color-text-secondary)]";
 const BTN = `inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--a-line,var(--gray-300))] px-2.5 text-[12.5px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] disabled:opacity-50 max-sm:h-11 ${FOCUS}`;
@@ -76,6 +79,14 @@ export function HostLibraryPanel({ recordId, onClose, onOpenSide }) {
     catch (err) { addToast({ variant: "error", title: `Couldn’t restore ${f.name}`, description: errorWords(err) }); }
   };
   const title = rec ? `${rec.person_known === false ? rec.business || rec.name : rec.name} · Library` : "Library";
+  const who = rec ? (rec.person_known === false ? rec.business || rec.name : rec.business || rec.name) : "";
+  const shareable = (list) => list.filter((f) => f.kind !== "link").map((f) => f.id);
+  const shareChoices = [
+    ...byKey.brand_assets.subs.filter((x) => x.value).map((x) => ({ value: `brand_assets:${x.value}`, label: `Brand assets › ${x.label}`, ids: shareable(x.files), title: `${x.label} · ${who}` })),
+    { value: "brand_group", label: "Brand group", ids: shareable(byKey.brand_group.files), title: `Brand group files · ${who}` },
+    { value: "documents", label: "Documents", ids: shareable(byKey.documents.files), title: `Documents · ${who}` },
+    { value: "to_sort", label: "To sort", ids: shareable(byKey.to_sort.files), title: `Files · ${who}` },
+  ].filter((c) => c.ids.length > 0 && c.ids.length <= 100);
   return (
     <Drawer open onClose={onClose} title={title}>
       <div data-host-library-panel={recordId} className="flex min-w-0 flex-col gap-4">
@@ -99,6 +110,20 @@ export function HostLibraryPanel({ recordId, onClose, onOpenSide }) {
             <DropZone onFiles={(files, t) => uploads.add(files, t)} target={target} onTarget={setTarget}
               note={`${usage.words}${usage.over ? " · over 1 GB, uploads still work" : ""} · pictures 15 MB, documents 25 MB, video 100 MB each`} />
             <PendingUploads pending={uploads.pending} onRetry={uploads.retry} onDrop={uploads.drop} />
+            <Group title="Upload links" help="The host sends files; no sign-in">
+              <div className="flex min-w-0 flex-col gap-2">
+                <div><UploadLinkMaker recordId={recordId} firstName={rec?.person_known === false ? "" : String(rec?.name || "").split(" ")[0]} /></div>
+                <UploadLinksList recordId={recordId} />
+              </div>
+            </Group>
+            <Group title="Share links" help="files.usemingla.com, for anyone outside">
+              <div className="flex min-w-0 flex-col gap-2">
+                <div>{shareChoices.length > 0
+                  ? <ShareLinkMaker recordId={recordId} choices={shareChoices} label="" buttonLabel="Share a group" />
+                  : <span className="text-[12px] text-[var(--color-text-tertiary)]">Add files to share them.</span>}</div>
+                <ShareLinksList recordId={recordId} />
+              </div>
+            </Group>
             <Group title="Brand assets" count={byKey.brand_assets.files.length}>
               {byKey.brand_assets.subs.map((s) => (
                 <div key={s.value || "other"} className="flex min-w-0 flex-col gap-1">

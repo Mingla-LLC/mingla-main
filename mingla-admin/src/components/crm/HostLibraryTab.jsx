@@ -2,13 +2,15 @@
 // file we hold for the host, in groups (Brand assets: Logo, Photos, Menu and prices; Brand group; Setup answers;
 // Documents; To sort), each with its stored thumbnail. A file opens in the preview panel; "Open library" opens the
 // host library panel; "Upload" picks files (drag onto the tab works too). Files from the old bottom Files section
-// are here (adopted by M30).
+// are here (adopted by M30). #4847 B3: "Get upload link" (a link the host sends files into) beside them, and how many
+// upload links are open (Open library lists them with Stop).
 import { useState } from "react";
 import { Upload } from "lucide-react";
 import { groupFiles, sizeLabel } from "../../lib/hostLibraryModel";
 import { FileRow, FOCUS, PendingUploads } from "../library/LibraryBits";
 import { usePicker } from "../../hooks/useFilePicker";
 import { useLibraryUploads } from "../../hooks/useHostLibrary";
+import { UploadLinkMaker, UploadLinksList } from "../library/LinkTools";
 
 const HEAD = "sticky top-0 z-[1] flex min-h-7 items-center justify-between gap-2 bg-[var(--gray-50)] px-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)] dark:bg-[var(--a-soft)]";
 
@@ -62,7 +64,8 @@ export function HostLibraryTab({ record, library, disabled = false, open }) {
       )}
       <div className="px-2 pb-1"><PendingUploads pending={uploads.pending} onRetry={uploads.retry} onDrop={uploads.drop} /></div>
       <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-2 border-t border-[var(--gray-200)] px-3 py-1.5">
-        <span className="min-w-0 flex-1 truncate text-[11.5px] text-[var(--color-text-tertiary)]">{files.length} {files.length === 1 ? "file" : "files"}{bytes ? ` · ${sizeLabel(bytes)}` : ""}</span>
+        <span className="min-w-0 flex-1 truncate text-[11.5px] text-[var(--color-text-tertiary)]">{files.length} {files.length === 1 ? "file" : "files"}{bytes ? ` · ${sizeLabel(bytes)}` : ""}
+          <UploadLinksList recordId={record.id} compact /></span>
         <button type="button" onClick={() => open("library", record.id)} data-open-library=""
           className={`h-7 whitespace-nowrap rounded-lg border border-[var(--a-line,var(--gray-300))] px-2.5 text-[12.5px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] max-sm:h-11 ${FOCUS}`}>Open library</button>
         <button type="button" onClick={picker.open} disabled={disabled} aria-label="Upload files" data-library-upload=""
@@ -70,6 +73,7 @@ export function HostLibraryTab({ record, library, disabled = false, open }) {
           className={`inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-[var(--a-ink,var(--color-text-primary))] px-2.5 text-[12.5px] font-semibold text-[var(--a-panel,var(--color-background-primary))] disabled:opacity-50 max-sm:h-11 ${FOCUS}`}>
           <Upload aria-hidden="true" className="h-3.5 w-3.5" />Upload
         </button>
+        <UploadLinkMaker recordId={record.id} firstName={record.person_known === false ? "" : String(record.name || "").split(" ")[0]} disabled={disabled} compact inline />
         {picker.input}
       </div>
     </div>

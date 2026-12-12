@@ -3,14 +3,18 @@
 // Download), then the details (came from, who, when, used on) and the actions: rename in place, Move to…, Download,
 // Copy link (a 5-minute signed link, staff only: host-facing links come later from files.usemingla.com), Delete with
 // a reason (restorable for 30 days) and Restore. A Brand group file can be kept as a Brand asset.
+// #4847 B3: "Copy share link" makes a files.usemingla.com link for anyone outside (the 5-minute link is now "Staff
+// link"); "Used on" lists where the file is in use (a brand's logo or cover, an offering's cover, a Brand asset) and
+// each opens the brand, the offering or the file beside; a file sent by an upload link names the link's note.
 import { useEffect, useId, useState } from "react";
 import { Copy, Download, RotateCcw, Trash2 } from "lucide-react";
 import { Drawer } from "../ui/Drawer";
 import { useToast } from "../../context/ToastContext";
 import { errorWords, loadErrorWords } from "../../lib/crmModel";
-import { MOVE_TARGETS, SOURCE_WORDS, senderWords, SUB_LABELS, groupWords, reasonProblem, restoreWords, sharedWords, sizeLabel, targetOf, typeLabel, typeTile, durationLabel } from "../../lib/hostLibraryModel";
+import { MOVE_TARGETS, SOURCE_WORDS, senderWords, SUB_LABELS, groupWords, reasonProblem, restoreWords, sharedWords, sizeLabel, targetOf, typeLabel, typeTile, durationLabel, usedOnItems } from "../../lib/hostLibraryModel";
 import { libraryChanged } from "../../hooks/useHostLibrary";
 import { archiveHostFile, getHostFile, hostFileUrl, moveHostFile, renameHostFile, restoreHostFile, saveChatFileToAssets } from "../../services/hostLibraryService";
+import { ShareLinkMaker } from "./LinkTools";
 import { FOCUS } from "./LibraryBits";
 
 const BTN = `inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--a-line,var(--gray-300))] px-2.5 text-[12.5px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] disabled:opacity-50 max-sm:h-11 ${FOCUS}`;
@@ -105,7 +109,7 @@ export function FilePreviewPanel({ fileId, onClose, onOpenSide }) {
     try {
       const url = await hostFileUrl(file.id);
       await navigator.clipboard.writeText(url);
-      addToast({ variant: "success", title: "Link copied: works for 5 minutes", description: "Staff only. Don’t send it to a host; host links come from files.usemingla.com." });
+      addToast({ variant: "success", title: "Staff link copied: works for 5 minutes", description: "Staff only. To send a file to anyone, use Copy share link." });
     } catch (e) { addToast({ variant: "error", title: "Couldn’t copy the link", description: errorWords(e) }); }
   };
   const doDelete = async () => {
@@ -181,7 +185,8 @@ export function FilePreviewPanel({ fileId, onClose, onOpenSide }) {
                     </select>
                   </label>
                 )}
-                <button type="button" onClick={copyLink} className={BTN} data-help="A private link that works for 5 minutes, for staff only."><Copy aria-hidden="true" className="h-3.5 w-3.5" />Copy link</button>
+                {recordId && file.kind !== "link" && <ShareLinkMaker recordId={recordId} fileIds={[file.id]} label={file.name} align="right" />}
+                <button type="button" onClick={copyLink} className={BTN} data-help="A private link that works for 5 minutes, for staff only."><Copy aria-hidden="true" className="h-3.5 w-3.5" />Staff link</button>
                 <button type="button" onClick={() => { setDeleting(true); setReasonError(""); }} className={`${BTN} text-[var(--color-error-700)]`}><Trash2 aria-hidden="true" className="h-3.5 w-3.5" />Delete…</button>
               </div>
             )}
@@ -202,9 +207,18 @@ export function FilePreviewPanel({ fileId, onClose, onOpenSide }) {
             )}
             <dl className="grid min-w-0 grid-cols-[112px_minmax(0,1fr)] divide-y divide-[var(--gray-100)] border-y border-[var(--gray-100)]">
               <dt className={DT}>Group</dt><dd className={DD}>{groupWords(file.group, file.sub_label)}{file.copy_of ? " (kept from the Brand group)" : ""}</dd>
-              <dt className={DT}>Came from</dt><dd className={DD}>{SOURCE_WORDS[file.source] || "Staff"}{file.chat?.sender ? ` · ${senderWords(file.chat.sender)}${file.brand_name ? ` in the ${file.brand_name} group` : ""}` : ""}</dd>
+              <dt className={DT}>Came from</dt><dd className={DD}>{SOURCE_WORDS[file.source] || "Staff"}{file.link_note ? ` · ${file.link_note}` : ""}{file.chat?.sender ? ` · ${senderWords(file.chat.sender)}${file.brand_name ? ` in the ${file.brand_name} group` : ""}` : ""}</dd>
               <dt className={DT}>Uploaded</dt><dd className={DD}>{[file.added_by_name, file.uploaded_at ? new Date(file.uploaded_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""].filter(Boolean).join(" · ")}</dd>
-              <dt className={DT}>Used on</dt><dd className={DD}>{Array.isArray(file.used_on) && file.used_on.length ? file.used_on.map((u) => u.words || u).join(", ") : "Not used yet"}</dd>
+              <dt className={DT}>Used on</dt><dd className={DD} data-used-on="">{usedOnItems(file.used_on).length ? (
+                <ul className="flex min-w-0 flex-col gap-0.5">
+                  {usedOnItems(file.used_on).map((u) => (
+                    <li key={u.key} className="min-w-0">
+                      {u.open ? <button type="button" onClick={() => onOpenSide?.(u.open.kind, u.open.id)} data-used-on-open={u.open.kind}
+                        className={`text-left font-semibold text-[var(--color-text-primary)] underline decoration-[var(--gray-300)] underline-offset-2 hover:decoration-current ${FOCUS}`}>{u.words}</button>
+                        : <span>{u.words}</span>}
+                    </li>
+                  ))}
+                </ul>) : "Not used yet"}</dd>
               {file.shared && <><dt className={DT}>Shared</dt><dd className={DD}>{sharedWords(file) || "On this brand’s host cards"}</dd></>}
             </dl>
           </>

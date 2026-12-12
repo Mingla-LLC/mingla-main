@@ -190,8 +190,9 @@ describe("#4847 B1 the library screens", () => {
   it("L-4 preview: rename, move, download, staff-only Copy link, delete with a reason, restore", () => {
     assert.match(PREVIEW, /renameHostFile\(file\.id, v\)/);
     assert.match(PREVIEW, /moveHostFile\(file\.id, target\)/);
-    assert.match(PREVIEW, /Link copied: works for 5 minutes/);
-    assert.match(PREVIEW, /host links come from files\.usemingla\.com/);
+    // #4847 B3: the 5-minute link is "Staff link"; links for anyone outside are share links on files.usemingla.com.
+    assert.match(PREVIEW, /Staff link copied: works for 5 minutes/);
+    assert.match(PREVIEW, /To send a file to anyone, use Copy share link\./);
     assert.match(PREVIEW, /archiveHostFile\(file\.id, reason\.trim\(\)\)/);
     assert.match(PREVIEW, /disabled=\{reason\.trim\(\)\.length < 3/);
     assert.match(PREVIEW, /It stops showing at once\. You can restore it for 30 days\./);
