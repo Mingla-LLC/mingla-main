@@ -351,7 +351,7 @@ describe("(e) the Ari theme resolver", () => {
       text1: "#111110",
       text2: "#5f5b53",
       text3: "#5f5b53",
-      line: "rgba(17, 17, 16, 0.10)",
+      line: "rgba(10, 10, 10, 0.10)", // the existing paper hairline token (color.lineOnPaper)
       lineStrong: "rgba(17, 17, 16, 0.16)",
       fixText: "#9a470a",
     });

@@ -77,18 +77,18 @@ export const ariScheme = {
     line: color?.line,
     lineStrong: color?.lineStrong,
     /** "fixed N" / "N left out": orange.300, 7.8:1 on card. */
-    fixText: color?.accentText ?? "#f39a55",
+    fixText: color?.accentText,
   },
   light: {
-    canvas: "#f6f5f2",
-    card: "#ffffff",
-    text1: "#111110",
-    text2: "#5f5b53",
-    text3: "#5f5b53",
-    line: "rgba(17, 17, 16, 0.10)",
-    lineStrong: "rgba(17, 17, 16, 0.16)",
+    canvas: color?.paperUi?.canvas,
+    card: color?.paperUi?.card,
+    text1: color?.paperUi?.text1,
+    text2: color?.paperUi?.text2,
+    text3: color?.paperUi?.text2,
+    line: color?.lineOnPaper,
+    lineStrong: color?.paperUi?.line,
     /** Paper accent text, 6.4:1 on card. */
-    fixText: "#9a470a",
+    fixText: color?.onPaper?.accent,
   },
 } as const;
 
