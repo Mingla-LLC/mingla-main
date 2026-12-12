@@ -4,7 +4,8 @@
  * is still reachable and writes the same stored field. No stored value changed.
  *
  * FAILS-ON-REVERT: restore the old labels, the Auto/Approve pill pair, the
- * unlocked RSVP Private pill, the old RSVP default, or the old share reason.
+ * re-locked RSVP Guest list only pill, an unlocked ticketed one, the old RSVP
+ * default, or the old share reason.
  */
 
 import React from "react";
@@ -44,6 +45,8 @@ import {
 import { VISIBILITY_ROW } from "../../event/visibilityRowCopy";
 import {
   PRIVATE_NOT_READY_HELPER,
+  RSVP_PRIVATE_HELPER,
+  TICKETED_PRIVATE_LOCKED_HELPER,
   canSelectPrivateVisibility,
   privatePublishBlockReason,
 } from "../../../services/privateEventAccessService";
@@ -139,6 +142,9 @@ describe("#4764 the three plain choices, equal everywhere", () => {
     }
     expect(heavy.control().visibilitySheetHelper("rsvp", "unlisted")).toBe(RSVP_WORDS.unlisted);
     expect(heavy.control().visibilitySheetHelper("event", "private")).toBe(CHOICE_HELPERS.private);
+    // #4764 C3 (contacts track): an RSVP's Guest list only names the invite rule.
+    expect(heavy.control().visibilitySheetHelper("rsvp", "private")).toBe(RSVP_PRIVATE_HELPER);
+    expect(heavy.control().visibilitySheetHelper("rsvp", "public")).toBe(CHOICE_HELPERS.public);
   });
   test("stored values are untouched: unlisted still saves as hidden", () => {
     expect(heavy.mapper().publishedVisibilityForDraft("public")).toBe("public");
@@ -191,28 +197,41 @@ describe("#4764 Approve each guest", () => {
   });
 });
 
-describe("#4764 Guest list only is locked with an honest helper", () => {
-  test("never selectable; the helper says so", () => {
+describe("#4764 Guest list only: RSVPs can pick it, ticketed stays locked with an honest helper", () => {
+  test("ticketed never selectable; RSVP selectable; the helpers say so", () => {
     expect(canSelectPrivateVisibility()).toBe(false);
+    expect(canSelectPrivateVisibility("event")).toBe(false);
+    expect(canSelectPrivateVisibility("rsvp")).toBe(true);
     expect(PRIVATE_NOT_READY_HELPER).toBe("Guest list only isn't ready yet. Pick one of the two above.");
+    expect(TICKETED_PRIVATE_LOCKED_HELPER).toBe("Coming later for ticketed events. RSVP events can use it now.");
     expect(privatePublishBlockReason("private")).toBe(PRIVATE_NOT_READY_HELPER);
     expect(privatePublishBlockReason("unlisted")).toBeNull();
   });
-  test("RSVP step: Guest list only is disabled, the other two still save the feed rule in one patch", async () => {
+  test("RSVP step: Guest list only is selectable and saves the feed rule in the same one patch", async () => {
     const { tree, patches } = await mountStep(makeDraft({ visibility: "public", rsvpDiscoverable: true }));
     const [priv] = byId(tree, "rsvp-visibility-private");
-    expect((priv.props.accessibilityState as { disabled: boolean }).disabled).toBe(true);
-    expect(priv.props.disabled).toBe(true);
-    expect(byId(tree, "rsvp-guest-list-only-locked")).toHaveLength(1);
+    expect((priv.props.accessibilityState as { disabled: boolean }).disabled).toBe(false);
+    expect(priv.props.disabled).toBe(false);
+    expect(byId(tree, "rsvp-guest-list-only-locked")).toHaveLength(0);
+    await act(() => (priv.props.onPress as () => void)());
     const [link] = byId(tree, "rsvp-visibility-unlisted");
     await act(() => (link.props.onPress as () => void)());
-    expect(patches).toEqual([{ visibility: "unlisted", rsvpDiscoverable: false }]);
+    expect(patches).toEqual([
+      { visibility: "private", rsvpDiscoverable: false },
+      { visibility: "unlisted", rsvpDiscoverable: false },
+    ]);
   });
-  test("a stored Private RSVP keeps showing as selected, not rewritten", async () => {
+  test("a stored Private RSVP keeps showing as selected, not rewritten, with the invite helper", async () => {
     const { tree, patches } = await mountStep(makeDraft({ visibility: "private" }));
     const [priv] = byId(tree, "rsvp-visibility-private");
     expect((priv.props.accessibilityState as { selected: boolean }).selected).toBe(true);
+    expect(byId(tree, "rsvp-visibility-private-helper")).toHaveLength(1);
     expect(patches).toHaveLength(0);
+  });
+  test("the event and RSVP screens' sheet locks only the ticketed Guest list only", () => {
+    const ctl = src("event/OfferingVisibilityControl.tsx");
+    expect(ctl).toContain("const privateLocked = !canSelectPrivateVisibility(kind);");
+    expect(ctl).toContain("{TICKETED_PRIVATE_LOCKED_HELPER}");
   });
   test("ticketed Settings step shows the locked helper and the hidden-ticket pointer", () => {
     const step6 = src("event/CreatorStep6Settings.tsx");

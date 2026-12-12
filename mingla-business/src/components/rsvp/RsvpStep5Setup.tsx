@@ -542,9 +542,10 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
         <View style={styles.visibilityWrap}>
           {VISIBILITY_OPTIONS.map((opt) => {
             const active = draft.visibility === opt.id;
-            // #4764 - Guest list only has no guest path for an RSVP yet: it
-            // stays shown but locked. A draft already stored Private keeps it.
-            const locked = opt.id === "private" && !canSelectPrivateVisibility();
+            // #4764 C3 - Guest list only is selectable for an RSVP behind its
+            // own ready flag (a guest's own invite link opens it). If the flag
+            // is off it stays shown but locked; a stored Private draft keeps it.
+            const locked = opt.id === "private" && !canSelectPrivateVisibility("rsvp");
             return (
               <Pressable
                 key={opt.id}
@@ -586,7 +587,7 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
             );
           })}
         </View>
-        {!canSelectPrivateVisibility() ? (
+        {!canSelectPrivateVisibility("rsvp") ? (
           <Text style={styles.helper} testID="rsvp-guest-list-only-locked">
             {PRIVATE_NOT_READY_HELPER}
           </Text>

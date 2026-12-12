@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/contact-import/issue_4764_phone_contacts.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4764-phone-contacts-contact-import",
+  "profile": "deno-2-unit"
+}
