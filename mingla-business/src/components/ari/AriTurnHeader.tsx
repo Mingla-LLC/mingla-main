@@ -28,6 +28,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
+  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -35,7 +36,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Check, ChevronRight, X } from "lucide-react-native";
+import { Check, ChevronRight, Pencil, X } from "lucide-react-native";
 
 import {
   ariThread,
@@ -48,7 +49,10 @@ import {
 } from "../../constants/designSystem";
 import type { AriActiveTurn } from "../../hooks/useAgentChat";
 import { useReducedMotionNative } from "../../hooks/useReducedMotionNative";
-import type { AriWorkTrailV1 } from "../../services/agentChatService";
+import type {
+  AriWorkTrailFixV1,
+  AriWorkTrailV1,
+} from "../../services/agentChatService";
 import type { AriActivityEvent } from "../../services/ariTurnService";
 import { captureAriTurnOutcome } from "../../services/ariPolishAnalytics";
 import {
@@ -58,18 +62,23 @@ import {
 } from "../../services/ariPaceChoreography";
 import { AriOrb, type AriOrbState } from "./AriOrb";
 import { ariWaitLabel } from "./ariWaitLabel";
+import { useAriTheme, type AriTheme } from "./ariTheme";
 import {
   ARI_TURN_COPY,
   ariElapsedSeconds,
   ariFinishedSteps,
   ariStepIsCounted,
+  ariStepIsFixing,
   ariStepIsLookup,
   ariStepLabel,
   ariTrailAccessibilityLabel,
-  ariTrailLine,
+  ariTrailFixCounts,
+  ariTrailSegments,
   ariVisibleStepRows,
   ariWaitPhase,
   type AriStepRow,
+  type AriTrailFixCounts,
+  type AriTrailSegment,
 } from "./ariTurnModel";
 
 const ICON_SIZE = 14;
@@ -79,6 +88,16 @@ const CLOCK_TICK_MS = 1_000;
 const ACTION_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 /** The 28 px trail line reaches the 44 px target (§7). */
 const TRAIL_HIT_SLOP = { top: 8, bottom: 8, left: 4, right: 4 } as const;
+/** #4599 trail motion (design motion table). */
+const TRAIL_ROW_STAGGER_MS = 40;
+const TRAIL_STAGGER_MAX_ROWS = 4;
+const TRAIL_OPEN_MS = durations.normal;
+const TRAIL_CLOSE_MS = durations.exit;
+/** easings.out / easings.in, built when used (some react-native test doubles
+ *  carry no Easing at module load). */
+const easeOut = (): ((t: number) => number) => Easing.bezier(0.33, 1, 0.68, 1);
+const easeIn = (): ((t: number) => number) => Easing.bezier(0.32, 0, 0.67, 0);
+const USE_NATIVE_DRIVER = Platform.OS !== "web";
 
 export interface AriTurnHeaderProps {
   /** The live turn when this turn is the one Ari is working on, else null. */
@@ -224,6 +243,192 @@ const SwapLabel: React.FC<{
   );
 };
 
+type TrailRow =
+  | { kind: "step"; id: string; label: string; failed: boolean }
+  | { kind: "fix"; id: string; label: string };
+
+/**
+ * #4599 — the trail detail opens with its rows rising in (opacity, translateY
+ * −4 → 0, 40 ms stagger over at most 4 rows, 200 ms out) and closes in 180 ms
+ * with no stagger. Reduced motion: one 120 ms fade. It stays mounted while it
+ * closes, then unmounts.
+ */
+const TrailDetail: React.FC<{
+  open: boolean;
+  reduced: boolean;
+  rows: TrailRow[];
+  theme: AriTheme;
+}> = ({ open, reduced, rows, theme }) => {
+  const progress = useRef(new Animated.Value(0)).current;
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
+  const staggerSteps = Math.min(rows.length, TRAIL_STAGGER_MAX_ROWS) - 1;
+  const openTotal =
+    TRAIL_OPEN_MS +
+    (reduced ? 0 : TRAIL_ROW_STAGGER_MS * Math.max(0, staggerSteps));
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: reduced ? durations.fast : openTotal,
+        easing: Easing.linear,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+      return undefined;
+    }
+    setClosing(true);
+    const animation = Animated.timing(progress, {
+      toValue: 0,
+      duration: reduced ? durations.fast : TRAIL_CLOSE_MS,
+      easing: reduced ? Easing.linear : easeIn(),
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    animation.start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
+    return () => animation.stop();
+  }, [open, openTotal, progress, reduced]);
+  if (!mounted) return null;
+  const rowMotion = (index: number): object => {
+    if (reduced) return { opacity: progress };
+    if (closing) {
+      return {
+        opacity: progress,
+        transform: [
+          {
+            translateY: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [-4, 0],
+            }),
+          },
+        ],
+      };
+    }
+    const start =
+      (Math.min(index, TRAIL_STAGGER_MAX_ROWS - 1) * TRAIL_ROW_STAGGER_MS) /
+      openTotal;
+    const end = Math.min(1, start + TRAIL_OPEN_MS / openTotal);
+    const range = {
+      inputRange: [start, end],
+      extrapolate: "clamp" as const,
+      easing: easeOut(),
+    };
+    return {
+      opacity: progress.interpolate({ ...range, outputRange: [0, 1] }),
+      transform: [
+        {
+          translateY: progress.interpolate({ ...range, outputRange: [-4, 0] }),
+        },
+      ],
+    };
+  };
+  return (
+    <View style={[styles.trailDetail, { borderLeftColor: theme.line }]}>
+      {rows.map((row, index) => (
+        <Animated.View
+          key={row.id}
+          style={[styles.stepRowDetail, rowMotion(index)]}
+        >
+          {row.kind === "fix" ? (
+            <Pencil
+              size={ariThread.fixIcon}
+              color={theme.fixText}
+              strokeWidth={2.2}
+            />
+          ) : row.failed ? (
+            <X size={ICON_SIZE} color={theme.text3} strokeWidth={2.25} />
+          ) : (
+            <Check size={ICON_SIZE} color={theme.text3} strokeWidth={2.25} />
+          )}
+          <Text
+            style={[
+              styles.stepText,
+              { color: row.kind === "fix" ? theme.fixText : theme.text3 },
+            ]}
+            numberOfLines={2}
+          >
+            {row.label}
+          </Text>
+        </Animated.View>
+      ))}
+    </View>
+  );
+};
+
+/** #4599 — the trail chevron turns 0 → 90° (200 ms out, close 180 ms in);
+ *  reduced motion swaps it without rotating. */
+const TrailChevron: React.FC<{
+  open: boolean;
+  reduced: boolean;
+  color: string;
+}> = ({ open, reduced, color: tint }) => {
+  const turn = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduced) {
+      turn.setValue(open ? 1 : 0);
+      return undefined;
+    }
+    const animation = Animated.timing(turn, {
+      toValue: open ? 1 : 0,
+      duration: open ? TRAIL_OPEN_MS : TRAIL_CLOSE_MS,
+      easing: open ? easeOut() : easeIn(),
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [open, reduced, turn]);
+  const rotate = turn.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "90deg"],
+  });
+  return (
+    <Animated.View style={{ transform: [{ rotate }] }}>
+      <ChevronRight size={ICON_SIZE} color={tint} strokeWidth={2.25} />
+    </Animated.View>
+  );
+};
+
+/** Joins neighbouring plain pieces so the plain line stays one string. */
+function mergeTrailRuns(segments: AriTrailSegment[]): AriTrailSegment[] {
+  return segments.reduce<AriTrailSegment[]>((runs, segment) => {
+    const last = runs[runs.length - 1];
+    if (last && !last.fix && !segment.fix) {
+      runs[runs.length - 1] = { text: last.text + segment.text, fix: false };
+    } else {
+      runs.push(segment);
+    }
+    return runs;
+  }, []);
+}
+
+/** #4599 — "Checked N things · fixed F · Ns": fix pieces in fixText, 600. */
+const TrailLine: React.FC<{
+  count: number;
+  seconds: number;
+  fixes: AriTrailFixCounts;
+  theme: AriTheme;
+  accessibilityLabel?: string;
+}> = ({ count, seconds, fixes, theme, accessibilityLabel }) => (
+  <Text
+    style={[styles.trailText, { color: theme.text3 }]}
+    numberOfLines={1}
+    accessibilityLabel={accessibilityLabel}
+  >
+    {mergeTrailRuns(ariTrailSegments(count, seconds, fixes)).map(
+      (segment, index) =>
+        segment.fix ? (
+          <Text key={index} style={[styles.trailFix, { color: theme.fixText }]}>
+            {segment.text}
+          </Text>
+        ) : (
+          <React.Fragment key={index}>{segment.text}</React.Fragment>
+        ),
+    )}
+  </Text>
+);
+
 export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
   live,
   hasText,
@@ -238,6 +443,7 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
   onAskSomethingElse,
 }) => {
   const reduced = useReducedMotionNative();
+  const theme = useAriTheme();
   const { ordered, displayed } = useActivityPlayback(live, onPlaybackComplete);
   const [expanded, setExpanded] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
@@ -323,6 +529,32 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
         ? ariElapsedSeconds(persistedTrail.elapsed_ms)
         : null);
 
+  // #4599 — fixes: the committed trail's counts; before it lands, the live
+  // fix step's issue total (a live turn cannot yet know a fix was left out).
+  const persistedFixes = ariTrailFixCounts(persistedTrail);
+  const liveFixEvent = [...ordered].reverse().find(ariStepIsFixing) ?? null;
+  const trailFixes: AriTrailFixCounts =
+    persistedFixes.fixed > 0 || persistedFixes.leftOut > 0 || !liveFixEvent
+      ? persistedFixes
+      : {
+          fixed:
+            typeof liveFixEvent.detail?.total === "number" &&
+            liveFixEvent.detail.total > 1
+              ? liveFixEvent.detail.total
+              : 1,
+          leftOut: 0,
+        };
+  const fixRows: AriWorkTrailFixV1[] = persistedTrail?.fixes ?? [];
+  const detailRows: TrailRow[] = [
+    ...trailRows.map((row) => ({ kind: "step" as const, ...row })),
+    ...fixRows.map((fix, index) => ({
+      kind: "fix" as const,
+      id: `fix:${index}`,
+      label: fix.label,
+    })),
+  ];
+  const hasFixes = trailFixes.fixed > 0 || trailFixes.leftOut > 0;
+
   // ── done: the orb settles once, then rests ──
   const wasLive = useRef(!!live);
   useEffect(() => {
@@ -366,7 +598,12 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
     else if (terminalStopped) orbState = "stopped";
     else if (hasText) orbState = streaming ? "write" : "idle";
     else if (!live.accepted) orbState = "listen";
-    else orbState = ariStepIsLookup(displayed) ? "read" : "think";
+    else
+      orbState = ariStepIsFixing(displayed)
+        ? "revise"
+        : ariStepIsLookup(displayed)
+          ? "read"
+          : "think";
   } else if (settling) {
     orbState = "done";
   }
@@ -386,7 +623,9 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
   const finished = working ? ariFinishedSteps(ordered, displayed) : [];
   const visibleSteps = ariVisibleStepRows(finished);
   const showTrail = !liveLabel && trailSeconds !== null && (hasText || !live);
-  const trailTappable = showTrail && trailCount > 0 && trailRows.length > 0;
+  const trailTappable =
+    showTrail &&
+    ((trailCount > 0 && trailRows.length > 0) || fixRows.length > 0);
   const clientTurnId = live?.clientTurnId ?? null;
 
   const stop = (): void => {
@@ -401,22 +640,27 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
       {visibleSteps.rows.length > 0 ? (
         <View style={styles.steps} accessibilityRole="list">
           {visibleSteps.earlier > 0 ? (
-            <Text style={[styles.stepText, styles.stepMore]}>
+            <Text
+              style={[styles.stepText, styles.stepMore, { color: theme.text3 }]}
+            >
               +{visibleSteps.earlier} earlier
             </Text>
           ) : null}
           {visibleSteps.rows.map((row) => (
             <View key={row.id} style={styles.stepRow}>
               {row.failed ? (
-                <X size={ICON_SIZE} color={color.text3} strokeWidth={2.25} />
+                <X size={ICON_SIZE} color={theme.text3} strokeWidth={2.25} />
               ) : (
                 <Check
                   size={ICON_SIZE}
-                  color={color.text3}
+                  color={theme.text3}
                   strokeWidth={2.25}
                 />
               )}
-              <Text style={styles.stepText} numberOfLines={1}>
+              <Text
+                style={[styles.stepText, { color: theme.text3 }]}
+                numberOfLines={1}
+              >
                 {row.label}
               </Text>
             </View>
@@ -444,7 +688,8 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
               numberOfLines={terminalFailed ? 2 : 1}
               style={[
                 styles.liveLabel,
-                (wait?.noWord || terminalStopped) && styles.liveLabelQuiet,
+                { color: theme.text1 },
+                (wait?.noWord || terminalStopped) && { color: theme.text2 },
               ]}
             />
           ) : showTrail && trailSeconds !== null ? (
@@ -452,7 +697,8 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
               <Pressable
                 onPress={() => {
                   setExpanded((value) => !value);
-                  if (Platform.OS !== "web") {
+                  // #4599: a selection tick on open only, native only.
+                  if (!expanded && Platform.OS !== "web") {
                     void import("expo-haptics")
                       .then((Haptics) => Haptics.selectionAsync())
                       .catch(() => undefined);
@@ -464,39 +710,46 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
                   trailCount,
                   trailSeconds,
                   expanded,
+                  trailFixes,
                 )}
                 hitSlop={TRAIL_HIT_SLOP}
                 style={styles.trailButton}
               >
-                <Text style={styles.trailText} numberOfLines={1}>
-                  {ariTrailLine(trailCount, trailSeconds)}
-                </Text>
-                <View style={expanded ? styles.chevronOpen : null}>
-                  <ChevronRight
-                    size={ICON_SIZE}
-                    color={color.text3}
-                    strokeWidth={2.25}
-                  />
-                </View>
+                <TrailLine
+                  count={trailCount}
+                  seconds={trailSeconds}
+                  fixes={trailFixes}
+                  theme={theme}
+                />
+                <TrailChevron
+                  open={expanded}
+                  reduced={reduced}
+                  color={theme.text3}
+                />
               </Pressable>
             ) : (
-              <Text
-                style={styles.trailText}
-                numberOfLines={1}
-                accessibilityLabel={ariTrailAccessibilityLabel(
-                  0,
-                  trailSeconds,
-                  false,
-                )}
-              >
-                {ariTrailLine(0, trailSeconds)}
-              </Text>
+              <TrailLine
+                count={hasFixes ? trailCount : 0}
+                seconds={trailSeconds}
+                fixes={trailFixes}
+                theme={theme}
+                accessibilityLabel={
+                  hasFixes
+                    ? ariTrailAccessibilityLabel(
+                        trailCount,
+                        trailSeconds,
+                        false,
+                        trailFixes,
+                      ).replace(/\. Show steps$/, "")
+                    : ariTrailAccessibilityLabel(0, trailSeconds, false)
+                }
+              />
             )
           ) : null}
         </View>
         {wait?.elapsedSeconds != null && !timedOut ? (
           <Text
-            style={styles.elapsed}
+            style={[styles.elapsed, { color: theme.text3 }]}
             accessibilityElementsHidden
             importantForAccessibility="no"
           >
@@ -506,30 +759,21 @@ export const AriTurnHeader: React.FC<AriTurnHeaderProps> = ({
       </View>
 
       {wait?.quiet ? (
-        <Text style={styles.quiet} accessibilityElementsHidden>
+        <Text
+          style={[styles.quiet, { color: theme.text3 }]}
+          accessibilityElementsHidden
+        >
           {ARI_TURN_COPY.quiet}
         </Text>
       ) : null}
 
-      {expanded && trailTappable ? (
-        <View style={styles.trailDetail}>
-          {trailRows.map((row) => (
-            <View key={row.id} style={styles.stepRowDetail}>
-              {row.failed ? (
-                <X size={ICON_SIZE} color={color.text3} strokeWidth={2.25} />
-              ) : (
-                <Check
-                  size={ICON_SIZE}
-                  color={color.text3}
-                  strokeWidth={2.25}
-                />
-              )}
-              <Text style={styles.stepText} numberOfLines={2}>
-                {row.label}
-              </Text>
-            </View>
-          ))}
-        </View>
+      {trailTappable ? (
+        <TrailDetail
+          open={expanded}
+          reduced={reduced}
+          rows={detailRows}
+          theme={theme}
+        />
       ) : null}
 
       {wait?.noWord && clientTurnId ? (
@@ -693,9 +937,6 @@ const styles = StyleSheet.create({
     lineHeight: ariThread.headerLabelLine,
     fontWeight: "500",
   },
-  liveLabelQuiet: {
-    color: color.text2,
-  },
   trailButton: {
     alignSelf: "flex-start",
     flexDirection: "row",
@@ -709,8 +950,8 @@ const styles = StyleSheet.create({
     lineHeight: ariThread.headerLabelLine,
     fontWeight: "500",
   },
-  chevronOpen: {
-    transform: [{ rotate: "90deg" }],
+  trailFix: {
+    fontWeight: "600",
   },
   elapsed: {
     color: color.text3,

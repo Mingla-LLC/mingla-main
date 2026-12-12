@@ -9,6 +9,8 @@
  *   listen   middle ring breathes 1 → 1.10, 1.2 s sine, alternate
  *   think    outer ghost ring 1 → 1.45 + fade, 1.6 s loop; core bobs ±0.75 px
  *   read     outer ring is a two-quadrant arc turning one way, 1.1 s linear
+ *   revise   #4599: the arc turns BACK (counter-clockwise), 0.9 s inOut, and
+ *            the core dips 1 → 0.85 → 1 in step ("going back over it")
  *   write    core beats 1 → 1.18, 0.5 s sine, alternate
  *   done     settles once (spring `settle`), then rests
  *   error    grey rings, red core, one ±2 px shake
@@ -35,6 +37,8 @@ import Animated, {
 import { motion } from "../../constants/designSystem";
 import {
   ARI_ORB_DIM_OPACITY,
+  ARI_ORB_REVISE_MS,
+  ARI_ORB_REVISE_STATIC_OPACITY,
   ARI_ORB_STATE_LABEL,
   ariOrbColors,
   HALO_MULT_PX,
@@ -53,6 +57,8 @@ export {
 // Smooth, Apple-like easing — slower out, controlled in.
 const PREMIUM_EASING = Easing.bezier(0.4, 0.0, 0.2, 1);
 const SINE = Easing.inOut(Easing.sin);
+/** #4599 revise — motion.easings.inOut, cubic-bezier(0.65, 0, 0.35, 1). */
+const REVISE_EASING = Easing.bezier(0.65, 0, 0.35, 1);
 
 export const AriOrb: React.FC<AriOrbProps> = ({
   size = "md",
@@ -114,6 +120,12 @@ export const AriOrb: React.FC<AriOrbProps> = ({
         -1,
         false,
       );
+    } else if (state === "revise") {
+      loop.value = withRepeat(
+        withTiming(1, { duration: ARI_ORB_REVISE_MS, easing: REVISE_EASING }),
+        -1,
+        false,
+      );
     } else if (state === "write") {
       loop.value = withRepeat(
         withTiming(1, { duration: 500, easing: SINE }),
@@ -154,6 +166,15 @@ export const AriOrb: React.FC<AriOrbProps> = ({
         ],
       };
     }
+    if (state === "revise") {
+      return {
+        opacity: base * (reduceMotion ? ARI_ORB_REVISE_STATIC_OPACITY : 0.9),
+        transform: [
+          { scale: entranceScale.value },
+          { rotate: `${loop.value * -360}deg` },
+        ],
+      };
+    }
     if (state === "done") {
       return {
         opacity: base * (0.4 + settle.value * 0.1),
@@ -184,8 +205,11 @@ export const AriOrb: React.FC<AriOrbProps> = ({
     // 0.8 s bob inside the 1.6 s ripple: two sine periods per loop.
     const bob =
       state === "think" ? Math.sin(loop.value * Math.PI * 4) * 0.75 : 0;
+    // #4599 revise — the core dips 1 → 0.85 → 1 once per arc turn.
+    const dip =
+      state === "revise" ? 1 - Math.sin(loop.value * Math.PI) * 0.15 : 1;
     return {
-      opacity: entranceOpacity.value,
+      opacity: entranceOpacity.value * dip,
       transform: [
         { translateY: bob },
         { scale: entranceScale.value * beat * settleScale },
@@ -226,7 +250,7 @@ export const AriOrb: React.FC<AriOrbProps> = ({
             borderColor: colors.ring,
           },
           // §5.1 read — the outer ring is drawn as a two-quadrant arc.
-          state === "read" ? styles.readArc : null,
+          state === "read" || state === "revise" ? styles.readArc : null,
           outerRingStyle,
         ]}
       />

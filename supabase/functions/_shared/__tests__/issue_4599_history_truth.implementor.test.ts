@@ -148,7 +148,7 @@ Deno.test("#4599 H1: every Ari tool's oversized read keeps tool_name and its cou
         status?: string;
         event?: { id?: string; sold_count?: number };
         items?: unknown[];
-        omitted?: { items?: number };
+        items_not_copied_to_history?: { items?: number };
       };
     };
     assertEquals(tr.tool_name, tool.name, tool.name);
@@ -160,7 +160,7 @@ Deno.test("#4599 H1: every Ari tool's oversized read keeps tool_name and its cou
     const items = tr.result?.items ?? [];
     assert(items.length > 0, tool.name);
     assertEquals(
-      items.length + (tr.result?.omitted?.items ?? 0),
+      items.length + (tr.result?.items_not_copied_to_history?.items ?? 0),
       200,
       tool.name,
     );

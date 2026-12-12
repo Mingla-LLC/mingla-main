@@ -8,4 +8,4 @@
  * there grew the boot chunk past the bundle-movement threshold). These names
  * never pass through that shim on web, so they are not in its used-set.
  */
-export { Copy, Share2, ThumbsDown, ThumbsUp } from "lucide-react-native";
+export { Copy, Info, Share2, ThumbsDown, ThumbsUp } from "lucide-react-native";

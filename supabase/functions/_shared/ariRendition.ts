@@ -96,6 +96,8 @@ export interface AriRenditionV2 {
     | "error"
     | "disabled";
   transition_label?: string;
+  /** #4599 R4: how much of the whole a list card shows ("50 of 76"). */
+  count_label?: string;
   graphic?: "event" | "media" | "site" | "research" | "social";
   blocks: Record<string, unknown>[];
   actions?: Record<string, unknown>[];
@@ -1398,25 +1400,50 @@ function listBrandsCard(result: unknown): AriRenditionV2 | null {
   const total = typeof top?.total === "number" && Number.isFinite(top.total)
     ? top.total
     : null;
+  const offset = typeof top?.offset === "number" && top.offset > 0
+    ? Math.floor(top.offset)
+    : 0;
   const hidden = total !== null
-    ? Math.max(0, total - shown.length)
+    ? Math.max(0, total - offset - shown.length)
     : top?.has_more === true || shown.length < items.length
     ? null
     : 0;
-  if (hidden !== 0) {
-    blocks[blocks.length - 1].items.push(
-      hidden === null ? "and more" : `and ${hidden} more`,
-    );
-  }
+  // #4599 R4: with a known total the card says how much of the whole it
+  // shows and offers the rest as a button; without one, the old line stays.
+  if (hidden === null) blocks[blocks.length - 1].items.push("and more");
+  const countLabel = total !== null && (hidden ?? 0) + offset > 0
+    ? offset > 0
+      ? `${offset + 1}–${offset + shown.length} of ${total}`
+      : `${shown.length} of ${total}`
+    : null;
   return {
     schema_version: 2,
-    rendition_id: stableRenditionId("read", "list_brands"),
+    rendition_id: stableRenditionId(
+      "read",
+      offset > 0 ? `list_brands-${offset}` : "list_brands",
+    ),
     kind: "result",
     eyebrow: "Mingla workspace",
     title: READ_TITLES.list_brands.title,
     body: READ_TITLES.list_brands.body,
     state: "ready",
+    ...(countLabel ? { count_label: countLabel } : {}),
     blocks,
+    ...(hidden !== null && hidden > 0
+      ? {
+        actions: [{
+          id: "show-more",
+          label: `Show the other ${hidden}`,
+          style: "secondary",
+          behavior: {
+            type: "reply",
+            message: `Show my other ${hidden} brands, after the first ${
+              offset + shown.length
+            }`,
+          },
+        }],
+      }
+      : {}),
   };
 }
 
