@@ -29,6 +29,7 @@ Set these only in the Metro process environment, never in a committed file:
 
 - `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`: the local stack (its own colima profile and ports; never 55321/55322 unless you started them and verified they are yours).
 - `EXPO_PUBLIC_CONTENT_SHARE_ORIGIN=http://127.0.0.1:<port>`: a local responder for `GET /api/content-share/<code>` that wraps `createContentShareDataHandler()` from `mingla-business/api/content-share-data.js` over the local stack (#4832 R-9). Dev builds read shares from it; Release builds always read production and ignore it. Confirm the app logs `[content-share] read origin local`. If it logs `production`, stop.
+- The share readiness check (`GET /api/content-share-readiness/<code>/<n>`, in `packages/sharing`) and the share poster image (`/og/s/<code>`) are separate requests to `https://usemingla.com`. The readiness URL is hard-coded in `packages/sharing/index.js` and ignores `EXPO_PUBLIC_CONTENT_SHARE_ORIGIN`, so add it to the scratch Metro stubs (or a scratch fetch shim) that rewrite it to the local responder, then confirm no request to `usemingla.com` appears while sharing. A #4832 run on 2026-12-12 sent one read-only readiness GET for a local code to production before it was redirected.
 
 ## 3. Deep links on the simulator
 

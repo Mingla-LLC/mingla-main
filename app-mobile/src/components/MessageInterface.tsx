@@ -153,6 +153,7 @@ import { clearContentShareOperationId, sendContentShareToRecipients } from "../s
 import { nativeContentCardSnapshotService } from "../services/nativeContentCardSnapshotService";
 import { savedCardsService } from "../services/savedCardsService";  // ORCH-0685
 import { expansionTargetFromSavedPayload } from "../utils/expansionTargetFromSavedPayload";
+import { chatPickerShareRequest } from "../services/contentShareIdentity";
 import { useSavedCards } from "../hooks/useSavedCards";
 import { useSessionScheduledCards } from "../hooks/useSessionScheduledCards";
 import { useBoardSession } from "../hooks/useBoardSession";
@@ -1938,16 +1939,9 @@ function MessageInterfaceInner({
     pickerSubmittingRef.current = true;
     setPickerSubmittingCardId(card.id);
     try {
-      const curated = card.cardType === 'curated' || (Array.isArray(card.stops) && card.stops.length > 0);
-      const identity = {
-        sourceScope: card.sourceScope ?? card.source,
-        sourceRecordId: card.sourceRecordId,
-        ...(curated ? {} : {
-          placePoolId: card.placePoolId ?? card.place_pool_id,
-          googlePlaceId: card.placeId ?? card.googlePlaceId ?? card.google_place_id ?? card.id,
-        }),
-      };
-      const prepared = await prepareContentShare(curated ? 'curated' : 'place', identity, 'mingla_chat');
+      // #4832 — the picker's identity has one owner (scope and record id together or not at all).
+      const { kind, identity } = chatPickerShareRequest(card);
+      const prepared = await prepareContentShare(kind, identity, 'mingla_chat');
       const result = await sendContentShareToRecipients({
         recipients: [{ key: `${isGroupChat ? 'group' : 'direct'}:${conversationId}`, targetKind: isGroupChat ? 'group' : 'direct',
           targetId: conversationId, personUserId: isGroupChat ? null : friend.id, displayName: friend.name,
