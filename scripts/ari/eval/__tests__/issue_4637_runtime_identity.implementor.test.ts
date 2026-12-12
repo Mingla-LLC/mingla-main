@@ -6,8 +6,9 @@ import { ariRuntimeIdentity } from "../runtime-identity.ts";
 const EXPECTED_IDENTITY = {
   prompt_version: "v47",
   model_id: "gemini-3.6-flash",
+  // #4599 R4: list_brands takes an offset (next page of the stable order).
   tool_registry_digest:
-    "08e35c879fd39dd31be5bd0667ac41bd02cb41e997aed532674f1c4d845f7a1c",
+    "260a2168a03a0b3aaa05e3431ce2436c21159e5c2379a79f492e8d0a25b97016",
   tool_count: 200,
 };
 

@@ -17,7 +17,7 @@ import {
   type WelcomeNotice,
   type WelcomeStep,
 } from "./welcomeNotices";
-import { authT } from "./welcomeCopy";
+import { noticeBodyText } from "./welcomeCopy";
 
 export const RESEND_COOLDOWN_MS = 60_000;
 
@@ -94,6 +94,12 @@ export type WelcomeFlow = {
   sendCode: () => Promise<void>;
   setCode: (value: string) => void;
   resendCode: () => Promise<void>;
+  /**
+   * The expired note's Send a new code: sends a fresh code whatever the
+   * Resend countdown says, so the host is never left waiting (Seth, #4764
+   * 7653065561). The server's own send limit still answers (rateLimited).
+   */
+  sendNewCode: () => Promise<void>;
   changeEmail: () => void;
   /** Go one step back. Returns false on the first step (nothing to undo). */
   back: () => boolean;
@@ -111,7 +117,7 @@ function withReference(
   error: unknown,
   action: "send" | "resend" | "verify",
 ): WelcomeNotice | null {
-  const fallback = notice ? authT(`notice.${notice.key}.body`) : "";
+  const fallback = notice ? noticeBodyText(notice.key) : "";
   const body = reportEmailCodeFailure(error, action, fallback);
   return notice && body !== null ? { ...notice, body } : notice;
 }
@@ -240,6 +246,8 @@ export function useWelcomeFlow(
           return;
         }
         const sentAt = now();
+        // A fresh code: no earlier note about the old one may stay up.
+        setNotice(null);
         setSentTo(email);
         setCodeSentAt(sentAt);
         setResendCooldownEnd(sentAt + RESEND_COOLDOWN_MS);
@@ -258,6 +266,11 @@ export function useWelcomeFlow(
   const verify = useCallback(
     async (value: string): Promise<void> => {
       if (verifyingRef.current) return;
+      // A new code is on its way: the typed one is about to be replaced, and
+      // its answer would be judged against the old send time, bringing back
+      // "Code expired" after the new code arrives (#4764 follow-up review).
+      // The field stays focused (no keyboard drop); a successful send clears it.
+      if (sendingRef.current) return;
       verifyingRef.current = true;
       HapticFeedback.buttonPress();
       setVerifying(true);
@@ -306,6 +319,8 @@ export function useWelcomeFlow(
     if (resendSecondsLeft > 0) return;
     await send("resend");
   }, [resendSecondsLeft, send]);
+
+  const sendNewCode = useCallback(() => send("resend"), [send]);
 
   const changeEmail = useCallback((): void => {
     HapticFeedback.buttonPress();
@@ -363,6 +378,7 @@ export function useWelcomeFlow(
     sendCode,
     setCode,
     resendCode,
+    sendNewCode,
     changeEmail,
     back,
     showStep,

@@ -198,7 +198,11 @@ describe("#4637 batch confirmation card", () => {
     });
   });
 
-  it("keeps streaming recovery controls touchable and announces corrections", () => {
+  // [TEST-MOD-APPROVED #4599] the "Corrected" chip, its hit slop and the iOS
+  // "Ari corrected this answer." announcement are retired (design: a fixed
+  // answer is counted in the done line, a replaced draft crossfades). The
+  // Continue control keeps its touch target.
+  it("keeps streaming recovery controls touchable and shows no correction chip", () => {
     const messageList = fs.readFileSync(
       path.resolve(__dirname, "../MessageList.tsx"),
       "utf8",
@@ -206,16 +210,9 @@ describe("#4637 batch confirmation card", () => {
     expect(messageList).toContain("hitSlop={STREAM_CONTINUE_HIT_SLOP}");
     expect(messageList).toContain("top: 16");
     expect(messageList).toContain("bottom: 16");
-    expect(messageList).toContain("hitSlop={STREAM_CORRECTION_HIT_SLOP}");
-    expect(messageList).toContain("const STREAM_CORRECTION_HIT_SLOP = 8;");
-    expect(messageList).toMatch(
-      /style=\{styles\.streamCorrectionWrap\}\s+accessibilityLiveRegion="polite"/,
-    );
-    expect(messageList).toContain(
-      'const STREAM_CORRECTION_ANNOUNCEMENT = "Ari corrected this answer.";',
-    );
-    expect(messageList).toContain(
-      "AccessibilityInfo.announceForAccessibility(",
-    );
+    expect(messageList).not.toContain("STREAM_CORRECTION_HIT_SLOP");
+    expect(messageList).not.toContain("Ari corrected this answer.");
+    expect(messageList).not.toContain(">Corrected<");
+    expect(messageList).toContain("<AriCorrectionCrossfade");
   });
 });

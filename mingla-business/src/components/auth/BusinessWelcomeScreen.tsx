@@ -36,7 +36,7 @@ import { WelcomeVideoBackground } from "./WelcomeVideoBackground";
 import { WelcomeChoices } from "./welcome/WelcomeChoices";
 import { WelcomeCodeStep } from "./welcome/WelcomeCodeStep";
 import { WelcomeEmailStep } from "./welcome/WelcomeEmailStep";
-import { authT } from "./welcome/welcomeCopy";
+import { authT, noticeBodyText } from "./welcome/welcomeCopy";
 import {
   popWelcomeStep,
   pushWelcomeStep,
@@ -49,6 +49,7 @@ import {
 } from "./welcome/welcomeHistory";
 import { holdSignedInRedirect, releaseAfterHistoryMove } from "./welcome/signedInRedirectHold";
 import { pickWelcomeLayout } from "./welcome/welcomeLayout";
+import { signInDoneBarDraws } from "./welcome/signInDoneBar";
 import { takeOAuthReturn } from "./welcome/oauthReturn";
 import { noticeForOAuthReturn, type WelcomeStep } from "./welcome/welcomeNotices";
 import { WelcomeBack, WelcomeNoticeView } from "./welcome/WelcomeParts";
@@ -159,7 +160,7 @@ export default function BusinessWelcomeScreen({
       const body = describeReportedError({
         cause: "oauth_return_failed",
         screen: "sign_in_oauth_return",
-        fallback: authT(`notice.${notice.key}.body`),
+        fallback: noticeBodyText(notice.key),
         code: "oauth_return_failed",
       });
       setNotice({ ...notice, body });
@@ -291,9 +292,11 @@ export default function BusinessWelcomeScreen({
   const tablet = layout.kind === "tabletPortrait";
   const mediaHeight = tablet ? Math.round(windowSize.height * TABLET_MEDIA_SHARE) : 0;
   // ORCH-1165: +42pt (KEYBOARD_TOOLBAR_HEIGHT) only with the keyboard open,
-  // so the Done bar never covers the field or its button.
+  // so the Done bar never covers the field or its button. Android sign-in
+  // hides the bar (welcome/signInDoneBar), so it takes the keyboard alone.
+  const keyboardRoomWithDoneBar = keyboardPad > 0 ? keyboardPad + 42 : 0;
   const bottomPad =
-    Math.max(insets.bottom, vs(24)) + (keyboardPad > 0 ? keyboardPad + 42 : 0);
+    Math.max(insets.bottom, vs(24)) + (signInDoneBarDraws(Platform.OS) ? keyboardRoomWithDoneBar : keyboardPad);
   const logoWidth = layout.compact ? LOGO_WIDTH_COMPACT : LOGO_WIDTH;
 
   const headline = (
@@ -313,7 +316,8 @@ export default function BusinessWelcomeScreen({
 
   const stepContent = (
     <View style={styles.column}>
-      <WelcomeNoticeView notice={flow.notice} theme={theme} onAction={() => void flow.resendCode()} />
+      {/* Send a new code clears this note as it starts; the code step shows the send. */}
+      <WelcomeNoticeView notice={flow.notice} theme={theme} onAction={() => void flow.sendNewCode()} />
       {step === "choices" ? (
         <WelcomeChoices
           platform={Platform.OS}
@@ -385,8 +389,16 @@ export default function BusinessWelcomeScreen({
       </View>
     </>
   ) : (
-    <View style={[styles.panelBody, layout.compact && styles.panelBodyCompact, { paddingBottom: bottomPad }]}>
-      {back(false)}
+    <View
+      style={[
+        styles.panelBody,
+        layout.compact && styles.panelBodyCompact,
+        // The back arrow sits above the scroll (panelBack), which keeps this top room.
+        showBack && styles.panelBodyUnderBack,
+        { paddingBottom: bottomPad },
+      ]}
+      testID="welcome-panel-body"
+    >
       <View style={styles.panelCentre}>
         <HostLogo width={logoWidth} testID="welcome-logo" />
         {stepContent}
@@ -422,6 +434,14 @@ export default function BusinessWelcomeScreen({
       >
         <StatusBar barStyle={phone ? "light-content" : theme.statusBar} backgroundColor="transparent" translucent />
         <Animated.View style={[styles.fill, { opacity: fade }]}>
+          {/* iPad portrait (Seth, 7653065561): with the keyboard up the form
+              scrolls to its end, so a back arrow inside the scroll left the
+              screen. In the panel layouts it stays pinned above the scroll. */}
+          {!phone && showBack ? (
+            <View style={[styles.panelBack, layout.compact && styles.panelBackCompact]} testID="welcome-panel-back">
+              {back(false)}
+            </View>
+          ) : null}
           {/* Every step scrolls when the window is too short for it (a long
               notice, a short window, the phone keyboard). The keyboard room is
               keyboardPad alone: the scroll's own keyboard handling is off on
@@ -496,6 +516,9 @@ const styles = StyleSheet.create({
   sheet: { paddingTop: space[6], paddingHorizontal: space[6] },
   panelBody: { flexGrow: 1, paddingHorizontal: space[8], paddingTop: space[4] },
   panelBodyCompact: { paddingHorizontal: space[6], paddingTop: space[2] },
+  panelBodyUnderBack: { paddingTop: 0 },
+  panelBack: { paddingHorizontal: space[8], paddingTop: space[4] },
+  panelBackCompact: { paddingHorizontal: space[6], paddingTop: space[2] },
   panelCentre: {
     flexGrow: 1,
     justifyContent: "center",

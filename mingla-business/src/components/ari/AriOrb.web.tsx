@@ -3,7 +3,7 @@
  *
  * Business web replaces Reanimated with a static stub, which is why Ari was
  * motionless on host.usemingla.com. This sibling animates the same seven
- * states with React Native Web's built-in keyframe style keys
+ * states (#4599: plus revise) with React Native Web's built-in keyframe style keys
  * (`animationKeyframes`, `animationDuration`, …): no new package, and it is
  * reached only from the lazy Ari route chunk. Reduced motion (the
  * `prefers-reduced-motion` media query, read through AccessibilityInfo) draws
@@ -16,6 +16,8 @@ import { StyleSheet, View, type ViewStyle } from "react-native";
 import { useReducedMotionNative } from "../../hooks/useReducedMotionNative";
 import {
   ARI_ORB_DIM_OPACITY,
+  ARI_ORB_REVISE_MS,
+  ARI_ORB_REVISE_STATIC_OPACITY,
   ARI_ORB_STATE_LABEL,
   ariOrbColors,
   HALO_MULT_PX,
@@ -45,6 +47,8 @@ type WebAnimation = ViewStyle & {
 const SINE = "cubic-bezier(0.37, 0, 0.63, 1)";
 const OUT = "cubic-bezier(0.33, 1, 0.68, 1)";
 const SETTLE = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+/** #4599 revise — motion.easings.inOut. */
+const IN_OUT = "cubic-bezier(0.65, 0, 0.35, 1)";
 
 const BREATH = [
   { "0%": { transform: "scale(1)" }, "100%": { transform: "scale(1.1)" } },
@@ -65,6 +69,21 @@ const SPIN = [
   {
     "0%": { transform: "rotate(0deg)" },
     "100%": { transform: "rotate(360deg)" },
+  },
+];
+/** #4599 revise — the arc turns back, counter-clockwise. */
+const SPIN_BACK = [
+  {
+    "0%": { transform: "rotate(0deg)" },
+    "100%": { transform: "rotate(-360deg)" },
+  },
+];
+/** #4599 revise — the core dips in step with the arc. */
+const DIP = [
+  {
+    "0%": { opacity: 1 },
+    "50%": { opacity: 0.85 },
+    "100%": { opacity: 1 },
   },
 ];
 const BEAT = [
@@ -130,6 +149,11 @@ function partMotion(state: AriOrbState): {
       };
     case "read":
       return { outer: loop(SPIN, 1100, "linear", false) };
+    case "revise":
+      return {
+        outer: loop(SPIN_BACK, ARI_ORB_REVISE_MS, IN_OUT, false),
+        core: loop(DIP, ARI_ORB_REVISE_MS, IN_OUT, false),
+      };
     case "write":
       return { core: loop(BEAT, 500, SINE, true) };
     case "done":
@@ -195,6 +219,11 @@ export const AriOrb: React.FC<AriOrbProps> = ({
             borderColor: colors.ring,
           },
           state === "read" ? styles.readArc : null,
+          state === "revise"
+            ? reduceMotion
+              ? styles.reviseArcStill
+              : styles.readArc
+            : null,
           asStyle(parts.outer),
         ]}
       />
@@ -243,6 +272,12 @@ const styles = StyleSheet.create({
   },
   readArc: {
     opacity: 0.9,
+    borderBottomColor: "transparent",
+    borderLeftColor: "transparent",
+  },
+  // #4599 revise, reduced motion: the arc stands still at 70 %.
+  reviseArcStill: {
+    opacity: ARI_ORB_REVISE_STATIC_OPACITY,
     borderBottomColor: "transparent",
     borderLeftColor: "transparent",
   },

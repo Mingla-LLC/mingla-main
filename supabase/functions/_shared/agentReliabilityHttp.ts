@@ -32,6 +32,10 @@ interface AriRequestState {
   qualitySignals: Set<AriRuntimeQualitySignalCode>;
   /** The non-default model that wrote this request's latest answer, if any. */
   answerModel: string | null;
+  /** #4599 R4: fixes the rewrite step made (or lines it had to leave out). */
+  replyFixes: AriReplyFix[];
+  /** #4599 R3: the latest answer's read scope, when it was partial. */
+  replyScope: AriReplyScope | null;
 }
 
 export type AriRuntimeQualitySignalCode =
@@ -46,7 +50,27 @@ export type AriRuntimeQualitySignalCode =
   // #4599 rework (gate P2-1): engine codes were removed from a reply.
   | "prose_codes_stripped"
   // #4599 follow-up (spec §4.3): the fact check corrected or removed a count.
-  | "figure_corrected";
+  | "figure_corrected"
+  // #4599 R0 (I-ARI-ONE-CHECKED-ANSWER): every edit to a reply is counted.
+  | "claim_replaced"
+  | "claim_removed"
+  | "truth_removed"
+  | "reply_revised"
+  | "revise_skipped_budget"
+  | "revise_failed";
+
+/** #4599 R2/R4: what the rewrite step fixed or left out, for the work trail. */
+export interface AriReplyFix {
+  label: string;
+  kind: "fixed" | "left_out";
+}
+
+/** #4599 R3: the brands a turn's reads covered, when fewer than the host has. */
+export interface AriReplyScope {
+  checked: string[];
+  total: number;
+  message: string;
+}
 
 const ariRequestStore = new AsyncLocalStorage<AriRequestState>();
 
@@ -79,8 +103,38 @@ export function runWithAriRequest<T>(
     attempt: 1,
     qualitySignals: new Set(),
     answerModel: null,
+    replyFixes: [],
+    replyScope: null,
   };
   return ariRequestStore.run(state, fn);
+}
+
+/**
+ * #4599 R4: record what the latest answer's rewrite fixed or left out. Each
+ * answer replaces the previous one's notes (a turn emits one answer). Outside
+ * a request this is a no-op, so helpers stay callable from tests.
+ */
+export function noteAriReplyFixes(fixes: readonly AriReplyFix[]): void {
+  const state = ariRequestStore.getStore();
+  if (state) state.replyFixes = fixes.slice(0, 6).map((fix) => ({ ...fix }));
+}
+
+/** #4599 R3: record the latest answer's partial read scope (null clears it). */
+export function noteAriReplyScope(scope: AriReplyScope | null): void {
+  const state = ariRequestStore.getStore();
+  if (state) state.replyScope = scope;
+}
+
+/** #4599 R3/R4: the notes the answer's assistant row carries. */
+export function currentAriReplyNotes(): {
+  fixes: AriReplyFix[];
+  scope: AriReplyScope | null;
+} {
+  const state = ariRequestStore.getStore();
+  return {
+    fixes: state ? [...state.replyFixes] : [],
+    scope: state?.replyScope ?? null,
+  };
 }
 
 /** Add a deterministic runtime repair/fallback to this request's archive. */
