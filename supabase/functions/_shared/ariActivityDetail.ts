@@ -6,6 +6,7 @@ import {
   type AriActivityLabelKey,
 } from "./ariPresentation/activityLabels.ts";
 import { toolOwnerPhrase } from "./ariPresentation/toolLabels.ts";
+import type { AriReplyFix } from "./agentReliabilityHttp.ts";
 
 export type AriActivityStepKey =
   | "context"
@@ -42,6 +43,12 @@ export interface AriWorkTrailV1 {
   }>;
   checked_count: number;
   elapsed_ms: number;
+  /** #4599 R4: lines the rewrite fixed before the answer was shown. */
+  fixed_count?: number;
+  /** #4599 R4: lines left out because they couldn't be double-checked. */
+  left_out_count?: number;
+  /** #4599 R4: each fix in plain words, for the expanded trail. */
+  fixes?: AriReplyFix[];
 }
 
 const STEP_KEYS = new Set<AriActivityStepKey>([
@@ -187,19 +194,31 @@ export function finishAriActivityStep(
 export function ariWorkTrailForAttempt(
   attemptId: string,
   elapsedMs: number,
+  fixes: readonly AriReplyFix[] = [],
 ): AriWorkTrailV1 | null {
   const entries = trails.get(attemptId) ?? [];
-  if (entries.length === 0) return null;
+  if (entries.length === 0 && fixes.length === 0) return null;
   const steps = entries.slice(-8).map((entry) => ({
     label_key: entry.detail.label_key,
     label: entry.detail.label,
-    outcome: entry.outcome ?? "failed",
+    // #4599 R4: the fixing step ends when the answer is emitted.
+    outcome: entry.outcome ??
+      (entry.detail.label_key === "fixing_answer" ? "ok" : "failed"),
   }));
+  const fixed = fixes.filter((fix) => fix.kind === "fixed").length;
+  const leftOut = fixes
+    .filter((fix) => fix.kind === "left_out")
+    .reduce((sum, fix) => sum + (Number(/\d+/.exec(fix.label)?.[0]) || 1), 0);
   return {
     v: 1,
     steps,
-    checked_count: steps.length,
+    // The fixing step is shown as "fixed N", never as a thing checked.
+    checked_count: steps.filter((step) => step.label_key !== "fixing_answer")
+      .length,
     elapsed_ms: Math.max(0, Math.floor(elapsedMs)),
+    ...(fixed > 0 ? { fixed_count: fixed } : {}),
+    ...(leftOut > 0 ? { left_out_count: leftOut } : {}),
+    ...(fixes.length > 0 ? { fixes: fixes.map((fix) => ({ ...fix })) } : {}),
   };
 }
 

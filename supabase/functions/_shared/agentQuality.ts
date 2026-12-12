@@ -33,7 +33,14 @@ export type AriQualitySignal =
   // #4599 follow-up (spec §4.3): Ari corrected itself inside a reply, and
   // the fact check corrected or removed a count.
   | "self_correction"
-  | "figure_corrected";
+  | "figure_corrected"
+  // #4599 R0: every edit to a reply, and the rewrite step's outcome.
+  | "claim_replaced"
+  | "claim_removed"
+  | "truth_removed"
+  | "reply_revised"
+  | "revise_skipped_budget"
+  | "revise_failed";
 
 export interface AriQualityInput {
   userId: string;
@@ -398,6 +405,12 @@ const SIGNAL_TITLE: Record<AriQualitySignal, string> = {
   prose_codes_stripped: "Ari's reply had engine codes removed",
   self_correction: "Ari corrected itself inside a reply",
   figure_corrected: "Ari's figure was corrected by the fact check",
+  claim_replaced: "The claim check replaced a sentence of Ari's reply",
+  claim_removed: "The claim check removed a sentence of Ari's reply",
+  truth_removed: "The truth check removed or changed a sentence of Ari's reply",
+  reply_revised: "Ari rewrote its reply once from the checked facts",
+  revise_skipped_budget: "Ari had no time left to rewrite a flagged reply",
+  revise_failed: "Ari's rewrite of a flagged reply did not pass the check",
 };
 
 function stableGapHash(value: string): string {
@@ -473,7 +486,9 @@ function severityFor(
   if (
     signals.includes("generic_error") ||
     signals.includes("unsupported_capability") ||
-    signals.includes("figure_corrected")
+    signals.includes("figure_corrected") ||
+    signals.includes("revise_failed") ||
+    signals.includes("revise_skipped_budget")
   ) return "medium";
   return "low";
 }

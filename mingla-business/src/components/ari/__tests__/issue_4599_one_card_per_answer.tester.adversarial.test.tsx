@@ -61,6 +61,10 @@ jest.mock("../../../constants/designSystem", () => {
     shadow: token,
     size: token,
     ariPalette: token,
+    // [TEST-MOD-APPROVED #4599] the Ari theme (ariTheme.ts) and the scope
+    // line read these at module load.
+    ariScheme: { dark: token, light: token },
+    durations: token,
     ariThread: {
       gapGroup: 4,
       gapTurn: 10,

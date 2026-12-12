@@ -357,8 +357,9 @@ Deno.test("#4599 adversarial guard: the brands card at 0, 1, 12, 13, 50 and 66 b
     [12, 12, [12], "Brand 12 · Admin · ₦"],
     [13, 13, [12, 1], "Brand 13 · Admin · ₦"],
     [50, 50, [12, 12, 12, 12, 2], "Brand 50 · Admin · ₦"],
-    [50, 66, [12, 12, 12, 12, 3], "and 16 more"],
-    [20, 66, [12, 9], "and 46 more"],
+    // #4599 R4: the rest is a count label and a button, not a list row.
+    [50, 66, [12, 12, 12, 12, 2], "Brand 50 · Admin · ₦"],
+    [20, 66, [12, 8], "Brand 20 · Admin · ₦"],
   ];
   for (const [shown, total, sizes, last] of cases) {
     const blocks = brandsCard(shown, total)?.blocks as ListBlock[];

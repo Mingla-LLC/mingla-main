@@ -94,11 +94,18 @@ Deno.test("#4599 SC-7: the brands card shows every brand returned, 12 per block"
   assertEquals(blocks.map((block) => block.items.length), [12, 12, 12, 12, 2]);
   assertEquals(blocks[0].items[0], "Brand 1 · Admin · $");
   assertEquals(blocks[4].items.at(-1), "Brand 50 · Admin · ₦");
-  // More brands than the read returned: "and N more" (Seth §9 Q5).
+  // More brands than the read returned (Seth §9 Q5). #4599 R4 (design
+  // contract): the card says "50 of 66" and offers the other 16 as a button
+  // instead of an "and 16 more" row that read like a brand.
   const more = brandsCard({ brands: brandRows(50), total: 66, has_more: true });
   assertEquals(
     (more.blocks as ListBlock[]).at(-1)?.items.at(-1),
-    "and 16 more",
+    "Brand 50 · Admin · ₦",
+  );
+  assertEquals((more as { count_label?: string }).count_label, "50 of 66");
+  assertEquals(
+    (more as { actions?: Array<{ label: string }> }).actions?.[0]?.label,
+    "Show the other 16",
   );
   const unknown = brandsCard({ brands: brandRows(50), has_more: true });
   assertEquals(

@@ -34,12 +34,30 @@ const DETAIL_LABELS: Readonly<Record<string, string>> = {
   retrying: "Trying again…",
 };
 
+/**
+ * #4599 one checked answer — a check found a problem and Ari is rewriting
+ * once. `total` is the number of issues: "Fixing one detail…" for none or 1,
+ * "Fixing N details…" for more.
+ */
+export const ARI_FIXING_LABEL_KEY = "fixing_answer";
+
+export function fixingAnswerLabel(total: unknown): string {
+  const n =
+    typeof total === "number" && Number.isInteger(total) && total > 1
+      ? total
+      : 1;
+  return n === 1 ? "Fixing one detail…" : `Fixing ${n} details…`;
+}
+
 export function activityLabelForEvent(
   eventType: AriActivityEventType | null,
   detail?: AriActivityDetailV1 | null,
 ): string | null {
   if (!eventType) return null;
   if (detail?.v === 1) {
+    if (detail.label_key === ARI_FIXING_LABEL_KEY) {
+      return fixingAnswerLabel(detail.total);
+    }
     if (
       eventType === "approved_action_started" &&
       detail.label_key === "preparing_card" &&

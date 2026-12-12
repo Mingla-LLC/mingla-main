@@ -158,6 +158,17 @@ export interface AriWorkTrailV1 {
   }[];
   checked_count: number;
   elapsed_ms: number;
+  /** #4599 one checked answer: details fixed before the answer was shown. */
+  fixed_count?: number;
+  /** #4599: lines left out because they could not be re-checked in time. */
+  left_out_count?: number;
+  /** #4599: one plain-words row per fix, shown in the trail. */
+  fixes?: AriWorkTrailFixV1[];
+}
+
+export interface AriWorkTrailFixV1 {
+  label: string;
+  kind: "fixed" | "left_out";
 }
 
 export type AgentChatResponse =

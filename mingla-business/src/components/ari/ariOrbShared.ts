@@ -10,11 +10,25 @@ export type AriOrbSize = "xs" | "sm" | "md" | "lg" | "xl";
 
 /**
  * §5.1 — idle (at rest), listen (sent, not yet accepted), think (reasoning),
- * read (a lookup is running), write (words streaming), done (settles once),
- * error and stopped.
+ * read (a lookup is running), revise (#4599: a check found a problem and Ari
+ * is rewriting once), write (words streaming), done (settles once), error and
+ * stopped.
  */
 export type AriOrbState =
-  "idle" | "listen" | "think" | "read" | "write" | "done" | "error" | "stopped";
+  | "idle"
+  | "listen"
+  | "think"
+  | "read"
+  | "revise"
+  | "write"
+  | "done"
+  | "error"
+  | "stopped";
+
+/** #4599 revise — one counter-clockwise arc turn, inOut, repeats. */
+export const ARI_ORB_REVISE_MS = 900;
+/** Reduced motion: the revise arc stands still at 70 %. */
+export const ARI_ORB_REVISE_STATIC_OPACITY = 0.7;
 
 /** Orb diameter per size, in px. Exported so a caller that must reason about
  *  the orb's footprint reads these numbers rather than copying them. */
@@ -43,6 +57,7 @@ export const ARI_ORB_STATE_LABEL: Record<AriOrbState, string> = {
   listen: "Sending",
   think: "Thinking",
   read: "Looking something up",
+  revise: "Fixing a detail",
   write: "Writing",
   done: "Answered",
   error: "Something went wrong",

@@ -17,6 +17,8 @@ export const ARI_ACTIVITY_LABEL_KEYS = [
   "planning",
   "writing_answer",
   "checking_facts",
+  // #4599 R4: a check found a problem and Ari is rewriting before showing it.
+  "fixing_answer",
   "preparing_card",
   "retrying",
 ] as const;

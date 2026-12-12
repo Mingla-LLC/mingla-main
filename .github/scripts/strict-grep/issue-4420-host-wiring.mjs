@@ -247,7 +247,7 @@ export const RULES = [
     why: "the split-out module carries no imports of its own, so it cannot drag its old parent back in",
     lacks: [/^\s*import\s/m],
   })),
-  // ---- Ari thread start (was ari/__tests__/issue_4420_ari_thread_start; StreamingText renders in jest) ----
+  // ---- Ari thread start (was ari/__tests__/issue_4420_ari_thread_start; #4599 retired StreamingText) ----
   {
     file: "src/screens/ari/AriChatScreen.tsx",
     why: "restoring the thread selection shows the thread loading state, never a bare StreamingText bubble",
@@ -260,11 +260,6 @@ export const RULES = [
     file: "src/components/ari/ConversationDrawer.tsx",
     why: "the web conversations sheet never outgrows a 390 phone browser",
     has: ['webSheet: { width: 440, maxWidth: "100%", maxHeight: "80%" }'],
-  },
-  {
-    file: "src/components/ari/StreamingText.tsx",
-    why: "no lone caret style comes back beside the dots",
-    lacks: ["styles.cursor"],
   },
   // ---- Ari icon is the orb (was ui/__tests__/issue_4420_ari_icon_is_orb; Icon renders in jest) ----
   ...[

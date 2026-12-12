@@ -2010,6 +2010,11 @@ export const AriRenditionCard: React.FC<{
             <AriCardHeader
               title={rendition.title}
               meta={rendition.body}
+              countLabel={
+                rendition.schema_version === 2
+                  ? rendition.count_label
+                  : undefined
+              }
               icon={ariCardHeaderIcon(
                 rendition.schema_version === 2
                   ? rendition.blocks[0]
@@ -2023,7 +2028,19 @@ export const AriRenditionCard: React.FC<{
                   {rendition.eyebrow.toUpperCase()}
                 </Text>
               ) : null}
-              <Text style={styles.cardTitle}>{rendition.title}</Text>
+              {rendition.schema_version === 2 && rendition.count_label ? (
+                // #4599 — the list count sits right-aligned beside the title.
+                <View style={styles.cardTitleRow}>
+                  <Text style={[styles.cardTitle, styles.cardTitleFlex]}>
+                    {rendition.title}
+                  </Text>
+                  <Text style={styles.cardCount} testID="ari-card-count">
+                    {rendition.count_label}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={styles.cardTitle}>{rendition.title}</Text>
+              )}
               <Text style={styles.cardBody}>{rendition.body}</Text>
             </>
           )}
@@ -3243,6 +3260,16 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   actions: { flexDirection: "row", gap: space[2] },
+  cardTitleRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  cardTitleFlex: { flex: 1, minWidth: 0 },
+  cardCount: {
+    flexShrink: 0,
+    textAlign: "right",
+    color: color.text2,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
+  },
   actionButton: { flex: 1, minWidth: 0 },
   primaryButton: {
     minHeight: 46,

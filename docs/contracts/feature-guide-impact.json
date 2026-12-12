@@ -5467,7 +5467,6 @@
         "mingla-business/src/components/ari/InputBar.tsx",
         "mingla-business/src/components/ari/MultiSelectPrompt.tsx",
         "mingla-business/src/components/ari/QuickReplyChips.tsx",
-        "mingla-business/src/components/ari/StreamingText.tsx",
         "mingla-business/src/components/ari/ToolEditForm.tsx"
       ]
     },
@@ -7580,11 +7579,14 @@
       "paths": [
         "mingla-business/__manual_mocks__/react-native-reanimated.js",
         "mingla-business/src/components/ari/AriAnswerActions.tsx",
+        "mingla-business/src/components/ari/AriCorrectionCrossfade.tsx",
         "mingla-business/src/components/ari/AriOrb.web.tsx",
+        "mingla-business/src/components/ari/AriScopeLine.tsx",
         "mingla-business/src/components/ari/AriTurnHeader.tsx",
         "mingla-business/src/components/ari/ariAnswerIcons.ts",
         "mingla-business/src/components/ari/ariAnswerIcons.web.ts",
         "mingla-business/src/components/ari/ariOrbShared.ts",
+        "mingla-business/src/components/ari/ariTheme.ts",
         "mingla-business/src/components/ari/ariTurnModel.ts",
         "mingla-business/src/components/ari/renditions/AriCardHeader.tsx",
         "mingla-business/src/components/ari/renditions/AriEventListBlock.tsx",
