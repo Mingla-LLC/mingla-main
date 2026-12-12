@@ -54,7 +54,7 @@ import { DesktopColumns } from "../../../src/components/ui/DesktopCanvas";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { IconChrome } from "../../../src/components/ui/IconChrome";
-import { ShareModal, offeringShareability } from "../../../src/components/ui/ShareModal";
+import { ShareModal, offeringShareability, shareRefusalOffersVisibility } from "../../../src/components/ui/ShareModal";
 import { Toast } from "../../../src/components/ui/Toast";
 import { TopBar } from "../../../src/components/ui/TopBar";
 
@@ -272,18 +272,28 @@ export default function RsvpDetailScreen(): React.ReactElement {
     // #3645 — publishing never opens the share sheet by itself.
     if (isPublishArrivalPress()) return;
     if (!shareability.shareable) {
+      // #4764 F1 — the button only when it can open the row's sheet.
+      const offersVisibility = shareRefusalOffersVisibility(shareability, {
+        canEdit: canManageLifecycle,
+        past: resolvedLiveEvent !== null && deriveScreenStatus(resolvedLiveEvent) === "past",
+        rowShown: resolvedLiveEvent !== null,
+      });
       setToast({
         visible: true,
         message: shareability.reason,
-        action: {
-          label: "Who can see it",
-          onPress: () => setVisibilityOpenRequest((n) => n + 1),
-        },
+        ...(offersVisibility
+          ? {
+              action: {
+                label: "Who can see it",
+                onPress: () => setVisibilityOpenRequest((n) => n + 1),
+              },
+            }
+          : {}),
       });
       return;
     }
     setShareModalVisible(true);
-  }, [shareability, isPublishArrivalPress]);
+  }, [shareability, isPublishArrivalPress, canManageLifecycle, resolvedLiveEvent]);
 
   const handleEdit = useCallback((): void => {
     if (id !== null) {

@@ -18,6 +18,7 @@ import {
   flowStartUnavailableReason,
   flowStartUnavailableText,
   safeRefusalReason,
+  createEssentialsContextFrom,
 } from "../_shared/agentCreateEssentials.ts";
 import { geminiErrorSummary } from "../_shared/agentGemini.ts";
 import {
@@ -2141,6 +2142,8 @@ function assertCreateEssentials(
     statedValues && typeof statedValues === "object"
       ? statedValues as Record<string, unknown>
       : null,
+    // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
+    createEssentialsContextFrom(history, 12),
   );
   if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
 }

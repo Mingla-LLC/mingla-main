@@ -62,7 +62,7 @@ import { EventCoverMedia } from "../../../src/components/ui/EventCoverMedia";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { ListRow } from "../../../src/components/ui/ListRow";
 import { IconChrome } from "../../../src/components/ui/IconChrome";
-import { ShareModal, offeringShareability } from "../../../src/components/ui/ShareModal";
+import { ShareModal, offeringShareability, shareRefusalOffersVisibility } from "../../../src/components/ui/ShareModal";
 import type { ShareEntityKind } from "@mingla/sharing";
 import { Toast } from "../../../src/components/ui/Toast";
 import { TopBar } from "../../../src/components/ui/TopBar";
@@ -373,18 +373,30 @@ export default function EventDetailScreen(): React.ReactElement {
     // #3645 — publishing never opens the share sheet by itself.
     if (isPublishArrivalPress()) return;
     if (!shareability.shareable) {
+      // #4764 F1 — the button only when it can open the row's sheet.
+      const offersVisibility = shareRefusalOffersVisibility(shareability, {
+        canEdit: canEditEvent,
+        past: resolvedLiveEvent !== null && deriveScreenStatus(resolvedLiveEvent) === "past",
+        rowShown:
+          resolvedLiveEvent !== null &&
+          (resolvedLiveEvent.event_type === undefined || resolvedLiveEvent.event_type === "event"),
+      });
       setToast({
         visible: true,
         message: shareability.reason,
-        action: {
-          label: "Who can see it",
-          onPress: () => setVisibilityOpenRequest((n) => n + 1),
-        },
+        ...(offersVisibility
+          ? {
+              action: {
+                label: "Who can see it",
+                onPress: () => setVisibilityOpenRequest((n) => n + 1),
+              },
+            }
+          : {}),
       });
       return;
     }
     setShareModalVisible(true);
-  }, [shareability, isPublishArrivalPress]);
+  }, [shareability, isPublishArrivalPress, canEditEvent, resolvedLiveEvent]);
 
   const handleManageOpen = useCallback((): void => {
     // ORCH-1136 F-2: never a silent dead tap (Const #1). EventManageMenu

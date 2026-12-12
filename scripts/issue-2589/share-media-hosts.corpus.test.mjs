@@ -189,7 +189,10 @@ test("H5 the share mount refuses an offering the public cannot resolve", () => {
   for (const relative of ["mingla-business/app/event/[id]/index.tsx", "mingla-business/app/rsvp/[id]/index.tsx"]) {
     const screen = read(relative);
     assert.match(screen, /offeringShareability\(\{/, relative);
-    assert.match(screen, /if \(!shareability\.shareable\) \{\s*setToast\(\{ visible: true, message: shareability\.reason \}\);\s*return;/, relative);
+    // #4764 F1: the refusal may carry a "Who can see it" action, but only when
+    // shareRefusalOffersVisibility says the tap can open the sheet.
+    assert.match(screen, /if \(!shareability\.shareable\) \{[\s\S]{0,600}?setToast\(\{\s*visible: true,\s*message: shareability\.reason,[\s\S]{0,400}?\}\);\s*return;/, relative);
+    assert.match(screen, /shareRefusalOffersVisibility\(shareability,/, relative);
     assert.match(screen, /\{shareability\.shareable \? \(\s*<ShareModal/, relative);
   }
 

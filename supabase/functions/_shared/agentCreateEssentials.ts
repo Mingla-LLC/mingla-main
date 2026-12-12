@@ -69,8 +69,13 @@ const GENERIC_TITLE_WORDS = new Set([
   "tbc",
 ]);
 
+/**
+ * #4764 F4: lower-cased words with accents folded ("Café" and "cafe" are the
+ * same word), so a name the model accented or un-accented still matches.
+ */
 function words(text: string): string[] {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/)
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/)
     .filter(Boolean);
 }
 
@@ -82,11 +87,98 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** A title is a real name: not only generic words, and said by the host. */
+/**
+ * Date and time words never make a name on their own: "Friday Social" for
+ * "an event on friday" is still a name Ari made up.
+ */
+const DATE_WORDS = new Set([
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+  "mon",
+  "tue",
+  "tues",
+  "wed",
+  "thu",
+  "thur",
+  "thurs",
+  "fri",
+  "sat",
+  "sun",
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "sept",
+  "oct",
+  "nov",
+  "dec",
+  "today",
+  "tonight",
+  "tomorrow",
+  "weekend",
+  "week",
+  "next",
+  "this",
+  "night",
+  "morning",
+  "afternoon",
+  "evening",
+  "am",
+  "pm",
+]);
+
+/** A short yes to Ari's suggested name ("yes", "go", "sounds good"). */
+const ACCEPTS_SUGGESTION =
+  /^\s*(yes|yeah|yep|yup|sure|ok|okay|go|go ahead|do it|sounds good|perfect|great|love it|that works|lets go|let s go|use that|that one|correct|fine)\b/;
+
+/**
+ * Context for the name check (#4764 F4), from the conversation:
+ * - lastAssistantText: Ari's message right before the host's current one, so
+ *   a name Ari suggested and the host accepted counts as the host's;
+ * - nameAlreadyAsked: Ari already asked for the name (C1 or C4) in this draft,
+ *   so it never asks again (no loop) and takes the host's answer.
+ */
+export interface CreateEssentialsContext {
+  lastAssistantText?: string | null;
+  nameAlreadyAsked?: boolean;
+}
+
+/**
+ * A title is a real name: not only generic words, and given by the host.
+ * Given means one of:
+ * - the host said it (case, punctuation and accents ignored);
+ * - Ari only added or reordered words around words the host said: at least
+ *   half of the name's non-generic words are the host's, and one of them is
+ *   not a date word ("Friday Jazz Night" for "jazz night on
+ *   friday", "Jazz Night Live" for "call it jazz night");
+ * - Ari suggested it and the host's current message accepts it ("yes, go").
+ */
 export function titleIsGrounded(
   title: unknown,
   ownerTexts: readonly string[],
   statedTitle?: unknown,
+  context?: CreateEssentialsContext | null,
 ): boolean {
   if (!nonEmpty(title)) return false;
   const titleWords = words(title);
@@ -94,9 +186,27 @@ export function titleIsGrounded(
   if (titleWords.every((word) => GENERIC_TITLE_WORDS.has(word))) return false;
   const wanted = normalized(title);
   if (nonEmpty(statedTitle) && normalized(statedTitle) === wanted) return true;
-  return ownerTexts.some((text) =>
-    ` ${normalized(text)} `.includes(` ${wanted} `)
-  );
+  if (
+    ownerTexts.some((text) => ` ${normalized(text)} `.includes(` ${wanted} `))
+  ) return true;
+
+  // Ari only added words: the host's own (non-generic, non-date) words carry
+  // the name.
+  const ownerWords = new Set(ownerTexts.flatMap((text) => words(text)));
+  const content = titleWords.filter((word) => !GENERIC_TITLE_WORDS.has(word));
+  const fromHost = content.filter((word) => ownerWords.has(word));
+  const namesSomething = fromHost.some((word) => !DATE_WORDS.has(word));
+  if (namesSomething && fromHost.length * 2 >= content.length) return true;
+
+  // Ari suggested the name and the host said yes to it.
+  const suggested = context?.lastAssistantText;
+  const reply = ownerTexts[ownerTexts.length - 1];
+  if (
+    nonEmpty(suggested) && nonEmpty(reply) &&
+    ` ${normalized(suggested)} `.includes(` ${wanted} `) &&
+    ACCEPTS_SUGGESTION.test(normalized(reply))
+  ) return true;
+  return false;
 }
 
 function hasDate(
@@ -124,10 +234,19 @@ export function createEssentialsQuestion(
   args: Record<string, unknown> | null | undefined,
   ownerTexts: readonly string[],
   statedValues?: Record<string, unknown> | null,
+  context?: CreateEssentialsContext | null,
 ): string | null {
   if (!EVENT_CREATES.has(toolName)) return null;
   const input = args ?? {};
-  if (!titleIsGrounded(input.title, ownerTexts, statedValues?.title)) {
+  // #4764 F4: the name is asked at most once per draft. Once asked, a
+  // non-generic title is taken (the host still checks it on the card).
+  const nameTaken = context?.nameAlreadyAsked === true &&
+    nonEmpty(input.title) &&
+    !words(input.title).every((word) => GENERIC_TITLE_WORDS.has(word));
+  if (
+    !nameTaken &&
+    !titleIsGrounded(input.title, ownerTexts, statedValues?.title, context)
+  ) {
     return CREATE_ESSENTIALS_COPY.C1;
   }
   if (!hasDate(toolName, input, statedValues)) {
@@ -140,6 +259,54 @@ export function createEssentialsQuestion(
     return CREATE_ESSENTIALS_COPY.C3;
   }
   return null;
+}
+
+function rowText(row: { content?: unknown }): string {
+  const content = row.content;
+  if (typeof content === "string") return content;
+  const text = (content as { text?: unknown } | null)?.text;
+  return typeof text === "string" ? text : "";
+}
+
+/**
+ * #4764 F4: the name-check context from recent history (newest last): Ari's
+ * last message, and whether Ari asked for the name (C1 or C4) within the last
+ * `limit` rows. An earlier create_event / create_rsvp card ends that draft,
+ * so asks before it do not count.
+ */
+export function createEssentialsContextFrom(
+  history: ReadonlyArray<
+    { role?: unknown; content?: unknown; tool_calls?: unknown }
+  >,
+  limit = 12,
+): CreateEssentialsContext {
+  let lastAssistantText: string | null = null;
+  let nameAlreadyAsked = false;
+  const nameAsks = [CREATE_ESSENTIALS_COPY.C1, CREATE_ESSENTIALS_COPY.C4];
+  let seen = 0;
+  for (let index = history.length - 1; index >= 0 && seen < limit; index -= 1) {
+    const row = history[index];
+    seen += 1;
+    if (row.role !== "assistant") continue;
+    const toolName = (row.tool_calls as { tool_name?: unknown } | null)
+      ?.tool_name;
+    if (typeof toolName === "string" && EVENT_CREATES.has(toolName)) break;
+    const text = rowText(row);
+    if (lastAssistantText === null && text.trim()) lastAssistantText = text;
+    if (nameAsks.some((ask) => text.includes(ask))) nameAlreadyAsked = true;
+  }
+  return { lastAssistantText, nameAlreadyAsked };
+}
+
+/**
+ * #4764 F2 (spec S5): Ari's new RSVP follows the app's default. When the host
+ * did not choose who can see it, it is "Only people with the link".
+ */
+export function withRsvpCreateDefaults(
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (nonEmpty(args.requested_visibility)) return args;
+  return { ...args, requested_visibility: "unlisted" };
 }
 
 const EVENT_EDIT_HINT =
@@ -241,19 +408,122 @@ export function flowStartUnavailableText(rawArgs: unknown): string {
     : FLOW_START_UNAVAILABLE_TEXT;
 }
 
+/** Plain words a refusal may keep around codes and field names. */
+const REFUSAL_GRAMMAR = new Set([
+  "is",
+  "are",
+  "was",
+  "be",
+  "must",
+  "not",
+  "no",
+  "and",
+  "or",
+  "of",
+  "for",
+  "to",
+  "a",
+  "an",
+  "the",
+  "required",
+  "missing",
+  "invalid",
+  "unknown",
+  "allowed",
+  "expected",
+  "too",
+  "long",
+  "short",
+  "empty",
+  "null",
+  "type",
+  "format",
+  "field",
+  "fields",
+  "value",
+  "values",
+  "already",
+  "exists",
+  "duplicate",
+  "key",
+  "violates",
+  "unique",
+  "constraint",
+  "check",
+  "failed",
+  "denied",
+  "permission",
+  "forbidden",
+  "found",
+  "needs",
+  "need",
+  "only",
+  "one",
+  "at",
+  "least",
+  "most",
+  "than",
+  "less",
+  "greater",
+  "after",
+  "before",
+  "date",
+  "time",
+  "start",
+  "end",
+  "brand",
+  "event",
+  "rsvp",
+  "ticket",
+  "tickets",
+  "tier",
+  "tiers",
+  "title",
+  "name",
+  "capacity",
+  "price",
+  "visibility",
+  "timezone",
+  "description",
+  "slug",
+  "status",
+  "email",
+  "phone",
+  "url",
+  "id",
+]);
+
+const CODE_TOKEN = /^[A-Z][A-Z0-9_]{2,}$/;
+const FIELD_PATH = /^[a-z][a-z0-9_]*(\[#?\])?(\.[a-z][a-z0-9_]*(\[#?\])?)*$/;
+
 /**
- * A refusal reason safe for logs: no quoted values, emails, URLs or digits,
- * at most 120 characters. Never pass host text or args here on purpose.
+ * A refusal reason safe for logs (#4764 F5): only codes (UPPER_SNAKE), field
+ * names and paths (snake_case, dotted, indexed) and a fixed list of plain
+ * words. Every other word is dropped, so titles, names, phones, emails, URLs,
+ * slugs and free text never reach function logs, quoted or not (a Postgres
+ * "Key (slug)=(my-party)" keeps only "slug"). Digits become "#". At most 120
+ * characters. Never pass host text or args here on purpose.
  */
 export function safeRefusalReason(message: unknown): string {
   if (typeof message !== "string") return "";
-  return message
-    .replace(/https?:\/\/\S+/gi, "<url>")
-    .replace(/[^\s@]+@[^\s@]+/g, "<email>")
-    .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/g, "<value>")
-    .replace(/(^|\s)'[^']*'/g, "$1<value>")
-    .replace(/\d+/g, "#")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
+  const cleaned = message
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/[^\s@]+@[^\s@]+/g, " ")
+    .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/g, " ")
+    .replace(/(^|\s)'[^']*'/g, " ")
+    .replace(/=\s*\([^)]*\)/g, " ")
+    .replace(/\d+/g, "#");
+  const kept: string[] = [];
+  for (const raw of cleaned.split(/\s+/)) {
+    const token = raw.replace(/^[(\[{]+/, "").replace(/[)\]},:;.!?]+$/, "");
+    if (!token) continue;
+    if (CODE_TOKEN.test(token)) {
+      kept.push(token);
+      continue;
+    }
+    if (!FIELD_PATH.test(token)) continue;
+    const isPath = /[_.[]/.test(token);
+    if (isPath || REFUSAL_GRAMMAR.has(token)) kept.push(token);
+  }
+  return kept.join(" ").slice(0, 120);
 }

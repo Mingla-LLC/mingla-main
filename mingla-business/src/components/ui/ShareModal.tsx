@@ -27,7 +27,9 @@ export type { ShareModalProps } from './ShareModalContent';
  * Lives in this eager wrapper, not in the lazily split `ShareModalContent`, so a
  * screen can ask the question WITHOUT pulling the share chunk into its bundle.
  */
-export type OfferingShareability = { shareable: true } | { shareable: false; reason: string };
+export type OfferingShareability =
+  | { shareable: true }
+  | { shareable: false; reason: string; code: 'not_published' | 'guest_list_only' };
 
 export function offeringShareability(offering: {
   visibility?: string | null;
@@ -35,15 +37,36 @@ export function offeringShareability(offering: {
   status?: string | null;
 }): OfferingShareability {
   if (offering.status === 'draft') {
-    return { shareable: false, reason: 'Publish this first, then you can share it.' };
+    return { shareable: false, reason: 'Publish this first, then you can share it.', code: 'not_published' };
   }
   if (typeof offering.publishedAt !== 'string' || offering.publishedAt.length === 0) {
-    return { shareable: false, reason: 'Publish this first, then you can share it.' };
+    return { shareable: false, reason: 'Publish this first, then you can share it.', code: 'not_published' };
   }
   if (offering.visibility === 'private') {
-    return { shareable: false, reason: 'Only guests you add can get in, so there\'s no link to share.' };
+    return {
+      shareable: false,
+      reason: 'Only guests you add can get in, so there\'s no link to share.',
+      code: 'guest_list_only',
+    };
   }
   return { shareable: true };
+}
+
+/**
+ * #4764 F1 — the share refusal offers "Who can see it" ONLY when tapping it can
+ * open the visibility sheet: the refusal is the guest-list-only one, the row is
+ * mounted for this kind of offering, the offering is not past, and this person
+ * can edit it. A draft ("Publish this first"), a past offering or a view-only
+ * person gets the refusal words with no button, never a dead tap. Mirrors
+ * `visibilityRowMode` (tappable = published + not past + canEdit).
+ */
+export function shareRefusalOffersVisibility(
+  shareability: OfferingShareability,
+  context: { canEdit: boolean; past: boolean; rowShown: boolean },
+): boolean {
+  if (shareability.shareable) return false;
+  if (shareability.code !== 'guest_list_only') return false;
+  return context.rowShown && context.canEdit && !context.past;
 }
 
 // Keep the share implementation out of the eager Business web bundle. The
