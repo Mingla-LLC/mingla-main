@@ -895,7 +895,8 @@ export function phase3dContractDigest(manifest) {
 // #4847 M28: M28 (20290115074847) and the demo-tasks suite registered; M28 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 M29 (a host card is a person): M29 (20290115084847) and the person-cards suite registered; M29 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 B1 (the host library): M30 and M31 and the host-library suite registered; M30 and M31 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "374a40e910da51bad68a50af7353fd9d778b12711988c50e2f1aca81cf4fe8fc";
+// #4847 B3 (upload links, share links, Used on, Drive import): M34 to M37 and the upload-links suite registered; M34 to M37 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "53748074655c237d7c670141622fe46ea8bf232c80eba2d2fc65421e0c095382";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
