@@ -171,6 +171,8 @@ test.describe("#4764 Host sign-in at every size, light and dark", () => {
         try {
           const page = await context.newPage();
           watchErrors(page, errors);
+          // A clock the test can move: the expired-code state needs a code over 10 minutes old.
+          await page.clock.install();
           await page.goto(SIGN_IN);
 
           // Choices.
@@ -215,6 +217,23 @@ test.describe("#4764 Host sign-in at every size, light and dark", () => {
           await expect(page.getByTestId("welcome-auth-error")).toContainText("That code didn't work");
           await expect(codeField).toBeVisible();
           await check(page, info, findings, label, "6-code-wrong");
+
+          // #4764 follow-up: the same refusal for a code over 10 minutes old is
+          // "Code expired" with a real Send a new code button, inside the window.
+          await page.clock.fastForward("10:00");
+          await codeField.fill("123456");
+          const expired = page.getByTestId("welcome-auth-error");
+          await expect(expired).toContainText("Code expired");
+          await expect(expired).toContainText("This code is more than 10 minutes old.");
+          const sendNew = page.getByTestId("welcome-notice-action");
+          await expect(sendNew).toBeVisible();
+          await expect(sendNew).toHaveAttribute("role", "button");
+          await check(page, info, findings, label, "6b-code-expired");
+          const sends = context.waitForEvent("request", (request) => new URL(request.url()).pathname === "/auth/v1/otp");
+          await sendNew.click();
+          await sends;
+          await expect(page.getByTestId("welcome-auth-error")).toHaveCount(0);
+          await expect(codeField).toBeVisible();
 
           // A Google/Apple return that was cancelled: the neutral note on the choices.
           const returned = await context.newPage();

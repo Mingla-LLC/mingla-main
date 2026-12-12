@@ -18,7 +18,7 @@ import { BUTTON_MAX_FONT_SCALE } from "../../../constants/dynamicType";
 import { radius, size, space, type } from "../../../constants/designSystem";
 import type { HostTheme } from "../../../hooks/useHostTheme";
 import { Icon } from "../../ui/Icon";
-import { authT, WELCOME_NOTICE_KEYS } from "./welcomeCopy";
+import { authT, noticeBodyText, WELCOME_NOTICE_KEYS } from "./welcomeCopy";
 import type { WelcomeNotice } from "./welcomeNotices";
 
 export type WelcomeButtonVariant = "primary" | "secondary";
@@ -142,7 +142,10 @@ export function WelcomeBack({
 
 const NOTICE_KEYS: ReadonlySet<string> = new Set(WELCOME_NOTICE_KEYS);
 
-/** F5: one inline note on every platform — never a native Alert. */
+/**
+ * F5: one inline note on every platform — never a native Alert. Its one
+ * follow-up (Send a new code) is a real button (Seth, #4764 7653917460).
+ */
 export function WelcomeNoticeView({
   notice,
   theme,
@@ -170,14 +173,16 @@ export function WelcomeNoticeView({
         {authT(`notice.${notice.key}.title`)}
       </Text>
       <Text style={[styles.noticeBody, { color: error ? theme.errorText : theme.text2 }]}>
-        {notice.body ?? authT(`notice.${notice.key}.body`)}
+        {notice.body ?? noticeBodyText(notice.key)}
       </Text>
       {notice.action === "sendNewCode" && onAction ? (
-        <WelcomeLink
+        <WelcomeButton
           label={authT(`notice.${notice.key}.action`)}
           onPress={onAction}
           theme={theme}
+          variant="primary"
           testID="welcome-notice-action"
+          style={styles.noticeAction}
         />
       ) : null}
     </View>
@@ -222,4 +227,5 @@ const styles = StyleSheet.create({
   },
   noticeTitle: { ...type.row },
   noticeBody: { ...type.small },
+  noticeAction: { marginTop: space[2] },
 });

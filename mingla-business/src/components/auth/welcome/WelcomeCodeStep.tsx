@@ -2,11 +2,12 @@
  * #4764 Phase 1 — the code step. Six boxes drawn over ONE input (#4420), so
  * paste, one-time-code autofill and the number pad still work.
  */
-import React, { useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { color, radius, size, space, type } from "../../../constants/designSystem";
 import type { HostTheme } from "../../../hooks/useHostTheme";
+import { signInFieldFocusChanged } from "./signInDoneBar";
 import { authT } from "./welcomeCopy";
 import { WelcomeLink } from "./WelcomeParts";
 
@@ -34,6 +35,9 @@ export function WelcomeCodeStep({
   onChangeEmail: () => void;
 }) {
   const [focused, setFocused] = useState(false);
+  // A field that leaves the screen while focused never blurs: lower the
+  // Android Done-bar flag on unmount too (signInDoneBar.ts).
+  useEffect(() => () => signInFieldFocusChanged(Platform.OS, false), []);
   if (verifying) {
     return (
       <View style={[styles.group, styles.verifying]} accessibilityLiveRegion="polite">
@@ -80,8 +84,14 @@ export function WelcomeCodeStep({
             style={styles.field}
             value={code}
             onChangeText={onChange}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onFocus={() => {
+            setFocused(true);
+            signInFieldFocusChanged(Platform.OS, true);
+          }}
+            onBlur={() => {
+              setFocused(false);
+              signInFieldFocusChanged(Platform.OS, false);
+            }}
             keyboardType="number-pad"
             autoComplete="one-time-code"
             textContentType="oneTimeCode"

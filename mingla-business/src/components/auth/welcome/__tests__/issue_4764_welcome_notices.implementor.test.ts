@@ -20,7 +20,7 @@ import {
 import { WELCOME_NOTICE_KEYS } from "../welcomeCopy";
 import english from "../../../../i18n/locales/en/auth.json";
 import {
-  EMAIL_CODE_LIFETIME_MS,
+  EMAIL_CODE_LIFETIME_MINUTES, EMAIL_CODE_LIFETIME_MS,
   isSendableEmail,
   noticeForFailure,
   noticeForOAuthReturn,
@@ -102,8 +102,13 @@ describe("#4764 F3 wrong vs expired code", () => {
   const at = (age: number) =>
     noticeForFailure(rejected, { action: "verify", codeSentAt: NOW - age, now: NOW });
 
-  test("the lifetime is one hour", () => {
-    expect(EMAIL_CODE_LIFETIME_MS).toBe(3_600_000);
+  test("the lifetime is ten minutes, production's mailer_otp_exp (600 s)", () => {
+    expect(EMAIL_CODE_LIFETIME_MS).toBe(600_000);
+    expect(EMAIL_CODE_LIFETIME_MINUTES).toBe(10);
+  });
+
+  test("a 15-minute-old code reads as expired (Seth's live finding, #4854)", () => {
+    expect(at(15 * 60 * 1000)?.key).toBe("codeExpired");
   });
 
   test("one millisecond before the lifetime reads as wrong", () => {
