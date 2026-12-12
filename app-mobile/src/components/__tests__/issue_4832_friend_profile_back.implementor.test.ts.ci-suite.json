@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/components/__tests__/issue_4832_friend_profile_back.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4832-friend-profile-back-implementor",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

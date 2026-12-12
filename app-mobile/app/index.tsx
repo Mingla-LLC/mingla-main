@@ -34,6 +34,11 @@ import WelcomeScreen from "../src/components/signIn/WelcomeScreen";
 import AccountSettings from "../src/components/profile/AccountSettings";
 
 import ViewFriendProfileScreen from "../src/components/profile/ViewFriendProfileScreen";
+import {
+  resolveFriendProfileReturn,
+  type FriendProfileNavOptions,
+  type FriendProfileReturnTo,
+} from "../src/utils/friendProfileReturn";
 import OnboardingLoader from "../src/components/onboarding/OnboardingLoader";
 import LikesPage from "../src/components/LikesPage";
 import SavedExperiencesPage from "../src/components/SavedExperiencesPage";
@@ -3368,10 +3373,36 @@ function AppContent() {
 
   // Issue #4114 (D13): "paired" opens the profile at birthday, holidays and saves.
   const [friendProfileFocus, setFriendProfileFocus] = useState<'paired' | null>(null);
-  const handleViewFriendProfile = useCallback((friendUserId: string, options?: { focus?: 'paired' }) => {
+  // Issue #4832: the chat a profile was opened from; leaving the profile reopens it.
+  // Kept with the profile it belongs to, so a profile opened another way (push,
+  // deep link) over or after it never inherits a stale chat.
+  const [friendProfileReturnTo, setFriendProfileReturnTo] = useState<{ userId: string; returnTo: FriendProfileReturnTo } | null>(null);
+  useEffect(() => {
+    if (!viewingFriendProfileId) setFriendProfileReturnTo(null);
+  }, [viewingFriendProfileId]);
+  const handleViewFriendProfile = useCallback((friendUserId: string, options?: FriendProfileNavOptions) => {
     setFriendProfileFocus(options?.focus ?? null);
+    setFriendProfileReturnTo(options?.returnTo ? { userId: friendUserId, returnTo: options.returnTo } : null);
     setViewingFriendProfileId(friendUserId);
   }, [setViewingFriendProfileId]);
+  // Issue #4832: ONE path for the on-screen back and Android Back. Opened from
+  // a chat, it reopens that chat (the messages deep link, else the DM opener);
+  // from anywhere else it just closes, back to the host underneath.
+  const handleFriendProfileBack = useCallback(() => {
+    const action = friendProfileReturnTo && friendProfileReturnTo.userId === viewingFriendProfileId
+      ? resolveFriendProfileReturn(friendProfileReturnTo.returnTo)
+      : null;
+    setFriendProfileFocus(null);
+    setFriendProfileReturnTo(null);
+    setViewingFriendProfileId(null);
+    if (action?.kind === 'conversation') {
+      setDeepLinkParams({ tab: 'messages', conversationId: action.conversationId });
+      setCurrentPage('connections');
+    } else if (action?.kind === 'dm') {
+      setPendingOpenDmUserId(action.userId);
+      setCurrentPage('connections');
+    }
+  }, [friendProfileReturnTo, setCurrentPage, setDeepLinkParams, setPendingOpenDmUserId, setViewingFriendProfileId, viewingFriendProfileId]);
 
   const discoverDeepLinkParams = useMemo(
     () => (currentPage === 'discover' ? deepLinkParams : null),
@@ -3765,9 +3796,10 @@ function AppContent() {
                             // #1669: replaces the screen's hard-coded
                             // USD/Imperial on its ExpandedCardModal mount.
                             accountPreferences={accountPreferencesMemo}
-                            onBack={() => { setFriendProfileFocus(null); setViewingFriendProfileId(null); }}
+                            onBack={handleFriendProfileBack}
                             onMessage={(userId) => {
                               setFriendProfileFocus(null);
+                              setFriendProfileReturnTo(null);
                               setViewingFriendProfileId(null);
                               setPendingOpenDmUserId(userId);
                               setCurrentPage("connections");

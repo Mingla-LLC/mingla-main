@@ -124,12 +124,15 @@ export function savedCardToExpandedCardData(
       : legacySourceScope === "solo" || legacySourceScope === "collaboration"
       ? legacySourceScope
       : undefined;
+  // #4832 — a scope without its record (a friend's save: raw card_data with
+  // `source` only) is not an identity; the server refuses it. Both or neither.
+  const sourceRecordId = str(c.sourceRecordId) ?? str(c.source_record_id);
   const normalizedProvenance = {
     placePoolId: str(c.placePoolId) ?? str(c.place_pool_id),
     googlePlaceId:
       str(c.googlePlaceId) ?? str(c.google_place_id) ?? str(c.placeId),
-    sourceScope,
-    sourceRecordId: str(c.sourceRecordId) ?? str(c.source_record_id),
+    sourceScope: sourceRecordId ? sourceScope : undefined,
+    sourceRecordId: sourceScope ? sourceRecordId : undefined,
     savedCardId: str(c.savedCardId) ?? str(c.saved_card_id),
   };
 
