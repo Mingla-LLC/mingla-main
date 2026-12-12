@@ -225,6 +225,8 @@ export const submitDeckRsvp = async (
   // issue #3281 S6 — free add-ons picked with a Going reply; empty or absent
   // sends none, so the body is exactly the one sent before.
   rsvpAddOns?: ReadonlyArray<{ addOnId: string; quantity: number }>,
+  // #4764 — the invite carried from the RSVP page's hand-off (absent = none sent).
+  inviteToken?: string,
 ): Promise<SubmitDeckRsvpResult> => {
   const { data, error } = await supabase.functions.invoke("public-submit-rsvp", {
     body: {
@@ -241,6 +243,7 @@ export const submitDeckRsvp = async (
       // completes the RSVP as "to answer". `null` = read ok, no form.
       ...(brandForm === undefined ? {} : { brandFormStep: 1, brandForm }),
       ...(rsvpAddOns !== undefined && rsvpAddOns.length > 0 ? { rsvpAddOns } : {}),
+      ...(inviteToken !== undefined ? { inviteToken } : {}),
     },
   });
   if (error !== null) {

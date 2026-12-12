@@ -2011,11 +2011,12 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
             : Platform.OS === "ios"
               ? "ios"
               : "android",
+          inviteToken,
         ).ctaUrl;
       if (Platform.OS === "web") openExternal(target);
       else void Linking.openURL(target);
     },
-    [gateEntity],
+    [gateEntity, inviteToken],
   );
   openRsvpClaimRef.current = handleOpenRsvpClaim;
 
