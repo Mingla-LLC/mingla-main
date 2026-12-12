@@ -302,8 +302,8 @@ describe("#4557 the sheet saves through Edit's path", () => {
       event: liveEvent({ event_type: "rsvp", visibility: "public", rsvpDiscoverable: true }),
     });
     act(() => { press(byTestId(tree, "vis")[0]); });
-    // #4764: an RSVP has no guest path for Guest list only yet, so it is locked like a ticketed event.
-    expect(byTestId(tree, "vis-option-private")[0].props.accessibilityState).toMatchObject({ disabled: true });
+    // #4764 C3: an RSVP's Guest list only is selectable (the guest's own invite opens it); ticketed stays locked.
+    expect(byTestId(tree, "vis-option-private")[0].props.accessibilityState).toMatchObject({ disabled: false });
     act(() => { press(byTestId(tree, "vis-option-unlisted")[0]); });
     const save = tree.root.findAll((n) => n.type === ("MockButton" as never))[0];
     await act(async () => { await press(save); });
