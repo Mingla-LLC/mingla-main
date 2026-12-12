@@ -1,3 +1,5 @@
+// MINGLA-INVARIANT: I-4856-OFFLINE-NEVER-SPENDS | issue #4856 | the network is checked before the auto or preview budget is spent; an offline reading retries once on reconnect
+// MINGLA-INVARIANT: I-4856-NO-IDLE-SPINNER | issue #4856 | with nothing in flight the hook reports ready; running exists only between intel_run_started and its outcome
 /**
  * #4856 — offline never spends, retry on reconnect, unknown is not offline,
  * no idle spinner, and the new-client/old-server rollout path.

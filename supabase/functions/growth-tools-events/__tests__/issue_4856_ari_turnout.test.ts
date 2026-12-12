@@ -1,3 +1,9 @@
+// MINGLA-INVARIANT: I-4856-CAPACITY-OPTIONAL-APP-LANE-ONLY | issue #4856 | an app-lane run may omit capacity; the web lane still requires it
+// MINGLA-INVARIANT: I-4856-CAPACITY-RUN-HASH-STABLE | issue #4856 | a capacity run hashes exactly as before #4856
+// MINGLA-INVARIANT: I-4856-SERVER-OWNS-CONFIDENCE | issue #4856 | basis, clamp and confidence are set by the server; the model can never raise confidence
+// MINGLA-INVARIANT: I-4856-INSUFFICIENT-SHOWS-NO-NUMBER | issue #4856 | basis insufficient returns forecast null
+// MINGLA-INVARIANT: I-4856-HISTORY-BRAND-SCOPED | issue #4856 | brand history reads only the authenticated brand
+// MINGLA-INVARIANT: I-4856-READ-CONTRACT-OPT-IN | issue #4856 | only an app-lane request with read_contract 2 gets the Ari-derived read; every other request keeps the pre-#4856 contract
 // #4856 Spec Amendment 2 — Ari-derived turnout (no host estimate).
 //
 // Invariants declared here (machine-readable; enforced by the tests below):
