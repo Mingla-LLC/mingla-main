@@ -246,6 +246,18 @@ describe("#4764 rendered props of the real sign-in screen", () => {
     expect(send().props.disabled).toBe(false);
   });
 
+  test.each(["dark", "light"])("P-3b the email placeholder is text2 on the field fill, the 4.5:1 pair (%s web)", async (scheme) => {
+    platformOS = "web";
+    colorScheme = scheme;
+    const theme = scheme === "light" ? LIGHT_THEME : DARK_THEME;
+    expect(theme.text2).not.toBe(theme.text3);
+    const tree = await mount();
+    await toEmailStep(tree);
+    // issue_4764_host_theme holds ["text2", "field", 4.5] in both themes.
+    expect(byTestID(tree, "welcome-email-field").props.placeholderTextColor).toBe(theme.text2);
+    expect(flattenStyle(emailBox(tree).props.style).backgroundColor).toBe(theme.field);
+  });
+
   test.each(["dark", "light"])("P-3 the email box uses the focus ring only while focused (%s web)", async (scheme) => {
     platformOS = "web";
     colorScheme = scheme;

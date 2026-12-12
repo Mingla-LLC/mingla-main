@@ -288,3 +288,88 @@ test("#4764 browser Back/Forward walks code -> email -> choices and keeps the em
   }
   expect(errors, "page errors").toEqual([]);
 });
+
+/** An unsigned, test-only access token: supabase-js only reads its claims. */
+function testAccessToken(userId: string, email: string): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  return `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: userId, email, aud: "authenticated", role: "authenticated", exp })}.issue4764`;
+}
+
+test("#4764 a correct code signs in, lands on next, and Back leaves sign-in (no step entries left behind)", async ({ browser, baseURL }) => {
+  const context = await newContext(browser, baseURL!, 390, 844, "light");
+  const errors: string[] = [];
+  const userId = "00000000-0000-4000-8000-000000004764";
+  const user = {
+    id: userId,
+    aud: "authenticated",
+    role: "authenticated",
+    email: EMAIL,
+    email_confirmed_at: "2026-01-01T00:00:00Z",
+    app_metadata: { provider: "email", providers: ["email"] },
+    user_metadata: {},
+    identities: [],
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  // Registered after newContext's catch-all, so these answer first.
+  await context.route("**/auth/v1/verify**", (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fulfill({ status: 204, headers: cors })
+      : json(route, 200, {
+          access_token: testAccessToken(userId, EMAIL),
+          token_type: "bearer",
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          refresh_token: "issue4764-refresh",
+          user,
+        }),
+  );
+  await context.route("**/auth/v1/user**", (route) =>
+    route.request().method() === "OPTIONS" ? route.fulfill({ status: 204, headers: cors }) : json(route, 200, user),
+  );
+  try {
+    const page = await context.newPage();
+    watchErrors(page, errors);
+    // For every history write that moves the address to /ari, note which
+    // sign-in step the entry being written was ("none" = not a step entry).
+    // The signed-in redirect must never land on a step entry.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __ariWrites: string[] };
+      w.__ariWrites = [];
+      for (const name of ["pushState", "replaceState"] as const) {
+        const original = history[name].bind(history);
+        history[name] = (state: unknown, unused: string, url?: string | URL | null) => {
+          if (url != null && new URL(String(url), location.href).pathname === "/ari") {
+            const current = history.state as { minglaWelcomeStep?: string } | null;
+            w.__ariWrites.push(`${name}:${current?.minglaWelcomeStep ?? "none"}`);
+          }
+          return original(state, unused, url);
+        };
+      }
+    });
+    // A page before sign-in, so Back has somewhere to go.
+    await page.goto("data:text/html,<title>before-sign-in</title>");
+    await page.goto(`${SIGN_IN}?next=${encodeURIComponent("/ari")}`);
+    const choice = page.getByTestId("welcome-choice-email");
+    await expect(choice).toBeVisible({ timeout: 30_000 });
+    await choice.click();
+    await page.getByTestId("welcome-email-field").fill(EMAIL);
+    await page.getByTestId("welcome-send-code").click();
+    await expect(page.getByTestId("welcome-code-field")).toBeVisible();
+    await page.getByTestId("welcome-code-field").fill("123456");
+
+    // Lands on next, not on home and not back on sign-in.
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe("/ari");
+    await page.waitForTimeout(1_500);
+    const writes = await page.evaluate(() => (window as unknown as { __ariWrites: string[] }).__ariWrites);
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.filter((write) => !write.endsWith(":none")), "redirect written onto a sign-in step entry").toEqual([]);
+    // The signed-in page replaced the first sign-in entry: one Back leaves.
+    await page.goBack();
+    await expect.poll(() => page.url(), { timeout: 10_000 }).toMatch(/^data:/);
+  } finally {
+    await context.close();
+  }
+  expect(errors, "page errors").toEqual([]);
+});

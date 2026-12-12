@@ -1,7 +1,8 @@
 // orch-strict-grep-allow safearea-on-fullscreen-routes — BusinessWelcomeScreen renders its own SafeAreaView internally (BusinessWelcomeScreen.tsx:463 with edges={["top", "left", "right"]}); wrapping at the route level would double-pad
 import { useEffect } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import BusinessWelcomeScreen from "../../src/components/auth/BusinessWelcomeScreen";
+import BusinessWelcomeScreen from "../../src/components/auth/LazyBusinessWelcomeScreen";
+import { useSignedInRedirectReady } from "../../src/components/auth/welcome/signedInRedirectHold";
 import AppRoutes from "../../src/config/routes";
 import { useAuth } from "../../src/context/AuthContext";
 import {
@@ -56,8 +57,11 @@ export default function AuthIndex() {
   // the live URL, fall back to the captured value, and RE-VALIDATE either way —
   // sessionStorage is same-origin-writable, so a stored value is untrusted input
   // exactly like the URL's.
+  // #4764 F13: wait while the sign-in screen takes its step entries out of
+  // history, so this replace lands on the first step's entry.
+  const redirectReady = useSignedInRedirectReady();
   useEffect(() => {
-    if (loading || !user) return;
+    if (loading || !user || !redirectReady) return;
     const fromUrl = sanitizeNextRoute(params.next);
     // Consume-once ALWAYS (even when the URL wins), so a stale `next` can never
     // resume a later, unrelated sign-in.
@@ -67,7 +71,7 @@ export default function AuthIndex() {
     // RAW by design — never hand its result to the router unsanitized.
     const next = fromUrl ?? sanitizeNextRoute(stored);
     router.replace((next ?? AppRoutes.home) as never);
-  }, [loading, user, params.next, router]);
+  }, [loading, user, redirectReady, params.next, router]);
 
   return (
     <BusinessWelcomeScreen

@@ -4,7 +4,8 @@ import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 import { Redirect } from "expo-router";
 import AppRoutes from "../src/config/routes";
 import { useAuth } from "../src/context/AuthContext";
-import BusinessWelcomeScreen from "../src/components/auth/BusinessWelcomeScreen";
+import BusinessWelcomeScreen from "../src/components/auth/LazyBusinessWelcomeScreen";
+import { useSignedInRedirectReady } from "../src/components/auth/welcome/signedInRedirectHold";
 import { AUTH_UI_GATE_EXPIRY_MS } from "../src/utils/coldLoadAuthGates";
 import { captureNextRoute } from "../src/utils/authNextHandoff";
 
@@ -40,6 +41,7 @@ export default function Index() {
     signInWithEmail,
     verifyEmailOtp,
   } = useAuth();
+  const redirectReady = useSignedInRedirectReady();
 
   // ORCH-1102 Wave 2 — BOUNDED LOADING backstop (web only). The AuthContext
   // hard ceiling normally releases `loading`, but this is the local guarantee
@@ -96,7 +98,9 @@ export default function Index() {
   // Not signed in (or the loading gate hit its hard ceiling) → show sign-in
   // screen directly (no landing page split). A deadlocked-but-no-user state is
   // treated as logged-out so the user always lands somewhere actionable.
-  if (!user) {
+  // #4764 F13: a just-signed-in user stays on the sign-in screen ("Signing
+  // you in…") until its step entries are out of history.
+  if (!user || !redirectReady) {
     return (
       <BusinessWelcomeScreen
         onGoogleSignIn={signInWithGoogle}

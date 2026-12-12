@@ -66,7 +66,9 @@ export function WelcomeEmailStep({
             onBlur();
           }}
           placeholder={authT("email.placeholder")}
-          placeholderTextColor={theme.text3}
+          // text2 on the field fill meets 4.5:1 in both themes (placeholder text is
+          // text; issue_4764_host_theme pins the pair). text3 is only 3:1.
+          placeholderTextColor={theme.text2}
           autoCapitalize="none"
           autoComplete="email"
           autoCorrect={false}

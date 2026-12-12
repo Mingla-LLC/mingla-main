@@ -5861,7 +5861,9 @@
         "mingla-business/playwright/issue4764/globalSetup.mjs",
         "mingla-business/playwright/issue4764/static-server.mjs",
         "mingla-business/src/constants/authFailureCopy.ts",
-        "mingla-business/src/hooks/useSignedOutRedirect.ts"
+        "mingla-business/src/hooks/useSignedOutRedirect.ts",
+        "mingla-business/src/components/auth/welcome/signedInRedirectHold.ts",
+        "mingla-business/src/components/auth/LazyBusinessWelcomeScreen.tsx"
       ]
     },
     {

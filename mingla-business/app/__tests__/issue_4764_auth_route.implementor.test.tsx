@@ -16,6 +16,7 @@ import TestRenderer, { act } from "react-test-renderer";
 let platformOS = "ios";
 const backListeners: Array<() => boolean> = [];
 
+let mockUser: unknown = null;
 const mockRouter = {
   canGoBack: jest.fn(() => false),
   back: jest.fn(),
@@ -85,10 +86,11 @@ jest.mock("react-native-safe-area-context", () => {
 jest.mock("expo-router", () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => ({}),
+  Redirect: (props: { href: string }) => require("react").createElement("Redirect", props),
 }));
 jest.mock("../../src/context/AuthContext", () => ({
   useAuth: () => ({
-    user: null,
+    user: mockUser,
     loading: false,
     signInWithGoogle: jest.fn(() => Promise.resolve({ error: null })),
     signInWithApple: jest.fn(() => Promise.resolve({ error: null })),
@@ -200,5 +202,94 @@ describe.each(["ios", "android", "web"])("#4764 /auth route back control on %s",
     expect(hostAll(tree, (p) => p.testID === "welcome-choice-email")).toHaveLength(1);
     expect(backControls(tree)).toHaveLength(0);
     expect(mockRouter.back).not.toHaveBeenCalled();
+  });
+});
+
+describe("#4764 PR review: /auth waits for the sign-in screen's rewind before it redirects", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const hold = require("../../src/components/auth/welcome/signedInRedirectHold");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const handoff = require("../../src/utils/authNextHandoff");
+  beforeEach(() => {
+    jest.clearAllMocks();
+    platformOS = "web";
+    hold.resetSignedInRedirectHoldForTests();
+    const realError = console.error;
+    jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      if (String(args[0]).includes("react-test-renderer is deprecated")) return;
+      realError(...args);
+    });
+  });
+  afterEach(() => {
+    act(() => { for (const tree of mounted.splice(0)) tree.unmount(); });
+    mockUser = null;
+    jest.restoreAllMocks();
+  });
+
+  test("AR-W1 a signed-in user while held: no replace and the stored next is not used up; let go: one replace", async () => {
+    mockUser = { id: "user-4764" };
+    let release!: () => void;
+    act(() => { release = hold.holdSignedInRedirect(); });
+    await mount();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(handoff.consumeNextRoute).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await flush();
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    expect(handoff.consumeNextRoute).toHaveBeenCalledTimes(1);
+  });
+
+  test("AR-W2 nothing held: a signed-in user is redirected at once", async () => {
+    mockUser = { id: "user-4764" };
+    await mount();
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("#4764 PR review: / keeps the sign-in screen up while the rewind is held", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const hold = require("../../src/components/auth/welcome/signedInRedirectHold");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Index = require("../index").default;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    platformOS = "web";
+    hold.resetSignedInRedirectHoldForTests();
+    const realError = console.error;
+    jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      if (String(args[0]).includes("react-test-renderer is deprecated")) return;
+      realError(...args);
+    });
+  });
+  afterEach(() => {
+    act(() => { for (const tree of mounted.splice(0)) tree.unmount(); });
+    mockUser = null;
+    jest.restoreAllMocks();
+  });
+
+  const redirects = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((n: any) => n.type === "Redirect");
+
+  test("IX-1 signed in while held: still the sign-in screen, no Redirect; let go: the Redirect", async () => {
+    mockUser = { id: "user-4764" };
+    let release!: () => void;
+    act(() => { release = hold.holdSignedInRedirect(); });
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => { tree = TestRenderer.create(<Index />); });
+    mounted.push(tree);
+    await flush();
+    expect(redirects(tree)).toHaveLength(0);
+    expect(hostAll(tree, (p) => p.testID === "welcome-choice-email")).toHaveLength(1);
+    await act(async () => { release(); });
+    await flush();
+    expect(redirects(tree)).toHaveLength(1);
+  });
+
+  test("IX-2 nothing held: a signed-in user gets the Redirect at once", async () => {
+    mockUser = { id: "user-4764" };
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => { tree = TestRenderer.create(<Index />); });
+    mounted.push(tree);
+    await flush();
+    expect(redirects(tree)).toHaveLength(1);
   });
 });

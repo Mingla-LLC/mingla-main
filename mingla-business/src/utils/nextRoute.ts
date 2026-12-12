@@ -112,7 +112,7 @@ const ARI_NEXT_ROUTE_EXACT: readonly string[] = ["/ari"] as const;
  * and neither does `/join` or an empty referral token. Same validator, not
  * exported (the #2101 rule).
  */
-const ONE_SEGMENT_NEXT_ROUTES: ReadonlyArray<{ head: string; reserved: readonly string[] }> = [
+const ONE_SEGMENT_NEXT_ROUTES: readonly { head: string; reserved: readonly string[] }[] = [
   { head: "/stay", reserved: ["pay"] },
   { head: "/join/referral", reserved: [] },
 ] as const;
@@ -121,7 +121,9 @@ const isOneSegmentRoute = (path: string): boolean =>
   ONE_SEGMENT_NEXT_ROUTES.some(({ head, reserved }) => {
     if (!path.startsWith(`${head}/`)) return false;
     const rest = path.slice(head.length + 1);
-    return rest !== "" && !rest.includes("/") && !reserved.includes(rest);
+    // A browser turns a backslash into "/", so it splits a segment too
+    // (`/stay/pay` + backslash + token is the payment route). #4764 PR review.
+    return rest !== "" && !/[\\/]/.test(rest) && !reserved.includes(rest);
   });
 
 /** Bound the surface — nothing legitimate is anywhere near this long. */
@@ -186,7 +188,9 @@ const pathSegmentOf = (value: string): string => {
  * that legitimately contains dots is never touched.
  */
 const hasDotSegment = (path: string): boolean =>
-  path.split("/").some((segment) => {
+  // A browser resolves a backslash as "/", so it separates segments here too
+  // (`/e/x` + backslash-dot-dot pairs would otherwise walk out of `/e`).
+  path.split(/[\\/]/).some((segment) => {
     const decodedSegment = segment.replace(/%2e/gi, ".");
     return decodedSegment === "." || decodedSegment === "..";
   });

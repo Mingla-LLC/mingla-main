@@ -91,3 +91,38 @@ describe("#4764 F11 signInResumeTarget", () => {
     expect(sanitizeNextRoute(next)).toBe("/brand/123");
   });
 });
+
+describe("#4764 PR review: a backslash never walks to a refused route", () => {
+  const BS = "\\";
+  /** Where a browser actually lands for `path`. */
+  const landsOn = (path: string): string => new URL(path, "https://business.usemingla.com").pathname;
+
+  // A browser resolves each of these to a route the allowlist refuses
+  // (`/stay/pay/<token>` is a payment link authorised by its URL).
+  test.each([
+    [`/stay/pay${BS}tok`],
+    ["/stay/pay%5Ctok"],
+    ["/stay/pay%5ctok"],
+    [`/stay/abc${BS}pay`],
+    [`/join/referral/tok${BS}x`],
+    [`/e/x${BS}..${BS}..${BS}stay${BS}pay${BS}tok`],
+    ["/e/x%5C..%5C..%5Cstay%5Cpay%5Ctok"],
+    [`/brand/x${BS}..${BS}..${BS}stay${BS}pay${BS}tok`],
+    [`/e/x${BS}.${BS}y`],
+  ])("%p is refused", (path) => {
+    expect(sanitizeNextRoute(path)).toBeNull();
+    expect(signInResumeTarget(path)).toBeNull();
+  });
+
+  test("the browser really does land on the payment route for those", () => {
+    expect(landsOn(`/stay/pay${BS}tok`)).toBe("/stay/pay/tok");
+    expect(landsOn(`/e/x${BS}..${BS}..${BS}stay${BS}pay${BS}tok`)).toBe("/stay/pay/tok");
+  });
+
+  test.each([["/stay/abc"], ["/join/referral/tok"], [`/e/a${BS}b`], [`/brand/1?q=a${BS}b`], [`/ari?draft=d1#x${BS}y`]])(
+    "%p still resumes (a backslash that stays inside its family, or sits in the query, is #2101's harmless class)",
+    (path) => {
+      expect(sanitizeNextRoute(path)).toBe(path);
+    },
+  );
+});

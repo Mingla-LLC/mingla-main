@@ -45,7 +45,9 @@ import {
   rewindWelcomeSteps,
   stepFromHistoryState,
   takeReloadedWelcomeStep,
+  welcomeStepDepth,
 } from "./welcome/welcomeHistory";
+import { holdSignedInRedirect, releaseAfterHistoryMove } from "./welcome/signedInRedirectHold";
 import { pickWelcomeLayout } from "./welcome/welcomeLayout";
 import { takeOAuthReturn } from "./welcome/oauthReturn";
 import { noticeForOAuthReturn, type WelcomeStep } from "./welcome/welcomeNotices";
@@ -92,23 +94,53 @@ export default function BusinessWelcomeScreen({
   }, []);
   // Set once the code is accepted: the screen is on its way out.
   const leaving = useRef(false);
+  // F13 (PR review): while a code is being checked on web, the signed-in
+  // redirect (/auth, /) waits; it goes only once the step entries are out of
+  // history, so it replaces the first step's entry, never a step entry.
+  const redirectHold = useRef<(() => void) | null>(null);
+  const releaseRedirect = useCallback((): void => {
+    const release = redirectHold.current;
+    redirectHold.current = null;
+    release?.();
+  }, []);
   const handlers = useMemo(
     () => ({
       onGoogleSignIn,
       onAppleSignIn,
       onEmailSignIn,
-      onVerifyEmailOtp,
+      onVerifyEmailOtp: async (address: string, code: string) => {
+        // Only step entries need taking out first; they exist on web only
+        // (entryStep stays "choices", depth 0, on native).
+        if (redirectHold.current === null && welcomeStepDepth(entryStep.current) > 0) {
+          redirectHold.current = holdSignedInRedirect();
+        }
+        try {
+          const result = await onVerifyEmailOtp(address, code);
+          if (result.error) releaseRedirect();
+          return result;
+        } catch (error: unknown) {
+          releaseRedirect();
+          throw error;
+        }
+      },
       // F13: take the step entries back before the signed-in redirect, so
       // Back from home leaves instead of bouncing off them back to home.
       onCodeVerified: () => {
         if (Platform.OS !== "web") return;
         leaving.current = true;
-        rewindWelcomeSteps(entryStep.current);
+        const moved = rewindWelcomeSteps(entryStep.current);
         setEntryStep("choices");
+        const release = redirectHold.current;
+        redirectHold.current = null;
+        if (release === null) return;
+        if (moved) releaseAfterHistoryMove(release);
+        else release();
       },
     }),
-    [onGoogleSignIn, onAppleSignIn, onEmailSignIn, onVerifyEmailOtp, setEntryStep],
+    [onGoogleSignIn, onAppleSignIn, onEmailSignIn, onVerifyEmailOtp, releaseRedirect, setEntryStep],
   );
+  // Never leave the redirect held behind an unmounted screen.
+  useEffect(() => releaseRedirect, [releaseRedirect]);
   const flow = useWelcomeFlow(handlers);
   const { step, setNotice, showStep } = flow;
   // Memory rule feedback_keyboard_never_blocks_input — bottom room for the

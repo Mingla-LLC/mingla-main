@@ -9,7 +9,7 @@
 import React from "react";
 import { afterEach, describe, expect, test } from "@jest/globals";
 
-import { resumablePage, useSignedOutRedirect } from "../useSignedOutRedirect";
+import { TAB_HAD_USER_KEY, resumablePage, useSignedOutRedirect } from "../useSignedOutRedirect";
 
 type RenderTree = { update: (element: React.ReactElement) => void; unmount: () => void };
 const TestRenderer = require("react-test-renderer") as {
@@ -141,5 +141,76 @@ describe("#4764 PR review: the resumed page keeps its query and fragment", () =>
     expect(resumablePage("/a", { pathname: "/b", search: "?q=1", hash: "" })).toBe("/a");
     expect(resumablePage(null, { pathname: "/a", search: "?q=1", hash: "" })).toBeNull();
     expect(resumablePage("/a", null)).toBe("/a");
+  });
+});
+
+describe("#4764 PR review: a signed-in tab is remembered across reloads", () => {
+  const g = globalThis as { window?: unknown };
+  const original = g.window;
+  afterEach(() => {
+    if (original === undefined) delete g.window;
+    else g.window = original;
+  });
+
+  /** A tab's sessionStorage; `blocked` makes every read and write throw. */
+  const tab = (blocked: "none" | "read" | "write" = "none") => {
+    const items = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => {
+        if (blocked === "read") throw new Error("SecurityError");
+        return items.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        if (blocked === "write" || blocked === "read") throw new Error("SecurityError");
+        items.set(key, value);
+      },
+    };
+    g.window = { location: { pathname: PAGE, search: "", hash: "" }, sessionStorage: storage };
+    return items;
+  };
+
+  test("seeing a user stores a plain flag, nothing about who", () => {
+    const items = tab();
+    const probe = mount();
+    probe.render({ id: "user-a", email: "a@example.com" });
+    probe.unmount();
+    expect([...items.entries()]).toEqual([[TAB_HAD_USER_KEY, "1"]]);
+  });
+
+  test("a reload after sign-out (a fresh mount, same tab) never resumes the old page", () => {
+    tab();
+    const before = mount();
+    before.render({ id: "user-a" });
+    before.render(null);
+    before.unmount();
+    const afterReload = mount();
+    afterReload.render(null);
+    expect(afterReload.seen).toEqual(["/"]);
+    afterReload.unmount();
+  });
+
+  test("a new tab (empty storage) that never had a user still resumes", () => {
+    tab();
+    const probe = mount();
+    probe.render(null);
+    expect(probe.seen).toEqual([RESUME]);
+    probe.unmount();
+  });
+
+  test("storage that cannot be read means no resume", () => {
+    tab("read");
+    const probe = mount();
+    probe.render(null);
+    expect(probe.seen).toEqual(["/"]);
+    probe.unmount();
+  });
+
+  test("storage that cannot be written still remembers the user in this page", () => {
+    tab("write");
+    const probe = mount();
+    probe.render({ id: "user-a" });
+    probe.render(null);
+    expect(probe.seen).toEqual(["/", "/"]);
+    probe.unmount();
   });
 });

@@ -195,7 +195,7 @@ describe("ORCH-1102 — (d) BusinessWelcomeScreen never strands a cancelling use
   const flow = stripComments(businessFile("src/components/auth/welcome/useWelcomeFlow.ts"));
   const parts = stripComments(businessFile("src/components/auth/welcome/WelcomeParts.tsx"));
   const backBody = (): string => {
-    const match = flow.match(/const back = useCallback\(\(\): boolean => \{([\s\S]*?)\n {2}\}, \[step\]\);/);
+    const match = flow.match(/const back = useCallback\(\(\): boolean => \{([\s\S]*?)\n {2}\}, \[(?:setStep, )?step\]\);/);
     expect(match).not.toBeNull();
     return match![1];
   };

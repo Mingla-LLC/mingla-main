@@ -118,6 +118,7 @@ import {
   resetReloadCheckForTests,
 } from "../welcome/welcomeHistory";
 import { OAUTH_RETURN_KEY, resetOAuthReturnForTests } from "../welcome/oauthReturn";
+import { resetSignedInRedirectHoldForTests, useSignedInRedirectReady } from "../welcome/signedInRedirectHold";
 
 // ---------------------------------------------------------------- fake browser
 
@@ -569,6 +570,150 @@ describe("#4764 F13 web history wiring (real screen, fake browser)", () => {
     expect(browser.listenerCount()).toBe(2);
     act(() => { for (const tree of mounted.splice(0)) tree.unmount(); });
     expect(browser.listenerCount()).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------- PR review: rewind before redirect
+
+describe("#4764 PR review: the signed-in redirect waits for the rewind", () => {
+  beforeEach(() => {
+    setUp();
+    resetSignedInRedirectHoldForTests();
+  });
+  afterEach(tearDown);
+
+  // A stand-in for app/auth/index.tsx: it redirects once there is a user and
+  // the hold allows it, replacing whichever entry the browser is on.
+  const replacedAt: number[] = [];
+  let signIn: () => void = () => undefined;
+  function SignInRoute({ verify }: { verify: (email: string, code: string) => Promise<{ error: Error | null }> }) {
+    const [user, setUser] = React.useState(false);
+    signIn = () => setUser(true);
+    const ready = useSignedInRedirectReady();
+    React.useEffect(() => {
+      if (!user || !ready) return;
+      replacedAt.push(browser.index);
+      browser.history.replaceState({ id: "router-home" });
+    }, [user, ready]);
+    return (
+      <BusinessWelcomeScreen
+        onAppleSignIn={jest.fn(() => Promise.resolve({ error: null }))}
+        onGoogleSignIn={jest.fn(() => Promise.resolve({ error: null }))}
+        onEmailSignIn={jest.fn(() => Promise.resolve({ error: null }))}
+        onVerifyEmailOtp={verify}
+      />
+    );
+  }
+  const mountRoute = async (verify: (email: string, code: string) => Promise<{ error: Error | null }>) => {
+    replacedAt.length = 0;
+    let tree: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(<SignInRoute verify={verify} />);
+    });
+    mounted.push(tree!);
+    await flush();
+    return tree!;
+  };
+  const pendingVerify = () => {
+    let answer: (result: { error: Error | null }) => void = () => undefined;
+    let fail: (error: Error) => void = () => undefined;
+    const verify = jest.fn(
+      () =>
+        new Promise<{ error: Error | null }>((resolve, reject) => {
+          answer = resolve;
+          fail = reject;
+        }),
+    );
+    return { verify, answer: (r: { error: Error | null }) => answer(r), fail: (e: Error) => fail(e) };
+  };
+
+  test("H-1 a session reported before verifyOtp resolves: the redirect replaces the first step's entry, once", async () => {
+    const pending = pendingVerify();
+    const tree = await mountRoute(pending.verify);
+    await toCodeStep(tree);
+    await settle();
+    expect(browser.index).toBe(2);
+    await typeCode(tree, "123456");
+    // Supabase's SIGNED_IN arrives first.
+    await act(async () => { signIn(); });
+    await settle();
+    expect(replacedAt).toEqual([]);
+    await act(async () => { pending.answer({ error: null }); });
+    await settle();
+    expect(browser.history.go).toHaveBeenCalledWith(-2);
+    expect(replacedAt).toEqual([0]);
+    // The step entries above stay as forward history only; the landed entry is the redirect's.
+    expect(browser.entries[0].state).toEqual({ id: "router-home" });
+  });
+
+  test("H-2 the session after verifyOtp resolves: still the first step's entry", async () => {
+    const pending = pendingVerify();
+    const tree = await mountRoute(pending.verify);
+    await toCodeStep(tree);
+    await settle();
+    await typeCode(tree, "123456");
+    await act(async () => { pending.answer({ error: null }); });
+    await act(async () => { signIn(); });
+    await settle();
+    expect(replacedAt).toEqual([0]);
+  });
+
+  test("H-3 a refused code lets go at once (no rewind), so a later sign-in is not held", async () => {
+    const pending = pendingVerify();
+    const tree = await mountRoute(pending.verify);
+    await toCodeStep(tree);
+    await settle();
+    await typeCode(tree, "123456");
+    await act(async () => { pending.answer({ error: new Error("bad code") }); });
+    await flush();
+    expect(browser.history.go).not.toHaveBeenCalled();
+    await act(async () => { signIn(); });
+    await flush();
+    expect(replacedAt).toEqual([2]);
+  });
+
+  test("H-4 a thrown verify lets go too", async () => {
+    const pending = pendingVerify();
+    const tree = await mountRoute(pending.verify);
+    await toCodeStep(tree);
+    await settle();
+    await typeCode(tree, "123456");
+    await act(async () => { pending.fail(new Error("network")); });
+    await flush();
+    await act(async () => { signIn(); });
+    await flush();
+    expect(replacedAt).toEqual([2]);
+  });
+
+  test("H-5 unmounting while held lets go", async () => {
+    const pending = pendingVerify();
+    const tree = await mountRoute(pending.verify);
+    await toCodeStep(tree);
+    await settle();
+    await typeCode(tree, "123456");
+    const readiness: boolean[] = [];
+    function Probe() {
+      readiness.push(useSignedInRedirectReady());
+      return null;
+    }
+    let probe: TestRenderer.ReactTestRenderer;
+    await act(async () => { probe = TestRenderer.create(<Probe />); });
+    mounted.push(probe!);
+    expect(readiness.at(-1)).toBe(false);
+    act(() => { tree.unmount(); });
+    mounted.splice(mounted.indexOf(tree), 1);
+    expect(readiness.at(-1)).toBe(true);
+  });
+
+  test("H-6 on native nothing is held", async () => {
+    platformOS = "ios";
+    const pending = pendingVerify();
+    const tree = await mountRoute(pending.verify);
+    await toCodeStep(tree);
+    await typeCode(tree, "123456");
+    await act(async () => { signIn(); });
+    await flush();
+    expect(replacedAt.length).toBe(1);
   });
 });
 
