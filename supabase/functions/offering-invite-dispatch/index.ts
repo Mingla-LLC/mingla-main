@@ -1437,6 +1437,18 @@ export async function handler(request: Request): Promise<Response> {
     executionArgs,
   );
   if (executionError) {
+    // #4764: the invite-text cap refuses the whole send (one transaction, so
+    // nothing was created); hand the numbers back so the app can offer the rest.
+    if (executionError.message.includes("invite_text_monthly_limit_exceeded")) {
+      let cap: number | null = null;
+      let used: number | null = null;
+      try {
+        const detail = JSON.parse(executionError.details ?? "{}") as { cap?: unknown; used?: unknown };
+        cap = Number.isSafeInteger(detail.cap) ? detail.cap as number : null;
+        used = Number.isSafeInteger(detail.used) ? detail.used as number : null;
+      } catch { /* numbers unavailable */ }
+      return json({ error: "invite_text_monthly_limit_exceeded", cap, used, providerIo: false }, 409);
+    }
     const forbidden = executionError.message.includes("actor_forbidden");
     return json({
       error: forbidden ? "forbidden" : "offering_execute_failed",
