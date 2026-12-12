@@ -101,7 +101,11 @@ const insideCollab = (n: Node): boolean => {
 };
 
 describe("#4832 rework 8 (D1): the share sheet opens inside the collab deck's window", () => {
-  beforeEach(() => resetNativeSurfaceStoreForTests());
+  beforeEach(() => { resetNativeSurfaceStoreForTests(); jest.useFakeTimers(); });
+  // Leaves no watchdog or share-preparation timer behind: under the CI step's
+  // --runInBand a timer that fires after this file logs into a frozen console,
+  // and Jest then exits 1 with every test green (#1486 dormant render suites).
+  afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); resetNativeSurfaceStoreForTests(); });
 
   it("with no full-screen window the sheet is the root's; with the collab deck open it is mounted inside it, and it opens there", () => {
     let r: Renderer | null = null;

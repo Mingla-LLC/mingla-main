@@ -73,8 +73,9 @@ Deno.test("#4381 the expanded card steps aside while the review prompt is open o
   const any = statement(sheet, /const anyChildModalOpen =/);
   assert(/\bplaceReviewOpen\b/.test(any), "placeReviewOpen suspends the sheet like any other child surface");
   assert(/\bisReserveSheetOpen\b/.test(any) && /\brootSuspendedForShare\b/.test(any), "anyChildModalOpen keeps the existing surfaces and the share handoff");
+  // #4832 rework 7: the instant close (onClose, then instantClose/instantCloseRef) sits beside it.
   assert(
-    /visible=\{visible && !retainingTarget && !anyChildModalOpen\}\s*surfaceId=\{surfaceId\}\s*coverWhileHidden=\{visible && !retainingTarget && anyChildModalOpen\}\s*onClose=\{handleRootSheetClose\}\s*onNativeShow=\{handleRootNativeShow\}\s*onNativeDismiss=\{handleRootNativeDismiss\}/.test(sheet),
+    /visible=\{visible && !retainingTarget && !anyChildModalOpen\}\s*surfaceId=\{surfaceId\}\s*coverWhileHidden=\{visible && !retainingTarget && anyChildModalOpen\}\s*onClose=\{handleRootSheetClose\}\s*instantClose=\{instantCloseAllowed\}\s*instantCloseRef=\{rootInstantCloseRef\}\s*onNativeShow=\{handleRootNativeShow\}\s*onNativeDismiss=\{handleRootNativeDismiss\}/.test(sheet),
     "the root sheet is gated on anyChildModalOpen, registers its surface (stepping aside keeps covering), and reports its native show/dismiss",
   );
 });

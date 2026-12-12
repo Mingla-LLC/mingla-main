@@ -97,13 +97,23 @@ Object.defineProperty(RN.AppState, "currentState", { configurable: true, get: ()
 const { UnifiedShareProvider } = require("../UnifiedShareProvider");
 const { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare } = require("../../../services/contentShareController");
 const { prewarmContentShare } = require("../../../services/contentSharePrewarm");
+const { resetNativeSurfaceStoreForTests } = require("../../../store/nativeSurfaceStore");
 const { recommendationToExpandedCardData } = require("../../utils/recommendationToExpandedCardData");
 
 type Renderer = import("react-test-renderer").ReactTestRenderer;
 const CODE = "Aa0Bb1Cc2Dd3Ee4F";
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
+let mounted: Renderer | null = null;
 describe("#4832 pre-warm reuse through the real call path", () => {
+  // Leaves no watchdog or share-preparation timer behind: under the CI step's
+  // --runInBand a timer that fires after this file logs into a frozen console,
+  // and Jest then exits 1 with every test green (#1486 dormant render suites).
+  afterEach(() => {
+    if (mounted) TestRenderer.act(() => (mounted as Renderer).unmount());
+    mounted = null;
+    resetNativeSurfaceStoreForTests();
+  });
   it("expand → pre-warm → tap that card's Share: one request, Share ready at open, cache=hit", async () => {
     mockInvoke.mockImplementation(async () => ({
       data: {
@@ -120,6 +130,7 @@ describe("#4832 pre-warm reuse through the real call path", () => {
 
     let renderer: Renderer | null = null;
     await TestRenderer.act(async () => { renderer = TestRenderer.create(React.createElement(UnifiedShareProvider, null, null)); });
+    mounted = renderer;
 
     // 1. The card is expanded: SwipeableCards' effect builds this request and pre-warms it.
     const deckRequest = expandedCardContentShareRequest(captureExpandedShareCard(expandedCard, userPreferences));

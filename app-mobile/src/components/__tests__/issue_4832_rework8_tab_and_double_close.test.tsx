@@ -95,7 +95,10 @@ const CARD = "expanded:deck";
 
 describe("#4832 rework 8 (D4): one instant close per open cycle", () => {
   beforeEach(() => { store.resetNativeSurfaceStoreForTests(); jest.useFakeTimers(); });
-  afterEach(() => jest.useRealTimers());
+  // Leaves no watchdog or share-preparation timer behind: under the CI step's
+  // --runInBand a timer that fires after this file logs into a frozen console,
+  // and Jest then exits 1 with every test green (#1486 dormant render suites).
+  afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); store.resetNativeSurfaceStoreForTests(); });
   type HostProps = { visible: boolean; onClose: () => void; closeRef?: React.MutableRefObject<((after: () => void) => void) | null> };
   function Host({ visible, onClose, closeRef }: HostProps): React.ReactElement {
     return React.createElement(BaseBottomSheet, { visible, surfaceId: CARD, wrapInRNModal: true, instantClose: true, instantCloseRef: closeRef, onClose, snapPoints: ["90%"] }, React.createElement(RN.Text, null, "card"));
@@ -155,6 +158,7 @@ describe("#4832 rework 8 (D4): one instant close per open cycle", () => {
 
 describe("#4832 rework 8 (D3): the tab bar never switches tabs under a window", () => {
   beforeEach(() => store.resetNativeSurfaceStoreForTests());
+  afterEach(() => store.resetNativeSurfaceStoreForTests());
 
   const tab = (r: Renderer, label: string): Node => r.root.find((n: Node) =>
     typeof n.props?.onPress === "function" && n.findAll((c: Node) => c.props?.children === label).length > 0);

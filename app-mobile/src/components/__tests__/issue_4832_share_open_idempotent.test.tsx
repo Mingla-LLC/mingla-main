@@ -85,7 +85,12 @@ describe("#4832 Share opens idempotently and the bridge always resets", () => {
   beforeEach(() => {
     resetNativeSurfaceStoreForTests();
     mockTrack.mockReset();
+    jest.useFakeTimers();
   });
+  // Leaves no watchdog or share-preparation timer behind: under the CI step's
+  // --runInBand a timer that fires after this file logs into a frozen console,
+  // and Jest then exits 1 with every test green (#1486 dormant render suites).
+  afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); resetNativeSurfaceStoreForTests(); });
 
   it("ShareModal calls onClose even when the provider answers busy (Share never stays dead)", () => {
     const openContentShare = jest.fn(() => "busy");

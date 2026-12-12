@@ -89,7 +89,12 @@ async function loadStore() {
   const surfaceImport = "import { isSlotHeldByOther, useNativeSurfaceStore, type NativeSurfaceState } from './nativeSurfaceStore';";
   assert(source.includes(surfaceImport), "the review store reads the slot from nativeSurfaceStore");
   const surfaceBody = surfaces
-    .replace("import { useRef } from 'react';", "const useRef = (current) => ({ current });")
+    // #4832: the surface store's React imports (useRef for the retain hook,
+    // createContext for the enclosing-window context) are stood in.
+    .replace(
+      "import { createContext, useRef } from 'react';",
+      "const useRef = (current) => ({ current }); const createContext = (value) => ({ _currentValue: value });",
+    )
     .replace(importLine, "")
     .replace(/\bsetTimeout\(/g, "globalThis.__surfaceClock.set(")
     .replace(/\bclearTimeout\(/g, "globalThis.__surfaceClock.clear(");

@@ -80,6 +80,10 @@ describe("#4832 a native sheet reports to the one touch owner", () => {
     resetNativeSurfaceStoreForTests();
     mockGorhomProps.current = null;
   });
+  // Leaves no watchdog or share-preparation timer behind: under the CI step's
+  // --runInBand a timer that fires after this file logs into a frozen console,
+  // and Jest then exits 1 with every test green (#1486 dormant render suites).
+  afterEach(() => resetNativeSurfaceStoreForTests());
 
   it("(a) the committed close uncovers the deck before the native dismiss; the dismiss removes the entry", () => {
     let renderer: Renderer | null = null;
