@@ -98,7 +98,7 @@ export function SetupStrip({ record, disabled, onOpenSide, onChanged }) {
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button type="button" aria-expanded={open} onClick={() => setOpen((x) => !x)} className={`flex min-w-0 flex-1 items-center gap-1.5 text-left ${FOCUS}`}>
           {open ? <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" /> : <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0" />}
-          <span className="truncate text-[14px] font-semibold text-[var(--color-text-primary)]">Setup · {req?.pack || data.pack?.label} · {counts.done} of {counts.total}</span>
+          <span className="truncate text-[14px] font-semibold text-[var(--color-text-primary)]" title={`Setup · ${req?.pack || data.pack?.label} · ${counts.done} of ${counts.total}`}>Setup · {req?.pack || data.pack?.label} · {counts.done} of {counts.total}</span>
         </button>
         {sortCount > 0 && <Chip tone="due">{sortCount} to sort</Chip>}
         <Chip tone={TONE[state]}>{STATE_WORDS[state]}</Chip>

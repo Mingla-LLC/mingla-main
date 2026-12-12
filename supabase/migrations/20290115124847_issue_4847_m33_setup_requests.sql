@@ -1014,6 +1014,8 @@ AS $$
                                                FROM jsonb_array_elements(p_item->'value') WITH ORDINALITY AS z(r, rn)) END
     WHEN p_item->>'kind' = 'money' THEN concat_ws(' ', p_item->'value'->>'currency', p_item->'value'->>'amount', p_item->'value'->>'note')
     WHEN p_item->>'kind' = 'address' THEN p_item->'value'->>'text'
+    WHEN p_item->>'kind' = 'datetime' THEN to_char((p_item->>'value')::timestamp, 'Dy DD Mon YYYY, HH24:MI')
+    WHEN p_item->>'kind' = 'date' THEN to_char((p_item->>'value')::date, 'Dy DD Mon YYYY')
     WHEN p_item->>'kind' = 'multi' THEN (SELECT string_agg(x #>> '{}', ', ') FROM jsonb_array_elements(p_item->'value') x)
     ELSE p_item->'value' #>> '{}' END
 $$;
