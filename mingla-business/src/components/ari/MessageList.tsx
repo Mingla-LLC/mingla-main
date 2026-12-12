@@ -31,6 +31,7 @@ import { AgentMessage } from "../../services/agentChatService";
 import { AriSentAttachments } from "./AriAttachmentCards";
 import { ariBatchReceiptCard } from "./ariBatchReceipt";
 import { ChatBubble } from "./ChatBubble";
+import { parseAriTextLinks } from "./ariTextLinks";
 import { ToolProposalCard } from "./ToolProposalCard";
 import { ARI_SETUP_COPY } from "./ariSetupCopy";
 import { ResponseCard } from "./ResponseCard";
@@ -308,6 +309,17 @@ type TurnItem = {
 };
 
 type ListItem = MessageRow | TurnItem;
+
+/**
+ * #4599 one card (C4) — a `proposal` rendition is hidden while the live
+ * confirm card for its turn is on screen: the live card wins.
+ */
+export function isHiddenBehindLiveProposal(
+  rendition: { kind: string } | null | undefined,
+  liveProposalShown: boolean,
+): boolean {
+  return liveProposalShown && rendition?.kind === "proposal";
+}
 
 /**
  * #4599 — one turn per owner message. Consecutive user rows keep the tight
@@ -878,7 +890,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 : styles.turnBodyNext
             }
           >
-            {renderMessageRow(row)}
+            {renderMessageRow(row, !!turn.pending)}
           </View>
         ))}
         {turn.pending ? (
@@ -945,7 +957,11 @@ export const MessageList: React.FC<MessageListProps> = ({
     );
   };
 
-  const renderMessageRow = (item: MessageRow): React.ReactElement | null => {
+  const renderMessageRow = (
+    item: MessageRow,
+    /** #4599 one card (C4): the live confirm card is shown for this turn. */
+    liveProposalShown = false,
+  ): React.ReactElement | null => {
     const m = item.message;
     if (m.role === "tool") {
       return renderToolResult(m, onSeedMessage, attachedCovers, onOpenRoute);
@@ -953,12 +969,21 @@ export const MessageList: React.FC<MessageListProps> = ({
     const text = (m.content as any)?.text ?? "";
     const attachments = ((m.content as { attachments?: unknown }).attachments ??
       []) as import("../../services/ariAttachmentService").AriSentAttachment[];
-    const rendition =
+    const storedRendition =
       m.role === "assistant" &&
       !dismissedRenditionIds.has(m.id) &&
       !earlierFlowCopies.has(m.id)
         ? (renditionsByMessageId.get(m.id) ?? null)
         : null;
+    // #4599 one card (C4): one proposal on screen — while the live confirm
+    // card (ToolProposalCard) shows for this turn, the same turn's
+    // `proposal` rendition is not drawn as well.
+    const rendition = isHiddenBehindLiveProposal(
+      storedRendition,
+      liveProposalShown,
+    )
+      ? null
+      : storedRendition;
     const localDelivery = (m.content as { local_delivery?: string })
       .local_delivery;
     const localStreamHold =
@@ -1041,6 +1066,14 @@ export const MessageList: React.FC<MessageListProps> = ({
         revealSkipSignal={revealSkipSignal}
         streaming={localStreaming}
         surface={surface}
+        links={
+          m.role === "assistant"
+            ? parseAriTextLinks(
+                (m.content as { structured?: { links?: unknown } }).structured
+                  ?.links,
+              )
+            : undefined
+        }
       />
     );
     const bubble = (

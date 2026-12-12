@@ -40,6 +40,12 @@ export type AriTheme = {
   line: string;
   lineStrong: string;
   fixText: string;
+  /** #4599 one card — the 1 px underline under a linked name in prose. */
+  linkUnderline: string;
+  /** #4599 one card — the card header's 28 px icon well. */
+  iconWell: string;
+  /** #4599 one card — the receipt tick. */
+  success: string;
 };
 
 export const ARI_LIGHT_THEME_LIVE = false;
@@ -61,6 +67,40 @@ export const ariOneAnswerTokens = {
 } as const;
 
 /**
+ * #4599 one card — the canonical Ari answer card frame (design contract
+ * "text first, one card"): radius 16, 1 px hairline, rows 9×14, footer
+ * buttons 36 high inside a 44 px target. Ari-only, so it lives in this lazy
+ * chunk and not in designSystem.ts.
+ */
+export const ariCardTokens = {
+  radius: 16,
+  hairline: 1,
+  padH: 14,
+  padV: 12,
+  gap: 10,
+  rowPadV: 9,
+  rowPadH: 14,
+  iconWell: 28,
+  iconWellRadius: 9,
+  iconSize: 16,
+  titleFont: 15,
+  titleLine: 20,
+  countFont: 13,
+  countLine: 18,
+  metaFont: 12,
+  metaLine: 16,
+  tileFigureFont: 20,
+  tileFigureLine: 24,
+  tileMinScale: 0.8,
+  /** A tile figure longer than this takes the full card width. */
+  tileFullWidthChars: 11,
+  buttonHeight: 36,
+  buttonHitSlop: { top: 4, bottom: 4, left: 0, right: 0 },
+  /** Web: the underline sits a little below the text. */
+  linkUnderlineOffset: 3,
+} as const;
+
+/**
  * The Ari screen's semantic colours (design token table). Dark is today's
  * graphite `color.*` exactly, so the dark thread is pixel-identical. Light is
  * the paper palette; paper text3 fails body-text contrast (3.4:1), so every
@@ -78,6 +118,9 @@ export const ariScheme = {
     lineStrong: color?.lineStrong,
     /** "fixed N" / "N left out": orange.300, 7.8:1 on card. */
     fixText: color?.accentText,
+    linkUnderline: color?.linkUnderline,
+    iconWell: color?.fill?.tile,
+    success: color?.successText,
   },
   light: {
     canvas: color?.paperUi?.canvas,
@@ -89,6 +132,9 @@ export const ariScheme = {
     lineStrong: color?.paperUi?.line,
     /** Paper accent text, 6.4:1 on card. */
     fixText: color?.onPaper?.accent,
+    linkUnderline: color?.paperUi?.text3,
+    iconWell: color?.paperUi?.canvas,
+    success: color?.onPaper?.success,
   },
 } as const;
 

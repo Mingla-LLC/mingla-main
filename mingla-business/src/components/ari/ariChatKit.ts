@@ -74,3 +74,15 @@ export function openAriChatLink(kit: HostChatKit, url: string, failedText: strin
     })
     .catch(failed);
 }
+
+/**
+ * #4599 one card — opens a Host route a linked name in Ari's prose points at
+ * (`structured.links`). Same lazy router as openAriChatLink: the pushed screen
+ * sits on top of the Ari tab, so Back returns to the same chat.
+ */
+export function openAriRoute(path: string, failedText: string): void {
+  const failed = (): void => showAlert(failedText, undefined, undefined, { kind: "warn" });
+  void import("expo-router")
+    .then(({ router }) => router.push(path as never))
+    .catch(failed);
+}
