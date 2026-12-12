@@ -9,7 +9,11 @@
  */
 
 import type { AgentLoopObservation } from "./agentLoop.ts";
-import { BRAND_TOTAL_SENTENCE, hostAsksAllBrands } from "./ariClaimCheck.ts";
+import {
+  BRAND_TOTAL_SENTENCE,
+  hostAsksAllBrands,
+  replyRetractsBrandCount,
+} from "./ariClaimCheck.ts";
 
 /**
  * A sentence stating the host's brand total ("You have access to 18
@@ -33,16 +37,23 @@ export async function withBrandScopeRead(args: {
   resolveBrands: () => Promise<readonly ScopedBrand[]>;
   /**
    * The host's latest message. When given, the read is added only if it
-   * asks about all their brands (the fact check checks nothing else).
+   * asks about all their brands, or the reply takes back an earlier brand
+   * figure (the fact check checks nothing else).
    */
   ownerText?: string;
 }): Promise<readonly AgentLoopObservation[]> {
-  if (
-    args.ownerText !== undefined && !hostAsksAllBrands(args.ownerText)
-  ) return args.observations;
   // Gemini bolds figures ("You have **20 brands**"); markdown is not text.
   const plain = args.text.replace(/\*\*|__|`|\*/g, "");
-  if (!BRAND_COUNT_IN_REPLY.test(plain)) return args.observations;
+  // #4599 live check 2: a reply taking back an earlier brand figure is
+  // checked on any turn ("I said you have 75 brands, but … 19 brands").
+  const retracts = replyRetractsBrandCount(args.text);
+  if (
+    !retracts && args.ownerText !== undefined &&
+    !hostAsksAllBrands(args.ownerText)
+  ) return args.observations;
+  if (!retracts && !BRAND_COUNT_IN_REPLY.test(plain)) {
+    return args.observations;
+  }
   if (
     args.observations.some((item) => item.tool === "list_brands" && !item.error)
   ) return args.observations;
