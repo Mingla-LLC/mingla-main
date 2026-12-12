@@ -20,8 +20,9 @@ import {
  *   (a) the Orch1092 / Orch1093 route-stub components + route lists are GONE
  *   (b) resolved + no user (no stored session) → redirect to sign-in (not a card)
  *   (c) a warming session (resolving) → LOADING (cold-load fix preserved)
- *   (d) BusinessWelcomeScreen's OTP mode has a direct "Back to sign-in options"
- *       (a cancel resets the state machine to idle — never a permanent limbo)
+ *   (d) BusinessWelcomeScreen has one back control on every step after the
+ *       first, walking code → email → choices (#4764 Phase 1; it was the OTP
+ *       mode's "Back to sign-in options") — never a permanent limbo
  *   (e) the static OAuth callback recovers to the sign-in screen on error
  *       (no dead end)
  */
@@ -185,21 +186,59 @@ describe("ORCH-1102 — (c) resolving shows LOADING (cold-load fix preserved)", 
 });
 
 describe("ORCH-1102 — (d) BusinessWelcomeScreen never strands a cancelling user", () => {
-  const screen = businessFile("src/components/auth/BusinessWelcomeScreen.tsx");
+  // #4764 Phase 1: the sign-in steps moved into welcome/useWelcomeFlow.ts and
+  // the old "Back to sign-in options" / handleBackToIdle / setMode literals
+  // are gone. The rule is the same — no step is a dead end — and is now one
+  // back control ("welcome-back") on every step after the first, walking
+  // code → email → choices.
+  const screen = stripComments(businessFile("src/components/auth/BusinessWelcomeScreen.tsx"));
+  const flow = stripComments(businessFile("src/components/auth/welcome/useWelcomeFlow.ts"));
+  const parts = stripComments(businessFile("src/components/auth/welcome/WelcomeParts.tsx"));
+  const backBody = (): string => {
+    const match = flow.match(/const back = useCallback\(\(\): boolean => \{([\s\S]*?)\n {2}\}, \[(?:setStep, )?step\]\);/);
+    expect(match).not.toBeNull();
+    return match![1];
+  };
 
-  test("the OTP mode exposes a direct 'Back to sign-in options' that resets to idle", () => {
-    // Revert (no direct back in otp-input) leaves the otp → edit → email → back
-    // detour as the only escape; this asserts the one-tap reset exists.
-    expect(screen).toContain("Back to sign-in options");
-    // handleBackToIdle is the reset that returns mode to idle.
-    expect(screen).toContain("handleBackToIdle");
-    expect(screen).toMatch(/setMode\("idle"\)/);
+  test("every step after the first shows the one back control, in both layouts", () => {
+    // #4764 Phase 1: replaces the OTP-only "Back to sign-in options" link.
+    // Hidden only while the code is being checked (nothing moves then).
+    expect(screen).toContain('const showBack = !flow.verifying && (step !== "choices" || onBack !== undefined);');
+    expect(screen).toContain("<WelcomeBack onPress={() => void goBack()}");
+    // Phone (on the video) and panel layouts both render it.
+    expect(screen).toContain("{back(true)}");
+    expect(screen).toContain("{back(false)}");
+    expect(parts).toContain('testID = "welcome-back"');
+    expect(parts).toContain('accessibilityLabel={authT("back")}');
+    // The back control and Android back both go through flow.back().
+    expect(screen).toMatch(/const goBack = useCallback\(\(\): boolean => \{[\s\S]*?if \(flow\.back\(\)\) return true;/);
+    expect(screen).toContain('BackHandler.addEventListener("hardwareBackPress", goBack)');
   });
 
-  test("a failed OTP verify returns the user to the otp-input mode (not a limbo)", () => {
-    // On verify error the screen resets mode back to "otp-input" with controls
-    // usable — never stuck on the verifying spinner.
-    expect(screen).toMatch(/setMode\("otp-input"\)/);
+  test("back() walks code → email → choices and reports the first step", () => {
+    // #4764 Phase 1: replaces handleBackToIdle / setMode("idle").
+    const body = backBody();
+    const fromCode = body.match(/if \(step === "code"\) \{([\s\S]*?)\n {4}\}/);
+    const fromEmail = body.match(/if \(step === "email"\) \{([\s\S]*?)\n {4}\}/);
+    expect(fromCode).not.toBeNull();
+    expect(fromEmail).not.toBeNull();
+    expect(fromCode![1]).toContain('setStep("email");');
+    expect(fromCode![1]).toContain("return true;");
+    expect(fromEmail![1]).toContain('setStep("choices");');
+    expect(fromEmail![1]).toContain("return true;");
+    expect(body.trim().endsWith("return false;")).toBe(true);
+    // The code step also has its own "Change email" escape.
+    expect(flow).toMatch(/const changeEmail = useCallback\(\(\): void => \{[\s\S]*?setStep\("email"\);/);
+  });
+
+  test("a failed code check returns the user to code entry (not a limbo)", () => {
+    // #4764 Phase 1: was setMode("otp-input"). A failure clears the code and
+    // turns the "Signing you in…" spinner off, so the six boxes are back.
+    expect(flow).toContain("if (failed && mountedRef.current) setVerifying(false);");
+    const verify = flow.match(/const verify = useCallback\([\s\S]*?\n {2}\);/);
+    expect(verify).not.toBeNull();
+    expect(verify![0].match(/failed = true;/g)).toHaveLength(2);
+    expect(verify![0].match(/setCodeValue\(""\);/g)).toHaveLength(2);
   });
 });
 

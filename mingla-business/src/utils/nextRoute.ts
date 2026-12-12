@@ -103,6 +103,29 @@ const PUBLIC_OFFERING_NEXT_ROUTE_PREFIXES: readonly string[] = [
  */
 const ARI_NEXT_ROUTE_EXACT: readonly string[] = ["/ari"] as const;
 
+/**
+ * #4764 F11 — two routes that already send `/auth?next=` and were dropped:
+ * a stay group (`/stay/<groupId>`) and a referral link
+ * (`/join/referral/<token>`, the accept-brand-invitation precedent). EXACTLY
+ * one non-empty segment after the head, so `/stay/pay/<token>` (a payment
+ * link authorised by the token in its URL) and anything deeper never match,
+ * and neither does `/join` or an empty referral token. Same validator, not
+ * exported (the #2101 rule).
+ */
+const ONE_SEGMENT_NEXT_ROUTES: readonly { head: string; reserved: readonly string[] }[] = [
+  { head: "/stay", reserved: ["pay"] },
+  { head: "/join/referral", reserved: [] },
+] as const;
+
+const isOneSegmentRoute = (path: string): boolean =>
+  ONE_SEGMENT_NEXT_ROUTES.some(({ head, reserved }) => {
+    if (!path.startsWith(`${head}/`)) return false;
+    const rest = path.slice(head.length + 1);
+    // A browser turns a backslash into "/", so it splits a segment too
+    // (`/stay/pay` + backslash + token is the payment route). #4764 PR review.
+    return rest !== "" && !/[\\/]/.test(rest) && !reserved.includes(rest);
+  });
+
 /** Bound the surface — nothing legitimate is anywhere near this long. */
 const MAX_NEXT_LENGTH = 2048;
 
@@ -165,7 +188,9 @@ const pathSegmentOf = (value: string): string => {
  * that legitimately contains dots is never touched.
  */
 const hasDotSegment = (path: string): boolean =>
-  path.split("/").some((segment) => {
+  // A browser resolves a backslash as "/", so it separates segments here too
+  // (`/e/x` + backslash-dot-dot pairs would otherwise walk out of `/e`).
+  path.split(/[\\/]/).some((segment) => {
     const decodedSegment = segment.replace(/%2e/gi, ".");
     return decodedSegment === "." || decodedSegment === "..";
   });
@@ -190,6 +215,7 @@ const isAllowlistedPath = (path: string): boolean => {
     ...PUBLIC_OFFERING_NEXT_ROUTE_PREFIXES,
   ];
   if (ARI_NEXT_ROUTE_EXACT.includes(normalized)) return true;
+  if (isOneSegmentRoute(normalized)) return true;
   return authorized.some((prefix) => {
     const base = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
     return normalized === base || normalized.startsWith(`${base}/`);
@@ -248,3 +274,25 @@ export const sanitizeNextRoute = (
   // which the decoded form would corrupt.
   return value;
 };
+
+/**
+ * #4764 F11 — where the web auth gate sends a signed-out visitor: `/auth` with
+ * the page they asked for as `next` when that page is allowlisted, otherwise
+ * null (the caller keeps today's "/"). `/auth` is a sign-in route, so this
+ * never loops.
+ */
+export const signInResumeTarget = (pathname: string | null | undefined): string | null => {
+  const safe = sanitizeNextRoute(pathname ?? null);
+  return safe === null ? null : `/auth?next=${encodeURIComponent(safe)}`;
+};
+
+/**
+ * #4764 F11 — where a signed-out web visit to `pathname` goes: an allowlisted
+ * page resumes after sign-in (/auth?next=…), anything else goes to /. Once the
+ * tab has had a user, a sign-out never carries the page as `next` (the next
+ * person to sign in here must not land on the previous person's page).
+ */
+export const signedOutRedirectTarget = (
+  pathname: string | null | undefined,
+  tabHadUser: boolean,
+): string => (tabHadUser ? null : signInResumeTarget(pathname)) ?? "/";

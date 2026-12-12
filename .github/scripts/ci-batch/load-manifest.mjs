@@ -632,7 +632,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4842 + #4844 merge of origin/main 88852ff8a2 (#4848, #3281 20290113003281 and 20290113013281): lane order 20290111023281, 20290111054842, 20290111064842, 20290112014844, 20290113003281, 20290113013281, 20290113024599; both sides' filtered-replay skips kept; re-sealed.
 // #4844 gig today in listing zone: listed 20290114014844 after 20290113024599 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it replaces gig_save over tables only skipped migrations shape), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4842 rates follow bank: listed 20290115004842 after 20290114014844 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it replaces the creator verification recompute and adds a payee_accounts trigger over tables only skipped migrations shape), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "c8c0e1da05e03fdc83d365da52c17dcdf2a900505910aed42be24ead8f43f55b";
+// #4764 Phase 1: the #1881 sign-in suite routes on mingla-business/src/utils/authFlowError.ts in place of the deleted authFailureCopy.ts (AuthContext no longer shows native Alerts); re-sealed on top of #4844 and #4842.
+export const BOOTSTRAP_SHA256 = "eda8f9b757251c75ef0e9374b0953c2e9368fde4dafcd3fe2473ded34ad3ea82";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -34,8 +34,6 @@ jest.mock("../appsFlyerService", () => ({
   logAppsFlyerEvent: jest.fn(),
 }));
 
-import * as fs from "fs";
-import * as path from "path";
 
 import {
   BRAND_CONTACT_EMAIL_RE,
@@ -61,6 +59,7 @@ import {
   MissingOrganiserEmailError,
   ORGANISER_EMAIL_RE,
 } from "../../../../supabase/functions/_shared/organiserContactEmail";
+import { EMAIL_SHAPE } from "../../utils/authFlowError";
 
 function functionsHttpError(status: number, payload: unknown): Error {
   const err = new Error("Edge Function returned a non-2xx status code");
@@ -221,13 +220,9 @@ describe("E. contract drift — server, client and all three validators agree", 
   });
 
   it("sign-in, Brand Edit and the edge function share one pattern, byte for byte", () => {
-    const authSource = fs.readFileSync(
-      path.join(__dirname, "../../context/AuthContext.tsx"),
-      "utf8",
-    );
-    const literal = authSource.match(/const emailRegex = \/(.+)\/;/);
-    expect(literal).not.toBeNull();
-    const signIn = (literal as RegExpMatchArray)[1];
+    // Sign-in's check is EMAIL_SHAPE (utils/authFlowError.ts), which
+    // AuthContext.signInWithEmail and the sign-in screen both use (#4764).
+    const signIn = EMAIL_SHAPE.source;
     expect(BRAND_CONTACT_EMAIL_RE.source).toBe(signIn);
     expect(ORGANISER_EMAIL_RE.source).toBe(signIn);
   });
