@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View, type ViewProps } from "react-native";
 
+import { CalendarActionButton, type CalendarActionsSlot } from "./actionsSlot";
 import { CalendarGrid, type GridSelection } from "./CalendarGrid";
 import { useCalendarConfig } from "./config";
 import { addYears, compareDates, daysInMonth, formatCalendarDate, parseCalendarDate, todayInZone, type CalendarDate } from "./core/calendarDate";
@@ -77,6 +78,12 @@ export type CalendarSurfaceProps = CalendarCommon &
     onDone: () => void;
     /** Escape. The presenter's scrim, swipe and close button dismiss on their own. */
     onCancel: () => void;
+    /**
+     * #4832 rework 10 — when set, the surface does not draw its Clear / Done
+     * row; it publishes the row's state here so the presenter can pin it
+     * outside its scrolling body (see actionsSlot.tsx). Omitted: unchanged.
+     */
+    actionsSlot?: CalendarActionsSlot;
   };
 
 type DobView = "year" | "month" | "day";
@@ -409,19 +416,45 @@ export function CalendarSurface(props: CalendarSurfaceProps): React.ReactElement
     onPress: () => void,
     opts: { quiet?: boolean; disabled?: boolean } = {},
   ): React.ReactElement => (
-    <Pressable
+    <CalendarActionButton
       key={key}
-      accessibilityRole="button"
-      accessibilityLabel={text}
-      accessibilityState={{ disabled: opts.disabled === true }}
-      disabled={opts.disabled}
+      styles={styles}
+      testID={testID}
+      name={key}
+      text={text}
       onPress={onPress}
-      testID={`${testID}-${key}`}
-      style={[styles.button, opts.quiet === true ? styles.buttonQuiet : styles.buttonAccent, opts.disabled === true && styles.buttonDisabled]}
-    >
-      <Text style={[styles.buttonText, opts.quiet === true && styles.buttonTextQuiet]}>{text}</Text>
-    </Pressable>
+      quiet={opts.quiet}
+      disabled={opts.disabled}
+    />
   );
+
+  // #4832 rework 10 — publish the Clear / Done row to a presenter that pins it
+  // outside its scroll. The handlers are stable and call the latest commit /
+  // clear, so the row only re-publishes when what it shows changes.
+  const { actionsSlot } = props;
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  const clearRef = useRef(clear);
+  clearRef.current = clear;
+  const onSlotDone = useCallback((): void => commitRef.current(), []);
+  const onSlotClear = useCallback((): void => clearRef.current(), []);
+  useEffect(() => {
+    if (actionsSlot === undefined) return;
+    actionsSlot({
+      testID,
+      showClear,
+      showDone,
+      doneEnabled,
+      clearLabel: labels.clear,
+      doneLabel: labels.done,
+      onClear: onSlotClear,
+      onDone: onSlotDone,
+    });
+  }, [actionsSlot, testID, showClear, showDone, doneEnabled, labels.clear, labels.done, onSlotClear, onSlotDone]);
+  useEffect(() => {
+    if (actionsSlot === undefined) return undefined;
+    return () => actionsSlot(null);
+  }, [actionsSlot]);
 
   // ---- DOB year / month grids -------------------------------------------
   const dobGrid = ((): React.ReactElement | null => {
@@ -617,7 +650,7 @@ export function CalendarSurface(props: CalendarSurfaceProps): React.ReactElement
             </Text>
           </View>
         )}
-        {showClear || showDone ? (
+        {actionsSlot === undefined && (showClear || showDone) ? (
           <View style={styles.footerButtons}>
             {showClear ? button("clear", labels.clear, clear, { quiet: true }) : null}
             {showDone ? button("done", labels.done, commit, { disabled: !doneEnabled }) : null}

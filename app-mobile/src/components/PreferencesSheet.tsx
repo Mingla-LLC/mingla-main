@@ -101,6 +101,8 @@ const DATE_OPTIONS: { id: DateOptionId; labelKey: string }[] = [
 
 interface PreferencesSheetProps {
   visible?: boolean;
+  /** #4832 — this sheet's id in nativeSurfaceStore, so its parent can keep it mounted until its window has gone. */
+  surfaceId?: string;
   onClose?: () => void;
   onSave?: (preferences: any) => Promise<boolean | void> | boolean | void;
   accountPreferences?: {
@@ -183,6 +185,7 @@ const DB_TO_DATE_OPTION: Record<string, DateOptionId> = {
 
 export default function PreferencesSheet({
   visible,
+  surfaceId,
   onClose,
   onSave,
   accountPreferences,
@@ -1585,6 +1588,7 @@ export default function PreferencesSheet({
       <>
         <BaseBottomSheet
           visible={!!visible}
+          surfaceId={surfaceId}
           onClose={() => onClose?.()}
           theme="light"
           snapPoints={PREFERENCES_SNAP_POINTS}

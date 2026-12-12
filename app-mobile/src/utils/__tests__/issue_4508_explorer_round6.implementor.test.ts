@@ -82,7 +82,8 @@ Deno.test("P3-1: a claimed guest pass shows as the viewer's state on the event p
   assert(screen.includes("claimedGuestPassFor<ConsumerRsvpRow>("));
   assert(screen.includes("myGoingRsvps.data,\n    seed?.eventId ?? null,"));
   assert(/claimedGuestPass !== null \? \(\s*<RsvpGuestPassCard/.test(screen));
-  assert(/<RsvpPassSheet\s+visible=\{guestPassOpen\}/.test(screen));
+  // #4832: the pass sheet is latched once shown; a dropped pass only closes it.
+  assert(/<RsvpPassSheet\s+visible=\{guestPassOpen && claimedGuestPass !== null\}/.test(screen));
 });
 
 Deno.test("P3-2: with the keyboard up, the first tap in the event sheet runs", () => {

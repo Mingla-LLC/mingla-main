@@ -13,6 +13,7 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLatchedValue } from "../../store/nativeSurfaceStore";
 import QRCode from "react-native-qrcode-svg";
 import * as WebBrowser from "expo-web-browser";
 import {
@@ -214,6 +215,10 @@ function BookingBody({ item, userId, openDoor }: { item: PurchaseTimelineItem; u
   };
   const door = venueBookingDoorPass(booking);
   const when = venueBookingWhenLine(booking);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): a pass scanned at the
+  // door can stop being a door pass on the next refetch; Door mode keeps its
+  // window mounted with the last pass and only closes.
+  const doorPass = useLatchedValue(door);
   const progress = venueBookingProgress(booking);
   const placeLine = venueBookingPlaceLine(booking);
   const payAction = venueBookingPayAction(booking);
@@ -486,15 +491,15 @@ function BookingBody({ item, userId, openDoor }: { item: PurchaseTimelineItem; u
         {messageTarget !== null ? <CalendarPlanMessageButton target={messageTarget} testID="venue-booking-message" /> : null}
       </View>
 
-      {door !== null ? (
+      {doorPass !== null ? (
         <DoorModeModal
           unit="pass"
-          visible={doorVisible}
+          visible={doorVisible && door !== null}
           onClose={() => setDoorVisible(false)}
           source={openDoor ? "push" : "button"}
           title={booking.venue.name}
           subtitle={when ?? booking.offer.name}
-          tickets={[doorTicket(door.passId, door.qrPayload, booking.offer.name || "Pass", pass?.holderName ?? null)]}
+          tickets={[doorTicket(doorPass.passId, doorPass.qrPayload, booking.offer.name || "Pass", pass?.holderName ?? null)]}
         />
       ) : null}
     </View>
@@ -527,6 +532,10 @@ function MembershipBody({ item, userId }: { item: PurchaseTimelineItem; userId: 
   const [error, setError] = useState<string | null>(null);
   const state = venueMemberState(member);
   const code = memberCodeWords(member.memberCode);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): see BookingBody — the
+  // member pass keeps Door mode mounted once shown; validity only closes it.
+  const memberDoorLive = member.pass !== null && member.pass.valid;
+  const memberDoorPass = useLatchedValue(memberDoorLive ? member.pass : null);
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: purchaseKeys.all });
   };
@@ -635,14 +644,14 @@ function MembershipBody({ item, userId }: { item: PurchaseTimelineItem; userId: 
         {messageTarget !== null ? <CalendarPlanMessageButton target={messageTarget} testID="venue-membership-message" /> : null}
       </View>
 
-      {member.pass !== null && member.pass.valid ? (
+      {memberDoorPass !== null ? (
         <DoorModeModal
           unit="pass"
-          visible={doorVisible}
+          visible={doorVisible && memberDoorLive}
           onClose={() => setDoorVisible(false)}
           title={member.venue.name}
           subtitle={code !== null ? `${member.planName} · ${code}` : member.planName}
-          tickets={[doorTicket(member.subscriptionId, member.pass.qrPayload, member.planName, null)]}
+          tickets={[doorTicket(member.subscriptionId, memberDoorPass.qrPayload, member.planName, null)]}
         />
       ) : null}
     </View>

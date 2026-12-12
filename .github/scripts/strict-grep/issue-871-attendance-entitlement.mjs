@@ -84,8 +84,10 @@ const check = (sources) => {
       (sources.shell.match(/beginAttendanceClaimPresentation\(\)/g) ?? []).length < 3 ||
       !/attendanceClaimPresentationPending \|\| attendanceClaimVisible/.test(sources.shell) ||
       !/attendanceClaimReviewModalPolicy\(\s*attendanceClaimSuppressesReview,\s*activeReviewTarget !== null,\s*\)/.test(sources.shell) ||
-      !/reviewModalPolicy\.render && activeReviewTarget/.test(sources.shell) ||
-      !/visible=\{voluntaryPlaceReview \? voluntaryPromptPresentable : showReviewModal\}/.test(sources.shell) ||
+      // #4832: the prompt stays mounted (retained while presented), so the
+      // policy gate moved into `visible` itself: policy && target && slot/poll.
+      !/reviewModalPolicy\.render &&\s*activeReviewTarget/.test(sources.shell) ||
+      !/visible=\{\s*reviewModalPolicy\.render &&\s*activeReviewTarget !== null &&\s*\(voluntaryPlaceReview \? voluntaryPromptPresentable : showReviewModal\)\s*\}/.test(sources.shell) ||
       !/setAttendanceClaimVisible\(false\)[\s\S]*setAttendanceClaimPresentationPending\(false\)/.test(suppressionClose) ||
       !/render: !attendanceClaimVisible && hasActiveReviewTarget/.test(sources.deepLink)) {
     failures.push("ISSUE871_REVIEW_MODAL_CONTINUOUS_SUPPRESSION open/rearm/voluntary/recovery policy missing");
@@ -133,7 +135,7 @@ if (process.argv.includes("--self-test")) {
     }
   }
   for (const [name, shell] of [
-    ["open target", sources.shell.replace("reviewModalPolicy.render && activeReviewTarget", "activeReviewTarget")],
+    ["open target", sources.shell.replace(/reviewModalPolicy\.render &&(\s*activeReviewTarget !== null)/, "$1")],
     ["scheduled re-arm", sources.shell.replace("voluntaryPlaceReview ? voluntaryPromptPresentable : showReviewModal", "voluntaryPlaceReview ? voluntaryPromptPresentable : false")],
     ["voluntary arrival", sources.shell.replace("voluntaryPlaceReview ? voluntaryPromptPresentable : showReviewModal", "false ? voluntaryPromptPresentable : showReviewModal")],
     ["post-close recovery", sources.shell.replace("setAttendanceClaimPresentationPending(false);", "// suppression remains stuck")],

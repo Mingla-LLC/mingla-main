@@ -613,6 +613,7 @@ export default function PostExperienceModal({
   return (
     <NativeModalLifecycleAdapter
       visible={visible}
+      surfaceId="place-review-prompt"
       onNativeShow={onNativeShow}
       onNativeDismiss={onNativeDismiss}
       androidPostCommitNativeShow={false}

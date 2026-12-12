@@ -166,10 +166,28 @@ export default function ContentShareRoute() {
 
   useEffect(() => { load(); }, [load, attempt]);
 
+  // #4832 rework 4 (Constitution rule 1, no dead ends): the failure page always
+  // has a way out — back where the person came from, or the deck on a cold open.
+  const close = useCallback((): void => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/' as never);
+  }, [router]);
+
   if (failure !== null) {
     const copy = errorCopy(failure);
     return (
       <SafeAreaView style={styles.centerHost}>
+        <View style={styles.closeRow}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Close shared link"
+            hitSlop={8}
+            onPress={close}
+            style={styles.closeHit}
+          >
+            <Text style={styles.closeText} numberOfLines={1} maxFontSizeMultiplier={BUTTON_MAX_FONT_SCALE}>Close</Text>
+          </TouchableOpacity>
+        </View>
         {/*
           #2211 — this region SCROLLS. `center` was `flex: 1` +
           `justifyContent: "center"` with no scroll container, and on the
@@ -307,6 +325,9 @@ const styles = StyleSheet.create({
   stopDescription: { color: 'rgba(255,255,255,0.82)', marginTop: 8, lineHeight: 21 },
   errorTitle: { color: 'white', fontSize: 22, fontWeight: '700', textAlign: 'center' },
   errorBody: { color: 'rgba(255,255,255,0.72)', fontSize: 16, lineHeight: 23, textAlign: 'center', marginTop: 10 },
+  closeRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 18, paddingTop: 8 },
+  closeHit: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
+  closeText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
   retry: { marginTop: 20, backgroundColor: '#EB7825', borderRadius: 999, paddingHorizontal: 20, paddingVertical: 12 },
   retryText: { color: '#111318', fontWeight: '700' },
 });

@@ -17,14 +17,195 @@ type QueryClient = { from(table: string): any; rpc(name: string, args?: Record<s
 /** Exact deployed public.place_pool columns consumed by the V1 share mapper. */
 export const PLACE_POOL_SHARE_SELECT = "id,google_place_id,name,address,city,country_code,primary_type_display_name,primary_type,rating,review_count,price_level,price_min,price_max,utc_offset_minutes,editorial_summary,generative_summary,opening_hours,stored_photo_urls,google_maps_uri,national_phone_number,website,lat,lng,is_active,is_servable,serving_hold";
 
+/**
+ * #4832 — cut text to at most `maxUnits` UTF-16 code units at a grapheme
+ * boundary. The public envelope bounds strings by `.length` (code units) and
+ * the native snapshot by code points; code units are the stricter of the two,
+ * and a grapheme boundary never splits an emoji, a flag or a combined letter.
+ */
+const graphemes = (() => {
+  try { return new Intl.Segmenter(undefined, { granularity: "grapheme" }); } catch { return null; }
+})();
+const cutToUnits = (text: string, maxUnits: number): string => {
+  if (text.length <= maxUnits) return text;
+  let out = "";
+  const parts = graphemes ? Array.from(graphemes.segment(text), (part) => part.segment) : Array.from(text);
+  for (const part of parts) {
+    if (out.length + part.length > maxUnits) break;
+    out += part;
+  }
+  return out;
+};
+
 const clean = (value: unknown, max = 160): string =>
   typeof value === "string"
-    ? Array.from(value.normalize("NFC").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")
-      .replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim()).slice(0, max).join("").trim()
+    ? cutToUnits(value.normalize("NFC").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "")
+      .replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim(), max).trim()
     : "";
 
 const compact = (value: RecordLike): RecordLike =>
   Object.fromEntries(Object.entries(value).filter(([, item]) => item !== "" && item !== null && item !== undefined));
+
+/**
+ * #4832 — a structured share refusal. `message` stays the existing family
+ * string (`validation`, `invalid_native_snapshot`, `not_public`, `gone`,
+ * `db_error`, …) so every current status mapping keeps working; `reason` is
+ * the closed, non-sensitive log code and `field` is a snapshot key name only.
+ */
+export class ShareRejection extends Error {
+  readonly reason: string;
+  readonly field?: string;
+  constructor(family: string, reason: string, field?: string) {
+    super(family);
+    this.name = "ShareRejection";
+    this.reason = reason;
+    this.field = field;
+  }
+}
+
+/**
+ * #4832 — THE share servability rule (Constitution rule 13). It matches the
+ * deck's `issue_4490_place_is_servable` minus the photo clause: photos are
+ * optional on a share, and a deck card always has them. Every share path
+ * (single place, curated composition, saved curated stops, legacy place
+ * snapshot) asks this one predicate; never restate the comparison.
+ */
+export function isPlaceShareServable(row: RecordLike | null | undefined): boolean {
+  return row?.is_active === true && row?.is_servable === true && row?.serving_hold !== true;
+}
+
+const SHARE_TEXT_CONTROLS = /[\u0000-\u001f\u007f-\u009f]/gu;
+const SHARE_TEXT_FORMAT_CONTROLS = /[؜‎‏‪-‮⁦-⁩]/gu;
+
+/** #4832 — clean optional text: controls become one space, bidi/format controls
+ * are removed, whitespace collapses, NFC. Over `max` it is cut at the last word
+ * boundary that fits, ending in "…". Empty → undefined (the field is dropped). */
+const shareText = (value: unknown, max: number): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const text = value.normalize("NFC").replace(SHARE_TEXT_FORMAT_CONTROLS, "")
+    .replace(SHARE_TEXT_CONTROLS, " ").replace(/\s+/gu, " ").trim();
+  if (!text) return undefined;
+  if (text.length <= max) return text;
+  // Cut by grapheme within `max` UTF-16 units (stricter than the code-point
+  // limits the snapshot checks), leaving room for the ellipsis.
+  const head = cutToUnits(text, max - 1);
+  const boundary = head.lastIndexOf(" ");
+  const cut = (boundary > 0 ? head.slice(0, boundary) : head).trimEnd();
+  return `${cut}…`;
+};
+
+const shareHttpsWebsite = (value: unknown): string | undefined => {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  if (/[\u0000-\u001f\u007f؜‎‏‪-‮⁦-⁩]/u.test(value)) return undefined;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" && !url.username && !url.password && Array.from(url.toString()).length <= 2048
+      ? url.toString() : undefined;
+  } catch { return undefined; }
+};
+
+const finiteIn = (value: unknown, min: number, max: number, integer = false): number | null => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) return null;
+  return integer && !Number.isInteger(value) ? null : value;
+};
+
+const cleanHoursText = (value: unknown): unknown => {
+  if (typeof value === "string") return shareText(value, 500) ?? "";
+  if (Array.isArray(value)) return value.map(cleanHoursText);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as RecordLike).map(([key, item]) => [key, cleanHoursText(item)]));
+  }
+  return value;
+};
+
+/**
+ * #4832 — normalise a served place_pool row ONCE, right after it loads and
+ * before facts, envelope and native snapshot read it. Optional public fields
+ * are cleaned or dropped and never throw; only the required identity and name
+ * can refuse the share (`invalid_required_field`). The strict snapshot
+ * validators below stay strict: they simply never see a dirty optional value.
+ * `dropped` lists field names only (never values) for the info log.
+ */
+export function normalisePlaceRowForShare(row: RecordLike): { row: RecordLike; dropped: string[] } {
+  const dropped: string[] = [];
+  const out: RecordLike = { ...row };
+  const googleId = row.google_place_id ?? row.id;
+  if (typeof googleId !== "string" || !googleId || googleId.length > 256
+    || /[\u0000-\u001f\u007f؜‎‏‪-‮⁦-⁩]/u.test(googleId)) {
+    throw new ShareRejection("invalid_native_snapshot", "invalid_required_field", "id");
+  }
+  const name = shareText(row.name, 160);
+  if (!name) throw new ShareRejection("invalid_native_snapshot", "invalid_required_field", "name");
+  out.name = name;
+
+  const text = (key: string, max: number, label: string) => {
+    if (row[key] === undefined || row[key] === null || row[key] === "") { out[key] = row[key] ?? null; return; }
+    const cleaned = shareText(row[key], max);
+    if (cleaned === undefined) dropped.push(label);
+    out[key] = cleaned ?? null;
+  };
+  // A summary feeds description (1200), fullDescription (16000), stop
+  // aiDescription (4000) and facts (600, existing hard cut): 1200 satisfies all.
+  text("editorial_summary", 1200, "description");
+  text("generative_summary", 1200, "description");
+  text("address", 500, "address");
+  text("primary_type_display_name", 80, "category");
+  text("primary_type", 80, "category");
+  text("city", 120, "city");
+
+  if (row.national_phone_number !== undefined && row.national_phone_number !== null && row.national_phone_number !== "") {
+    const phone = shareText(row.national_phone_number, Number.MAX_SAFE_INTEGER);
+    const kept = phone && Array.from(phone).length <= 80 ? phone : undefined;
+    if (!kept) dropped.push("phone");
+    out.national_phone_number = kept ?? null;
+  }
+  if (row.country_code !== undefined && row.country_code !== null && row.country_code !== "") {
+    const code = typeof row.country_code === "string" ? row.country_code.trim().toUpperCase() : "";
+    const kept = /^[A-Z]{2}$/.test(code) ? code : undefined;
+    if (!kept) dropped.push("countryCode");
+    out.country_code = kept ?? null;
+  }
+  if (row.website !== undefined && row.website !== null && row.website !== "") {
+    // #4832 A2: drop, never upgrade, a website that is not already https.
+    const kept = shareHttpsWebsite(row.website);
+    if (!kept) dropped.push("website");
+    out.website = kept ?? null;
+  }
+  const numeric = (key: string, min: number, max: number, integer: boolean, label: string) => {
+    if (row[key] === undefined || row[key] === null) return;
+    const kept = finiteIn(row[key], min, max, integer);
+    if (kept === null) dropped.push(label);
+    out[key] = kept;
+  };
+  numeric("rating", 0, 5, false, "rating");
+  numeric("review_count", 0, Number.MAX_SAFE_INTEGER, true, "reviewCount");
+  numeric("price_min", 0, Number.MAX_SAFE_INTEGER, false, "priceMin");
+  numeric("price_max", 0, Number.MAX_SAFE_INTEGER, false, "priceMax");
+  numeric("lat", -90, 90, false, "lat");
+  numeric("lng", -180, 180, false, "lng");
+  numeric("utc_offset_minutes", -720, 840, true, "utcOffsetMinutes");
+
+  if (row.stored_photo_urls !== undefined && row.stored_photo_urls !== null) {
+    const raw = Array.isArray(row.stored_photo_urls) ? row.stored_photo_urls : [];
+    const kept: string[] = [];
+    for (const value of raw) {
+      const url = typeof value === "string" ? publicMediaUrl(value) : null;
+      if (url && !kept.includes(url)) kept.push(url);
+    }
+    const servable = kept.slice(0, 6);
+    const skipped = Array.isArray(row.stored_photo_urls) ? row.stored_photo_urls.length - servable.length : 1;
+    if (skipped > 0) dropped.push(`images:${skipped}`);
+    out.stored_photo_urls = servable;
+  }
+  if (row.opening_hours !== undefined && row.opening_hours !== null) {
+    const hours = cleanHoursText(row.opening_hours);
+    let kept: unknown = null;
+    try { nativeHours(hours); kept = hours; } catch { kept = null; }
+    if (kept === null) dropped.push("openingHours");
+    out.opening_hours = kept;
+  }
+  return { row: out, dropped: [...new Set(dropped)] };
+}
 
 const cleanPriceLevel = (value: unknown): string | undefined => ({
   PRICE_LEVEL_FREE: "Free",
@@ -49,6 +230,12 @@ const publicStop = (raw: unknown): RecordLike | null => {
   });
 };
 
+const publicPhone = (value: unknown): string | undefined => {
+  const phone = clean(value, 40);
+  const digits = phone.replace(/\D/g, "").length;
+  return phone && /^[+0-9(). -]+$/.test(phone) && digits >= 7 && digits <= 15 ? phone : undefined;
+};
+
 const publicDetailsFor = (kind: ContentShareKind, row: RecordLike, assembled: RecordLike): RecordLike => {
   if (kind === "curated") {
     const card = row.card_data && typeof row.card_data === "object" && !Array.isArray(row.card_data) ? row.card_data : {};
@@ -63,7 +250,8 @@ const publicDetailsFor = (kind: ContentShareKind, row: RecordLike, assembled: Re
     description: clean(row.editorial_summary || row.generative_summary, 600),
     address: clean(row.address, 180),
     directionsUrl: publicExternalUrl(row.google_maps_uri),
-    phone: clean(row.national_phone_number, 40),
+    // #4832: an optional phone the public envelope would refuse is dropped, never fatal.
+    phone: publicPhone(row.national_phone_number),
     website: publicExternalUrl(row.website),
     utcOffsetMinutes: Number.isInteger(row.utc_offset_minutes) ? row.utc_offset_minutes : undefined,
   });
@@ -306,10 +494,19 @@ const nativeImages = (values: unknown, maxItems: number): string[] => {
     const url = publicMediaUrl(candidate); if (!url) throw new Error("invalid_native_snapshot"); return url;
   });
 };
+/** #4832 — an optional website: a credential-free http:// one is dropped (the
+ * #1719 https-only outbound rule still holds for what recipients receive); only
+ * credentials in the URL, a non-http(s) scheme or an unparseable value reject,
+ * the tamper signal kept for user-authored saved curated data. */
 const nativeExternalUrl = (value: unknown): string | undefined => {
   if (value === undefined || value === null || value === "") return undefined;
-  const candidate=nativeText(value,2048,true)!; const url=publicExternalUrl(candidate);
-  if (!url) throw new Error("invalid_native_snapshot"); return url;
+  const candidate=nativeText(value,2048,true)!;
+  let url: URL;
+  try { url = new URL(candidate); } catch { throw new Error("invalid_native_snapshot"); }
+  if (url.username || url.password) throw new Error("invalid_native_snapshot");
+  if (url.protocol === "http:") return undefined;
+  if (url.protocol !== "https:") throw new Error("invalid_native_snapshot");
+  return url.toString();
 };
 const nativeStrings = (value: unknown, max: number, maxItems: number): string[] | undefined => {
   if (value === undefined || value === null) return undefined;
@@ -371,7 +568,9 @@ function nativeStopPriceIdentity(stop: RecordLike): RecordLike {
 
 /** Explicit recipient-safe allowlist. Private ownership, provider payloads,
  * processing metadata and internal notes cannot enter a native chat card. */
-export function buildNativeContentCardSnapshot(kind: "place" | "curated", row: RecordLike): RecordLike {
+export function buildNativeContentCardSnapshot(
+  kind: "place" | "curated", row: RecordLike, options: { compactForSize?: boolean } = {},
+): RecordLike {
   const card = row.card_data && typeof row.card_data === "object" && !Array.isArray(row.card_data) ? row.card_data : {};
   const source = kind === "curated" ? card : row;
   if (!exactObjectKeys(source, kind === "curated" ? NATIVE_CURATED_SOURCE_KEYS : NATIVE_PLACE_SOURCE_KEYS)) throw new Error("invalid_native_snapshot");
@@ -389,7 +588,9 @@ export function buildNativeContentCardSnapshot(kind: "place" | "curated", row: R
       const stop = raw as RecordLike;
       if (!exactObjectKeys(stop, NATIVE_CURATED_STOP_KEYS)) throw new Error("invalid_native_snapshot");
       const imageUrl = stop.imageUrl ? nativeImages([stop.imageUrl], 1)[0] : undefined;
-      const imageUrls = stop.imageUrls === undefined ? undefined : nativeImages(stop.imageUrls, 5);
+      const allImageUrls = stop.imageUrls === undefined ? undefined : nativeImages(stop.imageUrls, 5);
+      // #4832 size guard: the compact rebuild keeps one image per stop.
+      const imageUrls = options.compactForSize && allImageUrls ? allImageUrls.slice(0, 1) : allImageUrls;
       return compact({
         stopNumber: nativePositiveInteger(stop.stopNumber), stopLabel: nativeText(stop.stopLabel, 40),
         placeId: nativeText(stop.placeId, 256, true), placeName: nativeText(stop.placeName, 160, true), placeType: nativeText(stop.placeType, 120),
@@ -416,7 +617,8 @@ export function buildNativeContentCardSnapshot(kind: "place" | "curated", row: R
     category: nativeText(source.category || row.primary_type_display_name || row.primary_type || row.category, 80),
     categoryIcon: nativeText(source.categoryIcon, 120), image, images,
     description: nativeText(source.description || source.fullDescription || row.editorial_summary || row.generative_summary, 1200),
-    fullDescription: nativeText(source.fullDescription || source.description || row.editorial_summary || row.generative_summary, 16000),
+    fullDescription: options.compactForSize ? undefined
+      : nativeText(source.fullDescription || source.description || row.editorial_summary || row.generative_summary, 16000),
     address: nativeText(source.address || row.address, 500), rating: nativeRating(source.rating ?? row.rating),
     reviewCount: nativeCount(source.reviewCount ?? row.review_count), priceRange: nativeText(source.priceRange || cleanPriceLevel(row.price_level), 80),
     ...priceFields(source), lat: nativeLatitude(source.lat ?? row.lat), lng: nativeLongitude(source.lng ?? row.lng),
@@ -431,7 +633,9 @@ export function buildNativeContentCardSnapshot(kind: "place" | "curated", row: R
     totalPriceOpenEnded: kind === "curated" && nativeBoolean(source.totalPriceOpenEnded) === true ? true : undefined,
     estimatedDurationMinutes: nativePositiveInteger(source.estimatedDurationMinutes), shoppingList: nativeStrings(source.shoppingList, 500, 12), tip: source.tip === null ? null : nativeText(source.tip, 2000),
   });
-  if (new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > 262144) throw new Error("native_snapshot_too_large");
+  if (new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > 262144) {
+    throw new ShareRejection("native_snapshot_too_large", "snapshot_too_large");
+  }
   return snapshot;
 }
 
@@ -439,6 +643,16 @@ const nativePreview = (snapshot: RecordLike): RecordLike => compact({
   title: snapshot.title, category: snapshot.category, image: snapshot.image, cardType: snapshot.cardType,
   stopCount: Array.isArray(snapshot.stops) ? snapshot.stops.length : undefined,
 });
+
+/** #4832 — over 256 KiB, rebuild once without fullDescription and with one
+ * image per stop; only a still-too-large snapshot refuses the share. */
+function buildNativeSnapshotWithinSize(kind: "place" | "curated", row: RecordLike): RecordLike {
+  try { return buildNativeContentCardSnapshot(kind, row); }
+  catch (error) {
+    if (!(error instanceof Error) || error.message !== "native_snapshot_too_large") throw error;
+    return buildNativeContentCardSnapshot(kind, row, { compactForSize: true });
+  }
+}
 
 export function assertNativeSourceIdentity(kind: "place" | "curated", sourceRow: RecordLike, requestedPlace?: RecordLike): void {
   const card = sourceRow.card_data && typeof sourceRow.card_data === "object" && !Array.isArray(sourceRow.card_data) ? sourceRow.card_data : {};
@@ -452,7 +666,7 @@ export function assertNativeSourceIdentity(kind: "place" | "curated", sourceRow:
 }
 
 export function nativeCuratedStopFromPlaceRow(row: RecordLike,index:number,total:number):RecordLike{
-  const photos=Array.isArray(row.stored_photo_urls)?row.stored_photo_urls:[];
+  const photos=(Array.isArray(row.stored_photo_urls)?row.stored_photo_urls:[]).slice(0,5);
   const hours=row.opening_hours&&typeof row.opening_hours==="object"&&!Array.isArray(row.opening_hours)?row.opening_hours:{};
   return compact({stopNumber:index+1,stopLabel:index===0?"Start Here":index===total-1?"End With":"Then",
     placeId:row.google_place_id,placeName:row.name,placeType:row.primary_type_display_name||row.primary_type,address:row.address,
@@ -468,7 +682,7 @@ export function assertSavedCuratedStopsServable(stops:unknown,rows:RecordLike[])
   const ids=stops.map((raw)=>raw&&typeof raw==="object"&&!Array.isArray(raw)?clean((raw as RecordLike).placeId,256):"");
   if(ids.some((id)=>!id)||new Set(ids).size!==ids.length)throw new Error("validation");
   const byId=new Map<string,RecordLike>();for(const row of rows){const id=clean(row.google_place_id,256);if(!id||byId.has(id))throw new Error("validation");byId.set(id,row);}
-  if(byId.size!==ids.length||ids.some((id)=>{const row=byId.get(id);return !row||row.is_active!==true||row.is_servable!==true;}))throw new Error("validation");
+  if(byId.size!==ids.length||ids.some((id)=>!isPlaceShareServable(byId.get(id))))throw new Error("validation");
 }
 
 const SAVED_CURATED_AUTHORED_STOP_KEYS = [
@@ -498,7 +712,8 @@ export function rehydrateSavedCuratedCardRow(sourceRow:RecordLike,rows:RecordLik
   const rehydrated=(savedStops as RecordLike[]).map((saved,index)=>{
     // A hostile historical URL is not allowed to hide behind rehydration. Only
     // the proven credential-free HTTP legacy case may be dropped.
-    savedCuratedWebsite(saved.website);
+    try { savedCuratedWebsite(saved.website); }
+    catch { throw new ShareRejection("invalid_native_snapshot", "saved_card_tampered_url", "website"); }
     const id=clean(saved.placeId,256);
     const current=nativeCuratedStopFromPlaceRow(byId.get(id)!,index,savedStops.length);
     const authored=Object.fromEntries(SAVED_CURATED_AUTHORED_STOP_KEYS
@@ -514,14 +729,87 @@ export function rehydrateSavedCuratedCardRow(sourceRow:RecordLike,rows:RecordLik
   return {...sourceRow,card_data:{...card,stops:rehydrated}};
 }
 
-const loadRehydratedSavedCuratedCard = async (db:QueryClient,sourceRow:RecordLike):Promise<RecordLike> => {
+const loadRehydratedSavedCuratedCard = async (db:QueryClient,sourceRow:RecordLike,dropped:string[]):Promise<RecordLike> => {
   const savedStops=sourceRow.card_data?.stops;
   const savedIds=Array.isArray(savedStops)?savedStops.map((stop:RecordLike)=>clean(stop?.placeId,256)):[];
   if(savedIds.length===0||savedIds.some((id:string)=>!id)||new Set(savedIds).size!==savedIds.length)throw new Error("validation");
   const served=await db.from("place_pool").select(PLACE_POOL_SHARE_SELECT).in("google_place_id",savedIds);
   if(served.error)throw new Error("db_error");
-  return rehydrateSavedCuratedCardRow(sourceRow,Array.isArray(served.data)?served.data:[]);
+  const rows=Array.isArray(served.data)?served.data:[];
+  // #4832: servability is judged on the raw rows; the stops are built from normalised ones.
+  assertSavedCuratedStopsServable(savedStops,rows);
+  return rehydrateSavedCuratedCardRow(sourceRow,rows.map((row:RecordLike)=>normaliseInto(row,dropped)));
 };
+
+const SAVED_PLACE_TEXT_LIMITS: Record<string, number> = {
+  title: 160, name: 160, category: 80, categoryIcon: 120, description: 1200, fullDescription: 16000, address: 500,
+  priceRange: 80, phone: 80, tagline: 500, categoryLabel: 160, pairingKey: 160, experienceType: 120, tip: 2000,
+  priceRangeStatus: 32, sourceCurrencyCode: 3, displayCurrencyCode: 3, fxSnapshotId: 128, fxProvider: 80,
+  fxProviderUpdatedAt: 80, fxFreshness: 32,
+};
+const SAVED_PLACE_NUMBER_RULES: Record<string, (value: unknown) => unknown> = {
+  rating: (value) => nativeRating(value), reviewCount: (value) => nativeCount(value), lat: (value) => nativeLatitude(value),
+  lng: (value) => nativeLongitude(value), utcOffsetMinutes: (value) => nativeUtcOffsetMinutes(value),
+  totalPriceMin: (value) => nativeMoney(value), totalPriceMax: (value) => nativeMoney(value),
+  estimatedDurationMinutes: (value) => nativePositiveInteger(value), sourceMinMinor: (value) => nativeMinorMoney(value),
+  sourceMaxMinor: (value) => nativeMinorMoney(value), displayMinMinor: (value) => nativeMinorMoney(value),
+  displayMaxMinor: (value) => nativeMinorMoney(value), sourceMinorUnitExponent: (value) => nativeNumberInRange(value, 0, 6, true),
+  displayMinorUnitExponent: (value) => nativeNumberInRange(value, 0, 6, true), priceIsApproximate: (value) => nativeBoolean(value),
+  totalPriceOpenEnded: (value) => nativeBoolean(value), socialStats: (value) => nativeSocialStats(value),
+  openingHours: (value) => nativeHours(value), countryCode: (value) => nativeCountryCode(value),
+  highlights: (value) => nativeStrings(value, 240, 5), tags: (value) => nativeStrings(value, 120, 10),
+  shoppingList: (value) => nativeStrings(value, 500, 12),
+};
+
+/**
+ * #4832 — a saved single place card's own copy of public details is optional
+ * display data. Each optional field is cleaned (text) or dropped when the
+ * strict snapshot validator would refuse it, so a stale http website, a line
+ * break or an old photo URL never fails the share. Shape (unknown keys, wrong
+ * cardType) and identity stay fatal. `dropped` lists field names only.
+ */
+export function normaliseSavedPlaceCardForShare(card: RecordLike): { card: RecordLike; dropped: string[] } {
+  const out: RecordLike = { ...card };
+  const dropped: string[] = [];
+  const drop = (key: string) => { delete out[key]; if (!dropped.includes(key)) dropped.push(key); };
+  for (const [key, max] of Object.entries(SAVED_PLACE_TEXT_LIMITS)) {
+    if (out[key] === undefined || out[key] === null || out[key] === "") continue;
+    const cleaned = key === "phone" ? shareText(out[key], Number.MAX_SAFE_INTEGER) : shareText(out[key], max);
+    if (cleaned === undefined || Array.from(cleaned).length > max) drop(key); else out[key] = cleaned;
+  }
+  for (const [key, check] of Object.entries(SAVED_PLACE_NUMBER_RULES)) {
+    if (out[key] === undefined || out[key] === null) continue;
+    if (key === "countryCode" && typeof out[key] === "string") out[key] = out[key].trim().toUpperCase();
+    try { check(out[key]); } catch { drop(key); }
+  }
+  for (const key of ["website", "websiteUri"]) {
+    if (out[key] === undefined || out[key] === null || out[key] === "") continue;
+    const kept = shareHttpsWebsite(out[key]);
+    if (kept) out[key] = kept; else drop(key);
+  }
+  if (out.image !== undefined && out.image !== null && out.image !== "") {
+    const kept = typeof out.image === "string" ? publicMediaUrl(out.image) : null;
+    if (kept) out.image = kept; else drop("image");
+  }
+  if (out.images !== undefined && out.images !== null) {
+    const raw = Array.isArray(out.images) ? out.images : [];
+    const kept: string[] = [];
+    for (const value of raw) {
+      const url = typeof value === "string" ? publicMediaUrl(value) : null;
+      if (url && !kept.includes(url)) kept.push(url);
+    }
+    if (kept.length !== raw.length || kept.length > 6 || !Array.isArray(out.images)) drop("images");
+    if (kept.length > 0) out.images = kept.slice(0, 6); else delete out.images;
+  }
+  return { card: out, dropped };
+}
+
+/** #4832 — normalise one served place_pool row and record what was dropped. */
+function normaliseInto(row: RecordLike, dropped: string[]): RecordLike {
+  const result = normalisePlaceRowForShare(row);
+  for (const field of result.dropped) if (!dropped.includes(field)) dropped.push(field);
+  return result.row;
+}
 
 const durationLabel = (start: unknown, end: unknown): string | undefined => {
   if (typeof start !== "string" || typeof end !== "string") return undefined;
@@ -810,6 +1098,19 @@ export async function loadAuthoritativeContentShare(
 ) {
   const sourceScope = clean(identity.sourceScope, 20);
   const sourceRecordId = sourceId(identity, "sourceRecordId");
+  const dropped: string[] = [];
+  // #4832 A7(c): a saved place card's place_pool read runs alongside the
+  // ownership/membership checks. Its result is used only after they pass.
+  const placeQuery = () => {
+    const poolId = sourceId(identity, "placePoolId");
+    const googleId = sourceId(identity, "googlePlaceId");
+    const query = db.from("place_pool").select(PLACE_POOL_SHARE_SELECT).limit(1);
+    return (poolId ? query.eq("id", poolId) : query.eq("google_place_id", googleId)).maybeSingle();
+  };
+  const placePrefetch: Promise<RecordLike> | null = kind === "place" && sourceRecordId
+    && (sourceId(identity, "placePoolId") || sourceId(identity, "googlePlaceId"))
+    ? Promise.resolve(placeQuery()).catch(() => ({ data: null, error: new Error("db_error") }))
+    : null;
   let sourceCardRow: RecordLike | null = null;
   if (sourceRecordId && sourceScope === "solo") {
     const result = await db.from("saved_card").select("id,profile_id,experience_id,title,category,image_url,card_data").eq("id", sourceRecordId).eq("profile_id", userId).maybeSingle();
@@ -831,21 +1132,29 @@ export async function loadAuthoritativeContentShare(
     const poolId = sourceId(identity, "placePoolId");
     const googleId = sourceId(identity, "googlePlaceId");
     if (!poolId && !googleId) throw new Error("validation");
-    let query = db.from("place_pool").select(PLACE_POOL_SHARE_SELECT).limit(1);
-    query = poolId ? query.eq("id", poolId) : query.eq("google_place_id", googleId);
-    const { data: row, error } = await query.maybeSingle();
+    const { data: rawRow, error } = await (placePrefetch ?? placeQuery());
     if (error) throw new Error("db_error");
-    if (!row) throw new Error("gone");
-    if (row.is_active !== true || row.is_servable === false || row.serving_hold === true) throw new Error("not_public");
+    if (!rawRow) throw new Error("gone");
+    if (!isPlaceShareServable(rawRow)) throw new Error("not_public");
     if (sourceCardRow) {
-      assertNativeSourceIdentity("place", sourceCardRow, row);
+      assertNativeSourceIdentity("place", sourceCardRow, rawRow);
     }
-    const nativeSnapshot = buildNativeContentCardSnapshot("place", sourceCardRow
-      ? { ...row, ...(sourceCardRow.card_data || {}), id: sourceCardRow.card_data?.id || row.id }
+    const row = normaliseInto(rawRow, dropped);
+    let savedCard: RecordLike | null = null;
+    if (sourceCardRow) {
+      const rawCard = sourceCardRow.card_data && typeof sourceCardRow.card_data === "object" && !Array.isArray(sourceCardRow.card_data)
+        ? sourceCardRow.card_data : {};
+      const softened = normaliseSavedPlaceCardForShare(rawCard);
+      for (const field of softened.dropped) if (!dropped.includes(field)) dropped.push(field);
+      savedCard = softened.card;
+    }
+    const nativeSnapshot = buildNativeSnapshotWithinSize("place", sourceCardRow
+      ? { ...row, ...(savedCard || {}), id: sourceCardRow.card_data?.id || row.id }
       : row);
     return { ...mapAuthoritativeShareFacts(kind, { row }), nativeSnapshot, nativePreview: nativePreview(nativeSnapshot),
       sourceKey: sourceCardRow ? `place:${sourceScope}:${sourceRecordId}` : `place:${row.id}`,
-      sourceReference: sourceCardRow ? { sourceScope, sourceRecordId, placePoolId: row.id } : { placePoolId: row.id } };
+      sourceReference: sourceCardRow ? { sourceScope, sourceRecordId, placePoolId: row.id } : { placePoolId: row.id },
+      normalisedDrops: dropped };
   }
 
   if (kind === "curated") {
@@ -862,26 +1171,29 @@ export async function loadAuthoritativeContentShare(
       }
       const orderedRows = stopPlaceIds.map((googlePlaceId) => rowsByGoogleId.get(googlePlaceId));
       if (orderedRows.some((row) => !row)) throw new Error("gone");
-      if (orderedRows.some((row) => row?.is_active !== true || row?.is_servable !== true)) throw new Error("not_public");
+      if (orderedRows.some((row) => !isPlaceShareServable(row))) throw new Error("not_public");
       const canonicalIds = JSON.stringify(stopPlaceIds);
       const compositionId = `curated-composition:${await sha256Hex(canonicalIds)}`;
-      const mapped = mapCuratedComposition(orderedRows as RecordLike[]);
-      const nativeSnapshot = buildNativeContentCardSnapshot("curated", { card_data: {
+      const cleanRows = (orderedRows as RecordLike[]).map((row) => normaliseInto(row, dropped));
+      const mapped = mapCuratedComposition(cleanRows);
+      const nativeSnapshot = buildNativeSnapshotWithinSize("curated", { card_data: {
         id: compositionId, title: mapped.facts.title, category: "Curated plan", image: mapped.mediaIdentity?.posterUrl,
-        stops: (orderedRows as RecordLike[]).map((stop,index) => nativeCuratedStopFromPlaceRow(stop,index,orderedRows.length)),
+        stops: cleanRows.map((stop,index) => nativeCuratedStopFromPlaceRow(stop,index,cleanRows.length)),
       } });
       return {
         ...mapped, nativeSnapshot, nativePreview: nativePreview(nativeSnapshot),
         sourceKey: compositionId,
         sourceReference: { stopPlaceIds },
+        normalisedDrops: dropped,
       };
     }
 
     if (sourceCardRow) {
-      const rehydratedSourceCardRow=await loadRehydratedSavedCuratedCard(db,sourceCardRow);
-      const nativeSnapshot = buildNativeContentCardSnapshot("curated", rehydratedSourceCardRow);
+      const rehydratedSourceCardRow=await loadRehydratedSavedCuratedCard(db,sourceCardRow,dropped);
+      const nativeSnapshot = buildNativeSnapshotWithinSize("curated", rehydratedSourceCardRow);
       return { ...mapAuthoritativeShareFacts(kind, { row: sourceCardRow }), nativeSnapshot, nativePreview: nativePreview(nativeSnapshot),
-        sourceKey: `curated:${sourceScope}:${sourceRecordId}`, sourceReference: { sourceScope, sourceRecordId } };
+        sourceKey: `curated:${sourceScope}:${sourceRecordId}`, sourceReference: { sourceScope, sourceRecordId },
+        normalisedDrops: dropped };
     }
     const id = sourceId(identity, "savedCardId");
     const legacyKeys = Object.keys(identity);
@@ -892,10 +1204,10 @@ export async function loadAuthoritativeContentShare(
     if (!row) throw new Error("gone");
     const legacyCard = row.card_data && typeof row.card_data === "object" && !Array.isArray(row.card_data) ? row.card_data : {};
     if (!(legacyCard.cardType === "curated" || (Array.isArray(legacyCard.stops) && legacyCard.stops.length > 0))) throw new Error("validation");
-    const rehydratedLegacyRow=await loadRehydratedSavedCuratedCard(db,row);
-    const nativeSnapshot = buildNativeContentCardSnapshot("curated", rehydratedLegacyRow);
+    const rehydratedLegacyRow=await loadRehydratedSavedCuratedCard(db,row,dropped);
+    const nativeSnapshot = buildNativeSnapshotWithinSize("curated", rehydratedLegacyRow);
     return { ...mapAuthoritativeShareFacts(kind, { row }), nativeSnapshot, nativePreview: nativePreview(nativeSnapshot),
-      sourceKey: `curated:${row.id}`, sourceReference: { savedCardId: row.id } };
+      sourceKey: `curated:${row.id}`, sourceReference: { savedCardId: row.id }, normalisedDrops: dropped };
   }
 
   const expectedType = eventTypeFor(kind);

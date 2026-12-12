@@ -23,7 +23,7 @@ const TestRenderer =
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
 
 const CODE = "Aa0Bb1Cc2Dd3Ee4F";
-const mockRouter = { replace: jest.fn(), dismissTo: jest.fn(), canDismiss: jest.fn(() => false), push: jest.fn() };
+const mockRouter = { replace: jest.fn(), dismissTo: jest.fn(), canDismiss: jest.fn(() => false), push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => false) };
 let mockParams: Record<string, string> = { code: CODE };
 let mockSession: { user: { id: string } } | null = { user: { id: "viewer-1" } };
 const mockStorage: Record<string, string> = {};
@@ -181,6 +181,22 @@ describe("#4814 /s/<code> route", () => {
     await mount();
     expect(mockRouter.replace).toHaveBeenCalledWith("/e/harmattan-club/night");
     expect(useSharedCardArrivalStore.getState().pending).toBeNull();
+  });
+
+  // #4832 rework 4 (Constitution rule 1): the read-failure page is never a dead end.
+  it("a failed read offers Close: back where the person came from, or the deck on a cold open", async () => {
+    mockRead = async () => { throw new ContentShareReadError("temporarily_unavailable"); };
+    const root = await mount();
+    expect(allText(root)).toContain("This share is temporarily unavailable");
+    const close = root.root.findAll((node) => node.props.accessibilityLabel === "Close shared link" && typeof node.props.onPress === "function")[0];
+    expect(close).toBeDefined();
+    expect(allText(root)).toContain("Close");
+    mockRouter.canGoBack.mockReturnValueOnce(false);
+    await TestRenderer.act(async () => { close.props.onPress(); });
+    expect(mockRouter.replace).toHaveBeenCalledWith("/");
+    mockRouter.canGoBack.mockReturnValueOnce(true);
+    await TestRenderer.act(async () => { close.props.onPress(); });
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
   });
 
   it("a gone share shows the existing error", async () => {

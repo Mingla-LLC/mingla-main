@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useId, useRef, useMemo, useCallback } from "react";
 import {
   View,
   Text,
@@ -96,7 +96,7 @@ import { ImageLightbox } from "./ImageLightbox";
 // issue #2468 / #4347 wave 2 — every maps link on this sheet goes through
 // expandedCard/placeDirections (openPlaceDirections), which wraps the ONE host
 // effect, openMapsTarget.
-import ActionButtons from "./expandedCard/ActionButtons";
+import ActionButtons, { SchedulePickerSheet, useCardScheduleFlow } from "./expandedCard/ActionButtons";
 import { pinnedPrimaryStyles } from "./expandedCard/pinnedPrimary";
 import InAppBrowserModal from "./InAppBrowserModal";
 // #4261: rows inside the sheet (LinkRow, price attribution) open links through
@@ -134,11 +134,8 @@ import { DeviceCalendarService } from "../services/deviceCalendarService";
 import { CalendarService } from "../services/calendarService";
 import { supabase } from "../services/supabase";
 import { useAppStore } from "../store/appStore";
-import {
-  holdPlaceReviewSlot,
-  releasePlaceReviewSlot,
-  usePlaceReviewSuspendsHost,
-} from "../store/placeReviewRequestStore";
+import { usePlaceReviewSuspendsHost } from "../store/placeReviewRequestStore";
+import { useRetainedWhilePresented } from "../store/nativeSurfaceStore";
 import { toastManager } from "./ui/Toast";
 import { useUserLocation } from "../hooks/useUserLocation";
 import {
@@ -147,6 +144,7 @@ import {
   type SharePresentationObservation,
 } from "./share/UnifiedShareProvider";
 import { trackContentShareEvent } from "../services/contentShareAdapter";
+import { captureExpandedShareCard } from "../services/contentShareController";
 // #4347 wave 2 — the expanded single place, gallery first.
 import { useReducedMotion } from "react-native-reanimated";
 import { PlaceGallery } from "./expandedCard/PlaceGallery";
@@ -522,12 +520,12 @@ const lockedBannerStyles = StyleSheet.create({
 
 export default function ExpandedCardModal({
   visible,
-  target,
-  onClose,
+  target: targetProp,
+  onClose: onCloseProp,
   onExternalRoute,
-  onSave,
+  onSave: onSaveProp,
   onPurchase,
-  onShare,
+  onShare: onShareProp,
   shareProducerSurface,
   userPreferences,
   accountPreferences,
@@ -553,7 +551,24 @@ export default function ExpandedCardModal({
   reservationPass,
   sharedFrom = null,
   sharedArrival = false,
-}: ExpandedCardModalProps) {
+  surfaceId: surfaceIdProp,
+}: ExpandedCardModalProps & {
+  /** #4832 — this card's id in nativeSurfaceStore. Default `expanded:<useId()>`; the arrival passes 'expanded:arrival'. */
+  surfaceId?: string;
+}) {
+  // #4832 R-2 (I-4832-NO-UNMOUNT-WHILE-PRESENTED): a presented card is never
+  // unmounted. The deck and Saved close by clearing `visible` AND the card in
+  // one commit, which used to unmount the RN Modal with no visible=false. While
+  // this card's surface entry exists (any phase), keep rendering the last
+  // target with the root sheet hidden, so the window dismisses natively; drop
+  // it once the entry is removed. Retained and hidden, every callback is inert.
+  const generatedSurfaceId = useId();
+  const surfaceId = surfaceIdProp ?? `expanded:${generatedSurfaceId}`;
+  const { value: target, retaining: retainingTarget } = useRetainedWhilePresented(targetProp, surfaceId);
+  const callbacksInert = retainingTarget && !visible;
+  const onClose = useMemo(() => (callbacksInert ? () => undefined : onCloseProp), [callbacksInert, onCloseProp]);
+  const onSave = useMemo<typeof onSaveProp>(() => (callbacksInert ? () => undefined : onSaveProp), [callbacksInert, onSaveProp]);
+  const onShare = useMemo<typeof onShareProp>(() => (callbacksInert ? () => undefined : onShareProp), [callbacksInert, onShareProp]);
   const { beginExpandedPresentation } = useUnifiedShare();
   // ORCH-0828: project the union back to the legacy `card` / `businessEvent`
   // local bindings used throughout the rest of this large component. The
@@ -662,7 +677,14 @@ export default function ExpandedCardModal({
   const [ticketBrowserUrl, setTicketBrowserUrl] = useState<string | null>(null);
   const [browserUrl, setBrowserUrl] = useState<string | null>(null);
   const [browserTitle, setBrowserTitle] = useState('');
-  const [isSchedulePickerOpen, setIsSchedulePickerOpen] = useState(false);
+  // #4832 rework 8 (D2): the Schedule flow and its date picker belong to the
+  // card, not to the action bar inside the card's sheet. On iOS the sheet
+  // steps aside while the picker is up (one presented window at a time), and
+  // stepping aside unmounts the bar: a picker drawn by the bar went with it,
+  // so Schedule never opened anything. The picker is the sheet's sibling now.
+  const scheduleFlow = useCardScheduleFlow();
+  const closeSchedulePicker = scheduleFlow.closePicker;
+  const isSchedulePickerOpen = Platform.OS === 'ios' && scheduleFlow.pickerVisible;
   // #4347 wave 2 — the "When you'd go" time; back to Now for every new card.
   const [whenKey, setWhenKey] = useState<WhenKey>('now');
   const reducedMotion = useReducedMotion();
@@ -759,7 +781,6 @@ export default function ExpandedCardModal({
   // once no host holds it, and this sheet stays down until the prompt has
   // natively dismissed too.
   const placeReviewOpen = usePlaceReviewSuspendsHost();
-  const holdsPresentationSlot = useRef(false);
 
   // Every child surface that takes the native presentation slot. The list is
   // spelled out in BOTH places on purpose: the ORCH-1148 gates check that each
@@ -783,6 +804,19 @@ export default function ExpandedCardModal({
     }
     onClose();
   }, [browserUrl, curatedLightbox.visible, isSchedulePickerOpen, onClose, ticketBrowserUrl, selectedVenueExperience, isReserveSheetOpen, placeReviewOpen]);
+
+  // #4832 rework 7 (Seth's pick A): the card closes instantly on X, swipe-down
+  // and Android back. The root sheet hides its own window in a commit of the
+  // sheet alone, then this card's onClose runs (the parent's heavier render)
+  // on the next macrotask. Only while a close would be accepted: during a
+  // share handoff or with a child surface up the old path runs unchanged.
+  const rootInstantCloseRef = useRef<((after: () => void) => void) | null>(null);
+  const instantCloseAllowed = shareHandoffPhase === 'idle' && !anyChildModalOpen;
+  const closeFromUser = useCallback((): void => {
+    const closeNow = rootInstantCloseRef.current;
+    if (closeNow) closeNow(onClose);
+    else onClose();
+  }, [onClose]);
 
   const focusShareControl = useCallback((): void => {
     const nativeNode = findNodeHandle(shareControlRef.current);
@@ -866,21 +900,9 @@ export default function ExpandedCardModal({
   const admitExpandedShare = useCallback((cardToCapture: ExpandedCardData): void => {
     if (shareHandoffPhaseRef.current !== 'idle') return;
 
-    const planningPreference = cardToCapture.shareMessageContext?.planningPreference ?? {
-      timeOfDay: userPreferences?.timeOfDay ?? 'Afternoon',
-      dayOfWeek: userPreferences?.dayOfWeek ?? 'Weekend',
-      planningTimeframe: userPreferences?.planningTimeframe ?? 'This month',
-    };
-    const shareMessageContext = Object.freeze({
-      ...cardToCapture.shareMessageContext,
-      planningPreference: typeof planningPreference === 'string'
-        ? planningPreference
-        : Object.freeze({ ...planningPreference }),
-    });
-    const captured: ExpandedCardData = Object.freeze({
-      ...cardToCapture,
-      shareMessageContext,
-    });
+    // #4832: the same capture the deck uses to pre-warm, so the request keys
+    // match (shareMessageContext / planningPreference frozen at admission).
+    const captured: ExpandedCardData = captureExpandedShareCard(cardToCapture, userPreferences);
 
     shareHandoffGeneration.current += 1;
     const generation = shareHandoffGeneration.current;
@@ -1003,45 +1025,16 @@ export default function ExpandedCardModal({
     userPreferences?.timeOfDay,
   ]);
 
+  // #4832: the presentation slot this sheet holds is reported by its adapter to
+  // nativeSurfaceStore (the #4381 hold/release counter is gone).
   const handleRootNativeDismiss = useCallback((): void => {
-    if (holdsPresentationSlot.current) {
-      holdsPresentationSlot.current = false;
-      releasePlaceReviewSlot();
-    }
     rootDismissedAcknowledgement.current?.resolve();
   }, []);
 
   const handleRootNativeShow = useCallback((): void => {
-    if (!holdsPresentationSlot.current) {
-      holdsPresentationSlot.current = true;
-      holdPlaceReviewSlot();
-    }
     rootShownAcknowledgement.current?.resolve();
   }, []);
 
-  // #4381: an unmount never delivers the native dismiss, so give the slot back.
-  useEffect(() => () => {
-    if (holdsPresentationSlot.current) {
-      holdsPresentationSlot.current = false;
-      releasePlaceReviewSlot();
-    }
-  }, []);
-
-  // #4381: the deck and Saved close the card by clearing `visible` AND the card
-  // in one commit. This component stays mounted but renders nothing, so the
-  // root sheet (and its RN Modal) unmounts with no native dismiss and the
-  // cleanup above never runs: the slot stayed held and every later Been here on
-  // a collapsed card timed out with a toast. Give the slot back whenever this
-  // component can no longer present its root sheet. Suspending the sheet for a
-  // child surface or the prompt keeps `visible` and the card, so it does not
-  // reach here; that path releases on the real native dismiss.
-  const rootSheetMounted =
-    visible && card !== null && (businessEvent === null || businessEvent === undefined);
-  useEffect(() => {
-    if (rootSheetMounted || !holdsPresentationSlot.current) return;
-    holdsPresentationSlot.current = false;
-    releasePlaceReviewSlot();
-  }, [rootSheetMounted]);
 
   useEffect(() => {
     if (shareHandoffPhase === 'idle' || shareHandoffPhase === 'provider_visible') return undefined;
@@ -1110,7 +1103,7 @@ export default function ExpandedCardModal({
       setTicketBrowserUrl(null);
       setBrowserUrl(null);
       setBrowserTitle('');
-      setIsSchedulePickerOpen(false);
+      closeSchedulePicker();
       setCuratedLightbox({ visible: false, images: [], initialIndex: 0 });
     }
   }, [visible, card, viewerLoc?.lat, viewerLoc?.lng, effectiveTravelMode]);
@@ -1898,7 +1891,7 @@ export default function ExpandedCardModal({
   const reviewNavHeader =
     hasNavigation && navigationTotal != null && navigationIndex != null ? (
       <>
-        <ExpandedCardHeader onClose={onClose} />
+        <ExpandedCardHeader onClose={closeFromUser} />
         <View style={styles.reviewNavBar}>
           <TouchableOpacity
             onPress={onNavigatePrevious}
@@ -1937,8 +1930,14 @@ export default function ExpandedCardModal({
           root sheet is gated off while they are open so iOS never co-presents two
           RN-Modal-backed surfaces. */}
       <BaseBottomSheet
-        visible={visible && !anyChildModalOpen}
+        visible={visible && !retainingTarget && !anyChildModalOpen}
+        surfaceId={surfaceId}
+        // #4832 R-8: stepped aside for a child surface (share, browser, prompt…)
+        // it keeps covering the deck; only a real close uncovers it.
+        coverWhileHidden={visible && !retainingTarget && anyChildModalOpen}
         onClose={handleRootSheetClose}
+        instantClose={instantCloseAllowed}
+        instantCloseRef={rootInstantCloseRef}
         onNativeShow={handleRootNativeShow}
         onNativeDismiss={handleRootNativeDismiss}
         androidPostCommitNativeShow={shareHandoffPhase === 'expanded_restoring'}
@@ -2033,13 +2032,13 @@ export default function ExpandedCardModal({
                 variant="pinned"
                 card={actionCard}
                 onSave={onSave}
-                onClose={onClose}
+                onClose={closeFromUser}
                 isSaved={isSaved}
                 userPreferences={userPreferences}
                 currentMode={currentMode}
                 onCardRemoved={onCardRemoved}
-                onScheduleSuccess={() => onClose()}
-                onSchedulePickerModalVisibilityChange={setIsSchedulePickerOpen}
+                onScheduleSuccess={() => closeFromUser()}
+                scheduleFlow={scheduleFlow}
                 onPaywallRequired={onPaywallRequired}
                 canAccessCurated={canAccessCurated}
                 onShare={() => admitExpandedShare(card)}
@@ -2135,13 +2134,13 @@ export default function ExpandedCardModal({
                 variant="pinned"
                 card={actionCard}
                 onSave={onSave}
-                onClose={onClose}
+                onClose={closeFromUser}
                 isSaved={isSaved}
                 userPreferences={userPreferences}
                 currentMode={currentMode}
                 onCardRemoved={onCardRemoved}
-                onScheduleSuccess={() => onClose()}
-                onSchedulePickerModalVisibilityChange={setIsSchedulePickerOpen}
+                onScheduleSuccess={() => closeFromUser()}
+                scheduleFlow={scheduleFlow}
                 onPaywallRequired={onPaywallRequired}
                 canAccessCurated={canAccessCurated}
                 onShare={() => admitExpandedShare(card)}
@@ -2227,7 +2226,7 @@ export default function ExpandedCardModal({
                   onShare={admitExpandedShare}
                   shareBusy={shareHandoffBusy}
                   shareControlRef={shareControlRef}
-                  onClose={onClose}
+                  onClose={closeFromUser}
                   onOpenBrowser={(url, title) => {
                     setBrowserUrl(url);
                     setBrowserTitle(title);
@@ -2287,7 +2286,7 @@ export default function ExpandedCardModal({
                 suppliesPurposeLine={suppliesPurposeLine}
                 reducedMotion={reducedMotion}
                 active={visible && !anyChildModalOpen}
-                onClose={onClose}
+                onClose={closeFromUser}
                 closeLabel={t('common:close', { defaultValue: 'Close' })}
                 onOpenLightbox={(images, initialIndex) =>
                   setCuratedLightbox({ visible: true, images, initialIndex })
@@ -2325,7 +2324,7 @@ export default function ExpandedCardModal({
               title={card.title}
               reducedMotion={reducedMotion}
               active={visible && !anyChildModalOpen}
-              onClose={onClose}
+              onClose={closeFromUser}
               closeLabel={t('common:close', { defaultValue: 'Close' })}
               onOpen={(uri, shown) => {
                 // #4347 rework — from the media STILL in the gallery (failed photos gone).
@@ -2622,19 +2621,24 @@ export default function ExpandedCardModal({
           />
         )}
 
+      {/* #4832 rework 8 (D2): the Schedule date picker, a sibling of the root
+          sheet like the browser and share surfaces (the root steps aside on
+          iOS while it is up: isSchedulePickerOpen is in anyChildModalOpen). */}
+      <SchedulePickerSheet flow={scheduleFlow} />
+
       {/* META-ORCH-0991 Wave A — child RN Modals moved to siblings of the sheet.
           They render in their own OS overlay window regardless of tree position,
           so they still present over the sheet content exactly as before. */}
 
-      {/* In-app ticket browser (event Get Tickets CTA target) */}
-      {isNightOut && nightOut && (
-        <InAppBrowserModal
-          visible={ticketBrowserUrl !== null}
-          url={ticketBrowserUrl ?? ''}
-          title={`Tickets – ${nightOut.eventName}`}
-          onClose={() => setTicketBrowserUrl(null)}
-        />
-      )}
+      {/* In-app ticket browser (event Get Tickets CTA target). #4832
+          (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): always mounted, only
+          `visible` flips, so no condition can remove its window while it is up. */}
+      <InAppBrowserModal
+        visible={isNightOut && !!nightOut && ticketBrowserUrl !== null}
+        url={ticketBrowserUrl ?? ''}
+        title={nightOut ? `Tickets – ${nightOut.eventName}` : ''}
+        onClose={() => setTicketBrowserUrl(null)}
+      />
 
       {/* In-app browser for Policies & Reservations (Nature place cards) */}
       <InAppBrowserModal

@@ -38,8 +38,8 @@
  *   - sunsetAt without its |cosH| > 1 guard -> W-4 fails;
  *   - WhenYoudGo's open check dropped from quieterHour -> W-6 fails;
  *   - CrowdBar ignoring reducedMotion -> M-1 fails;
- *   - the pinned ActionButtons losing onSchedulePickerModalVisibilityChange
- *     (or any band prop) -> A-1 fails;
+ *   - the pinned ActionButtons losing scheduleFlow (the card-owned picker,
+ *     #4832 rework 8) or any band prop -> A-1 fails;
  *   - the pinned Reserve gate on two of three conditions -> A-2 fails;
  *   - the pinned bar rendering Call again -> A-3 fails.
  *
@@ -421,7 +421,7 @@ describe("A — pinned bar parity with the old band", () => {
       "currentMode",
       "onCardRemoved",
       "onScheduleSuccess",
-      "onSchedulePickerModalVisibilityChange",
+      "scheduleFlow",
       "onPaywallRequired",
       "canAccessCurated",
       "reserve",
@@ -429,9 +429,9 @@ describe("A — pinned bar parity with the old band", () => {
       expect({ name, band: band.has(name) }).toEqual({ name, band: true });
       expect({ name, pinned: pinned.has(name) }).toEqual({ name, pinned: true });
     }
-    // The picker gate is the ROOT sheet's gate, on both.
+    // #4832 rework 8: the picker is the card's (one flow), on both.
     const tagOf = (start: number) => MODAL.slice(start, MODAL.indexOf("/>", MODAL.indexOf("reserve=", start)) + 2);
-    expect(tagOf(pinnedStart)).toMatch(/onSchedulePickerModalVisibilityChange=\{setIsSchedulePickerOpen\}/);
+    expect(tagOf(pinnedStart)).toMatch(/scheduleFlow=\{scheduleFlow\}/);
   });
 
   test("A-2 'Reserve a table' and VenueReserveSheet share ALL THREE conditions (no button that opens nothing)", () => {

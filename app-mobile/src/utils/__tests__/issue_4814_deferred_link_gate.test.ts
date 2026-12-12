@@ -34,6 +34,11 @@ Deno.test("#4814 the shell uses the gate for the replay and the arrival host", a
   const gate = src.lastIndexOf("canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile })", effect);
   assertEquals(effect > 0 && gate > 0 && effect - gate < 400, true, "the replay effect is gated by canReplayDeferredLink");
   assertEquals(src.includes("}, [isAuthenticated, isLoadingAuth, showOnboardingFlow, profile?.has_completed_onboarding]);"), true, "the effect re-runs when onboarding completes");
-  assertEquals(/<SharedCardArrivalHost[\s\S]{0,200}onShowDeck=\{\(\) => setCurrentPage\("home"\)\}/.test(src), true, "the arrival host is mounted with the deck hand-off");
+  // #4832 rework 6: the arrival host mounts once in app/_layout.tsx
+  // (SharedCardArrivalRoot); the shell publishes the same gate and deck hand-off.
+  assertEquals(/usePublishSharedCardArrivalShell\(\{\s*ready: canReplayDeferredLink\(\{ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile \}\),[\s\S]{0,200}showDeck: showDeckForArrival,/.test(src), true, "the shell publishes the gate and the deck hand-off");
+  assertEquals(src.includes('const showDeckForArrival = useCallback(() => setCurrentPage("home"), [setCurrentPage]);'), true, "the deck hand-off opens the deck");
+  const layout = await Deno.readTextFile(new URL("../../../app/_layout.tsx", import.meta.url));
+  assertEquals((layout.match(/<SharedCardArrivalRoot \/>/g) ?? []).length, 1, "the arrival host is mounted once, in the root layout");
   assertEquals(src.includes("url: `${path}?resume=1`, ts: Date.now(), router: true"), true, "a signed-out OneLink content share is saved with resume=1");
 });

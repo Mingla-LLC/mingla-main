@@ -47,7 +47,10 @@ Deno.test("F-1 the chat-list lifecycle listener has its own channel, apart from 
 Deno.test("F-2 the deck's Add people opens Group info only after the deck's modal is gone, and Group info never presents first", () => {
   const deck = strip(read("src/components/connections/CollabDeckSheet.tsx"));
   assert(/onDismiss=\{flushAfterClose\}/.test(deck), "iOS: runs on the deck modal's onDismiss");
-  assert(/if \(!visible && Platform\.OS !== "ios"\) flushAfterClose\(\);/.test(deck), "Android: runs on the visible -> false edge");
+  // #4832: the Modal's visible is now `modalVisible` (visible || the closing
+  // hold that waits for the deck's sheets' windows), so the edge follows it.
+  assert(/const modalVisible = visible \|\| closingHold;/.test(deck), "the deck modal stays up only through the closing hold");
+  assert(/if \(!modalVisible && Platform\.OS !== "ios"\) flushAfterClose\(\);/.test(deck), "Android: runs on the visible -> false edge");
   assert(/pendingAfterCloseRef\.current = onAddGroupPeople;\s*setShowPrefsSheet\(false\);\s*onClose\(\);/.test(deck), "closes the deck, holds the action");
   assert(/onAddGroupPeople=\{handleAddGroupPeople\}/.test(deck), "the deck's button goes through the hand-off");
   const thread = strip(read("src/components/MessageInterface.tsx"));

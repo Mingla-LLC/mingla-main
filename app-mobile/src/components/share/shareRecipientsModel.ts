@@ -14,11 +14,11 @@ export type ShareRecipientRow = ContentShareRecipient & {
   readonly metaLabel: string;
 };
 
-/** Fixed row height (design: 60pt rows, placeholders share the same layout). */
-export const SHARE_RECIPIENT_ROW_HEIGHT = 60;
+/** Fixed row height (#4832 compact design: 56pt rows, 40pt avatars; placeholders share the layout). */
+export const SHARE_RECIPIENT_ROW_HEIGHT = 56;
 /** Placeholder rows shown only on a first-ever open (no cached list yet). */
 export const SHARE_RECIPIENT_PLACEHOLDER_WIDTHS = ['46%', '30%', '52%', '38%', '44%', '34%', '50%'] as const;
-/** Above this font scale rows may wrap taller than 60pt, so layout is measured. */
+/** Above this font scale rows may wrap taller than 56pt, so layout is measured. */
 export const SHARE_RECIPIENT_FIXED_ROW_MAX_FONT_SCALE = 1.35;
 
 const initialsOf = (name: string): string =>

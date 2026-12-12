@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useRef, useCallback } from "react";
 import { mixpanelService } from "../../services/mixpanelService";
 import {
   View,
@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Alert,
   ActivityIndicator,
-  Platform,
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
@@ -16,6 +15,8 @@ import { TrackedTouchableOpacity } from "../TrackedTouchableOpacity";
 import { useQueryClient } from "@tanstack/react-query";
 import { savedCardKeys } from "../../hooks/queryKeys";
 import { CalendarEmbed } from "@mingla/calendar/CalendarField";
+import { CalendarActions, useCalendarActionsSlot } from "@mingla/calendar/actionsSlot";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { deviceTimeZone, LIGHT_INLINE_CALENDAR_CONFIG, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
 import { ExpandedCardData } from "../../types/expandedCardTypes";
 // #1703 — relative, like the other card-identity imports in this tree: the CI
@@ -35,6 +36,7 @@ import { canonicalDiscoveryPriceFields } from "../../utils/priceTiers";
 import { useTranslation } from "react-i18next";
 import { PINNED_BAR, PINNED_PRIMARY, SPINE } from "./spineTokens";
 import { pinnedPrimaryStyles } from "./pinnedPrimary";
+import { useLatchedValue } from "../../store/nativeSurfaceStore";
 
 const toYmd = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -58,7 +60,14 @@ interface ActionButtonsProps {
   currentMode?: string;
   onCardRemoved?: (cardId: string) => void; // Callback to remove card from deck
   onScheduleSuccess?: (card: ExpandedCardData) => void; // Callback after successful scheduling
-  onSchedulePickerModalVisibilityChange?: (isOpen: boolean) => void;
+  /**
+   * #4832 rework 8 (D2) — the schedule flow and its date picker, owned by the
+   * caller. ExpandedCardModal passes one so the picker is a SIBLING of the
+   * card's sheet: on iOS the card steps aside while the picker is up, which
+   * unmounts this bar, so neither the picker nor the scheduling may live here.
+   * Without it (the venue page) the bar owns its own flow and picker.
+   */
+  scheduleFlow?: CardScheduleFlow;
   /**
    * #1605 wave 4 — the RESERVE slot.
    *
@@ -101,207 +110,69 @@ interface ActionButtonsProps {
   initialScheduleAt?: Date | null;
 }
 
-export default function ActionButtons({
-  card,
-  onSave,
-  onClose,
-  isSaved = false,
-  userPreferences,
-  currentMode = "solo",
-  onCardRemoved,
-  onScheduleSuccess,
-  onSchedulePickerModalVisibilityChange,
-  reserve,
-  onPaywallRequired,
-  canAccessCurated = true,
-  variant: _variant = 'pinned',
-  onShare,
-  shareLabel,
-  shareBusy = false,
-  shareControlRef,
-  primaryScheduleLabel,
-  afterSave = null,
-  initialScheduleAt = null,
-}: ActionButtonsProps) {
+export type CardScheduleRequest = {
+  card: ExpandedCardData;
+  isSaved: boolean;
+  currentMode: string;
+  onCardRemoved?: (cardId: string) => void;
+  onScheduleSuccess?: (card: ExpandedCardData) => void;
+  onClose?: () => void;
+  initialScheduleAt: Date | null;
+};
+
+type AvailabilityCheck = { isOpen: boolean; isAssumption: boolean; reason?: string };
+
+export type CardScheduleFlow = {
+  /** The picker is up (or asked to be). */
+  pickerVisible: boolean;
+  /** The picker sheet was mounted once and stays mounted (latched). */
+  pickerMounted: boolean;
+  selectedDate: Date;
+  selectedTime: Date;
+  isScheduling: boolean;
+  availabilityCheck: AvailabilityCheck | null;
+  hasCheckedAvailability: boolean;
+  /** Open the picker for this card (the caller has already passed its gates). */
+  begin: (request: CardScheduleRequest) => void;
+  closePicker: () => void;
+  handleCalendarChosen: (next: { date: string; time: string }) => void;
+};
+
+/**
+ * #4832 rework 8 (D2) — the Schedule flow (picker, safety checks, the calendar
+ * write) as one owner that can outlive the action bar. The card it schedules
+ * is captured when the picker opens, so the flow finishes even though the bar
+ * that opened it is unmounted while the picker is up (on iOS the card's sheet
+ * steps aside for it).
+ */
+export function useCardScheduleFlow(): CardScheduleFlow {
   const { t } = useTranslation(['expanded_details', 'common']);
-  const calendarLabels = useExplorerCalendarLabels();
-  const [isSaving, setIsSaving] = useState(false);
-  // #4347 rework (V-1) — the SYNCHRONOUS in-flight guard. `isSaving` is state,
-  // so two taps in one frame both read it as false before it renders; this ref
-  // flips on the first tap, so a double tap is one save (and, on the venue
-  // page, one return to the deck).
-  const savingRef = useRef(false);
-  const [isScheduling, setIsScheduling] = useState(false);
-  const [showDateTimePicker, setShowDateTimePicker] = useState(false);
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [selectedTime, setSelectedTime] = useState<Date>(new Date());
-  const [selectedDateTime, setSelectedDateTime] = useState<Date | null>(null);
-  const [availabilityCheck, setAvailabilityCheck] = useState<{
-    isOpen: boolean;
-    isAssumption: boolean;
-    reason?: string;
-  } | null>(null);
-  const [hasCheckedAvailability, setHasCheckedAvailability] = useState(false);
-  const setDateTimePickerVisible = useCallback(
-    (isOpen: boolean) => {
-      setShowDateTimePicker(isOpen);
-      if (Platform.OS === "ios") {
-        onSchedulePickerModalVisibilityChange?.(isOpen);
-      }
-    },
-    [onSchedulePickerModalVisibilityChange],
-  );
-
-  useEffect(() => {
-    return () => {
-      if (Platform.OS === "ios") {
-        onSchedulePickerModalVisibilityChange?.(false);
-      }
-    };
-  }, [onSchedulePickerModalVisibilityChange]);
-
   const { user } = useAppStore();
   const queryClient = useQueryClient();
-  const { data: calendarEntries = [] } = useCalendarEntries(user?.id);
-  // Check if card is already scheduled
-  const isScheduled = useMemo(() => {
-    return calendarEntries.some(
-      (entry) =>
-        (entry.card_id === card.id ||
-          entry.card_data?.id === card.id ||
-          entry.card_data?.experience_id === card.id) &&
-        entry.status === "pending" &&
-        !entry.archived_at,
-    );
-  }, [calendarEntries, card.id]);
+  const requestRef = useRef<CardScheduleRequest | null>(null);
+  const [isScheduling, setIsScheduling] = useState(false);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const pickerMounted = useLatchedValue(pickerVisible ? true : null) === true;
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [selectedTime, setSelectedTime] = useState<Date>(new Date());
+  const [, setSelectedDateTime] = useState<Date | null>(null);
+  const [availabilityCheck, setAvailabilityCheck] = useState<AvailabilityCheck | null>(null);
+  const [hasCheckedAvailability, setHasCheckedAvailability] = useState(false);
 
-  /**
-   * #1605 wave 4 — THE HOURS BLOCK MOVED OUT, AND SO DID THE OPEN/CLOSED BADGE.
-   *
-   * `PracticalDetailsSection` has ALWAYS accepted an `openingHours` prop and has
-   * never rendered it: the hours table actually rendered here, inside the action
-   * component, under an orange-tinted "Opening Hours" card. That split is what
-   * this wave ends — hours are a practical detail, so they render in Details, and
-   * the badge renders next to them.
-   */
-
-  // [ORCH-0649 — CONSTITUTION #2] Local parseTimeString + checkPlaceAvailability
-  // DELETED. Scheduling-time availability now routes through shared helpers so
-  // open/closed/unknown semantics cannot drift between card surfaces.
-
-  // Helper function to generate suggested dates
-  const generateSuggestedDates = (dateTimePrefs: any) => {
-    const suggestions = [];
-    const today = new Date();
-
-    for (let i = 0; i < 3; i++) {
-      const futureDate = new Date(today);
-
-      if (dateTimePrefs?.planningTimeframe === "This week") {
-        futureDate.setDate(today.getDate() + (i + 1) * 2);
-      } else if (dateTimePrefs?.planningTimeframe === "This month") {
-        futureDate.setDate(today.getDate() + (i + 1) * 7);
-      } else {
-        futureDate.setDate(today.getDate() + (i + 1) * 14);
-      }
-
-      if (dateTimePrefs?.dayOfWeek === "Weekend") {
-        const dayOfWeek = futureDate.getDay();
-        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-          futureDate.setDate(futureDate.getDate() + (6 - dayOfWeek));
-        }
-      }
-
-      let hour = 14;
-      if (dateTimePrefs?.timeOfDay === "Morning") hour = 10;
-      else if (dateTimePrefs?.timeOfDay === "Evening") hour = 18;
-
-      futureDate.setHours(hour, 0, 0, 0);
-      suggestions.push(futureDate.toISOString());
-    }
-
-    return suggestions;
-  };
-
-  /**
-   * #1605 wave 4 — THE BEEN-THERE IMPLEMENTATION THAT LIVED HERE IS DELETED.
-   *
-   * `handleVisitPress`, its `visitScaleAnim` wrapper, its `mixpanelService
-   * .trackExperienceVisited` call, the `isVisited` / `isVisitLoading` /
-   * `onVisitPress` / `onRemoveVisitPress` props and the button's three state
-   * styles are gone. They were gated on
-   *
-   *     showVisitButton = isSaved && !hasCalendarEntry && (onVisitPress || onRemoveVisitPress)
-   *
-   * and `git grep` finds those two props ONLY inside this file. No caller has
-   * ever passed either, so the button, its `been_there` / `i_went_here` copy and
-   * its `visitService` wiring have never rendered on ANY screen.
-   *
-   * Deleting it is what makes the control reachable, not what removes it. There
-   * is exactly ONE Been-here control in the system and it lives on the plate
-   * (`BeenHereControl`), which the expanded hero now mounts — so the control
-   * reaches the six entry points that have no collapsed card behind them: Likes,
-   * Calendar, chat, both collab sheets and a friend's profile. Wiring this one up
-   * instead would have given the sheet a SECOND Been-here, in a different shape,
-   * at a different size, with a different state machine, three sections below the
-   * first one.
-   *
-   * Constitution 8: subtract before adding.
-   */
-
-  /**
-   * #1703 — resolved once, and the ONLY thing that decides whether a Call button
-   * exists. A separate `present(card.phone)` test would let the button render
-   * for a number the link could not be built from.
-   */
-
-  const handleSave = async () => {
-    if (isSaving || savingRef.current) {
-      return; // Prevent multiple saves
-    }
-
-    // Gate: curated card save requires Mingla+
-    const isCurated = (card as any).cardType === 'curated' || (card as any).is_curated;
-    if (isCurated && !canAccessCurated) {
-      onPaywallRequired?.();
-      return;
-    }
-
-    savingRef.current = true;
-    setIsSaving(true);
-    try {
-      await onSave(card);
-    } catch (error) {
-      console.error('[ActionButtons.handleSave] save failed', error);
-      Alert.alert(t('common:error'), t('expanded_details:action_buttons.error_save'));
-    } finally {
-      savingRef.current = false;
-      setIsSaving(false);
-    }
-  };
-
-  const handleSchedule = () => {
-    if (isScheduling || isScheduled || !user?.id) return;
-
-    // Gate: curated card schedule requires Mingla+
-    const isCurated = (card as any).cardType === 'curated' || (card as any).is_curated;
-    if (isCurated && !canAccessCurated) {
-      onPaywallRequired?.();
-      return;
-    }
-
-    // Always reset and show date/time picker
+  const begin = (request: CardScheduleRequest): void => {
+    requestRef.current = request;
     setAvailabilityCheck(null);
     setHasCheckedAvailability(false);
     setSelectedDateTime(null);
 
     const now = new Date();
     const opening =
-      initialScheduleAt instanceof Date && initialScheduleAt.getTime() > now.getTime() ? initialScheduleAt : now;
+      request.initialScheduleAt instanceof Date && request.initialScheduleAt.getTime() > now.getTime() ? request.initialScheduleAt : now;
     setSelectedDate(opening);
     setSelectedTime(opening);
-    setDateTimePickerVisible(true);
+    setPickerVisible(true);
   };
+  const closePicker = useCallback((): void => setPickerVisible(false), []);
 
   // #4523: date and time are chosen together on the shared Mingla calendar, on both
   // platforms. Done commits once; changing month never changes anything.
@@ -312,7 +183,7 @@ export default function ActionButtons({
     setSelectedDate(combinedDateTime);
     setSelectedTime(combinedDateTime);
     setSelectedDateTime(combinedDateTime);
-    setDateTimePickerVisible(false);
+    setPickerVisible(false);
     confirmAndSchedule(combinedDateTime);
   };
 
@@ -324,6 +195,12 @@ export default function ActionButtons({
   // - HF-2 fix: closed-place re-prompt preserves selectedDate, only resets
   //   selectedTime, reopens in pickerMode="time".
   const confirmAndSchedule = (combinedDateTime: Date) => {
+    const request = requestRef.current;
+    if (request === null) {
+      console.warn('[ActionButtons] schedule: no card captured (the picker was not opened through begin)');
+      return;
+    }
+    const { card } = request;
     // S-4: past-date check (Constitution #12).
     // OQ-2 resolution: keep picker open in time-mode so user can re-pick on same date.
     if (combinedDateTime.getTime() < Date.now()) {
@@ -340,7 +217,7 @@ export default function ActionButtons({
             onPress: () => {
               setSelectedDateTime(null);
               setSelectedTime(new Date());
-              setDateTimePickerVisible(true);
+              setPickerVisible(true);
             },
           },
         ],
@@ -379,7 +256,7 @@ export default function ActionButtons({
               setSelectedDateTime(null);
               // S-8: keep selectedDate; only reset selectedTime to now.
               setSelectedTime(new Date());
-              setDateTimePickerVisible(true);
+              setPickerVisible(true);
             },
           },
           { text: t('expanded_details:action_buttons.cancel'), style: 'cancel' },
@@ -389,6 +266,12 @@ export default function ActionButtons({
   };
 
   const proceedWithScheduling = async (scheduledDateTime: Date) => {
+    const request = requestRef.current;
+    if (request === null) {
+      console.warn('[ActionButtons] schedule: no card captured (the picker was not opened through begin)');
+      return;
+    }
+    const { card, isSaved, currentMode, onCardRemoved, onScheduleSuccess, onClose } = request;
     if (!user?.id) {
       Alert.alert(t('common:error'), t('expanded_details:action_buttons.error_login'));
       setIsScheduling(false);
@@ -550,6 +433,266 @@ export default function ActionButtons({
     }
   };
 
+
+  return {
+    pickerVisible,
+    pickerMounted,
+    selectedDate,
+    selectedTime,
+    isScheduling,
+    availabilityCheck,
+    hasCheckedAvailability,
+    begin,
+    closePicker,
+    handleCalendarChosen,
+  };
+}
+
+/** #4832 rework 8 (D2) — a schedule flow's date/time picker: one Mingla calendar sheet (#4523). */
+export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React.ReactElement {
+  const { t } = useTranslation(['expanded_details', 'common']);
+  const calendarLabels = useExplorerCalendarLabels();
+  // #4832 rework 10 (I-4832-SCHEDULE-PICKER-ACTIONS-PINNED) — Clear and Done
+  // are the sheet's sticky footer, OUTSIDE the scrolling calendar body, so they
+  // are on screen the moment the picker opens however tall the grid and time
+  // list are (Android 85% snap: the body outgrew its viewport and Done started
+  // below the fold). The calendar still owns the draft and the commit; it
+  // publishes its row through the slot. The footer clears the Android nav bar
+  // and the iOS home indicator with the bottom inset (sticky footers own it).
+  const actions = useCalendarActionsSlot();
+  const insets = useSafeAreaInsets();
+  const footerInset = useMemo(() => ({ paddingBottom: Math.max(insets.bottom, 16) }), [insets.bottom]);
+  // #4832 rework 7: mounted the first time the picker opens (latched), not
+  // with every card. Once mounted it stays mounted and only `visible` flips.
+  return (
+    <>
+      {flow.pickerMounted ? (
+        <BaseBottomSheet
+          visible={flow.pickerVisible}
+          onClose={flow.closePicker}
+          snapPoints={DATE_TIME_PICKER_SNAP_POINTS}
+          wrapInRNModal
+          scrollMode="scroll"
+          accessibilityLabel={t('expanded_details:action_buttons.select_date')}
+          stickyFooter={
+            <View style={[styles.pickerFooter, footerInset]} testID="schedule-picker-footer">
+              <CalendarActions state={actions.state} config={LIGHT_INLINE_CALENDAR_CONFIG} />
+            </View>
+          }
+          header={
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle} numberOfLines={1} ellipsizeMode="tail">
+                {t('expanded_details:action_buttons.select_date')}
+              </Text>
+              <View style={styles.modalHeaderButtons}>
+                <TrackedTouchableOpacity
+                  logComponent="ActionButtons"
+                  logId="picker_cancel"
+                  style={styles.modalCancelButton}
+                  onPress={flow.closePicker}
+                >
+                  <Text style={styles.modalCancelText}>{t('expanded_details:action_buttons.cancel')}</Text>
+                </TrackedTouchableOpacity>
+              </View>
+            </View>
+          }
+        >
+          <CalendarEmbed
+            mode="datetime"
+            label={t('expanded_details:action_buttons.select_date')}
+            value={{ date: toYmd(flow.selectedDate), time: toHm(flow.selectedTime) }}
+            onChange={flow.handleCalendarChosen}
+            min={toYmd(new Date())}
+            timeStepMinutes={15}
+            timeZone={deviceTimeZone()}
+            labels={calendarLabels}
+            config={LIGHT_INLINE_CALENDAR_CONFIG}
+            testID="schedule-calendar"
+            actionsSlot={actions.slot}
+            onDone={noopDone}
+            onCancel={flow.closePicker}
+          />
+        </BaseBottomSheet>
+      ) : null}
+    </>
+  );
+}
+
+export default function ActionButtons(props: ActionButtonsProps): React.ReactElement {
+  return props.scheduleFlow
+    ? <ActionButtonsBar {...props} flow={props.scheduleFlow} ownsPicker={false} />
+    : <ActionButtonsWithOwnSchedule {...props} />;
+}
+
+function ActionButtonsWithOwnSchedule(props: ActionButtonsProps): React.ReactElement {
+  const flow = useCardScheduleFlow();
+  return <ActionButtonsBar {...props} flow={flow} ownsPicker />;
+}
+
+function ActionButtonsBar({
+  card,
+  onSave,
+  onClose,
+  isSaved = false,
+  userPreferences,
+  currentMode = "solo",
+  onCardRemoved,
+  onScheduleSuccess,
+  reserve,
+  onPaywallRequired,
+  canAccessCurated = true,
+  variant: _variant = 'pinned',
+  onShare,
+  shareLabel,
+  shareBusy = false,
+  shareControlRef,
+  primaryScheduleLabel,
+  afterSave = null,
+  initialScheduleAt = null,
+  flow,
+  ownsPicker,
+}: ActionButtonsProps & { flow: CardScheduleFlow; ownsPicker: boolean }) {
+  const { t } = useTranslation(['expanded_details', 'common']);
+  const [isSaving, setIsSaving] = useState(false);
+  // #4347 rework (V-1) — the SYNCHRONOUS in-flight guard. `isSaving` is state,
+  // so two taps in one frame both read it as false before it renders; this ref
+  // flips on the first tap, so a double tap is one save (and, on the venue
+  // page, one return to the deck).
+  const savingRef = useRef(false);
+
+  const { user } = useAppStore();
+  const { data: calendarEntries = [] } = useCalendarEntries(user?.id);
+  // Check if card is already scheduled
+  const isScheduled = useMemo(() => {
+    return calendarEntries.some(
+      (entry) =>
+        (entry.card_id === card.id ||
+          entry.card_data?.id === card.id ||
+          entry.card_data?.experience_id === card.id) &&
+        entry.status === "pending" &&
+        !entry.archived_at,
+    );
+  }, [calendarEntries, card.id]);
+
+  /**
+   * #1605 wave 4 — THE HOURS BLOCK MOVED OUT, AND SO DID THE OPEN/CLOSED BADGE.
+   *
+   * `PracticalDetailsSection` has ALWAYS accepted an `openingHours` prop and has
+   * never rendered it: the hours table actually rendered here, inside the action
+   * component, under an orange-tinted "Opening Hours" card. That split is what
+   * this wave ends — hours are a practical detail, so they render in Details, and
+   * the badge renders next to them.
+   */
+
+  // [ORCH-0649 — CONSTITUTION #2] Local parseTimeString + checkPlaceAvailability
+  // DELETED. Scheduling-time availability now routes through shared helpers so
+  // open/closed/unknown semantics cannot drift between card surfaces.
+
+  // Helper function to generate suggested dates
+  const generateSuggestedDates = (dateTimePrefs: any) => {
+    const suggestions = [];
+    const today = new Date();
+
+    for (let i = 0; i < 3; i++) {
+      const futureDate = new Date(today);
+
+      if (dateTimePrefs?.planningTimeframe === "This week") {
+        futureDate.setDate(today.getDate() + (i + 1) * 2);
+      } else if (dateTimePrefs?.planningTimeframe === "This month") {
+        futureDate.setDate(today.getDate() + (i + 1) * 7);
+      } else {
+        futureDate.setDate(today.getDate() + (i + 1) * 14);
+      }
+
+      if (dateTimePrefs?.dayOfWeek === "Weekend") {
+        const dayOfWeek = futureDate.getDay();
+        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+          futureDate.setDate(futureDate.getDate() + (6 - dayOfWeek));
+        }
+      }
+
+      let hour = 14;
+      if (dateTimePrefs?.timeOfDay === "Morning") hour = 10;
+      else if (dateTimePrefs?.timeOfDay === "Evening") hour = 18;
+
+      futureDate.setHours(hour, 0, 0, 0);
+      suggestions.push(futureDate.toISOString());
+    }
+
+    return suggestions;
+  };
+
+  /**
+   * #1605 wave 4 — THE BEEN-THERE IMPLEMENTATION THAT LIVED HERE IS DELETED.
+   *
+   * `handleVisitPress`, its `visitScaleAnim` wrapper, its `mixpanelService
+   * .trackExperienceVisited` call, the `isVisited` / `isVisitLoading` /
+   * `onVisitPress` / `onRemoveVisitPress` props and the button's three state
+   * styles are gone. They were gated on
+   *
+   *     showVisitButton = isSaved && !hasCalendarEntry && (onVisitPress || onRemoveVisitPress)
+   *
+   * and `git grep` finds those two props ONLY inside this file. No caller has
+   * ever passed either, so the button, its `been_there` / `i_went_here` copy and
+   * its `visitService` wiring have never rendered on ANY screen.
+   *
+   * Deleting it is what makes the control reachable, not what removes it. There
+   * is exactly ONE Been-here control in the system and it lives on the plate
+   * (`BeenHereControl`), which the expanded hero now mounts — so the control
+   * reaches the six entry points that have no collapsed card behind them: Likes,
+   * Calendar, chat, both collab sheets and a friend's profile. Wiring this one up
+   * instead would have given the sheet a SECOND Been-here, in a different shape,
+   * at a different size, with a different state machine, three sections below the
+   * first one.
+   *
+   * Constitution 8: subtract before adding.
+   */
+
+  /**
+   * #1703 — resolved once, and the ONLY thing that decides whether a Call button
+   * exists. A separate `present(card.phone)` test would let the button render
+   * for a number the link could not be built from.
+   */
+
+  const handleSave = async () => {
+    if (isSaving || savingRef.current) {
+      return; // Prevent multiple saves
+    }
+
+    // Gate: curated card save requires Mingla+
+    const isCurated = (card as any).cardType === 'curated' || (card as any).is_curated;
+    if (isCurated && !canAccessCurated) {
+      onPaywallRequired?.();
+      return;
+    }
+
+    savingRef.current = true;
+    setIsSaving(true);
+    try {
+      await onSave(card);
+    } catch (error) {
+      console.error('[ActionButtons.handleSave] save failed', error);
+      Alert.alert(t('common:error'), t('expanded_details:action_buttons.error_save'));
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
+    }
+  };
+
+  const handleSchedule = () => {
+    if (flow.isScheduling || isScheduled || !user?.id) return;
+
+    // Gate: curated card schedule requires Mingla+
+    const isCurated = (card as any).cardType === 'curated' || (card as any).is_curated;
+    if (isCurated && !canAccessCurated) {
+      onPaywallRequired?.();
+      return;
+    }
+
+    // Always reset and show date/time picker (the flow captures this card).
+    flow.begin({ card, isSaved, currentMode, onCardRemoved, onScheduleSuccess, onClose, initialScheduleAt });
+  };
+
   /**
    * #1605 wave 4 — SHARE AND "POLICIES & RESERVATIONS" LEFT THIS COMPONENT.
    *
@@ -564,8 +707,9 @@ export default function ActionButtons({
    * pre-flighted with `canOpenURL`.
    */
 
+  const { availabilityCheck, isScheduling } = flow;
   const closedMessage =
-    hasCheckedAvailability &&
+    flow.hasCheckedAvailability &&
     availabilityCheck &&
     !availabilityCheck.isOpen &&
     !availabilityCheck.isAssumption ? (
@@ -580,49 +724,10 @@ export default function ActionButtons({
   return (
     <View style={styles.pinnedWrap} testID="sheet-action-bar">
       {closedMessage}
-      {/* Date/Time Picker Modal: one Mingla calendar sheet (date + time), both platforms (#4523). */}
-      {showDateTimePicker && (
-        <BaseBottomSheet
-          visible={showDateTimePicker}
-          onClose={() => setDateTimePickerVisible(false)}
-          snapPoints={DATE_TIME_PICKER_SNAP_POINTS}
-          wrapInRNModal
-          scrollMode="scroll"
-          accessibilityLabel={t('expanded_details:action_buttons.select_date')}
-          header={
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle} numberOfLines={1} ellipsizeMode="tail">
-                {t('expanded_details:action_buttons.select_date')}
-              </Text>
-              <View style={styles.modalHeaderButtons}>
-                <TrackedTouchableOpacity
-                  logComponent="ActionButtons"
-                  logId="picker_cancel"
-                  style={styles.modalCancelButton}
-                  onPress={() => setDateTimePickerVisible(false)}
-                >
-                  <Text style={styles.modalCancelText}>{t('expanded_details:action_buttons.cancel')}</Text>
-                </TrackedTouchableOpacity>
-              </View>
-            </View>
-          }
-        >
-          <CalendarEmbed
-            mode="datetime"
-            label={t('expanded_details:action_buttons.select_date')}
-            value={{ date: toYmd(selectedDate), time: toHm(selectedTime) }}
-            onChange={handleCalendarChosen}
-            min={toYmd(new Date())}
-            timeStepMinutes={15}
-            timeZone={deviceTimeZone()}
-            labels={calendarLabels}
-            config={LIGHT_INLINE_CALENDAR_CONFIG}
-            testID="schedule-calendar"
-            onDone={noopDone}
-            onCancel={() => setDateTimePickerVisible(false)}
-          />
-        </BaseBottomSheet>
-      )}
+      {/* Date/Time Picker Modal: one Mingla calendar sheet (date + time), both platforms (#4523).
+          #4832 rework 8 (D2): drawn here only when this bar owns its flow (the
+          venue page); in a card it is the card's sibling (SchedulePickerSheet). */}
+      {ownsPicker ? <SchedulePickerSheet flow={flow} /> : null}
 
       {/*
         THE ACTION BAND — slot 3, immediately below the hero, ON BOTH BRANCHES.
@@ -827,6 +932,10 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: "#e5e7eb",
+  },
+  // #4832 rework 10 — the picker's pinned Clear / Done row (calendar styles).
+  pickerFooter: {
+    paddingTop: 8,
   },
   modalTitle: {
     fontSize: 18,

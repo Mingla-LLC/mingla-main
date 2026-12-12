@@ -270,7 +270,10 @@ test("G-5 the throwing useRecommendations survives for deck-only consumers", () 
 test("H-1 the flatlist branch renders header as a sibling BEFORE the list", () => {
   assert.match(
     FLATLIST,
-    /return\s+hasHeader\s*\?\s*\(\s*<>\s*\{header\}\s*\{list\}\s*<\/>\s*\)/,
+    // #4832 rework 9/10: the Fragment may end with the Android nav-bar spacer
+    // sibling (painted below the list, outside it); header still leads, list
+    // still follows it, and no wrapper is added.
+    /return\s+hasHeader(?:\s*\|\|\s*navBarSpacer)?\s*\?\s*\(\s*<>\s*\{header\}\s*\{list\}\s*(?:\{navBarSpacer\}\s*)?<\/>\s*\)/,
     "H-1 with a header the branch must return a Fragment of {header} then {list} — the ORCH-1043 shape the scroll and sectionlist branches already ship",
   );
 });

@@ -120,16 +120,23 @@ test("H11 ShareModal exposes create states and removes fabricated facts", () => 
   // less — the reason is captured, a per-cause string exists for each of the four
   // reasons, and Retry is offered ONLY for the two a second attempt can change.
   assert.match(source, /setPrepFailure\(reason\)/);
-  assert.match(source, /SHARE_FAILURE_COPY: Record<ContentShareFailureReason, string>/);
-  for (const reason of ["not_public", "unauthorized", "unavailable", "unknown"]) {
+  // [TEST-MOD-APPROVED #4832] The reason set grew (invalid, rate_limited,
+  // timeout, network) and the provider aliases the adapter's
+  // ContentShareFailureReason as ShareFailureReason; every reason still owns a
+  // string, and Retry is offered only for the four a second attempt can change.
+  assert.match(source, /SHARE_FAILURE_COPY: Record<(?:Content)?ShareFailureReason, string>/);
+  for (const reason of ["invalid", "not_public", "unauthorized", "rate_limited", "unavailable", "timeout", "network", "unknown"]) {
     assert.match(source, new RegExp(`SHARE_FAILURE_COPY[\\s\\S]*\\b${reason}:`));
   }
-  assert.match(source, /RETRYABLE_SHARE_FAILURES = new Set<ContentShareFailureReason>\(\['unavailable', 'unknown'\]\)/);
+  assert.match(source, /RETRYABLE_SHARE_FAILURES = new Set<(?:Content)?ShareFailureReason>\(\['unavailable', 'timeout', 'network', 'unknown'\]\)/);
   assert.match(source, /RETRYABLE_SHARE_FAILURES\.has\(prepFailure\)[\s\S]*Retry share/);
   // [TEST-MOD-APPROVED #1719] Written reason: the redesigned 92px summary uses
   // the shared compact selector by design; the old selector name incorrectly
   // pinned the superseded large preview even though the truth/fact limit stays.
-  assert.match(source, /selectCompactPreviewFacts\(prepared\.facts, 2\)/);
+  // [TEST-MOD-APPROVED #4832] The compact share sheet shows ONE fact line
+  // (and none at the largest text sizes); the shared selector and its fact
+  // limit still own what may appear.
+  assert.match(source, /selectCompactPreviewFacts\(prepared\.facts, 1\)/);
 });
 
 test("H12 S4/S5/S6 verdicts are BUILT only after their files exist", () => {
@@ -231,7 +238,12 @@ test("H19 Explorer payload is canonical S5/S6 URL while CTA remains attributed w
   // adapter, so the old two-argument source pin was incomplete.
   // [TEST-MOD-APPROVED #1719] The compatibility bridge now synchronously hands
   // identity/context to the one provider; preparation occurs after it opens.
-  assert.match(modal, /openContentShare\(\{ kind, identity, messageContext: \{ planningPreference: dateTimePreferences \} \}\)/);
+  // [TEST-MOD-APPROVED #4832] The card -> request mapping moved into
+  // contentShareRequestForCard (shared with the deck pre-warm); the tap still
+  // hands the sanitized planning preference to the provider, plus the title.
+  assert.match(modal, /contentShareRequestForCard\(experienceData, dateTimePreferences\)/);
+  assert.match(modal, /return \{ kind, identity, messageContext: \{ planningPreference \} \};/);
+  assert.match(modal, /openContentShare\(\{ kind, identity, messageContext, title \}\)/);
   // [TEST-MOD-APPROVED #3187] `canonicalUrl` named the /s/ interstitial link,
   // which is not canonical; it is renamed `shortShareUrl`. The builder pinned
   // is unchanged.
@@ -490,7 +502,9 @@ test("H31 Edge authenticates GET and permits only proved server-created or beare
   assert.match(postBlock, /constantTimeEqualSecret\(providedProxySecret, expectedProxySecret\)/);
   assert.match(postBlock, /\^\[a-f0-9\]\{64\}\$\/\.test\(publicActor\)/);
   assert.match(postBlock, /db\.auth\.getUser\(jwt\)/);
-  assert.match(postBlock, /if \(!serverCreated && !user\) return json\(\{ error: "unauthorized" \}, 401\)/);
+  // [TEST-MOD-APPROVED #4832] The refusal now logs one structured line before
+  // the same 401; the condition and response are unchanged.
+  assert.match(postBlock, /if \(!serverCreated && !user\) \{\s*logShareRejection\(\{ op: "create", status: 401, reason: "unauthorized"[^}]*\}\);\s*return json\(\{ error: "unauthorized" \}, 401\);\s*\}/);
 });
 
 test("H32 native anonymous read enters through usemingla.com and never direct Supabase", () => {

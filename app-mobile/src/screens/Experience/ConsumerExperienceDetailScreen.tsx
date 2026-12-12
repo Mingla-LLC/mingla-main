@@ -142,6 +142,7 @@ import { captureNativePurchaseCompleted } from "../../payments/nativeCheckoutRec
 import { resolveExplorerCheckoutContact } from "../../payments/explorerCheckoutContact.mjs";
 import { toastManager } from "../../components/ui/Toast";
 import { useAppStore } from "../../store/appStore";
+import { runAfterClosingWindowsGone } from "../../store/nativeSurfaceStore";
 import { currencyName, formatDisplayPrice } from "../../components/utils/formatters";
 import { useTranslation } from "react-i18next";
 // #1708 — the same two pieces the place sheet uses. Open-Meteo needs no key and
@@ -762,7 +763,9 @@ export default function ConsumerExperienceDetailScreen({
   }, [tickets, bookableOccurrences, openDaily, optionQuantities, addOnPicks]);
   const handleGuestSignIn = useCallback((): void => {
     setGuestSheetVisible(false);
-    router.replace("/");
+    // #4832 (I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW): replacing the route
+    // unmounts this screen; do it once the guest sheet's window has gone.
+    runAfterClosingWindowsGone(() => router.replace("/"));
   }, [router]);
   const handleGuestAttendanceAction = useCallback((): void => {
     setGuestSheetVisible(false);

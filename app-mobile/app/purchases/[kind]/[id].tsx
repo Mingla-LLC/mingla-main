@@ -104,6 +104,7 @@ import { formatTicketTimeLine } from "../../../src/utils/zoneLabel";
 import { parseMapPoint } from "../../../src/utils/mapsUrl";
 import { openMapsTarget } from "../../../src/utils/openMapsTarget";
 import { FEATURE_FLAG_TRIP_BALANCE } from "../../../src/config/featureFlags";
+import { useLatchedValue } from "../../../src/store/nativeSurfaceStore";
 
 const KINDS = new Set<PurchaseKind>([
   "order",
@@ -351,6 +352,24 @@ export default function PurchaseDetailRoute(): React.ReactElement {
   );
   const doorTickets =
     validTickets.length > 0 ? validTickets : reservationDoorTickets;
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): Door mode and the RSVP
+  // pass are native windows. Scanning a ticket at the door (it stops being
+  // valid) or a refetch that drops the RSVP used to unmount the presented
+  // window; once mounted they now stay mounted with their last content and the
+  // live condition only closes them.
+  const doorLive = item !== null && doorTickets.length > 0;
+  const doorContent = useLatchedValue(
+    doorLive && item
+      ? {
+          title: item.title,
+          subtitle:
+            formatTicketTimeLine(item.startsAt, item.timezone, item.venueLine) ??
+            t("ticket.readyToScan"),
+          tickets: doorTickets,
+        }
+      : null,
+  );
+  const rsvpPassRow = useLatchedValue(rsvp);
   const followedBrandId =
     order?.brandId ?? rsvp?.brandId ?? reservation?.brand_id ?? null;
   const followedBrandName =
@@ -1432,28 +1451,22 @@ export default function PurchaseDetailRoute(): React.ReactElement {
         palette={TICKET_MAPS_PALETTE}
         placeLabel={ticketMapsTarget?.label}
       />
-      {item && doorTickets.length > 0 ? (
+      {doorContent ? (
         <DoorModeModal
           initialTicketId={requestedTicketId}
           onClose={() => setDoorVisible(false)}
           source={doorSource}
-          subtitle={
-            formatTicketTimeLine(
-              item.startsAt,
-              item.timezone,
-              item.venueLine,
-            ) ?? t("ticket.readyToScan")
-          }
-          tickets={doorTickets}
-          title={item.title}
-          visible={doorVisible}
+          subtitle={doorContent.subtitle}
+          tickets={doorContent.tickets}
+          title={doorContent.title}
+          visible={doorVisible && doorLive}
         />
       ) : null}
-      {rsvp ? (
+      {rsvpPassRow ? (
         <RsvpPassSheet
           onClose={() => setRsvpSheetVisible(false)}
-          row={rsvp}
-          visible={rsvpSheetVisible}
+          row={rsvpPassRow}
+          visible={rsvpSheetVisible && rsvp !== null}
         />
       ) : null}
       <SendTicketSheet

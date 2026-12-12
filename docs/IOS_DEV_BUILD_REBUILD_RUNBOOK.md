@@ -8,6 +8,8 @@
 
 **Operator vs orchestrator:** orchestrator can run this end-to-end. Operator only needs to sign in to the app once it launches.
 
+**Testing against a local stack (Explorer):** before signing in with any local test account, follow `docs/runbooks/EXPLORER_SIMULATOR_LOCAL_TESTING.md` (stub OneSignal, RevenueCat, Sentry and AppsFlyer; local content-share origin). Local test user ids must never reach production services.
+
 ---
 
 ## Pre-flight
