@@ -218,8 +218,13 @@ export const RSVP_DISCOVERY_UNAVAILABLE: Readonly<
     "Private RSVPs stay off your brand page and Mingla's discovery feed.",
 };
 
+/** #4764 C3 — `[TRANSITIONAL] Seth approves the words`. */
+export const RSVP_PRIVATE_INVITE_HELPER = "Only guests you invite can open it.";
+
 // The spots-left sub-copy must not promise "guests see who's going" when the
 // host has made the guest list private.
+// (#4764 C3: RSVP_PRIVATE_INVITE_HELPER above equals privateEventAccessService's
+// RSVP_PRIVATE_HELPER; kept local so this on-demand chunk shares no module.)
 export const rsvpHideCountSub = (privateGuestList: boolean): string =>
   privateGuestList
     ? "Guests won't see how many spots remain."
@@ -630,6 +635,12 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
             {RSVP_DISCOVERY_UNAVAILABLE[draft.visibility]}
           </Text>
         )}
+        {draft.visibility === "private" ? (
+          // #4764 C3 — Guest list only RSVPs open only from a guest's own invite.
+          <Text style={styles.helper} testID="rsvp-visibility-private-helper">
+            {RSVP_PRIVATE_INVITE_HELPER}
+          </Text>
+        ) : null}
       </View>
       {/* issue #3281 S3 — the new Add-ons card; dark unless
           EXPO_PUBLIC_FF_EXTRAS_ENABLED is on and the RSVP is saved. */}

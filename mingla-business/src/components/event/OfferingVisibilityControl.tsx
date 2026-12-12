@@ -19,6 +19,8 @@ import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import {
   PRIVATE_NOT_READY_HELPER,
   canSelectPrivateVisibility,
+  RSVP_PRIVATE_HELPER,
+  TICKETED_PRIVATE_LOCKED_HELPER,
 } from "../../services/privateEventAccessService";
 import {
   saveOfferingVisibility,
@@ -32,7 +34,6 @@ import { PickerSheetHead } from "../ui/PickerSheetHead";
 import { Sheet } from "../ui/Sheet";
 import { SheetScrollLayout } from "../ui/SheetScrollLayout";
 import {
-  RSVP_DISCOVERY_UNAVAILABLE,
   VISIBILITY_HELPERS,
   VISIBILITY_OPTIONS,
 } from "./visibilityChoices";
@@ -60,8 +61,9 @@ export function visibilitySheetHelper(
   kind: OfferingVisibilityKind,
   choice: DraftEventVisibility,
 ): string {
+  // #4764 C3 — an RSVP's Private opens only from a guest's own invite link.
   return kind === "rsvp" && choice === "private"
-    ? RSVP_DISCOVERY_UNAVAILABLE.private
+    ? RSVP_PRIVATE_HELPER
     : VISIBILITY_HELPERS[choice];
 }
 
@@ -97,7 +99,8 @@ export function OfferingVisibilityControl({
 
   // #1931 — a ticketed event cannot be made Private yet: the choice stays shown
   // but locked, exactly as in Edit. RSVPs have no ticket sales and are not locked.
-  const privateLocked = kind === "event" && !canSelectPrivateVisibility();
+  // #4764 C3 — RSVP "Guest list only" is selectable behind its own ready flag.
+  const privateLocked = !canSelectPrivateVisibility(kind);
 
   const handleOpen = useCallback((): void => setOpen(true), []);
   const handleClose = useCallback((): void => {
@@ -239,7 +242,9 @@ export function OfferingVisibilityControl({
                 : visibilitySheetHelper(kind, choice)}
             </Text>
             {privateLocked && choice !== "private" ? (
-              <Text style={styles.helper}>{PRIVATE_NOT_READY_HELPER}</Text>
+              <Text style={styles.helper} testID={`${testID}-private-locked`}>
+                {TICKETED_PRIVATE_LOCKED_HELPER}
+              </Text>
             ) : null}
             {error !== null ? (
               <Text style={styles.error} accessibilityRole="alert" testID={`${testID}-error`}>

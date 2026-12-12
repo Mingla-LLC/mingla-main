@@ -315,6 +315,14 @@ interface PublicEventPageAdapterProps {
    * falls back to the social-proof read, still fail-closed.
    */
   bundleHideRemainingCount?: boolean | null;
+  /** #4764 S1 — the `?oi=` invite link token: the RSVP joins that invite. */
+  inviteToken?: string | null;
+  /**
+   * #4764 — a submit refused by the invite gate (or an inactive invite), on a
+   * page opened from an invite link. `rsvp_invite_sign_in_required` also opens
+   * the existing Explorer hand-off (onGetApp), where the guest proves their number.
+   */
+  onInviteRefusal?: (code: string) => void;
 }
 
 const mapTicket = (t: TicketStub): PublicTicketProps => ({
@@ -581,6 +589,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   onRetryOccurrences,
   refundPolicyState = UNKNOWN_REFUND_POLICY_STATE,
   bundleHideRemainingCount = null,
+  inviteToken = null,
+  onInviteRefusal,
 }) => {
   const router = useRouter();
   // ORCH-1295 [chip-in-post-payment-polish] — BUG 1: the chip-in web return lands
@@ -605,6 +615,9 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
 
   // ORCH-1291 [rsvp-chip-in] — the last-submitted guest contact, captured at RSVP
   // so an anon web chip-in can supply guestEmail to rsvp-contribution-create.
+  // #4764 — the existing Explorer hand-off, for a submit refused with
+  // rsvp_invite_sign_in_required (declared below; read when a submit fails).
+  const openRsvpClaimRef = useRef<((shortUrl: string | null) => void) | null>(null);
   const lastRsvpContactRef = useRef<{ name: string; email: string } | null>(
     null,
   );
@@ -1849,6 +1862,9 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
             input.rsvpStatus === "going" && rsvpAddOnPicks.length > 0
               ? rsvpAddOnPicks
               : undefined,
+          // #4764 S1 — opened from an invite link: the RSVP joins that invite.
+          // Refusals (rsvp_invite_*) reach the form's message map.
+          inviteToken: inviteToken ?? undefined,
         });
       } catch (error) {
         // The host changed the form (or the answers were refused): refetch it so
@@ -1856,6 +1872,15 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         // still exists are kept by the version effect above.
         if (error instanceof Error && isRsvpFormErrorCode(error.message)) {
           void refetchRsvpBrandForm();
+        }
+        // #4764 — opened from an invite link: the number is proved in the
+        // Explorer app through the page's existing hand-off; the route shows
+        // the not-invited / wrong-number / inactive pages.
+        if (inviteToken !== null && error instanceof Error) {
+          if (error.message === "rsvp_invite_sign_in_required") {
+            openRsvpClaimRef.current?.(null);
+          }
+          onInviteRefusal?.(error.message);
         }
         throw error;
       }
@@ -1906,6 +1931,8 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
       event.brandId,
       refetchRsvpBrandForm,
       rsvpBrandFormPayload,
+      inviteToken,
+      onInviteRefusal,
     ],
   );
   // #4541 R1.3 — "After they RSVP": the one-line notice where the questions
@@ -1990,6 +2017,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
     },
     [gateEntity],
   );
+  openRsvpClaimRef.current = handleOpenRsvpClaim;
 
   // ORCH-1291 [rsvp-chip-in] — the buyer-web payment hand-off for a voluntary
   // gift. surface:'web' → the edge fn returns a hosted Stripe Checkout URL (or a

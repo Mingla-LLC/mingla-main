@@ -157,6 +157,13 @@ export const rsvpErrorMessageForCode = (code: string): string => {
     return "RSVPs are unavailable right now. Try again later.";
   if (code.includes("rsvp_already_exists"))
     return "You've already RSVP'd with this email. Check that inbox for your RSVP.";
+  // #4764 S1 — a Guest list only invite link refused at submit.
+  if (code === "rsvp_invite_not_yours")
+    return "This invite went to a different number. Try the number that got the text, or ask the host to send it again.";
+  if (code === "rsvp_invite_sign_in_required")
+    return "Confirm your number to RSVP.";
+  if (code === "rsvp_invite_required")
+    return "This event is guest list only.";
   if (code.includes("rsvp_full")) return "This event just filled up.";
   if (code.includes("rsvp_not_open")) return "RSVPs are closed for this event.";
   if (code.includes("form_changed"))
