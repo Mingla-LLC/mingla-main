@@ -716,6 +716,7 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "crm_calls_list",
       "crm_demo_set_outcome",
       "crm_history",
+      "crm_host_contacts",  // [TEST-MOD #4847 B1] the card's Contacts read (host and team by name and role)
       "crm_icp_create_and_set",
       "crm_icp_similar",
       "crm_identifier_matches",

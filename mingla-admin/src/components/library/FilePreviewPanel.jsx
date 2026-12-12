@@ -8,7 +8,7 @@ import { Copy, Download, RotateCcw, Trash2 } from "lucide-react";
 import { Drawer } from "../ui/Drawer";
 import { useToast } from "../../context/ToastContext";
 import { errorWords, loadErrorWords } from "../../lib/crmModel";
-import { MOVE_TARGETS, SOURCE_WORDS, SUB_LABELS, groupWords, reasonProblem, restoreWords, sharedWords, sizeLabel, targetOf, typeLabel, typeTile, durationLabel } from "../../lib/hostLibraryModel";
+import { MOVE_TARGETS, SOURCE_WORDS, senderWords, SUB_LABELS, groupWords, reasonProblem, restoreWords, sharedWords, sizeLabel, targetOf, typeLabel, typeTile, durationLabel } from "../../lib/hostLibraryModel";
 import { libraryChanged } from "../../hooks/useHostLibrary";
 import { archiveHostFile, getHostFile, hostFileUrl, moveHostFile, renameHostFile, restoreHostFile, saveChatFileToAssets } from "../../services/hostLibraryService";
 import { FOCUS } from "./LibraryBits";
@@ -164,9 +164,9 @@ export function FilePreviewPanel({ fileId, onClose, onOpenSide }) {
               <div className="flex min-w-0 flex-wrap gap-1.5">
                 <button type="button" onClick={download} className={BTN}><Download aria-hidden="true" className="h-3.5 w-3.5" />Download</button>
                 {file.group !== "brand_group" && (
-                  <label htmlFor={moveId} className="relative inline-flex">
+                  <label htmlFor={moveId} className="relative inline-flex w-auto">
                     <span className="sr-only">Move to</span>
-                    <select id={moveId} value="" disabled={busy === "move"} onChange={(e) => e.target.value && move(e.target.value)} className={`${BTN} pr-6`}>
+                    <select id={moveId} value="" disabled={busy === "move"} onChange={(e) => e.target.value && move(e.target.value)} className={`${BTN} w-auto max-w-[11rem] pr-6`}>
                       <option value="">Move to…</option>
                       {MOVE_TARGETS.filter((t) => t.value !== targetOf(file)).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                     </select>
@@ -175,7 +175,7 @@ export function FilePreviewPanel({ fileId, onClose, onOpenSide }) {
                 {file.group === "brand_group" && !file.copy_of && (
                   <label className="relative inline-flex">
                     <span className="sr-only">Save to Brand assets</span>
-                    <select value="" disabled={busy === "save"} onChange={(e) => e.target.value && saveToAssets(e.target.value)} className={`${BTN} pr-6`}>
+                    <select value="" disabled={busy === "save"} onChange={(e) => e.target.value && saveToAssets(e.target.value)} className={`${BTN} w-auto max-w-[13rem] pr-6`}>
                       <option value="">Save to Brand assets…</option>
                       {SUB_LABELS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                     </select>
@@ -195,14 +195,14 @@ export function FilePreviewPanel({ fileId, onClose, onOpenSide }) {
                   aria-invalid={reasonError ? "true" : undefined} className={`h-9 rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-2.5 text-[13px] max-sm:h-11 ${FOCUS}`} />
                 {reasonError && <span role="alert" className="text-[12px] text-[var(--color-error-700)]">{reasonError}</span>}
                 <div className="flex gap-2">
-                  <button type="button" onClick={doDelete} disabled={reason.trim().length < 3 || busy === "delete"} className={`h-8 rounded-lg bg-[var(--color-error-600,#dc2626)] px-3 text-[12.5px] font-semibold text-white disabled:opacity-50 max-sm:h-11 ${FOCUS}`}>{busy === "delete" ? "Deleting…" : "Delete"}</button>
+                  <button type="button" onClick={doDelete} disabled={reason.trim().length < 3 || busy === "delete"} className={`h-8 rounded-lg bg-[var(--color-error-600)] px-3 text-[12.5px] font-semibold text-white disabled:opacity-50 max-sm:h-11 ${FOCUS}`}>{busy === "delete" ? "Deleting…" : "Delete"}</button>
                   <button type="button" onClick={() => { setDeleting(false); setReason(""); }} className={BTN}>Keep</button>
                 </div>
               </div>
             )}
             <dl className="grid min-w-0 grid-cols-[112px_minmax(0,1fr)] divide-y divide-[var(--gray-100)] border-y border-[var(--gray-100)]">
               <dt className={DT}>Group</dt><dd className={DD}>{groupWords(file.group, file.sub_label)}{file.copy_of ? " (kept from the Brand group)" : ""}</dd>
-              <dt className={DT}>Came from</dt><dd className={DD}>{SOURCE_WORDS[file.source] || "Staff"}{file.chat?.sender ? ` · ${file.chat.sender}${file.brand_name ? ` in the ${file.brand_name} group` : ""}` : ""}</dd>
+              <dt className={DT}>Came from</dt><dd className={DD}>{SOURCE_WORDS[file.source] || "Staff"}{file.chat?.sender ? ` · ${senderWords(file.chat.sender)}${file.brand_name ? ` in the ${file.brand_name} group` : ""}` : ""}</dd>
               <dt className={DT}>Uploaded</dt><dd className={DD}>{[file.added_by_name, file.uploaded_at ? new Date(file.uploaded_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""].filter(Boolean).join(" · ")}</dd>
               <dt className={DT}>Used on</dt><dd className={DD}>{Array.isArray(file.used_on) && file.used_on.length ? file.used_on.map((u) => u.words || u).join(", ") : "Not used yet"}</dd>
               {file.shared && <><dt className={DT}>Shared</dt><dd className={DD}>{sharedWords(file) || "On this brand’s host cards"}</dd></>}

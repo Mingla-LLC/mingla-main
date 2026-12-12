@@ -13,7 +13,7 @@ import { LIBRARY_FILTERS, LIBRARY_SORTS, agoWords, filtersToSend, folderCounts, 
 import { listHostLibrary } from "../../services/hostLibraryService";
 import { FileThumb, FOCUS } from "./LibraryBits";
 
-const SELECT = `h-9 min-w-0 rounded-lg border-[1.5px] border-[var(--a-rule,var(--gray-300))] bg-[var(--a-panel,var(--color-background-primary))] px-2 text-[13px] text-[var(--a-ink,var(--color-text-primary))] max-[599.98px]:h-11 ${FOCUS}`;
+const SELECT = `h-9 min-w-0 max-w-[13rem] rounded-lg border-[1.5px] border-[var(--a-rule,var(--gray-300))] bg-[var(--a-panel,var(--color-background-primary))] px-2 text-[13px] text-[var(--a-ink,var(--color-text-primary))] max-[599.98px]:h-11 ${FOCUS}`;
 const PAGE = 60;
 
 function useDebounced(value, ms = 300) {
@@ -29,7 +29,7 @@ function Meter({ usage }) {
       <span className={`text-[12px] font-semibold tabular-nums ${m.amber ? "text-[var(--a-stop-ink,var(--color-warning-700))]" : "text-[var(--a-text2,var(--color-text-secondary))]"}`}>{m.words}</span>
       <span role="meter" aria-label="Library storage" aria-valuenow={Math.round(m.pct)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={m.words}
         className="relative block h-1.5 w-full overflow-hidden rounded-full bg-[var(--a-well,var(--gray-100))]">
-        <span className={`absolute inset-y-0 left-0 rounded-full ${m.amber ? "bg-[var(--a-stop-ink,#b45309)]" : "bg-[var(--a-ink,var(--color-text-primary))]"}`} style={{ width: `${Math.max(m.pct, m.used ? 1 : 0)}%` }} />
+        <span className={`absolute inset-y-0 left-0 rounded-full ${m.amber ? "bg-[var(--a-stop-ink)]" : "bg-[var(--a-ink,var(--color-text-primary))]"}`} style={{ width: `${Math.max(m.pct, m.used ? 1 : 0)}%` }} />
       </span>
     </div>
   );

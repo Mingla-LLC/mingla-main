@@ -1391,6 +1391,9 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_records_bulk_create: { tools: ["add_records"] },
   crm_record_update: { tools: ["update_records"] },
   // #4847 M29: a host card is a person; the review batch is a person's.
+  // #4847 B1 (M30): the card's Contacts read (the host and their team by name and role); an agent reads the card,
+  // its brands and their teams with get_record.
+  crm_host_contacts: { excluded: "a person reads a host's Contacts (host and team) on the card in Mingla Admin; agents use get_record (#4847 B1)" },
   crm_record_set_person: { excluded: "agents send contact, person_known or business_name through update_records, which sets the person the same way (#4847 M29)" },
   crm_person_review_queue: { excluded: "a person reviews renamed host cards in Work › Review; find_records reads the cards (#4847 M29)" },
   crm_person_review_confirm: { excluded: "only a person confirms a renamed host card (#4847 M29)" },

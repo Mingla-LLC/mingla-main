@@ -126,7 +126,8 @@ describe("#4847 SC-48 filters combine and the address reproduces the board", () 
 
 describe("#4847 S2.1 / S5 Work's views", () => {
   it("Next up, Pipeline, Calls and Tasks; Tasks is the default; old tabs are Tasks' sub-views", () => {
-    assert.deepEqual(WORK_VIEWS.map((v) => v.value), ["next_up", "pipeline", "calls", "tasks"]);
+    // [TEST-MOD #4847 B1] Library is the last Work tab (Seth, 12 Dec).
+    assert.deepEqual(WORK_VIEWS.map((v) => v.value), ["next_up", "pipeline", "calls", "tasks", "library"]);
     assert.equal(DEFAULT_WORK_VIEW, "tasks");
     assert.deepEqual(WORK_TASK_VIEWS.map((v) => v.label), ["Board", "Standup", "This week", "This month"]);
     assert.deepEqual([parseWorkView("view=week").view, parseWorkView("view=week").sub], ["tasks", "week"]);

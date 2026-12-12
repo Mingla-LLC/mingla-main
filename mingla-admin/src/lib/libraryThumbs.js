@@ -16,7 +16,7 @@ function toJpeg(source, w, h) {
   canvas.width = tw; canvas.height = th;
   const ctx = canvas.getContext("2d");
   if (!ctx) return Promise.resolve(null);
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = "white";
   ctx.fillRect(0, 0, tw, th);
   ctx.drawImage(source, 0, 0, tw, th);
   return new Promise((ok) => canvas.toBlob((b) => ok(b && b.size > 0 ? b : null), "image/jpeg", 0.8));

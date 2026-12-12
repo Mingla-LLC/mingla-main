@@ -598,7 +598,9 @@ BEGIN
      WHERE i.kind = 'email' AND i.status = 'ok'
   ), files AS (
     SELECT c.id AS for_record, f.* FROM cards c JOIN public.host_files f ON f.record_id = c.id
-     WHERE f.archived_at IS NULL AND (f.kind = 'link' OR f.copy_of IS NOT NULL OR f.uploaded_at IS NOT NULL)
+     WHERE f.archived_at IS NULL AND (f.kind = 'link' OR f.copy_of IS NOT NULL OR f.uploaded_at IS NOT NULL
+           -- a setup-link upload whose bytes are in (marked nightly by host_library_reconcile)
+           OR (f.bucket = 'ops-work-files' AND public.host_file_object_bytes(f.bucket, f.storage_path) IS NOT NULL))
     UNION ALL
     SELECT cb.record_id, f.* FROM card_brands cb JOIN public.host_files f ON f.record_id IS NULL AND f.brand_id = cb.brand_id
      WHERE f.archived_at IS NULL AND (f.copy_of IS NOT NULL OR f.uploaded_at IS NOT NULL)

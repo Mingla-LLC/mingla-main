@@ -79,6 +79,8 @@ SELECT 'gdpr_erasure_log', count(*) FROM public.gdpr_erasure_log WHERE user_id =
 
 Record the counts. The `gdpr_erasure_log` count tells you whether this user has been anonymized before (idempotent operation; safe to repeat).
 
+**Host library (#4847 M30).** A host card's files (logo, photos, menus, setup-link uploads, staff uploads) live in `public.host_files` and the private `host-library` bucket (older ones in `ops-work-files`); Brand group chat files they sent are `host_files` rows with `source = 'brand_group'`. Deleting in Admin only archives a file for 30 days. For an erasure, purge now: archive each of the person's rows with the reason "GDPR erasure" (Admin › the card › Library › Delete…), then as service_role set `purge_after = now()` on those rows; the next `brand-group-files` `provision_pending` run (every minute) removes the bytes and marks them purged. Check `select count(*) from public.host_files where record_id = :record_id and purged_at is null` is 0.
+
 ### Step 3 — Run the Mingla-side anonymization
 
 ```sql

@@ -295,9 +295,9 @@ function MediaTab({ conversationId, onPreview, libraryCards = null, onOpenLibrar
       <div className="flex min-w-0 items-center justify-between gap-2">
         <p className="text-[13px] font-semibold text-[var(--color-text-primary)]">Uploads in this group</p>
         {Array.isArray(libraryCards) && libraryCards.length > 0 && onOpenLibrary && (
-          <button type="button" data-rail-open-library="" onClick={() => (libraryCards.length === 1 ? onOpenLibrary(libraryCards[0].record_id) : setPick((v) => !v))}
+          <button type="button" data-rail-open-library="" title={libraryCards.length === 1 ? `${libraryCards[0].name}’s library` : "Pick whose library"} onClick={() => (libraryCards.length === 1 ? onOpenLibrary(libraryCards[0].record_id) : setPick((v) => !v))}
             className={`inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--gray-200)] px-2.5 text-[12.5px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`}>
-            {libraryCards.length === 1 ? `Open ${String(libraryCards[0].name || "the host").split(" ")[0]}’s library` : "Open library"}
+Open library
           </button>
         )}
       </div>

@@ -119,7 +119,9 @@ describe("#4847 M27 card links and duplicates", () => {
     }
     assert.match(TEAM, /\{moreBrands > 0 \? "Main brand" : "Brand"\}/);
     assert.match(TEAM, /Also on \{moreBrands\} more/);
-    assert.match(PANEL, /moreBrands=\{Math\.max\(0, brandCount\(current\.data\?\.links, record\) - 1\)\}/);
+    // [TEST-MOD #4847 B1] the "Brand / Main brand" block left the host card: the brands are in the Brands tab, the team in Contacts.
+    assert.ok(!/<HostTeamSection/.test(PANEL));
+    assert.match(PANEL, /<HostContacts record=\{record\}/);
     assert.deepEqual(linkMovedWords({ moved_to: "live", record: { name: "Harmattan Club" } }, { stage: "setup" }), { variant: "success", title: "Harmattan Club moved to Live" });
     assert.equal(linkMovedWords({ moved_to: "setup", record: { name: "H" } }, { stage: "live" }).variant, "warning");
     assert.equal(linkMovedWords({ moved_to: null }, {}), null);

@@ -117,6 +117,15 @@ export function durationLabel(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Who sent a chat file, never as an address ("sam@x" becomes "Sam"). */
+export function senderWords(name) {
+  const n = String(name || "").trim();
+  if (!n) return "A teammate";
+  if (!n.includes("@")) return n;
+  const local = n.split("@")[0].split(/[._+-]/)[0];
+  return local ? local[0].toUpperCase() + local.slice(1) : "A teammate";
+}
+
 const KIND_WORDS = { image: "Picture", video: "Video", audio: "Audio", link: "Link" };
 export function typeLabel(file) {
   if (file?.kind && KIND_WORDS[file.kind]) return KIND_WORDS[file.kind];
@@ -144,7 +153,7 @@ export function fileMeta(file, { who = true } = {}) {
   const parts = [typeLabel(file)];
   if (file?.kind === "video" && file?.duration_ms) parts.push(durationLabel(file.duration_ms));
   if (file?.kind !== "link" && file?.size_bytes) parts.push(sizeLabel(file.size_bytes));
-  if (file?.source === "brand_group" && file?.chat?.sender) parts.push(`${file.chat.sender}${file.brand_name ? ` in ${file.brand_name} group` : ""}`);
+  if (file?.source === "brand_group" && file?.chat?.sender) parts.push(`${senderWords(file.chat.sender)}${file.brand_name ? ` in ${file.brand_name} group` : ""}`);
   else if (who && file?.source && file.source !== "staff") parts.push(SOURCE_WORDS[file.source] || "");
   else if (who && file?.added_by_name) parts.push(file.added_by_name);
   const d = shortDate(file?.uploaded_at || file?.added_at);

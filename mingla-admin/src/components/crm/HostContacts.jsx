@@ -52,19 +52,23 @@ function RouteRows({ record, disabled, onFollowers }) {
           : l.type === "social" ? `${PLATFORM_WORDS[l.platform] || l.label}${l.followers ? ` · ${l.followers} followers` : ""}`
             : l.type === "phone" ? "Phone · copies for PressOne" : l.type === "email" ? "Email" : "Website";
         return (
-          <li key={`${l.type}:${l.id}`} data-contact-row={l.type} className="grid min-h-9 min-w-0 grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2 border-t border-[var(--gray-100)] py-1.5 pl-[54px] pr-3">
+          <li key={`${l.type}:${l.id}`} data-contact-row={l.type} className="grid min-h-9 min-w-0 grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2 border-t border-[var(--gray-100)] py-1.5 pl-[42px] pr-3">
             <span aria-hidden="true" className="grid h-5 w-5 place-items-center text-[var(--color-text-tertiary)]">{Icon ? <Icon className="h-3.5 w-3.5" /> : <span className="text-[10px] font-bold">{l.short}</span>}</span>
             <span className={`min-w-0 text-[13px] ${l.bad ? "text-[var(--color-error-700)]" : "text-[var(--color-text-primary)]"}`}>
-              <span className={`break-all ${l.bad ? "line-through" : ""}`}>{value}</span>
+              <span className={`break-words [overflow-wrap:anywhere] ${l.bad ? "line-through" : ""}`}>{value}</span>
               <small className={`block text-[11.5px] ${l.bad ? "" : "text-[var(--color-text-tertiary)]"}`}>{sub}</small>
+              {/* Seth, 12 Dec: the followers count is edited inline on the card. */}
+              {handle && (
+                <label className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[var(--color-text-tertiary)]">
+                  <span>Followers</span>
+                  <input type="text" inputMode="numeric" maxLength={9} defaultValue={handle.followers ?? ""} disabled={disabled}
+                    aria-label={`Followers of ${handle.value}`} placeholder="e.g. 2400" data-followers=""
+                    onBlur={(e) => { if (String(handle.followers ?? "") !== e.target.value.trim()) onFollowers(handle, e.target.value); }}
+                    className={`${CONTROL_CLASS} !h-7 w-24 !py-0 text-[12px] max-sm:!h-11`} />
+                </label>
+              )}
             </span>
             <span className="flex shrink-0 items-center gap-1">
-              {handle && (
-                <input type="text" inputMode="numeric" maxLength={9} defaultValue={handle.followers ?? ""} disabled={disabled}
-                  aria-label={`Followers of ${handle.value}`} placeholder="Followers" data-followers=""
-                  onBlur={(e) => { if (String(handle.followers ?? "") !== e.target.value.trim()) onFollowers(handle, e.target.value); }}
-                  className={`${CONTROL_CLASS} h-8 w-24 max-sm:h-11`} />
-              )}
               {l.type === "phone" ? (
                 <button type="button" className={ACT} disabled={l.bad} onClick={() => copy(l.value)} aria-label={l.bad ? `${l.value}, ${sub}` : `Copy ${l.value}`}><Copy aria-hidden="true" className="h-3.5 w-3.5" />Copy</button>
               ) : l.type === "email" ? (

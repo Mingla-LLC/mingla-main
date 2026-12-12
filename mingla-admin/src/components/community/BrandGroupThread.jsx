@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CalendarPlus, MoreHorizontal, Reply, Smile } from "lucide-react";
 import { Skeleton } from "../ui/Skeleton";
+import { sizeLabel } from "../../lib/hostLibraryModel";
 import { PlanActivityCard } from "./PlanActivityCard";
 import { REACTION_EMOJI, clockTime, initialsOf, personName } from "../../lib/brandGroupInbox";
 
@@ -67,7 +68,7 @@ function ChatFileCard({ message, info, thumb, onPreview }) {
   const mime = String(info?.mime || message.file_mime || "");
   const kind = message.message_type === "video" ? "video" : message.message_type === "image" ? "image" : "file";
   const type = kind === "image" ? "Picture" : kind === "video" ? "Video" : mime === "application/pdf" ? "PDF" : "File";
-  const size = message.file_size ? `${(message.file_size / 1024 / 1024).toFixed(1)} MB` : "";
+  const size = message.file_size ? sizeLabel(message.file_size) : "";
   return (
     <button type="button" onClick={() => onPreview(message)} data-chat-file={message.file_id} aria-label={`Open ${message.file_name}`}
       className={`flex min-w-52 max-w-[260px] flex-col overflow-hidden rounded-xl border border-current/20 text-left hover:bg-black/5 ${FOCUS}`}>
