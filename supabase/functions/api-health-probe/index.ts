@@ -36,6 +36,7 @@ import { resolveAlertRecipientValue } from "../_shared/secretBundle.ts";
 import { resolveRuntimeConfigValue } from "../_shared/runtimeConfig.ts";
 // Issue #4114 Wave 7 — chat media storage early warning (daily tick).
 import { runChatMediaStorageCheck } from "./chatMediaStorage.ts";
+import { runHostLibraryStorageCheck } from "./hostLibraryStorage.ts";
 // Issue #4423 Wave 3 — database pool check (its own 5-minute tick).
 import { type PublicRpcTiming, readSnapshot, runDbHealthCheck } from "./dbHealth.ts";
 import { runSitesRecoveryWatch } from "./sitesRecoveryWatch.ts";
@@ -1618,6 +1619,7 @@ serve(async (req) => {
 
     let digestSent = false;
     let chatMediaStorage: string | null = null;
+    let hostLibraryStorage: string | null = null;
     if (new Date(nowMs).getUTCHours() === 13) {
       digestSent = await maybeSendDigest(serviceClient, contexts, nowMs);
       // Issue #4114 Wave 7: once a day, alert when chat media passes 5, 10 or
@@ -1655,6 +1657,39 @@ serve(async (req) => {
       } catch (err) {
         chatMediaStorage = "error";
         logError("chat media storage check failed", err, { fn: "api-health-probe" });
+      }
+      // Issue #4847: once a day, warn when the host library passes its alert
+      // line (40 GB of 60 GB by default). Warning only; its own try.
+      try {
+        const outcome = await runHostLibraryStorageCheck({
+          async due() {
+            const { data, error } = await serviceClient.rpc("host_library_storage_due");
+            const row = Array.isArray(data) ? data[0] : data;
+            return { data: row ?? null, error: error ? error.message : null };
+          },
+          async send(alert) {
+            const result = await sendOpsAlertEmail({
+              subject: alert.subject,
+              paragraphs: alert.paragraphs,
+              recipients: alertRecipients(),
+              cta: { label: "Open Work › Library", url: `${adminUrl()}/#/work-board?view=library` },
+            });
+            return { succeeded: result.succeeded };
+          },
+          async markAlerted(usedBytes) {
+            const { error } = await serviceClient.rpc("host_library_storage_mark_alerted", {
+              p_used_bytes: usedBytes,
+            });
+            return { error: error ? error.message : null };
+          },
+        });
+        hostLibraryStorage = outcome.status;
+        if (outcome.status === "error" || outcome.status === "send_failed") {
+          structuredLog("warn", "host library storage check did not complete", { fn: "api-health-probe", outcome });
+        }
+      } catch (err) {
+        hostLibraryStorage = "error";
+        logError("host library storage check failed", err, { fn: "api-health-probe" });
       }
     }
 
@@ -1698,6 +1733,7 @@ serve(async (req) => {
       alerts_sent: alertsSent,
       digest_sent: digestSent,
       chat_media_storage: chatMediaStorage,
+      host_library_storage: hostLibraryStorage,
       sms_price_staleness: smsPriceStaleness,
       timestamp: new Date(nowMs).toISOString(),
     });
