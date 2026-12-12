@@ -1858,7 +1858,6 @@ export const ExperienceCreatorWizard: React.FC<
         "missing_date",
         "invalid_date",
         "missing_capacity",
-        "unlimited_capacity",
       ].includes(reason);
     if (isLiveEdit || controller === null || !supported) {
       controller?.cancelPending();
@@ -1874,11 +1873,7 @@ export const ExperienceCreatorWizard: React.FC<
       return;
     }
     setIntelGateOpen(true);
-    const estimateUsed = intelSessionRef.current?.estimateApplied === true;
-    postHogService.capture(
-      "intel_gate_shown",
-      controller.gateAnalyticsProps(estimateUsed),
-    );
+    postHogService.capture("intel_gate_shown", controller.gateAnalyticsProps());
   }, [currentIntelGateKey, handleSubmit, isLiveEdit]);
 
   const beginPublish = useCallback(async (): Promise<void> => {
@@ -1960,13 +1955,12 @@ export const ExperienceCreatorWizard: React.FC<
 
   const publishFromIntelGate = useCallback((): void => {
     const controller = intelControllerRef.current;
-    const estimateUsed = intelSessionRef.current?.estimateApplied === true;
     if (controller !== null) {
-      const gateState = controller.gateState(estimateUsed);
+      const gateState = controller.gateState();
       if (shouldTrackGatePublishedAnyway(gateState)) {
         postHogService.capture(
           "intel_gate_published_anyway",
-          controller.gateAnalyticsProps(estimateUsed),
+          controller.gateAnalyticsProps(),
         );
       }
       controller.cancelPending();
