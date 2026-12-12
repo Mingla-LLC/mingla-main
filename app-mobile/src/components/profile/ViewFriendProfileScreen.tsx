@@ -18,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Icon } from '../ui/Icon';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { useFriendProfile } from '../../hooks/useFriendProfile';
+import { useAndroidBack } from '../../hooks/useAndroidBack';
 import { useFriends } from '../../hooks/useFriends';
 import { useFriendRequests } from '../../hooks/useFriendsQuery';
 import { s, vs } from '../../utils/responsive';
@@ -334,6 +335,9 @@ const ViewFriendProfileScreen: React.FC<ViewFriendProfileScreenProps> = ({
   accountPreferences,
   initialFocus,
 }) => {
+  // Issue #4832: this screen is an in-tree overlay, not a route, so Android
+  // Back must close it here (same path as the on-screen back) or the app exits.
+  useAndroidBack(onBack);
   const scrollRef = useRef<ScrollView>(null);
   const focusedRef = useRef(false);
   const profileSheetYRef = useRef(0);
