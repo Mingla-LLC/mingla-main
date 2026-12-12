@@ -176,6 +176,7 @@ import { logError } from "../_shared/structuredLog.ts";
 import { buildGroundedCampaignDraft } from "../_shared/campaignPayloadContract.ts";
 import {
   AccessibleAgentBrand,
+  ariPromptBrands,
   requireAccessibleAgentBrand,
   resolveAccessibleAgentBrands,
 } from "../_shared/agentTenantScope.ts";
@@ -4693,7 +4694,12 @@ async function handle(req: Request): Promise<Response> {
       if (r?.brand_id) blockingBrandIds.add(r.brand_id as string);
     }
 
-    const brandsList: BrandSummary[] = accessibleBrands.slice(0, 20).map((
+    // #4599: the brand the host is on is always in the prompt's list (first),
+    // and is looked up in the full set, so a host with more than 20 brands is
+    // never told their active brand is missing.
+    const { active: activeAccessibleBrand, brands: promptBrands } =
+      ariPromptBrands(accessibleBrands, activeBrand?.id ?? null);
+    const brandsList: BrandSummary[] = promptBrands.map((
       b,
     ) => ({
       id: b.id,
@@ -4871,8 +4877,10 @@ async function handle(req: Request): Promise<Response> {
     }
     const business: BusinessContext = {
       brands: brandsList,
-      activeBrand: activeBrand
-        ? brandsList.find((brand) => brand.id === activeBrand.id) ?? null
+      brandsTotal: accessibleBrands.length,
+      activeBrand: activeAccessibleBrand
+        ? brandsList.find((brand) => brand.id === activeAccessibleBrand.id) ??
+          null
         : null,
       offerings,
       payoutReady,
