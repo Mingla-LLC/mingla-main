@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-ARI-HISTORY-KEEPS-EVERY-READ | issue #4599 | Every earlier tool row reaches the next turn's model input with its tool_name and every top-level number and flag of its result, whatever its size; the prompt's brand list states the real total, says when it is partial, always names the active brand first, and lists brands in one stable order shared with list_brands.
+// MINGLA-INVARIANT: I-ARI-HISTORY-KEEPS-EVERY-READ | issue #4599 | Every earlier tool row reaches the next turn's model input with its tool_name and every top-level number and flag of its result, whatever its size; the prompt's brand list states the real total, says when it is partial, always names the brand the host is on first, and lists brands in one stable order shared with list_brands.
 //
 // Live failure this guards (12-12, Haiku, demo brand): turn 1 read 76 brands;
 // the 8,774-char read became `{ summary }` with no tool_name, agent-chat
