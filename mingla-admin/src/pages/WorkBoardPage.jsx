@@ -70,6 +70,7 @@ import { WORK_VIEWS, pageFiltersActive, parseWorkView, periodWindow, rememberWor
 import { NextUpView } from "../components/work/NextUp";
 import { PipelineView } from "../components/work/PipelineView";
 import { CallsView, PlacePoolSheet, WinbackSheet } from "../components/work/CallsView";
+import { LibraryPage } from "../components/library/LibraryPage";
 import { FOCUS } from "../components/work/WorkKit";
 import { workspace } from "../hooks/useWorkspacePanels";
 import { carryPanels } from "../lib/workspacePanels";
@@ -445,6 +446,7 @@ export function WorkBoardPage() {
       {view.view === "next_up" && <div role="tabpanel" id="tabpanel-next_up" aria-labelledby="tab-next_up" data-work-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><NextUpView me={people.me} /></div>}
       {view.view === "pipeline" && <div role="tabpanel" id="tabpanel-pipeline" aria-labelledby="tab-pipeline" className="flex min-h-0 min-w-0 flex-1 flex-col"><PipelineView me={people.me} /></div>}
       {view.view === "calls" && <div role="tabpanel" id="tabpanel-calls" aria-labelledby="tab-calls" data-work-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><CallsView me={people.me} /></div>}
+      {view.view === "library" && <div role="tabpanel" id="tabpanel-library" aria-labelledby="tab-library" data-work-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><LibraryPage /></div>}
       <PlacePoolSheet open={sheet === "pool"} onClose={() => setSheet("")} onDone={() => {}} />
       <WinbackSheet open={sheet === "winback"} onClose={() => setSheet("")} onDone={() => {}} />
       {onTasks && <div data-work-frame="" className="min-w-0 shrink-0"><WorkHeader

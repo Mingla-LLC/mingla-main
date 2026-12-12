@@ -1,7 +1,8 @@
 // Seth 12 Dec (#4847): one tabbed section on the host card, Brands · Offerings · Venues, for everything
 // linked to the host's account: every brand they are on (linked or on the team), every offering (event,
 // experience, trip) across those brands, and the brands' venues plus places linked by hand. A brand or an
-// offering opens in a panel beside the card. Hidden when the host has no brand and no place on Mingla.
+// offering opens in a panel beside the card. #4847 B1: a fourth tab, Library (components/crm/HostLibraryTab), so the
+// box always shows on a host card.
 import { useEffect, useMemo, useState } from "react";
 import { hostBrands, mergeOfferings, mergeVenues } from "../../lib/hostBrandsModel";
 import { listOfferingsBoard } from "../../services/offeringsService";
@@ -10,6 +11,8 @@ import { offeringState, soldOrGoing } from "../../lib/peopleSegments";
 import { formatDate } from "../../lib/formatters";
 import { sideHref } from "../../lib/panelStack";
 import { Badge } from "../ui/Badge";
+import { HostLibraryTab } from "./HostLibraryTab";
+import { useHostLibrary } from "../../hooks/useHostLibrary";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 const PER_BRAND = 20;
@@ -19,11 +22,12 @@ const SUB = "block truncate text-[11px] text-[var(--color-text-tertiary)]";
 const LIST = "flex max-h-56 min-w-0 flex-col divide-y divide-[var(--gray-100)] overflow-y-auto";
 const EMPTY = "px-3 py-2.5 text-[12px] text-[var(--color-text-tertiary)]";
 
-export function HostBrandsOfferings({ record, links, onOpenSide = null }) {
+export function HostBrandsOfferings({ record, links, onOpenSide = null, disabled = false, initialTab = "brands" }) {
   const brands = useMemo(() => hostBrands(links, record), [links, record]);
   const places = useMemo(() => (Array.isArray(links) ? links : []).filter((l) => l?.kind === "place"), [links]);
   const key = brands.map((b) => b.id).join(",");
-  const [tab, setTab] = useState("brands");
+  const [tab, setTab] = useState(initialTab);
+  const library = useHostLibrary(record?.id);
   const [state, setState] = useState({ key: null, error: "", offerings: [], moreOfferings: 0, perVenue: [] });
   useEffect(() => {
     let live = true;
@@ -45,21 +49,27 @@ export function HostBrandsOfferings({ record, links, onOpenSide = null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const venues = useMemo(() => mergeVenues(state.perVenue, places), [state.perVenue, places]);
-  if (brands.length === 0 && places.length === 0) return null;
   const loading = state.key !== key;
   const open = (kind, id) => (typeof onOpenSide === "function" ? onOpenSide(kind, id) : window.location.assign(sideHref({ kind, id })));
   const tabs = [
     ["brands", "Brands", brands.length],
     ["offerings", "Offerings", loading ? null : state.offerings.length + state.moreOfferings],
     ["venues", "Venues", loading ? null : venues.length],
+    ["library", "Library", library.loading ? null : library.files.length],
   ];
   return (
-    <section aria-label="Brands, offerings and venues" data-host-section="brands-offerings" className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+    <section aria-label="Brands, offerings, venues and library" data-host-section="brands-offerings" className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       <div role="tablist" aria-label="On Mingla" className="flex min-w-0 gap-1 border-b border-[var(--gray-200)] bg-[var(--color-background-secondary)] p-1">
         {tabs.map(([id, label, n]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} data-host-tab={id} onClick={() => setTab(id)}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} data-host-tab={id} onClick={() => setTab(id)} tabIndex={tab === id ? 0 : -1}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+              e.preventDefault();
+              const i = tabs.findIndex((t) => t[0] === tab);
+              setTab(tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length][0]);
+            }}
             className={`inline-flex h-7 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-semibold transition-colors max-sm:h-11 ${tab === id ? "bg-[var(--color-background-primary)] text-[var(--color-text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"} ${FOCUS}`}>
-            {label}{n !== null && <span className="rounded-full bg-[var(--gray-100)] px-1.5 text-[10.5px] font-semibold tabular-nums text-[var(--color-text-secondary)]">{n}</span>}
+            {label}{n !== null && <span className="rounded-full max-[359.98px]:hidden bg-[var(--gray-100)] px-1.5 text-[10.5px] font-semibold tabular-nums text-[var(--color-text-secondary)]">{n}</span>}
           </button>
         ))}
       </div>
@@ -81,10 +91,11 @@ export function HostBrandsOfferings({ record, links, onOpenSide = null }) {
             ))}
           </ul>
         ))}
-        {tab !== "brands" && loading && (
+        {tab === "library" && <HostLibraryTab record={record} library={library} disabled={disabled} open={open} />}
+        {(tab === "offerings" || tab === "venues") && loading && (
           <div role="status" className="p-2"><span className="sr-only">Loading…</span><div className="h-8 animate-pulse rounded-md bg-[var(--gray-100)]" /></div>
         )}
-        {tab !== "brands" && !loading && state.error && <p className="px-3 py-2.5 text-[12px] text-[var(--color-error-700)]">Couldn't load. {state.error}</p>}
+        {(tab === "offerings" || tab === "venues") && !loading && state.error && <p className="px-3 py-2.5 text-[12px] text-[var(--color-error-700)]">Couldn't load. {state.error}</p>}
         {tab === "offerings" && !loading && !state.error && (state.offerings.length === 0 ? (
           <p className={EMPTY}>No events, experiences or trips yet.</p>
         ) : (

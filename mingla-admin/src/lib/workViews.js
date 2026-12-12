@@ -16,6 +16,8 @@ export const WORK_VIEWS = Object.freeze([
   Object.freeze({ value: "pipeline", label: "Pipeline" }),
   Object.freeze({ value: "calls", label: "Calls" }),
   Object.freeze({ value: "tasks", label: "Tasks" }),
+  // #4847 B1 (Seth, 12 Dec): Library is the last Work tab.
+  Object.freeze({ value: "library", label: "Library" }),
 ]);
 const VIEW_VALUES = WORK_VIEWS.map((v) => v.value);
 export const DEFAULT_WORK_VIEW = "tasks";

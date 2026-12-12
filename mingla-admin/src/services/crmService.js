@@ -710,3 +710,9 @@ export function personReviewConfirm(recordIds) {
 export function personReviewFix(recordId, person) {
   return call(() => supabase.rpc("crm_person_review_fix", { p_record: recordId, p_person: person || null }));
 }
+
+// #4847 B1 (M30): the card's Contacts: the host (name, rule, role) and their team on every brand they are on, by
+// name and role only (never an email or a phone), plus the other host cards on those brands.
+export function fetchHostContacts(recordId) {
+  return call(() => supabase.rpc("crm_host_contacts", { p_record: recordId }));
+}

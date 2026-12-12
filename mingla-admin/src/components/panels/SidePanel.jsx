@@ -36,6 +36,9 @@ import { sideHref } from "../../lib/panelStack";
 const RecordPanel = lazy(() => import("../crm/RecordPanel").then((m) => ({ default: m.RecordPanel })));
 // Seth 12 Dec: an offering (event, experience, trip) opens in a panel, the same view as the Offerings page.
 const OfferingPanel = lazy(() => import("../offerings/OfferingPanel").then((m) => ({ default: m.OfferingPanel })));
+// #4847 B1: a host's library and one library file.
+const HostLibraryPanel = lazy(() => import("../library/HostLibraryPanel").then((m) => ({ default: m.HostLibraryPanel })));
+const FilePreviewPanel = lazy(() => import("../library/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })));
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
@@ -298,6 +301,17 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
           </div>
         </Drawer>
       );
+    // #4847 B1: a host's library (id = the host card) and one file in it.
+    case "library":
+    case "file": {
+      const Body = side.kind === "library" ? HostLibraryPanel : FilePreviewPanel;
+      const open = typeof onOpenSide === "function" ? onOpenSide : (kind, id) => window.location.assign(sideHref({ kind, id }));
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Library"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <Body key={side.id} recordId={side.id} fileId={side.id} onClose={onClose} onOpenSide={open} />
+        </Suspense>
+      );
+    }
     // #4255 W3: a work card's thread, beside the card.
     case "thread":
       return <CardThread key={side.id} cardId={side.id} onClose={onClose} onCardChanged={() => onChanged?.("card")} />;

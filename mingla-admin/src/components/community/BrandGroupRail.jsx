@@ -29,7 +29,8 @@ const LABEL = "text-[11px] font-semibold uppercase tracking-wide text-[var(--col
 const INPUT = `min-h-11 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-[13px] text-[var(--color-text-primary)] disabled:opacity-60 ${FOCUS}`;
 const GHOST = `inline-flex min-h-11 items-center justify-center rounded-[10px] border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-3 text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] disabled:opacity-50 ${FOCUS}`;
 
-export const RAIL_TAB_WORDS = Object.freeze({ plan: "Plan", host: "Host", media: "Media", people: "People" });
+// #4847 B1: Media is Uploads (Photos & videos · Files), with Open library.
+export const RAIL_TAB_WORDS = Object.freeze({ plan: "Plan", host: "Host", media: "Uploads", people: "People" });
 
 /** The tabs a teammate sees: Media and People only without Hosts and Creators access. */
 function railTabs(canHosts) {
@@ -257,7 +258,8 @@ function MediaTile({ row, onOpen, urls }) {
 }
 
 /** Media tab: photos and videos, or files, shared in the group. */
-function MediaTab({ conversationId, onPreview }) {
+function MediaTab({ conversationId, onPreview, libraryCards = null, onOpenLibrary = null }) {
+  const [pick, setPick] = useState(false);
   const [kind, setKind] = useState("media");
   const [state, setState] = useState({ loading: true, rows: [], totals: { media: 0, files: 0 }, nextCursor: null, error: null });
   const [urls, setUrls] = useState({});
@@ -290,9 +292,25 @@ function MediaTab({ conversationId, onPreview }) {
   const open = (row) => { void onPreview({ file_id: row.fileId, file_name: row.name, file_mime: row.mime }); };
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <p className="text-[13px] font-semibold text-[var(--color-text-primary)]">Photos, videos and files shared in this group</p>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <p className="text-[13px] font-semibold text-[var(--color-text-primary)]">Uploads in this group</p>
+        {Array.isArray(libraryCards) && libraryCards.length > 0 && onOpenLibrary && (
+          <button type="button" data-rail-open-library="" onClick={() => (libraryCards.length === 1 ? onOpenLibrary(libraryCards[0].record_id) : setPick((v) => !v))}
+            className={`inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--gray-200)] px-2.5 text-[12.5px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`}>
+            {libraryCards.length === 1 ? `Open ${String(libraryCards[0].name || "the host").split(" ")[0]}’s library` : "Open library"}
+          </button>
+        )}
+      </div>
+      {pick && Array.isArray(libraryCards) && libraryCards.length > 1 && (
+        <ul aria-label="Whose library" className="flex flex-col gap-1 rounded-lg border border-[var(--gray-200)] p-1">
+          <li className="px-2 py-1 text-[11.5px] text-[var(--color-text-tertiary)]">{libraryCards.length} host cards are on this brand. Whose library?</li>
+          {libraryCards.map((c) => (
+            <li key={c.record_id}><button type="button" onClick={() => { setPick(false); onOpenLibrary(c.record_id); }} className={`flex min-h-9 w-full items-center rounded-md px-2 text-left text-[13px] hover:bg-[var(--gray-50)] ${FOCUS}`}>{c.name}</button></li>
+          ))}
+        </ul>
+      )}
       <div role="group" aria-label="Show" className="flex gap-1 rounded-lg bg-[var(--gray-100)] p-1">
-        {[["media", `Media · ${state.totals.media}`], ["files", `Files · ${state.totals.files}`]].map(([id, label]) => (
+        {[["media", `Photos & videos · ${state.totals.media}`], ["files", `Files · ${state.totals.files}`]].map(([id, label]) => (
           <button key={id} type="button" aria-pressed={kind === id ? "true" : "false"} onClick={() => setKind(id)}
             className={`min-h-9 flex-1 rounded-md text-[12.5px] ${kind === id ? "bg-[var(--color-background-primary)] font-semibold text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]" : "text-[var(--color-text-secondary)]"} ${FOCUS}`}>{label}</button>
         ))}
@@ -366,6 +384,7 @@ function PeopleTab({ people, peopleError, staff, memberCount, onRetryPeople }) {
 export function BrandGroupRail({
   group, tab, onTab, canHosts, canBrands, host, hostStatus = "none", onRetryHost = null, online, openFresh, planPrefill, workPrefill,
   canAssign, assigning, onAssign, onChanged, onLinked, onPreview, people, peopleError, onRetryPeople = null, staff,
+  libraryCards = null, onOpenLibrary = null,
 }) {
   const tabs = railTabs(canHosts);
   const active = tabs.includes(tab) ? tab : tabs[0];
@@ -390,7 +409,7 @@ export function BrandGroupRail({
       <div role="tabpanel" id={`rail-panel-${active}`} aria-labelledby={`rail-tab-${active}`} data-scroll="rail" className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-4">
         {active === "plan" && <PlanTab key={group.conversation_id} group={group} host={host} hostStatus={hostStatus} onRetryHost={onRetryHost} online={online} openFresh={openFresh} prefill={planPrefill} onChanged={onChanged} onLinked={onLinked} />}
         {active === "host" && <HostTab key={group.conversation_id} group={group} host={host} hostStatus={hostStatus} onRetryHost={onRetryHost} online={online} canBrands={canBrands} openFresh={openFresh} workPrefill={workPrefill} canAssign={canAssign} assigning={assigning} onAssign={onAssign} onChanged={onChanged} onLinked={onLinked} />}
-        {active === "media" && <MediaTab key={group.conversation_id} conversationId={group.conversation_id} onPreview={onPreview} />}
+        {active === "media" && <MediaTab key={group.conversation_id} conversationId={group.conversation_id} onPreview={onPreview} libraryCards={libraryCards} onOpenLibrary={onOpenLibrary} />}
         {active === "people" && <PeopleTab people={people} peopleError={peopleError} staff={staff} memberCount={group.member_count} onRetryPeople={onRetryPeople} />}
       </div>
     </div>

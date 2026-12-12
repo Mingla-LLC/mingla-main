@@ -16,7 +16,8 @@
 --                             library_alerted_at. WARNINGS ONLY (Seth, 12 Dec): an upload is never refused for
 --                             storage; the api-health-probe emails the ops alert recipients once when the library
 --                             passes library_alert_bytes (host_library_storage_due / _mark_alerted).
---   RPCs (staff, crm_ctx())   host_library_list (Work › Library), host_library_get (one host), host_file_prepare /
+--   RPCs (staff, crm_ctx())   host_library_list (Work › Library), host_library_get (one host), host_file_get (one
+--                             file, for the preview panel), host_file_prepare /
 --                             host_file_finish (upload), host_file_sign (5-minute signed links, staff only),
 --                             host_file_thumb_prepare (store a thumbnail later), host_file_rename, host_file_move,
 --                             host_file_archive (reason 3-300), host_file_restore (30 days), host_file_add_link,
@@ -665,6 +666,26 @@ BEGIN
 END;
 $$;
 
+-- One file, for the preview panel: the file (live or deleted within 30 days) and the host cards it shows on.
+CREATE FUNCTION public.host_file_get(p_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v record; f public.host_files;
+BEGIN
+  SELECT * INTO v FROM public.crm_ctx();
+  SELECT * INTO f FROM public.host_files x WHERE x.id = p_id AND x.purged_at IS NULL
+     AND (x.archived_at IS NULL OR x.purge_after > now());
+  IF NOT FOUND THEN RAISE EXCEPTION 'not_found: That file is no longer here.' USING ERRCODE = 'P0002'; END IF;
+  RETURN jsonb_build_object('file', public.host_file_json(f, f.record_id),
+    'cards', COALESCE((SELECT jsonb_agg(jsonb_build_object('record_id', c.id, 'name', c.name) ORDER BY c.id = f.record_id DESC, lower(c.name), c.id)
+                         FROM public.crm_records c
+                        WHERE c.pipeline = 'hosts' AND c.deleted_at IS NULL
+                          AND (c.id = f.record_id OR (f.record_id IS NULL AND (c.brand_id = f.brand_id OR EXISTS (
+                                SELECT 1 FROM public.crm_record_links l WHERE l.record_id = c.id AND l.kind = 'brand'
+                                   AND l.brand_id = f.brand_id AND l.removed_at IS NULL))))), '[]'::jsonb));
+END;
+$$;
+
 -- ───────────────────────────── writes ─────────────────────────────
 -- Say where a new file goes. Refuses only a wrong type or a file over its kind's size; storage use only warns.
 CREATE FUNCTION public.host_file_prepare(p_record uuid, p_group text, p_sub_label text, p_name text, p_mime text, p_size bigint,
@@ -1136,7 +1157,7 @@ BEGIN
   END LOOP;
   -- The screens (crm_ctx() inside refuses anyone without the crm area).
   FOREACH f IN ARRAY ARRAY[
-    'public.host_library_get(uuid)', 'public.host_library_list(text,jsonb,text,integer,integer)',
+    'public.host_library_get(uuid)', 'public.host_file_get(uuid)', 'public.host_library_list(text,jsonb,text,integer,integer)',
     'public.host_file_prepare(uuid,text,text,text,text,bigint,boolean,text,integer,integer,integer)',
     'public.host_file_finish(uuid)', 'public.host_file_thumb_prepare(uuid)', 'public.host_file_sign(uuid[],text)',
     'public.host_file_rename(uuid,text)', 'public.host_file_move(uuid,text,text)', 'public.host_file_archive(uuid,text)',

@@ -119,7 +119,6 @@ export function BrandDrawer({ brandId, row: rowFromList, onClose, onChanged, onO
   // websites have no panel of their own, so they show as plain words, and
   // "Full record" is left to the panel's own "Open full page". Elsewhere the
   // links are exactly as before.
-  const inPanel = typeof onOpenSide === "function";
   const [tab, setTab] = useState("team");
   // Opened from a link (no list row): read this brand's board row by id.
   const [rowFromServer, setRowFromServer] = useState(null);
@@ -303,7 +302,8 @@ export function BrandDrawer({ brandId, row: rowFromList, onClose, onChanged, onO
                     {team.map((m) => (
                       <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                         <PageLink href={`#/people?tab=hosts&userId=${encodeURIComponent(m.user_id)}`} onOpenSide={onOpenSide} className="font-medium text-[var(--color-brand-600)] underline-offset-2 hover:underline" textClassName="font-medium text-[var(--color-text-primary)]">
-                          {inPanel ? personName(m.member_name) : m.member_name || m.member_email || "Unnamed person"}
+                          {/* #4847 B1: a member with no name is "Team member", never their email (the host card's rule). */}
+                          {personName(m.member_name, "Team member")}
                         </PageLink>
                         <span className="flex items-center gap-1.5">
                           <Badge variant="outline">{brandRoleLabel(m.role)}</Badge>

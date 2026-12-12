@@ -20,7 +20,8 @@ import { LogForm } from "./LogForm";
 import { RecentTouchNotice } from "./RecentTouchNotice";
 import { useHostOnMingla } from "../../hooks/useHostOnMingla";
 import { HostToDoSection } from "./HostToDoSection";
-import { HostTeamSection } from "./HostTeamSection";
+import { HostContacts } from "./HostContacts";
+import { useHostContacts } from "../../hooks/useHostContacts";
 import { HostPlanSection } from "./HostPlanSection";
 import { RecordHygiene } from "./RecordHygiene";
 import { HostBrandsOfferings } from "./HostBrandsOfferings";
@@ -482,6 +483,8 @@ export function RecordPanel({
   const openLogCall = () => { setCallTick((n) => n + 1); setLogOpen({ call: true }); };
   // #4571 W3: the record's files, the Work card's files model (same bucket and limits).
   const fileUploads = useCardUploads(record?.id || null, () => setReloadTick((n) => n + 1), { record: true });
+  // #4847 B1: the host card's Contacts (the host and their team, by name and role only).
+  const hostContacts = useHostContacts(pipeline === "hosts" ? record?.id || null : null, reloadTick);
   const [historyTick, setHistoryTick] = useState(0);
   // #4847 P9: Thread focuses History's one composer (LogForm opens on Note).
   const focusNote = () => { setLogOpen({ call: false }); };
@@ -937,8 +940,9 @@ export function RecordPanel({
       chip?.scrollIntoView?.({ block: "center" }); chip?.click?.(); return;
     }
     if (what === "contact" && pipeline === "hosts") {
-      setEditContacts(true);
-      setTimeout(() => { const t = document.getElementById(fid("contact")); t?.scrollIntoView?.({ block: "center" }); t?.focus?.(); }, 50);
+      // #4847 B1: Contacts edits in place (components/crm/HostContacts).
+      const edit = bodyRef.current?.querySelector?.("[data-host-contacts] [data-contacts-edit-open]");
+      edit?.scrollIntoView?.({ block: "center" }); edit?.click?.();
       return;
     }
     if (what === "type" && pipeline === "hosts") {
@@ -1291,7 +1295,19 @@ export function RecordPanel({
           </p>
         )}
         {/* Seth 12 Dec: Brands, Offerings and Venues sit at the top, just under the header. */}
-        {isHosts && <div data-jump="brands" className="min-w-0"><HostBrandsOfferings record={record} links={current.data?.links} onOpenSide={onOpenSide} /></div>}
+        {/* #4847 B1 (Seth, 12 Dec): Contacts (Host · Team) just above Brands · Offerings · Venues · Library; the two read
+            as one block (12 px apart). The Setup strip sits under the tabbed box (filled in B2). */}
+        {isHosts && (
+          <div className="flex min-w-0 flex-col gap-3">
+            <div data-jump="contacts" className="min-w-0">
+              <HostContacts record={record} rule={rule} disabled={locked} contacts={hostContacts} onFollowers={saveFollowers}
+                onSaveExtra={saveExtra} identifiersToSend={identifiersToSend} onOpenRecord={onOpenCard} onOpenSide={onOpenSide}
+                onChanged={() => { setReloadTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }} />
+            </div>
+            <div data-jump="brands" className="min-w-0"><HostBrandsOfferings record={record} links={current.data?.links} onOpenSide={onOpenSide} disabled={locked} /></div>
+            <div data-setup-slot="" className="empty:hidden" />
+          </div>
+        )}
         {/* #4847 S6: Overview is first on the card (pipelines, next step, outcomes, grade, owners and ICP). */}
         <HostOverview record={record} pipeline={pipeline} def={def} config={config} me={config?.me?.email}
           onChanged={() => { setReloadTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }}
@@ -1325,6 +1341,7 @@ export function RecordPanel({
             </div>
           </section>
         )}
+        {!isHosts && (
         <section aria-labelledby={fid("contacts")} data-record-section="contacts" data-jump="contacts" className="flex min-w-0 flex-col gap-2">
           <h3 id={fid("contacts")} className={H3}><span>{isHosts ? "Contacts" : "Handle and reach"} <span className="font-medium text-[var(--color-text-tertiary)]">· {quickLinks(record).length}</span></span></h3>
           {!(isHosts && editContacts && !quickLinks(record).length) && <ContactsList record={record} disabled={locked} onFollowers={saveFollowers} />}
@@ -1362,6 +1379,7 @@ export function RecordPanel({
           </div>
           )}
         </section>
+        )}
         {/* #4571 W3: Work for hosts and creators (crm_record_work); Add work item keeps #4270's form; design v5 adds Link existing work and Unlink. */}
         <div data-jump="work" className="min-w-0">
         <HostToDoSection key={`record-work-${record.id}`} record={record} read={work} online={online && !locked}
@@ -1374,8 +1392,7 @@ export function RecordPanel({
         {/* #4847: the Calls box was removed; calls are logged from the header and show in History. */}
         {isHosts && (
           <>
-            {/* #4270: the plan (W3), On Mingla, Brand and team stay on the host card. */}
-            <div data-jump="team" className="min-w-0"><HostTeamSection record={record} read={hostRead} onOpenSide={onOpenSide} moreBrands={Math.max(0, brandCount(current.data?.links, record) - 1)} /></div>
+            {/* #4847 B1: the "Brand / Main brand" block is gone: the brands are in the Brands tab, the team in Contacts. */}
 
           </>
         )}
@@ -1500,10 +1517,12 @@ export function RecordPanel({
           )}
           <HistorySection recordId={record.id} tick={reloadTick * 1000 + historyTick} embedded />
         </section>
-        {/* #4571 W3: Files, the Work card's files section on a host or creator. */}
-        <div data-record-section="files" className="border-t border-[var(--gray-200)] pt-3">
-          <CardFiles card={record} record files={current.data?.files || []} disabled={locked} uploads={fileUploads} onChanged={() => setReloadTick((n) => n + 1)} />
-        </div>
+        {/* #4571 W3: Files on a creator card. #4847 B1: a host's files are in the Library tab (the bottom Files section is gone). */}
+        {!isHosts && (
+          <div data-record-section="files" className="border-t border-[var(--gray-200)] pt-3">
+            <CardFiles card={record} record files={current.data?.files || []} disabled={locked} uploads={fileUploads} onChanged={() => setReloadTick((n) => n + 1)} />
+          </div>
+        )}
         {footerExtra}
       </div>
     </Drawer>
