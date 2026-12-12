@@ -202,7 +202,9 @@ test("the real route tree has one complete unconditional robots owner per privat
   // 41 + 2 + 1 + 1 + 1 + 3 + 1 = 50 (#4490 merge with #4514).
   // [TEST-MOD #4847] +1: /setup/{token}, a host's "What we need" upload page (token in the path),
   // is a private family with its own noindex owner in mingla-business/vercel.json ("/setup/:path*").
-  assert.equal(privateFamilies.size, 51, "current private family inventory must be explicit and non-vacuous");
+  // [TEST-MOD #4847 B2] +1: /s/{code}, a host's setup page (code in the path), is a private family
+  // with its own noindex owner in mingla-business/vercel.json ("/s/:path*").
+  assert.equal(privateFamilies.size, 52, "current private family inventory must be explicit and non-vacuous");
   assert.deepEqual(inspectPartition(readRealConfig(), leaves), []);
 });
 

@@ -275,6 +275,8 @@ describe("ORCH-1115 T-9 (single source of truth) — exactly one allowlist; web 
       "/form/",
       // TEST-MOD #4847 (S10): a host's What we need upload page, opened with its token; no sign-in by design.
       "/setup/",
+      // TEST-MOD #4847 (B2): a host's setup page, opened with its 12-character code; no sign-in by design.
+      "/s/",
     ]);
   });
 

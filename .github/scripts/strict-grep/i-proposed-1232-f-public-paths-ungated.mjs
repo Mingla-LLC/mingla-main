@@ -104,6 +104,9 @@ const EXPECTED_BUYER = [
   // #4847 S10 — /setup/{token}, a host's "What we need" upload page (token in the path, anon,
   // web only; checked by its hash in the database). [TEST-MOD #4847]
   "/setup/",
+  // #4847 B2 — /s/{code}, a host's setup page (12-character code in the path, anon, web only;
+  // checked by its hash in the database). [TEST-MOD #4847]
+  "/s/",
 ].sort();
 const EXPECTED_CONNECT = [
   "/connect-onboarding",

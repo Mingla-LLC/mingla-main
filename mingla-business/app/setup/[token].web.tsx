@@ -8,6 +8,10 @@
  * menu or prices (files, onto the host card's files), team emails and the first paid date (kept on
  * the card). Bank details are never collected here: they go in the Host app under Payouts (S10.4).
  * An expired link (30 days) shows "This link has expired" and nothing else.
+ *
+ * #4847 B2: a setup request link (a 12-character code, or any link whose GET answers `version: 2`)
+ * renders the pack-driven setup page (src/components/setup/SetupPackPage.tsx), the same page as
+ * /s/{code}. Older tokens keep this five-item page.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -16,15 +20,16 @@ import { useLocalSearchParams } from "expo-router";
 import { color } from "../../src/constants/designSystem";
 import { ScrollView } from "../../src/wrappers/SmartScrollView";
 import { DateField } from "../../src/components/ui/DateField";
+import { SetupPackPage, type SetupView as PackView } from "../../src/components/setup/SetupPackPage";
 
 type Item = { key: string; label: string; hint: string; kind: "file" | "text" | "date"; accept: "image" | "any" | null; done: boolean; files: number };
 type View_ = { brand: string; items: Item[]; done: number; total: number };
-type Load = { state: "loading" } | { state: "ready"; view: View_ } | { state: "expired" } | { state: "invalid" } | { state: "error"; message: string };
+type Load = { state: "loading" } | { state: "ready"; view: View_ } | { state: "pack"; view: PackView } | { state: "expired" } | { state: "revoked" } | { state: "invalid" } | { state: "error"; message: string };
 
 const BASE = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
 const ANON = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "";
 const FN = `${BASE}/functions/v1/host-setup-upload`;
-const TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
+const TOKEN = /^(?:[A-Za-z0-9]{12}|[A-Za-z0-9_-]{20,100})$/;
 const headers = { apikey: ANON, authorization: `Bearer ${ANON}`, "content-type": "application/json" };
 
 async function post(body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> {
@@ -49,9 +54,10 @@ export default function HostSetupRoute(): React.ReactElement {
     try {
       const res = await fetch(`${FN}?token=${encodeURIComponent(token)}`, { headers });
       const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (res.status === 410) setLoad({ state: "expired" });
+      if (res.status === 410) setLoad({ state: json.code === "revoked" ? "revoked" : "expired" });
       else if (res.status === 404) setLoad({ state: "invalid" });
       else if (!res.ok) setLoad({ state: "error", message: String(json.message ?? "Something went wrong on our side.") });
+      else if (json.version === 2) setLoad({ state: "pack", view: json as unknown as PackView });
       else setLoad({ state: "ready", view: json as unknown as View_ });
     } catch {
       setLoad({ state: "error", message: "We couldn’t reach Mingla. Check your connection and try again." });
@@ -93,8 +99,10 @@ export default function HostSetupRoute(): React.ReactElement {
   if (load.state === "loading") {
     return <View style={styles.page}><ActivityIndicator color={color.ink} /></View>;
   }
+  if (load.state === "pack") return <SetupPackPage code={token} initialView={load.view} />;
   if (load.state !== "ready") {
     const words = load.state === "expired" ? "This link has expired"
+      : load.state === "revoked" ? "This link was replaced by a newer one. Use the newest link we sent you."
       : load.state === "invalid" ? "This link is not valid"
         : load.message;
     return (
@@ -162,7 +170,7 @@ export function SetupView({ view: v, busy, note, answers, picker, onAnswerChange
                       style={styles.input}
                     />
                   )}
-                  <Pressable accessibilityRole="button" disabled={busy === item.key} onPress={() => onAnswer(item)} style={styles.btn}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${item.done ? "Change" : "Save"}: ${item.label}`} disabled={busy === item.key} onPress={() => onAnswer(item)} style={styles.btn}>
                     <Text style={styles.btnText}>{busy === item.key ? "Saving…" : item.done ? "Change" : "Save"}</Text>
                   </Pressable>
                 </View>
