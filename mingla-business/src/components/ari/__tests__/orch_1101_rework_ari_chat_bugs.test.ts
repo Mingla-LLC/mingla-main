@@ -192,12 +192,12 @@ describe("ORCH-1101 REWORK · #3 — thinking signal shows while sending", () =>
     expect(chatScreen).not.toMatch(/<AriActivity/);
   });
 
-  it("MessageList renders the thinking row and StreamingText respects reduced motion", () => {
+  // [TEST-MOD-APPROVED #4599] the StreamingText half retired with the file
+  // (imported nowhere); the turn header's reduced motion is pinned by the
+  // #4599 turn suites.
+  it("MessageList renders the thinking row inside the turn", () => {
     expect(messageList).toMatch(/owner\.live = activeTurn/);
     expect(messageList).toMatch(/<AriTurnHeader/);
-    const streaming = read(path.join(ARI_DIR, "StreamingText.tsx"));
-    expect(streaming).toMatch(/useReducedMotion\(\)/);
-    expect(streaming).toMatch(/if \(visible && !reduceMotion\)/);
   });
 });
 

@@ -250,11 +250,19 @@ export interface AriRenditionV2 {
   state?: AriRenditionVisualState;
   transition_label?: string;
   graphic?: AriRenditionGraphicVariant;
+  /**
+   * #4599 — how much of the whole a list shows ("50 of 76"), right-aligned in
+   * the card header. Optional; an invalid value is dropped, never the card.
+   */
+  count_label?: string;
   blocks: AriRenditionBlockV2[];
   actions?: AriRenditionActionV1[];
 }
 
 export type AriRendition = AriRenditionV1 | AriRenditionV2;
+
+/** #4599 — the card header count is short ("50 of 76"). */
+export const ARI_RENDITION_COUNT_LABEL_MAX = 24;
 
 const TONES = new Set<AriRenditionTone>([
   "default",
@@ -1277,6 +1285,11 @@ function parseAriRenditionV2(value: unknown): AriRenditionV2 | null {
   const tone = raw.tone;
   const visualState = raw.state;
   const graphic = raw.graphic;
+  // #4599 — additive: a bad count label is ignored, the card still renders.
+  const countLabel = optionalDisplayText(
+    raw.count_label,
+    ARI_RENDITION_COUNT_LABEL_MAX,
+  );
   if (tone !== undefined && !TONES.has(tone as AriRenditionTone)) return null;
   if (
     visualState !== undefined &&
@@ -1306,6 +1319,7 @@ function parseAriRenditionV2(value: unknown): AriRenditionV2 | null {
       ? { transition_label: optionalDisplayText(raw.transition_label, 160) }
       : {}),
     ...(graphic ? { graphic: graphic as AriRenditionGraphicVariant } : {}),
+    ...(countLabel ? { count_label: countLabel } : {}),
     ...(actions ? { actions } : {}),
   };
 }

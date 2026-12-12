@@ -41,6 +41,7 @@ import {
   type AriInlineRun,
 } from "./ariBubbleSegments";
 import { SemanticRevealText } from "./SemanticRevealText";
+import { useAriTheme } from "./ariTheme";
 import { ariUserFacingReplyText } from "./renditions/ariRenditionProtocol";
 import { openAriChatLink, useAriChatKit } from "./ariChatKit";
 import { useBusinessMediaTranslation } from "../../i18n";
@@ -159,12 +160,17 @@ const SegmentView: React.FC<{
   topGap: number;
   prose: boolean;
 }> = ({ seg, style, topGap, prose }) => {
+  const theme = useAriTheme();
   if (seg.kind === "section_label") {
     return (
       <View accessibilityRole="header" style={{ marginTop: topGap }}>
         <InlineRuns
           text={seg.text}
-          style={[style, prose ? styles.heading : styles.sectionLabel]}
+          style={[
+            style,
+            prose ? styles.heading : styles.sectionLabel,
+            prose ? { color: theme.text1 } : null,
+          ]}
         />
       </View>
     );
@@ -174,7 +180,9 @@ const SegmentView: React.FC<{
       <View style={[styles.bulletRow, { marginTop: topGap }]}>
         {prose ? (
           <View style={styles.bulletColumn}>
-            <View style={styles.bulletDot} />
+            <View
+              style={[styles.bulletDot, { backgroundColor: theme.text2 }]}
+            />
           </View>
         ) : (
           <Text style={[style, styles.bulletGlyph]}>•</Text>
@@ -188,7 +196,13 @@ const SegmentView: React.FC<{
   if (seg.kind === "numbered") {
     return (
       <View style={[styles.bulletRow, { marginTop: topGap }]}>
-        <Text style={[style, prose ? styles.numberColumn : styles.numberGlyph]}>
+        <Text
+          style={[
+            style,
+            prose ? styles.numberColumn : styles.numberGlyph,
+            prose ? { color: theme.text2 } : null,
+          ]}
+        >
           {seg.n ?? 1}.
         </Text>
         <View style={styles.bulletText}>
@@ -267,6 +281,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
   streaming = false,
   surface = "main",
 }) => {
+  const theme = useAriTheme();
   if (role === "user") {
     return (
       <View
@@ -302,12 +317,16 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
       {reveal ? (
         <SemanticRevealText
           text={publicText}
-          textStyle={styles.ariText}
+          textStyle={[styles.ariText, { color: theme.text1 }]}
           skipSignal={revealSkipSignal}
           surface={surface}
         />
       ) : (
-        <BubbleText text={publicText} style={styles.ariText} prose />
+        <BubbleText
+          text={publicText}
+          style={[styles.ariText, { color: theme.text1 }]}
+          prose
+        />
       )}
     </View>
   );
