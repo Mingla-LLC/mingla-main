@@ -48,7 +48,13 @@ import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
 import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
 import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
-import SharedCardArrivalHost from "../src/components/share/SharedCardArrivalHost";
+import { usePublishSharedCardArrivalShell } from "../src/components/share/SharedCardArrivalHost";
+import { hasSurfaceEntry, useNativeSurfaceStore, useRetainedWhilePresented } from "../src/store/nativeSurfaceStore";
+
+/** #4832 — the Preferences sheets' ids in nativeSurfaceStore (stay mounted until their window has gone). */
+const PREFERENCES_SURFACE_ID = "sheet:preferences";
+const COLLAB_PREFERENCES_SURFACE_ID = "sheet:collab-preferences";
+const PAYWALL_SURFACE_ID = "paywall:app";
 import { useAppStore } from "../src/store/appStore";
 import { useBottomNavHidden } from "../src/store/bottomNavStore";
 import { messagingService } from "../src/services/messagingService";
@@ -66,6 +72,7 @@ import {
   markPlaceReviewPromptShown,
   markPlaceReviewPromptDismissed,
   watchPlaceReviewPresentation,
+  PLACE_REVIEW_SURFACE_ID,
 } from "../src/store/placeReviewRequestStore";
 import { CoachMarkProvider, useCoachMarkContext } from "../src/contexts/CoachMarkContext";
 import { useCoachMark } from "../src/hooks/useCoachMark";
@@ -1108,6 +1115,15 @@ function AppContent() {
   const reviewModalPolicy = attendanceClaimReviewModalPolicy(
     attendanceClaimSuppressesReview,
     activeReviewTarget !== null,
+  );
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the review prompt is a
+  // plain RN Modal mounted only while the policy renders a target. Submitting
+  // (the target clears) or an attendance claim arriving (the policy stops
+  // rendering) used to unmount it with its window up; it now stays mounted
+  // with visible=false until the window has natively gone.
+  const { value: retainedReviewTarget } = useRetainedWhilePresented(
+    reviewModalPolicy.render ? activeReviewTarget : null,
+    PLACE_REVIEW_SURFACE_ID,
   );
   const viewShotRef = useRef<any>(null);
   // V2: pending deep link from push notification received before auth
@@ -3263,6 +3279,33 @@ function AppContent() {
   // Inline arrow functions and object literals bust the React.memo barrier.
   // CI gate: scripts/ci/check-no-inline-tab-props.sh (region-scoped — see gate).
 
+  // #4832 rework 4: tell the stable arrival mount (above this keyed shell) whether
+  // the person is in the app proper. Before any early return (rules of hooks).
+  const showDeckForArrival = useCallback(() => setCurrentPage("home"), [setCurrentPage]);
+  const accountPreferencesForArrival = useMemo(() => ({
+    currency: accountPreferences?.currency || "USD",
+    measurementSystem: (accountPreferences?.measurementSystem as "Metric" | "Imperial") || "Imperial",
+  }), [accountPreferences?.currency, accountPreferences?.measurementSystem]);
+  usePublishSharedCardArrivalShell({
+    ready: canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }),
+    userId: user?.id,
+    accountPreferences: accountPreferencesForArrival,
+    showDeck: showDeckForArrival,
+  });
+
+  // #4832 rework 4 (P2, I-4832-NO-UNMOUNT-WHILE-PRESENTED): Preferences used to
+  // be mounted only while open (`showPreferences ? <PreferencesSheet visible />`),
+  // so closing it (swipe-down now commits at release, R-1) unmounted the sheet
+  // with its RN Modal still presented: "[native-surface] unmounted while
+  // presented sheet:«ro»". Each sheet now stays mounted with visible=false until
+  // its window has natively gone, then leaves.
+  const preferencesSurfaceUp = useNativeSurfaceStore((s) => hasSurfaceEntry(s, PREFERENCES_SURFACE_ID));
+  const paywallSurfaceUp = useNativeSurfaceStore((s) => hasSurfaceEntry(s, PAYWALL_SURFACE_ID));
+  const { value: collabPreferencesShown } = useRetainedWhilePresented(
+    showCollabPreferences && collabPreferencesTarget ? collabPreferencesTarget : null,
+    COLLAB_PREFERENCES_SURFACE_ID,
+  );
+
   const accountPreferencesMemo = useMemo(
     () => ({
       currency: accountPreferences?.currency || "USD",
@@ -3730,9 +3773,18 @@ function AppContent() {
                               setCurrentPage("connections");
                             }}
                           />
-                        ) : showPaywall && user?.id ? (
+                        ) : null}
+
+                        {/* #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the
+                            paywall is a page-sheet window. It used to be the last
+                            arm of the trip / friend-profile chain above, so closing
+                            it (or a trip or profile opening under it) unmounted the
+                            presented window. It now sits outside the chain and
+                            stays mounted until its window has natively gone. */}
+                        {user?.id && (showPaywall || paywallSurfaceUp) ? (
                           <CustomPaywallScreen
                             isVisible={showPaywall}
+                            surfaceId={PAYWALL_SURFACE_ID}
                             userId={user.id}
                             onClose={() => setShowPaywall(false)}
                           />
@@ -3974,10 +4026,14 @@ function AppContent() {
                         BOTH entries: the scheduled calendar poll (locked, opens on
                         "did you go?") and #1687's voluntary "Been here" tap
                         (dismissible, opens on the rating step). */}
-                    {reviewModalPolicy.render && activeReviewTarget && (
+                    {retainedReviewTarget && (
                       <PostExperienceModal
-                        visible={voluntaryPlaceReview ? voluntaryPromptPresentable : showReviewModal}
-                        review={activeReviewTarget}
+                        visible={
+                          reviewModalPolicy.render &&
+                          activeReviewTarget !== null &&
+                          (voluntaryPlaceReview ? voluntaryPromptPresentable : showReviewModal)
+                        }
+                        review={retainedReviewTarget}
                         voluntaryVisit={voluntaryPlaceReview}
                         dismissible={!!voluntaryPlaceReview}
                         onNativeShow={markPlaceReviewPromptShown}
@@ -4015,10 +4071,11 @@ function AppContent() {
                   </View>
                 </ErrorBoundary>
 
-                {showCollabPreferences && collabPreferencesTarget ? (
+                {collabPreferencesShown ? (
           <ErrorBoundary>
             <PreferencesSheet
-              visible={true}
+              visible={showCollabPreferences && collabPreferencesTarget !== null}
+              surfaceId={COLLAB_PREFERENCES_SURFACE_ID}
               onClose={() => {
                 logger.action('Close collab preferences');
                 setShowCollabPreferences(false);
@@ -4035,8 +4092,8 @@ function AppContent() {
                 // nothing changed — visible to operator as "No spots match
                 // right now" the moment the sheet closed.
               }}
-              sessionId={collabPreferencesTarget.sessionId}
-              sessionName={collabPreferencesTarget.sessionName}
+              sessionId={collabPreferencesShown.sessionId}
+              sessionName={collabPreferencesShown.sessionName}
               accountPreferences={{
                 currency: accountPreferences?.currency || "USD",
                 measurementSystem:
@@ -4046,10 +4103,11 @@ function AppContent() {
               }}
             />
           </ErrorBoundary>
-        ) : showPreferences ? (
+        ) : showPreferences || preferencesSurfaceUp ? (
           <ErrorBoundary>
             <PreferencesSheet
-              visible={true}
+              visible={showPreferences}
+              surfaceId={PREFERENCES_SURFACE_ID}
               onClose={() => {
                 logger.action('Close preferences');
                 setShowPreferences(false);
@@ -4066,17 +4124,10 @@ function AppContent() {
           </ErrorBoundary>
                 ) : null}
 
-                {/* #4814 — a shared place or curated card opens on top of the
-                    person's own deck once they are in the app proper. */}
-                {canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }) ? (
-                  <ErrorBoundary>
-                    <SharedCardArrivalHost
-                      userId={user?.id}
-                      accountPreferences={accountPreferencesMemo}
-                      onShowDeck={() => setCurrentPage("home")}
-                    />
-                  </ErrorBoundary>
-                ) : null}
+                {/* #4814 / #4832 — the shared-card arrival is mounted ONCE above
+                    this session-keyed shell (SessionManagedAppContent), so a shell
+                    remount or loading screen can never unmount a presented card.
+                    The shell only publishes readiness (usePublishSharedCardArrivalShell). */}
 
               </CoachMarkProvider>
               </NavigationProvider>
@@ -4217,9 +4268,14 @@ function SessionManagedAppContent() {
   );
 
   return (
-    <SessionManagementProvider key={sessionOwnerId}>
-      <AppContent />
-    </SessionManagementProvider>
+    <>
+      <SessionManagementProvider key={sessionOwnerId}>
+        <AppContent />
+      </SessionManagementProvider>
+      {/* #4832: the shared-card arrival is mounted once in app/_layout.tsx,
+          outside every screen (this shell is per index screen and is remounted
+          on a session change); AppContent only publishes readiness. */}
+    </>
   );
 }
 

@@ -205,7 +205,9 @@ const TRANSPLANTED = [
 /** The phase `finalizeGesture` demands, DERIVED from source rather than assumed. */
 function deriveFinalizeGuardPhase() {
   const body = declaredCallbackBody('finalizeGesture');
-  const m = body.match(/if\s*\(\s*phaseRef\.current\s*!==\s*'([A-Z]+)'\s*\)\s*return;/);
+  // #4832 rework 4: the guard is now a block (it also springs a stray pan back
+  // to centre on an idle deck) but still returns without touching the phase.
+  const m = body.match(/if\s*\(\s*phaseRef\.current\s*!==\s*'([A-Z]+)'\s*\)\s*(?:return;|\{[^{}]*settleStrayPan\(\);\s*return;\s*\})/);
   assert.ok(m, 'finalizeGesture must open with an early-return phase guard (#1481)');
   assert.ok(
     DECK_SWIPE_PHASES.includes(m[1]),
@@ -341,6 +343,8 @@ function makeLiveController(sourceOverride = null) {
     canAdmitDeckTapExpand,
     shouldReleaseUnactivatedPress,
     nextDeckGestureEpoch,
+    // #4832: the deck-cover gate (I-4832-ONE-TOUCH-OWNER); an uncovered deck here.
+    isCovered: () => false,
   };
   const envNames = Object.keys(env);
   const envValues = envNames.map((k) => env[k]);
@@ -815,7 +819,9 @@ test('A-3 the same fuzz properties FAIL on the pre-#1579 source shape', () => {
   // wiring, and the IDLE-only gate on tap expand.
   const preFix = controllerSource
     .replace(
+      // #4832: the tap gates now start with the deck-cover check (isCovered()).
       '    if (\n'
+        + '      isCovered() ||\n'
         + '      !canAdmitDeckTapExpand(phaseRef.current, panActivatedRef.current) ||\n'
         + '      !activeCardIdRef.current\n'
         + '    ) {',

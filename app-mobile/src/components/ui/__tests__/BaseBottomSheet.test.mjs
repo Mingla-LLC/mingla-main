@@ -78,7 +78,9 @@ function run() {
 
   // ── T-B: open/close routing + body modes + escape hatches ─────────────────
   assert.match(base, /index=\{visible\s*\?\s*initialIndex\s*:\s*-1\}/, "T-B declarative index");
-  assert.match(base, /if\s*\(index\s*===\s*-1\)\s*onClose\(\)/, "T-B routes index -1 → onClose");
+  // #4832 R-1: index -1 still routes to onClose, unless the close was already
+  // requested when the animation started (once per open cycle).
+  assert.match(base, /if\s*\(index\s*===\s*-1\)\s*\{\s*if \(closeRequestedRef\.current\) closeRequestedRef\.current = false;\s*else onClose\(\);/, "T-B routes index -1 → onClose");
   assert.match(base, /wrapInRNModal/, "T-B wrapInRNModal escape hatch present");
   assert.match(base, /Modal as RNModal/, "T-B RN Modal z-stack wrap (ORCH-0908)");
   assert.match(base, /BottomSheetScrollView/, "T-B scroll mode container");

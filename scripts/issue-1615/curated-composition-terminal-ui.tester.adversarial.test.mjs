@@ -213,10 +213,11 @@ test('TA3 shuffled rows restore caller order while database errors and malformed
     /db_error/,
   );
 
+  // #4832: a missing name is the one required field; it refuses as invalid_required_field.
   const nameless = createDb({ data: [served(IDS[0], { name: null }), served(IDS[1])], error: null });
   await assert.rejects(
     loadAuthoritativeContentShare(nameless, 'private-profile-id', 'curated', { stopPlaceIds: IDS.slice(0, 2) }),
-    /not_public/,
+    (error) => error.message === 'invalid_native_snapshot' && error.reason === 'invalid_required_field' && error.field === 'name',
   );
 });
 
@@ -239,11 +240,10 @@ test('TA3b historical null optionals remain shareable while malformed non-null f
     }
   }
 
+  // #4832: a malformed optional served fact is dropped, never fatal.
   const malformed = [served(IDS[0], { rating: '4.9' }), served(IDS[1])];
-  await assert.rejects(
-    loadAuthoritativeContentShare(createDb({ data: malformed, error: null }), 'private-profile-id', 'curated', { stopPlaceIds: IDS.slice(0, 2) }),
-    /invalid_native_snapshot/,
-  );
+  const kept = await loadAuthoritativeContentShare(createDb({ data: malformed, error: null }), 'private-profile-id', 'curated', { stopPlaceIds: IDS.slice(0, 2) });
+  assert.equal('rating' in kept.nativeSnapshot.stops[0], false);
 });
 
 test('TA4 forged client facts/media are ignored, order owns the source hash, and unsupported area is omitted', async () => {

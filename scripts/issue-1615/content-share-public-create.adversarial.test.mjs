@@ -24,7 +24,8 @@ test('A1 public endpoint rejects private/curated kinds and malformed or over-bro
 test('A2 direct bypass, empty secret, and spoofed secret fail constant-time trust',async()=>{
   assert.equal(await constantTimeEqualSecret('','expected'),false);assert.equal(await constantTimeEqualSecret('spoofed','expected'),false);assert.equal(await constantTimeEqualSecret('expected','expected'),true);
   const edge=fs.readFileSync(new URL('../../supabase/functions/shared-card/index.ts',import.meta.url),'utf8');
-  assert.match(edge,/if \(!serverCreated && !user\) return json\(\{ error: "unauthorized" \}, 401\)/);
+  // #4832: the 401 now also writes its one structured refusal line.
+  assert.match(edge,/if \(!serverCreated && !user\) \{\n\s+logShareRejection\(\{ op: "create", status: 401, reason: "unauthorized", kind: logKind \}\);\n\s+return json\(\{ error: "unauthorized" \}, 401\);/);
   assert.deepEqual(contentShareCreateRateLimitArgs('actor-hash',true),{p_actor_hash:'actor-hash',p_action:'create',p_limit:30,p_window_seconds:3600});
   assert.match(edge,/contentShareCreateRateLimitArgs\(hash, serverCreated\)/);
   assert.match(edge,/trusted-business-public-create-proxy:\$\{publicActor\}/);

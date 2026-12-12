@@ -19,6 +19,12 @@
 //   4. a request that never shows within a bound is cancelled with a toast.
 //
 // FAILS-ON-REVERT: on fe43221285 every test below except the close guard fails.
+//
+// #4832: the slot is no longer a counter in placeReviewRequestStore. Every
+// native window (the card's root sheet through BaseBottomSheet, the prompt
+// through the same adapter) reports to the one touch owner, nativeSurfaceStore,
+// and the prompt presents only when no OTHER window holds the slot. The
+// behaviour pinned below is unchanged; the owner of the slot moved.
 
 const root = new URL("../../", import.meta.url);
 const appRoot = new URL("../../../", import.meta.url);
@@ -67,39 +73,32 @@ Deno.test("#4381 the expanded card steps aside while the review prompt is open o
   const any = statement(sheet, /const anyChildModalOpen =/);
   assert(/\bplaceReviewOpen\b/.test(any), "placeReviewOpen suspends the sheet like any other child surface");
   assert(/\bisReserveSheetOpen\b/.test(any) && /\brootSuspendedForShare\b/.test(any), "anyChildModalOpen keeps the existing surfaces and the share handoff");
+  // #4832 rework 7: the instant close (onClose, then instantClose/instantCloseRef) sits beside it.
   assert(
-    /visible=\{visible && !anyChildModalOpen\}\s*onClose=\{handleRootSheetClose\}\s*onNativeShow=\{handleRootNativeShow\}\s*onNativeDismiss=\{handleRootNativeDismiss\}/.test(sheet),
-    "the root sheet is gated on anyChildModalOpen and reports its native show/dismiss",
+    /visible=\{visible && !retainingTarget && !anyChildModalOpen\}\s*surfaceId=\{surfaceId\}\s*coverWhileHidden=\{visible && !retainingTarget && anyChildModalOpen\}\s*onClose=\{handleRootSheetClose\}\s*instantClose=\{instantCloseAllowed\}\s*instantCloseRef=\{rootInstantCloseRef\}\s*onNativeShow=\{handleRootNativeShow\}\s*onNativeDismiss=\{handleRootNativeDismiss\}/.test(sheet),
+    "the root sheet is gated on anyChildModalOpen, registers its surface (stepping aside keeps covering), and reports its native show/dismiss",
   );
 });
 
-Deno.test("#4381 the sheet holds the presentation slot from native show to native dismiss", async () => {
+Deno.test("#4381/#4832 the sheet's window holds the slot from native show to native dismiss, through the one touch owner", async () => {
   const sheet = strip(await read("components/ExpandedCardModal.tsx"));
   const show = callbackBody(sheet, "handleRootNativeShow").body;
   const dismiss = callbackBody(sheet, "handleRootNativeDismiss").body;
-  assert(/holdPlaceReviewSlot\(\)/.test(show), "native show takes the slot");
-  assert(/if \(!holdsPresentationSlot\.current\)/.test(show), "at most one hold per sheet");
   assert(/rootShownAcknowledgement\.current\?\.resolve\(\)/.test(show), "the share handoff ack is kept");
-  assert(/releasePlaceReviewSlot\(\)/.test(dismiss), "native dismiss gives the slot back");
   assert(/rootDismissedAcknowledgement\.current\?\.resolve\(\)/.test(dismiss), "the share handoff ack is kept");
-  assert(
-    /useEffect\(\(\) => \(\) => \{\s*if \(holdsPresentationSlot\.current\) \{\s*holdsPresentationSlot\.current = false;\s*releasePlaceReviewSlot\(\);/.test(sheet),
-    "unmounting never strands a hold",
-  );
+  assert(!/holdPlaceReviewSlot|releasePlaceReviewSlot|holdsPresentationSlot/.test(sheet), "no second slot counter in the card");
+  const base = strip(await read("components/ui/BaseBottomSheet.tsx"));
+  const adapter = base.slice(base.indexOf("export function NativeModalLifecycleAdapter("), base.indexOf("function useEffectiveBackdropOpacity"));
+  assert(/useNativeSurfaceStore\.getState\(\)\.markShown\(surfaceIdRef\.current\)/.test(adapter), "native show takes the slot");
+  assert(/useNativeSurfaceStore\.getState\(\)\.markDismissed\(surfaceIdRef\.current, coverWhileHiddenRef\.current\)/.test(adapter), "native dismiss gives it back");
+  assert(/useNativeSurfaceStore\.getState\(\)\.remove\(id\)/.test(adapter), "unmounting never strands an entry");
 });
 
-Deno.test("#4381 closing the card (card cleared, sheet unmounted, no native dismiss) gives the slot back", async () => {
+Deno.test("#4381/#4832 closing the card the way the deck does keeps its window until the native dismiss", async () => {
   const sheet = strip(await read("components/ExpandedCardModal.tsx"));
-  const mounted = statement(sheet, /const rootSheetMounted =/);
-  assert(/\bvisible\b/.test(mounted) && /\bcard !== null\b/.test(mounted), "keyed on the visible prop and the card");
-  assert(/\bbusinessEvent === null\b/.test(mounted), "the business-event and experience-route branches count as not mounted");
-  assert(!/anyChildModalOpen|placeReviewOpen|rootSuspendedForShare/.test(mounted), "a suspended sheet is still mounted: no early release");
-  assert(
-    /useEffect\(\(\) => \{\s*if \(rootSheetMounted \|\| !holdsPresentationSlot\.current\) return;\s*holdsPresentationSlot\.current = false;\s*releasePlaceReviewSlot\(\);\s*\}, \[rootSheetMounted\]\);/.test(sheet),
-    "the ref-guarded single hold is released once when the root sheet can no longer present",
-  );
-  const effect = sheet.indexOf("}, [rootSheetMounted]);");
-  assert(effect > 0 && effect < sheet.indexOf("if (!card) {"), "the effect runs above the early returns (rules of hooks)");
+  assert(/const \{ value: target, retaining: retainingTarget \} = useRetainedWhilePresented\(targetProp, surfaceId\);/.test(sheet),
+    "a parent clearing the card and visible in one commit cannot unmount the presented window");
+  assert(sheet.indexOf("useRetainedWhilePresented(") < sheet.indexOf("if (!card) {"), "the retention runs above the early returns (rules of hooks)");
 });
 
 Deno.test("#4381 lowering the sheet for the review prompt is not a close", async () => {
@@ -114,12 +113,13 @@ Deno.test("#4381 lowering the sheet for the review prompt is not a close", async
   assert(/\bplaceReviewOpen\b/.test(deps), "the callback re-binds when the review request opens or closes");
 });
 
-Deno.test("#4381 the single prompt presents only when no host holds the slot, and reports its native show/dismiss", async () => {
+Deno.test("#4381 the single prompt presents only when no other window holds the slot, and reports its native show/dismiss", async () => {
   const index = strip(await readApp("app/index.tsx"));
   assert(/const voluntaryPlaceReview = usePlaceReviewDisplayRequest\(\);/.test(index), "the mount renders the display request");
   assert(/const voluntaryPromptPresentable = usePlaceReviewPromptPresentable\(\);/.test(index), "and reads presentability");
   assert(
-    /visible=\{voluntaryPlaceReview \? voluntaryPromptPresentable : showReviewModal\}/.test(index),
+    // #4832: the retained mount also closes when the render policy stops rendering.
+    /visible=\{\s*reviewModalPolicy\.render &&\s*activeReviewTarget !== null &&\s*\(voluntaryPlaceReview \? voluntaryPromptPresentable : showReviewModal\)\s*\}/.test(index),
     "the voluntary prompt is visible only while presentable; the scheduled path is unchanged",
   );
   assert(/onNativeShow=\{markPlaceReviewPromptShown\}/.test(index), "the prompt's native show is reported");
@@ -134,7 +134,7 @@ Deno.test("#4381 the single prompt presents only when no host holds the slot, an
 Deno.test("#4381 the prompt's RN Modal reports native show/dismiss through the shared adapter", async () => {
   const modal = strip(await read("components/PostExperienceModal.tsx"));
   assert(/import \{ NativeModalLifecycleAdapter \} from "\.\/ui\/BaseBottomSheet";/.test(modal), "reuses BaseBottomSheet's adapter");
-  assert(/<NativeModalLifecycleAdapter\s+visible=\{visible\}\s+onNativeShow=\{onNativeShow\}\s+onNativeDismiss=\{onNativeDismiss\}/.test(modal), "adapter wired to the props");
+  assert(/<NativeModalLifecycleAdapter\s+visible=\{visible\}\s+surfaceId="place-review-prompt"\s+onNativeShow=\{onNativeShow\}\s+onNativeDismiss=\{onNativeDismiss\}/.test(modal), "adapter wired to the props, registered as the prompt's surface");
   assert(/onShow=\{nativeLifecycle\.onNativeShow\}\s+onDismiss=\{nativeLifecycle\.onNativeDismiss\}/.test(modal), "Modal onShow/onDismiss go through the adapter");
   const sheet = strip(await read("components/ui/BaseBottomSheet.tsx"));
   assert(/export function NativeModalLifecycleAdapter\(/.test(sheet), "the one adapter is exported from BaseBottomSheet");

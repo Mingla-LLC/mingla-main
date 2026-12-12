@@ -130,7 +130,11 @@ test('A-T5 Consumer and Business reject same-turn duplicate native Share and kee
   assert.match(consumerShare, /actionInFlight\.current/);
   assert.match(consumerShare, /actionInFlight\.current = true/);
   assert.match(consumerShare, /finally \{ actionInFlight\.current = false;/);
-  assert.match(consumerShare, /prepared\.media !== null && readiness !== 'ready'/);
+  // [TEST-MOD-APPROVED #4832] Native Share no longer waits for readiness to be
+  // 'ready' before it is enabled; a tap waits at most 1.5 s on the in-flight
+  // check and a terminal preview never shares. Copy stays independent.
+  assert.match(consumerShare, /if \(state === 'terminal'\) \{/);
+  assert.match(consumer, /if \(!input\.hasMedia\) return 'ready';/);
   assert.doesNotMatch(consumer.slice(consumer.indexOf('const copyLink'), consumer.indexOf('const send =')), /readiness !== 'ready'/);
 
   assert.match(businessShare, /if \(shareFlightRef\.current\) return/);

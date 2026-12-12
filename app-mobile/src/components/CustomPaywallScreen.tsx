@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './ui/Icon';
 import InAppBrowserModal from './InAppBrowserModal';
+import { NativeModalLifecycleAdapter } from './ui/BaseBottomSheet';
 import { LEGAL_URLS } from '../constants/urls';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PurchasesPackage } from 'react-native-purchases';
@@ -47,6 +48,12 @@ interface CustomPaywallScreenProps {
    * I-PROPOSED-1315-PAYWALL-PRESENTS-FROM-SHEET.
    */
   presentInline?: boolean;
+  /**
+   * #4832 — the page-sheet window's nativeSurfaceStore id (I-4832-ONE-TOUCH-OWNER).
+   * A host that mounts the paywall conditionally reads it to stay mounted until
+   * the window has natively gone. Default `paywall:<useId()>`.
+   */
+  surfaceId?: string;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -122,7 +129,10 @@ export function CustomPaywallScreen({
   userId,
   feature,
   presentInline = false,
+  surfaceId: surfaceIdProp,
 }: CustomPaywallScreenProps) {
+  const generatedSurfaceId = useId();
+  const surfaceId = surfaceIdProp ?? `paywall:${generatedSurfaceId}`;
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { t } = useTranslation(['billing', 'common']);
@@ -493,17 +503,28 @@ export function CustomPaywallScreen({
         </View>
       ) : null
     ) : (
-      <Modal
+      // #4832: the page sheet registers its window like every native modal.
+      <NativeModalLifecycleAdapter
         visible={isVisible}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => {
-          mixpanelService.trackPaywallDismissed({ trigger: feature || 'general' });
-          onClose();
-        }}
+        surfaceId={surfaceId}
+        androidPostCommitNativeShow={false}
       >
-        {content}
-      </Modal>
+        {(nativeLifecycle) => (
+          <Modal
+            visible={isVisible}
+            animationType="slide"
+            presentationStyle="pageSheet"
+            onRequestClose={() => {
+              mixpanelService.trackPaywallDismissed({ trigger: feature || 'general' });
+              onClose();
+            }}
+            onShow={nativeLifecycle.onNativeShow}
+            onDismiss={nativeLifecycle.onNativeDismiss}
+          >
+            {content}
+          </Modal>
+        )}
+      </NativeModalLifecycleAdapter>
     )}
     <InAppBrowserModal
       visible={legalBrowserVisible}

@@ -461,7 +461,9 @@ test("A-1 the shipped saves sheet selects the BOUNDED layout regime (derived fro
   //     remains a DIRECT child of <BottomSheet>.
   assert.match(
     flatlistBranch,
-    /return\s+hasHeader\s*\?\s*\(\s*<>[\s\S]*?<\/>\s*\)\s*:|return\s*\(\s*<BottomSheetFlatList/,
+    // #4832 rework 9/10: the Fragment also opens when only the Android
+    // nav-bar spacer sibling is present (`hasHeader || navBarSpacer`).
+    /return\s+hasHeader(?:\s*\|\|\s*navBarSpacer)?\s*\?\s*\(\s*<>[\s\S]*?<\/>\s*\)\s*:|return\s*\(\s*<BottomSheetFlatList/,
     "case 'flatlist' body root is neither the bare <BottomSheetFlatList> nor a " +
       "Fragment of (header, list) — the bounded-regime assumption is stale",
   );

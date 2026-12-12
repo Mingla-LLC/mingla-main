@@ -128,13 +128,45 @@ function runOrch1063SingleModalInstanceTest() {
   assert.match(modalProps, /navigationTotal=/, "T-4 unified modal must keep the review navigationTotal prop");
   assert.match(modalProps, /canAccessCurated=/, "T-4 unified modal must keep canAccessCurated");
   assert.match(modalProps, /onPaywallRequired=/, "T-4 unified modal must keep onPaywallRequired");
+
+  // ── T-5 (#4832, I-4832-NO-UNMOUNT-WHILE-PRESENTED): the same rule for every
+  // other mount. The shared-card arrival host renders its ExpandedCardModal
+  // unconditionally (no `return null` before it), is mounted unconditionally in
+  // app/index.tsx, and ExpandedCardModal renders from its retained target, so a
+  // parent clearing the card cannot unmount a presented window.
+  const arrival = readSource("src/components/share/SharedCardArrivalHost.tsx");
+  const arrivalBody = arrival.slice(arrival.indexOf("export default function SharedCardArrivalHost("));
+  const arrivalModal = arrivalBody.indexOf("<ExpandedCardModal");
+  assert.notEqual(arrivalModal, -1, "T-5 SharedCardArrivalHost renders ExpandedCardModal");
+  assert.equal(countOccurrences(arrivalBody, "<ExpandedCardModal"), 1, "T-5 exactly one arrival card mount");
+  assert.ok(!/return null/.test(arrivalBody.slice(0, arrivalModal)), "T-5 SharedCardArrivalHost never returns null before its ExpandedCardModal");
+  // #4832 rework 6: the arrival is mounted ONCE in the root layout, beside the
+  // Stack — not per index screen (a cold-start link can leave two index screens
+  // mounted for a moment) and never inside the session-keyed shell.
+  const index = readSource("app/index.tsx");
+  const layout = readSource("app/_layout.tsx");
+  assert.equal(countOccurrences(layout, "<SharedCardArrivalRoot />"), 1, "T-5 app/_layout.tsx mounts SharedCardArrivalRoot exactly once");
+  assert.ok(layout.indexOf("<SharedCardArrivalRoot />") > layout.indexOf("<Stack screenOptions"), "T-5 the arrival root sits beside the Stack, outside every screen");
+  assert.ok(!/<SharedCardArrivalHost\b|<SharedCardArrivalRoot\b/.test(index), "T-5 no index screen mounts the arrival itself");
+  assert.match(index, /usePublishSharedCardArrivalShell\(\{\s*ready: canReplayDeferredLink\(/, "T-5 readiness gates the work inside the host, not its mount");
+  const modal = readSource("src/components/ExpandedCardModal.tsx");
+  assert.match(modal, /const \{ value: target, retaining: retainingTarget \} = useRetainedWhilePresented\(targetProp, surfaceId\);/, "T-5 ExpandedCardModal renders from the retained target");
+
+  // ── T-6 (#4832, I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the same rule for
+  // every native window in the app. A native-surface component behind a JSX
+  // condition must be on the gate's allowlist with a reason (retained, latched
+  // or provably stable); the gate also proves it still catches a bad mount.
+  const gate = require("./issue_4832_native_surface_mount_gate.cjs");
+  assert.equal(gate.selfCheck().length, 3, "T-6 the gate flags a reintroduced `cond && <ExpandedCardModal>`, `cond ? <PreferencesSheet> : null`, and a close-then-navigate in one turn (not the deferred one)");
+  const problems = gate.runNativeSurfaceMountGate();
+  assert.deepEqual(problems, [], `T-6 native-surface mounts behind a condition:\n  ${problems.join("\n  ")}`);
 }
 
 if (require.main === module) {
   try {
     runOrch1063SingleModalInstanceTest();
     console.log(
-      "PASS T-0..T-4 ORCH-1063 single stable overlay mount (ExpandedCardModal/DismissedCardsSheet/CustomPaywallScreen rendered exactly once, outside the deck-state switch)"
+      "PASS T-0..T-6 ORCH-1063 single stable overlay mount (ExpandedCardModal/DismissedCardsSheet/CustomPaywallScreen rendered exactly once, outside the deck-state switch)"
     );
   } catch (error) {
     console.error(error);

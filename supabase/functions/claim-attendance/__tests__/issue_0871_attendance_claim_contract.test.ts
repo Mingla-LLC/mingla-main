@@ -447,12 +447,13 @@ Deno.test("#871 root arbitration and offering actions cannot leave dead or stack
     shell,
     "attendanceClaimPresentationPending || attendanceClaimVisible",
   );
-  assertStringIncludes(shell, "reviewModalPolicy.render && activeReviewTarget");
-  assertStringIncludes(
+  // #4381 — a voluntary review presents only once no RN-Modal host (the
+  // expanded card) still holds the iOS presentation slot. #4832 — the prompt
+  // stays mounted while presented, so the claim-suppression policy and the
+  // target gate moved into `visible` itself (never presented while suppressed).
+  assertMatch(
     shell,
-    // #4381 — a voluntary review presents only once no RN-Modal host (the
-    // expanded card) still holds the iOS presentation slot.
-    "visible={voluntaryPlaceReview ? voluntaryPromptPresentable : showReviewModal}",
+    /visible=\{\s*reviewModalPolicy\.render &&\s*activeReviewTarget !== null &&\s*\(voluntaryPlaceReview \? voluntaryPromptPresentable : showReviewModal\)\s*\}/,
   );
   const suppressionClose = shell.match(
     /const closeAttendanceClaimPresentation = useCallback\(\(\): void => \{([\s\S]*?)\n  \}, \[\]\);/,

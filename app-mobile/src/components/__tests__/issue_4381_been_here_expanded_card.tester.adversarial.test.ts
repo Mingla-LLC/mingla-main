@@ -75,13 +75,32 @@ const create = (initializer) => {
 `;
 
 let storeCounter = 0;
+/**
+ * #4832: the presentation slot now lives in nativeSurfaceStore (the one touch
+ * owner). Both stores are loaded into one module instance, the surface store's
+ * watchdog timers run on the harness clock, and its React-only hook import is
+ * stood in (the harness binds zustand without React).
+ */
 async function loadStore() {
+  const surfaces = await read("store/nativeSurfaceStore.ts");
   const source = await read("store/placeReviewRequestStore.ts");
   const importLine = "import { create } from 'zustand';";
   assert(source.split(importLine).length === 2, "the store still creates itself with zustand's create");
+  const surfaceImport = "import { isSlotHeldByOther, useNativeSurfaceStore, type NativeSurfaceState } from './nativeSurfaceStore';";
+  assert(source.includes(surfaceImport), "the review store reads the slot from nativeSurfaceStore");
+  const surfaceBody = surfaces
+    // #4832: the surface store's React imports (useRef for the retain hook,
+    // createContext for the enclosing-window context) are stood in.
+    .replace(
+      "import { createContext, useRef } from 'react';",
+      "const useRef = (current) => ({ current }); const createContext = (value) => ({ _currentValue: value });",
+    )
+    .replace(importLine, "")
+    .replace(/\bsetTimeout\(/g, "globalThis.__surfaceClock.set(")
+    .replace(/\bclearTimeout\(/g, "globalThis.__surfaceClock.clear(");
   // A unique suffix gives every test its own module instance (and its own store).
   storeCounter += 1;
-  return await importTs(`${source.replace(importLine, ZUSTAND_SHIM)}\n// instance ${storeCounter}\n`);
+  return await importTs(`${ZUSTAND_SHIM}\n${surfaceBody}\n${source.replace(importLine, "").replace(surfaceImport, "")}\n// instance ${storeCounter}\n`);
 }
 
 function extractCallback(source: string, name: string): string {
@@ -100,13 +119,10 @@ async function loadSheet(storeExports: string[]) {
   const nativeShow = extractCallback(sheet, "handleRootNativeShow");
   const nativeDismiss = extractCallback(sheet, "handleRootNativeDismiss");
 
-  // The release that runs when this component can no longer present its root
-  // sheet (the card closed the way the deck does). Optional on purpose: on a
-  // revert it is absent and G1 fails on behaviour, not on a missing string.
-  const releaseOnClose = /const rootSheetMounted =[\s\S]*?\}, \[rootSheetMounted\]\);/.exec(sheet)?.[0] ?? "";
-
-  const rootSheet = /<BaseBottomSheet\s+visible=\{([^}]*)\}\s+onClose=\{([^}]*)\}[\s\S]*?\bwrapInRNModal\b/.exec(sheet);
-  assert(rootSheet, "found the root <BaseBottomSheet wrapInRNModal> and its visible/onClose props");
+  // #4832: the root sheet registers its own surface (the adapter reports its
+  // window); stepping aside keeps covering (coverWhileHidden).
+  const rootSheet = /<BaseBottomSheet\s+visible=\{([^}]*)\}\s+surfaceId=\{surfaceId\}[\s\S]*?coverWhileHidden=\{([^}]*)\}\s+onClose=\{([^}]*)\}[\s\S]*?\bwrapInRNModal\b/.exec(sheet);
+  assert(rootSheet, "found the root <BaseBottomSheet wrapInRNModal> and its visible/coverWhileHidden/onClose props");
 
   const module = await importTs(`
 export function render(env) {
@@ -115,15 +131,15 @@ export function render(env) {
     visible, onClose, useCallback, useRef, useEffect, card, businessEvent,
     browserUrl, ticketBrowserUrl, isSchedulePickerOpen, curatedLightbox,
     selectedVenueExperience, isReserveSheetOpen, shareHandoffPhase, shareHandoffPhaseRef,
-    rootDismissedAcknowledgement, rootShownAcknowledgement,
+    rootDismissedAcknowledgement, rootShownAcknowledgement, retainingTarget,
   } = env;
   ${block}
   ${nativeShow}
   ${nativeDismiss}
-  ${releaseOnClose}
   return {
     sheetVisible: (${rootSheet[1]}),
-    sheetOnClose: ${rootSheet[2]},
+    coverWhileHidden: (${rootSheet[2]}),
+    sheetOnClose: ${rootSheet[3]},
     onNativeShow: handleRootNativeShow,
     onNativeDismiss: handleRootNativeDismiss,
   };
@@ -145,12 +161,18 @@ async function loadPromptWiring() {
   assert(visible, "the mount has a visible= expression");
   const shown = /onNativeShow=\{(\w+)\}/.exec(element);
   const dismissed = /onNativeDismiss=\{(\w+)\}/.exec(element);
-  const visibleOf = new Function(
+  // #4832: the mount is retained while its window is up, so `visible` also
+  // carries the render policy; this harness models no attendance claim.
+  const visibleWithPolicy = new Function(
     "voluntaryPlaceReview",
     "voluntaryPromptPresentable",
     "showReviewModal",
+    "reviewModalPolicy",
+    "activeReviewTarget",
     `return (${visible[1]});`,
   );
+  const visibleOf = (voluntary: unknown, presentable: unknown, scheduled: unknown) =>
+    visibleWithPolicy(voluntary, presentable, scheduled, { render: true }, voluntary);
   return {
     feed: feed[1],
     presentable: presentable?.[1] ?? null,
@@ -271,6 +293,19 @@ async function mountApp({ platform = "ios", withExpandedCard = true } = {}) {
   const calls = { onClose: 0, toasts: 0 };
   const refSlots: Array<{ current: unknown }> = [];
   let props = { visible: true, card: SINGLE };
+  /** #4832 R-2: the card kept while its window has not natively gone. */
+  let retainedCard = null;
+  (globalThis as unknown as { __surfaceClock: unknown }).__surfaceClock = clock.timers;
+  const surfaces = () => store.useNativeSurfaceStore.getState();
+  const SHEET_ID = "expanded:test";
+  const PROMPT_ID = store.PLACE_REVIEW_SURFACE_ID;
+  /** BaseBottomSheet's NativeModalLifecycleAdapter, as the store sees it. */
+  const adapterCommit = (id: string, wasVisible: boolean, visible: boolean, coverWhileHidden: boolean) => {
+    if (visible && !wasVisible) surfaces().request(id);
+    else if (!visible && wasVisible) surfaces().markHidden(id, coverWhileHidden);
+  };
+  let lastCoverWhileHidden = false;
+  let lastPromptVisible = false;
   let sheetMounted = false;
   const effectSlots: Array<{ deps: unknown[] | undefined }> = [];
   let pendingEffects: Array<() => void> = [];
@@ -285,7 +320,8 @@ async function mountApp({ platform = "ios", withExpandedCard = true } = {}) {
     return {
       store,
       visible: props.visible,
-      card: props.card,
+      card: props.card ?? retainedCard,
+      retainingTarget: props.card === null && retainedCard !== null,
       businessEvent: null,
       useEffect: (fn, deps) => {
         const i = effectIndex++;
@@ -316,21 +352,29 @@ async function mountApp({ platform = "ios", withExpandedCard = true } = {}) {
 
   const commit = () => {
     if (withExpandedCard) {
+      // #4832 R-2: the card is retained while its surface entry exists.
+      if (props.card !== null) retainedCard = props.card;
+      else if (!store.hasSurfaceEntry(surfaces(), SHEET_ID)) retainedCard = null;
       current = renderSheet(env());
-      // ExpandedCardModal stays mounted; with no card it returns null, so the
-      // root <BaseBottomSheet> and its RN Modal unmount (no onClose, no onDismiss).
-      const nowMounted = props.card !== null;
+      // With no card (and none retained) ExpandedCardModal returns null and the
+      // root sheet unmounts; the adapter removes its entry on unmount.
+      const nowMounted = (props.card ?? retainedCard) !== null;
       if (sheetMounted && !nowMounted) {
         native.unmount("sheet");
+        surfaces().remove(SHEET_ID);
         lastSheetVisible = false;
       }
       sheetMounted = nowMounted;
       if (nowMounted) {
         if (lastSheetVisible && !current.sheetVisible) current.sheetOnClose();
+        const cover = current.coverWhileHidden === true;
+        if (!cover && lastCoverWhileHidden) surfaces().releaseSuspended(SHEET_ID);
+        adapterCommit(SHEET_ID, lastSheetVisible, current.sheetVisible, cover);
+        lastCoverWhileHidden = cover;
         lastSheetVisible = current.sheetVisible;
         native.commit("sheet", current.sheetVisible, {
-          onShow: current.onNativeShow,
-          onDismiss: current.onNativeDismiss,
+          onShow: () => { surfaces().markShown(SHEET_ID); current.onNativeShow(); },
+          onDismiss: () => { surfaces().markDismissed(SHEET_ID, lastCoverWhileHidden); current.onNativeDismiss(); },
         });
       }
       const effects = pendingEffects;
@@ -341,17 +385,32 @@ async function mountApp({ platform = "ios", withExpandedCard = true } = {}) {
     const presentable = wiring.presentable ? store[wiring.presentable]() : undefined;
     promptMounted = voluntary !== null;
     promptVisible = promptMounted && wiring.visibleOf(voluntary, presentable, false) === true;
+    adapterCommit(PROMPT_ID, lastPromptVisible, promptVisible, false);
+    lastPromptVisible = promptVisible;
     native.commit("prompt", promptVisible, {
-      onShow: wiring.onShow ? store[wiring.onShow] : undefined,
-      onDismiss: wiring.onDismiss ? store[wiring.onDismiss] : undefined,
+      onShow: () => { surfaces().markShown(PROMPT_ID); if (wiring.onShow) store[wiring.onShow](); },
+      onDismiss: () => { surfaces().markDismissed(PROMPT_ID, false); if (wiring.onDismiss) store[wiring.onDismiss](); },
     });
   };
 
-  store.usePlaceReviewRequestStore.subscribe(commit);
+  // A commit can write to the surface store, which re-commits; guard re-entry.
+  let committing = false;
+  let again = false;
+  const commitSafely = () => {
+    if (committing) { again = true; return; }
+    committing = true;
+    try {
+      do { again = false; commit(); } while (again);
+    } finally {
+      committing = false;
+    }
+  };
+  store.usePlaceReviewRequestStore.subscribe(commitSafely);
+  store.useNativeSurfaceStore.subscribe(commitSafely);
   const stopWatch = typeof store.watchPlaceReviewPresentation === "function"
     ? store.watchPlaceReviewPresentation(() => { calls.toasts += 1; }, 1500, clock.timers)
     : () => {};
-  commit();
+  commitSafely();
   native.flush();
 
   return {
@@ -363,9 +422,9 @@ async function mountApp({ platform = "ios", withExpandedCard = true } = {}) {
     get promptVisible() { return promptVisible; },
     get promptMounted() { return promptMounted; },
     get request() { return store.usePlaceReviewRequestStore.getState().request; },
-    setVisible(next: boolean) { props = { ...props, visible: next }; commit(); native.flush(); },
+    setVisible(next: boolean) { props = { ...props, visible: next }; commitSafely(); native.flush(); },
     /** SwipeableCards.handleCloseExpandedModal / SavedTab.handleCloseModal: both cleared in one commit. */
-    closeLikeTheDeck() { props = { visible: false, card: null }; commit(); native.flush(); },
+    closeLikeTheDeck() { props = { visible: false, card: null }; commitSafely(); native.flush(); },
     unmount: stopWatch,
   };
 }
@@ -561,7 +620,7 @@ Deno.test("#4381 E: negative control — a real close still calls onClose, befor
   assertEquals(second.calls.onClose, 0, "the review cycle itself did not close");
   second.setVisible(false);
   assertEquals(second.calls.onClose, 1, "the guard does not stick once the prompt has gone");
-  assertEquals(second.store.usePlaceReviewRequestStore.getState().slotHolds, 0, "and the slot is released");
+  assertEquals(second.store.isSlotHeldByOther(second.store.useNativeSurfaceStore.getState(), "place-review-prompt"), false, "and the slot is released");
   second.unmount();
 });
 
@@ -579,12 +638,12 @@ Deno.test("#4381 G1: the live regression — close the expanded card the way the
   for (const platform of ["ios", "android"] as const) {
     const app = await mountApp({ platform });
     assert(app.native.isPresented("sheet"), `${platform}: the expanded card is natively up`);
-    assertEquals(app.store.usePlaceReviewRequestStore.getState().slotHolds, 1, `${platform}: and holds the slot`);
+    assertEquals(app.store.isSlotHeldByOther(app.store.useNativeSurfaceStore.getState(), "place-review-prompt"), true, `${platform}: and holds the slot`);
 
     // Card cleared and visible false in one commit: the sheet unmounts, no native dismiss.
     app.closeLikeTheDeck();
     assert(!app.native.isPresented("sheet"), `${platform}: the sheet is gone`);
-    assertEquals(app.store.usePlaceReviewRequestStore.getState().slotHolds, 0, `${platform}: the slot is given back`);
+    assertEquals(app.store.isSlotHeldByOther(app.store.useNativeSurfaceStore.getState(), "place-review-prompt"), false, `${platform}: the slot is given back`);
 
     // The collapsed deck card's compact Been here.
     app.store.openPlaceReviewRequest(app.store.placeReviewRequestFromCard(SINGLE));
@@ -605,11 +664,12 @@ Deno.test("#4381 G2: closing while suspended for the prompt, and closing twice, 
   app.store.openPlaceReviewRequest(app.store.placeReviewRequestFromCard(SINGLE));
   app.native.flush();
   assert(app.native.isPresented("prompt"), "prompt up; the sheet released on its native dismiss");
-  assertEquals(app.store.usePlaceReviewRequestStore.getState().slotHolds, 0, "slot free while suspended");
+  assertEquals(app.store.isSlotHeldByOther(app.store.useNativeSurfaceStore.getState(), "place-review-prompt"), false, "slot free while suspended (the card's window has gone)");
   // Another host takes the slot meanwhile; a stale second release must not steal it.
-  app.store.holdPlaceReviewSlot();
+  app.store.useNativeSurfaceStore.getState().request("other-host");
+  app.store.useNativeSurfaceStore.getState().markShown("other-host");
   app.closeLikeTheDeck();
   app.closeLikeTheDeck();
-  assertEquals(app.store.usePlaceReviewRequestStore.getState().slotHolds, 1, "the other host's hold is untouched");
+  assertEquals(app.store.surfacePhaseOf(app.store.useNativeSurfaceStore.getState(), "other-host"), "shown", "the other host's hold is untouched");
   app.unmount();
 });

@@ -25,7 +25,9 @@
  */
 import React, {
   useCallback,
+  useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -103,6 +105,7 @@ export { BottomSheetScrollView };
 export { BottomSheetFlatList };
 
 import { glass } from '../../constants/designSystem';
+import { EnclosingWindowClosingContext, useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
 
 // ── Snap/settle motion: STOCK gorhom default ────────────────────────────────
 // META-ORCH-0991 Wave A REWORK (operator decision 2026-05-29): the custom
@@ -214,6 +217,16 @@ interface BaseBottomSheetSheetProps extends BaseBottomSheetCommonProps {
   /** #1880 Android fallback for a restored modal host only. Default false. */
   androidPostCommitNativeShow?: boolean;
   /**
+   * #4832 — this sheet's id in nativeSurfaceStore (the one touch owner). Only
+   * `wrapInRNModal` sheets register. Default `sheet:<useId()>`.
+   */
+  surfaceId?: string;
+  /**
+   * #4832 — while hidden, keep covering the deck (the sheet stepped aside for a
+   * child surface and will come back). Default false.
+   */
+  coverWhileHidden?: boolean;
+  /**
    * META-ORCH-0991 (sheet rework — Bug 4): when true, the primitive adds the
    * floating GlassBottomNav content height to the body's bottom padding so the
    * last button/content clears Mingla's floating tab bar (not just the OS home
@@ -298,6 +311,23 @@ interface BaseBottomSheetSheetProps extends BaseBottomSheetCommonProps {
    * touch-capturing footprint over the sheet). Painted AFTER `{sheet}` → above it.
    */
   overlay?: ReactNode;
+  /**
+   * #4832 rework 7 (Seth's pick A) — the user's close (pan-down, backdrop,
+   * Android back, and a caller's own close control through `instantCloseRef`)
+   * removes this sheet's RN-Modal window at once, in a commit of this sheet
+   * alone: no slide-out, and the parent's (heavier) onClose runs on the next
+   * macrotask, after the window is already on its way out. Only read with
+   * `wrapInRNModal`. Pass false while the parent would refuse a close (it
+   * swallows onClose), so the sheet never hides under a parent that keeps it
+   * open.
+   */
+  instantClose?: boolean;
+  /**
+   * #4832 rework 7 — filled with this sheet's instant close while it is
+   * mounted: `instantCloseRef.current?.(after)` hides the window now and runs
+   * `after` (the caller's close) next. Null when instant close is off.
+   */
+  instantCloseRef?: React.MutableRefObject<((after: () => void) => void) | null>;
 }
 
 interface BaseBottomSheetCenterDialogProps extends BaseBottomSheetCommonProps {
@@ -345,6 +375,10 @@ export type NativeModalLifecycleCallbacks = {
 
 type NativeModalLifecycleAdapterProps = {
   visible: boolean;
+  /** #4832 — the entry this window owns in nativeSurfaceStore. */
+  surfaceId: string;
+  /** #4832 — keep covering the deck while hidden (stepped aside). Default false. */
+  coverWhileHidden?: boolean;
   onNativeShow?: () => void;
   onNativeDismiss?: () => void;
   androidPostCommitNativeShow: boolean;
@@ -364,6 +398,8 @@ type NativeModalLifecycleAdapterProps = {
  */
 export function NativeModalLifecycleAdapter({
   visible,
+  surfaceId,
+  coverWhileHidden = false,
   onNativeShow,
   onNativeDismiss,
   androidPostCommitNativeShow,
@@ -375,6 +411,11 @@ export function NativeModalLifecycleAdapter({
   const dismissRequestedRef = useRef(false);
   const dismissDeliveredRef = useRef(false);
   const cycleCallbacksRef = useRef({ onNativeShow, onNativeDismiss });
+  // #4832 — this window's entry in the one touch owner (nativeSurfaceStore).
+  const surfaceIdRef = useRef(surfaceId);
+  surfaceIdRef.current = surfaceId;
+  const coverWhileHiddenRef = useRef(coverWhileHidden);
+  coverWhileHiddenRef.current = coverWhileHidden;
 
   const deliverNativeShow = useCallback((): void => {
     if (
@@ -383,6 +424,7 @@ export function NativeModalLifecycleAdapter({
       showDeliveredRef.current
     ) return;
     showDeliveredRef.current = true;
+    useNativeSurfaceStore.getState().markShown(surfaceIdRef.current);
     cycleCallbacksRef.current.onNativeShow?.();
   }, []);
 
@@ -394,6 +436,7 @@ export function NativeModalLifecycleAdapter({
     ) return;
     dismissDeliveredRef.current = true;
     cycleActiveRef.current = false;
+    useNativeSurfaceStore.getState().markDismissed(surfaceIdRef.current, coverWhileHiddenRef.current);
     const onNativeDismiss = cycleCallbacksRef.current.onNativeDismiss;
     onNativeDismiss?.();
   }, []);
@@ -405,6 +448,8 @@ export function NativeModalLifecycleAdapter({
   useLayoutEffect(() => {
     const wasVisible = wasVisibleRef.current;
     if (visible && !wasVisible) {
+      // #4832: requested in the commit that opens it (adopts an existing entry).
+      useNativeSurfaceStore.getState().request(surfaceIdRef.current);
       cycleActiveRef.current = true;
       showDeliveredRef.current = false;
       dismissRequestedRef.current = false;
@@ -417,10 +462,28 @@ export function NativeModalLifecycleAdapter({
       if (Platform.OS === 'android' && androidPostCommitNativeShow) deliverNativeShow();
     } else if (!visible && wasVisible) {
       dismissRequestedRef.current = true;
+      // #4832: the committed close uncovers the deck now (closing), or keeps it
+      // covered while this window only stepped aside (suspended).
+      useNativeSurfaceStore.getState().markHidden(surfaceIdRef.current, coverWhileHiddenRef.current);
       if (Platform.OS === 'android') deliverNativeDismiss();
     }
     wasVisibleRef.current = visible;
   }, [androidPostCommitNativeShow, deliverNativeDismiss, deliverNativeShow, onNativeDismiss, onNativeShow, visible]);
+
+  // #4832: a suspended window that stops covering (its owner closed for good) leaves.
+  useLayoutEffect(() => {
+    if (!coverWhileHidden) useNativeSurfaceStore.getState().releaseSuspended(surfaceIdRef.current);
+  }, [coverWhileHidden]);
+
+  // #4832 (I-4832-NO-UNMOUNT-WHILE-PRESENTED): unmounting never leaves an entry
+  // behind; unmounting while presented breaks the invariant and is reported.
+  useLayoutEffect(() => {
+    const id = surfaceId;
+    return () => {
+      if (wasVisibleRef.current) console.error('[native-surface] unmounted while presented', id);
+      useNativeSurfaceStore.getState().remove(id);
+    };
+  }, [surfaceId]);
 
   return <>{children({
     onNativeShow: deliverNativeShow,
@@ -466,14 +529,96 @@ function useEffectiveBackdropOpacity(
  */
 export const SHEET_OPEN_WATCHDOG_MS = 2000;
 
+/** #4832 rework 7: how long a parent has to commit visible=false after an instant close before the sheet comes back. */
+export const INSTANT_CLOSE_REFUSAL_MS = 1000;
+
 function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactElement | null {
-  const { visible, onClose, onChange, children, accessibilityLabel } = props;
+  const { visible: visibleProp, onClose: onCloseProp, onChange, children, accessibilityLabel } = props;
+  // #4832 rework 7 (pick A): a user close hides the window in this sheet's own
+  // commit; `visible` below is what the window and the store see.
+  const [hiddenByUser, setHiddenByUser] = React.useState(false);
+  // #4832 rework 8 (D4): one instant close per open cycle. Two closes before
+  // the hide commits (an X tapped twice, swipe-down then Android back in one
+  // frame) run the parent's close once.
+  const instantClosePendingRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!visibleProp) {
+      setHiddenByUser(false);
+      instantClosePendingRef.current = false;
+    }
+  }, [visibleProp]);
+  // #4832 rework 8 (D1): the window this sheet is presented from is closing,
+  // so this sheet's window leaves first (see EnclosingWindowClosingContext).
+  const enclosingWindowClosing = useContext(EnclosingWindowClosingContext);
+  const visible = visibleProp && !hiddenByUser && !enclosingWindowClosing;
+  const instantCloseEnabled =
+    props.variant !== 'center-dialog' && props.wrapInRNModal === true && props.instantClose === true;
+  const visiblePropRef = useRef(visibleProp);
+  visiblePropRef.current = visibleProp;
+  const closeInstantlyThen = useCallback((after: () => void): void => {
+    if (instantClosePendingRef.current) return;
+    instantClosePendingRef.current = true;
+    setHiddenByUser(true);
+    setTimeout(() => {
+      after();
+      // A parent that kept the sheet open after all (it refused the close)
+      // gets it back rather than a sheet hidden under an open state, and may
+      // close it again.
+      setTimeout(() => {
+        if (!visiblePropRef.current) return;
+        instantClosePendingRef.current = false;
+        setHiddenByUser(false);
+      }, INSTANT_CLOSE_REFUSAL_MS);
+    }, 0);
+  }, []);
+  const onClose = useCallback((): void => {
+    if (instantCloseEnabled && visibleProp) {
+      closeRequestedRef.current = true;
+      closeInstantlyThen(onCloseProp);
+      return;
+    }
+    onCloseProp();
+  }, [closeInstantlyThen, instantCloseEnabled, onCloseProp, visibleProp]);
+  const instantCloseRef = props.variant === 'center-dialog' ? undefined : props.instantCloseRef;
+  if (instantCloseRef) {
+    instantCloseRef.current = instantCloseEnabled && visibleProp
+      ? (after: () => void) => {
+        closeRequestedRef.current = true;
+        closeInstantlyThen(after);
+      }
+      : null;
+  }
   const theme: BaseBottomSheetTheme = props.theme ?? 'light';
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const sheetRef = useRef<BottomSheet>(null);
   // #4473 — the index gorhom last reported (see the Android keyboard restore).
   const lastIndexRef = useRef(0);
+
+  // #4832 R-1 (I-4832-CLOSE-RELEASES-DECK-AT-START): a pan-down or backdrop
+  // close on a wrapInRNModal sheet asks the parent to close when the close
+  // animation STARTS, so visible=false commits at finger-up and the window
+  // leaves at once instead of after the 280 ms timing animation. One onClose
+  // per open cycle: the index -1 change that follows does not call it again.
+  // (Declared above the center-dialog early return, so hook order is stable.)
+  const generatedSurfaceId = useId();
+  const surfaceIdProp = props.variant === 'center-dialog' ? undefined : props.surfaceId;
+  const wrapsInRNModal = props.variant !== 'center-dialog' && props.wrapInRNModal === true;
+  const surfaceId = surfaceIdProp ?? `sheet:${generatedSurfaceId}`;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const closeRequestedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (visible) closeRequestedRef.current = false;
+  }, [visible]);
+  const handleSheetAnimate = useCallback(
+    (_fromIndex: number, toIndex: number) => {
+      if (!wrapsInRNModal || toIndex !== -1 || !visibleRef.current || closeRequestedRef.current) return;
+      closeRequestedRef.current = true;
+      onClose();
+    },
+    [onClose, wrapsInRNModal],
+  );
 
   // ── center-dialog: NOT gorhom (SPEC §3.1 / §5.4). Wave A ships the typed
   // prop + a faithful RN-Modal centered card. Visual chrome from
@@ -506,6 +651,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     onNativeShow,
     onNativeDismiss,
     androidPostCommitNativeShow = false,
+    coverWhileHidden = false,
     tabBarAware = false,
     hidesBottomNav = false,
     bottomSheetInset = 0,
@@ -632,7 +778,10 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     (index: number) => {
       if (index >= 0) openedRef.current = true;
       if (index >= 0) lastIndexRef.current = index;
-      if (index === -1) onClose();
+      if (index === -1) {
+        if (closeRequestedRef.current) closeRequestedRef.current = false;
+        else onClose();
+      }
       onChange?.(index);
     },
     [onClose, onChange],
@@ -685,6 +834,42 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   // the scroll body above it only needs footer clearance — see the sticky branch.
   const tabBarExtra = tabBarAware ? BOTTOM_NAV_CONTENT_HEIGHT : 0;
   const bottomInset = safeBottomInset + tabBarExtra;
+  // #4832 rework 9 (I-4832-MODAL-SHEET-SCROLL-ENDS-ABOVE-NAV-BAR) — Android,
+  // wrapInRNModal, fixed snap points. The RN Modal window is drawn under the
+  // system navigation bar (`navigationBarTranslucent` below), so gorhom's sheet
+  // and its scroll viewport reach the physical screen bottom and the viewport's
+  // last `insets.bottom` dp sit UNDER the nav bar. The inset used to be only
+  // scroll-content paddingBottom, which clears the nav bar once the body is
+  // scrolled to its end — at rest, a body taller than its viewport (the
+  // schedule date picker at 85%) kept its last control (Done) under the nav
+  // bar, where the system takes every tap. iOS lets taps through the home
+  // indicator, so only Android broke. The fix reserves that strip OUTSIDE the
+  // scroll: a non-scrolling spacer sibling after the scrollable, painted by the
+  // sheet's own background, so the viewport itself ends above the nav bar; the
+  // content then only needs the 16 dp floor. Dynamically sized sheets are left
+  // as they were (their height already follows content + padding, so their last
+  // control sits above the nav bar), as are inline sheets and iOS.
+  const navBarReserve =
+    Platform.OS === 'android' && wrapInRNModal && !enableDynamicSizing
+      ? Math.max(0, insets.bottom)
+      : 0;
+  const contentBottomInset =
+    (navBarReserve > 0 ? 16 : safeBottomInset) + tabBarExtra;
+  // #4832 rework 10 (P3-1) — the strip is painted with the sheet's OWN
+  // background colour (a consumer's `backgroundStyle`, e.g. Preferences' cream,
+  // or the theme default), never left see-through, so it can never show a
+  // different colour from the body above it.
+  const sheetBackgroundColor = (
+    StyleSheet.flatten(resolvedBackgroundStyle) as ViewStyle | undefined
+  )?.backgroundColor;
+  const navBarSpacer =
+    navBarReserve > 0 ? (
+      <View
+        pointerEvents="none"
+        testID="base-bottom-sheet-nav-bar-reserve"
+        style={{ height: navBarReserve, backgroundColor: sheetBackgroundColor }}
+      />
+    ) : null;
   // ORCH-1157 Round-13 [android-sheet-gap] — HOST REACHES THE PHYSICAL SCREEN
   // BOTTOM ON ANDROID (the iOS mirror). SUPERSEDES Rounds 8–12 (every in-tree
   // filler AND the Round-12 full-screen RN-Modal wrap, all proven to leave the
@@ -728,7 +913,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     const flat = StyleSheet.flatten(cc) as ViewStyle | undefined;
     const existing =
       typeof flat?.paddingBottom === 'number' ? flat.paddingBottom : 0;
-    const paddingBottom = Math.max(existing, bottomInset);
+    const paddingBottom = Math.max(existing, contentBottomInset);
     return cc === undefined || cc === null
       ? { paddingBottom }
       : [cc, { paddingBottom }];
@@ -920,10 +1105,18 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
             <>
               {header}
               {scroll}
+              {navBarSpacer}
             </>
           );
         }
-        return scroll;
+        return navBarSpacer ? (
+          <>
+            {scroll}
+            {navBarSpacer}
+          </>
+        ) : (
+          scroll
+        );
       }
       case 'flatlist': {
         const flatProps = scrollProps as React.ComponentProps<
@@ -968,10 +1161,11 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
         // list = flex:1 scrollable, STILL a direct child of <BottomSheet>. No
         // intermediate View is introduced at any point — I-SHEET-SCROLLABLE-DIRECT-CHILD
         // is satisfied more strongly than before, not less.
-        return hasHeader ? (
+        return hasHeader || navBarSpacer ? (
           <>
             {header}
             {list}
+            {navBarSpacer}
           </>
         ) : (
           list
@@ -1006,6 +1200,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
                 )}
               />
             ) : null}
+            {navBarSpacer}
           </>
         );
       }
@@ -1024,6 +1219,9 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     // `withBottomInset` is a plain closure over `bottomInset`; depend on the
     // scalar so the body re-memoizes when the inset changes (rotation / nav).
     bottomInset,
+    contentBottomInset,
+    navBarReserve,
+    sheetBackgroundColor,
   ]);
 
   // #4473 — Android, inside the wrapInRNModal window, the window NEVER
@@ -1050,6 +1248,7 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
       maxDynamicContentSize={maxDynamicContentSize}
       enablePanDownToClose={enablePanDownToClose}
       onChange={handleSheetChange}
+      onAnimate={handleSheetAnimate}
       backdropComponent={renderBackdrop}
       backgroundStyle={resolvedBackgroundStyle}
       handleIndicatorStyle={resolvedHandleStyle}
@@ -1106,6 +1305,8 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     return (
       <NativeModalLifecycleAdapter
         visible={visible}
+        surfaceId={surfaceId}
+        coverWhileHidden={coverWhileHidden}
         onNativeShow={onNativeShow}
         onNativeDismiss={onNativeDismiss}
         androidPostCommitNativeShow={androidPostCommitNativeShow}

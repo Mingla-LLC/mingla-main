@@ -246,7 +246,8 @@ test('C6 preview terminal state is exclusive and the production UI has one creat
   // replacement asserts more than the original: the error row must render its
   // cause-specific copy AND still own the single Retry.
   assert.match(provider, /prepFailure !== null \? [\s\S]*Retry share/);
-  assert.match(provider, /SHARE_FAILURE_COPY\[prepFailure\]/);
+  // [TEST-MOD-APPROVED #4832] the copy is kind-aware for the new final `invalid` reason.
+  assert.match(provider, /shareFailureCopy\(prepFailure, failureKind\)/);
   assert.equal((provider.match(/Retry share/g) || []).length, 1);
   assert.doesNotMatch(provider, /catch\(\(\) => undefined\)/);
   assert.match(bridge, /kind === 'curated'[\s\S]*curated \?\? \{ stopPlaceIds: \[\] \}/);

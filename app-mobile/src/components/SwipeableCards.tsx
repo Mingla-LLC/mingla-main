@@ -135,11 +135,14 @@ import { useAppStore } from "../store/appStore";
 import { useUserPreferences } from "../hooks/useUserPreferences";
 import { deckSwipeStateStorageKeys, noteDeckTopCardId } from "../utils/deckSnapshot";
 import ExpandedCardModal from "./ExpandedCardModal";
-import { openExpandedCardContentShare } from "../services/contentShareController";
+import { captureExpandedShareCard, expandedCardContentShareRequest, openExpandedCardContentShare } from "../services/contentShareController";
+import { isDeckCovered, useNativeSurfaceStore } from "../store/nativeSurfaceStore";
+import { DeckTouchGate } from "./swipeDeck/DeckTouchGate";
 // #1669 [expanded-card-one-producer]: the deck's producer, which delegates to
 // the ONE canonical mapper. The deck no longer hand-writes the object.
 import { recommendationToExpandedCardData } from "./utils/recommendationToExpandedCardData";
 import { ExpandedCardData } from "../types/expandedCardTypes";
+import { prewarmContentShare } from "../services/contentSharePrewarm";
 import { CuratedExperienceSwipeCard } from "./CuratedExperienceSwipeCard";
 import type { CuratedExperienceCard } from "../types/curatedExperience";
 // ORCH-1065 BUG-3: leaf hero-image constants now live in their own module so
@@ -1161,6 +1164,13 @@ export default function SwipeableCards({
   const previousRefreshKeyRef = useRef<number | string | undefined>(refreshKey);
   const previousModeRef = useRef<string>(currentMode);
   const [isExpandedModalVisible, setIsExpandedModalVisible] = useState(false);
+  // #4832 R-3 (I-4832-ONE-TOUCH-OWNER): any native surface on top (an opened
+  // card, the share sheet, a shared-card arrival, a review prompt) covers the
+  // deck from the commit that requests it until the commit that closes it.
+  // #4832 rework 6: this component does NOT subscribe to it. Re-rendering the
+  // whole deck to flip one pointerEvents value put a second full SwipeableCards
+  // render between a close and the deck taking touch; DeckTouchGate (below)
+  // re-renders alone, and the invalidation effect subscribes.
   const [selectedCardForExpansion, setSelectedCardForExpansion] =
     useState<ExpandedCardData | null>(null);
   // ORCH-1065: brand experiences expand to the business-event sheet (NOT the
@@ -1911,6 +1921,8 @@ export default function SwipeableCards({
 
   const deckSwipeStageOptions: UseDeckSwipeControllerOptions = {
     activeCardId: currentRec?.id ?? null,
+    // #4832 R-3: read synchronously on the touch's JS turn.
+    isCovered: () => isDeckCovered(useNativeSurfaceStore.getState()),
     screenWidth: SCREEN_WIDTH,
     reducedMotion,
     onSwipeValidated: (token: DeckSwipeCommitToken): boolean => {
@@ -2034,6 +2046,18 @@ export default function SwipeableCards({
     deckStageRef.current?.invalidate(reason);
   }, []);
 
+  // #4832 rework 6/7: a cover change is read from the store without
+  // re-rendering the deck; covering invalidates any lease (as before).
+  // Measured on an iOS Release simulator (rework 7): with the cover read in
+  // SwipeableCards' own render, a deck swipe 150 ms after a card close landed
+  // 1/20 (X) and 0/20 (swipe-down); with DeckTouchGate, 20/20 and 19/20. The
+  // rework-6 "cover change resets the deck's quiet window" part showed no
+  // measurable effect and was removed.
+  useEffect(() => useNativeSurfaceStore.subscribe((state, previous) => {
+    const covered = isDeckCovered(state);
+    if (covered && !isDeckCovered(previous)) invalidateDeckSwipe('deck-surface-replacement');
+  }), [invalidateDeckSwipe]);
+
   const heroDecodeTarget = useMemo(
     () => getDeckHeroDecodeTarget(heroLayout.width, heroLayout.height, PixelRatio.get()),
     [heroLayout.height, heroLayout.width],
@@ -2074,7 +2098,7 @@ export default function SwipeableCards({
   useEffect(() => {
     if (
       effectiveUIState.type !== 'LOADED' ||
-      isExpandedModalVisible ||
+      isDeckCovered(useNativeSurfaceStore.getState()) ||
       showPaywall
     ) {
       invalidateDeckSwipe('deck-surface-replacement');
@@ -2083,7 +2107,6 @@ export default function SwipeableCards({
     activeDeckContextKey,
     currentMode,
     effectiveUIState.type,
-    isExpandedModalVisible,
     refreshKey,
     showPaywall,
     invalidateDeckSwipe,
@@ -2625,6 +2648,31 @@ export default function SwipeableCards({
 
     setSelectedCardForExpansion(expandedCardData);
   };
+
+  // #4832 C2 — the ONE pre-warm trigger (Seth, 9 Dec 2026): a deck card was
+  // expanded. Its share link is prepared quietly so Share is ready at once. The
+  // request is built by the same mapping as the Share tap, so the keys match.
+  const lastPrewarmedShareRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isExpandedModalVisible || !selectedCardForExpansion || expandedBrandExperience) {
+      lastPrewarmedShareRef.current = null;
+      return;
+    }
+    // The exact request the expanded card's Share sends (same capture, same mapping).
+    let request: ReturnType<typeof expandedCardContentShareRequest>;
+    try {
+      request = expandedCardContentShareRequest(captureExpandedShareCard(selectedCardForExpansion, userPreferences));
+    } catch {
+      return; // no shareable identity on this card; nothing to pre-warm
+    }
+    const requestKey = JSON.stringify([request.kind, request.identity, request.messageContext]);
+    // One pre-warm per expansion, however often the preferences object re-renders.
+    if (lastPrewarmedShareRef.current === requestKey) return;
+    lastPrewarmedShareRef.current = requestKey;
+    void prewarmContentShare(request.kind, request.identity, request.messageContext ?? {}).then((outcome) => {
+      if (__DEV__) console.info("[content-share] prewarm", { outcome });
+    });
+  }, [expandedBrandExperience, isExpandedModalVisible, selectedCardForExpansion, userPreferences]);
 
   const handleCloseExpandedModal = () => {
     setIsExpandedModalVisible(false);
@@ -3575,7 +3623,7 @@ export default function SwipeableCards({
     .join('. ');
 
   return (
-    <View style={styles.safeArea}>
+    <DeckTouchGate style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="white" />
       <View style={styles.container}>
         <View ref={coachDeckRef} collapsable={false} style={styles.cardContainer}>
@@ -4167,7 +4215,7 @@ export default function SwipeableCards({
       {/* ORCH-1063: ExpandedCardModal / DismissedCardsSheet / CustomPaywallScreen
           are NO LONGER rendered here — they live in the single stable mount in
           the component's final return below. */}
-    </View>
+    </DeckTouchGate>
   );
   })();
 

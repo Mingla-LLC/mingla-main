@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useId } from 'react';
 import {
   View,
   Text,
@@ -30,6 +30,7 @@ import { usePairingPills } from '../../hooks/usePairings';
 import { useAppStore } from '../../store/appStore';
 import PersonHolidayView from '../PersonHolidayView';
 import ExpandedCardModal from '../ExpandedCardModal';
+import { useRetainedWhilePresented } from '../../store/nativeSurfaceStore';
 import { openExpandedCardContentShare } from '../../services/contentShareController';
 import type { ExpandedCardData } from '../../types/expandedCardTypes';
 import type { ExpansionTarget } from '../../types/expansion';
@@ -596,6 +597,10 @@ const ViewFriendProfileScreen: React.FC<ViewFriendProfileScreenProps> = ({
   // holidayCardToExpandedCardData). #1672 / #3281 1d: friend saved brand
   // experiences open as businessEvent so Book survives.
   const [modalTarget, setModalTarget] = useState<ExpansionTarget | null>(null);
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): the card stays mounted
+  // with visible=false until its native window is gone, then leaves.
+  const cardSurfaceId = `expanded:friend-profile:${useId()}`;
+  const { value: retainedModalTarget } = useRetainedWhilePresented(modalTarget, cardSurfaceId);
 
   const handleCardPress = useCallback((card: ExpandedCardData) => {
     setModalTarget({ kind: "nightOut", data: card });
@@ -880,11 +885,12 @@ const ViewFriendProfileScreen: React.FC<ViewFriendProfileScreenProps> = ({
       </ScrollView>
 
       {/* Expanded card modal — ORCH-0435 */}
-      {modalTarget && (
+      {retainedModalTarget && (
         <ExpandedCardModal
-          visible={!!modalTarget}
+          visible={modalTarget !== null}
+          surfaceId={cardSurfaceId}
           // ORCH-0828: discriminated-union target.
-          target={modalTarget}
+          target={retainedModalTarget}
           onClose={() => setModalTarget(null)}
           onSave={async (card: any) => {
             await handleSaveCard(card);
@@ -899,13 +905,13 @@ const ViewFriendProfileScreen: React.FC<ViewFriendProfileScreenProps> = ({
       )}
 
       {/* Custom holiday modal — ORCH-0435 */}
-      {showCustomHolidayModal && (
-        <CustomHolidayModal
-          visible={showCustomHolidayModal}
-          onClose={() => setShowCustomHolidayModal(false)}
-          onSave={handleCustomHolidaySave}
-        />
-      )}
+      {/* #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): always mounted, only
+          `visible` flips, so closing never removes its window mid-close. */}
+      <CustomHolidayModal
+        visible={showCustomHolidayModal}
+        onClose={() => setShowCustomHolidayModal(false)}
+        onSave={handleCustomHolidaySave}
+      />
 
       {/* ORCH-0987: friend more-menu action sheet */}
       <FriendActionsSheet

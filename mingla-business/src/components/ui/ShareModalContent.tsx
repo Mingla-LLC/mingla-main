@@ -25,33 +25,52 @@ export interface ShareModalProps {
   preloadContent?: boolean;
 }
 
-/**
- * #2589 — one string per cause. The generic *"Couldn't prepare this share"*
- * survives only for a genuinely unknown failure; the two causes a Retry cannot
- * fix now say what the organiser has to do instead, and do not offer one.
- * `UnifiedShareProvider.tsx` carries the byte-identical table — the two sheets
- * are a mirrored pair and must move together.
- */
-const SHARE_FAILURE_COPY: Record<BusinessShareFailureReason, string> = {
-  not_public: "This isn't public yet. Publish it, then share.",
-  unauthorized: 'Sign in to share this.',
-  unavailable: "Sharing is briefly unavailable. Try again in a moment.",
-  unknown: "Couldn't prepare this share",
-};
-/** Only these two can change on a second attempt. */
-const RETRYABLE_SHARE_FAILURES = new Set<BusinessShareFailureReason>(['unavailable', 'unknown']);
+type ShareFailureReason = BusinessShareFailureReason;
 
 /**
- * Reads the reason the adapter attached to the rejection. Local and pure on
- * purpose: the failure path must not depend on loading another module, or a
- * chunk that fails to load leaves the sheet with no message at all. Anything
- * unrecognised — including an error thrown by some other layer — is `unknown`,
- * which keeps the original generic copy and its Retry.
+ * #2589 / #4832 — one string per cause. The block between the markers is
+ * byte-mirrored from `app-mobile/src/components/share/UnifiedShareProvider.tsx`
+ * (a test compares them): the two sheets are a mirrored pair. A failure that
+ * cannot change on a second attempt offers no Retry and no link fallback.
  */
-function shareFailureReasonOf(error: unknown): BusinessShareFailureReason {
-  const reason = (error as { reason?: unknown } | null | undefined)?.reason;
-  return reason === 'not_public' || reason === 'unauthorized' || reason === 'unavailable' ? reason : 'unknown';
+// SHARE-FAILURE-MIRROR:start
+const SHARE_FAILURE_NOUN: Record<ShareEntityKind, string> = {
+  place: 'place', curated: 'plan', event: 'event', rsvp_event: 'event',
+  trip: 'trip', experience: 'experience', venue: 'venue', brand: 'brand',
+};
+const SHARE_FAILURE_COPY: Record<ShareFailureReason, string> = {
+  invalid: "This one can't be shared right now.",
+  not_public: "This isn't public yet. Publish it, then share.",
+  unauthorized: 'Sign in to share this.',
+  rate_limited: "You've shared a lot in a short time. Try again in a few minutes.",
+  unavailable: "Sharing is briefly unavailable. Try again in a moment.",
+  timeout: 'This is taking too long.',
+  network: "You're offline or the connection dropped.",
+  unknown: "Couldn't prepare this share",
+};
+/** The kind-aware line for a failure: "This place can't be shared right now." */
+function shareFailureCopy(reason: ShareFailureReason, kind: ShareEntityKind | null | undefined): string {
+  return reason === 'invalid' && kind ? `This ${SHARE_FAILURE_NOUN[kind]} can't be shared right now.` : SHARE_FAILURE_COPY[reason];
 }
+/** Only these can change on a second attempt. */
+const RETRYABLE_SHARE_FAILURES = new Set<ShareFailureReason>(['unavailable', 'timeout', 'network', 'unknown']);
+const SHARE_FAILURE_REASONS = Object.keys(SHARE_FAILURE_COPY) as ShareFailureReason[];
+
+/**
+ * Reads the reason the adapter attached to the rejection. Local and pure: the
+ * failure path must not depend on loading another module. Anything
+ * unrecognised is `unknown`, which keeps the generic copy and Retry.
+ */
+function shareFailureReasonOf(error: unknown): ShareFailureReason {
+  const reason = (error as { reason?: unknown } | null | undefined)?.reason;
+  return SHARE_FAILURE_REASONS.find((candidate) => candidate === reason) ?? 'unknown';
+}
+// SHARE-FAILURE-MIRROR:end
+
+/** #4832 B3 — the sheet never waits on "Preparing share…" for longer than this. */
+const SHARE_PREPARE_TIMEOUT_MS = 8000;
+/** The link-only fallback is offered only for an outage or an unexplained failure. */
+const LINK_FALLBACK_FAILURES = new Set<ShareFailureReason>(['unavailable', 'unknown']);
 
 function canWebShare(): boolean {
   return Platform.OS !== 'web' || typeof (globalThis as { navigator?: { share?: unknown } }).navigator?.share === 'function';
@@ -85,8 +104,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
   const prepare = useCallback(() => {
     const token = generation.current;
     const startedAt = Date.now();
-    void import('../../services/contentShareAdapter')
-      .then(({ prepareBusinessContentShare }) => prepareBusinessContentShare(url, 'generic', contentKind))
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error('share_create_failed:timeout'), { reason: 'timeout' })), SHARE_PREPARE_TIMEOUT_MS);
+    });
+    void Promise.race([
+      import('../../services/contentShareAdapter')
+        .then(({ prepareBusinessContentShare }) => prepareBusinessContentShare(url, 'generic', contentKind)),
+      timeout,
+    ])
+      .finally(() => { if (timer !== null) clearTimeout(timer); })
       .then(async (value) => {
         const { selectCompactPreviewFacts, shareKindLabel, statusLabel } = await import('../../services/contentShareAdapter');
         if (generation.current === token) {
@@ -105,7 +132,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
         const reason = shareFailureReasonOf(error);
         if (generation.current === token) {
           setFailure(reason);
-          if (RETRYABLE_SHARE_FAILURES.has(reason)) {
+          if (LINK_FALLBACK_FAILURES.has(reason)) {
             void import('../../utils/canonicalShareFallback').then(({ canonicalShareFallback }) => {
               if (generation.current === token) setFallback(canonicalShareFallback({ title, url, description }));
             }).catch(() => undefined);
@@ -247,7 +274,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
         {!prepared && failure === null ? <View accessibilityLabel="Preparing cover" style={styles.posterSkeleton} /> : prepared?.media?.posterUrl && !posterFailed ? <View style={styles.posterWrap}><Image source={{ uri: prepared.media.posterUrl }} style={styles.poster} onLoad={() => trackBusinessShareEvent('share_poster_result', { kind: contentKind, result_class: 'ready', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) })} onError={() => { setPosterFailed(true); trackBusinessShareEvent('share_poster_result', { kind: contentKind, result_class: 'failed', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) }); }} />{prepared.media.kind === 'gif' || prepared.media.kind === 'video' ? <View style={styles.tag}><Text style={styles.tagText}>{prepared.media.kind === 'gif' ? 'GIF' : 'Video'}</Text></View> : null}</View> : <View accessibilityLabel="No cover" style={styles.noCover}><Text style={styles.noCoverText}>{previewCopy.kind.slice(0, 1) || title.slice(0, 1) || 'M'}</Text></View>}
         <View style={styles.copy}><Text numberOfLines={1} style={styles.meta}>{prepared ? `${previewCopy.kind}${status ? ` · ${status}` : ''}` : fallback ? 'Link ready' : 'Preparing'}</Text><Text numberOfLines={2} style={styles.title}>{shareTarget?.title ?? 'Preparing share…'}</Text>{facts ? <Text numberOfLines={2} style={styles.facts}>{facts}</Text> : null}</View>
       </View>
-      {failure !== null ? <View style={styles.errorRow} accessibilityLiveRegion="polite"><Text style={styles.error}>{fallback ? 'Preview unavailable. You can still share this link.' : SHARE_FAILURE_COPY[failure]}</Text>{RETRYABLE_SHARE_FAILURES.has(failure) ? <Pressable accessibilityRole="button" onPress={prepare}><Text style={styles.retry}>Retry preview</Text></Pressable> : null}</View> : null}
+      {failure !== null ? <View style={styles.errorRow} accessibilityLiveRegion="polite"><Text style={styles.error}>{fallback ? 'Preview unavailable. You can still share this link.' : shareFailureCopy(failure, contentKind)}</Text>{RETRYABLE_SHARE_FAILURES.has(failure) ? <Pressable accessibilityRole="button" onPress={prepare}><Text style={styles.retry}>Retry preview</Text></Pressable> : null}</View> : null}
       {fontScale < 1.4 ? <Text style={styles.section}>Share elsewhere</Text> : null}
       <View style={styles.actions}>
         {canWebShare() ? <Pressable accessibilityRole="button" accessibilityLabel="Share elsewhere" accessibilityHint={!shareReady && prepared?.media ? 'Preview is preparing. Copy link is available.' : undefined} disabled={!shareReady || busy} onPress={() => void share()} style={[styles.shareButton, (!shareReady || busy) && styles.disabled]}>{busy ? <ActivityIndicator color={dark ? color.text1 : color.ink} /> : <Text style={styles.buttonText}>Share</Text>}</Pressable> : null}

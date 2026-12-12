@@ -228,7 +228,9 @@ test('C11 enabled V1 failures never mint a fresh legacy /p share', () => {
   // throws, and the reason is derived only for copy — never to select a fallback
   // producer, which is what the original was guarding against.
   assert.match(adapter, /if \(!error && data\?\.shortCode && data\?\.facts\) return \{ contract: 'content_share_v1' as const, data \};/);
-  assert.match(adapter, /throw Object\.assign\(new Error\(`\$\{SHARE_FAILURE_PREFIX\}\$\{reason\}`\), \{ reason \}\);/);
+  // [TEST-MOD-APPROVED #4832] the typed throw moved into one `shareFailure(reason)`
+  // helper (B1 widened the reasons; B3 adds a timeout). Every failure still throws.
+  assert.match(adapter, /const shareFailure = \(reason: ShareFailureReason\): Error =>\s*Object\.assign\(new Error\(`\$\{SHARE_FAILURE_PREFIX\}\$\{reason\}`\), \{ reason \}\);/);
   assert.doesNotMatch(adapter, /createSharedCard|prepareLegacyPublicFields|legacy_shared_card|usemingla\.com\/p\//);
 });
 
@@ -237,7 +239,9 @@ test('C12 every v1 failure, including retryable and transport failures, stays vi
   // and 5xx were incorrectly classified as permission to mint `/p`; the
   // amended contract makes all of them fail visibly in the same V1 path.
   const adapter = read('app-mobile/src/services/contentShareAdapter.ts');
-  assert.doesNotMatch(adapter, /response\?\.status|FunctionsFetchError|FunctionsRelayError|RETRYABLE_STATUS/);
+  // [TEST-MOD-APPROVED #4832] a transport failure is now named (`FunctionsFetchError` → `network`)
+  // so the sheet can say "You're offline"; it still throws visibly and stays retryable.
+  assert.doesNotMatch(adapter, /response\?\.status|FunctionsRelayError|RETRYABLE_STATUS/);
   // [TEST-MOD-APPROVED #2589] Same two shape pins, same surviving property.
   //
   // (a) The exact throw expression became a typed throw — see C11. Every failure
@@ -252,10 +256,13 @@ test('C12 every v1 failure, including retryable and transport failures, stays vi
   //     that lost Retry are 401 and 404, which this test does not name and where
   //     a second attempt provably cannot succeed; each of those now states what
   //     the organiser must actually do instead.
-  assert.match(adapter, /throw Object\.assign\(new Error\(`\$\{SHARE_FAILURE_PREFIX\}\$\{reason\}`\), \{ reason \}\);/);
+  // [TEST-MOD-APPROVED #4832] the typed throw moved into one `shareFailure(reason)`
+  // helper (B1 widened the reasons; B3 adds a timeout). Every failure still throws.
+  assert.match(adapter, /const shareFailure = \(reason: ShareFailureReason\): Error =>\s*Object\.assign\(new Error\(`\$\{SHARE_FAILURE_PREFIX\}\$\{reason\}`\), \{ reason \}\);/);
   const provider = read('app-mobile/src/components/share/UnifiedShareProvider.tsx');
   assert.match(provider, /setPrepFailure\(reason\)[\s\S]*Retry share/);
-  assert.match(provider, /RETRYABLE_SHARE_FAILURES = new Set<ContentShareFailureReason>\(\['unavailable', 'unknown'\]\)/);
+  // [TEST-MOD-APPROVED #4832] timeout and network joined the retryable set; 400/429 are final.
+  assert.match(provider, /RETRYABLE_SHARE_FAILURES = new Set<ShareFailureReason>\(\['unavailable', 'timeout', 'network', 'unknown'\]\)/);
   assert.match(provider, /RETRYABLE_SHARE_FAILURES\.has\(prepFailure\)[\s\S]*Retry share/);
 });
 

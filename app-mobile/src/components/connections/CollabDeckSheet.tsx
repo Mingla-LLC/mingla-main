@@ -22,6 +22,13 @@ import {
   closeSheetOnIncomingLink,
   incomingLinkOpensPage,
 } from "../deckCard/deckNavigation";
+import {
+  EnclosingWindowClosingContext,
+  isAnyWindowUp,
+  runAfterClosingWindowsGone,
+  useNativeSurfaceStore,
+} from "../../store/nativeSurfaceStore";
+import { ShareSheetHost } from "../share/shareSheetHost";
 
 interface CollabDeckSheetProps {
   visible: boolean;
@@ -64,6 +71,38 @@ export function CollabDeckSheet({
   const insets = useSafeAreaInsets();
   const { t } = useTranslation(["social", "common"]);
   const [showPrefsSheet, setShowPrefsSheet] = useState(false);
+
+  /*
+    #4832 rework 8 (D1) — the opened card and the share sheet are presented
+    FROM this full-screen window on iOS. Dismissing it while one of them is
+    still up dismisses only that child and leaves this window on screen with
+    nothing in it, swallowing every tap until the app is killed. So a close
+    first tells every sheet inside to leave (EnclosingWindowClosingContext),
+    and this window stays up until their windows have natively gone (bounded
+    by the one touch owner's timeout). Derived in render so the close commit
+    itself already holds the window open.
+  */
+  const [closingHold, setClosingHold] = useState(false);
+  const [lastVisible, setLastVisible] = useState(visible);
+  if (lastVisible !== visible) {
+    setLastVisible(visible);
+    setClosingHold(!visible);
+  }
+  const holdGeneration = React.useRef(0);
+  React.useLayoutEffect(() => {
+    if (!closingHold) return;
+    holdGeneration.current += 1;
+    const generation = holdGeneration.current;
+    // Nothing inside is up (the usual close): this window goes in this turn.
+    if (!isAnyWindowUp(useNativeSurfaceStore.getState())) {
+      setClosingHold(false);
+      return;
+    }
+    runAfterClosingWindowsGone(() => {
+      if (holdGeneration.current === generation) setClosingHold(false);
+    });
+  }, [closingHold]);
+  const modalVisible = visible || closingHold;
 
   const noop = useMemo(() => () => {}, []);
   const asyncNoop = useMemo(() => async () => false, []);
@@ -141,8 +180,8 @@ export function CollabDeckSheet({
     [onClose],
   );
   React.useEffect(() => {
-    if (!visible && Platform.OS !== "ios") flushAfterClose();
-  }, [visible, flushAfterClose]);
+    if (!modalVisible && Platform.OS !== "ios") flushAfterClose();
+  }, [modalVisible, flushAfterClose]);
   /*
     #4490 W3 fix 4 (W3-N33) — a link opened while the shared deck is up (a
     venue, an event or a purchase link from a message, a QR scan, a
@@ -169,13 +208,14 @@ export function CollabDeckSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={modalVisible}
       animationType="slide"
       presentationStyle="fullScreen"
       accessibilityViewIsModal
       onRequestClose={handleClose}
       onDismiss={flushAfterClose}
     >
+      <EnclosingWindowClosingContext.Provider value={closingHold}>
       <View style={styles.container}>
         <View style={[styles.header, { paddingTop: insets.top }]}>
           <Pressable
@@ -251,7 +291,12 @@ export function CollabDeckSheet({
           sessionId={sessionId}
           sessionName={title}
         />
+        {/* #4832 rework 8 (D1): the share sheet opened from this deck (a card's
+            Share, or the deck's own) presents from this window; iOS cannot
+            present it from the app root while this window is up. */}
+        <ShareSheetHost />
       </View>
+      </EnclosingWindowClosingContext.Provider>
     </Modal>
   );
 }

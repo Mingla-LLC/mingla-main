@@ -66,7 +66,9 @@ Deno.test("#4656 SC-7 the share sheet never silently drops a keystroke", async (
   assert(src.includes(`"Notes can't be added on this device yet. You can still send without one."`), "inline copy (spec 4.5)");
   assert(/noteState\.unavailable \? <Text accessibilityLiveRegion="polite" style=\{styles\.noteUnavailable\}>\{SHARE_NOTE_UNAVAILABLE_COPY\}/.test(src),
     "the inline line shows when the note cannot be counted");
-  assert(/disabled=\{!prepared \|\| selected\.size === 0 \|\| sending \|\| isOffline \|\| noteState\.unavailable\}/.test(src),
+  // #4832: the Send rule is one named value in the compact footer.
+  assert(/const sendDisabled = !prepared \|\| selected\.size === 0 \|\| sending \|\| isOffline \|\| noteState\.unavailable;/.test(src)
+    && /disabled=\{sendDisabled\}/.test(src),
     "Send stays off while an uncountable note is present");
   assert(/if \(shareNoteSegmenterWarned\) return;[\s\S]{0,80}console\.warn\('\[share-note\] grapheme_segmenter_unavailable'\)/.test(src),
     "logs once per session");

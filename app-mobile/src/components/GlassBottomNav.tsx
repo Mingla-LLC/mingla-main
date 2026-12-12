@@ -37,6 +37,7 @@ import { beginTabSwitchRun } from '../utils/tabSwitchPerf';
 import { useA11yPreferences } from '../hooks/useA11yPreferences';
 import { Icon, type IconName } from './ui/Icon';
 import { glass, ANDROID_GLASS_USES_OPAQUE_FALLBACK } from '../constants/designSystem';
+import { isDeckCovered, useNativeSurfaceStore } from '../store/nativeSurfaceStore';
 
 const c = glass.chrome;
 
@@ -217,6 +218,12 @@ export const GlassBottomNav: React.FC<GlassBottomNavProps> = ({
               key={key}
               ref={key === 'likes' ? (coachLikesRef as React.Ref<View>) : undefined}
               onPress={() => {
+                // #4832 rework 8 (D3): a native window is on top, or about to be
+                // (a card stepping aside for its share sheet, a sheet requested
+                // but not shown yet). The tab bar is only reachable in that gap,
+                // so a tap here is the second tap of a double tap on whatever
+                // sat above it; it must not switch tabs under the window.
+                if (isDeckCovered(useNativeSurfaceStore.getState())) return;
                 // Guard against re-tapping the already-selected tab (optimistic-aware).
                 if (key === displayPage) return;
                 // T0 — origin of the #1638 latency clock. `__DEV__`-only; compiled out

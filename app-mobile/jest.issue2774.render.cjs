@@ -122,6 +122,36 @@ module.exports = {
     "**/__tests__/issue_4814_expanded_card_from_row.test.tsx",
     // issue #4814 rework — sign-out clears the pending shared card.
     "**/__tests__/issue_4814_logout_clears_shared_card.test.ts",
+    // issue #4832 — share failures say whether they can change, a slow share
+    // stops at 8 s, a deck card is pre-warmed only when expanded, and Share is
+    // usable the moment the link exists.
+    "**/__tests__/issue_4832_share_failure_reasons.test.ts",
+    "**/__tests__/issue_4832_share_prewarm.test.ts",
+    "**/__tests__/issue_4832_share_sheet_compact.test.tsx",
+    "**/__tests__/issue_4832_prewarm_reuse.test.tsx",
+    // issue #4832 rework 3 — one touch owner: the deck takes the first swipe
+    // after a sheet closes; presented cards are never unmounted; Share opens
+    // idempotently; the shared-card arrival waits its turn.
+    "**/__tests__/issue_4832_native_surface_owner.test.ts",
+    "**/__tests__/issue_4832_modal_never_unmounted_visible.test.tsx",
+    "**/__tests__/issue_4832_expanded_retained_target.test.tsx",
+    "**/__tests__/issue_4832_share_open_idempotent.test.tsx",
+    "**/__tests__/issue_4832_content_share_origin.test.ts",
+    "**/__tests__/issue_4832_deck_cover_gate.test.ts",
+    "**/__tests__/issue_4832_arrival_outlives_shell.test.tsx",
+    "**/__tests__/issue_4832_preferences_stays_mounted.test.tsx",
+    "**/__tests__/issue_4832_conditional_mounts_retained.test.tsx",
+    "**/__tests__/issue_4832_close_after_share.test.tsx",
+    // issue #4832 rework 8 — Share inside a collab session, closing the session
+    // with a sheet up, Schedule's picker, the tab bar in a handoff gap, and one
+    // instant close per open.
+    "**/__tests__/issue_4832_rework8_*.test.tsx",
+    // issue #4832 rework 9 — on Android a modal sheet's scroll ends above the
+    // navigation bar, so the schedule picker's Done can be tapped.
+    "**/__tests__/issue_4832_rework9_*.test.tsx",
+    // issue #4832 rework 10 — the Schedule picker's Clear / Done are pinned in
+    // the sheet's sticky footer; the nav-bar strip is painted the sheet colour.
+    "**/__tests__/issue_4832_rework10_*.test.tsx",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

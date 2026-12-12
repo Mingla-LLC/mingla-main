@@ -203,28 +203,32 @@ test("H5 the share mount refuses an offering the public cannot resolve", () => {
 });
 
 test("H6 the failure copy distinguishes the causes, and Retry is offered only where it can work", () => {
-  for (const [relative, reasonType] of [
-    ["mingla-business/src/components/ui/ShareModalContent.tsx", "BusinessShareFailureReason"],
-    ["app-mobile/src/components/share/UnifiedShareProvider.tsx", "ContentShareFailureReason"],
+  // [TEST-MOD-APPROVED #4832] the vocabulary grew from four causes to eight
+  // (invalid, rate_limited, timeout, network joined), both sheets name the type
+  // `ShareFailureReason`, and the final 400 line is kind-aware.
+  for (const relative of [
+    "mingla-business/src/components/ui/ShareModalContent.tsx",
+    "app-mobile/src/components/share/UnifiedShareProvider.tsx",
   ]) {
     const source = read(relative);
-    assert.match(source, new RegExp(`SHARE_FAILURE_COPY: Record<${reasonType}, string>`), relative);
-    // Four causes, four strings, all different — the whole point.
+    assert.match(source, /SHARE_FAILURE_COPY: Record<ShareFailureReason, string>/, relative);
+    // Eight causes, eight strings, all different — the whole point.
     const table = /SHARE_FAILURE_COPY[^=]*= \{([\s\S]*?)\n\};/.exec(source);
     assert.notEqual(table, null, relative);
-    const strings = [...table[1].matchAll(/^\s*(not_public|unauthorized|unavailable|unknown): (["'])((?:\\.|(?!\2).)*)\2,/gm)]
+    const strings = [...table[1].matchAll(/^\s*(invalid|not_public|unauthorized|rate_limited|unavailable|timeout|network|unknown): (["'])((?:\\.|(?!\2).)*)\2,/gm)]
       .map((match) => [match[1], match[3]]);
-    assert.equal(strings.length, 4, `${relative}: ${table[1]}`);
-    assert.equal(new Set(strings.map(([, value]) => value)).size, 4, `${relative}: two causes share a string`);
+    assert.equal(strings.length, 8, `${relative}: ${table[1]}`);
+    assert.equal(new Set(strings.map(([, value]) => value)).size, 8, `${relative}: two causes share a string`);
     // The generic string survives ONLY for the genuinely unknown cause.
     const byReason = Object.fromEntries(strings);
     assert.match(byReason.unknown, /Couldn't prepare this share/, relative);
-    for (const reason of ["not_public", "unauthorized", "unavailable"]) {
+    for (const reason of ["invalid", "not_public", "unauthorized", "rate_limited", "unavailable", "timeout", "network"]) {
       assert.doesNotMatch(byReason[reason], /Couldn't prepare this share/, `${relative}/${reason}`);
     }
     // Retry only where a second attempt can change the answer.
-    assert.match(source, new RegExp(`RETRYABLE_SHARE_FAILURES = new Set<${reasonType}>\\(\\['unavailable', 'unknown'\\]\\)`), relative);
-    assert.match(source, /RETRYABLE_SHARE_FAILURES\.has\(prep(Failure|Failure)\)|RETRYABLE_SHARE_FAILURES\.has\(failure\)/, relative);
+    assert.match(source, /RETRYABLE_SHARE_FAILURES = new Set<ShareFailureReason>\(\['unavailable', 'timeout', 'network', 'unknown'\]\)/, relative);
+    assert.match(source, /RETRYABLE_SHARE_FAILURES\.has\(prepFailure\)|RETRYABLE_SHARE_FAILURES\.has\(failure\)/, relative);
+    assert.match(source, /reason === 'invalid' && kind \? `This \$\{SHARE_FAILURE_NOUN\[kind\]\} can't be shared right now\.`/, relative);
   }
 
   // The reason is produced from the transport status, in one place per app, and
@@ -234,8 +238,10 @@ test("H6 the failure copy distinguishes the causes, and Retry is offered only wh
     "app-mobile/src/services/contentShareAdapter.ts",
   ]) {
     const adapter = read(relative);
+    assert.match(adapter, /status === 400 \? 'invalid'/, relative);
     assert.match(adapter, /status === 401 \|\| status === 403 \? 'unauthorized'/, relative);
-    assert.match(adapter, /status === 404 \? 'not_public'/, relative);
+    assert.match(adapter, /status === 404 \|\| status === 410 \? 'not_public'/, relative);
+    assert.match(adapter, /status === 429 \? 'rate_limited'/, relative);
     assert.match(adapter, /status === 503 \? 'unavailable'/, relative);
     assert.match(adapter, /Object\.assign\(new Error\(`\$\{SHARE_FAILURE_PREFIX\}\$\{reason\}`\), \{ reason \}\)/, relative);
   }

@@ -135,6 +135,14 @@ orch-1386-tester-adversarial.yml f0d49800ed79ccf9a0dd51a0c6fef8cf236ad199da41a90
 // single-source suite's comment that names it was reworded (no assertion
 // changed), so its ONE lock value was re-banked from the file on disk. Paths,
 // order, the other hashes, and both lock call sites remain unchanged.
+// [TEST-MOD-APPROVED #4832] Four lock VALUES re-banked for exactly the suites
+// the deterministic share-sheet work rewrote: the #1579 tap-expand adversarial
+// suite follows the deck's new cover gate (isCovered() opens the tap gate;
+// finalizeGesture's phase guard became a block that settles a stray pan), and
+// the #1615 curated terminal-UI pair plus the #1880 expanded-share handoff
+// adversarial suite follow the share controller's new open/prewarm shape.
+// Paths, order, the other hashes, and both lock call sites remain unchanged;
+// every value was derived from the file on disk.
 const REFERENCE_SHA256 = locks(`
 .github/scripts/__tests__/issue-2207-merged-checkout-workflow.tester.test.mjs fc65e60b8636d7dc23190e10e8b0372cf6f033dca4cf060fb3e67d5f0ce21e06
 .github/scripts/strict-grep/__tests__/issue-1607-explorer-guard-integrity.adversarial.test.mjs a6dba7a4a109956b82acae0beb2eb6eb28bdc1c1522d5793452cbcc4885d3652
@@ -148,7 +156,7 @@ app-mobile/src/components/swipeDeck/__tests__/issue_1481_performance_hotpath.tes
 app-mobile/src/components/swipeDeck/__tests__/issue_1481_swipe_lifecycle.test.mjs 8651f9a1ca0658131bc15b2d39d34856ac663b344dd981aed2d26172f7e21688
 app-mobile/src/components/swipeDeck/__tests__/issue_1576_promoted_card_opacity.adversarial.test.mjs a7c8e04e6b6d849d37a01a0009cde1b61f6eacf87de8e88c64a73ea093fa2309
 app-mobile/src/components/swipeDeck/__tests__/issue_1576_promoted_card_opacity.test.mjs 31becd6159e34347f43ba36911d643e57120af4bdb33947c68b4d9449385da34
-app-mobile/src/components/swipeDeck/__tests__/issue_1579_tap_expand_admission.adversarial.test.mjs 5176095fc28f2985e224576c8741eb3880f381a5ae6be4f717fbdc3e6d71db52
+app-mobile/src/components/swipeDeck/__tests__/issue_1579_tap_expand_admission.adversarial.test.mjs 7d561c8464ac60fba954817d235f7fcc47551820773929e13df413ba4656a619
 app-mobile/src/components/swipeDeck/__tests__/issue_1579_tap_expand_admission.test.mjs e6dab667b68f6683dec748cb1fb4736bcda9f6b40f750d5045028fd0cdca171d
 app-mobile/src/components/swipeDeck/__tests__/issue_1593_poster_hole_geometry.adversarial.test.mjs d8ca0f473606a0b73328a94ce75ddb7fa222c9d228cab1572ba210ee0cd9e0b8
 app-mobile/src/components/swipeDeck/__tests__/issue_1593_poster_hole_geometry.test.mjs 32dbc515c7f62df2ae0d3d6072474fa89d00ac032d16307e6793c8419a43cf93
@@ -164,10 +172,10 @@ packages/card-identity/__tests__/card_identity_isolation.test.mjs 7c12a6bb9e9066
 packages/card-identity/__tests__/card_identity_single_source.test.mjs 56fd094b14ccde2d2469a104db5ca7fa9697af089603c70703a6cd8813c96ca7
 scripts/ci/__tests__/issue-2062-expo-config-node20.tester.adversarial.test.mjs 3c377ee6bd6860704961477c2512482628848e895f6a65d23081915afa6f7022
 scripts/ci/issue-2062-expo-config-node20.mjs 9abac62742457bce556e2c3fbb21d512cd77b95f091769d92a315d6e248dba7d
-scripts/issue-1615/curated-composition-terminal-ui.implementor.happy.test.mjs f1f3a94262faab8f998b27bccba420ed90085cfd6f9926334bd22408fce0d1a8
-scripts/issue-1615/curated-composition-terminal-ui.tester.adversarial.test.mjs 93bbb32f57c49489d64bc12237e40631cf26c730968bfea0547eb1a469683725
+scripts/issue-1615/curated-composition-terminal-ui.implementor.happy.test.mjs 5ac2988f2d09c06de8fad5f8269d2a9de39a7d98f36a9d46a8a6e1f6290eb2b8
+scripts/issue-1615/curated-composition-terminal-ui.tester.adversarial.test.mjs f731f5ed24f45a82fdf285efaee78768140de36f9e0e3bc2fc84568dcd65d4a9
 scripts/issue-1860/issue-1860-public-tables-rls.tester.adversarial.test.mjs 24909501d087c1df2b5455fedd8f0e9f52ee165768d73d0d508a811675c2770d
-scripts/issue-1880/expanded-share-handoff.tester.adversarial.test.mjs 77a2d8b08e3555f342783e6078a55c36ae7b6cde80ce71d69efc6462398d28c3
+scripts/issue-1880/expanded-share-handoff.tester.adversarial.test.mjs 0a3f408e7c051307da04a4aa0322681b6d291761d17ae31ede88180ffc973376
 .github/workflows/issue-2393-valid-marketing-test-fixtures.yml 466ad276405d0719a0d91c7dab4398192085784cc473b791d68895c154eab12e
 `);
 

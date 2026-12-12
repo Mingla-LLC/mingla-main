@@ -435,7 +435,13 @@ test('T10 mapper preserves proven identity without fabricating Google identity',
 
 test('T11 expanded admission freezes message context with the historical defaults', () => {
   const modal = read(FILES.modal);
-  const admission = sliceBetween(modal, 'const admitExpandedShare', 'const handleRootNativeDismiss');
+  // [TEST-MOD-APPROVED #4832] the capture moved into `captureExpandedShareCard`
+  // (contentShareController) so the deck's pre-warm builds the identical request;
+  // admission still calls it, before dismissal, with the same historical defaults.
+  const admissionCall = sliceBetween(modal, 'const admitExpandedShare', 'const handleRootNativeDismiss');
+  assert.match(admissionCall, /captureExpandedShareCard\(cardToCapture, userPreferences\)/);
+  const controllerSource = read('app-mobile/src/services/contentShareController.ts');
+  const admission = sliceBetween(controllerSource, 'export function captureExpandedShareCard', 'export function expandedCardContentShareRequest');
   assert.match(admission, /shareMessageContext|planningPreference/,
     'expanded Share must preserve the preparation context bypassed by the old bridge');
   assert.match(admission, /timeOfDay/);

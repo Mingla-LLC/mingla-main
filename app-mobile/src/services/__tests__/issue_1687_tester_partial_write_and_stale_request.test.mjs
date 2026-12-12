@@ -245,11 +245,23 @@ export const supabase = {
 
   const storePath = path.join(tmpDir, 'store.mjs');
   {
+    // #4832: the presentation slot now comes from the one touch owner,
+    // nativeSurfaceStore, which the review store imports; it is staged beside it.
+    const surfaceRaw = stripTypeScriptTypes(
+      fs.readFileSync(path.join(path.dirname(FILES.store), 'nativeSurfaceStore.ts'), 'utf8'),
+      { mode: 'strip' },
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'nativeSurfaceStore.mjs'),
+      surfaceRaw
+        .replace("from 'zustand'", `from ${JSON.stringify(pathToFileURL(require_.resolve('zustand')).href)}`)
+        .replace("from 'react'", `from ${JSON.stringify(pathToFileURL(require_.resolve('react')).href)}`),
+    );
     const raw = stripTypeScriptTypes(fs.readFileSync(FILES.store, 'utf8'), { mode: 'strip' });
     const rewritten = raw.replace(
       "from 'zustand'",
       `from ${JSON.stringify(pathToFileURL(require_.resolve('zustand')).href)}`,
-    );
+    ).replace("from './nativeSurfaceStore'", "from './nativeSurfaceStore.mjs'");
     assert.notEqual(rewritten, raw, 'VACUITY: the store zustand import was not rewritten');
     fs.writeFileSync(storePath, rewritten);
   }
@@ -570,7 +582,9 @@ test('X-8 the voluntary request outranks the scheduled one, and a target swap re
   );
   assert.match(
     index,
-    /visible=\{voluntaryPlaceReview\s*\?\s*voluntaryPromptPresentable\s*:\s*showReviewModal\}/,
+    // #4832: the prompt stays mounted while presented, so `visible` also
+    // carries the policy/target gate ahead of the same voluntary-vs-scheduled pick.
+    /visible=\{\s*reviewModalPolicy\.render\s*&&\s*activeReviewTarget\s*!==\s*null\s*&&\s*\(\s*voluntaryPlaceReview\s*\?\s*voluntaryPromptPresentable\s*:\s*showReviewModal\s*\)\s*\}/,
     'X-8: the voluntary prompt is no longer driven by its own presentability. It has no 3-second '
     + 'arming timer of its own — the tap IS the trigger — so gating it on `showReviewModal` makes '
     + 'the tap open nothing until an unrelated calendar poll happens to fire. #4381: it is gated '
