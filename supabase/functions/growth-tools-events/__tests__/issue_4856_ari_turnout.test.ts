@@ -48,8 +48,11 @@ function openRsvpInput(): Row {
   return { ...rest, ticket_price: 0, budget: 0, offering_type: "rsvp" };
 }
 
-function appRun(input: Row): Row {
-  return { action: "run", lane: "app", brand_id: BRAND_A, input };
+function appRun(input: Row, contract: number | null = 2): Row {
+  return {
+    action: "run", lane: "app", brand_id: BRAND_A, input,
+    ...(contract !== null ? { read_contract: contract } : {}),
+  };
 }
 
 const GROUNDED = {
@@ -138,7 +141,7 @@ function withTables(tables: Record<string, Row[]>): { restore: () => void; seen:
 
 async function runWith(
   input: Row,
-  opts: { structured: unknown; grounded?: unknown; tables?: Record<string, Row[]> },
+  opts: { structured: unknown; grounded?: unknown; tables?: Record<string, Row[]>; contract?: number | null },
 ) {
   const stub = installStub({
     ...twoBrandWorld(),
@@ -150,7 +153,7 @@ async function runWith(
   });
   const extra = withTables(opts.tables ?? {});
   try {
-    const r = await post(handler, appRun(input), TOKEN_A);
+    const r = await post(handler, appRun(input, opts.contract === undefined ? 2 : opts.contract), TOKEN_A);
     return { r, stub, seen: extra.seen };
   } finally {
     extra.restore();
@@ -191,6 +194,8 @@ Deno.test("a capacity run hashes exactly as before #4856 (pinned)", async () => 
   const openNorm = normalizedEventInput(open);
   assert(!("capacity" in openNorm) && openNorm.offering_type === "rsvp");
   assert((await computeInputHash("events", openNorm)) !== PINNED);
+  const contract2 = normalizedEventInput(input, 2);
+  assert((await computeInputHash("events", contract2)) !== PINNED, "an Ari-contract run never shares a cache entry with an old client");
 });
 
 // ── guardrails (pure) ────────────────────────────────────────────────────────
@@ -353,4 +358,57 @@ Deno.test("an RSVP with a capacity has no money plan", async () => {
   assertEquals(r.status, 200);
   assert(!("plan" in r.body.report));
   assertEquals(r.body.report.forecast.capacity, 100);
+});
+
+// ── old-client safety (I-4856-READ-CONTRACT-OPT-IN) ──────────────────────────
+// Today's Host builds send no `read_contract`. Against the new server they must
+// get exactly today's contract: capacity required, today's response keys, no
+// brand-history reads. Removing the opt-in gate turns these red.
+const PRE_4856_FORECAST_KEYS = [
+  "baseline_high", "baseline_low", "capacity", "confidence", "headline_read",
+  "pct_capacity_high", "pct_capacity_low", "total_high", "total_low",
+];
+const PRE_4856_REPORT_KEYS = [
+  "comparables", "competitors", "demand_read", "event", "factors", "fixes",
+  "forecast", "listing_preview", "meta", "narrative", "offer", "plan",
+];
+const PRE_4856_EVENT_KEYS = [
+  "audience_size", "capacity", "category", "city", "currency", "date",
+  "indoor_outdoor", "lineup", "start_time", "ticket_price", "title", "venue_name",
+];
+
+Deno.test("old client (no read_contract): an open-ended RSVP is still a 400 capacity, no row, no Gemini", async () => {
+  const { offering_type: _o, ...oldOpen } = openRsvpInput();
+  const { r, stub, seen } = await runWith(oldOpen, { structured: synth(), contract: null, tables: historyTables() });
+  assertEquals(r.status, 400);
+  assertEquals(r.body, { error: "validation", fields: ["capacity"] });
+  assertEquals(stub.state.toolLeads.length, 0);
+  assertEquals(stub.state.geminiCalls.structured + stub.state.geminiCalls.grounded, 0);
+  assertEquals(seen.length, 0);
+  // Even if a stray offering_type is sent without the contract, nothing changes.
+  const stray = await runWith(openRsvpInput(), { structured: synth(), contract: null });
+  assertEquals(stray.r.status, 400);
+  assertEquals(stray.r.body.fields, ["capacity"]);
+});
+
+Deno.test("old client (no read_contract): an RSVP with capacity gets today's exact shape, no history, no guardrails", async () => {
+  const oldRsvp = { ...eventsInput(), ticket_price: 0, budget: 0, capacity: 100 };
+  // fallback research + brand history present: the new server would return
+  // forecast:null / a clamped band — an old client must still get today's band.
+  const { r, stub, seen } = await runWith(oldRsvp, {
+    structured: synth({ baseline_low: 40, baseline_high: 80 }),
+    contract: null,
+    tables: historyTables(),
+  });
+  assertEquals(r.status, 200);
+  const report = r.body.report;
+  assertEquals(Object.keys(report).sort(), PRE_4856_REPORT_KEYS);
+  assertEquals(Object.keys(report.forecast).sort(), PRE_4856_FORECAST_KEYS);
+  assertEquals(Object.keys(report.event).sort(), PRE_4856_EVENT_KEYS);
+  assertEquals([report.forecast.baseline_low, report.forecast.baseline_high], [40, 80], "the model's baseline, unclamped, as today");
+  assertEquals(report.forecast.capacity, 100);
+  assertEquals(report.plan.kind, "free_budget");
+  assertEquals(seen.length, 0, "no brand-history reads for an old client");
+  const row = stub.state.toolLeads[0];
+  assert(!("read_contract" in row.input) && row.input.capacity === 100);
 });

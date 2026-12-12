@@ -1471,7 +1471,10 @@ export function templateWhy(basis: TurnoutBasis, type: OfferingType, n: number, 
  * #4856: `offering_type` is added and `capacity` left out ONLY when capacity is
  * absent (same pattern as `followup`), so every capacity run hashes as before.
  */
-export function normalizedEventInput(input: EventInput): Record<string, unknown> {
+export function normalizedEventInput(
+  input: EventInput,
+  readContract: number | null = null,
+): Record<string, unknown> {
   return {
     title: input.title, category: input.category, city: input.city,
     venue_name: input.venue_name, date: input.date, start_time: input.start_time,
@@ -1483,8 +1486,14 @@ export function normalizedEventInput(input: EventInput): Record<string, unknown>
     ...(input.capacity === null && input.offering_type !== null ? { offering_type: input.offering_type } : {}),
     // #4452 §6.2: present only when asked, so a run without it hashes and persists as today.
     ...(input.followup ? { followup: input.followup } : {}),
+    // #4856: an Ari-contract run never shares a cache entry with a pre-#4856
+    // run, so an older client can never be served a new-shape report.
+    ...(readContract !== null ? { read_contract: readContract } : {}),
   };
 }
+
+/** #4856: the request contract version that opts into Ari-derived turnout. */
+export const ARI_READ_CONTRACT = 2;
 
 // ── Handler ──────────────────────────────────────────────────────────────────
 async function handleRun(
@@ -1519,7 +1528,13 @@ async function handleRun(
     }
   }
 
-  const validated = validateEventInput(body.input, { lane: appLane ? "app" : "web" });
+  // #4856 old-client safety (I-4856-READ-CONTRACT-OPT-IN): the Ari-derived
+  // read (optional capacity, brand history, guardrails, new fields) is opt-in
+  // per request. Only a client that sends `read_contract: 2` gets it; every
+  // other request (today's Host builds, Ari chat, the web lane) keeps exactly
+  // today's validation, response shape and semantics.
+  const ariContract = appLane && appAuth !== null && body.read_contract === ARI_READ_CONTRACT;
+  const validated = validateEventInput(body.input, { lane: ariContract ? "app" : "web" });
   if (!validated.ok) return json({ error: "validation", fields: validated.fields }, 400);
   const input = validated.input;
 
@@ -1534,7 +1549,7 @@ async function handleRun(
     : null);
 
   // The one normalized-input object: persisted AND hashed for the P-22 cache.
-  const normalizedInput = normalizedEventInput(input);
+  const normalizedInput = normalizedEventInput(input, ariContract ? ARI_READ_CONTRACT : null);
 
   let ipHash: string | null = null;
   let inputHash: string | null = null;
@@ -1669,7 +1684,7 @@ async function handleRun(
   const offeringType: OfferingType = input.offering_type ?? "event";
   let history: BrandHistory | null = null;
   let signals: TurnoutSignals | undefined;
-  if (appLane && appAuth) {
+  if (ariContract && appAuth) {
     try {
       history = await loadBrandHistory(supabase, appAuth.brandId, offeringType, input.city);
     } catch (err) {

@@ -5797,7 +5797,7 @@ const GROWTH_TOOL_FUNCTION: Readonly<Record<string, string>> = Object.freeze({
 
 const runGrowthTool = writeTool(
   "run_growth_tool",
-  "Run one of the four Growth Tools (site_check, turnout_forecast, trip_quote, pricing_audit) via its app-lane engine. `input` is the tool's intake object; for turnout_forecast, capacity is optional (leave it out for an open-ended offering and send offering_type: event, rsvp or experience). Read the report afterwards with get_growth_tool_report (run_id or client_ref).",
+  "Run one of the four Growth Tools (site_check, turnout_forecast, trip_quote, pricing_audit) via its app-lane engine. `input` is the tool's intake object. Read the report afterwards with get_growth_tool_report (run_id or client_ref).",
   {
     brand_id: UUID,
     tool_key: {

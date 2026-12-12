@@ -76,3 +76,14 @@ describe("#4856 open-ended turnout input", () => {
     expect(budget.canSpendPreview("k")).toBe(false);
   });
 });
+
+describe("#4856 read contract opt-in", () => {
+  it("the app's turnout runs opt into the Ari read contract (older builds never send it)", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readFileSync } = require("fs") as { readFileSync: (p: string, e: string) => string };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { join } = require("path") as { join: (...p: string[]) => string };
+    const service = readFileSync(join(__dirname, "../../services/growthToolsService.ts"), "utf8");
+    expect(service).toContain('...(tool === "events" ? { read_contract: 2 } : {})');
+  });
+});
