@@ -261,6 +261,40 @@ export function createEssentialsQuestion(
   return null;
 }
 
+/**
+ * #4764 F4 (tester note): the title Ari chose itself, or null. After Ari has
+ * asked for the name once (C1/C4) a non-generic title is taken so the ask
+ * never loops, even when the host said "you pick". That title is Ari's, not
+ * the host's: it is never treated as host-confirmed, and the proposal says it
+ * out loud (ariPickedNameLead) so the host accepts it on the card or changes it.
+ */
+export function ariPickedCreateTitle(
+  toolName: string,
+  args: Record<string, unknown> | null | undefined,
+  ownerTexts: readonly string[],
+  statedValues?: Record<string, unknown> | null,
+  context?: CreateEssentialsContext | null,
+): string | null {
+  if (!EVENT_CREATES.has(toolName)) return null;
+  const title = args?.title;
+  if (!nonEmpty(title)) return null;
+  if (words(title).every((word) => GENERIC_TITLE_WORDS.has(word))) return null;
+  if (titleIsGrounded(title, ownerTexts, statedValues?.title, context)) {
+    return null;
+  }
+  return (title as string).trim();
+}
+
+/** #4764 F4: the proposal lead names the title Ari picked, for the host to accept. */
+export function ariPickedNameLead(lead: string, pickedTitle: string | null): string {
+  if (!nonEmpty(pickedTitle)) return lead;
+  const name = pickedTitle.replace(/[<>"“”]/g, "").trim().slice(0, 80);
+  if (!name) return lead;
+  const note =
+    `I picked the name "${name}". Confirm it on the card or tell me another.`;
+  return nonEmpty(lead) ? `${lead.trim()} ${note}` : note;
+}
+
 function rowText(row: { content?: unknown }): string {
   const content = row.content;
   if (typeof content === "string") return content;
@@ -497,12 +531,128 @@ const CODE_TOKEN = /^[A-Z][A-Z0-9_]{2,}$/;
 const FIELD_PATH = /^[a-z][a-z0-9_]*(\[#?\])?(\.[a-z][a-z0-9_]*(\[#?\])?)*$/;
 
 /**
- * A refusal reason safe for logs (#4764 F5): only codes (UPPER_SNAKE), field
- * names and paths (snake_case, dotted, indexed) and a fixed list of plain
- * words. Every other word is dropped, so titles, names, phones, emails, URLs,
- * slugs and free text never reach function logs, quoted or not (a Postgres
- * "Key (slug)=(my-party)" keeps only "slug"). Digits become "#". At most 120
- * characters. Never pass host text or args here on purpose.
+ * #4764 F5 (tester note): the only UPPER_SNAKE codes a refusal log may carry.
+ * A code-shaped token outside this list is dropped: a value such as a slug
+ * "SUMMER_PARTY" or "VIP_2" is shaped like a code but is the host's data.
+ */
+export const REFUSAL_LOG_CODES: ReadonlySet<string> = new Set([
+  "RPC_FAILED",
+  "VALIDATION_FAILED",
+  "INVALID_ARGS",
+  "INVALID_STATE",
+  "INVALID_VISIBILITY",
+  "BAD_REQUEST",
+  "NOT_FOUND",
+  "NOT_CONFIGURED",
+  "PERMISSION_DENIED",
+  "INSUFFICIENT_PERMISSION",
+  "BRAND_ACCESS_DENIED",
+  "OWNERSHIP_DENIED",
+  "ROLE_DENIED",
+  "FORBIDDEN",
+  "UNAUTHORIZED",
+  "UNAUTHENTICATED",
+  "RATE_LIMITED",
+  "DRAFT_EXISTS",
+  "IDEMPOTENCY_CONFLICT",
+  "VERSION_CONFLICT",
+  "WRONG_STATE",
+  "STALE_PROPOSAL",
+  "PROPOSAL_EXPIRED",
+  "CHOICE_STALE",
+  "EXECUTION_FAILED",
+  "EXECUTION_IN_PROGRESS",
+  "HANDLER_THREW",
+  "EDGE_FAILED",
+  "DEPENDENCY_UNAVAILABLE",
+  "PROVIDER_UNAVAILABLE",
+  "DEADLINE_EXCEEDED",
+  "MODEL_ERROR",
+  "MODEL_TIMEOUT",
+  "MODEL_UNAVAILABLE",
+  "MODEL_RATE_LIMITED",
+  "MODEL_SCHEMA_INVALID",
+  "MALFORMED_FUNCTION_CALL",
+  "MESSAGE_TOO_LONG",
+  "CONTEXT_LIMIT_EXCEEDED",
+  "CREATE_ESSENTIALS_NEEDED",
+  "EVENT_CURRENCY_REQUIRED",
+  "PRIVATE_VISIBILITY_UNAVAILABLE",
+  "PRIVATE_ACCESS_NOT_READY",
+  "BRAND_CONTEXT_REQUIRED",
+  "CONVERSATION_NOT_FOUND",
+  "OPERATION_IN_PROGRESS",
+]);
+
+/**
+ * #4764 F5 (tester note): the only snake_case field names a refusal log may
+ * carry, alone or as a segment of a dotted / indexed path. Any other word with
+ * an underscore is dropped, since it may be a value (a slug "my_party").
+ */
+export const REFUSAL_LOG_FIELDS: ReadonlySet<string> = new Set([
+  "brand_id",
+  "event_id",
+  "rsvp_id",
+  "offering_id",
+  "conversation_id",
+  "idempotency_key",
+  "start_at",
+  "end_at",
+  "start_date",
+  "end_date",
+  "start_time",
+  "end_time",
+  "when_mode",
+  "multi_dates",
+  "tickets",
+  "ticket_tiers",
+  "tiers",
+  "capacity",
+  "price",
+  "price_cents",
+  "currency",
+  "title",
+  "name",
+  "date",
+  "description",
+  "visibility",
+  "timezone",
+  "slug",
+  "status",
+  "venue",
+  "venue_name",
+  "location",
+  "address",
+  "cover_image",
+  "cover_image_url",
+  "category",
+  "require_approval",
+  "rsvp_capacity",
+  "rsvp_discoverable",
+  "allow_plus_ones",
+  "waitlist_enabled",
+  "hide_remaining_count",
+  "private_guest_list",
+  "min_age",
+  "dress_code",
+  "tool_name",
+  "args",
+]);
+
+function allowedFieldPath(token: string): boolean {
+  return token.split(".").every((segment) =>
+    REFUSAL_LOG_FIELDS.has(segment.replace(/\[#?\]$/, ""))
+  );
+}
+
+/**
+ * A refusal reason safe for logs (#4764 F5): only codes from
+ * REFUSAL_LOG_CODES, field names and paths built from REFUSAL_LOG_FIELDS, and
+ * a fixed list of plain words. Every other word is dropped, so titles, names,
+ * phones, emails, URLs, slugs and free text never reach function logs, quoted
+ * or not, code-shaped or snake_case (a Postgres "Key (slug)=(my-party)" keeps
+ * only "slug"; "SUMMER_PARTY" or "my_party" is dropped). Digits become "#".
+ * At most 120 characters. Never pass host text or args here on purpose.
  */
 export function safeRefusalReason(message: unknown): string {
   if (typeof message !== "string") return "";
@@ -518,12 +668,14 @@ export function safeRefusalReason(message: unknown): string {
     const token = raw.replace(/^[(\[{]+/, "").replace(/[)\]},:;.!?]+$/, "");
     if (!token) continue;
     if (CODE_TOKEN.test(token)) {
-      kept.push(token);
+      if (REFUSAL_LOG_CODES.has(token)) kept.push(token);
       continue;
     }
     if (!FIELD_PATH.test(token)) continue;
     const isPath = /[_.[]/.test(token);
-    if (isPath || REFUSAL_GRAMMAR.has(token)) kept.push(token);
+    if (isPath ? allowedFieldPath(token) : REFUSAL_GRAMMAR.has(token)) {
+      kept.push(token);
+    }
   }
   return kept.join(" ").slice(0, 120);
 }

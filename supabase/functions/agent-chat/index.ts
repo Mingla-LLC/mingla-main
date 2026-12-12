@@ -18,6 +18,8 @@ import {
   flowStartUnavailableReason,
   flowStartUnavailableText,
   safeRefusalReason,
+  ariPickedCreateTitle,
+  ariPickedNameLead,
   createEssentialsContextFrom,
 } from "../_shared/agentCreateEssentials.ts";
 import { geminiErrorSummary } from "../_shared/agentGemini.ts";
@@ -2151,24 +2153,30 @@ function assertCreateEssentials(
   }>,
   current: string,
   statedValues: unknown,
-): void {
+): string | null {
+  // Every recent owner message (an earlier card's name stays grounded).
+  const ownerTexts = ownerMessagesForProposal({
+    history,
+    toolName: "",
+    current,
+    limit: 12,
+  });
+  const stated = statedValues && typeof statedValues === "object"
+    ? statedValues as Record<string, unknown>
+    : null;
+  // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
+  const context = createEssentialsContextFrom(history, 12);
   const question = createEssentialsQuestion(
     toolName,
     args,
-    // Every recent owner message (an earlier card's name stays grounded).
-    ownerMessagesForProposal({
-      history,
-      toolName: "",
-      current,
-      limit: 12,
-    }),
-    statedValues && typeof statedValues === "object"
-      ? statedValues as Record<string, unknown>
-      : null,
-    // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
-    createEssentialsContextFrom(history, 12),
+    ownerTexts,
+    stated,
+    context,
   );
   if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
+  // #4764 F4 (tester note): a name Ari chose ("you pick") is never
+  // host-confirmed; the caller names it in the proposal lead.
+  return ariPickedCreateTitle(toolName, args, ownerTexts, stated, context);
 }
 
 function tenantScopeResponse(
@@ -7179,6 +7187,7 @@ ${boundedAgentContext}
             `Unknown tool: ${loopResult.toolCall.name}`,
           );
         }
+        let ariPickedTitle: string | null = null;
         let preparedBatchItems: AriBatchProposal["items"] | null = null;
         let proposalStage = understandFirst
           ? "bind_discount_target"
@@ -7238,7 +7247,7 @@ ${boundedAgentContext}
           );
           // #4764 W2.1: no invented name and no missing date on a create card.
           proposalStage = "create_essentials";
-          assertCreateEssentials(
+          ariPickedTitle = assertCreateEssentials(
             tool.name,
             loopResult.toolCall.args,
             history,
@@ -7434,6 +7443,7 @@ ${boundedAgentContext}
           proposalStage = "commit_pending";
           return await commitPendingTurn({
             understandFirst,
+            ariPickedTitle,
             // #3355 final fix (C-2): the card keeps its brand for the
             // post-approval switch read (tools without a brand_id).
             brandId: activeBrand?.id ?? null,
@@ -9950,6 +9960,7 @@ ${boundedAgentContext}
       // #2063: bind canonical optimistic state before authorization/persistence.
       // The proposal, confirmation, and SQL owner all receive the same version.
       let preparedSingleBatchItems: AriBatchProposal["items"] | null = null;
+      let legacyAriPickedTitle: string | null = null;
       try {
         // #3355 ship-prep: as on the loop path, only with the switch on.
         if (understandFirst) {
@@ -9997,7 +10008,7 @@ ${boundedAgentContext}
           userClient,
         );
         // #4764 W2.1: no invented name and no missing date on a create card.
-        assertCreateEssentials(
+        legacyAriPickedTitle = assertCreateEssentials(
           tool.name,
           gemini.toolCall.args,
           history,
@@ -10276,6 +10287,7 @@ ${boundedAgentContext}
 
       return await commitPendingTurn({
         understandFirst,
+        ariPickedTitle: legacyAriPickedTitle,
         // #3355 final fix (C-2): the card keeps its brand for the
         // post-approval switch read (tools without a brand_id).
         brandId: activeBrand?.id ?? null,
@@ -11301,6 +11313,8 @@ async function commitPendingTurnBase(args: {
   toolArgs: Record<string, unknown>;
   batchItems?: AriBatchProposal["items"] | null;
   proposalContext?: Record<string, unknown> | null;
+  /** #4764 F4: a create title Ari chose itself; the lead names it for the host. */
+  ariPickedTitle?: string | null;
   /** Owner words used by the deterministic money-scope backstop. */
   scopeText: string;
   uiCapabilities?: AriUiCapabilitiesV2 | null;
@@ -11669,7 +11683,12 @@ async function commitPendingTurnBase(args: {
       ),
     )
     : null;
-  const baseProposalLead = proposalOwnerLead(args.toolName, proposalArgs);
+  // #4764 F4 (tester note): a name Ari picked is said out loud, never taken
+  // as the host's; the host confirms it on the card or gives another.
+  const baseProposalLead = ariPickedNameLead(
+    proposalOwnerLead(args.toolName, proposalArgs),
+    args.ariPickedTitle ?? null,
+  );
   const proposalLead = emitOwnerText(
     "reply",
     sanitizeAriUserFacingDiagnostics(
