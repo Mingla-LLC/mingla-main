@@ -10,6 +10,10 @@ import {
   type ContactImportTarget,
   normalizeContactImportHeader,
   renderContactImportAttestation,
+  contactImportAttestationFor,
+  contactImportSource,
+  PHONE_CONTACTS_MAX_ROWS,
+  type ContactImportSource,
   suggestContactImportMapping,
 } from "./importContract.ts";
 import { isUndeliverableEmailDomain } from "../_shared/undeliverableEmail.ts";
@@ -411,6 +415,16 @@ const resultRows = async (
     reviewHref: `/people/review?batchId=${encodeURIComponent(String(batchId))}`,
   };
 };
+// #4764 S5: the batch's source (file or phone contacts) picks its consent.
+const importBatchSource = async (
+  service: ServiceClient,
+  batchId: string,
+): Promise<ContactImportSource> => {
+  const { data, error } = await service.from("brand_contact_import_batches")
+    .select("source").eq("id", batchId).maybeSingle();
+  if (error) throw error;
+  return contactImportSource((data as { source?: string } | null)?.source);
+};
 const countRows = (rows: Array<Record<string, unknown>>) => ({
   rowCount: rows.length,
   addedCount: rows.filter((r) => r.outcome === "added").length,
@@ -478,6 +492,24 @@ export async function handler(req: Request): Promise<Response> {
       const parsed = parseCsvBytes(bytes, file.name);
       const digest = await sha256Hex(bytes);
       if (action === "inspect") {
+        let importSource: ContactImportSource;
+        try {
+          importSource = contactImportSource(
+            req.headers.get("x-mingla-import-source"),
+          );
+        } catch {
+          throw new ImportError("INVALID_REQUEST", "Unknown import source.");
+        }
+        if (
+          importSource === "phone_contacts" &&
+          parsed.rows.length > PHONE_CONTACTS_MAX_ROWS
+        ) {
+          throw new ImportError(
+            "TOO_MANY_ROWS",
+            "Add up to 2,000 contacts at a time.",
+            413,
+          );
+        }
         const inspectionToken = token(),
           tokenHash = await sha256Hex(inspectionToken),
           provider = detectProvider(parsed.headers);
@@ -497,8 +529,16 @@ export async function handler(req: Request): Promise<Response> {
           },
         );
         if (error) throw error;
+        if (importSource === "phone_contacts") {
+          const { error: sourceError } = await service.rpc(
+            "issue_4764_mark_import_source",
+            { p_batch: data, p_brand: brandId, p_actor: userId, p_source: importSource },
+          );
+          if (sourceError) throw sourceError;
+        }
         return json(requestId, {
           inspectionId: data,
+          source: importSource,
           inspectionToken,
           expiresAt: new Date(Date.now() + 86400000).toISOString(),
           file: {
@@ -615,7 +655,11 @@ export async function handler(req: Request): Promise<Response> {
       }
       const previewToken = token(),
         previewHash = await sha256Hex(previewToken),
-        attestation = renderContactImportAttestation(brand.name);
+        attestationFor = contactImportAttestationFor(
+          await importBatchSource(service, inspectionId),
+          brand.name,
+        ),
+        attestation = attestationFor.text;
       const { data: counts, error } = await service.rpc(
         "issue_1775_store_preview",
         {
@@ -628,7 +672,7 @@ export async function handler(req: Request): Promise<Response> {
           p_mapping: mapping,
           p_mapping_digest: mappingDigest,
           p_preview_hash: previewHash,
-          p_attestation_version: CONTACT_IMPORT_ATTESTATION_VERSION,
+          p_attestation_version: attestationFor.version,
           p_attestation: attestation,
           p_brand_name: brand.name,
           p_rows: rows,
@@ -667,7 +711,7 @@ export async function handler(req: Request): Promise<Response> {
         },
         mapping,
         attestation: {
-          version: CONTACT_IMPORT_ATTESTATION_VERSION,
+          version: attestationFor.version,
           text: attestation,
           brandName: brand.name,
         },
@@ -709,11 +753,15 @@ export async function handler(req: Request): Promise<Response> {
       if (!brand) {
         throw new ImportError("BATCH_NOT_FOUND", "Import not found.", 404);
       }
-      const expected = renderContactImportAttestation(brand.name);
+      const expectedFor = contactImportAttestationFor(
+        await importBatchSource(service, String(body.batchId ?? "")),
+        brand.name,
+      );
+      const expected = expectedFor.text;
       if (
         body.mappingVersion !== CONTACT_IMPORT_MAPPING_VERSION ||
         body.attestationText !== expected ||
-        body.attestationVersion !== CONTACT_IMPORT_ATTESTATION_VERSION
+        body.attestationVersion !== expectedFor.version
       ) {
         throw new ImportError(
           "PREVIEW_STALE_OR_TAMPERED",
