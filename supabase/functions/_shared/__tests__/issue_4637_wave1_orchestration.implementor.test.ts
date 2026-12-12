@@ -312,10 +312,13 @@ function realisticSettingsRows() {
 Deno.test("#4599 the previous settings selection survives a real (>1,500 char) settings row", async () => {
   const rows = realisticSettingsRows();
   assert(JSON.stringify(rows[1].tool_results).length > 1_500);
-  // The model window bounds each tool_results value; a real settings read
-  // loses tool_name there, so a selection derived from it is lost.
+  // The model window bounds each tool_results value; since #4599
+  // (I-ARI-HISTORY-KEEPS-EVERY-READ) it keeps tool_name and the event.
   const windowed = selectAriHistoryWindow(rows);
-  assertEquals(previousEventSettingsSelection(windowed), null);
+  assertEquals(previousEventSettingsSelection(windowed), {
+    eventId: "event-2",
+    title: "Sunday Rooftop Sessions",
+  });
   // The untruncated rows the edge function now passes keep the identity.
   const previous = previousEventSettingsSelection(rows);
   assertEquals(previous, {
