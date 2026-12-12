@@ -554,6 +554,8 @@ export async function handleApply(
     };
   }
   const changes: Array<Record<string, unknown>> = [];
+  // #4847 B3: the library files written to the brand, recorded as "Used on" once the apply went through.
+  const uses: Array<{ file: string; use: string; url: string }> = [];
   for (
     const c of (body.changes as Array<Record<string, unknown>>).slice(0, 20)
   ) {
@@ -605,19 +607,27 @@ export async function handleApply(
           },
         };
       }
+      const url = deps.publicUrl(BRAND_BUCKET[field], path);
       changes.push({
         field,
-        value: {
-          url: deps.publicUrl(BRAND_BUCKET[field], path),
-          type: f.kind === "video" ? "video" : "image",
-        },
+        value: { url, type: f.kind === "video" ? "video" : "image" },
       });
+      uses.push({ file: fileId, use: `brand_${field}`, url });
     } else {
       changes.push({ field, value: c.value ?? null });
     }
   }
   const r = await as("setup_apply", { p_record: recordId, p_changes: changes });
   if (r.error) return refusal(r.error.message, 400);
+  for (const u of uses) {
+    // A failed record never undoes the apply: "Used on" also finds the same bytes on the brand by itself.
+    await as("host_file_use_add", {
+      p_file: u.file,
+      p_use: u.use,
+      p_target: brand.id,
+      p_url: u.url,
+    }).catch(() => null);
+  }
   return {
     status: 200,
     json: { ok: true, ...(r.data as Record<string, unknown>) },

@@ -874,3 +874,46 @@ Deno.test("Gmail: attachments are kept only for a card with an open setup reques
     0,
   );
 });
+
+Deno.test("apply: #4847 B3 the logo written to the brand is recorded as Used on, as the caller, after the apply", async () => {
+  const f = fakeDeps();
+  const r = await handleSetupRequest(
+    post({
+      action: "apply",
+      record_id: REC,
+      changes: [{
+        field: "logo",
+        file_id: "77777777-6666-4555-8444-333333333333",
+      }],
+    }),
+    f.deps,
+  );
+  assertEquals(r.status, 200);
+  const names = f.calls.map((c) => c.name);
+  const use = f.calls.find((c) => c.name === "host_file_use_add")!;
+  assertEquals(
+    names.indexOf("host_file_use_add") > names.indexOf("setup_apply"),
+    true,
+  );
+  assertEquals(use.as, "user");
+  assertEquals(use.args, {
+    p_file: "77777777-6666-4555-8444-333333333333",
+    p_use: "brand_logo",
+    p_target: "b-1",
+    p_url:
+      "https://storage.test/public/brand_avatars/b-1/setup-99999999-8888-4777-8666-555555555555.png",
+  });
+});
+
+Deno.test("apply: #4847 B3 a text-only apply records no use", async () => {
+  const f = fakeDeps();
+  await handleSetupRequest(
+    post({
+      action: "apply",
+      record_id: REC,
+      changes: [{ field: "bio", value: "Six courses." }],
+    }),
+    f.deps,
+  );
+  assertEquals(f.calls.some((c) => c.name === "host_file_use_add"), false);
+});
