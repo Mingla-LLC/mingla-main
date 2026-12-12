@@ -5,7 +5,8 @@
 // client is built only when a Drive path is really needed, so a Supabase-only deployment needs no Drive credentials.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { GoogleDriveClient, parseDriveCredentialBundle } from "./drive.ts";
+import { DRIVE_READONLY_SCOPE, GoogleDriveClient, parseDriveCredentialBundle } from "./drive.ts";
+import { type ImportDrive, importCopy, importScan } from "./driveImport.ts";
 import { verifySafeFileMime } from "./fileSafety.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -18,6 +19,8 @@ export interface BrandGroupFilesDeps {
   user: AdminClient;
   serviceRoleKey: string;
   drive?: () => GoogleDriveClient;
+  /** #4847 B3: the Drive import's reader (read only). */
+  importDrive?: (admin: AdminClient) => ImportDrive | Promise<ImportDrive>;
 }
 
 const STAGING_BUCKET = "brand-group-file-staging";
@@ -63,6 +66,97 @@ function driveClient(): GoogleDriveClient {
     throw new Error("SERVICE_NOT_READY");
   }
   return new GoogleDriveClient(config, config.shared_drive_id, config.host_details_folder_id);
+}
+
+/**
+ * #4847 B3: the Drive reader for the import. Where the host-details folder is and which Workspace user it reads as
+ * (domain-wide delegation) are DB settings (ops_settings.storage.drive_import: subject, shared_drive_id,
+ * host_details_folder_id; not secrets); the key is the existing service account. It asks for the drive.readonly scope
+ * first; if the delegation only allows the full Drive scope, it uses that, and the import still only ever lists and
+ * reads (ImportDrive has no write method).
+ */
+async function importDriveReader(admin: AdminClient): Promise<ImportDrive> {
+  let config: ReturnType<typeof parseDriveCredentialBundle>;
+  try {
+    config = parseDriveCredentialBundle(Deno.env.get("GOOGLE_CALENDAR_KEYS") ?? "");
+  } catch {
+    throw new Error("SERVICE_NOT_READY");
+  }
+  const { data } = await admin.from("ops_settings").select("value").eq("key", "storage").maybeSingle();
+  const s = ((data?.value as { drive_import?: unknown } | null)?.drive_import ?? {}) as { subject?: unknown; shared_drive_id?: unknown; host_details_folder_id?: unknown };
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const driveId = str(s.shared_drive_id) ?? config.shared_drive_id;
+  const folderId = str(s.host_details_folder_id) ?? config.host_details_folder_id;
+  const subject = str(s.subject);
+  const readonly = new GoogleDriveClient(config, driveId, folderId, fetch, DRIVE_READONLY_SCOPE, subject);
+  const full = new GoogleDriveClient(config, driveId, folderId, fetch, undefined, subject);
+  let client: GoogleDriveClient = readonly;
+  try {
+    await readonly.listChildren(folderId);
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "DRIVE_AUTH_FAILED") throw error;
+    client = full;
+  }
+  return {
+    hostDetailsFolderId: folderId,
+    listChildren: (id) => client.listChildren(id),
+    dataRoomContent: (file) => client.dataRoomContent(file),
+  };
+}
+
+/**
+ * #4847 B3: the Drive import (staff with the crm area). import_scan is the dry run (reads Drive, writes the review
+ * batch); import_copy copies one folder a person matched. Neither ever writes to Drive.
+ */
+async function importAction(
+  request: Request,
+  clients: { admin: AdminClient; user: AdminClient },
+  body: { action?: unknown; folder_id?: unknown },
+  factory: (admin: AdminClient) => ImportDrive | Promise<ImportDrive>,
+): Promise<Response> {
+  const authorization = request.headers.get("Authorization") ?? "";
+  if (!authorization.startsWith("Bearer ")) return json(401, { code: "UNAUTHENTICATED" });
+  const who = await clients.user.auth.getUser(authorization.slice(7));
+  const email = who.data?.user?.email ?? null;
+  if (who.error || !email) return json(401, { code: "UNAUTHENTICATED" });
+  const can = await clients.user.rpc("admin_team_can", { p_area: "crm" });
+  if (can.error || can.data !== true) return json(403, { code: "FORBIDDEN", message: "Your account cannot use Hosts and Creators." });
+  let drive: ImportDrive;
+  try {
+    drive = await factory(clients.admin);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    return json(503, { code: code === "DRIVE_NOT_FOUND" ? "DRIVE_NOT_FOUND" : "SERVICE_NOT_READY",
+      message: code === "DRIVE_NOT_FOUND" ? "The host details folder isn't visible to the Drive account. An admin sets which folder and account it reads in ops_settings.storage.drive_import." : "Drive isn't connected here." });
+  }
+  const deps = {
+    rpc: async (name: string, args: Record<string, unknown>) => await clients.admin.rpc(name, args),
+    upload: async (bucket: string, path: string, blob: Blob, contentType: string) => {
+      const { error } = await clients.admin.storage.from(bucket).upload(path, blob, { contentType, upsert: true });
+      return !error;
+    },
+    drive,
+  };
+  const refusal = (message: string, fallback: string) => {
+    const code = message.split(":")[0];
+    const words = message.includes(":") ? message.split(":").slice(1).join(":").trim() : "";
+    return /^[a-z_]+$/.test(code)
+      ? json(409, { code: code.toUpperCase(), message: words || fallback })
+      : json(code.startsWith("DRIVE_") ? 503 : 500, { code: /^[A-Z_]+$/.test(code) ? code : "INTERNAL", message: fallback });
+  };
+  if (body.action === "import_scan") {
+    try {
+      return json(200, { ok: true, ...(await importScan(deps, email.toLowerCase())) });
+    } catch (error) {
+      return refusal(error instanceof Error ? error.message : "IMPORT_FAILED", "The dry run didn't finish. Try again.");
+    }
+  }
+  if (typeof body.folder_id !== "string" || !UUID.test(body.folder_id)) return json(400, { code: "BAD_REQUEST" });
+  try {
+    return json(200, { ok: true, ...(await importCopy(deps, body.folder_id)) });
+  } catch (error) {
+    return refusal(error instanceof Error ? error.message : "IMPORT_FAILED", "The copy didn't finish. Try again.");
+  }
 }
 
 /** Builds the Drive client once, on first use. */
@@ -647,6 +741,9 @@ export async function handleBrandGroupFiles(request: Request, deps?: BrandGroupF
         const authorization = request.headers.get("Authorization") ?? "";
         if (authorization !== `Bearer ${clients.serviceRoleKey}`) return json(403, { code: "FORBIDDEN" });
         return await provisionPending(clients.admin, drive);
+      }
+      if (body?.action === "import_scan" || body?.action === "import_copy") {
+        return await importAction(request, clients, body as { action?: unknown; folder_id?: unknown }, deps?.importDrive ?? importDriveReader);
       }
       if (body?.action !== "finalize" || typeof body.file_id !== "string" || !UUID.test(body.file_id)) {
         return json(400, { code: "BAD_REQUEST" });

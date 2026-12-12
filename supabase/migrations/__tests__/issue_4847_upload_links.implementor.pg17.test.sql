@@ -433,6 +433,8 @@ begin
     jsonb_build_object('drive_id', 'DRVlogo000001', 'name', 'logo.png', 'mime', 'image/png', 'size', '2048', 'subpath', 'Media packet'),
     jsonb_build_object('drive_id', 'DRVphoto00001', 'name', 'room.jpg', 'mime', 'image/jpeg', 'size', '4096', 'subpath', 'Media packet'),
     jsonb_build_object('drive_id', 'DRVmenu000001', 'name', 'Spring menu.pdf', 'mime', 'application/pdf', 'size', '1000', 'subpath', ''),
+    jsonb_build_object('drive_id', 'DRIVEchatfile0001', 'name', 'teaser.mp4', 'mime', 'video/mp4', 'size', '888', 'subpath', 'Media Packet/Host uploads'),
+    jsonb_build_object('drive_id', 'DRVstand00001', 'name', 'Standard Sunday menu.pdf', 'mime', 'application/pdf', 'size', '700', 'subpath', 'Calendar'),
     jsonb_build_object('drive_id', 'DRVcontract01', 'name', 'Signed.pdf', 'mime', 'application/pdf', 'size', '900', 'subpath', 'Contracts'),
     jsonb_build_object('drive_id', 'DRVgdoc000001', 'name', 'Notes', 'mime', 'application/vnd.google-apps.document', 'subpath', ''),
     jsonb_build_object('drive_id', 'DRVgform00001', 'name', 'Form', 'mime', 'application/vnd.google-apps.form', 'subpath', ''),
@@ -446,9 +448,9 @@ begin
   perform pg_temp.chk('IMPORT', 'two cards with the name: a conflict, no proposal', (select confidence || ':' || coalesce(proposed_record::text, 'none') || ':' || jsonb_array_length(conflicts) from public.host_library_import_folders where run_id = v_run and drive_id = 'FOLDERtwin0001'), 'none:none:1');
   perform pg_temp.chk('IMPORT', 'no match', (select confidence from public.host_library_import_folders where run_id = v_run and drive_id = 'FOLDERnone0001'), 'none');
   perform pg_temp.chk('IMPORT', 'how each file is treated', (select string_agg(f.drive_id || '=' || f.treat || '/' || f.state, ',' order by f.drive_id) from public.host_library_import_files f join public.host_library_import_folders x on x.id = f.folder_id where x.run_id = v_run and x.drive_id = v_bind),
-    'DRVbigvid0001=skip/skipped,DRVcontract01=contract/skipped,DRVgdoc000001=documents/pending,DRVgform00001=skip/skipped,DRVlogo000001=logo/pending,DRVmenu000001=menu/pending,DRVphoto00001=photos/pending');
+    'DRIVEchatfile0001=skip/skipped,DRVbigvid0001=skip/skipped,DRVcontract01=contract/skipped,DRVgdoc000001=documents/pending,DRVgform00001=skip/skipped,DRVlogo000001=logo/pending,DRVmenu000001=menu/pending,DRVphoto00001=photos/pending,DRVstand00001=menu/pending');
   v := pg_temp.as_('tao', 'select public.host_library_import_batch()::text')::jsonb;
-  perform pg_temp.chk('IMPORT', 'the batch totals', (v->'totals'->>'folders') || ':' || (v->'totals'->>'files') || ':' || (v->'totals'->>'copy_files') || ':' || (v->'totals'->>'contract_files') || ':' || (v->'totals'->>'sure'), '4:8:5:1:1');
+  perform pg_temp.chk('IMPORT', 'the batch totals', (v->'totals'->>'folders') || ':' || (v->'totals'->>'files') || ':' || (v->'totals'->>'copy_files') || ':' || (v->'totals'->>'contract_files') || ':' || (v->'totals'->>'sure'), '4:10:6:1:1');
   perform pg_temp.chk('IMPORT', 'the batch counts chat files still on Drive', (select (x->'chat'->>'files') from jsonb_array_elements(v->'folders') x where x->>'name' = 'Lantern Room'), '1');
   v_folder := (select id from public.host_library_import_folders where run_id = v_run and drive_id = v_bind);
   perform pg_temp.lk('IMPORT', 'nothing is copied before a person matches', pg_temp.service(format('select public.host_library_import_copy_claim(%L::uuid)::text', v_folder)), 'ERR:22023:not_matched:%');
@@ -458,7 +460,7 @@ begin
   perform pg_temp.chk('IMPORT', 'the same-name row still waits', (select decision from public.host_library_import_folders where run_id = v_run and drive_id = 'FOLDERmia00001'), 'pending');
   perform pg_temp.as_('tao', format('select public.host_library_import_decide(%L::uuid, ''skip'')::text', (select id from public.host_library_import_folders where run_id = v_run and drive_id = 'FOLDERnone0001')));
   v_claim := pg_temp.service(format('select public.host_library_import_copy_claim(%L::uuid)::text', v_folder))::jsonb;
-  perform pg_temp.chk('IMPORT', 'the claim hands out 4 files, never the contract', (select string_agg(x->>'name', ',' order by lower(x->>'name')) from jsonb_array_elements(v_claim->'files') x), 'logo.png,Notes,room.jpg,Spring menu.pdf');
+  perform pg_temp.chk('IMPORT', 'the claim hands out 4 files, never the contract', (select string_agg(x->>'name', ',' order by lower(x->>'name')) from jsonb_array_elements(v_claim->'files') x), 'logo.png,Notes,room.jpg,Spring menu.pdf,Standard Sunday menu.pdf');
   perform pg_temp.chk('IMPORT', 'and the card''s chat file on Drive', (select string_agg(x->>'drive_id', ',') from jsonb_array_elements(v_claim->'chat') x), 'DRIVEchatfile0001');
   for rr in select (x->>'id')::uuid as id, x->>'name' as name, coalesce(x->>'export_mime', x->>'mime') as mime, coalesce((x->>'size_bytes')::bigint, 500) as size from jsonb_array_elements(v_claim->'files') x loop
     v_prep := pg_temp.service(format('select public.host_library_import_file_prepare(%L::uuid, %L, %s)::text', rr.id, rr.mime, rr.size))::jsonb;
@@ -467,7 +469,7 @@ begin
   end loop;
   perform pg_temp.chk('IMPORT', 'a file whose bytes did not arrive failed', (select state from public.host_library_import_files where drive_id = 'DRVphoto00001'), 'failed');
   perform pg_temp.chk('IMPORT', 'the copied files are in the right groups', (select string_agg(h.name || '=' || h.grp || coalesce('/' || h.sub_label, '') || '/' || h.source, ',' order by lower(h.name)) from public.host_files h where h.record_id = pg_temp.id('ada') and h.source = 'drive_import' and h.uploaded_at is not null),
-    'logo.png=brand_assets/logo/drive_import,Notes.pdf=documents/drive_import,Spring menu.pdf=brand_assets/menu/drive_import');
+    'logo.png=brand_assets/logo/drive_import,Notes.pdf=documents/drive_import,Spring menu.pdf=brand_assets/menu/drive_import,Standard Sunday menu.pdf=brand_assets/menu/drive_import');
   v_prep := pg_temp.service(format('select public.host_library_import_chat_prepare(%L::uuid)::text', v_chat))::jsonb;
   perform pg_temp.lk('IMPORT', 'chat bytes must be in first', pg_temp.service(format('select public.host_library_import_chat_done(%L::uuid)::text', v_chat)), 'ERR:22023:not_uploaded:%');
   perform pg_temp.obj('host-library', v_prep->>'path', 888);
@@ -475,8 +477,8 @@ begin
   perform pg_temp.chk('IMPORT', 'the chat file reads from the library now, its Drive id kept', (select provider || ':' || provider_file_id || ':' || (host_file_id is not null)::text from public.brand_group_files where id = v_chat), 'supabase:DRIVEchatfile0001:true');
   perform pg_temp.chk('IMPORT', 'it is a Brand group library file', (select grp || '/' || source || '/' || visibility from public.host_files h where h.brand_group_file_id = v_chat), 'brand_group/brand_group/brand');
   v := pg_temp.service(format('select public.host_library_import_copy_done(%L::uuid, 1)::text', v_folder))::jsonb;
-  perform pg_temp.chk('IMPORT', 'a failed file leaves the folder to retry', (v->>'copy_state') || ':' || (v->>'copied_files'), 'failed:3');
-  perform pg_temp.chk('IMPORT', 'History says what was copied', (select count(*)::text from public.crm_activity where record_id = pg_temp.id('ada') and body like 'Copied 3 files from the Drive folder "Lantern Room", and 1 Brand group chat file into the library.%'), '1');
+  perform pg_temp.chk('IMPORT', 'a failed file leaves the folder to retry', (v->>'copy_state') || ':' || (v->>'copied_files'), 'failed:4');
+  perform pg_temp.chk('IMPORT', 'History says what was copied', (select count(*)::text from public.crm_activity where record_id = pg_temp.id('ada') and body like 'Copied 4 files from the Drive folder "Lantern Room", and 1 Brand group chat file into the library.%'), '1');
   -- Retry: the failed photo is handed out again, the copied ones are not.
   v_claim := pg_temp.service(format('select public.host_library_import_copy_claim(%L::uuid)::text', v_folder))::jsonb;
   perform pg_temp.chk('IMPORT', 'a retry hands out only the failed file', (select string_agg(x->>'name', ',') from jsonb_array_elements(v_claim->'files') x), 'room.jpg');

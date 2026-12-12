@@ -14,7 +14,8 @@
 --   3. Copy, per matched folder (the function): each file is downloaded from Drive (a read), checked, stored in
 --      host-library and becomes a host_files row (source drive_import) in the group its subfolder says; contracts and
 --      agreements are never copied (they stay in Drive, linked from the library); Google Docs, Sheets and Slides are
---      exported as PDF. The card's brands' Brand group chat files still on Drive are copied as library files too
+--      exported as PDF. The card's brand's Brand group chat files still on Drive (the brand the folder belongs to, else the card's main brand) are
+--      copied as library files too
 --      (provider_file_id is kept for rollback). Copying is idempotent per Drive file.
 --
 --   Tables (service role only): host_library_import_runs, host_library_import_folders, host_library_import_files.
@@ -23,6 +24,10 @@
 --   Staff RPCs (crm_ctx()): host_library_import_batch, host_library_import_decide, host_library_import_match_sure,
 --     host_library_import_card_search.
 --
+--   ops_settings.storage.drive_import  where the host-details folder is and which Workspace user the import reads as (domain-wide
+--                            delegation on the existing service account): {subject, shared_drive_id, host_details_folder_id}.
+--                            A DB setting, not a secret; empty values fall back to the Drive credential bundle's folder.
+--
 -- MINGLA-INVARIANT: drive-import-needs-a-person | issue #4847 | host_library_import_copy_claim hands out files only for a
 --   folder a person matched (decision 'match', decided_by set); contracts are never handed out. Test:
 --   issue_4847_upload_links.implementor.pg17.test.sql.
@@ -30,7 +35,7 @@
 -- Probe M37:
 --   before: select to_regclass('public.host_library_import_runs');  -- NULL
 --   after:  select count(*) from public.host_library_import_runs;    -- 0
--- Rollback: DROP every function named host_library_import_*; DROP TABLE host_library_import_files,
+-- Rollback: UPDATE ops_settings SET value = value - 'drive_import' WHERE key = 'storage'; DROP every function named host_library_import_*; DROP TABLE host_library_import_files,
 --   host_library_import_folders, host_library_import_runs. Copied files are host_files rows with source drive_import
 --   (archive them in Admin); chat files copied back: UPDATE brand_group_files SET provider = 'drive' for their ids.
 
@@ -108,6 +113,12 @@ GRANT ALL ON public.host_library_import_runs, public.host_library_import_folders
 COMMENT ON TABLE public.host_library_import_folders IS
   'Issue #4847 M37. One Drive host-details folder from a dry run: its files, the proposed host card and why, and the person''s decision. Files are copied only after a person matched the folder; Drive is only ever read.';
 
+-- The Drive import's folder and account live in the storage setting (ops_settings.storage.drive_import).
+UPDATE public.ops_settings
+   SET value = value || jsonb_build_object('drive_import', COALESCE(value->'drive_import',
+                 jsonb_build_object('subject', NULL, 'shared_drive_id', NULL, 'host_details_folder_id', NULL)))
+ WHERE key = 'storage';
+
 -- ───────────────────────────── helpers ─────────────────────────────
 -- A name for matching: lower case, letters and digits only.
 CREATE FUNCTION public.host_library_name_key(p text) RETURNS text
@@ -119,7 +130,8 @@ CREATE FUNCTION public.host_library_import_treat(p_subpath text, p_name text, p_
 LANGUAGE sql IMMUTABLE SET search_path = ''
 AS $$
   SELECT CASE
-    WHEN lower(COALESCE(p_subpath, '') || '/' || COALESCE(p_name, '')) ~ '(contract|agreement|signed|nda|invoice|terms)' THEN 'contract'
+    -- Whole words only ("Standard menu" is not an NDA).
+    WHEN lower(COALESCE(p_subpath, '') || '/' || COALESCE(p_name, '')) ~ '(^|[^a-z])(contracts?|agreements?|signed|nda|invoices?|terms)([^a-z]|$)' THEN 'contract'
     WHEN p_mime IS NULL THEN 'skip'
     WHEN p_mime LIKE 'application/vnd.google-apps.%' AND p_mime NOT IN ('application/vnd.google-apps.document',
          'application/vnd.google-apps.spreadsheet','application/vnd.google-apps.presentation') THEN 'skip'
@@ -150,13 +162,24 @@ AS $$
     FROM public.crm_records r WHERE r.id = p_record
 $$;
 
--- Chat files still on Drive for a card's brands.
-CREATE FUNCTION public.host_library_import_chat(p_record uuid) RETURNS jsonb
+-- The brands whose Brand group chat files go with a folder: the brand the folder belongs to (its brand group binding),
+-- else the matched (or proposed) card's main brand. Never every brand the card's account is on.
+CREATE FUNCTION public.host_library_import_folder_brands(x public.host_library_import_folders) RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT CASE WHEN x.binding_brand_id IS NOT NULL THEN ARRAY[x.binding_brand_id]
+              WHEN public.setup_main_brand(COALESCE(x.record_id, x.proposed_record)) IS NOT NULL
+                THEN ARRAY[public.setup_main_brand(COALESCE(x.record_id, x.proposed_record))]
+              ELSE ARRAY[]::uuid[] END
+$$;
+
+-- Chat files still on Drive for those brands.
+CREATE FUNCTION public.host_library_import_chat(p_brands uuid[]) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
   SELECT jsonb_build_object('files', count(*), 'bytes', COALESCE(sum(g.verified_size_bytes), 0))
     FROM public.brand_group_files g
-   WHERE p_record IS NOT NULL AND g.brand_id = ANY (public.host_library_brands(p_record))
+   WHERE g.brand_id = ANY (COALESCE(p_brands, ARRAY[]::uuid[]))
      AND g.provider = 'drive' AND g.state = 'ready' AND g.provider_file_id IS NOT NULL
 $$;
 
@@ -169,7 +192,7 @@ AS $$
     'proposed', CASE WHEN x.proposed_record IS NOT NULL THEN public.host_library_import_card_json(x.proposed_record) END,
     'decision', x.decision, 'card', CASE WHEN x.record_id IS NOT NULL THEN public.host_library_import_card_json(x.record_id) END,
     'decided_by_name', CASE WHEN x.decided_by IS NOT NULL THEN public.ops_name(x.decided_by) END, 'decided_at', x.decided_at,
-    'chat', public.host_library_import_chat(COALESCE(x.record_id, x.proposed_record)),
+    'chat', public.host_library_import_chat(public.host_library_import_folder_brands(x)),
     'copy_state', x.copy_state, 'copied_files', x.copied_files, 'copied_at', x.copied_at, 'copy_error', x.copy_error,
     'drive_url', 'https://drive.google.com/drive/folders/' || x.drive_id)
 $$;
@@ -250,6 +273,11 @@ BEGIN
       FROM (SELECT public.host_library_import_treat(e->>'subpath', e->>'name', NULLIF(e->>'mime', '')) AS treat) t
     ON CONFLICT (folder_id, drive_id) DO NOTHING;
   END LOOP;
+  -- A Brand group chat file the old Drive path stored here is copied with the chat (as a Brand group file), not twice.
+  UPDATE public.host_library_import_files f SET treat = 'skip', state = 'skipped',
+         skip_reason = 'A Brand group chat file: it is copied with the chat'
+   WHERE f.folder_id = x.id AND f.state = 'pending'
+     AND EXISTS (SELECT 1 FROM public.brand_group_files g WHERE g.provider_file_id = f.drive_id);
   -- A file the library cannot take (type or size) is skipped with the reason.
   UPDATE public.host_library_import_files f SET treat = 'skip', state = 'skipped',
          skip_reason = CASE WHEN public.host_library_kind(COALESCE(f.export_mime, f.mime)) IS NULL THEN 'A type the library does not take'
@@ -402,7 +430,7 @@ BEGIN
     'chat', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', g.id, 'drive_id', g.provider_file_id, 'name', g.original_filename,
                         'mime', g.verified_mime, 'size_bytes', g.verified_size_bytes, 'brand_id', g.brand_id) ORDER BY g.created_at)
                         FROM public.brand_group_files g
-                       WHERE g.brand_id = ANY (public.host_library_brands(x.record_id)) AND g.provider = 'drive' AND g.state = 'ready'
+                       WHERE g.brand_id = ANY (public.host_library_import_folder_brands(x)) AND g.provider = 'drive' AND g.state = 'ready'
                          AND g.provider_file_id IS NOT NULL), '[]'::jsonb));
 END;
 $$;
@@ -476,7 +504,7 @@ BEGIN
   SELECT * INTO g FROM public.brand_group_files x WHERE x.id = p_chat FOR UPDATE;
   IF NOT FOUND OR g.state <> 'ready' OR g.provider <> 'drive' THEN RAISE EXCEPTION 'not_found: chat file' USING ERRCODE = 'P0002'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.host_library_import_folders f
-                  WHERE f.decision = 'match' AND f.decided_by IS NOT NULL AND g.brand_id = ANY (public.host_library_brands(f.record_id))) THEN
+                  WHERE f.decision = 'match' AND f.decided_by IS NOT NULL AND g.brand_id = ANY (public.host_library_import_folder_brands(f))) THEN
     RAISE EXCEPTION 'not_matched: No matched folder covers this brand.' USING ERRCODE = '22023';
   END IF;
   v_id := COALESCE(g.host_file_id, gen_random_uuid());
@@ -545,7 +573,8 @@ DO $g$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
-    'public.host_library_import_brand_cards(uuid)', 'public.host_library_import_card_json(uuid)', 'public.host_library_import_chat(uuid)',
+    'public.host_library_import_brand_cards(uuid)', 'public.host_library_import_card_json(uuid)', 'public.host_library_import_chat(uuid[])',
+    'public.host_library_import_folder_brands(public.host_library_import_folders)',
     'public.host_library_import_folder_json(public.host_library_import_folders)', 'public.host_library_import_run_start(text)',
     'public.host_library_import_folder_put(uuid,jsonb)', 'public.host_library_import_run_finish(uuid,text)',
     'public.host_library_import_copy_claim(uuid)', 'public.host_library_import_file_prepare(uuid,text,bigint)',
