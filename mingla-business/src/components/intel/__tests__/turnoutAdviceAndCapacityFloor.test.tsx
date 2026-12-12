@@ -239,6 +239,6 @@ describe("a one-seat guest limit is not a forecast", () => {
   test("Preview gate tells an RSVP host what to change", () => {
     resetIntel({ report: null, state: "idle", blockReason: "missing_capacity", inputKey: null });
     const out = shown(<TurnoutGateSection />).join("\n");
-    expect(out).toContain("Set a guest limit above 1 to check turnout.");
+    expect(out).toContain("Set a guest limit above 1 to check turnout");
   });
 });

@@ -208,11 +208,12 @@ describe("#3342 turnout forecast money and dates", () => {
     setIntel(nairaReport());
     const { tree, shown } = mount(<TurnoutGateSection />);
     const all = shown.join("\n");
-    expect(all).toContain("~₦1,290,590");
-    expect(all).toContain("₦362,083");
+    // #4856 compact card: one visible fix; the promo plan's money lives in the
+    // full report (asserted in the full-forecast test below).
     // Rendered against the real clock: the year is added only outside 2026.
     expect(all).toMatch(/Move to Sat 17 Oct( 2026)?/);
-    expect(all).toContain("1,200–1,800 of 2,000");
+    expect(all).toContain("1,200–1,800");
+    expect(all).toContain("of 2,000");
     expectNoRawEngineOutput(shown);
     act(() => tree.unmount());
   });

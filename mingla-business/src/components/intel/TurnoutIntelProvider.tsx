@@ -7,7 +7,6 @@ import React, {
   useState,
 } from "react";
 
-import { withExperienceModelEstimate } from "../../utils/experienceTurnoutModel";
 import type { TurnoutInputSource } from "../../utils/turnoutInput";
 import type {
   TurnoutForecastController,
@@ -17,7 +16,6 @@ import type {
 import {
   TurnoutIntelContext,
   type TurnoutIntelContextValue,
-  type TurnoutEstimateState,
   TurnoutGateSessionClaims,
   type TurnoutIntelSessionController,
 } from "./TurnoutIntelContext";
@@ -78,42 +76,24 @@ export const TurnoutIntelRuntime: React.FC<TurnoutIntelRuntimeProps> = ({
   // R-6 — freeze the card's displayed state while the keyboard is visible.
   // Network truth may finish in the background, but it is painted only after
   // dismissal so a focused field never moves under the user's fingers.
+  // #4856 P-2: never on the review step (`previewActive`) — it has no field to
+  // protect, and a stuck keyboard flag there froze the card on its spinner.
+  const freeze = keyboardVisible && !previewActive;
   const displayedController = useRef<TurnoutForecastController | null>(
     controller,
   );
-  if (!keyboardVisible && controller !== null) {
+  if (!freeze && controller !== null) {
     displayedController.current = controller;
   }
-  const display = keyboardVisible ? displayedController.current : controller;
+  const display = freeze ? displayedController.current : controller;
   const [reportOpen, setReportOpen] = useState(false);
   const [focusHint, setFocusHint] = useState<
     "name" | "date" | "city" | "price" | "capacity" | null
   >(null);
   const [reportContext, setReportContext] = useState<string | undefined>();
-  const [estimate, setEstimateState] = useState<TurnoutEstimateState>({
-    kind: "unanswered",
-  });
-  const estimateSourceCompatible =
-    source.kind === "experience" && source.unlimited;
-  const effectiveEstimate = useMemo<TurnoutEstimateState>(
-    () => (estimateSourceCompatible ? estimate : { kind: "unanswered" }),
-    [estimate, estimateSourceCompatible],
-  );
-  const estimateApplied = effectiveEstimate.kind === "answered";
-  useEffect(() => {
-    if (!estimateSourceCompatible && estimate.kind !== "unanswered") {
-      setEstimateState({ kind: "unanswered" });
-    }
-  }, [estimate.kind, estimateSourceCompatible]);
+  // #4856 Spec Amendment 2: hosts are never asked for a headcount — Ari works
+  // out expected turnout itself, so there is no estimate state here.
   const gateClaims = useRef(new TurnoutGateSessionClaims());
-  const setEstimate = useCallback((value: number): void => {
-    if (Number.isInteger(value) && value > 0) {
-      setEstimateState({ kind: "answered", value });
-    }
-  }, []);
-  const skipEstimate = useCallback((): void => {
-    setEstimateState({ kind: "skipped" });
-  }, []);
   const claimGate = useCallback(
     (inputKey: string): "claimed" | "active" | "seen" => {
       return gateClaims.current.claim(inputKey);
@@ -123,14 +103,6 @@ export const TurnoutIntelRuntime: React.FC<TurnoutIntelRuntimeProps> = ({
   const dismissGate = useCallback((inputKey: string): void => {
     gateClaims.current.dismiss(inputKey);
   }, []);
-  const modeledSource = useMemo<TurnoutInputSource>(() => {
-    return withExperienceModelEstimate(
-      source,
-      estimateApplied && effectiveEstimate.kind === "answered"
-        ? effectiveEstimate.value
-        : null,
-    );
-  }, [effectiveEstimate, estimateApplied, source]);
   const sessionHonesty = useMemo((): string | null => {
     if (controller?.input?.date === undefined) return null;
     if (source.kind === "experience") {
@@ -145,10 +117,6 @@ export const TurnoutIntelRuntime: React.FC<TurnoutIntelRuntimeProps> = ({
   if (controllerRef !== undefined) controllerRef.current = controller;
   if (sessionRef !== undefined) {
     sessionRef.current = {
-      estimate: effectiveEstimate,
-      estimateApplied,
-      setEstimate,
-      skipEstimate,
       claimGate,
       dismissGate,
     };
@@ -173,10 +141,6 @@ export const TurnoutIntelRuntime: React.FC<TurnoutIntelRuntimeProps> = ({
               setFocusHint(null);
               return true;
             },
-            estimate: effectiveEstimate,
-            estimateApplied,
-            setEstimate,
-            skipEstimate,
             sessionHonesty,
             run: controller.run,
             openReport: (contextLabel?: string, door = "ambient") => {
@@ -188,13 +152,9 @@ export const TurnoutIntelRuntime: React.FC<TurnoutIntelRuntimeProps> = ({
     [
       controller,
       display,
-      effectiveEstimate,
-      estimateApplied,
       focusHint,
       navigateTo,
       sessionHonesty,
-      setEstimate,
-      skipEstimate,
       wizard,
     ],
   );
@@ -216,7 +176,7 @@ export const TurnoutIntelRuntime: React.FC<TurnoutIntelRuntimeProps> = ({
     <Suspense fallback={null}>
       <LazyTurnoutIntelObserver
         brandId={brandId}
-        source={modeledSource}
+        source={source}
         wizard={wizard}
         surface={surface}
         previewActive={previewActive}

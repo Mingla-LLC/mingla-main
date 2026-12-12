@@ -30,6 +30,7 @@ const mockController: TurnoutForecastController = {
     indoor_outdoor: "indoor",
     ticket_price: 25,
     capacity: 40,
+    offering_type: "event",
     budget: 0,
     audience_size: null,
     lineup: null,

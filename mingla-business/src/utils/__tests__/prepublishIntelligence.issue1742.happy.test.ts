@@ -94,17 +94,16 @@ describe("#1742 pre-publish intelligence happy path", () => {
       );
       expect(source).not.toContain('<TurnoutForecastCard surface="preview" />');
     }
-    const gate = read("src/components/intel/TurnoutGateSection.tsx");
-    expect(gate).toContain("You can publish while this runs.");
-    expect(gate).toContain("publish works; checks need a connection");
-    expect(gate).toContain("you can publish anyway");
+    // #4856 design v3: one compact card speaks every non-success state in a
+    // slim row; none blocks publish. The host headcount estimate is gone.
+    const gate = read("src/components/intel/TurnoutCompactCard.tsx");
+    expect(gate).toContain("Offline · checks when you're back");
+    expect(gate).toContain("Check didn't finish · publish anyway");
+    expect(gate).toContain("Today's checks used · back tomorrow");
+    expect(gate).toContain("Turnout check ready");
     const sheet = read("src/components/intel/PrePublishGateSheet.tsx");
     expect(sheet).toContain('label="Publish now"');
-    // [TEST-MOD-APPROVED #1742] Finite Experiences use the normal band;
-    // only a provider-owned unlimited estimate uses the demand-read headline.
-    expect(sheet).toContain('testID="experience-gate-band"');
-    expect(sheet).toContain(
-      "people expected`",
-    );
+    expect(sheet).toContain("<TurnoutCompactCard");
+    expect(sheet).not.toContain("About how many people could join?");
   });
 });
