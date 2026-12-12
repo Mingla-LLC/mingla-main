@@ -1064,7 +1064,7 @@ export function RecordPanel({
             button={<span>{onMinglaLabel(current.data?.links, record)}</span>}
             buttonClassName={`inline-flex h-6 items-center whitespace-nowrap rounded-full border px-2 text-[12px] font-semibold ${brandCount(current.data?.links, record) ? "border-transparent bg-[var(--color-success-50)] text-[var(--color-success-700)]" : "border-[var(--gray-300)] text-[var(--color-text-tertiary)]"}`}>
             {() => (
-              <div data-host-section="brand-link" className="flex min-w-0 flex-col gap-2 p-1">
+              <div data-host-section="brand-link" className="flex max-h-[min(70vh,32rem)] min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain p-1">
                 <MinglaLinkField record={record} links={current.data?.links} disabled={locked} saving={savingCount > 0 || !!linkBusy} busy={linkBusy}
                   startOpen={!record.brand_id && !(current.data?.links || []).length}
                   onAdd={(kind, row) => runLink(`add:${row.id}`, () => addCardLink(record.id, kind, row.id), `Linked ${row.name}`)}
