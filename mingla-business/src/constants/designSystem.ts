@@ -1076,10 +1076,6 @@ export const ariThread = {
   chipPadH: 14,
   chipEdgeInset: 16,
   trailRule: 2,
-  sparkH: 28,
-  streamMinWps: 18,
-  streamMaxWps: 60,
-  streamFadeMs: 160,
   // Waiting thresholds (A1.2: quiet/elapsed/long-wait/no-word count from the
   // LAST real event; the hard timeout counts from send).
   quietMs: 5000,

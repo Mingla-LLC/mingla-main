@@ -538,7 +538,7 @@ const createEvent: AgentToolDefinition = {
 const listBrands: AgentToolDefinition = {
   name: "list_brands",
   description:
-    "List brands the user currently owns or serves as an active team member. Returns role and effective rank.",
+    "List brands the user currently owns or serves as an active team member. Returns role and effective rank, the total, and whether more remain. To show the rest of a list, call again with offset = the number already shown.",
   parameters: {
     type: "object",
     properties: {
@@ -548,12 +548,22 @@ const listBrands: AgentToolDefinition = {
         maximum: 50,
         description: "Max brands to return (1-50, default 20)",
       },
+      offset: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "Brands to skip, for the next page (default 0). The order is stable.",
+      },
     },
   },
   executor: async (args, client, userId) => {
     const limit = typeof args.limit === "number"
       ? Math.min(50, Math.max(1, args.limit))
       : 20;
+    // #4599 R4: "Show the other 26" reads the next page of the stable order.
+    const offset = typeof args.offset === "number" && args.offset > 0
+      ? Math.floor(args.offset)
+      : 0;
     const scope = await resolveAccessibleAgentBrands(client, userId).catch(
       (error) => {
         throw new ToolError(
@@ -565,11 +575,12 @@ const listBrands: AgentToolDefinition = {
     // #4599 (spec §4.5): the read says how many brands exist and whether
     // it was cut short, so a count is never taken from a partial list.
     return {
-      brands: scope.slice(0, limit).map((
+      brands: scope.slice(offset, offset + limit).map((
         { cover_media_url: _cover, effective_rank, ...brand },
       ) => ({ ...brand, effective_rank })),
       total: scope.length,
-      has_more: scope.length > limit,
+      has_more: scope.length > offset + limit,
+      ...(offset > 0 ? { offset } : {}),
     };
   },
 };

@@ -4,7 +4,7 @@
  * #4764 Phase 1 — `useWelcomeFlow` is the whole sign-in state machine behind
  * the rebuilt screen. It is mounted here in a tiny host component with
  * react-test-renderer (react-native mocked down to `Keyboard`, the house
- * harness), with an injected clock so the 60 s resend hold and the one-hour
+ * harness), with an injected clock so the 60 s resend hold and the ten-minute
  * code lifetime are exact.
  *
  * fails-on-revert: F2 (send with a half address), the double-tap guard, the
@@ -207,6 +207,111 @@ describe("#4764 verify", () => {
     await advanceTo(T0 + EMAIL_CODE_LIFETIME_MS);
     await step((f) => f.setCode("111111"));
     expect(flow().notice).toEqual({ key: "codeExpired", tone: "error", action: "sendNewCode" });
+  });
+});
+
+describe("#4764 follow-up: Send a new code never waits for the countdown (Seth, 7653917460)", () => {
+  test("N-1 during the Resend countdown resendCode is held but sendNewCode sends", async () => {
+    const handlers = makeHandlers();
+    await reachCode(handlers);
+    expect(flow().resendSecondsLeft).toBeGreaterThan(0);
+    await step((f) => f.resendCode());
+    expect(handlers.onEmailSignIn).toHaveBeenCalledTimes(1);
+    await step((f) => f.sendNewCode());
+    expect(handlers.onEmailSignIn).toHaveBeenCalledTimes(2);
+    expect(handlers.onEmailSignIn).toHaveBeenLastCalledWith("seth@usemingla.com");
+    expect(flow().step).toBe("code");
+  });
+
+  test("N-2 from the expired note: a new code restarts the lifetime (expired -> wrong)", async () => {
+    const handlers = makeHandlers({ onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(rejected) });
+    await reachCode(handlers);
+    await advanceTo(T0 + EMAIL_CODE_LIFETIME_MS);
+    await step((f) => f.setCode("111111"));
+    expect(flow().notice?.action).toBe("sendNewCode");
+    await step((f) => f.sendNewCode());
+    expect(handlers.onEmailSignIn).toHaveBeenCalledTimes(2);
+    expect(flow().notice).toBeNull();
+    await step((f) => f.setCode("222222"));
+    expect(flow().notice).toEqual({ key: "codeWrong", tone: "error" });
+  });
+
+  test("N-4 a new code is not a sign-up start: no host_sign_up_started", async () => {
+    const handlers = makeHandlers();
+    await reachCode(handlers);
+    fireMock.mockClear();
+    await step((f) => f.sendNewCode());
+    expect(handlers.onEmailSignIn).toHaveBeenCalledTimes(2);
+    expect(fireMock).not.toHaveBeenCalled();
+  });
+
+  test("N-5 a code typed while the new code is sending is not checked, and no expired note outlives the send", async () => {
+    let finishSend!: (value: { error: null }) => void;
+    let calls = 0;
+    const handlers = makeHandlers({
+      onEmailSignIn: jest.fn<WelcomeFlowHandlers["onEmailSignIn"]>(() => {
+        calls += 1;
+        return calls === 1 ? Promise.resolve({ error: null }) : new Promise((resolve) => { finishSend = resolve; });
+      }),
+      onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(rejected),
+    });
+    await reachCode(handlers);
+    await advanceTo(T0 + EMAIL_CODE_LIFETIME_MS);
+    await step((f) => f.setCode("111111"));
+    expect(flow().notice?.key).toBe("codeExpired");
+    expect(handlers.onVerifyEmailOtp).toHaveBeenCalledTimes(1);
+    await step((f) => { void f.sendNewCode(); });
+    expect(flow().sending).toBe(true);
+    // The old code, typed (or autofilled) while the new one is on its way.
+    await step((f) => f.setCode("222222"));
+    expect(handlers.onVerifyEmailOtp).toHaveBeenCalledTimes(1);
+    expect(flow().notice).toBeNull();
+    await step(() => finishSend({ error: null }));
+    expect(flow().sending).toBe(false);
+    expect(flow().notice).toBeNull();
+    expect(flow().code).toBe("");
+  });
+
+  test("N-6 a successful send clears a note that appeared while it ran", async () => {
+    let finishSend!: (value: { error: null }) => void;
+    let calls = 0;
+    const handlers = makeHandlers({
+      onEmailSignIn: jest.fn<WelcomeFlowHandlers["onEmailSignIn"]>(() => {
+        calls += 1;
+        return calls === 1 ? Promise.resolve({ error: null }) : new Promise((resolve) => { finishSend = resolve; });
+      }),
+    });
+    await reachCode(handlers);
+    await step((f) => { void f.sendNewCode(); });
+    await step((f) => f.setNotice({ key: "offline", tone: "error" }));
+    await step(() => finishSend({ error: null }));
+    expect(flow().notice).toBeNull();
+  });
+
+  test.each([
+    [599_999, "codeWrong"],
+    [600_000, "codeExpired"],
+    [900_000, "codeExpired"],
+  ])("N-7 a code %i ms old reads %s (absolute times, production's 600 s)", async (age, key) => {
+    const handlers = makeHandlers({ onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(rejected) });
+    await reachCode(handlers);
+    await advanceTo(T0 + (age as number));
+    await step((f) => f.setCode("111111"));
+    expect(flow().notice?.key).toBe(key);
+  });
+
+  test("N-3 a refused new code is never silent: the server's answer shows", async () => {
+    let calls = 0;
+    const handlers = makeHandlers({
+      onEmailSignIn: jest.fn<WelcomeFlowHandlers["onEmailSignIn"]>(() => {
+        calls += 1;
+        return Promise.resolve({ error: calls === 1 ? null : new AuthFlowError("rate_limited", "rate limited") });
+      }),
+    });
+    await reachCode(handlers);
+    await step((f) => f.sendNewCode());
+    expect(handlers.onEmailSignIn).toHaveBeenCalledTimes(2);
+    expect(flow().notice).toEqual({ key: "rateLimited", tone: "error" });
   });
 });
 

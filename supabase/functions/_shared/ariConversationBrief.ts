@@ -288,7 +288,21 @@ export function mergeAriHistoryRows(
   });
 }
 
-function boundedHistoryValue(value: unknown, maxChars = 1_500): unknown {
+/**
+ * #4599 R1 (I-ARI-ONE-CHECKED-ANSWER): a message cut for the model's history
+ * says so. A bare "…" read as the real size: on 12-12 Ari said "I listed 20"
+ * after listing 50, because its own reply had been cut at 1,500 characters.
+ */
+export const ARI_HISTORY_REPLY_CUT_NOTE =
+  "[Shortened for chat history. The full reply was longer and said everything it says it said, including every item it listed.]";
+export const ARI_HISTORY_MESSAGE_CUT_NOTE =
+  "[Shortened for chat history. The full message was longer.]";
+
+function boundedHistoryValue(
+  value: unknown,
+  maxChars = 1_500,
+  cutNote = ARI_HISTORY_MESSAGE_CUT_NOTE,
+): unknown {
   if (value === undefined) return value;
   const serialized = JSON.stringify(value);
   if (serialized.length <= maxChars) return value;
@@ -296,9 +310,10 @@ function boundedHistoryValue(value: unknown, maxChars = 1_500): unknown {
     value && typeof value === "object" && !Array.isArray(value) &&
     typeof (value as { text?: unknown }).text === "string"
   ) {
+    const keep = Math.max(0, maxChars - 80 - cutNote.length);
     return {
       ...(value as Record<string, unknown>),
-      text: `${(value as { text: string }).text.slice(0, maxChars - 80)}…`,
+      text: `${(value as { text: string }).text.slice(0, keep)}…\n${cutNote}`,
     };
   }
   return { summary: `${serialized.slice(0, maxChars - 40)}…` };
@@ -316,7 +331,7 @@ const HISTORY_ITEM_KEYS = [
 ] as const;
 const HISTORY_SHORT_TEXT = 80;
 const HISTORY_TRIM_NOTE =
-  "Trimmed earlier read: every count and flag above is complete; lists keep ids and names only.";
+  "Shortened copy kept for chat history. The original read returned every item, and the reply at the time was written from the full read. Every count and flag here is complete; lists keep ids and names only, and items_not_copied_to_history counts the items left out of this copy only.";
 
 function plainObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -367,12 +382,14 @@ function boundedToolResults(value: unknown, maxChars = 1_500): unknown {
   const toolName = row.tool_name.slice(0, HISTORY_SHORT_TEXT);
   const source = plainObject(row.result);
   const result: Record<string, unknown> = {};
-  const omitted: Record<string, number> = {};
+  const notCopied: Record<string, number> = {};
   const compact = () => ({
     tool_name: toolName,
     result: {
       ...result,
-      ...(Object.keys(omitted).length > 0 ? { omitted } : {}),
+      ...(Object.keys(notCopied).length > 0
+        ? { items_not_copied_to_history: notCopied }
+        : {}),
       note: HISTORY_TRIM_NOTE,
     },
   });
@@ -419,7 +436,7 @@ function boundedToolResults(value: unknown, maxChars = 1_500): unknown {
     result[key] = items;
     if (!fits()) {
       delete result[key];
-      omitted[key] = field.length;
+      notCopied[key] = field.length;
       continue;
     }
     for (const entry of field) {
@@ -432,11 +449,11 @@ function boundedToolResults(value: unknown, maxChars = 1_500): unknown {
       }
     }
     if (items.length < field.length) {
-      omitted[key] = field.length - items.length;
+      notCopied[key] = field.length - items.length;
       if (!fits()) {
-        // The omitted count itself must fit; give back items until it does.
+        // The count itself must fit; give back items until it does.
         while (items.length > 0 && !fits()) items.pop();
-        omitted[key] = field.length - items.length;
+        notCopied[key] = field.length - items.length;
       }
     }
   }
@@ -462,6 +479,9 @@ export function selectAriHistoryWindow(
     content: boundedHistoryValue(
       row.content,
       row.role === "user" ? 1_200 : 1_500,
+      row.role === "assistant"
+        ? ARI_HISTORY_REPLY_CUT_NOTE
+        : ARI_HISTORY_MESSAGE_CUT_NOTE,
     ),
     tool_calls: boundedHistoryValue(row.tool_calls),
     tool_results: boundedToolResults(row.tool_results),

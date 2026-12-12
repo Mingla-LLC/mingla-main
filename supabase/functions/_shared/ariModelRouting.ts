@@ -168,6 +168,25 @@ export function ariClaimCheckChain(
 }
 
 /**
+ * #4599 R2: the rewrite of a flagged reply runs on the model that wrote it
+ * (so the voice stays the same), then the pinned Gemini model. Undefined when
+ * Gemini wrote the reply or no answer chain names that provider: the call is
+ * then today's Gemini call.
+ */
+export function ariReviseChain(
+  routing: AriModelRouting | null | undefined,
+  answeredBy: AiProvider | null | undefined,
+  available: (target: AriModelTarget) => boolean = (target) =>
+    target.provider === "gemini" || ariProviderApiKey(target.provider) !== null,
+): AriModelTarget[] | undefined {
+  if (!answeredBy || answeredBy === "gemini") return undefined;
+  const writer = (["answer_considered", "answer_quick", "answer_deep"] as const)
+    .flatMap((job) => routing?.chains[job] ?? [])
+    .find((target) => target.provider === answeredBy && available(target));
+  return writer ? [writer, ARI_GEMINI_DEFAULT_TARGET] : undefined;
+}
+
+/**
  * #4599 W2 (spec §6): the Ergo shadow for the claim check. Named only when the
  * turn's routing row lists an Amazon model for claim_check (the pilot) and
  * its key is set. The shadow is measured and never used.

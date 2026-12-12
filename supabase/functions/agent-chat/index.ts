@@ -105,6 +105,7 @@ import {
   ariModelChain,
   type AriModelRouting,
   ariModelRoutingWithinBudget,
+  ariReviseChain,
 } from "../_shared/ariModelRouting.ts";
 import type { AiProvider } from "../_shared/aiModels.ts";
 import {
@@ -194,7 +195,16 @@ import {
   ariPromptBrands,
   requireAccessibleAgentBrand,
   resolveAccessibleAgentBrands,
+  TENANT_SCOPED_READ_TOOL_NAMES,
 } from "../_shared/agentTenantScope.ts";
+import {
+  ariAsksAboutBrandsGroup,
+  type AriReplyEdit,
+  ariReplyScope,
+  ariRevisedReply,
+  ariReviseRequest,
+  runAriReplyRevise,
+} from "../_shared/ariReplyRevise.ts";
 import {
   beginInterruption,
   IDLE_TASK_STATE,
@@ -222,9 +232,12 @@ import {
   ariErrorResponse,
   ariJsonResponse,
   currentAriAnswerModel,
+  currentAriReplyNotes,
   currentAriRuntimeQualitySignals,
   emitAriPhase,
   noteAriAnswerModel,
+  noteAriReplyFixes,
+  noteAriReplyScope,
   noteAriRuntimeQualitySignal,
   runWithAriRequest,
   updateAriRequest,
@@ -1849,16 +1862,26 @@ async function commitTextTurnBase(
       "Ari stopped. Your message is still here.",
     );
   }
+  // #4599 R3/R4: what the answer's checks fixed or left out, and the brands
+  // its reads covered when that was fewer than the host has.
+  const replyNotes = currentAriReplyNotes();
   const workTrail = args.activityDetail
     ? ariWorkTrailForAttempt(
       currentAttempt.id,
       Date.now() - args.startedAt,
+      replyNotes.fixes,
     )
     : null;
   if (workTrail) {
     content.structured = {
       ...(content.structured ?? {}),
       work_trail: workTrail,
+    };
+  }
+  if (replyNotes.scope) {
+    content.structured = {
+      ...(content.structured ?? {}),
+      scope: replyNotes.scope,
     };
   }
   args.meter.markFirstText();
@@ -2808,6 +2831,27 @@ async function handle(req: Request): Promise<Response> {
         step_key: "verify",
         label_key: "checking_facts",
         label: "Checking the facts against your records",
+      },
+    });
+  };
+  // #4599 R4: the host sees Ari fix a flagged answer before it is shown
+  // (same verification event type; no new event row kind).
+  const emitTurnRevision = async (issues: number): Promise<void> => {
+    if (!w2ActivityOn) return;
+    await appendActivity({
+      client: serviceClient,
+      attemptId,
+      userId,
+      attemptNumber,
+      eventType: "verification_started",
+      meter: turnMeter,
+      activityDetail: true,
+      detail: {
+        v: 1,
+        step_key: "verify",
+        label_key: "fixing_answer",
+        label: issues > 1 ? `Fixing ${issues} details` : "Fixing one detail",
+        total: Math.max(1, Math.min(9, issues)),
       },
     });
   };
@@ -7611,6 +7655,7 @@ ${boundedAgentContext}
           turnStartedAt,
           meter: turnMeter,
           onVerification: emitTurnVerification,
+          onRevising: emitTurnRevision,
         })
         : lintedLoopText;
       // #4599: the host named an event the server could not pin down and no
@@ -7984,6 +8029,7 @@ ${boundedAgentContext}
           turnStartedAt,
           meter: turnMeter,
           onVerification: emitTurnVerification,
+          onRevising: emitTurnRevision,
         });
         // #4599: a reply the claim check left with no fact is not an answer.
         const safeDirectText = repairReadReply({
@@ -8828,6 +8874,7 @@ ${boundedAgentContext}
         turnStartedAt,
         meter: turnMeter,
         onVerification: emitTurnVerification,
+        onRevising: emitTurnRevision,
       });
       return await commitTextTurn({
         understandFirst,
@@ -9653,6 +9700,7 @@ ${boundedAgentContext}
               turnStartedAt,
               meter: turnMeter,
               onVerification: emitTurnVerification,
+              onRevising: emitTurnRevision,
             })
             : "";
           // #4599: after the claim check, a reply with no fact left in it
@@ -10325,6 +10373,7 @@ ${boundedAgentContext}
       turnStartedAt,
       meter: turnMeter,
       onVerification: emitTurnVerification,
+      onRevising: emitTurnRevision,
     });
     const resumedState = interruptionState.status === "interrupted"
       ? resumeInterruption(interruptionState)
@@ -10509,21 +10558,179 @@ async function statedSlotStage(args: {
  * failed or slow check is the narrow fallback strip. It is one of the
  * turn's model calls and runs inside the 55 s deadline.
  */
-type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0];
+type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0] & {
+  /** #4599 R4: show the host the "Fixing one detail" step. */
+  onRevising?: (issues: number) => Promise<void>;
+};
+
+/**
+ * #4599 R2/R3 (I-ARI-ONE-CHECKED-ANSWER): check the reply; when a check
+ * changed it, or it answered for brands it never read, give the writer the
+ * facts and take its one rewrite if that passes the same checks clean.
+ * Otherwise (no time, the call failed, the rewrite was flagged too) the
+ * checks' own edits stand, with any gap they left closed. Every edit is
+ * counted (R0) and the outcome lands in the work trail (R4).
+ */
+async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+  const edits: AriReplyEdit[] = [];
+  const first = await guardReplyClaimsOnce(args, edits);
+  const scoped = await replyScopeFor(args, first);
+  noteAriReplyScope(scoped.scope);
+  for (const edit of edits) {
+    noteAriRuntimeQualitySignal(
+      edit.source === "claim_replaced"
+        ? "claim_replaced"
+        : edit.source === "claim_removed"
+        ? "claim_removed"
+        : "truth_removed",
+    );
+  }
+  const result = await runAriReplyRevise({
+    draft: args.text,
+    checked: first,
+    edits,
+    scopeEdit: scoped.edit,
+    msLeft: ARI_TURN_DEADLINE_MS - (Date.now() - args.turnStartedAt),
+    onRevising: args.onRevising,
+    revise: (issues, timeoutMs) =>
+      reviseFlaggedReply({ args, safe: first, edits: issues, timeoutMs }),
+    recheck: async (text) => {
+      const recheck: AriReplyEdit[] = [];
+      const checked = await guardReplyClaimsOnce({
+        ...args,
+        text,
+        onVerification: undefined,
+      }, recheck);
+      const rescoped = await replyScopeFor(args, checked);
+      const flagged = recheck.length + (rescoped.edit ? 1 : 0);
+      if (flagged > 0) {
+        console.info(
+          "[agent-chat] reply rewrite flagged",
+          JSON.stringify({
+            fn: "agent-chat",
+            issue: "4599",
+            edits: recheck.map((edit) => edit.reason ?? edit.source),
+            scope: rescoped.edit !== null,
+          }),
+        );
+      }
+      return { text: checked, flagged };
+    },
+  });
+  if (result.outcome !== "clean") noteAriRuntimeQualitySignal(result.outcome);
+  noteAriReplyFixes(result.fixes);
+  if (result.outcome === "reply_revised") {
+    console.info(
+      "[agent-chat] reply rewritten",
+      JSON.stringify({
+        fn: "agent-chat",
+        issue: "4599",
+        fixes: result.fixes.length,
+      }),
+    );
+  }
+  return result.text;
+}
+
+/** #4599 R2: one structured call on the reply's own model, with a deadline. */
+async function reviseFlaggedReply(input: {
+  args: GuardReplyClaimsArgs;
+  safe: string;
+  edits: readonly AriReplyEdit[];
+  timeoutMs: number;
+}): Promise<string | null> {
+  const request = ariReviseRequest({
+    ownerText: input.args.current,
+    draft: input.args.text,
+    safe: input.safe,
+    edits: input.edits,
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs);
+  const startedAt = Date.now();
+  try {
+    const value = (await meteredModelCall(
+      input.args.meter,
+      () =>
+        callGeminiStructured({
+          systemPrompt: request.systemPrompt,
+          contents: request.contents,
+          responseSchema: request.schema,
+          signal: controller.signal,
+          maxOutputTokens: 2_048,
+          modelChain: ariReviseChain(
+            input.args.meter.modelRoutingForTurn(),
+            input.args.meter.latestAnswerProvider(),
+          ),
+        }),
+    )).value;
+    return ariRevisedReply(value, input.args.text);
+  } catch (error) {
+    console.warn(
+      "[agent-chat] reply rewrite failed",
+      error instanceof Error ? error.message.slice(0, 120) : "unknown",
+    );
+    return null;
+  } finally {
+    clearTimeout(timer);
+    input.args.meter.addPhase("reply_revise", Date.now() - startedAt);
+  }
+}
+
+/**
+ * #4599 R3: when the host asked about their brands as a group and this
+ * turn's brand-scoped reads covered fewer than all of them, the scope the
+ * answer covers (shown to the host) and the sentence, if any, that answers
+ * for all of them anyway.
+ */
+async function replyScopeFor(
+  args: GuardReplyClaimsArgs,
+  text: string,
+): Promise<ReturnType<typeof ariReplyScope>> {
+  const none = { scope: null, edit: null };
+  if (!ariAsksAboutBrandsGroup(args.current)) return none;
+  const readBrandIds = new Set<string>();
+  for (const item of args.observations ?? []) {
+    if (item.error || !TENANT_SCOPED_READ_TOOL_NAMES.has(item.tool)) continue;
+    if (item.tool === "list_brands") continue;
+    const brandId = (item.args as { brand_id?: unknown } | undefined)
+      ?.brand_id;
+    if (typeof brandId === "string") readBrandIds.add(brandId);
+    else if (args.brandId) readBrandIds.add(args.brandId);
+  }
+  if (readBrandIds.size === 0) return none;
+  try {
+    const brands = await resolveAccessibleAgentBrands(
+      args.userClient,
+      args.userId,
+    );
+    return ariReplyScope({
+      ownerText: args.current,
+      text,
+      readBrandIds,
+      brands,
+    });
+  } catch {
+    return none;
+  }
+}
 
 /**
  * #4599: an absence sentence that an empty, successful read in this turn
  * backs ("I couldn't find any events for Lagos Live.") is evidence, not a
  * claim; it stays verbatim and only the rest of the reply is checked.
  */
-async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+async function guardReplyClaimsOnce(
+  args: GuardReplyClaimsArgs,
+  edits: AriReplyEdit[],
+): Promise<string> {
   const { backed, rest } = splitBackedAbsence(
     args.text,
     args.observations ?? [],
   );
-  if (backed.length === 0) return await guardReplyClaimsChecked(args);
+  if (backed.length === 0) return await guardReplyClaimsChecked(args, edits);
   const checkedRest = rest.trim()
-    ? await guardReplyClaimsChecked({ ...args, text: rest })
+    ? await guardReplyClaimsChecked({ ...args, text: rest }, edits)
     : "";
   const restText = checkedRest.trim() === REPLY_EMPTY_AFTER_CHECK
     ? ""
@@ -10563,7 +10770,7 @@ async function guardReplyClaimsChecked(args: {
   turnStartedAt: number;
   meter: AriTurnMeter;
   onVerification?: () => Promise<void>;
-}): Promise<string> {
+}, edits: AriReplyEdit[] = []): Promise<string> {
   const observations = args.observations ?? [];
   const ownerWords = [
     ...args.history.flatMap((row) => {
@@ -10586,16 +10793,17 @@ async function guardReplyClaimsChecked(args: {
       ) && /\b(?:mingla team|support|brand group)\b/i.test(text),
     });
   if (!args.understandFirst) {
+    const legacyObservations = await withBrandScopeRead({
+      text: args.text,
+      observations,
+      resolveBrands: () =>
+        resolveAccessibleAgentBrands(args.userClient, args.userId),
+      ownerText: args.current,
+    });
     const truth = verifyAriTruthClaims({
       text: preserveSafety(args.text),
       ownerTexts: ownerWords,
-      observations: await withBrandScopeRead({
-        text: args.text,
-        observations,
-        resolveBrands: () =>
-          resolveAccessibleAgentBrands(args.userClient, args.userId),
-        ownerText: args.current,
-      }),
+      observations: legacyObservations,
       teamOrSupportReceipt: observations.some((item) =>
         !item.error && [
           "tell_owner_in_brand_group",
@@ -10603,6 +10811,7 @@ async function guardReplyClaimsChecked(args: {
         ].includes(item.tool)
       ),
     });
+    pushTruthEdits(edits, truth.replacements, legacyObservations);
     if (
       truth.replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))
     ) {
@@ -10789,16 +10998,27 @@ async function guardReplyClaimsChecked(args: {
       status_read: check.statusRead ?? "none",
     }),
   );
+  for (const item of check.replaced) {
+    edits.push({
+      source: "claim_replaced",
+      quote: item.claim.quote,
+      replacement: item.with,
+    });
+  }
+  for (const sentence of check.removed) {
+    edits.push({ source: "claim_removed", quote: sentence });
+  }
+  const truthObservations = await withBrandScopeRead({
+    text: check.text,
+    observations,
+    resolveBrands: () =>
+      resolveAccessibleAgentBrands(args.userClient, args.userId),
+    ownerText: args.current,
+  });
   const truth = verifyAriTruthClaims({
     text: check.text,
     ownerTexts: ownerWords,
-    observations: await withBrandScopeRead({
-      text: check.text,
-      observations,
-      resolveBrands: () =>
-        resolveAccessibleAgentBrands(args.userClient, args.userId),
-      ownerText: args.current,
-    }),
+    observations: truthObservations,
     teamOrSupportReceipt: states.some((state) =>
       state.status === "executed" &&
       ["tell_owner_in_brand_group", "create_support_ticket"].includes(
@@ -10815,6 +11035,7 @@ async function guardReplyClaimsChecked(args: {
   ) {
     noteAriRuntimeQualitySignal("figure_corrected");
   }
+  pushTruthEdits(edits, truth.replacements, truthObservations);
   if (truth.replacements.length > 0) {
     console.info(
       "[agent-chat] truth verifier",
@@ -10834,6 +11055,29 @@ async function guardReplyClaimsChecked(args: {
     speakToHost(check.text),
     [...objects, ...eventTitlesOf(observations)],
   ).text;
+}
+
+/** #4599 R0/R2: the truth check's edits, with the real brand total if read. */
+function pushTruthEdits(
+  edits: AriReplyEdit[],
+  replacements: ReadonlyArray<{ reason: string; sentence: string }>,
+  observations: ReadonlyArray<{ tool: string; result?: unknown }>,
+): void {
+  if (replacements.length === 0) return;
+  let brandTotal: number | null = null;
+  for (const item of observations) {
+    if (item.tool !== "list_brands") continue;
+    const total = (item.result as { total?: unknown } | null)?.total;
+    if (typeof total === "number" && Number.isFinite(total)) brandTotal = total;
+  }
+  for (const item of replacements) {
+    edits.push({
+      source: "truth",
+      quote: item.sentence,
+      reason: item.reason,
+      brandTotal,
+    });
+  }
 }
 
 /** #3355 rework 9 (fix 7): event titles this turn's reads named. */

@@ -37,7 +37,9 @@ export const AriCardHeader: React.FC<{
   title: string;
   meta: string;
   icon: IconName;
-}> = ({ title, meta, icon }) => (
+  /** #4599 — "50 of 76": right-aligned, 13/18 500 text2. */
+  countLabel?: string;
+}> = ({ title, meta, icon, countLabel }) => (
   <View style={styles.header}>
     <View
       style={styles.well}
@@ -57,6 +59,11 @@ export const AriCardHeader: React.FC<{
         </Text>
       ) : null}
     </View>
+    {countLabel ? (
+      <Text style={styles.count} numberOfLines={1} testID="ari-card-count">
+        {countLabel}
+      </Text>
+    ) : null}
   </View>
 );
 
@@ -88,5 +95,16 @@ const styles = StyleSheet.create({
     color: color.text3,
     fontSize: 12,
     lineHeight: 16,
+  },
+  // The card surface stays graphite in both themes, so card text keeps
+  // the card's own colours.
+  count: {
+    color: color.text2,
+    flexShrink: 0,
+    marginLeft: 8,
+    textAlign: "right",
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
   },
 });

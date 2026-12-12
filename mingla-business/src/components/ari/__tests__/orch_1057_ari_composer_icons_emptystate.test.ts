@@ -99,12 +99,14 @@ describe("ORCH-1057 · Item B — header lucide icons", () => {
     );
   });
 
+  // [TEST-MOD-APPROVED #4599] the primary colour now comes from the Ari
+  // screen theme (ariTheme.text1 = color.text1 in dark).
   it("renders Menu (24) and Settings (22) with primary color", () => {
     expect(chatScreen).toMatch(
-      /<Menu\s+size=\{24\}\s+color=\{color\.text1\}\s+strokeWidth=\{2\}\s*\/>/,
+      /<Menu\s+size=\{24\}\s+color=\{ariTheme\.text1\}\s+strokeWidth=\{2\}\s*\/>/,
     );
     expect(chatScreen).toMatch(
-      /<Settings\s+size=\{22\}\s+color=\{color\.text1\}\s+strokeWidth=\{2\}\s*\/>/,
+      /<Settings\s+size=\{22\}\s+color=\{ariTheme\.text1\}\s+strokeWidth=\{2\}\s*\/>/,
     );
   });
 

@@ -195,6 +195,10 @@ import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
 import { KeyboardAvoidingView } from "../../wrappers/SmartKeyboardAvoidingView";
 import { setDoneBarSuppressed } from "../../wrappers/doneBarSuppression";
 import { composerKeyboardOffsetFor } from "./ariComposerKeyboardFrame";
+import {
+  AriThemeContext,
+  useResolvedAriTheme,
+} from "../../components/ari/ariTheme";
 
 // Height the floating BottomNav capsule occupies above the safe-area bottom.
 // Matches NAV_HEIGHT (64) + paddingTop (8) + paddingBottom (≥8) in
@@ -422,6 +426,9 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     typeof sitesBrandId === "string" &&
     sitesBrandId.length > 0;
   const insets = useSafeAreaInsets();
+  // #4599 — the Ari screen's light / dark theme (dark on phones until a
+  // build follows the device; see ariTheme.ts).
+  const ariTheme = useResolvedAriTheme();
   const online = useShareNetworkState();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -1831,10 +1838,12 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     );
   }
 
-  return (
+  // #4599 — the Ari screen provides its theme to every Ari component.
+  const screen = (
     <View
       style={[
         styles.host,
+        { backgroundColor: ariTheme.canvas },
         { paddingTop: embedded ? 0 : insets.top },
         // #2830 — draft LEFT, conversation RIGHT, on wide desktop only. At
         // 390pt a split column gives neither half enough room, so the phone
@@ -1919,7 +1928,10 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           header is gone from the tab; the Website setup and embedded
           surfaces keep their own header below. */}
         {!setup && !embedded ? (
-          <View style={styles.ariBar} testID="ari-top-bar">
+          <View
+            style={[styles.ariBar, { borderBottomColor: ariTheme.line }]}
+            testID="ari-top-bar"
+          >
             <View style={styles.ariBarLeft}>
               <BrandChip
                 onPress={() => setBrandSwitcherOpen(true)}
@@ -1946,7 +1958,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                   accessibilityLabel={ARI_BRAND_BAR_COPY.chats}
                   testID="ari-bar-chats"
                 >
-                  <Menu size={24} color={color.text1} strokeWidth={2} />
+                  <Menu size={24} color={ariTheme.text1} strokeWidth={2} />
                 </Pressable>
               )}
               <Pressable
@@ -1959,7 +1971,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                 accessibilityLabel={ARI_BRAND_BAR_COPY.settings}
                 testID="ari-bar-settings"
               >
-                <Settings size={22} color={color.text1} strokeWidth={2} />
+                <Settings size={22} color={ariTheme.text1} strokeWidth={2} />
               </Pressable>
             </View>
           </View>
@@ -1968,7 +1980,11 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           there rather than stacking two headers in one column. */}
         {setup || embedded ? (
           <View
-            style={[styles.header, embedded ? styles.headerEmbedded : null]}
+            style={[
+              styles.header,
+              { borderBottomColor: ariTheme.line },
+              embedded ? styles.headerEmbedded : null,
+            ]}
           >
             {setup ? (
               // One thread per setup: no drawer here, and the way out instead.
@@ -1994,14 +2010,18 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel="Show conversations"
               >
-                <Menu size={24} color={color.text1} strokeWidth={2} />
+                <Menu size={24} color={ariTheme.text1} strokeWidth={2} />
               </Pressable>
             )}
             <View style={styles.headerTitle}>
               <AriOrb size="md" decorative />
               <View style={styles.headerIdentityCopy}>
-                <Text style={styles.title}>Ari</Text>
-                <Text style={styles.titleMeta}>MINGLA INTELLIGENCE</Text>
+                <Text style={[styles.title, { color: ariTheme.text1 }]}>
+                  Ari
+                </Text>
+                <Text style={[styles.titleMeta, { color: ariTheme.text3 }]}>
+                  MINGLA INTELLIGENCE
+                </Text>
               </View>
             </View>
             {setup ? null : (
@@ -2014,7 +2034,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel="Open Ari settings"
               >
-                <Settings size={22} color={color.text1} strokeWidth={2} />
+                <Settings size={22} color={ariTheme.text1} strokeWidth={2} />
               </Pressable>
             )}
           </View>
@@ -2558,6 +2578,11 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
         onAccept={handleAcceptDisclosure}
       />
     </View>
+  );
+  return (
+    <AriThemeContext.Provider value={ariTheme}>
+      {screen}
+    </AriThemeContext.Provider>
   );
 };
 

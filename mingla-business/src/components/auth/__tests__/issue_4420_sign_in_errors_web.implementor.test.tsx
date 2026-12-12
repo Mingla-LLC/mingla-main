@@ -287,15 +287,40 @@ describe("#4420 sign-in errors show inline on Host web", () => {
       ),
     });
     await toCodeStep(tree);
-    clock += 60 * 60 * 1000;
-    // Let the resend countdown tick once against the advanced clock (an hour
-    // later it has long reached zero).
+    // #4764 follow-up: production codes last 10 minutes (mailer_otp_exp 600 s).
+    clock += 10 * 60 * 1000;
+    // Let the resend countdown tick once against the advanced clock (ten
+    // minutes later it has long reached zero).
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
     await typeCode(tree, "123456");
-    expect(errorText(tree)).toBe("Code expired | Send a new one. | Send a new code");
-    await press(tree, "Send a new code");
+    expect(errorText(tree)).toBe("Code expired | This code is more than 10 minutes old. | Send a new code");
+    // #4764 follow-up: a real (filled) button, not a text link.
+    const action = () => hostBy(tree, (p) => p.testID === "welcome-notice-action");
+    const actionStyle = flattenStyle(
+      typeof action().props.style === "function" ? action().props.style({ pressed: false }) : action().props.style,
+    );
+    expect(action().props.accessibilityRole).toBe("button");
+    // The primary fill of the theme shown (this harness renders dark), never
+    // the secondary or a bare link, set off from the body.
+    const { DARK_THEME } = jest.requireActual("../../../hooks/useHostTheme");
+    const { space } = jest.requireActual("../../../constants/designSystem");
+    expect(colorScheme).toBe("dark");
+    expect(DARK_THEME.primaryFill).not.toBe(DARK_THEME.secondaryFill);
+    expect(actionStyle.backgroundColor).toBe(DARK_THEME.primaryFill);
+    expect(actionStyle.marginTop).toBe(space[2]);
+    expect(actionStyle.minHeight).toBeGreaterThanOrEqual(44);
+    let finishSend!: (value: { error: null }) => void;
+    onEmailSignIn.mockImplementationOnce(() => new Promise((resolve) => { finishSend = resolve; }));
+    const sendNewCode = action().props.onPress;
+    await act(async () => { sendNewCode(); });
     expect(onEmailSignIn).toHaveBeenCalledTimes(2);
     expect(onEmailSignIn).toHaveBeenLastCalledWith("host@example.com");
+    // The note clears as the send starts; a second tap while it runs sends nothing more.
+    expect(errorText(tree)).toBeNull();
+    await act(async () => { sendNewCode(); });
+    expect(onEmailSignIn).toHaveBeenCalledTimes(2);
+    await act(async () => finishSend({ error: null }));
+    expect(errorText(tree)).toBeNull();
   });
 
   test("SE-3 a failed web Google redirect shows an inline notice", async () => {

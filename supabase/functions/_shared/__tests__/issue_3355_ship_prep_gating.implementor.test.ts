@@ -111,8 +111,12 @@ const MAIN_PROMPT_DIGESTS: Record<string, string> = {
 // experience tools' rules name it and the meeting-point refusal. The tool count
 // stays 190 and the digest is recomputed the same way; the prompt digests above
 // change only by the legacy EXPERIENCE RULES lines.
+// #4599 R4 intended change: list_brands takes an offset (the next page of the
+// stable order, for "Show the other N") and its description says so. The tool
+// count stays 190 and the digest is recomputed the same way. The off path's
+// prompt digests and per-message selections are unchanged.
 const MAIN_DECLARATIONS_DIGEST =
-  "c1f220557de3c1f5c8981d17898ac4c03f76868c2f9185718fc157bcf88b3cb9";
+  "0a6b94f135285579c17aa997718ae48cb8cd17a061b93cb89f65314d9683d358";
 const MAIN_DECLARATION_COUNT = 190;
 /** origin/main's selectAriTools(inferAriToolsets(m), 12, m) names. */
 const MAIN_SELECTION: Record<string, string[]> = {
