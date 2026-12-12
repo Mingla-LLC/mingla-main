@@ -688,7 +688,7 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   location_text: "Where",
   city: "City",
   country_code: "Country",
-  visibility: "Visibility",
+  visibility: "Who can see it",
   capacity: "Capacity",
   currency: "Currency",
   currency_code: "Currency",

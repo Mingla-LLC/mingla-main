@@ -206,7 +206,7 @@ Deno.test("#2009 S2 — the branch matches the code the shipped executor actuall
   // 400. Only the human sentence changed, and only on this leg.
   assertEquals(
     err.message,
-    "This event is Private, and it can't be moved out of Private yet. Nothing was changed. Contact support and they'll switch it to Public or Unlisted.",
+    "This event is Guest list only, and it can't be changed here yet. Nothing was changed. Contact support and we'll change it for you.",
     "the caller no longer receives the exit-leg Private copy",
   );
   // Both spellings resolve to the same branch, so neither a rename in

@@ -7,7 +7,7 @@
  * entering Private (the prerequisite #2144 has not shipped) and leaving an
  * event that is already Private (the same machinery has to unwind it).
  * `issue2009VisibilityErrorCopy` mapped that one code to one sentence —
- * "Private events are not ready to accept invited guests yet. Choose Public or
+ * "Guest list only isn't ready yet. Choose Public or
  * Unlisted for now." On the exit leg, an organiser who had just chosen Public
  * was told to choose Public.
  *
@@ -29,7 +29,7 @@ import {
 /** The BINDING SPEC §6 sentence, transcribed here rather than imported, so a
  *  reword of the exported constant cannot make this assertion agree with it. */
 const APPROVED_ENTERING_COPY =
-  "Private events are not ready to accept invited guests yet. Choose Public or Unlisted for now.";
+  "Guest list only isn't ready yet. Pick Anyone can find it or Only people with the link.";
 
 const PRIVATE_CODE = ISSUE_2009_VISIBILITY_ERROR_CODES.privateUnavailable;
 
@@ -56,7 +56,7 @@ describe("issue #2009 P2-2 — the Private refusal reads correctly in BOTH direc
     // choose Public or Unlisted is repeating back the thing they just tried.
     expect(exit).not.toMatch(/Choose Public or Unlisted for now/i);
     // It must still say what is true and what to do next.
-    expect(exit).toMatch(/private/i);
+    expect(exit).toMatch(/guest list only/i);
     expect(exit).toMatch(/support/i);
   });
 

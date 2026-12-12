@@ -578,7 +578,7 @@ export const ExperiencePricingStep: React.FC<ExperiencePricingStepProps> = ({
 
       <Text style={styles.sectionLabel}>GUEST PRIVACY</Text>
       <ToggleRow
-        label="Private guest list"
+        label="Hide who's going"
         // issue #3827 going-box — private hides the whole booked box.
         sub="Hide who's booked and how many. Only you see the list."
         value={privateGuestList}

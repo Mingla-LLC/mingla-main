@@ -165,7 +165,7 @@ export const ARI_REFUSAL_COPY: Readonly<Record<string, AriRefusalCopy>> = Object
     },
     private_access_not_ready: {
       message:
-        "Private events can't be published yet. Choose Public or Unlisted and ask me again. Nothing was published.",
+        "Guest list only isn't ready yet. Choose Anyone can find it or Only people with the link and ask me again. Nothing was published.",
       fixRoute: null,
       who: "anyone",
     },

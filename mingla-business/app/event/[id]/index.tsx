@@ -311,10 +311,16 @@ export default function EventDetailScreen(): React.ReactElement {
   const [endSalesVisible, setEndSalesVisible] = useState<boolean>(false);
   const [cancelDialogVisible, setCancelDialogVisible] = useState<boolean>(false);
   const [cancelSubmitting, setCancelSubmitting] = useState<boolean>(false);
-  const [toast, setToast] = useState<{ visible: boolean; message: string }>({
+  const [toast, setToast] = useState<{
+    visible: boolean;
+    message: string;
+    action?: { label: string; onPress: () => void };
+  }>({
     visible: false,
     message: "",
   });
+  // #4764 - the share refusal's "Who can see it" opens the visibility sheet.
+  const [visibilityOpenRequest, setVisibilityOpenRequest] = useState<number>(0);
 
   // ----- Mutations ----------------------------------------------
   const updateLifecycle = useLiveEventStore((s) => s.updateLifecycle);
@@ -367,7 +373,14 @@ export default function EventDetailScreen(): React.ReactElement {
     // #3645 — publishing never opens the share sheet by itself.
     if (isPublishArrivalPress()) return;
     if (!shareability.shareable) {
-      setToast({ visible: true, message: shareability.reason });
+      setToast({
+        visible: true,
+        message: shareability.reason,
+        action: {
+          label: "Who can see it",
+          onPress: () => setVisibilityOpenRequest((n) => n + 1),
+        },
+      });
       return;
     }
     setShareModalVisible(true);
@@ -1057,6 +1070,7 @@ export default function EventDetailScreen(): React.ReactElement {
                         phase={status}
                         canEdit={canEditEvent}
                         onToast={showToast}
+                        openRequest={visibilityOpenRequest}
                         testID="event-visibility"
                       />
                     </React.Suspense>
@@ -1541,6 +1555,7 @@ export default function EventDetailScreen(): React.ReactElement {
           visible={toast.visible}
           kind="info"
           message={toast.message}
+          action={toast.action}
           onDismiss={() => setToast({ visible: false, message: "" })}
         />
       </View>

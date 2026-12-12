@@ -41,7 +41,7 @@ export function offeringShareability(offering: {
     return { shareable: false, reason: 'Publish this first, then you can share it.' };
   }
   if (offering.visibility === 'private') {
-    return { shareable: false, reason: 'Private offerings have no public link to share. Switch to Public or Unlisted first.' };
+    return { shareable: false, reason: 'Only guests you add can get in, so there\'s no link to share.' };
   }
   return { shareable: true };
 }

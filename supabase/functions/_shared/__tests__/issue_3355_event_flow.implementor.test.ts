@@ -744,7 +744,7 @@ Deno.test("P7 Script B: a paid ticket is saved on the draft with a heads-up; pub
   assertEquals(visibility.artefact.step_key, "event_visibility");
   assertEquals(
     visibility.artefact.options.map((o) => o.label),
-    ["Public", "Unlisted"],
+    ["Anyone can find it", "Only people with the link"],
     "Public first; Private never offered while frozen",
   );
   const publish = await answer(world, store, (r) => choice(r, "public"));
@@ -1100,7 +1100,7 @@ Deno.test("P7 adversarial: publishing is proposed only from the owner's own 'Pub
   assertEquals(ready.artefact.step_key, "event_publish");
   assertMatch(
     ready.artefact.text,
-    /Publish "Lantern Supper" now as Unlisted\?/,
+    /Publish "Lantern Supper" now as Only people with the link\?/,
   );
   // Resume, reload, a typed side turn and a confirm of something else: never
   // a publish proposal.

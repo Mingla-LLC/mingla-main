@@ -180,17 +180,17 @@ beforeEach(() => {
 
 describe("#4557 the words", () => {
   test("each state names who can see it, with the approved line", () => {
-    expect(VISIBILITY_ROW.public).toMatchObject({ label: "Public", line: "Anyone on Mingla can find it." });
-    expect(VISIBILITY_ROW.unlisted).toMatchObject({ label: "Unlisted", line: "Only people with the link can see it." });
-    expect(VISIBILITY_ROW.private).toMatchObject({ label: "Private", line: "Hidden. Only invited guests can get in." });
+    expect(VISIBILITY_ROW.public).toMatchObject({ label: "Anyone can find it", line: "On your brand page and open to anyone." });
+    expect(VISIBILITY_ROW.unlisted).toMatchObject({ label: "Only people with the link", line: "Off your brand page. Anyone with the link can open it." });
+    expect(VISIBILITY_ROW.private).toMatchObject({ label: "Guest list only", line: "Only guests you add can get in." });
     expect(VISIBILITY_SHEET_TITLE).toBe("Who can see this event");
   });
   test("the screen-reader label", () => {
     expect(visibilityRowAccessibilityLabel("unlisted", true)).toBe(
-      "Who can see it: Unlisted. Only people with the link can see it. Double-tap to change.",
+      "Who can see it: Only people with the link. Off your brand page. Anyone with the link can open it. Double-tap to change.",
     );
     expect(visibilityRowAccessibilityLabel("public", false)).toBe(
-      "Who can see it: Public. Anyone on Mingla can find it.",
+      "Who can see it: Anyone can find it. On your brand page and open to anyone.",
     );
   });
   test("draft hidden; past or no edit rights read-only; otherwise tappable", () => {
@@ -302,8 +302,8 @@ describe("#4557 the sheet saves through Edit's path", () => {
       event: liveEvent({ event_type: "rsvp", visibility: "public", rsvpDiscoverable: true }),
     });
     act(() => { press(byTestId(tree, "vis")[0]); });
-    // RSVPs have no ticket sales: Private is not locked for them.
-    expect(byTestId(tree, "vis-option-private")[0].props.accessibilityState).toMatchObject({ disabled: false });
+    // #4764: an RSVP has no guest path for Guest list only yet, so it is locked like a ticketed event.
+    expect(byTestId(tree, "vis-option-private")[0].props.accessibilityState).toMatchObject({ disabled: true });
     act(() => { press(byTestId(tree, "vis-option-unlisted")[0]); });
     const save = tree.root.findAll((n) => n.type === ("MockButton" as never))[0];
     await act(async () => { await press(save); });
@@ -318,7 +318,7 @@ describe("#4557 the sheet saves through Edit's path", () => {
     rpc.mockResolvedValue({ data: { updateResult: { ok: false, reason: "rsvp_not_editable_status" } }, error: null });
     const { tree } = mount({ kind: "rsvp", event: liveEvent({ event_type: "rsvp", visibility: "public" }) });
     act(() => { press(byTestId(tree, "vis")[0]); });
-    act(() => { press(byTestId(tree, "vis-option-private")[0]); });
+    act(() => { press(byTestId(tree, "vis-option-unlisted")[0]); });
     const save = tree.root.findAll((n) => n.type === ("MockButton" as never))[0];
     await act(async () => { await press(save); });
     await flush();

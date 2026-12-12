@@ -27,6 +27,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import {
+  PRIVATE_INVITE_NOW_HINT,
   PRIVATE_NOT_READY_HELPER,
   canSelectPrivateVisibility,
 } from "../../services/privateEventAccessService";
@@ -62,16 +63,15 @@ export const VISIBILITY_OPTIONS: ReadonlyArray<{
   id: DraftEventVisibility;
   label: string;
 }> = [
-  { id: "public", label: "Public" },
-  { id: "unlisted", label: "Unlisted" },
-  { id: "private", label: "Private" },
+  { id: "public", label: "Anyone can find it" },
+  { id: "unlisted", label: "Only people with the link" },
+  { id: "private", label: "Guest list only" },
 ];
 
 export const VISIBILITY_HELPERS: Record<DraftEventVisibility, string> = {
-  public: "Anyone on Mingla can find this event. The link is shareable.",
-  unlisted: "Only people with the direct link can see this event.",
-  private:
-    "Hidden from search and discovery — only invited guests can buy tickets.",
+  public: "On your brand page and open to anyone.",
+  unlisted: "Off your brand page. Anyone with the link can open it.",
+  private: "Only guests you add can get in.",
 };
 
 interface ToggleRowProps {
@@ -247,7 +247,7 @@ export const CreatorStep6Settings: React.FC<CreatorStep6SettingsProps> = ({
 
       {/* Visibility */}
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>Visibility</Text>
+        <Text style={styles.fieldLabel}>Who can see it</Text>
         <View style={styles.visibilityWrap}>
           {VISIBILITY_OPTIONS.map((opt) => {
             const active = draft.visibility === opt.id;
@@ -262,6 +262,7 @@ export const CreatorStep6Settings: React.FC<CreatorStep6SettingsProps> = ({
                 accessibilityLabel={opt.label}
                 style={[
                   styles.visibilityPill,
+                  opt.id === "private" && styles.visibilityPillSmall,
                   active && styles.visibilityPillActive,
                   disabled && styles.visibilityPillDisabled,
                 ]}
@@ -289,11 +290,16 @@ export const CreatorStep6Settings: React.FC<CreatorStep6SettingsProps> = ({
             {PRIVATE_NOT_READY_HELPER}
           </Text>
         ) : null}
+        {!privateSelectable ? (
+          <Text style={styles.visibilityHelper} testID="event-guest-list-only-hint">
+            {PRIVATE_INVITE_NOW_HINT}
+          </Text>
+        ) : null}
       </View>
 
       <ToggleRow
-        label="Require approval to buy"
-        sub="Manually approve every order."
+        label="Approve each guest"
+        sub="You say yes before anyone can buy."
         on={draft.requireApproval}
         onToggle={() =>
           updateDraft({ requireApproval: !draft.requireApproval })
@@ -320,7 +326,7 @@ export const CreatorStep6Settings: React.FC<CreatorStep6SettingsProps> = ({
       />
 
       <ToggleRow
-        label="Private guest list"
+        label="Hide who's going"
         // issue #3827 going-box — private now hides the whole going box
         // (count included) on every buyer surface, and the server withholds it.
         sub="Hide who's going and how many. Guests won't see a going count."
@@ -401,7 +407,7 @@ const styles = StyleSheet.create({
 
   // Visibility pills ---------------------------------------------------
   visibilityWrap: {
-    flexDirection: "row",
+    flexDirection: "column",
     padding: 4,
     backgroundColor: color.fill.inset,
     borderRadius: radiusTokens.md,
@@ -411,11 +417,11 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   visibilityPill: {
-    flex: 1,
     paddingVertical: space[2],
     alignItems: "center",
     borderRadius: radiusTokens.md - 2,
   },
+  visibilityPillSmall: { paddingVertical: space[1] },
   visibilityPillDisabled: {
     opacity: 0.45,
   },

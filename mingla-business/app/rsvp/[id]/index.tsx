@@ -177,10 +177,16 @@ export default function RsvpDetailScreen(): React.ReactElement {
   // Stable across renders, so the Share handler keeps one identity.
   const isPublishArrivalPress = publishedArrival.isArrivalPress;
   const [shareModalVisible, setShareModalVisible] = useState<boolean>(false);
-  const [toast, setToast] = useState<{ visible: boolean; message: string }>({
+  const [toast, setToast] = useState<{
+    visible: boolean;
+    message: string;
+    action?: { label: string; onPress: () => void };
+  }>({
     visible: false,
     message: "",
   });
+  // #4764 - the share refusal's "Who can see it" opens the visibility sheet.
+  const [visibilityOpenRequest, setVisibilityOpenRequest] = useState<number>(0);
   // #3645 — which lifecycle dialog is open, and whether either has ever been
   // opened (the lazy dialogs mount on first use and then stay mounted).
   const [lifecycleDialog, setLifecycleDialog] = useState<
@@ -266,7 +272,14 @@ export default function RsvpDetailScreen(): React.ReactElement {
     // #3645 — publishing never opens the share sheet by itself.
     if (isPublishArrivalPress()) return;
     if (!shareability.shareable) {
-      setToast({ visible: true, message: shareability.reason });
+      setToast({
+        visible: true,
+        message: shareability.reason,
+        action: {
+          label: "Who can see it",
+          onPress: () => setVisibilityOpenRequest((n) => n + 1),
+        },
+      });
       return;
     }
     setShareModalVisible(true);
@@ -492,6 +505,7 @@ export default function RsvpDetailScreen(): React.ReactElement {
                 phase={status}
                 canEdit={canManageLifecycle}
                 onToast={showRsvpToast}
+                openRequest={visibilityOpenRequest}
                 testID="rsvp-visibility"
               />
             </React.Suspense>
@@ -693,6 +707,7 @@ export default function RsvpDetailScreen(): React.ReactElement {
           visible={toast.visible}
           kind="info"
           message={toast.message}
+          action={toast.action}
           onDismiss={() => setToast({ visible: false, message: "" })}
         />
       </View>

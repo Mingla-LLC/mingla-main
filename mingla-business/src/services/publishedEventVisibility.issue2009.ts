@@ -47,7 +47,7 @@ export const ISSUE_2009_VISIBILITY_ERROR_CODES = {
  * was stale. The server is always the authority.
  */
 export const ISSUE_2009_PRIVATE_UNAVAILABLE_COPY =
-  "Private events are not ready to accept invited guests yet. Choose Public or Unlisted for now.";
+  "Guest list only isn't ready yet. Pick Anyone can find it or Only people with the link.";
 
 /**
  * issue #2009 (pass-1 TEST REPORT P2-2) — the copy for the OTHER direction.
@@ -65,7 +65,7 @@ export const ISSUE_2009_PRIVATE_UNAVAILABLE_COPY =
  * `admin_set_offering_visibility` now permits for this direction.
  */
 export const ISSUE_2009_PRIVATE_EXIT_UNAVAILABLE_COPY =
-  "This event is Private, and Mingla Business can't move it out of Private yet. Contact support and we'll switch it to Public or Unlisted for you.";
+  "This event is Guest list only, and it can't be changed here yet. Contact support and we'll change it for you.";
 
 /**
  * issue #2009 — map a stable RPC code to honest, actionable organiser copy,

@@ -16,7 +16,11 @@ export const PRIVATE_EVENT_ACCESS_READY = false as const;
 
 /** Exact copy from Amendment 1 §3. Do not paraphrase — SC-34 asserts these strings. */
 export const PRIVATE_NOT_READY_HELPER =
-  "Private ticket sales are not ready yet. Choose Public or Unlisted to publish." as const;
+  "Guest list only isn't ready yet. Pick one of the two above." as const;
+
+/** #4764 — the way to invite specific people today, shown under the locked row. */
+export const PRIVATE_INVITE_NOW_HINT =
+  "To invite people now, add a hidden ticket with a private link." as const;
 
 /** Typed, non-disclosing server reason class for a blocked Private publish. */
 export const PRIVATE_ACCESS_NOT_READY_CODE = "private_access_not_ready" as const;

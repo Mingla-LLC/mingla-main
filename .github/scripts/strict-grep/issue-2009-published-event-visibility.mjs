@@ -52,7 +52,7 @@ const DISCOVER_MEMORY = "supabase/functions/discover-merged-events/_memory-cache
 const DISCOVER_RESOLVE = "supabase/functions/discover-merged-events/_resolve-entry.ts";
 
 const PRIVATE_COPY =
-  "Private events are not ready to accept invited guests yet. Choose Public or Unlisted for now.";
+  "Guest list only isn't ready yet. Pick Anyone can find it or Only people with the link.";
 
 const fail = (message) => {
   throw new Error(`issue-2009-published-event-visibility: ${message}`);
