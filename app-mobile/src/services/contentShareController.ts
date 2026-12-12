@@ -1,5 +1,5 @@
 import type { ShareEntityKind } from '@mingla/sharing';
-import { curatedCompositionIdentity } from './contentShareIdentity';
+import { curatedCompositionIdentity, savedSourceIdentity } from './contentShareIdentity';
 import type { ContentShareIdentity, ShareMessageContext } from './contentShareAdapter';
 import type { ExpandedCardData } from '../types/expandedCardTypes';
 
@@ -80,8 +80,9 @@ export function captureExpandedShareCard(cardToCapture: ExpandedCardData, userPr
 export function expandedCardContentShareRequest(card: ExpandedCardData): Required<Pick<OpenContentShareInput, 'kind' | 'identity'>> & Pick<OpenContentShareInput, 'messageContext'> {
   const curated = curatedCompositionIdentity(card);
   if (card.cardType === 'curated' || curated !== null) {
-    const identity: ContentShareIdentity = card.sourceRecordId
-      ? { sourceScope: card.sourceScope, sourceRecordId: card.sourceRecordId }
+    const saved = savedSourceIdentity(card);
+    const identity: ContentShareIdentity = 'sourceRecordId' in saved
+      ? saved
       : curated ?? { stopPlaceIds: [] };
     if (!identity.sourceRecordId && (identity.stopPlaceIds?.length ?? 0) === 0) {
       throw new Error('expanded_share_identity_unavailable');
@@ -90,8 +91,7 @@ export function expandedCardContentShareRequest(card: ExpandedCardData): Require
   }
 
   const identity: ContentShareIdentity = {
-    sourceScope: card.sourceScope,
-    sourceRecordId: card.sourceRecordId,
+    ...savedSourceIdentity(card),
     placePoolId: card.placePoolId,
     googlePlaceId: card.googlePlaceId,
     savedCardId: card.savedCardId,
