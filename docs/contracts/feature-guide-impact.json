@@ -5865,7 +5865,8 @@
         "mingla-business/src/components/auth/welcome/signedInRedirectHold.ts",
         "mingla-business/src/components/auth/LazyBusinessWelcomeScreen.tsx",
         "mingla-business/src/components/auth/welcome/signInDoneBar.ts",
-        "mingla-business/src/components/auth/welcome/signInDoneBar.native.ts"
+        "mingla-business/src/components/auth/welcome/signInDoneBar.native.ts",
+        "mingla-business/src/components/auth/welcome/codeLifetime.ts"
       ]
     },
     {

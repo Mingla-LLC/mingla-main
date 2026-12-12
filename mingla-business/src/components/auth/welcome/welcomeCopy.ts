@@ -6,7 +6,7 @@
  */
 import english from "../../../i18n/locales/en/auth.json";
 import { businessT, registerBusinessEnglish } from "../../../i18n";
-import { EMAIL_CODE_LIFETIME_MINUTES } from "./welcomeNotices";
+import { EMAIL_CODE_LIFETIME_MINUTES } from "./codeLifetime";
 
 registerBusinessEnglish(english);
 
