@@ -60,12 +60,15 @@ BEGIN
   v:=public.booking_lifecycle_start('gcal:issue-4640');
   PERFORM pg_temp.issue_4640_assert((v->>'started')::boolean,'the booking starts its lifecycle');
   PERFORM pg_temp.issue_4640_assert((SELECT count(*)=3 FROM public.booking_reminder_jobs WHERE booking_id=v_booking),'24h, 2h and 15m reminders are unique');
-  -- #4847 M6 (Q4, S16): a booking no longer makes demo Work actions or cards; the two
-  -- demo steps sit on the host card (issue_4847_automations SC34 proves them).
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=0 FROM public.booking_work_actions WHERE booking_id=v_booking),'#4847: no demo Work actions');
-  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=0 FROM public.ops_work_cards WHERE auto_key IN ('demo_booked:'||v_booking,'demo_hour:'||v_booking)),'#4847: booking creates no demo Work card');
+  -- TEST-MOD #4847 M28: the demo tasks are Work cards again (M6 had made them host-card
+  -- steps). The booking queues both actions and makes "Confirm new demo" at once; the
+  -- reconfirm waits until 2 hours before the call (issue_4847_demo_tasks proves the rest).
+  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=2 FROM public.booking_work_actions WHERE booking_id=v_booking),'#4847 M28: both demo actions are queued');
+  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=1 FROM public.ops_work_cards WHERE auto_key='demo_booked:'||v_booking AND title LIKE 'Confirm new demo · Ada Hall · %'),'#4847 M28: the booking makes its Confirm new demo card');
+  PERFORM pg_temp.issue_4640_assert((SELECT due_at=b.call_at-interval '2 hours' AND card_id IS NULL FROM public.booking_work_actions a JOIN public.book_call_leads b ON b.id=a.booking_id WHERE a.booking_id=v_booking AND a.automation_kind='one_hour_confirmation'),'#4847 M28: the reconfirm waits until 2 hours before');
   PERFORM public.booking_lifecycle_start('gcal:issue-4640');
   PERFORM pg_temp.issue_4640_assert((SELECT count(*)=3 FROM public.booking_reminder_jobs WHERE booking_id=v_booking),'replay makes no duplicate lifecycle rows');
+  PERFORM pg_temp.issue_4640_assert((SELECT count(*)=1 FROM public.ops_work_cards WHERE auto_key='demo_booked:'||v_booking),'#4847 M28: replay makes no second card');
 
   UPDATE public.booking_reminder_jobs SET state='sent',sent_at=now() WHERE booking_id=v_booking AND kind='24h';
   UPDATE public.book_call_leads SET call_at=call_at+interval '1 day',status='moved' WHERE id=v_booking;
@@ -74,6 +77,7 @@ BEGIN
 
   UPDATE public.book_call_leads SET status='cancelled' WHERE id=v_booking;
   PERFORM pg_temp.issue_4640_assert((SELECT bool_and(state='cancelled') FROM public.booking_reminder_jobs WHERE booking_id=v_booking),'cancelled calls cancel pending reminders');
+  PERFORM pg_temp.issue_4640_assert((SELECT status='done' AND close_reason='The demo was cancelled.' FROM public.ops_work_cards WHERE auto_key='demo_booked:'||v_booking),'#4847 M28: a cancelled call closes its demo task');
 END
 $test$;
 

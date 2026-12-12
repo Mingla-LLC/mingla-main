@@ -280,6 +280,23 @@ export function recordMerges(id) {
 export function duplicatePairs(pipeline) {
   return call(() => supabase.rpc("crm_duplicate_pairs", { p_pipeline: pipeline }));
 }
+// #4847 M27: "Not a duplicate" (with a reason) and its undo; people only.
+export function dismissDuplicate(aId, bId, reason) {
+  return call(() => supabase.rpc("crm_duplicate_dismiss", { p_a: aId, p_b: bId, p_reason: reason }));
+}
+export function undismissDuplicate(aId, bId) {
+  return call(() => supabase.rpc("crm_duplicate_undismiss", { p_a: aId, p_b: bId }));
+}
+// #4847 M27: many brands and places on one card. Each answers { status, link_id, moved_to, record, links, duplicates }.
+export function addCardLink(recordId, kind, targetId, requestKey = newRequestKey()) {
+  return call(() => supabase.rpc("crm_record_link_add", { p_record: recordId, p_kind: kind, p_target: targetId, p_request_key: requestKey }));
+}
+export function removeCardLink(recordId, linkId, reason) {
+  return call(() => supabase.rpc("crm_record_link_remove", { p_record: recordId, p_link_id: linkId, p_reason: reason }));
+}
+export function setMainCardLink(recordId, linkId) {
+  return call(() => supabase.rpc("crm_record_link_set_main", { p_record: recordId, p_link_id: linkId }));
+}
 
 // #4571 W6b: the Team dashboard's weekly numbers (Lagos days), from the data.
 export function fetchOutreachNumbers(from, to) {
@@ -506,7 +523,7 @@ export async function previewAutomationEmail(automationId, stepId, recordId = nu
 export function setCallTarget(email, target, reason) {
   return call(() => supabase.rpc("outreach_call_target_set", { p_email: email, p_target: target, p_reason: reason }));
 }
-/** #4847 S16.2: the card's demo steps; a person ticks one with clearAlert. */
+/** #4847 S16.2: the card's demo steps (history only since M28: a demo's Confirm and Reconfirm are Work cards now; no screen lists steps). */
 export function fetchDemoSteps(recordId) {
   return call(() => supabase.rpc("crm_record_demo_steps", { p_record: recordId }));
 }
@@ -577,6 +594,15 @@ export function fetchEmailBackfill() {
 }
 export function gmailMailboxes(mailbox = null, enabled = null) {
   return call(() => supabase.rpc("gmail_sync_admin", { p_mailbox: mailbox, p_enabled: enabled }));
+}
+
+/** #4847: the From addresses a card email may use (own address on usemingla.com + shared ones), and the admin list. */
+export function fetchEmailSenders() {
+  return call(() => supabase.rpc("outreach_email_senders"));
+}
+/** #4847: owners and admins add / rename / switch on or off (p_remove: take off) a shared From address. */
+export function setEmailSender(address, { label = null, enabled = null, remove = false } = {}) {
+  return call(() => supabase.rpc("outreach_email_sender_set", { p_address: address, p_label: label, p_enabled: enabled, p_remove: remove }));
 }
 
 /** S39: Messages › WhatsApp. */
@@ -650,6 +676,7 @@ export function reviewUndo(recordId, pipeline, reason) {
 export function reviewUndoBatch(batch, since, expected, reason) {
   return call(() => supabase.rpc("crm_review_undo_batch", { p_batch: batch, p_since: since, p_expected: expected, p_reason: reason }));
 }
+/** #4847 M28: retired on the server (demo tasks stay Work cards); it moves nothing and no screen offers it. */
 export function moveDemoCards(dryRun) {
   return call(() => supabase.rpc("crm_4847_move_demo_cards", { p_dry_run: dryRun }));
 }
@@ -664,4 +691,22 @@ export function fetchMoveRuns() {
 }
 export function undoMoveRun(runId, reason) {
   return call(() => supabase.rpc("crm_4847_move_undo", { p_run: runId, p_reason: reason }));
+}
+
+// ── #4847 M29: a host card is a person ──────────────────────────────────────
+/** {person: "Name"} adds or renames the person; {person: null} marks "contact not known yet"; {business_name}. */
+export function setPerson(recordId, changes) {
+  return call(() => supabase.rpc("crm_record_set_person", { p_id: recordId, p_changes: changes }));
+}
+/** The Review batch "Host cards are people now": done of total and a page of rows. */
+export function fetchPersonReview({ show = "open", offset = 0, limit = 25 } = {}) {
+  return call(() => supabase.rpc("crm_person_review_queue", { p_show: show, p_offset: offset, p_limit: limit }));
+}
+/** Confirm keeps the cards as they are (1 to 25). A person only. */
+export function personReviewConfirm(recordIds) {
+  return call(() => supabase.rpc("crm_person_review_confirm", { p_records: recordIds }));
+}
+/** Fix: the person's name, or null for "contact not known yet". A person only. */
+export function personReviewFix(recordId, person) {
+  return call(() => supabase.rpc("crm_person_review_fix", { p_record: recordId, p_person: person || null }));
 }

@@ -143,6 +143,8 @@ export function WorkspacePanels() {
     const onKey = (e) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (document.querySelector('[aria-modal="true"]')) return;
+      // An open menu (Popover) takes the Esc first; the panel stays open.
+      if (e.key === "Escape" && (e.defaultPrevented || document.querySelector('[data-popover-button][aria-expanded="true"]'))) return;
       const active = document.activeElement;
       const typing = active && (FIELD_TAGS.has(active.tagName) || active.isContentEditable);
       if (e.key === "Escape") {

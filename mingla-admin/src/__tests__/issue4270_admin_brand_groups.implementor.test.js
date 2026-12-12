@@ -786,7 +786,7 @@ describe("R rework 1 (test report D-1 … D-14)", () => {
     const rd = code("components/crm/RecordPanel.jsx");
     const toast = rd.slice(rd.indexOf('label: "Open the card"'), rd.indexOf('label: "Open the card"') + 400);
     assert.match(toast, /if \(typeof onOpenSide === "function"\) onOpenSide\(pipeline === "creators" \? "creator" : "host", recordId\);\s*else window\.location\.hash/);
-    assert.match(rd, /<HostTeamSection record=\{record\} read=\{hostRead\} onOpenSide=\{onOpenSide\} \/>/);
+    assert.match(rd, /<HostTeamSection record=\{record\} read=\{hostRead\} onOpenSide=\{onOpenSide\}[^>]*\/>/); // [TEST-MOD #4847 M27] it also counts the other brands
     assert.match(code("components/ops/CardPersonPanels.jsx"), /<WordingCard card=\{wording\}[^\n]*onOpenSide=\{onOpenSide\} \/>/);
   });
 });

@@ -421,6 +421,8 @@ export async function delegatedToken(
   saJson: string,
   mailbox: string,
   fetcher: typeof fetch = fetch,
+  // #4847 card email: admin-send-email asks gmail.send (send) or gmail.readonly (the signature) with the same key.
+  scope = "https://www.googleapis.com/auth/gmail.readonly",
 ): Promise<string> {
   const sa = JSON.parse(saJson) as {
     client_email: string;
@@ -434,7 +436,7 @@ export async function delegatedToken(
   const body = bytesToB64url(enc.encode(JSON.stringify({
     iss: sa.client_email,
     sub: mailbox,
-    scope: "https://www.googleapis.com/auth/gmail.readonly",
+    scope,
     aud: sa.token_uri ?? "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600,
@@ -469,6 +471,14 @@ export async function delegatedToken(
       }),
     },
   );
-  if (!res.ok) throw new Error(`token ${res.status}`);
+  if (!res.ok) {
+    // #4847: Google's own error code (unauthorized_client: the scope is not granted; invalid_grant: no such mailbox).
+    const detail = await res.json().catch(() => ({})) as { error?: unknown; error_description?: unknown };
+    throw Object.assign(new Error(`token ${res.status}`), {
+      status: res.status,
+      google: typeof detail.error === "string" ? detail.error : "",
+      googleDescription: typeof detail.error_description === "string" ? detail.error_description.slice(0, 200) : "",
+    });
+  }
   return (await res.json() as { access_token: string }).access_token;
 }

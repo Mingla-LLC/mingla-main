@@ -9,6 +9,7 @@ import { tabCeiling } from "../../lib/requestCeiling";
 import { PanelBar, WorkspacePanels } from "../ui/WorkspacePanels";
 import { BottomBar } from "./BottomBar";
 import { WaCallBar } from "../messages/WaCallBar";
+import { HelpTips } from "../ui/HelpTips";
 
 export const CEILING_BANNER_TEXT = "Admin paused refreshing for a minute because this tab sent too many requests. Your work is safe.";
 
@@ -128,6 +129,7 @@ export function AppShell({ activeTab, onTabChange, onOpenSearch, children }) {
         <RequestCeilingBanner />
         {/* #4847 S40.1: an incoming WhatsApp call rings on top of every page (calls on only). */}
         <WaCallBar />
+        <HelpTips />
         {/* #4847 S14.1: the view and every open panel sit in ONE row, with one
             sideways scroll (the row). The view keeps its full width
             (min-w-full, and wider when its content is: data-wide-view); each

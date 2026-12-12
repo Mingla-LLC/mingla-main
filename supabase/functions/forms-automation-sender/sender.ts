@@ -21,7 +21,10 @@
 //   stored with it (S25.8). The preview (forms-admin) uses this same renderer.
 
 import { escapeHtml } from "../_shared/email/escape.ts";
-import { renderGenericBody } from "../_shared/email/genericBody.ts";
+import {
+  renderDocumentHtml,
+  renderGenericBody,
+} from "../_shared/email/genericBody.ts";
 import {
   LOGO_PILL_URL,
   renderFacts,
@@ -298,12 +301,24 @@ export const BLANK_OPEN = "\u27e6";
 export const BLANK_CLOSE = "\u27e7";
 const BLANK_MARK = new RegExp(`${BLANK_OPEN}([a-z0-9_]+)${BLANK_CLOSE}`, "g");
 
+/**
+ * #4847 card email: "branded" is the Mingla frame (logo header, footer); "personal" is the words and the
+ * sender's signature only, like an email written in Gmail. A card email passes its layout and signature here.
+ */
+export type EmailLayout = "branded" | "personal";
+export interface RenderOptions {
+  markBlanks?: boolean;
+  layout?: EmailLayout;
+  /** Personal layout: the sender's Gmail signature (HTML, already cleaned), set under the words. */
+  signatureHtml?: string | null;
+}
+
 export async function renderFormEmail(
   g: GateSend,
   deps: Pick<SenderDeps, "signUnsubscribe" | "trackBase" | "env">,
-  opts: { markBlanks?: boolean } = {},
+  opts: RenderOptions = {},
 ): Promise<RenderedEmail> {
-  const out = await renderFormEmailCore(g, deps, opts.markBlanks === true);
+  const out = await renderFormEmailCore(g, deps, opts.markBlanks === true, opts);
   if (!opts.markBlanks) return out;
   return {
     ...out,
@@ -318,6 +333,7 @@ async function renderFormEmailCore(
   g: GateSend,
   deps: Pick<SenderDeps, "signUnsubscribe" | "trackBase" | "env">,
   markBlanks: boolean,
+  opts: RenderOptions = {},
 ): Promise<RenderedEmail> {
   // #4847 M6: a card gets its country's version of the step.
   if (g.card) g = { ...g, step: pickVersion(g.step, g.card.country).step };
@@ -416,15 +432,27 @@ async function renderFormEmailCore(
     }>`;
     headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
   }
-  let html = renderShell({
-    preheader: generic.preheader,
-    bodyHtml: body,
-    supportEmail: "support@usemingla.com",
-    logoUrl: LOGO_PILL_URL,
-    footerAddress: "Mingla, Raleigh NC",
-    actionBar: barFor(g),
-    unsubscribeUrl,
-  });
+  let text = generic.text;
+  let html: string;
+  if (opts.layout === "personal") {
+    // #4847: the words, then the signature; no logo, no frame (a follow-up keeps its unsubscribe line).
+    const words = renderDocumentHtml(personalize(g.step.doc, values));
+    const sig = (opts.signatureHtml ?? "").trim();
+    html = personalShell(subject, words.html, sig, unsubscribeUrl);
+    text = words.text +
+      (sig ? `\n\n-- \n${htmlToText(sig)}` : "") +
+      (unsubscribeUrl ? `\n\nUnsubscribe: ${unsubscribeUrl}` : "");
+  } else {
+    html = renderShell({
+      preheader: generic.preheader,
+      bodyHtml: body,
+      supportEmail: "support@usemingla.com",
+      logoUrl: LOGO_PILL_URL,
+      footerAddress: "Mingla, Raleigh NC",
+      actionBar: barFor(g),
+      unsubscribeUrl,
+    });
+  }
   if (secret) {
     // Track every link except the unsubscribe ones and mailto, then add the open pixel.
     const hrefs = [
@@ -461,9 +489,44 @@ async function renderFormEmailCore(
     replyTo: sender.replyTo,
     subject,
     html,
-    text: generic.text,
+    text,
     headers,
   };
+}
+
+/** #4847: a plain email page: the words, then "-- " and the signature, as Gmail lays it out. */
+function personalShell(
+  subject: string,
+  bodyHtml: string,
+  signatureHtml: string,
+  unsubscribeUrl: string | null,
+): string {
+  const sig = signatureHtml
+    ? `<div class="gmail_signature" style="margin-top:18px;color:#444444;">-- <br>${signatureHtml}</div>`
+    : "";
+  const unsub = unsubscribeUrl
+    ? `<p style="margin:24px 0 0 0;font-size:12px;color:#777777;"><a href="${
+      escapeHtml(unsubscribeUrl)
+    }" style="color:#777777;">Unsubscribe</a></p>`
+    : "";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${
+    escapeHtml(subject)
+  }</title></head><body style="margin:0;padding:16px;background:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222222;"><div style="max-width:640px;">${bodyHtml}${sig}${unsub}</div></body></html>`;
+}
+
+function htmlToText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /**

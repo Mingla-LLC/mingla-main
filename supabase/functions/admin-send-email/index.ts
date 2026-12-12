@@ -39,7 +39,13 @@ import {
   versionedDocument,
 } from "./model.ts";
 import type { EmailContentBlock } from "../_shared/email/types.ts";
-import { handleCardSend } from "./cardSend.ts";
+import {
+  type CardSendDeps,
+  handleCardPreview,
+  handleCardSend,
+} from "./cardSend.ts";
+import { makeGmailApi, type SenderChoices } from "./gmailSend.ts";
+import { parseDriveCredentialBundle } from "../brand-group-files/drive.ts";
 import {
   applyDirectoryFilters,
   appStatusLabel,
@@ -1747,6 +1753,88 @@ export async function sendCampaignTest(
   return { sent: true, to };
 }
 
+// #4847: Gmail as the Workspace service account (GOOGLE_CALENDAR_KEYS drive_storage, the account gmail-sync
+// uses). Unreadable: null, and a card email says Gmail isn't connected (it never falls back to Resend).
+const cardGmail = makeGmailApi({
+  credentials: () => {
+    try {
+      const sa = parseDriveCredentialBundle(
+        Deno.env.get("GOOGLE_CALENDAR_KEYS") ?? "",
+      );
+      return sa.client_email && sa.private_key
+        ? {
+          client_email: sa.client_email,
+          private_key: sa.private_key,
+          token_uri: sa.token_uri,
+        }
+        : null;
+    } catch {
+      return null;
+    }
+  },
+});
+
+function rpcError(error: unknown): string | null {
+  return error ? String((error as { message?: string }).message ?? "") : null;
+}
+
+/** #4847: the card email's database calls (the caller's own client for what they may do; the service role to log). */
+function cardEmailDeps(
+  userSupabase: SupabaseClient,
+  supabase: SupabaseClient,
+): CardSendDeps {
+  return {
+    prepare: async (recordId, pipeline) => {
+      const { data, error } = await userSupabase.rpc("crm_card_email_prepare", {
+        p_record: recordId,
+        p_pipeline: pipeline,
+      });
+      return { data: (data as never) ?? null, error: rpcError(error) };
+    },
+    senders: async () => {
+      const { data, error } = await userSupabase.rpc("outreach_email_senders");
+      if (error) {
+        console.error("[admin-send-email] senders failed", rpcError(error));
+        return null;
+      }
+      return data as SenderChoices;
+    },
+    gmail: cardGmail,
+    claim: async (id, recordId, by, release = false) => {
+      const { data, error } = await supabase.rpc("outreach_email_claim", {
+        p_id: id,
+        p_record: recordId,
+        p_by: by,
+        p_release: release,
+      });
+      if (error) console.error("[admin-send-email] card claim failed", rpcError(error));
+      return error ? null : String(data ?? "");
+    },
+    log: async (row) => {
+      const { error } = await supabase.rpc("outreach_email_log_gmail", {
+        p_id: row.id,
+        p_record: row.record_id,
+        p_pipeline: row.pipeline,
+        p_to: row.to,
+        p_sent_by: row.sent_by,
+        p_from: row.from,
+        p_subject: row.subject,
+        p_body: row.body,
+        p_gmail_id: row.gmail_id,
+        p_thread_id: row.thread_id,
+      });
+      if (error) console.error("[admin-send-email] card_send log failed", rpcError(error));
+      return !error;
+    },
+    trackBase: `${SUPABASE_URL}/functions/v1/forms-track`,
+    env: (name) =>
+      name === "UNSUBSCRIBE_TOKEN_SECRET"
+        ? Deno.env.get("UNSUBSCRIBE_TOKEN_SECRET")
+        : undefined,
+    newId: () => crypto.randomUUID(),
+  };
+}
+
 /** Is the signed-in caller an active Mingla team member? Fails closed. */
 export async function isActiveTeammate(
   userClient: { rpc: (fn: string) => PromiseLike<{ data: unknown; error: unknown }> },
@@ -1793,42 +1881,13 @@ export async function handler(req: Request) {
       return jsonResponse({ error: "Forbidden: team access required" }, 403);
     }
 
-    // #4847 E6: an email from a card, through Mingla and tracked (cardSend.ts).
-    if (action === "card_send") {
-      const result = await handleCardSend(body, {
-        prepare: async (recordId, pipeline) => {
-          const { data, error } = await userSupabase.rpc("crm_card_email_prepare", { p_record: recordId, p_pipeline: pipeline });
-          return { data: (data as never) ?? null, error: error ? String((error as { message?: string }).message ?? "") : null };
-        },
-        send: async (email, key) => {
-          if (!RESEND_API_KEY) return null;
-          assertNotResendSandbox(ADMIN_SENDER);
-          // no-attachment: an email from a card is words and links only.
-          const res = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            signal: AbortSignal.timeout(PROVIDER_CALL_TIMEOUT_MS),
-            headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": key },
-            body: JSON.stringify({ from: email.from, to: email.to, reply_to: email.replyTo, subject: email.subject, html: email.html, text: email.text }),
-          });
-          if (!res.ok) {
-            console.error("[admin-send-email] card_send provider refused", res.status);
-            return null;
-          }
-          const parsed = await res.json().catch(() => ({})) as { id?: unknown };
-          return typeof parsed.id === "string" ? parsed.id : `sent-${key}`;
-        },
-        log: async (row) => {
-          const { error } = await supabase.rpc("crm_card_email_log", {
-            p_id: row.id, p_record: row.record_id, p_pipeline: row.pipeline, p_to: row.to, p_sent_by: row.sent_by,
-            p_from: row.from, p_subject: row.subject, p_body: row.body, p_provider_id: row.provider_id,
-          });
-          if (error) console.error("[admin-send-email] card_send log failed", error.message);
-          return !error;
-        },
-        trackBase: `${SUPABASE_URL}/functions/v1/forms-track`,
-        env: (name) => (name === "UNSUBSCRIBE_TOKEN_SECRET" ? Deno.env.get("UNSUBSCRIBE_TOKEN_SECRET") : undefined),
-        newId: () => crypto.randomUUID(),
-      });
+    // #4847 E6: an email from a card, sent through Gmail as a Mingla mailbox and tracked (cardSend.ts);
+    // card_preview renders exactly that email for the screen.
+    if (action === "card_send" || action === "card_preview") {
+      const deps = cardEmailDeps(userSupabase, supabase);
+      const result = action === "card_send"
+        ? await handleCardSend(body, deps)
+        : await handleCardPreview(body, deps);
       return jsonResponse(result.json, result.status);
     }
 

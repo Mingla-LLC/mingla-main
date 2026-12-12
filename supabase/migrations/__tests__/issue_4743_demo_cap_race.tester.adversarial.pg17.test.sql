@@ -11,8 +11,8 @@
 --        refused (PT409 changed_since).
 --   R-4  the action builder (booking_work_finish) runs while Google moves the
 --        demo (book_call_leads UPDATE, whose #4640 trigger updates
---        booking_work_actions): no deadlock, both finish. #4847 M6: the
---        builder now retires a pre-#4847 action instead of making a card.
+--        booking_work_actions): no deadlock, both finish. TEST-MOD #4847 M28:
+--        the builder makes the Reconfirm demo card again (M6 had retired it).
 --
 -- MINGLA-INVARIANT: I-4743-DAY-CAP-LOCK | issue #4743 | booking_cap_hold takes one advisory lock per scheduler day and recounts after it (plpgsql, read committed: each statement after the lock sees the latest commits), so two bookers cannot pass the daily cap together.
 --
@@ -113,11 +113,8 @@ INSERT INTO public.book_call_leads (id, booking_key, audience, name, email, venu
 VALUES ('4743ad00-0000-4000-c000-000000000001', 'slot:qa4743-race1', 'host', 'Race Booker', 'race@private-mail.ng', 'Race Venue',
         'restaurants', now() + interval '3 days', 'instagram', 'https://instagram.com/qa4743', 'Africa/Lagos', 'host-demo', 'booked');
 SELECT public.booking_lifecycle_start('slot:qa4743-race1') IS NOT NULL AS started;
--- #4847 M6 (Q4): a booking makes no demo Work actions now. Production still holds
--- actions made before the change; R-4 races one of those (it is retired, not built).
-INSERT INTO public.booking_work_actions (booking_id, automation_kind, due_at, call_at, idempotency_key)
-SELECT b.id, 'one_hour_confirmation', b.call_at - interval '1 hour', b.call_at, 'demo_hour:' || b.id
-  FROM public.book_call_leads b WHERE b.id = '4743ad00-0000-4000-c000-000000000001';
+-- TEST-MOD #4847 M28: the booking queues both demo actions again (M6 had stopped that);
+-- R-4 races the one-hour action's card build.
 
 DO $race$
 DECLARE
@@ -210,13 +207,13 @@ BEGIN
   PERFORM dblink_disconnect('qa4743_a');
   PERFORM dblink_disconnect('qa4743_b');
   SELECT card_id INTO v_card FROM public.booking_work_actions WHERE id = v_action;
-  -- #4847 M6: no card is built; the old action is retired.
-  IF v_a LIKE 'ERR:%' OR v_b IS DISTINCT FROM 'moved' OR v_card IS NOT NULL
+  -- TEST-MOD #4847 M28: the card is built (M6 had retired the action instead).
+  IF v_a LIKE 'ERR:%' OR v_b IS DISTINCT FROM 'moved' OR v_card IS NULL
      OR (SELECT status FROM public.book_call_leads WHERE id = v_call::uuid) <> 'moved'
-     OR (SELECT state FROM public.booking_work_actions WHERE id = v_action) <> 'cancelled' THEN
-    RAISE EXCEPTION 'T4743 FAIL: R-4 expected no deadlock, the move saved and the old action retired with no card; got builder=% move=% card=%', v_a, v_b, v_card;
+     OR (SELECT state FROM public.booking_work_actions WHERE id = v_action) <> 'created' THEN
+    RAISE EXCEPTION 'T4743 FAIL: R-4 expected no deadlock, the move saved and the one-hour card built; got builder=% move=% card=%', v_a, v_b, v_card;
   END IF;
-  RAISE NOTICE 'PASS  R-4 the action builder and a Google move at once: no deadlock, the move saved, no card (#4847)';
+  RAISE NOTICE 'PASS  R-4 the action builder and a Google move at once: no deadlock, the move saved, the card built';
 END
 $race$;
 

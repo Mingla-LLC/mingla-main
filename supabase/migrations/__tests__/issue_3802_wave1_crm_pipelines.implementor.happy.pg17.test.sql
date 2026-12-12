@@ -539,7 +539,8 @@ begin
     -- #4571 W3: the card carries its watchers, last touch and open Work count.
     -- #4571 W4: a host carries demo_gate and next_demo.
     -- #4571 W6: archive state, merged_into, suggest_replied and cadence.
-    'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at');
+    -- [TEST-MOD #4847 M29] a host card is a person: business, business_name and person_known.
+    'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,business,business_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,person_known,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at');
 end;
 $w1$;
 
@@ -868,7 +869,9 @@ begin
       pg_temp.t3802w_get(r, 'record', 'contact'), pg_temp.t3802w_get(r, 'record', 'channel'), pg_temp.t3802w_get(r, 'record', 'source'),
       pg_temp.t3802w_get(r, 'record', 'next_action'), pg_temp.t3802w_get(r, 'record', 'due_on'), pg_temp.t3802w_get(r, 'record', 'place_name'),
       pg_temp.t3802w_get(r, 'record', 'owners'), pg_temp.t3802w_get(r, 'record', 'stage')),
-    'Full Host|event_organizer|38020000-0000-4000-c200-000000000001|Ada · ada@example.com|whatsapp|referral|Send deck|2026-10-31|Issue3802w Palm Place|["issue3802w-growth@test.local", "issue3802w-partner@test.local"]|prospect');
+    -- [TEST-MOD #4847 M29] a host card is a person: the person in "contact" (Ada) is the title; the typed name is the business.
+    'Ada|event_organizer|38020000-0000-4000-c200-000000000001|Ada|whatsapp|referral|Send deck|2026-10-31|Issue3802w Palm Place|["issue3802w-growth@test.local", "issue3802w-partner@test.local"]|prospect');
+  perform pg_temp.t3802w_check('W1-4', '[TEST-MOD #4847 M29] the typed name is kept as the business', pg_temp.t3802w_get(r, 'record', 'business_name'), 'Full Host');
   r := pg_temp.t3802w_make('unowned', 'growth', 'hosts', '{"name": "Unassigned Host", "owners": []}');
   perform pg_temp.t3802w_check('W1-4', 'an empty owners list means unassigned', pg_temp.t3802w_get(r, 'record', 'owners'), '[]');
 
@@ -921,7 +924,8 @@ begin
     (select (metadata->'before')::text || ' -> ' || (metadata->'after')::text || ' by ' || admin_email
        from public.admin_audit_log where action = 'crm.record_update' and target_id = pg_temp.t3802w_id('full')
        order by created_at desc limit 1),
-    '{"icp": "event_organizer", "due_on": "2026-10-31", "channel": "whatsapp", "contact": "Ada · ada@example.com"} -> {"icp": "partner_org", "due_on": "2026-11-05", "channel": null, "contact": null} by issue3802w-partner@test.local');
+    -- [TEST-MOD #4847 M29] the card's contact is its person (Ada).
+    '{"icp": "event_organizer", "due_on": "2026-10-31", "channel": "whatsapp", "contact": "Ada"} -> {"icp": "partner_org", "due_on": "2026-11-05", "channel": null, "contact": null} by issue3802w-partner@test.local');
   r := pg_temp.t3802w_as('partner', format($q$select public.crm_record_update(%L, '{"place_pool_id": null}'::jsonb)::text$q$, pg_temp.t3802w_id('full')));
   perform pg_temp.t3802w_check('W1-4', 'update removes the place link',
     pg_temp.t3802w_get(r, 'changed') || '/' || coalesce(pg_temp.t3802w_get(r, 'record', 'place_pool_id'), '<none>') || '/' || coalesce(pg_temp.t3802w_get(r, 'record', 'place_name'), '<none>'),
@@ -1098,7 +1102,10 @@ begin
   -- [TEST-MOD #4847] dropped "with a system log line": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   -- [TEST-MOD #4847] dropped "the link wrote one audit row, with the move noted": superseded by M17/M2 (issue_4847_brand_link and p1_outreach_model prove the new rule).
   perform pg_temp.t3802w_check('W1-8', 'the record view shows the brand has no listing yet',
-    pg_temp.t3802w_get(pg_temp.t3802w_as('partner', format($q$select public.crm_record_get(%L)::text$q$, v_q)), 'links', 'brand'),
+    -- [TEST-MOD #4847] M27: links is the list of every brand and place; the main brand is its first brand.
+    (select jsonb_build_object('id', e->'target_id', 'name', e->'name', 'slug', e->'slug', 'is_live', e->'is_live')::text
+       from jsonb_array_elements(pg_temp.t3802w_get(pg_temp.t3802w_as('partner', format($q$select public.crm_record_get(%L)::text$q$, v_q)), 'links')::jsonb) e
+      where e->>'kind' = 'brand' and (e->>'is_main')::boolean),
     '{"id": "38020000-0000-4000-c100-000000000002", "name": "Issue3802w Quiet Brand", "slug": "issue3802w-quiet-brand", "is_live": false}');
 
   -- Nothing to promote yet. Run the way the schedule runs it: no signed-in
@@ -1328,7 +1335,9 @@ begin
   perform pg_temp.t3802w_check('W1-10', 'no pipeline row was written by a person as the system',
     (select count(*)::text from public.admin_audit_log l where l.action like 'crm.%' and l.admin_email = 'system' and l.action <> 'crm.stage_auto_live'
        -- #4571 W4: the migration's grandfathering count and a booking that links itself are the system's own.
-       and l.action not in ('crm.demo_rule_grandfathered', 'crm.demo_link')), '0');
+       and l.action not in ('crm.demo_rule_grandfathered', 'crm.demo_link')
+       -- [TEST-MOD #4847 M29] the migration's one conversion row (host cards are people).
+       and l.action <> 'crm.person_cards_convert'), '0');
 end;
 $w10$;
 
@@ -1426,7 +1435,8 @@ begin
   perform pg_temp.t3802w_check('W1-11', 'record view: top-level keys',
     (select string_agg(k, ',' order by k) from jsonb_object_keys(pg_temp.t3802w_jb(r)) k), -- #4571 W3: and the record's files (the Work card files model).
     -- #4571 W4: a host's read carries its demos and its scheduler token.
-    'activity,demos,files,imports,links,record,schedule_token,undoable_activity_id');
+    -- [TEST-MOD #4847] M27: the card's possible duplicates.
+    'activity,demos,duplicates,files,imports,links,record,schedule_token,undoable_activity_id');
 end;
 $w11$;
 
@@ -1867,17 +1877,21 @@ begin
       -- automation "move stage" step are the approved new writers; all three are
       -- service-role only and log every change to crm_activity.
       -- #4571 W3: setting people or a follower count stamps the record's updated_at.
-      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_record_icp_set_core,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_cadence_sweep,public.crm_call_undo,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_update,public.crm_winback,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
+      -- [TEST-MOD #4847 M29] crm_record_update's field writer is crm_4847_record_update_fields; the person is set by crm_4847_set_person_core; the one-off conversion is crm_4847_person_cards_convert.
+      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_cadence_sweep,public.crm_call_undo,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
       ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
       ('crm_record_watchers', 'public.crm_record_merge,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
       ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge'),  -- #4571 W4
       -- #4571 W2: crm_record_log marks a wrong number bad.
       -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
-      ('crm_record_identifiers', 'public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge,public.crm_record_update'),
+      -- [TEST-MOD #4847 M29] crm_record_update's field writer is crm_4847_record_update_fields.
+      ('crm_record_identifiers', 'public.crm_4847_record_update_fields,public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge'),
       -- #4571 W4: a demo link or unlink writes a note on the card.
       -- [TEST-MOD #4238] the unfinished-forms sweep (service role, pg_cron) notes on a matching pipeline record
       -- that the person started a form and stopped (spec #4238 §6, approved by Seth 30 Nov 2026).
-      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_demo_cards,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.ops_brand_autolink_one,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
+      -- [TEST-MOD #4847 M28] the retired P7 demo move no longer writes History; a demo task's outcome (ops_work_demo_outcome) does.
+      -- [TEST-MOD #4847 M29] setting a card's person writes one History line (crm_4847_set_person_core); so does the one-off conversion (crm_4847_person_cards_convert).
+      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_person_cards_convert,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_duplicate_dismiss,public.crm_duplicate_undismiss,public.crm_links_add_core,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_link_remove,public.crm_record_link_set_main,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.ops_brand_autolink_one,public.ops_work_demo_outcome,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
       ('crm_request_keys',  'public.crm_reconcile_live,public.crm_request_claim,public.crm_request_finish')
     ) as v(tbl, want)
   loop
@@ -2556,8 +2570,9 @@ begin
   perform pg_temp.t3802w_check('W1-22', 'the scheduled run agrees: nothing more to promote',
     pg_temp.t3802w_as('postgres', $q$select public.crm_reconcile_live()::text$q$), '0');
   perform pg_temp.t3802w_check('W1-22', 'the record view shows the linked brand has a listing',
-    pg_temp.t3802w_get(pg_temp.t3802w_as('partner', format($q$select public.crm_record_get(%L)::text$q$,
-      (select id from public.crm_records where name = 'W1-22 Host 11'))), 'links', 'brand', 'is_live'), 'true');
+    -- [TEST-MOD #4847] M27: links is the list of every brand and place; the main brand is its first brand.
+    (select e->>'is_live' from jsonb_array_elements(pg_temp.t3802w_get(pg_temp.t3802w_as('partner', format($q$select public.crm_record_get(%L)::text$q$,
+      (select id from public.crm_records where name = 'W1-22 Host 11'))), 'links')::jsonb) e where e->>'kind' = 'brand' and (e->>'is_main')::boolean), 'true');
 end;
 $w22$;
 

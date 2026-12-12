@@ -1,0 +1,101 @@
+// Issue #4847 — the card email: rich composer, preview, From picker and the Email senders setting, pinned in
+// source and in the pure model (CI has no browser).
+//
+//   C-1  the sheet uses the shared rich editor (EmailBodyEditor, extract not fork) with the four card tokens
+//   C-2  From lists only the person's own allowed address and shared addresses switched on
+//   C-3  Preview asks the server (card_preview) and shows it in a sandboxed frame with Desktop and Mobile
+//   C-4  the preview says when the signature can't be read, and names blanks; the mail app stays a choice
+//   C-5  Send carries the document, the From and one send key per email written
+//   C-6  Work › Settings › Email senders: owners and admins add, switch and remove; others read only
+//   C-7  hover help on the From select, Preview and the settings controls
+//
+// Run: node --test src/__tests__/issue4847_card_email_composer.implementor.test.js (from mingla-admin).
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { CARD_EMAIL_TOKENS, fromOptions, hasWords } from "../lib/cardEmailModel.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+const SHEET = read("components/work/CardEmailSheet.jsx");
+const SETTINGS = read("components/work/EmailSendersSection.jsx");
+
+describe("#4847 card email composer", () => {
+  it("C-1 the shared rich editor with the four card tokens", () => {
+    assert.match(SHEET, /import \{ EmailBodyEditor \} from "\.\.\/email\/EmailBodyEditor"/);
+    assert.match(SHEET, /<EmailBodyEditor ref=\{editorRef\} value=\{doc\}[\s\S]*tokens=\{CARD_EMAIL_TOKENS\}/);
+    assert.deepEqual(CARD_EMAIL_TOKENS.map((t) => t.value), ["{first_name}", "{card_name}", "{city}", "{owner_first_name}"]);
+    assert.match(SHEET, /size="lg"/);
+    assert.ok(!/<textarea/.test(SHEET), "no plain textarea");
+  });
+
+  it("C-2 From: own address when allowed, then shared addresses switched on, never anyone else", () => {
+    const senders = {
+      own: { address: "kemi@usemingla.com", name: "Kemi", allowed: true },
+      shared: [
+        { address: "info@usemingla.com", label: "Mingla", enabled: true },
+        { address: "hello@usemingla.com", label: "Hello", enabled: false },
+        { address: "kemi@usemingla.com", label: "dup", enabled: true },
+      ],
+    };
+    assert.deepEqual(fromOptions(senders).map((o) => o.address), ["kemi@usemingla.com", "info@usemingla.com"]);
+    assert.equal(fromOptions(senders)[0].label, "Kemi <kemi@usemingla.com> · you");
+    assert.deepEqual(fromOptions({ ...senders, own: { address: "kemi@example.test", allowed: false } }).map((o) => o.address), ["info@usemingla.com", "kemi@usemingla.com"]);
+    assert.deepEqual(fromOptions(null), []);
+    assert.match(SHEET, /fetchEmailSenders\(\)/);
+    assert.match(SHEET, /setFrom\(options\[0\]\?\.address \|\| ""\)/, "the first option (own address when allowed) is the default");
+    assert.match(SHEET, /There is no address you can send from\. Ask an admin to add one in Work › Settings › Email senders\./);
+    assert.match(read("services/crmService.js"), /supabase\.rpc\("outreach_email_senders"\)/);
+  });
+
+  it("C-3 Preview is rendered by the server and shown sandboxed, Desktop and Mobile", () => {
+    assert.match(read("services/adminSendEmailService.js"), /action: "card_preview", record_id: recordId/);
+    assert.match(SHEET, /previewCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from: address \}\)/);
+    assert.match(SHEET, /<iframe title="Email preview" sandbox="allow-popups" srcDoc=\{p\.html\}/);
+    assert.match(SHEET, /aria-label="Desktop preview"/);
+    assert.match(SHEET, /aria-label="Mobile preview"/);
+    assert.match(SHEET, /view === "mobile" \? "w-\[320px\]" : "w-full"/);
+    assert.match(SHEET, />Write<\/button>/);
+    assert.match(SHEET, /From <\/span><b>\{p\.from\}<\/b>/);
+  });
+
+  it("C-4 the signature line, blanks and the mail app", () => {
+    assert.match(SHEET, /p\.signature === "unavailable"/);
+    assert.match(SHEET, /Your Gmail signature couldn’t be read, so it isn’t shown\./);
+    assert.match(SHEET, /an email with a blank is not sent/);
+    assert.match(SHEET, />Use my mail app<\/a>/);
+    assert.match(SHEET, /href=\{`mailto:\$\{email\}`\}/);
+  });
+
+  it("C-5 Send carries the document, the From and one send key", () => {
+    assert.match(SHEET, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey \}\)/);
+    assert.match(SHEET, /const \[sendKey\] = useState\(\(\) => blockId\(\)\);/);
+    assert.match(SHEET, /return props\.open \? <CardEmailForm \{\.\.\.props\} \/> : null;/, "a fresh form, and a fresh key, each time it opens");
+    assert.match(SHEET, /e\?\.words \|\|/);
+    assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId, pipeline, subject, document, from, send_key: sendKey/);
+    assert.equal(hasWords([{ type: "rich_text", html: "<p><br></p>" }]), false);
+    assert.equal(hasWords([{ type: "rich_text", html: "<p>&nbsp;</p>" }, { type: "rich_text", html: "<p>Hi</p>" }]), true);
+    assert.equal(hasWords([]), false);
+  });
+
+  it("C-6 Work › Settings › Email senders", () => {
+    const page = read("pages/WorkSettingsPage.jsx");
+    assert.match(page, /\["senders", "Email senders"\]/);
+    assert.match(page, /<EmailSendersSection \/>/);
+    assert.match(SETTINGS, /Everyone can send from these\. People can also send from their own address, never someone else's\./);
+    assert.match(SETTINGS, /const can = !!data\?\.can_manage;/);
+    assert.match(SETTINGS, /\{can \? \(/, "the add form only for owners and admins");
+    assert.match(SETTINGS, /Only owners and admins change this list\./);
+    assert.match(SETTINGS, /crm\.setEmailSender\(s\.address, \{ remove: true \}\)/);
+    assert.match(SETTINGS, /crm\.setEmailSender\(s\.address, \{ enabled: !s\.enabled \}\)/);
+    assert.match(read("services/crmService.js"), /supabase\.rpc\("outreach_email_sender_set", \{ p_address: address, p_label: label, p_enabled: enabled, p_remove: remove \}\)/);
+  });
+
+  it("C-7 hover help on the From, Preview and the settings controls", () => {
+    assert.match(SHEET, /data-card-email-from=""[\s\S]{0,300}data-help="Who the email comes from/);
+    assert.match(SHEET, /data-card-email-preview=""[\s\S]{0,300}data-help="See exactly what they will get/);
+    assert.ok((SETTINGS.match(/data-help=/g) || []).length >= 5, "switch, remove, address, name and add explain themselves");
+  });
+});

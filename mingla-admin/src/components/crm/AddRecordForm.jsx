@@ -4,7 +4,8 @@ import { CONTROL_CLASS, Field, MISSING_CITY, MISSING_CITY_LABEL, Select } from "
 import { IdentifiersField } from "./IdentifiersField";
 import { MissingCityLayer } from "./MissingCityLayer";
 import { OwnersField } from "./OwnersField";
-import { addFormRuleNote, contactHit, contactRuleView, displayOwners, findDuplicates, identifiersToSend, stageLabel } from "../../lib/crmModel";
+import { addFormRuleNote, contactHit, contactRuleView, displayOwners, findDuplicates, identifiersToSend, nameKey, stageLabel } from "../../lib/crmModel";
+import { personDuplicates } from "../../lib/personCardModel";
 import { contactCheck, newRequestKey } from "../../services/crmService";
 import { CalendarInput } from "@mingla/calendar-web";
 
@@ -60,6 +61,8 @@ export function AddRecordForm({
     agreement: "",
     rate: "",
     identifiers: [],
+    business_name: "", // #4847 M29: hosts only
+    unknown: false,     // #4847 M29: "contact not known yet" (cold outreach)
   }));
   // The record the contactable check says this looks like, and whether the
   // person chose to add anyway.
@@ -118,8 +121,12 @@ export function AddRecordForm({
 
   const name = values.name.trim();
   const dupes = useMemo(
-    () => (name.length >= 3 ? findDuplicates(records, name) : { exact: null, similar: [] }),
-    [records, name]
+    () => {
+      const found = name.length >= 3 ? findDuplicates(records, name) : { exact: null, similar: [] };
+      // #4847 M29: on Hosts the same name at another business is another person's card.
+      return isHosts ? personDuplicates(found, { name, business: values.business_name, unknown: values.unknown }, nameKey) : found;
+    },
+    [records, name, isHosts, values.business_name, values.unknown]
   );
   const exact = serverDuplicate || dupes.exact;
   const lookalikes = exact ? [exact] : dupes.similar;
@@ -162,7 +169,16 @@ export function AddRecordForm({
     const fields = { name, owners: values.owners };
     if (values.identifiers.length > 0) fields.identifiers = identifiersToSend(values.identifiers);
     if (addAnyway) fields.allow_shared_identifier = true;
-    for (const key of ["icp", "region_id", "contact", "channel", "source", "next_action", "due_on"]) {
+    // #4847 M29: a host card is a person. The name is the person (contact follows it); a business typed here is
+    // their business. "Contact not known yet" makes a card titled by the business.
+    if (isHosts) {
+      if (values.unknown) fields.person_known = false;
+      else {
+        fields.contact = name;
+        if (values.business_name.trim()) fields.business_name = values.business_name.trim();
+      }
+    }
+    for (const key of ["icp", "region_id", ...(isHosts ? [] : ["contact"]), "channel", "source", "next_action", "due_on"]) {
       const v = String(values[key] || "").trim();
       if (v) fields[key] = v;
     }
@@ -212,7 +228,7 @@ export function AddRecordForm({
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field
-          label="Name"
+          label={isHosts ? (values.unknown ? "Business name" : "Their name") : "Name"}
           htmlFor={`${id}-name`}
           full
           error={error === "Add a name first." ? error : ""}
@@ -228,7 +244,7 @@ export function AddRecordForm({
             disabled={disabled || busy}
             onChange={set("name")}
             aria-describedby={lookalikes.length ? `${id}-dupes` : undefined}
-            placeholder={isHosts ? "Venue or organizer name" : "@handle"}
+            placeholder={isHosts ? (values.unknown ? "Venue or organizer name" : "The person you talk to") : "@handle"}
             className={CONTROL_CLASS}
           />
           {lookalikes.length > 0 && (
@@ -335,9 +351,23 @@ export function AddRecordForm({
           disabled={disabled || busy}
           onChange={set("owners")}
         />
-        <Field label={isHosts ? "Contact" : "Handle and reach"} htmlFor={`${id}-contact`} full>
-          <input id={`${id}-contact`} type="text" maxLength={300} value={values.contact} disabled={disabled || busy} onChange={set("contact")} placeholder="Who to talk to" className={CONTROL_CLASS} />
-        </Field>
+        {isHosts ? (
+          <div className="flex flex-col gap-2 sm:col-span-2" data-add-person-business="">
+            {!values.unknown && (
+              <Field label="Business" htmlFor={`${id}-business`} full helper="Their venue, brand or business. A brand or place you link later shows instead.">
+                <input id={`${id}-business`} type="text" maxLength={160} value={values.business_name} disabled={disabled || busy} onChange={set("business_name")} placeholder="For example Lantern Rooftop Lounge" className={CONTROL_CLASS} />
+              </Field>
+            )}
+            <label className="flex min-h-11 items-center gap-2 text-[13px] text-[var(--color-text-secondary)]">
+              <input type="checkbox" data-add-unknown="" checked={values.unknown} disabled={disabled || busy} onChange={(e) => set("unknown")(e.target.checked)} className="h-4 w-4" />
+              Contact not known yet (cold outreach): name the business now, add the person later
+            </label>
+          </div>
+        ) : (
+          <Field label="Handle and reach" htmlFor={`${id}-contact`} full>
+            <input id={`${id}-contact`} type="text" maxLength={300} value={values.contact} disabled={disabled || busy} onChange={set("contact")} placeholder="Who to talk to" className={CONTROL_CLASS} />
+          </Field>
+        )}
         <IdentifiersField
           value={values.identifiers}
           disabled={disabled || busy}

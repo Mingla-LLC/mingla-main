@@ -92,6 +92,11 @@ export function sendCampaignTest(campaignId) {
 }
 
 /** #4847 E6: an email from a card, through Mingla and tracked on the card (admin-send-email card_send). */
-export function sendCardEmail({ recordId, pipeline = null, subject, body }) {
-  return callEdgeFunction({ action: "card_send", record_id: recordId, pipeline, subject, body });
+export function sendCardEmail({ recordId, pipeline = null, subject, document, from = null, sendKey = null }) {
+  return callEdgeFunction({ action: "card_send", record_id: recordId, pipeline, subject, document, from, send_key: sendKey });
+}
+
+/** #4847: exactly the email card_send would send (From, To, subject, body, Gmail signature), blanks marked, untracked. */
+export function previewCardEmail({ recordId, pipeline = null, subject, document, from = null }) {
+  return callEdgeFunction({ action: "card_preview", record_id: recordId, pipeline, subject, document, from });
 }

@@ -375,7 +375,7 @@ export function BrandDrawer({ brandId, row: rowFromList, onClose, onChanged, onO
                     const st = offeringState(o.state);
                     return (
                       <li key={o.id} className="flex flex-col gap-1 py-2.5">
-                        <PageLink href={`#/business-offerings?offeringId=${encodeURIComponent(o.id)}`} onOpenSide={onOpenSide} className="font-medium text-[var(--color-brand-600)] underline-offset-2 hover:underline" textClassName="font-medium text-[var(--color-text-primary)]">
+                        <PageLink href={`#/business-offerings?offeringId=${encodeURIComponent(o.id)}`} side={{ kind: "offering", id: o.id }} onOpenSide={onOpenSide} className="font-medium text-[var(--color-brand-600)] underline-offset-2 hover:underline" textClassName="font-medium text-[var(--color-text-primary)]">
                           {o.title || "Untitled"}
                         </PageLink>
                         <span className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">

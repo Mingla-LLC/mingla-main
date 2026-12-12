@@ -48,10 +48,12 @@ describe("#4847 P5 the P4 leftovers", () => {
     const ho = read("components/work/HostOverview.jsx");
     assert.match(ho, /data-lost-in=\{row\.pipeline\} onClick=\{\(\) => pick\("lost"\)\}/);
     assert.match(ho, /<Box title="Automation"><CardAutomations recordId=\{record\.id\} \/><\/Box>/);
-    assert.match(ho, /<Box title="Demo steps"><DemoSteps recordId=\{record\.id\} \/><\/Box>/);
+    // TEST-MOD #4847 M28: the Demo steps box is gone; a demo's Confirm and Reconfirm are Work cards in
+    // the host card's Tasks and plans (issue4847_demo_tasks.implementor.test.js pins them).
+    assert.doesNotMatch(ho, /DemoSteps/);
     const ca = read("components/work/CardAutomations.jsx");
     assert.match(ca, /crm\.fetchAutomationSends\(null, recordId, 50\)/);
-    assert.match(ca, /crm\.clearAlert\(tick\.id, reason\)/);
+    assert.doesNotMatch(ca, /export function DemoSteps/);
     assert.match(read("services/crmService.js"), /supabase\.rpc\("crm_record_demo_steps"/);
   });
 

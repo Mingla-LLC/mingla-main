@@ -365,7 +365,11 @@ declare
     'crm_review_confirm','crm_review_confirm_bulk','crm_review_queue','crm_review_undo','crm_review_undo_batch',
     'crm_rotation_add','crm_rotation_get','crm_rotation_move','crm_rotation_pause','crm_rotation_remove',
     'crm_rotation_unpause','crm_stage_add','crm_stage_move','crm_stage_rename','crm_stage_restore',
-    'crm_stage_retire','crm_stages_admin','crm_upload_link_create','crm_winback'];
+    'crm_stage_retire','crm_stages_admin','crm_upload_link_create','crm_winback',
+    -- [TEST-MOD #4847] M27: many brands and places on a card, and "not a duplicate".
+    'crm_record_link_add','crm_record_link_remove','crm_record_link_set_main','crm_duplicate_dismiss','crm_duplicate_undismiss',
+    -- [TEST-MOD #4847] M29: a host card is a person (set the person; the "Host cards are people now" review batch).
+    'crm_record_set_person','crm_person_review_queue','crm_person_review_confirm','crm_person_review_fix'];
   -- #4130: the Team dashboard reader is a separately guarded aggregate RPC,
   -- with the public, pg_temp path from the approved admin contract.
   c_later_readers constant text[] := array['crm_team_pulse'];
@@ -439,7 +443,7 @@ begin
   end loop;
   perform pg_temp.x_eq('XA-1', 'number of crm_ tables',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '33');  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
+      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '36');  -- [TEST-MOD #4847] M29: crm_person_reviews  -- [TEST-MOD #4847] M27: crm_record_links, crm_duplicate_dismissals  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
   perform pg_temp.x_eq('XA-1', 'no view, sequence or materialised view named crm_',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('v','m','S') and c.relname like 'crm\_%'
@@ -1390,7 +1394,8 @@ declare
   -- #4571 W3: watchers, last_touch and open_work.
   -- #4571 W4: a host carries demo_gate and next_demo.
   -- #4571 W6: archive state, merged_into, suggest_replied and cadence.
-  c_record_keys constant text := 'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at';
+  -- [TEST-MOD #4847] M29: a host card is a person: business, business_name and person_known.
+  c_record_keys constant text := 'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,business,business_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,person_known,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at';
   v_got jsonb;
   v_txt text;
   v_q text;
@@ -1451,8 +1456,8 @@ begin
   -- read-only imports summary; record/list payload keys remain pinned below.
   perform pg_temp.x_eq('XA-14', 'opening a record returns exactly six parts (#4571 W3: its files)',
     (select string_agg(k, ',' order by k) from jsonb_object_keys(v_got) k),
-    -- #4571 W4: a host's read carries its demos and its scheduler token.
-    'activity,demos,files,imports,links,record,schedule_token,undoable_activity_id');
+    -- #4571 W4: a host's read carries its demos and its scheduler token. [TEST-MOD #4847] M27: and its possible duplicates.
+    'activity,demos,duplicates,files,imports,links,record,schedule_token,undoable_activity_id');
   v_got := pg_temp.x_as('partner', $$select public.crm_records_list('hosts')::text$$)::jsonb;
   perform pg_temp.x_eq('XA-14', 'every listed record carries exactly its named keys',
     (select string_agg(distinct ks, ';') from (select (select string_agg(k, ',' order by k) from jsonb_object_keys(e) k) ks
@@ -1560,7 +1565,9 @@ begin
   perform pg_temp.x_eq('XA-15', 'the system is the actor only for automatic Live moves',
     (select coalesce(string_agg(distinct action, ','), 'crm.stage_auto_live') from public.admin_audit_log where action like 'crm.%' and admin_email = 'system'
        -- #4571 W4: the migration's grandfathering count and a booking that links itself are the system's own.
-       and action not in ('crm.demo_rule_grandfathered', 'crm.demo_link')),
+       and action not in ('crm.demo_rule_grandfathered', 'crm.demo_link')
+       -- [TEST-MOD #4847] M29: the migration's one conversion row (host cards are people).
+       and action <> 'crm.person_cards_convert'),
     'crm.stage_auto_live');
 
   -- The two new roles cannot write or change the trail themselves.

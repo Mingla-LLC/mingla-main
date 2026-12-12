@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
 import { FOCUS } from "../work/WorkKit";
+import { PersonName } from "../crm/PersonName";
 
 export function CardPicker({ open, title, onClose, onPick }) {
   if (!open) return null;
@@ -42,7 +43,7 @@ function PickerBody({ title, onClose, onPick }) {
             setBusy(true);
             try { await onPick(r); } catch (e) { setError(errorWords(e)); } finally { setBusy(false); }
           }} className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border border-[var(--a-line)] px-3 text-left text-[14px] ${FOCUS}`}>
-            <b className="min-w-0 break-words">{r.name}</b><span className="text-[12px] text-[var(--a-text2)]">{r.pipeline === "creators" ? "Creators" : "Hosts"}</span>
+            <b className="min-w-0 break-words"><PersonName row={r} businessClassName="font-normal text-[var(--a-text2)]" /></b><span className="text-[12px] text-[var(--a-text2)]">{r.pipeline === "creators" ? "Creators" : "Hosts"}</span>
           </button>
         ))}
         <div className="flex justify-end"><button type="button" onClick={onClose} className={`min-h-11 rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold ${FOCUS}`}>Cancel</button></div>

@@ -110,7 +110,8 @@ describe("#4847 P7 Work › Review", () => {
     assert.match(h, /data-card-email-open="" onClick=\{\(\) => setMail\(email\)\}/);
     assert.match(h, /<CardEmailSheet open=\{!!mail\}/);
     const sheet = read("components/work/CardEmailSheet.jsx");
-    assert.match(sheet, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), body: body\.trim\(\) \}\)/);
+    // TEST-MOD #4847: the rich composer sends a document, From and a send key (Gmail send).
+    assert.match(sheet, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey \}\)/);
     assert.match(sheet, />Use my mail app<\/a>/);
     assert.match(sheet, /e\?\.words \|\|/);
     assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId/);

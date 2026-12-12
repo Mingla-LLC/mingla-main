@@ -507,6 +507,12 @@ describe("#3802 P-8: source contracts", () => {
       "crm_record_unmerge",
       "crm_record_merges_json",
       "crm_duplicate_pairs",
+      // [TEST-MOD #4847 M27] many brands and places on a card, and "not a duplicate".
+      "crm_duplicate_dismiss",
+      "crm_duplicate_undismiss",
+      "crm_record_link_add",
+      "crm_record_link_remove",
+      "crm_record_link_set_main",
       "crm_outreach_numbers",
       "crm_cadence_sweep_status",
       "crm_cadence_sweep_preview",

@@ -236,7 +236,8 @@ Deno.test("#3802 W-2: a list of items is checked item by item, and the refusal n
       request_key: RK,
       records: [{ name: "A" }, { name: "B" }, { name: "C" }, { nam: "D" }],
     }),
-    'invalid_arguments: "records[3].nam" is not something "records[3]" takes. It takes: name, icp, region_id, contact, identifiers, channel, source, next_action, due_on, brand_id, place_pool_id, followers, agreement, rate, contact_rule, contact_rule_reason, owners, first_touch.',
+    // [TEST-MOD #4847 M29] a host card is a person: business_name and person_known are record fields.
+    'invalid_arguments: "records[3].nam" is not something "records[3]" takes. It takes: name, icp, region_id, contact, identifiers, channel, source, next_action, due_on, brand_id, place_pool_id, followers, agreement, rate, contact_rule, contact_rule_reason, business_name, person_known, owners, first_touch.',
   );
   assertEquals(
     refused("add_records", {
@@ -720,6 +721,9 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "crm_identifier_matches",
       "crm_move_preview",
       "crm_owner_loads",
+      "crm_person_review_confirm",  // [TEST-MOD #4847] M25/M26/M29 screen functions a person owns
+      "crm_person_review_fix",  // [TEST-MOD #4847] M25/M26/M29 screen functions a person owns
+      "crm_person_review_queue",  // [TEST-MOD #4847] M25/M26/M29 screen functions a person owns
       "crm_place_pool_load",
       "crm_record_assign",
       "crm_record_icp_set",
@@ -729,6 +733,7 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "crm_record_pipeline_add",
       "crm_record_pipelines_get",
       "crm_record_set_grade_by_hand",
+      "crm_record_set_person",  // [TEST-MOD #4847] M25/M26/M29 screen functions a person owns
       "crm_record_unpark",
       "crm_rotation_add",
       "crm_rotation_get",
@@ -741,6 +746,7 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "crm_stage_rename",
       "crm_stage_restore",
       "crm_stage_retire",
+      "crm_stage_set_proof",  // [TEST-MOD #4847] M25/M26/M29 screen functions a person owns
       "crm_stages_admin",
       "crm_winback",
       "grading_answers_save",
@@ -783,6 +789,8 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "grading_rubric_save",
       "grading_send_to_owners",
       "outreach_call_target_set",
+      "outreach_email_sender_set",  // [TEST-MOD #4847] M25/M26/M29 screen functions a person owns
+      "outreach_email_senders",  // [TEST-MOD #4847] M25/M26/M29 screen functions a person owns
       "outreach_health",
       "whatsapp_inbox",
       "whatsapp_ringing_for_me",
@@ -835,6 +843,12 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "team_agent_my_activity",
       "team_agent_setup_create",
       // [TEST-MOD #4794] the team_draft_* screen functions are retired.
+      // [TEST-MOD #4847 M27] many brands and places on a card, and "not a duplicate" (person-only).
+      "crm_duplicate_dismiss",
+      "crm_duplicate_undismiss",
+      "crm_record_link_add",
+      "crm_record_link_remove",
+      "crm_record_link_set_main",
     ].sort(),
   );
 });

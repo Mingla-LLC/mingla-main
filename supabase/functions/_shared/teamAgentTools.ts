@@ -246,6 +246,7 @@ const RECORD_FIELDS: Record<string, ArgSchema> = {
     type: "string",
     minLength: 1,
     maxLength: 160,
+    // #4847 M29: on a host card the name is the person (the business while nobody is named).
     hint: "Send a name of 1 to 160 characters",
   },
   icp: {
@@ -261,7 +262,8 @@ const RECORD_FIELDS: Record<string, ArgSchema> = {
   contact: {
     type: "string",
     maxLength: 300,
-    hint: "Send at most 300 characters",
+    // #4847 M29: on a host card a person's name here becomes the card's name; the old name becomes its business.
+    hint: "Send at most 300 characters (on a host card: the person you talk to; their name becomes the card's name)",
   },
   identifiers: IDENTIFIERS,
   channel: {
@@ -321,6 +323,16 @@ const RECORD_FIELDS: Record<string, ArgSchema> = {
     type: "string",
     maxLength: 300,
     hint: "Say in one line why, at most 300 characters",
+  },
+  // #4847 M29: a host card is a person; the business hangs off it.
+  business_name: {
+    type: "string",
+    maxLength: 160,
+    hint: "Send the business this person runs, at most 160 characters (hosts only; a linked brand or place shows first)",
+  },
+  person_known: {
+    type: "boolean",
+    hint: "Send false for a host card whose person is not known yet (it is titled by its business; hosts only)",
   },
 };
 const OWNERS: ArgSchema = {
@@ -1378,6 +1390,11 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_record_create: { tools: ["add_records", "upsert_record"] },
   crm_records_bulk_create: { tools: ["add_records"] },
   crm_record_update: { tools: ["update_records"] },
+  // #4847 M29: a host card is a person; the review batch is a person's.
+  crm_record_set_person: { excluded: "agents send contact, person_known or business_name through update_records, which sets the person the same way (#4847 M29)" },
+  crm_person_review_queue: { excluded: "a person reviews renamed host cards in Work › Review; find_records reads the cards (#4847 M29)" },
+  crm_person_review_confirm: { excluded: "only a person confirms a renamed host card (#4847 M29)" },
+  crm_person_review_fix: { excluded: "only a person fixes a renamed host card (#4847 M29)" },
   crm_record_move_stage: { tools: ["move_stage"] },
   crm_record_set_owners: { tools: ["set_owners"] },
   // #4571 W3: the host and creator card.
@@ -1406,6 +1423,13 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_record_unmerge: { excluded: "a person undoes a merge in Mingla Admin" },
   crm_record_merges_json: { excluded: "the card's merges and Undo are for people" },
   crm_duplicate_pairs: { excluded: "a person reviews the duplicate pairs on Monday" },
+  // #4847 M27: many brands and places on a card, and "not a duplicate". An agent sets the main brand with
+  // update_records (brand_id) and reads every link with get_record.
+  crm_record_link_add: { excluded: "a person links another brand or place to a card in Mingla Admin" },
+  crm_record_link_remove: { excluded: "a person takes a brand or place off a card, with a reason, in Mingla Admin" },
+  crm_record_link_set_main: { excluded: "a person picks the card's main brand or place in Mingla Admin" },
+  crm_duplicate_dismiss: { excluded: "a person decides two cards are not the same host" },
+  crm_duplicate_undismiss: { excluded: "a person takes back their not-a-duplicate decision" },
   crm_identifier_set_followers: {
     excluded:
       "follower counts are read by a person, never guessed by an agent",
@@ -1489,6 +1513,9 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_stage_add: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
   crm_stage_move: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
   crm_stage_rename: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
+  crm_stage_set_proof: { excluded: "stage edits need a person and a reason (Q31) (#4847 M25)" },
+  outreach_email_senders: { excluded: "a person manages the shared From addresses in Work › Settings (#4847 M26)" },
+  outreach_email_sender_set: { excluded: "a person manages the shared From addresses in Work › Settings (#4847 M26)" },
   crm_stage_restore: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
   crm_stage_retire: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
   crm_stages_admin: { excluded: "Work settings is a person's screen; stage edits need a person and a reason (#4847 P4)" },

@@ -31,8 +31,13 @@ import { carryPanels } from "../lib/workspacePanels";
 import { EVIDENCE_KINDS, bulkStageFor, evidenceSummary, needsWords, reviewBatchButton } from "../lib/reviewModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { WhatsAppImport } from "../components/work/ChannelsHealth";
+import { DuplicatesView } from "../components/work/DuplicatesView";
+import { useDuplicateCount } from "../hooks/useDuplicateCount";
+import { PEOPLE_BATCH, PeopleBatchButton, PeopleReviewBatch } from "../components/work/PeopleReviewBatch";
+import { PersonName } from "../components/crm/PersonName";
 
-const TABS = [["queue", "Queue"], ["tools", "Tools"]];
+// #4847 M27: Duplicates sits beside the queue (possible duplicate cards, with a count).
+const TABS = [["queue", "Queue"], ["duplicates", "Duplicates"], ["tools", "Tools"]];
 const SHOW = [["open", "Needs review"], ["done", "Reviewed"], ["all", "All"]];
 const EVIDENCE = [["any", "Any evidence"], ["with", "With evidence"], ["none", "No evidence"]];
 const BTN = `min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold disabled:opacity-50 ${FOCUS}`;
@@ -51,12 +56,14 @@ function Seg({ items, value, onChange, label }) {
   );
 }
 
-function TabRow({ value, onChange }) {
+function TabRow({ value, onChange, counts = {} }) {
   return (
     <div role="tablist" aria-label="Review" className="flex gap-1 overflow-x-auto border-b-[1.5px] border-[var(--a-rule)]">
       {TABS.map(([id, words]) => (
-        <button key={id} role="tab" type="button" aria-selected={value === id} onClick={() => onChange(id)}
-          className={`min-h-11 shrink-0 px-3 text-[14px] font-semibold ${value === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{words}</button>
+        <button key={id} role="tab" type="button" aria-selected={value === id} onClick={() => onChange(id)} data-review-tab={id}
+          className={`min-h-11 shrink-0 whitespace-nowrap px-3 text-[14px] font-semibold ${value === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>
+          {words}{counts[id] != null && <span data-tab-count="" className="ml-1.5 tabular-nums text-[12.5px] text-[var(--a-text2)]">{counts[id]}</span>}
+        </button>
       ))}
     </div>
   );
@@ -228,6 +235,8 @@ function Queue({ query, go }) {
                   {reviewBatchButton(b)}
                 </button>
               ))}
+              {/* #4847 M29: host cards are people now (confirm or fix each rename). */}
+              <PeopleBatchButton tick={tick} onPick={() => go({ batch: PEOPLE_BATCH, page: null, card: null, pipe: null, evidence: null })} />
             </nav>
             <span className="flex flex-wrap items-center gap-2">
               <Seg label="Show" items={SHOW} value={show} onChange={(v) => go({ show: v === "open" ? null : v, page: null })} />
@@ -252,7 +261,7 @@ function Queue({ query, go }) {
                     )}
                     <button type="button" onClick={() => go({ card: r.record_id, pipe: r.pipeline })}
                       className={`flex min-h-11 min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
-                      <b className="break-words text-[14px] text-[var(--a-ink)]">{r.name}</b>
+                      <b className="break-words text-[14px] text-[var(--a-ink)]"><PersonName row={r} businessClassName="font-normal text-[var(--a-text2)]" /></b>
                       <span className="break-words text-[12.5px] text-[var(--a-text2)]">Old stage {r.old_label} · {evidenceSummary(r.counts)} · suggested {r.suggested?.label}</span>
                     </button>
                     {r.review_state === "reviewed" ? <Chip tone="live">{r.stage_label}</Chip> : <Chip dashed>Needs review</Chip>}
@@ -275,6 +284,23 @@ function Queue({ query, go }) {
         intro={`None of the ${ticked.size} has an email, call, WhatsApp, note, demo or order. Each keeps its old stage in a field, so this can be undone.`}
         saveLabel={`Confirm ${ticked.size}`} onCancel={() => setBulk(false)} onSave={runBulk} />
     </div>
+  );
+}
+
+// #4847 M29: the Batches row above the people batch (the stage batches, then the people batch, pressed).
+function StageBatchNav({ go, tick }) {
+  const read = useOpsPoll(() => crm.fetchReviewQueue(1, { limit: 1 }), { key: `review-batches|${tick}`, intervalMs: 300_000 });
+  return (
+    <nav aria-label="Batches" className="flex flex-wrap gap-1.5">
+      {(read.data?.batches || []).map((b) => (
+        <button key={b.batch} type="button" data-review-batch={b.batch} aria-pressed={false}
+          onClick={() => go({ batch: String(b.batch), page: null, card: null, pipe: null, show: null })}
+          className={`min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold text-[var(--a-ink)] ${FOCUS}`}>
+          {reviewBatchButton(b)}
+        </button>
+      ))}
+      <PeopleBatchButton active tick={tick} onPick={() => {}} />
+    </nav>
   );
 }
 
@@ -426,10 +452,7 @@ function Tools() {
       {!admin && q.data && <p className="text-[13px] text-[var(--a-text2)]">The moves and the batch undo are for admins. The WhatsApp import is for everyone.</p>}
       {admin && (
         <>
-          <MoveTool title="Demo Work cards"
-            intro="Each open demo Work card Mingla made becomes its host card's demo steps, then closes as “moved to the card” with its history kept. A booking with no host card yet keeps its Work card. Older linked bookings get their demo steps too."
-            dry={() => crm.moveDemoCards(true)} real={async () => { const r = await crm.moveDemoCards(false); setTick((t) => t + 1); return r; }}
-            words={(r) => `${r.open_cards ?? 0} open · ${r.moved ?? 0} to their host cards · ${r.no_host_card ?? 0} with no host card (left open) · ${r.left_with_a_person ?? 0} with a person on them (left open) · ${r.older_bookings_with_steps ?? 0} older bookings get steps.`} />
+          {/* #4847 M28: the "Demo Work cards" move is retired: a demo's tasks stay Work cards, on the board and the host card. */}
           <MoveTool title="Leads into cards"
             intro="Each Host or Creator lead is matched to a card by email and the booking's phone. One match: linked. None: a New lead card with no owner (Up for grabs). More than one: listed below to link by hand."
             dry={() => crm.matchLeads(true)} real={async () => { const r = await crm.matchLeads(false); setTick((t) => t + 1); return r; }}
@@ -449,7 +472,9 @@ function Tools() {
 export function WorkReviewPage() {
   const [search, setSearch] = useHashQuery("work-review");
   const query = useMemo(() => new URLSearchParams(search), [search]);
-  const tab = query.get("tab") === "tools" ? "tools" : "queue";
+  const tab = query.get("tab") === "tools" ? "tools" : query.get("tab") === "duplicates" ? "duplicates" : "queue";
+  const [dupTick, setDupTick] = useState(0);
+  const dupCount = useDuplicateCount(dupTick);
   const go = (patch) => {
     const next = new URLSearchParams(search);
     for (const [k, v] of Object.entries(patch)) { if (v == null || v === "") next.delete(k); else next.set(k, v); }
@@ -459,8 +484,10 @@ export function WorkReviewPage() {
     <div className="flex min-w-0 flex-col gap-4" data-review-page-root="">
       <PageHeader title="Review" description="Moving today’s data · cards keep their old stage until reviewed"
         back={{ label: "Back to Work", onClick: () => { window.location.hash = carryPanels("#/work-board", window.location.hash); } }} />
-      <TabRow value={tab} onChange={(t) => go({ tab: t === "queue" ? null : t, card: null, pipe: null })} />
-      {tab === "queue" ? <Queue query={query} go={go} /> : <Tools />}
+      <TabRow value={tab} counts={{ duplicates: dupCount }} onChange={(t) => go({ tab: t === "queue" ? null : t, card: null, pipe: null })} />
+      {tab === "queue" ? (query.get("batch") === PEOPLE_BATCH
+        ? <PeopleReviewBatch query={query} go={go} batchNav={(tick) => <StageBatchNav go={go} tick={tick} />} />
+        : <Queue query={query} go={go} />) : tab === "duplicates" ? <DuplicatesView onChanged={() => setDupTick((n) => n + 1)} /> : <Tools />}
     </div>
   );
 }

@@ -1033,6 +1033,9 @@ export const WORK_SCREEN_FUNCTION_PARITY: Readonly<
   ops_saved_view_delete: { excluded: "saved views are a person's screen filters (#4847)" },
   ops_saved_view_save: { excluded: "saved views are a person's screen filters (#4847)" },
   ops_saved_views_list: { excluded: "saved views are a person's screen filters (#4847)" },
+  // #4847 M28: how a demo task went is picked by the person who closed it, in Admin; an
+  // agent closes cards with close_work and logs a note with log_activity.
+  ops_work_demo_outcome: { excluded: "a person says how a demo call went when they close its task (#4847 M28)" },
 };
 
 const WORK_BY_NAME = new Map(

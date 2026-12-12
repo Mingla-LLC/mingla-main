@@ -3,12 +3,10 @@
 // panel body scrolls. Pure: no React.
 
 /** The jump links for one record, only for sections it shows. */
-export function jumpSections({ isHosts, hasAttention }) {
+export function jumpSections({ isHosts }) {
   return [
     // #4847 S6.2: Overview first; History closes the card (S28.3).
     { key: "overview", label: "Overview" },
-    hasAttention && { key: "attention", label: "Needs attention" },
-    { key: "followup", label: "Follow-up" },
     !isHosts && { key: "deal", label: "Deal" },
     { key: "contacts", label: isHosts ? "Contacts" : "Handle and reach" },
     { key: "work", label: "Work" },

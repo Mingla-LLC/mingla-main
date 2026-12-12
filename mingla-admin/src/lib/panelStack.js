@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What panel two can show. */
 // #4677: `request` is a Support request (a ticket card), drawn by Work.
 // #4794: `drafts` is retired; a stored or linked `drafts:` panel is dropped.
-export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request"]);
+export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request", "offering"]);
 
 /**
  * #4270 W7: a Brand group's side panel also opens a brand's own Calendar
@@ -51,6 +51,7 @@ export const SIDE_KIND_WORDS = Object.freeze({
   event: "event",
   expected: "promised event",
   brand: "brand",
+  offering: "offering",
   calendar: "calendar",
   thread: "thread",
   request: "request",
@@ -196,6 +197,9 @@ export function sideHref(side) {
       return `#/content-calendar?event=${s.kind}:${s.id}`;
     case "brand":
       return `#/brands?brandId=${s.id}`;
+    // Seth 12 Dec: an event, experience or trip opens beside the brand or host.
+    case "offering":
+      return `#/business-offerings?offeringId=${s.id}`;
     // #4677: a Support request opens beside the Support list in Work.
     case "request":
       return `#/work-board?support=open&side=request:${s.id}`;

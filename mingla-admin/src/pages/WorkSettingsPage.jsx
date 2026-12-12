@@ -1,4 +1,5 @@
-// Issue #4847 S35, S38 — Work › Settings: Stages and Lead rotation.
+// Issue #4847 S35, S38 — Work › Settings: Stages, Lead rotation and Email senders (the shared From
+// addresses for a card email; components/work/EmailSendersSection).
 //
 // Stages (S35): one tab per pipeline. Each row: order, name, short id (never
 // changes), what proves a move into it, the automations that start on it,
@@ -27,8 +28,9 @@ import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../com
 import { StageSheet } from "../components/work/StageSheet";
 import { stageAbilities, stageOrderAfterMove } from "../lib/stageEdits";
 import { refreshStages } from "../hooks/useCrmConfig";
+import { EmailSendersSection } from "../components/work/EmailSendersSection";
 
-const TABS = [["stages", "Stages"], ["rotation", "Lead rotation"]];
+const TABS = [["stages", "Stages"], ["rotation", "Lead rotation"], ["senders", "Email senders"]];
 const PIPES = [["hosts", "Hosts"], ["creators", "Creators"], ["locals", "Locals"]];
 const COUNTRIES = [["NG", "Nigeria"], ["US", "United States"]];
 
@@ -184,12 +186,13 @@ function RotationTab() {
 
 export function WorkSettingsPage() {
   const [search, setSearch] = useHashQuery("work-settings");
-  const tab = new URLSearchParams(search).get("tab") === "rotation" ? "rotation" : "stages";
+  const asked = new URLSearchParams(search).get("tab");
+  const tab = asked === "rotation" || asked === "senders" ? asked : "stages";
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <PageHeader title="Work settings" description="Stages and the lead rotation. Every change asks why and is kept." back={{ label: "Back to Work", onClick: () => { window.location.hash = carryPanels("#/work-board", window.location.hash); } }} />
+      <PageHeader title="Work settings" description="Stages, the lead rotation and the email senders. Every change is kept." back={{ label: "Back to Work", onClick: () => { window.location.hash = carryPanels("#/work-board", window.location.hash); } }} />
       <TabRow tabs={TABS} value={tab} onChange={(t) => setSearch(t === "stages" ? "" : `tab=${t}`, { replace: true })} label="Settings" />
-      {tab === "stages" ? <StagesTab /> : <RotationTab />}
+      {tab === "stages" ? <StagesTab /> : tab === "rotation" ? <RotationTab /> : <EmailSendersSection />}
       <p className="text-[13px] text-[var(--a-text2)]">ICPs are edited in <a className="font-semibold underline" href="#/grading">Grading</a>.</p>
     </div>
   );

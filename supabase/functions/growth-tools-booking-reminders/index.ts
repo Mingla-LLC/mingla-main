@@ -3,8 +3,9 @@
 // the database, not this isolate.
 // #4847 M6 (Q27, Q4, S16): each reminder's subject and line come from its
 // system automation (booking_reminder_claim returns them), and a reminder for a
-// booking not yet confirmed carries a Confirm button that ticks the host card's
-// "Confirm the booking" step. Demo Work cards are no longer made.
+// booking not yet confirmed carries a Confirm button that closes the host's
+// "Confirm new demo" task. #4847 M28: the demo tasks are Work cards again, made
+// here when due ("Reconfirm demo" 2 hours before the call).
 
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -157,8 +158,18 @@ export async function handler(req: Request): Promise<Response> {
   const counts = {
     reminders_sent: 0,
     reminders_failed: 0,
+    cards_created: 0,
+    cards_failed: 0,
   };
-  // #4847 M6 (Q4): no demo Work cards; the steps live on the host card.
+  // #4847 M28: the demo tasks are Work cards again; the database decides what is
+  // due and builds each card (on the board and on the booking's host card).
+  const work = await db.rpc("booking_work_claim", { p_limit: 30 });
+  if (work.error) return json({ error: "claim_failed" }, 500);
+  for (const id of Array.isArray(work.data) ? work.data : []) {
+    const done = await db.rpc("booking_work_finish", { p_id: id });
+    if (done.error || !done.data) counts.cards_failed += 1;
+    else counts.cards_created += 1;
+  }
 
   const claimed = await db.rpc("booking_reminder_claim", { p_limit: 30 });
   if (claimed.error) return json({ error: "claim_failed", ...counts }, 500);

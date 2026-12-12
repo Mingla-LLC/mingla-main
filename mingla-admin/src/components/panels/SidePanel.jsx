@@ -34,6 +34,8 @@ import * as contentService from "../../services/contentCalendarService";
 import { sideHref } from "../../lib/panelStack";
 // #4571 W3: the host and creator card loads on first open.
 const RecordPanel = lazy(() => import("../crm/RecordPanel").then((m) => ({ default: m.RecordPanel })));
+// Seth 12 Dec: an offering (event, experience, trip) opens in a panel, the same view as the Offerings page.
+const OfferingPanel = lazy(() => import("../offerings/OfferingPanel").then((m) => ({ default: m.OfferingPanel })));
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
@@ -149,7 +151,6 @@ function RecordSide({ side, onClose, onOpenSide }) {
         onRequestMove={requestMove}
         onDelete={async () => false}
         onRefreshRegions={cfg.retry}
-        footerExtra={<FullPageLink side={side} />}
         onOpenSide={onOpenSide}
       />
       </Suspense>
@@ -277,6 +278,17 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
       return <EventSide side={side} onClose={onClose} actions={eventActions} />;
     case "brand":
       return <BrandSide side={side} onClose={onClose} onChanged={() => onChanged?.("brand")} onOpenSide={onOpenSide} />;
+    case "offering":
+      return (
+        <Drawer open onClose={onClose} title="Offering">
+          <div data-offering-panel="" className="flex min-w-0 flex-col gap-3">
+            <Suspense fallback={<p role="status" className="text-[13px] text-[var(--color-text-tertiary)]">Loading…</p>}>
+              <OfferingPanel offeringId={side.id} onOpenSide={onOpenSide} />
+            </Suspense>
+            <div className="border-t border-[var(--gray-200)]"><FullPageLink side={side} /></div>
+          </div>
+        </Drawer>
+      );
     case "request":
       return (
         <Drawer open onClose={onClose} title="Support request">

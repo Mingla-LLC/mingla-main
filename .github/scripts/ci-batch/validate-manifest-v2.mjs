@@ -890,7 +890,11 @@ export function phase3dContractDigest(manifest) {
 // #4847 outreach CRM: re-sealed after registering the 21 #4847 migrations (20290114014847..20290114214847) and their pg17 suites and sidecars in the #1857, #1931 and #2117 inventories; MANIFEST.json phase3eContractSha256 matches.
 // #4847 P8: M22, M23 and M24 (20290115014847, 20290115024847, 20290115034847) and the review brand-evidence suite registered in the #1857, #1931 and #2117 inventories; all 23 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 P9: M24 and M25 (20290115034847, 20290115044847) and the P9 stage-proof suite registered in the #1857, #1931 and #2117 inventories; all 25 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "8990a8166a2b6bd8e03710b93295337f2f62c4183931125c24854944991a9c85";
+// #4847 card email (Gmail, From picker): M26 (20290115054847) and the email-senders suite registered in the #1857, #1931 and #2117 inventories; M26 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4847 M27: M27 (20290115064847) and the card-links suite registered; M27 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4847 M28: M28 (20290115074847) and the demo-tasks suite registered; M28 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4847 M29 (a host card is a person): M29 (20290115084847) and the person-cards suite registered; M29 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "30ce194943b471869d6f647b892ec22fc8ce25e381d9ffcc9032566184bf811a";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

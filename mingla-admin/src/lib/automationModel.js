@@ -46,8 +46,15 @@ export function startsWords(a, stageLabel = (p, s) => s) {
   return t.kind || "Not set";
 }
 
-/** S23.5: On, Off, Draft or Failing. Failing wins: its last run errored. */
+/** #4847 M28: the two demo steps are Work cards now; their system rows stay as history, named "Retired: …". */
+export const RETIRED_SYSTEM_KEYS = Object.freeze(["booking_confirmation", "one_hour_confirmation"]);
+export function isRetiredSystem(a) {
+  return !!a && (RETIRED_SYSTEM_KEYS.includes(a.system_key) || (!!a.system && /^Retired:/.test(String(a.name || ""))));
+}
+
+/** S23.5: On, Off, Draft or Failing. Failing wins: its last run errored. #4847 M28: Retired. */
 export function statusOf(a) {
+  if (isRetiredSystem(a)) return "Retired";
   if (a?.failing_since) return "Failing";
   if (a?.system) return "On";
   if (a?.status === "draft" || (!a?.live_version && !a?.on)) return "Draft";

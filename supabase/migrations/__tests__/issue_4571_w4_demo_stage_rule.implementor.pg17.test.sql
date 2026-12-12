@@ -433,9 +433,10 @@ begin
   perform pg_temp.chk('INBOX', 'Not a host takes the booking off the list', public.crm_demo_needs_linking(pg_temp.id('bnot'))::text, 'false');
   -- Create host card.
   v := pg_temp.person('tao', format('select public.crm_demo_create_record(%L::uuid)::text', pg_temp.id('bnew')));
-  perform pg_temp.chk('INBOX', 'Create host card makes a host named after the venue and links the demo',
-    (v::jsonb)->>'status' || '/' || ((v::jsonb)->'record'->>'name') || '/' ||
-    (select link_source from public.crm_record_demos where booking_id = pg_temp.id('bnew')), 'created/Sunset Roof/created_from_booking');
+  -- [TEST-MOD #4847 M29] a host card is a person: the card is named after the booker, the venue is its business.
+  perform pg_temp.chk('INBOX', 'Create host card makes a host named after the booker, the venue its business, and links the demo',
+    (v::jsonb)->>'status' || '/' || ((v::jsonb)->'record'->>'name') || '/' || ((v::jsonb)->'record'->>'business') || '/' ||
+    (select link_source from public.crm_record_demos where booking_id = pg_temp.id('bnew')), 'created/Kunle Ade/Sunset Roof/created_from_booking');
   perform pg_temp.chk('INBOX', 'the new card is the caller''s, with the booking''s email as a contact',
     ((v::jsonb)->'record'->'owners'->>0) || '/' ||
     (select count(*)::text from public.crm_record_identifiers i where i.record_id = ((v::jsonb)->'record'->>'id')::uuid and i.kind = 'email'),
@@ -444,8 +445,11 @@ begin
     ((v::jsonb)->'record'->>'stage') || '/' || ((v::jsonb)->'record'->'demo_gate'->>'locked'), 'prospect/false');
   perform pg_temp.booking('bdup', 'Kunle Again', 'kunle2@sunsetroof.ng', 'Sunset Roof');
   v := pg_temp.person('tao', format('select public.crm_demo_create_record(%L::uuid)::text', pg_temp.id('bdup')));
-  perform pg_temp.chk('INBOX', 'a second booking for the same venue links the existing card, never a second one',
-    (v::jsonb)->>'status' || '/' || (select count(*)::text from public.crm_records where pipeline = 'hosts' and name = 'Sunset Roof' and deleted_at is null), 'linked_existing/1');
+  -- [TEST-MOD #4847 M29] one card = one person: a second person booking for the same venue gets their own card,
+  -- with the same business (a booking by the same email or phone still links the existing card).
+  perform pg_temp.chk('INBOX', 'a second person booking for the same venue gets their own card at the same business',
+    (v::jsonb)->>'status' || '/' || ((v::jsonb)->'record'->>'name') || '/' ||
+    (select count(*)::text from public.crm_records where pipeline = 'hosts' and business_name = 'Sunset Roof' and deleted_at is null), 'created/Kunle Again/2');
   v := pg_temp.person('tao', 'select public.crm_demo_inbox()::text');
   perform pg_temp.chk('INBOX', 'each decision took its booking off the list',
     ((v like '%Sunset Roof%') or (v like '%Not A Venue%') or (v like '%The Vault Lounge%'))::text, 'false');

@@ -13,8 +13,20 @@
       "classification": "optional_top_level",
       "name": "UNSUBSCRIBE_TOKEN_SECRET",
       "expectedAbsent": true
+    },
+    {
+      "op": "add_bundle_field",
+      "bundle": "GOOGLE_CALENDAR_KEYS",
+      "field": "drive_storage.client_email",
+      "expectedAbsent": true
+    },
+    {
+      "op": "add_bundle_field",
+      "bundle": "GOOGLE_CALENDAR_KEYS",
+      "field": "drive_storage.private_key",
+      "expectedAbsent": true
     }
   ],
-  "resultPolicySha256": "6231284e6d34cc001c405708839f319ee347f917b1b4b2369e29e6f5c3120f9b",
-  "reason": "E6: an email from a card signs its forms-track links and open pixel with the existing tracking key; without it the email still goes, untracked."
+  "resultPolicySha256": "c1e032924abd26dade849735315ceeebab39328656253ec1c348b0ac73ed6d83",
+  "reason": "E6: an email from a card signs its forms-track links and open pixel with the existing tracking key (without it the email still goes, untracked), and is sent through Gmail as the chosen Mingla mailbox with the existing Workspace service account (GOOGLE_CALENDAR_KEYS drive_storage, the one gmail-sync uses); no new secret."
 }

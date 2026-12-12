@@ -5,7 +5,8 @@
 -- MINGLA-INVARIANT: system-automation-always-on | issue #4847 | automations_system_always_on (with the delete guard) refuses switching off or deleting a booking reminder or demo step.
 -- MINGLA-INVARIANT: automation-once-per-card | issue #4847 | runs_once_per_card: one run per automation, card and pipeline.
 -- MINGLA-INVARIANT: automation-blank-never-sent | issue #4847 | forms_hold_send holds a send with a blank (and the gate holds a card with no email); the owner gets a task.
--- MINGLA-INVARIANT: demo-steps-not-work-cards | issue #4847 | booking_lifecycle_start and issue_4640_create_work_card make no demo Work card; the steps are Next up items on the host card.
+-- [TEST-MOD #4847 M28] the demo-steps-not-work-cards invariant is retired: the demo tasks are Work cards
+-- again, on the board and the host card (demo-task-one-card-two-places, issue_4847_demo_tasks suite).
 --
 --   SC30  "stage entered: Setting up" starts once per card (moving out and back in does not
 --         start it again; a move "without automations" starts nothing); the "What we need"
@@ -19,15 +20,15 @@
 --   SC33  booking reminders are listed as System; their words and timing change with a reason
 --         as a new version that the reminders then use; switching one off is refused by the
 --         RPC and by the database (UPDATE enabled, UPDATE status, DELETE).
---   SC34  a booking makes no demo Work card; the two demo steps sit on the host card (Next up,
---         Confirm demos); the Confirm link in a reminder ticks the first step; a move and a
---         cancel follow the booking.
+--   SC34  (TEST-MOD #4847 M28) a booking makes its "Confirm new demo" Work card on the host card,
+--         no demo step alert; the reconfirm comes 2 hours before; the Confirm link in a reminder
+--         closes the confirm card; a move and a cancel follow the booking.
 --   STOPS a reply stops the card's sequences in both pipelines; a logged call pauses them for
 --         7 days (Q28, v21 call 1); a paused send waits, it is not lost; no answer pauses nothing.
 --
 -- FAILS-ON-REVERT: without M6 the first block fails (public.automations does not exist).
 -- Deleting automations_system_always_on fails SC33; deleting runs_once_per_card fails SC30;
--- restoring the Work card insert in booking_lifecycle_start fails SC34.
+-- dropping the Work card insert from booking_lifecycle_start fails SC34 (TEST-MOD #4847 M28).
 --
 -- Run from the repository root as supabase_admin.
 
@@ -427,39 +428,43 @@ begin
 end;
 $t$;
 
--- ───────────────────────────── SC34 no demo Work cards; demo steps on the host card ─────────────────────────────
+-- ───────────────────────────── SC34 demo tasks (TEST-MOD #4847 M28) ─────────────────────────────
+-- TEST-MOD #4847 M28: M6's demo steps (crm_alerts 'demo_step') are retired. A booking makes its
+-- "Confirm new demo" Work card, linked to the host card; "Reconfirm demo" comes 2 hours before
+-- the call; the Confirm link in a reminder closes the confirm card; a move and a cancel follow
+-- the booking. issue_4847_demo_tasks.implementor.pg17.test.sql proves the rest.
 do $t$
-declare v text; v_b uuid; v_cards integer := (select count(*) from public.ops_work_cards); v_nu jsonb; v_tok text; v_a uuid; v_old uuid;
+declare v text; v_b uuid; v_cards integer := (select count(*) from public.ops_work_cards); v_nu jsonb; v_tok text; v_a uuid; v_c uuid; v_hc uuid;
 begin
   v_b := pg_temp.booking('steps', 'Tunde Bello', 'tunde@lantern.p34847.test', date_trunc('minute', now()) + interval '3 days');
   v := pg_temp.person('tao', format('select public.crm_demo_link(%L::uuid, %L::uuid, %L)::text', v_b, pg_temp.id('lantern'), 'picked'));
   perform public.booking_lifecycle_start('p34847:steps');
-  perform pg_temp.chk('SC34', 'a booking makes no demo Work card', ((select count(*) from public.ops_work_cards) - v_cards)::text, '0');
-  perform pg_temp.chk('SC34', 'and no Work card action', (select count(*)::text from public.booking_work_actions where booking_id = v_b), '0');
-  perform pg_temp.chk('SC34', 'the two demo steps are on the host card',
-    (select string_agg(title || ':' || (meta->>'step'), ',' order by title) from public.crm_alerts
-      where record_id = pg_temp.id('lantern') and kind = 'demo_step' and meta->>'booking_id' = v_b::text and cleared_at is null),
-    'Confirm the booking:confirm,Reconfirm 1 hour before:reconfirm');
-  perform pg_temp.chk('SC34', 'the reconfirm step is due 1 hour before the call',
-    (select (due_by = (select call_at from public.book_call_leads where id = v_b) - interval '1 hour')::text from public.crm_alerts where dedupe_key = 'demo_reconfirm:' || v_b), 'true');
+  perform pg_temp.chk('SC34', 'a booking makes one demo Work card ("Confirm new demo")', ((select count(*) from public.ops_work_cards) - v_cards)::text, '1');
+  perform pg_temp.chk('SC34', 'and queues both demo actions', (select count(*)::text from public.booking_work_actions where booking_id = v_b), '2');
+  v_c := (select card_id from public.booking_work_actions where booking_id = v_b and automation_kind = 'booking_confirmation');
+  perform pg_temp.chk('SC34', 'the card is on the host card too (linked to it)',
+    (select count(*)::text from public.ops_work_links where card_id = v_c and kind = 'host' and target_id = pg_temp.id('lantern')), '1');
+  perform pg_temp.chk('SC34', 'no demo step alert is raised on the host card',
+    (select count(*)::text from public.crm_alerts where record_id = pg_temp.id('lantern') and kind = 'demo_step' and meta->>'booking_id' = v_b::text and cleared_at is null), '0');
+  perform pg_temp.chk('SC34', 'the reconfirm is due 2 hours before the call (when its card appears)',
+    (select (due_at = (select call_at from public.book_call_leads where id = v_b) - interval '2 hours')::text from public.booking_work_actions
+      where booking_id = v_b and automation_kind = 'one_hour_confirmation'), 'true');
   v_nu := pg_temp.next_up('tao');
-  perform pg_temp.chk('SC34', 'the owner''s Next up shows "Confirm the booking" under Confirm demos',
-    (select jsonb_agg(i->>'what')::text from jsonb_array_elements(pg_temp.section_items(v_nu, 'confirm_demos', 'lantern')) i), '["Confirm the booking"]');
-  perform pg_temp.chk('SC34', 'Confirm demos sits right after Up for grabs',
+  perform pg_temp.chk('SC34', 'Next up no longer lists a "Confirm the booking" step for the card',
+    (select count(*)::text from jsonb_array_elements(pg_temp.section_items(v_nu, 'confirm_demos', 'lantern')) i), '0');
+  perform pg_temp.chk('SC34', 'Confirm demos still sits right after Up for grabs (empty)',
     (select string_agg(s->>'key', ',') from (select s from jsonb_array_elements(v_nu->'sections') with ordinality t(s, o) order by o limit 3) x),
     'new_a_leads,up_for_grabs,confirm_demos');
 
-  -- An action made before #4847 (still pending in production) makes no card either.
-  insert into public.booking_work_actions (booking_id, automation_kind, due_at, call_at, idempotency_key)
-  values (v_b, 'one_hour_confirmation', now() - interval '1 minute', (select call_at from public.book_call_leads where id = v_b), 'demo_hour:' || v_b)
-  returning id into v_a;
+  -- The reconfirm action falls due: its card is made.
+  select id into v_a from public.booking_work_actions where booking_id = v_b and automation_kind = 'one_hour_confirmation';
+  update public.booking_work_actions set due_at = now() - interval '1 minute' where id = v_a;
   perform public.booking_work_claim(30);
-  v := coalesce(public.booking_work_finish(v_a)::text, 'no card');
-  perform pg_temp.chk('SC34', 'an old pending action makes no card and is retired',
-    v || ':' || (select state from public.booking_work_actions where id = v_a), 'no card:cancelled');
-  perform pg_temp.chk('SC34', 'still no new Work card', ((select count(*) from public.ops_work_cards) - v_cards)::text, '0');
+  v_hc := public.booking_work_finish(v_a);
+  perform pg_temp.chk('SC34', 'a due reconfirm action makes its "Reconfirm demo" card',
+    (select title like 'Reconfirm demo · %' from public.ops_work_cards where id = v_hc)::text || ':' || (select state from public.booking_work_actions where id = v_a), 'true:created');
 
-  -- The Confirm link in a reminder ticks the first step.
+  -- The Confirm link in a reminder closes "Confirm new demo".
   update public.booking_reminder_jobs set due_at = now() - interval '1 minute' where booking_id = v_b and kind = '24h';
   select e->>'confirm_token' into v_tok from jsonb_array_elements(public.booking_reminder_claim(30)) e where (e->>'booking_id')::uuid = v_b;
   perform pg_temp.chk('SC34', 'the reminder carries a one-use Confirm token; only its hash is kept',
@@ -467,9 +472,9 @@ begin
   perform pg_temp.chk('SC34', 'a made-up token confirms nothing', public.booking_host_confirm(repeat('a', 64))->>'reason', 'unknown');
   v := public.booking_host_confirm(v_tok)::text;
   perform pg_temp.chk('SC34', 'the host presses Confirm in the reminder', ((v::jsonb)->>'ok') || ':' || ((v::jsonb)->>'first_name'), 'true:Tunde');
-  perform pg_temp.chk('SC34', 'the "Confirm the booking" step ticks itself',
-    (select (cleared_at is not null)::text || ':' || cleared_by || ':' || clear_reason from public.crm_alerts where dedupe_key = 'demo_confirm:' || v_b),
-    'true:system:The host confirmed in the reminder email.');
+  perform pg_temp.chk('SC34', 'the "Confirm new demo" card closes itself',
+    (select status || ':' || close_kind || ':' || close_reason from public.ops_work_cards where id = v_c),
+    'done:system:They confirmed the demo from the reminder email.');
   perform pg_temp.chk('SC34', 'the card''s History says so',
     (select count(*)::text from public.crm_activity where record_id = pg_temp.id('lantern') and body = 'They confirmed the demo from the reminder email.'), '1');
   perform pg_temp.chk('SC34', 'pressing it again is harmless', public.booking_host_confirm(v_tok)->>'already', 'true');
@@ -477,12 +482,14 @@ begin
   perform pg_temp.chk('SC34', 'later reminders carry no Confirm link once confirmed',
     (select coalesce(e->>'confirm_token', 'none') from jsonb_array_elements(public.booking_reminder_claim(30)) e where (e->>'booking_id')::uuid = v_b), 'none');
 
-  -- The call moves: the reconfirm step moves with it. Cancelled: both go.
+  -- The call moves: the reconfirm moves with it. Cancelled: it closes.
   update public.book_call_leads set call_at = call_at + interval '1 day' where id = v_b;
-  perform pg_temp.chk('SC34', 'a moved call moves the reconfirm step',
-    (select (due_by = (select call_at from public.book_call_leads where id = v_b) - interval '1 hour')::text from public.crm_alerts where dedupe_key = 'demo_reconfirm:' || v_b), 'true');
+  perform pg_temp.chk('SC34', 'a moved call moves the reconfirm (2 hours before the new time)',
+    (select (due_at = (select call_at from public.book_call_leads where id = v_b) - interval '2 hours')::text from public.booking_work_actions where id = v_a), 'true');
   update public.book_call_leads set status = 'cancelled' where id = v_b;
-  perform pg_temp.chk('SC34', 'a cancelled call clears its steps',
+  perform pg_temp.chk('SC34', 'a cancelled call closes the reconfirm task',
+    (select status || ':' || close_reason from public.ops_work_cards where id = v_hc), 'done:The demo was cancelled.');
+  perform pg_temp.chk('SC34', 'and still no demo step alert',
     (select count(*)::text from public.crm_alerts where meta->>'booking_id' = v_b::text and kind = 'demo_step' and cleared_at is null), '0');
 end;
 $t$;

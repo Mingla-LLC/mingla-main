@@ -438,35 +438,22 @@ begin
   perform pg_temp.demo('dh2', 'bk_old', now() + interval '6 days');
   delete from public.crm_alerts where record_id = pg_temp.id('dh2');
 
+  -- TEST-MOD #4847 M28: the P7 demo move is retired. Demo tasks stay Work cards, on the board
+  -- and the host card, so the move moves nothing, raises no demo steps and records no run.
   perform pg_temp.lk('DEMO', 'only admins run it', pg_temp.person('tao', 'select public.crm_4847_move_demo_cards(true)::text'), 'ERR:42501:forbidden:%');
   v := pg_temp.person('seth', 'select public.crm_4847_move_demo_cards(true)::text');
-  perform pg_temp.chk('DEMO', 'the dry run counts', (v::jsonb->>'dry_run') || '|' || (v::jsonb->>'moved') || '|' || (v::jsonb->>'no_host_card') || '|' || (v::jsonb->>'older_bookings_with_steps'),
-    'true|2|1|1');
-  perform pg_temp.chk('DEMO', 'and changes nothing', (select string_agg(status, ',' order by title) from public.ops_work_cards where id in (pg_temp.id('wc1'), pg_temp.id('wc2'), pg_temp.id('wc3')))
-    || '|' || (select count(*) from public.crm_alerts where record_id in (pg_temp.id('dh'), pg_temp.id('dh2'))) || '|' || (select count(*) from public.crm_4847_move_runs), 'todo,todo,todo|0|0');
+  perform pg_temp.chk('DEMO', 'the dry run says it is retired and counts nothing',
+    (v::jsonb->>'dry_run') || '|' || (v::jsonb->>'retired') || '|' || (v::jsonb->>'moved'), 'true|true|0');
   v := pg_temp.person('seth', 'select public.crm_4847_move_demo_cards(false)::text');
-  v_run := (v::jsonb->>'run_id')::uuid;
-  perform pg_temp.chk('DEMO', 'the real run closes each as "moved to the card"',
-    (select string_agg(status || ':' || close_kind || ':' || left(close_reason, 22), ',' order by title) from public.ops_work_cards where id in (pg_temp.id('wc1'), pg_temp.id('wc2'))),
-    'done:system:Moved to the host card,done:system:Moved to the host card');
-  perform pg_temp.chk('DEMO', 'with its history kept (a closed event via system)',
-    (select count(*)::text from public.ops_work_events where card_id = pg_temp.id('wc1') and action = 'closed' and via = 'system'), '1');
-  perform pg_temp.chk('DEMO', 'a booking with no host card leaves its Work card open', (select status from public.ops_work_cards where id = pg_temp.id('wc3')), 'todo');
-  perform pg_temp.chk('DEMO', 'the host card gets its demo steps and a History line',
-    (select count(*)::text from public.crm_alerts where record_id = pg_temp.id('dh') and kind = 'demo_step' and cleared_at is null) || '|' ||
-    (select count(*) from public.crm_activity where record_id = pg_temp.id('dh') and body like 'Demo Work card #% moved to this card%'), '2|2');
-  perform pg_temp.chk('DEMO', 'the move''s own History lines never count as evidence', public.crm_4847_review_counts(pg_temp.id('dh'))->>'note', '0');
-  perform pg_temp.chk('DEMO', 'the older booking gets its steps too', (select count(*)::text from public.crm_alerts where record_id = pg_temp.id('dh2') and kind = 'demo_step'), '2');
-  perform pg_temp.chk('DEMO', 'running it again moves nothing more (idempotent)',
-    (pg_temp.person('seth', 'select public.crm_4847_move_demo_cards(false)::text')::jsonb->>'moved'), '0');
-  perform pg_temp.lk('DEMO', 'undo needs a reason', pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, null)::text', v_run)), 'ERR:22023:reason_required:%');
-  v := pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, %L)::text', v_run, 'Trying again tomorrow'));
-  perform pg_temp.chk('DEMO', 'undo reopens the cards and clears the steps it added',
-    (select string_agg(status, ',' order by title) from public.ops_work_cards where id in (pg_temp.id('wc1'), pg_temp.id('wc2'))) || '|' ||
-    (select count(*) from public.crm_alerts where record_id in (pg_temp.id('dh'), pg_temp.id('dh2')) and cleared_at is null), 'todo,todo|0');
-  perform pg_temp.chk('DEMO', 'reopened, not re-made: the same cards, with a reopened event',
-    (select count(*)::text from public.ops_work_events where card_id = pg_temp.id('wc1') and action = 'reopened'), '1');
-  perform pg_temp.lk('DEMO', 'a run is undone once', pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, %L)::text', v_run, 'again')), 'ERR:22023:already_undone:%');
+  perform pg_temp.chk('DEMO', 'the real run moves nothing: the demo Work cards stay open',
+    (v::jsonb->>'retired') || '|' || (v::jsonb->>'moved') || '|' ||
+    (select string_agg(status, ',' order by title) from public.ops_work_cards where id in (pg_temp.id('wc1'), pg_temp.id('wc2'), pg_temp.id('wc3'))),
+    'true|0|todo,todo,todo');
+  perform pg_temp.chk('DEMO', 'no demo steps, no History line and no run',
+    (select count(*) from public.crm_alerts where record_id in (pg_temp.id('dh'), pg_temp.id('dh2')) and kind = 'demo_step' and cleared_at is null) || '|' ||
+    (select count(*) from public.crm_activity where record_id = pg_temp.id('dh') and body like 'Demo Work card #% moved to this card%') || '|' ||
+    (select count(*) from public.crm_4847_move_runs where kind = 'demo_cards'), '0|0|0');
+  v_run := null;
 end;
 $t$;
 

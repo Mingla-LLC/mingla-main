@@ -394,10 +394,13 @@ begin
   perform pg_temp.link_brand('ck', 'b_ck');
   perform pg_temp.link_brand('cd', 'b_cd');
   v := pg_temp.merge('ck', 'cd');
-  perform pg_temp.chk('CONFLICT', 'two different brands: refused with both names', v,
-    'ERR:22023:brand_conflict: W7F Two Brands A and W7F Two Brands B are linked to different Mingla brands (W7F Brand Alpha and W7F Brand Beta), so they are not the same host. Unlink the wrong brand from one card first, then merge.');
-  perform pg_temp.chk('CONFLICT', 'nothing written: the duplicate is on the board with its brand',
-    (select (archived_at is null)::text from public.crm_records where id = pg_temp.id('cd')) || '|' || (pg_temp.brand_of('cd') = pg_temp.id('b_cd')::text)::text, 'true|true');
+  -- TEST-MOD #4847 M27: a card holds many brands, so two cards with different brands merge (one host, two
+  -- brands): the kept card keeps its main brand and gets the duplicate's as an extra brand.
+  perform pg_temp.chk('CONFLICT', 'two different brands: merged, the kept card keeps its main brand', (v::jsonb ? 'merge_id')::text || '|' || pg_temp.brand_of('ck'),
+    'true|' || pg_temp.id('b_ck')::text);
+  perform pg_temp.chk('CONFLICT', 'the duplicate''s brand is an extra brand on the kept card; the duplicate is archived',
+    (select count(*)::text from public.crm_record_links where record_id = pg_temp.id('ck') and brand_id = pg_temp.id('b_cd') and removed_at is null and not is_main)
+    || '|' || (select (archived_at is not null)::text from public.crm_records where id = pg_temp.id('cd')), '1|true');
   -- The undo after the kept card's brand changed.
   perform pg_temp.host('xk', 'W7F Changed Keeper', 'replied');
   perform pg_temp.host('xd', 'W7F Changed Keeper Two', 'replied');

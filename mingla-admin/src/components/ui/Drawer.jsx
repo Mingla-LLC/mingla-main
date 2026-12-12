@@ -139,7 +139,9 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
           "relative flex h-full w-full flex-col",
           "bg-[var(--color-background-primary)] shadow-[var(--shadow-xl)] outline-none",
           "border-l border-[var(--gray-200)]",
-          "motion-safe:animate-[slide-in-right_200ms_ease-out]",
+          // #4847 (Seth 11 Dec): the panel that holds this already appears in place;
+          // sliding the content in as well read as the card opening twice.
+          "motion-safe:animate-[fade-in_120ms_ease-out]",
         ].join(" ")}
       >
         {/* #4255 W3: a bare panel (the work card, its thread) draws its own

@@ -1,23 +1,50 @@
-// #4847 E6 (S6.1c, S25): an email from a card, sent through Mingla and tracked.
+// #4847 E6 (S6.1c, S25): an email from a card, sent through Gmail as a real Mingla mailbox, and tracked.
 //
 //   - The caller asks the database for the card (crm_card_email_prepare, as the caller: the Hosts and
 //     Creators area, and the refusals: no email, Do not contact, Warm intro only, unsubscribed, bounced).
-//   - It renders through the automations' own renderer (forms-automation-sender/sender.ts renderFormEmail),
-//     so links are wrapped and the open pixel added through the existing forms-track base, and it is From
-//     the card's main owner by name at the Mingla sending address, replies to the owner.
-//   - A blank token ({{first_name}} with no value) is refused, never sent with a gap.
-//   - Once the provider accepts it, crm_card_email_log (service role) writes the crm_email_log row
-//     (source mingla_send, sent_by_email) whose id the tracking links carry, so forms-track's opens and
-//     clicks land on it.
+//   - From: only an address this person may use (outreach_email_senders, as the caller): their own
+//     usemingla.com address, or a shared one an admin switched on. Never someone else's. The server checks
+//     the choice; the screen's list is only a convenience.
+//   - The words come from the rich editor (a block document) and are rendered by the automations' own
+//     renderer (forms-automation-sender/sender.ts renderFormEmail): links wrapped and the open pixel added
+//     through forms-track on the log row's id. A blank token ({city} with no value) is refused, never sent
+//     with a gap. CARD_EMAIL_LAYOUT picks a plain, personal email (the words, then the Gmail signature) or
+//     the branded Mingla frame.
+//   - The signature is the From mailbox's own Gmail signature (users.settings.sendAs.get). If it can't be
+//     read the email still goes, without it, and the preview says so.
+//   - It is sent with the Gmail API as that mailbox (never Resend: no silent fallback). A send key claimed
+//     before the send (outreach_email_claim) stops a retried click from sending twice.
+//   - Once Gmail accepts it, outreach_email_log_gmail (service role) writes the crm_email_log row (source
+//     mingla_send) with the From mailbox and Gmail's message id, so gmail-sync never logs it a second time.
+//   - card_preview renders exactly the same email, with blanks marked and no tracking.
 import {
+  BLANK_CLOSE,
+  BLANK_OPEN,
+  type EmailLayout,
   type GateCard,
   type GateSend,
   type RenderedEmail,
   renderFormEmail,
 } from "../forms-automation-sender/sender.ts";
 import { escapeHtml } from "../_shared/email/escape.ts";
+import {
+  allowedFrom,
+  buildMime,
+  type FromChoice,
+  type GmailApi,
+  GmailRefusal,
+  mailbox,
+  pickFrom,
+  type SenderChoices,
+} from "./gmailSend.ts";
+
+/** One switch: "personal" reads like an email written in Gmail; "branded" puts it in the Mingla frame. */
+export const CARD_EMAIL_LAYOUT: EmailLayout = "personal";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GMAIL_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const MAX_BLOCKS = 40;
+const MAX_HTML = 40_000;
 
 export interface CardSendDeps {
   /** crm_card_email_prepare as the caller: { to, sent_by, card } or an error (token: words). */
@@ -30,9 +57,17 @@ export interface CardSendDeps {
       error: string | null;
     }
   >;
-  /** The provider: the provider's message id, or null when it refused. */
-  send(email: RenderedEmail, idempotencyKey: string): Promise<string | null>;
-  /** crm_card_email_log as the service role. */
+  /** outreach_email_senders as the caller: the addresses this person may send from. */
+  senders(): Promise<SenderChoices | null>;
+  gmail: GmailApi;
+  /** outreach_email_claim (service role): "claimed" for a new key, else "sending" or "sent"; release frees it. */
+  claim(
+    id: string,
+    recordId: string,
+    by: string,
+    release?: boolean,
+  ): Promise<string | null>;
+  /** outreach_email_log_gmail as the service role. */
   log(
     row: {
       id: string;
@@ -43,7 +78,8 @@ export interface CardSendDeps {
       from: string;
       subject: string;
       body: string;
-      provider_id: string;
+      gmail_id: string;
+      thread_id: string | null;
     },
   ): Promise<boolean>;
   trackBase: string;
@@ -51,7 +87,7 @@ export interface CardSendDeps {
   newId(): string;
 }
 
-/** The words a person typed, as paragraphs for the renderer (blank lines split them). */
+/** The words a person typed, as paragraphs (blank lines split them). Kept for a plain-text body. */
 export function paragraphsOf(
   body: string,
 ): Array<{ type: "paragraph"; text: string }> {
@@ -59,7 +95,7 @@ export function paragraphsOf(
     .filter(Boolean).map((text) => ({ type: "paragraph" as const, text }));
 }
 
-/** Each paragraph as rich text: escaped, line breaks kept, https links made links (so they are tracked). */
+/** Plain text as rich text: escaped, line breaks kept, https links made links (so they are tracked). */
 export function blocksOf(
   body: string,
 ): Array<{ type: "rich_text"; html: string }> {
@@ -72,28 +108,88 @@ export function blocksOf(
   }));
 }
 
-function addressOf(from: string): string {
-  const m = from.match(/<([^>]+)>/);
-  return (m ? m[1] : from).trim().toLowerCase();
+/**
+ * The editor's document, checked: rich text, dividers and images only (no blog posts in a personal email),
+ * within size. The renderer's allow-list cleans the HTML itself. Null when there are no words.
+ */
+export function documentOf(
+  raw: unknown,
+): Array<Record<string, unknown>> | { error: string } | null {
+  if (!Array.isArray(raw)) return null;
+  if (raw.length > MAX_BLOCKS) {
+    return { error: `Keep the email to ${MAX_BLOCKS} blocks or fewer.` };
+  }
+  const out: Array<Record<string, unknown>> = [];
+  let size = 0;
+  let words = 0;
+  for (const b of raw) {
+    if (!b || typeof b !== "object") continue;
+    const block = b as Record<string, unknown>;
+    if (block.type === "rich_text" && typeof block.html === "string") {
+      size += block.html.length;
+      words += block.html.replace(/<[^>]*>|&nbsp;/g, "").trim().length;
+      out.push({ type: "rich_text", html: block.html });
+    } else if (block.type === "divider") {
+      out.push({ type: "divider" });
+    } else if (
+      block.type === "image" && typeof block.url === "string" &&
+      typeof block.alt === "string"
+    ) {
+      words += 1;
+      out.push({
+        type: "image",
+        url: block.url,
+        alt: block.alt,
+        ...(typeof block.link === "string" && block.link
+          ? { link: block.link }
+          : {}),
+      });
+    } else {
+      return { error: "This email can hold text, dividers and images only." };
+    }
+  }
+  if (size > MAX_HTML) {
+    return { error: "The email is too long. Shorten it and try again." };
+  }
+  return words > 0 ? out : null;
 }
 
-export async function handleCardSend(
+function textOf(blank: string): string {
+  return blank.replace(/_/g, " ");
+}
+
+type Result = { status: number; json: Record<string, unknown> };
+interface Composed {
+  to: string;
+  sentBy: string;
+  from: FromChoice;
+  fromHeader: string;
+  email: RenderedEmail;
+  id: string;
+  signature: "shown" | "none" | "unavailable";
+  choices: FromChoice[];
+  pipeline: string | null;
+  recordId: string;
+}
+
+/** Everything both the preview and the send need: checked input, the card, the From and the rendered email. */
+async function compose(
   body: Record<string, unknown>,
   deps: CardSendDeps,
-): Promise<{ status: number; json: Record<string, unknown> }> {
+  preview: boolean,
+): Promise<Result | Composed> {
   const recordId = typeof body.record_id === "string" ? body.record_id : "";
   const pipeline = body.pipeline === "hosts" || body.pipeline === "creators"
     ? body.pipeline
     : null;
   const subject = typeof body.subject === "string" ? body.subject.trim() : "";
-  const text = typeof body.body === "string" ? body.body.trim() : "";
   if (!UUID.test(recordId)) {
     return {
       status: 400,
       json: { error: "validation", message: "Pick a card to email." },
     };
   }
-  if (subject.length < 1 || subject.length > 200) {
+  if ((!preview && subject.length < 1) || subject.length > 200) {
     return {
       status: 400,
       json: {
@@ -102,15 +198,36 @@ export async function handleCardSend(
       },
     };
   }
-  if (text.length < 1 || text.length > 5000) {
+  let doc: Array<Record<string, unknown>> | null = null;
+  if (body.document !== undefined) {
+    const d = documentOf(body.document);
+    if (d && "error" in d) {
+      return { status: 400, json: { error: "validation", message: d.error } };
+    }
+    doc = d;
+  } else if (typeof body.body === "string") {
+    const text = body.body.trim();
+    if (text.length > 5000) {
+      return {
+        status: 400,
+        json: {
+          error: "validation",
+          message: "Write the email first (up to 5000 characters).",
+        },
+      };
+    }
+    doc = text ? blocksOf(text) : null;
+  }
+  if (!doc && !preview) {
     return {
       status: 400,
-      json: {
-        error: "validation",
-        message: "Write the email first (up to 5000 characters).",
-      },
+      json: { error: "validation", message: "Write the email first." },
     };
   }
+  // A send key from the screen (one per email written) makes a second click the same send.
+  const key = typeof body.send_key === "string" && UUID.test(body.send_key)
+    ? body.send_key.toLowerCase()
+    : deps.newId();
 
   const prep = await deps.prepare(recordId, pipeline);
   if (!prep.data) {
@@ -123,12 +240,23 @@ export async function handleCardSend(
       },
     };
   }
+  const choices = await deps.senders();
+  const picked = pickFrom(choices, body.from);
+  if ("error" in picked) {
+    return {
+      status: 403,
+      json: { error: picked.error, message: picked.message },
+    };
+  }
+  const from = picked.from;
   const { to, sent_by: sentBy, card } = prep.data;
-  const id = deps.newId();
+
+  const sig = await deps.gmail.signature(from.address);
+  const signatureHtml = sig?.html ?? "";
   const g: GateSend = {
     action: "send",
     card,
-    send_id: id,
+    send_id: key,
     run_id: "card",
     attempts: 1,
     email_kind: "confirmation",
@@ -137,11 +265,12 @@ export async function handleCardSend(
     step: {
       id: "card",
       type: "email",
-      subject,
-      doc: blocksOf(text),
+      subject: subject || "(no subject)",
+      doc: doc ?? [],
       from: "owner",
       reply_to: "owner",
       show_answers: false,
+      action_bar: "off",
     },
     person: {
       email: to,
@@ -167,9 +296,61 @@ export async function handleCardSend(
   };
   const email = await renderFormEmail(g, {
     trackBase: deps.trackBase,
-    env: deps.env,
+    // The preview is never tracked: opening it must not count as an open.
+    env: preview ? () => undefined : deps.env,
     signUnsubscribe: () => Promise.resolve(""),
+  }, {
+    markBlanks: preview,
+    layout: CARD_EMAIL_LAYOUT,
+    signatureHtml,
   });
+  email.to = [to]; // the card's own address, never anyone else
+  return {
+    to,
+    sentBy,
+    from,
+    fromHeader: mailbox(sig?.displayName || from.name, from.address),
+    email,
+    id: key,
+    signature: sig === null ? "unavailable" : signatureHtml ? "shown" : "none",
+    choices: allowedFrom(choices),
+    pipeline,
+    recordId,
+  };
+}
+
+/** card_preview: exactly the email that would go for this card, with blanks marked and nothing tracked. */
+export async function handleCardPreview(
+  body: Record<string, unknown>,
+  deps: CardSendDeps,
+): Promise<Result> {
+  const c = await compose(body, deps, true);
+  if ("status" in c) return c;
+  const mark = new RegExp(`${BLANK_OPEN}([a-z0-9_]+)${BLANK_CLOSE}`, "g");
+  return {
+    status: 200,
+    json: {
+      from: c.fromHeader,
+      from_address: c.from.address,
+      to: c.to,
+      subject: c.email.subject,
+      html: c.email.html,
+      text: c.email.text.replace(mark, (_m, t: string) => `[${textOf(t)}]`),
+      blanks: c.email.blanks,
+      signature: c.signature,
+      gmail_connected: deps.gmail.connected(),
+      senders: c.choices,
+    },
+  };
+}
+
+export async function handleCardSend(
+  body: Record<string, unknown>,
+  deps: CardSendDeps,
+): Promise<Result> {
+  const c = await compose(body, deps, false);
+  if ("status" in c) return c;
+  const { email } = c;
   if (email.blanks.length > 0) {
     return {
       status: 409,
@@ -177,35 +358,74 @@ export async function handleCardSend(
         error: "blanks",
         blanks: email.blanks,
         message: `Fill ${
-          email.blanks.map((b) => b.replace(/_/g, " ")).join(", ")
+          email.blanks.map(textOf).join(", ")
         } on the card first: an email with a blank is not sent.`,
       },
     };
   }
-  email.to = [to]; // the card's own address, never anyone else
-  const providerId = await deps.send(email, `card-email-${id}`);
-  if (!providerId) {
+  const claimed = await deps.claim(c.id, c.recordId, c.sentBy);
+  if (claimed !== "claimed") {
     return {
-      status: 502,
+      status: 409,
       json: {
-        error: "send_failed",
-        message: "The email didn't go. Nothing was sent; try again.",
+        error: claimed === "sent" ? "already_sent" : "already_sending",
+        message: claimed === "sent"
+          ? "This email was already sent. It is on the card's History."
+          : claimed === "sending"
+          ? "This email is already being sent. Check the card's History before sending again."
+          : "The email couldn't be prepared. Nothing was sent; try again.",
       },
     };
   }
-  const logged = await deps.log({
-    id,
-    record_id: recordId,
-    pipeline,
-    to,
-    sent_by: sentBy,
-    from: addressOf(email.from),
+  const mime = buildMime({
+    from: c.fromHeader,
+    to: c.to,
     subject: email.subject,
-    body: email.text || text,
-    provider_id: providerId,
+    text: email.text,
+    html: email.html,
+    boundary: `mingla-${c.id}`,
+  });
+  let sent: { id: string; threadId: string | null };
+  try {
+    sent = await deps.gmail.send(c.from.address, mime);
+  } catch (e) {
+    const r = e instanceof GmailRefusal ? e : new GmailRefusal(
+      "gmail_refused",
+      "Gmail didn't take the email. Nothing was sent; try again.",
+      502,
+    );
+    // Free the key so the person can try again, unless Gmail may have taken it.
+    if (r.code !== "gmail_unsure") {
+      await deps.claim(c.id, c.recordId, c.sentBy, true);
+    }
+    return {
+      status: r.status,
+      json: { error: r.code, message: r.words, from: c.from.address },
+    };
+  }
+  const logged = await deps.log({
+    id: c.id,
+    record_id: c.recordId,
+    pipeline: c.pipeline,
+    to: c.to,
+    sent_by: c.sentBy,
+    from: c.from.address,
+    subject: email.subject,
+    body: email.text,
+    gmail_id: sent.id,
+    thread_id: sent.threadId && GMAIL_ID.test(sent.threadId)
+      ? sent.threadId
+      : null,
   });
   return {
     status: 200,
-    json: { sent: 1, email_id: id, to, from: email.from, logged },
+    json: {
+      sent: 1,
+      email_id: c.id,
+      to: c.to,
+      from: c.fromHeader,
+      gmail_id: sent.id,
+      logged,
+    },
   };
 }

@@ -967,8 +967,12 @@ begin
     (v_j ->> 'status') || '/' || (v_j #>> '{record,source}') || '/' || (v_j #>> '{record,channel}') || '/' || (v_j #>> '{record,icp}') || '/' || (v_j #>> '{record,region_id}')
       || '/' || (v_j #>> '{record,owners,0}') || '/' || (v_j #>> '{record,beta_lead_id}') || '/' || (v_j #>> '{record,stage}'),
     'created/inbound/email/restaurant_bar/38020000-0000-4000-e200-000000000001/issue3802y-partner@test.local/' || c_one::text || '/prospect');
-  perform pg_temp.y_eq('XB-9', 'the contact line is the email, then the contact name; never the phone',
-    v_j #>> '{record,contact}', 'issue3802y-one@test.local' || U&' \00B7 ' || 'Contact One');
+  -- [TEST-MOD #4847 M29] a host card is a person: the lead's contact is the card's name and contact, the business
+  -- name is its business, the email is an identifier; never the phone.
+  perform pg_temp.y_eq('XB-9', 'the card is the lead''s contact person, at the lead''s business; never the phone',
+    (v_j #>> '{record,name}') || '/' || (v_j #>> '{record,contact}') || '/' || (v_j #>> '{record,business_name}') || '/' ||
+    (select string_agg(i.kind || ':' || i.value, ',') from public.crm_record_identifiers i where i.record_id = v_h1),
+    'Contact One/Contact One/' || (select brand_name from public.beta_access_leads where id = c_one) || '/email:issue3802y-one@test.local');
   perform pg_temp.y_eq('XB-9', 'nothing private went onto the host or into its log or audit rows',
     ((select row_to_json(c)::text from public.crm_records c where c.id = v_h1)
       || (select string_agg(coalesce(a.body, ''), ' ') from public.crm_activity a where a.record_id = v_h1)
@@ -1000,28 +1004,31 @@ begin
   insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
     (c_twin, array['venue_space'], U&'\FF38\FF22\FF18  one', 'Twin', 'Yport', 'issue3802y-twin@test.local', true, 'organiser_marketing');
   v_j := pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_twin))::jsonb;
-  perform pg_temp.y_eq('XB-9', 'a second lead with the same business name (in another spelling) is told the host exists; nothing is made or changed',
-    (v_j ->> 'status') || '/' || ((v_j #>> '{record,id}')::uuid = v_h1)::text || '/' || (select count(*) from public.crm_records where beta_lead_id = c_twin), 'duplicate/true/0');
-  perform pg_temp.y_eq('XB-9', 'the list shows that lead as "a host with this name exists", not as new',
+  -- [TEST-MOD #4847 M29] one card = one person: another person at the same business gets their own card.
+  perform pg_temp.y_eq('XB-9', 'a second lead from the same business (another person) gets their own card, never the first one',
+    (v_j ->> 'status') || '/' || ((v_j #>> '{record,id}')::uuid = v_h1)::text || '/' || (select count(*) from public.crm_records where beta_lead_id = c_twin), 'created/false/1');
+  v_h2 := (v_j #>> '{record,id}')::uuid;
+  perform pg_temp.y_eq('XB-9', 'the list shows that lead on its own card',
     (select (l #>> '{host,linked}') || '/' || (l #>> '{host,id}') from jsonb_array_elements(pg_temp.y_as('partner', 'select public.crm_beta_leads_list()::text')::jsonb -> 'leads') l where l ->> 'id' = c_twin::text),
-    'false/' || v_h1::text);
+    'true/' || v_h2::text);
 
   -- The host is deleted afterwards.
   perform pg_temp.y_as('owner', format('select public.crm_record_delete(%L)::text', v_h1));
-  perform pg_temp.y_eq('XB-9', 'once the host is deleted both leads read "Add to Hosts" again, for everyone',
-    (select string_agg(coalesce(l ->> 'host', 'add'), '/' order by l ->> 'id') from jsonb_array_elements(pg_temp.y_as('partner', 'select public.crm_beta_leads_list()::text')::jsonb -> 'leads') l where l ->> 'id' in (c_one::text, c_twin::text)),
-    'add/add');
-  v_j := pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_twin))::jsonb;
-  v_h2 := (v_j #>> '{record,id}')::uuid;
-  perform pg_temp.y_eq('XB-9', 'the second lead can now be added, and gets its own mapping',
-    (v_j ->> 'status') || '/' || (v_j #>> '{record,icp}') || '/' || (v_h2 <> v_h1)::text, 'created/venue_gallery/true');
-  perform pg_temp.y_eq('XB-9', 'the first lead is then told the name is taken (by the other lead''s host)',
-    pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', c_one))::jsonb ->> 'status', 'duplicate');
+  -- [TEST-MOD #4847 M29] the first lead's card is gone; it now reads "a host at this business exists" (the second
+  -- lead's card, same business); the second keeps its own card.
+  perform pg_temp.y_eq('XB-9', 'once the host is deleted its lead points at the other card at the same business; the other lead keeps its own card',
+    (select string_agg(case when l ->> 'host' is null then 'add' else (l #>> '{host,linked}') || ':' || ((l #>> '{host,id}')::uuid = v_h2)::text end, '/' order by l ->> 'id') from jsonb_array_elements(pg_temp.y_as('partner', 'select public.crm_beta_leads_list()::text')::jsonb -> 'leads') l where l ->> 'id' in (c_one::text, c_twin::text)),
+    case when c_one::text < c_twin::text then 'false:true/true:true' else 'true:true/false:true' end);
+  perform pg_temp.y_eq('XB-9', 'the second lead''s card has its own mapping',
+    (select c.icp || '/' || (c.id <> v_h1)::text from public.crm_records c where c.id = v_h2), 'venue_gallery/true');
+  perform pg_temp.y_eq('XB-9', 'the first lead can be added again: a new card for its person (the deleted one stays deleted)',
+    pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', c_one))::jsonb ->> 'status', 'created');
   perform pg_temp.y_like('XB-9', 'restoring the deleted host is refused in plain words while the name is taken',
     pg_temp.y_as('owner', format('select public.crm_record_restore(%L)::text', v_h1)), 'ERR:22023:duplicate_name:%');
   perform pg_temp.y_as('growth', format($q$select public.crm_record_update(%L, '{"name": "XB8 Annex"}')::text$q$, v_h2));
   v_j := pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', c_one))::jsonb;
-  perform pg_temp.y_eq('XB-9', 'with the name free again the first lead becomes a new host', v_j ->> 'status', 'created');
+  -- [TEST-MOD #4847 M29] the first lead already has its new card.
+  perform pg_temp.y_eq('XB-9', 'pressed again the first lead is "already a host"', v_j ->> 'status', 'exists');
   perform pg_temp.y_like('XB-9', 'restoring the first deleted host is still refused: its name and its lead both belong to a live host now',
     pg_temp.y_as('owner', format('select public.crm_record_restore(%L)::text', v_h1)), 'ERR:22023:duplicate_name:%');
   perform pg_temp.y_eq('XB-9', 'through all of that no lead is on two live hosts and no name is on two live hosts',
@@ -1033,9 +1040,12 @@ begin
     (c_long, array['event_organiser'], 'XB9 ' || repeat('N', 116), repeat('C', 80), repeat('y', 80), repeat('e', 64) || '@' || repeat('d', 180) || '.example', true, 'organiser_marketing'),
     (c_blank, array['restaurant'], U&'\2800', 'Blank', 'Yport', 'issue3802y-blank@test.local', true, 'organiser_marketing');
   v_j := pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_long))::jsonb;
-  perform pg_temp.y_eq('XB-9', 'the longest lead becomes a host; the contact line is cut at 300 and the email is never the part that is cut',
-    (v_j ->> 'status') || '/' || char_length(v_j #>> '{record,contact}') || '/' || ((v_j #>> '{record,contact}') like repeat('e', 64) || '@' || repeat('d', 180) || '.example' || U&' \00B7 ' || '%')::text
-      || '/' || (v_j ->> 'region_note'), 'created/300/true/not_launch_city');
+  -- [TEST-MOD #4847 M29] the card is the contact person (what is left of the name after the 300-character line keeps
+  -- the whole email); an email this long is not an identifier (over 200 characters), as before.
+  perform pg_temp.y_eq('XB-9', 'the longest lead becomes a host; the email is never the part that is cut',
+    (v_j ->> 'status') || '/' || ((v_j #>> '{record,name}') = repeat('C', 44))::text || '/'
+      || (select count(*)::text from public.crm_record_identifiers i where i.record_id = (v_j #>> '{record,id}')::uuid and i.kind = 'email' and i.value = repeat('e', 64) || '@' || repeat('d', 180) || '.example')
+      || '/' || (v_j ->> 'region_note'), 'created/true/0/not_launch_city');
   perform pg_temp.y_like('XB-9', 'a lead whose business name has nothing visible in it is refused in words that say what to do',
     pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_blank)),
     'ERR:22023:lead_name_unusable: This lead''s business name cannot be used as a host name. Add the host by hand from Hosts.');

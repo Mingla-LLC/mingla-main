@@ -53,51 +53,11 @@
 \set ON_ERROR_STOP on
 begin;
 
--- #4847 M6 (Q4): new bookings make no demo Work cards any more. The cards already
--- open in production still follow the assignee until #4847 P7 moves them onto the
--- host cards, so the CARDS block below rebuilds such legacy cards with the
--- pre-#4847 builder, restored inside this rolled-back transaction (copied from
--- 20290101134743_issue_4743_demo_cap_and_pickup.sql).
-CREATE OR REPLACE FUNCTION public.issue_4640_create_work_card(p_action_id uuid) RETURNS uuid
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-AS $$
-DECLARE a public.booking_work_actions; b public.book_call_leads; c public.ops_work_cards; v_title text; v_when text; v_label text; v_event uuid; v_team_zone text;
-  v_people record;
-BEGIN
-  -- booking_id never changes, so it is read without a lock to find the booking.
-  SELECT * INTO a FROM public.booking_work_actions x WHERE x.id = p_action_id;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  SELECT * INTO b FROM public.book_call_leads x WHERE x.id = a.booking_id FOR SHARE;
-  SELECT * INTO a FROM public.booking_work_actions x WHERE x.id = p_action_id FOR UPDATE;
-  IF NOT FOUND OR a.state = 'cancelled' THEN RETURN NULL; END IF;
-  IF a.card_id IS NOT NULL THEN RETURN a.card_id; END IF;
-  IF b.id IS NULL OR b.status IN ('cancelled','declined') THEN
-    UPDATE public.booking_work_actions SET state='cancelled', updated_at=now() WHERE id=a.id; RETURN NULL;
-  END IF;
-  SELECT s.time_zone INTO v_team_zone FROM public.booking_scheduler_profiles s WHERE s.key=b.scheduler_key;
-  v_when := to_char(b.call_at AT TIME ZONE COALESCE(NULLIF(b.booker_time_zone,''),'UTC'), 'FMDay, FMDD Mon at HH24:MI') || ' ' || COALESCE(NULLIF(b.booker_time_zone,''),'UTC');
-  v_label := COALESCE(NULLIF(btrim(b.venue),''), b.name);
-  v_title := left(CASE a.automation_kind WHEN 'booking_confirmation' THEN 'Confirm new demo — ' ELSE 'Reconfirm demo in 1 hour — ' END || v_label || ' · ' || v_when, 160);
-  INSERT INTO public.ops_work_cards (title,instructions,done_means,status,due_on,due_source,sprint_id,plan,created_by,created_via,updated_by,updated_via,auto_key)
-  VALUES (v_title,
-    left(format('Call %s to confirm the %s Host demo. Phone: %s. Email: %s. What they run: %s. Social: %s. The video call starts %s.',
-      b.name, CASE a.automation_kind WHEN 'booking_confirmation' THEN 'newly booked' ELSE 'one-hour' END,
-      COALESCE(b.phone_e164,'missing'), b.email, COALESCE(b.icp,'unknown'), b.social_url, v_when), 4000),
-    public.issue_4743_demo_done_means(a.automation_kind, b.assigned_to),
-    'todo', (a.due_at AT TIME ZONE COALESCE(v_team_zone,'America/New_York'))::date, 'explicit', public.ops_sprint_ensure(public.ops_today(NULL)), '[]'::jsonb,
-    'system@usemingla.com','system','system@usemingla.com','system', a.idempotency_key)
-  RETURNING * INTO c;
-  SELECT * INTO v_people FROM public.issue_4743_demo_people(
-    ARRAY[]::text[], ARRAY['seth@usemingla.com'], NULL, COALESCE(b.assigned_to, 'kunle@usemingla.com'));
-  PERFORM public.ops_people_set(c.id, v_people.owners, v_people.watchers, 'system@usemingla.com', NULL);
-  INSERT INTO public.ops_work_links(card_id,kind,target_id,label,added_by,added_via)
-  VALUES(c.id,'booking',b.id,public.ops_link_label('booking',b.id),'system@usemingla.com',NULL) ON CONFLICT DO NOTHING;
-  v_event := public.ops_card_event(c.id,'system@usemingla.com','system','added',NULL,NULL,public.ops_card_snapshot(c.id),NULL,c.revision);
-  PERFORM public.ops_log_write('system@usemingla.com','system','auto_added','info',c.id,'work_card',c.id,
-    format('Mingla added Card %s: %s',c.number,c.title),jsonb_build_object('auto_key',a.idempotency_key,'booking_id',b.id,'call_at',b.call_at));
-  UPDATE public.booking_work_actions SET state='created',card_id=c.id,updated_at=now() WHERE id=a.id;
-  RETURN c.id;
-END $$;
+-- TEST-MOD #4847 M28: the demo tasks are Work cards again (M6 had retired them), made
+-- by the migration's own builder, so the pre-#4847 builder this suite restored here
+-- is gone. legacy_actions stays: booking_lifecycle_start already queued the actions,
+-- so it only hands back the confirm card. People follow M28: the host card's owner,
+-- else whoever took the call, else Kunle; Seth watches only when nobody else does.
 create function pg_temp.legacy_actions(p_booking_key text) returns void
 language plpgsql as $fn$
 declare b public.book_call_leads; a uuid;
@@ -502,9 +462,10 @@ begin
   v_c := pg_temp.card_of(v_b, 'booking_confirmation');
   perform pg_temp.chk('CARDS', 'unassigned: Kunle owns and Seth watches the new card',
     pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c), 'kunle@usemingla.com|seth@usemingla.com');
+  -- TEST-MOD #4847 M28: Done when is plain words with no name in them.
   perform pg_temp.chk('CARDS', 'unassigned: Done means says it needs someone',
     (select done_means from public.ops_work_cards where id = v_c),
-    'Needs someone to take the call (Pick up in Admin, Calendar). Kunle has confirmed the booking and availability with the Host.');
+    'You reached them and they''re still coming. Nobody has taken this call yet — pick it up in Calendar.');
   -- Someone adds a watcher by hand; it must survive the pick-up.
   perform public.ops_people_set(v_c, array['kunle@usemingla.com'], array['seth@usemingla.com', v_kemi], 'system@usemingla.com', null);
 
@@ -533,11 +494,12 @@ begin
     (select count(*)::text || '/' || max(target_type) || '/' || max(target_id) || '/' || max(metadata->>'how') || '/' || coalesce(max(metadata->>'from'), 'null') || '/' || max(metadata->>'to')
        from public.admin_audit_log where action = 'demo.assign' and target_id = v_b::text),
     '1/book_call_lead/' || v_b || '/pick_up/null/' || v_tao);
-  perform pg_temp.chk('CARDS', 'the card follows: Tao owns, Kunle is off, Seth and the hand-added Kemi still watch',
-    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c), v_tao || '|' || v_kemi || ',seth@usemingla.com');
-  perform pg_temp.chk('CARDS', 'Done means names who takes the call',
+  -- TEST-MOD #4847 M28: Seth watches only when nobody else does; Kemi (added by hand) watches.
+  perform pg_temp.chk('CARDS', 'the card follows: Tao owns, Kunle is off, the hand-added Kemi still watches (Seth drops off)',
+    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c), v_tao || '|' || v_kemi);
+  perform pg_temp.chk('CARDS', 'Done means drops the pick-up line once someone takes the call',
     (select done_means from public.ops_work_cards where id = v_c),
-    public.ops_name(v_tao) || ' takes this call and has confirmed the booking and availability with the Host.');
+    'You reached them and they''re still coming.');
   perform pg_temp.chk('CARDS', 'the change is one people event on the card',
     (select count(*)::text from public.ops_work_events where card_id = v_c and action = 'people'), '1');
   perform pg_temp.chk('CARDS', 'the pick-up does not touch the reminders',
@@ -563,9 +525,9 @@ begin
   perform pg_temp.chk('CARDS', 'the one-hour card made after the pick-up is Tao''s, Seth watching',
     pg_temp.owners(pg_temp.card_of(v_b, 'one_hour_confirmation')) || '|' || pg_temp.watchers(pg_temp.card_of(v_b, 'one_hour_confirmation')),
     v_tao || '|seth@usemingla.com');
-  perform pg_temp.chk('CARDS', 'its Done means names Tao',
+  perform pg_temp.chk('CARDS', 'its Done means is the plain one (TEST-MOD #4847 M28)',
     (select done_means from public.ops_work_cards where id = pg_temp.card_of(v_b, 'one_hour_confirmation')),
-    public.ops_name(v_tao) || ' takes this call and has reconfirmed the Host is available for it.');
+    'You reached them and they''re still coming.');
 
   -- A move keeps the assignee and the owner.
   update public.book_call_leads set status = 'moved', call_at = call_at + interval '1 day' where id = v_b;
@@ -603,7 +565,7 @@ begin
   perform pg_temp.chk('HANDTO', 'Kemi lets it go: no one has it',
     ((v::jsonb->>'assigned_name') is null and (select assigned_to is null from public.book_call_leads where id = v_b))::text, 'true');
   perform pg_temp.chk('CARDS', 'let go: Kunle owns again, Seth watches, Done means needs someone',
-    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c) || '|' || (select (done_means like 'Needs someone%')::text from public.ops_work_cards where id = v_c),
+    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c) || '|' || (select (done_means like '%Nobody has taken this call yet%')::text from public.ops_work_cards where id = v_c),  -- TEST-MOD #4847 M28
     'kunle@usemingla.com|seth@usemingla.com|true');
   -- The default watcher (seth@usemingla.com) takes it: the watcher falls back to Kunle.
   v := pg_temp.person('sethd', format('select public.admin_demo_pick_up(%L)::text', v_b));
@@ -677,8 +639,10 @@ begin
   v := pg_temp.person('seth', format('select public.admin_demo_hand_to(%L, %L, %L)::text', v_b, 'Kemi', v_stamp));
   perform pg_temp.chk('STAMP', 'Hand to with that string and a display name: Kemi takes it',
     coalesce((select assigned_to from public.book_call_leads where id = v_b), v), v_kemi);
-  perform pg_temp.chk('CARDS', 'Kunle and Seth both owned the card: Kemi owns with Seth, Kunle watches',
-    pg_temp.owners(v_hc) || '|' || pg_temp.watchers(v_hc), v_kemi || ',seth@usemingla.com|kunle@usemingla.com');
+  -- TEST-MOD #4847 M28: Seth was the system watcher before Kunle and Seth were made owners by
+  -- hand, so Kemi owns with the hand-added Kunle, and Seth watches (nobody else does).
+  perform pg_temp.chk('CARDS', 'Kunle and Seth both owned the card: Kemi owns with Kunle, Seth watches',
+    pg_temp.owners(v_hc) || '|' || pg_temp.watchers(v_hc), v_kemi || ',kunle@usemingla.com|seth@usemingla.com');
   begin
     set constraints all immediate;
     perform pg_temp.chk('CARDS', 'the card-people rule holds with Kunle and Seth both owning', 'ok', 'ok');

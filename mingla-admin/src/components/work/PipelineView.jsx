@@ -35,6 +35,8 @@ import { EmbeddedPageContext } from "../layout/embeddedPage";
 import { Drawer } from "../ui/Drawer";
 import { AddRecordForm } from "../crm/AddRecordForm";
 import { useCrmPipeline, useOnline } from "../../hooks/useCrmPipeline";
+import { PersonName } from "../crm/PersonName";
+import { personBusinessLine, proofIntro } from "../../lib/personCardModel";
 
 const ProgramCreatorsPage = lazy(() => import("../../pages/ProgramCreatorsPage").then((m) => ({ default: m.ProgramCreatorsPage })));
 const ProgramLocalsPage = lazy(() => import("../../pages/ProgramLocalsPage").then((m) => ({ default: m.ProgramLocalsPage })));
@@ -56,9 +58,9 @@ function BoardCard({ row, today, onOpen, canDrag }) {
   return (
     <article data-record-id={row.id} draggable={canDrag} onDragStart={(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; }}
       className="min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]">
-      <button type="button" onClick={() => onOpen(row)} aria-label={`Open ${row.name}`}
+      <button type="button" onClick={() => onOpen(row)} aria-label={`Open ${personBusinessLine(row)}`}
         className={`flex w-full min-w-0 flex-col items-start gap-1.5 rounded-[9px] p-2.5 text-left ${FOCUS}`}>
-        <span data-card-name="" className="w-full min-w-0 break-words text-[14px] font-semibold leading-snug text-[var(--a-ink)]">{row.name}</span>
+        <span data-card-name="" className="w-full min-w-0 break-words text-[14px] font-semibold leading-snug text-[var(--a-ink)]"><PersonName row={row} stacked businessClassName="font-normal text-[var(--a-text2)]" /></span>
         <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
           <GradeDisc grade={row.grade} />
           {(row.icp_label || row.city) && <Chip>{[row.icp_label, row.city].filter(Boolean).join(" · ")}</Chip>}
@@ -287,7 +289,7 @@ export function PipelineView({ me }) {
         onDone={(words) => { setStageSheet(null); refreshStages(); board.refetch({ quiet: true }); addToast({ variant: "success", title: words, description: "Every change is a version in Work › Settings › Stages." }); }} />
       {move && (preview?.proof_missing || move.refused) ? (
         <ReasonSheet open needReason={false} title="Log it first" saveLabel="Open the card"
-          intro={move.refused ? preview.proof_words : `${move.row.name} can move to ${preview.to_label} once it has ${preview.proof_words}. Log it on the card, then move it.`}
+          intro={move.refused ? preview.proof_words : proofIntro(move.row.name, { ...preview, contacted_label: (allStages || []).find((s) => s.id === "contacted")?.label })}
           onCancel={() => setMove(null)} onSave={async () => { open(move.row); setMove(null); return ""; }} />
       ) : move && preview?.terminal ? (
         <ReasonSheet open title={`Move ${move.row.name} to ${preview.to_label}`} saveLabel={`Move to ${preview.to_label}`}

@@ -633,7 +633,11 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 outreach CRM: the 21 #4847 migrations (20290114014847..20290114214847) and their pg17 suites and sidecars registered in the #1857, #1931 and #2117 inventories the typed replay selects; re-sealed.
 // #4847 P8: M22, M23 and M24 (20290115014847, 20290115024847, 20290115034847) and the review brand-evidence suite registered in the #1857, #1931 and #2117 inventories; all 23 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed.
 // #4847 P9: M24 and M25 (20290115034847, 20290115044847) and the P9 stage-proof suite registered in the #1857, #1931 and #2117 inventories; all 25 #4847 migrations skipped in the filtered pre-#1931 and pre-#2117 replays (they read forms, form_sessions and booking_reminder_jobs, which those replays never create); re-sealed.
-export const BOOTSTRAP_SHA256 = "64af07f273b63a4d9720e52d9ce79f1376f2bf5fc0606750be10739bfaf57a77";
+// #4847 card email (Gmail, From picker): M26 (20290115054847) and the email-senders suite registered in the #1857, #1931 and #2117 inventories; M26 skipped in the filtered pre-#1931 and pre-#2117 replays like every #4847 migration; re-sealed.
+// #4847 M27 (many brands and places on a card, duplicates): M27 (20290115064847) and the card-links suite registered in the #1857, #1931 and #2117 inventories; M27 skipped in the filtered pre-#1931 and pre-#2117 replays like every #4847 migration; re-sealed.
+// #4847 M28 (demo tasks are Work cards on the board and the host card): M28 (20290115074847) and the demo-tasks suite registered in the #1857, #1931 and #2117 inventories; M28 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
+// #4847 M29 (a host card is a person): M29 (20290115084847) and the person-cards suite registered in the #1857, #1931 and #2117 inventories; M29 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
+export const BOOTSTRAP_SHA256 = "6a8f0c91bdf6012914c8f4c8c3df1cc84d442691884f523e87374d0ab498121c";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -29,7 +29,7 @@ import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
 import { CARD_BRANCH_MAX_DEPTH, CARD_BRANCH_ON, CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, cardBranchLine, insertStep, moveStepInList, newCardBranch, newStep, removeStep, updateStep } from "../lib/flowModel";
-import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, madeIn, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
+import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, isRetiredSystem, madeIn, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { ChannelsHealth } from "../components/work/ChannelsHealth";
 
@@ -39,7 +39,7 @@ const INK_BTN = `${BTN} bg-[var(--a-ink)] text-[var(--a-panel)]`;
 const LINE_BTN = `${BTN} border-[1.5px] border-[var(--a-rule)] text-[var(--a-ink)] hover:bg-[var(--a-well)]`;
 const PILL = (on) => `inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${on ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-rule)] text-[var(--a-ink)] hover:bg-[var(--a-well)]"} ${FOCUS}`;
 const INPUT = "min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] text-[var(--a-ink)]";
-const STATUS_TONE = { On: "live", Off: "plain", Draft: "plain", Failing: "due" };
+const STATUS_TONE = { On: "live", Off: "plain", Draft: "plain", Failing: "due", Retired: "plain" };
 // The builder adds every card step kind. #4847 P7: a branch splits into Yes and No on the card's own data
 // (a reply, a demo booked, the five uploads, the grade, the last email), nested at most three deep.
 const ADDABLE = CARD_STEP_TYPES.map((t) => (t.type === "branch" ? { ...t, hint: "Split on a reply, a demo, the uploads or the grade" } : t));
@@ -483,14 +483,20 @@ function SystemEditor({ draft, onClose, onSaved }) {
   const [title, setTitle] = useState(step.title || "");
   const [mins, setMins] = useState(timing);
   const [saving, setSaving] = useState(false);
+  const retired = isRetiredSystem(draft);  // #4847 M28
   return (
     <section data-system-editor={draft.system_key} className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={onClose} className={LINE_BTN}>Back to the list</button>
         <h2 className="min-w-0 flex-1 break-words font-serif text-[26px] leading-tight text-[var(--a-ink)]">{draft.name}</h2>
-        <Chip tone="ink">Always on</Chip>
-        <button type="button" onClick={() => setSaving(true)} className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`}>Save…</button>
+        {retired ? <Chip tone="plain">Retired</Chip> : <Chip tone="ink">Always on</Chip>}
+        {!retired && <button type="button" onClick={() => setSaving(true)} className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`}>Save…</button>}
       </div>
+      {retired && (
+        <p data-retired-system="" className="rounded-lg border border-[var(--a-line)] px-3 py-2 text-[13px] text-[var(--a-text2)]">
+          Replaced. “Confirm new demo” and “Reconfirm demo” are Work cards now: on the Work board and on the host card’s Tasks and plans. Nothing here runs or can be edited; it stays for its history.
+        </p>
+      )}
       <Box title="Words and timing">
         <div className="flex flex-col gap-3 p-3 text-[13px]">
           {step.type === "email" && <label className="flex flex-col gap-1 font-semibold">Subject<input value={subject} maxLength={80} onChange={(e) => setSubject(e.target.value)} className={INPUT} /></label>}

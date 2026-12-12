@@ -24,7 +24,7 @@ export const PANELS_PARAM = "panels";
 
 /** What a workspace panel can show. */
 export const WORKSPACE_KINDS = Object.freeze([
-  "host", "creator", "card", "thread", "content", "event", "expected", "brand", "request",
+  "host", "creator", "card", "thread", "content", "event", "expected", "brand", "request", "offering",
   // #4847 S17: Messages as a panel (inbox), one conversation (chat); S12/S4: a Local, a booked call.
   "inbox", "chat", "local", "call",
 ]);
@@ -35,7 +35,7 @@ const WORD_IDS = Object.freeze({ inbox: Object.freeze(["all"]) });
 /** The words of a kind (the spine, Back, the panel bar). */
 export const WORKSPACE_KIND_WORDS = Object.freeze({
   host: "Host", creator: "Creator", card: "Work card", thread: "Thread", content: "Post", event: "Event",
-  expected: "Promised event", brand: "Brand", request: "Request", inbox: "Messages", chat: "Chat", local: "Local", call: "Call",
+  expected: "Promised event", brand: "Brand", offering: "Offering", request: "Request", inbox: "Messages", chat: "Chat", local: "Local", call: "Call",
 });
 
 /** Panel width at 900px and up (S14.4). */

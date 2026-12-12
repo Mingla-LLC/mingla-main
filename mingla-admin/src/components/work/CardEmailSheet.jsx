@@ -1,49 +1,164 @@
-// Issue #4847 E6 (S6.1c, S25): Email on a card sends through Mingla, so it is tracked on the card.
-// From the card's main owner by name at the Mingla sending address; replies go to the owner. The
-// card's {first_name}, {card_name}, {city} and {owner_first_name} are filled in; a blank one is
-// refused, never sent with a gap. "Use my mail app" still opens the person's own mail (untracked).
-import { useEffect, useId, useState } from "react";
+// Issue #4847 E6 (S6.1c, S25): Email on a card goes out through Gmail, from a Mingla address, and is
+// tracked on the card.
+//   - From: only what this person may use: their own usemingla.com address, or a shared one an admin
+//     switched on in Work › Settings › Email senders. Never someone else's (the server checks it again).
+//   - The words: the same rich editor as Communications › Email (EmailBodyEditor), with the card's
+//     {first_name}, {card_name}, {city} and {owner_first_name}. A blank one stops the send.
+//   - Preview: the server renders exactly what will go (From, To, subject, the words and the sender's Gmail
+//     signature), blanks marked, in a sandboxed frame with Desktop and Mobile, like the campaign composer.
+//   - A send key made when the sheet opens means a second click can never send the email twice.
+//   - "Use my mail app" still opens the person's own mail (untracked).
+import { useEffect, useRef, useState } from "react";
+import { Monitor, Smartphone } from "lucide-react";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { Button } from "../ui/Button";
+import { Spinner } from "../ui/Spinner";
 import { useToast } from "../../context/ToastContext";
-import { sendCardEmail } from "../../services/adminSendEmailService";
+import { previewCardEmail, sendCardEmail } from "../../services/adminSendEmailService";
+import { fetchEmailSenders } from "../../services/crmService";
+import { EmailBodyEditor } from "../email/EmailBodyEditor";
+import { blockId, textBlock } from "../../lib/emailDocument";
 import { FOCUS } from "./WorkKit";
+import { CARD_EMAIL_TOKENS, fromOptions, hasWords } from "../../lib/cardEmailModel";
 
-export function CardEmailSheet({ open, recordId, pipeline, email, name, onClose, onSent }) {
+const PILL = (on) => `min-h-9 rounded-md px-3 text-[13px] font-semibold ${on ? "bg-[var(--a-panel)] text-[var(--a-ink)] shadow-sm" : "text-[var(--a-text2)]"} ${FOCUS}`;
+
+/** Mounted fresh each time it opens, so every email starts blank with its own send key. */
+export function CardEmailSheet(props) {
+  return props.open ? <CardEmailForm {...props} /> : null;
+}
+
+function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
   const { addToast } = useToast();
+  const editorRef = useRef(null);
+  const previewSeq = useRef(0);
   const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [doc, setDoc] = useState(() => [textBlock()]);
+  const [from, setFrom] = useState("");
+  const [senders, setSenders] = useState(null); // null: loading; { options, error }
+  const [tab, setTab] = useState("write");
+  const [view, setView] = useState("desktop");
+  const [preview, setPreview] = useState(null); // { loading } | { data } | { error }
+  const [sendKey] = useState(() => blockId());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const sid = useId();
-  const bid = useId();
-  useEffect(() => { if (open) { setSubject(""); setBody(""); setError(""); setBusy(false); } }, [open]);
-  if (!open) return null;
-  const ok = subject.trim().length > 0 && body.trim().length > 0 && !busy;
+
+  useEffect(() => {
+    let live = true;
+    fetchEmailSenders()
+      .then((r) => {
+        if (!live) return;
+        const options = fromOptions(r);
+        setSenders({ options });
+        setFrom(options[0]?.address || "");
+      })
+      .catch(() => { if (live) setSenders({ options: [], error: "The From addresses didn't load. Close this and try again." }); });
+    return () => { live = false; };
+  }, []);
+
+  const words = () => (editorRef.current ? editorRef.current.flush(doc) : doc);
+  // The server renders exactly what would go for this card and this From (the words as they are now).
+  const loadPreview = (document, address) => {
+    if (!address) return;
+    const seq = ++previewSeq.current;
+    setPreview({ loading: true });
+    previewCardEmail({ recordId, pipeline, subject: subject.trim(), document, from: address })
+      .then((data) => { if (seq === previewSeq.current) setPreview({ data }); })
+      .catch((e) => { if (seq === previewSeq.current) setPreview({ error: e?.words || "The preview didn't load. Try again." }); });
+  };
+
+  const options = senders?.options || [];
+  const ok = subject.trim().length > 0 && hasWords(doc) && !!from && !busy;
+  const showTab = (next) => {
+    if (next === tab) return;
+    if (next === "preview") {
+      const document = words();
+      setDoc(document);
+      loadPreview(document, from);
+    }
+    setTab(next);
+  };
+  const pickFrom = (address) => {
+    setFrom(address);
+    if (tab === "preview") loadPreview(doc, address);
+  };
   const send = async () => {
+    const document = tab === "write" ? words() : doc;
+    setDoc(document);
+    if (!hasWords(document)) { setError("Write the email first."); return; }
     setBusy(true); setError("");
     try {
-      const r = await sendCardEmail({ recordId, pipeline, subject: subject.trim(), body: body.trim() });
-      addToast({ variant: "success", title: `Sent to ${r.to}`, description: "It is on the card's History; opens and clicks show there." });
+      const r = await sendCardEmail({ recordId, pipeline, subject: subject.trim(), document, from, sendKey });
+      addToast({ variant: "success", title: `Sent to ${r.to}`, description: "From your Gmail. It is on the card's History; opens and clicks show there." });
       onSent?.(); onClose();
     } catch (e) {
       setError(e?.words || "The email didn't go. Nothing was sent; try again.");
     } finally { setBusy(false); }
   };
+  const p = preview?.data;
   return (
-    <Modal open onClose={busy ? () => {} : onClose} title={`Email ${name}`} size="md">
+    <Modal open onClose={busy ? () => {} : onClose} title={`Email ${name}`} size="lg">
       <ModalBody>
         <div data-card-email="" className="flex flex-col gap-3 pb-2 text-[14px]">
-          <p className="break-words text-[13px] text-[var(--a-text2)]">To {email} · from Mingla as the card's owner; replies go to the owner. Opens and clicks show on the card.</p>
-          <label htmlFor={sid} className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Subject
-            <input id={sid} data-card-email-subject="" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)}
-              className="min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal" />
+          <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">From
+            {senders === null ? <span className="flex min-h-11 items-center gap-2 font-normal text-[var(--a-text2)]"><Spinner size="xs" /> Loading your addresses…</span>
+              : options.length === 0 ? <span role="alert" className="font-normal text-[var(--color-error-700)]">{senders.error || "There is no address you can send from. Ask an admin to add one in Work › Settings › Email senders."}</span>
+              : (
+                <select data-card-email-from="" value={from} onChange={(e) => pickFrom(e.target.value)} disabled={busy}
+                  data-help="Who the email comes from. Your own Mingla address, or a shared one an admin set up for everyone (like info@). You can never send as someone else. Your Gmail signature for that address is added."
+                  className={`min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal ${FOCUS}`}>
+                  {options.map((o) => <option key={o.address} value={o.address}>{o.label}</option>)}
+                </select>
+              )}
           </label>
-          <label htmlFor={bid} className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Message
-            <textarea id={bid} data-card-email-body="" rows={7} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)}
-              placeholder="Hi {first_name}, …" className="min-h-32 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] p-2 text-[14px] font-normal" />
+          <p className="break-words text-[13px] text-[var(--a-text2)]">To {email} · sent from Gmail as that address, so replies come back to it. Opens and clicks show on the card.</p>
+          <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Subject
+            <input data-card-email-subject="" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)}
+              className={`min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal ${FOCUS}`} />
           </label>
-          <p className="text-[12.5px] text-[var(--a-text2)]">You can use {"{first_name}"}, {"{card_name}"}, {"{city}"} and {"{owner_first_name}"}. A blank one stops the send.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="tablist" aria-label="Write or preview" className="flex rounded-lg bg-[var(--a-well)] p-1">
+              <button type="button" role="tab" aria-selected={tab === "write"} data-card-email-write="" onClick={() => showTab("write")} className={PILL(tab === "write")}>Write</button>
+              <button type="button" role="tab" aria-selected={tab === "preview"} data-card-email-preview="" onClick={() => showTab("preview")} disabled={!from}
+                data-help="See exactly what they will get: From, To, subject, your words with the card's details filled in, and your Gmail signature. A missing detail is highlighted."
+                className={PILL(tab === "preview")}>Preview</button>
+            </div>
+            {tab === "preview" && (
+              <div className="ml-auto flex rounded-lg bg-[var(--a-well)] p-1">
+                <button type="button" aria-label="Desktop preview" aria-pressed={view === "desktop"} onClick={() => setView("desktop")} className={PILL(view === "desktop")}><Monitor aria-hidden="true" className="h-4 w-4" /></button>
+                <button type="button" aria-label="Mobile preview" aria-pressed={view === "mobile"} onClick={() => setView("mobile")} className={PILL(view === "mobile")}><Smartphone aria-hidden="true" className="h-4 w-4" /></button>
+              </div>
+            )}
+          </div>
+          {tab === "write" ? (
+            <>
+              <EmailBodyEditor ref={editorRef} value={doc} onChange={(next) => setDoc((cur) => (typeof next === "function" ? next(cur) : next))} tokens={CARD_EMAIL_TOKENS} />
+              <p className="text-[12.5px] text-[var(--a-text2)]">Insert adds {"{first_name}"}, {"{card_name}"}, {"{city}"} or {"{owner_first_name}"} from the card. A blank one stops the send.</p>
+            </>
+          ) : (
+            <div data-card-email-preview-pane="" className="flex min-w-0 flex-col gap-2">
+              {preview?.loading && <p className="flex items-center gap-2 text-[13px] text-[var(--a-text2)]"><Spinner size="xs" /> Rendering the email…</p>}
+              {preview?.error && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{preview.error}</p>}
+              {p && (
+                <>
+                  <div className="rounded-lg border border-[var(--a-line)] px-3 py-2 text-[13px]">
+                    <p className="break-words"><span className="text-[var(--a-text2)]">From </span><b>{p.from}</b></p>
+                    <p className="break-words"><span className="text-[var(--a-text2)]">To </span>{p.to}</p>
+                    <p className="break-words"><span className="text-[var(--a-text2)]">Subject </span>{p.subject}</p>
+                  </div>
+                  {p.signature === "unavailable" && <p data-card-email-signature="unavailable" className="text-[12.5px] text-[var(--a-text2)]">Your Gmail signature couldn’t be read, so it isn’t shown. The email can still go without it.</p>}
+                  {p.signature === "none" && <p data-card-email-signature="none" className="text-[12.5px] text-[var(--a-text2)]">This address has no Gmail signature.</p>}
+                  {p.gmail_connected === false && <p className="text-[12.5px] text-[var(--a-text2)]">Sending through Gmail isn’t connected here, so Send will be refused.</p>}
+                  {(p.blanks || []).length > 0 && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">Fill {p.blanks.map((b) => b.replace(/_/g, " ")).join(", ")} on the card first: an email with a blank is not sent.</p>}
+                  <div className="flex justify-center overflow-auto rounded-lg bg-[var(--a-well)] p-2">
+                    <div className={`overflow-hidden rounded-lg bg-white ${view === "mobile" ? "w-[320px]" : "w-full"}`}>
+                      <iframe title="Email preview" sandbox="allow-popups" srcDoc={p.html} className="h-[420px] w-full border-0 bg-white" />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           {error && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{error}</p>}
         </div>
       </ModalBody>
