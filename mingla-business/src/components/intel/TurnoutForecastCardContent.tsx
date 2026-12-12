@@ -70,7 +70,20 @@ export const TurnoutForecastCardContent: React.FC<
     }).start();
   }, [intel?.result?.runId, intel?.state, resultFade]);
 
-  if (intel === null || intel.state === "idle") return null;
+  // #4856: "ready" (nothing in flight) and "unsupported" have no ambient body;
+  // an open-ended or not-enough-to-go-on result is shown on the review card.
+  if (
+    intel === null ||
+    intel.state === "idle" ||
+    intel.state === "ready" ||
+    intel.state === "unsupported"
+  )
+    return null;
+  if (
+    (intel.state === "result" || intel.state === "stale") &&
+    typeof intel.report?.forecast?.capacity !== "number"
+  )
+    return null;
   if (intel.state === "error-hidden" && intel.updateFailureCount !== 1)
     return null;
 
@@ -119,7 +132,7 @@ export const TurnoutForecastCardContent: React.FC<
           </View>
         </View>
 
-        {intel.state === "running" || intel.state === "eligible" ? (
+        {intel.state === "running" ? (
           <IntelProgress />
         ) : intel.state === "offline" ? (
           <View style={styles.stateBody}>

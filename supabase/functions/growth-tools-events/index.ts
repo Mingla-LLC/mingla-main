@@ -77,6 +77,13 @@ import {
   STRUCTURED_CALL_TIMEOUT_MS,
   WEATHER_CALL_TIMEOUT_MS,
 } from "../_shared/growthToolsAuth.ts";
+// #4856 Spec Amendment 2 — Ari-derived turnout: the brand's own past demand.
+import {
+  type BrandHistory,
+  loadBrandHistory,
+  OFFERING_TYPES,
+  type OfferingType,
+} from "../_shared/turnoutBrandHistory.ts";
 
 // deno-lint-ignore no-explicit-any
 type ServiceClient = any;
@@ -199,7 +206,10 @@ interface EventInput {
   start_time: string; // HH:MM
   indoor_outdoor: "indoor" | "outdoor" | "mixed";
   ticket_price: number; // in `currency`; 0 = free
-  capacity: number;
+  /** #4856: null only on the app lane when the offering is open-ended (no limit). */
+  capacity: number | null;
+  /** #4856: required when capacity is absent; optional otherwise. App lane only. */
+  offering_type: OfferingType | null;
   budget: number; // marketing budget in `currency`
   audience_size: number | null;
   lineup: string | null;
@@ -243,7 +253,9 @@ const INOUT = new Set(["indoor", "outdoor", "mixed"]);
 
 export function validateEventInput(
   raw: unknown,
+  opts: { lane?: "app" | "web" } = {},
 ): { ok: true; input: EventInput } | { ok: false; fields: string[] } {
+  const appLaneInput = opts.lane === "app";
   const fields: string[] = [];
   const r = (raw !== null && typeof raw === "object" && !Array.isArray(raw))
     ? raw as Record<string, unknown>
@@ -279,9 +291,29 @@ export function validateEventInput(
   const priceN = asNum(r.ticket_price);
   const ticket_price = priceN === null || priceN < 0 ? 0 : Math.min(priceN, 100000);
 
+  // #4856: an app-lane run may leave capacity out entirely (an open-ended RSVP,
+  // an unlimited ticket, an open experience) — Ari models expected turnout
+  // without it. A capacity that IS sent must still be ≥ 1. The web lane still
+  // requires it, byte-for-byte as before.
+  const capAbsent = r.capacity === undefined || r.capacity === null || r.capacity === "";
   const capN = asNum(r.capacity);
-  if (capN === null || capN < 1) fields.push("capacity");
-  const capacity = capN === null ? 0 : Math.min(Math.round(capN), 500000);
+  if (appLaneInput && capAbsent) {
+    // open-ended: allowed
+  } else if (capN === null || capN < 1) {
+    fields.push("capacity");
+  }
+  const capacity: number | null = appLaneInput && capAbsent
+    ? null
+    : capN === null ? 0 : Math.min(Math.round(capN), 500000);
+
+  const otRaw = asStr(r.offering_type).trim().toLowerCase();
+  const offering_type = appLaneInput && (OFFERING_TYPES as readonly string[]).includes(otRaw)
+    ? otRaw as OfferingType
+    : null;
+  if (appLaneInput && ((capAbsent && offering_type === null) ||
+    (otRaw.length > 0 && offering_type === null))) {
+    fields.push("offering_type");
+  }
 
   const budgetN = asNum(r.budget);
   const budget = budgetN === null || budgetN < 0
@@ -309,7 +341,7 @@ export function validateEventInput(
     ok: true,
     input: {
       title, category, city, venue_name, date, start_time, indoor_outdoor,
-      ticket_price, capacity, budget, audience_size, lineup, currency, followup,
+      ticket_price, capacity, offering_type, budget, audience_size, lineup, currency, followup,
     },
   };
 }
@@ -426,7 +458,7 @@ function computeFreePlan(input: EventInput, cpcResearched: number | null): FreeP
 
 // PAID: scan budgets, pick the one that maximises (ad ticket revenue − spend).
 function computePaidPlan(
-  input: EventInput,
+  input: EventInput & { capacity: number },
   cpcResearched: number | null,
   organicAttendeesMid: number,
 ): PaidPlan {
@@ -718,7 +750,7 @@ export function buildResearchPrompt(input: EventInput): string {
     `Date: ${input.date} (${weekday}), starts ${input.start_time}, ${leadDays} days away`,
     `Setting: ${input.indoor_outdoor}`,
     `Ticket price: ${input.ticket_price} ${input.currency}${input.ticket_price === 0 ? " (free)" : ""}`,
-    `Capacity: ${input.capacity}`,
+    input.capacity !== null ? `Capacity: ${input.capacity}` : "Capacity: open-ended (no limit set)",
     input.lineup ? `Lineup / host: ${input.lineup}` : "",
     ...followupPromptLines(input.followup),
     "</untrusted_event_data>",
@@ -894,6 +926,10 @@ const SYNTH_SCHEMA = {
   properties: {
     baseline_low: { type: "integer" },
     baseline_high: { type: "integer" },
+    // #4856: absolute expected demand in the offering's own unit + a grounded why.
+    expected_low: { type: "integer" },
+    expected_high: { type: "integer" },
+    why: { type: "string" },
     confidence: { type: "string", enum: ["low", "medium", "high"] },
     headline_read: { type: "string" },
     narrative: { type: "string" },
@@ -945,6 +981,11 @@ const SYNTH_SCHEMA = {
 interface Synthesis {
   baseline_low: number;
   baseline_high: number;
+  /** #4856: model's absolute expected demand (falls back to the baseline). */
+  expected_low: number;
+  expected_high: number;
+  /** #4856: model's one-line why; checked by whyIsGrounded before it is shown. */
+  why: string;
   confidence: "low" | "medium" | "high";
   headline_read: string;
   narrative: string;
@@ -953,9 +994,34 @@ interface Synthesis {
   listing_preview: { title: string; tagline: string; vibe_tags: string[]; why_go: string[]; best_for: string[] };
 }
 
+/** #4856 Step C — the ONLY facts Ari's turnout number and its why may use. */
+export interface TurnoutSignals {
+  offering_type: OfferingType;
+  unit: TurnoutUnit;
+  history: {
+    n: number;
+    median: number;
+    p25: number;
+    p75: number;
+    min: number;
+    max: number;
+    same_city_n: number;
+  } | null;
+  comparables_with_numbers: Array<{ name: string; city: string; size: number }>;
+  ticket_price: number;
+  currency: string;
+  weekday: string;
+  lead_days: number;
+  start_time: string;
+  weather: string | null;
+  competitor_count: number;
+  capacity: number | null;
+}
+
 export function buildSynthesisPrompt(
   input: EventInput,
   research: EventResearch,
+  signals?: TurnoutSignals,
 ): string {
   const { weekday, leadDays } = eventTiming(input.date);
   const compLines = research.competitors.length > 0
@@ -974,7 +1040,7 @@ export function buildSynthesisPrompt(
     `Date: ${input.date} (${weekday}) ${input.start_time}, ${leadDays} days of runway`,
     `Setting: ${input.indoor_outdoor}`,
     `Ticket: ${input.ticket_price} ${input.currency}${input.ticket_price === 0 ? " (free)" : ""}`,
-    `Capacity: ${input.capacity}`,
+    input.capacity !== null ? `Capacity: ${input.capacity}` : "",
     input.audience_size !== null ? `Organiser audience size: ${input.audience_size}` : "Organiser audience size: (not given)",
     input.lineup ? `Lineup / host: ${input.lineup}` : "",
     ...followupPromptLines(input.followup),
@@ -991,15 +1057,51 @@ export function buildSynthesisPrompt(
     "Forecast ORGANIC turnout ONLY — people who come WITHOUT paid ads. The paid-ads",
     "plan is computed separately from benchmarks; do NOT estimate ad-driven numbers.",
     "",
+    ...(signals ? signalsPromptLines(signals) : []),
     "Guidance:",
-    `- baseline_low/high: a realistic organic attendance range, 0..${input.capacity}. Weigh day-of-week, ${leadDays}-day runway, price vs the market, competition above, category demand, weather, lineup, and audience size.`,
+    input.capacity !== null
+      ? `- baseline_low/high: a realistic organic attendance range, 0..${input.capacity}. Weigh day-of-week, ${leadDays}-day runway, price vs the market, competition above, category demand, weather, lineup, and audience size.`
+      : `- baseline_low/high: the same numbers as expected_low/high (there is no capacity). Weigh day-of-week, ${leadDays}-day runway, price vs the market, competition above, category demand and weather.`,
     "- confidence: how sure you are given the evidence.",
     "- headline_read: one punchy sentence summarising the organic outlook.",
     "- factors: 5-7 chips. status 'help' (boosts turnout), 'watch' (mixed), 'hurt' (drags it). Each with a specific detail.",
     "- fixes: 3-5 concrete moves to grow the crowd, each with a lift_note (rough extra people / % it could add) and an effort level.",
     "- listing_preview: attractive Mingla-listing copy for THIS event — a crisp title, a one-line tagline, 3-5 vibe_tags, 3-4 why_go bullets, 2-3 best_for audiences.",
     "- narrative: 2-3 sentences, honest and organiser-facing.",
+    ...(signals
+      ? [
+        `- expected_low/high: ABSOLUTE expected ${unitWords(signals.unit)} for this offering (not a share of capacity). Lean on the brand's own history when the Signals block has it, then numeric comparables.`,
+        "- why: ONE short sentence on how you got the range. Use ONLY facts and numbers from the Signals block; never name an event that is not listed there.",
+      ]
+      : []),
   ].filter(Boolean).join("\n");
+}
+
+export type TurnoutUnit = "signups" | "tickets" | "guests_per_session";
+export const unitForOffering = (t: OfferingType): TurnoutUnit =>
+  t === "rsvp" ? "signups" : t === "experience" ? "guests_per_session" : "tickets";
+function unitWords(u: TurnoutUnit): string {
+  return u === "signups" ? "sign-ups" : u === "tickets" ? "tickets sold" : "guests per session";
+}
+
+function signalsPromptLines(sg: TurnoutSignals): string[] {
+  const h = sg.history;
+  return [
+    "Signals (the ONLY facts the expected range and the why may use):",
+    `- Offering type: ${sg.offering_type}; unit: ${unitWords(sg.unit)}`,
+    h
+      ? `- Brand history (same type): ${h.n} past, median ${h.median}, middle half ${h.p25}–${h.p75}, range ${h.min}–${h.max}, ${h.same_city_n} in this city`
+      : "- Brand history (same type): none yet",
+    sg.comparables_with_numbers.length > 0
+      ? `- Comparables with a stated size: ${sg.comparables_with_numbers.map((c) => `${c.name} (${c.city}): ${c.size}`).join("; ")}`
+      : "- Comparables with a stated size: none",
+    `- Price: ${sg.ticket_price} ${sg.currency}${sg.ticket_price === 0 ? " (free)" : ""}`,
+    `- Timing: ${sg.weekday} ${sg.start_time}, ${sg.lead_days} days away`,
+    `- Weather: ${sg.weather ?? "(none)"}`,
+    `- Competing events found that night: ${sg.competitor_count}`,
+    sg.capacity !== null ? `- Capacity: ${sg.capacity}` : "- Capacity: open-ended",
+    "",
+  ];
 }
 
 function clampInt(v: unknown, lo: number, hi: number): number {
@@ -1018,8 +1120,10 @@ function proseArr(v: unknown, max: number, cap: number): string[] {
 
 function normalizeSynthesis(
   parsed: unknown,
-  capacity: number,
+  capacityOrNull: number | null,
 ): Synthesis | null {
+  // #4856: an open-ended offering has no ceiling but the engine's own bound.
+  const capacity = capacityOrNull ?? 500000;
   if (parsed === null || typeof parsed !== "object") return null;
   const p = parsed as Record<string, unknown>;
   const rec = (v: unknown) =>
@@ -1029,6 +1133,12 @@ function normalizeSynthesis(
   let lo = clampInt(p.baseline_low, 0, capacity);
   let hi = clampInt(p.baseline_high, 0, capacity);
   if (hi < lo) [lo, hi] = [hi, lo];
+  const expLoRaw = asNum(p.expected_low);
+  const expHiRaw = asNum(p.expected_high);
+  let expected_low = expLoRaw === null ? lo : clampInt(expLoRaw, 0, 500000);
+  let expected_high = expHiRaw === null ? hi : clampInt(expHiRaw, 0, 500000);
+  if (expected_high < expected_low) [expected_low, expected_high] = [expected_high, expected_low];
+  const why = clipProse(p.why, 220);
   const conf = asStr(p.confidence);
   const confidence = (conf === "low" || conf === "high") ? conf : "medium";
   const headline_read = clipProse(p.headline_read, 240);
@@ -1069,7 +1179,8 @@ function normalizeSynthesis(
   if (listing_preview.title.length === 0 || factors.length === 0) return null;
 
   return {
-    baseline_low: lo, baseline_high: hi, confidence, headline_read,
+    baseline_low: lo, baseline_high: hi, expected_low, expected_high, why,
+    confidence, headline_read,
     narrative, factors, fixes, listing_preview,
   };
 }
@@ -1079,7 +1190,7 @@ function normalizeSynthesis(
 async function callSynthesisOnce(
   apiKey: string,
   prompt: string,
-  capacity: number,
+  capacity: number | null,
   timeoutMs: number,
   // issue #3526 M-1 — request-scoped capture of WHY the provider refused.
   sink?: ProviderFailureSink,
@@ -1161,8 +1272,9 @@ async function generateSynthesis(
   research: EventResearch,
   budget: RunBudget,
   sink?: ProviderFailureSink,
+  signals?: TurnoutSignals,
 ): Promise<{ value: Synthesis | null; timedOut: boolean }> {
-  const prompt = buildSynthesisPrompt(input, research);
+  const prompt = buildSynthesisPrompt(input, research, signals);
   const cap1 = Math.min(STRUCTURED_CALL_TIMEOUT_MS, budget.remainingMs());
   if (cap1 <= 0) {
     recordProviderFailure(sink, "budget_exhausted", null, "no budget left for the synthesis pass");
@@ -1175,6 +1287,213 @@ async function generateSynthesis(
   const second = await callSynthesisOnce(apiKey, prompt, input.capacity, cap2, sink);
   return { value: second.value, timedOut: first.timedOut || second.timedOut };
 }
+
+// ── #4856 Spec Amendment 2, Steps B/D/E — server guardrails (deterministic) ──
+// The model proposes a range; the SERVER decides what may be shown. The basis,
+// the clamp to real numbers and the confidence are owned here (Constitution 9:
+// the LLM can lower confidence, never raise it, and thin data shows no number).
+
+export type TurnoutBasis = "brand_history" | "comparables" | "benchmark" | "insufficient";
+export type TurnoutConfidence = "low" | "medium" | "high";
+export type CapacityOutlook = "likely_full" | "could_get_close" | "room_to_spare";
+
+/** Seth 12 Dec: "Likely to fill up" when the low end ≥ 90%; "Room to spare" when the high end < 60%. */
+export const OUTLOOK_LIKELY_FULL_LOW_SHARE = 0.9;
+export const OUTLOOK_ROOM_TO_SPARE_HIGH_SHARE = 0.6;
+
+const SIZE_WORDS =
+  "people|persons|attendees|guests|tickets|visitors|fans|sign-?ups|rsvps|attendance|participants|partygoers|revellers|ravers";
+const SIZE_AFTER = new RegExp(
+  `(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)\\s*(k)?\\s*\\+?\\s*(?:${SIZE_WORDS})\\b`,
+  "i",
+);
+const SIZE_BEFORE = /\b(?:attendance|crowd|turnout|drew|attracted|sold)\D{0,20}?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k)?\b/i;
+
+/** Step B: a comparable's size counts only when its note states a number explicitly. */
+export function comparableSize(note: string): number | null {
+  const m = SIZE_AFTER.exec(note) ?? SIZE_BEFORE.exec(note);
+  if (!m) return null;
+  let n = Number(m[1].replace(/,/g, ""));
+  if (m[2]) n *= 1000;
+  return Number.isFinite(n) && n >= 2 && n <= 500000 ? Math.round(n) : null;
+}
+
+export function numericComparables(
+  comparables: EventResearch["comparables"],
+  city: string,
+): Array<{ name: string; city: string; size: number }> {
+  const all = comparables
+    .map((c) => ({ name: c.name, city: c.city, size: comparableSize(c.turnout_note) }))
+    .filter((c): c is { name: string; city: string; size: number } => c.size !== null);
+  const key = city.trim().toLowerCase().split(",")[0];
+  const local = all.filter((c) => c.city.trim().toLowerCase().split(",")[0] === key);
+  return local.length > 0 ? local : all;
+}
+
+const CONF_RANK: Record<TurnoutConfidence, number> = { low: 0, medium: 1, high: 2 };
+
+export interface GuardrailResult {
+  basis: TurnoutBasis;
+  low: number | null;
+  high: number | null;
+  confidence: TurnoutConfidence;
+}
+
+export function applyTurnoutGuardrails(a: {
+  modelLow: number;
+  modelHigh: number;
+  modelConfidence: TurnoutConfidence;
+  history: BrandHistory | null;
+  comparableSizes: number[];
+  researchSource: "grounded" | "fallback";
+  demandRead: string;
+}): GuardrailResult {
+  const h = a.history !== null && a.history.n >= 1 ? a.history : null;
+  const basis: TurnoutBasis = h !== null
+    ? "brand_history"
+    : a.comparableSizes.length >= 1
+    ? "comparables"
+    : a.researchSource === "grounded" && a.demandRead.trim().length > 0
+    ? "benchmark"
+    : "insufficient";
+  if (basis === "insufficient") return { basis, low: null, high: null, confidence: "low" };
+
+  let lo = Math.max(0, Math.min(a.modelLow, a.modelHigh));
+  let hi = Math.max(0, Math.max(a.modelLow, a.modelHigh));
+  let floor = 0;
+  let ceil = Number.POSITIVE_INFINITY;
+  if (h !== null) {
+    if (h.n >= 4) {
+      floor = 0.5 * h.p25;
+      ceil = 1.5 * h.p75;
+    } else {
+      floor = 0.5 * h.min;
+      ceil = 1.5 * h.max;
+    }
+  } else if (basis === "comparables") {
+    floor = 0.25 * Math.min(...a.comparableSizes);
+    ceil = 1.0 * Math.max(...a.comparableSizes);
+  }
+  const clamp = (v: number) => Math.round(Math.min(ceil, Math.max(floor, v)));
+  lo = clamp(lo);
+  hi = clamp(hi);
+  if (hi < lo) [lo, hi] = [hi, lo];
+
+  const serverConf: TurnoutConfidence = h !== null && h.n >= 4 && h.same_city_n >= 2
+    ? "high"
+    : h !== null && h.n >= 2
+    ? "medium"
+    : "low";
+  const confidence = CONF_RANK[a.modelConfidence] < CONF_RANK[serverConf] ? a.modelConfidence : serverConf;
+  return { basis, low: lo, high: hi, confidence };
+}
+
+/** Step E: how the expected range sits against a real capacity. */
+export function capacityOutlook(low: number, high: number, capacity: number): CapacityOutlook {
+  if (low >= OUTLOOK_LIKELY_FULL_LOW_SHARE * capacity) return "likely_full";
+  if (high < OUTLOOK_ROOM_TO_SPARE_HIGH_SHARE * capacity) return "room_to_spare";
+  return "could_get_close";
+}
+
+function collectNumbers(v: unknown, out: Set<number>): void {
+  if (typeof v === "number" && Number.isFinite(v)) {
+    out.add(v);
+    out.add(Math.round(v));
+  } else if (typeof v === "string") {
+    for (const m of v.matchAll(/\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?/g)) {
+      const n = Number(m[0].replace(/,/g, ""));
+      if (Number.isFinite(n)) out.add(n);
+    }
+  } else if (Array.isArray(v)) {
+    for (const x of v) collectNumbers(x, out);
+  } else if (v !== null && typeof v === "object") {
+    for (const x of Object.values(v as Record<string, unknown>)) collectNumbers(x, out);
+  }
+}
+
+const WHY_VOCAB = new Set([
+  "ari", "mingla", "rsvp", "rsvps", "monday", "tuesday", "wednesday", "thursday", "friday",
+  "saturday", "sunday", "january", "february", "march", "april", "may", "june", "july",
+  "august", "september", "october", "november", "december",
+]);
+
+/**
+ * Step C guard 2: the why line may only use the Signals block. Rejected when any
+ * number is not in the signals (or the shown range), or when it names an event
+ * (a quoted name or a multi-word proper name) that is not a listed
+ * competitor/comparable or the offering's own details.
+ */
+export function whyIsGrounded(
+  why: string,
+  ctx: {
+    signals: TurnoutSignals;
+    extraNumbers: number[];
+    names: string[];
+    vocabulary: string[];
+  },
+): boolean {
+  const text = why.trim();
+  if (text.length < 3) return false;
+  const allowed = new Set<number>();
+  collectNumbers(ctx.signals, allowed);
+  collectNumbers(ctx.extraNumbers, allowed);
+  for (const m of text.matchAll(/\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?/g)) {
+    const n = Number(m[0].replace(/,/g, ""));
+    if (!allowed.has(n)) return false;
+  }
+  const names = ctx.names.map((n) => n.toLowerCase()).filter((n) => n.length > 0);
+  const known = (phrase: string): boolean => {
+    const p = phrase.toLowerCase().trim();
+    if (names.some((n) => n.includes(p) || p.includes(n))) return true;
+    const vocab = new Set([...WHY_VOCAB, ...ctx.vocabulary.flatMap((v) => v.toLowerCase().split(/[^a-z0-9']+/))]);
+    return p.split(/\s+/).every((w) => vocab.has(w.replace(/[^a-z0-9']/g, "")));
+  };
+  for (const m of text.matchAll(/["“‘]([^"“”‘’]{3,80})["”’]/g)) {
+    if (!known(m[1])) return false;
+  }
+  for (const m of text.matchAll(/\b([A-Z][\w'&-]*(?:\s+(?:of|the|&|and)?\s*[A-Z][\w'&-]*)+)/g)) {
+    if (!known(m[1])) return false;
+  }
+  return true;
+}
+
+export function templateWhy(basis: TurnoutBasis, type: OfferingType, n: number, city: string): string {
+  if (basis === "brand_history") {
+    const noun = type === "rsvp" ? "RSVPs" : type === "experience" ? "sessions" : "events";
+    return `Based on ${n} of your past ${noun}`;
+  }
+  if (basis === "comparables") return `Based on similar events in ${city}`;
+  return "Early read — not much to go on yet";
+}
+
+/**
+ * The one normalized-input object: persisted AND hashed for the P-22 cache.
+ * #4856: `offering_type` is added and `capacity` left out ONLY when capacity is
+ * absent (same pattern as `followup`), so every capacity run hashes as before.
+ */
+export function normalizedEventInput(
+  input: EventInput,
+  readContract: number | null = null,
+): Record<string, unknown> {
+  return {
+    title: input.title, category: input.category, city: input.city,
+    venue_name: input.venue_name, date: input.date, start_time: input.start_time,
+    indoor_outdoor: input.indoor_outdoor, ticket_price: input.ticket_price,
+    ...(input.capacity !== null ? { capacity: input.capacity } : {}),
+    budget: input.budget,
+    audience_size: input.audience_size, lineup: input.lineup,
+    currency: input.currency,
+    ...(input.capacity === null && input.offering_type !== null ? { offering_type: input.offering_type } : {}),
+    // #4452 §6.2: present only when asked, so a run without it hashes and persists as today.
+    ...(input.followup ? { followup: input.followup } : {}),
+    // #4856: an Ari-contract run never shares a cache entry with a pre-#4856
+    // run, so an older client can never be served a new-shape report.
+    ...(readContract !== null ? { read_contract: readContract } : {}),
+  };
+}
+
+/** #4856: the request contract version that opts into Ari-derived turnout. */
+export const ARI_READ_CONTRACT = 2;
 
 // ── Handler ──────────────────────────────────────────────────────────────────
 async function handleRun(
@@ -1209,7 +1528,13 @@ async function handleRun(
     }
   }
 
-  const validated = validateEventInput(body.input);
+  // #4856 old-client safety (I-4856-READ-CONTRACT-OPT-IN): the Ari-derived
+  // read (optional capacity, brand history, guardrails, new fields) is opt-in
+  // per request. Only a client that sends `read_contract: 2` gets it; every
+  // other request (today's Host builds, Ari chat, the web lane) keeps exactly
+  // today's validation, response shape and semantics.
+  const ariContract = appLane && appAuth !== null && body.read_contract === ARI_READ_CONTRACT;
+  const validated = validateEventInput(body.input, { lane: ariContract ? "app" : "web" });
   if (!validated.ok) return json({ error: "validation", fields: validated.fields }, 400);
   const input = validated.input;
 
@@ -1224,16 +1549,7 @@ async function handleRun(
     : null);
 
   // The one normalized-input object: persisted AND hashed for the P-22 cache.
-  const normalizedInput = {
-    title: input.title, category: input.category, city: input.city,
-    venue_name: input.venue_name, date: input.date, start_time: input.start_time,
-    indoor_outdoor: input.indoor_outdoor, ticket_price: input.ticket_price,
-    capacity: input.capacity, budget: input.budget,
-    audience_size: input.audience_size, lineup: input.lineup,
-    currency: input.currency,
-    // #4452 §6.2: present only when asked, so a run without it hashes and persists as today.
-    ...(input.followup ? { followup: input.followup } : {}),
-  };
+  const normalizedInput = normalizedEventInput(input, ariContract ? ARI_READ_CONTRACT : null);
 
   let ipHash: string | null = null;
   let inputHash: string | null = null;
@@ -1363,10 +1679,45 @@ async function handleRun(
     console.error("[growth-tools-events] weather threw (non-fatal)", String(err));
   }
 
+  // #4856 Step A/B — app lane only: the brand's own past demand of this
+  // offering type + comparables that state a size. The web lane is unchanged.
+  const offeringType: OfferingType = input.offering_type ?? "event";
+  let history: BrandHistory | null = null;
+  let signals: TurnoutSignals | undefined;
+  if (ariContract && appAuth) {
+    try {
+      history = await loadBrandHistory(supabase, appAuth.brandId, offeringType, input.city);
+    } catch (err) {
+      // Non-fatal and logged (Constitution 3): the run goes on without history.
+      console.error("[growth-tools-events] brand history read failed (non-fatal)", String(err));
+      history = null;
+    }
+    const { weekday, leadDays } = eventTiming(input.date);
+    signals = {
+      offering_type: offeringType,
+      unit: unitForOffering(offeringType),
+      history: history !== null && history.n > 0
+        ? {
+          n: history.n, median: history.median, p25: history.p25, p75: history.p75,
+          min: history.min, max: history.max, same_city_n: history.same_city_n,
+        }
+        : null,
+      comparables_with_numbers: numericComparables(research.comparables, input.city),
+      ticket_price: input.ticket_price,
+      currency: input.currency,
+      weekday,
+      lead_days: leadDays,
+      start_time: input.start_time,
+      weather: research.weather ? `${research.weather.summary} ${research.weather.impact}` : null,
+      competitor_count: research.competitors.length,
+      capacity: input.capacity,
+    };
+  }
+
   // PASS B — structured synthesis (organic baseline + factors + fixes + copy).
   // FATAL stage (P-24/P-25): budget exhaustion → reason:"timeout" (additive —
   // the web `error` string is unchanged).
-  const synthRes = await generateSynthesis(apiKey, input, research, budget, failureSink);
+  const synthRes = await generateSynthesis(apiKey, input, research, budget, failureSink, signals);
   if (synthRes.value === null) {
     await markFailed(
       buildToolLeadFailure(
@@ -1383,15 +1734,37 @@ async function handleRun(
     }, 502);
   }
   const synth = synthRes.value;
-  const organicMid = (synth.baseline_low + synth.baseline_high) / 2;
+
+  // #4856 Step D — app lane: the server decides the basis, clamps the range to
+  // real numbers and owns the confidence. The web lane keeps today's model.
+  const guard: GuardrailResult | null = signals !== undefined
+    ? applyTurnoutGuardrails({
+      modelLow: synth.expected_low,
+      modelHigh: synth.expected_high,
+      modelConfidence: synth.confidence,
+      history,
+      comparableSizes: signals.comparables_with_numbers.map((c) => c.size),
+      researchSource,
+      demandRead: research.demand_read,
+    })
+    : null;
+  const insufficient = guard !== null && guard.basis === "insufficient";
+  const organicLow = guard !== null && guard.low !== null ? guard.low : synth.baseline_low;
+  const organicHigh = guard !== null && guard.high !== null ? guard.high : synth.baseline_high;
+  const capacity = input.capacity;
+  const organicMid = (organicLow + organicHigh) / 2;
 
   // PLAN ENGINE — paid: recommend the profit-max budget; free: what the budget buys.
+  // #4856: no plan (budget, revenue, profit, ROAS) without a capacity, for an
+  // RSVP, or when there is not enough to go on.
   const isFree = input.ticket_price <= 0;
-  const plan: EventPlan = isFree
+  const plan: EventPlan | null = capacity === null || offeringType === "rsvp" || insufficient
+    ? null
+    : isFree
     ? computeFreePlan(input, research.cpc)
-    : computePaidPlan(input, research.cpc, organicMid);
-  const adAttLow = plan.kind === "paid_optimized" ? plan.ad_attendees_low : plan.attendees_low;
-  const adAttHigh = plan.kind === "paid_optimized" ? plan.ad_attendees_high : plan.attendees_high;
+    : computePaidPlan({ ...input, capacity }, research.cpc, organicMid);
+  const adAttLow = plan === null ? 0 : plan.kind === "paid_optimized" ? plan.ad_attendees_low : plan.attendees_low;
+  const adAttHigh = plan === null ? 0 : plan.kind === "paid_optimized" ? plan.ad_attendees_high : plan.attendees_high;
 
   // Best-effort cover image for the "as a Mingla listing" render (Pexels).
   // P-24: skipped when the remaining budget is under the 8s cap.
@@ -1400,10 +1773,60 @@ async function handleRun(
     : null;
 
   // Totals = organic baseline + ad-driven attendees, capped at capacity.
-  const total_low = Math.min(input.capacity, synth.baseline_low + adAttLow);
-  const total_high = Math.min(input.capacity, synth.baseline_high + adAttHigh);
+  const total_low = capacity === null ? null : Math.min(capacity, organicLow + adAttLow);
+  const total_high = capacity === null ? null : Math.min(capacity, organicHigh + adAttHigh);
   const pct = (n: number) =>
-    input.capacity > 0 ? Math.round((n / input.capacity) * 100) : 0;
+    capacity !== null && capacity > 0 ? Math.round((n / capacity) * 100) : 0;
+
+  let forecast: Record<string, unknown> | null;
+  if (guard === null) {
+    // Web lane: byte-stable with the pre-#4856 report.
+    forecast = {
+      total_low, total_high,
+      baseline_low: synth.baseline_low, baseline_high: synth.baseline_high,
+      capacity,
+      pct_capacity_low: pct(total_low ?? 0), pct_capacity_high: pct(total_high ?? 0),
+      confidence: synth.confidence,
+      headline_read: synth.headline_read,
+    };
+  } else if (guard.basis === "insufficient" || guard.low === null || guard.high === null) {
+    // Constitution 9: thin data shows no number at all.
+    forecast = null;
+  } else {
+    const unit = unitForOffering(offeringType);
+    const n = history?.n ?? 0;
+    const whyOk = whyIsGrounded(synth.why, {
+      signals: signals!,
+      extraNumbers: [guard.low, guard.high],
+      names: [...research.competitors.map((c) => c.name), ...research.comparables.map((c) => c.name)],
+      vocabulary: [input.title, input.city, input.venue_name, input.category],
+    });
+    forecast = {
+      ...(capacity !== null
+        ? {
+          total_low, total_high,
+          baseline_low: guard.low, baseline_high: guard.high,
+          pct_capacity_low: pct(total_low ?? 0), pct_capacity_high: pct(total_high ?? 0),
+        }
+        : {}),
+      capacity,
+      expected_low: guard.low,
+      expected_high: guard.high,
+      unit,
+      basis: guard.basis,
+      capacity_outlook: capacity !== null ? capacityOutlook(guard.low, guard.high, capacity) : null,
+      history: history !== null && history.n > 0
+        ? { n: history.n, median: history.median, last_at: history.last_at }
+        : null,
+      why: whyOk ? synth.why : templateWhy(guard.basis, offeringType, n, input.city),
+      // No-show caution only past the scan gate, as a brand fact (never showRate).
+      ...(offeringType === "rsvp" && history?.checkin_rate_pct != null
+        ? { past_checkin_pct: history.checkin_rate_pct }
+        : {}),
+      confidence: guard.confidence,
+      headline_read: synth.headline_read,
+    };
+  }
 
   const report = {
     event: {
@@ -1412,16 +1835,11 @@ async function handleRun(
       indoor_outdoor: input.indoor_outdoor, ticket_price: input.ticket_price,
       capacity: input.capacity, currency: input.currency,
       audience_size: input.audience_size, lineup: input.lineup,
+      ...(guard !== null ? { offering_type: offeringType } : {}),
     },
-    forecast: {
-      total_low, total_high,
-      baseline_low: synth.baseline_low, baseline_high: synth.baseline_high,
-      capacity: input.capacity,
-      pct_capacity_low: pct(total_low), pct_capacity_high: pct(total_high),
-      confidence: synth.confidence,
-      headline_read: synth.headline_read,
-    },
-    plan,
+    forecast,
+    ...(guard !== null ? { forecast_status: insufficient ? "insufficient_data" : "ok" } : {}),
+    ...(plan !== null ? { plan } : {}),
     factors: synth.factors,
     competitors: research.competitors,
     comparables: research.comparables,
@@ -1439,6 +1857,7 @@ async function handleRun(
       research_source: researchSource,
       // ISSUE-1734 P-11 (I-PROPOSED-1734-REPORT-SCHEMA-VERSIONED): both lanes;
       // readers tolerate absence; a breaking shape change bumps this integer.
+      // #4856: every new field is additive, so it stays 1.
       schema_version: 1,
     },
   };

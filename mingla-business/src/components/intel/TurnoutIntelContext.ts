@@ -2,16 +2,7 @@ import { createContext, useContext } from "react";
 
 import type { TurnoutForecastController } from "../../hooks/useTurnoutForecast";
 
-export type TurnoutEstimateState =
-  | { kind: "unanswered" }
-  | { kind: "answered"; value: number }
-  | { kind: "skipped" };
-
 export interface TurnoutIntelSessionController {
-  estimate: TurnoutEstimateState;
-  estimateApplied: boolean;
-  setEstimate: (value: number) => void;
-  skipEstimate: () => void;
   claimGate: (inputKey: string) => "claimed" | "active" | "seen";
   dismissGate: (inputKey: string) => void;
 }
@@ -44,10 +35,6 @@ export interface TurnoutIntelContextValue extends TurnoutForecastController {
   consumeFocusHint: (
     focus: "name" | "date" | "city" | "price" | "capacity",
   ) => boolean;
-  estimate: TurnoutEstimateState;
-  estimateApplied: boolean;
-  setEstimate: (value: number) => void;
-  skipEstimate: () => void;
   sessionHonesty: string | null;
 }
 

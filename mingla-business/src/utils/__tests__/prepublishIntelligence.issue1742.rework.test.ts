@@ -3,7 +3,6 @@ import path from "node:path";
 
 import { TurnoutGateSessionClaims } from "../../components/intel/TurnoutIntelContext";
 import type { TurnoutReport } from "../../types/growthTools";
-import { withExperienceModelEstimate } from "../experienceTurnoutModel";
 import { shouldTrackGatePublishedAnyway } from "../turnoutGateAnalytics";
 import { buildTurnoutGateRecommendations } from "../turnoutGateRecommendations";
 import {
@@ -60,15 +59,17 @@ const unlimitedSource = (): TurnoutInputSource => ({
 });
 
 describe("#1742 implementor rework proof", () => {
-  it("keeps an unlimited estimate model-only while producing a rounded canonical input", () => {
+  it("an open-ended Experience sends no capacity (Ari models it) and still rounds the price", () => {
+    // #4856 Spec Amendment 2: no host estimate overlay — the input simply omits capacity.
     const source = unlimitedSource();
-    const modeled = withExperienceModelEstimate(source, 50);
     expect(source).toMatchObject({ unlimited: true, capacity: "20" });
-    expect(modeled).toMatchObject({ unlimited: false, capacity: "50" });
-    expect(buildTurnoutInput(modeled)).toMatchObject({
+    const built = buildTurnoutInput(source);
+    expect(built).toMatchObject({
       ok: true,
-      input: { capacity: 50, ticket_price: 25.56 },
+      input: { offering_type: "experience", ticket_price: 25.56 },
     });
+    if (!built.ok) throw new Error("open-ended experience blocked");
+    expect(built.input.capacity).toBeUndefined();
     if (source.kind !== "experience") throw new Error("fixture drifted");
     expect(
       buildTurnoutInput({
@@ -99,6 +100,7 @@ describe("#1742 implementor rework proof", () => {
         indoor_outdoor: "indoor",
         ticket_price: 25,
         capacity: 50,
+        offering_type: "experience",
         budget: 0,
         audience_size: null,
         lineup: null,
@@ -129,20 +131,20 @@ describe("#1742 implementor rework proof", () => {
     expect(session.claim("key-a")).toBe("seen");
     expect(session.claim("key-b")).toBe("claimed");
 
-    for (const state of ["running", "failed", "rate_limited", "blocked"] as const) {
+    for (const state of ["running", "failed", "offline", "unsupported", "rate_limited", "blocked"] as const) {
       expect(shouldTrackGatePublishedAnyway(state)).toBe(true);
     }
-    for (const state of ["fresh", "ran", "demand_read"] as const) {
+    for (const state of ["fresh", "ran", "ready"] as const) {
       expect(shouldTrackGatePublishedAnyway(state)).toBe(false);
     }
   });
 
-  it("keeps estimate/session ownership in the provider and cancels a publish-mid-run result", () => {
+  it("keeps gate-session ownership in the provider (no estimate) and cancels a publish-mid-run result", () => {
     const provider = read("src/components/intel/TurnoutIntelProvider.tsx");
     const wizard = read("src/components/experience/ExperienceCreatorWizard.tsx");
-    expect(provider).toContain("useState<TurnoutEstimateState>");
+    expect(provider).not.toContain("TurnoutEstimateState");
     expect(provider).toContain("new TurnoutGateSessionClaims()");
-    expect(provider).toContain("withExperienceModelEstimate");
+    expect(provider).not.toContain("withExperienceModelEstimate");
     expect(wizard).not.toContain("setTurnoutEstimate");
     expect(wizard).not.toContain("shownGateKeys");
     expect(wizard).toContain("shouldTrackGatePublishedAnyway(gateState)");
