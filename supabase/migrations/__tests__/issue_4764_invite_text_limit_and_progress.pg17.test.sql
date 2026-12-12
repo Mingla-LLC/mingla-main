@@ -126,10 +126,12 @@ SELECT pg_temp.ok((SELECT sms_monthly FROM public.brand_messaging_limits WHERE b
 DO $l6$
 DECLARE a jsonb; refused boolean := false;
 BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT v FROM fx WHERE k = 'owner')::text, true);  -- signed-in user for auth.uid() on the pg17 image
   PERFORM set_config('request.jwt.claims', json_build_object('sub', (SELECT v FROM fx WHERE k = 'owner'), 'role', 'authenticated')::text, true);
   a := public.biz_offering_invite_text_allowance_v1((SELECT v FROM fx WHERE k = 'brand'));
   PERFORM pg_temp.ok((a ->> 'cap')::int = 3 AND (a ->> 'used')::int = 3 AND (a ->> 'remaining')::int = 0
     AND a ->> 'limitSource' = 'brand', 'L-06a owner sees 0 texts left of 3');
+  PERFORM set_config('request.jwt.claim.sub', (SELECT v FROM fx WHERE k = 'stranger')::text, true);  -- signed-in user for auth.uid() on the pg17 image
   PERFORM set_config('request.jwt.claims', json_build_object('sub', (SELECT v FROM fx WHERE k = 'stranger'), 'role', 'authenticated')::text, true);
   BEGIN
     PERFORM public.biz_offering_invite_text_allowance_v1((SELECT v FROM fx WHERE k = 'brand'));
@@ -142,11 +144,13 @@ END $l6$;
 DO $l7$
 DECLARE p jsonb;
 BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT v FROM fx WHERE k = 'owner')::text, true);  -- signed-in user for auth.uid() on the pg17 image
   PERFORM set_config('request.jwt.claims', json_build_object('sub', (SELECT v FROM fx WHERE k = 'owner'), 'role', 'authenticated')::text, true);
   p := public.biz_offering_invite_send_progress_v1((SELECT v FROM fx WHERE k = 'event'), (SELECT v FROM fx WHERE k = 'group'));
-  PERFORM pg_temp.ok(p ->> 'state' = 'sending' AND (p #>> '{channels,sms,total}')::int = 4
-    AND (p #>> '{channels,sms,queued}')::int = 3 AND (p #>> '{channels,sms,skipped}')::int = 1
-    AND (p #>> '{channels,email,total}')::int = 1, 'L-07a progress counts one send per channel (' || p::text || ')');
+  -- L-08 (above) added one suppressed text and one queued email to this group.
+  PERFORM pg_temp.ok(p ->> 'state' = 'sending' AND (p #>> '{channels,sms,total}')::int = 5
+    AND (p #>> '{channels,sms,queued}')::int = 3 AND (p #>> '{channels,sms,skipped}')::int = 2
+    AND (p #>> '{channels,email,total}')::int = 2, 'L-07a progress counts one send per channel (' || p::text || ')');
   UPDATE public.brand_offering_invite_delivery_attempts SET status = 'sending'
    WHERE send_group_id = (SELECT v FROM fx WHERE k = 'group') AND status = 'queued';
   UPDATE public.brand_offering_invite_delivery_attempts SET status = 'sent', sent_at = now(),

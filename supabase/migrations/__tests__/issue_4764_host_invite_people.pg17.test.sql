@@ -35,6 +35,10 @@
 -- the decided_people patch -> H-09a fails.
 \set ON_ERROR_STOP on
 BEGIN;
+-- The hosted auth.users has banned_until (the roster resolver reads it); the bare
+-- pg17 image does not. This suite runs as the image's supabase_admin and the
+-- ROLLBACK leaves auth.users unchanged for later suites.
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS banned_until timestamptz;
 
 CREATE OR REPLACE FUNCTION pg_temp.ok(p_ok boolean, p_label text)
 RETURNS void LANGUAGE plpgsql AS $a$
@@ -154,6 +158,7 @@ BEGIN
   PERFORM pg_temp.ok((g ->> 'replayed')::boolean AND (SELECT count(*) FROM public.brand_offering_invite_delivery_attempts a
       JOIN public.brand_offering_invites i ON i.id = a.invite_id WHERE i.event_id = (SELECT v FROM fx WHERE k = 'event')) = 2,
     'H-05b the same client request id replays, nothing sent twice');
+  PERFORM set_config('request.jwt.claim.sub', (SELECT v FROM fx WHERE k = 'owner')::text, true);  -- signed-in user for auth.uid() on the pg17 image
   PERFORM set_config('request.jwt.claims', json_build_object('sub', (SELECT v FROM fx WHERE k = 'owner'), 'role', 'authenticated')::text, true);
   p := public.biz_offering_invite_send_progress_v1((SELECT v FROM fx WHERE k = 'event'), (SELECT v FROM fx WHERE k = 'req1'));
   PERFORM pg_temp.ok(p ->> 'state' = 'sending' AND (p #>> '{channels,sms,total}')::int = 2, 'H-05c progress finds the send (' || p::text || ')');
