@@ -81,7 +81,58 @@ export function selectAnsweringRead<T extends AriTurnRead>(
   const succeeded = atTop.filter((read) =>
     !failed(read) && read.result !== undefined
   );
-  return succeeded.length > 0 ? succeeded[succeeded.length - 1] : null;
+  if (succeeded.length === 0) return null;
+  const last = succeeded[succeeded.length - 1];
+  return last.tool === "list_brands" && succeeded.length > 1
+    ? mergedBrandPages(succeeded, last)
+    : last;
+}
+
+/**
+ * #4599 card spec: a turn that read the host's brands page by page answers
+ * from all of them, so its one card shows the pages it read (first to last),
+ * not only the last page. Brands are kept once each, in page order.
+ */
+function mergedBrandPages<T extends AriTurnRead>(
+  reads: readonly T[],
+  last: T,
+): T {
+  const pages = reads
+    .filter((read) => read.tool === "list_brands")
+    .map((read) => {
+      const result = read.result as
+        | { brands?: unknown; total?: unknown; offset?: unknown }
+        | null
+        | undefined;
+      return {
+        offset: typeof result?.offset === "number" ? result.offset : 0,
+        total: typeof result?.total === "number" ? result.total : null,
+        brands: Array.isArray(result?.brands) ? result.brands : [],
+      };
+    })
+    .sort((a, b) => a.offset - b.offset);
+  const seen = new Set<string>();
+  const brands: unknown[] = [];
+  for (const page of pages) {
+    for (const brand of page.brands) {
+      const id = (brand as { id?: unknown } | null)?.id;
+      const key = typeof id === "string" ? id : JSON.stringify(brand);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      brands.push(brand);
+    }
+  }
+  const total = pages.find((page) => page.total !== null)?.total ?? null;
+  const first = pages[0]?.offset ?? 0;
+  return {
+    ...last,
+    result: {
+      brands,
+      ...(total !== null ? { total } : {}),
+      has_more: total !== null ? total > first + brands.length : false,
+      ...(first > 0 ? { offset: first } : {}),
+    },
+  };
 }
 
 /**

@@ -9,6 +9,7 @@
 //      pending -> cancelled (terminal). pending -> expired (terminal).
 
 // deno-lint-ignore-file no-explicit-any
+import { ariReceiptOpenPath } from "../_shared/ariCardRule.ts";
 import {
   createClient,
   SupabaseClient,
@@ -2396,15 +2397,32 @@ async function handleConfirmAction(args: {
       },
     )
     : undefined;
-  const rendition = siteChangeSetNotApplied ? null : buildToolReceiptRendition({
-    toolName: tool.name,
-    result,
-    toolArgs: finalArgs,
-    brandName: conversationBrandName,
-    pendingActionId: pending.id,
-    capabilities: ariUiCapabilities,
-    completedAt: new Date().toISOString(),
-  });
+  // #4599 card spec (I-ARI-CARD-ONLY-WHEN-IT-EARNS-IT): a receipt card only
+  // when the write made something the host can open, with one Open button;
+  // a plain save is the follow-up sentence alone.
+  const receiptOpenPath = ariReceiptOpenPath(tool.name, result, finalArgs);
+  const receiptCard = siteChangeSetNotApplied || !receiptOpenPath
+    ? null
+    : buildToolReceiptRendition({
+      toolName: tool.name,
+      result,
+      toolArgs: finalArgs,
+      brandName: conversationBrandName,
+      pendingActionId: pending.id,
+      capabilities: ariUiCapabilities,
+      completedAt: new Date().toISOString(),
+    });
+  const rendition = receiptCard && receiptOpenPath
+    ? {
+      ...receiptCard,
+      actions: [{
+        id: "open",
+        label: "Open",
+        style: "secondary",
+        behavior: { type: "route", route: receiptOpenPath },
+      }],
+    }
+    : null;
   const resource = createdResource(tool.name, result);
   const choices = proactiveChoices(resource);
   const assistantMessageId = crypto.randomUUID();

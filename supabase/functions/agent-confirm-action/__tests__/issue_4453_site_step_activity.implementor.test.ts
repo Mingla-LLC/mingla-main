@@ -230,9 +230,11 @@ Deno.test("#4453 agent-confirm-action wires the plan: writer for the change set 
   );
   // A plan that was not applied gets no "Saved in Mingla" receipt, and its
   // copy-gate fallback never says "saved".
+  // #4599 card spec: a receipt card is also only made when the write created
+  // something to open; a plan put back still never gets one.
   assertMatch(
     source,
-    /const rendition = siteChangeSetNotApplied \? null : buildToolReceiptRendition\(/,
+    /const receiptCard = siteChangeSetNotApplied \|\| !receiptOpenPath\s*\?\s*null\s*:\s*buildToolReceiptRendition\(/,
   );
   assertMatch(
     source,
