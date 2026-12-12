@@ -36,6 +36,8 @@ interface AriRequestState {
   replyFixes: AriReplyFix[];
   /** #4599 R3: the latest answer's read scope, when it was partial. */
   replyScope: AriReplyScope | null;
+  /** #4599 card spec: records this turn read that have a Host screen. */
+  replyLinkTargets: Array<{ name: string; path: string }>;
 }
 
 export type AriRuntimeQualitySignalCode =
@@ -105,6 +107,7 @@ export function runWithAriRequest<T>(
     answerModel: null,
     replyFixes: [],
     replyScope: null,
+    replyLinkTargets: [],
   };
   return ariRequestStore.run(state, fn);
 }
@@ -119,6 +122,27 @@ export function noteAriReplyFixes(fixes: readonly AriReplyFix[]): void {
   if (state) state.replyFixes = fixes.slice(0, 6).map((fix) => ({ ...fix }));
 }
 
+/**
+ * #4599 card spec: the records this turn's reads returned that have their own
+ * Host screen; the reply links its first mention of each. Adds to earlier
+ * notes of the same request (a turn may read more than once).
+ */
+export function noteAriReplyLinkTargets(
+  targets: ReadonlyArray<{ name: string; path: string }>,
+): void {
+  const state = ariRequestStore.getStore();
+  if (!state) return;
+  const seen = new Set(
+    state.replyLinkTargets.map((target) => `${target.name}|${target.path}`),
+  );
+  for (const target of targets) {
+    const key = `${target.name}|${target.path}`;
+    if (seen.has(key) || state.replyLinkTargets.length >= 400) continue;
+    seen.add(key);
+    state.replyLinkTargets.push({ name: target.name, path: target.path });
+  }
+}
+
 /** #4599 R3: record the latest answer's partial read scope (null clears it). */
 export function noteAriReplyScope(scope: AriReplyScope | null): void {
   const state = ariRequestStore.getStore();
@@ -129,11 +153,13 @@ export function noteAriReplyScope(scope: AriReplyScope | null): void {
 export function currentAriReplyNotes(): {
   fixes: AriReplyFix[];
   scope: AriReplyScope | null;
+  linkTargets: Array<{ name: string; path: string }>;
 } {
   const state = ariRequestStore.getStore();
   return {
     fixes: state ? [...state.replyFixes] : [],
     scope: state?.replyScope ?? null,
+    linkTargets: state ? [...state.replyLinkTargets] : [],
   };
 }
 

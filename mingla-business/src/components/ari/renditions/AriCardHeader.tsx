@@ -4,14 +4,19 @@
  * A result card shows no eyebrow and no decorative graphic; this also applies
  * to read cards already stored in older messages.
  *
+ * #4599 one card ("text first, one card"): this is now the header of EVERY
+ * Ari answer card (result, receipt, proposal, research): icon well 28 (radius
+ * 9), title 15/20 600, count on the right 13/18 500 text2, meta 12/16 text2.
+ * Colours come from the Ari theme so the card themes when light goes live.
+ *
  * Imported only by AriRenditionPreview (the lazy Ari chunk).
  */
 
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { ariThread, color } from "../../../constants/designSystem";
 import { Icon, type IconName } from "../../ui/Icon";
+import { ariCardTokens, useAriTheme } from "../ariTheme";
 import type { AriRenditionBlockV2 } from "./ariRenditionProtocol";
 
 /** The header icon follows the card's first block. */
@@ -33,39 +38,67 @@ export function ariCardHeaderIcon(
   }
 }
 
+/** #4599 one card — the header icon for each canonical card kind. */
+export function ariCanonicalCardIcon(
+  kind: string,
+  firstBlock: AriRenditionBlockV2 | undefined,
+): IconName {
+  if (kind === "receipt") return "check";
+  if (kind === "proposal") return "edit";
+  if (kind === "research") return "search";
+  return ariCardHeaderIcon(firstBlock);
+}
+
 export const AriCardHeader: React.FC<{
   title: string;
   meta: string;
   icon: IconName;
   /** #4599 — "50 of 76": right-aligned, 13/18 500 text2. */
   countLabel?: string;
-}> = ({ title, meta, icon, countLabel }) => (
-  <View style={styles.header}>
-    <View
-      style={styles.well}
-      testID="ari-card-header-icon"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Icon name={icon} size={16} color={color.text2} />
-    </View>
-    <View style={styles.copy}>
-      <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
-        {title}
-      </Text>
-      {meta ? (
-        <Text style={styles.meta} numberOfLines={1}>
-          {meta}
+  /** #4599 one card — the receipt tick is drawn in the success colour. */
+  tone?: "default" | "success";
+}> = ({ title, meta, icon, countLabel, tone = "default" }) => {
+  const theme = useAriTheme();
+  return (
+    <View style={styles.header}>
+      <View
+        style={[styles.well, { backgroundColor: theme.iconWell }]}
+        testID="ari-card-header-icon"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Icon
+          name={icon}
+          size={ariCardTokens.iconSize}
+          color={tone === "success" ? theme.success : theme.text2}
+        />
+      </View>
+      <View style={styles.copy}>
+        <Text
+          style={[styles.title, { color: theme.text1 }]}
+          numberOfLines={1}
+          accessibilityRole="header"
+        >
+          {title}
+        </Text>
+        {meta ? (
+          <Text style={[styles.meta, { color: theme.text2 }]} numberOfLines={1}>
+            {meta}
+          </Text>
+        ) : null}
+      </View>
+      {countLabel ? (
+        <Text
+          style={[styles.count, { color: theme.text2 }]}
+          numberOfLines={1}
+          testID="ari-card-count"
+        >
+          {countLabel}
         </Text>
       ) : null}
     </View>
-    {countLabel ? (
-      <Text style={styles.count} numberOfLines={1} testID="ari-card-count">
-        {countLabel}
-      </Text>
-    ) : null}
-  </View>
-);
+  );
+};
 
 const styles = StyleSheet.create({
   header: {
@@ -77,34 +110,28 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   well: {
-    width: ariThread.iconWell,
-    height: ariThread.iconWell,
-    borderRadius: ariThread.iconWellRadius,
-    backgroundColor: color.fill.tile,
+    width: ariCardTokens.iconWell,
+    height: ariCardTokens.iconWell,
+    borderRadius: ariCardTokens.iconWellRadius,
     alignItems: "center",
     justifyContent: "center",
   },
   copy: { flex: 1, minWidth: 0 },
   title: {
-    color: color.text1,
-    fontSize: ariThread.cardTitleFont,
-    lineHeight: ariThread.cardTitleLine,
+    fontSize: ariCardTokens.titleFont,
+    lineHeight: ariCardTokens.titleLine,
     fontWeight: "600",
   },
   meta: {
-    color: color.text3,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: ariCardTokens.metaFont,
+    lineHeight: ariCardTokens.metaLine,
   },
-  // The card surface stays graphite in both themes, so card text keeps
-  // the card's own colours.
   count: {
-    color: color.text2,
     flexShrink: 0,
     marginLeft: 8,
     textAlign: "right",
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: ariCardTokens.countFont,
+    lineHeight: ariCardTokens.countLine,
     fontWeight: "500",
   },
 });

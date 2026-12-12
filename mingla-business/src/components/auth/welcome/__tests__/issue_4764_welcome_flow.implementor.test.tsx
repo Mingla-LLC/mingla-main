@@ -272,6 +272,28 @@ describe("#4764 follow-up: Send a new code never waits for the countdown (Seth, 
     expect(flow().code).toBe("");
   });
 
+  test("N-8 a code ignored during a send that then fails leaves the field empty, and the next code verifies", async () => {
+    let finishSend!: (value: { error: AuthFlowError }) => void;
+    let calls = 0;
+    const handlers = makeHandlers({
+      onEmailSignIn: jest.fn<WelcomeFlowHandlers["onEmailSignIn"]>(() => {
+        calls += 1;
+        return calls === 1 ? Promise.resolve({ error: null }) : new Promise((resolve) => { finishSend = resolve as never; });
+      }),
+      onVerifyEmailOtp: jest.fn<WelcomeFlowHandlers["onVerifyEmailOtp"]>(rejected),
+    });
+    await reachCode(handlers);
+    await step((f) => { void f.sendNewCode(); });
+    await step((f) => f.setCode("222222"));
+    expect(handlers.onVerifyEmailOtp).not.toHaveBeenCalled();
+    expect(flow().code).toBe("");
+    await step(() => finishSend({ error: new AuthFlowError("offline", "offline") }));
+    expect(flow().notice).toEqual({ key: "offline", tone: "error" });
+    expect(flow().code).toBe("");
+    await step((f) => f.setCode("333333"));
+    expect(handlers.onVerifyEmailOtp).toHaveBeenCalledTimes(1);
+  });
+
   test("N-6 a successful send clears a note that appeared while it ran", async () => {
     let finishSend!: (value: { error: null }) => void;
     let calls = 0;

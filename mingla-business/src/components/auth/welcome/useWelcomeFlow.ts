@@ -269,8 +269,13 @@ export function useWelcomeFlow(
       // A new code is on its way: the typed one is about to be replaced, and
       // its answer would be judged against the old send time, bringing back
       // "Code expired" after the new code arrives (#4764 follow-up review).
-      // The field stays focused (no keyboard drop); a successful send clears it.
-      if (sendingRef.current) return;
+      // The field stays focused (no keyboard drop). The ignored code is
+      // cleared now, so a failed send never leaves a full six-digit field the
+      // host must edit before retrying (Copilot, #4865).
+      if (sendingRef.current) {
+        setCodeValue("");
+        return;
+      }
       verifyingRef.current = true;
       HapticFeedback.buttonPress();
       setVerifying(true);

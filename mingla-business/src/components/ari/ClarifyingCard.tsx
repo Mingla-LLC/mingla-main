@@ -16,7 +16,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Check } from "lucide-react-native";
 
 import { ariPalette, ariThread, color, radius, space, type } from "../../constants/designSystem";
-import { GlassChrome } from "../ui/GlassChrome";
+import { AriCardFrame } from "./AriCardFrame";
 
 export type ClarifyingState =
   | "default" // field empty, Send disabled
@@ -71,11 +71,7 @@ export const ClarifyingCard: React.FC<ClarifyingCardProps> = ({
   const fieldEditable = state === "default" || state === "typed";
 
   return (
-    <GlassChrome
-      intensity="cardBase"
-      tintColor={color.fill.inset}
-      borderColor={color.line}
-      radius="lg"
+    <AriCardFrame
       style={[styles.card, isDisabled && styles.cardDisabled]}
     >
       <View style={styles.inner} accessibilityRole="summary">
@@ -106,7 +102,7 @@ export const ClarifyingCard: React.FC<ClarifyingCardProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Skip this detail"
           >
-            <Text style={styles.ghostText}>Skip</Text>
+            <Text style={styles.ghostText} numberOfLines={1}>Skip</Text>
           </Pressable> : null}
           <Pressable
             onPress={canSend ? onSubmit : undefined}
@@ -121,11 +117,11 @@ export const ClarifyingCard: React.FC<ClarifyingCardProps> = ({
             accessibilityLabel="Send answer"
             accessibilityState={{ disabled: !canSend }}
           >
-            <Text style={styles.primaryText}>{isLoading ? "Working…" : "Send"}</Text>
+            <Text style={styles.primaryText} numberOfLines={1}>{isLoading ? "Working…" : "Send"}</Text>
           </Pressable>
         </View>
       </View>
-    </GlassChrome>
+    </AriCardFrame>
   );
 };
 
@@ -167,6 +163,8 @@ const styles = StyleSheet.create({
   actions: {
     marginTop: space[4],
     flexDirection: "row",
+    // #4599 one card: one-line buttons stack rather than wrap their labels.
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     gap: 6,
   },

@@ -14,7 +14,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Check, CheckSquare, Square } from "lucide-react-native";
 
 import { ariPalette, ariThread, color, radius, space, type } from "../../constants/designSystem";
-import { GlassChrome } from "../ui/GlassChrome";
+import { AriCardFrame } from "./AriCardFrame";
 
 export interface MultiSelectOption {
   id: string;
@@ -75,11 +75,7 @@ export const MultiSelectPrompt: React.FC<MultiSelectPromptProps> = ({
   const canConfirm = count >= 1 && state === "default";
 
   return (
-    <GlassChrome
-      intensity="cardBase"
-      tintColor={color.fill.inset}
-      borderColor={color.line}
-      radius="lg"
+    <AriCardFrame
       style={[styles.card, isDisabled && styles.cardDisabled]}
     >
       <View style={styles.inner} accessibilityRole="summary">
@@ -133,11 +129,11 @@ export const MultiSelectPrompt: React.FC<MultiSelectPromptProps> = ({
             accessibilityLabel="Confirm selection"
             accessibilityState={{ disabled: !canConfirm }}
           >
-            <Text style={styles.confirmText}>{isLoading ? "Working…" : "Confirm"}</Text>
+            <Text style={styles.confirmText} numberOfLines={1}>{isLoading ? "Working…" : "Confirm"}</Text>
           </Pressable>
         </View>
       </View>
-    </GlassChrome>
+    </AriCardFrame>
   );
 };
 

@@ -1545,7 +1545,7 @@ function sameItem(prose: string, card: string): boolean {
 function repeatsCardRow(item: string, entries: readonly CardEntry[]): boolean {
   const key = proseItemKey(item);
   const words = cardKey(
-    item.replace(/\((?:[A-Z]{3}|no currency set)\)/g, " ")
+    item.replace(/\((?:[A-Z]{3}|no (?:default )?currency(?: set)?)\)/gi, " ")
       .replace(/\b[A-Z]{3}\b/g, " "),
   ).split(" ").filter(Boolean);
   return entries.some((entry) =>
@@ -1589,7 +1589,12 @@ export function dropProseListShownOnCard(
     if (matched.length === index - start) {
       for (let before = start - 1; before >= 0; before -= 1) {
         if (!lines[before].trim()) continue;
-        if (/:\s*$/.test(lines[before])) {
+        // #4599 card spec: a bold label over a list the card now holds
+        // ("**Brand admin:**") goes with the list; a lead sentence ending in
+        // a colon ends in a full stop instead.
+        if (/^\s*(\*\*|__)[^*_\n]{1,60}:?\s*\1:?\s*$/.test(lines[before])) {
+          drop.add(before);
+        } else if (/:\s*$/.test(lines[before])) {
           lines[before] = lines[before].replace(/:\s*$/, ".");
         }
         break;

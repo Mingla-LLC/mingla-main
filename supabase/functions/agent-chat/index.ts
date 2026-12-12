@@ -200,6 +200,12 @@ import {
   TENANT_SCOPED_READ_TOOL_NAMES,
 } from "../_shared/agentTenantScope.ts";
 import {
+  ariCardDecision,
+  ariLinkTargets,
+  ariMoneyOneLine,
+  ariReplyLinks,
+} from "../_shared/ariCardRule.ts";
+import {
   ariAsksAboutBrandsGroup,
   type AriReplyEdit,
   ariReplyScope,
@@ -239,6 +245,7 @@ import {
   emitAriPhase,
   noteAriAnswerModel,
   noteAriReplyFixes,
+  noteAriReplyLinkTargets,
   noteAriReplyScope,
   noteAriRuntimeQualitySignal,
   runWithAriRequest,
@@ -1766,9 +1773,35 @@ async function commitTextTurnBase(
   }
   // #4599 follow-up (spec §4.4.2 / §4.6, I-ARI-CARD-LIST-NOT-REPEATED): the
   // text does not repeat a list its card already shows.
-  const cardRendition = (enrichedArgs.structuredData as
+  // #4599 card spec (I-ARI-CARD-ONLY-WHEN-IT-EARNS-IT): the one place an
+  // answer's card is kept or dropped. Text carries every answer; a card is
+  // kept only when it does something text can't.
+  const offeredCard = (enrichedArgs.structuredData as
     | { rendition?: unknown }
     | undefined)?.rendition;
+  const cardDecision = offeredCard
+    ? ariCardDecision({
+      ownerText: unguardedArgs.ownerMessage ?? "",
+      rendition: offeredCard,
+    })
+    : null;
+  if (cardDecision && !cardDecision.keep) {
+    const { rendition: _dropped, ...rest } = enrichedArgs.structuredData as
+      & Record<string, unknown>
+      & { rendition?: unknown };
+    enrichedArgs.structuredData = Object.keys(rest).length > 0
+      ? rest
+      : undefined;
+    console.info(
+      "[agent-chat] card dropped",
+      JSON.stringify({
+        fn: "agent-chat",
+        issue: "4599",
+        reason: cardDecision.reason,
+      }),
+    );
+  }
+  const cardRendition = cardDecision?.keep ? offeredCard : undefined;
   const cardDedupe = legacyText || !cardRendition
     ? { text: codeStrip.text, removed: 0 }
     : dropProseListShownOnCard(codeStrip.text, cardRendition);
@@ -1777,7 +1810,8 @@ async function commitTextTurnBase(
   }
   const args: CommitTextTurnArgs = {
     ...enrichedArgs,
-    text: cardDedupe.text,
+    // #4599 card spec: a money amount never breaks across lines.
+    text: ariMoneyOneLine(cardDedupe.text),
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
     flowArtefact: routeGuard.flowArtefact,
@@ -1874,10 +1908,28 @@ async function commitTextTurnBase(
       replyNotes.fixes,
     )
     : null;
-  if (workTrail) {
+  // #4599: what the checks fixed is shown on every brand, not only where
+  // the step-by-step activity rollout is on.
+  const fixesTrail = !workTrail && replyNotes.fixes.length > 0
+    ? ariWorkTrailForAttempt(
+      currentAttempt.id,
+      Date.now() - args.startedAt,
+      replyNotes.fixes,
+    )
+    : null;
+  if (workTrail ?? fixesTrail) {
     content.structured = {
       ...(content.structured ?? {}),
-      work_trail: workTrail,
+      work_trail: workTrail ?? fixesTrail,
+    };
+  }
+  // #4599 card spec: the first mention of each record this turn read is a
+  // link to its Host screen (the text itself stays plain).
+  const replyLinks = ariReplyLinks(content.text, replyNotes.linkTargets);
+  if (replyLinks.length > 0) {
+    content.structured = {
+      ...(content.structured ?? {}),
+      links: replyLinks,
     };
   }
   if (replyNotes.scope) {
@@ -10584,6 +10636,8 @@ type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0] & {
  * counted (R0) and the outcome lands in the work trail (R4).
  */
 async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+  // #4599 card spec: the reply links the records this turn read.
+  noteAriReplyLinkTargets(ariLinkTargets(args.observations ?? []));
   const edits: AriReplyEdit[] = [];
   const first = await guardReplyClaimsOnce(args, edits);
   const scoped = await replyScopeFor(args, first);
