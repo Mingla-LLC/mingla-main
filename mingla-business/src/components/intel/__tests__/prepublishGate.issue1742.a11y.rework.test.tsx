@@ -3,13 +3,8 @@ import React from "react";
 import { PrePublishGateSheet } from "../PrePublishGateSheet";
 import { TurnoutGateSection } from "../TurnoutGateSection";
 
-type EstimateState =
-  | { kind: "unanswered" }
-  | { kind: "answered"; value: number }
-  | { kind: "skipped" };
-
-let estimate: EstimateState = { kind: "unanswered" };
-let estimateApplied = false;
+// #4856: the host headcount estimate is gone (Ari works out turnout itself);
+// this suite now pins the compact card's accessibility on both gates.
 let blockReason: string | null = null;
 let wizard: "event" | "experience" = "experience";
 
@@ -46,15 +41,10 @@ const mockIntel = {
     indoor_outdoor: "indoor",
     ticket_price: 25,
     capacity: 40,
+    offering_type: "experience",
     budget: 0,
     audience_size: null,
     lineup: null,
-  },
-  get estimate(): EstimateState {
-    return estimate;
-  },
-  get estimateApplied(): boolean {
-    return estimateApplied;
   },
   get blockReason(): string | null {
     return blockReason;
@@ -67,10 +57,9 @@ const mockIntel = {
   inputKey: "one",
   sessionHonesty: null,
   run: jest.fn(),
-  setEstimate: jest.fn(),
-  skipEstimate: jest.fn(),
   navigateTo: jest.fn(),
   openReport: jest.fn(),
+  gateState: jest.fn(() => "fresh"),
   gateAnalyticsProps: jest.fn(() => ({ wizard, gate_state: "fresh" })),
 };
 
@@ -80,6 +69,10 @@ jest.mock("../TurnoutIntelContext", () => ({
 jest.mock("../../ui/Sheet", () => ({
   Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) =>
     visible ? React.createElement("Sheet", null, children) : null,
+}));
+jest.mock("../../ui/GlassCard", () => ({
+  GlassCard: ({ children }: { children: React.ReactNode }) =>
+    React.createElement("GlassCard", null, children),
 }));
 jest.mock("../../ui/Button", () => ({
   Button: ({ label, onPress }: { label: string; onPress: () => void }) =>
@@ -94,13 +87,6 @@ jest.mock("../../ui/Button", () => ({
       label,
     ),
 }));
-jest.mock("../IntelProgress", () => ({
-  IntelProgress: () => React.createElement("Progress"),
-}));
-jest.mock("../IntelCard", () => ({
-  IntelCard: ({ children }: { children: React.ReactNode }) =>
-    React.createElement("IntelCard", null, children),
-}));
 jest.mock("../../ui/Icon", () => ({
   Icon: () => React.createElement("Icon"),
 }));
@@ -109,7 +95,9 @@ jest.mock("../../../services/postHogService", () => ({
 }));
 
 interface TestNode {
+  type: unknown;
   props: Record<string, unknown>;
+  findAll: (predicate: (node: TestNode) => boolean) => TestNode[];
   findByProps: (props: Record<string, unknown>) => TestNode;
   findAllByType: (type: string) => TestNode[];
 }
@@ -147,102 +135,46 @@ const textContent = (value: unknown): string => {
   return "";
 };
 
-const expectSeparateRecommendationFocus = (
-  renderer: TestRenderer,
-  prefix: "experience-gate-reco" | "turnout-gate-reco",
-): void => {
-  const actionable = renderer.root.findByProps({ testID: `${prefix}-fix` });
-  expect(actionable.props.accessible).not.toBe(true);
-  expect(actionable.props.accessibilityLabel).toBeUndefined();
-  const actionableCopy = renderer.root.findByProps({
-    testID: `${prefix}-fix-copy`,
-  });
-  expect(actionableCopy.props).toMatchObject({
-    accessible: true,
-    accessibilityLabel: "Info: Move the start time",
-  });
-  expect(actionable.findAllByType("Button")).toHaveLength(1);
-  expect(actionable.findAllByType("Button")[0].props).toMatchObject({
-    accessible: true,
-    accessibilityRole: "button",
-    accessibilityLabel: "Review when",
-  });
-
-  const informational = renderer.root.findByProps({
-    testID: `${prefix}-competitors`,
-  });
-  expect(informational.props.accessible).not.toBe(true);
-  expect(informational.findAllByType("Button")).toHaveLength(0);
-  expect(
-    renderer.root.findByProps({ testID: `${prefix}-competitors-copy` }).props,
-  ).toMatchObject({
-    accessible: true,
-    accessibilityLabel: "Info: 1 competing event that night",
-  });
+const expectCompactCardA11y = (renderer: TestRenderer): void => {
+  const row = renderer.root.findByProps({ testID: "turnout-gate-reco-fix" });
+  const copy = row.findAll(
+    (n) => n.props.accessibilityLabel === "Info: Move the start time",
+  );
+  expect(copy.length).toBeGreaterThan(0);
+  const buttons = row.findAll(
+    (n) =>
+      typeof n.type === "string" &&
+      n.props.accessibilityRole === "button",
+  );
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0].props.accessibilityLabel).toBe("Review when");
+  const pill = renderer.root.findByProps({ testID: "turnout-gate-pill" });
+  expect(String(pill.props.accessibilityLabel)).toContain("not a promise");
+  const details = renderer.root.findByProps({ testID: "turnout-gate-details" });
+  expect(details.props.accessibilityState).toEqual({ expanded: false });
+  const text = textContent(renderer.toJSON());
+  expect(text).not.toMatch(/estimate|About how many|Custom headcount|Skip/i);
 };
 
-describe("#1742 demand truth and recommendation accessibility rework", () => {
+describe("#1742 / #4856 compact turnout card accessibility", () => {
   afterEach(() => {
-    estimate = { kind: "unanswered" };
-    estimateApplied = false;
     blockReason = null;
     wizard = "experience";
   });
 
-  it("shows the exact estimate pill only for an answered unlimited demand read", () => {
-    estimate = { kind: "answered", value: 50 };
-    estimateApplied = true;
-    const answered = render(
-      <PrePublishGateSheet
-        visible
-        onClose={jest.fn()}
-        onPublish={jest.fn()}
-      />,
-    );
-    expect(textContent(answered.toJSON())).toContain(
-      "MODELED · your estimate of ~50",
-    );
-    act(() => answered.unmount());
-
-    blockReason = "unlimited_capacity";
-    for (const state of [
-      { kind: "unanswered" },
-      { kind: "skipped" },
-    ] as const) {
-      estimate = state;
-      const absent = render(
-        <PrePublishGateSheet
-          visible
-          onClose={jest.fn()}
-          onPublish={jest.fn()}
-        />,
-      );
-      expect(textContent(absent.toJSON())).not.toContain(
-        "MODELED · your estimate of",
-      );
-      act(() => absent.unmount());
-    }
-  });
-
-  it("keeps Experience recommendation copy and buttons as separate focus stops", () => {
-    estimate = { kind: "answered", value: 50 };
-    estimateApplied = true;
+  it("Experience sheet: fix copy and its one action are separate focus stops; no headcount prompt", () => {
     const renderer = render(
-      <PrePublishGateSheet
-        visible
-        onClose={jest.fn()}
-        onPublish={jest.fn()}
-      />,
+      <PrePublishGateSheet visible onClose={jest.fn()} onPublish={jest.fn()} />,
     );
-    expectSeparateRecommendationFocus(renderer, "experience-gate-reco");
+    expectCompactCardA11y(renderer);
+    act(() => renderer.unmount());
   });
 
-  it("keeps Event/RSVP recommendation copy and buttons as separate focus stops", () => {
+  it("Event/RSVP review card: same focus stops, pill carries its disclaimer", () => {
     wizard = "event";
     const renderer = render(<TurnoutGateSection />);
-    expectSeparateRecommendationFocus(renderer, "turnout-gate-reco");
-    expect(textContent(renderer.toJSON())).toContain(
-      "Modeled band — not a promise.",
-    );
+    expectCompactCardA11y(renderer);
+    expect(textContent(renderer.toJSON())).not.toContain("BEFORE YOU PUBLISH");
+    act(() => renderer.unmount());
   });
 });

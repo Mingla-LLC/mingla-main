@@ -25,7 +25,14 @@ export interface TurnoutEngineInput {
   start_time?: string;
   indoor_outdoor: "indoor";
   ticket_price: number;
-  capacity: number;
+  /**
+   * #4856 Spec Amendment 2: absent when the offering is open-ended (an RSVP with
+   * no guest limit, an unlimited ticket, an open experience). Ari works out the
+   * expected turnout itself; the host is never asked for a headcount.
+   */
+  capacity?: number;
+  /** #4856: which offering this is, so Ari reads the brand's history in the right unit. */
+  offering_type: "event" | "rsvp" | "experience";
   budget: 0;
   audience_size: null;
   lineup: null;
@@ -40,7 +47,6 @@ export type TurnoutBlockReason =
   | "invalid_date"
   | "missing_capacity"
   | "invalid_price"
-  | "unlimited_capacity"
   | "online_event";
 
 /**
@@ -151,10 +157,12 @@ const partyTypeCategory = (draft: DraftEvent): string => {
     .slice(0, 60);
 };
 
-const eventCapacity = (draft: DraftEvent): number | TurnoutBlockReason => {
+/** `null` = open-ended (an unlimited ticket): no capacity is sent (#4856). */
+const eventCapacity = (
+  draft: DraftEvent,
+): number | null | TurnoutBlockReason => {
   if (draft.tickets.length === 0) return "missing_capacity";
-  if (draft.tickets.some((ticket) => ticket.isUnlimited))
-    return "unlimited_capacity";
+  if (draft.tickets.some((ticket) => ticket.isUnlimited)) return null;
   const capacity = draft.tickets.reduce(
     (total, ticket) => total + (ticket.capacity ?? 0),
     0,
@@ -200,9 +208,11 @@ export const buildTurnoutInput = (
     if (date === null) return { ok: false, reason: "missing_date" };
     if (!isValidForecastDate(date))
       return { ok: false, reason: "invalid_date" };
-    if (source.unlimited) return { ok: false, reason: "unlimited_capacity" };
-    const capacity = Number(source.capacity);
-    if (!Number.isInteger(capacity) || capacity < MIN_FORECAST_CAPACITY)
+    const capacity = source.unlimited ? null : Number(source.capacity);
+    if (
+      capacity !== null &&
+      (!Number.isInteger(capacity) || capacity < MIN_FORECAST_CAPACITY)
+    )
       return { ok: false, reason: "missing_capacity" };
     const currency = source.brandDefaultCurrency?.trim().toUpperCase() ?? "";
     const startTime = source.when.doorsOpen ?? firstStop?.startTime ?? "";
@@ -226,7 +236,8 @@ export const buildTurnoutInput = (
         date,
         indoor_outdoor: "indoor",
         ticket_price: ticketPrice,
-        capacity,
+        ...(capacity !== null ? { capacity } : {}),
+        offering_type: "experience",
         budget: 0,
         audience_size: null,
         lineup: null,
@@ -250,11 +261,12 @@ export const buildTurnoutInput = (
   if (!isValidForecastDate(date)) return { ok: false, reason: "invalid_date" };
 
   const capacity =
-    source.kind === "rsvp"
-      ? (draft.rsvpCapacity ?? "unlimited_capacity")
-      : eventCapacity(draft);
-  if (typeof capacity !== "number") return { ok: false, reason: capacity };
-  if (!Number.isInteger(capacity) || capacity < MIN_FORECAST_CAPACITY) {
+    source.kind === "rsvp" ? draft.rsvpCapacity : eventCapacity(draft);
+  if (typeof capacity === "string") return { ok: false, reason: capacity };
+  if (
+    capacity !== null &&
+    (!Number.isInteger(capacity) || capacity < MIN_FORECAST_CAPACITY)
+  ) {
     return { ok: false, reason: "missing_capacity" };
   }
 
@@ -271,7 +283,8 @@ export const buildTurnoutInput = (
     date,
     indoor_outdoor: "indoor",
     ticket_price: source.kind === "rsvp" ? 0 : eventTicketPrice(draft),
-    capacity,
+    ...(capacity !== null ? { capacity } : {}),
+    offering_type: source.kind,
     budget: 0,
     audience_size: null,
     lineup: null,
@@ -331,6 +344,15 @@ export class TurnoutRunBudget {
     if (this.autoSpent) return false;
     this.autoSpent = true;
     return true;
+  }
+
+  /** #4856 H-1: read-only checks so an offline reading never spends. */
+  canSpendAuto(): boolean {
+    return !this.autoSpent;
+  }
+
+  canSpendPreview(inputKey: string): boolean {
+    return !this.gateKeys.has(inputKey);
   }
 
   spendPreview(inputKey: string): boolean {

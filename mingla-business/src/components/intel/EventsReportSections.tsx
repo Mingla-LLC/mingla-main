@@ -70,13 +70,29 @@ export const EventsReportSections: React.FC<{ report: TurnoutReport }> = ({
   const money = (value?: number): string => formatTurnoutMoney(value, currency);
   const copy = (value?: string): string | undefined =>
     value === undefined ? undefined : humanizeTurnoutCopy(value, currency);
+  // #4856 SC-10 — a free offering's report never shows money rows.
+  const free = report.event?.ticket_price === 0;
+  const unitWord =
+    forecast?.unit === "signups"
+      ? "sign-ups"
+      : forecast?.unit === "guests_per_session"
+        ? "guests per session"
+        : "tickets";
+  const outlookCopy =
+    forecast?.capacity_outlook === "likely_full"
+      ? "Likely to fill up"
+      : forecast?.capacity_outlook === "room_to_spare"
+        ? "Room to spare"
+        : forecast?.capacity_outlook === "could_get_close"
+          ? "Could get close to full"
+          : null;
   const generatedOn =
     report.meta?.generated_at !== undefined
       ? formatTurnoutDate(report.meta.generated_at)
       : null;
   return (
     <View style={styles.root} testID="turnout-full-report">
-      {forecast !== undefined &&
+      {forecast != null &&
       typeof forecast.total_low === "number" &&
       typeof forecast.total_high === "number" &&
       typeof forecast.capacity === "number" ? (
@@ -90,6 +106,36 @@ export const EventsReportSections: React.FC<{ report: TurnoutReport }> = ({
           <Row
             title={`Confidence: ${forecast.confidence ?? "modeled"}`}
             body={copy(forecast.headline_read)}
+          />
+          {outlookCopy !== null ? <Row title={outlookCopy} body={forecast.why} /> : null}
+        </Section>
+      ) : forecast != null &&
+        typeof forecast.expected_low === "number" &&
+        typeof forecast.expected_high === "number" ? (
+        // #4856 — open-ended: Ari's expected range in the offering's own unit.
+        <Section title="Forecast">
+          <Row
+            title={`Ari expects about ${number(forecast.expected_low)}–${number(forecast.expected_high)} ${unitWord}`}
+            body={forecast.why}
+          />
+          <Row
+            title={`Confidence: ${forecast.confidence ?? "low"}${forecast.confidence === "low" ? " · early read" : ""}`}
+            body={copy(forecast.headline_read)}
+          />
+          <Row
+            title={forecast.confidence === "low" ? "EARLY READ" : "MODELED"}
+            body={
+              forecast.confidence === "low"
+                ? "Early read from similar events and market research — not much to go on yet, not a promise."
+                : "Modeled from your own past offerings — not a promise."
+            }
+          />
+        </Section>
+      ) : report.forecast_status === "insufficient_data" ? (
+        <Section title="Forecast">
+          <Row
+            title="Not enough to go on yet"
+            body="Ari learns from your first few offerings. Competing events, timing and fixes are below."
           />
         </Section>
       ) : null}
@@ -172,7 +218,11 @@ export const EventsReportSections: React.FC<{ report: TurnoutReport }> = ({
                 <Row
                   key={`${scenario.label ?? "scenario"}-${index}`}
                   title={`${scenario.label ?? "Scenario"}${scenario.recommended ? " · Recommended" : ""}`}
-                  body={`Budget ${money(scenario.budget)} · ${number(scenario.total_attendees)} attendees · ${number(scenario.pct_capacity)}% capacity · Revenue ${money(scenario.revenue)} · Profit ${money(scenario.profit)} · ROAS ${number(scenario.roas)}`}
+                  body={
+                    free
+                      ? `${number(scenario.total_attendees)} attendees · ${number(scenario.pct_capacity)}% capacity`
+                      : `Budget ${money(scenario.budget)} · ${number(scenario.total_attendees)} attendees · ${number(scenario.pct_capacity)}% capacity · Revenue ${money(scenario.revenue)} · Profit ${money(scenario.profit)} · ROAS ${number(scenario.roas)}`
+                  }
                 />
               ))}
             </>
