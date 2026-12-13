@@ -286,7 +286,10 @@ export function ariPickedCreateTitle(
 }
 
 /** #4764 F4: the proposal lead names the title Ari picked, for the host to accept. */
-export function ariPickedNameLead(lead: string, pickedTitle: string | null): string {
+export function ariPickedNameLead(
+  lead: string,
+  pickedTitle: string | null,
+): string {
   if (!nonEmpty(pickedTitle)) return lead;
   const name = pickedTitle.replace(/[<>"“”]/g, "").trim().slice(0, 80);
   if (!name) return lead;
@@ -366,6 +369,20 @@ export function continuationFallbackText(
     if (brandHasEvents === false) return CREATE_ESSENTIALS_COPY.C7;
   }
   return CREATE_ESSENTIALS_COPY.C8;
+}
+
+/**
+ * The reply when the forced-write continuation fails (I-ARI-HINT-READ-NEVER-FORCES-WRITE):
+ * a create or edit question only when the host's own words ask for a write;
+ * otherwise null, so the turn answers from its read (deterministic read answer).
+ */
+export function continuationFailureText(
+  writeToolNames: readonly string[],
+  brandHasEvents: boolean | null,
+  hostAskedWrite: boolean,
+): string | null {
+  if (!hostAskedWrite) return null;
+  return continuationFallbackText(writeToolNames, brandHasEvents);
 }
 
 /** Names of every functionCall part in Gemini contents, in first-seen order. */

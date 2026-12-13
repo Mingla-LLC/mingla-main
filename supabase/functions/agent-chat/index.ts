@@ -12,15 +12,15 @@
 // deno-lint-ignore-file no-explicit-any
 // #4764: create essentials, honest fallbacks and refusal truth.
 import {
-  continuationFallbackText,
+  ariPickedCreateTitle,
+  ariPickedNameLead,
+  continuationFailureText,
   continuationToolSet,
+  createEssentialsContextFrom,
   createEssentialsQuestion,
   flowStartUnavailableReason,
   flowStartUnavailableText,
   safeRefusalReason,
-  ariPickedCreateTitle,
-  ariPickedNameLead,
-  createEssentialsContextFrom,
 } from "../_shared/agentCreateEssentials.ts";
 import { geminiErrorSummary } from "../_shared/agentGemini.ts";
 import {
@@ -462,6 +462,7 @@ import {
   readAriUnderstandFirst,
 } from "../_shared/ariRollout.ts";
 import {
+  answerShapeHostAskedAction,
   answerShapeRepairInstruction,
   asksForKnown,
   checkAnswerShape,
@@ -6866,8 +6867,11 @@ ${boundedAgentContext}
                     !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
                   ),
                   hostAskedAction: !truthReadLane &&
-                    (turnRoute.wantsAction ||
-                      hostAsksForWrite(semanticMessage)),
+                    answerShapeHostAskedAction({
+                      source: intentResult.source,
+                      wantsAction: turnRoute.wantsAction,
+                      message: semanticMessage,
+                    }),
                   knownSlots: {
                     brand: activeBrand?.name ?? null,
                     payout_country: payoutCountry,
@@ -6886,8 +6890,11 @@ ${boundedAgentContext}
                     !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
                   ),
                   hostAskedAction: !truthReadLane &&
-                    (turnRoute.wantsAction ||
-                      hostAsksForWrite(semanticMessage)),
+                    answerShapeHostAskedAction({
+                      source: intentResult.source,
+                      wantsAction: turnRoute.wantsAction,
+                      message: semanticMessage,
+                    }),
                   knownSlots: {
                     brand: activeBrand?.name ?? null,
                     payout_country: payoutCountry,
@@ -9639,8 +9646,13 @@ ${boundedAgentContext}
           let answerIssue = checkAnswerShape({
             text: answerText,
             lastStepWasRead: true,
-            hostAskedAction: turnRoute.wantsAction ||
-              hostAsksForWrite(semanticMessage),
+            // #4764 (I-ARI-HINT-READ-NEVER-FORCES-WRITE): a hint-only guess
+            // is not the host asking for an action.
+            hostAskedAction: answerShapeHostAskedAction({
+              source: intentResult.source,
+              wantsAction: turnRoute.wantsAction,
+              message: semanticMessage,
+            }),
           });
           if (answerIssue) {
             noteAriRuntimeQualitySignal("answer_shape_repaired");
@@ -9716,12 +9728,18 @@ ${boundedAgentContext}
                     provider_message: provider.message ?? null,
                   }),
                 );
-                // #4764 W3: the fallback matches the kind of write.
-                answerText = continuationFallbackText(
+                // #4764 W3: the fallback matches the kind of write. When the
+                // host's own words ask for no write, it stays null and the
+                // read's deterministic answer below answers instead.
+                const failureText = continuationFailureText(
                   writeTools.map((item) => item.name),
                   firstRun?.stage === "empty_brand" ? false : null,
+                  hostAsksForWrite(semanticMessage),
                 );
-                answerIssue = null;
+                if (failureText !== null) {
+                  answerText = failureText;
+                  answerIssue = null;
+                }
               }
             }
           }
