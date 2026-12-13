@@ -97,7 +97,13 @@ GRANT EXECUTE ON FUNCTION public.issue_4764_is_invite_only_person(uuid) TO servi
 -- C1: patch the one Blast authority in place (the #4508 pg_get_functiondef
 -- idiom): right after the person is found in the brand, a phone-contacts-only
 -- person is refused for 'marketing_blast'. Fails loudly if the anchor moved.
-DO $c1$
+-- A session-local pg_temp patcher (the #4764 / #4820 shape), not a DO block:
+-- the patch rewrites a function body only and creates no table, so the #1860
+-- RLS gate has no DDL to read here.
+CREATE OR REPLACE FUNCTION pg_temp.issue_4764_patch_c1_authority()
+RETURNS void
+LANGUAGE plpgsql
+AS $c1$
 DECLARE
   v_def text;
   v_marker text := '-- #4764 C1 invite-only';
@@ -123,6 +129,7 @@ BEGIN
   EXECUTE v_def;
 END
 $c1$;
+SELECT pg_temp.issue_4764_patch_c1_authority();
 
 -- ── Switch: the phone-contacts entry ships dark ─────────────────────────────
 -- I-4764-PHONE-CONTACTS-SWITCH: the Host app shows "Add from my contacts" only

@@ -5,8 +5,8 @@
 --   I-4764-HOST-INVITE-VIA-RAIL | issue #4764 | a host's "invite these people
 --   to this event" writes ONLY through brand_offering_invites plus the existing
 --   offering send group / delivery attempts (biz_guest_roster_resolve_invite_people
---   -> biz_guest_roster_store_preview -> biz_execute_guest_roster_send_group ->
---   biz_execute_offering_send_group), is idempotent per client_request_id, and is
+--   -> biz_guest_roster_store_preview -> biz_execute_guest_roster_invitation_group
+--   -> biz_execute_offering_send_group), is idempotent per client_request_id, and is
 --   refused whole (no group, no invite, no attempt) when the invite-text cap
 --   would be exceeded. A removed invite's link is inactive. Phone-contacts-only
 --   people reach a Blast only through that event's 'invitees:<eventId>' source.
@@ -17,6 +17,9 @@
 --   H-04 the preview store accepts 'invitation'; get_preview hands it back
 --   H-05 execute creates invites (attached_blast) + a group keyed by the
 --        client request id, and the progress RPC finds it
+--   H-05e the roster reminder execute (biz_execute_guest_roster_send_group,
+--        generated and md5-checked by #4134) is untouched and still refuses
+--        an invitation
 --   H-06 over the invite-text cap the whole send rolls back with cap/used
 --   H-07 remove: invite removed, tokens revoked, link inactive, idempotent
 --   H-07f remove cancels that person's still-queued texts (suppressed,
@@ -31,7 +34,7 @@
 -- inside this rolled-back transaction biz_seal_offering_execution_snapshot is
 -- stubbed to echo the hash so the REAL execute bodies run.
 --
--- FAILS-ON-REVERT: drop the 'invitation' patch of execute -> H-05 fails; drop
+-- FAILS-ON-REVERT: drop biz_execute_guest_roster_invitation_group -> H-05 fails; drop
 -- the decided_people patch -> H-09a fails.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -146,14 +149,14 @@ BEGIN
   g := public.biz_guest_roster_get_preview((SELECT v FROM fx WHERE k = 'owner'), v_preview, (SELECT v FROM fx WHERE k = 'req1'));
   PERFORM pg_temp.ok(g ->> 'action' = 'invitation', 'H-04 an invitation preview is stored and claimed');
   v_snap := pg_temp.snapshot(ARRAY['p1', 'p2'], r -> 'selection');
-  g := public.biz_execute_guest_roster_send_group((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
+  g := public.biz_execute_guest_roster_invitation_group((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
     'invitation', r -> 'selection', ARRAY['sms'], (SELECT v FROM fx WHERE k = 'req1'), v_snap);
   PERFORM pg_temp.ok((SELECT count(*) FROM public.brand_offering_invites i WHERE i.event_id = (SELECT v FROM fx WHERE k = 'event')
       AND i.status = 'active' AND i.origin = 'attached_blast') = 2
     AND EXISTS (SELECT 1 FROM public.marketing_send_groups s WHERE s.client_request_id = (SELECT v FROM fx WHERE k = 'req1')
       AND s.purpose = 'invitation'),
     'H-05a execute creates two invites and a group keyed by the client request id');
-  g := public.biz_execute_guest_roster_send_group((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
+  g := public.biz_execute_guest_roster_invitation_group((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
     'invitation', r -> 'selection', ARRAY['sms'], (SELECT v FROM fx WHERE k = 'req1'), v_snap);
   PERFORM pg_temp.ok((g ->> 'replayed')::boolean AND (SELECT count(*) FROM public.brand_offering_invite_delivery_attempts a
       JOIN public.brand_offering_invites i ON i.id = a.invite_id WHERE i.event_id = (SELECT v FROM fx WHERE k = 'event')) = 2,
@@ -165,6 +168,16 @@ BEGIN
   -- The roster shows them as invited (not sent / sending), never as a parallel list.
   PERFORM pg_temp.ok((SELECT count(*) FROM public.biz_guest_roster_project((SELECT v FROM fx WHERE k = 'event')) x
       WHERE x.row_data ->> 'primaryStatus' IN ('sending', 'not_sent')) = 2, 'H-05d both appear on the roster as Sending');
+  BEGIN
+    PERFORM public.biz_execute_guest_roster_send_group((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
+      'invitation', r -> 'selection', ARRAY['sms'], (SELECT v FROM fx WHERE k = 'req1'), v_snap);
+    g := jsonb_build_object('refused', false);
+  EXCEPTION WHEN OTHERS THEN
+    g := jsonb_build_object('refused', SQLERRM = 'guest_roster_action_invalid');
+  END;
+  PERFORM pg_temp.ok((g ->> 'refused')::boolean
+    AND position('#4764' in pg_get_functiondef('public.biz_execute_guest_roster_send_group(uuid,uuid,text,jsonb,text[],uuid,jsonb)'::regprocedure)) = 0,
+    'H-05e the roster reminder execute is untouched and still refuses an invitation');
 END $h4$;
 
 -- H-06 over the cap: one text left, two asked.
@@ -175,7 +188,7 @@ BEGIN
   r := public.biz_guest_roster_resolve_invite_people((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
     ARRAY[(SELECT v FROM fx WHERE k = 'p3'), (SELECT v FROM fx WHERE k = 'p4')], ARRAY['sms']);
   BEGIN
-    PERFORM public.biz_execute_guest_roster_send_group((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
+    PERFORM public.biz_execute_guest_roster_invitation_group((SELECT v FROM fx WHERE k = 'owner'), (SELECT v FROM fx WHERE k = 'event'),
       'invitation', r -> 'selection', ARRAY['sms'], (SELECT v FROM fx WHERE k = 'req2'), pg_temp.snapshot(ARRAY['p3', 'p4'], r -> 'selection'));
     v_err := 'no';
   EXCEPTION WHEN OTHERS THEN

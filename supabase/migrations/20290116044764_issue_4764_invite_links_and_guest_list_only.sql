@@ -218,8 +218,13 @@ GRANT EXECUTE ON FUNCTION public.biz_rsvp_invite_admission_v1(uuid, uuid, text) 
 -- S2: the private RSVP payload, generated from the live pg_public_rsvp_by_slug
 -- body with exactly one change (the visibility predicate), so the invited
 -- guest sees the same page shape. The generator fails loudly if the anchor is
--- missing or not unique.
-DO $s2$
+-- missing or not unique. A session-local pg_temp generator (the #4764 / #4820
+-- shape), not a DO block: it writes one function and creates no table, so the
+-- #1860 RLS gate has no DDL to read here.
+CREATE OR REPLACE FUNCTION pg_temp.issue_4764_generate_private_rsvp_payload()
+RETURNS void
+LANGUAGE plpgsql
+AS $s2$
 DECLARE
   v_def text;
   v_header text := 'CREATE OR REPLACE FUNCTION public.pg_public_rsvp_by_slug(p_brand_slug text, p_event_slug text)';
@@ -240,6 +245,7 @@ BEGIN
   EXECUTE v_def;
 END
 $s2$;
+SELECT pg_temp.issue_4764_generate_private_rsvp_payload();
 REVOKE ALL ON FUNCTION private.issue_4764_private_rsvp_payload(text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.issue_4764_private_rsvp_payload(text, text) TO service_role;
 

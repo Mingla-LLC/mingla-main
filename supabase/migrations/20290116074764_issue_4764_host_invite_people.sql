@@ -10,7 +10,7 @@
 --       roster rollout gate (single/bulk), 1..500 unique active Book people of
 --       the event's brand, event published and not over, canonical channels.
 --       The preview is stored by biz_guest_roster_store_preview and executed by
---       biz_execute_guest_roster_send_group -> biz_execute_offering_send_group,
+--       biz_execute_guest_roster_invitation_group -> biz_execute_offering_send_group,
 --       which creates or reactivates brand_offering_invites (origin
 --       'attached_blast') and the delivery attempts, so the guest appears on the
 --       roster as Not sent -> Sending -> Not responded. The send group's
@@ -136,18 +136,45 @@ SELECT pg_temp.issue_4764_patch(
     'IF p_action NOT IN (''reminder'',''retry_delivery'',''invitation'') OR'
   ]);
 
-SELECT pg_temp.issue_4764_patch(
-  'public.biz_execute_guest_roster_send_group(uuid,uuid,text,jsonb,text[],uuid,jsonb)',
-  '#4764 host invite: execute',
-  ARRAY[
-    'IF p_purpose<>''reminder'' OR p_selection->>''source''<>''guest_roster_actions''',
-    'IF p_purpose NOT IN (''reminder'',''invitation'') OR p_selection->>''source''<>''guest_roster_actions''
-     OR (p_purpose=''invitation'' AND NOT public.issue_4764_invite_event_open(p_event_id))',
-    'IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(p_selection->''brandPersonIds'') person_id',
-    'IF p_purpose=''reminder'' AND EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(p_selection->''brandPersonIds'') person_id'
-  ]);
+-- The roster execute stays exactly as it is (#4134 generated it and checks it
+-- by md5 on every re-run). An invitation has its own execute, with the same
+-- gates in the same order, minus the reminder-only "can remind" check (an
+-- invitation goes to people who are not on the roster yet) and plus the event
+-- being open for invitations. offering-invite-dispatch routes a
+-- guest_roster_actions selection with purpose 'invitation' here.
+CREATE OR REPLACE FUNCTION public.biz_execute_guest_roster_invitation_group(
+  p_actor_id uuid, p_event_id uuid, p_purpose text, p_selection jsonb, p_channels text[],
+  p_client_request_id uuid, p_execution_snapshot jsonb
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+DECLARE v_brand uuid; v_rollout jsonb; v_selected_count integer;
+BEGIN
+  IF p_purpose IS DISTINCT FROM 'invitation'
+     OR p_selection->>'source' IS DISTINCT FROM 'guest_roster_actions'
+     OR p_selection->>'kind' IS DISTINCT FROM 'resolved_brand_people_v1' THEN
+    RAISE EXCEPTION 'guest_roster_action_invalid' USING ERRCODE = '22023';
+  END IF;
+  v_brand := public.issue_1770_offering_actor_brand(p_actor_id, p_event_id, false);
+  v_selected_count := jsonb_array_length(p_selection->'brandPersonIds');
+  v_rollout := public.biz_guest_roster_rollout(v_brand);
+  IF NOT COALESCE((v_rollout->>CASE WHEN v_selected_count > 1
+    THEN 'bulkActionsEnabled' ELSE 'singleActionsEnabled' END)::boolean, false) THEN
+    RAISE EXCEPTION 'guest_roster_action_disabled' USING ERRCODE = '42501';
+  END IF;
+  IF NOT public.issue_4764_invite_event_open(p_event_id) THEN
+    RAISE EXCEPTION 'guest_roster_action_invalid' USING ERRCODE = '22023';
+  END IF;
+  RETURN public.biz_execute_offering_send_group(
+    p_actor_id, p_event_id, p_purpose, p_selection, p_channels,
+    p_client_request_id, p_execution_snapshot
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.biz_execute_guest_roster_invitation_group(uuid, uuid, text, jsonb, text[], uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.biz_execute_guest_roster_invitation_group(uuid, uuid, text, jsonb, text[], uuid, jsonb) TO service_role;
 
 -- ── S3 remove one invite ────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.guest_roster_invite_removals (
