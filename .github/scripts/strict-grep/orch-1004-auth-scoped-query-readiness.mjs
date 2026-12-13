@@ -54,6 +54,12 @@ const AUTH_SCOPED_HOOK_FILES = [
   // the brand team's row policy, auth.uid()). Keyed by the user; folds
   // isAuthReady into enabled.
   "useMeetingPointStops.ts",
+  // #4764 — invite send progress (biz_offering_invite_send_progress_v1) and
+  // the brand's invite texts left this month
+  // (biz_offering_invite_text_allowance_v1); both check auth.uid() and an
+  // event_manager+ rank. Fold isAuthReady into enabled.
+  "useInviteSendProgress.ts",
+  "useInviteTextAllowance.ts",
   // #4691 — the hotel front desk (issue_4691_front_desk_day, auth.uid()
   // check-in / Stay grant check). Folds isAuthReady into enabled.
   "useStayFrontDesk.ts",

@@ -110,7 +110,7 @@ export const rosterPhoneContact = (row: Pick<GuestRosterRow, "contactLabel">): s
   return /^\+?[0-9 ()-]{7,}$/.test(value) ? value.replace(/[ ()-]/g, "") : null;
 };
 
-// [TRANSITIONAL] Seth approves the words.
+// [TRANSITIONAL] Exit condition: Seth approves the words on #4764.
 export const REMOVE_GUEST_TITLE = "Remove guest?";
 export const removeGuestBody = (name: string): string =>
   `${name}'s invite link stops working. They aren't notified.`;

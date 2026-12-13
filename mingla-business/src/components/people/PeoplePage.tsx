@@ -62,7 +62,7 @@ import {
 import { useMarketingBrandSwitcher } from "./MarketingBrandSwitcherContext";
 import { EmptyBookContactsTile } from "./EmptyBookContactsTile";
 import { LazyPhoneContactsFlow } from "../../features/phone-contacts/LazyPhoneContactsFlow";
-import { useCanUsePhoneContacts } from "../invites/ContactImportSheet";
+import { useCanUsePhoneContacts } from "../../features/phone-contacts/canUsePhoneContacts";
 
 // The create/add workflow includes contact-import parsing and is only needed
 // after an operator opens it. Keeping this boundary here prevents Metro from

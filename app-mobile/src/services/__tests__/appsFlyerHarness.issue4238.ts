@@ -12,13 +12,33 @@ const toB64 = (text: string): string => {
 };
 
 /**
+ * Fakes every caller gets unless it passes its own. Kept to modules no #4238 /
+ * #4226 case asserts on; every other import still needs an explicit fake (the
+ * harness refuses an unknown import, on purpose).
+ *
+ * #4764: appsFlyerService remembers a Guest list only RSVP invite link from a
+ * OneLink (./pendingRsvpInvite). Calls are recorded on
+ * globalThis.__AF4238_PENDING_RSVP_INVITES for a case that wants to look.
+ */
+const DEFAULT_FAKES: Record<string, Record<string, unknown>> = {
+  "./pendingRsvpInvite": {
+    rememberPendingRsvpInvite: (...args: unknown[]) => {
+      const g = globalThis as Record<string, unknown>;
+      const calls = (g.__AF4238_PENDING_RSVP_INVITES ??= []) as unknown[][];
+      calls.push(args);
+    },
+  },
+};
+
+/**
  * @param relFromAppMobile e.g. "src/services/appsFlyerService.ts"
  * @param fakes specifier → module namespace object ({ default, ...named })
  */
 export async function loadWithFakes(
   relFromAppMobile: string,
-  fakes: Record<string, Record<string, unknown>>,
+  callerFakes: Record<string, Record<string, unknown>>,
 ): Promise<Record<string, any>> {
+  const fakes = { ...DEFAULT_FAKES, ...callerFakes };
   const root = new URL("../../../", import.meta.url);
   let src = await Deno.readTextFile(new URL(relFromAppMobile, root));
   const id = ++loadCounter;

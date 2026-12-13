@@ -47,7 +47,7 @@ export const canSelectPrivateVisibility = (kind: "event" | "rsvp" = "event"): bo
  */
 export const RSVP_GUEST_LIST_ONLY_READY = true as const;
 
-/** #4764 C3 — the RSVP Private helper. `[TRANSITIONAL] Seth approves the words`. */
+/** #4764 C3 — the RSVP Private helper. `[TRANSITIONAL] Exit condition: Seth approves the words on #4764`. */
 export const RSVP_PRIVATE_HELPER = "Only guests you invite can open it." as const;
 
 /** #4764 C3 — why Private is locked on a ticketed event while RSVPs have it. */

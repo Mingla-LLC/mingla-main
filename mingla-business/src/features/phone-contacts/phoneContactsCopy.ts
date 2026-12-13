@@ -1,18 +1,18 @@
 /**
  * #4764 — every word of the phone-contacts flow and the text-everyone kit.
  *
- * [TRANSITIONAL] Seth approves the words. These are placeholders from the
+ * [TRANSITIONAL] Exit condition: Seth approves the words on #4764. These are placeholders from the
  * #4764 design handoff; the consent line and the iOS purpose string are legal
  * wording and must be signed off before hosts see them.
  */
 
-/** [TRANSITIONAL] Seth approves the words. Mirrors NSContactsUsageDescription in app.json. */
+/** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. Mirrors NSContactsUsageDescription in app.json. */
 export const CONTACTS_USAGE_DESCRIPTION =
   "Mingla Host uses your contacts only when you choose people to invite.";
 
-/** [TRANSITIONAL] Seth approves the words. */
+/** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. */
 export const PRE_PERMISSION_TITLE = "Pick who to invite from your contacts.";
-/** [TRANSITIONAL] Seth approves the words. */
+/** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. */
 export const PRE_PERMISSION_BODY =
   "Mingla Host only reads the people you pick. Nothing is uploaded in the background.";
 export const ALLOW_CONTACTS = "Allow contacts";
@@ -53,7 +53,7 @@ export const importProgressLabel = (done: number, total: number): string =>
   `Adding ${done.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}…`;
 
 /**
- * [TRANSITIONAL] Seth approves the words. Shown only when the server's preview
+ * [TRANSITIONAL] Exit condition: Seth approves the words on #4764. Shown only when the server's preview
  * did not return its own v2 consent text (the server's text always wins).
  */
 export const CONSENT_V2_FALLBACK =

@@ -1,9 +1,9 @@
 /**
  * #4764 — words of the text-everyone kit.
- * [TRANSITIONAL] Seth approves the words.
+ * [TRANSITIONAL] Exit condition: Seth approves the words on #4764.
  */
 
-/** [TRANSITIONAL] Seth approves the words. {link} is minted per guest by the server. */
+/** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. {link} is minted per guest by the server. */
 export const INVITE_SMS_TEMPLATE =
   "Mingla: {brand} invited you to {event}, {date}, {time}. Tap your personal link: {link} Reply STOP to opt out.";
 
@@ -24,7 +24,7 @@ export const LEAVE_SCREEN = "You can leave this screen. Sending keeps going.";
 export const SEE_GUEST_LIST = "See guest list";
 export const SEND_FAILED = "Invites didn't send. Try again.";
 
-/** [TRANSITIONAL] Seth approves the words. */
+/** [TRANSITIONAL] Exit condition: Seth approves the words on #4764. */
 export const CONSENT_LINE = "Each person gets one invite with their own link. They can reply STOP to opt out.";
 
 export const publishLine = (event: string): string => `Texts go out the moment ${event} is published.`;

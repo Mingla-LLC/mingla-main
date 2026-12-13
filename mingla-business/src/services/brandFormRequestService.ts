@@ -123,6 +123,13 @@ export type FormRequestErrorCode =
   | "invalid_json"
   | "method_not_allowed"
   | "request_too_large"
+  // #4764: the guest-roster invite actions share this edge function.
+  | "idempotency_key_reused"
+  | "invite_people_invalid"
+  | "invite_text_monthly_limit_exceeded"
+  | "preview_failed"
+  | "remove_failed"
+  | "status_changed"
   | "network_error"
   | "invalid_response"
   | "unknown";
@@ -160,6 +167,12 @@ export const FORM_REQUEST_SERVER_CODES = [
   "invalid_request",
   "request_too_large",
   "method_not_allowed",
+  "idempotency_key_reused",
+  "invite_people_invalid",
+  "invite_text_monthly_limit_exceeded",
+  "preview_failed",
+  "remove_failed",
+  "status_changed",
 ] as const satisfies readonly FormRequestErrorCode[];
 
 const APP_NEEDS_UPDATE = "This app needs an update to send. Refresh the page or update the app.";
@@ -184,6 +197,15 @@ const ERROR_COPY: Record<FormRequestErrorCode, string> = {
   invalid_json: APP_NEEDS_UPDATE,
   method_not_allowed: APP_NEEDS_UPDATE,
   request_too_large: "Too many guests at once. Ask in smaller groups.",
+  // #4764 guest-roster invite codes (Invite people, Remove invite, Text everyone).
+  // [TRANSITIONAL] engineering wording. Exit condition: Seth approves these six
+  // sentences on #4764; until then they may change without a spec amendment.
+  idempotency_key_reused: "This was already sent with different details. Reload and try again.",
+  invite_people_invalid: "Some of these people can't be invited to this event. Reload and choose again.",
+  invite_text_monthly_limit_exceeded: "You've used this month's invite texts. Send by Email and Push, or text from your phone.",
+  preview_failed: "Couldn't get these invites ready. Nothing was sent. Try again.",
+  remove_failed: "Couldn't remove this invite. Try again.",
+  status_changed: "This guest replied in the meantime. Reload to see their answer.",
   network_error: "Couldn't reach Mingla. Check your connection and try again.",
   invalid_response: "Something went wrong reading the reply. Try again.",
   unknown: "Couldn't send. Try again.",

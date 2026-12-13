@@ -220,7 +220,7 @@ export const RSVP_DISCOVERY_UNAVAILABLE: Readonly<
   private: "Off your brand page and the Mingla feed.",
 };
 
-/** #4764 C3 — `[TRANSITIONAL] Seth approves the words`. */
+/** #4764 C3 — `[TRANSITIONAL] Exit condition: Seth approves the words on #4764`. */
 export const RSVP_PRIVATE_INVITE_HELPER = "Only guests you invite can open it.";
 
 // The spots-left sub-copy must not promise "guests see who's going" when the

@@ -424,14 +424,21 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
           return a.name.localeCompare(b.name);
         });
 
-        // #4764 C6 — "Invited to {event}" rows (combined lane only). A server
-        // without the reader yet, or a refusal, just leaves them out.
-        const inviteeOptions: AudienceOption[] =
-          actorId == null || eventAudiencesAllowed === false || bookBlastEnabled !== true
-            ? []
-            : inviteeAudienceOptions(
-                await listEventInviteeAudiences({ actor_id: actorId, brand_id: brandId }).catch(() => []),
-              );
+        // #4764 C6 — "Invited to {event}" rows (combined lane only). They are
+        // extra rows, never the picker itself: a server without the reader
+        // yet, a refusal, or a throw before the call even starts leaves them
+        // out and the rest of the picker still shows. Logged, not hidden.
+        let inviteeOptions: AudienceOption[] = [];
+        if (actorId != null && eventAudiencesAllowed !== false && bookBlastEnabled === true) {
+          try {
+            inviteeOptions = inviteeAudienceOptions(
+              await listEventInviteeAudiences({ actor_id: actorId, brand_id: brandId }),
+            );
+          } catch (inviteeErr) {
+            console.warn("[#4764] invitee audiences unavailable; picker shows without them", inviteeErr);
+            inviteeOptions = [];
+          }
+        }
         if (cancelled) return;
 
         setOptions([...built, ...eventOptions, ...inviteeOptions]);

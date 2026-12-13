@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, space, type } from "../../constants/designSystem";
 import { useHomeSetupPromptStore } from "../../store/homeSetupPromptStore";
-import { useCanUsePhoneContacts } from "../invites/ContactImportSheet";
+import { useCanUsePhoneContacts } from "../../features/phone-contacts/canUsePhoneContacts";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";

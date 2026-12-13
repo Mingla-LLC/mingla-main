@@ -108,7 +108,7 @@ export const inviteSubmitOutcome = (code: string): InviteSubmitOutcome => {
 /** The full-page outcomes the route shows instead of the event page. */
 export type InviteOutcomePage = "not_invited" | "wrong_number" | "inactive";
 
-/** `[TRANSITIONAL] Seth approves the words` — the #4764 design handoff. */
+/** `[TRANSITIONAL] Exit condition: Seth approves the words on #4764` — the #4764 design handoff. */
 export const INVITE_COPY = {
   notInvitedTitle: "This event is guest list only",
   notInvitedBody: (brand: string) =>
