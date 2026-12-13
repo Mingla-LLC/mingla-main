@@ -60,10 +60,11 @@ export const undoSetupApply = (applyId) => call(() => supabase.rpc("setup_apply_
 
 // The function
 // #4847 M38: `signature` is an address the person may send from or "none" (null: the From's own).
-export const previewSetupRequest = ({ recordId, packId, off = [], on = [], from = null, signature = null }) =>
-  fn({ action: "preview", record_id: recordId, pack_id: packId || null, off, on, from, signature });
-export const sendSetupRequest = ({ recordId, packId, off = [], on = [], channels, from = null, signature = null, sendKey }) =>
-  fn({ action: "send", record_id: recordId, pack_id: packId, off, on, channels, from, signature, send_key: sendKey });
+// #4847 M40: `words` are the person's own subject, headline and words before and after the link ({} or null: the pack's).
+export const previewSetupRequest = ({ recordId, packId, off = [], on = [], from = null, signature = null, words = null }) =>
+  fn({ action: "preview", record_id: recordId, pack_id: packId || null, off, on, from, signature, ...(words || {}) });
+export const sendSetupRequest = ({ recordId, packId, off = [], on = [], channels, from = null, signature = null, sendKey, words = null }) =>
+  fn({ action: "send", record_id: recordId, pack_id: packId, off, on, channels, from, signature, send_key: sendKey, ...(words || {}) });
 export const applySetup = (recordId, changes) => fn({ action: "apply", record_id: recordId, changes });
 export const runSetupSweep = () => fn({ action: "sweep" });
 

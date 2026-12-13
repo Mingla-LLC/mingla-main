@@ -116,8 +116,11 @@ describe("S-2 the card", () => {
     assert.match(NEXT, /review_setup/);
     assert.match(NEXT, /ws\.open\(\{ kind: "setup", id: item\.record_id \}\)/);
     assert.match(NEXT, /data-build-brief/);
-    assert.match(MAIL, /Use a template/);
-    assert.match(MAIL, /askSetupSend\(recordId\)/);
+    // #4847 M40: the template loads into the card email itself (editable), and sends through setup-request.
+    assert.match(MAIL, />Template\n/);
+    assert.match(MAIL, /None, write it yourself/);
+    assert.match(MAIL, /sendSetupRequest\(\{ recordId, packId: setup\.pack\.id, channels: \["email"\]/);
+    assert.ok(!/askSetupSend/.test(MAIL), "choosing the template no longer closes the sheet");
   });
   it("Review and apply is a workspace and side panel kind", () => {
     assert.ok(WORKSPACE_KINDS.includes("setup"));
@@ -130,8 +133,7 @@ describe("S-2 the card", () => {
   it("the sheet blocks Send on a blank, a draft pack or a blocked channel and uses a send key", () => {
     assert.match(SHEET, /canSend\(/);
     assert.match(SHEET, /const \[sendKey\] = useState\(\(\) => blockId\(\)\)/);
-    assert.match(SHEET, /Email · Desktop/);
-    assert.match(SHEET, /Email · Phone/);
+    assert.match(SHEET, /<EmailPreviewPane [\s\S]*whatsapp=\{whatsapp\}/, "Desktop, Mobile and WhatsApp in the shared pane");
     assert.match(SHEET, /Open in WhatsApp/);
     assert.match(SHEET, /Makes a new link \(the old one stops\)/);
   });

@@ -6,6 +6,11 @@
 //   field blocks Send; a send key made when the sheet opens means a second click never sends twice.
 //   #4847 M38: Signature beside From (the same picker as the card email): any address the person may send from, or
 //   none; it follows From until picked; the preview shows it; the request keeps it for its reminders.
+//   #4847 M40 (Seth 13 Dec: "see how the normal email is as well"): the Email part is the same composer as the card
+//   email: two columns, the From and Signature row, an editable Subject, Headline and words with the setup link and
+//   checklist as one locked block between them, and the live preview on the right (Desktop, Mobile, WhatsApp).
+//   "Reset to the template's words" when edited; another pack asks "Discard your changes to the template?" first.
+//   The edited words go with the send (kept on the request); reminders keep the pack's own reminder words.
 import { useEffect, useRef, useState } from "react";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { Button } from "../ui/Button";
@@ -13,12 +18,15 @@ import { Spinner } from "../ui/Spinner";
 import { useToast } from "../../context/ToastContext";
 import { errorWords } from "../../lib/crmModel";
 import { blockId } from "../../lib/emailDocument";
-import { canSend, channelChoices, SECTION_WORDS } from "../../lib/setupModel";
+import { canSend, channelChoices, reminderHelp, SECTION_WORDS, SETUP_TOKENS } from "../../lib/setupModel";
+import { copyDraft, DISCARD_WORDS, draftHasWords, isEdited, liveOverrides, setupOverrides, templateDraft, withSides } from "../../lib/emailTemplateModel";
 import { announceSetupChange, previewSetupRequest, sendSetupRequest } from "../../services/setupService";
 import { FOCUS } from "../work/WorkKit";
 import { SignaturePicker } from "../work/SignaturePicker";
+import { EmailPreviewPane } from "../work/EmailPreviewPane";
+import { EmailBodyEditor } from "../email/EmailBodyEditor";
 import { listCardSignatures } from "../../services/adminSendEmailService";
-import { SIGNATURE_AUTO, signatureOptions, signatureParam, signaturePreviewWords } from "../../lib/emailThreadModel";
+import { effectiveSignature, SIGNATURE_AUTO, signatureOptions, signatureParam } from "../../lib/emailThreadModel";
 
 const PILL = (on) => `min-h-9 whitespace-nowrap rounded-md px-3 text-[13px] font-semibold disabled:opacity-40 ${on ? "bg-[var(--a-panel)] text-[var(--a-ink)] shadow-sm" : "text-[var(--a-text2)]"} ${FOCUS}`;
 
@@ -28,6 +36,7 @@ export function SendSetupSheet(props) {
 
 function SendSetupForm({ recordId, name, onClose, onSent }) {
   const { addToast } = useToast();
+  const editorRef = useRef(null);
   const [packId, setPackId] = useState(null);
   const [off, setOff] = useState([]);
   const [on, setOn] = useState([]);
@@ -40,6 +49,13 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
   const [sendKey] = useState(() => blockId());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // #4847 M40: the words, loaded from the pack (base) and editable here.
+  const [base, setBase] = useState(null); // { for: pack id, draft } once the pack's words loaded
+  const [subject, setSubject] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [doc, setDoc] = useState([]);
+  const [typed, setTyped] = useState(0);
+  const [ask, setAsk] = useState(null); // { packId } while "Discard your changes to the template?" is asked
   const seq = useRef(0);
 
   useEffect(() => {
@@ -48,28 +64,44 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
     return () => { live = false; };
   }, []);
 
+  const words = () => (editorRef.current ? editorRef.current.flush(doc) : doc);
+  const current = (document = doc) => ({ subject, headline, doc: document });
+  const show = (d) => { setSubject(d.subject); setHeadline(d.headline); setDoc(d.doc); setTyped((n) => n + 1); };
+
   useEffect(() => {
     const n = ++seq.current;
+    const loaded = base && base.for === packId;
     const t = setTimeout(() => {
-      previewSetupRequest({ recordId, packId, off, on, from: from || null, signature: signatureParam(sigPicked) })
+      setView((v) => (v.data ? { ...v, loading: true } : v));
+      previewSetupRequest({ recordId, packId, off, on, from: from || null, signature: signatureParam(sigPicked), words: loaded ? liveOverrides(current(words()), base.draft) : null })
         .then((data) => {
           if (n !== seq.current) return;
           setView({ data });
           if (!packId) setPackId(data.pack.id);
           if (!from && data.from_address) setFrom(data.from_address);
           setPicked((cur) => cur ?? (data.default_channels || []));
+          // The pack's words load once per pack, then stay the person's to edit.
+          if (data.words && (!base || base.for !== data.pack.id)) {
+            const b = templateDraft(data.words);
+            setBase({ for: data.pack.id, draft: b });
+            show(copyDraft(b));
+          }
         })
-        .catch((e) => { if (n === seq.current) setView({ error: errorWords(e) }); });
-    }, 250);
+        .catch((e) => { if (n === seq.current) setView((v) => ({ data: v.data, error: errorWords(e) })); });
+    }, loaded ? 600 : 250);
     return () => clearTimeout(t);
-  }, [recordId, packId, off, on, from, sigPicked]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordId, packId, off, on, from, sigPicked, subject, headline, doc, typed]);
 
   const d = view.data;
   const ch = channelChoices(d?.channels);
   const items = d?.items || [];
   const asked = items.filter((i) => i.asked && i.kind !== "pointer");
   const counted = items.filter((i) => i.kind !== "pointer");
-  const ready = canSend({ pack: d?.pack, channels: d?.channels, picked: picked || [], blanks: d?.email?.blanks, from });
+  const byEmail = (picked || []).includes("email");
+  const edited = !!base && isEdited(current(), base.draft);
+  const wordsReady = !byEmail || (subject.trim().length > 0 && headline.trim().length > 0 && draftHasWords(doc));
+  const ready = canSend({ pack: d?.pack, channels: d?.channels, picked: picked || [], blanks: d?.email?.blanks, from }) && wordsReady && !!base;
   const firstName = d?.tokens?.first_name || name;
   const grouped = ["page", "offering", "team"].map((s) => ({ s, list: items.filter((i) => i.section === s) })).filter((g) => g.list.length);
 
@@ -80,11 +112,19 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
   };
   const setChannels = (which) => setPicked(which === "both" ? ["email", "whatsapp"] : [which]);
   const mode = (picked || []).length === 2 ? "both" : (picked || [])[0] || "";
+  // Another pack brings its own words: edited words ask once first.
+  const pickPack = (id, confirmed = false) => {
+    if (!confirmed && edited) { setAsk({ packId: id }); return; }
+    setAsk(null); setOff([]); setOn([]); setPackId(id);
+  };
 
   const send = async () => {
+    const document = words();
+    setDoc(document);
     setBusy(true); setError("");
     try {
-      const r = await sendSetupRequest({ recordId, packId: d.pack.id, off, on, channels: picked, from: from || null, signature: signatureParam(sigPicked), sendKey });
+      const r = await sendSetupRequest({ recordId, packId: d.pack.id, off, on, channels: picked, from: from || null, signature: signatureParam(sigPicked), sendKey,
+        words: byEmail ? setupOverrides(current(document), base.draft) : null });
       if (r.wa_url) window.open(r.wa_url, "_blank", "noopener");
       addToast({ variant: "success", title: `Setup request sent to ${firstName}`,
         description: `${r.wa_url ? "WhatsApp opened with the words written in: press send there. " : ""}${r.warning ? `${r.warning} ` : ""}The link is on the card's Setup strip.` });
@@ -95,23 +135,41 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
     } finally { setBusy(false); }
   };
 
+  const FIELD = `min-h-11 w-full rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2.5 text-[14px] font-normal text-[var(--a-ink)] ${FOCUS}`;
+  const LABEL = "flex min-w-0 flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]";
+  const whatsapp = d && (
+    <div data-setup-wa-preview="" className="flex min-h-[300px] flex-col justify-end gap-2 rounded-xl border border-[var(--a-line)] bg-[var(--a-well)] p-3">
+      <div className="max-w-[300px] self-start whitespace-pre-wrap break-words rounded-lg bg-[var(--a-panel)] px-3 py-2 text-[13px] text-[var(--a-ink)] shadow-sm">
+        {d.whatsapp.text.split("\n\nOpen setup page:")[0]}
+        <span className="mt-2 block border-t border-[var(--a-line)] pt-2 text-center font-semibold text-[var(--a-ink)] underline">Open setup page</span>
+      </div>
+      <p className="text-[12px] text-[var(--a-text2)]">Template “{d.whatsapp.template}” · {d.channels.whatsapp.template_state.replace(/_/g, " ")}{ch.whatsapp.manual ? " · sent by hand from WhatsApp for now" : ""}. WhatsApp sends these approved words, not the email's.</p>
+    </div>
+  );
+
   return (
-    <Modal open onClose={busy ? () => {} : onClose} title={`Send setup request · ${name}`} size="lg">
+    <Modal open onClose={busy ? () => {} : onClose} title={`Send setup request · ${name}`} size="xl">
       <ModalBody>
         {view.loading && !d ? <div role="status" className="flex items-center gap-2 text-[13px] text-[var(--a-text2)]"><Spinner size="xs" /> Getting the pack…</div>
           : view.error && !d ? <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{view.error}</p> : (
-          <div data-setup-send="" className="grid min-w-0 gap-4 pb-2 text-[14px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-            <div className="flex min-w-0 flex-col gap-3">
-              <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Pack
-                <select data-setup-pack="" value={packId || ""} disabled={busy} onChange={(e) => { setOff([]); setOn([]); setPackId(e.target.value); }}
-                  className={`min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal ${FOCUS}`}>
+          <div data-setup-send="" className="grid min-w-0 gap-5 pb-2 text-[14px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+            <div data-setup-compose="" className="flex min-w-0 flex-col gap-3">
+              <label className={LABEL}>Pack
+                <select data-setup-pack="" value={packId || ""} disabled={busy} onChange={(e) => pickPack(e.target.value)} className={FIELD}>
                   {(d.packs || []).map((p) => <option key={p.id} value={p.id}>{p.label}{p.suggested ? " · from ICP" : ""}{p.live ? ` · v${p.version}` : " · draft"}</option>)}
                 </select>
               </label>
+              {ask && (
+                <div data-setup-discard="" role="alertdialog" aria-label={DISCARD_WORDS} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--a-line)] bg-[var(--a-well)] px-3 py-2">
+                  <p className="min-w-0 flex-1 text-[13px] font-semibold text-[var(--a-ink)]">{DISCARD_WORDS}</p>
+                  <Button variant="secondary" className="min-h-9 whitespace-nowrap" onClick={() => setAsk(null)}>Keep editing</Button>
+                  <Button className="min-h-9 whitespace-nowrap" onClick={() => pickPack(ask.packId, true)}>Discard changes</Button>
+                </div>
+              )}
               {d.pack.draft_only && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{d.pack.label} is still a draft. Publish it in Work › Settings › Setup packs first.</p>}
               <div className="flex min-w-0 flex-col gap-1.5">
                 <p className="text-[13px] font-semibold text-[var(--a-ink)]">Asking for · {asked.length} of {counted.length}</p>
-                <div className="flex max-h-60 min-w-0 flex-col overflow-y-auto rounded-lg border border-[var(--a-line)]">
+                <div className="flex max-h-48 min-w-0 flex-col overflow-y-auto rounded-lg border border-[var(--a-line)]">
                   {grouped.map((g) => (
                     <div key={g.s} className="min-w-0 border-b border-[var(--a-line)] px-3 py-2 last:border-b-0">
                       <p className="text-[12px] font-semibold uppercase tracking-wide text-[var(--a-text2)]">{SECTION_WORDS[g.s]}</p>
@@ -137,53 +195,42 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
                 {ch.whatsapp.why && <p data-blocked="whatsapp" className="text-[12.5px] text-[var(--a-text2)]">WhatsApp: {ch.whatsapp.why}</p>}
                 {ch.whatsapp.can && !ch.whatsapp.manual && <p className="text-[12.5px] text-[var(--a-text2)]">WhatsApp sends the approved template “{d.whatsapp.template}”{d.channels.whatsapp.price_usd ? ` · about $${d.channels.whatsapp.price_usd} a message` : ""}.</p>}
               </div>
-              {(picked || []).includes("email") && (
-                <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">From
-                  {(d.senders || []).length === 0 ? <span role="alert" className="font-normal text-[var(--color-error-700)]">{d.from_error || "There is no address you can send from."}</span> : (
-                    <select data-setup-from="" value={from} disabled={busy} onChange={(e) => setFrom(e.target.value)}
-                      className={`min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal ${FOCUS}`}>
-                      {d.senders.map((s) => <option key={s.address} value={s.address}>{s.name} &lt;{s.address}&gt;</option>)}
-                    </select>
+              {byEmail && (
+                <>
+                  <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                    <label className={LABEL}>From
+                      {(d.senders || []).length === 0 ? <span role="alert" className="font-normal text-[var(--color-error-700)]">{d.from_error || "There is no address you can send from."}</span> : (
+                        <select data-setup-from="" value={from} disabled={busy} onChange={(e) => setFrom(e.target.value)} className={FIELD}>
+                          {d.senders.map((s) => <option key={s.address} value={s.address}>{s.name} &lt;{s.address}&gt;</option>)}
+                        </select>
+                      )}
+                    </label>
+                    {(d.senders || []).length > 0 && (
+                      <SignaturePicker idPrefix={`setup-${recordId}`} options={signatureOptions(sigList, d.senders)} picked={sigPicked} from={from} onPick={setSigPicked} disabled={busy} loading={sigList === null} />
+                    )}
+                  </div>
+                  <p className="break-words text-[12.5px] text-[var(--a-text2)]">To <b className="font-semibold text-[var(--a-ink)]">{d.to || "no email"}</b> · sent from Gmail as that address, so replies come back to it.</p>
+                  <label className={LABEL}>Subject
+                    <input data-setup-subject="" value={subject} maxLength={200} disabled={busy} onChange={(e) => setSubject(e.target.value)} placeholder="What it's about" className={FIELD} />
+                  </label>
+                  <label className={LABEL}>Headline
+                    <input data-setup-headline="" value={headline} maxLength={200} disabled={busy} onChange={(e) => setHeadline(e.target.value)} placeholder="The big line at the top"
+                      data-help="The large serif line at the top of the setup email." className={FIELD} />
+                  </label>
+                  <div data-setup-write="" className="min-w-0" onInput={() => setTyped((n) => n + 1)}>
+                    <EmailBodyEditor ref={editorRef} value={doc} onChange={(next) => setDoc((cur) => withSides(typeof next === "function" ? next(cur) : next))} tokens={SETUP_TOKENS} noDivider />
+                  </div>
+                  {edited && (
+                    <button type="button" data-setup-reset="" onClick={() => show(copyDraft(base.draft))} className={`inline-flex min-h-9 items-center self-start whitespace-nowrap text-[13px] font-semibold text-[var(--a-ink)] underline ${FOCUS}`}>Reset to the template's words</button>
                   )}
-                </label>
-              )}
-              {(picked || []).includes("email") && (d.senders || []).length > 0 && (
-                <SignaturePicker idPrefix={`setup-${recordId}`} options={signatureOptions(sigList, d.senders)} picked={sigPicked} from={from} onPick={setSigPicked} disabled={busy} loading={sigList === null} />
+                  <p className="text-[12px] text-[var(--a-text2)]">Your changes go with this email only. Insert adds {"{first_name}"}, {"{business}"}, {"{city}"} and more from the card; a blank one stops the send. {reminderHelp(d.reminders)}</p>
+                </>
               )}
               {d.reminders?.days?.length > 0 && <p className="text-[12.5px] text-[var(--a-text2)]">Reminders on day {d.reminders.days.join(" and day ")}{d.reminders.call_day ? `, a call task on day ${d.reminders.call_day}` : ""} · they stop when {firstName} replies.</p>}
             </div>
-            <div className="flex min-w-0 flex-col gap-2">
-              <div role="tablist" aria-label="Preview" className="flex w-fit flex-wrap rounded-lg bg-[var(--a-well)] p-1">
-                {[["desktop", "Email · Desktop"], ["phone", "Email · Phone"], ["whatsapp", "WhatsApp"]].map(([k, w]) => (
-                  <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={PILL(tab === k)}>{w}</button>
-                ))}
-              </div>
-              {view.loading && <div role="status" className="flex items-center gap-2 text-[12.5px] text-[var(--a-text2)]"><Spinner size="xs" /> Updating the preview…</div>}
-              {tab !== "whatsapp" ? (
-                <>
-                  <div className="rounded-lg border border-[var(--a-line)] px-3 py-2 text-[12.5px]">
-                    <p className="break-words"><span className="text-[var(--a-text2)]">From </span>{d.from || "—"}</p>
-                    <p className="break-words"><span className="text-[var(--a-text2)]">To </span>{d.to || "no email"}</p>
-                    <p className="break-words"><span className="text-[var(--a-text2)]">Subject </span>{d.email.subject}</p>
-                  </div>
-                  {d.signature && <p data-setup-signature={d.signature} className="text-[12.5px] text-[var(--a-text2)]">{signaturePreviewWords(d.signature, d.signature_address)}</p>}
-                  {(d.email.blanks || []).length > 0 && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">Fill {d.email.blanks.map((b) => b.replace(/_/g, " ")).join(", ")} on the card first: an email with a blank is not sent.</p>}
-                  <div className="flex justify-center overflow-auto rounded-lg bg-[var(--a-well)] p-2">
-                    <div className={`overflow-hidden rounded-lg bg-white ${tab === "phone" ? "w-[340px]" : "w-full"}`}>
-                      <iframe title="Setup email preview" sandbox="allow-popups" srcDoc={d.email.html} className="h-[460px] w-full border-0 bg-white" />
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div data-setup-wa-preview="" className="flex min-h-[300px] flex-col justify-end gap-2 rounded-lg bg-[var(--a-well)] p-3">
-                  <div className="max-w-[300px] self-start whitespace-pre-wrap break-words rounded-lg bg-[var(--a-panel)] px-3 py-2 text-[13px] text-[var(--a-ink)] shadow-sm">
-                    {d.whatsapp.text.split("\n\nOpen setup page:")[0]}
-                    <span className="mt-2 block border-t border-[var(--a-line)] pt-2 text-center font-semibold text-[var(--a-ink)] underline">Open setup page</span>
-                  </div>
-                  <p className="text-[12px] text-[var(--a-text2)]">Template “{d.whatsapp.template}” · {d.channels.whatsapp.template_state.replace(/_/g, " ")}{ch.whatsapp.manual ? " · sent by hand from WhatsApp for now" : ""}</p>
-                </div>
-              )}
-            </div>
+            <EmailPreviewPane p={{ subject: d.email.subject, from: d.from, to: d.to, html: d.email.html, blanks: d.email.blanks, signature: d.signature, signature_address: d.signature_address, gmail_connected: d.gmail_connected }}
+              from={from} to={d.to || "no email"} subject={subject} sigAddress={effectiveSignature(sigPicked, from)}
+              view={tab} onView={setTab} loading={!!view.loading} error={view.error} whatsapp={whatsapp} waiting="Getting the pack…" />
           </div>
         )}
         {error && <p role="alert" className="mt-2 text-[13px] text-[var(--color-error-700)]">{error}</p>}

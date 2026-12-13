@@ -7,10 +7,12 @@
 //
 // Props: { value, onChange(updater), tokens: [{value,label,example}],
 //          imageUpload?(file), uploading?, onPickBlogPost?(blockId|""),
-//          unavailableBlogPostIds?: Set }
+//          unavailableBlogPostIds?: Set, noDivider? }
+//         #4847 M40: a { type: "locked", label, help } block (the setup link and checklist a template adds) is
+//         drawn as a card that cannot be typed in or removed; noDivider hides Divider (a setup email is text only).
 // Ref:   flush(doc) -> the document with the focused block's live HTML.
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
-import { AlignLeft, Bold, FileImage, Heading2, Image as ImageIcon, Italic, Link, List, ListOrdered, Minus, Newspaper, Sparkles, Underline, X } from "lucide-react";
+import { AlignLeft, Bold, FileImage, Heading2, Image as ImageIcon, Italic, Link, List, ListOrdered, Lock, Minus, Newspaper, Sparkles, Underline, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
@@ -22,7 +24,7 @@ import { escapeHtml } from "./richText";
 import { appendDivider, appendText, flushActive, removeBlock as removeFrom, safeLinkHref, updateBlock as updateIn } from "../../lib/emailDocument";
 
 export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
-  { value, onChange, tokens, imageUpload, uploading = false, onPickBlogPost, unavailableBlogPostIds, emptyDocument },
+  { value, onChange, tokens, imageUpload, uploading = false, onPickBlogPost, unavailableBlogPostIds, emptyDocument, noDivider = false },
   ref,
 ) {
   const { addToast } = useToast();
@@ -139,7 +141,7 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
         <span className="mx-1 h-5 w-px shrink-0 bg-[var(--gray-300)]" />
         {imageUpload && <button type="button" title="Add image" onClick={() => imageInputRef.current?.click()} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><ImageIcon className="h-4 w-4" /> Image</button>}
         {imageUpload && <button type="button" title="Add GIF" onClick={() => gifInputRef.current?.click()} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><FileImage className="h-4 w-4" /> GIF</button>}
-        <button type="button" title="Add divider" onClick={addDivider} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Minus className="h-4 w-4" /> Divider</button>
+        {!noDivider && <button type="button" title="Add divider" onClick={addDivider} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Minus className="h-4 w-4" /> Divider</button>}
         {onPickBlogPost && <button type="button" title="Add blog post" onClick={() => onPickBlogPost?.("")} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Newspaper className="h-4 w-4" /> Blog post</button>}
         {uploading && <Spinner size="xs" />}
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => upload(event)} />
@@ -158,6 +160,15 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
                 onHtmlChange={(html) => updateBlock(block.id, { html })}
                 className="min-h-12 rounded-lg px-2 py-1 text-sm leading-7 text-[var(--color-text-primary)] outline-none hover:bg-[var(--gray-50)] focus:bg-[var(--gray-50)] [&_a]:text-[var(--color-brand-600)] [&_a]:underline [&_h2]:my-2 [&_h2]:text-xl [&_h2]:font-bold [&_li]:ml-5 [&_ol]:list-decimal [&_p]:mb-2 [&_ul]:list-disc"
               />
+            )}
+            {block.type === "locked" && (
+              <div data-email-locked-block="" aria-readonly="true" className="flex min-w-0 items-start gap-2.5 rounded-lg border border-dashed border-[var(--gray-300)] bg-[var(--gray-50)] px-3 py-2.5">
+                <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-text-tertiary)]" />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-[var(--color-text-primary)]">{block.label}</span>
+                  {block.help && <span className="block text-xs text-[var(--color-text-secondary)]">{block.help}</span>}
+                </span>
+              </div>
             )}
             {block.type === "divider" && <hr className="my-5 border-0 border-t border-[var(--gray-300)]" />}
             {block.type === "image" && (
@@ -189,7 +200,7 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
                 </div>
               </div>
             )}
-            {block.type !== "blog_post" && value.length > 1 && (
+            {block.type !== "blog_post" && block.type !== "locked" && value.length > 1 && (
               <button type="button" title="Remove block" onClick={() => removeBlock(block.id)} className="absolute -right-1 -top-1 hidden h-7 w-7 items-center justify-center rounded-full border border-[var(--gray-200)] bg-[var(--color-background-primary)] text-[var(--color-text-tertiary)] shadow-sm hover:text-red-600 group-hover:flex"><X className="h-3.5 w-3.5" /></button>
             )}
           </div>

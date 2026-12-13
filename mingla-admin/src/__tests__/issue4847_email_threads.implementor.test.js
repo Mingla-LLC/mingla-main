@@ -132,8 +132,8 @@ describe("#4847 M38 email threads and signatures", () => {
     const setup = read("components/setup/SendSetupSheet.jsx");
     assert.match(setup, /<SignaturePicker idPrefix=\{`setup-\$\{recordId\}`\} options=\{signatureOptions\(sigList, d\.senders\)\} picked=\{sigPicked\} from=\{from\} onPick=\{setSigPicked\}/);
     assert.match(setup, /signature: signatureParam\(sigPicked\)/);
-    assert.match(setup, /\[recordId, packId, off, on, from, sigPicked\]/, "the preview follows the picker");
-    assert.match(setup, /signaturePreviewWords\(d\.signature, d\.signature_address\)/);
+    assert.match(setup, /\[recordId, packId, off, on, from, sigPicked, subject, headline, doc, typed\]/, "the preview follows the picker and the words");
+    assert.match(setup, /signature: d\.signature, signature_address: d\.signature_address/, "the shared pane draws the signature line");
   });
 
   it("T-6 the services", () => {
@@ -141,8 +141,8 @@ describe("#4847 M38 email threads and signatures", () => {
     assert.match(send, /action: "card_signatures"/);
     assert.match(send, /action: "card_preview", record_id: recordId, pipeline, subject, document, from, signature, reply_to: replyTo/);
     const setup = read("services/setupService.js");
-    assert.match(setup, /fn\(\{ action: "preview", record_id: recordId, pack_id: packId \|\| null, off, on, from, signature \}\)/);
-    assert.match(setup, /fn\(\{ action: "send", record_id: recordId, pack_id: packId, off, on, channels, from, signature, send_key: sendKey \}\)/);
+    assert.match(setup, /fn\(\{ action: "preview", record_id: recordId, pack_id: packId \|\| null, off, on, from, signature, \.\.\.\(words \|\| \{\}\) \}\)/);
+    assert.match(setup, /fn\(\{ action: "send", record_id: recordId, pack_id: packId, off, on, channels, from, signature, send_key: sendKey, \.\.\.\(words \|\| \{\}\) \}\)/);
     const crm = read("services/crmService.js");
     assert.match(crm, /supabase\.rpc\("crm_card_email_threads", \{ p_record: recordId \}\)/);
     assert.match(crm, /supabase\.rpc\("crm_card_email_thread", \{ p_email: emailId \}\)/);

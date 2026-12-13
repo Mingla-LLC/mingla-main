@@ -20,12 +20,14 @@ import { CARD_EMAIL_TOKENS, fromOptions, hasWords } from "../lib/cardEmailModel.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const SHEET = read("components/work/CardEmailSheet.jsx");
+// #4847 M40: the preview pane is shared with Send setup request.
+const PANE = read("components/work/EmailPreviewPane.jsx");
 const SETTINGS = read("components/work/EmailSendersSection.jsx");
 
 describe("#4847 card email composer", () => {
   it("C-1 the shared rich editor with the four card tokens", () => {
     assert.match(SHEET, /import \{ EmailBodyEditor \} from "\.\.\/email\/EmailBodyEditor"/);
-    assert.match(SHEET, /<EmailBodyEditor ref=\{editorRef\} value=\{doc\}[\s\S]*tokens=\{CARD_EMAIL_TOKENS\}/);
+    assert.match(SHEET, /<EmailBodyEditor ref=\{editorRef\} value=\{doc\}[\s\S]*tokens=\{isSetup \? SETUP_TOKENS : CARD_EMAIL_TOKENS\}/);
     assert.deepEqual(CARD_EMAIL_TOKENS.map((t) => t.value), ["{first_name}", "{card_name}", "{city}", "{owner_first_name}"]);
     assert.match(SHEET, /size="xl"/);
     assert.ok(!/<textarea/.test(SHEET), "no plain textarea");
@@ -55,22 +57,25 @@ describe("#4847 card email composer", () => {
     assert.match(read("services/adminSendEmailService.js"), /action: "card_preview", record_id: recordId/);
     // #4847 M38: the preview also carries the signature picked (null: follows From) and the email a reply answers.
     assert.match(SHEET, /previewCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from: address, signature: signatureParam\(sig\), replyTo: replyTo\?\.id \|\| null \}\)/);
-    assert.match(SHEET, /<iframe title="Email preview" sandbox="allow-popups" srcDoc=\{html\}/);
-    assert.match(SHEET, /aria-label="Desktop preview"/);
-    assert.match(SHEET, /aria-label="Mobile preview"/);
+    assert.match(PANE, /<iframe title="Email preview" sandbox="allow-popups" srcDoc=\{html\}/);
+    assert.match(PANE, /"desktop", "Desktop preview"/);
+    assert.match(PANE, /"mobile", "Mobile preview"/);
+    assert.match(PANE, /aria-label=\{label\} aria-pressed=\{view === k\}/);
+    assert.match(SHEET, /<EmailPreviewPane p=\{p\} from=\{from\} to=\{to\}/);
     // Seth 13 Dec: the preview sits on the right, follows the words live, and is scaled to fit (nothing cut off).
-    assert.match(SHEET, /width=\{view === "mobile" \? 390 : 680\}/);
+    assert.match(PANE, /width=\{view === "mobile" \? 390 : 680\}/);
     assert.match(SHEET, /setTimeout\(\(\) => loadPreview\(words\(\), from, sigPicked\), 600\)/);
-    assert.match(SHEET, /\}, \[doc, typed, subject, from, sigPicked\]\);/);
+    assert.match(SHEET, /\}, \[doc, typed, subject, headline, from, sigPicked, tpl\]\);/);
     assert.match(SHEET, /lg:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1\.05fr\)\]/);
-    assert.match(SHEET, /transform: `scale\(\$\{scale\}\)`/);
-    assert.match(SHEET, /From <\/span><b className="font-semibold text-\[var\(--a-ink\)\]">\{p\?\.from \|\| from\}<\/b>/);
+    assert.match(PANE, /transform: `scale\(\$\{scale\}\)`/);
+    assert.match(PANE, /From <\/span><b className="font-semibold text-\[var\(--a-ink\)\]">\{p\?\.from \|\| from\}<\/b>/);
   });
 
   it("C-4 the signature line, blanks and the mail app", () => {
     // #4847 M38: the signature line comes from the model (shown, none, unavailable, off).
-    assert.match(SHEET, /signaturePreviewWords\(p\.signature, p\.signature_address \|\| effectiveSignature\(sigPicked, from\)\)/);
-    assert.match(SHEET, /an email with a blank is not sent/);
+    assert.match(PANE, /signaturePreviewWords\(p\.signature, p\.signature_address \|\| sigAddress\)/);
+    assert.match(SHEET, /sigAddress=\{effectiveSignature\(sigPicked, from\)\}/);
+    assert.match(PANE, /an email with a blank is not sent/);
     assert.match(SHEET, />Use my mail app<\/a>/);
     assert.match(SHEET, /href=\{`mailto:\$\{email\}`\}/);
   });
@@ -101,7 +106,7 @@ describe("#4847 card email composer", () => {
 
   it("C-7 hover help on the From, Preview and the settings controls", () => {
     assert.match(SHEET, /data-card-email-from=""[\s\S]{0,300}data-help="Who the email comes from/);
-    assert.match(SHEET, /data-card-email-preview=""[\s\S]{0,300}data-help="See exactly what they will get/);
+    assert.match(PANE, /data-card-email-preview=""[\s\S]{0,300}data-help="See exactly what they will get/);
     assert.ok((SETTINGS.match(/data-help=/g) || []).length >= 5, "switch, remove, address, name and add explain themselves");
   });
 });

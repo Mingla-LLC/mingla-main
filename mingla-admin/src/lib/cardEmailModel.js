@@ -27,3 +27,10 @@ export function fromOptions(senders) {
 export function hasWords(doc) {
   return (doc || []).some((b) => (b?.type === "rich_text" && String(b.html || "").replace(/<[^>]*>|&nbsp;/g, "").trim() !== "") || b?.type === "image");
 }
+
+/** Phone mail apps shrink wide parts (a Gmail signature table, a big image) to the screen; the phone preview does too. */
+const PHONE_FIT = "<style>img{max-width:100%!important;height:auto!important}table{max-width:100%!important}td{word-break:break-word}</style>";
+export function phoneHtml(html) {
+  const h = String(html || "");
+  return /<\/head>/i.test(h) ? h.replace(/<\/head>/i, `${PHONE_FIT}</head>`) : PHONE_FIT + h;
+}

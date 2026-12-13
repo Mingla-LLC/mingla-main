@@ -143,7 +143,16 @@ export function itemsForSave(items) {
 
 export const TEMPLATE_STATE_WORDS = Object.freeze({ not_submitted: "Not submitted", pending: "Pending", approved: "Approved", rejected: "Rejected" });
 
-/** The card email's templates ("Use a template"). Setup request opens the setup sheet (only it makes a link). */
+/**
+ * The card email's templates ("Template"), listed after "None, write it yourself". #4847 M40: choosing one loads its
+ * words into the same composer, editable; `kind: "setup"` goes through setup-request (its own link and checklist).
+ */
 export const CARD_EMAIL_TEMPLATES = Object.freeze([
-  { id: "setup_request", label: "Setup request", help: "The setup pack's email with their own setup link. Opens Send setup request." },
+  { id: "setup_request", kind: "setup", label: "Setup request", help: "The setup pack's email with their own setup link and checklist. Edit any of the words." },
 ]);
+
+/** #4847 M40: reminders keep the pack's own reminder words (only the first email takes the person's edits). */
+export function reminderHelp(reminders) {
+  const days = reminders?.days || [];
+  return `${days.length ? `The reminders on day ${days.join(" and day ")}` : "The reminders"} use the pack's own reminder words.`;
+}
