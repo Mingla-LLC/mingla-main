@@ -6,22 +6,22 @@
  * pin the three parts of the fix:
  *   1. what the card and Guests tile say while the count is loading, failed,
  *      or known (the pure helper the screen renders);
- *   2. the screen re-reads the detail and the list on focus and when the app
- *      returns to the foreground (the shared focus refresher it uses);
- *   3. the screen is wired to both (source check — the screen's dependency
- *      graph does not mount under the default node jest config, like the
- *      sibling index.test.tsx).
+ *   2. the screen reads this event's own count and re-reads it and the list
+ *      on focus and when the app returns to the foreground;
+ *   3. that wiring, and keeping it out of the Host web boot payload (source
+ *      check — the screen's dependency graph does not mount under the default
+ *      node jest config, like the sibling index.test.tsx).
  *
  * Fails on revert: restore the old `?? 0` count or the inline
  * `goingCount === 0` copy and the loading / failed cases read
- * "No one's responded yet"; drop useRefreshOnFocus and the wiring checks fail.
+ * "No one's responded yet"; drop the count read or the focus / foreground
+ * refresh and the wiring checks fail.
  */
-import { describe, expect, jest, test } from "@jest/globals";
+import { describe, expect, test } from "@jest/globals";
 import { readFileSync } from "fs";
 import { join } from "path";
 
-import { rsvpDashboardGoing } from "../../../../src/utils/rsvpHubMetrics";
-import { createFocusRefresher } from "../../../../src/components/programs/screenLifecycle";
+import { rsvpDashboardGoing } from "../../../../src/utils/rsvpDashboardGoing";
 
 const ZERO_STATE = "No one's responded yet";
 const base = { kind: "live" as const, capacity: null };
@@ -66,39 +66,38 @@ describe("#4832 — headcount card never says 'No one's responded yet' for an un
   });
 });
 
-describe("#4832 — focus and foreground re-read the count", () => {
-  test("refocusing the screen refetches (the first focus is the mount load)", () => {
-    const refresh = jest.fn(() => undefined);
-    const r = createFocusRefresher(refresh, "active");
-    r.focus();
-    expect(refresh).toHaveBeenCalledTimes(0);
-    r.blur();
-    r.focus();
-    expect(refresh).toHaveBeenCalledTimes(1);
-  });
-
-  test("returning the app to the foreground while focused refetches", () => {
-    const refresh = jest.fn(() => undefined);
-    const r = createFocusRefresher(refresh, "active");
-    r.focus();
-    r.appState("background");
-    r.appState("active");
-    expect(refresh).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("#4832 — the RSVP dashboard is wired to the fresh count", () => {
   const source = readFileSync(join(__dirname, "..", "index.tsx"), "utf8");
-  const hook = readFileSync(
-    join(__dirname, "..", "..", "..", "..", "src", "hooks", "useManagedEventRoute.ts"),
-    "utf8",
-  );
+  test("reads this event's own count", () => {
+    expect(source).toContain(
+      'import { useRsvpGoingCount } from "../../../src/services/rsvpGoingCount";',
+    );
+    expect(source).toContain("useRsvpGoingCount(countEventId)");
+    expect(source).toContain("detailCount: detailGoingCount");
+  });
 
-  test("uses the shared focus / foreground refresher for the detail and the list", () => {
-    expect(source).toContain("useRefreshOnFocus(");
-    expect(source).toContain("refetchDetail()");
+  test("re-reads the count and the list on refocus (not the mount) and on return to the foreground", () => {
+    expect(source).toContain("refetchCount()");
     expect(source).toContain("refetchList()");
-    expect(hook).toContain("refetchDetail: businessEventQuery.refetch");
+    expect(source).toMatch(
+      /useFocusEffect\(\s*useCallback\(\(\) => \{\s*if \(seenFirstFocus\.current\) refreshGoing\.current\(\);/,
+    );
+    expect(source).toMatch(
+      /AppState\.addEventListener\("change", \(next\) => \{\s*if \(next === "active"\) refreshGoing\.current\(\);/,
+    );
+  });
+
+  test("does not import useScreenLifecycle (a second importer hoists it into the web boot payload, #3493)", () => {
+    expect(source).not.toContain("components/programs/useScreenLifecycle");
+  });
+
+  test("the count read stays out of the shared event service (Host web boot payload, #3493)", () => {
+    const service = readFileSync(
+      join(__dirname, "..", "..", "..", "..", "src", "services", "businessEvents.ts"),
+      "utf8",
+    );
+    expect(service).not.toContain("rsvpGoingCount\"");
+    expect(service).not.toContain("fetchRsvpGoingCount");
   });
 
   test("renders the helper's copy, not an inline goingCount === 0 check", () => {

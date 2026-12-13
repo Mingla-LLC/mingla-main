@@ -24,10 +24,10 @@
  * Per INVESTIGATE_ORCH-1150_RSVP_DETAIL_PAGE.md PART 2 (SPEC §5 KEEP/DROP).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import {
   color,
@@ -42,7 +42,7 @@ import { useDraftById } from "../../../src/store/draftEventStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
-import { rsvpDashboardGoing } from "../../../src/utils/rsvpHubMetrics";
+import { rsvpDashboardGoing } from "../../../src/utils/rsvpDashboardGoing";
 
 import { Button } from "../../../src/components/ui/Button";
 import { EmptyState } from "../../../src/components/ui/EmptyState";
@@ -65,8 +65,7 @@ import { useManagedEventRoute } from "../../../src/hooks/useManagedEventRoute";
 import { useJustPublishedArrival } from "../../../src/hooks/useJustPublishedArrival";
 import { LazyPublishedBanner } from "../../../src/components/offering/LazyPublishedBanner";
 import { useBusinessEventsForBrand } from "../../../src/hooks/useBusinessEvents";
-// #4832 — the shared focus / foreground refetch (skips the first focus).
-import { useRefreshOnFocus } from "../../../src/components/programs/useScreenLifecycle";
+import { useRsvpGoingCount } from "../../../src/services/rsvpGoingCount";
 import { useCurrentBrandRole } from "../../../src/hooks/useCurrentBrandRole";
 import { useSuccessfulBusinessRecentOpen } from "../../../src/hooks/useBusinessRecent";
 import { isScannerOnlyRank } from "../../../src/utils/navTabGate";
@@ -144,8 +143,9 @@ export default function RsvpDetailScreen(): React.ReactElement {
   // ----- Going-count source (#4832) ----------------------------------
   // The store app showed "0 going" for 2 going guests: the count came from
   // the list row, fell back to the detail's hard-coded 0 while the list was
-  // loading, and nothing re-read it. Now the detail (fresh on mount, real
-  // count) wins, the Hub list row found-by-id is the fallback, and null means
+  // loading, and nothing re-read it. Now this event's own count read (fresh
+  // on mount; a route-only module, so it stays out of the web boot payload)
+  // wins, the Hub list row found-by-id is the fallback, and null means
   // "not known yet" — never shown as 0.
   const brandEventsQuery = useBusinessEventsForBrand(brand?.id ?? null);
   const listGoingCount = useMemo<number | null>(() => {
@@ -157,24 +157,43 @@ export default function RsvpDetailScreen(): React.ReactElement {
       ? match.rsvpGoingCount
       : null;
   }, [brandEventsQuery.data, id]);
+  // A local `le_` id is a not-yet-synced draft (redirected below); only a
+  // server id has guests to count.
+  const countEventId = id !== null && !id.startsWith("le_") ? id : null;
+  const goingCountQuery = useRsvpGoingCount(countEventId);
   const detailGoingCount =
-    routeEvent.isServerBacked &&
-    typeof resolvedLiveEvent?.rsvpGoingCount === "number"
-      ? resolvedLiveEvent.rsvpGoingCount
-      : null;
+    typeof goingCountQuery.data === "number" ? goingCountQuery.data : null;
   const goingCountLoading =
     routeEvent.isLoading ||
+    goingCountQuery.isLoading ||
     brandEventsQuery.isLoading ||
     brandEventsQuery.isFetching;
   const brandIdForRefresh = brand?.id ?? null;
-  const refetchDetail = routeEvent.refetchDetail;
+  const refetchCount = goingCountQuery.refetch;
   const refetchList = brandEventsQuery.refetch;
-  useRefreshOnFocus(() =>
-    Promise.all([
-      id !== null ? refetchDetail() : null,
-      brandIdForRefresh !== null ? refetchList() : null,
-    ]),
+  // Re-read the count and the list when the host comes back to this screen or
+  // to the app (the first focus is the mount, which already reads fresh).
+  // Written here rather than with useScreenLifecycle's useRefreshOnFocus:
+  // importing that module from a second route hoists it into the Host web
+  // boot payload (#3493).
+  const refreshGoing = useRef<() => void>(() => undefined);
+  refreshGoing.current = () => {
+    if (countEventId !== null) void refetchCount();
+    if (brandIdForRefresh !== null) void refetchList();
+  };
+  const seenFirstFocus = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (seenFirstFocus.current) refreshGoing.current();
+      seenFirstFocus.current = true;
+    }, []),
   );
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") refreshGoing.current();
+    });
+    return () => sub.remove();
+  }, []);
 
   // ----- Defensive: draft → redirect to RSVP edit --------------------
   useEffect(() => {

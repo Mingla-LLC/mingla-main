@@ -75,10 +75,10 @@ describe("ORCH-1150-R2 D-4 — RSVP host dashboard exists + is RSVP-tailored", (
     expect(source).toMatch(/\/e\/\$\{resolvedLiveEvent\.brandSlug\}\/\$\{resolvedLiveEvent\.eventSlug\}/);
   });
 
-  test("DATA HOOK (#4832): going-count is read from the detail fetch first, the Hub list row second", () => {
-    // [TEST-MOD-APPROVED #4832] fetchBusinessEventById now reads the real count
-    // (it used to return 0), so the detail — fresh on every mount — is the
-    // first source and the list row found-by-id is the fallback.
+  test("DATA HOOK (#4832): going-count is read from this event's own count first, the Hub list row second", () => {
+    // [TEST-MOD-APPROVED #4832] the screen reads this event's real count
+    // (useRsvpGoingCount, fresh on every mount) instead of the detail fetch's
+    // hard-coded 0; the list row found-by-id is the fallback.
     expect(source).toContain("detailCount: detailGoingCount");
     expect(source).toContain("listCount: listGoingCount");
     expect(source).toContain("useBusinessEventsForBrand");

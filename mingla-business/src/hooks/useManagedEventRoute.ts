@@ -13,8 +13,6 @@ export interface ManagedEventRouteState {
   isServerBacked: boolean;
   isLoading: boolean;
   replacementEventId: string | null;
-  /** #4832 — re-read the server detail (focus / foreground refresh). */
-  refetchDetail: () => Promise<unknown>;
 }
 
 export const useManagedEventRoute = (
@@ -78,6 +76,5 @@ export const useManagedEventRoute = (
       businessEventQuery.isFetching ||
       (!eventResolvedFromPrimary && tripQuery.isLoading),
     replacementEventId,
-    refetchDetail: businessEventQuery.refetch,
   };
 };

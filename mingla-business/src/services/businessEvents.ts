@@ -74,7 +74,6 @@ import { parseOfferingRefundPolicy } from "@mingla/offering-rendering/offeringRe
 import { OfferingRefundTermsError } from "../utils/refundPolicyTerms";
 import { coverBasePayload } from "../utils/draftCoverBase";
 import { asExtraGuestCount } from "../constants/guestListPrivacy";
-import { sumRsvpGoingCount } from "../utils/rsvpHubMetrics";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -434,8 +433,7 @@ const eventFromRow = (
     rsvpWaitlistEnabled: boolean;
     rsvpApprovalMode: "auto" | "manual";
     rsvpDiscoverable: boolean;
-    // #4832 — null when the by-id count read failed (unknown, not zero).
-    rsvpGoingCount: number | null;
+    rsvpGoingCount: number;
     // ORCH-1296 [chip-in-edit-published-gap] — voluntary chip-in config from the
     // same probe, so a server-loaded RSVP editor hydrates the TRUE chip-in state
     // (was always false/null → toggle showed OFF + blank amounts on open).
@@ -482,8 +480,7 @@ const eventFromRow = (
     rsvpWaitlistEnabled: rsvpMeta?.rsvpWaitlistEnabled ?? false,
     rsvpApprovalMode: rsvpMeta?.rsvpApprovalMode ?? "auto",
     rsvpDiscoverable: rsvpMeta?.rsvpDiscoverable ?? false,
-    // #4832 — keep an unknown (null) count unknown; only non-RSVP rows read 0.
-    rsvpGoingCount: rsvpMeta === null ? 0 : rsvpMeta.rsvpGoingCount,
+    rsvpGoingCount: rsvpMeta?.rsvpGoingCount ?? 0,
     // ORCH-1296 — voluntary chip-in config snapshot (inert for non-chip-in rows).
     // Feeds liveEventToEditableDraft so the edit-published chip-in toggle + amounts
     // hydrate to the TRUE stored state instead of always-off.
@@ -657,7 +654,7 @@ const detailFromRow = async (
     rsvpWaitlistEnabled: boolean;
     rsvpApprovalMode: "auto" | "manual";
     rsvpDiscoverable: boolean;
-    rsvpGoingCount: number | null;
+    rsvpGoingCount: number;
     // ORCH-1296 — voluntary chip-in config threaded from the by-id probe.
     rsvpContributionEnabled: boolean;
     rsvpContributionSuggestedCents: number | null;
@@ -859,41 +856,6 @@ interface SavedPinColumns {
   coordinate_precision?: LiveEvent["coordinatePrecision"];
 }
 
-/**
- * #4832 — one RSVP's confirmed-attending count, by the same rule as the Hub
- * list probe: going + approved guests, each plus their plus_count. Paged so a
- * large guest list is not cut at the 1000-row read cap. Returns null when the
- * read fails, so the screen shows "unknown" rather than a false "0 going".
- */
-const RSVP_GOING_PAGE_SIZE = 1000;
-const fetchRsvpGoingCountForEvent = async (
-  eventId: string,
-): Promise<number | null> => {
-  try {
-    const rows: Array<{ plus_count: number | null }> = [];
-    for (let from = 0; ; from += RSVP_GOING_PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("event_rsvps")
-        .select("plus_count")
-        .eq("event_id", eventId)
-        .eq("rsvp_status", "going")
-        .eq("approval_status", "approved")
-        .order("id")
-        .range(from, from + RSVP_GOING_PAGE_SIZE - 1);
-      if (error !== null || !Array.isArray(data)) {
-        console.warn("[#4832] rsvp going-count read failed", error);
-        return null;
-      }
-      rows.push(...(data as Array<{ plus_count: number | null }>));
-      if (data.length < RSVP_GOING_PAGE_SIZE) break;
-    }
-    return sumRsvpGoingCount(rows);
-  } catch (err) {
-    console.warn("[#4832] rsvp going-count read failed", err);
-    return null;
-  }
-};
-
 export const fetchBusinessEventById = async (
   eventId: string,
 ): Promise<BusinessEventDetail | null> => {
@@ -958,16 +920,11 @@ export const fetchBusinessEventById = async (
   }
   const rawSwitches = probeRow;
   // ORCH-1172 R3 — resolve the discriminator + RSVP host-control snapshot from
-  // the probe row.
+  // the probe row. rsvpGoingCount is NOT needed for the editor's clobber-safe
+  // hydration (it's a display-only notice), so it's left 0 here — pulling the
+  // live count is OPTIONAL and out of the clobber scope (SPEC §B1.2).
   const resolvedEventType: "event" | "experience" | "trip" | "rsvp" =
     probeRow?.event_type ?? "event";
-  // #4832 — the RSVP dashboard reads its "N going" from this fetch (fresh on
-  // every mount), so read the real count instead of a hard-coded 0. Started
-  // now so it runs alongside the view read; it never rejects.
-  const goingCountPromise: Promise<number | null> =
-    resolvedEventType === "rsvp" && probeRow !== null
-      ? fetchRsvpGoingCountForEvent(eventId)
-      : Promise.resolve(null);
   const rsvpMeta =
     resolvedEventType === "rsvp" && probeRow !== null
       ? {
@@ -978,8 +935,7 @@ export const fetchBusinessEventById = async (
           rsvpWaitlistEnabled: probeRow.rsvp_waitlist_enabled ?? false,
           rsvpApprovalMode: probeRow.rsvp_approval_mode ?? "auto",
           rsvpDiscoverable: probeRow.rsvp_discoverable ?? false,
-          // #4832 — filled from goingCountPromise once the view read is back.
-          rsvpGoingCount: null as number | null,
+          rsvpGoingCount: 0,
           // ORCH-1296 — the TRUE stored chip-in config so the editor hydrates the
           // toggle + amounts correctly (was always off/blank on open — the LOAD gap).
           rsvpContributionEnabled: probeRow.rsvp_contribution_enabled ?? false,
@@ -999,7 +955,6 @@ export const fetchBusinessEventById = async (
 
   if (error !== null) throw error;
   if (data === null) return null;
-  if (rsvpMeta !== null) rsvpMeta.rsvpGoingCount = await goingCountPromise;
   const detail = await detailFromRow(
     data as BusinessManagementEventRow,
     resolvedEventType,
