@@ -1,11 +1,29 @@
 // #4847 outreach-runner — see runner.ts. verify_jwt = true at the gateway;
-// the bearer must be the scheduled caller's (cronCallerAuth.ts). No new secret.
+// the bearer must be the scheduled caller's (cronCallerAuth.ts). No new secret: the round emails (#4847 M43) send
+// through Gmail as the Workspace service account (GOOGLE_CALENDAR_KEYS drive_storage), the card email's account.
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { isAuthorizedCronCaller } from "../_shared/cronCallerAuth.ts";
 import { runRunner } from "./runner.ts";
 import { sendQualifiedLeads } from "./qualifiedLeads.ts";
 import { fireHostFunnelConversion } from "../_shared/hostFunnelConversion.ts";
+import { makeGmailApi } from "../admin-send-email/gmailSend.ts";
+import { parseDriveCredentialBundle } from "../brand-group-files/drive.ts";
+import { sendRoundEmails } from "./roundEmails.ts";
+
+const gmail = makeGmailApi({
+  credentials: () => {
+    try {
+      const sa = parseDriveCredentialBundle(Deno.env.get("GOOGLE_CALENDAR_KEYS") ?? "");
+      return sa.client_email && sa.private_key
+        ? { client_email: sa.client_email, private_key: sa.private_key, token_uri: sa.token_uri }
+        : null;
+    } catch {
+      return null;
+    }
+  },
+});
 
 export async function handler(req: Request): Promise<Response> {
   const supabase = createClient(
@@ -30,6 +48,14 @@ export async function handler(req: Request): Promise<Response> {
         });
         const out = await res.json().catch(() => ({})) as { sent?: number };
         return res.ok ? { data: { done: out.sent ?? 0 }, error: null } : { data: null, error: { message: `setup sweep ${res.status}` } };
+      }
+      if (step === "round_emails") {
+        // #4847 M43: claim (nothing until the runner is on and the follow-up emails are published), send, finish.
+        const out = await sendRoundEmails({
+          rpc: async (name, args) => await supabase.rpc(name, args),
+          gmail,
+        });
+        return { data: out, error: null };
       }
       if (step === "qualified_leads") {
         // #4847 E11: claim (off until the runner is switched on), fire, finish.

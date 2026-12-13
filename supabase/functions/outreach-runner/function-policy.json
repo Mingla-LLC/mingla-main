@@ -3,11 +3,16 @@
   "kind": "edge-function-policy",
   "name": "outreach-runner",
   "verify_jwt": true,
-  "gateway_reason": "Service-role-only outreach runner (#4847 E10): pg_cron posts with the vault service_role_key and the bearer is checked by _shared/cronCallerAuth.ts.",
+  "gateway_reason": "Service-role-only outreach runner (#4847 E10): pg_cron posts with the vault service_role_key and the bearer is checked by _shared/cronCallerAuth.ts. #4847 M43: the round emails go through Gmail as the Workspace service account (the card email's account).",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": ["CRON_SECRET"],
-    "required_bundle_fields": {},
+    "optional_top_level": ["CRON_SECRET", "MINGLA_SEND_ALLOWLIST"],
+    "required_bundle_fields": {
+      "GOOGLE_CALENDAR_KEYS": [
+        "drive_storage.client_email",
+        "drive_storage.private_key"
+      ]
+    },
     "required_top_level": []
   }
 }

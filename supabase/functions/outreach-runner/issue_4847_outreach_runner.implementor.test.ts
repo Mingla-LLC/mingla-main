@@ -54,7 +54,7 @@ Deno.test("POST only", async () => {
   assertEquals(res.status, 405);
 });
 
-Deno.test("runs steps (a) to (h) in order, one call each (#4847 M6 adds (a), P5 E11 adds (e), B2 adds (f) setup reminders, M42 adds (g) next actions and (h) escalate)", async () => {
+Deno.test("runs steps (a) to (i) in order, one call each (#4847 M6 adds (a), P5 E11 adds (e), B2 adds (f) setup reminders, M42 adds (g) next actions and (h) escalate, M43 adds (i) round emails before the next actions)", async () => {
   const calls: RunnerStep[] = [];
   const res = await runRunner(
     req(),
@@ -64,7 +64,7 @@ Deno.test("runs steps (a) to (h) in order, one call each (#4847 M6 adds (a), P5 
     ),
   );
   assertEquals(res.status, 200);
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders", "next_actions", "escalate"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders", "round_emails", "next_actions", "escalate"]);
   assertEquals([...RUNNER_STEPS], calls);
   const body = await res.json();
   assertEquals(body.ok, true);
@@ -97,7 +97,7 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
       logs,
     ),
   );
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders", "next_actions", "escalate"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders", "round_emails", "next_actions", "escalate"]);
   assertEquals(res.status, 500);
   const body = await res.json();
   assertEquals(body.ok, false);
@@ -105,6 +105,7 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
     true,
     false,
     false,
+    true,
     true,
     true,
     true,
@@ -120,6 +121,9 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
 Deno.test("#4847 M42: the next-action sweep runs after the setup reminders, and escalation runs last", () => {
   const steps = [...RUNNER_STEPS];
   assert(steps.indexOf("next_actions") > steps.indexOf("setup_reminders"));
+  // [TEST-MOD #4847 M43] the round emails go before the sweep, so the round's task already says "email sent".
+  assert(steps.indexOf("round_emails") > steps.indexOf("setup_reminders"));
+  assert(steps.indexOf("round_emails") < steps.indexOf("next_actions"));
   assertEquals(steps[steps.length - 1], "escalate");
 });
 

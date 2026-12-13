@@ -16,6 +16,9 @@
 //   (e) qualified_leads #4847 E11: a card's first A or B grade on a card from an
 //                      ad is sent once as HostQualifiedLead / CreatorQualifiedLead /
 //                      LocalQualifiedLead (qualifiedLeads.ts); claim, fire, finish
+//   (i) round_emails   #4847 M43: the call schedule's follow-up email after a round's call
+//                      logged as No answer, from the card owner's own Gmail (roundEmails.ts):
+//                      claim, send, finish; only once the automation is published and on
 //   (g) next_actions   #4847 M42: every open host card's one next action is re-worked
 //                      (crm_engine_sweep): Work cards made, re-dated and closed by
 //                      themselves; a first paid order moves Live to First sale
@@ -34,6 +37,7 @@ export const RUNNER_STEPS = [
   "stale_answers",
   "qualified_leads",
   "setup_reminders",
+  "round_emails",
   "next_actions",
   "escalate",
 ] as const;
