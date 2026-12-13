@@ -14,20 +14,20 @@
  * door sales, reconciliation, activity feed, end-sales/cancel, and the
  * ticket-centric manage menu). RSVP admission keeps its own scan controls.
  *
- * Going-count data-hook (SPEC finding F-2): `fetchBusinessEventById` (behind
- * useManagedEventRoute) zeroes `rsvpGoingCount` and coerces `event_type` to
- * 'event', so the headcount is read from the Hub LIST query
- * (`useBusinessEventsForBrand`) found-by-id — the same source the Hub card
- * uses, so the count matches what the host just saw. useManagedEventRoute is
- * still used for cover/title/status/date/venue/slugs/capacity/approvalMode.
+ * Going-count data-hook (#4832, replacing SPEC F-2): `fetchBusinessEventById`
+ * (behind useManagedEventRoute, fresh on every mount) now reads the real
+ * count, so the headcount comes from the detail first and the Hub LIST row
+ * (`useBusinessEventsForBrand`) found-by-id second. Both re-read on focus and
+ * on return to the foreground. Until a count has loaded the card shows a
+ * neutral state, never "No one's responded yet".
  *
  * Per INVESTIGATE_ORCH-1150_RSVP_DETAIL_PAGE.md PART 2 (SPEC §5 KEEP/DROP).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import {
   color,
@@ -42,7 +42,7 @@ import { useDraftById } from "../../../src/store/draftEventStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
-import { formatRsvpGoingLabel } from "../../../src/utils/rsvpHubMetrics";
+import { rsvpDashboardGoing } from "../../../src/utils/rsvpDashboardGoing";
 
 import { Button } from "../../../src/components/ui/Button";
 import { EmptyState } from "../../../src/components/ui/EmptyState";
@@ -65,6 +65,7 @@ import { useManagedEventRoute } from "../../../src/hooks/useManagedEventRoute";
 import { useJustPublishedArrival } from "../../../src/hooks/useJustPublishedArrival";
 import { LazyPublishedBanner } from "../../../src/components/offering/LazyPublishedBanner";
 import { useBusinessEventsForBrand } from "../../../src/hooks/useBusinessEvents";
+import { useRsvpGoingCount } from "../../../src/services/rsvpGoingCount";
 import { useCurrentBrandRole } from "../../../src/hooks/useCurrentBrandRole";
 import { useSuccessfulBusinessRecentOpen } from "../../../src/hooks/useBusinessRecent";
 import { isScannerOnlyRank } from "../../../src/utils/navTabGate";
@@ -139,21 +140,60 @@ export default function RsvpDetailScreen(): React.ReactElement {
     currentBrandRole.role !== null &&
     canPerformAction(currentBrandRole.rank, "READ_FORM_RESPONSES");
 
-  // ----- Going-count source (SPEC F-2) -------------------------------
-  // useManagedEventRoute → fetchBusinessEventById returns rsvpGoingCount: 0,
-  // so source the headcount from the Hub LIST query found-by-id (the same
-  // cache the Hub card reads). brand?.id may be null until the detail resolves
-  // — the hook returns [] when disabled, and we fall back to the (possibly 0)
-  // event.rsvpGoingCount, which is acceptable: the count is non-blocking and
-  // self-corrects once the list resolves.
+  // ----- Going-count source (#4832) ----------------------------------
+  // The store app showed "0 going" for 2 going guests: the count came from
+  // the list row, fell back to the detail's hard-coded 0 while the list was
+  // loading, and nothing re-read it. Now this event's own count read (fresh
+  // on mount; a route-only module, so it stays out of the web boot payload)
+  // wins, the Hub list row found-by-id is the fallback, and null means
+  // "not known yet" — never shown as 0.
   const brandEventsQuery = useBusinessEventsForBrand(brand?.id ?? null);
-  const goingCount = useMemo<number>(() => {
+  const listGoingCount = useMemo<number | null>(() => {
     const rows = brandEventsQuery.data ?? [];
     const match = rows.find(
       (e) => e.id === id || e.serverEventId === id,
     );
-    return match?.rsvpGoingCount ?? resolvedLiveEvent?.rsvpGoingCount ?? 0;
-  }, [brandEventsQuery.data, id, resolvedLiveEvent?.rsvpGoingCount]);
+    return typeof match?.rsvpGoingCount === "number"
+      ? match.rsvpGoingCount
+      : null;
+  }, [brandEventsQuery.data, id]);
+  // A local `le_` id is a not-yet-synced draft (redirected below); only a
+  // server id has guests to count.
+  const countEventId = id !== null && !id.startsWith("le_") ? id : null;
+  const goingCountQuery = useRsvpGoingCount(countEventId);
+  const detailGoingCount =
+    typeof goingCountQuery.data === "number" ? goingCountQuery.data : null;
+  const goingCountLoading =
+    routeEvent.isLoading ||
+    goingCountQuery.isLoading ||
+    brandEventsQuery.isLoading ||
+    brandEventsQuery.isFetching;
+  const brandIdForRefresh = brand?.id ?? null;
+  const refetchCount = goingCountQuery.refetch;
+  const refetchList = brandEventsQuery.refetch;
+  // Re-read the count and the list when the host comes back to this screen or
+  // to the app (the first focus is the mount, which already reads fresh).
+  // Written here rather than with useScreenLifecycle's useRefreshOnFocus:
+  // importing that module from a second route hoists it into the Host web
+  // boot payload (#3493).
+  const refreshGoing = useRef<() => void>(() => undefined);
+  refreshGoing.current = () => {
+    if (countEventId !== null) void refetchCount();
+    if (brandIdForRefresh !== null) void refetchList();
+  };
+  const seenFirstFocus = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (seenFirstFocus.current) refreshGoing.current();
+      seenFirstFocus.current = true;
+    }, []),
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") refreshGoing.current();
+    });
+    return () => sub.remove();
+  }, []);
 
   // ----- Defensive: draft → redirect to RSVP edit --------------------
   useEffect(() => {
@@ -408,27 +448,24 @@ export default function RsvpDetailScreen(): React.ReactElement {
 
   const status = deriveScreenStatus(event);
   const dateLine = formatDraftDateLine(event);
-  const goingLabel = formatRsvpGoingLabel({
+  const going = rsvpDashboardGoing({
+    detailCount: detailGoingCount,
+    listCount: listGoingCount,
+    loading: goingCountLoading,
     kind: goingKindForStatus(status),
-    goingCount,
     capacity: event.rsvpCapacity ?? null,
   });
   const isManualApproval = event.rsvpApprovalMode === "manual";
-  const guestsSub = isManualApproval ? "Approve / deny" : goingLabel;
+  const guestsSub = isManualApproval ? "Approve / deny" : going.tileSub;
 
-  // Headcount card — replaces the ticketed revenue card.
+  // Headcount card — replaces the ticketed revenue card. #4832: an unknown
+  // count reads Loading… or "Couldn't load", never "No one's responded yet".
   const goingCard = (
         <GlassCard variant="base" radius="md" padding={space[4]}>
-          <Text style={styles.goingLabel}>
-            {goingCount === 0 && status !== "past"
-              ? "No one's responded yet"
-              : goingLabel}
-          </Text>
-          <Text style={styles.goingSub}>
-            {goingCount === 0 && status !== "past"
-              ? "0 going"
-              : "confirmed attending"}
-          </Text>
+          <Text style={styles.goingLabel}>{going.title}</Text>
+          {going.sub === null ? null : (
+            <Text style={styles.goingSub}>{going.sub}</Text>
+          )}
         </GlassCard>
   );
 
