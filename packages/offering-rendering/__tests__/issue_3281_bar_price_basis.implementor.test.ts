@@ -121,10 +121,11 @@ Deno.test("#3281 all door-only → unavailable", () => {
   assertEquals(cta([tier({ availableAt: "door" })]).kind, "unavailable");
 });
 
-Deno.test("#3281 nothing sellable → the fallback mix is priced and the basis matches the text", () => {
-  const state = buy(cta([tier({ id: "a", priceAllInGbp: 5, availableAt: "door" }), tier({ id: "b", priceAllInGbp: 8, saleEndAt: PAST })]));
-  assertEquals(state.price, "From £5");
-  assertEquals(state.priceBasis, { allInMajor: 5, currency: "GBP" });
+// [TEST-MOD-APPROVED #3281 bundle 2] nothing pickable now no longer prices a
+// fallback mix: the bar says why and is not tappable.
+Deno.test("#3281 nothing sellable → the bar says why, with no price", () => {
+  const state = cta([tier({ id: "a", priceAllInGbp: 5, availableAt: "door" }), tier({ id: "b", priceAllInGbp: 8, saleEndAt: PAST })]);
+  assertEquals(state, { kind: "unavailable", title: "Pay at the door", subline: null, tappable: false });
 });
 
 Deno.test("#3281 every price null → no basis, text unchanged", () => {
@@ -177,7 +178,8 @@ const SWEEP: Array<[string, PublicTicketProps[], string | null, boolean, string]
   ["all null prices", [tier({ priceAllInGbp: null, priceGbp: null })], "GBP", false, ""],
   ["zero-priced non-free", [tier({ priceAllInGbp: 0, priceGbp: 0 }), tier({ priceAllInGbp: 9 })], "GBP", false, "From Free"],
   ["sold-out cheapest", [tier({ priceAllInGbp: 5, isUnlimited: false, capacity: 0 }), tier({ priceAllInGbp: 9 })], "GBP", true, "£9"],
-  ["ended + door fallback", [tier({ priceAllInGbp: 5, availableAt: "door" }), tier({ priceAllInGbp: 8, saleEndAt: PAST })], "GBP", false, "From £5"],
+  // [TEST-MOD-APPROVED #3281 bundle 2] "ended + door fallback" left the sweep:
+  // with nothing pickable the bar is unavailable (case above).
   ["missing currency", [tier({ currency: null })], "EUR", false, "€22"],
   ["null currency both", [tier({ currency: null })], null, false, "22.00"],
 ];

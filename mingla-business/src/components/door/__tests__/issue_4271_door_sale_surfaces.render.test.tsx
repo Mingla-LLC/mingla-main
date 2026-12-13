@@ -270,6 +270,39 @@ describe("#4271 sale detail", () => {
     expect(text).toMatch(/Refunded\s+−\s*£31\.35/);
     expect(text).not.toContain("Refund to card");
   });
+
+  test("#3281: a walk-up cash sale never prints its raw sale id", () => {
+    const saleId = "6f1c2a9e-3b4d-4c8e-9a51-0d2e7f6b8c13";
+    mockParams = { id: "event-1", saleId, code: "K7Q2M9XA" };
+    mockSales = [
+      {
+        id: saleId,
+        eventId: "event-1",
+        brandId: "brand-1",
+        recordedBy: "",
+        buyerName: "",
+        buyerEmail: "",
+        buyerPhone: "",
+        paymentMethod: "cash",
+        lines: [],
+        totalGbpAtSale: 50,
+        totalAtSale: 50,
+        currency: "GBP",
+        notes: "",
+        recordedAt: "2026-12-10T15:00:00.000Z",
+        status: "completed",
+        refundedAmountGbp: 0,
+        refundedAmount: 0,
+        refunds: [],
+        minglaFeeAmount: 0,
+      },
+    ];
+    const text = textOf(mount(<DoorSaleDetailRoute />).root);
+    expect(text).toContain("Walk-up");
+    expect(text).not.toContain(saleId);
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    mockParams = { id: "event-1", saleId: "sale-1", code: "K7Q2M9XA" };
+  });
 });
 
 // Retest (head 44989e9be0) — open defects, red until the rework lands.

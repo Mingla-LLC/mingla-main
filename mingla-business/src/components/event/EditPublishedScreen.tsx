@@ -78,6 +78,7 @@ import {
   type UpdateLiveEventResult,
 } from "../../store/liveEventStore";
 import { buildSoldCountContextFromOrders } from "../../services/eventOrdersAggregates";
+import { ticketHoldersForDateChange } from "./ticketHoldersForDateChange";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import {
   computeRichFieldDiffs,
@@ -169,6 +170,17 @@ const GuestQuestionsRow = React.lazy(() =>
  * "Save changes"), so it is not in the section lists. Kept here, beside its
  * only caller, so the shared section module (eager) does not grow.
  */
+/** The fields the When section edits. */
+const WHEN_FIELD_KEYS: ReadonlySet<string> = new Set([
+  "whenMode",
+  "date",
+  "doorsOpen",
+  "endsAt",
+  "timezone",
+  "recurrenceRule",
+  "multiDates",
+]);
+
 const guestQuestionsAfterSection = (rsvpMode: boolean): SectionKey =>
   rsvpMode ? "rsvp-setup" : "tickets";
 const EventTicketCheckoutAccessCard = React.lazy(() =>
@@ -554,6 +566,39 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     setEditState((current) => withLivePricingMode(current, freshPricingMode));
   }, [freshPricingMode]);
 
+  // issue #3281 (bundle 2) — the dates could not be read, so the When step is
+  // locked (its list would be the published copy, with no cancelled marks).
+  // A later read that works keeps the same updatedAt, so the guarded re-seed
+  // below skips it: refill the dates here — only while they are untouched
+  // (a host who edited dates before a refetch locked them keeps those edits).
+  // Other sections keep their edits either way.
+  const datesUnverified = liveEvent.multiDatesUnverified === true;
+  const wasDatesUnverifiedRef = useRef<boolean>(datesUnverified);
+  useEffect(() => {
+    const was = wasDatesUnverifiedRef.current;
+    wasDatesUnverifiedRef.current = datesUnverified;
+    if (!was || datesUnverified) return;
+    const freshDates = liveEventToEditableDraft(liveEvent).multiDates;
+    const seededDates = seededEditStateRef.current.multiDates;
+    setEditState((current) =>
+      JSON.stringify(current.multiDates) === JSON.stringify(seededDates)
+        ? { ...current, multiDates: freshDates }
+        : current,
+    );
+    seededEditStateRef.current = {
+      ...seededEditStateRef.current,
+      multiDates: freshDates,
+    };
+  }, [datesUnverified, liveEvent]);
+  // "Try again" shows it is working, and says so when the read failed again.
+  const [datesRetry, setDatesRetry] = useState<"idle" | "busy" | "done">("idle");
+  const retryDates = useCallback((): void => {
+    setDatesRetry("busy");
+    void queryClient
+      .invalidateQueries({ queryKey: businessEventKeys.detail(liveEvent.id) })
+      .finally(() => setDatesRetry("done"));
+  }, [queryClient, liveEvent.id]);
+
   // Currently expanded section (accordion — only one at a time)
   // #4420: the Eligible buyers section card's own open state (web only).
   const [buyersOpen, setBuyersOpen] = useState<boolean>(false);
@@ -693,6 +738,16 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           )
         : null,
     [serverOrdersRead.data, dateKeysRead.data],
+  );
+
+  // issue #3281 (bundle 2) — who holds tickets as the server counts them for a
+  // date-dropping save; null until the orders read is in (never read as 0).
+  const ticketHolders = useMemo(
+    () =>
+      serverOrdersRead.data != null
+        ? ticketHoldersForDateChange(serverOrdersRead.data)
+        : null,
+    [serverOrdersRead.data],
   );
 
   // Final validation and the store read the same per-date floor as the sheet.
@@ -853,6 +908,14 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       showToast("Wait for the cover video to finish processing first.");
       return;
     }
+    // issue #3281 — while the dates could not be read, a schedule change
+    // would be judged against dates with no cancelled marks: hold it (the
+    // staged edit stays) until "Try again" loads them. Reads the patch, not
+    // the field diffs: a cancelled mark alone is never a change.
+    if (datesUnverified && Object.keys(currentPatch).some((k) => WHEN_FIELD_KEYS.has(k))) {
+      showToast("We couldn't load this event's dates. Tap Try again in When before saving date changes.");
+      return;
+    }
     // 1. Validate sections
     const hasErrors = sections.some((sec) => sectionErrors[sec.key].length > 0);
     if (hasErrors) {
@@ -934,6 +997,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     blockPaidSaveUntilTermsAccepted,
     currentPatch,
     coverVideoProcessing,
+    datesUnverified,
     disableLocalSaveReason,
     editState,
     fieldDiffs,
@@ -1932,7 +1996,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           soldCountByTier: soldCountCtx.soldCountByTier,
           capacityFloorByTier: soldCountCtx.capacityFloorByTier,
           soldCountByTierDay,
+          // RSVP edits have no tickets to refund: they keep the usual notice.
+          ...(rsvpMode ? {} : { ticketHolders }),
         },
+        datesUnverified,
+        onRetryDates: retryDates,
+        datesRetrying: datesRetry === "busy",
+        datesRetryFailed: datesRetry === "done",
         canEditTicketPrice,
         coverMediaEventId: liveEvent.serverEventId,
         // issue #2590 — from the LIVE event, not the draft: the draft's
@@ -2039,6 +2109,10 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       scrollToBottom,
       soldCountCtx.soldCountByTier,
       soldCountByTierDay,
+      ticketHolders,
+      datesUnverified,
+      retryDates,
+      datesRetry,
       canEditTicketPrice,
       liveEvent.serverEventId,
       liveEvent.currency,
@@ -2063,13 +2137,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
             changedKeys.has("format") ||
             changedKeys.has("category"))) ||
         (sec.key === "when" &&
-          (changedKeys.has("whenMode") ||
-            changedKeys.has("date") ||
-            changedKeys.has("doorsOpen") ||
-            changedKeys.has("endsAt") ||
-            changedKeys.has("timezone") ||
-            changedKeys.has("recurrenceRule") ||
-            changedKeys.has("multiDates"))) ||
+          [...WHEN_FIELD_KEYS].some((k) => changedKeys.has(k))) ||
         (sec.key === "where" &&
           (changedKeys.has("venueName") ||
             changedKeys.has("address") ||
