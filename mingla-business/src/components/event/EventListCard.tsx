@@ -282,6 +282,12 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
                 isLiveEvent(event, kind) &&
                 deriveEventPhase(event).betweenDates
               }
+              noLiveDates={
+                // issue #3281 — every date of the event is cancelled.
+                status === "upcoming" &&
+                isLiveEvent(event, kind) &&
+                deriveEventPhase(event).noLiveDates
+              }
             />
           </View>
 
@@ -390,9 +396,24 @@ interface StatusPillProps {
   status: EventCardStatus;
   /** issue #4677 C — reads "UPCOMING · NEXT DATE" between dates. */
   betweenDates?: boolean;
+  /** issue #3281 — every date is cancelled: never "UPCOMING". */
+  noLiveDates?: boolean;
 }
 
-const StatusPill: React.FC<StatusPillProps> = ({ status, betweenDates = false }) => {
+const StatusPill: React.FC<StatusPillProps> = ({
+  status,
+  betweenDates = false,
+  noLiveDates = false,
+}) => {
+  // Set only before the last cancelled date would have ended; the event then
+  // buckets as past, so this is checked before the status.
+  if (noLiveDates) {
+    return (
+      <View style={styles.pastPill}>
+        <Text style={styles.pastPillText}>DATES CANCELLED</Text>
+      </View>
+    );
+  }
   if (status === "live") {
     return (
       <Pill variant="live" livePulse>

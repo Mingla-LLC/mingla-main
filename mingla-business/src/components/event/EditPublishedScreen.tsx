@@ -77,7 +77,10 @@ import {
   type LiveEvent,
   type UpdateLiveEventResult,
 } from "../../store/liveEventStore";
-import { buildSoldCountContextFromOrders } from "../../services/eventOrdersAggregates";
+import {
+  buildSoldCountContextFromOrders,
+  ticketHoldersForDateChange,
+} from "../../services/eventOrdersAggregates";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import {
   computeRichFieldDiffs,
@@ -554,6 +557,39 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     setEditState((current) => withLivePricingMode(current, freshPricingMode));
   }, [freshPricingMode]);
 
+  // issue #3281 (bundle 2) — the dates could not be read, so the When step is
+  // locked (its list would be the published copy, with no cancelled marks).
+  // A later read that works keeps the same updatedAt, so the guarded re-seed
+  // below skips it: refill the dates here — only while they are untouched
+  // (a host who edited dates before a refetch locked them keeps those edits).
+  // Other sections keep their edits either way.
+  const datesUnverified = liveEvent.multiDatesUnverified === true;
+  const wasDatesUnverifiedRef = useRef<boolean>(datesUnverified);
+  useEffect(() => {
+    const was = wasDatesUnverifiedRef.current;
+    wasDatesUnverifiedRef.current = datesUnverified;
+    if (!was || datesUnverified) return;
+    const freshDates = liveEventToEditableDraft(liveEvent).multiDates;
+    const seededDates = seededEditStateRef.current.multiDates;
+    setEditState((current) =>
+      JSON.stringify(current.multiDates) === JSON.stringify(seededDates)
+        ? { ...current, multiDates: freshDates }
+        : current,
+    );
+    seededEditStateRef.current = {
+      ...seededEditStateRef.current,
+      multiDates: freshDates,
+    };
+  }, [datesUnverified, liveEvent]);
+  // "Try again" shows it is working, and says so when the read failed again.
+  const [datesRetry, setDatesRetry] = useState<"idle" | "busy" | "done">("idle");
+  const retryDates = useCallback((): void => {
+    setDatesRetry("busy");
+    void queryClient
+      .invalidateQueries({ queryKey: businessEventKeys.detail(liveEvent.id) })
+      .finally(() => setDatesRetry("done"));
+  }, [queryClient, liveEvent.id]);
+
   // Currently expanded section (accordion — only one at a time)
   // #4420: the Eligible buyers section card's own open state (web only).
   const [buyersOpen, setBuyersOpen] = useState<boolean>(false);
@@ -693,6 +729,16 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           )
         : null,
     [serverOrdersRead.data, dateKeysRead.data],
+  );
+
+  // issue #3281 (bundle 2) — who holds tickets as the server counts them for a
+  // date-dropping save; null until the orders read is in (never read as 0).
+  const ticketHolders = useMemo(
+    () =>
+      serverOrdersRead.data != null
+        ? ticketHoldersForDateChange(serverOrdersRead.data)
+        : null,
+    [serverOrdersRead.data],
   );
 
   // Final validation and the store read the same per-date floor as the sheet.
@@ -1932,7 +1978,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           soldCountByTier: soldCountCtx.soldCountByTier,
           capacityFloorByTier: soldCountCtx.capacityFloorByTier,
           soldCountByTierDay,
+          // RSVP edits have no tickets to refund: they keep the usual notice.
+          ...(rsvpMode ? {} : { ticketHolders }),
         },
+        datesUnverified,
+        onRetryDates: retryDates,
+        datesRetrying: datesRetry === "busy",
+        datesRetryFailed: datesRetry === "done",
         canEditTicketPrice,
         coverMediaEventId: liveEvent.serverEventId,
         // issue #2590 — from the LIVE event, not the draft: the draft's
@@ -2039,6 +2091,10 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       scrollToBottom,
       soldCountCtx.soldCountByTier,
       soldCountByTierDay,
+      ticketHolders,
+      datesUnverified,
+      retryDates,
+      datesRetry,
       canEditTicketPrice,
       liveEvent.serverEventId,
       liveEvent.currency,

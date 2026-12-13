@@ -374,6 +374,15 @@ export interface LiveEvent {
    * the hints that depend on it rather than state wrong arithmetic.
    */
   multiDatePricingMode?: "per_day" | "all_days";
+  /**
+   * issue #3281 (bundle 2) — set only when this multi-date event's dates could
+   * not be read from event_dates (the read failed twice, or its web chunk did
+   * not load), so `multiDates` is the published copy, which has no
+   * cancelled marks. Edit → When then refuses to change dates until a read
+   * succeeds. Absent when the read worked or was not attempted (publish
+   * responses). Never saved: the store persists no events.
+   */
+  multiDatesUnverified?: true;
   passwordProtected: boolean;
   /** Cycle 10: hide attendee count from buyer-side surfaces. I-26 — operator-only flag; buyer surfaces honor this when added (NOT in Cycle 10). */
   privateGuestList: boolean;

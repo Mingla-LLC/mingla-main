@@ -91,7 +91,22 @@ export interface StepBodyProps {
      * and the Valid on picker then keeps every selected day.
      */
     soldCountByTierDay?: Record<string, Record<string, number>> | null;
+    /**
+     * issue #3281 (bundle 2) — who holds tickets as the server counts them
+     * for a date-dropping save. Null while unknown; absent on RSVP edits.
+     */
+    ticketHolders?: { buyers: number; guestList: number } | null;
   };
+  /**
+   * issue #3281 (bundle 2) — the published event's dates could not be read
+   * (LiveEvent.multiDatesUnverified): the When step shows a notice with
+   * `onRetryDates` instead of dates it cannot label.
+   */
+  datesUnverified?: boolean;
+  onRetryDates?: () => void;
+  /** A retry is running; and a finished retry (shown only while still unread). */
+  datesRetrying?: boolean;
+  datesRetryFailed?: boolean;
   /**
    * Cycle 13a J-T6 G2: when false, ticket price input is uneditable with a
    * helper hint pointing the operator at finance_manager+. Defaults to true

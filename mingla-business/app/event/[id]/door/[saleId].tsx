@@ -293,7 +293,8 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
       >
         {/* Hero */}
         <View style={styles.hero}>
-          <Text style={styles.heroEyebrow}>{sale.id}</Text>
+          {/* issue #3281 — no raw sale id here: hosts read the buyer, the
+              time and the state. The screen title already says "Door sale". */}
           <Text style={styles.heroName} numberOfLines={1}>
             {buyerName}
           </Text>
@@ -538,14 +539,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingTop: space[4],
     paddingBottom: space[2],
-  },
-  heroEyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.4,
-    color: color.text4,
-    marginBottom: 6,
-    fontVariant: ["tabular-nums"],
   },
   heroName: {
     fontSize: 22,

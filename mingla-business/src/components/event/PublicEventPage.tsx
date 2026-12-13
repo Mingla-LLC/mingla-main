@@ -1442,9 +1442,9 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
   const handleProceedToCart = useCallback((): void => {
     const anySelected = Object.values(ticketQuantities).some((q) => q > 0);
     if (offeringCta.kind === "waitlist" && !anySelected) {
-      const wlTicket = publicEvent.tickets.find(
-        (t) => t.visibility !== "hidden" && t.waitlistEnabled,
-      );
+      // issue #3281 (bundle 2) — the bar offers a waitlist only for a
+      // sold-out tier; join that tier's list, never one still to open.
+      const wlTicket = OfferingRendering.waitlistTicketFor(publicEvent.tickets);
       if (wlTicket !== undefined) setWaitlistTicketId(wlTicket.id);
       return;
     }

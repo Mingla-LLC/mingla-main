@@ -26,6 +26,8 @@ interface EventDetailHeroStatusPillProps {
   cancelled?: boolean;
   /** issue #4677 C — upcoming between dates of a multi-date event. */
   betweenDates?: boolean;
+  /** issue #3281 — every date is cancelled: never "UPCOMING". */
+  noLiveDates?: boolean;
 }
 
 /** #3645 — the badge text for each state. */
@@ -33,9 +35,18 @@ export const eventDetailStatusLabel = (
   status: EventDetailStatus,
   cancelled: boolean,
   betweenDates = false,
-): "CANCELLED" | "LIVE" | "UPCOMING" | "UPCOMING · NEXT DATE" | "ENDED" => {
+  noLiveDates = false,
+):
+  | "CANCELLED"
+  | "LIVE"
+  | "UPCOMING"
+  | "UPCOMING · NEXT DATE"
+  | "DATES CANCELLED"
+  | "ENDED" => {
   if (cancelled) return "CANCELLED";
   if (status === "live") return "LIVE";
+  // Before the status: the event buckets as past while every date is cancelled.
+  if (noLiveDates) return "DATES CANCELLED";
   if (status === "upcoming") {
     return betweenDates ? "UPCOMING · NEXT DATE" : "UPCOMING";
   }
@@ -44,12 +55,21 @@ export const eventDetailStatusLabel = (
 
 export const EventDetailHeroStatusPill: React.FC<
   EventDetailHeroStatusPillProps
-> = ({ status, cancelled = false, betweenDates = false }) => {
+> = ({ status, cancelled = false, betweenDates = false, noLiveDates = false }) => {
   if (cancelled) {
     return (
       <View style={styles.pastPill} testID="event-detail-status-cancelled">
         <Text style={styles.pastText}>
           {eventDetailStatusLabel(status, true)}
+        </Text>
+      </View>
+    );
+  }
+  if (status === "upcoming" && noLiveDates) {
+    return (
+      <View style={styles.pastPill} testID="event-detail-status-dates-cancelled">
+        <Text style={styles.pastText}>
+          {eventDetailStatusLabel(status, false, false, true)}
         </Text>
       </View>
     );

@@ -105,6 +105,7 @@ import {
 
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { dateDropNeedsAction, dateDropTicketNote } from "./dateDropTicketNote";
 import { TurnoutForecastCard } from "../intel/TurnoutForecastCard";
 import { Icon } from "../ui/Icon";
 import { Input } from "../ui/Input";
@@ -238,7 +239,15 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
   lockSingleDate = false,
   // issue #3281 Round 3 — experience-only booking spacing + minimum notice.
   experienceBooking,
+  // issue #3281 (bundle 2) — published edit: who holds tickets, and whether
+  // the dates could be read at all.
+  editMode,
+  datesUnverified = false,
+  onRetryDates,
+  datesRetrying = false,
+  datesRetryFailed = false,
 }) => {
+  const ticketHolders = editMode?.ticketHolders;
   const noun = offeringNoun === "experience" ? "experience" : "event";
   const opensLabel = offeringNoun === "experience" ? "Opens" : "Doors open";
   const intelDateHighlight = useTurnoutFocusTarget("date");
@@ -1018,6 +1027,38 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
     draft.whenMode === "recurring" ? "First occurrence" : "Date";
 
   // ---- Render ----
+
+  // issue #3281 (bundle 2) — the published event's dates could not be read, so
+  // the list here would be the published copy, which cannot tell a cancelled
+  // night from a live one. Nothing date-shaped is offered until a read works.
+  if (datesUnverified && draft.whenMode === "multi_date") {
+    return (
+      <View style={styles.unverified} testID="issue-3281-dates-unverified">
+        <Text style={styles.unverifiedTitle}>{`We couldn't load this ${noun}'s dates`}</Text>
+        <Text style={styles.unverifiedBody}>
+          {Platform.OS === "web"
+            ? "They can't be changed until they load. Try again, or reload the page if this keeps happening."
+            : "They can't be changed until they load. Try again in a moment."}
+        </Text>
+        {datesRetryFailed && !datesRetrying ? (
+          <Text style={styles.unverifiedBody} testID="issue-3281-dates-retry-failed">
+            Still couldn't load them.
+          </Text>
+        ) : null}
+        {onRetryDates !== undefined ? (
+          <Button
+            label="Try again"
+            variant="secondary"
+            size="md"
+            onPress={onRetryDates}
+            loading={datesRetrying}
+            disabled={datesRetrying}
+            testID="issue-3281-dates-retry"
+          />
+        ) : null}
+      </View>
+    );
+  }
 
   return (
     <View
@@ -1947,11 +1988,14 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
         }}
         title="Switch mode?"
         description={
-          pendingMode === "single"
+          (pendingMode === "single"
             ? `You'll keep date ${shownMultiDateIndex(draft.multiDates ?? []) + 1} and lose ${(draft.multiDates?.length ?? 0) - 1} other date(s).`
             : pendingMode === "recurring"
               ? `You'll keep date ${shownMultiDateIndex(draft.multiDates ?? []) + 1}, lose ${(draft.multiDates?.length ?? 0) - 1} other date(s), and convert to a recurring pattern.`
-              : "Switch?"
+              : "Switch?") +
+          // issue #3281 (bundle 2) — never imply the switch saves as-is when
+          // tickets are held (or not yet known).
+          (dateDropNeedsAction(ticketHolders) ? ` ${dateDropTicketNote(ticketHolders)}` : "")
         }
         confirmLabel="Switch"
         cancelLabel="Cancel"
@@ -1979,7 +2023,7 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
           <View style={styles.sheetContent} testID="issue-3281-one-day-sheet">
             <Text style={styles.sheetTitle}>{`Make this a one-day ${noun}?`}</Text>
             <Text style={styles.oneDayBody}>
-              {`Removing ${oneDayLabel(oneDayPrompt.removed.date)} leaves only ${oneDayLabel(oneDayPrompt.keep.date)}. Every ticket keeps only ${oneDayLabel(oneDayPrompt.keep.date)}. Anyone who already has a ticket gets the usual date-change notice.`}
+              {`Removing ${oneDayLabel(oneDayPrompt.removed.date)} leaves only ${oneDayLabel(oneDayPrompt.keep.date)}. Every ticket keeps only ${oneDayLabel(oneDayPrompt.keep.date)}. ${dateDropTicketNote(ticketHolders)}`}
             </Text>
             <View style={styles.oneDayActions}>
               <Button
@@ -2316,6 +2360,22 @@ const styles = StyleSheet.create({
     lineHeight: type.body.lineHeight,
     color: color.text2,
     marginBottom: space[5],
+  },
+  // issue #3281 (bundle 2) — dates that could not be read.
+  unverified: {
+    gap: space[3],
+    paddingVertical: space[2],
+  },
+  unverifiedTitle: {
+    fontSize: type.row.fontSize,
+    lineHeight: type.row.lineHeight,
+    fontWeight: "600",
+    color: color.text1,
+  },
+  unverifiedBody: {
+    fontSize: type.body.fontSize,
+    lineHeight: type.body.lineHeight,
+    color: color.text2,
   },
   oneDayActions: {
     gap: space[3],

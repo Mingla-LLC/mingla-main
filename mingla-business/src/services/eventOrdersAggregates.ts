@@ -114,9 +114,9 @@ export const buildSoldCountContextFromOrders = (
   capacityFloorByTier?: Record<string, number>;
 } => ({
   soldCountByTier: getEventIssuedCounts(orders),
-  soldCountForEvent: orders.filter(
-    (o) => (o.status === "paid" || o.status === "refunded_partial") && !isCompOrder(o),
-  ).length,
+  // issue #3281 (bundle 2) — one owner for "buyers holding tickets": the
+  // reject dialog's count and the When step's note read the same rule.
+  soldCountForEvent: ticketHoldersForDateChange(orders).buyers,
   ...(perNight !== undefined && perNight !== null
     ? {
         capacityFloorByTier: busiestNightSoldByTicketType(
@@ -195,3 +195,23 @@ export const getEventGuestById = (
   orders: OrderRecord[],
   guestId: string,
 ): OrderRecord | null => getEventOrderById(orders, guestId);
+
+/**
+ * issue #3281 (bundle 2) — who holds tickets, as the server counts them when a
+ * When save drops a date (`business_patch_event_when` step 9: orders that are
+ * paid or part-refunded, guest-list orders included). `buyers` get the
+ * "Refund all & change?" path; guest-list orders are refused by the server and
+ * must be cancelled.
+ */
+export const ticketHoldersForDateChange = (
+  orders: readonly OrderRecord[],
+): { buyers: number; guestList: number } => {
+  let buyers = 0;
+  let guestList = 0;
+  for (const o of orders) {
+    if (o.status !== "paid" && o.status !== "refunded_partial") continue;
+    if (isCompOrder(o)) guestList += 1;
+    else buyers += 1;
+  }
+  return { buyers, guestList };
+};

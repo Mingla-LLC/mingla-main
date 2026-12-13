@@ -165,6 +165,8 @@ const mockSoldCtx = { soldCountByTier: { "ticket-ga": 3 }, soldCountForEvent: 3 
 // #4830 page-size pass: EditPublishedScreen reads the aggregates module.
 jest.mock("../../../services/eventOrdersAggregates", () => ({
   buildSoldCountContextFromOrders: () => mockSoldCtx,
+  // issue #3281 (bundle 2) — the editor also counts ticket holders.
+  ticketHoldersForDateChange: () => ({ buyers: 0, guestList: 0 }),
 }));
 jest.mock("../../../services/orderRefundService", () => ({
   refundAllEventOrders: jest.fn(),

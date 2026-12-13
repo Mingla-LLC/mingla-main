@@ -231,7 +231,8 @@ const ticket = {
   currency: "USD",
   isFree: false,
   isUnlimited: false,
-  capacity: 56,
+  // issue #3281 (bundle 2) — the waitlist bar opens a SOLD-OUT tier's list.
+  capacity: 0,
   visibility: "visible",
   passwordProtected: false,
   password: null,
