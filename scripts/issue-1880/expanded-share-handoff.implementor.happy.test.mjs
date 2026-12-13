@@ -184,12 +184,18 @@ test('H6 expanded identity is canonical, non-empty and opened only through the o
   const controller = read(FILES.controller);
   const adapter = read(FILES.adapter);
   assert.match(controller, /curatedCompositionIdentity\(card\)/);
-  assert.match(controller, /sourceRecordId: card\.sourceRecordId/);
+  // [TEST-MOD-APPROVED #4832] a saved-source scope and its record id travel as one
+  // pair from `savedSourceIdentity(card)`, never a scope without its record.
+  assert.match(controller, /\.\.\.savedSourceIdentity\(card\)/);
+  assert.doesNotMatch(controller, /sourceScope: card\.sourceScope/);
   assert.match(controller, /placePoolId: card\.placePoolId/);
   assert.match(controller, /googlePlaceId: card\.googlePlaceId/);
   assert.doesNotMatch(controller, /googlePlaceId:\s*card\.googlePlaceId\s*\?\?\s*card\.placeId/);
   assert.match(controller, /savedCardId: card\.savedCardId/);
-  assert.equal((controller.match(/openUnifiedContentShare\(\{/g) ?? []).length, 2);
+  // [TEST-MOD-APPROVED #4832] the curated and place requests are built by one
+  // `expandedCardContentShareRequest` (the deck pre-warm reuses it), opened once.
+  assert.equal((controller.match(/openUnifiedContentShare\(\{/g) ?? []).length, 1);
+  assert.match(controller, /openUnifiedContentShare\(\{\s*\.\.\.expandedCardContentShareRequest\(card\), producerSurface,/);
   assert.match(controller, /throw new Error\('expanded_share_identity_unavailable'\)/);
   const direct = adapter.slice(adapter.indexOf('export async function shareContent'));
   assert.match(direct, /openUnifiedContentShare\(\{ kind, identity \}\)/);

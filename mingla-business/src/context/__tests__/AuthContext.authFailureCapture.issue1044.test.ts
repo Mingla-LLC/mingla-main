@@ -40,6 +40,12 @@
  * shipped body changes, THIS RUNS THE CHANGED BODY. Line-delete the
  * `reportNonFatal(...)` call and T1 fails; line-delete the `typeof` guard and T7
  * fails; delete the exclusion clauses and T2/T3/T4/T5 fail.
+ *
+ * #4764 F5: the Host sign-in screen shows ONE inline note on every platform, so
+ * the catch blocks no longer show a native Alert. Every capture assertion here
+ * is unchanged; where a test asserted the Alert, it now asserts `Alert.alert`
+ * is never called AND the exact `AuthFlowError.code` returned, with the
+ * original error as `cause`.
  */
 
 import fs from "node:fs";
@@ -51,7 +57,7 @@ jest.mock("../../diagnostics/sentry", () => ({
 
 import { captureException } from "../../diagnostics/sentry";
 import { reportNonFatal as realReportNonFatal } from "../../diagnostics/reportNonFatal";
-import { resolveAuthFailureCopy } from "../../constants/authFailureCopy";
+import { AuthFlowError, type AuthFlowErrorCode } from "../../utils/authFlowError";
 
 const AUTH_CONTEXT_SOURCE = fs.readFileSync(
   path.join(__dirname, "..", "AuthContext.tsx"),
@@ -173,7 +179,7 @@ interface CatchDeps {
   retryAbandoned: boolean;
   transportRetryAttempts: number;
   classifyAuthFailure: ReturnType<typeof compileClassifier>;
-  resolveAuthFailureCopy: typeof resolveAuthFailureCopy;
+  AuthFlowError: typeof AuthFlowError;
 }
 
 /** Compile a REAL catch body into a callable `(err) => returnValue`. */
@@ -224,7 +230,7 @@ const makeDeps = (
     retryAbandoned: false,
     transportRetryAttempts: 0,
     classifyAuthFailure: compileClassifier(),
-    resolveAuthFailureCopy,
+    AuthFlowError,
     ...overrides,
   };
   // Keep the predicate consistent with any injected statusCodes override.
@@ -239,6 +245,26 @@ const errWith = (code: unknown, message: string): Error => {
   const e = new Error(message);
   (e as unknown as { code: unknown }).code = code;
   return e;
+};
+
+/**
+ * #4764 F5 — the sign-in screen shows one inline note chosen from a code, so a
+ * catch block returns an `AuthFlowError` instead of showing a native Alert.
+ * Asserts the exact code and that the original error rides along as `cause`.
+ */
+const expectNotice = (
+  ret: unknown,
+  code: AuthFlowErrorCode,
+  cause?: unknown,
+): AuthFlowError => {
+  const error = (ret as { error: unknown }).error;
+  expect(error).toBeInstanceOf(AuthFlowError);
+  expect((error as AuthFlowError).code).toBe(code);
+  if (cause !== undefined) {
+    expect((error as AuthFlowError).cause).toBe(cause);
+    expect((error as AuthFlowError).message).toBe((cause as Error).message);
+  }
+  return error as AuthFlowError;
 };
 
 beforeEach(() => {
@@ -275,14 +301,10 @@ describe("#1044 P1 signInWithGoogle — capture (SC-1-BIZ)", () => {
     });
     expect(fingerprint).toEqual(["auth-signin", "google", "10"]);
 
-    // [TEST-MOD-APPROVED #1881] Fixed-copy rebaseline; capture assertions above are unchanged.
-    expect(d.Alert.alert).toHaveBeenCalledTimes(1);
-    expect(d.Alert.alert).toHaveBeenCalledWith(
-      "Couldn't sign you in",
-      "That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.",
-      [{ text: "Got it" }],
-    );
-    expect(ret).toEqual({ error: err });
+    // #4764 F5 — capture assertions above are unchanged; the user-facing half
+    // is now a notice code, never a native Alert.
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
   });
 
   it("T7 — CODELESS error is REPORTED with code 'none' (the #1038 class)", () => {
@@ -295,13 +317,8 @@ describe("#1044 P1 signInWithGoogle — capture (SC-1-BIZ)", () => {
     expect(extra.code).toBe("none");
     expect(fingerprint).toEqual(["auth-signin", "google", "none"]);
 
-    expect(d.Alert.alert).toHaveBeenCalledTimes(1);
-    expect(d.Alert.alert).toHaveBeenCalledWith(
-      "Couldn't sign you in",
-      "That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.",
-      [{ text: "Got it" }],
-    );
-    expect(ret).toEqual({ error: err });
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
   });
 
   it("T7-trap — codeless error is STILL reported when statusCodes members are undefined (F-7)", () => {
@@ -323,18 +340,16 @@ describe("#1044 P1 signInWithGoogle — capture (SC-1-BIZ)", () => {
     expect(d.report.mock.calls[0][2].code).toBe("none");
   });
 
-  it("T8 — 'Unacceptable audience' is REPORTED while user copy stays opaque", () => {
+  it("T8 — 'Unacceptable audience' is REPORTED while the user only gets the provider_failed notice code", () => {
     const d = makeDeps();
     const err = new Error("Unacceptable audience in id_token");
-    compileCatch(googleCatch(), d)(err);
+    const ret = compileCatch(googleCatch(), d)(err);
 
     expect(d.report).toHaveBeenCalledTimes(1);
-    expect(d.Alert.alert).toHaveBeenCalledTimes(1);
-    expect(d.Alert.alert).toHaveBeenCalledWith(
-      "Couldn't sign you in",
-      "That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.",
-      [{ text: "Got it" }],
-    );
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    const notice = expectNotice(ret, "provider_failed", err);
+    // The screen words come from the code; the code never carries raw text.
+    expect(notice.code).not.toMatch(/audience|id_token/);
   });
 
   it("numeric code (SDK reality, not a mock artefact) is reported as a string, not collapsed to 'none'", () => {
@@ -357,27 +372,29 @@ describe("#1044 P1 signInWithGoogle — capture (SC-1-BIZ)", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("#1044 P1 signInWithGoogle — exclusions (SC-3-BIZ)", () => {
-  it("T2 — user cancelled the picker: ZERO captures, ZERO alerts, same return", () => {
+  it("T2 — user cancelled the picker: ZERO captures, ZERO alerts, notice code cancelled", () => {
     // Delete the SIGN_IN_CANCELLED exclusion clause and this FAILS.
     const d = makeDeps();
     const err = errWith(ANDROID_STATUS_CODES.SIGN_IN_CANCELLED, "cancelled");
     const ret = compileCatch(googleCatch(), d)(err);
     expect(d.report).not.toHaveBeenCalled();
     expect(d.Alert.alert).not.toHaveBeenCalled();
-    expect(ret).toEqual({ error: err });
+    expectNotice(ret, "cancelled", err);
   });
 
   it("T3 — double-tap (IN_PROGRESS): ZERO captures", () => {
     // Business does NOT branch on IN_PROGRESS, so without the exclusion every
     // impatient double-tap would become a Sentry error. Delete the clause → FAILS.
     const d = makeDeps();
-    compileCatch(googleCatch(), d)(
-      errWith(ANDROID_STATUS_CODES.IN_PROGRESS, "in progress"),
-    );
+    const err = errWith(ANDROID_STATUS_CODES.IN_PROGRESS, "in progress");
+    const ret = compileCatch(googleCatch(), d)(err);
     expect(d.report).not.toHaveBeenCalled();
+    // Not a capture, but still not a cancel: the classifier calls it permanent.
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
   });
 
-  it("T4 — no Play Services: ZERO captures, and the Play-Services Alert STILL fires verbatim", () => {
+  it("T4 — no Play Services: ZERO captures, ZERO alerts, notice code provider_unavailable", () => {
     const d = makeDeps();
     const err = errWith(
       ANDROID_STATUS_CODES.PLAY_SERVICES_NOT_AVAILABLE,
@@ -385,30 +402,29 @@ describe("#1044 P1 signInWithGoogle — exclusions (SC-3-BIZ)", () => {
     );
     const ret = compileCatch(googleCatch(), d)(err);
     expect(d.report).not.toHaveBeenCalled();
-    expect(d.Alert.alert).toHaveBeenCalledTimes(1);
-    expect(d.Alert.alert).toHaveBeenCalledWith(
-      "Google Play Services",
-      "Google Play Services is required. Install or update it from the Play Store.",
-    );
-    expect(ret).toEqual({ error: err });
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_unavailable", err);
   });
 
   it("T5 — Apple's cancel code on the Google path: ZERO captures (one predicate serves both)", () => {
     const d = makeDeps();
-    compileCatch(googleCatch(), d)(errWith("ERR_REQUEST_CANCELED", "cancelled"));
+    const err = errWith("ERR_REQUEST_CANCELED", "cancelled");
+    const ret = compileCatch(googleCatch(), d)(err);
     expect(d.report).not.toHaveBeenCalled();
+    // The Google path has no Apple-cancel branch, so the notice is the
+    // classifier's: permanent → provider_failed. Still never an Alert.
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
   });
 
-  it("a message merely CONTAINING 'cancel' still gets captured and receives fixed copy", () => {
+  it("a message merely CONTAINING 'cancel' still gets captured and is a provider_failed notice, not cancelled", () => {
     const d = makeDeps();
-    compileCatch(googleCatch(), d)(errWith("10", "operation was cancelled by GMS"));
+    const err = errWith("10", "operation was cancelled by GMS");
+    const ret = compileCatch(googleCatch(), d)(err);
     expect(d.report).toHaveBeenCalledTimes(1);
-    // [TEST-MOD-APPROVED #1881] The raw-message cancel heuristic was intentionally removed.
-    expect(d.Alert.alert).toHaveBeenCalledWith(
-      "Couldn't sign you in",
-      "That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.",
-      [{ text: "Got it" }],
-    );
+    // #1881 removed the raw-message cancel heuristic; #4764 keeps it removed.
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
   });
 });
 
@@ -441,29 +457,27 @@ describe("#1044 P2 signInWithApple (SC-2-BIZ)", () => {
       "ERR_INVALID_RESPONSE",
     ]);
 
-    expect(d.Alert.alert).toHaveBeenCalledTimes(1);
-    expect(d.Alert.alert).toHaveBeenCalledWith(
-      "Couldn't sign you in",
-      "That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.",
-      [{ text: "Got it" }],
-    );
-    expect(ret).toEqual({ error: err });
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
   });
 
-  it("T5 — Apple cancelled: ZERO captures, ZERO alerts, same return", () => {
+  it("T5 — Apple cancelled: ZERO captures, ZERO alerts, notice code cancelled", () => {
     const d = makeDeps({ Platform: { OS: "ios", Version: "18.2" } });
     const err = errWith("ERR_REQUEST_CANCELED", "The user canceled the sign-in");
     const ret = compileCatch(appleCatch(), d)(err);
     expect(d.report).not.toHaveBeenCalled();
     expect(d.Alert.alert).not.toHaveBeenCalled();
-    expect(ret).toEqual({ error: err });
+    expectNotice(ret, "cancelled", err);
   });
 
-  it("T7 — codeless Apple error is REPORTED with code 'none'", () => {
+  it("T7 — codeless Apple error is REPORTED with code 'none' and is a provider_failed notice", () => {
     const d = makeDeps({ Platform: { OS: "ios", Version: "18.2" } });
-    compileCatch(appleCatch(), d)(new Error("Failed to create session"));
+    const err = new Error("Failed to create session");
+    const ret = compileCatch(appleCatch(), d)(err);
     expect(d.report).toHaveBeenCalledTimes(1);
     expect(d.report.mock.calls[0][2].code).toBe("none");
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
   });
 });
 
@@ -608,7 +622,7 @@ describe("#1044 T9 — failure safety (SC-6)", () => {
     ).not.toThrow();
   });
 
-  it("the REAL catch block still Alerts and returns the same value when Sentry throws", () => {
+  it("the REAL catch block still returns the same notice code (and no Alert) when Sentry throws", () => {
     // End-to-end: the REAL reportNonFatal (not a spy) is injected into the REAL
     // catch body, with captureException rigged to throw.
     (captureException as jest.Mock).mockImplementation(() => {
@@ -622,13 +636,9 @@ describe("#1044 T9 — failure safety (SC-6)", () => {
       ret = compileCatch(googleCatch(), d)(err);
     }).not.toThrow();
 
-    expect(d.Alert.alert).toHaveBeenCalledTimes(1);
-    expect(d.Alert.alert).toHaveBeenCalledWith(
-      "Couldn't sign you in",
-      "That didn't work this time. Give it another tap — if it keeps happening, reach us at support@usemingla.com.",
-      [{ text: "Got it" }],
-    );
-    expect(ret).toEqual({ error: err });
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(d.Alert.alert).not.toHaveBeenCalled();
+    expectNotice(ret, "provider_failed", err);
     (captureException as jest.Mock).mockImplementation(() => "event-id");
   });
 
@@ -689,6 +699,17 @@ describe("#1044 structural — I-PROPOSED-1044-AUTH-FAILURE-REPORTED", () => {
       (AUTH_CONTEXT_SOURCE.match(/if \(shouldReportAuthFailure\(code\)\)/g) ?? [])
         .length,
     ).toBe(2);
+  });
+
+  it("#4764 F5 — neither capture catch body names Alert; every return carries an AuthFlowError with the original as cause", () => {
+    for (const raw of [googleCatch(), appleCatch()]) {
+      const body = stripComments(raw);
+      expect(body).not.toMatch(/\bAlert\b/);
+      expect(body).not.toMatch(/resolveAuthFailureCopy/);
+      // No bare `return { error: e }` survives: the code would be lost.
+      expect(body).not.toMatch(/return \{ error: e \}/);
+      expect(body).toMatch(/new AuthFlowError\(/);
+    }
   });
 
   it("SC-9 — the business WEB signInWithOAuth branches are untouched (they belong to #890)", () => {
@@ -779,8 +800,8 @@ describe("#1044 structural — I-PROPOSED-1044-AUTH-FAILURE-REPORTED", () => {
 // synthetic one.
 //
 // Delete the `if (signInResult?.type === "cancelled") return …` early return and
-// these fail: `getTokens` runs, throws, and produces exactly the capture + Alert
-// this issue exists to prevent.
+// these fail: `getTokens` runs, throws, and produces exactly the capture and the
+// failure notice (#4764: once an Alert) this issue exists to prevent.
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("#1044 REWORK — P1: a RESOLVED cancel never reaches getTokens/Sentry", () => {
@@ -857,12 +878,12 @@ describe("#1044 REWORK — P1: a RESOLVED cancel never reaches getTokens/Sentry"
       TRANSPORT_RETRY_DELAYS_MS: Object.freeze([400, 1200]),
       authLifetimeActiveRef: { current: true },
       AppState: { currentState: "active" },
-      resolveAuthFailureCopy,
+      AuthFlowError,
     };
     return { deps, report, alert, GoogleSignin, getTokens, supabase };
   };
 
-  it("P1 — signIn() RESOLVING {type:'cancelled'} returns early: getTokens is never called, ZERO captures, ZERO alerts", async () => {
+  it("P1 — signIn() RESOLVING {type:'cancelled'} returns early: getTokens is never called, ZERO captures, ZERO alerts, notice code cancelled", async () => {
     const h = makeFnDeps({ type: "cancelled", data: null });
 
     const ret = await compileGoogleFn(h.deps)();
@@ -877,11 +898,12 @@ describe("#1044 REWORK — P1: a RESOLVED cancel never reaches getTokens/Sentry"
     // SC-3-BIZ, against the shape the SDK ACTUALLY delivers.
     expect(h.report).not.toHaveBeenCalled();
 
-    // The user-visible half of the same bug: no "Google Sign-In failed" Alert.
+    // The user-visible half of the same bug: no failure Alert and no failure
+    // notice — backing out of the picker is `cancelled`.
     expect(h.alert).not.toHaveBeenCalled();
 
-    expect(ret.error).toBeInstanceOf(Error);
-    expect((ret.error as Error).message).toBe("Sign-in cancelled");
+    const notice = expectNotice(ret, "cancelled");
+    expect(notice.message).toBe("Sign-in cancelled");
   });
 
   it("P1 — the early return does NOT fire on a successful sign-in (the guard is not over-broad)", async () => {
@@ -913,8 +935,10 @@ describe("#1044 REWORK — P1: a RESOLVED cancel never reaches getTokens/Sentry"
     const [scope, , extra] = h.report.mock.calls[0];
     expect(scope).toBe("auth.signInWithGoogle.native");
     expect((extra as Record<string, unknown>).code).toBe("getTokens");
-    expect(h.alert).toHaveBeenCalledTimes(1);
-    expect(ret.error).toBeInstanceOf(Error);
+    expect(h.alert).not.toHaveBeenCalled();
+    const notice = expectNotice(ret, "provider_failed");
+    expect((notice.cause as { code?: unknown }).code).toBe("getTokens");
+    expect(notice.message).toBe("getTokens requires a user to be signed in");
   });
 
   it("P1 — the shipped source carries the resolved-cancel guard BEFORE getTokens", () => {

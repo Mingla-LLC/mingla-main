@@ -169,7 +169,42 @@ export async function resolveAccessibleAgentBrands(
       effective_rank: 60,
     });
   }
-  return [...byId.values()];
+  // #4599: one stable order (rank, then name, then id) so list_brands' page
+  // and the prompt's brand list name the same brands on every turn.
+  return [...byId.values()].sort(compareAccessibleBrands);
+}
+
+/**
+ * #4599: the brands the prompt lists, the active brand first (found in the
+ * full set, so it is never missing when the host has more than `limit`), the
+ * rest in the stable order. `active` is null when the active brand is not one
+ * the host can access.
+ */
+export function ariPromptBrands(
+  accessible: readonly AccessibleAgentBrand[],
+  activeBrandId: string | null,
+  limit = 20,
+): { active: AccessibleAgentBrand | null; brands: AccessibleAgentBrand[] } {
+  const active = activeBrandId
+    ? accessible.find((brand) => brand.id === activeBrandId) ?? null
+    : null;
+  const ordered = active
+    ? [active, ...accessible.filter((brand) => brand.id !== active.id)]
+    : [...accessible];
+  return { active, brands: ordered.slice(0, limit) };
+}
+
+export function compareAccessibleBrands(
+  left: AccessibleAgentBrand,
+  right: AccessibleAgentBrand,
+): number {
+  return (right.effective_rank - left.effective_rank) ||
+    String(left.name ?? "").localeCompare(
+      String(right.name ?? ""),
+      "en",
+      { sensitivity: "base" },
+    ) ||
+    (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 }
 
 export function requireAccessibleAgentBrand(

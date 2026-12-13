@@ -61,6 +61,12 @@ export interface UseDeckSwipeControllerOptions {
   onTransitionRejected: (phase: DeckSwipePhase) => void;
   onAnomaly: (anomaly: DeckSwipeAnomaly) => void;
   onInvalidated: (reason: string) => void;
+  /**
+   * #4832 R-3 (I-4832-ONE-TOUCH-OWNER) — true while a native surface covers the
+   * deck. Read synchronously on the touch's JS turn; every new input is
+   * rejected while covered. Omitted = never covered.
+   */
+  isCovered?: () => boolean;
 }
 
 interface DeckSwipeCounters {
@@ -328,7 +334,13 @@ export function useDeckSwipeController(
     optionsRef.current.onTransitionRejected(phaseRef.current);
   }, []);
 
+  const isCovered = useCallback((): boolean => optionsRef.current.isCovered?.() === true, []);
+
   const beginGesture = useCallback((): void => {
+    if (isCovered()) {
+      rejectInput();
+      return;
+    }
     if (phaseRef.current === 'EXITING' && !fastForwardPendingExit()) {
       rejectInput();
       return;
@@ -341,7 +353,7 @@ export function useDeckSwipeController(
     epochRef.current = nextDeckGestureEpoch(epochRef.current);
     panActivatedRef.current = false;
     setPhase('DRAGGING');
-  }, [fastForwardPendingExit, rejectInput, setPhase]);
+  }, [fastForwardPendingExit, isCovered, rejectInput, setPhase]);
 
   const activateGesture = useCallback((): void => {
     if (phaseRef.current !== 'DRAGGING') return;
@@ -353,13 +365,34 @@ export function useDeckSwipeController(
     setPhase('IDLE');
   }, [setPhase]);
 
+  /**
+   * #4832 rework 4 — a pan the deck did NOT admit still moves the card: the
+   * pan's onUpdate worklet writes the position on the UI thread every frame,
+   * whatever the JS phase. A swipe started just after tapping Share (the deck is
+   * covered from that commit; Debug builds are slow to apply pointerEvents) was
+   * rejected at onBegin, followed the finger anyway, and then finalizeGesture
+   * returned early because the phase was not DRAGGING: the card stayed frozen
+   * mid-swipe until a tab switch. The same happens to an admitted pan whose
+   * lease is invalidated mid-gesture (the deck becomes covered). Such a stray
+   * pan now always springs back to the centre; nothing commits.
+   */
+  const settleStrayPan = useCallback((): void => {
+    const duration = optionsRef.current.reducedMotion ? DECK_REDUCED_MS : DECK_SNAP_MS;
+    positionX.value = withTiming(0, { duration, easing: DECK_EASE_OUT });
+    positionY.value = withTiming(0, { duration, easing: DECK_EASE_OUT });
+  }, [positionX, positionY]);
+
   const finalizeGesture = useCallback((
     translationX: number,
     translationY: number,
     velocityX: number,
     success: boolean,
   ): void => {
-    if (phaseRef.current !== 'DRAGGING') return;
+    if (phaseRef.current !== 'DRAGGING') {
+      // Only an idle deck has nothing else driving the card's position.
+      if (phaseRef.current === 'IDLE') settleStrayPan();
+      return;
+    }
     latestEndYRef.current = translationY;
 
     if (!success) {
@@ -381,7 +414,7 @@ export function useDeckSwipeController(
     } else {
       animateToCenter();
     }
-  }, [animateToCenter, beginExit]);
+  }, [animateToCenter, beginExit, settleStrayPan]);
 
   const gesture = useMemo(() => Gesture.Pan()
     .minDistance(10)
@@ -419,7 +452,7 @@ export function useDeckSwipeController(
     ]);
 
   const requestSwipe = useCallback((direction: DeckSwipeDirection): boolean => {
-    if (!canAdmitDeckInput(phaseRef.current) || !activeCardIdRef.current) {
+    if (isCovered() || !canAdmitDeckInput(phaseRef.current) || !activeCardIdRef.current) {
       rejectInput();
       return false;
     }
@@ -429,10 +462,11 @@ export function useDeckSwipeController(
     panActivatedRef.current = true;
     setPhase('DRAGGING');
     return beginExit(direction);
-  }, [beginExit, rejectInput, setPhase]);
+  }, [beginExit, isCovered, rejectInput, setPhase]);
 
   const requestTapExpand = useCallback((): boolean => {
     if (
+      isCovered() ||
       !canAdmitDeckTapExpand(phaseRef.current, panActivatedRef.current) ||
       !activeCardIdRef.current
     ) {
@@ -442,10 +476,11 @@ export function useDeckSwipeController(
     releaseUnactivatedPress();          // idempotent; no-ops when already IDLE
     optionsRef.current.onExpandRequested();
     return true;
-  }, [rejectInput, releaseUnactivatedPress]);
+  }, [isCovered, rejectInput, releaseUnactivatedPress]);
 
   const requestTapPhoto = useCallback((flip: () => void): boolean => {
     if (
+      isCovered() ||
       !canAdmitDeckTapExpand(phaseRef.current, panActivatedRef.current) ||
       !activeCardIdRef.current
     ) {
@@ -455,7 +490,7 @@ export function useDeckSwipeController(
     releaseUnactivatedPress();          // idempotent; no-ops when already IDLE
     flip();
     return true;
-  }, [rejectInput, releaseUnactivatedPress]);
+  }, [isCovered, rejectInput, releaseUnactivatedPress]);
 
   const isIdle = useCallback((): boolean => phaseRef.current === 'IDLE', []);
 

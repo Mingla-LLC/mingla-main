@@ -1,7 +1,17 @@
-/** Issue #1008 — metered, imperative turnout forecast state machine. */
+/**
+ * Issue #1008 — metered, imperative turnout forecast state machine.
+ *
+ * #4856 invariants (declared beside their test,
+ * hooks/__tests__/useTurnoutForecast.issue4856.test.ts):
+ *   I-4856-OFFLINE-NEVER-SPENDS — the network is checked BEFORE the auto or
+ *     preview budget is spent; an offline reading keeps the budget and retries
+ *     once when the connection returns.
+ *   I-4856-NO-IDLE-SPINNER — "ready" means eligible with nothing in flight; the
+ *     hook reports "running" only between intel_run_started and its outcome.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 
 import { postHogService } from "../services/postHogService";
 import {
@@ -23,19 +33,22 @@ import {
   type TurnoutInputSource,
 } from "../utils/turnoutInput";
 import type { TurnoutGateAnalyticsState } from "../utils/turnoutGateAnalytics";
-import { useShareNetworkState } from "../components/ui/useShareNetworkState";
+import { useTurnoutNetworkState } from "../components/ui/useTurnoutNetworkState";
 import { growthToolsKeys } from "./growthToolsKeys";
 
 export type TurnoutRunTrigger = "auto" | "gate" | "update";
 export type TurnoutForecastState =
   | "idle"
-  | "eligible"
+  /** #4856 H-3: eligible, nothing in flight (never rendered as progress). */
+  | "ready"
   | "running"
   | "result"
   | "stale"
   | "error-hidden"
   | "rate_limited"
-  | "offline";
+  | "offline"
+  /** #4856: an open-ended run reached a server that still requires capacity. */
+  | "unsupported";
 export type TurnoutWizard = "event" | "rsvp" | "experience";
 export type TurnoutGateState = TurnoutGateAnalyticsState;
 export type TurnoutAnalyticsProps = Record<
@@ -76,8 +89,8 @@ export interface TurnoutForecastController {
   updateFailureCount: number;
   gateFailureCount: number;
   fresh: boolean;
-  gateState: (estimateUsed?: boolean) => TurnoutGateState;
-  gateAnalyticsProps: (estimateUsed?: boolean) => TurnoutAnalyticsProps;
+  gateState: () => TurnoutGateState;
+  gateAnalyticsProps: () => TurnoutAnalyticsProps;
   cancelPending: () => void;
 }
 
@@ -147,7 +160,9 @@ export const useTurnoutForecast = (
   args: UseTurnoutForecastArgs,
 ): TurnoutForecastController => {
   const queryClient = useQueryClient();
-  const online = useShareNetworkState();
+  const network = useTurnoutNetworkState();
+  // H-4: unknown is not offline.
+  const online = network !== "offline";
   const built = useMemo(() => buildTurnoutInput(args.source), [args.source]);
   const input = built.ok ? built.input : null;
   const inputKey = useMemo(
@@ -178,7 +193,7 @@ export const useTurnoutForecast = (
     },
   });
   const [state, setState] = useState<TurnoutForecastState>(
-    built.ok ? "eligible" : "idle",
+    built.ok ? "ready" : "idle",
   );
   const [result, setResult] = useState<TurnoutCachedResult | null>(null);
   const [updateFailureCount, setUpdateFailureCount] = useState(0);
@@ -186,21 +201,42 @@ export const useTurnoutForecast = (
   const runBudget = useRef(new TurnoutRunBudget());
   const latestAttempt = useRef(0);
   const followedResultRef = useRef<string | null>(null);
+  /** H-2: the run an offline reading held back, re-issued once on reconnect. */
+  const pendingRetry = useRef<{
+    trigger: TurnoutRunTrigger;
+    budget: "auto" | "preview" | null;
+  } | null>(null);
 
   const analyticsProps = useCallback(
-    (trigger: TurnoutRunTrigger, completed?: TurnoutCachedResult) => ({
-      tool: "events",
-      wizard: args.wizard,
-      surface: args.surface,
-      trigger,
-      input_hash: inputHash,
-      band_low: completed?.report.forecast?.total_low ?? null,
-      band_high: completed?.report.forecast?.total_high ?? null,
-      capacity: completed?.report.forecast?.capacity ?? input?.capacity ?? null,
-      confidence: completed?.report.forecast?.confidence ?? null,
-      research_source: completed?.report.meta?.research_source ?? null,
-      cached: completed?.cached ?? false,
-    }),
+    (trigger: TurnoutRunTrigger, completed?: TurnoutCachedResult) => {
+      const forecast = completed?.report.forecast ?? null;
+      return {
+        tool: "events",
+        wizard: args.wizard,
+        surface: args.surface,
+        platform: Platform.OS,
+        trigger,
+        input_hash: inputHash,
+        band_low: forecast?.total_low ?? forecast?.expected_low ?? null,
+        band_high: forecast?.total_high ?? forecast?.expected_high ?? null,
+        capacity: forecast?.capacity ?? input?.capacity ?? null,
+        confidence: forecast?.confidence ?? null,
+        research_source: completed?.report.meta?.research_source ?? null,
+        cached: completed?.cached ?? false,
+        // #4856 Spec Amendment 2 analytics (replace estimate_used).
+        basis:
+          completed === undefined
+            ? null
+            : (forecast?.basis ??
+              (completed.report.forecast_status === "insufficient_data"
+                ? "insufficient"
+                : null)),
+        unit: forecast?.unit ?? null,
+        capacity_present: input?.capacity !== undefined,
+        capacity_outlook: forecast?.capacity_outlook ?? null,
+        history_n: forecast?.history?.n ?? null,
+      };
+    },
     [args.surface, args.wizard, input?.capacity, inputHash],
   );
 
@@ -215,7 +251,13 @@ export const useTurnoutForecast = (
         return;
       }
       if (!online) {
+        // H-1: nothing is spent; H-2 re-issues this run on reconnect.
+        pendingRetry.current = { trigger, budget: null };
         setState("offline");
+        postHogService.capture("intel_run_skipped", {
+          ...analyticsProps(trigger),
+          reason: "offline",
+        });
         return;
       }
       const attempt = latestAttempt.current + 1;
@@ -284,6 +326,8 @@ export const useTurnoutForecast = (
         const low = outcome.report.forecast?.total_low;
         const high = outcome.report.forecast?.total_high;
         const capacity = outcome.report.forecast?.capacity;
+        const expectedLow = outcome.report.forecast?.expected_low;
+        const expectedHigh = outcome.report.forecast?.expected_high;
         if (
           typeof low === "number" &&
           typeof high === "number" &&
@@ -292,6 +336,13 @@ export const useTurnoutForecast = (
           AccessibilityInfo.announceForAccessibility(
             `Forecast ready: ${low} to ${high} of ${capacity} expected.`,
           );
+        } else if (
+          typeof expectedLow === "number" &&
+          typeof expectedHigh === "number"
+        ) {
+          AccessibilityInfo.announceForAccessibility(
+            `Turnout ready: about ${expectedLow} to ${expectedHigh}.`,
+          );
         }
       } catch (error) {
         if (attempt < latestAttempt.current) return;
@@ -299,7 +350,17 @@ export const useTurnoutForecast = (
           error instanceof GrowthToolsAppError
             ? error
             : new GrowthToolsAppError("server", { reason: String(error) });
-        postHogService.capture("intel_run_failed", analyticsProps(trigger));
+        // #4856 rollout: a new client's open-ended run on a server that still
+        // requires capacity is a 400 before any row is inserted (no check spent).
+        if (typed.code === "validation" && input.capacity === undefined) {
+          setState("unsupported");
+          postHogService.capture("intel_run_unsupported", analyticsProps(trigger));
+          return;
+        }
+        postHogService.capture("intel_run_failed", {
+          ...analyticsProps(trigger),
+          code: typed.code,
+        });
         if (typed.code === "rate_limited") {
           setState("rate_limited");
           return;
@@ -336,16 +397,32 @@ export const useTurnoutForecast = (
   // whose identity changes on every wizard render (the source is built inline),
   // so unrelated re-renders cannot keep postponing it.
   const runRef = useRef(run);
+  const onlineRef = useRef(online);
+  const analyticsRef = useRef(analyticsProps);
   useEffect(() => {
     runRef.current = run;
-  }, [run]);
+    onlineRef.current = online;
+    analyticsRef.current = analyticsProps;
+  }, [analyticsProps, online, run]);
   useEffect(() => {
     if (!built.ok) {
       setState("idle");
       return;
     }
+    // H-3: a draft that just became eligible is "ready", not a spinner.
+    setState((current) => (current === "idle" ? "ready" : current));
     if (!(args.autoRunEnabled ?? true) || args.previewActive) return;
     const timer = setTimeout(() => {
+      // H-1: check the network BEFORE spending the one auto run.
+      if (!onlineRef.current && runBudget.current.canSpendAuto()) {
+        pendingRetry.current = { trigger: "auto", budget: "auto" };
+        setState("offline");
+        postHogService.capture("intel_run_skipped", {
+          ...analyticsRef.current("auto"),
+          reason: "offline",
+        });
+        return;
+      }
       if (runBudget.current.spendAuto()) {
         void runRef.current("auto");
       }
@@ -391,10 +468,50 @@ export const useTurnoutForecast = (
       setState("result");
       return;
     }
-    if (runBudget.current.spendPreview(inputKey)) {
-      void run("gate");
+    // H-1: an offline reading keeps the preview budget for this key.
+    if (!online) {
+      if (!runBudget.current.canSpendPreview(inputKey)) return;
+      pendingRetry.current = { trigger: "gate", budget: "preview" };
+      setState("offline");
+      postHogService.capture("intel_run_skipped", {
+        ...analyticsRef.current("gate"),
+        reason: "offline",
+      });
+      return;
     }
-  }, [args.brandId, args.previewActive, inputKey, queryClient, run]);
+    if (runBudget.current.spendPreview(inputKey)) {
+      void runRef.current("gate");
+    }
+  }, [args.brandId, args.previewActive, inputKey, online, queryClient]);
+
+  // H-2: when the connection returns, re-issue the held-back run ONCE, through
+  // the same budget (it was never spent while offline).
+  useEffect(() => {
+    if (!online || state !== "offline") return;
+    const pending = pendingRetry.current;
+    if (pending === null) {
+      setState(built.ok ? "ready" : "idle");
+      return;
+    }
+    pendingRetry.current = null;
+    if (pending.budget === "auto" && !runBudget.current.spendAuto()) {
+      setState("ready");
+      return;
+    }
+    if (pending.budget === "preview") {
+      // The preview effect above re-runs on `online`; it owns this key's spend.
+      postHogService.capture("intel_run_retried", {
+        ...analyticsRef.current(pending.trigger),
+        after: "reconnect",
+      });
+      return;
+    }
+    postHogService.capture("intel_run_retried", {
+      ...analyticsRef.current(pending.trigger),
+      after: "reconnect",
+    });
+    void runRef.current(pending.trigger);
+  }, [built.ok, online, state]);
 
   const trackReportOpened = useCallback(
     (door: "ambient" | "gate" = "ambient"): void => {
@@ -407,26 +524,24 @@ export const useTurnoutForecast = (
     [analyticsProps, result],
     );
 
-  const gateState = useCallback(
-    (estimateUsed = false): TurnoutGateState => {
-      if (!built.ok) return "blocked";
-      if (state === "running") return "running";
-      if (state === "rate_limited") return "rate_limited";
-      if (state === "error-hidden" || state === "offline") return "failed";
-      if (estimateUsed && result !== null) return "demand_read";
-      if (result !== null && inputKey !== null && isTurnoutResultFresh(result, inputKey)) {
-        return "fresh";
-      }
-      return "ran";
-    },
-    [built.ok, inputKey, result, state],
-  );
+  const gateState = useCallback((): TurnoutGateState => {
+    if (!built.ok) return "blocked";
+    if (state === "running") return "running";
+    if (state === "rate_limited") return "rate_limited";
+    if (state === "offline") return "offline";
+    if (state === "unsupported") return "unsupported";
+    if (state === "error-hidden") return "failed";
+    if (state === "ready" && result === null) return "ready";
+    if (result !== null && inputKey !== null && isTurnoutResultFresh(result, inputKey)) {
+      return "fresh";
+    }
+    return "ran";
+  }, [built.ok, inputKey, result, state]);
 
   const gateAnalyticsProps = useCallback(
-    (estimateUsed = false): TurnoutAnalyticsProps => ({
+    (): TurnoutAnalyticsProps => ({
       ...analyticsProps(result?.trigger ?? "gate", result ?? undefined),
-      gate_state: gateState(estimateUsed),
-      estimate_used: estimateUsed,
+      gate_state: gateState(),
     }),
     [analyticsProps, gateState, result],
   );

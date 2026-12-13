@@ -52,6 +52,8 @@ export interface BottomNavProps {
   onChange: (id: string) => void;
   /** #4420: the centred Create ember was pressed. */
   onCreate?: () => void;
+  /** #4764: web desktop only (a locked host's Create row); ignored here. */
+  sidebarCreate?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }

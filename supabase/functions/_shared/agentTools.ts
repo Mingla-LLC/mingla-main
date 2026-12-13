@@ -538,7 +538,7 @@ const createEvent: AgentToolDefinition = {
 const listBrands: AgentToolDefinition = {
   name: "list_brands",
   description:
-    "List brands the user currently owns or serves as an active team member. Returns role and effective rank.",
+    "List brands the user currently owns or serves as an active team member. Returns role and effective rank, the total, and whether more remain. To show the rest of a list, call again with offset = the number already shown.",
   parameters: {
     type: "object",
     properties: {
@@ -548,12 +548,22 @@ const listBrands: AgentToolDefinition = {
         maximum: 50,
         description: "Max brands to return (1-50, default 20)",
       },
+      offset: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "Brands to skip, for the next page (default 0). The order is stable.",
+      },
     },
   },
   executor: async (args, client, userId) => {
     const limit = typeof args.limit === "number"
       ? Math.min(50, Math.max(1, args.limit))
       : 20;
+    // #4599 R4: "Show the other 26" reads the next page of the stable order.
+    const offset = typeof args.offset === "number" && args.offset > 0
+      ? Math.floor(args.offset)
+      : 0;
     const scope = await resolveAccessibleAgentBrands(client, userId).catch(
       (error) => {
         throw new ToolError(
@@ -562,10 +572,15 @@ const listBrands: AgentToolDefinition = {
         );
       },
     );
+    // #4599 (spec §4.5): the read says how many brands exist and whether
+    // it was cut short, so a count is never taken from a partial list.
     return {
-      brands: scope.slice(0, limit).map((
+      brands: scope.slice(offset, offset + limit).map((
         { cover_media_url: _cover, effective_rank, ...brand },
       ) => ({ ...brand, effective_rank })),
+      total: scope.length,
+      has_more: scope.length > offset + limit,
+      ...(offset > 0 ? { offset } : {}),
     };
   },
 };
@@ -666,7 +681,7 @@ const ISSUE_2009_ARI_EDIT_REASON =
  */
 const ISSUE_2009_VISIBILITY_COPY: Record<string, string> = {
   private_visibility_unavailable:
-    "Private events are not ready to accept invited guests yet. Choose Public or Unlisted for now.",
+    "Guest list only isn't ready yet. Pick Anyone can find it or Only people with the link.",
   event_visibility_direct_update_blocked:
     "That visibility change did not go through the approved path, so nothing was changed.",
   event_visibility_effect_missing:
@@ -679,7 +694,7 @@ const ISSUE_2009_VISIBILITY_COPY: Record<string, string> = {
   not_authenticated: "Sign in again to change this event's visibility.",
   invalid_edit_reason:
     "That visibility change was rejected. Nothing was changed.",
-  invalid_visibility: "Choose Public or Unlisted.",
+  invalid_visibility: "Choose Anyone can find it or Only people with the link.",
 };
 
 interface Issue2009VisibilityTarget {
@@ -733,7 +748,7 @@ async function loadIssue2009VisibilityTarget(
  * now" is advice they have already followed, so the exit leg gets its own.
  */
 const ISSUE_2009_PRIVATE_EXIT_COPY =
-  "This event is Private, and it can't be moved out of Private yet. Nothing was changed. Contact support and they'll switch it to Public or Unlisted.";
+  "This event is Guest list only, and it can't be changed here yet. Nothing was changed. Contact support and we'll change it for you.";
 
 /**
  * Map a PostgREST failure onto the stable #2009 code. Never swallow it.
@@ -944,7 +959,10 @@ const updateEvent: AgentToolDefinition = {
           requestedVisibility,
         );
       } else {
-        throw new ToolError("INVALID_VISIBILITY", "Choose Public or Unlisted.");
+        throw new ToolError(
+          "INVALID_VISIBILITY",
+          "Choose Anyone can find it or Only people with the link.",
+        );
       }
     }
 

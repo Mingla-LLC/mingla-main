@@ -138,7 +138,10 @@ describe("#4599 tester: event cards, adversarial", () => {
   });
   afterAll(() => jest.restoreAllMocks());
 
-  it("A1 the server cannot send an event route; only a row tap builds one, and only exact event routes pass on an answered card", () => {
+  // #4599 one card: receipts now carry a server "Open" route to `/event/<id>`,
+  // so `/event/` joined SAFE_ROUTE_PREFIXES; the server CAN send it now. The
+  // answered-card rule below is unchanged.
+  it("A1 the server may send an event route (receipt Open); only exact event routes pass on an answered card", () => {
     const parsed = parseAriRendition({
       schema_version: 2,
       rendition_id: "read:list_events",
@@ -163,7 +166,7 @@ describe("#4599 tester: event cards, adversarial", () => {
           (action as { behavior?: { route?: string } }).behavior?.route ===
           `/event/${uuid(1)}`,
       ),
-    ).toBe(false);
+    ).toBe(true);
     const route = (r: string, actionId = `open-${uuid(1)}`) => ({
       id: actionId,
       label: "Open",
@@ -296,7 +299,9 @@ describe("#4599 tester: event cards, adversarial", () => {
     act(() => two.unmount());
   });
 
-  it("A4 only read cards lose the banner: a stored proposal with a graphic keeps it", () => {
+  // #4599 one card ("text first, one card") is that follow-up: a proposal is
+  // now a canonical card too, so it also loses the banner and gets the header.
+  it("A4 read cards and (since one card) proposals lose the banner and share the header", () => {
     const proposal = render({
       schema_version: 2,
       rendition_id: "proposal:create_event",
@@ -307,12 +312,12 @@ describe("#4599 tester: event cards, adversarial", () => {
       graphic: "event",
       blocks: [{ type: "paragraph", version: 1, id: "p", text: "Lagos" }],
     });
-    expect(allText(proposal.toJSON())).toContain("EVENT PLAN");
+    expect(allText(proposal.toJSON())).not.toContain("EVENT PLAN");
     expect(
       proposal.root.findAll(
         (node) => node.props.testID === "ari-card-header-icon",
-      ),
-    ).toHaveLength(0);
+      ).length,
+    ).toBeGreaterThan(0);
     act(() => proposal.unmount());
     const read = render({
       schema_version: 2,

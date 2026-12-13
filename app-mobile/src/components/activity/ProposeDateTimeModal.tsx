@@ -56,6 +56,8 @@ interface ProposeDateTimeModalProps {
   ) => void;
   isScheduling?: boolean;
   isCurated?: boolean;
+  /** #4832 — this window's nativeSurfaceStore id (lets the host keep it mounted until it is gone). */
+  surfaceId?: string;
 }
 
 const noopDone = (): void => undefined;
@@ -68,6 +70,7 @@ export default function ProposeDateTimeModal({
   onProposeDateTime,
   isScheduling = false,
   isCurated = false,
+  surfaceId,
 }: ProposeDateTimeModalProps) {
   const { t } = useTranslation(['activity', 'common']);
   const calendarLabels = useExplorerCalendarLabels();
@@ -447,6 +450,7 @@ export default function ProposeDateTimeModal({
         theme="dark"
         snapPoints={PROPOSE_DATE_TIME_SNAP_POINTS}
         wrapInRNModal
+        surfaceId={surfaceId}
         backgroundStyle={PROPOSE_DATE_TIME_BACKGROUND_STYLE}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"

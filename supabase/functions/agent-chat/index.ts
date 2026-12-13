@@ -10,6 +10,24 @@
 //      sent to Gemini (I-ARI-USER-DATA-WRAP).
 
 // deno-lint-ignore-file no-explicit-any
+// #4764: create essentials, honest fallbacks and refusal truth.
+import {
+  ariPickedCreateTitle,
+  ariPickedNameLead,
+  continuationFailureText,
+  continuationToolSet,
+  createEssentialsContextFrom,
+  createEssentialsQuestion,
+  flowStartUnavailableReason,
+  flowStartUnavailableText,
+  safeRefusalReason,
+} from "../_shared/agentCreateEssentials.ts";
+import { geminiErrorSummary } from "../_shared/agentGemini.ts";
+import {
+  currentAriTurnRefusal,
+  noteAriTurnRefusal,
+} from "../_shared/agentReliabilityHttp.ts";
+import { withBrandScopeRead } from "../_shared/ariBrandScopeRead.ts";
 import { prepareBrandResearch } from "../_shared/ariBrandResearch.ts";
 import { withBrandSetupTools } from "../_shared/agentBrandSetupTools.ts";
 import {
@@ -89,6 +107,7 @@ import {
   ariModelChain,
   type AriModelRouting,
   ariModelRoutingWithinBudget,
+  ariReviseChain,
 } from "../_shared/ariModelRouting.ts";
 import type { AiProvider } from "../_shared/aiModels.ts";
 import {
@@ -175,9 +194,25 @@ import { logError } from "../_shared/structuredLog.ts";
 import { buildGroundedCampaignDraft } from "../_shared/campaignPayloadContract.ts";
 import {
   AccessibleAgentBrand,
+  ariPromptBrands,
   requireAccessibleAgentBrand,
   resolveAccessibleAgentBrands,
+  TENANT_SCOPED_READ_TOOL_NAMES,
 } from "../_shared/agentTenantScope.ts";
+import {
+  ariCardDecision,
+  ariLinkTargets,
+  ariMoneyOneLine,
+  ariReplyLinks,
+} from "../_shared/ariCardRule.ts";
+import {
+  ariAsksAboutBrandsGroup,
+  type AriReplyEdit,
+  ariReplyScope,
+  ariRevisedReply,
+  ariReviseRequest,
+  runAriReplyRevise,
+} from "../_shared/ariReplyRevise.ts";
 import {
   beginInterruption,
   IDLE_TASK_STATE,
@@ -205,9 +240,13 @@ import {
   ariErrorResponse,
   ariJsonResponse,
   currentAriAnswerModel,
+  currentAriReplyNotes,
   currentAriRuntimeQualitySignals,
   emitAriPhase,
   noteAriAnswerModel,
+  noteAriReplyFixes,
+  noteAriReplyLinkTargets,
+  noteAriReplyScope,
   noteAriRuntimeQualitySignal,
   runWithAriRequest,
   updateAriRequest,
@@ -223,6 +262,7 @@ import {
   type AriUiCapabilitiesV2,
   buildGenericProposalRendition,
   buildToolReadRendition,
+  dropProseListShownOnCard,
   parseAriUiCapabilities,
 } from "../_shared/ariRendition.ts";
 import {
@@ -422,6 +462,7 @@ import {
   readAriUnderstandFirst,
 } from "../_shared/ariRollout.ts";
 import {
+  answerShapeHostAskedAction,
   answerShapeRepairInstruction,
   asksForKnown,
   checkAnswerShape,
@@ -468,6 +509,7 @@ import {
   writeStatesFromHistory,
 } from "../_shared/ariTruthGuards.ts";
 import {
+  ARI_COUNT_FIX_REASONS,
   buildClaimEvidence,
   checkReplyClaims,
   claimKindOfTool,
@@ -1204,11 +1246,15 @@ async function failAttempt(args: {
   userId: string;
   attemptNumber: number;
   errorCode: string;
+  /** #4764: the host's failure reply keeps this code's copy when set. */
+  replyErrorCode?: string;
   training?: AriTrainingContext;
   expectedStatus?: "accepted" | "running";
 }): Promise<boolean> {
   const expectedStatus = args.expectedStatus ?? "running";
-  const failure = buildAriFailureReply({ errorCode: args.errorCode });
+  const failure = buildAriFailureReply({
+    errorCode: args.replyErrorCode ?? args.errorCode,
+  });
   currentAriSseSession()?.setFailureReply(failure.text);
   const stream = currentAriSseSession();
   const releasedStreamText = stream?.mode === "text"
@@ -1726,9 +1772,47 @@ async function commitTextTurnBase(
   if (codeStrip.removed > 0) {
     noteAriRuntimeQualitySignal("prose_codes_stripped");
   }
+  // #4599 follow-up (spec §4.4.2 / §4.6, I-ARI-CARD-LIST-NOT-REPEATED): the
+  // text does not repeat a list its card already shows.
+  // #4599 card spec (I-ARI-CARD-ONLY-WHEN-IT-EARNS-IT): the one place an
+  // answer's card is kept or dropped. Text carries every answer; a card is
+  // kept only when it does something text can't.
+  const offeredCard = (enrichedArgs.structuredData as
+    | { rendition?: unknown }
+    | undefined)?.rendition;
+  const cardDecision = offeredCard
+    ? ariCardDecision({
+      ownerText: unguardedArgs.ownerMessage ?? "",
+      rendition: offeredCard,
+    })
+    : null;
+  if (cardDecision && !cardDecision.keep) {
+    const { rendition: _dropped, ...rest } = enrichedArgs.structuredData as
+      & Record<string, unknown>
+      & { rendition?: unknown };
+    enrichedArgs.structuredData = Object.keys(rest).length > 0
+      ? rest
+      : undefined;
+    console.info(
+      "[agent-chat] card dropped",
+      JSON.stringify({
+        fn: "agent-chat",
+        issue: "4599",
+        reason: cardDecision.reason,
+      }),
+    );
+  }
+  const cardRendition = cardDecision?.keep ? offeredCard : undefined;
+  const cardDedupe = legacyText || !cardRendition
+    ? { text: codeStrip.text, removed: 0 }
+    : dropProseListShownOnCard(codeStrip.text, cardRendition);
+  if (cardDedupe.removed > 0) {
+    noteAriRuntimeQualitySignal("answer_shape_repaired");
+  }
   const args: CommitTextTurnArgs = {
     ...enrichedArgs,
-    text: codeStrip.text,
+    // #4599 card spec: a money amount never breaks across lines.
+    text: ariMoneyOneLine(cardDedupe.text),
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
     flowArtefact: routeGuard.flowArtefact,
@@ -1815,16 +1899,44 @@ async function commitTextTurnBase(
       "Ari stopped. Your message is still here.",
     );
   }
+  // #4599 R3/R4: what the answer's checks fixed or left out, and the brands
+  // its reads covered when that was fewer than the host has.
+  const replyNotes = currentAriReplyNotes();
   const workTrail = args.activityDetail
     ? ariWorkTrailForAttempt(
       currentAttempt.id,
       Date.now() - args.startedAt,
+      replyNotes.fixes,
     )
     : null;
-  if (workTrail) {
+  // #4599: what the checks fixed is shown on every brand, not only where
+  // the step-by-step activity rollout is on.
+  const fixesTrail = !workTrail && replyNotes.fixes.length > 0
+    ? ariWorkTrailForAttempt(
+      currentAttempt.id,
+      Date.now() - args.startedAt,
+      replyNotes.fixes,
+    )
+    : null;
+  if (workTrail ?? fixesTrail) {
     content.structured = {
       ...(content.structured ?? {}),
-      work_trail: workTrail,
+      work_trail: workTrail ?? fixesTrail,
+    };
+  }
+  // #4599 card spec: the first mention of each record this turn read is a
+  // link to its Host screen (the text itself stays plain).
+  const replyLinks = ariReplyLinks(content.text, replyNotes.linkTargets);
+  if (replyLinks.length > 0) {
+    content.structured = {
+      ...(content.structured ?? {}),
+      links: replyLinks,
+    };
+  }
+  if (replyNotes.scope) {
+    content.structured = {
+      ...(content.structured ?? {}),
+      scope: replyNotes.scope,
     };
   }
   args.meter.markFirstText();
@@ -2067,8 +2179,57 @@ function errorResponse(
   message: string,
   recovery?: { retry_after_seconds?: number; cooldown_until?: string },
 ): Response {
-  // Legacy `message` is intentionally discarded — registry owns user_message.
+  // Legacy `message` never reaches the host — registry owns user_message.
+  // #4764 W1: the code and a safe reason (no values, digits, emails or URLs)
+  // are logged and kept for this request's attempt record.
+  const reason = safeRefusalReason(message);
+  noteAriTurnRefusal({ code, status, reason });
+  console.warn(
+    "[agent-chat] turn refused",
+    JSON.stringify({ code, status, reason }),
+  );
   return ariErrorResponse(status, code, message, recovery);
+}
+
+/**
+ * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS): before a create_event /
+ * create_rsvp card, the host must have given the name and the date. Throws
+ * an owner-spoken refusal (Copy C1-C3) that the caller says as text.
+ */
+function assertCreateEssentials(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+  statedValues: unknown,
+): string | null {
+  // Every recent owner message (an earlier card's name stays grounded).
+  const ownerTexts = ownerMessagesForProposal({
+    history,
+    toolName: "",
+    current,
+    limit: 12,
+  });
+  const stated = statedValues && typeof statedValues === "object"
+    ? statedValues as Record<string, unknown>
+    : null;
+  // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
+  const context = createEssentialsContextFrom(history, 12);
+  const question = createEssentialsQuestion(
+    toolName,
+    args,
+    ownerTexts,
+    stated,
+    context,
+  );
+  if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
+  // #4764 F4 (tester note): a name Ari chose ("you pick") is never
+  // host-confirmed; the caller names it in the proposal lead.
+  return ariPickedCreateTitle(toolName, args, ownerTexts, stated, context);
 }
 
 function tenantScopeResponse(
@@ -2731,6 +2892,27 @@ async function handle(req: Request): Promise<Response> {
         step_key: "verify",
         label_key: "checking_facts",
         label: "Checking the facts against your records",
+      },
+    });
+  };
+  // #4599 R4: the host sees Ari fix a flagged answer before it is shown
+  // (same verification event type; no new event row kind).
+  const emitTurnRevision = async (issues: number): Promise<void> => {
+    if (!w2ActivityOn) return;
+    await appendActivity({
+      client: serviceClient,
+      attemptId,
+      userId,
+      attemptNumber,
+      eventType: "verification_started",
+      meter: turnMeter,
+      activityDetail: true,
+      detail: {
+        v: 1,
+        step_key: "verify",
+        label_key: "fixing_answer",
+        label: issues > 1 ? `Fixing ${issues} details` : "Fixing one detail",
+        total: Math.max(1, Math.min(9, issues)),
       },
     });
   };
@@ -4256,6 +4438,17 @@ async function handle(req: Request): Promise<Response> {
         return await commitFlowProposal(decision);
       }
       if (decision.kind === "reply") return await commitFlowReply(decision);
+      // #4764 W1.5: say why the setup could not start (no host text logged).
+      console.warn(
+        "[agent-chat] flow_start_unavailable",
+        JSON.stringify({
+          reason: flowStartUnavailableReason({
+            allowed: startFlowAllowed,
+            parsed: parseStartFlowArgs(rawArgs) !== null,
+            hasActiveBrand: activeBrand !== null,
+          }),
+        }),
+      );
       return await commitTextTurn({
         understandFirst,
         client: serviceClient,
@@ -4266,8 +4459,8 @@ async function handle(req: Request): Promise<Response> {
         nextState: taskState,
         expectedRevision: taskStateRevision,
         previousSummary: conversationSummary,
-        text:
-          "I couldn't start that setup just now, so nothing was changed. Tell me what you'd like to create and I'll help with it here.",
+        // #4764 failure 4: an event or RSVP setup asks for its essentials.
+        text: flowStartUnavailableText(rawArgs),
         classification: "flow_start_unavailable",
         startedAt: turnStartedAt,
         meter: turnMeter,
@@ -4679,7 +4872,12 @@ async function handle(req: Request): Promise<Response> {
       if (r?.brand_id) blockingBrandIds.add(r.brand_id as string);
     }
 
-    const brandsList: BrandSummary[] = accessibleBrands.slice(0, 20).map((
+    // #4599: the brand the host is on is always in the prompt's list (first),
+    // and is looked up in the full set, so a host with more than 20 brands is
+    // never told their active brand is missing.
+    const { active: activeAccessibleBrand, brands: promptBrands } =
+      ariPromptBrands(accessibleBrands, activeBrand?.id ?? null);
+    const brandsList: BrandSummary[] = promptBrands.map((
       b,
     ) => ({
       id: b.id,
@@ -4857,8 +5055,10 @@ async function handle(req: Request): Promise<Response> {
     }
     const business: BusinessContext = {
       brands: brandsList,
-      activeBrand: activeBrand
-        ? brandsList.find((brand) => brand.id === activeBrand.id) ?? null
+      brandsTotal: accessibleBrands.length,
+      activeBrand: activeAccessibleBrand
+        ? brandsList.find((brand) => brand.id === activeAccessibleBrand.id) ??
+          null
         : null,
       offerings,
       payoutReady,
@@ -6667,8 +6867,11 @@ ${boundedAgentContext}
                     !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
                   ),
                   hostAskedAction: !truthReadLane &&
-                    (turnRoute.wantsAction ||
-                      hostAsksForWrite(semanticMessage)),
+                    answerShapeHostAskedAction({
+                      source: intentResult.source,
+                      wantsAction: turnRoute.wantsAction,
+                      message: semanticMessage,
+                    }),
                   knownSlots: {
                     brand: activeBrand?.name ?? null,
                     payout_country: payoutCountry,
@@ -6687,8 +6890,11 @@ ${boundedAgentContext}
                     !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
                   ),
                   hostAskedAction: !truthReadLane &&
-                    (turnRoute.wantsAction ||
-                      hostAsksForWrite(semanticMessage)),
+                    answerShapeHostAskedAction({
+                      source: intentResult.source,
+                      wantsAction: turnRoute.wantsAction,
+                      message: semanticMessage,
+                    }),
                   knownSlots: {
                     brand: activeBrand?.name ?? null,
                     payout_country: payoutCountry,
@@ -7040,6 +7246,7 @@ ${boundedAgentContext}
             `Unknown tool: ${loopResult.toolCall.name}`,
           );
         }
+        let ariPickedTitle: string | null = null;
         let preparedBatchItems: AriBatchProposal["items"] | null = null;
         let proposalStage = understandFirst
           ? "bind_discount_target"
@@ -7096,6 +7303,15 @@ ${boundedAgentContext}
             tool.name,
             loopResult.toolCall.args,
             userClient,
+          );
+          // #4764 W2.1: no invented name and no missing date on a create card.
+          proposalStage = "create_essentials";
+          ariPickedTitle = assertCreateEssentials(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+            turnRoute.statedValues,
           );
           proposalStage = "bind_timezone";
           loopResult.toolCall.args = await bindProposalTimezone(
@@ -7286,6 +7502,7 @@ ${boundedAgentContext}
           proposalStage = "commit_pending";
           return await commitPendingTurn({
             understandFirst,
+            ariPickedTitle,
             // #3355 final fix (C-2): the card keeps its brand for the
             // post-approval switch read (tools without a brand_id).
             brandId: activeBrand?.id ?? null,
@@ -7507,6 +7724,7 @@ ${boundedAgentContext}
           turnStartedAt,
           meter: turnMeter,
           onVerification: emitTurnVerification,
+          onRevising: emitTurnRevision,
         })
         : lintedLoopText;
       // #4599: the host named an event the server could not pin down and no
@@ -7880,6 +8098,7 @@ ${boundedAgentContext}
           turnStartedAt,
           meter: turnMeter,
           onVerification: emitTurnVerification,
+          onRevising: emitTurnRevision,
         });
         // #4599: a reply the claim check left with no fact is not an answer.
         const safeDirectText = repairReadReply({
@@ -8724,6 +8943,7 @@ ${boundedAgentContext}
         turnStartedAt,
         meter: turnMeter,
         onVerification: emitTurnVerification,
+        onRevising: emitTurnRevision,
       });
       return await commitTextTurn({
         understandFirst,
@@ -9426,8 +9646,13 @@ ${boundedAgentContext}
           let answerIssue = checkAnswerShape({
             text: answerText,
             lastStepWasRead: true,
-            hostAskedAction: turnRoute.wantsAction ||
-              hostAsksForWrite(semanticMessage),
+            // #4764 (I-ARI-HINT-READ-NEVER-FORCES-WRITE): a hint-only guess
+            // is not the host asking for an action.
+            hostAskedAction: answerShapeHostAskedAction({
+              source: intentResult.source,
+              wantsAction: turnRoute.wantsAction,
+              message: semanticMessage,
+            }),
           });
           if (answerIssue) {
             noteAriRuntimeQualitySignal("answer_shape_repaired");
@@ -9439,6 +9664,15 @@ ${boundedAgentContext}
               !isAriTurnAgentStateCall(candidate.name, understandFirst)
             );
             if (writeTools.length > 0) {
+              // #4764 W2.2: declare the reads already in the history too; only
+              // the writes may be called.
+              const continuationTools = continuationToolSet(
+                writeTools,
+                followupContents,
+                (name) =>
+                  singleSelectedTools.find((item) => item.name === name) ??
+                    findTool(name),
+              );
               try {
                 const actionContinuation = await meteredAnswerCall({
                   meter: turnMeter,
@@ -9458,10 +9692,11 @@ ${boundedAgentContext}
                       }`,
                       contents: withTurnLocalTimes(followupContents),
                       tools: ariTurnToolDeclarations(
-                        writeTools,
+                        continuationTools.tools,
                         understandFirst,
                       ),
-                      allowedFunctionNames: writeTools.map((item) => item.name),
+                      allowedFunctionNames:
+                        continuationTools.allowedFunctionNames,
                       signal,
                       canRetry,
                     }),
@@ -9477,14 +9712,34 @@ ${boundedAgentContext}
                 answerIssue = checkAnswerShape({ text: answerText });
               } catch (error) {
                 noteAriRuntimeQualitySignal("action_continuation_failed");
+                // #4764 W1.3: the provider's own reason, never the raw body.
+                const provider = geminiErrorSummary(
+                  (error as { detail?: unknown } | null)?.detail,
+                );
                 console.warn(
                   "[agent-chat] action_continuation_failed",
-                  error instanceof Error
-                    ? error.message.slice(0, 120)
-                    : "unknown",
+                  JSON.stringify({
+                    message: error instanceof Error
+                      ? error.message.slice(0, 120)
+                      : "unknown",
+                    status: (error as { status?: unknown } | null)?.status ??
+                      null,
+                    provider_status: provider.status ?? null,
+                    provider_message: provider.message ?? null,
+                  }),
                 );
-                answerText = "Which event should I use for this change?";
-                answerIssue = null;
+                // #4764 W3: the fallback matches the kind of write. When the
+                // host's own words ask for no write, it stays null and the
+                // read's deterministic answer below answers instead.
+                const failureText = continuationFailureText(
+                  writeTools.map((item) => item.name),
+                  firstRun?.stage === "empty_brand" ? false : null,
+                  hostAsksForWrite(semanticMessage),
+                );
+                if (failureText !== null) {
+                  answerText = failureText;
+                  answerIssue = null;
+                }
               }
             }
           }
@@ -9525,6 +9780,7 @@ ${boundedAgentContext}
               turnStartedAt,
               meter: turnMeter,
               onVerification: emitTurnVerification,
+              onRevising: emitTurnRevision,
             })
             : "";
           // #4599: after the claim check, a reply with no fact left in it
@@ -9774,6 +10030,7 @@ ${boundedAgentContext}
       // #2063: bind canonical optimistic state before authorization/persistence.
       // The proposal, confirmation, and SQL owner all receive the same version.
       let preparedSingleBatchItems: AriBatchProposal["items"] | null = null;
+      let legacyAriPickedTitle: string | null = null;
       try {
         // #3355 ship-prep: as on the loop path, only with the switch on.
         if (understandFirst) {
@@ -9819,6 +10076,14 @@ ${boundedAgentContext}
           tool.name,
           gemini.toolCall.args,
           userClient,
+        );
+        // #4764 W2.1: no invented name and no missing date on a create card.
+        legacyAriPickedTitle = assertCreateEssentials(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+          turnRoute.statedValues,
         );
       } catch (err: unknown) {
         if (
@@ -10092,6 +10357,7 @@ ${boundedAgentContext}
 
       return await commitPendingTurn({
         understandFirst,
+        ariPickedTitle: legacyAriPickedTitle,
         // #3355 final fix (C-2): the card keeps its brand for the
         // post-approval switch read (tools without a brand_id).
         brandId: activeBrand?.id ?? null,
@@ -10189,6 +10455,7 @@ ${boundedAgentContext}
       turnStartedAt,
       meter: turnMeter,
       onVerification: emitTurnVerification,
+      onRevising: emitTurnRevision,
     });
     const resumedState = interruptionState.status === "interrupted"
       ? resumeInterruption(interruptionState)
@@ -10267,7 +10534,10 @@ ${boundedAgentContext}
         attemptId,
         userId,
         attemptNumber,
-        errorCode: "TURN_ABORTED",
+        // #4764 W1: the refusal's real code, not the catch-all; the host's
+        // failure reply keeps the TURN_ABORTED copy.
+        errorCode: currentAriTurnRefusal()?.code ?? "TURN_ABORTED",
+        replyErrorCode: "TURN_ABORTED",
         training: turnTraining(),
       });
       if (!failed) {
@@ -10370,21 +10640,181 @@ async function statedSlotStage(args: {
  * failed or slow check is the narrow fallback strip. It is one of the
  * turn's model calls and runs inside the 55 s deadline.
  */
-type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0];
+type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0] & {
+  /** #4599 R4: show the host the "Fixing one detail" step. */
+  onRevising?: (issues: number) => Promise<void>;
+};
+
+/**
+ * #4599 R2/R3 (I-ARI-ONE-CHECKED-ANSWER): check the reply; when a check
+ * changed it, or it answered for brands it never read, give the writer the
+ * facts and take its one rewrite if that passes the same checks clean.
+ * Otherwise (no time, the call failed, the rewrite was flagged too) the
+ * checks' own edits stand, with any gap they left closed. Every edit is
+ * counted (R0) and the outcome lands in the work trail (R4).
+ */
+async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+  // #4599 card spec: the reply links the records this turn read.
+  noteAriReplyLinkTargets(ariLinkTargets(args.observations ?? []));
+  const edits: AriReplyEdit[] = [];
+  const first = await guardReplyClaimsOnce(args, edits);
+  const scoped = await replyScopeFor(args, first);
+  noteAriReplyScope(scoped.scope);
+  for (const edit of edits) {
+    noteAriRuntimeQualitySignal(
+      edit.source === "claim_replaced"
+        ? "claim_replaced"
+        : edit.source === "claim_removed"
+        ? "claim_removed"
+        : "truth_removed",
+    );
+  }
+  const result = await runAriReplyRevise({
+    draft: args.text,
+    checked: first,
+    edits,
+    scopeEdit: scoped.edit,
+    msLeft: ARI_TURN_DEADLINE_MS - (Date.now() - args.turnStartedAt),
+    onRevising: args.onRevising,
+    revise: (issues, timeoutMs) =>
+      reviseFlaggedReply({ args, safe: first, edits: issues, timeoutMs }),
+    recheck: async (text) => {
+      const recheck: AriReplyEdit[] = [];
+      const checked = await guardReplyClaimsOnce({
+        ...args,
+        text,
+        onVerification: undefined,
+      }, recheck);
+      const rescoped = await replyScopeFor(args, checked);
+      const flagged = recheck.length + (rescoped.edit ? 1 : 0);
+      if (flagged > 0) {
+        console.info(
+          "[agent-chat] reply rewrite flagged",
+          JSON.stringify({
+            fn: "agent-chat",
+            issue: "4599",
+            edits: recheck.map((edit) => edit.reason ?? edit.source),
+            scope: rescoped.edit !== null,
+          }),
+        );
+      }
+      return { text: checked, flagged };
+    },
+  });
+  if (result.outcome !== "clean") noteAriRuntimeQualitySignal(result.outcome);
+  noteAriReplyFixes(result.fixes);
+  if (result.outcome === "reply_revised") {
+    console.info(
+      "[agent-chat] reply rewritten",
+      JSON.stringify({
+        fn: "agent-chat",
+        issue: "4599",
+        fixes: result.fixes.length,
+      }),
+    );
+  }
+  return result.text;
+}
+
+/** #4599 R2: one structured call on the reply's own model, with a deadline. */
+async function reviseFlaggedReply(input: {
+  args: GuardReplyClaimsArgs;
+  safe: string;
+  edits: readonly AriReplyEdit[];
+  timeoutMs: number;
+}): Promise<string | null> {
+  const request = ariReviseRequest({
+    ownerText: input.args.current,
+    draft: input.args.text,
+    safe: input.safe,
+    edits: input.edits,
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs);
+  const startedAt = Date.now();
+  try {
+    const value = (await meteredModelCall(
+      input.args.meter,
+      () =>
+        callGeminiStructured({
+          systemPrompt: request.systemPrompt,
+          contents: request.contents,
+          responseSchema: request.schema,
+          signal: controller.signal,
+          maxOutputTokens: 2_048,
+          modelChain: ariReviseChain(
+            input.args.meter.modelRoutingForTurn(),
+            input.args.meter.latestAnswerProvider(),
+          ),
+        }),
+    )).value;
+    return ariRevisedReply(value, input.args.text);
+  } catch (error) {
+    console.warn(
+      "[agent-chat] reply rewrite failed",
+      error instanceof Error ? error.message.slice(0, 120) : "unknown",
+    );
+    return null;
+  } finally {
+    clearTimeout(timer);
+    input.args.meter.addPhase("reply_revise", Date.now() - startedAt);
+  }
+}
+
+/**
+ * #4599 R3: when the host asked about their brands as a group and this
+ * turn's brand-scoped reads covered fewer than all of them, the scope the
+ * answer covers (shown to the host) and the sentence, if any, that answers
+ * for all of them anyway.
+ */
+async function replyScopeFor(
+  args: GuardReplyClaimsArgs,
+  text: string,
+): Promise<ReturnType<typeof ariReplyScope>> {
+  const none = { scope: null, edit: null };
+  if (!ariAsksAboutBrandsGroup(args.current)) return none;
+  const readBrandIds = new Set<string>();
+  for (const item of args.observations ?? []) {
+    if (item.error || !TENANT_SCOPED_READ_TOOL_NAMES.has(item.tool)) continue;
+    if (item.tool === "list_brands") continue;
+    const brandId = (item.args as { brand_id?: unknown } | undefined)
+      ?.brand_id;
+    if (typeof brandId === "string") readBrandIds.add(brandId);
+    else if (args.brandId) readBrandIds.add(args.brandId);
+  }
+  if (readBrandIds.size === 0) return none;
+  try {
+    const brands = await resolveAccessibleAgentBrands(
+      args.userClient,
+      args.userId,
+    );
+    return ariReplyScope({
+      ownerText: args.current,
+      text,
+      readBrandIds,
+      brands,
+    });
+  } catch {
+    return none;
+  }
+}
 
 /**
  * #4599: an absence sentence that an empty, successful read in this turn
  * backs ("I couldn't find any events for Lagos Live.") is evidence, not a
  * claim; it stays verbatim and only the rest of the reply is checked.
  */
-async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+async function guardReplyClaimsOnce(
+  args: GuardReplyClaimsArgs,
+  edits: AriReplyEdit[],
+): Promise<string> {
   const { backed, rest } = splitBackedAbsence(
     args.text,
     args.observations ?? [],
   );
-  if (backed.length === 0) return await guardReplyClaimsChecked(args);
+  if (backed.length === 0) return await guardReplyClaimsChecked(args, edits);
   const checkedRest = rest.trim()
-    ? await guardReplyClaimsChecked({ ...args, text: rest })
+    ? await guardReplyClaimsChecked({ ...args, text: rest }, edits)
     : "";
   const restText = checkedRest.trim() === REPLY_EMPTY_AFTER_CHECK
     ? ""
@@ -10424,7 +10854,7 @@ async function guardReplyClaimsChecked(args: {
   turnStartedAt: number;
   meter: AriTurnMeter;
   onVerification?: () => Promise<void>;
-}): Promise<string> {
+}, edits: AriReplyEdit[] = []): Promise<string> {
   const observations = args.observations ?? [];
   const ownerWords = [
     ...args.history.flatMap((row) => {
@@ -10447,10 +10877,17 @@ async function guardReplyClaimsChecked(args: {
       ) && /\b(?:mingla team|support|brand group)\b/i.test(text),
     });
   if (!args.understandFirst) {
+    const legacyObservations = await withBrandScopeRead({
+      text: args.text,
+      observations,
+      resolveBrands: () =>
+        resolveAccessibleAgentBrands(args.userClient, args.userId),
+      ownerText: args.current,
+    });
     const truth = verifyAriTruthClaims({
       text: preserveSafety(args.text),
       ownerTexts: ownerWords,
-      observations,
+      observations: legacyObservations,
       teamOrSupportReceipt: observations.some((item) =>
         !item.error && [
           "tell_owner_in_brand_group",
@@ -10458,6 +10895,12 @@ async function guardReplyClaimsChecked(args: {
         ].includes(item.tool)
       ),
     });
+    pushTruthEdits(edits, truth.replacements, legacyObservations);
+    if (
+      truth.replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))
+    ) {
+      noteAriRuntimeQualitySignal("figure_corrected");
+    }
     return preserveSafety(truth.text);
   }
   const evidence = claimEvidenceFromHistory(args.history);
@@ -10639,10 +11082,27 @@ async function guardReplyClaimsChecked(args: {
       status_read: check.statusRead ?? "none",
     }),
   );
+  for (const item of check.replaced) {
+    edits.push({
+      source: "claim_replaced",
+      quote: item.claim.quote,
+      replacement: item.with,
+    });
+  }
+  for (const sentence of check.removed) {
+    edits.push({ source: "claim_removed", quote: sentence });
+  }
+  const truthObservations = await withBrandScopeRead({
+    text: check.text,
+    observations,
+    resolveBrands: () =>
+      resolveAccessibleAgentBrands(args.userClient, args.userId),
+    ownerText: args.current,
+  });
   const truth = verifyAriTruthClaims({
     text: check.text,
     ownerTexts: ownerWords,
-    observations,
+    observations: truthObservations,
     teamOrSupportReceipt: states.some((state) =>
       state.status === "executed" &&
       ["tell_owner_in_brand_group", "create_support_ticket"].includes(
@@ -10652,6 +11112,14 @@ async function guardReplyClaimsChecked(args: {
     // #4599 W2: an unfinished check holds counts to this turn's reads too.
     unverified,
   });
+  // #4599 follow-up (spec §4.3): a count the fact check fixed or removed is
+  // recorded on the turn.
+  if (
+    truth.replacements.some((item) => ARI_COUNT_FIX_REASONS.has(item.reason))
+  ) {
+    noteAriRuntimeQualitySignal("figure_corrected");
+  }
+  pushTruthEdits(edits, truth.replacements, truthObservations);
   if (truth.replacements.length > 0) {
     console.info(
       "[agent-chat] truth verifier",
@@ -10671,6 +11139,29 @@ async function guardReplyClaimsChecked(args: {
     speakToHost(check.text),
     [...objects, ...eventTitlesOf(observations)],
   ).text;
+}
+
+/** #4599 R0/R2: the truth check's edits, with the real brand total if read. */
+function pushTruthEdits(
+  edits: AriReplyEdit[],
+  replacements: ReadonlyArray<{ reason: string; sentence: string }>,
+  observations: ReadonlyArray<{ tool: string; result?: unknown }>,
+): void {
+  if (replacements.length === 0) return;
+  let brandTotal: number | null = null;
+  for (const item of observations) {
+    if (item.tool !== "list_brands") continue;
+    const total = (item.result as { total?: unknown } | null)?.total;
+    if (typeof total === "number" && Number.isFinite(total)) brandTotal = total;
+  }
+  for (const item of replacements) {
+    edits.push({
+      source: "truth",
+      quote: item.sentence,
+      reason: item.reason,
+      brandTotal,
+    });
+  }
 }
 
 /** #3355 rework 9 (fix 7): event titles this turn's reads named. */
@@ -10894,6 +11385,8 @@ async function commitPendingTurnBase(args: {
   toolArgs: Record<string, unknown>;
   batchItems?: AriBatchProposal["items"] | null;
   proposalContext?: Record<string, unknown> | null;
+  /** #4764 F4: a create title Ari chose itself; the lead names it for the host. */
+  ariPickedTitle?: string | null;
   /** Owner words used by the deterministic money-scope backstop. */
   scopeText: string;
   uiCapabilities?: AriUiCapabilitiesV2 | null;
@@ -11262,7 +11755,12 @@ async function commitPendingTurnBase(args: {
       ),
     )
     : null;
-  const baseProposalLead = proposalOwnerLead(args.toolName, proposalArgs);
+  // #4764 F4 (tester note): a name Ari picked is said out loud, never taken
+  // as the host's; the host confirms it on the card or gives another.
+  const baseProposalLead = ariPickedNameLead(
+    proposalOwnerLead(args.toolName, proposalArgs),
+    args.ariPickedTitle ?? null,
+  );
   const proposalLead = emitOwnerText(
     "reply",
     sanitizeAriUserFacingDiagnostics(

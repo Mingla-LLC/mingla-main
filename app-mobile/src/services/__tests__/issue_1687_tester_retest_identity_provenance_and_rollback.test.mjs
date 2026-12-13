@@ -359,11 +359,23 @@ export const supabase = {
 
   const storePath = path.join(tmpDir, 'store.mjs');
   {
+    // #4832: the presentation slot now comes from the one touch owner,
+    // nativeSurfaceStore, which the review store imports; it is staged beside it.
+    const surfaceRaw = stripTypeScriptTypes(
+      fs.readFileSync(path.join(path.dirname(FILES.store), 'nativeSurfaceStore.ts'), 'utf8'),
+      { mode: 'strip' },
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'nativeSurfaceStore.mjs'),
+      surfaceRaw
+        .replace("from 'zustand'", `from ${JSON.stringify(pathToFileURL(require_.resolve('zustand')).href)}`)
+        .replace("from 'react'", `from ${JSON.stringify(pathToFileURL(require_.resolve('react')).href)}`),
+    );
     const raw = stripTypeScriptTypes(fs.readFileSync(FILES.store, 'utf8'), { mode: 'strip' });
     const rewritten = raw.replace(
       "from 'zustand'",
       `from ${JSON.stringify(pathToFileURL(require_.resolve('zustand')).href)}`,
-    );
+    ).replace("from './nativeSurfaceStore'", "from './nativeSurfaceStore.mjs'");
     assert.notEqual(rewritten, raw, 'VACUITY: the store zustand import was not rewritten');
     fs.writeFileSync(storePath, rewritten);
   }

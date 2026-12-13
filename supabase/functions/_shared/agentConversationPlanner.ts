@@ -134,7 +134,10 @@ export function extractEventBrief(text: string): EventBrief {
   if (/\bfood\b/.test(lower)) concepts.push("food");
   if (/\bmusic\b/.test(lower)) concepts.push("music");
   if (/\bprivate\b/.test(lower)) concepts.push("private");
-  else if (/\bunlisted\b/.test(lower)) concepts.push("unlisted");
+  else if (
+    /\bunlisted\b/.test(lower) || /\blink[- ]only\b/.test(lower) ||
+    /\bonly people with the link\b/.test(lower)
+  ) concepts.push("unlisted");
   else if (/\bpublic\b/.test(lower)) concepts.push("public");
   if (/\bjollof(?:\s+rice)?\b/.test(lower)) {
     food.push(text.match(/\bjollof(?:\s+rice)?\b/i)?.[0] ?? "jollof");

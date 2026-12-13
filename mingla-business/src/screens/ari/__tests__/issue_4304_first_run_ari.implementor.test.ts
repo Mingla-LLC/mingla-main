@@ -35,6 +35,7 @@ const STATE = scope.__ISSUE_4304__ as {
   sendMessage: jest.Mock | null;
   setConversationId: jest.Mock;
   conversations?: unknown[];
+  online?: boolean;
 };
 
 jest.mock("../../../wrappers/useKeyboardHeight", () => ({
@@ -135,7 +136,9 @@ jest.mock("../../../components/ui/Sheet", () => {
 });
 jest.mock("../../../components/ui/Toast", () => ({ Toast: () => null }));
 jest.mock("../../../components/ui/useShareNetworkState", () => ({
-  useShareNetworkState: () => true,
+  // #4764: a test can take Ari offline (`online: false`) to prove the manual chip.
+  useShareNetworkState: () =>
+    ((globalThis as unknown as Scope).__ISSUE_4304__ as { online?: boolean }).online !== false,
 }));
 // The real TopBar mounts the notifications graph; the bar's CONTENTS are not
 // under test here, only that Ari shows it and what it is handed.
@@ -296,13 +299,16 @@ const { useFirstRunStore } = require("../../../store/firstRunStore") as {
 };
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-async function mount(stage: string): Promise<{ root: HostNode; unmount: () => void }> {
+async function mount(
+  stage: string,
+  extra: Record<string, unknown> = {},
+): Promise<{ root: HostNode; unmount: () => void }> {
   let tree: { root: HostNode; unmount: () => void } | null = null;
   await TR.act(async () => {
     tree = TR.create(
       R.createElement(
         FirstRunStageContext.Provider,
-        { value: { stage, userId: "user-4304", displayName: "Tobi Adeyemi" } },
+        { value: { stage, userId: "user-4304", displayName: "Tobi Adeyemi", ...extra } },
         R.createElement(AriChatScreen),
       ),
     );
@@ -321,6 +327,7 @@ beforeEach(() => {
   STATE.setConversationId = jest.fn();
   STATE.conversations = [];
   STATE.brand = null;
+  STATE.online = true;
   STATE.sendMessage = jest.fn(async () => ({ kind: "text", text: "ok" }));
   useFirstRunStore.getState().reset();
 });
@@ -404,6 +411,42 @@ describe("#4304 First Home with Ari — Ari screen by stage", () => {
     // The remembered kind is spent by State B's first message.
     expect(useFirstRunStore.getState().intents["user-4304"]).toBeUndefined();
     tree.unmount();
+  });
+
+  // #4764 I-4764-FIRST-RUN-ALWAYS-MANUAL: a locked host who may create always
+  // has a visible manual Create that is not an Ari message.
+  it("State B with canCreate: the manual chip opens the creator, sends nothing to Ari, even offline", async () => {
+    STATE.brand = { id: "brand-4304", displayName: "Wythe Hospitality" };
+    STATE.online = false; // every Ari chip is disabled offline
+    const { useHubCreatorStore } = require("../../../store/hubCreatorStore") as {
+      useHubCreatorStore: { getState: () => { isOpen: boolean; close: () => void } };
+    };
+    useHubCreatorStore.getState().close();
+    const tree = await mount("empty_brand", { canCreate: true });
+    const manual = byTestId(tree.root, "ari-first-run-chip-manual");
+    expect(manual).toBeDefined();
+    expect(manual?.props.disabled).not.toBe(true);
+    // The five Ari chips are disabled while offline; this one never is.
+    expect(byTestId(tree.root, "ari-first-run-chip-events")?.props.disabled).toBe(true);
+    expect(textOf(tree.root)).toContain("Set it up myself");
+    await TR.act(async () => {
+      pressOf(tree.root, "ari-first-run-chip-manual")();
+    });
+    expect(useHubCreatorStore.getState().isOpen).toBe(true);
+    expect(STATE.sendMessage).not.toHaveBeenCalled();
+    useHubCreatorStore.getState().close();
+    tree.unmount();
+  });
+
+  it("State B without canCreate, and State A: no manual chip", async () => {
+    STATE.brand = { id: "brand-4304", displayName: "Wythe Hospitality" };
+    const noCreate = await mount("empty_brand", { canCreate: false });
+    expect(byTestId(noCreate.root, "ari-first-run-chip-manual")).toBeUndefined();
+    noCreate.unmount();
+    STATE.brand = null;
+    const noBrand = await mount("no_brand", { canCreate: true });
+    expect(byTestId(noBrand.root, "ari-first-run-chip-manual")).toBeUndefined();
+    noBrand.unmount();
   });
 
   it("pending (every other host): today's hero, no greeting, the Ari bar without first-run icons", async () => {

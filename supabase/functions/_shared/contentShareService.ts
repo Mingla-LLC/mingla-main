@@ -1,4 +1,55 @@
-import { isPublicShareMediaHost, loadAuthoritativeContentShare, type ContentShareKind } from "./contentShare.ts";
+import { isPublicShareMediaHost, loadAuthoritativeContentShare, ShareRejection, type ContentShareKind } from "./contentShare.ts";
+
+/** #4832 — the closed set of non-sensitive refusal reasons a log line may carry. */
+export type ShareRejectionReason =
+  | "bad_kind" | "bad_identity" | "unauthorized" | "rate_limited" | "flag_off" | "not_public" | "gone"
+  | "invalid_required_field" | "invalid_shape" | "saved_card_tampered_url" | "snapshot_too_large"
+  | "envelope_invalid" | "message_unfit" | "db_error" | "server_error";
+const SHARE_REJECTION_REASONS = new Set<string>([
+  "bad_kind", "bad_identity", "unauthorized", "rate_limited", "flag_off", "not_public", "gone",
+  "invalid_required_field", "invalid_shape", "saved_card_tampered_url", "snapshot_too_large",
+  "envelope_invalid", "message_unfit", "db_error", "server_error",
+]);
+const LOG_KINDS = new Set<string>(["place", "curated", "event", "rsvp_event", "trip", "experience", "venue", "brand"]);
+
+/**
+ * #4832 — exactly one structured line per refused shared-card request. It
+ * carries the operation, status, a closed reason code, the share kind and at
+ * most a snapshot key name. It never carries a user id, JWT, identity value,
+ * URL, place text or IP.
+ */
+export function logShareRejection(entry: {
+  op: "create" | "refresh" | "read"; status: number; reason: ShareRejectionReason; kind?: unknown; field?: unknown;
+}): void {
+  const kind = typeof entry.kind === "string" && LOG_KINDS.has(entry.kind) ? entry.kind : undefined;
+  const field = typeof entry.field === "string" && /^[A-Za-z]{1,40}$/.test(entry.field) ? entry.field : undefined;
+  const reason = SHARE_REJECTION_REASONS.has(entry.reason) ? entry.reason : "server_error";
+  console.warn(JSON.stringify({ event: "shared_card_rejected", op: entry.op, status: entry.status, reason, kind, field }));
+}
+
+/** #4832 — a 2xx share where the normaliser dropped optional fields (names only). */
+function logShareNormalised(kind: string, mapped: unknown): void {
+  const dropped = mapped && typeof mapped === "object" && Array.isArray((mapped as Record<string, unknown>).normalisedDrops)
+    ? ((mapped as Record<string, unknown>).normalisedDrops as unknown[]).filter((item) => typeof item === "string" && /^[A-Za-z]+(?::\d+)?$/.test(item))
+    : [];
+  if (dropped.length > 0) console.info(JSON.stringify({ event: "shared_card_normalised", kind, dropped }));
+}
+
+/** #4832 — map a loader throw to its family (status) and closed reason. */
+function rejectionOf(error: unknown): { family: string; reason: ShareRejectionReason; field?: string } {
+  const family = error instanceof Error ? error.message : "not_found";
+  if (error instanceof ShareRejection && SHARE_REJECTION_REASONS.has(error.reason)) {
+    return { family, reason: error.reason as ShareRejectionReason, field: error.field };
+  }
+  const reason: ShareRejectionReason = family === "db_error" ? "db_error"
+    : family === "validation" ? "bad_identity"
+    : family === "invalid_native_snapshot" ? "invalid_shape"
+    : family === "native_snapshot_too_large" ? "snapshot_too_large"
+    : family === "gone" ? "gone"
+    : family === "not_public" || family === "not_found" ? "not_public"
+    : "server_error";
+  return { family, reason };
+}
 
 const clean = (value: unknown, max: number): string =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -183,14 +234,21 @@ export async function createContentShareV1(
   const allowedKinds = new Set<ContentShareKind>([
     "place", "curated", "event", "rsvp_event", "trip", "experience", "venue", "brand",
   ]);
-  if (!allowedKinds.has(requestedKind as ContentShareKind)) return { status: 400, body: { error: "validation" } };
+  if (!allowedKinds.has(requestedKind as ContentShareKind)) {
+    logShareRejection({ op: "create", status: 400, reason: "bad_kind" });
+    return { status: 400, body: { error: "validation" } };
+  }
   const identity = raw.identity && typeof raw.identity === "object" && !Array.isArray(raw.identity)
     ? raw.identity as Record<string, unknown> : {};
   const serverCreated = options.serverCreated === true;
   if (serverCreated && (!PUBLIC_SERVER_KINDS.has(requestedKind as ContentShareKind) || !isExactPublicIdentity(requestedKind, identity))) {
+    logShareRejection({ op: "create", status: 400, reason: "bad_identity", kind: requestedKind });
     return { status: 400, body: { error: "validation" } };
   }
-  if (!serverCreated && !userId) return { status: 401, body: { error: "unauthorized" } };
+  if (!serverCreated && !userId) {
+    logShareRejection({ op: "create", status: 401, reason: "unauthorized", kind: requestedKind });
+    return { status: 401, body: { error: "unauthorized" } };
+  }
   const rawAttribution = raw.attribution && typeof raw.attribution === "object" && !Array.isArray(raw.attribution)
     ? raw.attribution as Record<string, unknown> : {};
   // The opaque shortCode is the attribution handle. Raw referral codes are
@@ -200,15 +258,23 @@ export async function createContentShareV1(
   try {
     mapped = await loadAuthoritativeContentShare(db, userId || "", requestedKind as ContentShareKind, identity);
   } catch (mappingError) {
-    const reason = mappingError instanceof Error ? mappingError.message : "not_found";
-    if (reason === "db_error") return { status: 503, body: { error: "unavailable" } };
-    const invalid = ["validation", "invalid_native_snapshot", "native_snapshot_too_large"].includes(reason);
+    const { family, reason, field } = rejectionOf(mappingError);
+    if (family === "db_error") {
+      logShareRejection({ op: "create", status: 503, reason: "db_error", kind: requestedKind });
+      return { status: 503, body: { error: "unavailable" } };
+    }
+    const invalid = ["validation", "invalid_native_snapshot", "native_snapshot_too_large"].includes(family);
+    logShareRejection({ op: "create", status: invalid ? 400 : 404, reason, kind: requestedKind, field });
     return { status: invalid ? 400 : 404, body: { error: invalid ? "validation" : "not_found" } };
   }
   if (!validatePublicContentShareEnvelope(publicEnvelope("Aa0Bb1Cc2Dd3Ee4F", 1, mapped))) {
+    logShareRejection({ op: "create", status: 503, reason: "envelope_invalid", kind: requestedKind });
     return { status: 503, body: { error: "unavailable" } };
   }
-  if (!contentShareMessageEnvelopeFits(requestedKind, mapped)) return { status: 503, body: { error: "unavailable" } };
+  if (!contentShareMessageEnvelopeFits(requestedKind, mapped)) {
+    logShareRejection({ op: "create", status: 503, reason: "message_unfit", kind: requestedKind });
+    return { status: 503, body: { error: "unavailable" } };
+  }
   const native = requestedKind === "place" || requestedKind === "curated";
   const nativeSnapshot = native && "nativeSnapshot" in mapped ? mapped.nativeSnapshot : undefined;
   const nativePreview = native && "nativePreview" in mapped ? mapped.nativePreview : undefined;
@@ -241,7 +307,11 @@ export async function createContentShareV1(
     throw messageError || new Error("share_message_unavailable");
   }
   const envelope=validatePublicContentShareEnvelope(publicEnvelope(created.shortCode,created.version,mapped));
-  if(!envelope) return { status:503, body:{ error:"unavailable" } };
+  if(!envelope) {
+    logShareRejection({ op: "create", status: 503, reason: "envelope_invalid", kind: requestedKind });
+    return { status:503, body:{ error:"unavailable" } };
+  }
+  logShareNormalised(requestedKind, mapped);
   return {
     status: created.versionCreated ? 201 : 200,
     body: {
@@ -257,25 +327,40 @@ export async function createContentShareV1(
 /** Revalidates current source truth at the served boundary. Exact historical
  * version reads deliberately do not call this function. */
 export async function refreshContentShareV1(db: any, shortCode: string) {
+  const result = await refreshContentShareV1Unlogged(db, shortCode);
+  const { reason, kind, field, ...response } = result;
+  if (response.status >= 300) {
+    logShareRejection({ op: "refresh", status: response.status, reason: reason ?? "server_error", kind, field });
+  }
+  return response;
+}
+
+type RefreshResult = {
+  status: number; body: Record<string, unknown>; reason?: ShareRejectionReason; kind?: string; field?: string;
+};
+
+// deno-lint-ignore no-explicit-any
+async function refreshContentShareV1Unlogged(db: any, shortCode: string): Promise<RefreshResult> {
   const { data: link, error: linkError } = await db.from("content_share_links")
     .select("id,short_code,entity_kind,creator_principal,source_key,source_reference,attribution,state,expires_at,revoked_at,deleted_at")
     .eq("short_code", shortCode).maybeSingle();
-  if (linkError) return { status: 503, body: { error: "unavailable" } };
-  if (!link) return { status: 404, body: { error: "not_found" } };
+  if (linkError) return { status: 503, body: { error: "unavailable" }, reason: "db_error" };
+  if (!link) return { status: 404, body: { error: "not_found" }, reason: "not_public" };
+  const kind = typeof link.entity_kind === "string" ? link.entity_kind : undefined;
   if (["revoked", "deleted"].includes(link.state) || link.revoked_at || link.deleted_at
-    || (link.expires_at && Date.parse(link.expires_at) <= Date.now())) return { status: 410, body: { error: "gone" } };
+    || (link.expires_at && Date.parse(link.expires_at) <= Date.now())) return { status: 410, body: { error: "gone" }, reason: "gone", kind };
 
   // Legacy aliases are intentionally frozen: the source row may expire, while
   // its durable aliased public version remains stable and lossless.
   if (typeof link.source_key === "string" && link.source_key.startsWith("legacy_snapshot:")) {
     const { data, error } = await db.rpc("resolve_content_share_code", { p_code: shortCode });
-    if (error) return { status: 503, body: { error: "unavailable" } };
-    if (!data) return { status: 404, body: { error: "not_found" } };
-    if (!validatePublicContentShareEnvelope(data)) return { status:503, body:{ error:"unavailable" } };
+    if (error) return { status: 503, body: { error: "unavailable" }, reason: "db_error", kind };
+    if (!data) return { status: 404, body: { error: "not_found" }, reason: "not_public", kind };
+    if (!validatePublicContentShareEnvelope(data)) return { status:503, body:{ error:"unavailable" }, reason: "envelope_invalid", kind };
     try {
       const privateInstallAttribution = await privateInstallAttributionForCreator(db, link.creator_principal);
       return { status:200, body:{ contentShare:data, ...(privateInstallAttribution ? { privateInstallAttribution } : {}) } };
-    } catch { return { status:503, body:{ error:"unavailable" } }; }
+    } catch { return { status:503, body:{ error:"unavailable" }, reason: "db_error", kind }; }
   }
 
   let mapped;
@@ -285,18 +370,21 @@ export async function refreshContentShareV1(db: any, shortCode: string) {
       link.source_reference && typeof link.source_reference === "object" ? link.source_reference : {},
     );
   } catch (error) {
-    const reason = error instanceof Error ? error.message : "db_error";
-    if (reason === "db_error") return { status: 503, body: { error: "unavailable" } };
-    if (reason === "invalid_native_snapshot" || reason === "native_snapshot_too_large") return { status: 503, body: { error: "unavailable" } };
-    if (reason === "not_public") return { status: 404, body: { error: "not_found" } };
-    if (reason === "gone") {
-      const { error: stateError } = await db.from("content_share_links").update({ state: "deleted", deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", link.id);
-      return stateError ? { status: 503, body: { error: "unavailable" } } : { status: 410, body: { error: "gone" } };
+    const rejection = error instanceof Error ? rejectionOf(error) : { family: "db_error", reason: "db_error" as ShareRejectionReason };
+    const family = rejection.family;
+    if (family === "db_error") return { status: 503, body: { error: "unavailable" }, reason: "db_error", kind };
+    if (family === "invalid_native_snapshot" || family === "native_snapshot_too_large") {
+      return { status: 503, body: { error: "unavailable" }, reason: rejection.reason, kind, field: rejection.field };
     }
-    return { status: 404, body: { error: "not_found" } };
+    if (family === "not_public") return { status: 404, body: { error: "not_found" }, reason: "not_public", kind };
+    if (family === "gone") {
+      const { error: stateError } = await db.from("content_share_links").update({ state: "deleted", deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", link.id);
+      return stateError ? { status: 503, body: { error: "unavailable" }, reason: "db_error", kind } : { status: 410, body: { error: "gone" }, reason: "gone", kind };
+    }
+    return { status: 404, body: { error: "not_found" }, reason: rejection.reason, kind };
   }
   const native = link.entity_kind === "place" || link.entity_kind === "curated";
-  if (!contentShareMessageEnvelopeFits(link.entity_kind, mapped)) return { status:503,body:{error:"unavailable"} };
+  if (!contentShareMessageEnvelopeFits(link.entity_kind, mapped)) return { status:503,body:{error:"unavailable"}, reason: "message_unfit", kind };
   const nativeSnapshot = native && "nativeSnapshot" in mapped ? mapped.nativeSnapshot : undefined;
   const nativePreview = native && "nativePreview" in mapped ? mapped.nativePreview : undefined;
   const versionArgs = {
@@ -316,11 +404,11 @@ export async function refreshContentShareV1(db: any, shortCode: string) {
       p_native_preview: nativePreview,
     })
     : await db.rpc("upsert_content_share_version", versionArgs);
-  if (upsertError || !created?.shortCode || created.shortCode !== shortCode) return { status: 503, body: { error: "unavailable" } };
+  if (upsertError || !created?.shortCode || created.shortCode !== shortCode) return { status: 503, body: { error: "unavailable" }, reason: "db_error", kind };
   const envelope=validatePublicContentShareEnvelope(publicEnvelope(shortCode,created.version,mapped));
-  if (!envelope) return { status:503, body:{ error:"unavailable" } };
+  if (!envelope) return { status:503, body:{ error:"unavailable" }, reason: "envelope_invalid", kind };
   try {
     const privateInstallAttribution = await privateInstallAttributionForCreator(db, link.creator_principal);
     return { status:200,body:{contentShare:envelope,...(privateInstallAttribution?{privateInstallAttribution}:{})} };
-  } catch { return { status:503, body:{ error:"unavailable" } }; }
+  } catch { return { status:503, body:{ error:"unavailable" }, reason: "db_error", kind }; }
 }

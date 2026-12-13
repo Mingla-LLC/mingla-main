@@ -534,13 +534,13 @@ const RULES = [
     '"Anyone with the link can buy straight away. You can edit details after publishing."',
     'if (visibility === "private") {',
     'return "You can edit details after publishing.";',
-    'return "Public sale starts immediately. You can edit details after publishing.";',
+    'return "Anyone can find it and buy straight away. You can edit details after publishing.";',
   ], "Unlisted is not on public sale; Private makes no claim about who can buy"),
   has("Ei-dialog-reads-visibility", F.eventWizard,
     "description={eventPublishConfirmDescription(liveDraft.visibility)}",
     "the dialog reads the draft's own visibility"),
   count("Ei-public-sentence-in-one-place", F.eventWizard,
-    "Public sale starts immediately. You can edit details after publishing.", 1,
+    "Anyone can find it and buy straight away. You can edit details after publishing.", 1,
     "the Public sentence is not hard-coded on the dialog any more"),
 
   // E-j. Cancel-event copy. (issue_3645_cancel_event_copy…)

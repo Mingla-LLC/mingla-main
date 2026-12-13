@@ -144,7 +144,9 @@ describe("#4637 Wave 3 client rendition contract", () => {
       path.join(root, "src/components/ari/QuickReplyChips.tsx"),
       "utf8",
     );
-    expect(preview).toContain("rendition.actions.slice(0, 2)");
+    // #4599 one card: the two-action cap now lives in footerActions (and
+    // ariCanonicalFooterActions for canonical cards).
+    expect(preview).toContain("(rendition.actions ?? []).slice(0, 2)");
     expect(preview).toContain(
       'import Svg, { Circle, Polyline } from "react-native-svg"',
     );

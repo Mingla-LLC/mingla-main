@@ -156,6 +156,8 @@ export interface SubmitPublicRsvpInput {
   brandForm?: import("@mingla/offering-rendering").RsvpBrandFormPayload | null;
   /** issue #3281 S6 — the free add-ons picked with a Going reply; absent sends none (the page never passes an empty list). */
   rsvpAddOns?: ReadonlyArray<{ addOnId: string; quantity: number }>;
+  /** #4764 S1 — the `?oi=` invite link token; the RSVP joins that invite. */
+  inviteToken?: string;
 }
 
 export interface SubmitPublicRsvpResult {
@@ -212,6 +214,8 @@ export const submitPublicRsvp = async (
         // issue #3281 S6 — undefined (dropped from the JSON) unless the page has
         // picks, so an RSVP without add-ons sends exactly the body it sent before.
         rsvpAddOns: input.rsvpAddOns,
+        // #4764 S1 — undefined (dropped from the JSON) unless opened from an invite link.
+        inviteToken: input.inviteToken,
         // #4541 — explicit capability marker. Missing answers are meaningful;
         // the atomic SQL wrapper decides whether the current form requires them.
         // `undefined` = the form read did not succeed: send no marker so the

@@ -92,6 +92,18 @@ BEGIN
   INSERT INTO k VALUES (p_tag, v);
   RETURN v;
 END $f$;
+-- #4764: a Guest list only (private) RSVP takes RSVPs only from people it
+-- invited (I-4764-PRIVATE-RSVP-INVITE-ONLY). These listings stay private, so a
+-- guest who RSVPs to one is first invited to it, as on a real such listing.
+CREATE FUNCTION pg_temp.invite(p_listing text, p_person text) RETURNS void
+LANGUAGE plpgsql AS $f$
+DECLARE v_bp uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.brand_people(id, brand_id, display_name, linked_user_id)
+    VALUES (v_bp, pg_temp.u('b1'), 'Invitee ' || p_person, pg_temp.u(p_person));
+  INSERT INTO public.brand_offering_invites(brand_id, event_id, brand_person_id, origin)
+    VALUES (pg_temp.u('b1'), pg_temp.u(p_listing), v_bp, 'attached_blast');
+END $f$;
 CREATE FUNCTION pg_temp.paid_order(p_listing text, p_buyer text, p_created timestamptz) RETURNS uuid
 LANGUAGE plpgsql AS $f$
 DECLARE v uuid := gen_random_uuid();
@@ -174,6 +186,7 @@ BEGIN
      WHERE event_id = pg_temp.u('multi') AND is_master) WHERE id = v_order;
   INSERT INTO k VALUES ('zed_order', v_order);
   -- rex: an approved going RSVP on an RSVP event the brand then CANCELLED.
+  PERFORM pg_temp.invite('cxl', 'rex');
   INSERT INTO public.event_rsvps(event_id, user_id, guest_name, rsvp_status, approval_status)
     VALUES (pg_temp.u('cxl'), pg_temp.u('rex'), 'Rex', 'going', 'approved') RETURNING id INTO v_rsvp;
   UPDATE public.issue_4459_rsvp_server_approvals SET approved_at = now() - interval '7 days' WHERE rsvp_id = v_rsvp;

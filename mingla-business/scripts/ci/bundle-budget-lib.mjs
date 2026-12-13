@@ -174,6 +174,11 @@ export function assessCommonBaselineMovement(baselineRaw, measuredRaw, { oneTime
 // after every add-on screen moved into one on-intent chunk). Its 4,500 B cap
 // sits under the 12,000 B per-PR limit, so only the 1,024 B movement gate uses
 // it; orch-1083 refuses it as granting nothing.
+//
+// #4868 (issue #4764): Seth approved in chat 2026-12-13 ("Yes, allow it") a
+// one-time 6,500 B movement allowance for the first-run, visibility and phone
+// contacts PR (+5,670 B measured after the contacts and invite code moved to
+// on-intent chunks). Its cap sits under the 12,000 B per-PR limit.
 // ═══════════════════════════════════════════════════════════════════════════
 export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
   Object.freeze({
@@ -301,6 +306,21 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "(+4,786 B measured against the bundle baseline after moving the booked view, the Host " +
       "choices and the send code behind their own screens). Splitting cohesive modules only to " +
       "pass is not allowed.",
+  }),
+  Object.freeze({
+    issue: 4764,
+    pr: 4868,
+    headRef: "4764-firstrun-manual-create",
+    common: 6_500,
+    eager: 6_500,
+    expiresAfter: "2026-12-27",
+    approvedBy: "Seth, 2026-12-13",
+    reason:
+      "#4764: new hosts get the Create tab and Set it up myself (first-run rules), plain " +
+      "Public / Private / Unlisted words, and small share-sheet and sidebar changes on " +
+      "boot-path files. The contacts picker, invite texting and guest-list screens already " +
+      "load on intent (+5,670 B __common measured against the bundle baseline). Splitting " +
+      "cohesive modules only to pass is not allowed.",
   }),
 ]);
 

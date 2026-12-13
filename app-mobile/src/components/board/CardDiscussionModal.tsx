@@ -34,6 +34,8 @@ interface CardDiscussionModalProps {
   participants: Participant[];
   onClose: () => void;
   onMentionUser?: (userId: string) => void;
+  /** #4832 — this window's nativeSurfaceStore id (lets the host keep it mounted until it is gone). */
+  surfaceId?: string;
 }
 
 export const CardDiscussionModal: React.FC<CardDiscussionModalProps> = ({
@@ -44,6 +46,7 @@ export const CardDiscussionModal: React.FC<CardDiscussionModalProps> = ({
   participants,
   onClose,
   onMentionUser,
+  surfaceId,
 }) => {
   const { t } = useTranslation(['board', 'common']);
   const { user } = useAppStore();
@@ -448,6 +451,7 @@ export const CardDiscussionModal: React.FC<CardDiscussionModalProps> = ({
       onClose={onClose}
       snapPoints={CARD_DISCUSSION_SNAP as unknown as string[]}
       wrapInRNModal
+      surfaceId={surfaceId}
       theme="light"
       scrollMode="view"
       keyboardBehavior="interactive"

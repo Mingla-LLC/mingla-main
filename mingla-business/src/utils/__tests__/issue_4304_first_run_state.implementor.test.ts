@@ -28,8 +28,11 @@ jest.mock("@react-native-async-storage/async-storage", () => {
 import {
   deriveFirstRunStage,
   emptyBrandChips,
+  firstRunCanCreate,
+  firstRunCreateTarget,
   firstRunGreeting,
   firstRunRedirect,
+  firstRunShowsTabBar,
   firstRunVisibleTabs,
   isFirstRunLocked,
   NO_BRAND_PLACEHOLDER,
@@ -46,6 +49,7 @@ const firstRunStateSource = fs.readFileSync(path.resolve(__dirname, "../firstRun
 const TABS = [
   { id: "home", icon: "home", label: "Home" },
   { id: "hub", icon: "calendar", label: "Hub" },
+  { id: "create", icon: "plus", label: "Create" },
   { id: "ari", icon: "sparkle", label: "Ari" },
   { id: "marketing", icon: "send", label: "Blast" },
   { id: "account", icon: "user", label: "Account" },
@@ -122,7 +126,11 @@ describe("#4304 deriveFirstRunStage", () => {
     ]) {
       expect(deriveFirstRunStage({ ...base, rank })).toBe("not_applicable");
     }
+    // #4764 Q1: a finance manager (30) cannot create, so first-run skips them.
     expect(deriveFirstRunStage({ ...base, rank: BRAND_ROLE_RANK.finance_manager })).toBe(
+      "not_applicable",
+    );
+    expect(deriveFirstRunStage({ ...base, rank: BRAND_ROLE_RANK.event_manager })).toBe(
       "empty_brand",
     );
   });
@@ -157,16 +165,49 @@ describe("#4304 the lock holds through a re-resolve (no flash of the full tabs)"
 });
 
 describe("#4304 tab visibility per stage and rank", () => {
-  it("A: rank-0 host sees Ari + Account, Ari first", () => {
-    expect(tabsFor("no_brand", 0)).toEqual(["ari", "account"]);
+  // #4764: Account is not a tab any more; a locked host who may create sees
+  // Ari first, then Create.
+  it("A: rank-0 host sees Ari + Create, Ari first", () => {
+    expect(tabsFor("no_brand", 0)).toEqual(["ari", "create"]);
   });
-  it("B: owner sees Ari + Account only", () => {
-    expect(tabsFor("empty_brand", BRAND_ROLE_RANK.brand_owner)).toEqual(["ari", "account"]);
+  it("B: owner and event manager see Ari + Create", () => {
+    expect(tabsFor("empty_brand", BRAND_ROLE_RANK.brand_owner)).toEqual(["ari", "create"]);
+    expect(tabsFor("empty_brand", BRAND_ROLE_RANK.brand_admin)).toEqual(["ari", "create"]);
+    expect(tabsFor("empty_brand", BRAND_ROLE_RANK.event_manager)).toEqual(["ari", "create"]);
+  });
+  it("B: a rank that cannot create gets no Create (no dead tap)", () => {
+    expect(tabsFor("empty_brand", BRAND_ROLE_RANK.finance_manager)).toEqual(["ari"]);
+    expect(firstRunCanCreate("empty_brand", [{ id: "home" }])).toBe(false);
+    expect(firstRunCanCreate("no_brand", [])).toBe(true);
+    expect(firstRunCanCreate("unlocked", [{ id: "create" }])).toBe(false);
+    expect(firstRunCanCreate("pending", [{ id: "create" }])).toBe(false);
+  });
+  it("the phone bar shows for a locked host with Create, never otherwise", () => {
+    expect(firstRunShowsTabBar("no_brand", [{ id: "ari" }, { id: "create" }])).toBe(true);
+    expect(firstRunShowsTabBar("empty_brand", [{ id: "ari" }, { id: "create" }])).toBe(true);
+    expect(firstRunShowsTabBar("empty_brand", [{ id: "ari" }])).toBe(false);
+    expect(firstRunShowsTabBar("unlocked", [{ id: "ari" }, { id: "create" }])).toBe(false);
+    expect(firstRunShowsTabBar("not_applicable", [{ id: "create" }])).toBe(false);
+  });
+  it("Create goes to the brand wizard with no brand, the creator sheet otherwise", () => {
+    expect(firstRunCreateTarget("no_brand")).toBe("brand_wizard");
+    expect(firstRunCreateTarget("empty_brand")).toBe("creator_sheet");
+    expect(firstRunCreateTarget("unlocked")).toBe("creator_sheet");
+  });
+  it("the manual label is on the greeting only when the host can create; chips stay five", () => {
+    const withCreate = firstRunGreeting({ brandName: "Harmattan Club", remembered: null, canCreate: true });
+    const without = firstRunGreeting({ brandName: "Harmattan Club", remembered: null, canCreate: false });
+    expect(withCreate.manualLabel).toBe("Set it up myself");
+    expect(without.manualLabel).toBeNull();
+    expect(firstRunGreeting({ brandName: null, remembered: null }).manualLabel).toBeNull();
+    expect(withCreate.chips).toHaveLength(5);
+    expect(withCreate.chips.map((c) => c.label)).not.toContain("Set it up myself");
   });
   it("C and pending: the existing role rules, unchanged", () => {
     expect(tabsFor("unlocked", BRAND_ROLE_RANK.brand_owner)).toEqual([
       "home",
       "hub",
+      "create",
       "ari",
       "marketing",
       "account",
@@ -174,6 +215,7 @@ describe("#4304 tab visibility per stage and rank", () => {
     expect(tabsFor("pending", BRAND_ROLE_RANK.brand_owner)).toEqual([
       "home",
       "hub",
+      "create",
       "ari",
       "marketing",
       "account",

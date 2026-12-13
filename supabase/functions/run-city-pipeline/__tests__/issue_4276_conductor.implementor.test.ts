@@ -368,13 +368,20 @@ Deno.test("C5: another run holding the city pauses this one and names it, so a p
   assertEquals(paidCalls(w), []);
 });
 
-Deno.test("C7: the two serving paths that tolerate a never-judged place also refuse a held one", async () => {
+// #4832 moved both share paths onto ONE servability rule (Constitution rule 13,
+// the deck's rule minus photos), which also stops tolerating a never-judged
+// place. What this pins for #4276 is unchanged: a held place is refused on both
+// paths, and the hold column is selected so it can be checked.
+Deno.test("C7: both share serving paths refuse a held place through the one share servability rule", async () => {
   const read = (p: string) => Deno.readTextFile(new URL(p, import.meta.url));
+  const { isPlaceShareServable } = await import("../../_shared/contentShare.ts");
+  assert(!isPlaceShareServable({ is_active: true, is_servable: true, serving_hold: true }), "a held place is refused");
+  assert(isPlaceShareServable({ is_active: true, is_servable: true, serving_hold: false }), "a servable, unheld place shares");
   const share = await read("../../_shared/contentShare.ts");
-  assert(share.includes('row.is_servable === false || row.serving_hold === true) throw new Error("not_public")'));
+  assert(share.includes('if (!isPlaceShareServable(rawRow)) throw new Error("not_public")'));
   assert(share.includes("is_active,is_servable,serving_hold"), "the column has to be selected to be checked");
   const card = await read("../../shared-card/index.ts");
-  assert(card.includes("place.is_servable === false || place.serving_hold === true"));
+  assert(card.includes("!isPlaceShareServable(place)"));
   assert(card.includes("is_servable,serving_hold,"), "the column has to be selected to be checked");
 });
 

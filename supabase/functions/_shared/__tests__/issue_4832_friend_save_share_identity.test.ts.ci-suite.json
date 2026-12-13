@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_4832_friend_save_share_identity.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4832-friend-save-share-identity",
+  "profile": "deno-2-unit"
+}

@@ -318,7 +318,7 @@ const makeAChange = async (tree: Renderer): Promise<void> => {
   );
   await press(settingsHeader as TestInstance);
   const toggle = host(tree, "Pressable").find(
-    (n) => n.props.accessibilityLabel === "Require approval to buy",
+    (n) => n.props.accessibilityLabel === "Approve each guest",
   );
   await press(toggle as TestInstance);
 };

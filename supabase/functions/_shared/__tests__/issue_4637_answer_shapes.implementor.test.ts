@@ -237,7 +237,7 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
     includeWebsiteRules: false,
     answerShapes: true,
   });
-  assertEquals(PROMPT_VERSION, "v46");
+  assertEquals(PROMPT_VERSION, "v47");
   assertEquals(
     prompt.match(/ANSWER SHAPE — use this for every reply:/g)?.length,
     1,
@@ -255,7 +255,7 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
     includeWebsiteRules: true,
     answerShapes: false,
   });
-  assertEquals(ariPromptVersionFor(true, true), "v46");
+  assertEquals(ariPromptVersionFor(true, true), "v47");
   assertEquals(ariPromptVersionFor(true, false), "v44");
   assertFalse(rolloutOff.includes("ANSWER SHAPE — use this for every reply:"));
   assertStringIncludes(rolloutOff, "coming in a future update");

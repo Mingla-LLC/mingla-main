@@ -60,18 +60,20 @@ export interface BottomNavProps {
   onChange: (id: string) => void;
   /** #4420: the Create ember was pressed. */
   onCreate?: () => void;
+  /** #4764: a locked host's Create row in the desktop sidebar / rail. */
+  sidebarCreate?: boolean;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
 
 export const CREATE_TAB_ID = "create";
 
-export const BottomNav: React.FC<BottomNavProps> = ({ tabs, active, onChange, onCreate, testID, style }) => {
+export const BottomNav: React.FC<BottomNavProps> = ({ tabs, active, onChange, onCreate, sidebarCreate, testID, style }) => {
   const { isWideDesktop } = useResponsiveLayout();
   if (!isWideDesktop) {
     return <MobileWebCapsule tabs={tabs} active={active} onChange={onChange} onCreate={onCreate} testID={testID} style={style} />;
   }
-  return <DesktopSidebar tabs={tabs} testID={testID} />;
+  return <DesktopSidebar tabs={tabs} testID={testID} onCreate={sidebarCreate === true ? onCreate : undefined} />;
 };
 
 // ORCH-1098 root-cause fix — non-reanimated mobile-web capsule: a STATIC

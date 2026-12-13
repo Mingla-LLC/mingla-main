@@ -23,7 +23,7 @@
  * apart with a 20 px hanging indent. User bubbles are unchanged.
  */
 
-import React from "react";
+import React, { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -41,8 +41,14 @@ import {
   type AriInlineRun,
 } from "./ariBubbleSegments";
 import { SemanticRevealText } from "./SemanticRevealText";
+import { ariCardTokens, useAriTheme } from "./ariTheme";
 import { ariUserFacingReplyText } from "./renditions/ariRenditionProtocol";
-import { openAriChatLink, useAriChatKit } from "./ariChatKit";
+import { openAriChatLink, openAriRoute, useAriChatKit } from "./ariChatKit";
+import {
+  planAriTextLinks,
+  type AriLinkPiece,
+  type AriTextLink,
+} from "./ariTextLinks";
 import { useBusinessMediaTranslation } from "../../i18n";
 import type { HostChatKit } from "../hostChat/hostChatKitType";
 
@@ -59,6 +65,8 @@ export interface ChatBubbleProps {
   /** A local SSE draft is still receiving smoothed words. */
   streaming?: boolean;
   surface?: "main" | "website";
+  /** #4599 one card — names the server linked (`structured.links`). */
+  links?: readonly AriTextLink[];
 }
 
 /** The segmenter lives in its own leaf module so neither this file nor
@@ -78,8 +86,41 @@ export {
  * kit's link rule and opener; Ari's own type stays, a link is only underlined.
  * Before the kit has loaded (a moment) the words are plain text.
  */
-const Linked: React.FC<{ text: string; kit: HostChatKit | null }> = ({ text, kit }) => {
+const Linked: React.FC<{
+  text: string;
+  kit: HostChatKit | null;
+  /** #4599 one card — this run split around the names Ari linked. */
+  pieces?: readonly AriLinkPiece[];
+}> = ({ text, kit, pieces }) => {
   const { t } = useBusinessMediaTranslation();
+  const theme = useAriTheme();
+  if (pieces && pieces.some((piece) => piece.link !== null)) {
+    return (
+      <>
+        {pieces.map((piece, i) =>
+          piece.link ? (
+            <Text
+              key={i}
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${piece.link.text}`}
+              onPress={() =>
+                openAriRoute(piece.link!.path, t("chat.link_failed"))
+              }
+              style={[
+                styles.nameLink,
+                { textDecorationColor: theme.linkUnderline },
+              ]}
+              testID="ari-name-link"
+            >
+              {piece.text}
+            </Text>
+          ) : (
+            <Linked key={i} text={piece.text} kit={kit} />
+          ),
+        )}
+      </>
+    );
+  }
   if (kit === null) return <>{text}</>;
   const tokens = kit.linkifyMessageText(text);
   if (tokens.every((token) => token.type === "text")) return <>{text}</>;
@@ -105,17 +146,19 @@ const Linked: React.FC<{ text: string; kit: HostChatKit | null }> = ({ text, kit
   );
 };
 
-const InlineRuns: React.FC<{ text: string; style: object | object[] }> = ({
-  text,
-  style,
-}) => {
+const InlineRuns: React.FC<{
+  text: string;
+  style: object | object[];
+  /** #4599 one card — per inline run, the pieces after linking names. */
+  plan?: readonly (readonly AriLinkPiece[])[];
+}> = ({ text, style, plan }) => {
   const kit = useAriChatKit();
   const runs = parseInlineRuns(text);
   const onlyPlain = runs.length === 1 && runs[0].kind === "plain";
   if (onlyPlain) {
     return (
       <Text selectable style={style}>
-        <Linked text={runs[0].text} kit={kit} />
+        <Linked text={runs[0].text} kit={kit} pieces={plan?.[0]} />
       </Text>
     );
   }
@@ -125,14 +168,14 @@ const InlineRuns: React.FC<{ text: string; style: object | object[] }> = ({
         if (run.kind === "strong") {
           return (
             <Text key={i} style={[style, styles.strong]}>
-              <Linked text={run.text} kit={kit} />
+              <Linked text={run.text} kit={kit} pieces={plan?.[i]} />
             </Text>
           );
         }
         if (run.kind === "em") {
           return (
             <Text key={i} style={[style, styles.em]}>
-              <Linked text={run.text} kit={kit} />
+              <Linked text={run.text} kit={kit} pieces={plan?.[i]} />
             </Text>
           );
         }
@@ -145,7 +188,7 @@ const InlineRuns: React.FC<{ text: string; style: object | object[] }> = ({
         }
         return (
           <Text key={i}>
-            <Linked text={run.text} kit={kit} />
+            <Linked text={run.text} kit={kit} pieces={plan?.[i]} />
           </Text>
         );
       })}
@@ -158,13 +201,20 @@ const SegmentView: React.FC<{
   style: object;
   topGap: number;
   prose: boolean;
-}> = ({ seg, style, topGap, prose }) => {
+  plan?: readonly (readonly AriLinkPiece[])[];
+}> = ({ seg, style, topGap, prose, plan }) => {
+  const theme = useAriTheme();
   if (seg.kind === "section_label") {
     return (
       <View accessibilityRole="header" style={{ marginTop: topGap }}>
         <InlineRuns
           text={seg.text}
-          style={[style, prose ? styles.heading : styles.sectionLabel]}
+          plan={plan}
+          style={[
+            style,
+            prose ? styles.heading : styles.sectionLabel,
+            prose ? { color: theme.text1 } : null,
+          ]}
         />
       </View>
     );
@@ -174,13 +224,15 @@ const SegmentView: React.FC<{
       <View style={[styles.bulletRow, { marginTop: topGap }]}>
         {prose ? (
           <View style={styles.bulletColumn}>
-            <View style={styles.bulletDot} />
+            <View
+              style={[styles.bulletDot, { backgroundColor: theme.text2 }]}
+            />
           </View>
         ) : (
           <Text style={[style, styles.bulletGlyph]}>•</Text>
         )}
         <View style={styles.bulletText}>
-          <InlineRuns text={seg.text} style={style} />
+          <InlineRuns text={seg.text} style={style} plan={plan} />
         </View>
       </View>
     );
@@ -188,18 +240,24 @@ const SegmentView: React.FC<{
   if (seg.kind === "numbered") {
     return (
       <View style={[styles.bulletRow, { marginTop: topGap }]}>
-        <Text style={[style, prose ? styles.numberColumn : styles.numberGlyph]}>
+        <Text
+          style={[
+            style,
+            prose ? styles.numberColumn : styles.numberGlyph,
+            prose ? { color: theme.text2 } : null,
+          ]}
+        >
           {seg.n ?? 1}.
         </Text>
         <View style={styles.bulletText}>
-          <InlineRuns text={seg.text} style={style} />
+          <InlineRuns text={seg.text} style={style} plan={plan} />
         </View>
       </View>
     );
   }
   return (
     <View style={{ marginTop: topGap }}>
-      <InlineRuns text={seg.text} style={style} />
+      <InlineRuns text={seg.text} style={style} plan={plan} />
     </View>
   );
 };
@@ -219,22 +277,52 @@ export function ariProseGapAbove(
   return ariThread.gapParagraph;
 }
 
+/**
+ * #4599 one card — per segment, per inline run, the pieces after linking the
+ * server's names: first occurrence of each in reading order, never inside
+ * code. Computed once per render from the whole message, so it is stable.
+ */
+export function ariBubbleLinkPlan(
+  texts: readonly string[],
+  links: readonly AriTextLink[],
+): AriLinkPiece[][][] | null {
+  if (links.length === 0) return null;
+  const claimed = new Set<string>();
+  return texts.map((segmentText) =>
+    planAriTextLinks(
+      parseInlineRuns(segmentText).map((run) => ({
+        text: run.text,
+        linkable: run.kind !== "code",
+      })),
+      links,
+      claimed,
+    ),
+  );
+}
+
 const BubbleText: React.FC<{
   text: string;
   style: object;
   prose?: boolean;
-}> = ({ text, style, prose = false }) => {
+  links?: readonly AriTextLink[];
+}> = ({ text, style, prose = false, links }) => {
   const segments = toSegments(text);
+  const plan = ariBubbleLinkPlan(
+    segments.length === 0 ? [text] : segments.map((seg) => seg.text),
+    links ?? [],
+  );
   // Fast path: a single plain paragraph with no inline markup.
   if (
     segments.length === 1 &&
     segments[0].kind === "paragraph" &&
     parseInlineRuns(segments[0].text).every((r) => r.kind === "plain")
   ) {
-    return <InlineRuns text={segments[0].text} style={style} />;
+    return (
+      <InlineRuns text={segments[0].text} style={style} plan={plan?.[0]} />
+    );
   }
   if (segments.length === 0) {
-    return <InlineRuns text={text} style={style} />;
+    return <InlineRuns text={text} style={style} plan={plan?.[0]} />;
   }
   return (
     <View>
@@ -244,6 +332,7 @@ const BubbleText: React.FC<{
           seg={seg}
           style={style}
           prose={prose}
+          plan={plan?.[i]}
           topGap={
             prose
               ? ariProseGapAbove(segments[i - 1], seg)
@@ -266,7 +355,14 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
   revealSkipSignal = 0,
   streaming = false,
   surface = "main",
+  links,
 }) => {
+  const theme = useAriTheme();
+  // #4599 one card — once the reveal settles, a message with linked names
+  // draws through the settled renderer so the names become tappable.
+  const [revealSettled, setRevealSettled] = useState(false);
+  const hasLinks = !!links && links.length > 0;
+  const revealing = reveal && !(hasLinks && revealSettled);
   if (role === "user") {
     return (
       <View
@@ -288,26 +384,32 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
   return (
     <View
       style={styles.ariProse}
-      accessible={!reveal}
+      accessible={!revealing}
       accessibilityRole="text"
       // §7 — never announce word by word; the turn header announces once.
       accessibilityLiveRegion="none"
       aria-busy={streaming ? true : undefined}
       accessibilityLabel={
-        !reveal
+        !revealing
           ? (accessibilityLabel ?? `Ari said: ${toAccessibleText(publicText)}`)
           : undefined
       }
     >
-      {reveal ? (
+      {revealing ? (
         <SemanticRevealText
           text={publicText}
-          textStyle={styles.ariText}
+          textStyle={[styles.ariText, { color: theme.text1 }]}
           skipSignal={revealSkipSignal}
           surface={surface}
+          onSettled={hasLinks ? () => setRevealSettled(true) : undefined}
         />
       ) : (
-        <BubbleText text={publicText} style={styles.ariText} prose />
+        <BubbleText
+          text={publicText}
+          style={[styles.ariText, { color: theme.text1 }]}
+          prose
+          links={links}
+        />
       )}
     </View>
   );
@@ -317,6 +419,16 @@ const styles = StyleSheet.create({
   // #4734 (D7): a link keeps Ari's colours and type, underlined.
   link: {
     textDecorationLine: "underline",
+  },
+  // #4599 one card: a linked name keeps the prose colour and weight; only a
+  // 1 px underline in the theme's linkUnderline (set inline) marks it.
+  nameLink: {
+    textDecorationLine: "underline",
+    textDecorationStyle: "solid",
+    // Web only (react-native-web passes it to CSS); native ignores it.
+    ...(Platform.OS === "web"
+      ? ({ textUnderlineOffset: ariCardTokens.linkUnderlineOffset } as object)
+      : {}),
   },
   userRow: {
     flexDirection: "row",

@@ -96,6 +96,8 @@ describe("#4347 adv L — a photo flip rides the expand tap's lease, never a swi
       optionsRef: { current: { onExpandRequested: () => log.push("EXPAND") } },
       beginExit: () => log.push("SWIPE"),
       setPhase: (p: string) => log.push(`setPhase:${p}`),
+      // #4832: the deck-cover gate (I-4832-ONE-TOUCH-OWNER); an uncovered deck here.
+      isCovered: () => false,
     };
     const flip = () => log.push(`flip@${ctx.phaseRef.current}`);
     const fn = new Function(...Object.keys(ctx), "flip", body);

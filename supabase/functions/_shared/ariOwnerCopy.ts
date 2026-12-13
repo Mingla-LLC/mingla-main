@@ -569,6 +569,14 @@ const BRAND_QUESTION = new RegExp(
 const OTHER_COMPANY =
   /\b(?:sponsor\w*|partner\w*|collab\w*|approach\w*|pitch\w*|competitor\w*|rival\w*|brand\s+deals?|ambassador\w*|endorse\w*|advertis\w*|vendor\w*|supplier\w*)\b/i;
 
+/**
+ * #4599 (spec §4.7, P3-1): a question about which brand best fits the
+ * host's crowd ("What brand is the best fit for your crowd?") is content,
+ * not a question about the host's operating brand.
+ */
+const FIT_QUESTION =
+  /\b(?:best|right|good|great|perfect|natural|strong)\s+(?:fit|match)\b|\bfits?\s+(?:your|the)\s+(?:crowd|audience|guests|vibe|brand)\b/i;
+
 function sentencesOf(text: string): string[] {
   return text.replace(/[*_`]/g, "").split(/(?<=[.!?])\s+|\n+/);
 }
@@ -577,7 +585,8 @@ function sentencesOf(text: string): string[] {
 export function asksWhichBrand(text: string): boolean {
   if (typeof text !== "string") return false;
   return sentencesOf(text).some((sentence) =>
-    BRAND_QUESTION.test(sentence) && !OTHER_COMPANY.test(sentence)
+    BRAND_QUESTION.test(sentence) && !OTHER_COMPANY.test(sentence) &&
+    !FIT_QUESTION.test(sentence)
   );
 }
 
@@ -637,9 +646,9 @@ export const ARI_ROLE_WORDS: Readonly<Record<string, string>> = Object.freeze(
 // Null prototype: a value such as "constructor" is never a word.
 export const ARI_ENUM_WORDS: Readonly<Record<string, string>> = Object.freeze(
   Object.assign(Object.create(null), {
-    public: "Public",
-    unlisted: "Link only",
-    private: "Private",
+    public: "Anyone can find it",
+    unlisted: "Only people with the link",
+    private: "Guest list only",
     draft: "Draft",
     published: "Published",
     live: "Live",

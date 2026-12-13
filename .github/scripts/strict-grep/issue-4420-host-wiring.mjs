@@ -247,7 +247,7 @@ export const RULES = [
     why: "the split-out module carries no imports of its own, so it cannot drag its old parent back in",
     lacks: [/^\s*import\s/m],
   })),
-  // ---- Ari thread start (was ari/__tests__/issue_4420_ari_thread_start; StreamingText renders in jest) ----
+  // ---- Ari thread start (was ari/__tests__/issue_4420_ari_thread_start; #4599 retired StreamingText) ----
   {
     file: "src/screens/ari/AriChatScreen.tsx",
     why: "restoring the thread selection shows the thread loading state, never a bare StreamingText bubble",
@@ -260,11 +260,6 @@ export const RULES = [
     file: "src/components/ari/ConversationDrawer.tsx",
     why: "the web conversations sheet never outgrows a 390 phone browser",
     has: ['webSheet: { width: 440, maxWidth: "100%", maxHeight: "80%" }'],
-  },
-  {
-    file: "src/components/ari/StreamingText.tsx",
-    why: "no lone caret style comes back beside the dots",
-    lacks: ["styles.cursor"],
   },
   // ---- Ari icon is the orb (was ui/__tests__/issue_4420_ari_icon_is_orb; Icon renders in jest) ----
   ...[
@@ -482,7 +477,6 @@ export const RULES = [
 // and __tests__ are ignored. Behaviour: ui/__tests__/issue_4420_show_alert.
 export const RAW_ALERT_ALLOW = {
   "src/components/ui/showAlert.ts": 1,
-  "src/context/AuthContext.tsx": 6,
   "src/components/door/tap/TapToPaySaleScreen.tsx": 1,
   "src/components/door/useDoorModeTapSale.ts": 1,
   "app/(tabs)/marketing/campaigns/compose.tsx": 1,
@@ -574,7 +568,9 @@ if (process.argv.includes("--self-test")) {
     ["showAlert passes", [{ path: "src/x.tsx", text: "showAlert(\"a\");" }], 0],
     ["a commented Alert.alert passes", [{ path: "src/x.tsx", text: "// Alert.alert is a no-op on web\n * Alert.alert(" }], 0],
     ["tests are ignored", [{ path: "src/__tests__/x.test.tsx", text: "Alert.alert(\"a\");" }], 0],
-    ["an allowlisted file within its ceiling passes", [{ path: "src/context/AuthContext.tsx", text: "Alert.alert(1);\nAlert.alert(2);" }], 0],
+    // #4764 Phase 1: AuthContext left the allowlist (no native Alerts), so the fixture uses a file still on it.
+    ["an allowlisted file within its ceiling passes", [{ path: "src/components/door/useDoorModeTapSale.ts", text: "Alert.alert(1);" }], 0],
+    ["AuthContext is no longer allowed a raw Alert", [{ path: "src/context/AuthContext.tsx", text: "Alert.alert(1);" }], 1],
     ["an allowlisted file over its ceiling fails", [{ path: "src/components/door/useDoorModeTapSale.ts", text: "Alert.alert(1);\nAlert.alert(2);" }], 1],
   ];
   for (const [name, files, want] of alertCases) {

@@ -91,6 +91,17 @@ import {
 } from "../../../../src/components/guests/AddCompGuestSheet";
 import { Button } from "../../../../src/components/ui/Button";
 import { GuestRosterExperience } from "../../../../src/components/guests/GuestRosterExperience";
+// #4764 — "Invite guests": the entry and the progress card load on first use.
+import { LazyInvitePeopleController } from "../../../../src/components/invites/LazyInvitePeopleEntry";
+import { loadInvitePeopleStep } from "../../../../src/components/invites/LazyInvitePeopleStep";
+import { fromMyPhoneText } from "../../../../src/features/invites/textEveryone/fromMyPhoneText";
+import { deriveLiveStatus } from "../../../../src/utils/eventLifecycle";
+import { formatShortDate } from "../../../../src/utils/eventDateDisplay";
+
+const LazyInviteSendProgressCard = React.lazy(() =>
+  loadInvitePeopleStep().then((m) => ({ default: m.InviteSendProgressCard })),
+);
+import { inviteGuestsDisabledFor } from "../../../../src/utils/guestRosterPills";
 import { GuestDayChips } from "../../../../src/components/guests/GuestDayChips";
 import { guestRosterExportReadyMessage, legacyReAddText } from "../../../../src/utils/guestRosterPills";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
@@ -295,6 +306,13 @@ export default function EventGuestsListRoute(): React.ReactElement {
   const legacyCompEntries = useGuestStore((s) => s.entries);
   const { rank: currentRank } = useCurrentBrandRole(brand?.id ?? null);
   const canAddGuests = canPerformAction(currentRank, "ADD_COMP_GUEST");
+  // #4764 — Invite guests (contacts, Your Book, file) and the send in flight.
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteRequestId, setInviteRequestId] = useState<string | null>(null);
+  const inviteEvent = event !== null
+    ? { id: event.id, name: event.name, dateLabel: event.date ? formatShortDate(event.date) : "", isDraft: false }
+    : null;
+  const inviteDisabled = event === null || inviteGuestsDisabledFor(deriveLiveStatus(event));
   const canManageTicketLinks = canPerformAction(currentRank, "MANAGE_TICKET_LINKS");
   // Door-sale orders share server truth across every scanner device.
   const doorSalesRead = useEventDoorSales(legacyEventId);
@@ -752,7 +770,21 @@ export default function EventGuestsListRoute(): React.ReactElement {
             ),
           } : null}
           emptyShare={{ label: `Share ${kindCfg.noun} link`, onPress: handleShareEvent }}
+          onInviteGuests={canAddGuests && inviteEvent !== null ? () => setInviteOpen(true) : undefined}
+          inviteGuestsDisabled={inviteDisabled}
+          topSlot={inviteRequestId !== null ? (
+            <React.Suspense fallback={null}>
+              <LazyInviteSendProgressCard eventId={eventId} clientRequestId={inviteRequestId} />
+            </React.Suspense>
+          ) : null}
+          textFromMyPhoneBody={brand !== null && inviteEvent !== null
+            ? fromMyPhoneText(brand.displayName, inviteEvent.name, inviteEvent.dateLabel) : null}
         />
+        {brand !== null && inviteEvent !== null ? (
+          <LazyInvitePeopleController open={inviteOpen} brandId={brand.id} brandName={brand.displayName}
+            event={inviteEvent} onClose={() => setInviteOpen(false)}
+            onSent={(r) => { if (r.clientRequestId) setInviteRequestId(r.clientRequestId); }} />
+        ) : null}
         {addSheetNode}
         {linksSheetNode}
         {linkTicketTripNode}

@@ -9,6 +9,7 @@
 //      pending -> cancelled (terminal). pending -> expired (terminal).
 
 // deno-lint-ignore-file no-explicit-any
+import { ariReceiptOpenPath } from "../_shared/ariCardRule.ts";
 import {
   createClient,
   SupabaseClient,
@@ -645,6 +646,7 @@ function createdResource(
 
 function proactiveChoices(
   resource: { kind: string; id: string; label: string } | undefined,
+  receiptOpens: boolean,
 ): AgentChoicesV2 | undefined {
   if (!resource || resource.kind !== "event") return undefined;
   return assertAgentChoicesV2({
@@ -654,11 +656,13 @@ function proactiveChoices(
     prompt: "What would you like to do next?",
     required_slot_keys: [],
     options: [
-      {
+      // #4599: the receipt's own Open button already opens it (at the right
+      // screen for a draft); the chip would repeat it.
+      ...(receiptOpens ? [] : [{
         id: "open_event_workspace",
         label: "Open event workspace",
-        payload: { type: "handoff", route: `/event/${resource.id}` },
-      },
+        payload: { type: "handoff" as const, route: `/event/${resource.id}` },
+      }]),
       {
         id: "plan_another_event",
         label: "Plan another event",
@@ -2396,17 +2400,34 @@ async function handleConfirmAction(args: {
       },
     )
     : undefined;
-  const rendition = siteChangeSetNotApplied ? null : buildToolReceiptRendition({
-    toolName: tool.name,
-    result,
-    toolArgs: finalArgs,
-    brandName: conversationBrandName,
-    pendingActionId: pending.id,
-    capabilities: ariUiCapabilities,
-    completedAt: new Date().toISOString(),
-  });
+  // #4599 card spec (I-ARI-CARD-ONLY-WHEN-IT-EARNS-IT): a receipt card only
+  // when the write made something the host can open, with one Open button;
+  // a plain save is the follow-up sentence alone.
+  const receiptOpenPath = ariReceiptOpenPath(tool.name, result, finalArgs);
+  const receiptCard = siteChangeSetNotApplied || !receiptOpenPath
+    ? null
+    : buildToolReceiptRendition({
+      toolName: tool.name,
+      result,
+      toolArgs: finalArgs,
+      brandName: conversationBrandName,
+      pendingActionId: pending.id,
+      capabilities: ariUiCapabilities,
+      completedAt: new Date().toISOString(),
+    });
+  const rendition = receiptCard && receiptOpenPath
+    ? {
+      ...receiptCard,
+      actions: [{
+        id: "open",
+        label: "Open",
+        style: "secondary",
+        behavior: { type: "route", route: receiptOpenPath },
+      }],
+    }
+    : null;
   const resource = createdResource(tool.name, result);
-  const choices = proactiveChoices(resource);
+  const choices = proactiveChoices(resource, rendition !== null);
   const assistantMessageId = crypto.randomUUID();
   const persistedFollowupText = followupText ??
     (rendition ? `${receiptTitle(tool.name)}.` : undefined);

@@ -48,7 +48,7 @@ describe("ORCH-1339 — trip wizard Step 5 (create)", () => {
   // toggle copy changed (going-box spec §4.5), and "Hide remaining count" gains
   // the locked sub-line while the list is private (Q1).
   test("SPEC §4.8 byte-exact copy — trip Step 5 rows", () => {
-    expect(step5).toContain('label="Private guest list"');
+    expect(step5).toContain("label=\"Hide who's going\"");
     expect(step5).toContain(
       'sub="Hide who\'s going and how many. Only you see the list."',
     );
@@ -200,7 +200,7 @@ describe("ORCH-1339 — §4.8 copy on the standard-event + RSVP wizard homes (T-
   });
 
   test("RsvpStep5Setup label + sub-copy corrected (byte-exact)", () => {
-    expect(rsvpStep5).toContain('label="Keep the guest list private"');
+    expect(rsvpStep5).toContain("label=\"Hide who's going\"");
     // [TEST-MOD-APPROVED #3827] going-box spec §4.5 copy.
     expect(rsvpStep5).toContain('sub="Hide who\'s going and how many. Only you see the list."');
     expect(rsvpStep5).toContain('label="Hide the spots-left count"');

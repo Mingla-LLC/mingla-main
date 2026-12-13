@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useId } from "react";
 import {
   View,
   Text,
@@ -37,6 +37,7 @@ import { BoardDiscussionTab } from "./board/BoardDiscussionTab";
 import { BoardSettingsDropdown } from "./board/BoardSettingsDropdown";
 import { CardDiscussionModal } from "./board/CardDiscussionModal";
 import ExpandedCardModal from "./ExpandedCardModal";
+import { useRetainedWhilePresented } from "../store/nativeSurfaceStore";
 import { openExpandedCardContentShare } from "../services/contentShareController";
 // #1669 [expanded-card-one-producer]: the collab session view routes through
 // the ONE canonical producer instead of a hand-written literal.
@@ -182,6 +183,14 @@ export default function SessionViewModal({
   // Expanded card modal state (businessEvent for brand experiences — #1672 Book path)
   const [modalTarget, setModalTarget] = useState<ExpansionTarget | null>(null);
   const [isExpandedModalVisible, setIsExpandedModalVisible] = useState(false);
+
+  // #4832 (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT): both windows stay
+  // mounted with visible=false until their native window is gone, then leave.
+  const surfaceKey = useId();
+  const discussionSurfaceId = `sheet:session-card-discussion:${surfaceKey}`;
+  const cardSurfaceId = `expanded:session:${surfaceKey}`;
+  const { value: retainedDiscussionCard } = useRetainedWhilePresented(selectedCardForDiscussion, discussionSurfaceId);
+  const { value: retainedModalTarget } = useRetainedWhilePresented(modalTarget, cardSurfaceId);
 
   // Share modal state
 
@@ -793,23 +802,25 @@ export default function SessionViewModal({
         />
 
         {/* Card Discussion Modal */}
-        {selectedCardForDiscussion && (
+        {retainedDiscussionCard && (
           <CardDiscussionModal
             visible={!!selectedCardForDiscussion}
+            surfaceId={discussionSurfaceId}
             sessionId={sessionId}
-            savedCardId={selectedCardForDiscussion.savedCardId}
-            cardTitle={selectedCardForDiscussion.cardTitle}
+            savedCardId={retainedDiscussionCard.savedCardId}
+            cardTitle={retainedDiscussionCard.cardTitle}
             participants={participants}
             onClose={() => setSelectedCardForDiscussion(null)}
           />
         )}
 
         {/* Expanded Card Modal */}
-        {modalTarget && (
+        {retainedModalTarget && (
           <ExpandedCardModal
-            visible={isExpandedModalVisible}
+            visible={isExpandedModalVisible && modalTarget !== null}
+            surfaceId={cardSurfaceId}
             // ORCH-0828: discriminated-union target.
-            target={modalTarget}
+            target={retainedModalTarget}
             onClose={() => {
               const dismissOwnerModal = modalTarget?.kind === "businessEvent";
               setIsExpandedModalVisible(false);

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/offering-invite-dispatch/issue_4764_execution_rpc.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4764-offering-invite-execution-rpc",
+  "profile": "deno-2-unit"
+}

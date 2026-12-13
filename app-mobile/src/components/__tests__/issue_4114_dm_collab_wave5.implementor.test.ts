@@ -69,7 +69,10 @@ Deno.test("W5 once joined, the 1:1 chat uses the collab header and the session d
   assert(/useSessionSavedCardsForSheet\(\s*collabSessionId,/.test(chat), "matches from the session");
   assert(/useSessionScheduledCards\(collabSessionId\)/.test(chat), "plans from the session");
   // #4347 rework: the sheet stays mounted for a collab chat and only `visible` flips.
-  assert(/isCollabChat && collabSessionId \? \(\s*<CollabDeckSheet\s+visible=\{showCollabDeckSheet\}[\s\S]*?sessionId=\{collabSessionId\}/.test(chat), "the deck takes the session id");
+  // #4832: once mounted it stays mounted with its last session id; the live
+  // collab condition only drives visible.
+  assert(/const collabDeckLive = isCollabChat && collabSessionId !== null;\s*const collabDeckSessionId = useLatchedValue\(collabDeckLive \? collabSessionId : null\);/.test(chat), "the deck latches the live session id");
+  assert(/collabDeckSessionId \? \(\s*<CollabDeckSheet\s+visible=\{showCollabDeckSheet && collabDeckLive\}[\s\S]*?sessionId=\{collabDeckSessionId\}/.test(chat), "the deck takes the session id");
   assert(/collaborating=\{isCollabChat\}/.test(chat), "orange ring");
   assert(/isDmCollabActive \? \([\s\S]*?t\('chat:collaborating'\)/.test(chat), "Collaborating subtitle");
   assert(/primaryAction=\{\s*isCollabChat\s*\? \{\s*label: t\('chat:swipe'\)/.test(chat), "Swipe in a 1:1 collab");
@@ -88,7 +91,9 @@ Deno.test("W5 invite cards render in the thread from the system rows", async () 
   assert(/onSetVibes=\{\(\) => setCollabPrefsLink\(\{ visible: true \}\)\}/.test(system), "Set my vibes opens PreferencesSheet");
   assert(/acceptCollaborationInvite\(\{ userId: currentUserId, sessionId \}\)/.test(chat), "Join reuses the one accept path");
   assert(/declineCollaborationInvite\(\{ userId: currentUserId, sessionId \}\)/.test(chat), "Not now reuses decline");
-  assert(/\{prefsSessionId \? \(\s*<PreferencesSheet/.test(chat), "the prefs sheet follows the pending session too");
+  // #4832: retained until its window is gone (I-4832-NO-CONDITIONAL-NATIVE-SURFACE-MOUNT).
+  assert(/useRetainedWhilePresented\(prefsSessionId, chatPrefsSurfaceId\)/.test(chat), "the prefs sheet follows the pending session too");
+  assert(/\{retainedPrefsSessionId \? \(\s*<PreferencesSheet/.test(chat), "and stays mounted until its window is gone");
 });
 
 Deno.test("W5 the Chats list learns the live session from the access RPC (no new list query)", async () => {

@@ -5,6 +5,7 @@
  * Every count the host reads comes from the server. Nothing here adds rows up.
  */
 
+import { inviteesSourceKey } from "./inviteesAudience";
 import { gsmSeptets } from "../../utils/smsCost";
 
 export type BlastChannel = "email" | "sms" | "push";
@@ -49,6 +50,7 @@ export interface BlastAudienceOptionLike {
   kind:
     | "brand_buyers"
     | "event_buyers"
+    | "event_invitees"
     | "all_brand_people"
     | "manual_group"
     | "brand_followers"
@@ -71,6 +73,8 @@ export function sourceKeyForOption(option: BlastAudienceOptionLike): string {
       return "brand_buyers";
     case "event_buyers":
       return `event:${option.target_id}`;
+    case "event_invitees":
+      return inviteesSourceKey(option.target_id);
     default: {
       const unreachable: never = option.kind;
       return unreachable;
@@ -119,6 +123,8 @@ export function needsCombinedLane(
 ): boolean {
   if (sourceKeys.length === 0) return false;
   if (sourceKeys.some((key) => key.startsWith("event:"))) return true;
+  // #4764 C6 — the event's invitees ride the combined lane too.
+  if (sourceKeys.some((key) => key.startsWith("invitees:"))) return true;
   if (sourceKeys.length > 1 || channels.length > 1) return true;
   return sourceKeys[0] === "followers" && followersAlsoInBook > 0;
 }

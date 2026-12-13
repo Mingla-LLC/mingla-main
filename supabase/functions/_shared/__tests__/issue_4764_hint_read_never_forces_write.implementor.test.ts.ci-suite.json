@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_4764_hint_read_never_forces_write.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4764-hint-read-never-forces-write-implementor",
+  "profile": "deno-2-unit"
+}

@@ -47,7 +47,7 @@ import {
 } from "../../../services/creatorGigsService";
 import {
   audienceLabel,
-  gigReachCopy,
+  gigNoInterestCopy,
   hostContractPill,
   nicheLabel,
   programErrorMessage,
@@ -284,8 +284,8 @@ export default function GigApplicants(): React.ReactElement {
               {interested.length === 0 ? (
                 <ProgramEmpty
                   icon="video"
-                  title="Your gig is live"
-                  body={gigReachCopy(gig).body}
+                  title={gigNoInterestCopy(gig).title}
+                  body={gigNoInterestCopy(gig).body}
                 />
               ) : (
                 <ListGroup>

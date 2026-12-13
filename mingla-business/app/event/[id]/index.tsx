@@ -62,7 +62,7 @@ import { EventCoverMedia } from "../../../src/components/ui/EventCoverMedia";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { ListRow } from "../../../src/components/ui/ListRow";
 import { IconChrome } from "../../../src/components/ui/IconChrome";
-import { ShareModal, offeringShareability } from "../../../src/components/ui/ShareModal";
+import { ShareModal, offeringShareability, shareRefusalOffersVisibility } from "../../../src/components/ui/ShareModal";
 import type { ShareEntityKind } from "@mingla/sharing";
 import { Toast } from "../../../src/components/ui/Toast";
 import { TopBar } from "../../../src/components/ui/TopBar";
@@ -311,10 +311,16 @@ export default function EventDetailScreen(): React.ReactElement {
   const [endSalesVisible, setEndSalesVisible] = useState<boolean>(false);
   const [cancelDialogVisible, setCancelDialogVisible] = useState<boolean>(false);
   const [cancelSubmitting, setCancelSubmitting] = useState<boolean>(false);
-  const [toast, setToast] = useState<{ visible: boolean; message: string }>({
+  const [toast, setToast] = useState<{
+    visible: boolean;
+    message: string;
+    action?: { label: string; onPress: () => void };
+  }>({
     visible: false,
     message: "",
   });
+  // #4764 - the share refusal's "Who can see it" opens the visibility sheet.
+  const [visibilityOpenRequest, setVisibilityOpenRequest] = useState<number>(0);
 
   // ----- Mutations ----------------------------------------------
   const updateLifecycle = useLiveEventStore((s) => s.updateLifecycle);
@@ -367,11 +373,30 @@ export default function EventDetailScreen(): React.ReactElement {
     // #3645 — publishing never opens the share sheet by itself.
     if (isPublishArrivalPress()) return;
     if (!shareability.shareable) {
-      setToast({ visible: true, message: shareability.reason });
+      // #4764 F1 — the button only when it can open the row's sheet.
+      const offersVisibility = shareRefusalOffersVisibility(shareability, {
+        canEdit: canEditEvent,
+        past: resolvedLiveEvent !== null && deriveScreenStatus(resolvedLiveEvent) === "past",
+        rowShown:
+          resolvedLiveEvent !== null &&
+          (resolvedLiveEvent.event_type === undefined || resolvedLiveEvent.event_type === "event"),
+      });
+      setToast({
+        visible: true,
+        message: shareability.reason,
+        ...(offersVisibility
+          ? {
+              action: {
+                label: "Who can see it",
+                onPress: () => setVisibilityOpenRequest((n) => n + 1),
+              },
+            }
+          : {}),
+      });
       return;
     }
     setShareModalVisible(true);
-  }, [shareability, isPublishArrivalPress]);
+  }, [shareability, isPublishArrivalPress, canEditEvent, resolvedLiveEvent]);
 
   const handleManageOpen = useCallback((): void => {
     // ORCH-1136 F-2: never a silent dead tap (Const #1). EventManageMenu
@@ -1057,6 +1082,7 @@ export default function EventDetailScreen(): React.ReactElement {
                         phase={status}
                         canEdit={canEditEvent}
                         onToast={showToast}
+                        openRequest={visibilityOpenRequest}
                         testID="event-visibility"
                       />
                     </React.Suspense>
@@ -1541,6 +1567,7 @@ export default function EventDetailScreen(): React.ReactElement {
           visible={toast.visible}
           kind="info"
           message={toast.message}
+          action={toast.action}
           onDismiss={() => setToast({ visible: false, message: "" })}
         />
       </View>

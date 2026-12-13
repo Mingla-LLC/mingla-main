@@ -1072,7 +1072,7 @@ const publishReadyStep: StepDefinition = {
         key: "publish_ready",
         title: "Get it ready to publish?",
         text:
-          "Want to get it ready to publish? I'll need an event type, a short description, tickets, and whether it's public or unlisted. A cover photo helps too.",
+          "Want to get it ready to publish? I'll need an event type, a short description, tickets, and who can see it (anyone can find it, or only people with the link). A cover photo helps too.",
         options: [
           { id: "yes", label: "Yes, get it ready" },
           { id: "not_now", label: "Not now" },
@@ -1869,13 +1869,13 @@ async function ticketFailedQuestion(
 }
 
 const VISIBILITY_OPTIONS = [
-  { id: "public", label: "Public" },
-  { id: "unlisted", label: "Unlisted" },
+  { id: "public", label: "Anyone can find it" },
+  { id: "unlisted", label: "Only people with the link" },
 ];
 
 const visibilityStep: StepDefinition = {
   key: "event_visibility",
-  title: "Who can find it",
+  title: "Who can see it",
   kind: "question",
   depends_on: ["event_tickets_save"],
   policy: "blocking",
@@ -1893,9 +1893,9 @@ const visibilityStep: StepDefinition = {
       done: false,
       ask: choiceQuestion({
         key: "visibility",
-        title: "Who can find it",
+        title: "Who can see it",
         text:
-          "When it's published, who should find it? Public shows it on Mingla; Unlisted is only for people with the link.",
+          "Who should see it once it's live? Anyone can find it, or only people with the link.",
         options: VISIBILITY_OPTIONS,
       }),
     });
@@ -2000,8 +2000,8 @@ const publishStep: StepDefinition = {
     }
     const blockers = await publishBlockers(ctx, row);
     const visibility = answer(ctx.run, "visibility") === "unlisted"
-      ? "Unlisted"
-      : "Public";
+      ? "Only people with the link"
+      : "Anyone can find it";
     const note = proposed && ctx.trigger === "confirm"
       ? "It wasn't published, so nothing is shown as live."
       : undefined;
@@ -2074,10 +2074,10 @@ const publishStep: StepDefinition = {
         rows: [
           { label: "Event", value: row.title },
           {
-            label: "Who can find it",
+            label: "Who can see it",
             value: visibility === "public"
-              ? "Public — shown on Mingla"
-              : "Unlisted — only people with the link",
+              ? "Anyone can find it"
+              : "Only people with the link",
           },
         ],
         rows_only: true,
@@ -2129,7 +2129,7 @@ export const CREATE_EVENT_FLOW: FlowDefinition = {
   follow_up: {
     step: "event_publish_ready",
     text:
-      "Want to get it ready to publish? I'll need an event type, a short description, tickets, and whether it's public or unlisted. A cover photo helps too.",
+      "Want to get it ready to publish? I'll need an event type, a short description, tickets, and who can see it (anyone can find it, or only people with the link). A cover photo helps too.",
     yes: { id: "yes", label: "Yes, get it ready" },
     no: { id: "not_now", label: "Not now" },
     yes_answers: { publish_ready: owner(true) },

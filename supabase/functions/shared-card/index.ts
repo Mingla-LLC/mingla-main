@@ -1,7 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { mapCuratedSnapshot, mapPlaceSnapshot, publicSnapshotResponse, sharedCardOneLink, shareText } from "./snapshot.ts";
-import { createContentShareV1, refreshContentShareV1, validatePublicContentShareEnvelope } from "../_shared/contentShareService.ts";
+import { createContentShareV1, logShareRejection, refreshContentShareV1, validatePublicContentShareEnvelope } from "../_shared/contentShareService.ts";
+import { isPlaceShareServable } from "../_shared/contentShare.ts";
 import { constantTimeEqualSecret, contentShareCreateRateLimitArgs } from "../_shared/contentShareProxyAuth.ts";
 import { resolveRuntimeBoolean } from "../_shared/runtimeConfig.ts";
 
@@ -32,6 +33,9 @@ async function publicReferralContext(db: any, shortCode: string) {
 }
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  // #4832: the one structured refusal line for the outer catch names the op and kind only.
+  let op: "create" | "refresh" | "read" = req.method === "POST" ? "create" : "read";
+  let logKind: unknown;
   try {
     if (req.method === "GET") {
       const expectedProxySecret = Deno.env.get("SHARED_CARD_PROXY_SECRET") || "";
@@ -58,10 +62,14 @@ serve(async (req) => {
         p_actor_hash: hash, p_action: "read", p_limit: 6000, p_window_seconds: 60,
       });
       if (limitError) throw limitError;
-      if (!allowed) return json({ error: "rate_limited" }, 429);
+      if (!allowed) {
+        logShareRejection({ op: "read", status: 429, reason: "rate_limited" });
+        return json({ error: "rate_limited" }, 429);
+      }
       if (shortCode) {
         const exactVersion = requestedVersion === null ? null : Number(requestedVersion);
         if (exactVersion === null) {
+          op = "refresh";
           const refreshed = await refreshContentShareV1(db, shortCode);
           if (refreshed.status !== 200 || !("contentShare" in refreshed.body) || !refreshed.body.contentShare) {
             return json(refreshed.body, refreshed.status);
@@ -118,25 +126,38 @@ serve(async (req) => {
       await constantTimeEqualSecret(providedProxySecret, expectedProxySecret));
     const auth = req.headers.get("authorization") || "";
     const jwt = auth.replace(/^Bearer\s+/i, "");
-    const { data: userData } = serverCreated ? { data: { user: null } } : await db.auth.getUser(jwt);
+    // #4832 A7(a): read the body while auth resolves. It is not acted on until
+    // auth (and, for content shares, the env-only flag and rate limit) pass.
+    const [raw, { data: userData }] = await Promise.all([
+      req.json().catch(() => null) as Promise<Record<string, unknown> | null>,
+      serverCreated ? Promise.resolve({ data: { user: null } }) : db.auth.getUser(jwt),
+    ]);
     const user = userData.user;
-    if (!serverCreated && !user) return json({ error: "unauthorized" }, 401);
+    logKind = raw?.kind;
+    if (!serverCreated && !user) {
+      logShareRejection({ op: "create", status: 401, reason: "unauthorized", kind: logKind });
+      return json({ error: "unauthorized" }, 401);
+    }
+    // #4832 A7(b): the env-only rollout flag is checked before any DB call.
+    // Stages 1–3 build the authoritative creation dependency while receivers
+    // remain intentionally unbuilt. Fail closed until stage 4 deploys /s.
+    if (raw?.contract === "content_share_v1" && !resolveRuntimeBoolean(
+      "content_share_v1_create_enabled",
+      "CONTENT_SHARE_V1_CREATE_ENABLED",
+    )) {
+      logShareRejection({ op: "create", status: 503, reason: "flag_off", kind: logKind });
+      return json({ error: "not_available" }, 503);
+    }
     const hash = await actorHash(serviceKey, serverCreated ? `trusted-business-public-create-proxy:${publicActor}` : user!.id);
     const { data: allowed, error: limitError } = await db.rpc(
       "consume_shared_card_rate_limit", contentShareCreateRateLimitArgs(hash, serverCreated),
     );
     if (limitError) throw limitError;
-    if (!allowed) return json({ error: "rate_limited" }, 429);
-    const raw = await req.json().catch(() => null) as Record<string, unknown> | null;
+    if (!allowed) {
+      logShareRejection({ op: "create", status: 429, reason: "rate_limited", kind: logKind });
+      return json({ error: "rate_limited" }, 429);
+    }
     if (raw?.contract === "content_share_v1") {
-      // Stages 1–3 build the authoritative creation dependency while receivers
-      // remain intentionally unbuilt. Fail closed until stage 4 deploys /s.
-      if (!resolveRuntimeBoolean(
-        "content_share_v1_create_enabled",
-        "CONTENT_SHARE_V1_CREATE_ENABLED",
-      )) {
-        return json({ error: "not_available" }, 503);
-      }
       const created = await createContentShareV1(db, user?.id || null, raw, { serverCreated });
       const messageContext = raw.messageContext && typeof raw.messageContext === "object" && !Array.isArray(raw.messageContext)
         ? raw.messageContext as Record<string, unknown>
@@ -154,30 +175,51 @@ serve(async (req) => {
     }
     // The trusted public proxy is authorized only for content_share_v1. Legacy
     // place/curated snapshots remain owner-authenticated and cannot inherit it.
-    if (!user) return json({ error: "unauthorized" }, 401);
+    if (!user) {
+      logShareRejection({ op: "create", status: 401, reason: "unauthorized", kind: logKind });
+      return json({ error: "unauthorized" }, 401);
+    }
     const kind = raw?.kind === "curated" ? "curated" : raw?.kind === "place" ? "place" : null;
     const ids = raw?.sourceIds && typeof raw.sourceIds === "object" && !Array.isArray(raw.sourceIds)
       ? raw.sourceIds as Record<string, unknown> : {};
-    if (!kind) return json({ error: "validation" }, 400);
+    if (!kind) {
+      logShareRejection({ op: "create", status: 400, reason: "bad_kind" });
+      return json({ error: "validation" }, 400);
+    }
     let title = ""; let coverUrl: string | null = null; let metadata: Record<string, unknown> = {};
     let stops: Array<Record<string, unknown>> = []; let sourceIds: Record<string, unknown> = {};
     if (kind === "place") {
       const placePoolId = clean(ids.placePoolId, 64);
       const googlePlaceId = clean(ids.googlePlaceId, 256);
-      if (!placePoolId && !googlePlaceId) return json({ error: "validation" }, 400);
+      if (!placePoolId && !googlePlaceId) {
+        logShareRejection({ op: "create", status: 400, reason: "bad_identity", kind });
+        return json({ error: "validation" }, 400);
+      }
       let query = db.from("place_pool").select("id,google_place_id,name,address,city,country,primary_type_display_name,primary_type,rating,price_level,photo_collage_url,stored_photo_urls,is_active,is_servable,serving_hold,editorial_summary,generative_summary,opening_hours,google_maps_uri,national_phone_number,website").limit(1);
       query = placePoolId ? query.eq("id", placePoolId) : query.eq("google_place_id", googlePlaceId);
       const { data: place } = await query.maybeSingle();
-      if (!place || place.is_active !== true || place.is_servable === false || place.serving_hold === true) return json({ error: "not_found" }, 404);
+      if (!place || !isPlaceShareServable(place)) {
+        logShareRejection({ op: "create", status: 404, reason: place ? "not_public" : "gone", kind });
+        return json({ error: "not_found" }, 404);
+      }
       ({ title, coverUrl, metadata, stops, sourceIds } = mapPlaceSnapshot(place));
     } else {
       const savedCardId = clean(ids.savedCardId, 64);
-      if (!savedCardId) return json({ error: "validation" }, 400);
+      if (!savedCardId) {
+        logShareRejection({ op: "create", status: 400, reason: "bad_identity", kind });
+        return json({ error: "validation" }, 400);
+      }
       const { data: saved } = await db.from("saved_card").select("id,profile_id,experience_id,title,category,image_url,card_data").eq("id", savedCardId).eq("profile_id", user.id).maybeSingle();
-      if (!saved) return json({ error: "not_found" }, 404);
+      if (!saved) {
+        logShareRejection({ op: "create", status: 404, reason: "gone", kind });
+        return json({ error: "not_found" }, 404);
+      }
       ({ title, coverUrl, metadata, stops, sourceIds } = mapCuratedSnapshot(saved));
     }
-    if (!title) return json({ error: "not_found" }, 404);
+    if (!title) {
+      logShareRejection({ op: "create", status: 404, reason: "invalid_required_field", kind, field: "title" });
+      return json({ error: "not_found" }, 404);
+    }
     const rawAttribution = raw?.attribution && typeof raw.attribution === "object" && !Array.isArray(raw.attribution) ? raw.attribution as Record<string, unknown> : {};
     const attribution = Object.fromEntries([["channel", clean(rawAttribution.channel, 40)], ["referralCode", clean(rawAttribution.referralCode, 80)]].filter(([, value]) => value));
     const { data, error } = await db.from("shared_card_snapshots").insert({
@@ -188,8 +230,8 @@ serve(async (req) => {
     const referral = clean(attribution.referralCode, 80);
     const appUrl = sharedCardOneLink(data.kind, data.share_id, referral);
     return json({ snapshot: data, canonicalUrl: `https://usemingla.com/p/${data.share_id}`, appUrl, s4Url: data.cover_url ? `https://usemingla.com/share/${data.share_id}.png` : null, s5Url: data.cover_url ? `https://usemingla.com/og/share/${data.share_id}.png` : null }, 201);
-  } catch (error) {
-    console.error("shared-card failed", error instanceof Error ? error.message : "unknown");
+  } catch {
+    logShareRejection({ op, status: 500, reason: "server_error", kind: logKind });
     return json({ error: "server" }, 500);
   }
 });

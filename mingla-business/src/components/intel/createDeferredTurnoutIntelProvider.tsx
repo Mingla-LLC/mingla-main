@@ -6,6 +6,8 @@ import React, {
   useState,
 } from "react";
 
+import { captureException } from "../../diagnostics/sentry";
+import { postHogService } from "../../services/postHogService";
 import {
   TurnoutIntelContext,
   type TurnoutIntelContextValue,
@@ -15,14 +17,32 @@ type RuntimeValueSink = {
   onValue: (value: TurnoutIntelContextValue | null) => void;
 };
 
-class TurnoutIntelLoadBoundary extends Component<
-  { children: ReactNode },
+/**
+ * A rejected intelligence chunk removes only intelligence (the creator keeps
+ * working). #4856 L-1 (Constitution 3): the failure is never silent — it goes
+ * to Sentry tagged `area: turnout_intel` and to analytics as `intel_load_failed`.
+ */
+export class TurnoutIntelLoadBoundary extends Component<
+  { children: ReactNode; wizard?: string },
   { failed: boolean }
 > {
   state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    console.error("[#4856] turnout intelligence failed to load", error);
+    try {
+      captureException(error, { tags: { area: "turnout_intel" } });
+    } catch (reportError) {
+      console.error("[#4856] turnout intelligence Sentry report failed", reportError);
+    }
+    postHogService.capture("intel_load_failed", {
+      wizard: this.props.wizard ?? null,
+      message: error instanceof Error ? error.message.slice(0, 120) : String(error).slice(0, 120),
+    });
   }
 
   render(): ReactNode {
@@ -51,7 +71,13 @@ export const createDeferredTurnoutIntelProvider = <RuntimeProps extends object>(
     return (
       <TurnoutIntelContext.Provider value={value}>
         {children}
-        <TurnoutIntelLoadBoundary>
+        <TurnoutIntelLoadBoundary
+          wizard={
+            typeof (runtimeProps as { wizard?: unknown }).wizard === "string"
+              ? ((runtimeProps as { wizard?: string }).wizard)
+              : undefined
+          }
+        >
           <Suspense fallback={null}>
             <LazyRuntime
               {...(runtimeProps as RuntimeProps)}

@@ -51,6 +51,10 @@ jest.mock("../../ui/Sheet", () => ({
 jest.mock("../../ui/Button", () => ({
   Button: ({ label }: { label: string }) => React.createElement("Button", null, label),
 }));
+jest.mock("../../ui/GlassCard", () => ({
+  GlassCard: ({ children }: { children: React.ReactNode }) =>
+    React.createElement("GlassCard", null, children),
+}));
 jest.mock("../IntelProgress", () => ({
   IntelProgress: () => React.createElement("Progress"),
 }));
@@ -88,17 +92,18 @@ describe("#1742 independent pre-publish gate adversary", () => {
           visible
           onClose={jest.fn()}
           onPublish={jest.fn()}
-          onEstimate={jest.fn()}
-          estimate={null}
         />,
       );
     });
     const rendered = JSON.stringify(holder.instance?.toJSON() ?? null);
-    expect(rendered).toContain("24–36 of 40");
-    expect(rendered).not.toContain("~24–36 people expected");
+    // #4856 compact card: range and "of N" are separate texts; one visible fix;
+    // factors live in the expanded details. No host headcount wording anywhere.
+    expect(rendered).toContain("24–36");
+    expect(rendered).toContain("of 40");
+    expect(rendered).not.toContain("people expected");
+    expect(rendered).not.toContain("estimate");
     expect(rendered).toContain("Move the start time");
-    expect(rendered).toContain("Early start");
-    expect(rendered).toContain("medium");
+    expect(rendered).toContain("medium confidence");
   });
 
   it("renders the complete Event/RSVP verdict truth before recommendations", () => {
@@ -109,9 +114,9 @@ describe("#1742 independent pre-publish gate adversary", () => {
       holder.instance = create(<TurnoutGateSection />);
     });
     const rendered = JSON.stringify(holder.instance?.toJSON() ?? null);
-    expect(rendered).toContain("24–36 of 40");
-    expect(rendered).toContain("medium");
-    expect(rendered).toContain("Checked");
+    expect(rendered).toContain("24–36");
+    expect(rendered).toContain("of 40");
+    expect(rendered).toContain("medium confidence");
     expect(rendered).toContain("MODELED");
     expect(rendered).toContain("Move the start time");
   });
@@ -128,15 +133,13 @@ describe("#1742 independent pre-publish gate adversary", () => {
           visible
           onClose={jest.fn()}
           onPublish={jest.fn()}
-          onEstimate={jest.fn()}
-          estimate={null}
         />,
       );
     });
     const rendered = JSON.stringify(holder.instance?.toJSON() ?? null);
-    expect(rendered).toContain("you can publish anyway");
+    expect(rendered).toContain("publish anyway");
     expect(rendered).toContain("Publish now");
-    expect(rendered).not.toContain("Try again");
+    expect(rendered).not.toContain("Retry");
     expect(rendered).not.toContain("Check first");
   });
 });

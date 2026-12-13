@@ -183,6 +183,8 @@ test('F-H3 only credential-free HTTP is omitted; hostile saved or current non-nu
     }
   }
 
+  // #4832: malformed CURRENT place_pool optional facts are served truth, not
+  // authored card data. They are dropped (never fatal) and never reach the card.
   for (const currentPatch of [
     { website: 'javascript:alert(1)' },
     { website: 'http://user:pass@example.com/' },
@@ -192,11 +194,10 @@ test('F-H3 only credential-free HTTP is omitted; hostile saved or current non-nu
   ]) {
     const served = servedRows().map((row, index) => index === 1 ? { ...row, ...currentPatch } : row);
     for (const [label, identity] of paths) {
-      await assert.rejects(
-        loadAuthoritativeContentShare(database({ served }), PROFILE, 'curated', identity),
-        /invalid_native_snapshot/,
-        `${label}:current:${JSON.stringify(currentPatch)}`,
-      );
+      const mapped = await loadAuthoritativeContentShare(database({ served }), PROFILE, 'curated', identity);
+      const stop = mapped.nativeSnapshot.stops.find((candidate) => candidate.placeId === IDS[0]);
+      const key = Object.keys(currentPatch)[0];
+      assert.equal(key in stop, false, `${label}:current:${JSON.stringify(currentPatch)} must be dropped`);
     }
   }
 });

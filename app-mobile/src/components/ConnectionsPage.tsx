@@ -23,6 +23,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Icon } from "./ui/Icon";
 import { useFriends, Friend as UseFriend } from "../hooks/useFriends";
 import { useAppStore } from "../store/appStore";
+import { runAfterClosingWindowsGone } from "../store/nativeSurfaceStore";
 import { messagingService, DirectMessage, MentionEntry, CardTagEntry, MESSAGE_PAGE_SIZE, type UnsendError } from "../services/messagingService";
 import { openChatRowTurnedUnread, sendFailureFeedback, toggleReactionRows, unsentStateOf } from "../utils/threadModel";
 import {
@@ -205,6 +206,7 @@ import { useEffectiveTier } from "../hooks/useSubscription";
 import { getTierLimits } from "../constants/tierLimits";
 import { logAppsFlyerEvent } from "../services/appsFlyerService";
 import type { PairRequest } from "../services/pairingService";
+import type { FriendProfileNavOptions, FriendProfileReturnTo } from "../utils/friendProfileReturn";
 
 type PanelId = "add" | "friends" | "blocked" | null; // [TRANSITIONAL] kept for initialPanel prop compat
 // Issue #4114 Wave 2b: two segmented tabs. Sent folded into Requests; Blocked is
@@ -484,8 +486,11 @@ interface ConnectionsPageProps {
   onOpenPreferences?: () => void;
   onOpenCollabPreferences?: (sessionId?: string, sessionName?: string) => void;
   onUnreadCountChange?: (count: number) => void;
-  /** Issue #4114: `focus: "paired"` opens the profile at birthday, holidays and saves. */
-  onNavigateToFriendProfile?: (userId: string, options?: { focus?: "paired" }) => void;
+  /**
+   * Issue #4114: `focus: "paired"` opens the profile at birthday, holidays and saves.
+   * Issue #4832: `returnTo` names the open chat, so leaving the profile reopens it.
+   */
+  onNavigateToFriendProfile?: (userId: string, options?: FriendProfileNavOptions) => void;
   onFriendAccepted?: () => void;
   /** When set (e.g. Discover map "Message"), open DM with this user; clear via onOpenDirectMessageHandled */
   openDirectMessageWithUserId?: string | null;
@@ -897,6 +902,17 @@ function ConnectionsPageRefactored({
   activeChatRef.current = activeChat;
   const [showMessageInterface, setShowMessageInterface] = useState(false);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
+  // Issue #4832: the open chat, so a profile opened from it can come back to it.
+  const chatReturnTarget = useCallback((): FriendProfileReturnTo | undefined => {
+    const conversationId = currentConversationId ?? undefined;
+    const row = conversationId ? conversations.find((conv) => conv.id === conversationId) : undefined;
+    const dmUserId = row?.type === "group" ? undefined : activeChat?.id || undefined;
+    if (!conversationId && !dmUserId) return undefined;
+    return { conversationId, dmUserId };
+  }, [activeChat?.id, conversations, currentConversationId]);
+  const handleViewProfileFromChat = useCallback((friendUserId: string) => {
+    onNavigateToFriendProfile?.(friendUserId, { returnTo: chatReturnTarget() });
+  }, [chatReturnTarget, onNavigateToFriendProfile]);
   // Issue #4114: ONE owner for every chat's messages. The open chat's list is
   // derived from the per-conversation store, and every write goes through
   // `writeConversationMessages` → `mergeMessages` (keyed `clientId || id`,
@@ -4145,9 +4161,9 @@ function ConnectionsPageRefactored({
           broadcastSeenIds={broadcastSeenIds}
           onBroadcastReceive={handleBroadcastReceive}
           isOffline={isOffline}
-          onViewProfile={onNavigateToFriendProfile}
+          onViewProfile={onNavigateToFriendProfile ? handleViewProfileFromChat : undefined}
           isPairedFriend={Boolean(activeChat?.id && pairedUserIds.has(activeChat.id))}
-          onOpenPairedProfile={(friendUserId) => onNavigateToFriendProfile?.(friendUserId, { focus: "paired" })}
+          onOpenPairedProfile={(friendUserId) => onNavigateToFriendProfile?.(friendUserId, { focus: "paired", returnTo: chatReturnTarget() })}
           onToggleReaction={handleToggleReaction}
           onUnsendMessages={handleUnsendMessages}
           onDeleteForMe={handleDeleteForMe}
@@ -4410,11 +4426,11 @@ function ConnectionsPageRefactored({
               }}
               onOpenPaired={(friendUserId) => {
                 setShowFriendsModal(false);
-                onNavigateToFriendProfile?.(friendUserId, { focus: "paired" });
+                runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(friendUserId, { focus: "paired" }));
               }}
               onAvatarPress={(friendUserId) => {
                 setShowFriendsModal(false);
-                onNavigateToFriendProfile?.(friendUserId);
+                runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(friendUserId));
               }}
               onMessage={(friend) => {
                 setShowFriendsModal(false);
@@ -4716,11 +4732,11 @@ function ConnectionsPageRefactored({
             isFriend={true}
             onViewProfile={() => {
               setShowFriendsModal(false);
-              onNavigateToFriendProfile?.(fid);
+              runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(fid));
             }}
             onOpenPairedView={() => {
               setShowFriendsModal(false);
-              onNavigateToFriendProfile?.(fid, { focus: "paired" });
+              runAfterClosingWindowsGone(() => onNavigateToFriendProfile?.(fid, { focus: "paired" }));
             }}
           />
         );

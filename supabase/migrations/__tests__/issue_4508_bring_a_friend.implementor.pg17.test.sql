@@ -468,6 +468,17 @@ BEGIN
     (v_evp, now() + interval '5 days', now() + interval '5 days 4 hours', 'UTC', true),
     (v_evn, now() - interval '1 hour', now() + interval '3 hours', 'UTC', true),
     (v_eve, now() + interval '2 days', now() + interval '2 days 3 hours', 'UTC', true);
+  -- #4764: Secret Supper is Guest list only (private), which takes RSVPs only
+  -- from people it invited (I-4764-PRIVATE-RSVP-INVITE-ONLY). Ibo and Ivo are
+  -- its invited guests, as on a real Guest list only RSVP; Bring-a-friend for
+  -- an invited guest is what this suite proves, and it is unchanged (a friend
+  -- is an event_rsvp_guests row under the invited guest's RSVP).
+  INSERT INTO public.brand_people(id, brand_id, display_name, linked_user_id) VALUES
+    ('45082000-0000-4000-8000-0000000000a1', v_brand, 'Ibo Bell', v_inb),
+    ('45082000-0000-4000-8000-0000000000a2', v_brand, 'Ivo Cole', v_inc);
+  INSERT INTO public.brand_offering_invites(id, brand_id, event_id, brand_person_id, origin) VALUES
+    ('45082000-0000-4000-8000-0000000000b1', v_brand, v_evp, '45082000-0000-4000-8000-0000000000a1', 'attached_blast'),
+    ('45082000-0000-4000-8000-0000000000b2', v_brand, v_evp, '45082000-0000-4000-8000-0000000000a2', 'attached_blast');
 
   -- ---- C1: a friend picked from the list ---------------------------------
   v_err := pg_temp.err(format($s$SELECT public.submit_event_rsvp(%L, %L, 'Ina Ames', 'i4508r-11@example.test',
@@ -646,6 +657,10 @@ BEGIN
   -- T1: signed-out parties can no longer add guests, but rows from before
   -- (a signed-out party with guests) still exist, so the rule is kept and
   -- proved on such rows, written directly.
+  -- #4764: such rows predate the Guest list only gate (a signed-out RSVP can
+  -- no longer reach a private RSVP), so the gate is off for these two
+  -- historical writes only and back on straight after.
+  ALTER TABLE public.event_rsvps DISABLE TRIGGER issue_4764_rsvp_invite_gate;
   INSERT INTO public.event_rsvps(event_id, user_id, guest_name, guest_email, guest_phone,
     rsvp_status, approval_status, plus_count)
   VALUES (v_evp, NULL, 'Ann <a href=x.co>visit evil.co</a> 9 Zed', 'anon-n-4508r@example.test',
@@ -661,6 +676,7 @@ BEGIN
     rsvp_status, approval_status, plus_count)
   VALUES (v_evp, NULL, '!!! 123 ???', 'anon-m-4508r@example.test', '+15550306311', 'going', 'approved', 1)
   RETURNING id INTO v_rsvp;
+  ALTER TABLE public.event_rsvps ENABLE TRIGGER issue_4764_rsvp_invite_gate;
   INSERT INTO public.event_rsvp_guests(rsvp_id, phone) VALUES (v_rsvp, '+15550306312');
   v_code := public.mint_claim_link('rsvp_guest',
     (SELECT id FROM public.event_rsvp_guests WHERE rsvp_id = v_rsvp))->>'code';

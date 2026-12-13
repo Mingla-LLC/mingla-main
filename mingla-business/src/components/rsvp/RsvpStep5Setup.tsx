@@ -30,6 +30,10 @@ import {
   type,
   materials,
 } from "../../constants/designSystem";
+import {
+  PRIVATE_NOT_READY_HELPER,
+  canSelectPrivateVisibility,
+} from "../../services/privateEventAccessService";
 import type { DraftEventVisibility } from "../../store/draftEventStore";
 import { type StepBodyProps } from "../event/types";
 import { Icon } from "../ui/Icon";
@@ -85,9 +89,9 @@ const VISIBILITY_OPTIONS: readonly {
   id: DraftEventVisibility;
   label: string;
 }[] = [
-  { id: "public", label: "Public" },
-  { id: "unlisted", label: "Unlisted" },
-  { id: "private", label: "Private" },
+  { id: "public", label: "Anyone can find it" },
+  { id: "unlisted", label: "Only people with the link" },
+  { id: "private", label: "Guest list only" },
 ];
 
 interface ToggleRowProps {
@@ -212,14 +216,17 @@ export const rsvpDiscoverySub = (discoverable: boolean): string =>
 export const RSVP_DISCOVERY_UNAVAILABLE: Readonly<
   Record<Exclude<DraftEventVisibility, "public">, string>
 > = {
-  unlisted:
-    "Unlisted RSVPs are link-only, so they stay off your brand page and Mingla's discovery feed.",
-  private:
-    "Private RSVPs stay off your brand page and Mingla's discovery feed.",
+  unlisted: "Off your brand page and the Mingla feed.",
+  private: "Off your brand page and the Mingla feed.",
 };
+
+/** #4764 C3 — `[TRANSITIONAL] Exit condition: Seth approves the words on #4764`. */
+export const RSVP_PRIVATE_INVITE_HELPER = "Only guests you invite can open it.";
 
 // The spots-left sub-copy must not promise "guests see who's going" when the
 // host has made the guest list private.
+// (#4764 C3: RSVP_PRIVATE_INVITE_HELPER above equals privateEventAccessService's
+// RSVP_PRIVATE_HELPER; kept local so this on-demand chunk shares no module.)
 export const rsvpHideCountSub = (privateGuestList: boolean): string =>
   privateGuestList
     ? "Guests won't see how many spots remain."
@@ -279,11 +286,6 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
       ...(next ? {} : { rsvpGuestsCanBring: false }),
     });
   }, [draft.rsvpAllowPlusOnes, draft.rsvpPlusOnesMax, updateDraft]);
-
-  const selectApprovalMode = useCallback(
-    (mode: "auto" | "manual") => updateDraft({ rsvpApprovalMode: mode }),
-    [updateDraft],
-  );
 
   return (
     <View
@@ -387,43 +389,6 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
         testID="rsvp-waitlist-toggle"
       />
 
-      {/* 4. Approvals */}
-      <View style={styles.field}>
-        <Text style={styles.fieldLabel}>Approvals</Text>
-        <View style={styles.segmentWrap}>
-          {(["auto", "manual"] as const).map((mode) => {
-            const active = draft.rsvpApprovalMode === mode;
-            return (
-              <Pressable
-                key={mode}
-                onPress={() => selectApprovalMode(mode)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={
-                  mode === "auto" ? "Auto-approve" : "Approve each RSVP"
-                }
-                style={[styles.segment, active && styles.segmentActive]}
-                testID={`rsvp-approval-${mode}`}
-              >
-                <Text
-                  style={[
-                    styles.segmentLabel,
-                    active && styles.segmentLabelActive,
-                  ]}
-                >
-                  {mode === "auto" ? "Auto-approve" : "Approve each RSVP"}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text style={styles.helper}>
-          {draft.rsvpApprovalMode === "auto"
-            ? "Guests are in the moment they tap Going."
-            : "You approve each guest from your Guests list. They'll see “Awaiting host approval” until you do."}
-        </Text>
-      </View>
-
       {/* 4.5 ORCH-1291 [rsvp-chip-in] — Contributions (money settings cluster). */}
       <View style={styles.field}>
         <Text style={styles.fieldLabel}>Contributions</Text>
@@ -526,7 +491,7 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
 
       {/* 5. Guest-list privacy */}
       <ToggleRow
-        label="Keep the guest list private"
+        label="Hide who's going"
         // issue #3827 going-box — private now hides the whole going box
         // (count included), so the copy says so.
         sub="Hide who's going and how many. Only you see the list."
@@ -573,13 +538,18 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
 
       {/* 7. Who can find this — visibility + discovery, co-located */}
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>Who can find this</Text>
+        <Text style={styles.fieldLabel}>Who can see it</Text>
         <View style={styles.visibilityWrap}>
           {VISIBILITY_OPTIONS.map((opt) => {
             const active = draft.visibility === opt.id;
+            // #4764 C3 - Guest list only is selectable for an RSVP behind its
+            // own ready flag (a guest's own invite link opens it). If the flag
+            // is off it stays shown but locked; a stored Private draft keeps it.
+            const locked = opt.id === "private" && !canSelectPrivateVisibility("rsvp");
             return (
               <Pressable
                 key={opt.id}
+                disabled={locked}
                 onPress={() =>
                   // ORCH-1355 C-3 — ONE combined patch. Only a Public RSVP can
                   // be on the discovery feed, so Unlisted and Private force
@@ -595,11 +565,13 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
                   )
                 }
                 accessibilityRole="button"
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ selected: active, disabled: locked }}
                 accessibilityLabel={opt.label}
                 style={[
                   styles.visibilityPill,
+                  opt.id === "private" && styles.visibilityPillSmall,
                   active && styles.visibilityPillActive,
+                  locked && styles.visibilityPillLocked,
                 ]}
                 testID={`rsvp-visibility-${opt.id}`}
               >
@@ -615,6 +587,11 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
             );
           })}
         </View>
+        {!canSelectPrivateVisibility("rsvp") ? (
+          <Text style={styles.helper} testID="rsvp-guest-list-only-locked">
+            {PRIVATE_NOT_READY_HELPER}
+          </Text>
+        ) : null}
         {draft.visibility === "public" ? (
           <ToggleRow
             label="Also show this on Mingla's discovery feed"
@@ -630,7 +607,29 @@ export const RsvpStep5Setup: React.FC<StepBodyProps> = ({
             {RSVP_DISCOVERY_UNAVAILABLE[draft.visibility]}
           </Text>
         )}
+        {draft.visibility === "private" ? (
+          // #4764 C3 — Guest list only RSVPs open only from a guest's own invite.
+          <Text style={styles.helper} testID="rsvp-visibility-private-helper">
+            {RSVP_PRIVATE_INVITE_HELPER}
+          </Text>
+        ) : null}
       </View>
+      {/* #4764 - Approve each guest: one switch on rsvpApprovalMode, directly under Who can see it. */}
+      <ToggleRow
+        label="Approve each guest"
+        sub={
+          draft.rsvpApprovalMode === "manual"
+            ? "You say yes before anyone is in."
+            : "Anyone who RSVPs is in straight away."
+        }
+        on={draft.rsvpApprovalMode === "manual"}
+        onToggle={() =>
+          updateDraft({
+            rsvpApprovalMode: draft.rsvpApprovalMode === "manual" ? "auto" : "manual",
+          })
+        }
+        testID="rsvp-approval-switch"
+      />
       {/* issue #3281 S3 — the new Add-ons card; dark unless
           EXPO_PUBLIC_FF_EXTRAS_ENABLED is on and the RSVP is saved. */}
       {isFeatureEnabled("extras") ? (
@@ -775,7 +774,6 @@ const styles = StyleSheet.create({
 
   // Visibility pills
   visibilityWrap: {
-    flexDirection: "row",
     padding: 4,
     backgroundColor: ROW_BG,
     borderRadius: radiusTokens.md,
@@ -784,13 +782,15 @@ const styles = StyleSheet.create({
     borderColor: color.line,
     gap: 4,
     marginBottom: space[2],
+    flexDirection: "column",
   },
   visibilityPill: {
-    flex: 1,
     paddingVertical: space[2],
     alignItems: "center",
     borderRadius: radiusTokens.md - 2,
   },
+  visibilityPillSmall: { paddingVertical: space[1] },
+  visibilityPillLocked: { opacity: 0.5 },
   visibilityPillActive: { backgroundColor: color.accentLine },
   visibilityPillLabel: {
     fontSize: type.small.fontSize,

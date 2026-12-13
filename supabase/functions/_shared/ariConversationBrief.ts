@@ -288,7 +288,21 @@ export function mergeAriHistoryRows(
   });
 }
 
-function boundedHistoryValue(value: unknown, maxChars = 1_500): unknown {
+/**
+ * #4599 R1 (I-ARI-ONE-CHECKED-ANSWER): a message cut for the model's history
+ * says so. A bare "…" read as the real size: on 12-12 Ari said "I listed 20"
+ * after listing 50, because its own reply had been cut at 1,500 characters.
+ */
+export const ARI_HISTORY_REPLY_CUT_NOTE =
+  "[Shortened for chat history. The full reply was longer and said everything it says it said, including every item it listed.]";
+export const ARI_HISTORY_MESSAGE_CUT_NOTE =
+  "[Shortened for chat history. The full message was longer.]";
+
+function boundedHistoryValue(
+  value: unknown,
+  maxChars = 1_500,
+  cutNote = ARI_HISTORY_MESSAGE_CUT_NOTE,
+): unknown {
   if (value === undefined) return value;
   const serialized = JSON.stringify(value);
   if (serialized.length <= maxChars) return value;
@@ -296,51 +310,151 @@ function boundedHistoryValue(value: unknown, maxChars = 1_500): unknown {
     value && typeof value === "object" && !Array.isArray(value) &&
     typeof (value as { text?: unknown }).text === "string"
   ) {
+    const keep = Math.max(0, maxChars - 80 - cutNote.length);
     return {
       ...(value as Record<string, unknown>),
-      text: `${(value as { text: string }).text.slice(0, maxChars - 80)}…`,
+      text: `${(value as { text: string }).text.slice(0, keep)}…\n${cutNote}`,
     };
   }
   return { summary: `${serialized.slice(0, maxChars - 40)}…` };
 }
 
+/** Item fields an earlier list keeps once trimmed: who and what, not detail. */
+const HISTORY_ITEM_KEYS = [
+  "id",
+  "name",
+  "title",
+  "status",
+  "role",
+  "kind",
+  "event_type",
+] as const;
+const HISTORY_SHORT_TEXT = 80;
+const HISTORY_TRIM_NOTE =
+  "Shortened copy kept for chat history. The original read returned every item, and the reply at the time was written from the full read. Every count and flag here is complete; lists keep ids and names only, and items_not_copied_to_history counts the items left out of this copy only.";
+
+function plainObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+/** A number, boolean, null or short string: a fact the next turn may need. */
+function historyScalar(value: unknown): boolean {
+  return value === null || typeof value === "number" ||
+    typeof value === "boolean" ||
+    (typeof value === "string" && value.length <= HISTORY_SHORT_TEXT);
+}
+
+function historyItem(value: unknown): unknown {
+  if (historyScalar(value)) return value;
+  const item = plainObject(value);
+  if (!item) return null;
+  const kept: Record<string, unknown> = {};
+  for (const key of HISTORY_ITEM_KEYS) {
+    const field = item[key];
+    if (typeof field === "string") {
+      kept[key] = field.trim().slice(0, HISTORY_SHORT_TEXT);
+    } else if (typeof field === "number" || typeof field === "boolean") {
+      kept[key] = field;
+    }
+  }
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
 /**
- * #4599: an oversized list_events result used to become `{ summary }`, which
- * dropped `tool_name`, so the whole read vanished from the model's history and
- * the next turn had no id for any event the host then named. Keep the tool
- * name and the id/title pairs, still within the same per-payload cap.
+ * #4599 (I-ARI-HISTORY-KEEPS-EVERY-READ): a tool row over the cap used to
+ * become `{ summary }` with no tool_name, and agent-chat skips a row with no
+ * tool_name, so the next turn never saw the read at all (88% of list_brands
+ * reads in 30 days) and Ari "corrected" a right total it could no longer
+ * back. Every tool row keeps its tool_name and, in this order while they fit:
+ * every top-level number, flag and short text of its result (total,
+ * has_more, status, id…), the same of each nested object, then each list's
+ * items as id/name/title/status with the count left out.
  */
 function boundedToolResults(value: unknown, maxChars = 1_500): unknown {
   if (value === undefined) return value;
   if (JSON.stringify(value).length <= maxChars) return value;
-  const row = value && typeof value === "object" && !Array.isArray(value)
-    ? value as { tool_name?: unknown; result?: unknown }
-    : null;
-  const events = row && typeof row.tool_name === "string" &&
-      row.result && typeof row.result === "object" &&
-      Array.isArray((row.result as { events?: unknown }).events)
-    ? (row.result as { events: unknown[] }).events
-    : null;
-  if (!row || !events) return boundedHistoryValue(value, maxChars);
-  const pairs: Array<{ id: string; title: string }> = [];
+  const row = plainObject(value);
+  if (!row || typeof row.tool_name !== "string") {
+    return boundedHistoryValue(value, maxChars);
+  }
+  const toolName = row.tool_name.slice(0, HISTORY_SHORT_TEXT);
+  const source = plainObject(row.result);
+  const result: Record<string, unknown> = {};
+  const notCopied: Record<string, number> = {};
   const compact = () => ({
-    tool_name: row.tool_name,
+    tool_name: toolName,
     result: {
-      events: pairs,
-      ...(pairs.length < events.length
-        ? { omitted: events.length - pairs.length }
+      ...result,
+      ...(Object.keys(notCopied).length > 0
+        ? { items_not_copied_to_history: notCopied }
         : {}),
-      note: "Only event ids and titles are kept from this earlier read.",
+      note: HISTORY_TRIM_NOTE,
     },
   });
-  for (const event of events) {
-    const id = (event as { id?: unknown } | null)?.id;
-    const title = (event as { title?: unknown } | null)?.title;
-    if (typeof id !== "string" || typeof title !== "string") continue;
-    pairs.push({ id: id.slice(0, 64), title: title.trim().slice(0, 80) });
-    if (JSON.stringify(compact()).length > maxChars) {
-      pairs.pop();
-      break;
+  const fits = () => JSON.stringify(compact()).length <= maxChars;
+  if (!source) {
+    const text = typeof row.result === "string"
+      ? row.result
+      : JSON.stringify(row.result ?? null);
+    result.summary = text.slice(0, Math.max(0, maxChars - 300));
+    while (!fits() && (result.summary as string).length > 0) {
+      result.summary = (result.summary as string).slice(0, -100);
+    }
+    return compact();
+  }
+  const entries = Object.entries(source);
+  // Numbers and flags first: they are the counts a later turn is checked on.
+  const facts = [
+    ...entries.filter(([, field]) =>
+      typeof field === "number" || typeof field === "boolean" ||
+      field === null
+    ),
+    ...entries.filter(([, field]) =>
+      typeof field === "string" && field.length <= HISTORY_SHORT_TEXT
+    ),
+  ];
+  for (const [key, field] of facts) {
+    result[key] = field;
+    if (!fits()) delete result[key];
+  }
+  for (const [key, field] of entries) {
+    const nested = plainObject(field);
+    if (!nested) continue;
+    const kept: Record<string, unknown> = {};
+    for (const [nestedKey, nestedField] of Object.entries(nested)) {
+      if (historyScalar(nestedField)) kept[nestedKey] = nestedField;
+    }
+    if (Object.keys(kept).length === 0) continue;
+    result[key] = kept;
+    if (!fits()) delete result[key];
+  }
+  for (const [key, field] of entries) {
+    if (!Array.isArray(field)) continue;
+    const items: unknown[] = [];
+    result[key] = items;
+    if (!fits()) {
+      delete result[key];
+      notCopied[key] = field.length;
+      continue;
+    }
+    for (const entry of field) {
+      const item = historyItem(entry);
+      if (item === null) continue;
+      items.push(item);
+      if (!fits()) {
+        items.pop();
+        break;
+      }
+    }
+    if (items.length < field.length) {
+      notCopied[key] = field.length - items.length;
+      if (!fits()) {
+        // The count itself must fit; give back items until it does.
+        while (items.length > 0 && !fits()) items.pop();
+        notCopied[key] = field.length - items.length;
+      }
     }
   }
   return compact();
@@ -365,6 +479,9 @@ export function selectAriHistoryWindow(
     content: boundedHistoryValue(
       row.content,
       row.role === "user" ? 1_200 : 1_500,
+      row.role === "assistant"
+        ? ARI_HISTORY_REPLY_CUT_NOTE
+        : ARI_HISTORY_MESSAGE_CUT_NOTE,
     ),
     tool_calls: boundedHistoryValue(row.tool_calls),
     tool_results: boundedToolResults(row.tool_results),

@@ -120,14 +120,18 @@ export type GuestFunnelTarget = {
  * (oneLinkResolver.ts) has no 'rsvp' discriminator; RSVP events ride the /e/
  * route exactly like their public page.
  */
-export function buildGuestFunnelOneLinkUrl(e: GuestFunnelEntity): string | null {
+export function buildGuestFunnelOneLinkUrl(e: GuestFunnelEntity, inviteToken?: string | null): string | null {
   if (GUEST_FUNNEL_ONELINK_URL === null) return null;
+  // #4764 — a Guest list only invite rides the hand-off so the guest's RSVP in
+  // Explorer joins it (Explorer: deep_link_sub4 -> pendingRsvpInvite).
+  const invite = inviteToken && /^[A-Za-z0-9_-]{32,128}$/.test(inviteToken) ? inviteToken : null;
   const value = e.entityType === "rsvp" ? "event" : e.entityType;
   const params = [
     `deep_link_value=${encodeURIComponent(value)}`,
     `deep_link_sub1=${encodeURIComponent(e.brandSlug.trim())}`,
     `deep_link_sub2=${encodeURIComponent(e.entitySlug.trim())}`,
     "deep_link_sub3=guest-list",
+    ...(invite !== null ? [`deep_link_sub4=${invite}`] : []),
     "pid=buyer_web",
     "c=see_whos_going",
   ].join("&");
@@ -167,8 +171,9 @@ export function buildBusinessInviteDownloadUrl(): string {
 export function resolveGuestFunnelTarget(
   e: GuestFunnelEntity,
   platform: Platform,
+  inviteToken?: string | null,
 ): GuestFunnelTarget {
-  const oneLinkUrl = buildGuestFunnelOneLinkUrl(e);
+  const oneLinkUrl = buildGuestFunnelOneLinkUrl(e, inviteToken);
   if (oneLinkUrl !== null) {
     return { mode: "onelink", ctaUrl: oneLinkUrl, qrUrl: oneLinkUrl, store: "onelink" };
   }

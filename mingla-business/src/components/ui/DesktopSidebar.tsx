@@ -19,7 +19,7 @@
  */
 
 import React from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type PressableStateCallbackType } from "react-native";
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type PressableStateCallbackType } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 
 import { color, materials, radius, space, type } from "../../constants/designSystem";
@@ -30,7 +30,7 @@ import { EXPANDED_BRAND_ROW_HEIGHT, expandedAvailable, expandedLayout, isRailRou
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
 // ISSUE-1001 — the official business lockup from @mingla/brand-assets.
-import { MINGLA_BUSINESS_LOGO } from "@mingla/brand-assets";
+import { HostLogo } from "./HostLogo";
 
 const LazyDesktopRail = React.lazy(() => import("./DesktopSidebarRail"));
 
@@ -117,51 +117,23 @@ export interface DesktopSidebarProps {
   tabs: readonly SidebarTab[];
   /** #4420: always the 80 rail (wizard / full-screen routes outside (tabs)). */
   forceRail?: boolean;
+  /**
+   * #4764: set only while a first-run host is locked. Draws one "Create" row
+   * under the main group (never active). Normal desktop hosts create from Hub.
+   */
+  onCreate?: () => void;
   testID?: string;
 }
 
 /**
  * #4420 — the Mingla Host lockup at the kit's size (graphite-glass.css:
- * `.sidebar .logo { width: 64px }`, rail 48 per kit2 conform.css). The master
- * is a 2000 square with the lockup in the middle, so drawing the whole square
- * in a 36 box left the mark about 24 wide and soft. The frame below crops to
- * the lockup's measured bounds (x 307-1692, y 628-1371 of 2000). On web it
- * draws the served vector master (public/brand, byte-identical to
- * packages/brand-assets per the #1001 parity gate), so it is sharp at any
- * density; native keeps the 2000px PNG master.
+ * `.sidebar .logo { width: 64px }`, rail 48 per kit2 conform.css). The crop and
+ * the web vector live in HostLogo (#4764: the sign-in screen uses it too).
  */
-const LOGO_MASTER = 2000;
-const LOGO_ART = { x: 307, y: 628, w: 1386, h: 744 } as const;
 const LOGO_WIDTH_SIDEBAR = 64;
 const LOGO_WIDTH_RAIL = 48;
-const LOGO_WEB_SOURCE = { uri: "/brand/mingla-business-logo.svg" };
 
-const HostLogo: React.FC<{ width: number }> = ({ width }) => {
-  const scale = width / LOGO_ART.w;
-  const full = LOGO_MASTER * scale;
-  // #4490 N63: if the served vector fails to load (a busy server, a cold
-  // cache), fall back to the bundled PNG master so the box is never empty.
-  const [webFailed, setWebFailed] = React.useState(false);
-  const useWeb = Platform.OS === "web" && !webFailed;
-  return (
-    <View
-      style={[styles.logoCrop, { width, height: Math.round(LOGO_ART.h * scale) }]}
-      accessibilityRole="image"
-      accessibilityLabel="Mingla Host"
-      testID="desktop-sidebar-logo"
-    >
-      <Image
-        source={useWeb ? LOGO_WEB_SOURCE : MINGLA_BUSINESS_LOGO}
-        onError={useWeb ? () => setWebFailed(true) : undefined}
-        style={{ position: "absolute", width: full, height: full, left: -LOGO_ART.x * scale, top: -LOGO_ART.y * scale }}
-        resizeMode="contain"
-        accessibilityIgnoresInvertColors
-      />
-    </View>
-  );
-};
-
-export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail = false, testID }) => {
+export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail = false, onCreate, testID }) => {
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const collapsedPref = useDesktopSidebarStore((s) => s.collapsed);
@@ -178,7 +150,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
   const visibleRows = groups.reduce(
     (n, g) => n + (g.title !== null && closedGroups.includes(g.key) ? 0 : g.items.length),
     0,
-  ) + (account !== null ? 1 : 0);
+  ) + (account !== null ? 1 : 0) + (onCreate !== undefined ? 1 : 0);
   const titleCount = groups.filter((g) => g.title !== null).length;
   const m: ExpandedLayout = expandedLayout(
     panelH > 0 ? expandedAvailable(panelH, EXPANDED_BRAND_ROW_HEIGHT) : Number.MAX_SAFE_INTEGER,
@@ -199,13 +171,14 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
         <LazyDesktopRail
           testID={testID}
           frameStyle={[styles.sidebar, styles.rail]}
-          logo={<HostLogo width={LOGO_WIDTH_RAIL} />}
+          logo={<HostLogo width={LOGO_WIDTH_RAIL} testID="desktop-sidebar-logo" />}
           groups={groups}
           account={account}
           activeKey={activeKey}
           showExpand={!forcedRail}
           onExpand={toggleCollapsed}
           go={go}
+          onCreate={onCreate}
         />
       </React.Suspense>
     );
@@ -219,7 +192,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
       onLayout={(e: LayoutChangeEvent) => setPanelH(e.nativeEvent.layout.height)}
     >
       <View style={styles.brandRow}>
-        <HostLogo width={LOGO_WIDTH_SIDEBAR} />
+        <HostLogo width={LOGO_WIDTH_SIDEBAR} testID="desktop-sidebar-logo" />
         <View style={styles.spacer} />
         <Pressable onPress={toggleCollapsed} accessibilityRole="button" accessibilityLabel="Collapse sidebar" hitSlop={8} style={styles.collapseButton}>
           <Icon name="chevL" size={16} color={color.text3} />
@@ -251,6 +224,16 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
                 : group.items.map((item) => (
                     <SidebarRow key={item.key} item={item} on={item.key === activeKey} onPress={go(item.path)} m={m} />
                   ))}
+              {onCreate !== undefined && group.title === null ? (
+                <SidebarRow
+                  item={{ key: "create", label: "Create", icon: "plus", path: "" }}
+                  on={false}
+                  onPress={onCreate}
+                  m={m}
+                  testID="sidebar-create"
+                  role="button"
+                />
+              ) : null}
             </View>
           );
         })}
@@ -264,13 +247,20 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
   );
 };
 
-const SidebarRow: React.FC<{ item: SidebarItem; on: boolean; onPress: () => void; m: ExpandedLayout }> = ({ item, on, onPress, m }) => (
+const SidebarRow: React.FC<{
+  item: SidebarItem;
+  on: boolean;
+  onPress: () => void;
+  m: ExpandedLayout;
+  testID?: string;
+  role?: "tab" | "button";
+}> = ({ item, on, onPress, m, testID, role = "tab" }) => (
   <Pressable
     onPress={onPress}
-    accessibilityRole="tab"
-    accessibilityState={{ selected: on }}
+    accessibilityRole={role}
+    accessibilityState={role === "tab" ? { selected: on } : undefined}
     accessibilityLabel={item.label}
-    testID={`sidebar-item-${item.key}`}
+    testID={testID ?? `sidebar-item-${item.key}`}
     style={(state: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.row,
       { height: m.row },
@@ -299,7 +289,6 @@ const styles = StyleSheet.create({
   },
   expanded: { width: DESKTOP_SIDEBAR_WIDTH, paddingVertical: space[4] },
   rail: { width: DESKTOP_RAIL_WIDTH, alignItems: "center", paddingVertical: space[5], gap: space[2] },
-  logoCrop: { overflow: "hidden" },
   brandRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: space[5], paddingBottom: space[4] },
   collapseButton: { width: 28, height: 28, borderRadius: radius.xs, alignItems: "center", justifyContent: "center" },
   // Groups share the height; leftover (tall monitors) lands between them.

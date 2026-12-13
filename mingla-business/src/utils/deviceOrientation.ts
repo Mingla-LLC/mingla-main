@@ -7,8 +7,8 @@
  *   Info.plist, see plugins/withFloorOrientations.js). Measured on the screen,
  *   not the window, so an iPad in a narrow multitasking window is still a
  *   tablet and is never locked.
- * - On a native tablet the floor screens (Till, kitchen and bar) use the full
- *   window with useFloorLayout; every other Host screen keeps the phone layout
+ * - On a native tablet the floor screens (Till, kitchen and bar) and sign-in
+ *   (#4764) use the full window; every other Host screen keeps the phone layout
  *   in a centred column `suiteFormMaxWidth` wide. Web is untouched (its own
  *   desktop layouts take over at >= 1024).
  */
@@ -35,6 +35,16 @@ export function isFloorRoute(pathname: string | null | undefined): boolean {
   return typeof pathname === "string" && /^\/venue\/[^/]+\/(till|station)(\/|$)/.test(pathname);
 }
 
+/**
+ * #4764 Phase 1 — the sign-in screen picks its own layout from the window
+ * (video beside or above a panel), so it must get the whole window, not the
+ * 720 column. `/` is sign-in only while signed out; signed in, it redirects
+ * before anything lays out.
+ */
+export function isSignInLayoutRoute(pathname: string | null | undefined): boolean {
+  return pathname === "/" || pathname === "/auth";
+}
+
 export interface TabletColumnInput {
   platform: string;
   /** The window (follows rotation and iPad multitasking). */
@@ -51,5 +61,6 @@ export function nativeTabletColumnWidth(input: TabletColumnInput): number | null
   if (input.platform === "web") return null;
   if (input.window.width < PHONE_SHORTEST_SIDE_LIMIT) return null;
   if (isFloorRoute(input.pathname)) return null;
+  if (isSignInLayoutRoute(input.pathname)) return null;
   return input.window.width > suiteFormMaxWidth ? suiteFormMaxWidth : null;
 }

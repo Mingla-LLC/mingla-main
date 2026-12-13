@@ -86,3 +86,11 @@ src/components/venue/VenueMenuModule.tsx | src/components/venue/VenueSuiteShell.
 src/components/venue/VenueReservationsModule.tsx | src/components/venue/VenueSuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
 src/components/venue/VenueSettingsModule.tsx | src/components/venue/VenueSuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
 src/components/venue/VenueSuiteShell.tsx | src/components/venue/host/venueHostOwner.ts | src/components/venue/host/venueHostScreens.ts
+# #4764: InvitePeopleStep is the one on-intent invite chunk on web, so it
+# re-exports the guest-list invite entry; the entry (and its text-invites sheet
+# wrapper) load that same chunk back through loadInvitePeopleStep(). The only
+# edge back into InvitePeopleStep is LazyInvitePeopleStep's dynamic import(),
+# so nothing evaluates during another module's initialisation. Remove when the
+# entry stops sharing the step's chunk.
+src/components/invites/InvitePeopleEntry.tsx | src/components/invites/InvitePeopleStep.tsx | src/components/invites/LazyInvitePeopleStep.tsx
+src/components/invites/InvitePeopleEntry.tsx | src/components/invites/InvitePeopleStep.tsx | src/components/invites/LazyInvitePeopleStep.tsx | src/features/invites/textEveryone/LazyTextInvitesConfirmSheet.tsx

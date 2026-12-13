@@ -149,14 +149,30 @@ export interface SoldCountFact {
   sold: number | null;
 }
 
+/** Order rows that do not hold tickets (#4599, same rule as the truth check). */
+function liveOrder(row: Record<string, unknown>): boolean {
+  if (row.cancelled_at !== null && row.cancelled_at !== undefined) {
+    return false;
+  }
+  return !["status", "payment_status"].some((key) =>
+    typeof row[key] === "string" &&
+    /^(?:cancell?ed|refunded|failed|deleted)$/i.test(row[key] as string)
+  );
+}
+
+/** list_event_orders returns at most this many rows without a limit. */
+const ORDER_READ_DEFAULT_CAP = 50;
+
 /**
  * The sold counts this turn's reads returned: list_events rows (title,
- * tickets_sold) and get_event_order_reconciliation (sold_count, titled from
- * the same turn's list_events when it named the event).
+ * tickets_sold), get_event_order_reconciliation (sold_count, titled from
+ * the same turn's list_events when it named the event) and, #4599 (spec
+ * §4.2), list_event_orders (the tickets on its live orders, titled with the
+ * read's event_title). A capped order read is partial and says nothing.
  */
 export function soldCountFacts(
   observations: ReadonlyArray<
-    { tool: string; result?: unknown; error?: unknown }
+    { tool: string; args?: unknown; result?: unknown; error?: unknown }
   >,
 ): SoldCountFact[] {
   const titles = new Map<string, string>();
@@ -179,6 +195,30 @@ export function soldCountFacts(
           : null,
       });
     }
+  }
+  for (const item of observations) {
+    if (item.error || item.tool !== "list_event_orders") continue;
+    const result = recordOf(item.result);
+    const orders = result?.orders;
+    if (!result || !Array.isArray(orders)) continue;
+    const limit = recordOf(item.args)?.limit;
+    const cap = typeof limit === "number" ? limit : ORDER_READ_DEFAULT_CAP;
+    if (orders.length >= cap) continue;
+    let sold = 0;
+    let known = true;
+    for (const row of orders) {
+      const order = recordOf(row);
+      if (!order || !liveOrder(order)) continue;
+      if (typeof order.quantity_total !== "number") known = false;
+      else sold += order.quantity_total;
+    }
+    if (!known) continue;
+    out.push({
+      title: typeof result.event_title === "string" && result.event_title.trim()
+        ? result.event_title.trim()
+        : null,
+      sold,
+    });
   }
   for (const item of observations) {
     if (item.error || item.tool !== "get_event_order_reconciliation") continue;

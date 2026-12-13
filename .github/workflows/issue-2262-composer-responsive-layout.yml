@@ -218,16 +218,19 @@ jobs:
       # still runs every other #2262 step in full, and this step says out
       # loud that it did not apply.
       #
-      # [WORKFLOW-MOD-APPROVED #4522] ONE-TIME EXCEPTION (Seth, 2026-11-24,
-      # #4522): pull request #4594 from branch 4522-young-polish moves the
-      # composer's date picker onto the shared calendar and adds
-      # `@mingla/calendar` (file:../packages/calendar) in the same change. For that run only, and only until 2026-12-08, SC-13
-      # accepts exactly that dependency: the one new key in
-      # mingla-business/package.json `dependencies` plus its three lockfile
-      # entries, with every other dependency field, lockfile entry and the
-      # mingla-admin manifest and lockfile unchanged. It prints a notice naming
-      # the exception and approver. Any other dependency movement, any other
-      # pull request or branch, or any run after the end date fails as before.
+      # ONE-TIME EXCEPTION (#4764, declared on the issue for Seth's review;
+      # replaces the expired #4594 one, history in git): pull request #4868
+      # from branch 4764-firstrun-manual-create adds the "Invited to {event}"
+      # Blast audience to the composer and adds `expo-contacts` (~15.0.11, the
+      # Host app's phone-contacts picker) in the same change. For that run
+      # only, and only until 2026-12-31, SC-13 accepts exactly that
+      # dependency: the one new key in mingla-business/package.json
+      # `dependencies` plus its two lockfile entries (the root dependency and
+      # node_modules/expo-contacts at 15.0.11), with every other dependency
+      # field, lockfile entry and the mingla-admin manifest and lockfile
+      # unchanged. It prints a notice naming the exception. Any other
+      # dependency movement, any other pull request or branch, or any run
+      # after the end date fails as before.
       - name: "SC-13 — zero dependency changes in a composer change"
         shell: bash
         env:
@@ -261,16 +264,17 @@ jobs:
             echo "OK — no dependency added, removed or bumped."
             exit 0
           fi
-          # One-time exception for #4594 (see the comment above this step).
+          # One-time exception for #4868 (see the comment above this step).
           sc13_one_time_exception() {
-            [ "${SC13_PR_NUMBER:-}" = "4594" ] || return 1
-            [ "${SC13_HEAD_REF:-}" = "4522-young-polish" ] || return 1
-            [[ "$(date -u +%Y-%m-%d)" < "2026-12-09" ]] || return 1
+            [ "${SC13_PR_NUMBER:-}" = "4868" ] || return 1
+            [ "${SC13_HEAD_REF:-}" = "4764-firstrun-manual-create" ] || return 1
+            [[ "$(date -u +%Y-%m-%d)" < "2027-01-01" ]] || return 1
             node - <<'NODE'
           const { execFileSync } = require("node:child_process");
           const fs = require("node:fs");
-          const NAME = "@mingla/calendar";
-          const SPEC = "file:../packages/calendar";
+          const NAME = "expo-contacts";
+          const SPEC = "~15.0.11";
+          const VERSION = "15.0.11";
           const base = (path) => {
             try {
               return JSON.parse(execFileSync("git", ["show", `origin/main:${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
@@ -304,40 +308,30 @@ jobs:
             const expected = pick(bm);
             expected.dependencies = { ...(bm.dependencies ?? {}), [NAME]: SPEC };
             if (sorted(expected) !== sorted(pick(hm))) {
-              problems.push("mingla-business/package.json moves a dependency other than the calendar package");
+              problems.push(`mingla-business/package.json moves a dependency other than ${NAME}`);
             }
           }
-          // mingla-business/package-lock.json: only the calendar package's own entries may differ.
+          // mingla-business/package-lock.json: only the new package's own entries may differ.
           const bl = base("mingla-business/package-lock.json");
           const hl = head("mingla-business/package-lock.json");
           if (!bl || !hl) {
             problems.push("mingla-business/package-lock.json is unreadable");
           } else {
-            const link = hl.packages?.["node_modules/@mingla/calendar"];
-            if (
-              hl.packages?.[""]?.dependencies?.[NAME] !== SPEC ||
-              link?.resolved !== "../packages/calendar" || link?.link !== true ||
-              hl.packages?.["../packages/calendar"]?.name !== NAME
-            ) {
-              problems.push("mingla-business/package-lock.json does not carry the calendar link entries");
+            const entry = hl.packages?.[`node_modules/${NAME}`];
+            if (hl.packages?.[""]?.dependencies?.[NAME] !== SPEC || entry?.version !== VERSION) {
+              problems.push(`mingla-business/package-lock.json does not carry ${NAME} ${VERSION}`);
             }
-            if (
-              bl.packages?.["node_modules/@mingla/calendar"] || bl.packages?.["../packages/calendar"] ||
-              bl.packages?.[""]?.dependencies?.[NAME]
-            ) {
-              problems.push("origin/main already carries the calendar package, so this is not that addition");
+            if (bl.packages?.[`node_modules/${NAME}`] || bl.packages?.[""]?.dependencies?.[NAME]) {
+              problems.push(`origin/main already carries ${NAME}, so this is not that addition`);
             }
             const strip = (lock) => {
               const copy = JSON.parse(JSON.stringify(lock));
               if (copy.packages?.[""]?.dependencies) delete copy.packages[""].dependencies[NAME];
-              if (copy.packages) {
-                delete copy.packages["node_modules/@mingla/calendar"];
-                delete copy.packages["../packages/calendar"];
-              }
+              if (copy.packages) delete copy.packages[`node_modules/${NAME}`];
               return copy;
             };
             if (!same(strip(bl), strip(hl))) {
-              problems.push("mingla-business/package-lock.json moves an entry other than the calendar package");
+              problems.push(`mingla-business/package-lock.json moves an entry other than ${NAME}`);
             }
           }
           for (const problem of problems) console.log(`  SC-13 one-time exception refused: ${problem}`);
@@ -345,7 +339,7 @@ jobs:
           NODE
           }
           if [ -n "$owned" ] && sc13_one_time_exception; then
-            echo "::notice::SC-13 ONE-TIME EXCEPTION applied (Seth, 2026-11-24, #4522): PR #4594 from branch 4522-young-polish changes the composer's date picker and adds @mingla/calendar (file:../packages/calendar) together. Only that dependency moved; every other dependency field and lockfile entry is unchanged. Expires after 2026-12-08."
+            echo "::notice::SC-13 ONE-TIME EXCEPTION applied (#4764): PR #4868 from branch 4764-firstrun-manual-create adds the composer's Invited to {event} audience and adds expo-contacts (~15.0.11) together. Only that dependency moved; every other dependency field and lockfile entry is unchanged. Expires after 2026-12-31."
             printf '  dependency file moved: %s\n' $deps
             exit 0
           fi

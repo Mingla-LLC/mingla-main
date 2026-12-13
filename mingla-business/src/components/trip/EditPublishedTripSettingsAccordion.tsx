@@ -182,7 +182,7 @@ export const EditPublishedTripSettingsAccordion: React.FC<
         <Text style={styles.blockLabel}>Guest privacy</Text>
         <View style={styles.switchRow}>
           <View style={styles.switchRowText}>
-            <Text style={styles.switchLabel}>Private guest list</Text>
+            <Text style={styles.switchLabel}>Hide who's going</Text>
             <Text style={styles.switchHelp}>
               {"Hide who's going and how many. Only you see the list."}
             </Text>
@@ -198,7 +198,7 @@ export const EditPublishedTripSettingsAccordion: React.FC<
             thumbColor={color.paper}
             ios_backgroundColor={color.fill.step}
             accessibilityRole="switch"
-            accessibilityLabel="Private guest list"
+            accessibilityLabel="Hide who's going"
             accessibilityState={{ checked: privateGuestList, disabled: submitting }}
             accessibilityHint="Hides who's going and how many from travelers."
             testID="settings-private-guestlist-switch"

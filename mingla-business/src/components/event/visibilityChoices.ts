@@ -15,26 +15,23 @@ export const VISIBILITY_OPTIONS: ReadonlyArray<{
   id: DraftEventVisibility;
   label: string;
 }> = [
-  { id: "public", label: "Public" },
-  { id: "unlisted", label: "Unlisted" },
-  { id: "private", label: "Private" },
+  { id: "public", label: "Anyone can find it" },
+  { id: "unlisted", label: "Only people with the link" },
+  { id: "private", label: "Guest list only" },
 ];
 
 export const VISIBILITY_HELPERS: Record<DraftEventVisibility, string> = {
-  public: "Anyone on Mingla can find this event. The link is shareable.",
-  unlisted: "Only people with the direct link can see this event.",
-  private:
-    "Hidden from search and discovery — only invited guests can buy tickets.",
+  public: "On your brand page and open to anyone.",
+  unlisted: "Off your brand page. Anyone with the link can open it.",
+  private: "Only guests you add can get in.",
 };
 
-/** RsvpStep5Setup's "Who can find this" words for Unlisted and Private. */
+/** RsvpStep5Setup's "Who can see it" words for Only people with the link and Guest list only. */
 export const RSVP_DISCOVERY_UNAVAILABLE: Readonly<
   Record<Exclude<DraftEventVisibility, "public">, string>
 > = {
-  unlisted:
-    "Unlisted RSVPs are link-only, so they stay off your brand page and Mingla's discovery feed.",
-  private:
-    "Private RSVPs stay off your brand page and Mingla's discovery feed.",
+  unlisted: "Off your brand page and the Mingla feed.",
+  private: "Off your brand page and the Mingla feed.",
 };
 
 /**

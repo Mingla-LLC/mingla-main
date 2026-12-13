@@ -62,7 +62,6 @@ const chatScreen = stripComments(
   read(path.join(SCREEN_DIR, "AriChatScreen.tsx")),
 );
 const inputBar = stripComments(read(path.join(ARI_DIR, "InputBar.tsx")));
-const streaming = stripComments(read(path.join(ARI_DIR, "StreamingText.tsx")));
 const designSystem = read(path.join(CONSTANTS_DIR, "designSystem.ts"));
 
 describe("ORCH-1101 REWORK ADV-R1 · optimistic message cannot duplicate after reconcile", () => {
@@ -129,10 +128,8 @@ describe("ORCH-1101 REWORK ADV-R1 · optimistic message cannot duplicate after r
 });
 
 describe("ORCH-1101 REWORK ADV-R2 · thinking bubble unmounts the moment the reply arrives", () => {
-  it("StreamingText returns null when !visible (no orphaned bubble after reply)", () => {
-    expect(streaming).toMatch(/if \(!visible\) return null/);
-  });
-
+  // [TEST-MOD-APPROVED #4599] the StreamingText assertion retired with the
+  // file: it was imported nowhere (the turn header owns the working state).
   it("AriChatScreen drives isThinking false once the send settles (gated on isSending)", () => {
     // isThinking is purely derived from chat.isSending — when the mutation
     // settles isSending flips false, so the thinking row evaporates. It must
@@ -245,15 +242,5 @@ describe("ORCH-1101 REWORK ADV-R5 · optimistic id can never collide with a real
   });
 });
 
-describe("ORCH-1101 REWORK ADV-R6 · the thinking blink never leaks a reanimated loop", () => {
-  it("StreamingText cancels its repeat animation on unmount", () => {
-    // The cleanup return must cancelAnimation so unmounting the thinking row
-    // (reply arrived) doesn't strand a -1 (infinite) withRepeat on the UI thread.
-    expect(streaming).toMatch(
-      /return \(\): void => \{[\s\S]{0,80}cancelAnimation\(opacity\)/,
-    );
-    expect(streaming).toMatch(/withRepeat\(/);
-    // and the repeat only arms while visible (not unconditionally on mount)
-    expect(streaming).toMatch(/if \(visible && !reduceMotion\)/);
-  });
-});
+// [TEST-MOD-APPROVED #4599] ADV-R6 (StreamingText's repeat cleanup) retired
+// with StreamingText.tsx, which nothing imported.

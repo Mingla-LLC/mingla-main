@@ -25,7 +25,7 @@ describe("#1931 released-set client state", () => {
 
   it("SC-34 — the creator Private row is blocked with the exact contract copy", () => {
     expect(PRIVATE_NOT_READY_HELPER).toBe(
-      "Private ticket sales are not ready yet. Choose Public or Unlisted to publish.",
+      "Guest list only isn't ready yet. Pick one of the two above.",
     );
   });
 

@@ -1898,3 +1898,40 @@ async function callLocalOllama(
 // Ari's recorded model identity lives in the leaf module (#3355) so callers
 // that only stamp it do not import this provider wrapper.
 export { ARI_MODEL_VERSION } from "./ariModelVersion.ts";
+
+/**
+ * #4764 W1: the provider's own reason for a rejected request, safe to log.
+ * Parses the JSON error body Gemini returns ({error:{status,message}}) and
+ * truncates the message to 200 characters. Never returns the raw body.
+ */
+export function geminiErrorSummary(
+  detail: unknown,
+): { status?: string; message?: string } {
+  if (typeof detail !== "string" || !detail.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(detail);
+  } catch {
+    // The stored body is cut at 500 characters; read the fields directly.
+    const status = /"status"\s*:\s*"([A-Z_]{1,60})"/.exec(detail)?.[1];
+    const message = /"message"\s*:\s*"((?:[^"\\]|\\.){1,400})/.exec(detail)
+      ?.[1];
+    const out: { status?: string; message?: string } = {};
+    if (status) out.status = status;
+    if (message) {
+      out.message = message.replace(/\\n|\s+/g, " ").trim().slice(0, 200);
+    }
+    return out;
+  }
+  const root = Array.isArray(parsed) ? parsed[0] : parsed;
+  const error = (root as { error?: unknown } | null)?.error as
+    | { status?: unknown; message?: unknown }
+    | undefined;
+  if (!error || typeof error !== "object") return {};
+  const out: { status?: string; message?: string } = {};
+  if (typeof error.status === "string") out.status = error.status.slice(0, 60);
+  if (typeof error.message === "string") {
+    out.message = error.message.replace(/\s+/g, " ").trim().slice(0, 200);
+  }
+  return out;
+}

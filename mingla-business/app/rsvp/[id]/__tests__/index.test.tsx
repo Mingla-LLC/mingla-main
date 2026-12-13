@@ -10,9 +10,9 @@
  *   - DROP: revenue card, ticket types, ticket-order/door/reconciliation tiles,
  *     activity feed, end-sales/cancel, and EventManageMenu — anything reading
  *     event.tickets or revenue. RSVP admission/scanner controls are retained.
- *   - DATA HOOK (F-2): the going-count is sourced from
- *     useBusinessEventsForBrand (the Hub LIST query), NOT from
- *     fetchBusinessEventById (which zeroes rsvpGoingCount).
+ *   - DATA HOOK (#4832, replacing F-2): the going-count comes from
+ *     fetchBusinessEventById (now the real count) first and the Hub LIST
+ *     query (useBusinessEventsForBrand) second.
  *
  * Structural source test — the screen's dependency graph (Expo Router +
  * useManagedEventRoute + Zustand stores) is too heavyweight to render in a
@@ -52,10 +52,11 @@ describe("ORCH-1150-R2 D-4 — RSVP host dashboard exists + is RSVP-tailored", (
   });
 
   test("KEEP: renders the 'N going' headcount via formatRsvpGoingLabel", () => {
-    expect(source).toContain("formatRsvpGoingLabel");
-    expect(source).toContain("goingCount");
-    // empty-state copy for zero responses
-    expect(source).toMatch(/No one's responded yet|0 going/);
+    // [TEST-MOD-APPROVED #4832] the label and the zero-state copy moved into the
+    // pure rsvpDashboardGoing helper (which calls formatRsvpGoingLabel) so the
+    // loading / unknown states are testable; the screen renders its output.
+    expect(source).toContain("rsvpDashboardGoing");
+    expect(source).toContain("{going.title}");
   });
 
   test("KEEP: Guests link routes to /rsvp/[id]/guests", () => {
@@ -74,7 +75,12 @@ describe("ORCH-1150-R2 D-4 — RSVP host dashboard exists + is RSVP-tailored", (
     expect(source).toMatch(/\/e\/\$\{resolvedLiveEvent\.brandSlug\}\/\$\{resolvedLiveEvent\.eventSlug\}/);
   });
 
-  test("DATA HOOK (F-2): going-count is read from useBusinessEventsForBrand, not the detail fetch", () => {
+  test("DATA HOOK (#4832): going-count is read from this event's own count first, the Hub list row second", () => {
+    // [TEST-MOD-APPROVED #4832] the screen reads this event's real count
+    // (useRsvpGoingCount, fresh on every mount) instead of the detail fetch's
+    // hard-coded 0; the list row found-by-id is the fallback.
+    expect(source).toContain("detailCount: detailGoingCount");
+    expect(source).toContain("listCount: listGoingCount");
     expect(source).toContain("useBusinessEventsForBrand");
     // found-by-id against the Hub list cache (id OR serverEventId)
     expect(source).toMatch(/e\.id === id \|\| e\.serverEventId === id/);

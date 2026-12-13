@@ -19,12 +19,15 @@ import {
   toAccessibleText,
   toSegments,
 } from "./ariBubbleSegments";
+import { useAriTheme } from "./ariTheme";
 
 export interface SemanticRevealTextProps {
   text: string;
   textStyle: object;
   skipSignal?: number;
   surface?: "main" | "website";
+  /** #4599 one card — called once the text is shown settled. */
+  onSettled?: () => void;
 }
 
 type Chunk = AriBubbleSegment;
@@ -66,12 +69,13 @@ const ChunkInline: React.FC<{ text: string; textStyle: object | object[] }> = ({
 };
 
 const ChunkBody: React.FC<{ chunk: Chunk; textStyle: object }> = ({ chunk, textStyle }) => {
+  const theme = useAriTheme();
   if (chunk.kind === "section_label") {
     return (
       <View accessibilityRole="header">
         <ChunkInline
           text={chunk.text}
-          textStyle={[textStyle, { fontWeight: "600", color: color.text2 }]}
+          textStyle={[textStyle, { fontWeight: "600", color: theme.text2 }]}
         />
       </View>
     );
@@ -79,7 +83,7 @@ const ChunkBody: React.FC<{ chunk: Chunk; textStyle: object }> = ({ chunk, textS
   if (chunk.kind === "bullet") {
     return (
       <View style={styles.listRow}>
-        <Text style={[textStyle, styles.bulletGlyph]}>•</Text>
+        <Text style={[textStyle, styles.bulletGlyph, { color: theme.text3 }]}>•</Text>
         <View style={styles.listText}>
           <ChunkInline text={chunk.text} textStyle={textStyle} />
         </View>
@@ -89,7 +93,7 @@ const ChunkBody: React.FC<{ chunk: Chunk; textStyle: object }> = ({ chunk, textS
   if (chunk.kind === "numbered") {
     return (
       <View style={styles.listRow}>
-        <Text style={[textStyle, styles.numberGlyph]}>{chunk.n ?? 1}.</Text>
+        <Text style={[textStyle, styles.numberGlyph, { color: theme.text3 }]}>{chunk.n ?? 1}.</Text>
         <View style={styles.listText}>
           <ChunkInline text={chunk.text} textStyle={textStyle} />
         </View>
@@ -211,6 +215,7 @@ export const SemanticRevealText: React.FC<SemanticRevealTextProps> = ({
   textStyle,
   skipSignal = 0,
   surface = "main",
+  onSettled,
 }) => {
   const nativeReduced = useReducedMotion();
   const reduced = Platform.OS === "web" ? webPrefersReducedMotion() : nativeReduced;
@@ -222,6 +227,11 @@ export const SemanticRevealText: React.FC<SemanticRevealTextProps> = ({
   // leaves a reply looking disabled.
   const [settled, setSettled] = useState(() => webDocumentHidden());
   const captured = useRef(false);
+  const onSettledRef = useRef(onSettled);
+  onSettledRef.current = onSettled;
+  useEffect(() => {
+    if (settled) onSettledRef.current?.();
+  }, [settled]);
 
   useEffect(() => {
     if (settled) return undefined;

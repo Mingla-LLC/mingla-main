@@ -443,6 +443,37 @@ export function toIsoDay(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * #4844 — today's "YYYY-MM-DD" in a zone (a gig's listing zone), the same day
+ * the server's gig_save calls today. An unknown zone falls back to the
+ * device's day.
+ */
+export function todayInZone(
+  timezone: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  if (typeof timezone !== "string" || timezone.length === 0) return toIsoDay(now);
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const pick = (type: string): string =>
+      parts.find((part) => part.type === type)?.value ?? "";
+    const year = pick("year");
+    const month = pick("month");
+    const day = pick("day");
+    if (/^\d{4}$/.test(year) && /^\d{2}$/.test(month) && /^\d{2}$/.test(day)) {
+      return `${year}-${month}-${day}`;
+    }
+  } catch {
+    // Unknown zone: the device's day below.
+  }
+  return toIsoDay(now);
+}
+
 /** Add whole days to a "YYYY-MM-DD" value. */
 export function addDays(day: string, days: number): string {
   const date = parseProgramDate(day) ?? new Date();
@@ -1165,4 +1196,24 @@ export function gigReachCopy(gig: unknown): { tone: "ok" | "none" | "unknown"; b
   };
 }
 
-export const CREATOR_VIDEO_ERROR = "This video couldn't play. Close it and try again in a moment.";
+/**
+ * #4844 follow-up — the empty "Interested" tab of a gig. Only an open gig
+ * says it is live; a draft, closed, filled or cancelled gig says what it is.
+ */
+export function gigNoInterestCopy(gig: unknown): { title: string; body: string } {
+  const row = gig && typeof gig === "object" ? (gig as Record<string, unknown>) : {};
+  switch (row.status) {
+    case "draft":
+      return { title: "Not posted yet", body: "Post the gig so creators can see it and apply." };
+    case "closed":
+      return { title: "This gig is closed", body: "Creators can't see it or apply any more." };
+    case "filled":
+      return { title: "This gig is filled", body: "Every spot is taken, so creators can't apply any more." };
+    case "cancelled":
+      return { title: "This gig is cancelled", body: "Creators can't see it or apply." };
+    default:
+      return { title: "Your gig is live", body: gigReachCopy(gig).body };
+  }
+}
+
+export const CREATOR_VIDEO_ERROR ="This video couldn't play. Close it and try again in a moment.";

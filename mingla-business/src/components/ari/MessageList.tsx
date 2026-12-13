@@ -15,20 +15,13 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  FlatList,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { Check } from "lucide-react-native";
 
 import {
   ariThread,
   color,
+  durations,
   radius,
   space,
   type,
@@ -38,6 +31,7 @@ import { AgentMessage } from "../../services/agentChatService";
 import { AriSentAttachments } from "./AriAttachmentCards";
 import { ariBatchReceiptCard } from "./ariBatchReceipt";
 import { ChatBubble } from "./ChatBubble";
+import { parseAriTextLinks } from "./ariTextLinks";
 import { ToolProposalCard } from "./ToolProposalCard";
 import { ARI_SETUP_COPY } from "./ariSetupCopy";
 import { ResponseCard } from "./ResponseCard";
@@ -106,10 +100,20 @@ import type {
 } from "../../hooks/useAgentChat";
 import { AriTurnHeader } from "./AriTurnHeader";
 import { AriAnswerActions, AriNextPrompts } from "./AriAnswerActions";
+import { AriScopeLine } from "./AriScopeLine";
+import { AriCorrectionCrossfade } from "./AriCorrectionCrossfade";
 import {
+  semanticRevealDuration,
+  splitSemanticChunks,
+} from "./SemanticRevealText";
+import { useAriTheme } from "./ariTheme";
+import {
+  ARI_TURN_COPY,
+  ariMessageScope,
   ariMessageSuggestedPrompts,
   ariOwnerKeyOf,
   ariTurnKeyOf,
+  ariUserRowMeta,
   ariWorkTrailElapsedMs,
   isLocalAriMessage,
   parseAriWorkTrail,
@@ -126,8 +130,8 @@ const STREAM_CONTINUE_HIT_SLOP = {
   bottom: 16,
   left: 8,
 } as const;
-const STREAM_CORRECTION_HIT_SLOP = 8;
-const STREAM_CORRECTION_ANNOUNCEMENT = "Ari corrected this answer.";
+/** #4599 — the 36 px "Send again" pill reaches the 44 px target. */
+const SEND_AGAIN_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 const SALES_READ = "get_event_order_reconciliation";
 
 type AriRenditionCardComponent =
@@ -307,6 +311,24 @@ type TurnItem = {
 type ListItem = MessageRow | TurnItem;
 
 /**
+ * #4599 one card (C4) — a `proposal` rendition is drawn only while it is
+ * still the open question: NO live confirm card (ToolProposalCard) is shown,
+ * AND it is the last row of the conversation. Once a receipt, follow-up
+ * text or any later message exists, the proposal is resolved and its
+ * Confirm / Cancel buttons must not come back (seen live 12-13: after the
+ * action resolved, the old proposal card reappeared with live buttons).
+ * Every other rendition kind is never hidden by this rule.
+ */
+export function isHiddenBehindLiveProposal(
+  rendition: { kind: string } | null | undefined,
+  liveProposalShown: boolean,
+  isLastRow: boolean,
+): boolean {
+  if (rendition?.kind !== "proposal") return false;
+  return liveProposalShown || !isLastRow;
+}
+
+/**
  * #4599 — one turn per owner message. Consecutive user rows keep the tight
  * cluster gap and only the last keeps its tail; every Ari-side row joins the
  * turn of its client turn id (or, for history without ids, of the owner row it
@@ -448,49 +470,23 @@ export const MessageList: React.FC<MessageListProps> = ({
   const [dismissedRenditionIds, setDismissedRenditionIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
-  const [expandedCorrectionIds, setExpandedCorrectionIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const announcedCorrectionIds = useRef<ReadonlySet<string>>(new Set());
+  // #4599 — the amber "Corrected" chip, its explainer and the iOS
+  // announcement are retired: a replaced draft crossfades in place
+  // (AriCorrectionCrossfade) and the done line counts what was fixed.
+  const theme = useAriTheme();
 
-  let newestCorrectedStreamMessageId: string | null = null;
+  // #4599 — turns whose answer already has words (a stopped turn with text
+  // keeps "Sent"; one stopped before any text says the message is still here).
+  const answeredTurnIds = new Set<string>();
   for (const message of messages) {
-    const persistedStream = (
-      message.content as {
-        structured?: { stream?: { corrected?: unknown } };
-        local_stream_corrected?: unknown;
-      }
-    ).structured?.stream;
     if (
       message.role === "assistant" &&
-      ((message.content as { local_stream_corrected?: unknown })
-        .local_stream_corrected === true ||
-        persistedStream?.corrected === true)
+      message.client_turn_id &&
+      String((message.content as { text?: unknown }).text ?? "").trim()
     ) {
-      newestCorrectedStreamMessageId = message.id;
+      answeredTurnIds.add(message.client_turn_id);
     }
   }
-
-  // Android/web announce the changed correction row through its polite live
-  // region. iOS does not consistently announce nested live-region updates, so
-  // explicitly announce each corrected answer once there as well.
-  useEffect(() => {
-    if (
-      newestCorrectedStreamMessageId === null ||
-      announcedCorrectionIds.current.has(newestCorrectedStreamMessageId)
-    ) {
-      return;
-    }
-    announcedCorrectionIds.current = new Set([
-      ...announcedCorrectionIds.current,
-      newestCorrectedStreamMessageId,
-    ]);
-    if (Platform.OS === "ios") {
-      AccessibilityInfo.announceForAccessibility(
-        STREAM_CORRECTION_ANNOUNCEMENT,
-      );
-    }
-  }, [newestCorrectedStreamMessageId]);
 
   // A failed typed turn remains in the thread as a retryable optimistic row.
   // Re-open the choice when the message set changes so an error never strands
@@ -672,6 +668,17 @@ export const MessageList: React.FC<MessageListProps> = ({
   // turn of its client turn id (or, for history without ids, of the owner row
   // it follows).
   const items = buildAriTurnItems(raw, messages, pendingAction, activeTurn);
+
+  // #4599 one card (C4): the conversation's last row. A `proposal` rendition
+  // on any earlier row is resolved and never drawn again. It must also be the
+  // last message overall: a later message that draws no row (an empty or
+  // suppressed one) still means the conversation moved on.
+  const lastRawMessageId = raw[raw.length - 1]?.message.id ?? null;
+  const lastConversationRowId =
+    lastRawMessageId !== null &&
+    messages[messages.length - 1]?.id === lastRawMessageId
+      ? lastRawMessageId
+      : null;
 
   // #4599 §5.8 — the action row and next prompts belong to the latest
   // finished answer only.
@@ -862,6 +869,13 @@ export const MessageList: React.FC<MessageListProps> = ({
     const ownerText = owner
       ? String((owner.content as { text?: unknown }).text ?? "")
       : "";
+    // #4599 — the scope line sits between the prose and the action row; the
+    // "Check all N" button is offered on the latest answer only.
+    const scope = answer ? ariMessageScope(answer.message) : null;
+    const scopeRevealing =
+      !!answer &&
+      (answer.message.content as { local_reveal?: unknown }).local_reveal ===
+        true;
     return (
       <View>
         {showHeader ? (
@@ -894,7 +908,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 : styles.turnBodyNext
             }
           >
-            {renderMessageRow(row)}
+            {renderMessageRow(row, !!turn.pending)}
           </View>
         ))}
         {turn.pending ? (
@@ -917,6 +931,22 @@ export const MessageList: React.FC<MessageListProps> = ({
               batch={turn.pending.batch}
             />
           </View>
+        ) : null}
+        {scope ? (
+          <AriScopeLine
+            scope={scope}
+            showButton={isLatestAnswer}
+            disabled={choicesDisabled || !online}
+            onSend={onSendPrompt}
+            animate={scopeRevealing}
+            enterDelayMs={
+              scopeRevealing
+                ? semanticRevealDuration(
+                    splitSemanticChunks(answerText).length,
+                  ) + durations.normal
+                : 0
+            }
+          />
         ) : null}
         {isLatestAnswer && answer && answerText.trim() ? (
           <AriAnswerActions
@@ -945,7 +975,11 @@ export const MessageList: React.FC<MessageListProps> = ({
     );
   };
 
-  const renderMessageRow = (item: MessageRow): React.ReactElement | null => {
+  const renderMessageRow = (
+    item: MessageRow,
+    /** #4599 one card (C4): the live confirm card is shown for this turn. */
+    liveProposalShown = false,
+  ): React.ReactElement | null => {
     const m = item.message;
     if (m.role === "tool") {
       return renderToolResult(m, onSeedMessage, attachedCovers, onOpenRoute);
@@ -953,12 +987,23 @@ export const MessageList: React.FC<MessageListProps> = ({
     const text = (m.content as any)?.text ?? "";
     const attachments = ((m.content as { attachments?: unknown }).attachments ??
       []) as import("../../services/ariAttachmentService").AriSentAttachment[];
-    const rendition =
+    const storedRendition =
       m.role === "assistant" &&
       !dismissedRenditionIds.has(m.id) &&
       !earlierFlowCopies.has(m.id)
         ? (renditionsByMessageId.get(m.id) ?? null)
         : null;
+    // #4599 one card (C4): one proposal on screen — while the live confirm
+    // card (ToolProposalCard) shows for this turn, the same turn's
+    // `proposal` rendition is not drawn as well; and once anything follows
+    // it, it is resolved and not drawn at all (no stale Confirm buttons).
+    const rendition = isHiddenBehindLiveProposal(
+      storedRendition,
+      liveProposalShown,
+      m.id === lastConversationRowId,
+    )
+      ? null
+      : storedRendition;
     const localDelivery = (m.content as { local_delivery?: string })
       .local_delivery;
     const localStreamHold =
@@ -978,9 +1023,10 @@ export const MessageList: React.FC<MessageListProps> = ({
     const localStreamStopped =
       (m.content as { local_stream_stopped?: boolean }).local_stream_stopped ===
         true || persistedStream?.state === "stopped";
+    // #4599: a replaced draft crossfades to the checked answer; no chip.
     const localStreamCorrected =
       (m.content as { local_stream_corrected?: boolean })
-        .local_stream_corrected === true || persistedStream?.corrected === true;
+        .local_stream_corrected === true;
     const localStreamFailure = (m.content as { local_stream_failure?: unknown })
       .local_stream_failure;
     if (
@@ -990,7 +1036,6 @@ export const MessageList: React.FC<MessageListProps> = ({
       !localStreamHold &&
       !localStreamInterrupted &&
       !localStreamStopped &&
-      !localStreamCorrected &&
       typeof localStreamFailure !== "string"
     ) {
       return null;
@@ -1027,31 +1072,53 @@ export const MessageList: React.FC<MessageListProps> = ({
         ? formFlowStatus !== "live" || !online
         : isAnswerableAriRendition(rendition) && m.id !== liveRenditionMessageId
       : false;
+    const renderBubble = (shownText: string): React.ReactElement => (
+      <ChatBubble
+        role={m.role === "user" ? "user" : "assistant"}
+        text={
+          m.role === "user" ? friendlyWebsiteSetupAnswer(shownText) : shownText
+        }
+        tail={item.tail}
+        reveal={
+          m.role === "assistant" &&
+          (m.content as { local_reveal?: boolean }).local_reveal === true
+        }
+        revealSkipSignal={revealSkipSignal}
+        streaming={localStreaming}
+        surface={surface}
+        links={
+          m.role === "assistant"
+            ? parseAriTextLinks(
+                (m.content as { structured?: { links?: unknown } }).structured
+                  ?.links,
+              )
+            : undefined
+        }
+      />
+    );
     const bubble = (
       <View>
         {m.role === "user" && attachments.length ? (
           <AriSentAttachments attachments={attachments} surface={surface} />
         ) : null}
         {proseText ? (
-          <ChatBubble
-            role={m.role === "user" ? "user" : "assistant"}
-            text={
-              m.role === "user"
-                ? friendlyWebsiteSetupAnswer(proseText)
-                : proseText
-            }
-            tail={item.tail}
-            reveal={
-              m.role === "assistant" &&
-              (m.content as { local_reveal?: boolean }).local_reveal === true
-            }
-            revealSkipSignal={revealSkipSignal}
-            streaming={localStreaming}
-            surface={surface}
-          />
+          m.role === "assistant" && isLocalAriMessage(m) ? (
+            // #4599 — only the local streamed draft can be replaced by the
+            // checked answer; it crossfades in place (no chip).
+            <AriCorrectionCrossfade
+              text={proseText}
+              replaced={localStreamCorrected}
+              render={renderBubble}
+            />
+          ) : (
+            renderBubble(proseText)
+          )
         ) : null}
         {localStreamHold || localStreamInterrupted ? (
-          <Text style={styles.streamState} accessibilityLiveRegion="polite">
+          <Text
+            style={[styles.streamState, { color: theme.text3 }]}
+            accessibilityLiveRegion="polite"
+          >
             {localStreamInterrupted
               ? "Reconnecting to Ari…"
               : "Checking the facts…"}
@@ -1059,17 +1126,21 @@ export const MessageList: React.FC<MessageListProps> = ({
         ) : null}
         {localStreamStopped ? (
           <View style={styles.streamActionRow}>
-            <Text style={styles.streamActionLabel}>
+            <Text style={[styles.streamActionLabel, { color: theme.text3 }]}>
               You stopped this answer
             </Text>
-            <Text style={styles.streamActionLabel}> · </Text>
+            <Text style={[styles.streamActionLabel, { color: theme.text3 }]}>
+              {" · "}
+            </Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Continue Ari's answer"
               hitSlop={STREAM_CONTINUE_HIT_SLOP}
               onPress={onContinueTurn}
             >
-              <Text style={styles.streamAction}>Continue</Text>
+              <Text style={[styles.streamAction, { color: theme.text1 }]}>
+                Continue
+              </Text>
             </Pressable>
           </View>
         ) : null}
@@ -1077,35 +1148,6 @@ export const MessageList: React.FC<MessageListProps> = ({
           <Text style={styles.streamFailure} accessibilityLiveRegion="polite">
             {localStreamFailure}
           </Text>
-        ) : null}
-        {localStreamCorrected ? (
-          <View
-            style={styles.streamCorrectionWrap}
-            accessibilityLiveRegion="polite"
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Why Ari corrected this answer"
-              hitSlop={STREAM_CORRECTION_HIT_SLOP}
-              onPress={() =>
-                setExpandedCorrectionIds((current) => {
-                  const next = new Set(current);
-                  if (next.has(m.id)) next.delete(m.id);
-                  else next.add(m.id);
-                  return next;
-                })
-              }
-              style={styles.streamCorrectionChip}
-            >
-              <Text style={styles.streamCorrectionChipText}>Corrected</Text>
-            </Pressable>
-            {expandedCorrectionIds.has(m.id) ? (
-              <Text style={styles.streamCorrectionNote}>
-                Ari double-checked and replaced the draft with the checked
-                answer.
-              </Text>
-            ) : null}
-          </View>
         ) : null}
         {rendition && AriRenditionCard ? (
           <View style={proseText ? styles.renditionAfterText : undefined}>
@@ -1148,22 +1190,73 @@ export const MessageList: React.FC<MessageListProps> = ({
             />
           </View>
         ) : null}
-        {m.role === "user" && localDelivery && localDelivery !== "failed" ? (
-          localDelivery === "sending" ? (
-            <Text style={styles.deliveryMeta}>Sending…</Text>
-          ) : (
-            // P2-1: Sent (with its check) as soon as the turn is accepted.
-            <View
-              style={styles.deliverySent}
-              accessible
-              accessibilityRole="text"
-              accessibilityLabel="Sent"
-            >
-              <Check size={12} color={color.text3} strokeWidth={2.25} />
-              <Text style={styles.deliverySentText}>Sent</Text>
-            </View>
-          )
-        ) : null}
+        {m.role === "user"
+          ? (() => {
+              const meta = ariUserRowMeta(
+                localDelivery,
+                !!m.client_turn_id && answeredTurnIds.has(m.client_turn_id),
+              );
+              if (meta === "sending") {
+                return (
+                  <Text style={[styles.deliveryMeta, { color: theme.text3 }]}>
+                    Sending…
+                  </Text>
+                );
+              }
+              if (meta === "stopped" && m.client_turn_id) {
+                // #4599 — stopped before any answer: the message is kept and
+                // can be sent again (the same retry path as Ask again).
+                const clientTurnId = m.client_turn_id;
+                return (
+                  <View style={styles.deliveryStopped}>
+                    <Text
+                      style={[styles.deliverySentText, { color: theme.text2 }]}
+                    >
+                      {ARI_TURN_COPY.stillHere}
+                    </Text>
+                    <Pressable
+                      onPress={() => onRetryTurn?.(clientTurnId)}
+                      hitSlop={SEND_AGAIN_HIT_SLOP}
+                      style={({ pressed }) => [
+                        styles.sendAgain,
+                        { borderColor: theme.lineStrong },
+                        pressed && styles.sendAgainPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${ARI_TURN_COPY.sendAgain}: ${text}`}
+                      testID="ari-send-again"
+                    >
+                      <Text
+                        style={[styles.sendAgainText, { color: theme.text1 }]}
+                        numberOfLines={1}
+                      >
+                        {ARI_TURN_COPY.sendAgain}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              }
+              if (meta === "sent") {
+                // P2-1: Sent (with its check) as soon as the turn is accepted.
+                return (
+                  <View
+                    style={styles.deliverySent}
+                    accessible
+                    accessibilityRole="text"
+                    accessibilityLabel="Sent"
+                  >
+                    <Check size={12} color={theme.text3} strokeWidth={2.25} />
+                    <Text
+                      style={[styles.deliverySentText, { color: theme.text3 }]}
+                    >
+                      Sent
+                    </Text>
+                  </View>
+                );
+              }
+              return null;
+            })()
+          : null}
         {m.role === "user" && localDelivery === "failed" && m.client_turn_id ? (
           <View style={styles.deliveryFailure} accessibilityRole="alert">
             <Text style={styles.deliveryFailureCopy}>
@@ -1925,31 +2018,6 @@ const styles = StyleSheet.create({
     fontSize: type.caption.fontSize,
     lineHeight: 18,
   },
-  streamCorrectionWrap: {
-    marginTop: space[1],
-    alignItems: "flex-start",
-    gap: space[1],
-  },
-  streamCorrectionChip: {
-    minHeight: 28,
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: color.line,
-    borderRadius: radius.full,
-    backgroundColor: color.warningTint,
-    paddingHorizontal: space[2],
-  },
-  streamCorrectionChipText: {
-    color: color.text1,
-    fontSize: type.caption.fontSize,
-    fontWeight: "600",
-  },
-  streamCorrectionNote: {
-    maxWidth: "84%",
-    color: color.text2,
-    fontSize: type.caption.fontSize,
-    lineHeight: 18,
-  },
   choicesRow: {
     marginTop: ariThread.gapGroup,
   },
@@ -1992,6 +2060,30 @@ const styles = StyleSheet.create({
     color: color.text3,
     fontSize: 12,
     lineHeight: 16,
+  },
+  // #4599 — stopped before any answer: "Your message is still here" + Send
+  // again (12/16 text2; button 14/20 600, 36 high, 44 hit), right-aligned.
+  deliveryStopped: {
+    alignSelf: "flex-end",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+    marginTop: space[1],
+  },
+  sendAgain: {
+    height: ariThread.chipH,
+    justifyContent: "center",
+    paddingHorizontal: ariThread.chipPadH,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  sendAgainPressed: {
+    opacity: 0.7,
+  },
+  sendAgainText: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
   },
   deliveryFailure: {
     alignSelf: "flex-end",

@@ -1,0 +1,1 @@
+{"schemaVersion":1,"kind":"suite","path":"supabase/migrations/__tests__/issue_4842_rates_follow_bank.implementor.pg17.test.sql","lane":"migrations","orderKey":"issue-4842-rates-follow-bank-implementor","profile":"psql-pg17-post-replay","database":{"database":"postgres","user":"postgres","reset":"suite-owned"}}
