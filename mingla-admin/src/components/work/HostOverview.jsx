@@ -52,6 +52,9 @@ function callScript(country, name, city) {
 function nextStepMode(stage) {
   if (stage === "lost") return "none";
   if (stage === "meeting") return "demo";
+  // Seth 13 Dec: the two stages between the demo and signing up had fallen through to "Call".
+  if (stage === "demo_held") return "followup";
+  if (stage === "setup") return "setup";
   if (stage === "onboarded") return "onboard";
   if (stage === "live") return "live";
   return "call";
@@ -63,6 +66,12 @@ const NEXT_STEP = {
   demo: { title: "Demo", hint: "After the demo, log how it went.", log: "Log the demo",
     help: "A demo is booked. Run it, then log how it went; the demo steps are below.",
     logHelp: "Open the Log sheet: note how the demo went and what happens next." },
+  followup: { title: "Follow up", hint: "Send the setup request, or call to agree it.", log: "Log a touch",
+    help: "The demo happened. Get a yes and send their setup request.",
+    logHelp: "Open the Log sheet: log the follow-up call, WhatsApp or email and what they said." },
+  setup: { title: "Finish setup", hint: "Chase what is still missing on their setup page.", log: "Log a touch",
+    help: "They are filling in their setup page. Chase what is missing, then review and apply it.",
+    logHelp: "Open the Log sheet: log the chase and what they still owe." },
   onboard: { title: "Get them live", hint: "Help them publish their first event.", log: "Log a touch",
     help: "They signed up. Help them get their first event or booking page live.",
     logHelp: "Open the Log sheet: log a call, WhatsApp or note about getting them live." },

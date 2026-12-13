@@ -40,8 +40,10 @@ describe("#4847 host card live edits (12 Dec)", () => {
     assert.equal(nextStepMode("meeting"), "demo");
     assert.equal(nextStepMode("onboarded"), "onboard");
     assert.equal(nextStepMode("live"), "live");
-    assert.equal(nextStepMode("new"), "call");
-    for (const k of ["call", "demo", "onboard", "live"]) assert.match(OVERVIEW, new RegExp(`\\n  ${k}: \\{ title: "`));
+    assert.equal(nextStepMode("demo_held"), "followup");
+    assert.equal(nextStepMode("setup"), "setup");
+    for (const st of ["prospect", "contacted", "replied"]) assert.equal(nextStepMode(st), "call");
+    for (const k of ["call", "demo", "followup", "setup", "onboard", "live"]) assert.match(OVERVIEW, new RegExp(`\\n  ${k}: \\{ title: "`));
     assert.match(OVERVIEW, /const mode = nextStepMode\(record\.stage\)/);
   });
 
