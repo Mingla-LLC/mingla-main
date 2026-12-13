@@ -661,7 +661,7 @@ export function safeRefusalReason(message: unknown): string {
     .replace(/[^\s@]+@[^\s@]+/g, " ")
     .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/g, " ")
     .replace(/(^|\s)'[^']*'/g, " ")
-    .replace(/=\s*\([^)]*\)/g, " ")
+    .replace(/[=]\s*\([^)]*\)/g, " ")
     .replace(/\d+/g, "#");
   const kept: string[] = [];
   for (const raw of cleaned.split(/\s+/)) {
