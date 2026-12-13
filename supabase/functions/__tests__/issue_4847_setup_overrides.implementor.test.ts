@@ -297,7 +297,8 @@ Deno.test("a blank or unknown token in the edited words stops the send before an
   for (
     const over of [
       { before: [{ type: "rich_text", html: "<p>Hi {first_name}</p>" }] },
-      { before: [{ type: "rich_text", html: "<p>About {card_name}</p>" }] },
+      // #4847 M44: {card_name} is a known name now ({business_name}); an unknown one still stops the send.
+      { before: [{ type: "rich_text", html: "<p>About {card_title}</p>" }] },
       { subject: "For {city}" },
     ]
   ) {
@@ -314,14 +315,14 @@ Deno.test("a blank or unknown token in the edited words stops the send before an
     post({
       action: "preview",
       record_id: REC,
-      before: [{ type: "rich_text", html: "<p>About {card_name}</p>" }],
+      before: [{ type: "rich_text", html: "<p>About {card_title}</p>" }],
     }),
     fakeDeps().deps,
   );
-  assertEquals((p.json.email as { blanks: string[] }).blanks, ["card_name"]);
+  assertEquals((p.json.email as { blanks: string[] }).blanks, ["card_title"]);
   assertStringIncludes(
     (p.json.email as { html: string }).html,
-    'data-blank="card_name"',
+    'data-blank="card_title"',
   );
 });
 

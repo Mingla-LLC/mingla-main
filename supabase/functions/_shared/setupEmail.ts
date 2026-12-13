@@ -6,7 +6,10 @@
 // Tokens: {first_name} {name} {business} {city} {owner_name} {owner_first_name} {setup_link}. A token with no value is
 // a blank: the preview marks it and a send is refused (never sent with a gap). {setup_link} is the request's own link
 // (a placeholder in the preview, before the link exists).
+// #4847 M44: the card tokens are the shared ones (_shared/mergeTokens.ts): {business_name}, {brand_name},
+// {sender_first_name}, {sender_name} too, the old names still work, and {token|words} reads the words when blank.
 import { escapeHtml } from "./email/escape.ts";
+import { blankTokens, CARD_TOKEN_KEYS, fillTokens } from "./mergeTokens.ts";
 import { renderHeadline, renderShell } from "./email/shell.ts";
 import { renderDocumentHtml } from "./email/genericBody.ts";
 import type { EmailContentBlock } from "./email/types.ts";
@@ -19,7 +22,13 @@ export const SETUP_TOKENS = [
   "owner_name",
   "owner_first_name",
   "setup_link",
+  "business_name",
+  "brand_name",
+  "sender_first_name",
+  "sender_name",
 ] as const;
+/** Every name the setup words may use, canonical (the old ones resolve to these). */
+const SETUP_KNOWN: readonly string[] = [...CARD_TOKEN_KEYS, "setup_link"];
 export const PREVIEW_LINK = "https://host.usemingla.com/s/xxxxxxxxxxxx";
 
 export interface SetupWords {
@@ -43,7 +52,6 @@ export interface RenderedSetupEmail {
   blanks: string[];
 }
 
-const TOKEN_RE = /\{([a-z_]+)\}/g;
 const INK = "#111110";
 
 function textOfWords(w: SetupWords): string {
@@ -53,17 +61,16 @@ function textOfWords(w: SetupWords): string {
   return [w.subject, w.headline, w.button, ...docs].join("\n");
 }
 
-/** Every token the words use that has no value (unknown tokens count as blanks too). */
+/**
+ * Every token the words use that has no value and no fallback words (unknown tokens count as blanks too). #4847
+ * M44: named as the token now (an old {business} blank is "business_name").
+ */
 export function setupBlanks(w: SetupWords, values: SetupTokenValues): string[] {
-  const out = new Set<string>();
-  for (const m of textOfWords(w).matchAll(TOKEN_RE)) {
-    const t = m[1];
-    const v = (values as Record<string, string | undefined>)[t];
-    if (!(SETUP_TOKENS as readonly string[]).includes(t) || !v || !v.trim()) {
-      out.add(t);
-    }
-  }
-  return [...out];
+  return blankTokens(
+    [textOfWords(w)],
+    values as Record<string, string | undefined>,
+    SETUP_KNOWN,
+  );
 }
 
 function merge(
@@ -72,10 +79,9 @@ function merge(
   escape: boolean,
   blank: (t: string) => string,
 ): string {
-  return text.replace(TOKEN_RE, (_m, t: string) => {
-    const v = values[t];
-    if (!v || !v.trim()) return blank(t);
-    return escape ? escapeHtml(v) : v;
+  return fillTokens(text, values, {
+    ...(escape ? { escape: escapeHtml } : {}),
+    blank,
   });
 }
 
@@ -195,7 +201,8 @@ export function setupWhatsAppText(
   link: string | null,
 ): string {
   const first = (values.first_name ?? "").trim() || "there";
-  const business = (values.business ?? "").trim() || "your business";
+  const business = (values.business_name ?? values.business ?? "").trim() ||
+    "your business";
   const body = kind === "request"
     ? `Hi ${first}, here's your Mingla setup page for ${business}. It takes about 15 minutes and saves as you go. You can also reply here with photos or files.`
     : `Hi ${first}, your Mingla setup page for ${business} is still open. It saves as you go, so you can pick up where you left off.`;

@@ -307,7 +307,19 @@ async function prepare(
     p_pack: packId,
   });
   if (r.error) return refusal(r.error.message);
-  return r.data as Prepared;
+  const prepared = r.data as Prepared;
+  // #4847 M44: the person sending signs a setup request ({sender_first_name}, and the old {owner_first_name}), not
+  // the card's owner. A teammate with no name on file keeps the card's (the database's) values.
+  const me = await senders(as);
+  const own = (me?.own?.name ?? "").trim();
+  if (prepared?.tokens && own && own !== "A teammate" && !own.includes("@")) {
+    const t = prepared.tokens as Record<string, string>;
+    t.sender_name = own;
+    t.sender_first_name = own.split(/\s+/)[0];
+    t.owner_name = t.sender_name;
+    t.owner_first_name = t.sender_first_name;
+  }
+  return prepared;
 }
 
 async function senders(as: Rpc): Promise<SenderChoices | null> {
@@ -698,7 +710,10 @@ export async function handleSend(
         p.channels.whatsapp.phone!,
         p.whatsapp.request_template,
         p.whatsapp.language,
-        [p.tokens.first_name || "there", p.tokens.business || "your business"],
+        [
+          p.tokens.first_name || "there",
+          p.tokens.business_name || p.tokens.business || "your business",
+        ],
         m.url.split("/").pop() ?? "",
       );
       if (wa.ok) {
@@ -1019,7 +1034,7 @@ export async function runSweep(
           r.whatsapp.language,
           [
             r.tokens.first_name || "there",
-            r.tokens.business || "your business",
+            r.tokens.business_name || r.tokens.business || "your business",
           ],
           r.code,
         );

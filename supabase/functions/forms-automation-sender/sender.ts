@@ -42,6 +42,13 @@ import {
   teamAlertTo,
 } from "../_shared/formsSenders.ts";
 import { clickUrl, openPixelUrl } from "../forms-track/sign.ts";
+import {
+  blankTokens,
+  CARD_TOKEN_KEYS,
+  fillTokens,
+  TOKEN_ALIASES,
+  withAliases,
+} from "../_shared/mergeTokens.ts";
 
 /** #4847 M6: the card a card run is about, and its main owner (the sender). */
 export interface GateCard {
@@ -59,6 +66,11 @@ export interface GateCard {
   stage: string | null;
   owner_email: string | null;
   owner_name: string | null;
+  /**
+   * #4847 M44: the token values worked out by the database (crm_4847_card_tokens): first_name, name, business_name,
+   * brand_name, city, sender_first_name, sender_name. Absent on the preview's sample card (worked out here then).
+   */
+  tokens?: Record<string, string> | null;
 }
 
 export interface GateSend {
@@ -126,19 +138,16 @@ export interface SenderDeps {
 
 const SITE = "https://usemingla.com";
 
-/** {token} → escaped value, one pass (no re-expansion). */
+/**
+ * {token} → escaped value, one pass (no re-expansion). #4847 M44: {token|words} uses the words when the value is
+ * blank (_shared/mergeTokens.ts).
+ */
 export function mergeTokens(
   text: string,
   values: Record<string, string>,
   escape: boolean,
 ): string {
-  return text.replace(
-    /\{([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)\}/g,
-    (_m, token: string) => {
-      const v = values[token] ?? "";
-      return escape ? escapeHtml(v) : v;
-    },
-  );
+  return fillTokens(text, values, escape ? { escape: escapeHtml } : {});
 }
 
 function answerText(v: unknown): string {
@@ -175,21 +184,48 @@ export function tokenValues(g: GateSend): Record<string, string> {
   return values;
 }
 
-/** #4847 M6: a card run's tokens. No stand-in words: a blank stays blank and holds the send. */
+/**
+ * #4847 M6: a card run's tokens. No stand-in words: a blank stays blank and holds the send (unless the words give a
+ * fallback, {first_name|there}). #4847 M44: the values are the database's (card.tokens); the old names ({card_name},
+ * {owner_first_name}, {owner_name}) read the new ones. A card without them (the preview's sample) is worked out here.
+ */
 export function cardTokenValues(c: GateCard): Record<string, string> {
+  if (c.tokens && typeof c.tokens === "object") return withAliases(c.tokens);
   const contact = (c.contact ?? "").trim();
-  const owner = (c.owner_name ?? "").trim();
-  return {
+  const owner = (c.owner_name ?? "").trim() === "A teammate"
+    ? ""
+    : (c.owner_name ?? "").trim();
+  return withAliases({
     first_name: contact.split(/\s+/)[0] ?? "",
     name: contact,
-    card_name: c.name ?? "",
+    business_name: c.name ?? "",
+    brand_name: c.name ?? "",
     city: c.city ?? "",
-    owner_name: owner,
-    owner_first_name: owner.split(/\s+/)[0] ?? "",
-  };
+    sender_name: owner,
+    sender_first_name: owner.split(/\s+/)[0] ?? "",
+  });
 }
 
-const TOKEN_RE = /\{([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)\}/g;
+/** #4847 M44: every name a card email may use (the new ones and the old ones they replace). */
+export const CARD_TOKENS_ALLOWED: readonly string[] = [
+  ...CARD_TOKEN_KEYS,
+  ...Object.keys(TOKEN_ALIASES),
+];
+
+const TOKEN_RE = /\{([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)(?:\|[^{}|<>\n]{1,40})?\}/g;
+
+function stepTexts(step: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(step.subject);
+  walk(step.doc);
+  walk((step.button as { text?: unknown } | undefined)?.text);
+  return out;
+}
 
 /** Every {token} in a step's subject, document and button text. */
 export function tokensUsed(step: Record<string, unknown>): string[] {
@@ -233,8 +269,9 @@ export function blanksFor(g: GateSend): string[] {
   const { step, blank } = pickVersion(g.step, g.card.country);
   const values = cardTokenValues(g.card);
   const out = new Set<string>(blank ? [blank] : []);
-  for (const t of tokensUsed(step)) {
-    if ((values[t] ?? "").trim() === "") out.add(t);
+  // #4847 M44: a token with fallback words never holds; an unknown name always does (it can never be filled).
+  for (const t of blankTokens(stepTexts(step), values, CARD_TOKENS_ALLOWED)) {
+    out.add(t);
   }
   if (!g.to) out.add("email");
   if (

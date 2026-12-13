@@ -1787,10 +1787,11 @@ function cardEmailDeps(
   supabase: SupabaseClient,
 ): CardSendDeps {
   return {
-    prepare: async (recordId, pipeline) => {
+    prepare: async (recordId, pipeline, brand) => {
       const { data, error } = await userSupabase.rpc("crm_card_email_prepare", {
         p_record: recordId,
         p_pipeline: pipeline,
+        p_brand: brand ?? null,
       });
       return { data: (data as never) ?? null, error: rpcError(error) };
     },

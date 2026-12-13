@@ -70,10 +70,15 @@ const MAX_BLOCKS = 40;
 const MAX_HTML = 40_000;
 
 export interface CardSendDeps {
-  /** crm_card_email_prepare as the caller: { to, sent_by, card } or an error (token: words). */
+  /**
+   * crm_card_email_prepare as the caller: { to, sent_by, card } or an error (token: words). #4847 M44: brand is the
+   * brand picked for this email (one of the person's brands; null: their main one); card.tokens are the values and
+   * card.brands the brands they are on.
+   */
   prepare(
     recordId: string,
     pipeline: string | null,
+    brand?: string | null,
   ): Promise<
     {
       data: { to: string; sent_by: string; card: GateCard } | null;
@@ -231,6 +236,10 @@ interface Composed {
   pipeline: string | null;
   recordId: string;
   reply: ReplyTarget | null;
+  card: GateCard & {
+    brands?: Array<{ id: string; name: string; main: boolean; team: boolean }>;
+    brand_id?: string | null;
+  };
 }
 
 /** Everything both the preview and the send need: checked input, the card, the From and the rendered email. */
@@ -325,7 +334,11 @@ async function compose(
     ? body.send_key.toLowerCase()
     : deps.newId();
 
-  const prep = await deps.prepare(recordId, pipeline);
+  // #4847 M44: the brand this email is about (the server checks it is one of theirs; else their main brand).
+  const brand = typeof body.brand_id === "string" && UUID.test(body.brand_id)
+    ? body.brand_id.toLowerCase()
+    : null;
+  const prep = await deps.prepare(recordId, pipeline, brand);
   if (!prep.data) {
     const m = (prep.error ?? "").match(/^([a-z_]+):\s*([\s\S]*)$/);
     return {
@@ -426,6 +439,7 @@ async function compose(
     pipeline,
     recordId,
     reply,
+    card,
   };
 }
 
@@ -452,6 +466,11 @@ export async function handleCardPreview(
       reply: c.reply !== null,
       gmail_connected: deps.gmail.connected(),
       senders: c.choices,
+      // #4847 M44: what each token reads for this card (the Insert menu shows them), the brands they are on and the
+      // brand this email is about.
+      tokens: c.card.tokens ?? null,
+      brands: c.card.brands ?? [],
+      brand_id: c.card.brand_id ?? null,
     },
   };
 }
