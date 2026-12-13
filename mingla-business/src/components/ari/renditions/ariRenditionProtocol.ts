@@ -309,6 +309,9 @@ const SAFE_ROUTE_PREFIXES = [
   // #4599 one card: a receipt's single "Open" opens what the write made.
   "/event/",
   "/trip/",
+  // #4599 — RSVPs and experiences have their own routes (routeForEventRow).
+  "/rsvp/",
+  "/experience/",
   "/account",
   "/settings",
   "/profile",

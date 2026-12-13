@@ -49,6 +49,9 @@ export function ariCanonicalCardIcon(
   return ariCardHeaderIcon(firstBlock);
 }
 
+/** #4599 one card — the header subtitle wraps to at most three lines. */
+export const ARI_CARD_META_MAX_LINES = 3;
+
 export const AriCardHeader: React.FC<{
   title: string;
   meta: string;
@@ -82,7 +85,14 @@ export const AriCardHeader: React.FC<{
           {title}
         </Text>
         {meta ? (
-          <Text style={[styles.meta, { color: theme.text2 }]} numberOfLines={1}>
+          // #4599 one card: the subtitle (a receipt's "This is the event now
+          // recorded in Mingla…") wraps up to three lines instead of being
+          // cut with "…" after one.
+          <Text
+            style={[styles.meta, { color: theme.text2 }]}
+            numberOfLines={ARI_CARD_META_MAX_LINES}
+            testID="ari-card-meta"
+          >
             {meta}
           </Text>
         ) : null}

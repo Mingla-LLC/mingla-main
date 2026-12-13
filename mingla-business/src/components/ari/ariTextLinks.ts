@@ -21,7 +21,15 @@ export type AriLinkableRun = { text: string; linkable: boolean };
 const MAX_LINKS = 8;
 const MAX_TEXT = 200;
 const MAX_PATH = 300;
-const SAFE_PREFIXES = ["/event/", "/trip/", "/brand/"] as const;
+// #4599 — offering routes mirror src/utils/routeForEventRow.ts: events,
+// trips, RSVPs (each with a draft `/edit`) and experiences, plus brand pages.
+const SAFE_PREFIXES = [
+  "/event/",
+  "/trip/",
+  "/rsvp/",
+  "/experience/",
+  "/brand/",
+] as const;
 
 /** A Host route Ari may open: a known prefix, no `..`, no `//`. */
 export function isSafeAriLinkPath(path: string): boolean {

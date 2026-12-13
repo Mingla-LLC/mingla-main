@@ -311,14 +311,21 @@ type TurnItem = {
 type ListItem = MessageRow | TurnItem;
 
 /**
- * #4599 one card (C4) — a `proposal` rendition is hidden while the live
- * confirm card for its turn is on screen: the live card wins.
+ * #4599 one card (C4) — a `proposal` rendition is drawn only while it is
+ * still the open question: NO live confirm card (ToolProposalCard) is shown,
+ * AND it is the last row of the conversation. Once a receipt, follow-up
+ * text or any later message exists, the proposal is resolved and its
+ * Confirm / Cancel buttons must not come back (seen live 12-13: after the
+ * action resolved, the old proposal card reappeared with live buttons).
+ * Every other rendition kind is never hidden by this rule.
  */
 export function isHiddenBehindLiveProposal(
   rendition: { kind: string } | null | undefined,
   liveProposalShown: boolean,
+  isLastRow: boolean,
 ): boolean {
-  return liveProposalShown && rendition?.kind === "proposal";
+  if (rendition?.kind !== "proposal") return false;
+  return liveProposalShown || !isLastRow;
 }
 
 /**
@@ -662,6 +669,17 @@ export const MessageList: React.FC<MessageListProps> = ({
   // it follows).
   const items = buildAriTurnItems(raw, messages, pendingAction, activeTurn);
 
+  // #4599 one card (C4): the conversation's last row. A `proposal` rendition
+  // on any earlier row is resolved and never drawn again. It must also be the
+  // last message overall: a later message that draws no row (an empty or
+  // suppressed one) still means the conversation moved on.
+  const lastRawMessageId = raw[raw.length - 1]?.message.id ?? null;
+  const lastConversationRowId =
+    lastRawMessageId !== null &&
+    messages[messages.length - 1]?.id === lastRawMessageId
+      ? lastRawMessageId
+      : null;
+
   // #4599 §5.8 — the action row and next prompts belong to the latest
   // finished answer only.
   const lastItem = items[items.length - 1];
@@ -977,10 +995,12 @@ export const MessageList: React.FC<MessageListProps> = ({
         : null;
     // #4599 one card (C4): one proposal on screen — while the live confirm
     // card (ToolProposalCard) shows for this turn, the same turn's
-    // `proposal` rendition is not drawn as well.
+    // `proposal` rendition is not drawn as well; and once anything follows
+    // it, it is resolved and not drawn at all (no stale Confirm buttons).
     const rendition = isHiddenBehindLiveProposal(
       storedRendition,
       liveProposalShown,
+      m.id === lastConversationRowId,
     )
       ? null
       : storedRendition;
