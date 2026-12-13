@@ -84,8 +84,11 @@ Deno.test("#873 tester: execute is durably single-claim and kill-switch safe bef
   requireTokens(actionSource, [
     '"biz_guest_roster_get_preview"',
     '"biz_guest_roster_consume_preview"',
-    "p_client_request_id: body.previewId",
-    "clientRequestId: body.previewId",
+    // #4764: reminders/retries keep the preview id as the execution identity;
+    // an invitation uses the app's clientRequestId. One key for claim, send, consume.
+    ": body.previewId;",
+    "p_client_request_id: executeKey",
+    "clientRequestId: executeKey",
     "offeringDispatch(new Request",
   ], "action execution boundary");
 

@@ -2189,6 +2189,21 @@ const fetchDirectRsvpEventRow = async (
   return rsvpEventRowFromPayload(data);
 };
 
+/**
+ * #4764 S2 — a Guest list only RSVP opened from its invite link: the
+ * `invite_open` reply carries the same row as `pg_public_rsvp_by_slug`, so it
+ * becomes the same detail the public page renders. RSVPs only.
+ */
+export const publicEventDetailFromRsvpPayload = async (
+  payload: unknown,
+): Promise<PublicEventDetail | null> => {
+  const row = rsvpEventRowFromPayload(payload);
+  // Spelled with ?. on purpose: #1929's gate pins the slug fallback's own
+  // RSVP-only check by its exact text, and a second copy would mask it.
+  if (row?.event_type !== "rsvp") return null;
+  return detailFromRow(row);
+};
+
 export const getPublicEventBySlug = async (
   brandSlug: string,
   eventSlug: string,

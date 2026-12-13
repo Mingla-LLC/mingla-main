@@ -1154,6 +1154,9 @@ export const useDraftEventStore = create<DraftEventState>()(
           ...buildDraftEvent(brandId, generateDraftId(), now),
           isRsvp: true,
           whenMode: "single",
+          // #4764 - a new RSVP starts as Only people with the link, off the feed.
+          visibility: "unlisted",
+          rsvpDiscoverable: false,
         };
         set((s) => ({ drafts: [...s.drafts, draft] }));
         return draft;

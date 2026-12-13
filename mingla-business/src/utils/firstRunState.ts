@@ -3,7 +3,7 @@
  * is this host in?".
  *
  *   - `no_brand`     (State A) signed in, brand list fetched, zero brands.
- *   - `empty_brand`  (State B) the host runs the current brand (rank >= 30)
+ *   - `empty_brand`  (State B) the host runs the current brand (rank >= 40, #4764)
  *                    and none of their brands has a draft or listing yet
  *                    (event, experience, RSVP, trip or venue page).
  *   - `unlocked`     (State C) something has been made, or Home has already
@@ -65,7 +65,9 @@ export function deriveFirstRunStage(input: FirstRunInput): FirstRunStage {
   // Brands exist but none is selected yet: recovery is about to pick one.
   if (!input.hasCurrentBrand || input.roleLoading) return "pending";
   // Scanners, venue staff and marketing managers keep today's screens.
-  if (input.rank < BRAND_ROLE_RANK.finance_manager) return "not_applicable";
+  // #4764 Q1: a host who cannot create (finance manager, 30) has no manual
+  // path to offer, so they keep today's screens instead of a locked Ari.
+  if (input.rank < BRAND_ROLE_RANK.event_manager) return "not_applicable";
   if (input.contentError === true && !input.contentKnown) return "not_applicable";
   if (!input.contentKnown) return "pending";
   return "empty_brand";
@@ -107,10 +109,27 @@ export function stickyFirstRunStage(
 }
 
 /** Tabs a locked host sees, in this order. */
-export const FIRST_RUN_TAB_IDS = ["ari", "account"] as const;
+export const FIRST_RUN_TAB_IDS = ["ari", "create"] as const;
 
 /** The landing tab while first-run is locked (#4237: route explicitly). */
 export const FIRST_RUN_LANDING_ROUTE = "/(tabs)/ari";
+
+/**
+ * #4764 — a locked host who may create always has a manual Create. No brand
+ * (rank 0, there is no membership yet): Create opens the brand wizard, which
+ * any signed-in host may use. A brand exists: only a rank that passes the
+ * Create gate sees it, so the tap never lands on a refusal.
+ */
+export function firstRunCanCreate<T extends { id: string }>(
+  stage: FirstRunStage,
+  rankVisibleTabs: readonly T[],
+): boolean {
+  if (stage === "no_brand") return true;
+  if (stage === "empty_brand") {
+    return rankVisibleTabs.some((tab) => tab.id === "create");
+  }
+  return false;
+}
 
 export function firstRunVisibleTabs<T extends { id: string }>(
   rankVisibleTabs: readonly T[],
@@ -118,9 +137,31 @@ export function firstRunVisibleTabs<T extends { id: string }>(
   stage: FirstRunStage,
 ): T[] {
   if (!isFirstRunLocked(stage)) return [...rankVisibleTabs];
-  return FIRST_RUN_TAB_IDS.map((id) =>
-    allTabs.find((tab) => tab.id === id),
-  ).filter((tab): tab is T => tab !== undefined);
+  const canCreate = firstRunCanCreate(stage, rankVisibleTabs);
+  return FIRST_RUN_TAB_IDS.filter((id) => id !== "create" || canCreate)
+    .map((id) => allTabs.find((tab) => tab.id === id))
+    .filter((tab): tab is T => tab !== undefined);
+}
+
+/**
+ * #4764 — the phone bar normally needs 2+ destinations (Create does not
+ * count). A locked host with Create shows it anyway: Ari + the Create ember.
+ */
+export function firstRunShowsTabBar<T extends { id: string }>(
+  stage: FirstRunStage,
+  tabs: readonly T[],
+): boolean {
+  return isFirstRunLocked(stage) && tabs.some((tab) => tab.id === "create");
+}
+
+export type FirstRunCreateTarget = "brand_wizard" | "creator_sheet";
+
+/** The brand wizard route a brandless host's Create opens. */
+export const FIRST_RUN_BRAND_WIZARD_ROUTE = "/brand/new";
+
+/** Where Create goes: no brand yet means the wizard, otherwise the sheet. */
+export function firstRunCreateTarget(stage: FirstRunStage): FirstRunCreateTarget {
+  return stage === "no_brand" ? "brand_wizard" : "creator_sheet";
 }
 
 /**
@@ -189,7 +230,15 @@ export interface FirstRunGreetingCopy {
   body: string;
   placeholder: string;
   chips: FirstRunChip[];
+  /**
+   * #4764 — the manual path: one more chip that opens the creator by hand and
+   * sends nothing to Ari. Not part of `chips` (those are Ari intents). Null
+   * when the host cannot create.
+   */
+  manualLabel: string | null;
 }
+
+export const FIRST_RUN_MANUAL_LABEL = "Set it up myself";
 
 /** State B's greeting (a brand exists, nothing made yet). State A has none. */
 export function firstRunGreeting(args: {
@@ -201,6 +250,8 @@ export function firstRunGreeting(args: {
    * 2 of 4, free events only) says the brand was created and what is next.
    */
   setupComplete?: boolean;
+  /** #4764 — see `firstRunCanCreate`. */
+  canCreate?: boolean;
 }): FirstRunGreetingCopy {
   const brand = (args.brandName ?? "").trim() || "Your brand";
   const setupComplete = args.setupComplete === true;
@@ -213,6 +264,7 @@ export function firstRunGreeting(args: {
       : "Next, finish setup to take payments. Or tell me the idea in a sentence and I'll draft it for you to check.",
     placeholder: "e.g. Rooftop party, 15 Nov",
     chips: emptyBrandChips(args.remembered),
+    manualLabel: args.canCreate === true ? FIRST_RUN_MANUAL_LABEL : null,
   };
 }
 

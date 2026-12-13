@@ -135,7 +135,7 @@ export const TripCreatorStep5Policy: React.FC<TripCreatorStep5PolicyProps> = ({
       <GlassCard variant="base" padding={space[4]} radius="lg">
         <Text style={styles.sectionLabel}>Guest privacy</Text>
         <ToggleRow
-          label="Private guest list"
+          label="Hide who's going"
           // issue #3827 going-box — private hides the whole going box.
           sub="Hide who's going and how many. Only you see the list."
           on={draft.privateGuestList}

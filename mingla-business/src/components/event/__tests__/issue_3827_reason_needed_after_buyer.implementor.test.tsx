@@ -341,7 +341,7 @@ const openReview = async (): Promise<Renderer> => {
   expect(settingsHeader).toBeDefined();
   await press(settingsHeader as TestInstance);
   const toggle = host(tree, "Pressable").find(
-    (n) => n.props.accessibilityLabel === "Require approval to buy",
+    (n) => n.props.accessibilityLabel === "Approve each guest",
   );
   expect(toggle).toBeDefined();
   await press(toggle as TestInstance);

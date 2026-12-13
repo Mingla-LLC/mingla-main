@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4764_invite_links_and_guest_list_only.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4764-invite-links-and-guest-list-only",
+  "profile": "psql-pg17-post-replay",
+  "database": {
+    "database": "postgres",
+    "user": "postgres",
+    "reset": "suite-owned"
+  }
+}

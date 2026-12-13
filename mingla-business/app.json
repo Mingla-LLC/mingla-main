@@ -12,6 +12,7 @@
       "bundleIdentifier": "com.sethogieva.minglabusiness",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "NSContactsUsageDescription": "Mingla Host uses your contacts only when you choose people to invite.",
         "NSCameraUsageDescription": "Mingla Host uses your camera to scan attendee tickets and capture photos or videos for event covers and brand group chats.",
         "NSMicrophoneUsageDescription": "Mingla Host uses the microphone to include sound when you record videos for event covers and brand group chats.",
         "NSPhotoLibraryUsageDescription": "Mingla Host uses your photo library to upload brand and event imagery.",
@@ -61,14 +62,16 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.INTERNET",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_CONTACTS"
       ],
       "blockedPermissions": [
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VIDEO",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.WRITE_SETTINGS"
+        "android.permission.WRITE_SETTINGS",
+        "android.permission.WRITE_CONTACTS"
       ],
       "intentFilters": [
         {
@@ -192,7 +195,13 @@
         }
       ],
       "./plugins/withAdiRegistration",
-      "react-native-compressor"
+      "react-native-compressor",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Mingla Host uses your contacts only when you choose people to invite."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -121,7 +121,20 @@ describe("#1780 stale saved-group/Everyone recovery", () => {
     // [TEST-MOD-APPROVED #3682] Wave 2.8b adds two circle source buttons.
     // #4273: Everyone / Followers / Friends of followers share one toggleSource
     // call site; saved groups and the "How to reach them" methods are the others.
-    expect(receiptOnlyMutations).toHaveLength(3);
+    // #4764: the fourth is the over-text-limit split (applyTextLimitSplit). It
+    // is a methods-only change of the same shape as toggleChannel: the saved
+    // sources pass through untouched and only Email and Push join the methods,
+    // so it carries no local people IDs either and its receipt is the only
+    // record of that intent. Pinned below so a fifth site still turns this red.
+    expect(receiptOnlyMutations).toHaveLength(4);
+    const splitSite = receiptOnlyMutations.filter((call) => {
+      const first = (call.arguments as AstNode[])[0] as AstNode | undefined;
+      const inner = first?.type === "CallExpression" ? (first.arguments as AstNode[]) : [];
+      return memberPath(first?.callee) === "wizardInviteSelection"
+        && memberPath(inner[0]) === "persistedSources"
+        && memberPath(inner[1]) === "next";
+    });
+    expect(splitSite.length).toBeGreaterThanOrEqual(2); // toggleChannel + the text-limit split
   });
 
   test("a revision conflict retains the only exact intent for explicit retry", () => {

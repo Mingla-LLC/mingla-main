@@ -306,6 +306,9 @@ const BLOCK_TYPES = new Set<string>([
 const SAFE_ROUTE_PREFIXES = [
   "/ari",
   "/brand/",
+  // #4599 one card: a receipt's single "Open" opens what the write made.
+  "/event/",
+  "/trip/",
   "/account",
   "/settings",
   "/profile",
@@ -1379,8 +1382,9 @@ export function isSupersededRenditionTapAllowed(
   action: AriRenditionActionV1,
 ): boolean {
   // #4599: opening an event from an events-list row is read-only navigation,
-  // so it still works on an answered card. The server can never send these
-  // routes (they are outside SAFE_ROUTE_PREFIXES); only a row tap builds them.
+  // so it still works on an answered card. Only a row tap builds an `open-…`
+  // id; a server receipt's "Open" (#4599 one card) is never answerable, so it
+  // is never superseded in the first place.
   if (
     action.behavior.type === "route" &&
     action.id.startsWith("open-") &&

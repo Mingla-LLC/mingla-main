@@ -159,7 +159,7 @@ Deno.test("#4599 W4: a generic card formats money, zones, roles, enums and dates
   const words = cardWords(card);
   assert(words.includes("₦100"), words);
   assert(words.includes("Lagos time"), words);
-  assert(words.includes("Link only"), words);
+  assert(words.includes("Only people with the link"), words);
   assert(words.includes("Admin"), words);
   assert(words.includes("Sun 13 Dec 2026, 8:00 pm Lagos time"), words);
   for (

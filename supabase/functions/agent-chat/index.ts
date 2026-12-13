@@ -10,6 +10,23 @@
 //      sent to Gemini (I-ARI-USER-DATA-WRAP).
 
 // deno-lint-ignore-file no-explicit-any
+// #4764: create essentials, honest fallbacks and refusal truth.
+import {
+  continuationFallbackText,
+  continuationToolSet,
+  createEssentialsQuestion,
+  flowStartUnavailableReason,
+  flowStartUnavailableText,
+  safeRefusalReason,
+  ariPickedCreateTitle,
+  ariPickedNameLead,
+  createEssentialsContextFrom,
+} from "../_shared/agentCreateEssentials.ts";
+import { geminiErrorSummary } from "../_shared/agentGemini.ts";
+import {
+  currentAriTurnRefusal,
+  noteAriTurnRefusal,
+} from "../_shared/agentReliabilityHttp.ts";
 import { withBrandScopeRead } from "../_shared/ariBrandScopeRead.ts";
 import { prepareBrandResearch } from "../_shared/ariBrandResearch.ts";
 import { withBrandSetupTools } from "../_shared/agentBrandSetupTools.ts";
@@ -183,6 +200,12 @@ import {
   TENANT_SCOPED_READ_TOOL_NAMES,
 } from "../_shared/agentTenantScope.ts";
 import {
+  ariCardDecision,
+  ariLinkTargets,
+  ariMoneyOneLine,
+  ariReplyLinks,
+} from "../_shared/ariCardRule.ts";
+import {
   ariAsksAboutBrandsGroup,
   type AriReplyEdit,
   ariReplyScope,
@@ -222,6 +245,7 @@ import {
   emitAriPhase,
   noteAriAnswerModel,
   noteAriReplyFixes,
+  noteAriReplyLinkTargets,
   noteAriReplyScope,
   noteAriRuntimeQualitySignal,
   runWithAriRequest,
@@ -1221,11 +1245,15 @@ async function failAttempt(args: {
   userId: string;
   attemptNumber: number;
   errorCode: string;
+  /** #4764: the host's failure reply keeps this code's copy when set. */
+  replyErrorCode?: string;
   training?: AriTrainingContext;
   expectedStatus?: "accepted" | "running";
 }): Promise<boolean> {
   const expectedStatus = args.expectedStatus ?? "running";
-  const failure = buildAriFailureReply({ errorCode: args.errorCode });
+  const failure = buildAriFailureReply({
+    errorCode: args.replyErrorCode ?? args.errorCode,
+  });
   currentAriSseSession()?.setFailureReply(failure.text);
   const stream = currentAriSseSession();
   const releasedStreamText = stream?.mode === "text"
@@ -1745,9 +1773,35 @@ async function commitTextTurnBase(
   }
   // #4599 follow-up (spec §4.4.2 / §4.6, I-ARI-CARD-LIST-NOT-REPEATED): the
   // text does not repeat a list its card already shows.
-  const cardRendition = (enrichedArgs.structuredData as
+  // #4599 card spec (I-ARI-CARD-ONLY-WHEN-IT-EARNS-IT): the one place an
+  // answer's card is kept or dropped. Text carries every answer; a card is
+  // kept only when it does something text can't.
+  const offeredCard = (enrichedArgs.structuredData as
     | { rendition?: unknown }
     | undefined)?.rendition;
+  const cardDecision = offeredCard
+    ? ariCardDecision({
+      ownerText: unguardedArgs.ownerMessage ?? "",
+      rendition: offeredCard,
+    })
+    : null;
+  if (cardDecision && !cardDecision.keep) {
+    const { rendition: _dropped, ...rest } = enrichedArgs.structuredData as
+      & Record<string, unknown>
+      & { rendition?: unknown };
+    enrichedArgs.structuredData = Object.keys(rest).length > 0
+      ? rest
+      : undefined;
+    console.info(
+      "[agent-chat] card dropped",
+      JSON.stringify({
+        fn: "agent-chat",
+        issue: "4599",
+        reason: cardDecision.reason,
+      }),
+    );
+  }
+  const cardRendition = cardDecision?.keep ? offeredCard : undefined;
   const cardDedupe = legacyText || !cardRendition
     ? { text: codeStrip.text, removed: 0 }
     : dropProseListShownOnCard(codeStrip.text, cardRendition);
@@ -1756,7 +1810,8 @@ async function commitTextTurnBase(
   }
   const args: CommitTextTurnArgs = {
     ...enrichedArgs,
-    text: cardDedupe.text,
+    // #4599 card spec: a money amount never breaks across lines.
+    text: ariMoneyOneLine(cardDedupe.text),
     handoffRoute: routeGuard.handoffRoute,
     choices: routeGuard.choices,
     flowArtefact: routeGuard.flowArtefact,
@@ -1853,10 +1908,28 @@ async function commitTextTurnBase(
       replyNotes.fixes,
     )
     : null;
-  if (workTrail) {
+  // #4599: what the checks fixed is shown on every brand, not only where
+  // the step-by-step activity rollout is on.
+  const fixesTrail = !workTrail && replyNotes.fixes.length > 0
+    ? ariWorkTrailForAttempt(
+      currentAttempt.id,
+      Date.now() - args.startedAt,
+      replyNotes.fixes,
+    )
+    : null;
+  if (workTrail ?? fixesTrail) {
     content.structured = {
       ...(content.structured ?? {}),
-      work_trail: workTrail,
+      work_trail: workTrail ?? fixesTrail,
+    };
+  }
+  // #4599 card spec: the first mention of each record this turn read is a
+  // link to its Host screen (the text itself stays plain).
+  const replyLinks = ariReplyLinks(content.text, replyNotes.linkTargets);
+  if (replyLinks.length > 0) {
+    content.structured = {
+      ...(content.structured ?? {}),
+      links: replyLinks,
     };
   }
   if (replyNotes.scope) {
@@ -2105,8 +2178,57 @@ function errorResponse(
   message: string,
   recovery?: { retry_after_seconds?: number; cooldown_until?: string },
 ): Response {
-  // Legacy `message` is intentionally discarded — registry owns user_message.
+  // Legacy `message` never reaches the host — registry owns user_message.
+  // #4764 W1: the code and a safe reason (no values, digits, emails or URLs)
+  // are logged and kept for this request's attempt record.
+  const reason = safeRefusalReason(message);
+  noteAriTurnRefusal({ code, status, reason });
+  console.warn(
+    "[agent-chat] turn refused",
+    JSON.stringify({ code, status, reason }),
+  );
   return ariErrorResponse(status, code, message, recovery);
+}
+
+/**
+ * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS): before a create_event /
+ * create_rsvp card, the host must have given the name and the date. Throws
+ * an owner-spoken refusal (Copy C1-C3) that the caller says as text.
+ */
+function assertCreateEssentials(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+  statedValues: unknown,
+): string | null {
+  // Every recent owner message (an earlier card's name stays grounded).
+  const ownerTexts = ownerMessagesForProposal({
+    history,
+    toolName: "",
+    current,
+    limit: 12,
+  });
+  const stated = statedValues && typeof statedValues === "object"
+    ? statedValues as Record<string, unknown>
+    : null;
+  // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
+  const context = createEssentialsContextFrom(history, 12);
+  const question = createEssentialsQuestion(
+    toolName,
+    args,
+    ownerTexts,
+    stated,
+    context,
+  );
+  if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
+  // #4764 F4 (tester note): a name Ari chose ("you pick") is never
+  // host-confirmed; the caller names it in the proposal lead.
+  return ariPickedCreateTitle(toolName, args, ownerTexts, stated, context);
 }
 
 function tenantScopeResponse(
@@ -4315,6 +4437,17 @@ async function handle(req: Request): Promise<Response> {
         return await commitFlowProposal(decision);
       }
       if (decision.kind === "reply") return await commitFlowReply(decision);
+      // #4764 W1.5: say why the setup could not start (no host text logged).
+      console.warn(
+        "[agent-chat] flow_start_unavailable",
+        JSON.stringify({
+          reason: flowStartUnavailableReason({
+            allowed: startFlowAllowed,
+            parsed: parseStartFlowArgs(rawArgs) !== null,
+            hasActiveBrand: activeBrand !== null,
+          }),
+        }),
+      );
       return await commitTextTurn({
         understandFirst,
         client: serviceClient,
@@ -4325,8 +4458,8 @@ async function handle(req: Request): Promise<Response> {
         nextState: taskState,
         expectedRevision: taskStateRevision,
         previousSummary: conversationSummary,
-        text:
-          "I couldn't start that setup just now, so nothing was changed. Tell me what you'd like to create and I'll help with it here.",
+        // #4764 failure 4: an event or RSVP setup asks for its essentials.
+        text: flowStartUnavailableText(rawArgs),
         classification: "flow_start_unavailable",
         startedAt: turnStartedAt,
         meter: turnMeter,
@@ -7106,6 +7239,7 @@ ${boundedAgentContext}
             `Unknown tool: ${loopResult.toolCall.name}`,
           );
         }
+        let ariPickedTitle: string | null = null;
         let preparedBatchItems: AriBatchProposal["items"] | null = null;
         let proposalStage = understandFirst
           ? "bind_discount_target"
@@ -7162,6 +7296,15 @@ ${boundedAgentContext}
             tool.name,
             loopResult.toolCall.args,
             userClient,
+          );
+          // #4764 W2.1: no invented name and no missing date on a create card.
+          proposalStage = "create_essentials";
+          ariPickedTitle = assertCreateEssentials(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+            turnRoute.statedValues,
           );
           proposalStage = "bind_timezone";
           loopResult.toolCall.args = await bindProposalTimezone(
@@ -7352,6 +7495,7 @@ ${boundedAgentContext}
           proposalStage = "commit_pending";
           return await commitPendingTurn({
             understandFirst,
+            ariPickedTitle,
             // #3355 final fix (C-2): the card keeps its brand for the
             // post-approval switch read (tools without a brand_id).
             brandId: activeBrand?.id ?? null,
@@ -9508,6 +9652,15 @@ ${boundedAgentContext}
               !isAriTurnAgentStateCall(candidate.name, understandFirst)
             );
             if (writeTools.length > 0) {
+              // #4764 W2.2: declare the reads already in the history too; only
+              // the writes may be called.
+              const continuationTools = continuationToolSet(
+                writeTools,
+                followupContents,
+                (name) =>
+                  singleSelectedTools.find((item) => item.name === name) ??
+                    findTool(name),
+              );
               try {
                 const actionContinuation = await meteredAnswerCall({
                   meter: turnMeter,
@@ -9527,10 +9680,11 @@ ${boundedAgentContext}
                       }`,
                       contents: withTurnLocalTimes(followupContents),
                       tools: ariTurnToolDeclarations(
-                        writeTools,
+                        continuationTools.tools,
                         understandFirst,
                       ),
-                      allowedFunctionNames: writeTools.map((item) => item.name),
+                      allowedFunctionNames:
+                        continuationTools.allowedFunctionNames,
                       signal,
                       canRetry,
                     }),
@@ -9546,13 +9700,27 @@ ${boundedAgentContext}
                 answerIssue = checkAnswerShape({ text: answerText });
               } catch (error) {
                 noteAriRuntimeQualitySignal("action_continuation_failed");
+                // #4764 W1.3: the provider's own reason, never the raw body.
+                const provider = geminiErrorSummary(
+                  (error as { detail?: unknown } | null)?.detail,
+                );
                 console.warn(
                   "[agent-chat] action_continuation_failed",
-                  error instanceof Error
-                    ? error.message.slice(0, 120)
-                    : "unknown",
+                  JSON.stringify({
+                    message: error instanceof Error
+                      ? error.message.slice(0, 120)
+                      : "unknown",
+                    status: (error as { status?: unknown } | null)?.status ??
+                      null,
+                    provider_status: provider.status ?? null,
+                    provider_message: provider.message ?? null,
+                  }),
                 );
-                answerText = "Which event should I use for this change?";
+                // #4764 W3: the fallback matches the kind of write.
+                answerText = continuationFallbackText(
+                  writeTools.map((item) => item.name),
+                  firstRun?.stage === "empty_brand" ? false : null,
+                );
                 answerIssue = null;
               }
             }
@@ -9844,6 +10012,7 @@ ${boundedAgentContext}
       // #2063: bind canonical optimistic state before authorization/persistence.
       // The proposal, confirmation, and SQL owner all receive the same version.
       let preparedSingleBatchItems: AriBatchProposal["items"] | null = null;
+      let legacyAriPickedTitle: string | null = null;
       try {
         // #3355 ship-prep: as on the loop path, only with the switch on.
         if (understandFirst) {
@@ -9889,6 +10058,14 @@ ${boundedAgentContext}
           tool.name,
           gemini.toolCall.args,
           userClient,
+        );
+        // #4764 W2.1: no invented name and no missing date on a create card.
+        legacyAriPickedTitle = assertCreateEssentials(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+          turnRoute.statedValues,
         );
       } catch (err: unknown) {
         if (
@@ -10162,6 +10339,7 @@ ${boundedAgentContext}
 
       return await commitPendingTurn({
         understandFirst,
+        ariPickedTitle: legacyAriPickedTitle,
         // #3355 final fix (C-2): the card keeps its brand for the
         // post-approval switch read (tools without a brand_id).
         brandId: activeBrand?.id ?? null,
@@ -10338,7 +10516,10 @@ ${boundedAgentContext}
         attemptId,
         userId,
         attemptNumber,
-        errorCode: "TURN_ABORTED",
+        // #4764 W1: the refusal's real code, not the catch-all; the host's
+        // failure reply keeps the TURN_ABORTED copy.
+        errorCode: currentAriTurnRefusal()?.code ?? "TURN_ABORTED",
+        replyErrorCode: "TURN_ABORTED",
         training: turnTraining(),
       });
       if (!failed) {
@@ -10455,6 +10636,8 @@ type GuardReplyClaimsArgs = Parameters<typeof guardReplyClaimsChecked>[0] & {
  * counted (R0) and the outcome lands in the work trail (R4).
  */
 async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
+  // #4599 card spec: the reply links the records this turn read.
+  noteAriReplyLinkTargets(ariLinkTargets(args.observations ?? []));
   const edits: AriReplyEdit[] = [];
   const first = await guardReplyClaimsOnce(args, edits);
   const scoped = await replyScopeFor(args, first);
@@ -11184,6 +11367,8 @@ async function commitPendingTurnBase(args: {
   toolArgs: Record<string, unknown>;
   batchItems?: AriBatchProposal["items"] | null;
   proposalContext?: Record<string, unknown> | null;
+  /** #4764 F4: a create title Ari chose itself; the lead names it for the host. */
+  ariPickedTitle?: string | null;
   /** Owner words used by the deterministic money-scope backstop. */
   scopeText: string;
   uiCapabilities?: AriUiCapabilitiesV2 | null;
@@ -11552,7 +11737,12 @@ async function commitPendingTurnBase(args: {
       ),
     )
     : null;
-  const baseProposalLead = proposalOwnerLead(args.toolName, proposalArgs);
+  // #4764 F4 (tester note): a name Ari picked is said out loud, never taken
+  // as the host's; the host confirms it on the card or gives another.
+  const baseProposalLead = ariPickedNameLead(
+    proposalOwnerLead(args.toolName, proposalArgs),
+    args.ariPickedTitle ?? null,
+  );
   const proposalLead = emitOwnerText(
     "reply",
     sanitizeAriUserFacingDiagnostics(

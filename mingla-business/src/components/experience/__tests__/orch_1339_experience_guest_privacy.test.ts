@@ -49,7 +49,7 @@ describe("ORCH-1339 (D5) — ExperiencePricingStep Guest-privacy accordion", () 
   });
 
   test("SPEC §4.8 byte-exact copy — experience accordion rows", () => {
-    expect(pricingStep).toContain('label="Private guest list"');
+    expect(pricingStep).toContain("label=\"Hide who's going\"");
     // [TEST-MOD-APPROVED #3827] going-box spec §4.5 experience copy + the Q1
     // locked sub-line while the list is private.
     expect(pricingStep).toContain(

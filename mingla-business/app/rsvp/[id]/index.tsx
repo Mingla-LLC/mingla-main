@@ -54,7 +54,7 @@ import { DesktopColumns } from "../../../src/components/ui/DesktopCanvas";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { IconChrome } from "../../../src/components/ui/IconChrome";
-import { ShareModal, offeringShareability } from "../../../src/components/ui/ShareModal";
+import { ShareModal, offeringShareability, shareRefusalOffersVisibility } from "../../../src/components/ui/ShareModal";
 import { Toast } from "../../../src/components/ui/Toast";
 import { TopBar } from "../../../src/components/ui/TopBar";
 
@@ -177,10 +177,16 @@ export default function RsvpDetailScreen(): React.ReactElement {
   // Stable across renders, so the Share handler keeps one identity.
   const isPublishArrivalPress = publishedArrival.isArrivalPress;
   const [shareModalVisible, setShareModalVisible] = useState<boolean>(false);
-  const [toast, setToast] = useState<{ visible: boolean; message: string }>({
+  const [toast, setToast] = useState<{
+    visible: boolean;
+    message: string;
+    action?: { label: string; onPress: () => void };
+  }>({
     visible: false,
     message: "",
   });
+  // #4764 - the share refusal's "Who can see it" opens the visibility sheet.
+  const [visibilityOpenRequest, setVisibilityOpenRequest] = useState<number>(0);
   // #3645 — which lifecycle dialog is open, and whether either has ever been
   // opened (the lazy dialogs mount on first use and then stay mounted).
   const [lifecycleDialog, setLifecycleDialog] = useState<
@@ -266,11 +272,28 @@ export default function RsvpDetailScreen(): React.ReactElement {
     // #3645 — publishing never opens the share sheet by itself.
     if (isPublishArrivalPress()) return;
     if (!shareability.shareable) {
-      setToast({ visible: true, message: shareability.reason });
+      // #4764 F1 — the button only when it can open the row's sheet.
+      const offersVisibility = shareRefusalOffersVisibility(shareability, {
+        canEdit: canManageLifecycle,
+        past: resolvedLiveEvent !== null && deriveScreenStatus(resolvedLiveEvent) === "past",
+        rowShown: resolvedLiveEvent !== null,
+      });
+      setToast({
+        visible: true,
+        message: shareability.reason,
+        ...(offersVisibility
+          ? {
+              action: {
+                label: "Who can see it",
+                onPress: () => setVisibilityOpenRequest((n) => n + 1),
+              },
+            }
+          : {}),
+      });
       return;
     }
     setShareModalVisible(true);
-  }, [shareability, isPublishArrivalPress]);
+  }, [shareability, isPublishArrivalPress, canManageLifecycle, resolvedLiveEvent]);
 
   const handleEdit = useCallback((): void => {
     if (id !== null) {
@@ -492,6 +515,7 @@ export default function RsvpDetailScreen(): React.ReactElement {
                 phase={status}
                 canEdit={canManageLifecycle}
                 onToast={showRsvpToast}
+                openRequest={visibilityOpenRequest}
                 testID="rsvp-visibility"
               />
             </React.Suspense>
@@ -693,6 +717,7 @@ export default function RsvpDetailScreen(): React.ReactElement {
           visible={toast.visible}
           kind="info"
           message={toast.message}
+          action={toast.action}
           onDismiss={() => setToast({ visible: false, message: "" })}
         />
       </View>

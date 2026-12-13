@@ -397,6 +397,7 @@ export const ARI_INTENT_READ_SYSTEM_PROMPT =
 
 intent:
 - tool: one action Ari does with a tool (discount or promo codes, ticket tiers, refunds, payouts, campaigns, team, editing, listing, reading data). target = the tool name from TOOLS, or null.
+- An RSVP, "a free RSVP", a "free event" or "free entry" is tool create_rsvp or flow create_event, never upsert_ticket_tier, unless the message names an existing event.
 - flow: start a guided setup that creates something from scratch. target = one of FLOWS. Discount codes, ticket tiers, refunds and payouts are never a flow, even when they mention an event.
 - question: the host asks how / what / why / whether. target = "readiness" for brand-readiness questions; when one read tool can answer from the host's records, target that tool; else null.
 - chat: thanks, greetings, small talk. target null.

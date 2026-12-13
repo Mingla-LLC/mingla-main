@@ -32,7 +32,12 @@ import {
 import type { PhoneCountry } from "../../ui/Input";
 import { AriOrb } from "../AriOrb";
 import { AriChipRow } from "./AriChipRow";
-import { AriCardHeader, ariCardHeaderIcon } from "./AriCardHeader";
+import {
+  AriCardHeader,
+  ariCanonicalCardIcon,
+  ariCardHeaderIcon,
+} from "./AriCardHeader";
+import { ariCardTokens, useAriTheme } from "../ariTheme";
 import { AriEventListBlock } from "./AriEventListBlock";
 import { AriPremiumButton as Button } from "../AriPremiumButton";
 import type {
@@ -56,6 +61,61 @@ import type {
 
 /** #4599 A1.1 — a choice tile's fixed width inside its sideways row. */
 const CHOICE_TILE_WIDTH = 200;
+
+/**
+ * #4599 one card ("text first, one card") — the kinds drawn in the one
+ * canonical frame: card surface, 1 px hairline, radius 16, the shared header,
+ * no eyebrow, no graphic banner, no glass or tint. Guided setup cards (kind
+ * ending "-setup", website setup) are forms and keep their own look.
+ */
+const CANONICAL_CARD_KINDS = new Set(["result", "receipt", "proposal", "research"]);
+
+export function isCanonicalAriCardKind(kind: string): boolean {
+  return CANONICAL_CARD_KINDS.has(kind);
+}
+
+/** #4599 one card — a money figure (symbol or code next to digits). */
+const MONEY_TEXT =
+  /^(?:[-−]?\s?(?:[A-Z]{3}\s?|[₦$€£¥₹₵₱₩₺₽]\s?)[\d][\d,.\s]*[kKmM]?|[\d][\d,.]*\s?(?:[A-Z]{3}|[₦$€£¥₹₵]))$/;
+
+export function isAriMoneyText(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= 32 && MONEY_TEXT.test(trimmed);
+}
+
+/**
+ * #4599 one card — a tile figure that would need more than 80 % shrink takes
+ * the full card width instead of wrapping (a character-count estimate: the
+ * tile cannot measure itself before it draws).
+ */
+export function ariTileSpansFullWidth(value: string): boolean {
+  return value.trim().length > ariCardTokens.tileFullWidthChars;
+}
+
+/**
+ * #4599 one card — the footer: at most one primary and one secondary action,
+ * in the order the server sent them.
+ */
+export function ariCanonicalFooterActions(
+  actions: readonly AriRenditionActionV1[] | undefined,
+): AriRenditionActionV1[] {
+  let primary = false;
+  let secondary = false;
+  return (actions ?? []).filter((action) => {
+    if (action.style === "primary") {
+      if (primary) return false;
+      primary = true;
+      return true;
+    }
+    if (secondary) return false;
+    secondary = true;
+    return true;
+  });
+}
+
+/** Web: a money run never breaks inside (react-native-web reads it as CSS). */
+const NO_WRAP_WEB: object =
+  Platform.OS === "web" ? ({ whiteSpace: "nowrap" } as object) : {};
 
 type Tone = "default" | "warning" | "danger" | "success";
 
@@ -1422,6 +1482,8 @@ const AriRenditionBlocks: React.FC<{
   onFieldCountryChange: (iso: string) => void;
   /** #4599: an event row tap (a client-built route action). */
   onOpenRow?: (action: AriRenditionActionV1) => void;
+  /** #4599 one card — drawn inside the canonical frame. */
+  canonical?: boolean;
 }> = ({
   blocks,
   selectedOptionIds,
@@ -1432,6 +1494,7 @@ const AriRenditionBlocks: React.FC<{
   onFieldChange,
   onFieldCountryChange,
   onOpenRow,
+  canonical = false,
 }) => (
   <View style={styles.blockStack}>
     {blocks.map((block) => {
@@ -1475,10 +1538,21 @@ const AriRenditionBlocks: React.FC<{
             {block.rows.map((row) => (
               <View
                 key={`${block.id}-${row.label}-${row.value}`}
-                style={styles.row}
+                style={[styles.row, canonical && styles.rowCanonical]}
               >
                 <Text style={styles.rowLabel}>{row.label}</Text>
-                <Text style={styles.rowValue}>{row.value}</Text>
+                {isAriMoneyText(row.value) ? (
+                  // #4599 one card: money never wraps.
+                  <Text
+                    style={[styles.rowValue, NO_WRAP_WEB]}
+                    numberOfLines={1}
+                    testID="ari-card-money"
+                  >
+                    {row.value}
+                  </Text>
+                ) : (
+                  <Text style={styles.rowValue}>{row.value}</Text>
+                )}
               </View>
             ))}
           </View>
@@ -1494,7 +1568,17 @@ const AriRenditionBlocks: React.FC<{
             {block.items.map((item) => (
               <View
                 key={item.id}
-                style={sales ? styles.salesTile : styles.metricCard}
+                testID="ari-card-tile"
+                style={[
+                  canonical
+                    ? styles.canonicalTile
+                    : sales
+                      ? styles.salesTile
+                      : styles.metricCard,
+                  // #4599 one card: a figure too long for half the card
+                  // takes the full width instead of wrapping.
+                  ariTileSpansFullWidth(item.value) && styles.tileFullWidth,
+                ]}
                 accessible
                 accessibilityLabel={[
                   item.label,
@@ -1506,16 +1590,32 @@ const AriRenditionBlocks: React.FC<{
                   .filter(Boolean)
                   .join(", ")}
               >
-                {sales ? (
+                {canonical || sales ? (
                   <>
                     <Text style={styles.salesLabel}>{item.label}</Text>
-                    <Text style={styles.salesValue} numberOfLines={1}>
+                    <Text
+                      style={[
+                        canonical ? styles.canonicalTileValue : styles.salesValue,
+                        NO_WRAP_WEB,
+                      ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={ariCardTokens.tileMinScale}
+                      testID="ari-card-tile-value"
+                    >
                       {item.value}
                     </Text>
                   </>
                 ) : (
                   <>
-                    <Text style={styles.metricValue}>{item.value}</Text>
+                    <Text
+                      style={[styles.metricValue, NO_WRAP_WEB]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={ariCardTokens.tileMinScale}
+                    >
+                      {item.value}
+                    </Text>
                     <Text style={styles.metricLabel}>{item.label}</Text>
                   </>
                 )}
@@ -1917,6 +2017,24 @@ export const AriRenditionCard: React.FC<{
   const graphicCopy = renditionGraphicCopy(rendition);
   /** #4599 §5.6: a read card gets the shared header and no banner. */
   const isResultCard = rendition.kind === "result";
+  /** #4599 one card: result / receipt / proposal / research share one frame. */
+  const canonical = isCanonicalAriCardKind(rendition.kind);
+  const theme = useAriTheme();
+  const footerActions = canonical
+    ? ariCanonicalFooterActions(rendition.actions)
+    : (rendition.actions ?? []).slice(0, 2);
+  // A receipt arrives "submitted" and still offers its one navigation
+  // action (Open); any other submitted card keeps hiding its actions.
+  const navigationOnly =
+    footerActions.length > 0 &&
+    footerActions.every(
+      (action) =>
+        action.behavior.type === "route" || action.behavior.type === "external",
+    );
+  const showActions =
+    footerActions.length > 0 &&
+    !superseded &&
+    (visualState !== "submitted" || (canonical && navigationOnly));
   const interactionLocked =
     superseded ||
     visualState === "loading" ||
@@ -1972,6 +2090,7 @@ export const AriRenditionCard: React.FC<{
       accessibilityState={superseded ? { disabled: true } : undefined}
       testID={superseded ? "ari-rendition-superseded" : undefined}
     >
+      {canonical && !showOrb ? null : (
       <View style={styles.renditionOrb}>
         {showOrb ? (
           <AriOrb
@@ -1987,26 +2106,41 @@ export const AriRenditionCard: React.FC<{
           <View style={styles.renditionOrbSpacer} />
         )}
       </View>
+      )}
       <View style={styles.renditionContent}>
         {/* #4599: a read card never shows the decorative graphic, including
-            read cards stored in older messages. */}
-        {rendition.graphic && !isResultCard ? (
+            read cards stored in older messages. #4599 one card: nor does any
+            canonical card (receipt, proposal, research). */}
+        {rendition.graphic && !isResultCard && !canonical ? (
           <AriRenditionGraphic variant={rendition.graphic} {...graphicCopy} />
         ) : null}
         <View
-          style={[
-            styles.card,
-            toneStyle(rendition.tone),
-            visualState === "error" && styles.cardDanger,
-            visualState === "submitted" && styles.cardSuccess,
-            visualState === "disabled" && styles.cardDisabled,
-          ]}
+          testID={canonical ? "ari-canonical-card" : undefined}
+          accessibilityRole={canonical ? "summary" : undefined}
+          accessibilityLabel={canonical ? rendition.title : undefined}
+          style={
+            canonical
+              ? [
+                  styles.cardCanonical,
+                  { backgroundColor: theme.card, borderColor: theme.line },
+                  visualState === "disabled" && styles.cardDisabled,
+                ]
+              : [
+                  styles.card,
+                  toneStyle(rendition.tone),
+                  visualState === "error" && styles.cardDanger,
+                  visualState === "submitted" && styles.cardSuccess,
+                  visualState === "disabled" && styles.cardDisabled,
+                ]
+          }
         >
-          <AriRenditionStatus
-            state={visualState}
-            label={superseded ? "Answered" : rendition.transition_label}
-          />
-          {isResultCard ? (
+          {canonical && visualState === "submitted" ? null : (
+            <AriRenditionStatus
+              state={visualState}
+              label={superseded ? "Answered" : rendition.transition_label}
+            />
+          )}
+          {isResultCard || canonical ? (
             <AriCardHeader
               title={rendition.title}
               meta={rendition.body}
@@ -2015,11 +2149,21 @@ export const AriRenditionCard: React.FC<{
                   ? rendition.count_label
                   : undefined
               }
-              icon={ariCardHeaderIcon(
-                rendition.schema_version === 2
-                  ? rendition.blocks[0]
-                  : undefined,
-              )}
+              tone={rendition.kind === "receipt" ? "success" : "default"}
+              icon={
+                canonical
+                  ? ariCanonicalCardIcon(
+                      rendition.kind,
+                      rendition.schema_version === 2
+                        ? rendition.blocks[0]
+                        : undefined,
+                    )
+                  : ariCardHeaderIcon(
+                      rendition.schema_version === 2
+                        ? rendition.blocks[0]
+                        : undefined,
+                    )
+              }
             />
           ) : (
             <>
@@ -2057,6 +2201,7 @@ export const AriRenditionCard: React.FC<{
                 })
               }
               blocks={rendition.blocks}
+              canonical={canonical}
               selectedOptionIds={selectedOptionIds}
               fieldValue={fieldValue}
               fieldCountryIso={fieldCountryIso}
@@ -2203,6 +2348,47 @@ export const AriRenditionCard: React.FC<{
               ))}
             </AriChipRow>
           ) : null}
+
+          {canonical && showActions ? (
+            // #4599 one card: the footer, only with an action — at most one
+            // primary and one secondary, 36 high inside a 44 px target, one
+            // line each; when two do not fit side by side the second wraps
+            // to its own row (stacked) instead of wrapping its label.
+            <View style={styles.canonicalFooter} testID="ari-card-footer">
+              {footerActions.map((action) => {
+                const disabled =
+                  interactionLocked && !navigationOnly
+                    ? true
+                    : action.disabled === true ||
+                      (action.style === "primary" && !confirmationReady);
+                return (
+                  <Button
+                    key={action.id}
+                    disabled={disabled}
+                    label={action.label}
+                    variant={
+                      action.style === "danger"
+                        ? "destructiveOutline"
+                        : action.style
+                    }
+                    size="sm"
+                    hitSlop={ariCardTokens.buttonHitSlop}
+                    onPress={() =>
+                      onAction?.({
+                        rendition,
+                        action,
+                        selectedOptionIds,
+                        fieldValue,
+                        fieldCountryIso,
+                      })
+                    }
+                    accessibilityLabel={action.label}
+                    style={styles.canonicalFooterButton}
+                  />
+                );
+              })}
+            </View>
+          ) : null}
         </View>
 
         {rendition.schema_version === 1 && rendition.chips?.length ? (
@@ -2242,11 +2428,9 @@ export const AriRenditionCard: React.FC<{
           </AriChipRow>
         ) : null}
 
-        {rendition.actions?.length &&
-        visualState !== "submitted" &&
-        !superseded ? (
+        {!canonical && showActions ? (
           <View style={styles.actions}>
-            {rendition.actions.slice(0, 2).map((action) => {
+            {footerActions.map((action) => {
               const disabled =
                 interactionLocked ||
                 action.disabled === true ||
@@ -2719,6 +2903,40 @@ const styles = StyleSheet.create({
   cardDanger: { borderWidth: 1, borderColor: ariPalette.proposalBorder },
   cardSuccess: { borderWidth: 1, borderColor: color.lineStrong },
   cardDisabled: { opacity: 0.58 },
+  // #4599 one card — the canonical frame (colours from the Ari theme).
+  cardCanonical: {
+    borderRadius: ariCardTokens.radius,
+    borderWidth: ariCardTokens.hairline,
+    paddingHorizontal: ariCardTokens.padH,
+    paddingVertical: ariCardTokens.padV,
+    gap: ariCardTokens.gap,
+    overflow: "hidden",
+  },
+  canonicalFooter: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: space[2],
+    marginTop: space[1],
+  },
+  canonicalFooterButton: { flexGrow: 1, flexShrink: 0 },
+  canonicalTile: {
+    flexGrow: 1,
+    flexBasis: "40%",
+    minWidth: 0,
+    borderRadius: radius.md,
+    backgroundColor: color.fill.tile,
+    padding: space[3],
+    gap: space[1],
+  },
+  canonicalTileValue: {
+    color: color.text1,
+    fontSize: ariCardTokens.tileFigureFont,
+    lineHeight: ariCardTokens.tileFigureLine,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  tileFullWidth: { flexBasis: "100%" },
+  rowCanonical: { paddingVertical: ariCardTokens.rowPadV },
   stateRibbon: {
     minHeight: 24,
     flexDirection: "row",

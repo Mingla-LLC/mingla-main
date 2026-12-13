@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -23,10 +24,6 @@ import type {
   GuestRosterSort,
 } from "../../types/guestRoster";
 import {
-  GUEST_ROSTER_INVITATION_LABELS,
-  GUEST_ROSTER_PRIMARY_LABELS,
-} from "../../types/guestRoster";
-import {
   createGuestRosterRequestId,
   executeGuestRosterAction,
   previewGuestRosterAction,
@@ -47,23 +44,46 @@ import { guestFreeTagForOrders, guestsCapacityFooter } from "../../services/even
 import { Sheet } from "../ui/Sheet";
 import { bookedStartLine, formatBookedStart } from "../../utils/bookedStart";
 import {
+  inviteFailureIsOptOut,
+  inviteResendAction,
+  isInviteeRow,
   legacyReAddText,
+  REMOVE_GUEST_STATUS_CHANGED,
+  REMOVE_GUEST_TITLE,
+  removeGuestBody,
+  removeGuestDone,
   rosterCheckInPill,
+  rosterInvitationLabel,
   rosterPaymentPill,
+  rosterPhoneContact,
+  rosterStatusLabel,
+  visibleRosterRows,
 } from "../../utils/guestRosterPills";
+import { nextToastEntryId, useToastStore } from "../ui/toastStore";
+import { loadInvitePeopleStep } from "../invites/LazyInvitePeopleStep";
 import type { PublicEventOccurrence } from "../../services/publicEventOccurrencesService";
 import { GuestDayChips } from "./GuestDayChips";
+
+// #4764 — Remove and Text from my phone load the invite chunk on tap, so the
+// invite services stay in that one on-intent chunk (see the end of
+// InvitePeopleStep.tsx).
+const loadInvitesKit = loadInvitePeopleStep;
+
+// #4764 — the Remove confirmation (and its animation library) loads the first
+// time a host asks to remove someone, not with the guest list.
+const LazyConfirmDialog = React.lazy(() =>
+  import("../ui/ConfirmDialog").then((m) => ({ default: m.ConfirmDialog })),
+);
 
 const FILTERS: ReadonlyArray<{ key: GuestRosterFilter; label: string }> = [
   { key: "all", label: "All guests" },
   { key: "no_response", label: "Not responded" },
   { key: "confirmed", label: "Confirmed" },
   { key: "needs_attention", label: "Needs attention" },
-  { key: "delivery_failed", label: "Invite failed" },
-  { key: "awaiting_approval", label: "Awaiting approval" },
+  { key: "delivery_failed", label: "Couldn't send" },
+  { key: "awaiting_approval", label: "Waiting for you" },
   { key: "maybe", label: "Maybe" },
   { key: "checked_in", label: "Checked in" },
-  { key: "removed", label: "Removed" },
 ];
 
 const SORTS: ReadonlyArray<{ key: GuestRosterSort; label: string }> = [
@@ -88,7 +108,7 @@ const statusVariant = (status: GuestRosterPrimaryStatus): PillVariant => {
 export const rosterPrimaryLabel = (row: GuestRosterRow): string =>
   row.guestList === true && row.primaryStatus === "bought_ticket"
     ? "Guest list"
-    : GUEST_ROSTER_PRIMARY_LABELS[row.primaryStatus];
+    : rosterStatusLabel(row.primaryStatus);
 
 const initials = (name: string): string => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -176,7 +196,7 @@ const GuestFormRequestRow = React.lazy(() =>
 
 const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null }> = ({ row, eventId, onPress, selectionMode, selected, timeZone, freeTag }) => {
   const bookedLine = rosterBookedLine(row, timeZone);
-  const invitationLabel = GUEST_ROSTER_INVITATION_LABELS[row.invitationStatus];
+  const invitationLabel = rosterInvitationLabel(row.invitationStatus);
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
   const checkedText = row.party.checkedIn > 0 ? ` · ${row.party.checkedIn} checked in` : "";
   const paymentPill = rosterPaymentPill(row);
@@ -225,6 +245,46 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
   );
 };
 
+/**
+ * #4764 — an invitee's actions. A phone row: "Resend by text" first, then
+ * "Send by email", "Text from my phone" (never after an opt-out), "Remove from
+ * guest list" and Cancel. Other rows: "Resend" and "Remove from guest list".
+ * Resend maps Couldn't send to retry_delivery and Not responded to reminder.
+ */
+export const InviteeActions: React.FC<{
+  row: GuestRosterRow;
+  disabled: boolean;
+  pending: boolean;
+  onResend: (action: "reminder" | "retry_delivery", channels?: ("email" | "sms" | "push")[]) => void;
+  onRemove: () => void;
+  onTextFromMyPhone?: (phone: string) => void;
+  onCancel: () => void;
+}> = ({ row, disabled, pending, onResend, onRemove, onTextFromMyPhone, onCancel }) => {
+  const action = inviteResendAction(row);
+  const phone = rosterPhoneContact(row);
+  const busy = disabled || pending;
+  return (
+    <View style={styles.actionButtons} testID={`invitee-actions-${row.rosterKey}`}>
+      {action !== null && phone !== null ? (
+        <>
+          <Button variant="primary" label="Resend by text" disabled={busy} onPress={() => onResend(action, ["sms"])} />
+          <Button variant="secondary" label="Send by email" disabled={busy} onPress={() => onResend(action, ["email"])} />
+        </>
+      ) : action !== null ? (
+        <Button variant="primary" label="Resend" disabled={busy} onPress={() => onResend(action)} />
+      ) : null}
+      {phone !== null && onTextFromMyPhone !== undefined && !inviteFailureIsOptOut(row) ? (
+        <Pressable accessibilityRole="link" onPress={() => onTextFromMyPhone(phone)} style={styles.inviteLink} testID="invitee-text-from-my-phone">
+          <Text style={styles.inviteLinkText}>Text from my phone</Text>
+        </Pressable>
+      ) : null}
+      <Button variant="ghost" label="Remove from guest list" disabled={busy} onPress={onRemove} />
+      <Button variant="ghost" label="Cancel" onPress={onCancel} />
+      {disabled ? <Text style={styles.detailMuted}>Refresh the guest list before taking action.</Text> : null}
+    </View>
+  );
+};
+
 const GuestDetailSheet: React.FC<{
   row: GuestRosterRow | null;
   eventId: string;
@@ -233,10 +293,12 @@ const GuestDetailSheet: React.FC<{
   onOpenGuestListOrder: (orderId: string) => void;
   actionsDisabled: boolean;
   actionPending: boolean;
-  onPreviewAction: (action: "reminder" | "retry_delivery") => void;
+  onPreviewAction: (action: "reminder" | "retry_delivery", channels?: ("email" | "sms" | "push")[]) => void;
   onApproval: (decision: "approve" | "deny") => void;
   timeZone: string | null;
-}> = ({ row, eventId, onClose, onOpenOrder, onOpenGuestListOrder, actionsDisabled, actionPending, onPreviewAction, onApproval, timeZone }) => (
+  onRemove: () => void;
+  onTextFromMyPhone?: (phone: string) => void;
+}> = ({ row, eventId, onClose, onOpenOrder, onOpenGuestListOrder, actionsDisabled, actionPending, onPreviewAction, onApproval, timeZone, onRemove, onTextFromMyPhone }) => (
   <Sheet visible={row !== null} onClose={onClose} snapPoint="full">
     {row !== null ? (
       <ScrollView contentContainerStyle={styles.detailContent}>
@@ -249,9 +311,9 @@ const GuestDetailSheet: React.FC<{
         </View>
         <View style={styles.detailPills}>
           <Pill variant={statusVariant(row.primaryStatus)}>{rosterPrimaryLabel(row)}</Pill>
-          {GUEST_ROSTER_INVITATION_LABELS[row.invitationStatus] !== null ? (
+          {rosterInvitationLabel(row.invitationStatus) !== null ? (
             <Pill variant={row.invitationStatus === "invited" ? "info" : "draft"}>
-              {GUEST_ROSTER_INVITATION_LABELS[row.invitationStatus]}
+              {rosterInvitationLabel(row.invitationStatus)}
             </Pill>
           ) : null}
         </View>
@@ -291,7 +353,12 @@ const GuestDetailSheet: React.FC<{
         <Text style={styles.detailBody}>
           {row.party.size} {row.party.size === 1 ? "person" : "people"} · {row.party.activeTickets} active tickets · {row.party.checkedIn} checked in
         </Text>
-        {row.canRemind || row.canRetry || row.canApprove || row.canDeny ? (
+        {isInviteeRow(row) ? (
+          <InviteeActions row={row} disabled={actionsDisabled} pending={actionPending}
+            onResend={(action, channels) => onPreviewAction(action, channels)} onRemove={onRemove}
+            onTextFromMyPhone={onTextFromMyPhone} onCancel={onClose} />
+        ) : null}
+        {!isInviteeRow(row) && (row.canRemind || row.canRetry || row.canApprove || row.canDeny) ? (
           <View style={styles.actionButtons}>
             {row.canRemind ? <Button variant="primary" label={actionPending ? "Checking reminder…" : "Preview reminder"} disabled={actionsDisabled || actionPending} onPress={() => onPreviewAction("reminder")} /> : null}
             {row.canRetry ? <Button variant="secondary" label={actionPending ? "Checking retry…" : "Preview delivery retry"} disabled={actionsDisabled || actionPending} onPress={() => onPreviewAction("retry_delivery")} /> : null}
@@ -357,6 +424,14 @@ export interface GuestRosterExperienceProps {
   legacyReAdd?: { count: number; onReAdd: () => void } | null;
   /** The empty roster's "Share event link" action. */
   emptyShare?: { label: string; onPress: () => void } | null;
+  /** #4764 — "Invite guests": web header button, phone pinned footer. */
+  onInviteGuests?: () => void;
+  /** #4764 — the event is over: the button shows, disabled. */
+  inviteGuestsDisabled?: boolean;
+  /** #4764 — shown at the top of the list (the invite send progress card). */
+  topSlot?: React.ReactNode;
+  /** #4764 — the prefilled text for "Text from my phone". */
+  textFromMyPhoneBody?: string | null;
 }
 
 const DEFAULT_HEADCOUNT = { title: "Guests", plural: "guests", singular: "guest" } as const;
@@ -381,6 +456,10 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   onSelectDay,
   legacyReAdd,
   emptyShare,
+  onInviteGuests,
+  inviteGuestsDisabled = false,
+  topSlot,
+  textFromMyPhoneBody,
 }) => {
   const insets = useSafeAreaInsets();
   const { isWideDesktop } = useResponsiveLayout();
@@ -397,6 +476,11 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   const [actionPreview, setActionPreview] = useState<GuestRosterActionPreview | null>(null);
   const [actionPending, setActionPending] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<GuestRosterRow | null>(null);
+  // Stays mounted after the first open so the dialog can animate closed.
+  const [removeDialogMounted, setRemoveDialogMounted] = useState(false);
+  useEffect(() => { if (removeTarget !== null) setRemoveDialogMounted(true); }, [removeTarget]);
+  const [removePending, setRemovePending] = useState(false);
   const executeRequest = useRef<{ previewId: string; clientRequestId: string } | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim().length > 0 ? search : ""), 300);
@@ -409,6 +493,9 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     ? dayFilter : null;
   const query = useGuestRoster({ eventId, enabled: true, filter, search: debouncedSearch, sort: effectiveSort, dayId: effectiveDay });
   const data = query.data;
+  // #4764 — removed invites are not shown anywhere in the app.
+  const rows = useMemo(() => visibleRosterRows(data?.rows ?? []), [data?.rows]);
+  const isWeb = Platform.OS === "web";
   const summary = data?.summary;
   // #3682 closeout — followers invited by account are listed in the card above
   // the roster (same cached query the card reads). When they exist, the empty
@@ -454,15 +541,15 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   const refresh = useCallback(() => { query.refreshFromFirstPage(); }, [query]);
   // issue #3281 — load more survives a roster change (stale cursor) on its own.
   const loadMore = useCallback(() => { void query.loadMore(); }, [query]);
-  const previewAction = useCallback(async (action: "reminder" | "retry_delivery", rows?: GuestRosterRow[]) => {
-    const targets = rows ?? (selected === null ? [] : [selected]);
+  const previewAction = useCallback(async (action: "reminder" | "retry_delivery", targetRows?: GuestRosterRow[], channelOverride?: ("email" | "sms" | "push")[]) => {
+    const targets = targetRows ?? (selected === null ? [] : [selected]);
     if (targets.length === 0 || query.isStaleTruth || query.isOffline) return;
     setActionPending(true); setActionMessage(null);
     const channels = Array.from(new Set(targets.flatMap((target) => target.attempts)
       .filter((attempt) => action === "reminder" || (attempt.status === "failed" && attempt.retryable))
       .map((attempt) => attempt.channel)));
     try {
-      const preview = await previewGuestRosterAction({ eventId, action, rosterKeys: targets.map((target) => target.rosterKey), channels: channels.length > 0 ? channels : ["email"] });
+      const preview = await previewGuestRosterAction({ eventId, action, rosterKeys: targets.map((target) => target.rosterKey), channels: channelOverride ?? (channels.length > 0 ? channels : ["email"]) });
       executeRequest.current = { previewId: preview.previewId, clientRequestId: createGuestRosterRequestId() };
       setActionPreview(preview);
     } catch {
@@ -500,6 +587,34 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     } catch { setActionMessage("We couldn't confirm the queue result. Retry to check safely without creating a second send."); }
     finally { setActionPending(false); }
   }, [actionPreview, query]);
+
+  const showToast = useCallback((kind: "success" | "info", message: string) => {
+    const id = nextToastEntryId();
+    useToastStore.getState().upsert({ id, kind, message, onDismiss: () => useToastStore.getState().remove(id) });
+  }, []);
+
+  const confirmRemove = useCallback(async () => {
+    const target = removeTarget;
+    if (target === null) return;
+    setRemovePending(true);
+    try {
+      const { removeInvite } = await loadInvitesKit();
+      await removeInvite({ eventId, rosterKey: target.rosterKey, clientRequestId: createGuestRosterRequestId() });
+      showToast("success", removeGuestDone(target.displayName));
+    } catch (error) {
+      // InviteSendError lives in the invite chunk; match it by its name and code.
+      const statusChanged = error instanceof Error && error.name === "InviteSendError"
+        && (error as Error & { code?: unknown }).code === "status_changed";
+      showToast("info", statusChanged
+        ? REMOVE_GUEST_STATUS_CHANGED
+        : "Couldn't remove this guest. Try again.");
+    } finally {
+      setRemovePending(false);
+      setRemoveTarget(null);
+      setSelected(null);
+      query.refreshFromFirstPage();
+    }
+  }, [eventId, query, removeTarget, showToast]);
 
   const closePreview = useCallback(() => {
     executeRequest.current = null;
@@ -552,6 +667,10 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           {data?.canExport === true && !query.isStaleTruth ? (
             <IconChrome icon="download" size={36} onPress={() => onExport({ filter, search: debouncedSearch, sort: effectiveSort, dayId: effectiveDay })} accessibilityLabel="Export current guest roster" />
           ) : null}
+          {onInviteGuests !== undefined && isWeb ? (
+            <Button variant="primary" size="sm" label="Invite guests" disabled={inviteGuestsDisabled}
+              onPress={onInviteGuests} testID="guest-roster-invite-guests" />
+          ) : null}
           {onAddGuests !== undefined ? (
             <IconChrome icon="plus" size={36} onPress={onAddGuests} accessibilityLabel="Add to guest list" />
           ) : null}
@@ -593,6 +712,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           ))}
         </View>
 
+        {topSlot ?? null}
+
         <AccountInviteSummaryCard eventId={eventId} />
 
         {onSelectDay !== undefined ? (
@@ -629,7 +750,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           <View style={styles.stateCard}>
             <EmptyState illustration="ticket" title="Couldn't load guests" description="Nothing has been changed. Check your connection and try again." cta={{ label: "Try again", onPress: refresh, variant: "primary" }} />
           </View>
-        ) : data === undefined || data.rows.length === 0 ? (
+        ) : data === undefined || rows.length === 0 ? (
           <View style={styles.stateCard}>
             <EmptyState
               illustration={filtering ? "search" : "ticket"}
@@ -648,7 +769,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           </View>
         ) : (
           <View style={[styles.list, isWideDesktop && styles.listDesktop]}>
-            {data.rows.map((row) => <RosterRow key={row.rosterKey} row={row} eventId={eventId} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
+            {rows.map((row) => <RosterRow key={row.rosterKey} row={row} eventId={eventId} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
               onPress={() => { if (selectionMode) toggleSelected(row); else setSelected(row); }} />)}
             {query.isFetchNextPageError ? (
               <View style={styles.loadMoreState} accessibilityRole="alert">
@@ -692,7 +813,24 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
       <GuestDetailSheet row={selected} eventId={eventId} timeZone={timeZone ?? null} onClose={() => { setSelected(null); setActionPreview(null); setActionMessage(null); }} onOpenOrder={onOpenOrder}
         onOpenGuestListOrder={onOpenGuestListOrder ?? onOpenOrder}
         actionsDisabled={query.isStaleTruth || query.isOffline} actionPending={actionPending}
-        onPreviewAction={(action) => { void previewAction(action); }} onApproval={(decision) => { void setApproval(decision); }} />
+        onPreviewAction={(action, channels) => { void previewAction(action, undefined, channels); }} onApproval={(decision) => { void setApproval(decision); }}
+        onRemove={() => { if (selected !== null) setRemoveTarget(selected); }}
+        onTextFromMyPhone={textFromMyPhoneBody ? (phone) => { void loadInvitesKit().then((kit) => kit.openTextFromMyPhone(phone, textFromMyPhoneBody)); } : undefined} />
+      {removeDialogMounted ? (
+        <React.Suspense fallback={null}>
+          <LazyConfirmDialog visible={removeTarget !== null} onClose={() => { if (!removePending) setRemoveTarget(null); }}
+            onConfirm={() => confirmRemove()} title={REMOVE_GUEST_TITLE}
+            description={removeTarget !== null ? removeGuestBody(removeTarget.displayName) : ""}
+            confirmLabel="Remove" cancelLabel="Cancel" destructive confirmLoading={removePending}
+            confirmTestID="guest-roster-remove-confirm" />
+        </React.Suspense>
+      ) : null}
+      {onInviteGuests !== undefined && !isWeb && !selectionMode ? (
+        <View style={[styles.inviteFooter, { paddingBottom: Math.max(insets.bottom, space[2]) }]} testID="guest-roster-invite-footer">
+          <Button variant="primary" label="Invite guests" fullWidth disabled={inviteGuestsDisabled}
+            onPress={onInviteGuests} testID="guest-roster-invite-guests" />
+        </View>
+      ) : null}
       {selectionMode && selectedKeys.size > 0 && bulkAction !== null ? (
         <View style={[styles.bulkBar, { paddingBottom: Math.max(insets.bottom, space[2]) }]} accessibilityRole="toolbar">
           <Text style={styles.bulkCount}>{selectedKeys.size} selected</Text>
@@ -787,6 +925,9 @@ const styles = StyleSheet.create({
   bulkCount: { flex: 1, color: color.text1, fontSize: 14, fontWeight: "800" },
   legacyBanner: { gap: space[2], padding: space[4] - 2, borderRadius: radiusTokens.md, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.tabOn },
   legacyBannerText: { fontSize: 13, lineHeight: 18, color: color.text1 },
+  inviteFooter: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: space[4], paddingTop: space[2], backgroundColor: color.canvas, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line },
+  inviteLink: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
+  inviteLinkText: { fontSize: 14, fontWeight: "600", color: color.text1, textDecorationLine: "underline" },
 });
 
 export default GuestRosterExperience;

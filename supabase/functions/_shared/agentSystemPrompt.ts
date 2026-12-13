@@ -555,7 +555,7 @@ export function firstRunContextBlock(hint: FirstRunHint | null): string {
     : "They have not said what they host yet.";
   const stage = hint.stage === "no_brand"
     ? "FIRST RUN — this host has NO brand yet. Brand setup comes first, whatever they ask."
-    : "FIRST RUN — this host's brand exists but nothing has been made yet (no event, experience, RSVP, trip or venue page). Offer the first draft.";
+    : "FIRST RUN — this host's brand exists but nothing has been made yet (no event, experience, RSVP, trip or venue page). Ask in one short question for what is missing (name and date for an event or RSVP) before any draft. Never invent a name, date or time zone.";
   return `\n\nFIRST RUN CONTEXT (from the Host app, not the user's words):\n- ${stage}\n- ${said}`;
 }
 

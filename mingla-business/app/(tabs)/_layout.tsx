@@ -60,7 +60,10 @@ import { FirstRunStageContext } from "../../src/context/FirstRunStageContext";
 import { TabBarVisibilityContext } from "../../src/context/TabBarVisibilityContext";
 import { useFirstRunStore } from "../../src/store/firstRunStore";
 import {
+  FIRST_RUN_BRAND_WIZARD_ROUTE,
+  firstRunCreateTarget,
   firstRunRedirect,
+  firstRunShowsTabBar,
   firstRunVisibleTabs,
   isFirstRunLocked,
 } from "../../src/utils/firstRunState";
@@ -147,14 +150,6 @@ export default function TabsLayout(): React.ReactElement {
   }, [firstRun.userId, firstRunLocked, setLockedNavUserId]);
   const creatorAccount = useCreatorAccount();
   const firstRunDisplayName = creatorAccount.data?.display_name ?? null;
-  const firstRunContext = useMemo(
-    () => ({
-      stage: firstRun.stage,
-      userId: firstRun.userId,
-      displayName: firstRunDisplayName,
-    }),
-    [firstRun.stage, firstRun.userId, firstRunDisplayName],
-  );
 
   const visibleTabs = useMemo(
     () =>
@@ -166,6 +161,19 @@ export default function TabsLayout(): React.ReactElement {
         firstRun.stage,
       ),
     [rank, brandPointerPending, firstRun.stage],
+  );
+
+  // #4764 — a locked host who may create (Create survived the rank gate).
+  const firstRunCanCreateNow =
+    firstRunLocked && visibleTabs.some((tab) => tab.id === "create");
+  const firstRunContext = useMemo(
+    () => ({
+      stage: firstRun.stage,
+      userId: firstRun.userId,
+      displayName: firstRunDisplayName,
+      canCreate: firstRunCanCreateNow,
+    }),
+    [firstRun.stage, firstRun.userId, firstRunDisplayName, firstRunCanCreateNow],
   );
 
   const activeId = useMemo(() => {
@@ -193,7 +201,9 @@ export default function TabsLayout(): React.ReactElement {
   // (a scanner, a first-run host); Account is then the profile button.
   const hideBottomNav =
     (isFocusedRouteWithoutTabBar(pathname) && !isWideDesktop) ||
-    (!isWideDesktop && !shouldShowTabBar(visibleTabs));
+    (!isWideDesktop &&
+      !shouldShowTabBar(visibleTabs) &&
+      !firstRunShowsTabBar(firstRun.stage, visibleTabs));
 
   const handleChange = (id: string): void => {
     // Expo Router resolves /(tabs)/<id> to /<id> at runtime.
@@ -206,6 +216,14 @@ export default function TabsLayout(): React.ReactElement {
   const creatorRequested = useHubCreatorStore((s) => s.isOpen);
   const openCreator = useHubCreatorStore((s) => s.open);
   const closeCreator = useHubCreatorStore((s) => s.close);
+  // #4764 — a host with no brand yet creates the brand first.
+  const handleCreate = (): void => {
+    if (firstRunCreateTarget(firstRun.stage) === "brand_wizard") {
+      router.push(FIRST_RUN_BRAND_WIZARD_ROUTE as never);
+      return;
+    }
+    openCreator();
+  };
   const lowerPath = pathname.toLowerCase();
   const onHubRoute = lowerPath === "/hub" || lowerPath.startsWith("/hub/");
 
@@ -258,7 +276,13 @@ export default function TabsLayout(): React.ReactElement {
             },
           ]}
         >
-          <BottomNav tabs={visibleTabs} active={activeId} onChange={handleChange} onCreate={openCreator} />
+          <BottomNav
+            tabs={visibleTabs}
+            active={activeId}
+            onChange={handleChange}
+            onCreate={handleCreate}
+            sidebarCreate={firstRunCanCreateNow}
+          />
         </View>
       )}
       {creatorRequested && !onHubRoute ? (

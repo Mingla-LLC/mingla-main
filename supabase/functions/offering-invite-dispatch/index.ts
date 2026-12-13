@@ -168,6 +168,25 @@ function deliveryFlagEnabled(
   return typeof value === "boolean" ? value : value === "true" || value === "1";
 }
 
+/**
+ * Which SQL execute a confirmed send runs. #4764: a guest-roster invitation has
+ * its own execute (biz_execute_guest_roster_invitation_group); the roster
+ * reminder execute is unchanged, because #4134 generated it and checks its
+ * definition on every re-run.
+ */
+export function executionRpcFor(
+  purpose: DispatchBody["purpose"],
+  selection: Record<string, unknown>,
+): string {
+  if (purpose === "retry_delivery") return "biz_execute_offering_delivery_retry";
+  if (selection.source === "guest_roster_actions") {
+    return purpose === "invitation"
+      ? "biz_execute_guest_roster_invitation_group"
+      : "biz_execute_guest_roster_send_group";
+  }
+  return "biz_execute_offering_send_group";
+}
+
 export function currentWizardDeliveryPolicy(
   switches: SmsCountrySwitchesSnapshot | null,
 ): {
@@ -1408,12 +1427,7 @@ export async function handler(request: Request): Promise<Response> {
       : "offering_invite_crypto_unavailable";
     return json({ error: code, providerIo: false }, 503);
   }
-  const executionRpc = body.purpose === "retry_delivery"
-    ? "biz_execute_offering_delivery_retry"
-    : "source" in body.selection &&
-        body.selection.source === "guest_roster_actions"
-    ? "biz_execute_guest_roster_send_group"
-    : "biz_execute_offering_send_group";
+  const executionRpc = executionRpcFor(body.purpose, body.selection);
   const executionArgs = body.purpose === "retry_delivery"
     ? {
       p_actor_id: actorId,
@@ -1437,6 +1451,18 @@ export async function handler(request: Request): Promise<Response> {
     executionArgs,
   );
   if (executionError) {
+    // #4764: the invite-text cap refuses the whole send (one transaction, so
+    // nothing was created); hand the numbers back so the app can offer the rest.
+    if (executionError.message.includes("invite_text_monthly_limit_exceeded")) {
+      let cap: number | null = null;
+      let used: number | null = null;
+      try {
+        const detail = JSON.parse(executionError.details ?? "{}") as { cap?: unknown; used?: unknown };
+        cap = Number.isSafeInteger(detail.cap) ? detail.cap as number : null;
+        used = Number.isSafeInteger(detail.used) ? detail.used as number : null;
+      } catch { /* numbers unavailable */ }
+      return json({ error: "invite_text_monthly_limit_exceeded", cap, used, providerIo: false }, 409);
+    }
     const forbidden = executionError.message.includes("actor_forbidden");
     return json({
       error: forbidden ? "forbidden" : "offering_execute_failed",

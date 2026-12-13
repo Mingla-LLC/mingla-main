@@ -24,7 +24,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { ariPalette, ariThread, color, radius, space, type } from "../../constants/designSystem";
-import { GlassChrome } from "../ui/GlassChrome";
+import { AriCardFrame } from "./AriCardFrame";
 
 export interface ResponseRow {
   /** Left label (micro, tertiary). */
@@ -170,7 +170,7 @@ export const ResponseCard: React.FC<ResponseCardProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel={a.label}
               >
-                <Text style={a.primary ? styles.primaryText : styles.ghostText}>
+                <Text style={a.primary ? styles.primaryText : styles.ghostText} numberOfLines={1}>
                   {a.label}
                 </Text>
               </Pressable>
@@ -185,17 +185,13 @@ export const ResponseCard: React.FC<ResponseCardProps> = ({
     // #4599 — every card lives inside an Ari turn whose header owns the one
     // orb, so the card draws no orb (or orb gutter) of its own.
     <View style={styles.host}>
-      <GlassChrome
-        intensity="cardElevated"
-        tintColor={color.fill.tile}
-        borderColor={color.lineStrong}
-        radius="lg"
+      <AriCardFrame
         style={[styles.card, state === "disabled" && styles.cardDisabled]}
       >
         <View style={styles.inner} accessibilityRole="summary">
           {body}
         </View>
-      </GlassChrome>
+      </AriCardFrame>
     </View>
   );
 };
@@ -268,6 +264,8 @@ const styles = StyleSheet.create({
   actions: {
     marginTop: space[4],
     flexDirection: "row",
+    // #4599 one card: one-line buttons stack rather than wrap their labels.
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     gap: 6,
   },

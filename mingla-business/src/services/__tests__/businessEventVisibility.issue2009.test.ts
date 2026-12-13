@@ -243,10 +243,10 @@ describe("issue #2009 — setPublishedEventVisibility", () => {
 describe("issue #2009 — organiser-facing copy", () => {
   test("the Private prerequisite copy is the approved sentence, verbatim", () => {
     expect(issue2009VisibilityErrorCopy("private_visibility_unavailable")).toBe(
-      "Private events are not ready to accept invited guests yet. Choose Public or Unlisted for now.",
+      "Guest list only isn't ready yet. Pick Anyone can find it or Only people with the link.",
     );
     expect(ISSUE_2009_PRIVATE_UNAVAILABLE_COPY).toBe(
-      "Private events are not ready to accept invited guests yet. Choose Public or Unlisted for now.",
+      "Guest list only isn't ready yet. Pick Anyone can find it or Only people with the link.",
     );
   });
 

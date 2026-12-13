@@ -49,6 +49,51 @@ import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Sheet } from "../ui/Sheet";
+import { QueryClientContext } from "@tanstack/react-query";
+import {
+  ADD_FROM_MY_CONTACTS,
+  useCanUsePhoneContacts,
+  splitChannelsForTextLimit,
+  ContactImportSheet,
+  IMPORT_A_FILE,
+} from "./ContactImportSheet";
+// #4764 — the texts-left counter and the creator's phone-contacts flow ride
+// this chunk (the invite kit) instead of two more lazy chunks: chunks that
+// share code push it into the eager web bundle (see invitesKit.ts).
+import CreatorContactsFlow from "./CreatorContactsFlow";
+import InviteTextAllowanceLine from "./InviteTextAllowanceLine";
+
+// #4764 — the contacts entry words.
+export const PICK_FROM_PHONE = "Pick people from your phone";
+export const EMPTY_BOOK_TITLE = "Your Book is empty";
+export const EMPTY_BOOK_BODY_PHONE = "Pick people from your phone. They're saved to Your Book and selected here.";
+export const EMPTY_BOOK_BODY_WEB = "Upload a CSV of people you know. They're saved to Your Book and selected here.";
+export const PHONE_CONTACTS_IN_APP = "Phone contacts are in the Mingla Host app.";
+export const addedAndSelectedBanner = (n: number): string =>
+  `${n} ${n === 1 ? "person" : "people"} added to Your Book and selected.`;
+export { canTextMoreLine, overTextLimit, splitChannelsForTextLimit, textsLeftLine } from "./ContactImportSheet";
+
+/**
+ * #4764 — after "Add from my contacts" in the creator: the picked people join
+ * the Choose people selection (nothing else changes) and Text is ticked when
+ * any of them has a phone. Pure, for tests.
+ */
+export function selectionAfterContactsAdded(
+  sources: WizardInviteSources,
+  persistedIds: readonly string[],
+  channels: readonly WizardInviteChannel[],
+  added: { brandPersonIds: readonly string[]; withPhone: readonly string[] },
+): { ids: string[]; selection: WizardInviteSelection } {
+  const ids = sortedUnique([...persistedIds, ...added.brandPersonIds]);
+  const nextChannels = added.withPhone.length > 0 && !channels.includes("sms")
+    ? [...channels, "sms" as WizardInviteChannel]
+    : [...channels];
+  return {
+    ids,
+    selection: wizardInviteSelection(applyWizardInvitePeopleEdits(sources, [...persistedIds], ids), nextChannels),
+  };
+}
+
 
 const OFFERING_LABEL: Record<WizardOfferingType, string> = {
   event: "event",
@@ -74,6 +119,10 @@ export interface InvitePeopleStepProps {
   showHeader?: boolean;
   onProtectedFlowExit?: () => void;
   onReauthenticate?: () => void;
+  /** #4764 — for the phone-contacts flow (optional; falls back to the current brand / "this {offering}"). */
+  brandName?: string;
+  offeringName?: string;
+  dateLabel?: string;
   onPlanChange?: (
     plan: WizardInvitePlan | null,
     quote: WizardInviteQuote | null,
@@ -175,7 +224,16 @@ export function InvitePeopleStep({
   onProtectedFlowExit,
   onReauthenticate,
   onPlanChange,
+  brandName,
+  offeringName,
+  dateLabel,
 }: InvitePeopleStepProps) {
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [addedBanner, setAddedBanner] = useState<string | null>(null);
+  const phoneContacts = useCanUsePhoneContacts();
+  // The allowance reads react-query; mounted only under a QueryClient.
+  const hasQueryClient = React.useContext(QueryClientContext) !== undefined;
   const [search, setSearch] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [desiredIds, setDesiredIds] = useState<string[] | null>(null);
@@ -334,6 +392,19 @@ export function InvitePeopleStep({
     );
   }
 
+  // #4764 — over the text limit the step splits: Email and Push join the plan
+  // once per selection so everyone past the limit is still invited.
+  const splitAppliedFor = React.useRef<string | null>(null);
+  const applyTextLimitSplit = React.useCallback(() => {
+    if (!plan || isSaving || plan.state === "locked") return;
+    const next = splitChannelsForTextLimit(channels);
+    const key = `${plan.selectionRevision}`;
+    if (next === null || splitAppliedFor.current === key) return;
+    splitAppliedFor.current = key;
+    void persistSelection(wizardInviteSelection(persistedSources, next), null, "Unsaved delivery methods", false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, isSaving, channels, persistedSources]);
+
   function toggleChannel(channel: WizardInviteChannel) {
     const next = toggleWizardInviteChannel(channels, channel);
     // At least one method stays on; the last ticked chip is disabled anyway.
@@ -487,6 +558,13 @@ export function InvitePeopleStep({
     if (saved) setPickerOpen(false);
   };
 
+  const addPeopleToSelection = async (added: { brandPersonIds: string[]; withPhone: string[] }) => {
+    if (added.brandPersonIds.length === 0) return;
+    const next = selectionAfterContactsAdded(persistedSources, persistedIds, channels, added);
+    const saved = await persistSelection(next.selection, next.ids, "Unsaved people selection", false);
+    if (saved) setAddedBanner(addedAndSelectedBanner(added.brandPersonIds.length));
+  };
+
   if (!enabled) return null;
   if (eventId === null) {
     return <InviteStepState title="Save the basics first" description="Your invite selection attaches to the saved draft." />;
@@ -523,6 +601,26 @@ export function InvitePeopleStep({
         <Text style={styles.trustTitle}>Nothing sends yet</Text>
         <Text style={styles.trustBody}>Your selections stay with this draft.</Text>
       </View>
+      {addedBanner ? <Text accessibilityRole="alert" style={styles.addedBanner} testID="invite-contacts-added-banner">{addedBanner}</Text> : null}
+      {bookCount === 0 ? (
+        <View style={styles.emptyBookCard} testID="invite-empty-book-card">
+          <Text style={styles.sourceTitle}>{EMPTY_BOOK_TITLE}</Text>
+          <Text style={styles.muted}>{phoneContacts ? EMPTY_BOOK_BODY_PHONE : EMPTY_BOOK_BODY_WEB}</Text>
+          <Button label={phoneContacts ? ADD_FROM_MY_CONTACTS : IMPORT_A_FILE} fullWidth
+            disabled={isSaving || plan.state === "locked"}
+            onPress={() => (phoneContacts ? setContactsOpen(true) : setImportOpen(true))}
+            testID="invite-empty-book-primary" />
+          {!phoneContacts ? <Text style={styles.muted}>{PHONE_CONTACTS_IN_APP}</Text> : null}
+        </View>
+      ) : phoneContacts ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={ADD_FROM_MY_CONTACTS} testID="invite-source-contacts"
+          disabled={isSaving || plan.state === "locked"} onPress={() => setContactsOpen(true)}
+          style={[styles.sourceRow, styles.checkRow]}>
+          <View style={styles.flex}><Text style={styles.sourceTitle}>{ADD_FROM_MY_CONTACTS}</Text>
+            <Text style={styles.muted}>{PICK_FROM_PHONE}</Text></View>
+          <Text style={styles.muted} accessibilityElementsHidden>›</Text>
+        </Pressable>
+      ) : null}
       <InviteSourcePicker
         bookCount={bookCount}
         groups={model.groups.data ?? []}
@@ -557,6 +655,11 @@ export function InvitePeopleStep({
       <InviteMethodChips channels={channels}
         disabled={isSaving || plan.state === "locked" || ambiguous}
         onToggle={toggleChannel} />
+      {hasQueryClient && channels.includes("sms") ? (
+        <React.Suspense fallback={null}><InviteTextAllowanceLine brandId={brandId} channels={channels}
+          smsReachable={quoteIsCurrent ? quote?.perChannelReachable.sms ?? null : null}
+          onSplitNeeded={applyTextLimitSplit} /></React.Suspense>
+      ) : null}
       <InviteSelectionSummary
         selectedCount={isDirty ? visibleIds.length : plan.selectedCount}
         accountCount={isDirty ? 0 : plan.accountRecipientCount}
@@ -598,6 +701,16 @@ export function InvitePeopleStep({
         saving={isSaving}
         errorMessage={saveError}
       />
+      {phoneContacts && contactsOpen ? (
+        <React.Suspense fallback={null}><CreatorContactsFlow visible={contactsOpen} brandId={brandId}
+          brandName={brandName} mode="creator"
+          event={{ id: eventId, name: offeringName ?? `this ${OFFERING_LABEL[eventType]}`, dateLabel: dateLabel ?? "", isDraft: true }}
+          onClose={() => setContactsOpen(false)}
+          onAdded={(r) => { setContactsOpen(false); void addPeopleToSelection(r); }}
+          onImportFile={() => { setContactsOpen(false); setImportOpen(true); }} /></React.Suspense>
+      ) : null}
+      <ContactImportSheet visible={importOpen} brandId={brandId} onClose={() => setImportOpen(false)}
+        onDone={(ids) => { void model.people.refetch(); void addPeopleToSelection({ brandPersonIds: ids, withPhone: [] }); }} />
     </View>
   );
 }
@@ -728,6 +841,11 @@ export function InviteMethodChips(props: {
   </View>;
 }
 
+/** #4764 — reused by the guest-list / Blasts "Choose from Your Book". */
+export function BookPeoplePickerSheet(props: React.ComponentProps<typeof PeoplePickerSheet>) {
+  return <PeoplePickerSheet {...props} />;
+}
+
 function PeoplePickerSheet(props: {
   visible: boolean;
   onClose: () => void;
@@ -771,7 +889,7 @@ function PeoplePickerSheet(props: {
           {props.pending ? <ActivityIndicator color={color.text1} /> :
             props.error ? <View style={styles.inlineError}><Text style={styles.error}>People are unavailable.</Text>
               <Button label="Retry people" size="sm" variant="secondary" onPress={props.onRetry} /></View> :
-              noBook ? <Text style={styles.muted}>Your Book is empty. Add people before choosing invitations.</Text> :
+              noBook ? <Text style={styles.muted}>Your Book is empty. Add people from your phone or a file first.</Text> :
                 noMatch ? <Text style={styles.muted}>No people match this search.</Text> :
                   props.people.map((person) => (
                     <PersonRow key={person.personId} person={person} selected={props.selected.has(person.personId)}
@@ -996,6 +1114,8 @@ const styles = StyleSheet.create({
   sheetFooter: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, paddingVertical: space[4], gap: space[2] },
   zeroReachable: { ...type.small, color: color.text1 },
   dirty: { ...type.small, color: color.text1, fontWeight: "600" },
+  addedBanner: { ...type.small, color: color.text1, fontWeight: "600" },
+  emptyBookCard: { gap: space[2], padding: space[4], borderRadius: radius.md, borderWidth: 1, borderColor: color.line },
   muted: { ...type.small, color: color.text2 },
   error: { ...type.small, color: color.errorText },
   inlineError: { gap: space[2], alignItems: "flex-start" },
@@ -1089,3 +1209,17 @@ export function InvitePlanSummaryBridge(props: {
   ]);
   return null;
 }
+
+/*
+ * #4764 — this chunk is the one on-intent chunk for invite UI on web, reached
+ * only through loadInvitePeopleStep() (#1780). Expo's web build puts any module
+ * two lazy chunks share into the eager `__common` chunk, so the guest-list /
+ * Blasts invite entry, the text-invites sheet, the send progress card and the
+ * guest list's Remove / Text from my phone actions all load from here, and
+ * their shared services and copy stay off the boot path (#2099 / #3493).
+ */
+export { InvitePeopleController } from "./InvitePeopleEntry";
+export { TextInvitesConfirmSheet } from "../../features/invites/textEveryone/TextInvitesConfirmSheet";
+export { InviteSendProgressCard } from "../../features/invites/textEveryone/InviteSendProgressCard";
+export { openTextFromMyPhone } from "../../features/invites/textEveryone/textFromMyPhone";
+export { InviteSendError, removeInvite } from "../../services/offeringInviteSendService";

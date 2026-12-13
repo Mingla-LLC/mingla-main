@@ -19,6 +19,8 @@ import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import {
   PRIVATE_NOT_READY_HELPER,
   canSelectPrivateVisibility,
+  RSVP_PRIVATE_HELPER,
+  TICKETED_PRIVATE_LOCKED_HELPER,
 } from "../../services/privateEventAccessService";
 import {
   saveOfferingVisibility,
@@ -52,6 +54,8 @@ export interface OfferingVisibilityControlProps {
   canEdit: boolean;
   /** The screen's own toast, raised once the sheet has gone. */
   onToast: (message: string) => void;
+  /** #4764: a screen raises this counter to open the sheet (the share refusal's "Who can see it"). */
+  openRequest?: number;
   testID?: string;
 }
 
@@ -60,8 +64,10 @@ export function visibilitySheetHelper(
   kind: OfferingVisibilityKind,
   choice: DraftEventVisibility,
 ): string {
-  return kind === "rsvp" && choice === "private"
-    ? RSVP_DISCOVERY_UNAVAILABLE.private
+  // #4764 C3 — an RSVP's Guest list only opens only from a guest's own invite link.
+  if (kind === "rsvp" && choice === "private") return RSVP_PRIVATE_HELPER;
+  return kind === "rsvp" && choice !== "public"
+    ? RSVP_DISCOVERY_UNAVAILABLE[choice]
     : VISIBILITY_HELPERS[choice];
 }
 
@@ -71,6 +77,7 @@ export function OfferingVisibilityControl({
   phase,
   canEdit,
   onToast,
+  openRequest = 0,
   testID = "offering-visibility",
 }: OfferingVisibilityControlProps): React.ReactElement | null {
   const queryClient = useQueryClient();
@@ -96,10 +103,15 @@ export function OfferingVisibilityControl({
   }, [open, current]);
 
   // #1931 — a ticketed event cannot be made Private yet: the choice stays shown
-  // but locked, exactly as in Edit. RSVPs have no ticket sales and are not locked.
-  const privateLocked = kind === "event" && !canSelectPrivateVisibility();
+  // but locked, exactly as in Edit. #4764 C3 — an RSVP's Guest list only is
+  // selectable behind its own ready flag (the guest's own invite link opens it).
+  const privateLocked = !canSelectPrivateVisibility(kind);
 
   const handleOpen = useCallback((): void => setOpen(true), []);
+  useEffect(() => {
+    if (openRequest > 0 && mode === "tappable") setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- opens only when the counter moves
+  }, [openRequest]);
   const handleClose = useCallback((): void => {
     if (!saving) setOpen(false);
   }, [saving]);
@@ -239,7 +251,9 @@ export function OfferingVisibilityControl({
                 : visibilitySheetHelper(kind, choice)}
             </Text>
             {privateLocked && choice !== "private" ? (
-              <Text style={styles.helper}>{PRIVATE_NOT_READY_HELPER}</Text>
+              <Text style={styles.helper} testID={`${testID}-guest-list-only-locked`}>
+                {TICKETED_PRIVATE_LOCKED_HELPER}
+              </Text>
             ) : null}
             {error !== null ? (
               <Text style={styles.error} accessibilityRole="alert" testID={`${testID}-error`}>
@@ -271,7 +285,7 @@ const styles = StyleSheet.create({
   sheetBody: { paddingHorizontal: space[4], paddingTop: space[2], gap: space[3] },
   // The Settings step's pill group, so the picker reads the same as in Edit.
   pills: {
-    flexDirection: "row",
+    flexDirection: "column",
     padding: 4,
     backgroundColor: color.fill.inset,
     borderRadius: radiusTokens.md,
@@ -281,7 +295,6 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   pill: {
-    flex: 1,
     minHeight: 44,
     justifyContent: "center",
     alignItems: "center",

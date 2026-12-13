@@ -360,7 +360,7 @@ export const eventPublishConfirmDescription = (
   if (visibility === "private") {
     return "You can edit details after publishing.";
   }
-  return "Public sale starts immediately. You can edit details after publishing.";
+  return "Anyone can find it and buy straight away. You can edit details after publishing.";
 };
 
 export const EventCreatorWizard: React.FC<EventCreatorWizardProps> = ({

@@ -241,7 +241,8 @@ export interface AriTrailSegment {
 
 /**
  * §5.2 done — "Checked N things · Ns", or "Answered in Ns" with 0 steps.
- * #4599: "Checked N things · fixed F · Ns" and/or "· L left out ·".
+ * #4599: "Checked N things · fixed F · Ns" and/or "· L left out ·"; with 0
+ * steps and fixes, "Answered in Ns · fixed F" and/or "· L left out".
  */
 export function ariTrailSegments(
   count: number,
@@ -255,6 +256,13 @@ export function ariTrailSegments(
     fixParts.push({ text: `${fixes.leftOut} left out`, fix: true });
   if (count <= 0 && fixParts.length === 0)
     return [{ text: `Answered in ${seconds}s`, fix: false }];
+  // #4599 one card: a brand without the activity rollout sends a 0-step trail
+  // that still carries fixes; it reads "Answered in Ns · fixed F".
+  if (count <= 0)
+    return [{ text: `Answered in ${seconds}s`, fix: false }, ...fixParts].flatMap(
+      (part, index) =>
+        index === 0 ? [part] : [{ text: " · ", fix: false }, part],
+    );
   const parts: AriTrailSegment[] = [];
   if (count > 0)
     parts.push({
@@ -309,6 +317,8 @@ export function ariTrailAccessibilityLabel(
       ? `, left out ${fixes.leftOut} ${fixes.leftOut === 1 ? "line" : "lines"}`
       : "";
   if (count <= 0 && !fixed && !leftOut) return `Answered in ${seconds} ${unit}`;
+  if (count <= 0)
+    return `Answered in ${seconds} ${unit}${fixed}${leftOut}. ${expanded ? "Hide steps" : "Show steps"}`;
   const checked =
     count > 0
       ? `Checked ${count} ${count === 1 ? "thing" : "things"}`
