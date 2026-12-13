@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4764-PHONE-CONTACTS-INVITE-ONLY | issue #4764 | A Book person whose every live source is a phone-contacts import is refused by the Blast authority with reason invite_only_contact and still allowed for offering_invitation; any other live source lifts it.
 -- #4764 contacts track S5 + C1: phone contacts come in through the #1775 import
 -- rail as source 'phone_contacts' (v2 consent only) and are for invites only.
 --

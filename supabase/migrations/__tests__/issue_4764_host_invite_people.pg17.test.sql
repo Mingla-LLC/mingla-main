@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4764-HOST-INVITE-VIA-RAIL | issue #4764 | A host's invite-these-people-to-this-event writes only through brand_offering_invites and the existing offering send group and delivery attempts, is idempotent per client_request_id, and is refused whole when the invite-text cap would be exceeded.
 -- #4764 contacts track, APP PHASE: a host invites specific Your Book people to
 -- a published offering, removes one invite, and Blasts an event's invitees.
 --

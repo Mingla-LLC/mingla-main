@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4764-PRIVATE-RSVP-INVITE-ONLY | issue #4764 | A new event_rsvps row on a private RSVP exists only for the brand's owner/staff, an invitee whose account is linked to an active invite, or a signed-in account that proved the contact an active, unexpired, unrevoked invite link was sent to.
 -- #4764 contacts track S1 + S2: invite links are checked, and a Guest list only
 -- (private) RSVP opens and accepts RSVPs only for the people it invited.
 --

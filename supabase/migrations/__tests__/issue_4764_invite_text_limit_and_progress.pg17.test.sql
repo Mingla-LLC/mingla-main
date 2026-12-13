@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4764-INVITE-TEXT-LIMIT | issue #4764 | The non-suppressed invite SMS attempts a brand creates in a UTC month never exceed its effective brand_invite_text_limits.invite_sms_monthly; every invite send passes trg_issue_4764_invite_text_limit.
 -- #4764 contacts track C3/S4: invite texts have their own monthly limit, and a
 -- send's progress can be polled.
 --

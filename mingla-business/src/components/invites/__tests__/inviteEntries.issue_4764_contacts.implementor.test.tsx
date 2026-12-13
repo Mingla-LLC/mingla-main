@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4764-PHONE-CONTACTS-SWITCH | issue #4764 | Every Add from my contacts entry shows only when the DB flag phone_contacts_invites_v1 reads true and the binary carries expo-contacts; loading, error, a missing row or no session read as off.
 /**
  * #4764 contacts track — entry points (render): the Invite people menu, the
  * empty-Book tile, the invitee row actions, the creator's texts-left counter,

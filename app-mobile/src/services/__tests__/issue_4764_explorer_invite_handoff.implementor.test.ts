@@ -1,4 +1,5 @@
 // @ts-nocheck — Deno-runtime suite; app-mobile's tsc sweep has no Deno globals.
+// MINGLA-INVARIANT: I-4764-EXPLORER-HANDOFF-KEEPS-INVITE | issue #4764 | An invited guest handed from the public RSVP page to Explorer keeps their invite: the OneLink token in deep_link_sub4 reaches only that event's RSVP submit.
 //
 // Issue #4764: an invited guest handed from the public RSVP page to Explorer
 // keeps their invite (I-4764-EXPLORER-HANDOFF-KEEPS-INVITE). The OneLink carries
