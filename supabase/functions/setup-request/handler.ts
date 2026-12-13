@@ -15,6 +15,13 @@
 //   #4847 M38: preview and send take `signature` (an address the person may send from, or "none"; nothing: the
 //            From's own). The server reads it from Gmail (never HTML from the screen), puts it under the words, and
 //            keeps the choice on the request so its reminders carry the same one.
+//   #4847 M40: preview and send take the person's own words for this one email (the card Email sheet's "Setup
+//            request" template, or the Send setup request sheet's composer): `subject`, `headline`, `before` and
+//            `after` (rich_text blocks only, 40 blocks and 40,000 characters at most, the setup tokens; a blank or an
+//            unknown token stops the send like the pack's own words). The pack version stays the source of the
+//            button, the link, the checklist and the reminders (reminders keep the pack's reminder words). Send keeps
+//            the overrides on the request (crm_upload_tokens.email_words); the email log keeps exactly what went.
+//            Preview also returns the pack's own words (`words`), so the screen can load them and reset to them.
 //   sweep    {}  the reminders due now (day 3 and day 7 by default), the day-10 call task and the expiry task. The
 //            scheduled caller (outreach-runner) or a teammate (Work › Settings › Setup packs › Run reminders now).
 import { checkRecipients } from "../_shared/sendGuard.ts";
@@ -181,6 +188,106 @@ function list(v: unknown): string[] {
     : [];
 }
 
+const MAX_WORD_BLOCKS = 40;
+const MAX_WORDS_HTML = 40_000;
+
+/** #4847 M40: the person's words for this one setup email (each part optional: missing ones stay the pack's). */
+export interface SetupOverrides {
+  subject?: string;
+  headline?: string;
+  before?: Array<{ type: "rich_text"; html: string }>;
+  after?: Array<{ type: "rich_text"; html: string }>;
+}
+
+function wordsOf(
+  raw: unknown,
+): Array<{ type: "rich_text"; html: string }> | { error: string } {
+  if (!Array.isArray(raw)) {
+    return { error: "The setup email's words didn't come through. Try again." };
+  }
+  const out: Array<{ type: "rich_text"; html: string }> = [];
+  for (const b of raw) {
+    const block = (b && typeof b === "object" ? b : {}) as Record<
+      string,
+      unknown
+    >;
+    if (block.type !== "rich_text" || typeof block.html !== "string") {
+      return { error: "The setup email can hold text only." };
+    }
+    out.push({ type: "rich_text", html: block.html });
+  }
+  return out;
+}
+
+const plain = (html: string) =>
+  html.replace(/<[^>]*>|&nbsp;/g, "").trim().length;
+
+/**
+ * #4847 M40: the overrides as checked: rich text only, within size, a subject and headline of 1 to 200 characters,
+ * and some words before or after the link. Null when the body carries none (the pack's own words go).
+ */
+export function setupOverrides(
+  body: Record<string, unknown>,
+): { overrides: SetupOverrides | null } | { error: string } {
+  const has = (k: string) => body[k] !== undefined && body[k] !== null;
+  if (!has("subject") && !has("headline") && !has("before") && !has("after")) {
+    return { overrides: null };
+  }
+  const o: SetupOverrides = {};
+  for (const k of ["subject", "headline"] as const) {
+    if (!has(k)) continue;
+    const v = typeof body[k] === "string" ? (body[k] as string).trim() : "";
+    if (v.length < 1 || v.length > 200) {
+      return {
+        error: k === "subject"
+          ? "Add a subject of 1 to 200 characters."
+          : "Add a headline of 1 to 200 characters.",
+      };
+    }
+    o[k] = v;
+  }
+  let blocks = 0;
+  let size = 0;
+  let words = 0;
+  for (const k of ["before", "after"] as const) {
+    if (!has(k)) continue;
+    const w = wordsOf(body[k]);
+    if ("error" in w) return w;
+    blocks += w.length;
+    for (const b of w) {
+      size += b.html.length;
+      words += plain(b.html);
+    }
+    o[k] = w.filter((b) => plain(b.html) > 0);
+  }
+  if (blocks > MAX_WORD_BLOCKS) {
+    return { error: `Keep the email to ${MAX_WORD_BLOCKS} blocks or fewer.` };
+  }
+  if (size > MAX_WORDS_HTML) {
+    return { error: "The email is too long. Shorten it and try again." };
+  }
+  if ((has("before") || has("after")) && words === 0) {
+    return { error: "Write the email first." };
+  }
+  return { overrides: o };
+}
+
+/** The words that go: the pack's, with the person's parts in place. The button (and the link) is always the pack's. */
+export function wordsWith(
+  base: SetupWords,
+  o: SetupOverrides | null,
+): SetupWords {
+  if (!o) return base;
+  return {
+    ...base,
+    subject: o.subject ?? base.subject,
+    headline: o.headline ?? base.headline,
+    before: o.before ?? base.before,
+    after: o.after ?? base.after,
+    button: base.button,
+  };
+}
+
 async function prepare(
   as: Rpc,
   body: Record<string, unknown>,
@@ -258,6 +365,10 @@ export async function handlePreview(
   deps: SetupDeps,
 ): Promise<Result> {
   const as = deps.userRpc(auth);
+  const o = setupOverrides(body);
+  if ("error" in o) {
+    return { status: 400, json: { error: "validation", message: o.error } };
+  }
   const p = await prepare(as, body);
   if ("status" in p) return p;
   const items = askedItems(p, list(body.off), list(body.on));
@@ -283,7 +394,7 @@ export async function handlePreview(
     )
     : null;
   const email = renderSetupEmail({
-    words: p.email,
+    words: wordsWith(p.email, o.overrides),
     values: p.tokens,
     link: null,
     summary,
@@ -310,6 +421,9 @@ export async function handlePreview(
         text: email.text,
         blanks: email.blanks,
       },
+      // #4847 M40: the pack's own words (unmerged), for the composer to load and to reset to.
+      words: p.email,
+      edited: o.overrides !== null,
       from: "from" in picked
         ? mailbox(sig?.fromDisplayName || picked.from.name, picked.from.address)
         : null,
@@ -355,8 +469,13 @@ export async function handleSend(
       json: { error: "validation", message: "Pick Email, WhatsApp or both." },
     };
   }
+  const o = setupOverrides(body);
+  if ("error" in o) {
+    return { status: 400, json: { error: "validation", message: o.error } };
+  }
   const p = await prepare(as, body);
   if ("status" in p) return p;
+  const words = wordsWith(p.email, o.overrides);
   if (p.pack.draft_only) {
     return {
       status: 409,
@@ -392,7 +511,7 @@ export async function handleSend(
   const summary = summaryOf(items, p.pack.icp);
   // A blank token refuses the send before anything is made.
   const check = renderSetupEmail({
-    words: p.email,
+    words,
     values: p.tokens,
     link: null,
     summary,
@@ -507,9 +626,17 @@ export async function handleSend(
       p_signature: sigAddress ?? "none",
     });
     if (kept.error) log("[setup-request] signature not kept on the request");
+    // #4847 M40: the person's own words for this email, kept on the request (the log keeps exactly what went).
+    if (o.overrides) {
+      const w = await deps.rpc("setup_request_words_set", {
+        p_request: m.request.id,
+        p_words: o.overrides,
+      });
+      if (w.error) log("[setup-request] words not kept on the request");
+    }
     const sig = await signatureFor(deps.gmail, from.address, sigAddress, hosts);
     const email = renderSetupEmail({
-      words: p.email,
+      words,
       values: p.tokens,
       link: m.url,
       summary,

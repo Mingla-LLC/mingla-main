@@ -642,7 +642,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 B3 (upload links, share links, Used on, Drive import): M34 (20290115134847) to M37 (20290115164847) registered in the #1857, #1931 and #2117 inventories and the upload-links suite in the #1931 and #2117 ones; M34 to M37 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
 // #4847 M38 (email threads and signatures): M38 (20290115174847) registered in the #1857, #1931 and #2117 inventories and the email-threads suite in the #1931 and #2117 ones; M38 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
 // #4847 M39 (email HTML): M39 (20290115184847) registered in the #1857, #1931 and #2117 inventories and the email-html suite in the #1931 and #2117 ones; M39 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
-export const BOOTSTRAP_SHA256 = "789d45994ffc0dc00ad493a4a7c56f0a80075a646c9819868d5b4a7cc727c168";
+// #4847 M40 (setup email words): M40 (20290115194847) registered in the #1857, #1931 and #2117 inventories and the setup-email-words suite in the #1931 and #2117 ones; M40 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
+export const BOOTSTRAP_SHA256 = "8714fd14460baa99eed525abfb6a9c210d79dbd3660cb6a2ec3c415adf804c81";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
