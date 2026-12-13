@@ -65,15 +65,6 @@ export const EventDetailHeroStatusPill: React.FC<
       </View>
     );
   }
-  if (status === "upcoming" && noLiveDates) {
-    return (
-      <View style={styles.pastPill} testID="event-detail-status-dates-cancelled">
-        <Text style={styles.pastText}>
-          {eventDetailStatusLabel(status, false, false, true)}
-        </Text>
-      </View>
-    );
-  }
   if (status === "live") {
     return (
       <Pill variant="live" livePulse>
@@ -90,9 +81,12 @@ export const EventDetailHeroStatusPill: React.FC<
       </Pill>
     );
   }
+  // issue #3281 — every date cancelled buckets as past and says why.
   return (
     <View style={styles.pastPill}>
-      <Text style={styles.pastText}>ENDED</Text>
+      <Text style={styles.pastText}>
+        {eventDetailStatusLabel(status, false, false, noLiveDates)}
+      </Text>
     </View>
   );
 };

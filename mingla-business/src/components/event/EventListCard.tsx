@@ -283,10 +283,9 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
                 deriveEventPhase(event).betweenDates
               }
               noLiveDates={
-                // issue #3281 — every date of the event is cancelled.
-                status === "upcoming" &&
-                isLiveEvent(event, kind) &&
-                deriveEventPhase(event).noLiveDates
+                // issue #3281 — every date of the event is cancelled (the
+                // event then buckets as past).
+                isLiveEvent(event, kind) && deriveEventPhase(event).noLiveDates
               }
             />
           </View>
@@ -405,15 +404,6 @@ const StatusPill: React.FC<StatusPillProps> = ({
   betweenDates = false,
   noLiveDates = false,
 }) => {
-  // Set only before the last cancelled date would have ended; the event then
-  // buckets as past, so this is checked before the status.
-  if (noLiveDates) {
-    return (
-      <View style={styles.pastPill}>
-        <Text style={styles.pastPillText}>DATES CANCELLED</Text>
-      </View>
-    );
-  }
   if (status === "live") {
     return (
       <Pill variant="live" livePulse>
@@ -437,10 +427,13 @@ const StatusPill: React.FC<StatusPillProps> = ({
       </Pill>
     );
   }
-  // past — composed inline (no kit variant for "ended")
+  // past — composed inline (no kit variant for "ended"). issue #3281: an
+  // event whose every date is cancelled buckets as past and says why.
   return (
     <View style={styles.pastPill}>
-      <Text style={styles.pastPillText}>ENDED</Text>
+      <Text style={styles.pastPillText}>
+        {noLiveDates ? "DATES CANCELLED" : "ENDED"}
+      </Text>
     </View>
   );
 };
