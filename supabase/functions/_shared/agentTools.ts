@@ -959,7 +959,10 @@ const updateEvent: AgentToolDefinition = {
           requestedVisibility,
         );
       } else {
-        throw new ToolError("INVALID_VISIBILITY", "Choose Anyone can find it or Only people with the link.");
+        throw new ToolError(
+          "INVALID_VISIBILITY",
+          "Choose Anyone can find it or Only people with the link.",
+        );
       }
     }
 
