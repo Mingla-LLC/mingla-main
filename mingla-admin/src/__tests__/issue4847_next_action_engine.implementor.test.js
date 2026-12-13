@@ -123,9 +123,8 @@ describe("#4847 M41 the host card's Next line, Tasks and the Pipeline", () => {
     assert.match(PIPE, /\{late\} overdue · \{due\} today/);
     assert.match(PIPE, /<ConversionView onOpenStage=/);
   });
-  it("the Work board marks engine tasks Auto and says what closed them", () => {
+  it("the Work board marks engine tasks Auto (why one closed is on the card and the host card's Tasks)", () => {
     assert.match(BOARD, /card\.auto_kind === "engine" \? "Auto" : "Made by Mingla"/);
-    assert.match(BOARD, /card\.auto_kind === "engine" && card\.status === "done" && card\.close_reason && <span data-closed-by=""/);
   });
   it("the server calls are the engine's", () => {
     for (const fn of ["crm_next_action_get", "crm_next_action_push", "crm_next_action_hand", "crm_next_actions_board", "crm_call_schedule_get", "crm_call_schedule_set", "crm_conversion"]) {
