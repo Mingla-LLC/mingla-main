@@ -869,7 +869,8 @@ BEGIN
   IF NOT FOUND OR n.action IN ('parked', 'none') THEN
     RAISE EXCEPTION 'not_found: This card has no next action to hand over.' USING ERRCODE = 'P0002';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.admin_users u WHERE lower(u.email) = v_to AND u.status = 'active') THEN
+  IF NOT EXISTS (SELECT 1 FROM public.admin_users u WHERE lower(u.email) = v_to AND u.status = 'active')
+     AND NOT EXISTS (SELECT 1 FROM public.admin_team_members m WHERE lower(m.email) = v_to AND m.status = 'active') THEN
     RAISE EXCEPTION 'invalid_person: Hand it to someone on the team.' USING ERRCODE = '22023';
   END IF;
   UPDATE public.crm_next_actions a SET handed_to = v_to, handed_by = v.actor_email, handed_at = now(), lead_told_at = NULL, lead_told_to = NULL
