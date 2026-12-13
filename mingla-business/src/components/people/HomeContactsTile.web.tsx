@@ -9,3 +9,5 @@ import type React from "react";
 export function HomeContactsTile(_props: { brandId: string; brandName: string }): React.ReactElement | null {
   return null;
 }
+
+export default HomeContactsTile;
