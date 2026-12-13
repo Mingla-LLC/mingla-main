@@ -29,8 +29,8 @@ export const doorSaleCandidates = (events: readonly LiveEvent[], nowMs: number):
       if (status === "past" || status === "cancelled") return [];
       // issue #3281 — "today" is the running or next LIVE date, never a
       // cancelled night (the master start can be a cancelled first night).
+      // Every date cancelled reads as "cancelled" above.
       const phase = deriveEventPhase(event, nowMs);
-      if (phase.noLiveDates) return [];
       const startAtUtc =
         phase.activeStartMs !== null
           ? new Date(phase.activeStartMs).toISOString()

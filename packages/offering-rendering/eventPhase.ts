@@ -191,7 +191,7 @@ const phaseWindows = (
     else if (cancelledEndMs === null || w.endMs > cancelledEndMs) cancelledEndMs = w.endMs;
   }
   live.sort((a, b) => a.liveStartMs - b.liveStartMs);
-  return { live, allCancelledEndMs: live.length === 0 ? cancelledEndMs : null };
+  return { live, allCancelledEndMs: live.length ? null : cancelledEndMs };
 };
 
 const detail = (
