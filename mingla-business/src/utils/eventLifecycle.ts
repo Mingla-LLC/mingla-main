@@ -154,7 +154,7 @@ export const withActiveDateFirst = (event: LiveEvent, nowMs: number = Date.now()
   // issue #3281 — the active date is a live one, never a cancelled date at
   // the same time.
   const i = occurrences.findIndex(
-    (o) => o.cancelled !== true && Date.parse(o.startAt ?? "") === activeStartMs,
+    (o) => !o.cancelled && Date.parse(o.startAt ?? "") === activeStartMs,
   );
   if (i <= 0) return event;
   if (event.whenMode === "multi_date") {

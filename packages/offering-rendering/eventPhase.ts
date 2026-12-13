@@ -156,7 +156,6 @@ export const endOfLocalDayMs = (
 interface ResolvedWindow {
   liveStartMs: number;
   endMs: number;
-  cancelled: boolean;
 }
 
 const resolveWindow = (
@@ -172,7 +171,7 @@ const resolveWindow = (
     rawEndMs !== null && rawEndMs > startMs
       ? rawEndMs
       : endOfLocalDayMs(startMs, timezone);
-  return { liveStartMs, endMs, cancelled: occurrence.cancelled === true };
+  return { liveStartMs, endMs };
 };
 
 /**
@@ -183,17 +182,16 @@ const resolveWindow = (
 const phaseWindows = (
   input: Pick<EventPhaseInput, "occurrences" | "timezone">,
 ): { live: ResolvedWindow[]; allCancelledEndMs: number | null } => {
-  const all = input.occurrences
-    .map((o) => resolveWindow(o, input.timezone))
-    .filter((w): w is ResolvedWindow => w !== null);
-  const live = all
-    .filter((w) => !w.cancelled)
-    .sort((a, b) => a.liveStartMs - b.liveStartMs);
-  const allCancelledEndMs =
-    all.length > 0 && live.length === 0
-      ? Math.max(...all.map((w) => w.endMs))
-      : null;
-  return { live, allCancelledEndMs };
+  const live: ResolvedWindow[] = [];
+  let cancelledEndMs: number | null = null;
+  for (const o of input.occurrences) {
+    const w = resolveWindow(o, input.timezone);
+    if (w === null) continue;
+    if (o.cancelled !== true) live.push(w);
+    else if (cancelledEndMs === null || w.endMs > cancelledEndMs) cancelledEndMs = w.endMs;
+  }
+  live.sort((a, b) => a.liveStartMs - b.liveStartMs);
+  return { live, allCancelledEndMs: live.length === 0 ? cancelledEndMs : null };
 };
 
 const detail = (

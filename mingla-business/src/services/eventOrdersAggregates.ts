@@ -206,12 +206,7 @@ export const getEventGuestById = (
 export const ticketHoldersForDateChange = (
   orders: readonly OrderRecord[],
 ): { buyers: number; guestList: number } => {
-  let buyers = 0;
-  let guestList = 0;
-  for (const o of orders) {
-    if (o.status !== "paid" && o.status !== "refunded_partial") continue;
-    if (isCompOrder(o)) guestList += 1;
-    else buyers += 1;
-  }
-  return { buyers, guestList };
+  const held = orders.filter((o) => o.status === "paid" || o.status === "refunded_partial");
+  const guestList = held.filter(isCompOrder).length;
+  return { buyers: held.length - guestList, guestList };
 };
