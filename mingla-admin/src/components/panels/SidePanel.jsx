@@ -40,6 +40,8 @@ const OfferingPanel = lazy(() => import("../offerings/OfferingPanel").then((m) =
 const HostLibraryPanel = lazy(() => import("../library/HostLibraryPanel").then((m) => ({ default: m.HostLibraryPanel })));
 // #4847 B2: Review and apply a host's setup answers.
 const SetupReviewPanel = lazy(() => import("../setup/SetupReviewPanel").then((m) => ({ default: m.SetupReviewPanel })));
+// #4847 M38: one email thread on a card (id = any email in it).
+const EmailThreadPanel = lazy(() => import("../work/EmailThreadPanel").then((m) => ({ default: m.EmailThreadPanel })));
 const FilePreviewPanel = lazy(() => import("../library/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })));
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
@@ -319,6 +321,14 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
       return (
         <Suspense fallback={<Drawer open onClose={onClose} title="Review and apply"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
           <SetupReviewPanel key={side.id} recordId={side.id} onClose={onClose} onOpenSide={open} />
+        </Suspense>
+      );
+    }
+    case "email-thread": {
+      const open = typeof onOpenSide === "function" ? onOpenSide : (kind, id) => window.location.assign(sideHref({ kind, id }));
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Email thread"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <EmailThreadPanel key={side.id} emailId={side.id} onClose={onClose} onOpenSide={open} />
         </Suspense>
       );
     }

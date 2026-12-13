@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What panel two can show. */
 // #4677: `request` is a Support request (a ticket card), drawn by Work.
 // #4794: `drafts` is retired; a stored or linked `drafts:` panel is dropped.
-export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request", "offering", "library", "file", "setup"]);
+export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request", "offering", "library", "file", "setup", "email-thread"]);
 
 /**
  * #4270 W7: a Brand group's side panel also opens a brand's own Calendar
@@ -59,6 +59,7 @@ export const SIDE_KIND_WORDS = Object.freeze({
   library: "library",
   file: "file",
   setup: "setup review",
+  "email-thread": "email thread",
 });
 
 function validId(kind, id) {
@@ -211,6 +212,9 @@ export function sideHref(side) {
       return `#/work-board?view=library&panels=library:${s.id}`;
     case "file":
       return `#/work-board?view=library&panels=file:${s.id}`;
+    // #4847 M38: an email thread opens beside Work.
+    case "email-thread":
+      return `#/work-board?panels=email-thread:${s.id}`;
     default:
       return "";
   }

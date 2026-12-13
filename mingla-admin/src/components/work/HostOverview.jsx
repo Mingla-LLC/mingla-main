@@ -13,7 +13,7 @@
 // "Log what happened" that opens the outcome sheet (S32.11).
 import { CardAutomations } from "./CardAutomations";
 import { CallRow } from "./CallRow";
-import { historyDetail, historyWhat } from "../../lib/channelsModel";
+import { historyDetail, historyWhat, withoutRawIds } from "../../lib/channelsModel";
 import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Mail, MessageCircle, Phone } from "lucide-react";
@@ -27,6 +27,8 @@ import { Popover } from "../ops/Popover";
 import { OwnerFaces } from "../crm/RecordCard";
 import { CardEmailSheet } from "./CardEmailSheet";
 import { proofIntro } from "../../lib/personCardModel";
+import { emailRowWhat, emailsChipWords, historyEmailId, threadStateWords, withoutEmailTouchTwins } from "../../lib/emailThreadModel";
+import { sideHref } from "../../lib/panelStack";
 
 const TOUCHES = [
   ["whatsapp", "outbound", "WhatsApp sent"],
@@ -318,10 +320,28 @@ export function ReviewUndoButton({ recordId, pipeline, name, oldLabel = "", onDo
 
 const HISTORY_FILTERS = [["all", "All"], ["calls_messages", "Calls and messages"], ["changes", "Changes"], ["emails", "Emails"], ["automations", "Automations"]];
 
-export function HistorySection({ recordId, tick, embedded = false }) {
+export function HistorySection({ recordId, tick, embedded = false, onOpenSide = null }) {
   const [filter, setFilter] = useState("all");
   const [pipe, setPipe] = useState(null);
   const [pages, setPages] = useState({ items: [], next: null, error: null, loading: true });
+  // #4847 M38: the card's email threads (the Emails chip), and an email line opens its thread in a side panel.
+  const [threads, setThreads] = useState(null);
+  const [showThreads, setShowThreads] = useState(false);
+  const loadThreads = useCallback(() => {
+    crm.fetchCardEmailThreads(recordId).then((r) => setThreads(r?.threads || [])).catch(() => setThreads((t) => t || []));
+  }, [recordId]);
+  useEffect(() => { loadThreads(); }, [loadThreads, tick]);
+  useEffect(() => {
+    const on = (e) => { if (!e?.detail?.recordId || e.detail.recordId === recordId) loadThreads(); };
+    window.addEventListener("mingla:email-threads-changed", on);
+    return () => window.removeEventListener("mingla:email-threads-changed", on);
+  }, [recordId, loadThreads]);
+  const openThread = (emailId) => {
+    if (!emailId) return;
+    if (typeof onOpenSide === "function") onOpenSide("email-thread", emailId);
+    else window.location.assign(sideHref({ kind: "email-thread", id: emailId }));
+  };
+  const chip = emailsChipWords(threads);
   const load = useCallback(async (before = null) => {
     try {
       const r = await crm.fetchHistory(recordId, { filter: filter === "all" ? null : filter, pipeline: pipe, before, limit: 30 });
@@ -343,18 +363,49 @@ export function HistorySection({ recordId, tick, embedded = false }) {
           <option value="all|hosts">Hosts only</option>
           <option value="all|creators">Creators only</option>
         </select>
+        {chip.count > 0 && (
+          <button type="button" data-emails-chip="" aria-expanded={showThreads} onClick={() => setShowThreads((v) => !v)}
+            data-help="This card's email threads, newest first: the last message, who and when, and whether they replied. Open one to read it all and reply in the same thread."
+            className={`ml-auto inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] px-2.5 text-[12.5px] font-semibold ${chip.fresh ? "border-[var(--a-ink)] text-[var(--a-ink)]" : "border-[var(--a-rule)] text-[var(--a-text2)]"} ${FOCUS}`}>
+            <Mail aria-hidden="true" className="h-3.5 w-3.5" />{chip.label}{chip.fresh && <span className="text-[var(--a-ink)]">· {chip.fresh}</span>}
+            <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${showThreads ? "rotate-180" : ""}`} />
+          </button>
+        )}
       </span>
+      {showThreads && chip.count > 0 && (
+        <ul data-email-threads="" aria-label="Email threads" className="flex min-w-0 flex-col divide-y divide-[var(--a-line)] rounded-[10px] border-[1.5px] border-[var(--a-rule)]">
+          {threads.map((t) => {
+            const st = threadStateWords(t.state);
+            return (
+              <li key={t.open_id} className="min-w-0">
+                <button type="button" data-email-thread-row={t.state} onClick={() => openThread(t.open_id)} className={`flex w-full min-w-0 flex-col gap-0.5 p-2.5 text-left text-[13px] hover:bg-[var(--a-well)] ${FOCUS}`}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <b className="min-w-0 flex-1 truncate text-[var(--a-ink)]">{withoutRawIds(t.subject)}</b>
+                    <span className={`shrink-0 whitespace-nowrap rounded-full px-2 text-[11.5px] font-semibold ${st.strong ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "border border-[var(--a-line)] text-[var(--a-text2)]"}`}>{st.label}</span>
+                  </span>
+                  <span className="min-w-0 truncate text-[12.5px] text-[var(--a-text2)]">{t.last_direction === "inbound" ? "They wrote" : "We wrote"} · {t.last_who} · {new Date(t.last_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {t.count} {t.count === 1 ? "message" : "messages"}</span>
+                  {t.last_line && <span className="min-w-0 truncate text-[12.5px] text-[var(--a-text2)]">{withoutRawIds(t.last_line)}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {pages.error ? <p role="alert" className="text-[13px]">History couldn’t load. {errorWords(pages.error)} <button type="button" className="underline" onClick={() => load()}>Try again</button></p>
         : pages.loading ? <p role="status" className="text-[13px]">Loading history…</p>
           : pages.items.length === 0 ? <p className="text-[13px] text-[var(--a-text2)]">Nothing logged yet.</p> : (
             <ol className="flex flex-col divide-y divide-[var(--a-line)] rounded-[10px] border-[1.5px] border-[var(--a-rule)]">
-              {pages.items.map((h) => (
+              {withoutEmailTouchTwins(pages.items).map((h) => (
                 <li key={h.id} data-history-row={h.kind} className="flex min-w-0 flex-col gap-0.5 p-2.5 text-[13px]">
-                  <span className="flex flex-wrap items-center gap-1.5"><b className="text-[var(--a-ink)]">{historyWhat(h)}</b><span className="text-[var(--a-text2)]">{h.who} · {new Date(h.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>{h.pipeline && <Chip>{h.pipeline}</Chip>}</span>
+                  <span className="flex flex-wrap items-center gap-1.5">{historyEmailId(h)
+                    ? <button type="button" data-history-email="" onClick={() => openThread(historyEmailId(h))} className={`text-left font-bold text-[var(--a-ink)] hover:underline ${FOCUS}`}>{emailRowWhat(h)}</button>
+                    : <b className="text-[var(--a-ink)]">{historyWhat(h)}</b>}<span className="text-[var(--a-text2)]">{h.who} · {new Date(h.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>{h.pipeline && <Chip>{h.pipeline}</Chip>}</span>
                   {/* #4847 P6: an edit's detail is the audit metadata (an object); only words are shown, never an object (it crashed the card). */}
                   {!h.call && historyDetail(h) && <span className="break-words text-[var(--a-text2)]">{historyDetail(h)}</span>}
                   {/* #4847 P9: a WhatsApp message opens its chat; never a raw message id. */}
                   {h.kind === "touch" && h.channel === "whatsapp" && !h.call && <a href="#/messages?tab=whatsapp" className={`self-start text-[12.5px] font-semibold underline ${FOCUS}`}>Open chat</a>}
+                  {/* #4847 M38: an email opens its whole thread beside the card. */}
+                  {historyEmailId(h) && <button type="button" data-history-open-thread="" onClick={() => openThread(historyEmailId(h))} className={`self-start text-[12.5px] font-semibold underline ${FOCUS}`}>Open thread</button>}
                   {h.call && <CallRow call={h.call} onChanged={() => load()} />}
                   {/* #4847 S41.9: a review can be put back later, from History. */}
                   {h.review_id && <span><ReviewUndoButton recordId={recordId} pipeline={h.pipeline && h.pipeline !== "Both" ? h.pipeline.toLowerCase() : null} name="This card" onDone={() => load()} /></span>}

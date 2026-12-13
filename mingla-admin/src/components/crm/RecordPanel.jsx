@@ -1486,7 +1486,7 @@ export function RecordPanel({
               </Button>
             </div>
           )}
-          <HistorySection recordId={record.id} tick={reloadTick * 1000 + historyTick} embedded />
+          <HistorySection recordId={record.id} tick={reloadTick * 1000 + historyTick} embedded onOpenSide={onOpenSide} />
         </section>
         {/* #4571 W3: Files on a creator card. #4847 B1: a host's files are in the Library tab (the bottom Files section is gone). */}
         {!isHosts && (

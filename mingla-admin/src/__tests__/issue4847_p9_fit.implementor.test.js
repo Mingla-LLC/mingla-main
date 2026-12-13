@@ -194,7 +194,8 @@ describe("C: the card panel", () => {
     const panel = read2("components/crm/RecordPanel.jsx");
     assert.doesNotMatch(panel, /aria-label="Activity"|Add a note for the team|<ActivityLog|ACTIVITY_FILTERS/);
     assert.equal((panel.match(/<LogForm /g) || []).length, 1);
-    assert.match(panel, /<HistorySection recordId=\{record\.id\} tick=\{[^}]+\} embedded \/>/);
+    // #4847 M38: History opens an email's thread beside the card (onOpenSide).
+    assert.match(panel, /<HistorySection recordId=\{record\.id\} tick=\{[^}]+\} embedded onOpenSide=\{onOpenSide\} \/>/);
     assert.equal(fs.existsSync(path.join(SRC, "components/crm/ActivityLog.jsx")), false);
     assert.equal(withoutRawIds("Message: wa:7a98e369-298d-49a8-9b1c-5fcd15f48a6f"), "Message:");
     assert.equal(historyDetail({ detail: "Sent wamid.HBgLMjM0ODAxMjM0NTY3FQIAERgSQ0 ok" }), "Sent ok");

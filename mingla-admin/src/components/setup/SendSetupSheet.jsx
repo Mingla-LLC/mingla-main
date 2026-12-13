@@ -4,6 +4,8 @@
 //   Do not contact, Warm intro only, STOP, WhatsApp not switched on: then "Open in WhatsApp" with the words written
 //   in); From (the email senders); the server's own render (Email · Desktop, Email · Phone, WhatsApp). A blank merge
 //   field blocks Send; a send key made when the sheet opens means a second click never sends twice.
+//   #4847 M38: Signature beside From (the same picker as the card email): any address the person may send from, or
+//   none; it follows From until picked; the preview shows it; the request keeps it for its reminders.
 import { useEffect, useRef, useState } from "react";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { Button } from "../ui/Button";
@@ -14,6 +16,9 @@ import { blockId } from "../../lib/emailDocument";
 import { canSend, channelChoices, SECTION_WORDS } from "../../lib/setupModel";
 import { announceSetupChange, previewSetupRequest, sendSetupRequest } from "../../services/setupService";
 import { FOCUS } from "../work/WorkKit";
+import { SignaturePicker } from "../work/SignaturePicker";
+import { listCardSignatures } from "../../services/adminSendEmailService";
+import { SIGNATURE_AUTO, signatureOptions, signatureParam, signaturePreviewWords } from "../../lib/emailThreadModel";
 
 const PILL = (on) => `min-h-9 whitespace-nowrap rounded-md px-3 text-[13px] font-semibold disabled:opacity-40 ${on ? "bg-[var(--a-panel)] text-[var(--a-ink)] shadow-sm" : "text-[var(--a-text2)]"} ${FOCUS}`;
 
@@ -27,6 +32,8 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
   const [off, setOff] = useState([]);
   const [on, setOn] = useState([]);
   const [from, setFrom] = useState("");
+  const [sigPicked, setSigPicked] = useState(SIGNATURE_AUTO);
+  const [sigList, setSigList] = useState(null);
   const [picked, setPicked] = useState(null); // null until the server says the default
   const [tab, setTab] = useState("desktop");
   const [view, setView] = useState({ loading: true });
@@ -36,9 +43,15 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
   const seq = useRef(0);
 
   useEffect(() => {
+    let live = true;
+    listCardSignatures().then((r) => { if (live) setSigList(r?.signatures || []); }).catch(() => { if (live) setSigList([]); });
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
     const n = ++seq.current;
     const t = setTimeout(() => {
-      previewSetupRequest({ recordId, packId, off, on, from: from || null })
+      previewSetupRequest({ recordId, packId, off, on, from: from || null, signature: signatureParam(sigPicked) })
         .then((data) => {
           if (n !== seq.current) return;
           setView({ data });
@@ -49,7 +62,7 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
         .catch((e) => { if (n === seq.current) setView({ error: errorWords(e) }); });
     }, 250);
     return () => clearTimeout(t);
-  }, [recordId, packId, off, on, from]);
+  }, [recordId, packId, off, on, from, sigPicked]);
 
   const d = view.data;
   const ch = channelChoices(d?.channels);
@@ -71,7 +84,7 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
   const send = async () => {
     setBusy(true); setError("");
     try {
-      const r = await sendSetupRequest({ recordId, packId: d.pack.id, off, on, channels: picked, from: from || null, sendKey });
+      const r = await sendSetupRequest({ recordId, packId: d.pack.id, off, on, channels: picked, from: from || null, signature: signatureParam(sigPicked), sendKey });
       if (r.wa_url) window.open(r.wa_url, "_blank", "noopener");
       addToast({ variant: "success", title: `Setup request sent to ${firstName}`,
         description: `${r.wa_url ? "WhatsApp opened with the words written in: press send there. " : ""}${r.warning ? `${r.warning} ` : ""}The link is on the card's Setup strip.` });
@@ -134,6 +147,9 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
                   )}
                 </label>
               )}
+              {(picked || []).includes("email") && (d.senders || []).length > 0 && (
+                <SignaturePicker idPrefix={`setup-${recordId}`} options={signatureOptions(sigList, d.senders)} picked={sigPicked} from={from} onPick={setSigPicked} disabled={busy} loading={sigList === null} />
+              )}
               {d.reminders?.days?.length > 0 && <p className="text-[12.5px] text-[var(--a-text2)]">Reminders on day {d.reminders.days.join(" and day ")}{d.reminders.call_day ? `, a call task on day ${d.reminders.call_day}` : ""} · they stop when {firstName} replies.</p>}
             </div>
             <div className="flex min-w-0 flex-col gap-2">
@@ -150,6 +166,7 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
                     <p className="break-words"><span className="text-[var(--a-text2)]">To </span>{d.to || "no email"}</p>
                     <p className="break-words"><span className="text-[var(--a-text2)]">Subject </span>{d.email.subject}</p>
                   </div>
+                  {d.signature && <p data-setup-signature={d.signature} className="text-[12.5px] text-[var(--a-text2)]">{signaturePreviewWords(d.signature, d.signature_address)}</p>}
                   {(d.email.blanks || []).length > 0 && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">Fill {d.email.blanks.map((b) => b.replace(/_/g, " ")).join(", ")} on the card first: an email with a blank is not sent.</p>}
                   <div className="flex justify-center overflow-auto rounded-lg bg-[var(--a-well)] p-2">
                     <div className={`overflow-hidden rounded-lg bg-white ${tab === "phone" ? "w-[340px]" : "w-full"}`}>

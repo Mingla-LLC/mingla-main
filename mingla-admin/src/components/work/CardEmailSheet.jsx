@@ -8,13 +8,17 @@
 //     signature), blanks marked, in a sandboxed frame with Desktop and Mobile, like the campaign composer.
 //   - A send key made when the sheet opens means a second click can never send the email twice.
 //   - "Use my mail app" still opens the person's own mail (untracked).
+//   - #4847 M38: Signature beside From (SignaturePicker): the Gmail signature of any address the person may send
+//     from, or none; it follows From until picked by hand; the preview shows exactly the one that goes.
+//   - #4847 M38: as a Reply (replyTo, from the email thread panel) the subject is the thread's "Re: …" and the
+//     server sends it in the same Gmail thread.
 import { useEffect, useRef, useState } from "react";
 import { Monitor, Smartphone } from "lucide-react";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../../context/ToastContext";
-import { previewCardEmail, sendCardEmail } from "../../services/adminSendEmailService";
+import { listCardSignatures, previewCardEmail, sendCardEmail } from "../../services/adminSendEmailService";
 import { fetchEmailSenders } from "../../services/crmService";
 import { EmailBodyEditor } from "../email/EmailBodyEditor";
 import { blockId, textBlock } from "../../lib/emailDocument";
@@ -22,6 +26,8 @@ import { FOCUS } from "./WorkKit";
 import { CARD_EMAIL_TOKENS, fromOptions, hasWords } from "../../lib/cardEmailModel";
 import { CARD_EMAIL_TEMPLATES } from "../../lib/setupModel";
 import { askSetupSend } from "../../services/setupService";
+import { SignaturePicker } from "./SignaturePicker";
+import { effectiveSignature, replySubject, SIGNATURE_AUTO, signatureOptions, signatureParam, signaturePreviewWords } from "../../lib/emailThreadModel";
 
 const PILL = (on) => `min-h-9 rounded-md px-3 text-[13px] font-semibold ${on ? "bg-[var(--a-panel)] text-[var(--a-ink)] shadow-sm" : "text-[var(--a-text2)]"} ${FOCUS}`;
 
@@ -30,11 +36,13 @@ export function CardEmailSheet(props) {
   return props.open ? <CardEmailForm {...props} /> : null;
 }
 
-function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
+function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, replyTo = null }) {
   const { addToast } = useToast();
   const editorRef = useRef(null);
   const previewSeq = useRef(0);
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(() => (replyTo ? replySubject(replyTo.subject) : ""));
+  const [sigPicked, setSigPicked] = useState(SIGNATURE_AUTO);
+  const [sigList, setSigList] = useState(null); // null: loading; [] when it didn't load
   const [doc, setDoc] = useState(() => [textBlock()]);
   const [from, setFrom] = useState("");
   const [senders, setSenders] = useState(null); // null: loading; { options, error }
@@ -55,16 +63,19 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
         setFrom(options[0]?.address || "");
       })
       .catch(() => { if (live) setSenders({ options: [], error: "The From addresses didn't load. Close this and try again." }); });
+    listCardSignatures()
+      .then((r) => { if (live) setSigList(r?.signatures || []); })
+      .catch(() => { if (live) setSigList([]); });
     return () => { live = false; };
   }, []);
 
   const words = () => (editorRef.current ? editorRef.current.flush(doc) : doc);
   // The server renders exactly what would go for this card and this From (the words as they are now).
-  const loadPreview = (document, address) => {
+  const loadPreview = (document, address, sig = sigPicked) => {
     if (!address) return;
     const seq = ++previewSeq.current;
     setPreview({ loading: true });
-    previewCardEmail({ recordId, pipeline, subject: subject.trim(), document, from: address })
+    previewCardEmail({ recordId, pipeline, subject: subject.trim(), document, from: address, signature: signatureParam(sig), replyTo: replyTo?.id || null })
       .then((data) => { if (seq === previewSeq.current) setPreview({ data }); })
       .catch((e) => { if (seq === previewSeq.current) setPreview({ error: e?.words || "The preview didn't load. Try again." }); });
   };
@@ -84,14 +95,19 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
     setFrom(address);
     if (tab === "preview") loadPreview(doc, address);
   };
+  const pickSignature = (value) => {
+    setSigPicked(value);
+    if (tab === "preview") loadPreview(doc, from, value);
+  };
+  const sigOptions = signatureOptions(sigList, options);
   const send = async () => {
     const document = tab === "write" ? words() : doc;
     setDoc(document);
     if (!hasWords(document)) { setError("Write the email first."); return; }
     setBusy(true); setError("");
     try {
-      const r = await sendCardEmail({ recordId, pipeline, subject: subject.trim(), document, from, sendKey });
-      addToast({ variant: "success", title: `Sent to ${r.to}`, description: "From your Gmail. It is on the card's History; opens and clicks show there." });
+      const r = await sendCardEmail({ recordId, pipeline, subject: subject.trim(), document, from, sendKey, signature: signatureParam(sigPicked), replyTo: replyTo?.id || null });
+      addToast({ variant: "success", title: `${replyTo ? "Reply sent" : "Sent"} to ${r.to}`, description: replyTo ? "In the same thread, from Gmail. It is in the card's History." : "From your Gmail. It is on the card's History; opens and clicks show there." });
       onSent?.(); onClose();
     } catch (e) {
       setError(e?.words || "The email didn't go. Nothing was sent; try again.");
@@ -99,10 +115,11 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
   };
   const p = preview?.data;
   return (
-    <Modal open onClose={busy ? () => {} : onClose} title={`Email ${name}`} size="lg">
+    <Modal open onClose={busy ? () => {} : onClose} title={replyTo ? `Reply to ${name}` : `Email ${name}`} size="lg">
       <ModalBody>
         <div data-card-email="" className="flex flex-col gap-3 pb-2 text-[14px]">
-          <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">From
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <label className="flex min-w-0 flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">From
             {senders === null ? <span className="flex min-h-11 items-center gap-2 font-normal text-[var(--a-text2)]"><Spinner size="xs" /> Loading your addresses…</span>
               : options.length === 0 ? <span role="alert" className="font-normal text-[var(--color-error-700)]">{senders.error || "There is no address you can send from. Ask an admin to add one in Work › Settings › Email senders."}</span>
               : (
@@ -113,7 +130,9 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
                 </select>
               )}
           </label>
-          {pipeline !== "creators" && (
+          {options.length > 0 && <SignaturePicker idPrefix={`card-${recordId}`} options={sigOptions} picked={sigPicked} from={from} onPick={pickSignature} disabled={busy} loading={sigList === null} />}
+          </div>
+          {pipeline !== "creators" && !replyTo && (
             <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Use a template
               {/* #4847 B2: a template that needs its own link (the setup request) opens its own sheet. */}
               <select data-card-email-template="" value="" disabled={busy}
@@ -126,9 +145,11 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
           )}
           <p className="break-words text-[13px] text-[var(--a-text2)]">To {email} · sent from Gmail as that address, so replies come back to it. Opens and clicks show on the card.</p>
           <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]">Subject
-            <input data-card-email-subject="" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)}
-              className={`min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal ${FOCUS}`} />
+            <input data-card-email-subject="" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} readOnly={!!replyTo}
+              data-help={replyTo ? "A reply keeps the thread's subject, so it stays one conversation in Gmail and in their mail app." : undefined}
+              className={`min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal read-only:text-[var(--a-text2)] ${FOCUS}`} />
           </label>
+          {replyTo && <p data-card-email-reply="" className="text-[12.5px] text-[var(--a-text2)]">Replying in the same thread. It goes to {email} and shows as one conversation in Gmail and on the card.</p>}
           <div className="flex flex-wrap items-center gap-2">
             <div role="tablist" aria-label="Write or preview" className="flex rounded-lg bg-[var(--a-well)] p-1">
               <button type="button" role="tab" aria-selected={tab === "write"} data-card-email-write="" onClick={() => showTab("write")} className={PILL(tab === "write")}>Write</button>
@@ -159,8 +180,7 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent }) {
                     <p className="break-words"><span className="text-[var(--a-text2)]">To </span>{p.to}</p>
                     <p className="break-words"><span className="text-[var(--a-text2)]">Subject </span>{p.subject}</p>
                   </div>
-                  {p.signature === "unavailable" && <p data-card-email-signature="unavailable" className="text-[12.5px] text-[var(--a-text2)]">Your Gmail signature couldn’t be read, so it isn’t shown. The email can still go without it.</p>}
-                  {p.signature === "none" && <p data-card-email-signature="none" className="text-[12.5px] text-[var(--a-text2)]">This address has no Gmail signature.</p>}
+                  {p.signature && <p data-card-email-signature={p.signature} className="text-[12.5px] text-[var(--a-text2)]">{signaturePreviewWords(p.signature, p.signature_address || effectiveSignature(sigPicked, from))}</p>}
                   {p.gmail_connected === false && <p className="text-[12.5px] text-[var(--a-text2)]">Sending through Gmail isn’t connected here, so Send will be refused.</p>}
                   {(p.blanks || []).length > 0 && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">Fill {p.blanks.map((b) => b.replace(/_/g, " ")).join(", ")} on the card first: an email with a blank is not sent.</p>}
                   <div className="flex justify-center overflow-auto rounded-lg bg-[var(--a-well)] p-2">

@@ -359,6 +359,16 @@ export function clearAlert(alertId, reason) {
 export function setDemoOutcome(bookingId, outcome, reason) {
   return call(() => supabase.rpc("crm_demo_set_outcome", { p_booking: bookingId, p_outcome: outcome, p_reason: reason }));
 }
+// #4847 M38: a card's email threads, one thread (named by any email in it) and marking it read.
+export function fetchCardEmailThreads(recordId) {
+  return call(() => supabase.rpc("crm_card_email_threads", { p_record: recordId }));
+}
+export function fetchCardEmailThread(emailId) {
+  return call(() => supabase.rpc("crm_card_email_thread", { p_email: emailId }));
+}
+export function markCardEmailThreadRead(emailId) {
+  return call(() => supabase.rpc("crm_card_email_thread_read", { p_email: emailId }));
+}
 export function fetchHistory(recordId, { filter = null, pipeline = null, before = null, limit = 30 } = {}) {
   return call(() => supabase.rpc("crm_history", { p_record: recordId, p_filter: filter, p_pipeline: pipeline, p_before: before, p_limit: limit }));
 }

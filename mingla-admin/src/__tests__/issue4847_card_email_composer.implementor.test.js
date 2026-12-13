@@ -52,7 +52,8 @@ describe("#4847 card email composer", () => {
 
   it("C-3 Preview is rendered by the server and shown sandboxed, Desktop and Mobile", () => {
     assert.match(read("services/adminSendEmailService.js"), /action: "card_preview", record_id: recordId/);
-    assert.match(SHEET, /previewCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from: address \}\)/);
+    // #4847 M38: the preview also carries the signature picked (null: follows From) and the email a reply answers.
+    assert.match(SHEET, /previewCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from: address, signature: signatureParam\(sig\), replyTo: replyTo\?\.id \|\| null \}\)/);
     assert.match(SHEET, /<iframe title="Email preview" sandbox="allow-popups" srcDoc=\{p\.html\}/);
     assert.match(SHEET, /aria-label="Desktop preview"/);
     assert.match(SHEET, /aria-label="Mobile preview"/);
@@ -62,19 +63,19 @@ describe("#4847 card email composer", () => {
   });
 
   it("C-4 the signature line, blanks and the mail app", () => {
-    assert.match(SHEET, /p\.signature === "unavailable"/);
-    assert.match(SHEET, /Your Gmail signature couldn’t be read, so it isn’t shown\./);
+    // #4847 M38: the signature line comes from the model (shown, none, unavailable, off).
+    assert.match(SHEET, /signaturePreviewWords\(p\.signature, p\.signature_address \|\| effectiveSignature\(sigPicked, from\)\)/);
     assert.match(SHEET, /an email with a blank is not sent/);
     assert.match(SHEET, />Use my mail app<\/a>/);
     assert.match(SHEET, /href=\{`mailto:\$\{email\}`\}/);
   });
 
   it("C-5 Send carries the document, the From and one send key", () => {
-    assert.match(SHEET, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey \}\)/);
+    assert.match(SHEET, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey, signature: signatureParam\(sigPicked\), replyTo: replyTo\?\.id \|\| null \}\)/);
     assert.match(SHEET, /const \[sendKey\] = useState\(\(\) => blockId\(\)\);/);
     assert.match(SHEET, /return props\.open \? <CardEmailForm \{\.\.\.props\} \/> : null;/, "a fresh form, and a fresh key, each time it opens");
     assert.match(SHEET, /e\?\.words \|\|/);
-    assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId, pipeline, subject, document, from, send_key: sendKey/);
+    assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId, pipeline, subject, document, from, send_key: sendKey, signature, reply_to: replyTo/);
     assert.equal(hasWords([{ type: "rich_text", html: "<p><br></p>" }]), false);
     assert.equal(hasWords([{ type: "rich_text", html: "<p>&nbsp;</p>" }, { type: "rich_text", html: "<p>Hi</p>" }]), true);
     assert.equal(hasWords([]), false);
