@@ -236,8 +236,8 @@ INSERT INTO public.setup_items (key, section, label, hint, example, kind, option
   ('spaces','offering','Spaces for hire',NULL,'Main hall, 80 seated, 150 standing','rows',
    '{"max":10,"add_label":"Add a space","columns":[{"key":"name","label":"Space","kind":"text"},{"key":"seated","label":"Seated","kind":"number"},{"key":"standing","label":"Standing","kind":"number"}]}',
    '{"apply":"brief","words":"Venue spaces"}',NULL,400),
-  ('floor_plan','offering','Floor plan','A PDF or a picture','plan.pdf','file','{"accept":"any"}',
-   '{"group":"documents","apply":"brief","words":"Documents, floor plan"}',NULL,410),
+  ('floor_plan','offering','Layout or floor plan','A picture or a PDF of how the room is laid out','layout.pdf','files','{"accept":"any","min":1,"max":5}',
+   '{"group":"documents","apply":"brief","words":"Documents, layout"}',NULL,410),
   ('space_photos','offering','Photos of each space','3 or more for each space','9 photos','files','{"accept":"image","min":3,"max":30}',
    '{"group":"brand_assets","sub":"photos","apply":"brief","words":"Brand assets › Photos, space photos"}',NULL,420),
   ('hire_rates','offering','Hire rates','For each space, by the hour or the day','Main hall, ₦250k a day','rows',
@@ -417,9 +417,9 @@ INSERT INTO public.setup_packs (id, icp, variant, label, position) VALUES
 
 -- Items: [key, needed, off by default]. Your page first, then the first offering, the team and Payouts.
 WITH packs(id, items) AS (VALUES
-  ('48470032-0000-4000-a000-000000000001'::uuid, '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",1,0],["tagline",0,0],["about",1,0],["address",1,0],["hours",1,0],["guest_email",0,1],["guest_phone",0,1],["links",0,0],["menu",1,0],["price_range",1,0],["tables",1,0],["party_size",1,0],["book_ahead",1,0],["deposit",0,0],["dietary_vibe",0,1],["private_room",0,1],["team",1,0],["payouts",0,0]]'::jsonb),
+  ('48470032-0000-4000-a000-000000000001'::uuid, '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",1,0],["tagline",0,0],["about",1,0],["address",1,0],["hours",1,0],["guest_email",0,1],["guest_phone",0,1],["links",0,0],["menu",1,0],["price_range",1,0],["tables",1,0],["party_size",1,0],["book_ahead",1,0],["deposit",0,0],["dietary_vibe",0,1],["private_room",0,1],["floor_plan",1,0],["team",1,0],["payouts",0,0]]'::jsonb),
   ('48470032-0000-4000-a000-000000000002', '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",1,0],["tagline",0,0],["about",1,0],["address",1,0],["guest_email",0,1],["guest_phone",0,1],["links",0,0],["nights",1,0],["guest_list",1,0],["table_min_spend",0,0],["age_limit",1,0],["dress_code",1,0],["weekly_night",0,0],["team",1,0],["payouts",0,0]]'),
-  ('48470032-0000-4000-a000-000000000003', '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",1,0],["tagline",0,0],["about",1,0],["address",1,0],["hours",1,0],["links",0,0],["spaces",1,0],["floor_plan",0,0],["space_photos",1,0],["hire_rates",1,0],["amenities",0,0],["house_rules",0,0],["team",1,0],["payouts",0,0]]'),
+  ('48470032-0000-4000-a000-000000000003', '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",1,0],["tagline",0,0],["about",1,0],["address",1,0],["hours",1,0],["links",0,0],["spaces",1,0],["floor_plan",1,0],["space_photos",1,0],["hire_rates",1,0],["amenities",0,0],["house_rules",0,0],["team",1,0],["payouts",0,0]]'),
   ('48470032-0000-4000-a000-000000000004', '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",0,1],["tagline",0,0],["about",1,0],["links",0,0],["event_name",1,0],["event_when",1,0],["event_venue",1,0],["event_cover",1,0],["event_description",1,0],["ticket_tiers",1,0],["capacity",1,0],["age_limit",1,0],["lineup",0,0],["refund_policy",1,0],["past_photos",0,1],["team",1,0],["payouts",0,0]]'),
   ('48470032-0000-4000-a000-000000000005', '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",0,1],["about",1,0],["links",0,0],["gathering",1,0],["how_often",1,0],["gathering_where",1,0],["rsvp_type",1,0],["rsvp_price",0,0],["capacity",0,0],["member_questions",0,1],["community_photos",0,0],["team",1,0],["payouts",0,0]]'),
   ('48470032-0000-4000-a000-000000000006', '[["business_name",1,0],["logo",1,0],["cover",1,0],["photos",0,0],["about",1,0],["links",0,0],["exp_name",1,0],["exp_what",1,0],["stops",1,0],["meeting_point",1,0],["group_size",1,0],["price_pp",1,0],["sessions",1,0],["included",0,0],["bring",0,1],["cancel_policy",1,0],["team",1,0],["payouts",0,0]]'),

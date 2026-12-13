@@ -77,8 +77,8 @@ describe("#4847 P6 channels", () => {
     assert.match(read("services/crmService.js"), /invokeFn\("call-recording-fetch", \{ action: "play", call_id: callId \}\)/);
   });
 
-  it("C-6 the What we need link and per-card Pause, Skip and Stop", () => {
-    assert.match(read("components/work/HostOverview.jsx"), /pipeline === "hosts" && <UploadLinkBox record=\{record\} \/>/);
+  it("C-6 per-card Pause, Skip and Stop (the old What we need box gave way to setup packs, Seth 13 Dec)", () => {
+    assert.doesNotMatch(read("components/work/HostOverview.jsx"), /UploadLinkBox/);
     const ca = read("components/work/CardAutomations.jsx");
     for (const a of ["pause", "resume", "skip", "stop"]) assert.match(ca, new RegExp(`data-run-act="${a}"`));
     assert.match(ca, /crm\.actOnCardRun\(run\.run_id, action/);

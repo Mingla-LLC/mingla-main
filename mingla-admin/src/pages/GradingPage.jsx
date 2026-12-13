@@ -119,15 +119,18 @@ function RubricsTab({ rows, bank, picked, onPick, onSaved, team }) {
   };
   return (
     <div className="grid min-w-0 gap-4 min-[1100px]:grid-cols-[280px_minmax(0,1fr)]">
+      {/* Seth 13 Dec: the ICP list stays put and fits the screen; only the rubric scrolls. */}
+      <div data-sticky-list="" className="min-w-0 min-[1100px]:sticky min-[1100px]:top-3 min-[1100px]:max-h-[calc(100dvh-7rem)] min-[1100px]:self-start min-[1100px]:overflow-y-auto">
       <Box title="Rubrics, one per ICP" count={rows.length}>
         {rows.map((r) => (
           <button key={keyOf(r)} type="button" data-rubric-pick={keyOf(r)} aria-current={current && keyOf(r) === keyOf(current) ? "true" : undefined} onClick={() => onPick(keyOf(r))}
-            className={`flex w-full min-w-0 flex-col items-start gap-0.5 px-3 py-2.5 text-left ${current && keyOf(r) === keyOf(current) ? "bg-[var(--a-well)]" : "hover:bg-[var(--a-well)]"} ${FOCUS}`}>
-            <span className="break-words text-[14px] font-semibold text-[var(--a-ink)]">{r.pipeline === "creators" ? `Creators: ${r.label}` : r.label}</span>
-            <span className="text-[12.5px] text-[var(--a-text2)]">{r.cards ?? 0} cards · {r.pipeline} · {r.rubric?.live ? `v${r.rubric.live.version}` : "no rubric yet"}</span>
+            className={`flex min-h-11 w-full min-w-0 flex-col items-start justify-center px-3 py-1.5 text-left ${current && keyOf(r) === keyOf(current) ? "bg-[var(--a-well)]" : "hover:bg-[var(--a-well)]"} ${FOCUS}`}>
+            <span className="break-words text-[13.5px] font-semibold leading-5 text-[var(--a-ink)]">{r.pipeline === "creators" ? `Creators: ${r.label}` : r.label}</span>
+            <span className="text-[12px] leading-4 text-[var(--a-text2)]">{r.cards ?? 0} cards · {r.pipeline} · {r.rubric?.live ? `v${r.rubric.live.version}` : "no rubric yet"}</span>
           </button>
         ))}
       </Box>
+      </div>
       {current ? <RubricEditor key={`${keyOf(current)}|${current.rubric?.live?.id || "none"}`} row={current} rows={rows} bank={bank} lists={lists} onSaved={onSaved} /> : (
         <p className="text-[14px] text-[var(--a-text2)]">No ICPs yet. Add one in the ICPs tab.</p>
       )}

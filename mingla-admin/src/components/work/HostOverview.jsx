@@ -14,7 +14,6 @@
 import { CardAutomations } from "./CardAutomations";
 import { CallRow } from "./CallRow";
 import { historyDetail, historyWhat } from "../../lib/channelsModel";
-import { UploadLinkBox } from "./UploadLinkBox";
 import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Mail, MessageCircle, Phone } from "lucide-react";
@@ -274,7 +273,6 @@ export function HostOverview({ record, pipeline, config, me, onChanged, onLog })
       {/* #4847 S6.7, S23.20: what is running on this card; S16.2: the demo steps. */}
       <Box title="Automation"><CardAutomations recordId={record.id} /></Box>
       {/* Seth 12 Dec: Demo steps moved into the card's Demo section. */}
-      {pipeline === "hosts" && <UploadLinkBox record={record} />}
       <OutcomeSheet open={!!outcomeOpen} row={{ ...record, record_id: record.id }} onClose={() => setOutcomeOpen(false)} onLogged={changed} onOpenCard={() => onLog?.()} />
       <ReasonSheet open={!!sheet} title={sheet?.kind === "park" ? `Park in ${PIPE_WORDS[pipeline]}` : sheet?.kind === "unpark" ? "Unpark now" : `Add to ${PIPE_WORDS[other]}`}
         saveLabel={sheet?.kind === "park" ? "Park" : sheet?.kind === "unpark" ? "Unpark" : "Add"}

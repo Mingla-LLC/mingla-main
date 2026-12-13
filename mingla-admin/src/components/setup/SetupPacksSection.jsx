@@ -243,7 +243,8 @@ export function SetupPacksSection() {
   };
   return (
     <div data-setup-packs="" className="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex min-w-0 flex-col gap-2">
+      {/* Seth 13 Dec: the pack list stays put and fits the screen; only the pack's details scroll. */}
+      <div data-sticky-list="" className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-3 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">
         <Box title="Setup packs" count={packs.length}>
           {packs.map((p) => (
             <button key={p.id} type="button" data-pack-row={p.id} aria-current={pick === p.id ? "true" : undefined} onClick={() => setPick(p.id)}
