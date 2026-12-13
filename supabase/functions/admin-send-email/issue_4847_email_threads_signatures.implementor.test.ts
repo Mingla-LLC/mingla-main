@@ -825,3 +825,58 @@ Deno.test("R-2 a reply to an email not on this card, or a bad id, sends nothing"
   assertEquals(n.sent[0].threadId, null);
   assert(!/^In-Reply-To:/m.test(head(n.sent[0].mime)));
 });
+
+Deno.test("R-2 a thread Gmail no longer knows: sent once more without it (4xx means nothing went)", async () => {
+  const posts: Array<Record<string, unknown>> = [];
+  const api = makeGmailApi({
+    credentials: () => null,
+    token: () => Promise.resolve("tok"),
+    env: () => undefined,
+    fetcher: ((_u: string, init?: RequestInit) => {
+      const b = JSON.parse(String(init?.body ?? "{}"));
+      posts.push(b);
+      return Promise.resolve(
+        b.threadId
+          ? new Response(
+            JSON.stringify({ error: { message: "Invalid thread_id value" } }),
+            { status: 400 },
+          )
+          : new Response(
+            JSON.stringify({ id: "18c0ffee39", threadId: "18c0ffee39" }),
+          ),
+      );
+    }) as unknown as typeof fetch,
+  });
+  const mime = buildMime({
+    from: "info@usemingla.com",
+    to: "info@usemingla.com",
+    subject: "Re: x",
+    text: "t",
+    html: "t",
+    boundary: "b",
+    inReplyTo: "<p@x.example>",
+  });
+  assertEquals(await api.send("info@usemingla.com", mime, "gone-thread"), {
+    id: "18c0ffee39",
+    threadId: "18c0ffee39",
+  });
+  assertEquals(posts.map((p) => p.threadId ?? null), ["gone-thread", null]);
+  // A thread Gmail knows: one call.
+  posts.length = 0;
+  const ok = makeGmailApi({
+    credentials: () => null,
+    token: () => Promise.resolve("tok"),
+    env: () => undefined,
+    fetcher: ((_u: string, init?: RequestInit) => {
+      posts.push(JSON.parse(String(init?.body ?? "{}")));
+      return Promise.resolve(
+        new Response(JSON.stringify({ id: "18c0ffee40", threadId: "t-live" })),
+      );
+    }) as unknown as typeof fetch,
+  });
+  assertEquals(
+    (await ok.send("info@usemingla.com", mime, "t-live")).threadId,
+    "t-live",
+  );
+  assertEquals(posts.length, 1);
+});

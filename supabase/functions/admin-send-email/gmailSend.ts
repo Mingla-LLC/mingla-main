@@ -593,9 +593,8 @@ export function makeGmailApi(d: GmailDepsIn): GmailApi {
       } catch (e) {
         throw refusalFor(address, e, "token");
       }
-      let res: Response;
-      try {
-        res = await fetchWithTimeout(
+      const post = (thread: string | null) =>
+        fetchWithTimeout(
           fetcher,
           `${GMAIL_USERS}/${encodeURIComponent(address)}/messages/send`,
           {
@@ -606,13 +605,23 @@ export function makeGmailApi(d: GmailDepsIn): GmailApi {
             },
             body: JSON.stringify({
               raw: b64url(mime),
-              ...(threadId && /^[A-Za-z0-9_-]{1,100}$/.test(threadId)
-                ? { threadId }
-                : {}),
+              ...(thread ? { threadId: thread } : {}),
             }),
           },
           20_000,
         );
+      const thread = threadId && /^[A-Za-z0-9_-]{1,100}$/.test(threadId)
+        ? threadId
+        : null;
+      let res: Response;
+      try {
+        res = await post(thread);
+        // #4847 M38: a thread Gmail no longer knows (400/404: nothing was sent) never stops the reply; it goes
+        // once more without the thread, and the In-Reply-To and References headers still thread it.
+        if (thread && (res.status === 400 || res.status === 404)) {
+          await res.body?.cancel();
+          res = await post(null);
+        }
       } catch (e) {
         throw refusalFor(address, e, "send");
       }
