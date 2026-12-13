@@ -82,6 +82,15 @@ export const ticketStateWord = (
               : null;
 
 /**
+ * issue #3281 — the bar offers a waitlist only for a tier whose card reads
+ * "Sold out" (a sold-out tier that is also paused, ended or door-only blocks
+ * it) and that has one. Not exported (eager bundle): `waitlistTicketFor`
+ * applies the same rule, and a test pins that the two agree.
+ */
+const ticketIsWaitlistable = (ticket: PublicTicketProps): boolean =>
+  ticket.waitlistEnabled && ticketStateWord(ticket, false) === "Sold out";
+
+/**
  * issue #3281 — when no tier can be picked now, the bar's word: the first of
  * these that any tier's card shows.
  */
@@ -324,7 +333,7 @@ export const resolveOfferingCta = (
 
   const allSoldOut = visible.every(ticketIsSoldOut);
   if (allSoldOut) {
-    if (visible.some((t) => t.waitlistEnabled)) {
+    if (visible.some(ticketIsWaitlistable)) {
       return { kind: "waitlist", label: "Join waitlist", tappable: true };
     }
     return {
@@ -343,7 +352,7 @@ export const resolveOfferingCta = (
   if (considered.length === 0) {
     // Nothing can be bought right now, though not every tier is in one of the
     // whole-list states above. The strip says why, the one action first.
-    if (visible.some((t) => ticketIsSoldOut(t) && t.waitlistEnabled)) {
+    if (visible.some(ticketIsWaitlistable)) {
       return { kind: "waitlist", label: "Join waitlist", tappable: true };
     }
     // Each tier's own card word (ticketStateWord), so the bar never disagrees

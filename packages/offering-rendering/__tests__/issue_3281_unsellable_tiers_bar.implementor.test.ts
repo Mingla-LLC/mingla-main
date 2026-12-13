@@ -11,7 +11,7 @@ import {
   type CtaState,
 } from "../offeringCta.ts";
 import type { PublicTicketProps } from "../types.ts";
-import { waitlistTicketFor } from "../waitlistTicket.ts";
+import { nextTicketSaleBoundaryDelayMs, waitlistTicketFor } from "../waitlistTicket.ts";
 
 const PAST = "2000-01-01T00:00:00.000Z";
 const FUTURE = "2999-01-01T00:00:00.000Z";
@@ -102,3 +102,52 @@ Deno.test("#3281 the waitlist bar opens the sold-out tier's list, not a pre-sale
   assertEquals(waitlistTicketFor([early]), undefined);
   assertEquals(waitlistTicketFor([{ ...full, visibility: "hidden" }]), undefined);
 });
+
+Deno.test("#3281 a sold-out tier that is also paused, ended or door-only offers no waitlist", () => {
+  const blocked = [
+    tier({ id: "paused", isUnlimited: false, capacity: 0, waitlistEnabled: true, visibility: "disabled" }),
+    tier({ id: "ended", isUnlimited: false, capacity: 0, waitlistEnabled: true, saleEndAt: PAST }),
+    tier({ id: "door", isUnlimited: false, capacity: 0, waitlistEnabled: true, availableAt: "door" }),
+  ];
+  for (const b of blocked) {
+    // Beside a tier still to open: the bar says why, it offers no waitlist.
+    assertEquals(cta([b, tier({ id: "early", saleStartAt: FUTURE })]).kind, "unavailable");
+    // Every tier sold out: no waitlist to join either.
+    assertEquals(cta([b]).kind, "unavailable");
+    assertEquals(waitlistTicketFor([b]), undefined);
+  }
+  // An eligible sold-out tier is picked even when a blocked one comes first.
+  const full = tier({ id: "full", isUnlimited: false, capacity: 0, waitlistEnabled: true });
+  assertEquals(waitlistTicketFor([blocked[0]!, full])?.id, "full");
+});
+
+Deno.test("#3281 the bar offers a waitlist exactly when the buyer page has a tier to open", () => {
+  const shapes: PublicTicketProps[][] = [
+    [tier({ id: "full", isUnlimited: false, capacity: 0, waitlistEnabled: true })],
+    [tier({ id: "full", isUnlimited: false, capacity: 0 })],
+    [tier({ id: "p", isUnlimited: false, capacity: 0, waitlistEnabled: true, visibility: "disabled" })],
+    [tier({ id: "p", isUnlimited: false, capacity: 0, waitlistEnabled: true, visibility: "disabled" }), tier({ id: "full", isUnlimited: false, capacity: 0, waitlistEnabled: true })],
+    [tier({ id: "full", isUnlimited: false, capacity: 0, waitlistEnabled: true }), tier({ id: "e", saleStartAt: FUTURE, waitlistEnabled: true })],
+    [tier({ id: "full", isUnlimited: false, capacity: 0, waitlistEnabled: true }), tier({ id: "x", saleEndAt: PAST })],
+  ];
+  for (const tickets of shapes) {
+    assertEquals(cta(tickets).kind === "waitlist", waitlistTicketFor(tickets) !== undefined);
+  }
+});
+
+Deno.test("#3281 the buyer page wakes at the next tier sale opening or closing", () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  const at = (iso: string) => ({ saleStartAt: null, saleEndAt: null, ...JSON.parse(iso) });
+  assertEquals(nextTicketSaleBoundaryDelayMs([], now), null);
+  assertEquals(nextTicketSaleBoundaryDelayMs([at('{"saleStartAt":"2026-12-13T11:00:00Z"}')], now), null);
+  assertEquals(
+    nextTicketSaleBoundaryDelayMs(
+      [at('{"saleStartAt":"2026-12-13T15:00:00Z"}'), at('{"saleEndAt":"2026-12-13T13:00:00Z"}')],
+      now,
+    ),
+    3_600_000,
+  );
+  // Far ahead: capped under the 32-bit timer limit (it wakes, then re-arms).
+  assertEquals(nextTicketSaleBoundaryDelayMs([at('{"saleStartAt":"2027-12-13T12:00:00Z"}')], now), 2_147_483_000);
+});
+

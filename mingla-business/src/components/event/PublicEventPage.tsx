@@ -49,7 +49,10 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import Head from "expo-router/head";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as OfferingRendering from "@mingla/offering-rendering";
-import { waitlistTicketFor } from "@mingla/offering-rendering/waitlistTicket";
+import {
+  nextTicketSaleBoundaryDelayMs,
+  waitlistTicketFor,
+} from "@mingla/offering-rendering/waitlistTicket";
 import {
   noDateOnSale,
   ticketsWithNoDateOnSale,
@@ -971,7 +974,12 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
       ],
       nowMs,
     );
-    const timer = delay === null ? null : setTimeout(refresh, delay);
+    // issue #3281 — a tier's sale opening or closing changes the bar and its
+    // card, so the page also wakes at the next one.
+    const saleDelay = nextTicketSaleBoundaryDelayMs(event.tickets, nowMs);
+    const wake =
+      delay === null ? saleDelay : saleDelay === null ? delay : Math.min(delay, saleDelay);
+    const timer = wake === null ? null : setTimeout(refresh, wake);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") refresh();
     });
@@ -990,7 +998,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
       if (typeof document !== "undefined")
         document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [event.masterEndAtUtc, event.status, nowMs, terminalSource]);
+  }, [event.masterEndAtUtc, event.status, event.tickets, nowMs, terminalSource]);
   // issue #3314 — this page is served from the public event bundle, which does
   // not carry the organiser's settings, so `event.hideRemainingCount` is only a
   // real answer when it is `true`; its `false` is the reader's fallback. The
