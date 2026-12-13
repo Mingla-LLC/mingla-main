@@ -9,7 +9,7 @@ import { Drawer } from "../ui/Drawer";
 import { Button } from "../ui/Button";
 import { errorWords } from "../../lib/crmModel";
 import { withoutRawIds } from "../../lib/channelsModel";
-import { messageFromWords, messageSignatureWords, recipientsWords } from "../../lib/emailThreadModel";
+import { bodyWithoutRawIds, messageFromWords, messageSignatureWords, recipientsWords } from "../../lib/emailThreadModel";
 import * as crm from "../../services/crmService";
 import { CardEmailSheet } from "./CardEmailSheet";
 import { FOCUS } from "./WorkKit";
@@ -29,6 +29,7 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide }) {
 
   const messages = data?.messages || [];
   const last = messages[messages.length - 1] || null;
+  const ours = [...messages].reverse().find((m) => m.direction === "outbound") || null;
   const record = data?.record || null;
   return (
     <Drawer open onClose={onClose} title={data?.subject ? withoutRawIds(data.subject) : "Email thread"}
@@ -54,7 +55,7 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide }) {
                   </p>
                   {recipientsWords(m) && <p className="break-words text-[12px] text-[var(--a-text2)]">{recipientsWords(m)}</p>}
                   {m.subject && m.subject !== data.subject && <p className="break-words text-[12.5px] text-[var(--a-text2)]">Subject: {withoutRawIds(m.subject)}</p>}
-                  <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] text-[var(--a-ink)]">{m.body ? withoutRawIds(m.body) : "(no words kept)"}</p>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] text-[var(--a-ink)]">{m.body ? bodyWithoutRawIds(m.body) : "(no words kept)"}</p>
                   {(m.attachments || []).length > 0 && (
                     <ul aria-label="Attachments" className="mt-2 flex flex-wrap gap-1.5">
                       {m.attachments.map((a) => <li key={a} className="inline-flex items-center gap-1 rounded-md border border-[var(--a-line)] px-2 py-0.5 text-[12px]"><Paperclip aria-hidden="true" className="h-3.5 w-3.5" />{a}</li>)}
@@ -71,7 +72,7 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide }) {
         )}
       {record?.email && last && (
         <CardEmailSheet open={replying} recordId={record.id} pipeline={record.pipeline === "creators" ? "creators" : "hosts"} email={record.email} name={record.name}
-          replyTo={{ id: last.id, subject: last.subject || data.subject }} onClose={() => setReplying(false)} onSent={() => setTimeout(load, 400)} />
+          replyTo={{ id: last.id, subject: last.subject || data.subject, from: ours?.mailbox || null }} onClose={() => setReplying(false)} onSent={() => setTimeout(load, 400)} />
       )}
     </Drawer>
   );

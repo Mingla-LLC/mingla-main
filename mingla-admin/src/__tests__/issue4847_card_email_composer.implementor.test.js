@@ -45,7 +45,8 @@ describe("#4847 card email composer", () => {
     assert.deepEqual(fromOptions({ ...senders, own: { address: "kemi@example.test", allowed: false } }).map((o) => o.address), ["info@usemingla.com", "kemi@usemingla.com"]);
     assert.deepEqual(fromOptions(null), []);
     assert.match(SHEET, /fetchEmailSenders\(\)/);
-    assert.match(SHEET, /setFrom\(options\[0\]\?\.address \|\| ""\)/, "the first option (own address when allowed) is the default");
+    // #4847 M38: a reply starts From the mailbox our side of the thread used, when allowed.
+    assert.match(SHEET, /setFrom\(same \? same\.address : options\[0\]\?\.address \|\| ""\)/, "the first option (own address when allowed) is the default");
     assert.match(SHEET, /There is no address you can send from\. Ask an admin to add one in Work › Settings › Email senders\./);
     assert.match(read("services/crmService.js"), /supabase\.rpc\("outreach_email_senders"\)/);
   });

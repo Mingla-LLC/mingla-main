@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  effectiveSignature, emailRowWhat, emailsChipWords, historyEmailId, messageFromWords, messageSignatureWords,
+  bodyWithoutRawIds, effectiveSignature, emailRowWhat, emailsChipWords, historyEmailId, messageFromWords, messageSignatureWords,
   recipientsWords, replySubject, SIGNATURE_AUTO, SIGNATURE_NONE, signatureOptions, signatureParam,
   signaturePreviewWords, threadStateWords, withoutEmailTouchTwins,
 } from "../lib/emailThreadModel.js";
@@ -93,8 +93,9 @@ describe("#4847 M38 email threads and signatures", () => {
     assert.match(panel, /m\.attachments\.map/);
     assert.match(panel, /messageSignatureWords\(m\)/);
     assert.match(panel, /recipientsWords\(m\)/);
-    assert.match(panel, /withoutRawIds\(m\.body\)/);
-    assert.match(panel, /<CardEmailSheet open=\{replying\}[\s\S]{0,300}replyTo=\{\{ id: last\.id, subject: last\.subject \|\| data\.subject \}\}/);
+    assert.match(panel, /bodyWithoutRawIds\(m\.body\)/);
+    assert.equal(bodyWithoutRawIds("Hi Tola,\r\n\r\nRef wamid.ABCDEFGH1234 here.\n\n\n\nBest"), "Hi Tola,\n\nRef here.\n\nBest");
+    assert.match(panel, /<CardEmailSheet open=\{replying\}[\s\S]{0,300}replyTo=\{\{ id: last\.id, subject: last\.subject \|\| data\.subject, from: ours\?\.mailbox \|\| null \}\}/);
     assert.match(panel, /data-email-thread-reply=""[\s\S]{0,200}Reply<\/Button>/);
     const sheet = read("components/work/CardEmailSheet.jsx");
     assert.match(sheet, /useState\(\(\) => \(replyTo \? replySubject\(replyTo\.subject\) : ""\)\)/);

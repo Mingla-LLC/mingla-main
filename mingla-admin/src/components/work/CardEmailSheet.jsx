@@ -60,7 +60,9 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, reply
         if (!live) return;
         const options = fromOptions(r);
         setSenders({ options });
-        setFrom(options[0]?.address || "");
+        // A reply starts From the mailbox our side of the thread used (so Gmail keeps it in that thread), when allowed.
+        const same = replyTo?.from && options.find((o) => o.address === replyTo.from);
+        setFrom(same ? same.address : options[0]?.address || "");
       })
       .catch(() => { if (live) setSenders({ options: [], error: "The From addresses didn't load. Close this and try again." }); });
     listCardSignatures()

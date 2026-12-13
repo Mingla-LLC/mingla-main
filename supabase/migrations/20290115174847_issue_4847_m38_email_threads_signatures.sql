@@ -190,7 +190,9 @@ BEGIN
   v_key := public.crm_4847_thread_key(e0);
   RETURN jsonb_build_object(
     'record', jsonb_build_object('id', c.id, 'name', c.name, 'pipeline', c.pipeline,
-      'email', (SELECT i.value FROM public.crm_record_identifiers i WHERE i.record_id = c.id AND i.kind = 'email' ORDER BY i.created_at, i.value LIMIT 1)),
+      -- The address a reply goes to: the card's first working email (as crm_card_email_prepare picks it).
+      'email', (SELECT i.value FROM public.crm_record_identifiers i WHERE i.record_id = c.id AND i.kind = 'email' AND i.status = 'ok'
+                 ORDER BY i.created_at, i.id LIMIT 1)),
     'subject', (SELECT x.subject FROM public.crm_email_log x WHERE x.record_id = c.id AND public.crm_4847_thread_key(x) = v_key
                  ORDER BY COALESCE(x.sent_at, x.created_at), x.id LIMIT 1),
     'messages', COALESCE((

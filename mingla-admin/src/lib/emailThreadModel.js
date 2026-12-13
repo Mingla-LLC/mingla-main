@@ -69,6 +69,11 @@ export function recipientsWords(m) {
   return [to.length ? `To ${to.join(", ")}` : "", cc.length ? `Cc ${cc.join(", ")}` : ""].filter(Boolean).join(" · ");
 }
 
+/** An email's words with no raw ids, its line breaks kept (withoutRawIds alone folds them into one line). */
+export function bodyWithoutRawIds(text) {
+  return String(text || "").replace(/\r\n/g, "\n").split("\n").map((l) => withoutRawIds(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /** "Re: <subject>" once, as the server sends it (the sheet shows the same). */
 export function replySubject(subject) {
   const s = String(subject || "").replace(/[\r\n]+/g, " ").trim();
