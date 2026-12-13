@@ -1491,6 +1491,18 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_board_list: { excluded: "the Pipeline board read; agents read cards through find_records (#4847 P4)" },
   crm_calls_list: { excluded: "the Calls queue screen; agents read due cards through find_records and my_day (#4847 P4)" },
   crm_demo_set_outcome: { excluded: "a person who took the demo sets its outcome (#4847 P4)" },
+  // #4847 M41-M42: the next-action engine. Agents see a card's next action through get_record and their work
+  // through my_day and my_work; pushing, handing, the schedule and the conversion view are people's screens.
+  crm_next_action_get: { excluded: "the host card's Next line; agents read a card's next action through get_record (#4847 M41)" },
+  crm_next_action_push: { excluded: "a person moves their own action to a new time, with a reason (#4847 M41)" },
+  crm_next_action_hand: { excluded: "a person hands an action to a teammate, with a reason (#4847 M41)" },
+  crm_next_actions_board: { excluded: "the Pipeline board's Next marks are for people; agents read cards through find_records (#4847 M41)" },
+  crm_call_schedule_get: { excluded: "Work › Settings › Call schedule is for people (#4847 M42)" },
+  crm_call_schedule_set: { excluded: "only an owner, admin or the team lead changes the call schedule, with a reason (#4847 M42)" },
+  crm_conversion: { excluded: "the Conversion view is for people (#4847 M42)" },
+  crm_card_email_thread_read: { excluded: "marking a thread read is a person's own read state (#4847 M38)" },
+  crm_card_email_thread: { excluded: "one email thread in the side panel is for people (#4847 M38)" },
+  crm_card_email_threads: { excluded: "the host card's email threads are for people; agents read a card's emails through get_record and read_log (#4847 M38)" },
   crm_history: { excluded: "the card History screen; agents read activity through get_record (#4847 P4)" },
   crm_icp_create_and_set: { excluded: "a new ICP is made by a person with a reason (#4847 P4)" },
   crm_icp_similar: { excluded: "the similar-name hint shown to a person typing a new ICP (#4847 P4)" },
