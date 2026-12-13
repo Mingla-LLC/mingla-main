@@ -77,7 +77,7 @@ export const liveEventPhaseOccurrences = (
         m.endTime && m.endTime.length > 0
           ? computeEndsAtUtcWithSmartInfer(m.date, m.startTime, m.endTime, tz)
           : null,
-      ...(m.cancelled === true ? { cancelled: true } : {}),
+      cancelled: m.cancelled,
     }));
   }
   if (

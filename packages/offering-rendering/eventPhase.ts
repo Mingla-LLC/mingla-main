@@ -187,7 +187,7 @@ const phaseWindows = (
   for (const o of input.occurrences) {
     const w = resolveWindow(o, input.timezone);
     if (w === null) continue;
-    if (o.cancelled !== true) live.push(w);
+    if (!o.cancelled) live.push(w);
     else if (cancelledEndMs === null || w.endMs > cancelledEndMs) cancelledEndMs = w.endMs;
   }
   live.sort((a, b) => a.liveStartMs - b.liveStartMs);

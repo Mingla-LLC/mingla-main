@@ -549,7 +549,7 @@ const eventFromRow = (
         ? (businessEvent.multiDates as MultiDateEntry[])
         : null),
     // issue #3281 (bundle 2) — the copy above has no cancelled marks: say so.
-    ...(row.is_multi_date && liveWhen?.failed === true
+    ...(row.is_multi_date && liveWhen?.failed
       ? { multiDatesUnverified: true as const }
       : {}),
     venueName: asStringOrNull(location.venueName) ?? row.location_text,
