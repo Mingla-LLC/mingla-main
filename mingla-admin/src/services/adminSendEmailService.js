@@ -107,3 +107,11 @@ export function previewCardEmail({ recordId, pipeline = null, subject, document,
 export function listCardSignatures() {
   return callEdgeFunction({ action: "card_signatures" });
 }
+
+/**
+ * #4847 M39: one card email's real HTML, fetched from Gmail on demand (an email logged before its HTML was kept) and
+ * kept on the card. Staff only (the server checks the team); answers { html, html_state, files }.
+ */
+export function fetchCardEmailHtml(emailId) {
+  return callEdgeFunction({ action: "card_email_html", email_id: emailId });
+}

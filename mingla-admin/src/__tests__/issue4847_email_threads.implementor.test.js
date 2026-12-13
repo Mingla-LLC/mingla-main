@@ -90,10 +90,10 @@ describe("#4847 M38 email threads and signatures", () => {
     const panel = read("components/work/EmailThreadPanel.jsx");
     assert.match(panel, /crm\.fetchCardEmailThread\(emailId\)/);
     assert.match(panel, /crm\.markCardEmailThreadRead\(emailId\)/);
-    assert.match(panel, /m\.attachments\.map/);
-    assert.match(panel, /messageSignatureWords\(m\)/);
-    assert.match(panel, /recipientsWords\(m\)/);
-    assert.match(panel, /bodyWithoutRawIds\(m\.body\)/);
+    // #4847 M39: the panel draws the real email (issue4847_email_html.implementor.test.js); the words stay for text-only emails.
+    assert.match(panel, /attachmentChips\(m\)/);
+    assert.match(panel, /toWords\(m\)/);
+    assert.match(panel, /bodyWithoutRawIds\(main\)/);
     assert.equal(bodyWithoutRawIds("Hi Tola,\r\n\r\nRef wamid.ABCDEFGH1234 here.\n\n\n\nBest"), "Hi Tola,\n\nRef here.\n\nBest");
     assert.match(panel, /<CardEmailSheet open=\{replying\}[\s\S]{0,300}replyTo=\{\{ id: last\.id, subject: last\.subject \|\| data\.subject, from: ours\?\.mailbox \|\| null \}\}/);
     assert.match(panel, /data-email-thread-reply=""[\s\S]{0,200}Reply<\/Button>/);
