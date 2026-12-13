@@ -220,6 +220,7 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
           <Pressable
             onPress={() => setConsentTicked((v) => !v)}
             accessibilityRole="checkbox"
+            accessibilityLabel={consentText}
             accessibilityState={{ checked: consentTicked }}
             style={[s.consent, { borderColor: consentTicked ? t.text1 : t.line }]}
             testID="phone-contacts-consent"

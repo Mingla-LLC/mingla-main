@@ -11,7 +11,7 @@ jest.mock("../../../ui/Button", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Pressable, Text } = require("react-native");
   return { Button: ({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) => (
-    <Pressable onPress={onPress} testID={testID}><Text>{label}</Text></Pressable>
+    <Pressable onPress={onPress} accessibilityLabel={label} testID={testID}><Text>{label}</Text></Pressable>
   ) };
 });
 jest.mock("../../../ui/GlassCard", () => {

@@ -608,7 +608,7 @@ export function InvitePeopleStep({
           {!phoneContacts ? <Text style={styles.muted}>{PHONE_CONTACTS_IN_APP}</Text> : null}
         </View>
       ) : phoneContacts ? (
-        <Pressable accessibilityRole="button" testID="invite-source-contacts"
+        <Pressable accessibilityRole="button" accessibilityLabel={ADD_FROM_MY_CONTACTS} testID="invite-source-contacts"
           disabled={isSaving || plan.state === "locked"} onPress={() => setContactsOpen(true)}
           style={[styles.sourceRow, styles.checkRow]}>
           <View style={styles.flex}><Text style={styles.sourceTitle}>{ADD_FROM_MY_CONTACTS}</Text>

@@ -82,7 +82,7 @@ export function InvitePeopleMenuSheet(props: {
 
 function MenuRow(props: { label: string; onPress: () => void; disabled?: boolean; testID: string }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: props.disabled === true }}
+    <Pressable accessibilityRole="button" accessibilityLabel={props.label} accessibilityState={{ disabled: props.disabled === true }}
       disabled={props.disabled === true} onPress={props.onPress} testID={props.testID}
       style={({ pressed }) => [styles.row, props.disabled === true && styles.rowDisabled, pressed && styles.rowPressed]}>
       <Text style={styles.rowText}>{props.label}</Text>

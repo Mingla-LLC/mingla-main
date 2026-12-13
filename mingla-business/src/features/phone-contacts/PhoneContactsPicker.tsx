@@ -68,14 +68,14 @@ export function PhoneContactsPicker(props: PhoneContactsPickerProps): React.Reac
     <View style={[s.root, { backgroundColor: t.canvas }]} testID="phone-contacts-picker">
       <View style={s.header}>
         <Text style={[s.title, { color: t.text1 }]}>{PICKER_TITLE}</Text>
-        <Pressable onPress={props.onCancel} accessibilityRole="button" testID="phone-contacts-cancel">
+        <Pressable onPress={props.onCancel} accessibilityRole="button" accessibilityLabel={CANCEL} testID="phone-contacts-cancel">
           <Text style={{ color: t.text2, fontSize: 15 }}>{CANCEL}</Text>
         </Pressable>
       </View>
       {props.limited ? (
         <View style={[s.banner, { borderColor: t.line }]} testID="phone-contacts-limited">
           <Text style={{ color: t.text2, fontSize: 13 }}>{LIMITED_BANNER}</Text>
-          <Pressable onPress={props.onChooseMore} accessibilityRole="button" testID="phone-contacts-choose-more">
+          <Pressable onPress={props.onChooseMore} accessibilityRole="button" accessibilityLabel={CHOOSE_MORE_CONTACTS} testID="phone-contacts-choose-more">
             <Text style={[s.link, { color: t.text1 }]}>{CHOOSE_MORE_CONTACTS}</Text>
           </Pressable>
         </View>
@@ -101,13 +101,14 @@ export function PhoneContactsPicker(props: PhoneContactsPickerProps): React.Reac
             <Pressable
               onPress={() => setSelected(allOn ? new Set() : selectAllVisible(selected, visible))}
               accessibilityRole="checkbox"
+              accessibilityLabel={selectAllRowLabel(visible, query)}
               accessibilityState={{ checked: allOn }}
               testID="phone-contacts-select-all"
             >
               <Text style={[s.rowName, { color: t.text1 }]}>{selectAllRowLabel(visible, query)}</Text>
             </Pressable>
             {count > 0 ? (
-              <Pressable onPress={() => setSelected(new Set())} accessibilityRole="button" testID="phone-contacts-clear-all">
+              <Pressable onPress={() => setSelected(new Set())} accessibilityRole="button" accessibilityLabel={CLEAR_ALL} testID="phone-contacts-clear-all">
                 <Text style={{ color: t.text2, fontSize: 15 }}>{CLEAR_ALL}</Text>
               </Pressable>
             ) : null}
@@ -125,6 +126,7 @@ export function PhoneContactsPicker(props: PhoneContactsPickerProps): React.Reac
                   disabled={!ok}
                   onPress={() => setSelected(toggleContact(selected, item))}
                   accessibilityRole="checkbox"
+                  accessibilityLabel={item.name || item.phones[0] || item.emails[0] || "—"}
                   accessibilityState={{ checked: on, disabled: !ok }}
                   style={[s.row, { borderColor: t.line, opacity: ok ? 1 : 0.4 }]}
                   testID={`phone-contact-${item.id}`}
@@ -153,7 +155,7 @@ export function PhoneContactsPicker(props: PhoneContactsPickerProps): React.Reac
           testID="phone-contacts-primary"
         />
         {showContactsOnlyLink(props.mode, props.hasEvent, count) ? (
-          <Pressable onPress={() => props.onSubmit(picked(), false)} disabled={!props.online} accessibilityRole="button" testID="phone-contacts-only">
+          <Pressable onPress={() => props.onSubmit(picked(), false)} disabled={!props.online} accessibilityRole="button" accessibilityLabel={ADD_TO_CONTACTS_ONLY} testID="phone-contacts-only">
             <Text style={[s.link, { color: t.text1, textAlign: "center" }]}>{ADD_TO_CONTACTS_ONLY}</Text>
           </Pressable>
         ) : null}

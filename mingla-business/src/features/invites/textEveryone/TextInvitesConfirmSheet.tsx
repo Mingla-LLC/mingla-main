@@ -108,6 +108,7 @@ export function TextInvitesConfirmSheet(props: TextInvitesConfirmSheetProps): Re
     <Pressable
       onPress={() => set(!on)}
       accessibilityRole="checkbox"
+      accessibilityLabel={label}
       accessibilityState={{ checked: on }}
       style={[s.row, { borderColor: t.line }]}
       testID={testID}
@@ -143,13 +144,13 @@ export function TextInvitesConfirmSheet(props: TextInvitesConfirmSheetProps): Re
         <Button label={state.primaryLabel} onPress={onSend} loading={busy} disabled={busy || allowanceQ.isLoading} fullWidth testID="text-invites-send" />
         <Button label={CANCEL} variant="ghost" onPress={props.onClose} fullWidth testID="text-invites-cancel" />
         {offerPhone ? (
-          <Pressable onPress={() => setShowPhoneList((v) => !v)} accessibilityRole="link" testID="text-invites-from-my-phone">
+          <Pressable onPress={() => setShowPhoneList((v) => !v)} accessibilityRole="link" accessibilityLabel={TEXT_THE_REST_FROM_MY_PHONE} testID="text-invites-from-my-phone">
             <Text style={[s.link, { color: t.text1 }]}>{TEXT_THE_REST_FROM_MY_PHONE}</Text>
           </Pressable>
         ) : null}
         {offerPhone && showPhoneList
           ? restWithPhone.map((p) => (
-              <Pressable key={p.brandPersonId} style={[s.row, { borderColor: t.line }]} onPress={() => void openTextFromMyPhone(p.phone as string, phoneBody)}>
+              <Pressable key={p.brandPersonId} style={[s.row, { borderColor: t.line }]} onPress={() => void openTextFromMyPhone(p.phone as string, phoneBody)} accessibilityRole="button" accessibilityLabel={`Text ${p.name || p.phone}`}>
                 <Text style={[s.rowText, { color: t.text1 }]} numberOfLines={1}>{p.name || p.phone}</Text>
                 <Text style={{ color: t.text2 }}>Text</Text>
               </Pressable>
