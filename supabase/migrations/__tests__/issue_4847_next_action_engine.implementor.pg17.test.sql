@@ -224,7 +224,8 @@ begin
   insert into public.crm_activity (record_id, kind, actor_email, channel, direction, call_outcome, occurred_at, pipeline)
   values (pg_temp.id('con'), 'touch', 'bayo.m41@example.test', 'phone', 'outbound', 'no_answer', clock_timestamp(), 'hosts');
   perform pg_temp.chk('CLOSE', 'the old card closed by itself, with the reason',
-    (select status || '|' || close_kind || '|' || close_reason from public.ops_work_cards where id = v_card), 'done|system|Closed by: call logged (no answer) by Bayo');
+    -- [TEST-MOD #4847 M43] the round task also says what happens to its follow-up email (here: not approved yet).
+    (select status || '|' || close_kind || '|' || close_reason from public.ops_work_cards where id = v_card), 'done|system|Closed by: call logged (no answer) by Bayo · follow-up emails wait for approval');
   perform pg_temp.lk('CLOSE', 'round 2 is the action now', pg_temp.act('con')->>'title', 'Call round 2 of 6%');
   perform pg_temp.chk('CLOSE', 'still exactly one open card', pg_temp.open_cards('con'), '1');
   perform pg_temp.chk('CLOSE', 'History: task closed by itself', pg_temp.hist('con', 'Task closed by itself: Call round 1 of 6 · closed because: call logged%'), '1');
@@ -281,10 +282,10 @@ begin
   insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at, pipeline)
   values (pg_temp.id('flow'), 'touch', 'bayo.m41@example.test', 'email', 'outbound', now() - interval '2 days', 'hosts');
   v_bk := pg_temp.booking('flow', now() - interval '3 hours');
-  -- A booking linked by hand (Needs linking) asks the owner to move the card; the card's own scheduler link moves it.
+  -- [TEST-MOD #4847 M43] a booking linked by hand (Needs linking) moves the card too (any link is the proof).
   perform pg_temp.card('handlink', 'M41 Lantern Hand link', 'contacted', 'chidi');
   insert into public.crm_record_demos (booking_id, record_id, link_source, linked_by) values (pg_temp.booking('handlink', now() + interval '2 days'), pg_temp.id('handlink'), 'picked', 'chidi.m41@example.test');
-  perform pg_temp.chk('PROOF', 'a hand link leaves the stage and asks to move it', (select stage from public.crm_records where id = pg_temp.id('handlink')) || '|' || (pg_temp.act('handlink')->>'action'), 'contacted|move_to_demo');
+  perform pg_temp.chk('PROOF', 'a hand link moves the card to Demo booked too', (select stage from public.crm_records where id = pg_temp.id('handlink')) || '|' || (pg_temp.act('handlink')->>'action'), 'meeting|hold_demo');
   insert into public.crm_record_demos (booking_id, record_id, link_source) values (v_bk, pg_temp.id('flow'), 'card_link');
   perform pg_temp.chk('PROOF', 'a booking through the card''s scheduler link moves the card to Demo booked', (select stage from public.crm_records where id = pg_temp.id('flow')), 'meeting');
   perform pg_temp.chk('PROOF', 'History says what proved it', pg_temp.hist('flow', 'On proof: they booked a demo through the card''s scheduler link'), '1');

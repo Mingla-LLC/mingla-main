@@ -431,6 +431,9 @@ begin
   perform pg_temp.link_token('bu2', 'u2');
   perform pg_temp.move('tao', 'u2', 'meeting');
   perform pg_temp.move('tao', 'u2', 'onboarded');
+  -- [TEST-MOD #4847 M43] a stage a person set keeps this refusal: no booking move is kept here (as for a link made
+  -- before M43). A stage the booking moved goes back instead (issue_4847_round_emails_booking_moves suite).
+  delete from public.crm_booking_moves where booking_id = pg_temp.id('bu2');
   v := pg_temp.person('tao', format('select public.crm_demo_unlink(%L::uuid)::text', pg_temp.id('bu2')));
   perform pg_temp.lk('UNLINK', 'without a brand it is still refused', v, 'ERR:22023:demo_in_use:%');
 end;
@@ -462,6 +465,9 @@ begin
   perform pg_temp.move('tao', 'd2', 'meeting');
   j := pg_temp.merge('k2', 'd2')::jsonb;
   perform pg_temp.move('tao', 'k2', 'onboarded');
+  -- [TEST-MOD #4847 M43] a stage a person set keeps this refusal: no booking move is kept here (as for a link made
+  -- before M43). A stage the booking moved goes back instead (issue_4847_round_emails_booking_moves suite).
+  delete from public.crm_booking_moves where booking_id = pg_temp.id('bd2');
   v := pg_temp.unmerge(j->>'merge_id');
   perform pg_temp.lk('UNMERGE', 'without the brand the undo is refused', v, 'ERR:22023:demo_in_use:%');
 end;

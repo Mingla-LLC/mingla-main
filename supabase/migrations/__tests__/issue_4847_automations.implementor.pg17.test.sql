@@ -207,7 +207,8 @@ begin
   perform pg_temp.chk('SHAPE', 'every version and run belongs to an automation',
     ((select count(*) from public.form_automation_versions where automation_id is null) + (select count(*) from public.form_automation_runs where automation_id is null))::text, '0');
   perform pg_temp.chk('SHAPE', 'six creator and Locals drafts and the What we need draft, all drafts, none running',
-    (select count(*)::text from public.automations where origin = 'pipeline' and status = 'draft' and not enabled), '7');
+    -- [TEST-MOD #4847 M43] the call schedule's follow-up emails are an eighth draft, checked in their own suite.
+    (select count(*)::text from public.automations where origin = 'pipeline' and status = 'draft' and not enabled and trigger->>'kind' <> 'call_round'), '7');
   perform pg_temp.chk('SHAPE', 'the outreach runner still ships off', (select value->>'on' from public.ops_settings where key = 'outreach_runner'), 'false');
 end;
 $t$;

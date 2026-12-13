@@ -441,8 +441,9 @@ begin
     ((v::jsonb)->'record'->'owners'->>0) || '/' ||
     (select count(*)::text from public.crm_record_identifiers i where i.record_id = ((v::jsonb)->'record'->>'id')::uuid and i.kind = 'email'),
     'tao.w44571@test.local/1');
-  perform pg_temp.chk('INBOX', 'and it starts at the first stage, with Demo booked unlocked',
-    ((v::jsonb)->'record'->>'stage') || '/' || ((v::jsonb)->'record'->'demo_gate'->>'locked'), 'prospect/false');
+  -- [TEST-MOD #4847 M43] a card made from a booked demo starts at Demo booked (any booking linked moves a card there).
+  perform pg_temp.chk('INBOX', 'and it starts at Demo booked, its booking linked, with Demo booked unlocked',
+    ((v::jsonb)->'record'->>'stage') || '/' || ((v::jsonb)->'record'->'demo_gate'->>'locked'), 'meeting/false');
   perform pg_temp.booking('bdup', 'Kunle Again', 'kunle2@sunsetroof.ng', 'Sunset Roof');
   v := pg_temp.person('tao', format('select public.crm_demo_create_record(%L::uuid)::text', pg_temp.id('bdup')));
   -- [TEST-MOD #4847 M29] one card = one person: a second person booking for the same venue gets their own card,
@@ -476,6 +477,9 @@ begin
     (select (public.crm_record_json(c)->'demo_gate'->>'needs_linking') || '/' || (public.crm_record_json(c)->'demo_gate'->>'locked') from public.crm_records c where c.id = pg_temp.id('wd')), 'true/false');
 
   -- UNLINK: Token Terrace sits at Demo booked on its only demo.
+  -- [TEST-MOD #4847 M43] a stage a person set keeps this refusal: no booking move is kept here (as for a link made
+  -- before M43). A stage the booking moved goes back instead (issue_4847_round_emails_booking_moves suite).
+  delete from public.crm_booking_moves where booking_id = pg_temp.id('btk');
   v := pg_temp.person('tao', format('select public.crm_demo_unlink(%L::uuid)::text', pg_temp.id('btk')));
   perform pg_temp.chk('UNLINK', 'unlinking the demo a Demo booked card stands on is refused', v,
     'ERR:22023:demo_in_use: Token Terrace is in Demo booked on this demo. Move the card back first, then unlink the demo.');

@@ -291,6 +291,9 @@ begin
   insert into public.ops_work_files (kind, name, url, added_by, record_id)
   values ('link', 'Menu', 'https://example.test/menu', 'tao.w64571@test.local', pg_temp.id('md'));
   v_bk := pg_temp.booking('mb', 'Ada', 'ada@rsvp-w6.test', 'RSVP Restaurant');
+  -- [TEST-MOD #4847 M43] a booking linked to a card before Demo booked moves it there; this duplicate's demo was
+  -- cancelled, so it stays in Reaching out and the merge rules below are tested as before.
+  update public.book_call_leads set status = 'cancelled', status_changed_at = now() where id = v_bk;
   insert into public.crm_record_demos (booking_id, record_id, link_source, linked_by) values (v_bk, pg_temp.id('md'), 'picked', 'tao.w64571@test.local');
   v := pg_temp.add('mcard', 'W6 card for the duplicate', jsonb_build_array(jsonb_build_object('kind', 'host', 'id', pg_temp.id('md'))));
   perform pg_temp.lk('MERGE', 'a Work card links the duplicate', v, '%"added"%');

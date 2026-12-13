@@ -255,6 +255,9 @@ begin
   perform pg_temp.chk('UNDO-DEMO', 'the duplicate links its demo from its token', pg_temp.link_token('db', 'dd'), 'true');
   v := pg_temp.move('tao', 'dd', 'meeting');
   perform pg_temp.chk('UNDO-DEMO', 'the duplicate is at Demo booked', pg_temp.stage('dd'), 'meeting');
+  -- [TEST-MOD #4847 M43] a stage a person set keeps this refusal: no booking move is kept here (as for a link made
+  -- before M43). A stage the booking moved goes back instead (issue_4847_round_emails_booking_moves suite).
+  delete from public.crm_booking_moves where booking_id = pg_temp.id('db');
   j := pg_temp.merge('dk', 'dd')::jsonb;
   v_merge := j->>'merge_id';
   perform pg_temp.chk('UNDO-DEMO', 'the merge moves the kept card to Demo booked', pg_temp.stage('dk') || '|' || coalesce(j->>'stage_to', '-'), 'meeting|meeting');
