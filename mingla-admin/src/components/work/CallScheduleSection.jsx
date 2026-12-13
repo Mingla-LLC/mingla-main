@@ -5,6 +5,8 @@
 // runner did, so a stopped schedule is visible, never silent. Rounds (6), gap (2 working days), park
 // (60 days, then one more round; Lost only by hand), daily calls, the team and the one team lead who is
 // told about late tasks. Tomorrow's calls per person, and one card through the schedule.
+// #4847 M43: the follow-up emails (round 1 to 6, in Automations): waiting for approval until a person publishes
+// them, with a link to review and publish; the round emails a day per sender (the cap).
 import { useMemo, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { useOpsPoll } from "../../hooks/useOpsWork";
@@ -12,7 +14,7 @@ import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
 import { useToast } from "../../context/ToastContext";
 import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
-import { lastRunWords, scheduleTimeline, stepSetting } from "../../lib/nextAction";
+import { followUpLine, lastRunWords, scheduleTimeline, stepSetting } from "../../lib/nextAction";
 import { Box, Chip, FOCUS, LateSkeleton, OwnerAvatar, ReasonSheet, ScreenError } from "./WorkKit";
 
 function Switch({ on, label, onClick, disabled }) {
@@ -38,6 +40,27 @@ function Stepper({ k, label, hint, value, words, disabled, onSet }) {
         <button type="button" aria-label={`More: ${label}`} disabled={disabled} onClick={() => onSet(stepSetting(k, value, 1))}
           className={`grid h-11 w-11 place-items-center rounded-lg border-[1.5px] border-[var(--a-rule)] disabled:opacity-40 ${FOCUS}`}><Plus className="h-4 w-4" aria-hidden="true" /></button>
       </span>
+    </div>
+  );
+}
+
+/** #4847 M43: the follow-up emails: waiting for approval (nothing sends), on, or off; one link to Automations. */
+function FollowUpEmails({ fu }) {
+  const line = followUpLine(fu);
+  return (
+    <div data-follow-up-emails={line.state} className="flex min-w-0 flex-wrap items-center gap-3 p-3">
+      <span className="min-w-[12rem] flex-1">
+        <span className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-[var(--a-ink)]">
+          Follow-up emails <Chip tone={line.tone} data-follow-up-state="">{line.chip}</Chip>
+        </span>
+        <span className="block text-[12.5px] text-[var(--a-text2)]">{line.words}</span>
+      </span>
+      {line.href && (
+        <a href={line.href} data-follow-up-open=""
+          className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-[13px] font-semibold ${line.state === "waiting" ? "bg-[var(--a-acc)] text-[var(--a-ink)]" : "border-[1.5px] border-[var(--a-rule)] text-[var(--a-ink)]"} ${FOCUS}`}>
+          {line.button}
+        </a>
+      )}
     </div>
   );
 }
@@ -114,12 +137,8 @@ export function CallScheduleSection() {
               className={`h-9 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Edit team</button>}
           </span>
         </div>
-        <div data-round-emails="" className="p-3 text-[13px] text-[var(--a-text2)]">
-          <b className="text-[var(--a-ink)]">Round emails</b>{" "}
-          {(d?.round_emails || []).length
-            ? (d.round_emails.map((a) => `${a.name} (${a.on ? "on" : "off"})`).join(", ") + ".")
-            : <>No automation sends after an unanswered call yet. Make one in <a className="font-semibold text-[var(--a-ink)] underline" href="#/automations">Automations</a> (Pipeline · Call outcome: No answer); its words need Seth's go.</>}
-        </div>
+        <FollowUpEmails fu={d?.follow_up} />
+        <Stepper k="email_cap" label="Round emails a day" hint="From each sender, so Gmail is never flooded. The rest go the next working day." value={cfg.email_cap ?? 40} words={(v) => String(v)} disabled={!can || busy} onSet={(v) => save({ email_cap: v })} />
       </Box>
 
       <Box title={`Tomorrow's calls${tomorrow.day ? ` · ${new Date(`${tomorrow.day}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}` : ""}`} count={total}>

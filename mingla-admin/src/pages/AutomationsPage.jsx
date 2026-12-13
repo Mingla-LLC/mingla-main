@@ -17,6 +17,9 @@
 //   Sends    every send: status, the card, why it was skipped or stopped, and
 //            View email (the stored copy, S25.8).
 //   Health   failing automations first, then sending health per kind, 30 days.
+// #4847 M43: the call schedule's follow-up emails (trigger call_round) open in the same builder with their six
+//            emails fixed (round 1 to 6, from the card's owner): only the words change. They ship waiting for
+//            approval; "Approve and publish" makes them live (publishing switches them on).
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -29,7 +32,7 @@ import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
 import { CARD_BRANCH_MAX_DEPTH, CARD_BRANCH_ON, CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, cardBranchLine, insertStep, moveStepInList, newCardBranch, newStep, removeStep, updateStep } from "../lib/flowModel";
-import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, isRetiredSystem, madeIn, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
+import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, isRetiredSystem, isRoundEmails, madeIn, roundEmailsState, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { ChannelsHealth } from "../components/work/ChannelsHealth";
 
@@ -175,6 +178,8 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
   const move = (sid, by) => setDraft((d) => ({ ...d, flow: moveStepInList(d.flow, sid, by) }));
   const selected = steps.find((s) => s.id === sel) || null;
   const canSave = draft.name.trim().length > 0 && steps.length > 0;
+  const rounds = isRoundEmails(draft);   // #4847 M43: the call schedule's follow-up emails
+  const roundState = rounds ? roundEmailsState({ ...row, status: draft.status ?? row?.status, on: draft.enabled, live_version: row?.live_version ?? (draft.versions?.[0]?.version ?? null) }) : null;
   // automation_get returns step numbers keyed by step id (an object), or as a list.
   const statsOf = (sid) => {
     const st = draft.steps_stats;
@@ -186,11 +191,19 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button type="button" onClick={onClose} className={LINE_BTN}>Back to the list</button>
         <h2 className="min-w-0 flex-1 break-words font-serif text-[26px] leading-tight text-[var(--a-ink)]">{draft.name || "New automation"}</h2>
-        {id && <Chip tone={STATUS_TONE[statusOf({ ...row, on: draft.enabled })]}>{statusOf({ ...row, on: draft.enabled })}</Chip>}
-        {id && <button type="button" data-automation-onoff="" onClick={() => setSheet(draft.enabled ? "off" : "on")} className={LINE_BTN} disabled={!row?.live_version && !draft.enabled}>{draft.enabled ? "Switch off" : "Switch on"}</button>}
+        {id && (rounds
+          ? <Chip tone={roundState.key === "on" ? "live" : roundState.key === "waiting" ? "due" : "plain"} data-round-emails-state={roundState.key}>{roundState.words}</Chip>
+          : <Chip tone={STATUS_TONE[statusOf({ ...row, on: draft.enabled })]}>{statusOf({ ...row, on: draft.enabled })}</Chip>)}
+        {id && !(rounds && roundState.key === "waiting") && <button type="button" data-automation-onoff="" onClick={() => setSheet(draft.enabled ? "off" : "on")} className={LINE_BTN} disabled={!row?.live_version && !draft.enabled}>{draft.enabled ? "Switch off" : "Switch on"}</button>}
         <button type="button" data-save-automation="" disabled={!canSave} onClick={() => setSheet("save")} className={LINE_BTN}>Save draft</button>
-        {id && <button type="button" data-publish-automation="" onClick={() => setSheet("publish")} className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`}>Publish</button>}
+        {id && <button type="button" data-publish-automation="" onClick={() => setSheet("publish")} className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`}>{rounds && roundState.key === "waiting" ? "Approve and publish" : "Publish"}</button>}
       </div>
+      {rounds && roundState.key === "waiting" && (
+        <p data-round-emails-waiting="" role="status" className="rounded-lg border-l-[4px] border-[var(--a-due)] bg-[var(--a-well)] px-3 py-2 text-[13.5px] text-[var(--a-ink)]">
+          Waiting for approval. Nothing goes to a host until these words are published. Read each round&rsquo;s email and its preview below, change the words if needed, then Approve and publish.
+        </p>
+      )}
+      {rounds ? <RoundEmailsAbout /> : (
       <div className="grid min-w-0 gap-4 min-[1000px]:grid-cols-2">
         <Box title="What starts it">
           <div className="flex flex-col gap-3 p-3 text-[13px]">
@@ -233,10 +246,10 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
             {draft.in_it_now != null && <p className="px-2 pb-2 text-[12.5px] text-[var(--a-text2)]">{Array.isArray(draft.in_it_now) ? draft.in_it_now.length : draft.in_it_now} cards in it now.</p>}
           </div>
         </Box>
-      </div>
+      </div>)}
       <Box title="Steps" count={steps.length}>
         {steps.length === 0 && <p className="p-3 text-[14px] text-[var(--a-text2)]">No steps yet. Add the first one.</p>}
-        <StepTree list={steps} path={[]} depth={0} number="" sel={sel} setSel={setSel} statsOf={statsOf} stages={stages}
+        <StepTree list={steps} path={[]} depth={0} number="" sel={sel} setSel={setSel} statsOf={statsOf} stages={stages} fixed={rounds}
           onMove={move} onRemove={(sid) => setDraft((d) => ({ ...d, flow: removeStep(d.flow, sid) }))}
           onChange={(sid, patch) => setDraft((d) => ({ ...d, flow: updateStep(d.flow, sid, patch) }))}
           onAdd={addStep} preview={(st) => (st.type === "email" ? <EmailPreview automationId={id} step={st} pipeline={pipeline} saved={!!id} /> : null)} />
@@ -246,9 +259,12 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
           {draft.versions.map((v) => <p key={v.version} className="px-3 py-2 text-[13px]"><b>v{v.version}</b> <span className="text-[var(--a-text2)]">{v.at ? new Date(v.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span> {v.reason ? `“${v.reason}”` : ""}</p>)}
         </Box>
       )}
-      <ReasonSheet open={!!sheet} title={sheet === "save" ? "Save the draft" : sheet === "publish" ? "Publish this automation" : sheet === "on" ? "Switch it on" : "Switch it off"}
-        saveLabel={sheet === "save" ? "Save draft" : sheet === "publish" ? "Publish" : sheet === "on" ? "Switch on" : "Switch off"}
-        intro={sheet === "publish" ? "Saving makes a version. Cards already in it keep what they were sent and get new steps from their next step." : sheet === "off" ? "Cards in it stop getting new steps until it is on again." : ""}
+      <ReasonSheet open={!!sheet} title={sheet === "save" ? "Save the draft" : sheet === "publish" ? (rounds ? "Approve and publish the follow-up emails" : "Publish this automation") : sheet === "on" ? "Switch it on" : "Switch it off"}
+        saveLabel={sheet === "save" ? "Save draft" : sheet === "publish" ? (rounds ? "Approve and publish" : "Publish") : sheet === "on" ? "Switch on" : "Switch off"}
+        intro={sheet === "publish" ? (rounds
+          ? "Publishing is the approval: from now on, when a round's call is logged as No answer, that round's email goes by itself from the card owner's Gmail, in working hours. Calls logged before stay as they were."
+          : "Saving makes a version. Cards already in it keep what they were sent and get new steps from their next step.")
+          : sheet === "off" ? (rounds ? "No round email goes while they are off. Emails waiting for their time do not go." : "Cards in it stop getting new steps until it is on again.") : ""}
         onCancel={() => setSheet(null)}
         onSave={async (reason) => {
           try {
@@ -260,7 +276,8 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
             }
             if (sheet === "publish") {
               const res = await crm.publishCardAutomation(id, draft.draft_rev, reason);
-              addToast({ variant: "success", title: `Published as v${res?.version ?? ""}`, description: "Cards in it get new steps from their next step." });
+              addToast({ variant: "success", title: `Published as v${res?.version ?? ""}`, description: rounds ? "The follow-up emails are on: each round's email goes after a call with no answer." : "Cards in it get new steps from their next step." });
+              if (rounds) setDraft((d) => ({ ...d, enabled: true, status: "on" }));
             } else {
               await crm.setAutomationOn(id, sheet === "on", reason);
               setDraft((d) => ({ ...d, enabled: sheet === "on" }));
@@ -277,8 +294,8 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
  * #4847 P7: the steps as a tree. A branch shows its question, then a Yes path and a No path, each with its own steps
  * and its own "+ add" row (a branch inside a branch up to three deep). Up and down move a step within its own list.
  */
-function StepTree({ list, path, depth, number, sel, setSel, statsOf, stages, onMove, onRemove, onChange, onAdd, preview }) {
-  const addable = ADDABLE.filter((t) => t.type !== "branch" || depth < CARD_BRANCH_MAX_DEPTH);
+function StepTree({ list, path, depth, number, sel, setSel, statsOf, stages, onMove, onRemove, onChange, onAdd, preview, fixed = false }) {
+  const addable = fixed ? [] : ADDABLE.filter((t) => t.type !== "branch" || depth < CARD_BRANCH_MAX_DEPTH);
   return (
     <div data-step-list={path.length ? path.join(":") : "top"} className={depth ? "ml-3 border-l-[1.5px] border-[var(--a-rule)] pl-2" : ""}>
       {list.map((s, i) => {
@@ -288,16 +305,18 @@ function StepTree({ list, path, depth, number, sel, setSel, statsOf, stages, onM
           <div key={s.id} data-automation-step={s.id} className={`flex min-w-0 flex-col ${sel === s.id ? "bg-[var(--a-well)]" : ""}`}>
             <div className="flex min-w-0 items-center gap-2 px-3 py-2">
               <button type="button" onClick={() => setSel(sel === s.id ? "" : s.id)} className={`flex min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
-                <span className="break-words text-[14px] font-semibold text-[var(--a-ink)]">{n}. {s.type === "branch" ? `Branch: ${cardBranchLine(s.cond)}` : stepLine(s)}</span>
+                <span className="break-words text-[14px] font-semibold text-[var(--a-ink)]">{fixed ? `Round ${i + 1}: ${s.subject || s.name}` : `${n}. ${s.type === "branch" ? `Branch: ${cardBranchLine(s.cond)}` : stepLine(s)}`}</span>
                 {st && <span className="font-mono text-[11.5px] text-[var(--a-text2)]">{st.sent ?? 0} sent · {st.opened ?? 0} opened · {st.clicked ?? 0} clicked{st.held ? ` · ${st.held} held` : ""}</span>}
               </button>
+              {!fixed && <>
               <button type="button" aria-label={`Move step ${n} up`} disabled={i === 0} onClick={() => onMove(s.id, -1)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowUp aria-hidden="true" className="h-4 w-4" /></button>
               <button type="button" aria-label={`Move step ${n} down`} disabled={i === list.length - 1} onClick={() => onMove(s.id, 1)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] disabled:opacity-40 ${FOCUS}`}><ArrowDown aria-hidden="true" className="h-4 w-4" /></button>
               <button type="button" aria-label={`Remove step ${n}`} onClick={() => onRemove(s.id)} className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--a-line)] ${FOCUS}`}><X aria-hidden="true" className="h-4 w-4" /></button>
+              </>}
             </div>
             {sel === s.id && s.type !== "branch" && (
               <div className="flex flex-col gap-3 px-3 pb-3">
-                <StepFields step={s} stages={stages} onChange={(patch) => onChange(s.id, patch)} />
+                <StepFields step={s} stages={stages} fixed={fixed} onChange={(patch) => onChange(s.id, patch)} />
                 {preview(s)}
               </div>
             )}
@@ -316,9 +335,9 @@ function StepTree({ list, path, depth, number, sel, setSel, statsOf, stages, onM
           </div>
         );
       })}
-      <div className="flex flex-wrap gap-1.5 p-3">
+      {addable.length > 0 && <div className="flex flex-wrap gap-1.5 p-3">
         {addable.map((t) => <button key={t.type} type="button" data-add-step={t.type} data-add-in={path.length ? path.join(":") : "top"} onClick={() => onAdd(t.type, path)} className={PILL(false)}>+ {t.label}</button>)}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -353,7 +372,7 @@ function stepLine(s) {
   return s.name || s.type;
 }
 
-function StepFields({ step, stages, onChange }) {
+function StepFields({ step, stages, onChange, fixed = false }) {
   const [us, setUs] = useState(!!step.versions?.us);
   if (step.type === "wait") {
     return (
@@ -389,10 +408,10 @@ function StepFields({ step, stages, onChange }) {
   const version = us ? step.versions?.us || { subject: step.subject, doc: step.doc } : null;
   return (
     <div className="flex flex-col gap-2 text-[13px]">
-      <span className="grid gap-2 sm:grid-cols-2">
+      {fixed ? <p className="text-[12.5px] text-[var(--a-text2)]">From the card&rsquo;s owner, from their own Mingla Gmail with their signature. Replies go to them.</p> : <span className="grid gap-2 sm:grid-cols-2">
         <label className="flex flex-col gap-1 font-semibold">From<select value={step.from} onChange={(e) => onChange({ from: e.target.value })} className={INPUT}>{CARD_FROM_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
         <label className="flex flex-col gap-1 font-semibold">Replies go to<select value={step.reply_to} onChange={(e) => onChange({ reply_to: e.target.value })} className={INPUT}><option value="owner">The card owner</option><option value="team">The team inbox</option></select></label>
-      </span>
+      </span>}
       <span className="flex gap-1.5">
         <button type="button" aria-pressed={!us} onClick={() => setUs(false)} className={PILL(!us)}>Nigeria version</button>
         <button type="button" data-us-version="" aria-pressed={us} onClick={() => { setUs(true); if (!step.versions?.us) onChange({ versions: { ...(step.versions || {}), us: { subject: step.subject, doc: step.doc } } }); }} className={PILL(us)}>US version</button>
@@ -470,6 +489,28 @@ function EmailPreview({ automationId, step, pipeline, saved }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** #4847 M43: what starts the follow-up emails and what stops them (fixed: the call schedule decides). */
+function RoundEmailsAbout() {
+  return (
+    <div data-round-emails-about="" className="grid min-w-0 gap-4 min-[1000px]:grid-cols-2">
+      <Box title="What starts it">
+        <div className="flex flex-col gap-2 p-3 text-[13.5px] text-[var(--a-ink)]">
+          <p>A call round logged as <b>No answer</b> (busy, switched off and a wrong time are logged as No answer too). Round 1&rsquo;s call sends email 1, round 2&rsquo;s sends email 2, up to round 6.</p>
+          <p className="text-[12.5px] text-[var(--a-text2)]">From the card owner&rsquo;s own Gmail with their signature, Monday to Friday 09:00 to 18:00 in the card&rsquo;s time zone (it waits otherwise), and at most the day&rsquo;s cap per sender (Work › Settings › Call schedule). Once per round. The one more round after a park sends none.</p>
+        </div>
+      </Box>
+      <Box title="Stops when">
+        <ul className="flex list-disc flex-col gap-1 py-3 pl-8 pr-3 text-[13.5px] text-[var(--a-ink)]">
+          <li>The card is Do not contact or Warm intro only</li>
+          <li>They unsubscribed, their address bounced, or the card has no email</li>
+          <li>They replied, a demo is booked, or the card moved on or was parked</li>
+          <li>The call schedule or these emails are switched off</li>
+        </ul>
+      </Box>
+    </div>
   );
 }
 

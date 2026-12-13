@@ -31,6 +31,8 @@ export const CARD_TOKENS = Object.freeze([
 /** The filter group an automation sits in. System rows are booking reminders. */
 export function startsGroup(a) {
   if (a?.system) return "booking";
+  // #4847 M43: the call schedule's follow-up emails start on a call outcome (No answer on a round).
+  if (a?.trigger?.kind === "call_round") return "call_outcome";
   const k = a?.trigger?.kind || (a?.form_id ? "form_submitted" : "");
   return STARTS.some((s) => s.id === k) ? k : a?.form_id ? "form_submitted" : "booking";
 }
@@ -42,6 +44,7 @@ export function startsWords(a, stageLabel = (p, s) => s) {
   if (t.kind === "stage_entered") return `${t.pipeline === "creators" ? "Creators" : "Hosts"} enters ${stageLabel(t.pipeline, t.stage)}`;
   if (t.kind === "grade_set") return `Graded ${t.grade}`;
   if (t.kind === "call_outcome") return `Call outcome: ${(OUTCOMES.find(([id]) => id === t.outcome) || [null, t.outcome])[1]}`;
+  if (t.kind === "call_round") return "A call round with no answer (Call schedule)";
   if (a?.form_id || t.kind === "form_submitted") return "A form is sent";
   return t.kind || "Not set";
 }
@@ -117,4 +120,20 @@ export function emailStepsOf(flow) {
 export function startsOnStage(list, pipeline, stage) {
   const p = pipeline === "creators" ? "creators" : "hosts";
   return (list || []).filter((a) => !a?.system && a?.trigger?.kind === "stage_entered" && (a.trigger.pipeline === "creators" ? "creators" : "hosts") === p && a.trigger.stage === stage);
+}
+
+/**
+ * #4847 M43: the call schedule's follow-up emails (one automation, six emails: round 1 to 6). They ship as a draft
+ * that is not live; publishing is the approval and switches them on.
+ */
+export function isRoundEmails(a) {
+  return a?.trigger?.kind === "call_round";
+}
+/** Its state in words: waiting for approval, on (with the version), or off. */
+export function roundEmailsState(a) {
+  if (!a) return { key: "missing", words: "Not set up" };
+  const live = a.live_version != null && (a.on ?? a.enabled) && a.status !== "draft";
+  if (a.live_version == null || a.status === "draft") return { key: "waiting", words: "Waiting for approval" };
+  if (live) return { key: "on", words: `On · v${a.live_version}` };
+  return { key: "off", words: `Off · v${a.live_version}` };
 }

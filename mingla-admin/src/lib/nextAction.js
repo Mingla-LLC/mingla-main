@@ -111,10 +111,10 @@ export function scheduleTimeline({ rounds = 6, gap = 2, park = 60 } = {}) {
 }
 
 /** Bounds the settings steppers keep (the server refuses outside them too). */
-export const SCHEDULE_LIMITS = Object.freeze({ rounds: [1, 10], gap_days: [1, 5], park_days: [15, 120], daily_calls: [1, 60] });
+export const SCHEDULE_LIMITS = Object.freeze({ rounds: [1, 10], gap_days: [1, 5], park_days: [15, 120], daily_calls: [1, 60], email_cap: [5, 200] });
 export function stepSetting(key, value, delta) {
   const [lo, hi] = SCHEDULE_LIMITS[key] || [0, 999];
-  const step = key === "park_days" ? 5 : 1;
+  const step = key === "park_days" || key === "email_cap" ? 5 : 1;
   return Math.min(hi, Math.max(lo, Number(value || 0) + delta * step));
 }
 
@@ -147,4 +147,26 @@ export function conversionRows(data) {
     moves: r.moves_on == null ? "—" : `${r.moves_on}%`,
     stuck: data?.stuck === r.stage,
   }));
+}
+
+/**
+ * #4847 M43 Work › Settings › Call schedule: the follow-up emails line (crm_call_schedule_get follow_up). They ship
+ * waiting for approval; nothing sends until a person publishes them in Automations.
+ */
+export function followUpLine(fu) {
+  if (!fu?.id) return { state: "missing", chip: "Not set up", tone: "due", words: "The follow-up emails are not set up.", button: null, href: null };
+  const href = `#/automations?id=${fu.id}`;
+  if (fu.waiting_approval) {
+    return { state: "waiting", chip: "Waiting for approval", tone: "due", href, button: "Review and publish",
+      words: "Six emails, one per round, are written and waiting. Nothing goes to a host until they are published." };
+  }
+  if (!fu.on) {
+    return { state: "off", chip: `Off · v${fu.live_version}`, tone: "plain", href, button: "Open",
+      words: "Switched off: no round email goes until they are switched on again." };
+  }
+  const n = (x) => Number(x || 0);
+  const bits = [`${n(fu.sent_today)} sent today`, `${n(fu.waiting)} waiting`];
+  if (n(fu.held) > 0) bits.push(`${n(fu.held)} held for a blank`);
+  return { state: "on", chip: `On · v${fu.live_version}`, tone: "live", href, button: "Open",
+    words: `After a round's call with no answer, round n's email goes from the card owner's Gmail in working hours. ${bits.join(" · ")}.` };
 }
