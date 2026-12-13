@@ -900,7 +900,8 @@ export function phase3dContractDigest(manifest) {
 // #4847 M39 (email HTML): M39 and the email-html suite registered; M39 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 M40 (setup email words): M40 and the setup-email-words suite registered; M40 skipped in the filtered replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 M41 and M42 (the next-action engine; the call schedule and escalation): M41 (20290115204847) and M42 (20290115214847) registered in the #1857, #1931 and #2117 inventories and the next-action-engine and call-schedule-escalation suites in the #1931 and #2117 ones; M41 and M42 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "0b22250ac9ddcc0785f0e4f0650912fb5e8a513a18abe9bb822614e419c66253";
+// #4847 M43 (round emails and booking moves): M43 (20290115224847) registered in the #1857, #1931 and #2117 inventories and the round-emails-booking-moves suite in the #1931 and #2117 ones; M43 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "6c627b5ae46654e7752e69eaae35f6d1575014f6a9d13177e60480a713733dd2";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
