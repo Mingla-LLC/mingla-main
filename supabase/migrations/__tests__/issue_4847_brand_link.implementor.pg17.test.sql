@@ -299,7 +299,8 @@ begin
   perform pg_temp.held_demo('y2', 'BL Yes No Fields');
   perform pg_temp.person('tao', format('select public.crm_demo_set_outcome(%L::uuid, %L, %L)::text', pg_temp.id('by2'), 'yes', 'They want to start'));
   perform pg_temp.brand('b_y2', 'Yes No Fields Brand', 'y2@bl-p6.test');
-  perform pg_temp.chk('YES', 'demo Yes without the Setting up fields: the proof guard keeps the stage', pg_temp.link_brand('y2', 'b_y2') || '|' || pg_temp.stage('y2'), '<none>|replied');
+  -- [TEST-MOD #4847 M41] the demo outcome Yes moved the card to Demo held on proof; the brand link cannot move it to Setting up.
+  perform pg_temp.chk('YES', 'demo Yes without the Setting up fields: the proof guard keeps the stage', pg_temp.link_brand('y2', 'b_y2') || '|' || pg_temp.stage('y2'), '<none>|demo_held');
   perform pg_temp.chk('YES', 'and the owner is reminded', (select count(*)::text from public.crm_alerts where record_id = pg_temp.id('y2') and dedupe_key like 'brand_linked:%'), '1');
 end;
 $t$;
@@ -312,10 +313,11 @@ begin
   perform pg_temp.held_demo('n1', 'BL Lantern Room');
   perform pg_temp.brand('b_n1', 'Lantern Room Brand', 'n1@bl-p6.test');
   v := pg_temp.link_brand('n1', 'b_n1');
-  perform pg_temp.chk('NONE', 'no outcome yet: the stage does not move', v || '|' || pg_temp.stage('n1'), '<none>|replied');
+  -- [TEST-MOD #4847 M41] booked through the card's scheduler link, the card is in Demo booked on proof; the brand link does not move it.
+  perform pg_temp.chk('NONE', 'no outcome yet: the stage does not move', v || '|' || pg_temp.stage('n1'), '<none>|meeting');
   perform pg_temp.chk('NONE', 'History says Brand linked',
     (select count(*)::text from public.crm_activity a where a.record_id = pg_temp.id('n1') and a.kind = 'note'
-        and a.body = 'Brand linked: Lantern Room Brand. The stage stays Replied until the demo outcome is Yes.'), '1');
+        and a.body = 'Brand linked: Lantern Room Brand. The stage stays Demo booked until the demo outcome is Yes.'), '1');
   perform pg_temp.chk('NONE', 'the owner gets one Next up reminder, and was told',
     (select count(*)::text || '|' || min(meta->'told'->>0) from public.crm_alerts
       where record_id = pg_temp.id('n1') and dedupe_key = 'brand_linked:' || pg_temp.id('n1') || ':' || pg_temp.id('b_n1') and cleared_at is null),

@@ -275,9 +275,13 @@ begin
   insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at, pipeline)
   values (pg_temp.id('flow'), 'touch', 'bayo.m41@example.test', 'email', 'outbound', now() - interval '2 days', 'hosts');
   v_bk := pg_temp.booking('flow', now() - interval '3 hours');
-  insert into public.crm_record_demos (booking_id, record_id, link_source, linked_by) values (v_bk, pg_temp.id('flow'), 'picked', 'bayo.m41@example.test');
-  perform pg_temp.chk('PROOF', 'a linked booking moves the card to Demo booked', (select stage from public.crm_records where id = pg_temp.id('flow')), 'meeting');
-  perform pg_temp.chk('PROOF', 'History says what proved it', pg_temp.hist('flow', 'On proof: a demo booking was linked to the card'), '1');
+  -- A booking linked by hand (Needs linking) asks the owner to move the card; the card's own scheduler link moves it.
+  perform pg_temp.card('handlink', 'M41 Lantern Hand link', 'contacted', 'chidi');
+  insert into public.crm_record_demos (booking_id, record_id, link_source, linked_by) values (pg_temp.booking('handlink', now() + interval '2 days'), pg_temp.id('handlink'), 'picked', 'chidi.m41@example.test');
+  perform pg_temp.chk('PROOF', 'a hand link leaves the stage and asks to move it', (select stage from public.crm_records where id = pg_temp.id('handlink')) || '|' || (pg_temp.act('handlink')->>'action'), 'contacted|move_to_demo');
+  insert into public.crm_record_demos (booking_id, record_id, link_source) values (v_bk, pg_temp.id('flow'), 'card_link');
+  perform pg_temp.chk('PROOF', 'a booking through the card''s scheduler link moves the card to Demo booked', (select stage from public.crm_records where id = pg_temp.id('flow')), 'meeting');
+  perform pg_temp.chk('PROOF', 'History says what proved it', pg_temp.hist('flow', 'On proof: they booked a demo through the card''s scheduler link'), '1');
   perform pg_temp.chk('PROOF', 'the demo time passed: Log how the demo went', pg_temp.act('flow')->>'action', 'log_demo');
   perform pg_temp.chk('PROOF', 'due 2 hours after the demo', ((pg_temp.act('flow')->>'due_at')::timestamptz = (select call_at + interval '2 hours' from public.book_call_leads where id = v_bk))::text, 'true');
   v_card := (pg_temp.act('flow')->>'card_id')::uuid;

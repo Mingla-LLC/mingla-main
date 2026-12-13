@@ -319,8 +319,9 @@ begin
   perform pg_temp.chk('SC31', 'held, with why in plain words',
     (select status || ' | ' || held_reason from public.form_automation_sends where id = v_send), 'held | Held: email is blank on the card. Fill it, then send.');
   perform pg_temp.chk('SC31', 'the main owner gets a "Fill the field" task in Next up',
+    -- [TEST-MOD #4847 M41] an open alert is the card's one next action (kind next_action, action alert).
     (select jsonb_agg(i->>'what')::text from jsonb_array_elements(pg_temp.next_up('kemi')->'sections') s, jsonb_array_elements(s->'items') i
-      where (i->>'record_id')::uuid = pg_temp.id('harmattan') and i->>'kind' = 'task'), '["Fill the field: email, then send the email"]');
+      where (i->>'record_id')::uuid = pg_temp.id('harmattan') and i->>'action' = 'alert'), '["Fill the field: email, then send the email"]');
   perform pg_temp.chk('SC31', 'a held send is not claimed again',
     (select count(*)::text from public.forms_claim_due_sends(50) c where c.id = v_send), '0');
   v := pg_temp.person('kemi', format('select public.automation_sends(%L::uuid, %L::uuid, 10)::text', v_auto, pg_temp.id('harmattan')));
@@ -452,9 +453,10 @@ begin
   v_nu := pg_temp.next_up('tao');
   perform pg_temp.chk('SC34', 'Next up no longer lists a "Confirm the booking" step for the card',
     (select count(*)::text from jsonb_array_elements(pg_temp.section_items(v_nu, 'confirm_demos', 'lantern')) i), '0');
-  perform pg_temp.chk('SC34', 'Confirm demos still sits right after Up for grabs (empty)',
-    (select string_agg(s->>'key', ',') from (select s from jsonb_array_elements(v_nu->'sections') with ordinality t(s, o) order by o limit 3) x),
-    'new_a_leads,up_for_grabs,confirm_demos');
+  -- [TEST-MOD #4847 M41] Next up is four boxes now (Overdue, Due today, Coming up, Needs a date); the demo's own
+  -- Work card is the card's next action (demo_task), never doubled by a step.
+  perform pg_temp.chk('SC34', 'Next up is the four boxes',
+    (select string_agg(s->>'key', ',' order by o) from jsonb_array_elements(v_nu->'sections') with ordinality t(s, o)), 'overdue,today,soon,need');
 
   -- The reconfirm action falls due: its card is made.
   select id into v_a from public.booking_work_actions where booking_id = v_b and automation_kind = 'one_hour_confirmation';

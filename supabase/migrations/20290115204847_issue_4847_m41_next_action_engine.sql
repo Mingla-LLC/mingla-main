@@ -9,7 +9,7 @@
 --
 --   1. Settings      ops_settings 'call_schedule': on (the call schedule), tasks_on (the engine makes
 --                    Work cards and the 5-minute sweep runs), rounds 6, gap 2 working days, park 60
---                    days, daily calls, team, lead. Ships with both switches off: applying this makes
+--                    days, daily calls, lead; the team is the nightly sweep's own list ('cadence_sweep'). Ships with both switches off: applying this makes
 --                    no Work card until a person turns tasks on in Work › Settings › Call schedule.
 --   2. crm_next_actions  one row per open hosts card: action, key, title, verb, due, owner, what closes
 --                    it, the Work card, push (new time + reason), hand (to another person), lead told.
@@ -77,17 +77,17 @@ ALTER TABLE public.ops_settings ADD CONSTRAINT ops_settings_key_check CHECK (key
 INSERT INTO public.ops_settings (key, value, updated_by)
 VALUES ('call_schedule',
         jsonb_build_object('on', false, 'tasks_on', false, 'rounds', 6, 'gap_days', 2, 'park_days', 60, 'daily_calls', 10,
-                           'lead', NULL, 'team', COALESCE((SELECT s.value->'team' FROM public.ops_settings s WHERE s.key = 'cadence_sweep'), '[]'::jsonb),
-                           'off_reason', NULL, 'off_by', NULL, 'off_at', NULL),
+                           'lead', NULL, 'off_reason', NULL, 'off_by', NULL, 'off_at', NULL),
         'system')
 ON CONFLICT (key) DO NOTHING;
 
 CREATE FUNCTION public.crm_call_schedule_cfg() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
-  SELECT jsonb_build_object('on', false, 'tasks_on', false, 'rounds', 6, 'gap_days', 2, 'park_days', 60, 'daily_calls', 10,
-                            'lead', NULL, 'team', '[]'::jsonb)
-         || COALESCE((SELECT s.value FROM public.ops_settings s WHERE s.key = 'call_schedule'), '{}'::jsonb)
+  -- The team is the nightly sweep's own (one list: ops_settings 'cadence_sweep'.team).
+  SELECT jsonb_build_object('on', false, 'tasks_on', false, 'rounds', 6, 'gap_days', 2, 'park_days', 60, 'daily_calls', 10, 'lead', NULL)
+         || (COALESCE((SELECT s.value FROM public.ops_settings s WHERE s.key = 'call_schedule'), '{}'::jsonb) - 'team')
+         || jsonb_build_object('team', COALESCE((SELECT s.value->'team' FROM public.ops_settings s WHERE s.key = 'cadence_sweep'), '[]'::jsonb))
 $$;
 REVOKE ALL ON FUNCTION public.crm_call_schedule_cfg() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_call_schedule_cfg() TO service_role;
@@ -287,6 +287,13 @@ BEGIN
 
   SELECT * INTO d FROM public.crm_engine_demo(p_record);
 
+  -- A demo linked by hand to a card below Demo booked: move it (the scheduler link moves it by itself).
+  IF x.stage IN ('prospect', 'contacted', 'replied') AND d.booking_id IS NOT NULL AND d.outcome IS NULL AND d.call_at > v_now THEN
+    RETURN jsonb_build_object('action', 'move_to_demo', 'key', 'move_to_demo:' || d.booking_id, 'title', 'Move to Demo booked · a demo is linked',
+      'verb', 'open', 'due_at', NULL, 'due_now', true, 'owner', v_owner, 'make', true,
+      'closes', 'Closes when the card is in Demo booked.', 'meta', jsonb_build_object('booking_id', d.booking_id, 'call_at', d.call_at));
+  END IF;
+
   IF x.stage IN ('prospect', 'contacted') THEN
     -- A demo they missed: rebook it.
     IF d.booking_id IS NOT NULL AND d.outcome = 'no_show' THEN
@@ -453,7 +460,7 @@ BEGIN
   IF o.action = 'chase_setup' AND p_new->>'action' = 'review_setup' THEN RETURN 'every needed item is in'; END IF;
   IF o.action = 'review_setup' AND p_new->>'action' = 'first_event' THEN RETURN 'setup applied'; END IF;
   IF o.action = 'assign' THEN RETURN 'someone owns it now'; END IF;
-  IF o.action IN ('answer', 'rebook', 'link_demo') AND p_new->>'action' IN ('demo_task', 'hold_demo', 'log_demo') THEN RETURN 'demo booked'; END IF;
+  IF o.action IN ('answer', 'rebook', 'link_demo', 'move_to_demo', 'call_round') AND p_new->>'action' IN ('demo_task', 'hold_demo', 'log_demo', 'move_to_demo') THEN RETURN 'demo booked'; END IF;
   IF o.action = 'check_in' AND p_new->>'action' = 'none' THEN RETURN 'first sale'; END IF;
   IF o.action = 'decide' THEN RETURN 'decided'; END IF;
   v_stage := (SELECT x.stage FROM public.crm_record_pipelines x WHERE x.record_id = o.record_id AND x.pipeline = 'hosts');
@@ -715,9 +722,11 @@ BEGIN
     ELSIF NEW.outcome = 'no_show' THEN
       PERFORM public.crm_engine_move(NEW.record_id, ARRAY['meeting'], 'contacted', format('%s logged that they did not come to the demo; rebook it', v_who), NEW.outcome_by);
     END IF;
-  ELSIF TG_OP = 'INSERT' OR NEW.booking_id IS DISTINCT FROM OLD.booking_id OR NEW.record_id IS DISTINCT FROM OLD.record_id THEN
+  ELSIF TG_OP = 'INSERT' AND NEW.link_source = 'card_link' THEN
+    -- They booked through the card's own scheduler link: that is the proof. A link a person makes by hand
+    -- (Needs linking, a merge moving demos) leaves the stage to the person: the action says to move it.
     IF EXISTS (SELECT 1 FROM public.book_call_leads k WHERE k.id = NEW.booking_id AND k.status IN ('booked', 'moved')) THEN
-      PERFORM public.crm_engine_move(NEW.record_id, ARRAY['prospect','contacted','replied'], 'meeting', 'a demo booking was linked to the card', NULL);
+      PERFORM public.crm_engine_move(NEW.record_id, ARRAY['prospect','contacted','replied'], 'meeting', 'they booked a demo through the card''s scheduler link', NULL);
     END IF;
   END IF;
   PERFORM public.crm_engine_touch(NEW.record_id);
@@ -1015,7 +1024,9 @@ BEGIN
   SELECT CASE WHEN a.due_by IS NULL THEN 'need' WHEN a.due_by < v_now THEN 'overdue'
               WHEN (a.due_by AT TIME ZONE v_zone)::date = v_today THEN 'today' WHEN a.due_by <= v_end THEN 'soon' END,
          public.crm_4847_row(a.record_id, a.pipeline) || jsonb_build_object('kind', 'alert', 'alert_id', a.id, 'action', 'alert', 'what', a.title,
-           'due', a.due_by, 'verb', COALESCE(a.meta->>'verb', 'open'), 'meta', a.meta - 'told', 'auto', false),
+           'due', a.due_by, 'meta', a.meta - 'told', 'auto', false,
+           'verb', CASE a.kind WHEN 'a_lead' THEN 'call' WHEN 'grade' THEN 'grade' WHEN 'answer_stale' THEN 'ask_again'
+                               WHEN 'follow_up' THEN 'follow_up' ELSE COALESCE(a.meta->>'verb', 'open') END, 'alert_kind', a.kind),
          a.due_by, to_char(a.created_at, 'YYYYMMDDHH24MISS')
     FROM public.crm_alerts a
     JOIN public.crm_records c ON c.id = a.record_id AND c.deleted_at IS NULL AND c.archived_at IS NULL

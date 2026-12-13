@@ -166,10 +166,21 @@ language sql as $fn$
 $fn$;
 create function pg_temp.next_up(p_who text) returns jsonb
 language sql as $fn$ select pg_temp.person(p_who, 'select public.work_next_up(NULL, ''mine'')::text')::jsonb $fn$;
+-- [TEST-MOD #4847 M41] Next up is four boxes of each card's one next action; the old section names map to it:
+-- new_a_leads = the call round for a new A-lead, up_for_grabs = Assign it, grade = a grade step (or a grade alert),
+-- back_from_park = the round back from park, answers_stale = an open alert (Ask again, or one due before it).
 create function pg_temp.section_has(p_nu jsonb, p_section text, p_k text) returns text
 language sql as $fn$
   select (exists (select 1 from jsonb_array_elements(p_nu->'sections') s, jsonb_array_elements(s->'items') i
-                  where s->>'key' = p_section and (i->>'record_id')::uuid = pg_temp.id(p_k)))::text
+                  where (i->>'record_id')::uuid = pg_temp.id(p_k)
+                    and case p_section
+                          when 'new_a_leads' then i->>'action' = 'call_round' and i->>'what' like '%new A-lead%'
+                          when 'up_for_grabs' then i->>'action' = 'assign'
+                          when 'grade' then i->>'verb' in ('grade', 'pick_icp')
+                          when 'back_from_park' then i->>'what' like '%back from park%'
+                          -- one action per card: the Ask again alert is the action unless an earlier-due alert is
+                          when 'answers_stale' then i->>'verb' = 'ask_again' or i->>'action' = 'alert'
+                          else s->>'key' = p_section end))::text
 $fn$;
 
 -- Shifts: tao works every hour of every day; kemi's hours never include now.
@@ -354,7 +365,8 @@ begin
   perform pg_temp.chk('SC26', 'its call-by time is arrival + 15 minutes in the card''s working hours',
     (a.due_by = public.crm_4847_call_by((pg_temp.px('eo2')).joined_at, 'Africa/Lagos', 15))::text, 'true');
   nu := pg_temp.next_up('tao');
-  perform pg_temp.chk('SC26', 'it is the first section of the owner''s Next up', nu->'sections'->0->>'key', 'new_a_leads');
+  perform pg_temp.chk('SC26', 'it is in the owner''s Overdue or Due today (due within the hour)',
+    (select string_agg(s->>'key', ',') from jsonb_array_elements(nu->'sections') s, jsonb_array_elements(s->'items') i where (i->>'record_id')::uuid = pg_temp.id('eo2')) in ('overdue', 'today')::text, 'true');
   perform pg_temp.chk('SC26', 'with the card in it', pg_temp.section_has(nu, 'new_a_leads', 'eo2'), 'true');
   perform pg_temp.chk('SC26', 'the owner gets an email at once (admin.team_mention)', pg_temp.outbox('tao', 'admin.team_mention', 'eo2'), '1');
   perform pg_temp.chk('SC26', 'and a Host app push (business.team_mention, held in quiet hours by the drain)', pg_temp.outbox('tao', 'business.team_mention', 'eo2'), '1');
@@ -368,7 +380,7 @@ begin
     ((nu->>'count')::integer >= 1)::text,
     (select (((i->>'due')::timestamptz at time zone (nu->>'time_zone'))::date <= (nu->>'today')::date)::text
        from jsonb_array_elements(nu->'sections') x, jsonb_array_elements(x->'items') i
-      where x->>'key' = 'new_a_leads' and (i->>'record_id')::uuid = pg_temp.id('eo2')));
+      where (i->>'record_id')::uuid = pg_temp.id('eo2')));
   -- A call outcome clears it.
   insert into public.crm_activity (record_id, kind, actor_email, body, channel, direction, occurred_at, call_outcome)
   values (pg_temp.id('eo2'), 'touch', 'tao.p14847@test.local', 'call', 'phone', 'outbound', now(), 'spoke_follow_up');
@@ -438,11 +450,12 @@ begin
   perform pg_temp.chk('SC26', 'and everyone on the list is told (paused and off shift included)',
     pg_temp.outbox('tao', 'admin.team_mention', 'rot2') || '/' || pg_temp.outbox('kemi', 'admin.team_mention', 'rot2') || '/' ||
     pg_temp.outbox('ada', 'admin.team_mention', 'rot2'), '1/1/0');
-  nu := pg_temp.next_up('kemi');
-  perform pg_temp.chk('SC26', 'it shows in Up for grabs for anyone', pg_temp.section_has(nu, 'up_for_grabs', 'rot2'), 'true');
-  perform pg_temp.chk('SC26', 'Up for grabs comes right after New A leads', nu->'sections'->1->>'key', 'up_for_grabs');
+  -- [TEST-MOD #4847 M41] a card nobody owns is in Team › Needs an owner (Assign it), for anyone to pick up.
+  nu := pg_temp.person('kemi', 'select public.work_next_up(NULL, ''team'')::text')::jsonb;
+  perform pg_temp.chk('SC26', 'it shows in Needs an owner for anyone', pg_temp.section_has(nu, 'up_for_grabs', 'rot2'), 'true');
+  perform pg_temp.chk('SC26', 'Needs an owner is the Team''s last box', nu->'sections'->3->>'title', 'Needs an owner');
   perform pg_temp.chk('SC26', 'its row says what is waiting',
-    ((select i->>'what' from jsonb_array_elements(nu->'sections'->1->'items') i where (i->>'record_id')::uuid = pg_temp.id('rot2')) like 'New A lead: call Lantern Room Ikoyi P2 by %')::text, 'true');
+    (select i->>'what' from jsonb_array_elements(nu->'sections'->3->'items') i where (i->>'record_id')::uuid = pg_temp.id('rot2')), 'Assign it');
 end;
 $t$;
 -- No city: Up for grabs, every list told (Seth Q4).
@@ -643,12 +656,17 @@ begin
   nu := pg_temp.person('seth', 'select public.work_next_up(NULL, ''team'')::text')::jsonb;
   -- #4847 M6 (S16.3): Confirm demos (the demo steps that replaced the demo Work cards) comes after Up for grabs.
   perform pg_temp.chk('NEXTUP', 'the sections come in the S2 order',
+    -- [TEST-MOD #4847 M41] four boxes: Overdue, Due today, Coming up, Needs an owner (Team).
     (select string_agg(s->>'key', ',' order by o) from jsonb_array_elements(nu->'sections') with ordinality t(s, o)),
-    'new_a_leads,up_for_grabs,confirm_demos,set_outcome,grade,calls_due,answers_stale,back_from_park,follow_ups,build_setup,live_not_selling,work_cards_due');
+    'overdue,today,soon,need');
   perform pg_temp.chk('NEXTUP', 'the badge is capped at 99', ((nu->>'count')::integer <= 99)::text, 'true');
   -- 120 open items due yesterday on one card tao owns.
-  insert into public.crm_alerts (record_id, pipeline, kind, title, due_by, dedupe_key)
-  select pg_temp.id('eo1'), 'hosts', 'task', 'Task ' || g, now() - interval '1 day', 'p24847-task-' || g from generate_series(1, 120) g;
+  -- [TEST-MOD #4847 M41] a host card has one next action, so the 120 are Work cards tao owns, due yesterday.
+  insert into public.ops_work_cards (title, instructions, done_means, status, due_on, due_source, sprint_id, plan, created_by, updated_by)
+  select 'P2 badge task ' || g, 'A task to count in the badge', 'It is counted', 'todo', current_date - 1, 'explicit', public.ops_sprint_ensure(current_date), '[]',
+         'tao.p14847@test.local', 'tao.p14847@test.local' from generate_series(1, 120) g;
+  insert into public.ops_work_people (card_id, email, role, added_by)
+  select w.id, 'tao.p14847@test.local', 'owner', 'tao.p14847@test.local' from public.ops_work_cards w where w.title like 'P2 badge task %';
   nu := pg_temp.next_up('tao');
   perform pg_temp.chk('NEXTUP', 'more than 99 due: the badge reads 99 and says it is capped', (nu->>'count') || '/' || (nu->>'count_capped'), '99/true');
   perform pg_temp.lk('NEXTUP', 'an unknown scope is refused', pg_temp.person('tao', 'select public.work_next_up(NULL, ''everyone'')::text'), 'ERR:22023:invalid_scope:%');

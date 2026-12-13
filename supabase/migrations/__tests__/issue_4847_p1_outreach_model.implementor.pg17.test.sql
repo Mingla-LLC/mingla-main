@@ -437,17 +437,19 @@ declare v text; v_next1 date := public.crm_4571_working_days_after(public.ops_to
 begin
   v := pg_temp.person('tao', format($q$select public.crm_record_log(%L, '{"kind":"touch","channel":"phone","direction":"outbound","body":"Rang","outcome":"no_answer","duration_seconds":0}'::jsonb, %L)::text$q$,
          pg_temp.id('host2'), pg_temp.rk()));
-  perform pg_temp.chk('SC20', 'No answer through the log: tries 1, next try the next working day',
+  -- [TEST-MOD #4847 M42] the next round is the Call schedule's gap (2 working days), not the next working day.
+  perform pg_temp.chk('SC20', 'No answer through the log: tries 1, the next round after the schedule''s gap',
     (select x.call_tries::text || '/' || c.due_on::text || '/' || c.next_action from public.crm_record_pipelines x join public.crm_records c on c.id = x.record_id
       where x.record_id = pg_temp.id('host2') and x.is_home),
-    '1/' || v_next1::text || '/No answer 1 of 6: call again');
+    '1/' || v_next2::text || '/No answer 1 of 6: call again');
   perform pg_temp.call('host2', 'no_answer'); perform pg_temp.call('host2', 'no_answer');
   perform pg_temp.chk('SC20', 'the third No answer adds a WhatsApp step',
     (select next_action from public.crm_records where id = pg_temp.id('host2')), 'No answer 3 of 6: send a WhatsApp, then call again');
   perform pg_temp.call('host2', 'no_answer'); perform pg_temp.call('host2', 'no_answer'); perform pg_temp.call('host2', 'no_answer');
-  perform pg_temp.chk('SC20', 'the sixth parks the card (90 days, round 1)',
+  -- [TEST-MOD #4847 M42] Seth's decision A: parked 60 days, then one more round.
+  perform pg_temp.chk('SC20', 'the sixth parks the card (60 days, round 1)',
     (select (parked_until - public.ops_today(NULL))::text || '/' || park_rounds::text || '/' || parked_reason from public.crm_record_pipelines where record_id = pg_temp.id('host2') and is_home),
-    '90/1/No answer 6 times.');
+    '60/1/No answer 6 times. One more round when the card comes back.');
 
   perform pg_temp.call('old', 'call_back');
   perform pg_temp.chk('SC20', 'Call back: due the next working day',

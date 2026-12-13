@@ -114,7 +114,10 @@ $fn$;
 create function pg_temp.lagos(p text) returns timestamptz language sql as $fn$ select (p::timestamp) at time zone 'Africa/Lagos' $fn$;
 
 update public.ops_settings set value = value || jsonb_build_object('on', false, 'tasks_on', true, 'rounds', 6, 'park_days', 60, 'gap_days', 2, 'daily_calls', 1,
-  'lead', 'seth.m42@example.test', 'team', jsonb_build_array('bayo.m42@example.test', 'chidi.m42@example.test')) where key = 'call_schedule';
+  'lead', 'seth.m42@example.test') where key = 'call_schedule';
+-- The team is the nightly sweep's list.
+insert into public.ops_settings (key, value, updated_by) values ('cadence_sweep', jsonb_build_object('mode', 'off', 'team', jsonb_build_array('bayo.m42@example.test', 'chidi.m42@example.test')), 'system')
+on conflict (key) do update set value = public.ops_settings.value || excluded.value;
 
 -- ───────────────────────────── PARK ─────────────────────────────
 do $t$

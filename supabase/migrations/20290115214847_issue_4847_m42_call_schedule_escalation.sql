@@ -142,7 +142,7 @@ BEGIN
   IF p_trigger NOT IN ('cron', 'manual') THEN
     RAISE EXCEPTION 'invalid_trigger: cron or manual.' USING ERRCODE = '22023';
   END IF;
-  v_team := ARRAY(SELECT lower(btrim(e)) FROM jsonb_array_elements_text(COALESCE(s_cfg->'team', v_cfg->'team', '[]')) e);
+  v_team := ARRAY(SELECT lower(btrim(e)) FROM jsonb_array_elements_text(COALESCE(v_cfg->'team', '[]')) e);
   v_since := (v_cfg->>'since')::date;
   v_rounds := GREATEST(1, COALESCE((s_cfg->>'rounds')::integer, 6));
   INSERT INTO public.crm_cadence_sweep_runs (today, dry_run, trigger, config)
@@ -603,8 +603,7 @@ BEGIN
      AND (v_reason IS NULL OR char_length(v_reason) < 3) THEN
     RAISE EXCEPTION 'reason_required: Say why you are turning it off (the team sees it).' USING ERRCODE = '22023';
   END IF;
-  v_after := v_before || (p_patch - 'team' - 'lead')
-             || CASE WHEN v_team IS NOT NULL THEN jsonb_build_object('team', v_team) ELSE '{}'::jsonb END
+  v_after := (v_before - 'team') || (p_patch - 'team' - 'lead')
              || CASE WHEN p_patch ? 'lead' THEN jsonb_build_object('lead', v_lead) ELSE '{}'::jsonb END;
   IF p_patch ? 'on' AND NOT (p_patch->>'on')::boolean THEN
     v_after := v_after || jsonb_build_object('off_reason', v_reason, 'off_by', v.actor_email, 'off_at', now());
@@ -614,11 +613,15 @@ BEGIN
   INSERT INTO public.ops_settings (key, value, updated_by) VALUES ('call_schedule', v_after, v.actor_email)
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
   -- The nightly sweep follows the switch (and the team); its cron job exists only while it is on.
-  IF p_patch ? 'on' OR v_team IS NOT NULL THEN
-    UPDATE public.ops_settings SET value = value || jsonb_build_object('mode', CASE WHEN (v_after->>'on')::boolean THEN 'apply' ELSE 'off' END,
-                                                                       'team', v_after->'team'),
-           updated_by = v.actor_email, updated_at = now()
-     WHERE key = 'cadence_sweep';
+  IF v_team IS NOT NULL THEN
+    INSERT INTO public.ops_settings (key, value, updated_by) VALUES ('cadence_sweep', jsonb_build_object('mode', 'off', 'team', v_team), v.actor_email)
+    ON CONFLICT (key) DO UPDATE SET value = public.ops_settings.value || jsonb_build_object('team', v_team), updated_by = EXCLUDED.updated_by, updated_at = now();
+  END IF;
+  IF p_patch ? 'on' THEN
+    INSERT INTO public.ops_settings (key, value, updated_by)
+    VALUES ('cadence_sweep', jsonb_build_object('mode', CASE WHEN (v_after->>'on')::boolean THEN 'apply' ELSE 'off' END), v.actor_email)
+    ON CONFLICT (key) DO UPDATE SET value = public.ops_settings.value || jsonb_build_object('mode', CASE WHEN (v_after->>'on')::boolean THEN 'apply' ELSE 'off' END),
+           updated_by = EXCLUDED.updated_by, updated_at = now();
     IF to_regnamespace('cron') IS NOT NULL THEN
       IF NOT (v_after->>'on')::boolean THEN
         PERFORM cron.unschedule(j.jobid) FROM cron.job j WHERE j.jobname = 'issue_4571_crm_cadence_sweep';
