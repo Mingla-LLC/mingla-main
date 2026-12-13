@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4880_venue_revenue_food_sales.implementor.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4880-venue-revenue-food-sales",
+  "profile": "psql-pg17-post-replay",
+  "database": {
+    "database": "postgres",
+    "user": "postgres",
+    "reset": "suite-owned"
+  }
+}
