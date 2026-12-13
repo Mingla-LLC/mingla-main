@@ -54,7 +54,7 @@ export function EmailPreviewPane({ p, from, to, subject, sigAddress, view, onVie
           )}
           <div className="flex min-w-0 justify-center bg-[var(--a-well)] p-3">
             {p?.html ? <ScaledFrame html={view === "mobile" ? phoneHtml(p.html) : p.html} width={view === "mobile" ? 390 : 680} />
-              : <p className="flex h-[460px] items-center gap-2 text-[13px] text-[var(--a-text2)]">{from ? <><Spinner size="xs" /> Rendering the email…</> : waiting}</p>}
+              : <div className="flex h-[460px] items-center gap-2 text-[13px] text-[var(--a-text2)]">{from ? <><Spinner size="xs" /> Rendering the email…</> : waiting}</div>}
           </div>
         </div>
       )}
