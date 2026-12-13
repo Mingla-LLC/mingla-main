@@ -891,7 +891,8 @@ export function phase3dContractDigest(manifest) {
 // #4842 rates follow bank: re-sealed after listing migration 20290115004842 after 20290114014844, skipping it in the filtered pre-#1931 replay and registering its pg17 suite and sidecar; MANIFEST.json phase3eContractSha256 matches.
 // #4764 Feature Guide visibility words: listed migration 20290116034764 after 20290115004842 in the #1857, #1931 and #2117 lanes (a data-only UPDATE, so no lane skips it) and registered its pg17 suite and sidecar; re-sealed.
 // #4764 contacts to guest list: listed migrations 20290116044764, 20290116054764, 20290116064764 and 20290116074764 (renamed from 20290116004764-20290116034764 so they sort after the Feature Guide words migration 20290116034764) after 20290115004842 in the #1857, #1931 and #2117 lanes, skipped all four in the filtered pre-#1931 replay (044764 patches #1931-era bodies by exact anchors; the rest build on it), and registered their four pg17 suites and sidecars; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "780c9b2dc7242956a05b865285eb9c33f4b691bda6c93e9eeaf3090123678193";
+// #4764 pre-#2117 replay: skipped 20290116044764-074764 by exact filename; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "70650db0c692310988f900275bbdb2c51d6dad772672964fb2e78574de480286";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
