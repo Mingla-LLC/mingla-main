@@ -359,6 +359,29 @@ export function clearAlert(alertId, reason) {
 export function setDemoOutcome(bookingId, outcome, reason) {
   return call(() => supabase.rpc("crm_demo_set_outcome", { p_booking: bookingId, p_outcome: outcome, p_reason: reason }));
 }
+// #4847 M41/M42: the next-action engine. One next action per open host card (the Next line, Next up,
+// the Pipeline marks), push to a new time with a reason, hand to someone, the call schedule, conversion.
+export function fetchNextAction(recordId) {
+  return call(() => supabase.rpc("crm_next_action_get", { p_record: recordId }));
+}
+export function pushNextAction(recordId, dueIso, reason) {
+  return call(() => supabase.rpc("crm_next_action_push", { p_record: recordId, p_due: dueIso, p_reason: reason }));
+}
+export function handNextAction(recordId, email, reason = null) {
+  return call(() => supabase.rpc("crm_next_action_hand", { p_record: recordId, p_email: email, p_reason: reason }));
+}
+export function fetchNextActionsBoard() {
+  return call(() => supabase.rpc("crm_next_actions_board"));
+}
+export function fetchCallSchedule() {
+  return call(() => supabase.rpc("crm_call_schedule_get"));
+}
+export function setCallSchedule(patch, reason = null) {
+  return call(() => supabase.rpc("crm_call_schedule_set", { p_patch: patch, p_reason: reason }));
+}
+export function fetchConversion(days) {
+  return call(() => supabase.rpc("crm_conversion", { p_days: days }));
+}
 // #4847 M38: a card's email threads, one thread (named by any email in it) and marking it read.
 export function fetchCardEmailThreads(recordId) {
   return call(() => supabase.rpc("crm_card_email_threads", { p_record: recordId }));

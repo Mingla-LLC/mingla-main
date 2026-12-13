@@ -12,7 +12,7 @@
 // first", Lost asks a reason, an automation shows "This starts …" with Move
 // and Move without automations (logged). Park is a button on the card, never
 // a drop target. A card opens as a workspace panel.
-import { Suspense, lazy, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useHashQuery } from "../../hooks/useHashQuery";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import { refreshStages, useCrmConfig } from "../../hooks/useCrmConfig";
@@ -22,6 +22,8 @@ import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
 import { canOpenPage } from "../../lib/access";
 import * as crm from "../../services/crmService";
+import { dueWords } from "../../lib/nextAction";
+import { ConversionView } from "./ConversionView";
 import { errorWords } from "../../lib/crmModel";
 import { filterRows, parseFilters, withFilters } from "../../lib/workFilters";
 import { Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SOURCE_WORDS, SourceChip, shortDate } from "./WorkKit";
@@ -49,15 +51,18 @@ export function boardStages(def, showLost) {
   return (def?.stages || []).filter((s) => !s.legacy && !s.retired && (s.kind !== "state" || (showLost && (s.id === "lost" || s.id === "passed"))));
 }
 
-function BoardCard({ row, today, onOpen, canDrag }) {
+function BoardCard({ row, today, onOpen, canDrag, mark = null, now = Date.now() }) {
   const owner = row.owners?.[0];
+  // #4847 M41: the card's next action and when, in one line; overdue gets the due-orange edge and the words.
+  const due = mark && mark.action !== "parked" && mark.action !== "none" ? dueWords(mark.due, now, mark.zone) : null;
   const other = row.other?.[0];
   // #4847 S3.7 (Part A): the name and the last note wrap instead of being cut;
   // the card has no move control of its own: drag it, or open it and use the
   // stage stepper (S6.3), which works by keyboard and touch.
   return (
     <article data-record-id={row.id} draggable={canDrag} onDragStart={(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; }}
-      className="min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]">
+      data-overdue={due?.overdue ? "" : undefined}
+      className={`min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] ${due?.overdue ? "border-l-[4px] border-l-[var(--a-due)]" : ""}`}>
       <button type="button" onClick={() => onOpen(row)} aria-label={`Open ${personBusinessLine(row)}`}
         className={`flex w-full min-w-0 flex-col items-start gap-1.5 rounded-[9px] p-2.5 text-left ${FOCUS}`}>
         <span data-card-name="" className="w-full min-w-0 break-words text-[14px] font-semibold leading-snug text-[var(--a-ink)]"><PersonName row={row} stacked businessClassName="font-normal text-[var(--a-text2)]" /></span>
@@ -67,14 +72,15 @@ function BoardCard({ row, today, onOpen, canDrag }) {
         </span>
         <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
           <SourceChip source={row.source} />
-          <DueChip due={row.due_on} today={today} />
+          {due ? <Chip tone={due.tone}>{due.words}</Chip> : !mark && <DueChip due={row.due_on} today={today} />}
           {row.parked_until && <Chip tone="due">Parked until {shortDate(row.parked_until)}{row.parked_reason ? ` · ${row.parked_reason}` : ""}</Chip>}
           {row.review_state === "needs_review" && <Chip dashed title={`Was ${row.legacy_stage || row.stage}`}>Needs review</Chip>}
           {other && <Chip tone="info">Also {other.pipeline === "creators" ? "Creators" : "Hosts"} · {other.stage_label}</Chip>}
         </span>
         <span className="flex w-full min-w-0 items-start gap-1.5">
           {owner ? <OwnerAvatar owner={owner} /> : <NoOwner />}
-          {row.last?.body && <span data-card-note="" className="min-w-0 flex-1 break-words text-[12.5px] leading-snug text-[var(--a-text2)] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:3] overflow-hidden">{row.last.body}</span>}
+          {mark && mark.action !== "parked" && <span data-card-next="" className="min-w-0 flex-1 break-words text-[12.5px] leading-snug"><span className="mr-1 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[var(--a-text2)]">Next</span><b className="font-semibold text-[var(--a-ink)]">{mark.what}</b></span>}
+          {!mark && row.last?.body && <span data-card-note="" className="min-w-0 flex-1 break-words text-[12.5px] leading-snug text-[var(--a-text2)] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:3] overflow-hidden">{row.last.body}</span>}
         </span>
       </button>
     </article>
@@ -89,11 +95,17 @@ export function PipelineView({ me }) {
   const tab = TABS.some(([id]) => id === params.get("tab")) ? params.get("tab") : "hosts";
   const program = params.get("program") === "1";
   const needsLinking = params.get("filter") === "needs_linking";
+  const showConversion = params.get("show") === "conversion" && tab === "hosts";
   const filters = useMemo(() => parseFilters(search), [search]);
   const cfg = useCrmConfig();
   const pipeline = tab === "creators" ? "creators" : "hosts";
   const def = cfg.config?.pipelines?.[pipeline] || null;
   const board = useOpsPoll(() => crm.fetchBoard(pipeline), { key: `board|${pipeline}`, intervalMs: 60_000, enabled: tab !== "locals" && !program });
+  // #4847 M41: each host card's next action (the same rule as the host card and Next up).
+  const marks = useOpsPoll(() => crm.fetchNextActionsBoard(), { key: "next-actions-board", intervalMs: 60_000, enabled: pipeline === "hosts" && tab !== "locals" && !program });
+  const markOf = (id) => (pipeline === "hosts" ? marks.data?.cards?.[id] || null : null);
+  const refetchMarks = marks.refetch;
+  useEffect(() => { refetchMarks?.({ quiet: true }); }, [board.data, refetchMarks]);
   const ws = useWorkspacePanels();
   const online = useOnline();
   const writer = useCrmPipeline(pipeline, { enabled: false });
@@ -194,6 +206,11 @@ export function PipelineView({ me }) {
             { key: "parked", label: "Parked", count: allRows.filter((r) => r.parked_until).length },
             { key: "lost", label: "Show Lost" },
           ]} />
+        {pipeline === "hosts" && (
+          <button type="button" data-conversion-toggle="" aria-pressed={showConversion}
+            onClick={() => { const q = new URLSearchParams(search); if (showConversion) q.delete("show"); else q.set("show", "conversion"); setSearch(q.toString(), { replace: true }); }}
+            className={`h-9 shrink-0 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${showConversion ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-ink)]"} ${FOCUS}`}>Conversion</button>
+        )}
         <button type="button" data-add-host="" disabled={!online} onClick={() => { const q = new URLSearchParams(search); q.set("addhost", pipeline); setSearch(q.toString(), { replace: true }); }}
           className={`h-9 shrink-0 whitespace-nowrap rounded-lg bg-[var(--a-acc)] px-3 text-[13px] font-semibold text-[var(--a-ink)] disabled:opacity-50 max-[599.98px]:ml-auto ${FOCUS}`}>+ Add {pipeline === "creators" ? "creator" : "host"}</button>
       </div>
@@ -238,7 +255,9 @@ export function PipelineView({ me }) {
           <Suspense fallback={<LateSkeleton label="Loading the leads" />}><InboundLeadsPage /></Suspense>
         </EmbeddedPageContext.Provider></div>
       )}
-      {board.loading || (cfg.loading && !def) ? <LateSkeleton rows={4} label="Loading the board" /> : board.error || (cfg.error && !def) ? (
+      {showConversion ? (
+        <ConversionView onOpenStage={(st) => { const q = new URLSearchParams(search); q.delete("show"); q.set("stage", st); setSearch(q.toString(), { replace: true }); }} />
+      ) : board.loading || (cfg.loading && !def) ? <LateSkeleton rows={4} label="Loading the board" /> : board.error || (cfg.error && !def) ? (
         <ScreenError title="Couldn’t load the board" error={board.error || cfg.error} onRetry={() => { board.refetch(); cfg.retry(); }} />
       ) : (
         <>
@@ -268,11 +287,17 @@ export function PipelineView({ me }) {
                           <ColumnMenu pipeline={pipeline} stage={c} stages={allStages} disabled={!editStages} onEdit={setStageSheet} />
                         </span>
                       </span>
+                      {pipeline === "hosts" && marks.data && (() => {
+                        const ms = c.cards.map((r) => markOf(r.id)).filter(Boolean);
+                        const late = ms.filter((m) => m.overdue).length;
+                        const due = ms.filter((m) => m.today && !m.overdue).length;
+                        return <span data-column-due="" className={`block text-[11.5px] font-semibold tabular-nums ${late ? "" : "opacity-80"}`}>{late} overdue · {due} today</span>;
+                      })()}
                       {c.hint && <span className="block text-[11.5px] leading-snug opacity-80">{c.hint}</span>}
                     </header>
                     <div data-column-body="" className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
                       {c.cards.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">No cards here.</p> : c.cards.map((r) => (
-                        <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} />
+                        <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} mark={markOf(r.id)} />
                       ))}
                     </div>
                   </section>

@@ -23,6 +23,7 @@ import { useToast } from "../../context/ToastContext";
 import { announceNextUpChange } from "../../hooks/useNextUp";
 import { Box, Chip, FOCUS, GradeDisc, ReasonSheet, shortDate } from "./WorkKit";
 import { OutcomeSheet } from "./OutcomeSheet";
+import { NextLine } from "./NextLine";
 import { Popover } from "../ops/Popover";
 import { OwnerFaces } from "../crm/RecordCard";
 import { CardEmailSheet } from "./CardEmailSheet";
@@ -258,7 +259,12 @@ export function HostOverview({ record, pipeline, config, me, onChanged, onLog })
         return (
           // Seth 13 Dec: Next step is one line (what's next, the date and tries, Park, the Log button); the card's
           // own next action and the country call script sit under it only when there is one.
-          <div data-next-step="" className="min-w-0 rounded-xl border border-[var(--a-line)] bg-[var(--a-panel)]">
+          <div data-next-step="" className="min-w-0 overflow-hidden rounded-xl border border-[var(--a-line)] bg-[var(--a-panel)]">
+            {/* #4847 M41: on a host card the line is the next-action engine's (one action, due, owner, its own verb). */}
+            {pipeline === "hosts" ? (
+              <NextLine record={record} here={here} tick={tick} onLog={() => onLog?.()}
+                onPark={() => { setUntil(""); setSheet({ kind: "park" }); }} onUnpark={() => setSheet({ kind: "unpark" })} />
+            ) : (
             <div data-next-step-line="" data-next-step-mode={mode} className="flex min-h-12 min-w-0 items-center gap-2 px-3 py-1.5 text-[13px]">
               <span className="min-w-0 flex-1 truncate" data-help={parked ? `Parked until ${shortDate(here.parked_until)}. The card comes back on its own then.` : `${m.help} ${m.hint}`}>
                 <span className="mr-1.5 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--a-text2)]">Next</span>
@@ -273,6 +279,7 @@ export function HostOverview({ record, pipeline, config, me, onChanged, onLog })
               <button type="button" data-log-call="" onClick={() => onLog?.()} data-help={m.logHelp}
                 className={`h-8 shrink-0 whitespace-nowrap rounded-lg bg-[var(--a-ink)] px-3 text-[12.5px] font-semibold text-[var(--a-panel)] max-sm:h-11 ${FOCUS}`}>{m.log}</button>
             </div>
+            )}
             {record.next_action && !parked && <p data-next-action="" className="border-t border-[var(--a-line)] px-3 py-2 text-[13px] font-medium text-[var(--a-ink)]">{record.next_action}</p>}
             {mode === "call" && !parked && country && (
               <p data-call-script="" className="border-t border-[var(--a-line)] px-3 py-2 text-[13px] italic text-[var(--a-text2)]">{callScript(country, firstName(me), region?.name)}</p>
@@ -280,14 +287,14 @@ export function HostOverview({ record, pipeline, config, me, onChanged, onLog })
           </div>
         );
       })()}
-      <Box title="Grade"><GradeBox key={`${record.id}:${record.icp || ""}:${gradeTick}`} recordId={record.id} pipeline={pipeline} onChanged={changed} /></Box>
+      <Box title="Grade" id={`grade-${record.id}`}><GradeBox key={`${record.id}:${record.icp || ""}:${gradeTick}`} recordId={record.id} pipeline={pipeline} onChanged={changed} /></Box>
       {/* #4847 S6.7, S23.20: what is running on this card; S16.2: the demo steps. */}
       <Box title="Automation"><CardAutomations recordId={record.id} /></Box>
       {/* Seth 12 Dec: Demo steps moved into the card's Demo section. */}
       <OutcomeSheet open={!!outcomeOpen} row={{ ...record, record_id: record.id }} onClose={() => setOutcomeOpen(false)} onLogged={changed} onOpenCard={() => onLog?.()} />
       <ReasonSheet open={!!sheet} title={sheet?.kind === "park" ? `Park in ${PIPE_WORDS[pipeline]}` : sheet?.kind === "unpark" ? "Unpark now" : `Add to ${PIPE_WORDS[other]}`}
         saveLabel={sheet?.kind === "park" ? "Park" : sheet?.kind === "unpark" ? "Unpark" : "Add"}
-        intro={sheet?.kind === "park" ? "The card keeps its stage and comes back on the return date (90 days if you leave it empty)." : sheet?.kind === "add" ? "One card, two pipelines: it keeps one History." : ""}
+        intro={sheet?.kind === "park" ? "The card keeps its stage and comes back on the return date (90 days if you leave it empty). No action while parked." : sheet?.kind === "add" ? "One card, two pipelines: it keeps one History." : ""}
         onCancel={() => setSheet(null)}
         onSave={(reason) => {
           if (sheet.kind === "park") return run(() => crm.parkRecord(record.id, pipeline, until || null, reason), `${record.name} is parked`);

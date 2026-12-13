@@ -1,4 +1,5 @@
-// Issue #4847 S35, S38 — Work › Settings: Stages, Lead rotation and Email senders (the shared From
+// Issue #4847 S35, S38, M42 — Work › Settings: Stages, Lead rotation, Call schedule (components/work/CallScheduleSection)
+// and Email senders (the shared From
 // addresses for a card email; components/work/EmailSendersSection).
 //
 // Stages (S35): one tab per pipeline. Each row: order, name, short id (never
@@ -30,8 +31,9 @@ import { stageAbilities, stageOrderAfterMove } from "../lib/stageEdits";
 import { refreshStages } from "../hooks/useCrmConfig";
 import { EmailSendersSection } from "../components/work/EmailSendersSection";
 import { SetupPacksSection } from "../components/setup/SetupPacksSection";
+import { CallScheduleSection } from "../components/work/CallScheduleSection";
 
-const TABS = [["stages", "Stages"], ["rotation", "Lead rotation"], ["senders", "Email senders"], ["setup", "Setup packs"]];
+const TABS = [["stages", "Stages"], ["rotation", "Lead rotation"], ["calls", "Call schedule"], ["senders", "Email senders"], ["setup", "Setup packs"]];
 const PIPES = [["hosts", "Hosts"], ["creators", "Creators"], ["locals", "Locals"]];
 const COUNTRIES = [["NG", "Nigeria"], ["US", "United States"]];
 
@@ -188,12 +190,12 @@ function RotationTab() {
 export function WorkSettingsPage() {
   const [search, setSearch] = useHashQuery("work-settings");
   const asked = new URLSearchParams(search).get("tab");
-  const tab = asked === "rotation" || asked === "senders" || asked === "setup" ? asked : "stages";
+  const tab = asked === "rotation" || asked === "senders" || asked === "setup" || asked === "calls" ? asked : "stages";
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <PageHeader title="Work settings" description="Stages, the lead rotation, the email senders and the setup packs. Every change is kept." back={{ label: "Back to Work", onClick: () => { window.location.hash = carryPanels("#/work-board", window.location.hash); } }} />
+      <PageHeader title="Work settings" description="Stages, the lead rotation, the call schedule, the email senders and the setup packs. Every change is kept." back={{ label: "Back to Work", onClick: () => { window.location.hash = carryPanels("#/work-board", window.location.hash); } }} />
       <TabRow tabs={TABS} value={tab} onChange={(t) => setSearch(t === "stages" ? "" : `tab=${t}`, { replace: true })} label="Settings" />
-      {tab === "stages" ? <StagesTab /> : tab === "rotation" ? <RotationTab /> : tab === "setup" ? <SetupPacksSection /> : <EmailSendersSection />}
+      {tab === "stages" ? <StagesTab /> : tab === "rotation" ? <RotationTab /> : tab === "calls" ? <CallScheduleSection /> : tab === "setup" ? <SetupPacksSection /> : <EmailSendersSection />}
       <p className="text-[13px] text-[var(--a-text2)]">ICPs are edited in <a className="font-semibold underline" href="#/grading">Grading</a>.</p>
     </div>
   );

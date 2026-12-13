@@ -78,6 +78,8 @@ export function HostToDoRow({ card, today = todayIso(), onUnlink = null, unlinki
         {isTagged(card) && <span className={`${TAG} bg-[var(--color-brand-50)] text-[var(--color-brand-700)]`}>{personReasonLabel(card)}</span>}
         {card.on_brand_plan && <span data-host-sees="" data-help="The host sees this task on their plan in the Host app." className={`${TAG} bg-[var(--color-success-50)] text-[var(--color-success-700)]`}>Host sees</span>}
         {card.brand_plan_source === "host_app" && <span data-from-host-app="" className={`${TAG} bg-[var(--color-info-50)] text-[var(--color-info-700)]`}>From Host app</span>}
+        {card.auto && <span data-auto="" data-help={done ? undefined : "Auto: the next-action engine made this task. It closes by itself when it's done; push it to a new time instead of deleting it."} className={`${TAG} bg-[var(--gray-100)] text-[var(--color-text-secondary)]`}>Auto</span>}
+        {done && card.auto && card.close_reason && <span data-closed-by="" className="min-w-0 shrink truncate text-[11.5px] text-[var(--color-text-tertiary)]">{String(card.close_reason).replace(/^Closed by: /, "Closed by itself · ")}</span>}
         {done && <span className="sr-only">Done</span>}
         {card.status === "doing" && <span className="sr-only">In progress</span>}
         {card.due_on && !done && (
@@ -89,7 +91,7 @@ export function HostToDoRow({ card, today = todayIso(), onUnlink = null, unlinki
           ? <Avatars people={card.owners} />
           : <span className={`${TAG} bg-[var(--color-error-50)] text-[var(--color-error-700)]`}>No owner</span>}
       </SideLink>
-      {onUnlink && (
+      {onUnlink && !card.auto && (
         <button type="button" data-unlink-work={card.id} disabled={disabled || unlinking || done}
           title={done ? "A closed card's links can't change" : undefined}
           data-help={done ? undefined : "Unlink: the task stays on the Work board, just not on this card."}
