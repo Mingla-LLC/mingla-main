@@ -80,6 +80,22 @@ import { SitePagePlanSheet } from "./LazySitePagePlanSheet";
 import { AriBatchProposalCard } from "./AriBatchProposalCard";
 import type { AriBatchPresentation } from "../../services/agentChatService";
 
+/**
+ * #4599: "private" → "Guest list only", the words the event screens use
+ * (event/visibilityChoices.ts VISIBILITY_OPTIONS). Copied, not imported: a
+ * module shared with the event step chunks is hoisted into the eager boot
+ * chunk. issue_4599_live_confirm_card pins these equal to that file.
+ */
+export const ARI_VISIBILITY_WORDS: Readonly<Record<string, string>> = {
+  public: "Anyone can find it",
+  unlisted: "Only people with the link",
+  private: "Guest list only",
+};
+
+export function visibilityLabel(value: string): string {
+  return ARI_VISIBILITY_WORDS[value] ?? value;
+}
+
 // Premium proposal-card metrics — tighter than the default kit values.
 // #4238 W6b — the Host ad lines (goal, visits-for-now apps, media count;
 // the apply_ad_suggestion money) load lazily with the Host Ads words.
@@ -751,7 +767,8 @@ function fieldsFor(
       });
     }
     if (typeof args.visibility === "string") {
-      out.push({ label: "Visibility", value: args.visibility });
+      // #4599: the host's words for who can see it, never the stored value.
+      out.push({ label: "Visibility", value: visibilityLabel(args.visibility) });
     }
     if (Array.isArray(args.tickets)) {
       const limitedCapacity = args.tickets.reduce<number>((total, raw) => {

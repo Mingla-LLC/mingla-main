@@ -214,3 +214,27 @@ describe("#4599 the receipt header subtitle wraps", () => {
     renderer.unmount();
   });
 });
+
+// #4599 (12-13 live check): the Visibility row showed the stored "private".
+describe("#4599 confirm card visibility words", () => {
+  it("maps stored visibility to the event screens' words", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { visibilityLabel } = require("../ToolProposalCard");
+    expect(visibilityLabel("private")).toBe("Guest list only");
+    expect(visibilityLabel("public")).toBe("Anyone can find it");
+    expect(visibilityLabel("unlisted")).toBe("Only people with the link");
+    expect(visibilityLabel("something_new")).toBe("something_new");
+  });
+
+  it("stays equal to the event screens' VISIBILITY_OPTIONS", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ARI_VISIBILITY_WORDS } = require("../ToolProposalCard");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { VISIBILITY_OPTIONS } = require("../../event/visibilityChoices");
+    expect(ARI_VISIBILITY_WORDS).toEqual(
+      Object.fromEntries(
+        VISIBILITY_OPTIONS.map((o: { id: string; label: string }) => [o.id, o.label]),
+      ),
+    );
+  });
+});

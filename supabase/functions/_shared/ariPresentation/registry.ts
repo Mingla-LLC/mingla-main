@@ -638,14 +638,38 @@ export function proposalOwnerLead(
   args: Record<string, unknown>,
 ): string {
   const presentation = buildProposalPresentation(toolName, args);
-  const highlights = presentation.fields.slice(0, 3)
-    .map((field) => `${field.label.toLowerCase()} ${field.value}`)
+  // #4599 (12-13 live check): the lead read like a form ("Review X: title X,
+  // when mode Single, visibility Guest list only"). It names the item once,
+  // skips rows that only restate it or say nothing to a host, and gives the
+  // two facts worth reading before the card in plain words.
+  const SKIP = new Set(["title", "name", "when mode"]);
+  const fields = presentation.fields;
+  const highlights = fields
+    .filter((field) =>
+      !SKIP.has(field.label.toLowerCase()) &&
+      field.value !== presentation.title &&
+      // A zone row is kept only when no other row already says it.
+      !(field.label === "Time zone" &&
+        fields.some((other) =>
+          other !== field && other.value.includes(field.value)
+        ))
+    )
+    .slice(0, 2)
+    // When reads before who can see it.
+    .sort((a, b) =>
+      Number(a.label === "Visibility") - Number(b.label === "Visibility")
+    )
+    .map((field) =>
+      field.label === "Visibility"
+        ? field.value.charAt(0).toLowerCase() + field.value.slice(1)
+        : `${field.label.toLowerCase()} ${field.value}`
+    )
     .join(", ");
   return emitOwnerText(
     "reply",
-    `Review ${presentation.title}${
+    `Here's ${presentation.title}, ready to save${
       highlights ? `: ${highlights}` : ""
-    }. Confirm to save it.`,
+    }. Tap Confirm to save it, or Edit to change it.`,
     {
       fallback: "Review this change. Confirm to save it.",
       surface: "proposal_lead",
