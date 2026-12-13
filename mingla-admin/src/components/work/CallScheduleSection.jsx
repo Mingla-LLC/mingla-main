@@ -108,6 +108,7 @@ export function CallScheduleSection() {
                 <OwnerAvatar owner={t} />{t.name}{t.lead ? " · lead" : ""}
               </span>
             ))}
+            {cfg.lead && !(d?.team || []).some((t) => t.lead) && <Chip tone="ink" data-team-lead="">Lead · {cfg.lead_name || cfg.lead}</Chip>}
             {!cfg.lead && <Chip tone="due">No lead yet</Chip>}
             {can && <button type="button" data-edit-team="" onClick={() => { setPick((d?.team || []).map((t) => t.email)); setLead(cfg.lead || ""); setTeamOpen(true); }}
               className={`h-9 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Edit team</button>}
