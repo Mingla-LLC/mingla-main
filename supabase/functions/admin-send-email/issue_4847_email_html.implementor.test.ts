@@ -41,7 +41,7 @@ import {
   sentHtml,
   untrackedHref,
 } from "../_shared/email/emailHtml.ts";
-import { parseGmail } from "../gmail-sync/handler.ts";
+import { displayName, parseGmail } from "../gmail-sync/handler.ts";
 import {
   handleSetupRequest,
   runSweep,
@@ -480,6 +480,19 @@ Deno.test("I-1 gmail-sync keeps the cleaned HTML, the plain words and attachment
     "rooftop-night-1.jpg",
     "menu-december.pdf",
   ]);
+});
+
+Deno.test("I-1 the From's display name, quoted or not; none for a bare address", () => {
+  assertEquals(
+    displayName('"Bello, Tunde" <tunde@lantern.example.test>'),
+    "Bello, Tunde",
+  );
+  assertEquals(
+    displayName("Tola Testcard <tola.testcard@example.com>"),
+    "Tola Testcard",
+  );
+  assertEquals(displayName("tola.testcard@example.com"), null);
+  assertEquals(displayName("<tola.testcard@example.com>"), null);
 });
 
 Deno.test("I-1 an HTML-only email gets its words from the HTML; a plain-only email is text_only", () => {

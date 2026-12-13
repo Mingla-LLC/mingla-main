@@ -7,13 +7,14 @@
 --                                    text) | gone (Gmail no longer has it). Null: not fetched yet.
 --   crm_email_bodies.html_at         when the HTML (or the state) was kept.
 --   crm_email_bodies.attachments     [{name, size}] (bytes), when known; attachment_names stays as it was.
+--   crm_email_bodies.from_name       the From header's display name ("Tola Testcard"), as their mail app shows it.
 --   crm_email_html_keep(...)         service role (admin-send-email, setup-request, the on-demand fetch): keeps an
 --                                    email's HTML once. The first HTML kept wins (the email as sent never changes).
 --   crm_card_email_html_source(id)   as the caller (Hosts and Creators area): the Gmail mailbox and message id of an
 --                                    email on a card that has no HTML yet, so the server can fetch it on demand.
---   gmail_ingest_message             (replaced) also keeps html, html_state and attachments from p_msg.
+--   gmail_ingest_message             (replaced) also keeps html, html_state, attachments and from_name from p_msg.
 --   crm_card_email_thread            (replaced) each message also carries html, html_state, attachments with sizes
---                                    and html_fetch (true: its HTML can still be fetched from Gmail). An automation
+--                                    html_fetch (true: its HTML can still be fetched from Gmail) and from_name. An automation
 --                                    email with no kept HTML shows the HTML its send rendered.
 --
 -- MINGLA-INVARIANT: card-email-html-staff-only | issue #4847 | an email's HTML is read only through the crm_ctx
@@ -25,7 +26,7 @@
 --   after:  the same -- 1; select html_state, count(*) from public.crm_email_bodies group by 1; -- all null
 -- Rollback: DROP FUNCTION crm_card_email_html_source(uuid), crm_email_html_keep(uuid, text, text, jsonb, text);
 --   re-run gmail_ingest_message from M8 and crm_card_email_thread from M38; ALTER TABLE crm_email_bodies DROP COLUMN
---   body_html, html_state, html_at, attachments.
+--   body_html, html_state, html_at, attachments, from_name.
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -34,7 +35,8 @@ ALTER TABLE public.crm_email_bodies
   ADD COLUMN body_html text CHECK (body_html IS NULL OR octet_length(body_html) <= 524288),
   ADD COLUMN html_state text CHECK (html_state IS NULL OR html_state IN ('kept', 'text_only', 'too_large', 'gone')),
   ADD COLUMN html_at timestamptz,
-  ADD COLUMN attachments jsonb CHECK (attachments IS NULL OR (jsonb_typeof(attachments) = 'array' AND jsonb_array_length(attachments) <= 50));
+  ADD COLUMN attachments jsonb CHECK (attachments IS NULL OR (jsonb_typeof(attachments) = 'array' AND jsonb_array_length(attachments) <= 50)),
+  ADD COLUMN from_name text CHECK (from_name IS NULL OR char_length(from_name) <= 200);
 
 -- [{name, size}] from anything: names (text, up to 200) and sizes (whole bytes >= 0, else null); at most 50.
 CREATE FUNCTION public.email_4847_attachments(p jsonb) RETURNS jsonb
@@ -112,7 +114,7 @@ GRANT EXECUTE ON FUNCTION public.crm_card_email_html_source(uuid) TO authenticat
 -- Copied from 20290114144847_issue_4847_m8_email_sync.sql; #4847 M39: the HTML (as cleaned by gmail-sync), its state
 -- and the attachments with their sizes are kept too.
 -- E5: one Gmail message. p_msg: {gmail_id, thread_id, message_id, from, to[], cc[], subject, sent_at, body, attachment_names[],
---   html, html_state, attachments[{name, size}]}
+--   html, html_state, attachments[{name, size}], from_name}
 -- Returns how many cards it was logged on. Unmatched or internal-only mail is not stored.
 CREATE OR REPLACE FUNCTION public.gmail_ingest_message(p_mailbox text, p_msg jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -130,6 +132,7 @@ DECLARE
   v_html text := NULLIF(p_msg->>'html', '');                                                         -- #4847 M39
   v_html_state text;                                                                                 -- #4847 M39
   v_att jsonb := public.email_4847_attachments(p_msg->'attachments');                                -- #4847 M39
+  v_from_name text := left(NULLIF(btrim(regexp_replace(COALESCE(p_msg->>'from_name', ''), '[[:cntrl:]"<>]', '', 'g')), ''), 200); -- #4847 M39
 BEGIN
   IF NULLIF(p_msg->>'gmail_id', '') IS NULL OR v_from = '' THEN RAISE EXCEPTION 'invalid_message' USING ERRCODE = '22023'; END IF;
   v_dir := CASE WHEN public.gmail_4847_is_internal(v_from) OR v_from = v_mailbox THEN 'outbound' ELSE 'inbound' END;
@@ -157,9 +160,10 @@ BEGIN
     RETURNING id INTO v_id;
     IF v_id IS NOT NULL THEN
       v_logged := v_logged + 1;
-      INSERT INTO public.crm_email_bodies (email_id, body_text, has_attachments, attachment_names, body_html, html_state, html_at, attachments)
+      INSERT INTO public.crm_email_bodies (email_id, body_text, has_attachments, attachment_names, body_html, html_state, html_at, attachments,
+                                           from_name)
       VALUES (v_id, v_body, cardinality(v_names) > 0, NULLIF(v_names, ARRAY[]::text[]),
-              v_html, v_html_state, CASE WHEN v_html_state IS NOT NULL THEN now() END, v_att);             -- #4847 M39
+              v_html, v_html_state, CASE WHEN v_html_state IS NOT NULL THEN now() END, v_att, v_from_name); -- #4847 M39
       -- A reply is a touch: it stops or pauses the card's sequences (S23.17, S28.6).
       IF v_dir = 'inbound' THEN
         INSERT INTO public.crm_activity (record_id, kind, via, channel, direction, message_ref, occurred_at, body)
@@ -203,7 +207,7 @@ BEGIN
                'signature', CASE WHEN e.direction = 'outbound' THEN e.signature_address END,
                'opened_at', e.opened_at,
                -- #4847 M39
-               'html', COALESCE(b.body_html, s.rendered_html),
+               'html', COALESCE(b.body_html, s.rendered_html), 'from_name', b.from_name,
                'html_state', CASE WHEN b.body_html IS NULL AND s.rendered_html IS NOT NULL THEN 'kept' ELSE b.html_state END,
                'files', COALESCE(b.attachments,
                           (SELECT jsonb_agg(jsonb_build_object('name', n)) FROM unnest(b.attachment_names) n)),

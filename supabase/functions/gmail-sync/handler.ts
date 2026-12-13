@@ -119,6 +119,13 @@ const addr = (v: string | undefined): string[] =>
     (x.match(/<([^>]+)>/)?.[1] ?? x).trim().toLowerCase()
   ).filter((x) => x.includes("@"));
 
+/** #4847 M39: the From header's display name ("Tola Testcard" from "Tola Testcard <tola@…>"), or null. */
+export function displayName(v: string | undefined): string | null {
+  const m = (v ?? "").match(/^\s*"?([^"<]*?)"?\s*<[^>]+>/);
+  const name = (m?.[1] ?? "").replace(/[\r\n<>"]/g, "").trim();
+  return name ? name.slice(0, 200) : null;
+}
+
 /**
  * Gmail's message → the ingest shape: the plain body (or, with no plain part, the HTML's words), attachment names,
  * and (#4847 M39) the HTML as cleaned (scripts, handlers and tracking pixels removed), its state (kept, text_only,
@@ -146,6 +153,7 @@ export function parseGmail(m: GmailMessage): Record<string, unknown> {
     html: kept.html,
     html_state: kept.state,
     attachments: parts.attachments,
+    from_name: displayName(headers.get("from")),
   };
 }
 

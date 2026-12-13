@@ -208,7 +208,7 @@ declare b public.crm_email_bodies;
 begin
   perform pg_temp.chk('INGEST', 'their HTML reply is logged on the card',
     pg_temp.ingest('18c0ffee394', '18c0ffee391', jsonb_build_object('html', '<div>Thanks, here is our <b>menu</b>.</div>', 'html_state', 'kept',
-      'attachments', jsonb_build_array(jsonb_build_object('name', 'menu.pdf', 'size', 1048576))))::jsonb->>'logged', '1');
+      'attachments', jsonb_build_array(jsonb_build_object('name', 'menu.pdf', 'size', 1048576)), 'from_name', 'Tunde "Bello"'))::jsonb->>'logged', '1');
   perform pg_temp.keep('reply', (select id from public.crm_email_log where gmail_id = '18c0ffee394'));
   b := pg_temp.body(pg_temp.id('reply'));
   perform pg_temp.chk('INGEST', 'HTML, state, attachments with size and the plain words are kept',
@@ -264,7 +264,8 @@ begin
     ((m->>'html') like '%gmail_signature%')::text || '|' || (m->>'html_state') || '|' || (m->>'html_fetch') || '|' || ((m->>'body') like 'Hi Tunde%')::text,
     'true|kept|false|true');
   m := v->'messages'->1;
-  perform pg_temp.chk('THREAD', 'theirs: HTML, attachments with sizes', (m->>'html_state') || '|' || (m->'files')::text, 'kept|[{"name": "menu.pdf", "size": 1048576}]');
+  perform pg_temp.chk('THREAD', 'theirs: HTML, attachments with sizes, the From name (no quotes or brackets)',
+    (m->>'html_state') || '|' || (m->'files')::text || '|' || (m->>'from_name'), 'kept|[{"name": "menu.pdf", "size": 1048576}]|Tunde Bello');
   m := v->'messages'->2;
   perform pg_temp.chk('THREAD', 'logged before M39: no HTML yet, it can be fetched; files are names alone',
     coalesce(m->>'html', '<none>') || '|' || (m->>'html_fetch') || '|' || (m->'files')::text, '<none>|true|[{"name": "old.pdf"}]');
