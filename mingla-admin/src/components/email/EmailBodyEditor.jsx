@@ -10,8 +10,11 @@
 //          unavailableBlogPostIds?: Set, noDivider? }
 //         #4847 M40: a { type: "locked", label, help } block (the setup link and checklist a template adds) is
 //         drawn as a card that cannot be typed in or removed; noDivider hides Divider (a setup email is text only).
+//         #4847 (Seth 13 Dec): a link already in the words can be edited or removed: the caret in it shows LinkPopover
+//         (where it goes, Edit, Remove link); Edit (or Cmd/Ctrl+K) opens "Edit hyperlink" with its text and address,
+//         and Save link rewrites that link in place (https:// or mailto: only) and tells the document.
 // Ref:   flush(doc) -> the document with the focused block's live HTML.
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
 import { AlignLeft, Bold, FileImage, Heading2, Image as ImageIcon, Italic, Link, List, ListOrdered, Lock, Minus, Newspaper, Sparkles, Underline, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
@@ -19,6 +22,8 @@ import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../../context/ToastContext";
 import { EditableRichBlock } from "./EditableRichBlock";
+import { LinkPopover } from "./LinkPopover";
+import { announceEdit, readLink, writeEmailLink } from "../../lib/linkEditing";
 import { BlogPostSnapshot } from "./BlogPostSnapshot";
 import { escapeHtml } from "./richText";
 import { appendDivider, appendText, flushActive, removeBlock as removeFrom, safeLinkHref, updateBlock as updateIn } from "../../lib/emailDocument";
@@ -36,6 +41,9 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
   const imageInputRef = useRef(null);
   const gifInputRef = useRef(null);
   const linkRangeRef = useRef(null);
+  const blocksRef = useRef(null);
+  const editingLinkRef = useRef(null); // the link "Edit hyperlink" rewrites, or null for a new one
+  const [editingLink, setEditingLink] = useState(false);
 
   useImperativeHandle(ref, () => ({
     flush(doc) {
@@ -60,7 +68,18 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
     updateBlock(activeBlockId, { html: editor.innerHTML });
   }
 
+  const editLink = useCallback((anchor) => {
+    const link = readLink(anchor);
+    editingLinkRef.current = anchor;
+    setEditingLink(true);
+    setLinkText(link.text);
+    setLinkUrl(link.href);
+    setLinkOpen(true);
+  }, []);
+
   function openLinkDialog() {
+    editingLinkRef.current = null;
+    setEditingLink(false);
     const editor = editorRefs.current.get(activeBlockId);
     if (!editor) {
       addToast({ variant: "error", title: "Place the cursor in the email body first" });
@@ -77,6 +96,18 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
   }
 
   function confirmLink() {
+    const editing = editingLinkRef.current;
+    if (editing) {
+      const problem = writeEmailLink(editing, { text: linkText, href: linkUrl });
+      if (problem) {
+        addToast({ variant: "error", title: problem });
+        return;
+      }
+      announceEdit(editing);
+      editingLinkRef.current = null;
+      setLinkOpen(false);
+      return;
+    }
     const editor = editorRefs.current.get(activeBlockId);
     if (!editor) return;
     const href = safeLinkHref(linkUrl);
@@ -148,7 +179,7 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
         <input ref={gifInputRef} type="file" accept="image/gif" hidden onChange={(event) => upload(event)} />
       </div>
 
-      <div className="min-h-[260px] space-y-2 p-4">
+      <div ref={blocksRef} className="min-h-[260px] space-y-2 p-4">
         {value.map((block, i) => (
           // #4847 P8: an automation step's saved words may carry blocks without an id; the index keeps React's keys unique.
           <div key={block.id ?? `block-${i}`} className="group relative">
@@ -211,7 +242,8 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
       <div className="flex items-center justify-end border-t border-[var(--gray-200)] bg-[var(--gray-50)] px-3 py-2"><details className="relative"><summary className="flex cursor-pointer list-none items-center gap-1 rounded-md border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-2 py-1 text-[11px] font-semibold text-[var(--color-text-secondary)]"><Sparkles className="h-3.5 w-3.5" /> Insert ▾</summary><div className="absolute bottom-full right-0 z-30 mb-1 w-44 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg">{tokens.map((token) => <button key={token.value} type="button" onClick={() => insertToken(token.value)} className="block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--gray-50)]">{token.label}</button>)}</div></details></div>
     </div>
 
-    <Modal open={linkOpen} onClose={() => setLinkOpen(false)} title="Add hyperlink" size="sm">
+    <LinkPopover rootRef={blocksRef} onEdit={editLink} disabled={linkOpen} />
+    <Modal open={linkOpen} onClose={() => setLinkOpen(false)} title={editingLink ? "Edit hyperlink" : "Add hyperlink"} size="sm">
       <ModalBody>
         <div className="space-y-3">
           <Input label="Text to display" value={linkText} onChange={(event) => setLinkText(event.target.value)} placeholder="Read the update" />
@@ -221,7 +253,7 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
       </ModalBody>
       <ModalFooter>
         <Button variant="secondary" onClick={() => setLinkOpen(false)}>Cancel</Button>
-        <Button onClick={confirmLink}>Insert link</Button>
+        <Button onClick={confirmLink}>{editingLink ? "Save link" : "Insert link"}</Button>
       </ModalFooter>
     </Modal>
     </>
