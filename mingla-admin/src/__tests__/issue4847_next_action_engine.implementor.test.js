@@ -21,6 +21,7 @@ const SETTINGS = read("pages/WorkSettingsPage.jsx");
 const SCHED = read("components/work/CallScheduleSection.jsx");
 const CONV = read("components/work/ConversionView.jsx");
 const SVC = read("services/crmService.js");
+const BOARD = read("components/ops/WorkBoard.jsx");
 
 // Sunday 13 Dec 2026, 14:00 in Lagos (13:00 UTC).
 const NOW = Date.parse("2026-12-13T13:00:00Z");
@@ -121,6 +122,10 @@ describe("#4847 M41 the host card's Next line, Tasks and the Pipeline", () => {
     assert.match(PIPE, /data-card-next=""/);
     assert.match(PIPE, /\{late\} overdue · \{due\} today/);
     assert.match(PIPE, /<ConversionView onOpenStage=/);
+  });
+  it("the Work board marks engine tasks Auto and says what closed them", () => {
+    assert.match(BOARD, /card\.auto_kind === "engine" \? "Auto" : "Made by Mingla"/);
+    assert.match(BOARD, /card\.auto_kind === "engine" && card\.status === "done" && card\.close_reason && <span data-closed-by=""/);
   });
   it("the server calls are the engine's", () => {
     for (const fn of ["crm_next_action_get", "crm_next_action_push", "crm_next_action_hand", "crm_next_actions_board", "crm_call_schedule_get", "crm_call_schedule_set", "crm_conversion"]) {

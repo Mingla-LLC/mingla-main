@@ -103,7 +103,9 @@ export function BoardCardFace({ card, today, columns = [], onMove = null, showPi
           <TicketChip card={card} />
           {isTagged(card) && <span className="rounded-full bg-[var(--color-brand-50)] px-2 py-px text-[11px] font-semibold text-[var(--color-brand-700)]">{personReasonLabel(card)}</span>}
           {left !== null && <span data-release-left="" className="rounded-full bg-[var(--color-info-50)] px-2 py-px text-[11px] font-semibold text-[var(--color-info-700)]">{left} of {card.release_items.length} left</span>}
-          {card.auto && <span className="rounded-full bg-[var(--gray-100)] px-2 py-px text-[11px] font-semibold text-[var(--color-text-secondary)]">Made by Mingla</span>}
+          {card.auto && <span data-auto-kind={card.auto_kind || undefined} className="rounded-full bg-[var(--gray-100)] px-2 py-px text-[11px] font-semibold text-[var(--color-text-secondary)]">{card.auto_kind === "engine" ? "Auto" : "Made by Mingla"}</span>}
+          {/* #4847 M41: an engine task closes by itself; the board says what closed it. */}
+          {card.auto_kind === "engine" && card.status === "done" && card.close_reason && <span data-closed-by="" className="rounded-full bg-[var(--gray-100)] px-2 py-px text-[11px] text-[var(--color-text-secondary)]">{String(card.close_reason)}</span>}
           {card.goal && <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-[var(--gray-100)] px-2 py-px text-[11px] text-[var(--color-text-secondary)]"><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-success-600)]" /><span className="truncate">{card.goal.title}</span></span>}
         </span>
       )}
