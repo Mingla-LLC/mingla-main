@@ -12,6 +12,9 @@
 //   apply    {record_id, changes:[{field, value, file_id?}]}  Review and apply: a library file chosen for the logo or
 //            cover is copied into the brand's public image bucket first; then setup_apply writes the ticked fields
 //            (24-hour undo in the database).
+//   #4847 M38: preview and send take `signature` (an address the person may send from, or "none"; nothing: the
+//            From's own). The server reads it from Gmail (never HTML from the screen), puts it under the words, and
+//            keeps the choice on the request so its reminders carry the same one.
 //   sweep    {}  the reminders due now (day 3 and day 7 by default), the day-10 call task and the expiry task. The
 //            scheduled caller (outreach-runner) or a teammate (Work › Settings › Setup packs › Run reminders now).
 import { checkRecipients } from "../_shared/sendGuard.ts";
@@ -30,7 +33,9 @@ import {
   GmailRefusal,
   mailbox,
   pickFrom,
+  pickSignature,
   type SenderChoices,
+  signatureFor,
 } from "../admin-send-email/gmailSend.ts";
 
 export type Rpc = (
@@ -202,6 +207,33 @@ async function senders(as: Rpc): Promise<SenderChoices | null> {
   return r.error ? null : (r.data as SenderChoices);
 }
 
+/** The shared addresses this person may send from: where an alias's Gmail signature is kept. */
+function sharedHosts(
+  allowed: Array<{ address: string; kind: string }>,
+): string[] {
+  return allowed.filter((a) => a.kind === "shared").map((a) => a.address);
+}
+
+/** #4847 M38: after Gmail took it, the signature used and the email's own Message-ID (best effort). */
+async function keepSentMeta(
+  deps: SetupDeps,
+  box: string,
+  gmailId: string,
+  logId: string,
+  sigAddress: string | null,
+): Promise<void> {
+  try {
+    const h = deps.gmail.messageHeaders
+      ? await deps.gmail.messageHeaders(box, gmailId)
+      : null;
+    await deps.rpc("outreach_email_sent_meta", {
+      p_id: logId,
+      p_signature: sigAddress ?? "none",
+      p_message_id: h?.messageId ?? null,
+    });
+  } catch { /* kept without it */ }
+}
+
 /** preview: the exact email and WhatsApp words, nothing made. */
 export async function handlePreview(
   body: Record<string, unknown>,
@@ -213,18 +245,34 @@ export async function handlePreview(
   if ("status" in p) return p;
   const items = askedItems(p, list(body.off), list(body.on));
   const summary = summaryOf(items, p.pack.icp);
+  const choices = await senders(as);
+  const picked = pickFrom(choices, body.from);
+  const allowed = allowedFrom(choices);
+  const sigPick = "from" in picked
+    ? pickSignature(allowed, body.signature, picked.from)
+    : null;
+  if (sigPick && "error" in sigPick) {
+    return {
+      status: 403,
+      json: { error: sigPick.error, message: sigPick.message },
+    };
+  }
+  const sig = "from" in picked && sigPick
+    ? await signatureFor(
+      deps.gmail,
+      picked.from.address,
+      sigPick.signature,
+      sharedHosts(allowed),
+    )
+    : null;
   const email = renderSetupEmail({
     words: p.email,
     values: p.tokens,
     link: null,
     summary,
     markBlanks: true,
+    signatureHtml: sig?.html ?? "",
   });
-  const choices = await senders(as);
-  const picked = pickFrom(choices, body.from);
-  const sig = "from" in picked
-    ? await deps.gmail.signature(picked.from.address)
-    : null;
   return {
     status: 200,
     json: {
@@ -246,8 +294,10 @@ export async function handlePreview(
         blanks: email.blanks,
       },
       from: "from" in picked
-        ? mailbox(sig?.displayName || picked.from.name, picked.from.address)
+        ? mailbox(sig?.fromDisplayName || picked.from.name, picked.from.address)
         : null,
+      signature: sig?.state ?? null,
+      signature_address: sig?.address ?? null,
       from_address: "from" in picked ? picked.from.address : null,
       from_error: "error" in picked ? picked.message : null,
       senders: allowedFrom(choices),
@@ -344,8 +394,11 @@ export async function handleSend(
     };
   }
   let from: { address: string; name: string } | null = null;
+  let sigAddress: string | null = null;
+  let hosts: string[] = [];
   if (channels.includes("email")) {
-    const picked = pickFrom(await senders(as), body.from);
+    const choices = await senders(as);
+    const picked = pickFrom(choices, body.from);
     if ("error" in picked) {
       return {
         status: 403,
@@ -353,6 +406,16 @@ export async function handleSend(
       };
     }
     from = picked.from;
+    const allowed = allowedFrom(choices);
+    const sigPick = pickSignature(allowed, body.signature, picked.from);
+    if ("error" in sigPick) {
+      return {
+        status: 403,
+        json: { error: sigPick.error, message: sigPick.message },
+      };
+    }
+    sigAddress = sigPick.signature;
+    hosts = sharedHosts(allowed);
     // The test send lock before anything is made.
     const guard = checkRecipients([p.to_email], {
       env: deps.env,
@@ -421,15 +484,22 @@ export async function handleSend(
   }
   const errors: string[] = [];
   if (channels.includes("email") && !sentVia.includes("email") && from) {
+    // #4847 M38: the request keeps the signature, so its reminders carry the same one.
+    const kept = await deps.rpc("setup_request_signature_set", {
+      p_request: m.request.id,
+      p_signature: sigAddress ?? "none",
+    });
+    if (kept.error) log("[setup-request] signature not kept on the request");
+    const sig = await signatureFor(deps.gmail, from.address, sigAddress, hosts);
     const email = renderSetupEmail({
       words: p.email,
       values: p.tokens,
       link: m.url,
       summary,
       markBlanks: false,
+      signatureHtml: sig.html,
     });
-    const sig = await deps.gmail.signature(from.address);
-    const fromHeader = mailbox(sig?.displayName || from.name, from.address);
+    const fromHeader = mailbox(sig.fromDisplayName || from.name, from.address);
     const logId = deps.newId();
     try {
       const sent = await deps.gmail.send(
@@ -458,6 +528,7 @@ export async function handleSend(
         p_thread_id: sent.threadId,
       });
       if (logged.error) log("[setup-request] email log failed");
+      else await keepSentMeta(deps, from.address, sent.id, logId, sigAddress);
       await deps.rpc("setup_request_sent", {
         p_request: m.request.id,
         p_via: "email",
@@ -731,12 +802,30 @@ export async function runSweep(
         channel: "email",
         log,
       });
+      // #4847 M38: the signature picked when the request was sent (none kept: the sender's own, as before).
+      const kept = await deps.rpc("setup_request_signature_get", {
+        p_request: r.request_id,
+      });
+      const k = (kept.data ?? {}) as {
+        signature?: string | null;
+        hosts?: string[];
+      };
+      const sigAddress = k.signature === "none"
+        ? null
+        : (k.signature || r.sender_email);
+      const sig = await signatureFor(
+        deps.gmail,
+        r.sender_email,
+        sigAddress,
+        Array.isArray(k.hosts) ? k.hosts : [],
+      );
       const email = renderSetupEmail({
         words: r.reminder,
         values: r.tokens,
         link: r.url,
         summary: r.summary,
         markBlanks: false,
+        signatureHtml: sig.html,
       });
       if (!guard.ok) why = guard.message;
       else if (email.blanks.length) {
@@ -744,11 +833,10 @@ export async function runSweep(
       } else {
         const logId = deps.newId();
         try {
-          const sig = await deps.gmail.signature(r.sender_email);
           const out = await deps.gmail.send(
             r.sender_email,
             buildMime({
-              from: mailbox(sig?.displayName || "Mingla", r.sender_email),
+              from: mailbox(sig.fromDisplayName || "Mingla", r.sender_email),
               to: r.to_email,
               subject: email.subject,
               text: email.text,
@@ -768,6 +856,7 @@ export async function runSweep(
             p_gmail_id: out.id,
             p_thread_id: out.threadId,
           });
+          await keepSentMeta(deps, r.sender_email, out.id, logId, sigAddress);
           via.push("email");
         } catch (e) {
           why = e instanceof GmailRefusal ? e.message : "Gmail didn't take it.";

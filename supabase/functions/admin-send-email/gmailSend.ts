@@ -94,6 +94,161 @@ export function pickFrom(
   };
 }
 
+/**
+ * #4847 M38: which Gmail signature goes under the email. The screen sends an address (or "none"), never HTML;
+ * the server reads the signature itself. Allowed: the signature of any address this person may send from, or
+ * none. Nothing asked: the From address's own signature (the behaviour before the picker).
+ * Returns the address whose signature is used, or null for none.
+ */
+export function pickSignature(
+  allowed: FromChoice[],
+  asked: unknown,
+  from: FromChoice,
+): { signature: string | null } | { error: string; message: string } {
+  if (
+    asked === undefined || asked === null || asked === "" || asked === "default"
+  ) {
+    return { signature: from.address };
+  }
+  if (typeof asked !== "string" || asked.length > 254) {
+    return {
+      error: "signature_not_allowed",
+      message:
+        "Pick the signature of an address you may send from, or No signature.",
+    };
+  }
+  const want = asked.trim().toLowerCase();
+  if (want === "none") return { signature: null };
+  const hit = allowed.find((a) => a.address === want);
+  if (hit) return { signature: hit.address };
+  return {
+    error: "signature_not_allowed",
+    message:
+      "You can use the signature of your own address or a shared one, never someone else's. Pick another signature.",
+  };
+}
+
+/** How the signature under an email turned out. "off": the person picked No signature. */
+export type SignatureState = "shown" | "none" | "unavailable" | "off";
+export interface SignatureUse {
+  address: string | null;
+  state: SignatureState;
+  html: string;
+  /** The From address's own Gmail display name (for the From header), or null. */
+  fromDisplayName: string | null;
+}
+
+/**
+ * The signature for this email, read from Gmail: the From's own settings give its display name; the signature
+ * comes from the chosen address (its own mailbox, or the shared mailbox it is an alias on: `hosts`). Never
+ * throws: a signature that can't be read is "unavailable" and the email goes without one.
+ */
+export async function signatureFor(
+  gmail: GmailApi,
+  fromAddress: string,
+  signatureAddress: string | null,
+  hosts: string[],
+): Promise<SignatureUse> {
+  const others = (a: string) => hosts.filter((h) => h !== a);
+  const fromSig = await gmail.signature(fromAddress, others(fromAddress));
+  if (signatureAddress === null) {
+    return {
+      address: null,
+      state: "off",
+      html: "",
+      fromDisplayName: fromSig?.displayName ?? null,
+    };
+  }
+  const sig = signatureAddress === fromAddress
+    ? fromSig
+    : await gmail.signature(signatureAddress, others(signatureAddress));
+  return {
+    address: signatureAddress,
+    state: sig === null ? "unavailable" : sig.html ? "shown" : "none",
+    html: sig?.html ?? "",
+    fromDisplayName: fromSig?.displayName ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Replies (#4847 M38): the same thread in Gmail and in the person's mail app
+// ---------------------------------------------------------------------------
+const RFC_ID = /<[^<>\s]{3,240}>/g;
+
+/** The "<...@...>" ids in a header value (Message-ID, References), cleaned, at most 20. */
+export function messageIds(value: unknown): string[] {
+  if (typeof value !== "string") return [];
+  return [...value.matchAll(RFC_ID)].map((m) => m[0]).filter((m) =>
+    /^<[^<>\s"\\]+>$/.test(m)
+  ).slice(-20);
+}
+export function isMessageId(value: unknown): value is string {
+  return typeof value === "string" && messageIds(value).length === 1 &&
+    messageIds(value)[0] === value.trim();
+}
+
+/** "Re: <subject>" once (never "Re: Re:"). */
+export function reSubject(subject: unknown): string {
+  const s = (typeof subject === "string" ? subject : "").replace(
+    /[\r\n]+/g,
+    " ",
+  )
+    .trim();
+  if (!s) return "Re: (no subject)";
+  return /^re:/i.test(s) ? s.slice(0, 200) : `Re: ${s}`.slice(0, 200);
+}
+
+/** The email a reply answers, as the database gave it (crm_card_email_reply_target). */
+export interface ReplyTarget {
+  id: string;
+  mailbox?: string | null;
+  gmail_id?: string | null;
+  thread_id?: string | null;
+  message_id?: string | null;
+  subject?: string | null;
+}
+export interface ReplyPlan {
+  subject: string;
+  inReplyTo: string | null;
+  references: string | null;
+  threadId: string | null;
+}
+
+/**
+ * The headers and Gmail thread for a reply. The Message-ID and References come from Gmail (the mailbox that
+ * holds the email) or, failing that, the one we stored. The Gmail thread is the stored one when the reply goes
+ * from the same mailbox; from another mailbox it is looked up there by Message-ID (Gmail thread ids are per
+ * mailbox). Without a thread the headers still thread it in the person's mail app.
+ */
+export async function planReply(
+  gmail: GmailApi,
+  t: ReplyTarget,
+  fromAddress: string,
+): Promise<ReplyPlan> {
+  let mid = isMessageId(t.message_id) ? t.message_id.trim() : null;
+  let refs: string[] = [];
+  if (gmail.messageHeaders && t.mailbox && t.gmail_id) {
+    const h = await gmail.messageHeaders(t.mailbox, t.gmail_id);
+    if (h?.messageId) mid = h.messageId;
+    if (h) refs = h.references;
+  }
+  const references = mid
+    ? [...refs.filter((r) => r !== mid), mid].slice(-20).join(" ")
+    : null;
+  let threadId: string | null = null;
+  if (t.thread_id && (t.mailbox ?? "").toLowerCase() === fromAddress) {
+    threadId = t.thread_id;
+  } else if (mid && gmail.findThread) {
+    threadId = await gmail.findThread(fromAddress, mid);
+  }
+  return {
+    subject: reSubject(t.subject),
+    inReplyTo: mid,
+    references,
+    threadId,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // MIME
 // ---------------------------------------------------------------------------
@@ -139,12 +294,19 @@ export function buildMime(m: {
   html: string;
   boundary: string;
   date?: Date;
+  /** #4847 M38: a reply's In-Reply-To and References ("<...>" ids only; anything else is dropped). */
+  inReplyTo?: string | null;
+  references?: string | null;
 }): string {
   const b = m.boundary.replace(/[^A-Za-z0-9_.=-]/g, "");
+  const inReplyTo = messageIds(m.inReplyTo ?? "")[0] ?? null;
+  const references = messageIds(m.references ?? "").join(" ");
   return [
     `From: ${m.from.replace(/[\r\n]+/g, " ")}`,
     `To: ${m.to.replace(/[\r\n<>\s]/g, "")}`,
     `Subject: ${headerWord(m.subject)}`,
+    ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`] : []),
+    ...(references ? [`References: ${references}`] : []),
     `Date: ${(m.date ?? new Date()).toUTCString().replace("GMT", "+0000")}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${b}"`,
@@ -272,15 +434,27 @@ export function refusalFor(
 export interface GmailApi {
   /** Is a Workspace service account readable here at all? */
   connected(): boolean;
-  /** The address's Gmail signature and display name, or null when it can't be read (never throws). */
+  /**
+   * The address's Gmail signature and display name, or null when it can't be read (never throws). #4847 M38:
+   * an address that isn't a mailbox of its own (a send-as alias) is looked up on the `hosts` mailboxes.
+   */
   signature(
     address: string,
+    hosts?: string[],
   ): Promise<{ html: string; displayName: string | null } | null>;
-  /** Sends the raw MIME message as that mailbox. Throws GmailRefusal. */
+  /** Sends the raw MIME message as that mailbox (#4847 M38: in a Gmail thread when given). Throws GmailRefusal. */
   send(
     address: string,
     mime: string,
+    threadId?: string | null,
   ): Promise<{ id: string; threadId: string | null }>;
+  /** #4847 M38: one message's Message-ID and References, as that mailbox, or null (never throws). */
+  messageHeaders?(
+    mailbox: string,
+    gmailId: string,
+  ): Promise<{ messageId: string | null; references: string[] } | null>;
+  /** #4847 M38: the Gmail thread holding a Message-ID in that mailbox, or null (never throws). */
+  findThread?(mailbox: string, messageId: string): Promise<string | null>;
 }
 
 export interface GmailDepsIn {
@@ -319,36 +493,92 @@ export function makeGmailApi(d: GmailDepsIn): GmailApi {
   };
   return {
     connected: () => Boolean(d.token) || d.credentials() !== null,
-    async signature(address) {
+    async signature(address, hosts = []) {
+      if (!d.token && !d.credentials()) return null;
+      // The address's own mailbox first; then (#4847 M38) the shared mailboxes it may be an alias on.
+      for (const box of [address, ...hosts.filter((h) => h !== address)]) {
+        try {
+          const t = await token(box, GMAIL_READ_SCOPE);
+          const res = await fetchWithTimeout(
+            fetcher,
+            `${GMAIL_USERS}/${encodeURIComponent(box)}/settings/sendAs/${
+              encodeURIComponent(address)
+            }`,
+            { headers: { authorization: `Bearer ${t}` } },
+            8_000,
+          );
+          if (!res.ok) continue;
+          const j = await res.json() as {
+            signature?: unknown;
+            displayName?: unknown;
+          };
+          return {
+            html: typeof j.signature === "string"
+              ? cleanSignature(j.signature)
+              : "",
+            displayName:
+              typeof j.displayName === "string" && j.displayName.trim()
+                ? j.displayName.trim()
+                : null,
+          };
+        } catch {
+          continue;
+        }
+      }
+      return null;
+    },
+    async messageHeaders(box, gmailId) {
       try {
-        if (!d.token && !d.credentials()) return null;
-        const t = await token(address, GMAIL_READ_SCOPE);
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(gmailId)) return null;
+        const t = await token(box, GMAIL_READ_SCOPE);
         const res = await fetchWithTimeout(
           fetcher,
-          `${GMAIL_USERS}/${encodeURIComponent(address)}/settings/sendAs/${
-            encodeURIComponent(address)
-          }`,
+          `${GMAIL_USERS}/${encodeURIComponent(box)}/messages/${gmailId}` +
+            "?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References",
           { headers: { authorization: `Bearer ${t}` } },
           8_000,
         );
         if (!res.ok) return null;
         const j = await res.json() as {
-          signature?: unknown;
-          displayName?: unknown;
+          payload?: { headers?: Array<{ name?: string; value?: string }> };
         };
+        const hs = j.payload?.headers ?? [];
+        const get = (n: string) =>
+          hs.find((h) => (h.name ?? "").toLowerCase() === n)?.value ?? "";
         return {
-          html: typeof j.signature === "string"
-            ? cleanSignature(j.signature)
-            : "",
-          displayName: typeof j.displayName === "string" && j.displayName.trim()
-            ? j.displayName.trim()
-            : null,
+          messageId: messageIds(get("message-id"))[0] ?? null,
+          references: messageIds(get("references")),
         };
       } catch {
         return null;
       }
     },
-    async send(address, mime) {
+    async findThread(box, messageId) {
+      try {
+        if (!isMessageId(messageId)) return null;
+        const t = await token(box, GMAIL_READ_SCOPE);
+        const q = encodeURIComponent(`rfc822msgid:${messageId.slice(1, -1)}`);
+        const res = await fetchWithTimeout(
+          fetcher,
+          `${GMAIL_USERS}/${
+            encodeURIComponent(box)
+          }/messages?maxResults=1&q=${q}`,
+          { headers: { authorization: `Bearer ${t}` } },
+          8_000,
+        );
+        if (!res.ok) return null;
+        const j = await res.json() as {
+          messages?: Array<{ threadId?: unknown }>;
+        };
+        const id = j.messages?.[0]?.threadId;
+        return typeof id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(id)
+          ? id
+          : null;
+      } catch {
+        return null;
+      }
+    },
+    async send(address, mime, threadId = null) {
       // #4847 test send lock: refused before any token or Gmail call when a recipient isn't allowed.
       const guard = checkRecipients(recipientsFromMime(mime), {
         env: d.env,
@@ -374,7 +604,12 @@ export function makeGmailApi(d: GmailDepsIn): GmailApi {
               authorization: `Bearer ${t}`,
               "content-type": "application/json",
             },
-            body: JSON.stringify({ raw: b64url(mime) }),
+            body: JSON.stringify({
+              raw: b64url(mime),
+              ...(threadId && /^[A-Za-z0-9_-]{1,100}$/.test(threadId)
+                ? { threadId }
+                : {}),
+            }),
           },
           20_000,
         );

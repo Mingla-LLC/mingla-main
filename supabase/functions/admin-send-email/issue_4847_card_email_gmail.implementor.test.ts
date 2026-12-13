@@ -392,8 +392,9 @@ Deno.test("G-5 no fallback: only Google is called; a timeout keeps the key becau
   assertStringIncludes(String(r.json.message), "may have gone");
   assertEquals(x.claims.map((c) => c.release), [false], "the key is kept");
   assertEquals(x.logged.length, 0);
+  // The signature (own mailbox, then #4847 M38: the shared info@ it may be an alias on), then the send.
   assert(
-    urls.length === 2 &&
+    urls.length === 3 &&
       urls.every((u) => u.startsWith("https://gmail.googleapis.com/")),
     urls.join(","),
   );

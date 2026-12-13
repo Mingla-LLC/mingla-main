@@ -92,6 +92,27 @@ export function summaryHtml(lines: SummaryLine[]): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 4px 0;">${rows}</table>`;
 }
 
+/** #4847 M38: the Gmail signature under the words, as Gmail lays it out ("-- " then the signature). */
+export function signatureBlock(signatureHtml: string): string {
+  return `<div class="gmail_signature" style="margin-top:18px;color:#444444;font-size:14px;line-height:1.5;">-- <br>${signatureHtml}</div>`;
+}
+
+/** The signature as plain text, for the text part. */
+export function signatureText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** One solid dark button (no ring), as the email standard asks. */
 export function inkButton(text: string, href: string): string {
   return `<p style="margin:22px 0 18px 0;"><a href="${
@@ -107,6 +128,8 @@ export function renderSetupEmail(input: {
   link: string | null;
   summary: SummaryLine[];
   markBlanks: boolean;
+  /** #4847 M38: the chosen Gmail signature (already cleaned by gmailSend.cleanSignature), under the words. */
+  signatureHtml?: string | null;
 }): RenderedSetupEmail {
   const link = input.link ?? PREVIEW_LINK;
   const values: Record<string, string> = {
@@ -141,8 +164,10 @@ export function renderSetupEmail(input: {
   const subject = merge(input.words.subject, values, false, markText);
   const button = merge(input.words.button, values, false, markText);
   // The headline goes through renderHeadline (escaped); a blank there shows as [name] in the preview.
+  const sig = (input.signatureHtml ?? "").trim();
   const bodyHtml = renderHeadline(headline) + before.html +
-    summaryHtml(input.summary) + inkButton(button, link) + after.html;
+    summaryHtml(input.summary) + inkButton(button, link) + after.html +
+    (sig ? signatureBlock(sig) : "");
   const html = unmark(renderShell({
     preheader: `${headline}. It takes about 15 minutes and saves as you go.`,
     bodyHtml,
@@ -155,6 +180,7 @@ export function renderSetupEmail(input: {
     input.summary.map((l) => `${l.label} · ${l.count}`).join("\n"),
     `${button}: ${link}`,
     after.text,
+    sig ? `-- \n${signatureText(sig)}` : "",
   ].filter((p) => p && p.trim()).join("\n\n").replace(
     /\u27e6([a-z_]+)\u27e7/g,
     (_m, t: string) => `[${t.replace(/_/g, " ")}]`,

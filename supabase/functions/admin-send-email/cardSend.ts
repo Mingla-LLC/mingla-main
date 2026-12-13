@@ -17,6 +17,13 @@
 //   - Once Gmail accepts it, outreach_email_log_gmail (service role) writes the crm_email_log row (source
 //     mingla_send) with the From mailbox and Gmail's message id, so gmail-sync never logs it a second time.
 //   - card_preview renders exactly the same email, with blanks marked and no tracking.
+//   - #4847 M38: Signature: the person may pick the Gmail signature of any address they may send from, or none
+//     (the screen sends the address, never HTML; the server reads it from Gmail). Default: the From's own.
+//     The choice is kept on the log row (outreach_email_sent_meta) with the email's own Message-ID.
+//   - #4847 M38: Reply: reply_to names an email on this card (crm_card_email_reply_target, as the caller). The
+//     reply goes to the card's address with "Re: <subject>", In-Reply-To and References, in the same Gmail thread
+//     (planReply), so it shows as one conversation in Gmail, in their mail app and on the card.
+//   - card_signatures lists the signatures this person may use, each shown / none / unavailable.
 import {
   BLANK_CLOSE,
   BLANK_OPEN,
@@ -35,7 +42,13 @@ import {
   GmailRefusal,
   mailbox,
   pickFrom,
+  pickSignature,
+  planReply,
+  type ReplyTarget,
+  reSubject,
   type SenderChoices,
+  signatureFor,
+  type SignatureState,
 } from "./gmailSend.ts";
 
 /** One switch: "personal" reads like an email written in Gmail; "branded" puts it in the Mingla frame. */
@@ -82,6 +95,17 @@ export interface CardSendDeps {
       thread_id: string | null;
     },
   ): Promise<boolean>;
+  /** #4847 M38: crm_card_email_reply_target as the caller (only an email on this card), or an error (token: words). */
+  replyTarget?(
+    recordId: string,
+    emailId: string,
+  ): Promise<{ data: ReplyTarget | null; error: string | null }>;
+  /** #4847 M38: outreach_email_sent_meta as the service role (the signature used, the email's Message-ID). */
+  sentMeta?(
+    id: string,
+    signature: string,
+    messageId: string | null,
+  ): Promise<void>;
   trackBase: string;
   env(name: string): string | undefined;
   newId(): string;
@@ -166,10 +190,12 @@ interface Composed {
   fromHeader: string;
   email: RenderedEmail;
   id: string;
-  signature: "shown" | "none" | "unavailable";
+  signature: SignatureState;
+  signatureAddress: string | null;
   choices: FromChoice[];
   pipeline: string | null;
   recordId: string;
+  reply: ReplyTarget | null;
 }
 
 /** Everything both the preview and the send need: checked input, the card, the From and the rendered email. */
@@ -182,12 +208,47 @@ async function compose(
   const pipeline = body.pipeline === "hosts" || body.pipeline === "creators"
     ? body.pipeline
     : null;
-  const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+  let subject = typeof body.subject === "string" ? body.subject.trim() : "";
+  const replyTo = body.reply_to === undefined || body.reply_to === null ||
+      body.reply_to === ""
+    ? null
+    : String(body.reply_to);
+  if (replyTo !== null && !UUID.test(replyTo)) {
+    return {
+      status: 400,
+      json: { error: "validation", message: "Pick the email to reply to." },
+    };
+  }
   if (!UUID.test(recordId)) {
     return {
       status: 400,
       json: { error: "validation", message: "Pick a card to email." },
     };
+  }
+  // A reply's subject is always "Re: <the thread's subject>" (Gmail keeps a thread only with the same subject).
+  let reply: ReplyTarget | null = null;
+  if (replyTo !== null) {
+    if (!deps.replyTarget) {
+      return {
+        status: 400,
+        json: { error: "validation", message: "Replies can't be sent here." },
+      };
+    }
+    const t = await deps.replyTarget(recordId, replyTo);
+    if (!t.data) {
+      const m = (t.error ?? "").match(/^([a-z_]+):\s*([\s\S]*)$/);
+      return {
+        status: m ? (m[1] === "forbidden" ? 403 : 404) : 502,
+        json: {
+          error: m ? m[1] : "reply_failed",
+          message: m
+            ? m[2]
+            : "The email you are replying to didn't load. Try again.",
+        },
+      };
+    }
+    reply = t.data;
+    subject = reSubject(reply.subject);
   }
   if ((!preview && subject.length < 1) || subject.length > 200) {
     return {
@@ -250,9 +311,21 @@ async function compose(
   }
   const from = picked.from;
   const { to, sent_by: sentBy, card } = prep.data;
-
-  const sig = await deps.gmail.signature(from.address);
-  const signatureHtml = sig?.html ?? "";
+  const allowed = allowedFrom(choices);
+  const sigPick = pickSignature(allowed, body.signature, from);
+  if ("error" in sigPick) {
+    return {
+      status: 403,
+      json: { error: sigPick.error, message: sigPick.message },
+    };
+  }
+  const sig = await signatureFor(
+    deps.gmail,
+    from.address,
+    sigPick.signature,
+    allowed.filter((a) => a.kind === "shared").map((a) => a.address),
+  );
+  const signatureHtml = sig.html;
   const g: GateSend = {
     action: "send",
     card,
@@ -309,13 +382,15 @@ async function compose(
     to,
     sentBy,
     from,
-    fromHeader: mailbox(sig?.displayName || from.name, from.address),
+    fromHeader: mailbox(sig.fromDisplayName || from.name, from.address),
     email,
     id: key,
-    signature: sig === null ? "unavailable" : signatureHtml ? "shown" : "none",
-    choices: allowedFrom(choices),
+    signature: sig.state,
+    signatureAddress: sig.address,
+    choices: allowed,
     pipeline,
     recordId,
+    reply,
   };
 }
 
@@ -338,9 +413,38 @@ export async function handleCardPreview(
       text: c.email.text.replace(mark, (_m, t: string) => `[${textOf(t)}]`),
       blanks: c.email.blanks,
       signature: c.signature,
+      signature_address: c.signatureAddress,
+      reply: c.reply !== null,
       gmail_connected: deps.gmail.connected(),
       senders: c.choices,
     },
+  };
+}
+
+/** card_signatures: every signature this person may put under an email, each shown, none or unavailable. */
+export async function handleCardSignatures(
+  deps: CardSendDeps,
+): Promise<Result> {
+  const choices = await deps.senders();
+  const allowed = allowedFrom(choices);
+  const hosts = allowed.filter((a) => a.kind === "shared").map((a) =>
+    a.address
+  );
+  const out = await Promise.all(allowed.map(async (a) => {
+    const sig = await deps.gmail.signature(
+      a.address,
+      hosts.filter((h) => h !== a.address),
+    );
+    return {
+      address: a.address,
+      name: a.name,
+      kind: a.kind,
+      state: sig === null ? "unavailable" : sig.html ? "shown" : "none",
+    };
+  }));
+  return {
+    status: 200,
+    json: { signatures: out, gmail_connected: deps.gmail.connected() },
   };
 }
 
@@ -377,6 +481,10 @@ export async function handleCardSend(
       },
     };
   }
+  // A reply: its headers and Gmail thread (read from Gmail, never from the screen).
+  const plan = c.reply
+    ? await planReply(deps.gmail, c.reply, c.from.address)
+    : null;
   const mime = buildMime({
     from: c.fromHeader,
     to: c.to,
@@ -384,10 +492,14 @@ export async function handleCardSend(
     text: email.text,
     html: email.html,
     boundary: `mingla-${c.id}`,
+    inReplyTo: plan?.inReplyTo ?? null,
+    references: plan?.references ?? null,
   });
   let sent: { id: string; threadId: string | null };
   try {
-    sent = await deps.gmail.send(c.from.address, mime);
+    sent = plan?.threadId
+      ? await deps.gmail.send(c.from.address, mime, plan.threadId)
+      : await deps.gmail.send(c.from.address, mime);
   } catch (e) {
     const r = e instanceof GmailRefusal ? e : new GmailRefusal(
       "gmail_refused",
@@ -417,11 +529,26 @@ export async function handleCardSend(
       ? sent.threadId
       : null,
   });
+  if (logged && deps.sentMeta) {
+    // Best effort: the signature used and this email's own Message-ID (for a later reply). Never fails the send.
+    try {
+      const h = deps.gmail.messageHeaders
+        ? await deps.gmail.messageHeaders(c.from.address, sent.id)
+        : null;
+      await deps.sentMeta(
+        c.id,
+        c.signatureAddress ?? "none",
+        h?.messageId ?? null,
+      );
+    } catch { /* kept without it */ }
+  }
   return {
     status: 200,
     json: {
       sent: 1,
       email_id: c.id,
+      reply: c.reply !== null,
+      thread_id: sent.threadId,
       to: c.to,
       from: c.fromHeader,
       gmail_id: sent.id,

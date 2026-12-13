@@ -43,6 +43,7 @@ import type { EmailContentBlock } from "../_shared/email/types.ts";
 import {
   type CardSendDeps,
   handleCardPreview,
+  handleCardSignatures,
   handleCardSend,
 } from "./cardSend.ts";
 import { makeGmailApi, type SenderChoices } from "./gmailSend.ts";
@@ -1827,6 +1828,22 @@ function cardEmailDeps(
       if (error) console.error("[admin-send-email] card_send log failed", rpcError(error));
       return !error;
     },
+    // #4847 M38: the email a reply answers (only one on this card, as the caller) and the send's signature.
+    replyTarget: async (recordId, emailId) => {
+      const { data, error } = await userSupabase.rpc("crm_card_email_reply_target", {
+        p_record: recordId,
+        p_email: emailId,
+      });
+      return { data: (data as never) ?? null, error: rpcError(error) };
+    },
+    sentMeta: async (id, signature, messageId) => {
+      const { error } = await supabase.rpc("outreach_email_sent_meta", {
+        p_id: id,
+        p_signature: signature,
+        p_message_id: messageId,
+      });
+      if (error) console.error("[admin-send-email] card_send meta failed", rpcError(error));
+    },
     trackBase: `${SUPABASE_URL}/functions/v1/forms-track`,
     env: (name) =>
       name === "UNSUBSCRIBE_TOKEN_SECRET"
@@ -1884,10 +1901,12 @@ export async function handler(req: Request) {
 
     // #4847 E6: an email from a card, sent through Gmail as a Mingla mailbox and tracked (cardSend.ts);
     // card_preview renders exactly that email for the screen.
-    if (action === "card_send" || action === "card_preview") {
+    if (action === "card_send" || action === "card_preview" || action === "card_signatures") {
       const deps = cardEmailDeps(userSupabase, supabase);
       const result = action === "card_send"
         ? await handleCardSend(body, deps)
+        : action === "card_signatures"
+        ? await handleCardSignatures(deps)
         : await handleCardPreview(body, deps);
       return jsonResponse(result.json, result.status);
     }
