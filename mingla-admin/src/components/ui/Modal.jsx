@@ -5,6 +5,7 @@ const SIZE_CLASSES = {
   sm: "max-w-[480px]",
   md: "max-w-[640px]",
   lg: "max-w-[800px]",
+  xl: "max-w-[1240px]",
 };
 
 const FOCUSABLE_SELECTOR =
