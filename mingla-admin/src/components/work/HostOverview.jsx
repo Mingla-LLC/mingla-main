@@ -253,31 +253,31 @@ export function HostOverview({ record, pipeline, config, me, onChanged, onLog })
         const m = NEXT_STEP[mode];
         const region = record.region_id ? (config?.regions || []).find((r) => r.id === record.region_id) : null;
         const parkBtn = parked
-          ? <button type="button" onClick={() => setSheet({ kind: "unpark" })} className={`ml-auto h-8 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-semibold underline-offset-2 hover:underline ${FOCUS}`}>Unpark</button>
-          : <button type="button" onClick={() => { setUntil(""); setSheet({ kind: "park" }); }} className={`ml-auto h-8 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-semibold underline-offset-2 hover:underline ${FOCUS}`}>Park</button>;
+          ? <button type="button" onClick={() => setSheet({ kind: "unpark" })} className={`h-8 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-semibold underline-offset-2 hover:underline ${FOCUS}`}>Unpark</button>
+          : <button type="button" onClick={() => { setUntil(""); setSheet({ kind: "park" }); }} className={`h-8 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-semibold underline-offset-2 hover:underline ${FOCUS}`}>Park</button>;
         return (
-          <Box title="Next step">
-            <div data-next-step-line="" data-next-step-mode={mode} className="flex items-center gap-2 px-3 py-2 text-[13px]">
-              <span className="min-w-0 truncate" data-help={parked ? `Parked until ${shortDate(here.parked_until)}. The card comes back on its own then.` : m.help}>
+          // Seth 13 Dec: Next step is one line (what's next, the date and tries, Park, the Log button); the card's
+          // own next action and the country call script sit under it only when there is one.
+          <div data-next-step="" className="min-w-0 rounded-xl border border-[var(--a-line)] bg-[var(--a-panel)]">
+            <div data-next-step-line="" data-next-step-mode={mode} className="flex min-h-12 min-w-0 items-center gap-2 px-3 py-1.5 text-[13px]">
+              <span className="min-w-0 flex-1 truncate" data-help={parked ? `Parked until ${shortDate(here.parked_until)}. The card comes back on its own then.` : `${m.help} ${m.hint}`}>
+                <span className="mr-1.5 text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[var(--a-text2)]">Next</span>
                 {parked
                   ? <span className="font-semibold">Parked until {shortDate(here.parked_until)}</span>
                   : <>
                       <span className="font-semibold">{m.title} {due}</span>
-                      {mode === "call" && <span className="text-[var(--a-text2)]"> · {here?.call_tries ?? 0} of 6 calls tried</span>}
+                      {mode === "call" && <span className="text-[var(--a-text2)]"> · {here?.call_tries ?? 0} of 6 tries</span>}
                     </>}
               </span>
               {parkBtn}
-            </div>
-            {record.next_action && !parked && <p data-next-action="" className="px-3 py-2 text-[13px] font-medium text-[var(--a-ink)]">{record.next_action}</p>}
-            {mode === "call" && !parked && country && (
-              <p data-call-script="" className="p-3 text-[13px] italic text-[var(--a-text2)]">{callScript(country, firstName(me), region?.name)}</p>
-            )}
-            <div className="flex items-center justify-between gap-2 px-3 py-2">
-              <span className="text-[12.5px] text-[var(--a-text2)]">{m.hint}</span>
               <button type="button" data-log-call="" onClick={() => onLog?.()} data-help={m.logHelp}
                 className={`h-8 shrink-0 whitespace-nowrap rounded-lg bg-[var(--a-ink)] px-3 text-[12.5px] font-semibold text-[var(--a-panel)] max-sm:h-11 ${FOCUS}`}>{m.log}</button>
             </div>
-          </Box>
+            {record.next_action && !parked && <p data-next-action="" className="border-t border-[var(--a-line)] px-3 py-2 text-[13px] font-medium text-[var(--a-ink)]">{record.next_action}</p>}
+            {mode === "call" && !parked && country && (
+              <p data-call-script="" className="border-t border-[var(--a-line)] px-3 py-2 text-[13px] italic text-[var(--a-text2)]">{callScript(country, firstName(me), region?.name)}</p>
+            )}
+          </div>
         );
       })()}
       <Box title="Grade"><GradeBox key={`${record.id}:${record.icp || ""}:${gradeTick}`} recordId={record.id} pipeline={pipeline} onChanged={changed} /></Box>
