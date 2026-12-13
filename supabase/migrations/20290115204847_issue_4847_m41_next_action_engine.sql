@@ -14,7 +14,8 @@
 --   2. crm_next_actions  one row per open hosts card: action, key, title, verb, due, owner, what closes
 --                    it, the Work card, push (new time + reason), hand (to another person), lead told.
 --   3. ops_work_cards gains engine_record_id + engine_action_key. An engine card cannot be closed,
---                    archived or deleted by hand (it closes by its condition); it can be pushed.
+--                    archived or deleted by hand (it closes by its condition); it can be pushed. Its people:
+--                    the action's owner owns it; the host card's other owners, else the team lead, watch.
 --   4. The rules (crm_next_action_compute), per stage:
 --        Prospect · Contacted   Call round n of R (grade first when ungraded; a new A-lead is due within
 --                               the hour); due on the date the schedule set, 17:00 in the card's time zone.
@@ -498,6 +499,31 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.crm_engine_card_title(text, text, uuid, uuid) FROM PUBLIC, anon, authenticated;
 
+-- Who is on an engine Work card. Every open Work card needs an owner and a watcher, never the same person
+-- (ops_4571_card_people_check). Owner: the action's owner; nobody owns the host card: the team lead (to
+-- assign it), else the first of the call team, else an owner of Admin. Watchers: the host card's other
+-- owners, else the team lead, else the first other person on the call team, else an owner of Admin.
+CREATE FUNCTION public.crm_engine_card_people(p_record uuid, p_owner text, OUT owners text[], OUT watchers text[])
+RETURNS record
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE cfg jsonb := public.crm_call_schedule_cfg(); v_lead text := NULLIF(lower(btrim(COALESCE(public.crm_call_schedule_cfg()->>'lead', ''))), '');
+        v_team text[]; v_admins text[]; v_owner text;
+BEGIN
+  v_team := ARRAY(SELECT lower(btrim(e)) FROM jsonb_array_elements_text(COALESCE(cfg->'team', '[]')) e);
+  v_admins := ARRAY(SELECT lower(u.email) FROM public.admin_users u WHERE u.role = 'owner' AND u.status = 'active' ORDER BY u.accepted_at NULLS LAST, u.email);
+  v_owner := COALESCE(NULLIF(lower(btrim(p_owner)), ''), v_lead, v_team[1], v_admins[1]);
+  owners := CASE WHEN v_owner IS NULL THEN ARRAY[]::text[] ELSE ARRAY[v_owner] END;
+  watchers := ARRAY(SELECT o.owner_email FROM public.crm_record_owners o
+                     WHERE o.record_id = p_record AND (o.pipeline IS NULL OR o.pipeline = 'hosts') AND o.owner_email IS DISTINCT FROM v_owner
+                     ORDER BY o.is_main DESC, o.added_at LIMIT 9);
+  IF cardinality(watchers) = 0 THEN
+    watchers := ARRAY(SELECT x FROM unnest(ARRAY[v_lead] || v_team || v_admins) WITH ORDINALITY u(x, n)
+                       WHERE x IS NOT NULL AND x IS DISTINCT FROM v_owner GROUP BY x ORDER BY min(n) LIMIT 1);
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.crm_engine_card_people(uuid, text) FROM PUBLIC, anon, authenticated;
+
 -- ───────────────────────────── 6. sync: make, re-date, close ─────────────────────────────
 CREATE FUNCTION public.crm_next_action_sync(p_record uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
@@ -506,7 +532,7 @@ DECLARE
   n jsonb; o public.crm_next_actions; r public.crm_next_actions; w public.ops_work_cards; cfg jsonb := public.crm_call_schedule_cfg();
   v_guard text := COALESCE(current_setting('mingla.engine_sync', true), ''); v_reason text; v_key text; v_zone text;
   v_owner text; v_due timestamptz; v_make boolean; v_name text; v_title text; v_card uuid; v_stage text; v_fresh boolean := false;
-  v_before jsonb;
+  v_before jsonb; v_people record;
 BEGIN
   IF p_record IS NULL OR position(p_record::text IN v_guard) > 0 THEN RETURN NULL; END IF;
   PERFORM set_config('mingla.engine_sync', v_guard || ',' || p_record::text, true);
@@ -581,9 +607,8 @@ BEGIN
               'system@usemingla.com', 'system', 'system@usemingla.com', 'system',
               'engine:' || p_record::text || ':' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS'), p_record, v_key)
       RETURNING id INTO v_card;
-      IF v_owner IS NOT NULL THEN
-        PERFORM public.ops_people_set(v_card, ARRAY[v_owner], ARRAY[]::text[], 'system@usemingla.com', NULL);
-      END IF;
+      SELECT * INTO v_people FROM public.crm_engine_card_people(p_record, v_owner);
+      PERFORM public.ops_people_set(v_card, v_people.owners, v_people.watchers, 'system@usemingla.com', NULL);
       INSERT INTO public.ops_work_links (card_id, kind, target_id, label, added_by, added_via)
       VALUES (v_card, 'host', p_record, COALESCE(public.ops_link_label('host', p_record), 'Host card'), 'system@usemingla.com', NULL) ON CONFLICT DO NOTHING;
       PERFORM public.ops_card_event(v_card, 'system@usemingla.com', 'system', 'added', NULL, NULL, public.ops_card_snapshot(v_card), NULL, 1);
@@ -602,9 +627,9 @@ BEGIN
        WHERE c.id = w.id;
       PERFORM public.ops_card_event(w.id, 'system@usemingla.com', 'system', 'updated', 'The next action moved.', v_before, public.ops_card_snapshot(w.id), w.revision, w.revision + 1);
     END IF;
-    IF v_owner IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.ops_work_people p WHERE p.card_id = w.id AND p.role = 'owner' AND p.email = v_owner) THEN
-      PERFORM public.ops_people_set(w.id, ARRAY[v_owner],
-        ARRAY(SELECT p.email FROM public.ops_work_people p WHERE p.card_id = w.id AND p.role = 'watcher' AND p.email <> v_owner), 'system@usemingla.com', NULL);
+    SELECT * INTO v_people FROM public.crm_engine_card_people(p_record, v_owner);
+    IF v_people.owners[1] IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.ops_work_people p WHERE p.card_id = w.id AND p.role = 'owner' AND p.email = v_people.owners[1]) THEN
+      PERFORM public.ops_people_set(w.id, v_people.owners, v_people.watchers, 'system@usemingla.com', NULL);
     END IF;
     UPDATE public.crm_next_actions a SET card_id = w.id WHERE a.record_id = p_record AND a.card_id IS DISTINCT FROM w.id;
   END IF;

@@ -212,6 +212,8 @@ begin
   perform pg_temp.chk('TASKS', 'the card is titled with the action and the host', (select title from public.ops_work_cards where id = v_card), 'Call round 1 of 6 · M41 Lantern Contacted');
   perform pg_temp.chk('TASKS', 'linked to the host card', (select count(*)::text from public.ops_work_links where card_id = v_card and kind = 'host' and target_id = pg_temp.id('con')), '1');
   perform pg_temp.chk('TASKS', 'owned by the card''s owner', (select string_agg(email, ',') from public.ops_work_people where card_id = v_card and role = 'owner'), 'bayo.m41@example.test');
+  perform pg_temp.chk('TASKS', 'and watched by someone else (every open Work card has an owner and a watcher)',
+    (select count(*)::text from public.ops_work_people where card_id = v_card and role = 'watcher' and email <> 'bayo.m41@example.test'), '1');
   perform pg_temp.chk('TASKS', 'History says the task was made', pg_temp.hist('con', 'Task made: Call round 1 of 6, due %'), '1');
   perform pg_temp.sync('con'); perform pg_temp.sync('con');
   perform pg_temp.chk('TASKS', 'syncing again makes no duplicate', pg_temp.open_cards('con') || '|' || pg_temp.hist('con', 'Task made:%'), '1|1');
@@ -245,6 +247,10 @@ begin
       values ('M41 a second one', 'A second engine card for the same host', 'It cannot be made', 'todo', current_date, 'explicit', public.ops_sprint_ensure(current_date), '[]', 'system@usemingla.com', 'system@usemingla.com', %L, 'x:1')$q$, pg_temp.id('con'))) like 'ERR:23505:%')::text, 'true');
 end;
 $t$;
+
+-- Every open Work card needs an owner and a watcher (a deferred check): run it now, not at commit.
+set constraints all immediate;
+set constraints all deferred;
 
 -- ───────────────────────────── GUARD ─────────────────────────────
 do $t$
@@ -324,6 +330,10 @@ begin
 end;
 $t$;
 
+-- Every open Work card needs an owner and a watcher (a deferred check): run it now, not at commit.
+set constraints all immediate;
+set constraints all deferred;
+
 -- ───────────────────────────── PERSON (push, hand) ─────────────────────────────
 do $t$
 declare v text; v_due timestamptz := date_trunc('hour', now()) + interval '3 days';
@@ -350,7 +360,7 @@ begin
   insert into public.ops_work_cards (title, instructions, done_means, status, due_on, due_source, sprint_id, plan, created_by, updated_by)
   values ('M41 Plan the Lantern launch night', 'Plan the launch night with the venue', 'The plan is agreed', 'todo', current_date - 1, 'explicit', public.ops_sprint_ensure(current_date), '[]', 'seth.m41@example.test', 'seth.m41@example.test')
   returning id into v_card;
-  perform public.ops_people_set(v_card, array['chidi.m41@example.test'], array[]::text[], 'seth.m41@example.test', null);
+  perform public.ops_people_set(v_card, array['chidi.m41@example.test'], array['seth.m41@example.test'], 'seth.m41@example.test', null);
 
   j := pg_temp.as_('bayo', 'select public.work_next_up(null, ''mine'')::text')::jsonb;
   select string_agg(b->>'key', ',' order by o) into v_keys from jsonb_array_elements(j->'boxes') with ordinality x(b, o);
@@ -371,6 +381,10 @@ begin
   perform pg_temp.lk('NEXT UP', 'anon is refused', pg_temp.anon('select public.work_next_up(null, ''mine'')::text'), 'ERR:%');
 end;
 $t$;
+
+-- Every open Work card needs an owner and a watcher (a deferred check): run it now, not at commit.
+set constraints all immediate;
+set constraints all deferred;
 
 -- ───────────────────────────── READS ─────────────────────────────
 do $t$
@@ -393,6 +407,10 @@ begin
   perform pg_temp.lk('READS', 'a person cannot call sync', pg_temp.as_('bayo', format('select public.crm_next_action_sync(%L)::text', pg_temp.id('held'))), 'ERR:42501:%');
 end;
 $t$;
+
+-- Every open Work card needs an owner and a watcher (a deferred check): run it now, not at commit.
+set constraints all immediate;
+set constraints all deferred;
 
 -- ───────────────────────────── report ─────────────────────────────
 do $r$

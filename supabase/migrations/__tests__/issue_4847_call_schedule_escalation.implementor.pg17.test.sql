@@ -149,6 +149,10 @@ begin
 end;
 $t$;
 
+-- Every open Work card needs an owner and a watcher (a deferred check): run it now, not at commit.
+set constraints all immediate;
+set constraints all deferred;
+
 -- ───────────────────────────── NIGHTLY ─────────────────────────────
 do $t$
 declare i integer; j jsonb;
@@ -214,6 +218,10 @@ begin
     ('2027-01-04 09:00'::timestamp at time zone 'America/New_York')::text);
 end;
 $t$;
+
+-- Every open Work card needs an owner and a watcher (a deferred check): run it now, not at commit.
+set constraints all immediate;
+set constraints all deferred;
 
 -- ───────────────────────────── ESCALATE ─────────────────────────────
 do $t$
@@ -319,6 +327,10 @@ begin
   end;
 end;
 $t$;
+
+-- Every open Work card needs an owner and a watcher (a deferred check): run it now, not at commit.
+set constraints all immediate;
+set constraints all deferred;
 
 -- ───────────────────────────── report ─────────────────────────────
 do $r$
