@@ -109,7 +109,7 @@ import { useOrganiserTermsPublishGate } from "../../hooks/useOrganiserTermsPubli
 import { OfferingRefundTermsError } from "../../utils/refundPolicyTerms";
 import { expandRecurrenceToDates } from "../../utils/recurrenceRule";
 
-import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { CONFIRM_DIALOG_EXIT_SETTLE_MS, ConfirmDialog } from "../ui/ConfirmDialog";
 import { UNSAVED_AUTOSAVE_FAILED_DIALOG } from "../../utils/unsavedChangesGuard";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
@@ -993,7 +993,7 @@ export const EventCreatorWizard: React.FC<EventCreatorWizardProps> = ({
     try {
       await discardDraft(liveDraft);
       setDiscardDialogVisible(false);
-      onExit("discarded");
+      setTimeout(() => onExit("discarded"), CONFIRM_DIALOG_EXIT_SETTLE_MS);
     } catch (error) {
       setDiscardError(discardErrorMessage(error));
     } finally {
