@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/utils/__tests__/issue_4832_rsvp_own_reply.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4832-rsvp-own-reply",
+  "profile": "deno-2-unit"
+}

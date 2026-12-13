@@ -159,6 +159,9 @@ module.exports = {
     // issue #4832 — a friend's saved card shares by its place identity (scope
     // and record id together or not at all, on every share surface).
     "**/__tests__/issue_4832_friend_save_share_identity.test.ts",
+    // issue #4832 — Explorer's RSVP page restores the viewer's own reply
+    // (You're going, locked while read) and closes for a past event.
+    "**/__tests__/issue_4832_rsvp_state_restore.render.test.tsx",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.

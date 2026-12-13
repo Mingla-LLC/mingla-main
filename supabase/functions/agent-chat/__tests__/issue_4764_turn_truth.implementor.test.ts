@@ -18,15 +18,21 @@ function between(start: string, end: string): string {
 }
 
 Deno.test("#4764 W1.1 errorResponse logs code, status and a safe reason only", () => {
-  const body = between("function errorResponse(", "function assertCreateEssentials(");
+  const body = between(
+    "function errorResponse(",
+    "function assertCreateEssentials(",
+  );
   assertStringIncludes(body, "safeRefusalReason(message)");
   assertStringIncludes(body, "noteAriTurnRefusal({ code, status, reason })");
   assertStringIncludes(
     body,
-    'JSON.stringify({ code, status, reason })',
+    "JSON.stringify({ code, status, reason })",
   );
   // The host body is still the registry's (message is not echoed).
-  assertStringIncludes(body, "ariErrorResponse(status, code, message, recovery)");
+  assertStringIncludes(
+    body,
+    "ariErrorResponse(status, code, message, recovery)",
+  );
 });
 
 Deno.test("#4764 W1.2 the finally guard records the refusal's real code", () => {
@@ -36,7 +42,10 @@ Deno.test("#4764 W1.2 the finally guard records the refusal's real code", () => 
     'errorCode: currentAriTurnRefusal()?.code ?? "TURN_ABORTED"',
   );
   assertStringIncludes(guard, 'replyErrorCode: "TURN_ABORTED"');
-  const fail = between("async function failAttempt(", "const assistantMessageId");
+  const fail = between(
+    "async function failAttempt(",
+    "const assistantMessageId",
+  );
   assertStringIncludes(fail, "args.replyErrorCode ?? args.errorCode");
 });
 
@@ -50,7 +59,9 @@ Deno.test("#4764 W1.3/W2.2/W3 continuation: declared reads, provider reason, kin
   assertStringIncludes(region, "continuationTools.allowedFunctionNames");
   assertStringIncludes(region, "geminiErrorSummary(");
   assertStringIncludes(region, "provider_status");
-  assertStringIncludes(region, "continuationFallbackText(");
+  // I-ARI-HINT-READ-NEVER-FORCES-WRITE: the kind copy only for a real write ask.
+  assertStringIncludes(region, "continuationFailureText(");
+  assertStringIncludes(region, "hostAsksForWrite(semanticMessage)");
   assert(!region.includes('"Which event should I use for this change?"'));
 });
 
