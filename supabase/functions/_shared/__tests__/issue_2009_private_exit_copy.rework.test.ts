@@ -41,7 +41,7 @@ const USER_ID = "77777777-7777-4777-8777-777777777777";
 
 /** The approved entering-Private sentence, verbatim (BINDING SPEC §6). */
 const APPROVED_ENTERING_COPY =
-  "Private events are not ready to accept invited guests yet. Choose Public or Unlisted for now.";
+  "Guest list only isn't ready yet. Pick Anyone can find it or Only people with the link.";
 
 interface Row {
   id: string;
@@ -174,7 +174,7 @@ Deno.test("#2009 P2-2 (Ari) — LEAVING Private gets copy that is true of the ex
   );
   assertStringIncludes(
     error.message.toLowerCase(),
-    "private",
+    "guest list only",
     "the exit sentence still has to name the state the event is stuck in",
   );
   assertStringIncludes(

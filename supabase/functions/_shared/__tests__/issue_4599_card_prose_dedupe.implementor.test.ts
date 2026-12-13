@@ -262,7 +262,8 @@ Deno.test("#4599 C5: commitTextTurnBase drops card lists between the code strip 
   assert(
     wiring.includes('noteAriRuntimeQualitySignal("answer_shape_repaired")'),
   );
-  assert(/text:\s*cardDedupe\.text/.test(wiring));
+  // #4599 card spec: the deduped text then has its money kept on one line.
+  assert(/text:\s*(?:ariMoneyOneLine\()?cardDedupe\.text/.test(wiring));
 });
 
 Deno.test("#4599 P1: a brand-fit question is content, not a 'which brand' question", () => {

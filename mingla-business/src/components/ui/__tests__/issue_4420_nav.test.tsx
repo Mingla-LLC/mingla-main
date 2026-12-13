@@ -35,7 +35,7 @@ jest.mock("../GlassChrome", () => ({ GlassChrome: ({ children }: { children: Rea
 
 import { BRAND_ROLE_RANK, NO_MEMBERSHIP_RANK } from "../../../utils/brandRole";
 import { MIN_RANK_FOR_TAB, shouldShowTabBar, visibleTabsForRank } from "../../../utils/navTabGate";
-import { firstRunVisibleTabs } from "../../../utils/firstRunState";
+import { firstRunShowsTabBar, firstRunVisibleTabs } from "../../../utils/firstRunState";
 import { SIDEBAR_SOURCE_TABS, buildSidebarGroups } from "../DesktopSidebar";
 import { ProfileButton } from "../TopBar";
 
@@ -79,10 +79,12 @@ describe("#4420 B5 — phone tabs", () => {
     expect(shouldShowTabBar(visibleTabsForRank(TABS, BRAND_ROLE_RANK.scanner))).toBe(false);
     expect(shouldShowTabBar([{ id: "home" }, { id: "create" }])).toBe(false);
     expect(shouldShowTabBar(visibleTabsForRank(TABS, BRAND_ROLE_RANK.marketing_manager))).toBe(true);
-    // First-run host: Ari only once Account left the bar.
+    // First-run host (#4764): Ari + Create. The general gate still says no
+    // (Create does not count); the first-run owner draws the bar on purpose.
     const firstRun = firstRunVisibleTabs(visibleTabsForRank(TABS, NO_MEMBERSHIP_RANK), TABS, "no_brand");
-    expect(ids(firstRun)).toEqual(["ari"]);
+    expect(ids(firstRun)).toEqual(["ari", "create"]);
     expect(shouldShowTabBar(firstRun)).toBe(false);
+    expect(firstRunShowsTabBar("no_brand", firstRun)).toBe(true);
   });
 
   test("the profile button opens /(tabs)/account", async () => {

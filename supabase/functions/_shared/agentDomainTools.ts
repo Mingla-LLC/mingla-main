@@ -18,6 +18,7 @@ import {
   ToolError,
 } from "./agentToolHelpers.ts";
 import { canonicalizeCreateDiscountArgs } from "./ariDiscountArgs.ts";
+import { withRsvpCreateDefaults } from "./agentCreateEssentials.ts";
 import {
   DISCOUNT_WRITE_REFUSAL_COPY,
   DOMAIN_REFUSED_CODE,
@@ -1356,7 +1357,13 @@ const createRsvp = writeTool(
   ["brand_id", "title", "timezone", "format"],
   async (args, client, userId, context) => {
     await requireBrand(args, client, userId);
-    return await executeRsvpWrite("create_rsvp", args, client, context);
+    // #4764 F2 (S5): no choice made means "Only people with the link".
+    return await executeRsvpWrite(
+      "create_rsvp",
+      withRsvpCreateDefaults(args),
+      client,
+      context,
+    );
   },
 );
 

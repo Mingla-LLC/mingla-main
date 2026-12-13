@@ -19,6 +19,17 @@ const renderToStaticMarkup = (
 const mockUseOfferingInvitePlan = jest.fn();
 
 // #3682 wave 2 — the Followers row reads the real follower count.
+// #4764 — the invite chunk also carries the guest-list invite entry, the
+// text-invites sheet, the send progress card, the texts-left line and the
+// creator's contacts flow (InvitePeopleStep.tsx). This suite renders the step
+// itself; stub those so their session, storage and query modules stay out.
+jest.mock("../InvitePeopleEntry", () => ({ InvitePeopleController: () => null }));
+jest.mock("../CreatorContactsFlow", () => ({ __esModule: true, default: () => null }));
+jest.mock("../InviteTextAllowanceLine", () => ({ __esModule: true, default: () => null }));
+jest.mock("../../../features/invites/textEveryone/TextInvitesConfirmSheet", () => ({ TextInvitesConfirmSheet: () => null }));
+jest.mock("../../../features/invites/textEveryone/InviteSendProgressCard", () => ({ InviteSendProgressCard: () => null }));
+jest.mock("../../../features/invites/textEveryone/textFromMyPhone", () => ({ openTextFromMyPhone: jest.fn() }));
+jest.mock("../../../services/offeringInviteSendService", () => ({ InviteSendError: Error, removeInvite: jest.fn() }));
 jest.mock("../../../hooks/useBrandFollowerCount", () => ({
   useBrandFollowerCount: () => ({ data: 4, isError: false }),
 }));

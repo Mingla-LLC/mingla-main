@@ -333,7 +333,7 @@ export const FIELD_LABELS: Record<keyof EditableLiveEventFields, string> = {
   hideRemainingCount: "Hide remaining count",
   passwordProtected: "Password protected",
   themeOverrides: "Public theme",
-  privateGuestList: "Private guest list",
+  privateGuestList: "Hide who's going",
   extraGuestCount: "Guests on your own list",
   inPersonPaymentsEnabled: "In-person payments",
   // ORCH-0824 hotfix

@@ -28,11 +28,18 @@ const mockFrom = jest.fn((table: string) => ({
 jest.mock("../../../services/supabase", () => ({ supabase: { from: (table: string) => mockFrom(table) } }));
 // [TEST-MOD-APPROVED #4596] event rows come from the server's discovery RPC
 // (biz_marketing_event_audiences_v1), not the orders scan; mock its answer.
+// #4764 C6: the picker also reads "Invited to {event}" rows
+// (biz_marketing_event_invitee_audiences_v1). Default: none, so the #4273
+// cases keep their rows; the #4764 block below sets its own answers.
+const mockInvitees = jest.fn(async (): Promise<unknown[]> => []);
 jest.mock("../../../services/marketing/marketingAudienceService", () => ({
   listEventAudiences: jest.fn(async () => [
     { eventId: "e1", title: "Highlife", eventType: "event", name: "Buyers of Highlife", startsAt: null,
       buyerCount: 1, guestCount: 0, peopleCount: 1, pendingReviewCount: 0 },
   ]),
+}));
+jest.mock("../../../services/marketing/eventInviteeAudienceService", () => ({
+  listEventInviteeAudiences: () => mockInvitees(),
 }));
 jest.mock("../../../services/marketing/marketingCampaignService", () => ({
   getOrCreateMarketingBookAudience: jest.fn(async () => ({ audienceId: "book-audience", activeBookTotal: 3 })),
@@ -231,5 +238,38 @@ describe("#4273 audience picker", () => {
     const tree = await mount(jest.fn(), jest.fn(), ["group:g1"]);
     expect(row(tree, "VIP").props.accessibilityState.checked).toBe(true);
     expect(row(tree, "Your Book").props.accessibilityState.checked).toBe(false);
+  });
+});
+
+describe("#4764 C6 invitee rows never take the picker down", () => {
+  afterEach(() => mockInvitees.mockReset().mockImplementation(async () => []));
+
+  it("shows an \"Invited to {event}\" row when the read answers", async () => {
+    mockInvitees.mockImplementation(async () => [{ eventId: "e2", title: "Garden Party", inviteeCount: 4 }]);
+    const out = text((await mount(jest.fn(), jest.fn(), [], REACH, true)).toJSON());
+    expect(out).toContain("Invited to Garden Party");
+    expect(out).not.toContain("Couldn't load audiences");
+  });
+
+  it("a refused invitee read leaves only those rows out", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    mockInvitees.mockImplementation(async () => { throw new Error("permission denied"); });
+    // Garden Party would show if the read had answered (case above).
+    const out = text((await mount(jest.fn(), jest.fn(), [], REACH, true)).toJSON());
+    expect(out).not.toContain("Couldn't load audiences");
+    expect(out).not.toContain("Invited to Garden Party");
+    expect(out).toContain("All buyers of Harmattan");
+    expect(out).toContain("Buyers of Highlife");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("a read that throws before it starts leaves only those rows out", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    mockInvitees.mockImplementation(() => { throw new TypeError("not a function"); });
+    const out = text((await mount(jest.fn(), jest.fn(), [], REACH, true)).toJSON());
+    expect(out).not.toContain("Couldn't load audiences");
+    expect(out).toContain("VIP");
+    warn.mockRestore();
   });
 });

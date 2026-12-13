@@ -151,10 +151,13 @@ import {
   FirstRunSetupStage,
 } from "../../components/ari/FirstRunGreeting";
 import { useFirstRunStore } from "../../store/firstRunStore";
+import { useHubCreatorStore } from "../../store/hubCreatorStore";
 import { useAriSeedStore } from "../../store/ariSeedStore";
 import {
   type FirstRunChip,
+  FIRST_RUN_BRAND_WIZARD_ROUTE,
   NO_BRAND_PLACEHOLDER,
+  firstRunCreateTarget,
   firstRunGreeting,
   isFirstRunLocked,
   noBrandSetupCardLayout,
@@ -1019,6 +1022,17 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
     handleSend(chip.label, { stage: firstRunStage, intent: chip.id });
   };
 
+  // #4764 — "Set it up myself": the manual path, never an Ari message. It
+  // opens the same creator the Create tab opens (the (tabs) shell mounts the
+  // sheet on /ari) and does not clear the remembered intent.
+  const handleFirstRunManual = (): void => {
+    if (firstRunCreateTarget(firstRunContext.stage) === "brand_wizard") {
+      router.push(FIRST_RUN_BRAND_WIZARD_ROUTE as never);
+      return;
+    }
+    useHubCreatorStore.getState().open();
+  };
+
   const handleChoice = async (
     submission: AgentChoiceSubmissionV2,
     label: string,
@@ -1562,6 +1576,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
           remembered: rememberedFirstRun?.intent ?? null,
           // #4389 — never "set up" unless brand_setup is complete.
           setupComplete: setupData?.facts.complete === true,
+          canCreate: firstRunContext.canCreate,
         })
       : null;
   const firstRunCentred =
@@ -2072,6 +2087,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
               <FirstRunGreeting
                 copy={emptyBrandCopy}
                 onChip={handleFirstRunChip}
+                onManual={handleFirstRunManual}
                 desktop
                 composer={composerBlock}
                 disabled={firstRunChipsDisabled}
@@ -2096,6 +2112,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
                     <FirstRunGreeting
                       copy={emptyBrandCopy}
                       onChip={handleFirstRunChip}
+                      onManual={handleFirstRunManual}
                       compact={keyboardHeight > 0}
                       disabled={firstRunChipsDisabled}
                     />

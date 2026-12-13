@@ -26,6 +26,8 @@ export interface SemanticRevealTextProps {
   textStyle: object;
   skipSignal?: number;
   surface?: "main" | "website";
+  /** #4599 one card — called once the text is shown settled. */
+  onSettled?: () => void;
 }
 
 type Chunk = AriBubbleSegment;
@@ -213,6 +215,7 @@ export const SemanticRevealText: React.FC<SemanticRevealTextProps> = ({
   textStyle,
   skipSignal = 0,
   surface = "main",
+  onSettled,
 }) => {
   const nativeReduced = useReducedMotion();
   const reduced = Platform.OS === "web" ? webPrefersReducedMotion() : nativeReduced;
@@ -224,6 +227,11 @@ export const SemanticRevealText: React.FC<SemanticRevealTextProps> = ({
   // leaves a reply looking disabled.
   const [settled, setSettled] = useState(() => webDocumentHidden());
   const captured = useRef(false);
+  const onSettledRef = useRef(onSettled);
+  onSettledRef.current = onSettled;
+  useEffect(() => {
+    if (settled) onSettledRef.current?.();
+  }, [settled]);
 
   useEffect(() => {
     if (settled) return undefined;

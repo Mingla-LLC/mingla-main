@@ -118,11 +118,23 @@ BEGIN
     (
       v_rsvp, v_rsvp_event, 'Claimed primary', 'guest@example.test',
       '+12025551003', 'going', 'approved'
-    ),
-    (
-      v_parent_rsvp, v_guest_event, 'Other primary', 'other@example.test',
-      '+12025551099', 'going', 'approved'
     );
+  -- #4764: a Guest list only (private) RSVP takes RSVPs only from people it
+  -- invited (I-4764-PRIVATE-RSVP-INVITE-ONLY). The primary here is an invited
+  -- account (the payer), as a real primary on such an event must be; the
+  -- plus-one claim this suite proves is unchanged.
+  INSERT INTO public.brand_people(id, brand_id, display_name, linked_user_id)
+  VALUES ('40630000-0000-4000-8000-000000001015', v_brand, 'Other primary', v_payer);
+  INSERT INTO public.brand_offering_invites(id, brand_id, event_id, brand_person_id, origin)
+  VALUES ('40630000-0000-4000-8000-000000001016', v_brand, v_guest_event,
+          '40630000-0000-4000-8000-000000001015', 'attached_blast');
+  INSERT INTO public.event_rsvps(
+    id, event_id, user_id, guest_name, guest_email, guest_phone, rsvp_status,
+    approval_status
+  ) VALUES (
+    v_parent_rsvp, v_guest_event, v_payer, 'Other primary', 'other@example.test',
+    '+12025551099', 'going', 'approved'
+  );
   INSERT INTO public.event_rsvp_guests(
     id, rsvp_id, name, email, phone
   ) VALUES (

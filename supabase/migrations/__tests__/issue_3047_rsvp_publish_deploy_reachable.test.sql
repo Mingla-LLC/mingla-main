@@ -347,6 +347,15 @@ BEGIN
   SELECT id INTO v_event FROM public.events
    WHERE brand_id='30470000-0000-4000-8000-000000000010' LIMIT 1;
 
+  -- #4764: this RSVP is published Guest list only (requestedVisibility
+  -- 'private'), which takes RSVPs only from people it invited
+  -- (I-4764-PRIVATE-RSVP-INVITE-ONLY). Ada is its invited guest, as a real
+  -- guest on such an RSVP is; the approve path this case proves is unchanged.
+  INSERT INTO public.brand_people(id,brand_id,display_name,linked_user_id)
+  VALUES('30470000-0000-4000-8000-0000000000e1','30470000-0000-4000-8000-000000000010',
+    'Ada Guest','30470000-0000-4000-8000-000000000003');
+  INSERT INTO public.brand_offering_invites(brand_id,event_id,brand_person_id,origin)
+  VALUES('30470000-0000-4000-8000-000000000010',v_event,'30470000-0000-4000-8000-0000000000e1','attached_blast');
   INSERT INTO public.event_rsvps(event_id,user_id,guest_name,rsvp_status,approval_status,plus_count)
   VALUES(v_event,'30470000-0000-4000-8000-000000000003','Ada Guest','going','pending',0)
   RETURNING id INTO v_rsvp;

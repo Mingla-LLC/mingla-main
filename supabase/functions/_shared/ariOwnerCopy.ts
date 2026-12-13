@@ -646,9 +646,9 @@ export const ARI_ROLE_WORDS: Readonly<Record<string, string>> = Object.freeze(
 // Null prototype: a value such as "constructor" is never a word.
 export const ARI_ENUM_WORDS: Readonly<Record<string, string>> = Object.freeze(
   Object.assign(Object.create(null), {
-    public: "Public",
-    unlisted: "Link only",
-    private: "Private",
+    public: "Anyone can find it",
+    unlisted: "Only people with the link",
+    private: "Guest list only",
     draft: "Draft",
     published: "Published",
     live: "Live",

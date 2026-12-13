@@ -15,9 +15,9 @@ export interface VisibilityRowWords {
 
 /** Exact words from the approved design (#4557 / #4828 contract). */
 export const VISIBILITY_ROW: Record<DraftEventVisibility, VisibilityRowWords> = {
-  public: { label: "Public", line: "Anyone on Mingla can find it.", icon: "globe" },
-  unlisted: { label: "Unlisted", line: "Only people with the link can see it.", icon: "link" },
-  private: { label: "Private", line: "Hidden. Only invited guests can get in.", icon: "shield" },
+  public: { label: "Anyone can find it", line: "On your brand page and open to anyone.", icon: "globe" },
+  unlisted: { label: "Only people with the link", line: "Off your brand page. Anyone with the link can open it.", icon: "link" },
+  private: { label: "Guest list only", line: "Only guests you add can get in.", icon: "shield" },
 };
 
 export const VISIBILITY_SHEET_TITLE = "Who can see this event";
@@ -29,7 +29,7 @@ export const VISIBILITY_SHEET_TITLE = "Who can see this event";
  */
 export const VISIBILITY_SAVE_REASON = "Changed who can see it from the event screen.";
 
-/** "Who can see it: Unlisted. Only people with the link can see it. Double-tap to change." */
+/** "Who can see it: Only people with the link. Off your brand page. Anyone with the link can open it. Double-tap to change." */
 export function visibilityRowAccessibilityLabel(
   visibility: DraftEventVisibility,
   tappable: boolean,

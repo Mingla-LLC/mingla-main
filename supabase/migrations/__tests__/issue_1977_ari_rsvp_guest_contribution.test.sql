@@ -25,6 +25,11 @@ INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,up
 VALUES('19770000-0000-4000-8000-000000000010','19770000-0000-4000-8000-000000000001',
   'Issue 1977 Brand','issue-1977-brand','NGN',now(),now());
 
+-- #4764: published Link only ('hidden'), not Guest list only. A Guest list only
+-- RSVP takes RSVPs only from invited, signed-in people
+-- (I-4764-PRIVATE-RSVP-INVITE-ONLY), and this suite's guest is a signed-out
+-- RSVP; the roster, approval and contribution paths it proves do not depend on
+-- the visibility.
 DO $draft_publish$
 DECLARE v_create jsonb; v_replay jsonb; v_publish jsonb; v_event uuid;
 BEGIN
@@ -36,7 +41,7 @@ BEGIN
       'location_text','Lagos','partyTypes',jsonb_build_array('themed-party'),
       'vibeTags',jsonb_build_array('vibrant'),'musicGenres',jsonb_build_array('afrobeats'),
       'when',jsonb_build_object('date','2030-08-31','doorsOpen','19:00','endsAt','23:00','timezone','Africa/Lagos'),
-      'requestedVisibility','private','tickets','[]'::jsonb,'isRsvp',true,
+      'requestedVisibility','hidden','tickets','[]'::jsonb,'isRsvp',true,
       'rsvpCapacity',10,'rsvpApprovalMode','manual','rsvpContributionEnabled',false
     ),'19770000-0000-4000-8000-000000000020');
   v_event:=(v_create->'event'->>'id')::uuid;
@@ -55,7 +60,7 @@ BEGIN
       'location_text','Lagos','partyTypes',jsonb_build_array('themed-party'),
       'vibeTags',jsonb_build_array('vibrant'),'musicGenres',jsonb_build_array('afrobeats'),
       'when',jsonb_build_object('date','2030-08-31','doorsOpen','19:00','endsAt','23:00','timezone','Africa/Lagos'),
-      'requestedVisibility','private','tickets','[]'::jsonb,'isRsvp',true,
+      'requestedVisibility','hidden','tickets','[]'::jsonb,'isRsvp',true,
       'rsvpCapacity',10,'rsvpApprovalMode','manual','rsvpContributionEnabled',false
     ),'19770000-0000-4000-8000-000000000020');
   IF v_replay->>'replayed'<>'true' OR (v_replay->'event'->>'id')::uuid<>v_event

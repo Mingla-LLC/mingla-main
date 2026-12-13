@@ -439,6 +439,9 @@ export const OWNER_SPOKEN_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "READINESS_BLOCKED",
   "TICKET_PRICE_BELOW_MINIMUM",
   "TIMEZONE_NEEDED",
+  // #4764: a create_event / create_rsvp with no real name or date asks the
+  // host (Copy C1-C3) before any card.
+  "CREATE_ESSENTIALS_NEEDED",
 ]);
 
 /** Caller check against a money predicate's `_for_caller` wrapper. */
@@ -992,6 +995,14 @@ export async function authorizeAgentTool(
   return { brandId, resource: expected.resource };
 }
 
+/** #4764: the pre-authorization shape check, exported for regression tests. */
+export function validateAgentToolArgsBeforeAuthorization(
+  tool: Pick<AgentToolDefinition, "name" | "parameters">,
+  args: Record<string, unknown>,
+): void {
+  validateBeforeAuthorization(tool, args);
+}
+
 function validateBeforeAuthorization(
   tool: Pick<AgentToolDefinition, "name" | "parameters">,
   args: Record<string, unknown>,
@@ -1107,7 +1118,13 @@ function validateSchemaValue(value: unknown, rule: any, path: string): void {
         invalid("an object");
       }
       for (const required of rule.required ?? []) {
-        if ((value as Record<string, unknown>)[required] == null) {
+        // #4764: a required child declared `nullable: true` (a ticket tier's
+        // capacity is null for an unlimited tier) is present when null.
+        const child = (value as Record<string, unknown>)[required];
+        if (
+          child === undefined ||
+          (child === null && rule.properties?.[required]?.nullable !== true)
+        ) {
           throw new ToolError(
             "INVALID_ARGS",
             `${path}.${required} is required`,

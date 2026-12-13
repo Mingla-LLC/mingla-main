@@ -452,7 +452,7 @@ describe("CR — event create wizard: Settings, validation, draft, publish", () 
     const tree = await renderSettings({ draft: draft({ refundPolicy: EVENT_STRICT_POLICY }) }, updateDraft);
     const text = textOf(tree);
     expect(text.indexOf("REFUND POLICY")).toBeGreaterThan(-1);
-    expect(text.indexOf("REFUND POLICY")).toBeLessThan(text.indexOf("Visibility"));
+    expect(text.indexOf("REFUND POLICY")).toBeLessThan(text.indexOf("Who can see it"));
     expect(byTestId(tree, "event-settings-refund-card")).toBeDefined();
     const editor = tree.root.findAll((n) => n.type === RefundPolicyEditor);
     expect(editor).toHaveLength(1);
@@ -813,7 +813,7 @@ describe("EP — event edit-published wizard", () => {
     await press(byTestId(tree, chipTestId));
     if (options.alsoRequireApproval === true) {
       const toggle = host(tree, "Pressable").find(
-        (n) => n.props.accessibilityLabel === "Require approval to buy",
+        (n) => n.props.accessibilityLabel === "Approve each guest",
       );
       await press(toggle as TestInstance);
     }

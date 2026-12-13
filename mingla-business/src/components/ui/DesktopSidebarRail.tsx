@@ -29,13 +29,15 @@ const DesktopSidebarRail: React.FC<{
   showExpand: boolean;
   onExpand: () => void;
   go: (path: string) => () => void;
-}> = ({ testID, frameStyle, logo, groups, account, activeKey, showExpand, onExpand, go }) => {
+  /** #4764: a locked host's Create tile (after the main group). */
+  onCreate?: () => void;
+}> = ({ testID, frameStyle, logo, groups, account, activeKey, showExpand, onExpand, go, onCreate }) => {
   // #4420 — measured, never hard-coded to the item count. Until the first
   // layout the full 48 tile shows (a frame or two).
   const [panelH, setPanelH] = useState(0);
   const [bodyH, setBodyH] = useState(0);
   const pageCount = groups.reduce((n, g) => n + g.items.length, 0);
-  const slotCount = pageCount + (showExpand ? 1 : 0) + (account !== null ? 1 : 0);
+  const slotCount = pageCount + (showExpand ? 1 : 0) + (account !== null ? 1 : 0) + (onCreate !== undefined ? 1 : 0);
   const dividerCount = groups.filter((g) => g.title !== null).length;
   const m: RailLayout = bodyH > 0 ? railLayout(bodyH, slotCount, dividerCount) : { slot: 48, tile: 48, icon: 20 };
   const padV = panelH > 0 ? railVerticalPadding(panelH) : 20;
@@ -63,6 +65,19 @@ const DesktopSidebarRail: React.FC<{
                 </RailItem>
               );
             })}
+            {onCreate !== undefined && group.title === null ? (
+              <RailItem
+                tipKey="create"
+                label="Create"
+                role="button"
+                on={false}
+                onPress={onCreate}
+                tile={m.tile}
+                testID="sidebar-rail-create"
+              >
+                <Icon name="plus" size={m.icon} color={color.text2} />
+              </RailItem>
+            ) : null}
           </React.Fragment>
         ))}
         {showExpand ? (
@@ -112,8 +127,9 @@ const RailItem: React.FC<{
   on: boolean;
   onPress: () => void;
   tile: number;
+  testID?: string;
   children: React.ReactNode;
-}> = ({ tipKey, label, role, on, onPress, tile, children }) => {
+}> = ({ tipKey, label, role, on, onPress, tile, testID, children }) => {
   const [tip, setTip] = useState(false);
   const show = (): void => setTip(true);
   const hide = (): void => setTip(false);
@@ -131,7 +147,7 @@ const RailItem: React.FC<{
         accessibilityRole={role}
         accessibilityState={role === "tab" ? { selected: on } : undefined}
         accessibilityLabel={label}
-        testID={`sidebar-rail-item-${tipKey}`}
+        testID={testID ?? `sidebar-rail-item-${tipKey}`}
         style={(state: PressableStateCallbackType & { hovered?: boolean }) => [
           styles.railItem,
           { width: tile, height: tile },

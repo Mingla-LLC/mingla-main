@@ -117,6 +117,11 @@ export interface DesktopSidebarProps {
   tabs: readonly SidebarTab[];
   /** #4420: always the 80 rail (wizard / full-screen routes outside (tabs)). */
   forceRail?: boolean;
+  /**
+   * #4764: set only while a first-run host is locked. Draws one "Create" row
+   * under the main group (never active). Normal desktop hosts create from Hub.
+   */
+  onCreate?: () => void;
   testID?: string;
 }
 
@@ -128,7 +133,7 @@ export interface DesktopSidebarProps {
 const LOGO_WIDTH_SIDEBAR = 64;
 const LOGO_WIDTH_RAIL = 48;
 
-export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail = false, testID }) => {
+export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail = false, onCreate, testID }) => {
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const collapsedPref = useDesktopSidebarStore((s) => s.collapsed);
@@ -145,7 +150,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
   const visibleRows = groups.reduce(
     (n, g) => n + (g.title !== null && closedGroups.includes(g.key) ? 0 : g.items.length),
     0,
-  ) + (account !== null ? 1 : 0);
+  ) + (account !== null ? 1 : 0) + (onCreate !== undefined ? 1 : 0);
   const titleCount = groups.filter((g) => g.title !== null).length;
   const m: ExpandedLayout = expandedLayout(
     panelH > 0 ? expandedAvailable(panelH, EXPANDED_BRAND_ROW_HEIGHT) : Number.MAX_SAFE_INTEGER,
@@ -173,6 +178,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
           showExpand={!forcedRail}
           onExpand={toggleCollapsed}
           go={go}
+          onCreate={onCreate}
         />
       </React.Suspense>
     );
@@ -218,6 +224,16 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
                 : group.items.map((item) => (
                     <SidebarRow key={item.key} item={item} on={item.key === activeKey} onPress={go(item.path)} m={m} />
                   ))}
+              {onCreate !== undefined && group.title === null ? (
+                <SidebarRow
+                  item={{ key: "create", label: "Create", icon: "plus", path: "" }}
+                  on={false}
+                  onPress={onCreate}
+                  m={m}
+                  testID="sidebar-create"
+                  role="button"
+                />
+              ) : null}
             </View>
           );
         })}
@@ -231,13 +247,20 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({ tabs, forceRail 
   );
 };
 
-const SidebarRow: React.FC<{ item: SidebarItem; on: boolean; onPress: () => void; m: ExpandedLayout }> = ({ item, on, onPress, m }) => (
+const SidebarRow: React.FC<{
+  item: SidebarItem;
+  on: boolean;
+  onPress: () => void;
+  m: ExpandedLayout;
+  testID?: string;
+  role?: "tab" | "button";
+}> = ({ item, on, onPress, m, testID, role = "tab" }) => (
   <Pressable
     onPress={onPress}
-    accessibilityRole="tab"
-    accessibilityState={{ selected: on }}
+    accessibilityRole={role}
+    accessibilityState={role === "tab" ? { selected: on } : undefined}
     accessibilityLabel={item.label}
-    testID={`sidebar-item-${item.key}`}
+    testID={testID ?? `sidebar-item-${item.key}`}
     style={(state: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.row,
       { height: m.row },

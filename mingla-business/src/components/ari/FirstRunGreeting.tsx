@@ -31,6 +31,12 @@ import { AriOrb } from "./AriOrb";
 export interface FirstRunGreetingProps {
   copy: FirstRunGreetingCopy;
   onChip: (chip: FirstRunChip) => void;
+  /**
+   * #4764 — "Set it up myself": opens the creator by hand, sends nothing to
+   * Ari. Drawn after the chips when `copy.manualLabel` is set. NEVER disabled
+   * (it must work exactly when Ari is offline, busy or rate-limited).
+   */
+  onManual?: () => void;
   /** Wide desktop: centred layout with the composer inside. */
   desktop?: boolean;
   /** Desktop only — the screen's composer, drawn under the copy. */
@@ -44,6 +50,7 @@ export interface FirstRunGreetingProps {
 export function FirstRunGreeting({
   copy,
   onChip,
+  onManual,
   desktop = false,
   composer,
   compact = false,
@@ -81,6 +88,19 @@ export function FirstRunGreeting({
           </Text>
         </Pressable>
       ))}
+      {copy.manualLabel !== null && onManual !== undefined ? (
+        <Pressable
+          onPress={onManual}
+          accessibilityRole="button"
+          accessibilityLabel={copy.manualLabel}
+          style={({ pressed }) => [styles.chip, pressed ? styles.pressed : null]}
+          testID="ari-first-run-chip-manual"
+        >
+          <Text style={styles.chipLabel} numberOfLines={1}>
+            {copy.manualLabel}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 

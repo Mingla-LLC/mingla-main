@@ -363,7 +363,7 @@ Deno.test("#2009 A3a — a Private target returns private_visibility_unavailable
   // mingla-business/src/services/__tests__/businessEventVisibilityExitCopy.issue2009.rework.test.ts.
   assert(
     err.message ===
-      "This event is Private, and it can't be moved out of Private yet. Nothing was changed. Contact support and they'll switch it to Public or Unlisted.",
+      "This event is Guest list only, and it can't be changed here yet. Nothing was changed. Contact support and we'll change it for you.",
     "the operator did not receive the exit-leg Private copy",
   );
   assert(

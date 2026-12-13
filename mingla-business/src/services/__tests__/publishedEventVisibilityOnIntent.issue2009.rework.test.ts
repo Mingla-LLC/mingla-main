@@ -88,7 +88,7 @@ describe("issue #2009 rework — the visibility leg still works as an on-intent 
     expect(typeof mod.issue2009VisibilityErrorCopyForLeg).toBe("function");
     expect(typeof mod.issue2009VisibilitySuccessCopy).toBe("function");
     expect(mod.ISSUE_2009_PRIVATE_UNAVAILABLE_COPY).toContain(
-      "Private events are not ready to accept invited guests yet",
+      "Guest list only isn't ready yet",
     );
   });
 
