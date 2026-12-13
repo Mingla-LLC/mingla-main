@@ -18,6 +18,7 @@
 //   sweep    {}  the reminders due now (day 3 and day 7 by default), the day-10 call task and the expiry task. The
 //            scheduled caller (outreach-runner) or a teammate (Work › Settings › Setup packs › Run reminders now).
 import { checkRecipients } from "../_shared/sendGuard.ts";
+import { sentHtml } from "../_shared/email/emailHtml.ts";
 import {
   renderSetupEmail,
   type SetupTokenValues,
@@ -232,6 +233,22 @@ async function keepSentMeta(
       p_message_id: h?.messageId ?? null,
     });
   } catch { /* kept without it */ }
+}
+
+/** #4847 M39: the email exactly as it went (its MIME HTML part), kept with its log row (best effort). */
+async function keepSentHtml(
+  deps: SetupDeps,
+  logId: string,
+  html: string,
+): Promise<void> {
+  try {
+    const h = sentHtml(html);
+    await deps.rpc("crm_email_html_keep", {
+      p_id: logId,
+      p_html: h.html,
+      p_state: h.state,
+    });
+  } catch { /* the words are kept without it */ }
 }
 
 /** preview: the exact email and WhatsApp words, nothing made. */
@@ -528,7 +545,10 @@ export async function handleSend(
         p_thread_id: sent.threadId,
       });
       if (logged.error) log("[setup-request] email log failed");
-      else await keepSentMeta(deps, from.address, sent.id, logId, sigAddress);
+      else {
+        await keepSentMeta(deps, from.address, sent.id, logId, sigAddress);
+        await keepSentHtml(deps, logId, email.html);
+      }
       await deps.rpc("setup_request_sent", {
         p_request: m.request.id,
         p_via: "email",
@@ -857,6 +877,7 @@ export async function runSweep(
             p_thread_id: out.threadId,
           });
           await keepSentMeta(deps, r.sender_email, out.id, logId, sigAddress);
+          await keepSentHtml(deps, logId, email.html);
           via.push("email");
         } catch (e) {
           why = e instanceof GmailRefusal ? e.message : "Gmail didn't take it.";

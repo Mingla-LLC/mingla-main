@@ -455,7 +455,24 @@ export interface GmailApi {
   ): Promise<{ messageId: string | null; references: string[] } | null>;
   /** #4847 M38: the Gmail thread holding a Message-ID in that mailbox, or null (never throws). */
   findThread?(mailbox: string, messageId: string): Promise<string | null>;
+  /**
+   * #4847 M39: one whole message (format=full, gmail.readonly) as that mailbox: its payload, "gone" when Gmail no
+   * longer has it (404), or null when it can't be read now (never throws).
+   */
+  message?(
+    mailbox: string,
+    gmailId: string,
+  ): Promise<{ payload?: GmailPayload } | "gone" | null>;
 }
+
+/** #4847 M39: a Gmail message payload (parts nest). */
+export type GmailPayload = {
+  mimeType?: string;
+  filename?: string;
+  body?: { data?: string; size?: number; attachmentId?: string };
+  parts?: GmailPayload[];
+  headers?: { name: string; value: string }[];
+};
 
 export interface GmailDepsIn {
   /** The service account (GOOGLE_CALENDAR_KEYS drive_storage), or null when it isn't readable. */
@@ -549,6 +566,32 @@ export function makeGmailApi(d: GmailDepsIn): GmailApi {
           messageId: messageIds(get("message-id"))[0] ?? null,
           references: messageIds(get("references")),
         };
+      } catch {
+        return null;
+      }
+    },
+    async message(box, gmailId) {
+      try {
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(gmailId)) return null;
+        const t = await token(box, GMAIL_READ_SCOPE);
+        const res = await fetchWithTimeout(
+          fetcher,
+          `${GMAIL_USERS}/${
+            encodeURIComponent(box)
+          }/messages/${gmailId}?format=full`,
+          { headers: { authorization: `Bearer ${t}` } },
+          15_000,
+        );
+        if (res.status === 404) {
+          await res.body?.cancel();
+          return "gone";
+        }
+        if (!res.ok) {
+          await res.body?.cancel();
+          return null;
+        }
+        const j = await res.json() as { payload?: GmailPayload };
+        return { payload: j.payload };
       } catch {
         return null;
       }

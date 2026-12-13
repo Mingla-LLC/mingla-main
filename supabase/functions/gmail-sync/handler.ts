@@ -4,7 +4,7 @@
 //               Google's keys, issuer accounts.google.com, audience = ops_settings.gmail.push_audience,
 //               email = ops_settings.gmail.push_service_account (verified). Anything else: 401.
 //               Then history.list from the mailbox's history id; each new message is read
-//               (metadata and the plain body) and handed to gmail_ingest_message, which keeps only
+//               (metadata, the plain body and, #4847 M39, the cleaned HTML) and handed to gmail_ingest_message, which keeps only
 //               mail to or from an address on a card, and stops or pauses the card's sequences on a
 //               reply. Attachments are not kept (Q-5 open), only their names.
 // ?mode=renew   (scheduled) users.watch per enabled mailbox: a watch lasts 7 days.
@@ -25,6 +25,7 @@ export function workspaceKeyMissing(): Response {
   );
 }
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
+import { keepableHtml, messageParts } from "../_shared/email/emailHtml.ts";
 
 export type Rpc = (
   name: string,
@@ -118,22 +119,17 @@ const addr = (v: string | undefined): string[] =>
     (x.match(/<([^>]+)>/)?.[1] ?? x).trim().toLowerCase()
   ).filter((x) => x.includes("@"));
 
-/** Gmail's message → the ingest shape (plain body, attachment names only). */
+/**
+ * Gmail's message → the ingest shape: the plain body (or, with no plain part, the HTML's words), attachment names,
+ * and (#4847 M39) the HTML as cleaned (scripts, handlers and tracking pixels removed), its state (kept, text_only,
+ * too_large over 512 KB) and the attachments with their sizes.
+ */
 export function parseGmail(m: GmailMessage): Record<string, unknown> {
   const headers = new Map(
     (m.payload?.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]),
   );
-  const texts: string[] = [];
-  const files: string[] = [];
-  const walk = (p: Part | undefined) => {
-    if (!p) return;
-    if (p.filename) files.push(p.filename.slice(0, 200));
-    else if (p.mimeType === "text/plain" && p.body?.data) {
-      texts.push(new TextDecoder().decode(b64urlToBytes(p.body.data)));
-    }
-    for (const c of p.parts ?? []) walk(c);
-  };
-  walk(m.payload);
+  const parts = messageParts(m.payload);
+  const kept = keepableHtml(parts.html);
   return {
     gmail_id: m.id,
     thread_id: m.threadId ?? null,
@@ -145,8 +141,11 @@ export function parseGmail(m: GmailMessage): Record<string, unknown> {
     sent_at: m.internalDate
       ? new Date(Number(m.internalDate)).toISOString()
       : null,
-    body: texts.join("\n").slice(0, 100_000),
-    attachment_names: files,
+    body: parts.text,
+    attachment_names: parts.attachments.map((a) => a.name),
+    html: kept.html,
+    html_state: kept.state,
+    attachments: parts.attachments,
   };
 }
 

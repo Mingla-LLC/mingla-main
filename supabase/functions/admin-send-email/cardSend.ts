@@ -24,6 +24,11 @@
 //     reply goes to the card's address with "Re: <subject>", In-Reply-To and References, in the same Gmail thread
 //     (planReply), so it shows as one conversation in Gmail, in their mail app and on the card.
 //   - card_signatures lists the signatures this person may use, each shown / none / unavailable.
+//   - #4847 M39: once logged, the email's HTML exactly as sent (the MIME text/html part) is kept with the log row
+//     (crm_email_html_keep, service role), so the thread panel shows it as the host saw it.
+//   - #4847 M39: card_email_html fetches one card email's HTML from Gmail on demand (an email logged before M39):
+//     crm_card_email_html_source as the caller (the team check), then the message as that mailbox with gmail.readonly
+//     (the access gmail-sync uses), cleaned (emailHtml.ts) and kept on the row, so the next open reads it from the card.
 import {
   BLANK_CLOSE,
   BLANK_OPEN,
@@ -34,6 +39,11 @@ import {
   renderFormEmail,
 } from "../forms-automation-sender/sender.ts";
 import { escapeHtml } from "../_shared/email/escape.ts";
+import {
+  keepableHtml,
+  messageParts,
+  sentHtml,
+} from "../_shared/email/emailHtml.ts";
 import {
   allowedFrom,
   buildMime,
@@ -106,9 +116,34 @@ export interface CardSendDeps {
     signature: string,
     messageId: string | null,
   ): Promise<void>;
+  /**
+   * #4847 M39: crm_email_html_keep as the service role: an email's HTML (or why there is none: text_only,
+   * too_large, gone), its attachments with sizes, and the words when none were kept. Answers the state kept.
+   */
+  keepHtml?(
+    id: string,
+    html: string | null,
+    state: string,
+    attachments?: Array<{ name: string; size: number }> | null,
+    text?: string | null,
+  ): Promise<{ state: string; kept: boolean } | null>;
+  /** #4847 M39: crm_card_email_html_source as the caller (the team check): where an email on a card is in Gmail. */
+  htmlSource?(
+    emailId: string,
+  ): Promise<{ data: HtmlSource | null; error: string | null }>;
   trackBase: string;
   env(name: string): string | undefined;
   newId(): string;
+}
+
+/** #4847 M39: where an email on a card lives in Gmail, and whether its HTML can still be fetched. */
+export interface HtmlSource {
+  id: string;
+  mailbox?: string | null;
+  gmail_id?: string | null;
+  state?: string | null;
+  has_html?: boolean;
+  fetchable?: boolean;
 }
 
 /** The words a person typed, as paragraphs (blank lines split them). Kept for a plain-text body. */
@@ -529,6 +564,13 @@ export async function handleCardSend(
       ? sent.threadId
       : null,
   });
+  if (logged && deps.keepHtml) {
+    // #4847 M39: the email exactly as it went (best effort; never fails the send).
+    try {
+      const h = sentHtml(email.html);
+      await deps.keepHtml(c.id, h.html, h.state);
+    } catch { /* the words are kept without it */ }
+  }
   if (logged && deps.sentMeta) {
     // Best effort: the signature used and this email's own Message-ID (for a later reply). Never fails the send.
     try {
@@ -553,6 +595,94 @@ export async function handleCardSend(
       from: c.fromHeader,
       gmail_id: sent.id,
       logged,
+    },
+  };
+}
+
+/**
+ * #4847 M39 card_email_html: one card email's HTML, fetched from Gmail on demand and kept on its row. Only for a
+ * teammate who may read the card (crm_card_email_html_source as the caller); the mailbox and message id come from
+ * the database, never from the screen. Answers { html, html_state, files } (html null: show the words).
+ */
+export async function handleCardEmailHtml(
+  body: Record<string, unknown>,
+  deps: CardSendDeps,
+): Promise<Result> {
+  const emailId = typeof body.email_id === "string" ? body.email_id : "";
+  if (!UUID.test(emailId)) {
+    return {
+      status: 400,
+      json: { error: "validation", message: "Pick an email." },
+    };
+  }
+  if (!deps.htmlSource || !deps.keepHtml || !deps.gmail.message) {
+    return {
+      status: 400,
+      json: { error: "validation", message: "Emails can't be fetched here." },
+    };
+  }
+  const src = await deps.htmlSource(emailId);
+  if (!src.data) {
+    const m = (src.error ?? "").match(/^([a-z_]+):\s*([\s\S]*)$/);
+    return {
+      status: m ? (m[1] === "forbidden" ? 403 : 404) : 502,
+      json: {
+        error: m ? m[1] : "source_failed",
+        message: m ? m[2] : "The email didn't load. Try again.",
+      },
+    };
+  }
+  const s = src.data;
+  if (!s.fetchable || !s.mailbox || !s.gmail_id) {
+    return {
+      status: 200,
+      json: { html: null, html_state: s.state ?? null, fetched: false },
+    };
+  }
+  if (!deps.gmail.connected()) {
+    return {
+      status: 503,
+      json: {
+        error: "gmail_not_connected",
+        message: "Gmail isn't connected here, so the email is shown as text.",
+      },
+    };
+  }
+  const msg = await deps.gmail.message(s.mailbox, s.gmail_id);
+  if (msg === null) {
+    return {
+      status: 502,
+      json: {
+        error: "gmail_unavailable",
+        message:
+          "Gmail didn't answer, so the email is shown as text. Try again later.",
+      },
+    };
+  }
+  if (msg === "gone") {
+    const kept = await deps.keepHtml(emailId, null, "gone");
+    return {
+      status: 200,
+      json: { html: null, html_state: kept?.state ?? "gone", fetched: true },
+    };
+  }
+  const parts = messageParts(msg.payload);
+  const h = keepableHtml(parts.html);
+  const kept = await deps.keepHtml(
+    emailId,
+    h.html,
+    h.state,
+    parts.attachments,
+    parts.text || null,
+  );
+  return {
+    status: 200,
+    json: {
+      html: h.html,
+      html_state: kept?.state ?? h.state,
+      files: parts.attachments,
+      fetched: true,
+      kept: Boolean(kept?.kept),
     },
   };
 }

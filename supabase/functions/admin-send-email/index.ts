@@ -43,6 +43,7 @@ import type { EmailContentBlock } from "../_shared/email/types.ts";
 import {
   type CardSendDeps,
   handleCardPreview,
+  handleCardEmailHtml,
   handleCardSignatures,
   handleCardSend,
 } from "./cardSend.ts";
@@ -1844,6 +1845,22 @@ function cardEmailDeps(
       });
       if (error) console.error("[admin-send-email] card_send meta failed", rpcError(error));
     },
+    // #4847 M39: an email's HTML kept with its row (service role), and where an email is in Gmail (as the caller).
+    keepHtml: async (id, html, state, attachments = null, text = null) => {
+      const { data, error } = await supabase.rpc("crm_email_html_keep", {
+        p_id: id,
+        p_html: html,
+        p_state: state,
+        p_attachments: attachments,
+        p_text: text,
+      });
+      if (error) console.error("[admin-send-email] email html keep failed", rpcError(error));
+      return error ? null : (data as { state: string; kept: boolean });
+    },
+    htmlSource: async (emailId) => {
+      const { data, error } = await userSupabase.rpc("crm_card_email_html_source", { p_email: emailId });
+      return { data: (data as never) ?? null, error: rpcError(error) };
+    },
     trackBase: `${SUPABASE_URL}/functions/v1/forms-track`,
     env: (name) =>
       name === "UNSUBSCRIBE_TOKEN_SECRET"
@@ -1901,10 +1918,13 @@ export async function handler(req: Request) {
 
     // #4847 E6: an email from a card, sent through Gmail as a Mingla mailbox and tracked (cardSend.ts);
     // card_preview renders exactly that email for the screen.
-    if (action === "card_send" || action === "card_preview" || action === "card_signatures") {
+    // #4847 M39: card_email_html fetches one card email's HTML from Gmail on demand and keeps it on the row.
+    if (action === "card_send" || action === "card_preview" || action === "card_signatures" || action === "card_email_html") {
       const deps = cardEmailDeps(userSupabase, supabase);
       const result = action === "card_send"
         ? await handleCardSend(body, deps)
+        : action === "card_email_html"
+        ? await handleCardEmailHtml(body, deps)
         : action === "card_signatures"
         ? await handleCardSignatures(deps)
         : await handleCardPreview(body, deps);
