@@ -17,11 +17,10 @@ jest.mock("../../../../services/publicEventsService", () => ({
 }));
 
 import {
-  inviteSubmitOutcome,
   parseInviteOpen,
-  readInviteTokenParam,
   brandPagePath,
 } from "../rsvpInviteModel";
+import { inviteSubmitOutcome, readInviteTokenParam } from "../rsvpInviteRoute";
 import { openRsvpInvite } from "../../../../services/rsvpInviteService";
 import { submitPublicRsvp } from "../../../../services/rsvpEvents";
 import {

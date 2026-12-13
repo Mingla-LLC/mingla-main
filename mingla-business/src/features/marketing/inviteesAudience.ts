@@ -62,12 +62,3 @@ export const blastReasonLabel = (reason: string | null | undefined): string | nu
 
 /** Banner on the composer opened for invitees. */
 export const INVITEES_ONLY_BANNER = "Only about this event. Phone contacts never get your general Blasts.";
-
-/** Blasts empty state. */
-export const BLAST_EMPTY_TITLE = "No guests yet.";
-export const blastEmptyBody = (event: string): string =>
-  `Invite people to ${event}. Once they're on the guest list, you can blast them here.`;
-export const invitedToast = (n: number): string => `${n} ${n === 1 ? "person" : "people"} invited.`;
-
-export const inviteesComposeRoute = (eventId: string): string =>
-  `/marketing/campaigns/compose?audience=${inviteesSourceKey(eventId)}`;

@@ -47,7 +47,8 @@ import { Skeleton } from "../ui/Skeleton";
 import { supabase } from "../../services/supabase";
 import { getOrCreateMarketingBookAudience } from "../../services/marketing/marketingCampaignService";
 import { getCombinedAudienceSummary } from "../../services/marketing/marketingCombinedAudienceService";
-import { listEventAudiences, listEventInviteeAudiences } from "../../services/marketing/marketingAudienceService";
+import { listEventAudiences } from "../../services/marketing/marketingAudienceService";
+import { listEventInviteeAudiences } from "../../services/marketing/eventInviteeAudienceService";
 import { inviteeAudienceOptions } from "../../features/marketing/inviteesAudience";
 import {
   eventAudienceShape,

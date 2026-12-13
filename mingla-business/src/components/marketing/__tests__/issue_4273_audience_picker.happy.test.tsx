@@ -37,6 +37,8 @@ jest.mock("../../../services/marketing/marketingAudienceService", () => ({
     { eventId: "e1", title: "Highlife", eventType: "event", name: "Buyers of Highlife", startsAt: null,
       buyerCount: 1, guestCount: 0, peopleCount: 1, pendingReviewCount: 0 },
   ]),
+}));
+jest.mock("../../../services/marketing/eventInviteeAudienceService", () => ({
   listEventInviteeAudiences: () => mockInvitees(),
 }));
 jest.mock("../../../services/marketing/marketingCampaignService", () => ({

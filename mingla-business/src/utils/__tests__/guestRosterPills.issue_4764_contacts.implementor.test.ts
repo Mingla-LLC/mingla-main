@@ -15,10 +15,12 @@ import {
 } from "../guestRosterPills";
 import {
   blastEmptyBody,
-  blastReasonLabel,
   BLAST_EMPTY_TITLE,
   invitedToast,
   inviteesComposeRoute,
+} from "../../features/marketing/inviteesBlastsCopy";
+import {
+  blastReasonLabel,
   inviteesRowDetail,
   inviteesRowName,
   inviteesSourceKey,

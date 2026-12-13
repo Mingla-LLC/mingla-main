@@ -3,7 +3,10 @@ import React, { Suspense } from "react";
 
 import type { InviteEvent, InviteSent } from "./ContactImportSheet";
 
-const Impl = React.lazy(() => import("./InvitePeopleEntry"));
+import { loadInvitePeopleStep } from "./LazyInvitePeopleStep";
+
+// Loads with the invite chunk (#1780 owner; see the end of InvitePeopleStep.tsx).
+const Impl = React.lazy(() => loadInvitePeopleStep().then((m) => ({ default: m.InvitePeopleController })));
 
 export type LazyInvitePeopleControllerProps = {
   open: boolean;

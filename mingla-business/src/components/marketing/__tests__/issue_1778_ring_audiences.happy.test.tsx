@@ -55,7 +55,9 @@ jest.mock("../../../services/marketing/marketingAudienceService", () => ({
     { eventId: "event-1", title: "Launch", eventType: "event", name: "Buyers of Launch", startsAt: null,
       buyerCount: 1, guestCount: 0, peopleCount: 1, pendingReviewCount: 0 },
   ]),
-  // #4764 C6: the "Invited to {event}" read; none for these ring cases.
+}));
+// #4764 C6: the "Invited to {event}" read; none for these ring cases.
+jest.mock("../../../services/marketing/eventInviteeAudienceService", () => ({
   listEventInviteeAudiences: jest.fn(async () => []),
 }));
 jest.mock("../../../services/marketing/marketingCampaignService", () => ({

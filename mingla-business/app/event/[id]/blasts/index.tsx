@@ -67,7 +67,7 @@ import {
   blastEmptyBody,
   invitedToast,
   inviteesComposeRoute,
-} from "../../../../src/features/marketing/inviteesAudience";
+} from "../../../../src/features/marketing/inviteesBlastsCopy";
 import { formatShortDate } from "../../../../src/utils/eventDateDisplay";
 
 export default function EventBlastsRoute(): React.ReactElement {

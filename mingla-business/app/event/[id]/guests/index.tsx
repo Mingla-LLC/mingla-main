@@ -93,12 +93,13 @@ import { Button } from "../../../../src/components/ui/Button";
 import { GuestRosterExperience } from "../../../../src/components/guests/GuestRosterExperience";
 // #4764 — "Invite guests": the entry and the progress card load on first use.
 import { LazyInvitePeopleController } from "../../../../src/components/invites/LazyInvitePeopleEntry";
-import { fromMyPhoneText } from "../../../../src/features/invites/textEveryone/textEveryoneCopy";
+import { loadInvitePeopleStep } from "../../../../src/components/invites/LazyInvitePeopleStep";
+import { fromMyPhoneText } from "../../../../src/features/invites/textEveryone/fromMyPhoneText";
 import { deriveLiveStatus } from "../../../../src/utils/eventLifecycle";
 import { formatShortDate } from "../../../../src/utils/eventDateDisplay";
 
 const LazyInviteSendProgressCard = React.lazy(() =>
-  import("../../../../src/features/invites/textEveryone/InviteSendProgressCard").then((m) => ({ default: m.InviteSendProgressCard })),
+  loadInvitePeopleStep().then((m) => ({ default: m.InviteSendProgressCard })),
 );
 import { inviteGuestsDisabledFor } from "../../../../src/utils/guestRosterPills";
 import { GuestDayChips } from "../../../../src/components/guests/GuestDayChips";

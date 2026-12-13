@@ -57,6 +57,11 @@ import {
   ContactImportSheet,
   IMPORT_A_FILE,
 } from "./ContactImportSheet";
+// #4764 — the texts-left counter and the creator's phone-contacts flow ride
+// this chunk (the invite kit) instead of two more lazy chunks: chunks that
+// share code push it into the eager web bundle (see invitesKit.ts).
+import CreatorContactsFlow from "./CreatorContactsFlow";
+import InviteTextAllowanceLine from "./InviteTextAllowanceLine";
 
 // #4764 — the contacts entry words.
 export const PICK_FROM_PHONE = "Pick people from your phone";
@@ -836,12 +841,6 @@ export function InviteMethodChips(props: {
   </View>;
 }
 
-/** #4764 — the texts-left counter reads the allowance service; it loads only when Text is on. */
-const InviteTextAllowanceLine = React.lazy(() => import("./InviteTextAllowanceLine"));
-
-/** The creator's phone-contacts flow; loads (with the brand name) only once opened. */
-const CreatorContactsFlow = React.lazy(() => import("./CreatorContactsFlow"));
-
 /** #4764 — reused by the guest-list / Blasts "Choose from Your Book". */
 export function BookPeoplePickerSheet(props: React.ComponentProps<typeof PeoplePickerSheet>) {
   return <PeoplePickerSheet {...props} />;
@@ -1210,3 +1209,17 @@ export function InvitePlanSummaryBridge(props: {
   ]);
   return null;
 }
+
+/*
+ * #4764 — this chunk is the one on-intent chunk for invite UI on web, reached
+ * only through loadInvitePeopleStep() (#1780). Expo's web build puts any module
+ * two lazy chunks share into the eager `__common` chunk, so the guest-list /
+ * Blasts invite entry, the text-invites sheet, the send progress card and the
+ * guest list's Remove / Text from my phone actions all load from here, and
+ * their shared services and copy stay off the boot path (#2099 / #3493).
+ */
+export { InvitePeopleController } from "./InvitePeopleEntry";
+export { TextInvitesConfirmSheet } from "../../features/invites/textEveryone/TextInvitesConfirmSheet";
+export { InviteSendProgressCard } from "../../features/invites/textEveryone/InviteSendProgressCard";
+export { openTextFromMyPhone } from "../../features/invites/textEveryone/textFromMyPhone";
+export { InviteSendError, removeInvite } from "../../services/offeringInviteSendService";

@@ -7,17 +7,6 @@
  * The server decides who may RSVP; this module only chooses what to show.
  */
 
-/** A link token is base64url, 32 to 128 characters (the server's own check). */
-const INVITE_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
-
-/** The `oi` query value as a token, or null (absent, repeated or malformed). */
-export const readInviteTokenParam = (raw: unknown): string | null => {
-  const value = Array.isArray(raw) ? (raw.length === 1 ? raw[0] : null) : raw;
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return INVITE_TOKEN_RE.test(trimmed) ? trimmed : null;
-};
-
 export type InviteProof = "phone" | "email" | "account";
 
 export type InviteOpenState =
@@ -79,31 +68,10 @@ export const isRsvpInviteRefusal = (code: unknown): code is RsvpInviteRefusalCod
   typeof code === "string" &&
   (RSVP_INVITE_REFUSAL_CODES as readonly string[]).includes(code);
 
-export type InviteSubmitOutcome =
-  /** 401: the guest proves their number in the Explorer app (existing hand-off). */
-  | "hand_off"
-  /** 403 not yours: the wrong-number page. */
-  | "wrong_number"
-  /** 403 invite required: the not-invited page. */
-  | "not_invited"
-  /** The invite stopped being active between open and submit. */
-  | "inactive"
-  /** Anything else: the RSVP form's own message. */
-  | "none";
-
-/**
- * A submit error code on a page opened from an invite link, as what the page
- * does next. Only invite refusals and an inactive invite leave the form.
- */
-export const inviteSubmitOutcome = (code: string): InviteSubmitOutcome => {
-  if (code === "rsvp_invite_sign_in_required") return "hand_off";
-  if (code === "rsvp_invite_not_yours") return "wrong_number";
-  if (code === "rsvp_invite_required") return "not_invited";
-  if (code === "invite_inactive" || code === "rsvp_not_open" || code === "rsvp_event_ended") {
-    return "inactive";
-  }
-  return "none";
-};
+// #4764 — readInviteTokenParam and inviteSubmitOutcome live in rsvpInviteRoute.ts:
+// the public event route imports only those, so the rest of this model stays in
+// the invite chunk instead of the eager web bundle.
+export type { InviteSubmitOutcome } from "./rsvpInviteRoute";
 
 /** The full-page outcomes the route shows instead of the event page. */
 export type InviteOutcomePage = "not_invited" | "wrong_number" | "inactive";

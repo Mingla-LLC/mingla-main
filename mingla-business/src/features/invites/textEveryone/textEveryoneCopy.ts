@@ -45,5 +45,4 @@ export const invitePreviewText = (brand: string, event: string, dateLabel: strin
   `Mingla: ${brand} invited you to ${event}, ${dateLabel}. Tap your personal link: ${link} Reply STOP to opt out.`;
 
 /** Text from my phone: the host's own message has no Mingla personal link and no STOP line. */
-export const fromMyPhoneText = (brand: string, event: string, dateLabel: string): string =>
-  `${brand} invited you to ${event}, ${dateLabel}.`;
+export { fromMyPhoneText } from "./fromMyPhoneText";

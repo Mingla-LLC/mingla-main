@@ -8,7 +8,7 @@ jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...args: unkn
 
 import { inviteeAudienceOptions } from "../inviteesAudience";
 import { needsCombinedLane, sourceKeyForOption } from "../blastSendModel";
-import { listEventInviteeAudiences } from "../../../services/marketing/marketingAudienceService";
+import { listEventInviteeAudiences } from "../../../services/marketing/eventInviteeAudienceService";
 
 const E1 = "11111111-1111-4111-8111-111111111111";
 const E2 = "22222222-2222-4222-8222-222222222222";

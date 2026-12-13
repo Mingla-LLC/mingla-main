@@ -59,12 +59,21 @@ import {
   rosterStatusLabel,
   visibleRosterRows,
 } from "../../utils/guestRosterPills";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
-import { InviteSendError, removeInvite } from "../../services/offeringInviteSendService";
-import { openTextFromMyPhone } from "../../features/invites/textEveryone/textFromMyPhone";
+import { loadInvitePeopleStep } from "../invites/LazyInvitePeopleStep";
 import type { PublicEventOccurrence } from "../../services/publicEventOccurrencesService";
 import { GuestDayChips } from "./GuestDayChips";
+
+// #4764 — Remove and Text from my phone load the invite chunk on tap, so the
+// invite services stay in that one on-intent chunk (see the end of
+// InvitePeopleStep.tsx).
+const loadInvitesKit = loadInvitePeopleStep;
+
+// #4764 — the Remove confirmation (and its animation library) loads the first
+// time a host asks to remove someone, not with the guest list.
+const LazyConfirmDialog = React.lazy(() =>
+  import("../ui/ConfirmDialog").then((m) => ({ default: m.ConfirmDialog })),
+);
 
 const FILTERS: ReadonlyArray<{ key: GuestRosterFilter; label: string }> = [
   { key: "all", label: "All guests" },
@@ -468,6 +477,9 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   const [actionPending, setActionPending] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<GuestRosterRow | null>(null);
+  // Stays mounted after the first open so the dialog can animate closed.
+  const [removeDialogMounted, setRemoveDialogMounted] = useState(false);
+  useEffect(() => { if (removeTarget !== null) setRemoveDialogMounted(true); }, [removeTarget]);
   const [removePending, setRemovePending] = useState(false);
   const executeRequest = useRef<{ previewId: string; clientRequestId: string } | null>(null);
   useEffect(() => {
@@ -586,10 +598,14 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     if (target === null) return;
     setRemovePending(true);
     try {
+      const { removeInvite } = await loadInvitesKit();
       await removeInvite({ eventId, rosterKey: target.rosterKey, clientRequestId: createGuestRosterRequestId() });
       showToast("success", removeGuestDone(target.displayName));
     } catch (error) {
-      showToast("info", error instanceof InviteSendError && error.code === "status_changed"
+      // InviteSendError lives in the invite chunk; match it by its name and code.
+      const statusChanged = error instanceof Error && error.name === "InviteSendError"
+        && (error as Error & { code?: unknown }).code === "status_changed";
+      showToast("info", statusChanged
         ? REMOVE_GUEST_STATUS_CHANGED
         : "Couldn't remove this guest. Try again.");
     } finally {
@@ -799,12 +815,16 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         actionsDisabled={query.isStaleTruth || query.isOffline} actionPending={actionPending}
         onPreviewAction={(action, channels) => { void previewAction(action, undefined, channels); }} onApproval={(decision) => { void setApproval(decision); }}
         onRemove={() => { if (selected !== null) setRemoveTarget(selected); }}
-        onTextFromMyPhone={textFromMyPhoneBody ? (phone) => { void openTextFromMyPhone(phone, textFromMyPhoneBody); } : undefined} />
-      <ConfirmDialog visible={removeTarget !== null} onClose={() => { if (!removePending) setRemoveTarget(null); }}
-        onConfirm={() => confirmRemove()} title={REMOVE_GUEST_TITLE}
-        description={removeTarget !== null ? removeGuestBody(removeTarget.displayName) : ""}
-        confirmLabel="Remove" cancelLabel="Cancel" destructive confirmLoading={removePending}
-        confirmTestID="guest-roster-remove-confirm" />
+        onTextFromMyPhone={textFromMyPhoneBody ? (phone) => { void loadInvitesKit().then((kit) => kit.openTextFromMyPhone(phone, textFromMyPhoneBody)); } : undefined} />
+      {removeDialogMounted ? (
+        <React.Suspense fallback={null}>
+          <LazyConfirmDialog visible={removeTarget !== null} onClose={() => { if (!removePending) setRemoveTarget(null); }}
+            onConfirm={() => confirmRemove()} title={REMOVE_GUEST_TITLE}
+            description={removeTarget !== null ? removeGuestBody(removeTarget.displayName) : ""}
+            confirmLabel="Remove" cancelLabel="Cancel" destructive confirmLoading={removePending}
+            confirmTestID="guest-roster-remove-confirm" />
+        </React.Suspense>
+      ) : null}
       {onInviteGuests !== undefined && !isWeb && !selectionMode ? (
         <View style={[styles.inviteFooter, { paddingBottom: Math.max(insets.bottom, space[2]) }]} testID="guest-roster-invite-footer">
           <Button variant="primary" label="Invite guests" fullWidth disabled={inviteGuestsDisabled}

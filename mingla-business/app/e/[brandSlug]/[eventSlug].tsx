@@ -43,15 +43,15 @@ import { useWebDocumentTitle } from "../../../src/hooks/useWebDocumentTitle";
 // #4764 S1/S2 — the Guest list only invite link (`?oi=`). An open invite shows
 // the EXISTING public RSVP page with the token kept for its submit; proving the
 // number happens in the Explorer app through that page's existing hand-off.
+import type { InviteOutcomePage } from "../../../src/components/event/invite/rsvpInviteModel";
 import {
   inviteSubmitOutcome,
   readInviteTokenParam,
-  type InviteOutcomePage,
-} from "../../../src/components/event/invite/rsvpInviteModel";
+} from "../../../src/components/event/invite/rsvpInviteRoute";
 import type { InviteRouteState } from "../../../src/services/rsvpInviteService";
 
 const LazyInviteOutcomeNotice = React.lazy(
-  () => import("../../../src/components/event/invite/InviteOutcomeNotice"),
+  () => import("../../../src/components/event/invite/rsvpInviteKit").then((m) => ({ default: m.InviteOutcomeNotice })),
 );
 
 /** Opens the invite once per token (anonymous-tolerant; no auth gate). */
@@ -69,7 +69,7 @@ function useRsvpInviteOpen(
     }
     let active = true;
     setState("loading");
-    void import("../../../src/services/rsvpInviteService")
+    void import("../../../src/components/event/invite/rsvpInviteKit")
       .then((m) => m.openRsvpInvite(inviteToken))
       .catch((): InviteRouteState => ({ kind: "unavailable", connection: true }))
       .then((next) => {
