@@ -646,6 +646,7 @@ function createdResource(
 
 function proactiveChoices(
   resource: { kind: string; id: string; label: string } | undefined,
+  receiptOpens: boolean,
 ): AgentChoicesV2 | undefined {
   if (!resource || resource.kind !== "event") return undefined;
   return assertAgentChoicesV2({
@@ -655,11 +656,13 @@ function proactiveChoices(
     prompt: "What would you like to do next?",
     required_slot_keys: [],
     options: [
-      {
+      // #4599: the receipt's own Open button already opens it (at the right
+      // screen for a draft); the chip would repeat it.
+      ...(receiptOpens ? [] : [{
         id: "open_event_workspace",
         label: "Open event workspace",
-        payload: { type: "handoff", route: `/event/${resource.id}` },
-      },
+        payload: { type: "handoff" as const, route: `/event/${resource.id}` },
+      }]),
       {
         id: "plan_another_event",
         label: "Plan another event",
@@ -2424,7 +2427,7 @@ async function handleConfirmAction(args: {
     }
     : null;
   const resource = createdResource(tool.name, result);
-  const choices = proactiveChoices(resource);
+  const choices = proactiveChoices(resource, rendition !== null);
   const assistantMessageId = crypto.randomUUID();
   const persistedFollowupText = followupText ??
     (rendition ? `${receiptTitle(tool.name)}.` : undefined);

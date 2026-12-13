@@ -261,17 +261,40 @@ Deno.test("#4599 M1: money never breaks across lines", () => {
 });
 
 Deno.test("#4599 R1: a receipt card only when the write made something to open", () => {
+  // #4599 follow-up (12-13): Ari creates offerings as drafts, and a draft
+  // opens in its editor (routeForEventRow); a plain /event/{id} for a draft
+  // showed "Event not found".
   assertEquals(
     ariReceiptOpenPath(
       "create_event",
       { event: { id: uuid(5), title: "X" } },
       {},
     ),
+    `/event/${uuid(5)}/edit`,
+  );
+  assertEquals(
+    ariReceiptOpenPath(
+      "create_event",
+      { event: { id: uuid(5), status: "scheduled" } },
+      {},
+    ),
     `/event/${uuid(5)}`,
   );
   assertEquals(
     ariReceiptOpenPath("create_trip", { event: { id: uuid(6) } }, {}),
-    `/trip/${uuid(6)}`,
+    `/trip/${uuid(6)}/edit`,
+  );
+  assertEquals(
+    ariReceiptOpenPath("create_rsvp", { event: { id: uuid(7) } }, {}),
+    `/rsvp/${uuid(7)}/edit`,
+  );
+  assertEquals(
+    ariReceiptOpenPath(
+      "create_experience",
+      { experience: { id: uuid(8) } },
+      {},
+    ),
+    `/experience/${uuid(8)}`,
   );
   assertEquals(
     ariReceiptOpenPath("create_discount", { code: "DETTY10" }, {

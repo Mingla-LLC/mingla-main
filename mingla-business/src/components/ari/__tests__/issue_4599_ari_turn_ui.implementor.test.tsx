@@ -606,7 +606,10 @@ describe("#4599 composer while Ari works", () => {
 });
 
 describe("#4599 A1.1 proposal card", () => {
-  it("(h) at most two buttons in the action row; Edit is a link; the primary names its result", async () => {
+  // #4599 one card (live check 12-13): Edit is no longer a link on the
+  // (retired) eyebrow line but the footer's outline secondary next to the
+  // primary; Cancel drops to its own ghost row. Still never three in a row.
+  it("(h) at most two buttons in the action row; Edit is not in Cancel's row; the primary names its result", async () => {
     const renderer = await mount(
       React.createElement(ToolProposalCard, {
         toolName: "create_event",

@@ -227,7 +227,22 @@ describe("(a) linked names in Ari's prose", () => {
     expect(isSafeAriLinkPath(event)).toBe(true);
     expect(isSafeAriLinkPath(`/trip/${uuid(3)}`)).toBe(true);
     expect(isSafeAriLinkPath(brand)).toBe(true);
+    // #4599 follow-up: links mirror routeForEventRow — draft `/edit` paths,
+    // RSVPs and experiences open their own screens.
+    expect(isSafeAriLinkPath(`/event/${uuid(4)}/edit`)).toBe(true);
+    expect(isSafeAriLinkPath(`/trip/${uuid(4)}/edit`)).toBe(true);
+    expect(isSafeAriLinkPath(`/rsvp/${uuid(5)}`)).toBe(true);
+    expect(isSafeAriLinkPath(`/rsvp/${uuid(5)}/edit`)).toBe(true);
+    expect(isSafeAriLinkPath(`/experience/${uuid(6)}`)).toBe(true);
     for (const bad of [
+      "/rsvp/",
+      "/experience/",
+      "/rsvp/../admin",
+      "/experience//x",
+      "/rsvp/x y",
+      "/experience/x#top",
+      "/rsvp/x\\y",
+      "/experiences/x",
       "/event/",
       "/settings",
       "https://evil.example/event/1",
@@ -385,6 +400,19 @@ describe("(b) route actions", () => {
       )?.actions?.[0]?.behavior.route;
     expect(routeOf(`/event/${uuid(1)}`)).toBe(`/event/${uuid(1)}`);
     expect(routeOf(`/trip/${uuid(1)}`)).toBe(`/trip/${uuid(1)}`);
+    // #4599 follow-up: the server's routeForEventRow paths all open.
+    for (const route of [
+      `/event/${uuid(1)}/edit`,
+      `/trip/${uuid(1)}/edit`,
+      `/rsvp/${uuid(1)}`,
+      `/rsvp/${uuid(1)}/edit`,
+      `/experience/${uuid(1)}`,
+      `/brand/${uuid(1)}`,
+      `/brand/${uuid(1)}/discounts`,
+    ]) {
+      expect(routeOf(route)).toBe(route);
+    }
+    expect(routeOf("/rsvp/../admin")).toBeUndefined();
     expect(routeOf("/event/../admin")).toBeUndefined();
     expect(routeOf("//evil.example/event/1")).toBeUndefined();
   });
@@ -643,11 +671,16 @@ describe("(f) footer buttons", () => {
 // ─────────────────────── (g) one proposal on screen ────────────────────────
 
 describe("(g) one proposal on screen", () => {
-  it("hides only a proposal rendition, and only while the live card shows", () => {
-    expect(isHiddenBehindLiveProposal({ kind: "proposal" }, true)).toBe(true);
-    expect(isHiddenBehindLiveProposal({ kind: "proposal" }, false)).toBe(false);
-    expect(isHiddenBehindLiveProposal({ kind: "result" }, true)).toBe(false);
-    expect(isHiddenBehindLiveProposal(null, true)).toBe(false);
+  // #4599 follow-up: the rule now also takes "is this the last row" — a
+  // proposal with anything after it is resolved (seen live 12-13).
+  it("draws a proposal rendition only with no live card and nothing after it", () => {
+    expect(isHiddenBehindLiveProposal({ kind: "proposal" }, true, true)).toBe(true);
+    expect(isHiddenBehindLiveProposal({ kind: "proposal" }, false, true)).toBe(false);
+    expect(isHiddenBehindLiveProposal({ kind: "proposal" }, false, false)).toBe(true);
+    expect(isHiddenBehindLiveProposal({ kind: "proposal" }, true, false)).toBe(true);
+    expect(isHiddenBehindLiveProposal({ kind: "result" }, true, false)).toBe(false);
+    expect(isHiddenBehindLiveProposal({ kind: "receipt" }, false, false)).toBe(false);
+    expect(isHiddenBehindLiveProposal(null, true, false)).toBe(false);
   });
 
   it("the real thread draws the live ToolProposalCard and not the turn's proposal card", () => {
@@ -740,5 +773,30 @@ describe("(g) one proposal on screen", () => {
     ).toHaveLength(0);
     expect(proposalCards(settled)).toHaveLength(1);
     void act(() => settled.unmount());
+
+    // #4599 follow-up: once the action resolved and a later row exists (the
+    // receipt's follow-up text), the old proposal card never comes back.
+    messages.push({
+      id: "a2",
+      conversation_id: "c1",
+      role: "assistant",
+      content: { text: "Done. Detty December Weekend is saved as a draft." },
+      client_turn_id: "turn-1",
+      tool_calls: null,
+      tool_results: null,
+      created_at: "2026-12-12T10:00:09.000Z",
+    } as unknown as AgentMessage);
+    const resolved = renderThread(false);
+    expect(
+      resolved.root.findAll((node) => node.type === "ToolProposalCardStub"),
+    ).toHaveLength(0);
+    expect(proposalCards(resolved)).toHaveLength(0);
+    const confirmButtons = resolved.root.findAll(
+      (node) =>
+        node.props.accessibilityLabel === "Confirm" &&
+        typeof node.props.onPress === "function",
+    );
+    expect(confirmButtons).toHaveLength(0);
+    void act(() => resolved.unmount());
   });
 });

@@ -149,8 +149,22 @@ export function ariCardDecision(args: {
   };
 }
 
-function pathForOffering(id: string, eventType: unknown): string {
-  return eventType === "trip" ? `/trip/${id}` : `/event/${id}`;
+/**
+ * #4599: the Host screen an offering opens on — the same rule as the app's
+ * routeForEventRow (mingla-business/src/utils/routeForEventRow.ts): a draft
+ * event or trip resumes its editor, an RSVP and an experience have their own
+ * screens. A plain /event/{id} for a draft showed "Event not found" (12-13).
+ */
+export function ariOfferingPath(
+  id: string,
+  eventType: unknown,
+  status: unknown,
+): string {
+  const draft = status === "draft";
+  if (eventType === "trip") return draft ? `/trip/${id}/edit` : `/trip/${id}`;
+  if (eventType === "rsvp") return draft ? `/rsvp/${id}/edit` : `/rsvp/${id}`;
+  if (eventType === "experience") return `/experience/${id}`;
+  return draft ? `/event/${id}/edit` : `/event/${id}`;
 }
 
 /**
@@ -209,7 +223,10 @@ export function ariLinkTargets(
     for (const raw of events) {
       const event = record(raw);
       if (typeof event?.id === "string" && UUID.test(event.id)) {
-        add(event.title, pathForOffering(event.id, event.event_type));
+        add(
+          event.title,
+          ariOfferingPath(event.id, event.event_type, event.status),
+        );
       }
     }
     const single = record(result.event) ?? record(result.experience);
@@ -217,7 +234,11 @@ export function ariLinkTargets(
     if (typeof singleId === "string" && UUID.test(singleId)) {
       add(
         single?.title ?? result.event_title ?? result.title,
-        pathForOffering(singleId, single?.event_type ?? result.event_type),
+        ariOfferingPath(
+          singleId,
+          single?.event_type ?? result.event_type,
+          single?.status ?? result.status,
+        ),
       );
     }
   }
@@ -284,17 +305,23 @@ export function ariReceiptOpenPath(
 ): string | null {
   const top = record(result);
   if (!top) return null;
-  if (
-    toolName === "create_event" || toolName === "create_rsvp" ||
-    toolName === "create_trip" || toolName === "create_experience"
-  ) {
+  const OFFERING_TYPE: Record<string, string> = {
+    create_event: "event",
+    create_rsvp: "rsvp",
+    create_trip: "trip",
+    create_experience: "experience",
+  };
+  if (OFFERING_TYPE[toolName]) {
     const event = record(top.event) ?? record(top.experience) ??
-      record(top.trip);
+      record(top.trip) ?? record(top.rsvp);
     const id = event?.id ?? top.event_id ?? top.id;
     if (typeof id !== "string" || !UUID.test(id)) return null;
-    return toolName === "create_trip" || event?.event_type === "trip"
-      ? `/trip/${id}`
-      : `/event/${id}`;
+    const type = typeof event?.event_type === "string"
+      ? event.event_type
+      : OFFERING_TYPE[toolName];
+    // Ari creates offerings as drafts; a status the result states wins.
+    const status = event?.status ?? top.status ?? "draft";
+    return ariOfferingPath(id, type, status);
   }
   if (toolName === "create_brand") {
     const id = record(top.brand)?.id ?? top.brand_id ?? top.id;
