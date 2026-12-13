@@ -13,7 +13,9 @@
 //         overwritten by the refill;
 //   DU-5  Try again shows it is working, then "Still couldn't load" state;
 //   DU-6  Save holds a staged schedule change (here, a switch to one day)
-//         while the dates are unread — nothing is sent, the edit stays.
+//         while the dates are unread — nothing is sent, the edit stays;
+//   DU-7  a read that fails AFTER one that worked drops the cancelled marks
+//         from the source only: a name-only save is not held.
 //
 // FAILS-ON-REVERT: drop the refill effect and DU-2 keeps the copy's unmarked
 // dates. Harness shared with issue_3281_cancelled_past_date_editor_save.
@@ -460,6 +462,26 @@ describe("#3281 bundle 2: dates that could not be read", () => {
     expect(mockRpc).not.toHaveBeenCalled();
     expect(mockUpdateLiveEventFields).not.toHaveBeenCalled();
     expect((whenProps(tree).draft as { whenMode: string }).whenMode).toBe("single");
+    await act(async () => tree.unmount());
+  });
+
+  test("DU-7 a later failed read does not hold a name-only save", async () => {
+    const { tree, client } = await mountWith(verified);
+    await act(async () => {
+      tree.update(editor(unverified, client));
+    });
+    await flush();
+    expect(whenProps(tree).datesUnverified).toBe(true);
+    await act(async () => {
+      (whenProps(tree).updateDraft as (p: Record<string, unknown>) => void)({ name: "Rooftop Sessions: Winter" });
+    });
+    await flush();
+    await act(async () => {
+      (saveButton(tree)!.props.onPress as () => void)();
+    });
+    await flush();
+    expect(String(host(tree, "ToastProbe")[0]?.props.message ?? "")).not.toContain("couldn't load this event's dates");
+    expect(host(tree, "ChangeSummaryModalProbe")[0]?.props.visible).toBe(true);
     await act(async () => tree.unmount());
   });
 });

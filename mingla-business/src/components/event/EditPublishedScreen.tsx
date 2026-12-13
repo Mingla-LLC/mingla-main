@@ -910,8 +910,9 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     }
     // issue #3281 — while the dates could not be read, a schedule change
     // would be judged against dates with no cancelled marks: hold it (the
-    // staged edit stays) until "Try again" loads them.
-    if (datesUnverified && fieldDiffs.some((d) => WHEN_FIELD_KEYS.has(d.fieldKey))) {
+    // staged edit stays) until "Try again" loads them. Reads the patch, not
+    // the field diffs: a cancelled mark alone is never a change.
+    if (datesUnverified && Object.keys(currentPatch).some((k) => WHEN_FIELD_KEYS.has(k))) {
       showToast("We couldn't load this event's dates. Tap Try again in When before saving date changes.");
       return;
     }
