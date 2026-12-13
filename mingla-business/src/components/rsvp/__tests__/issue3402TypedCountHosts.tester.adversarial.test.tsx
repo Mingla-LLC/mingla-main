@@ -97,7 +97,7 @@ function loadHost(mode: "create" | "edit"): React.ComponentType<any> {
     if (name.endsWith("/eventOrdersService") || name.endsWith("/eventOrdersAggregates")) return { buildSoldCountContextFromOrders: () => ({ soldCountByTier: {}, capacityFloorByTier: {}, soldCountForEvent: 0 }), holdsTicket: () => false };
     if (name.endsWith("/perNightCapacity")) return { isPerNightCapacity: () => false };
     // #3281 — who holds tickets when a When save drops a date (pure).
-    if (name.endsWith("/dateDropTicketNote")) return { ticketHoldersForDateChange: () => ({ buyers: 0, guestList: 0 }) };
+    if (name.endsWith("/ticketHoldersForDateChange")) return { ticketHoldersForDateChange: () => ({ buyers: 0, guestList: 0 }) };
     if (name.endsWith("/useEventOrders")) return { useEventReconciliation: () => ({ data: [], status: "ready" }), useEventHasWebPurchases: () => ({ data: false }) };
     if (name.endsWith("/useBusinessEvents")) return { businessEventKeys: { detail: (id: string) => [id], list: (id: string) => [id] } };
     if (name.endsWith("/usePublicEvents")) return { publicEventKeys: { detailById: (id: string) => [id], detailBySlug: (...ids: string[]) => ids, brandBySlug: (id: string) => [id] } };

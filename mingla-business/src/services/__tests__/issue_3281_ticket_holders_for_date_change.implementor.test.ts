@@ -8,7 +8,7 @@ import { describe, expect, test } from "@jest/globals";
 
 import type { OrderRecord } from "../../store/orderStore";
 import { buildSoldCountContextFromOrders } from "../eventOrdersAggregates";
-import { ticketHoldersForDateChange } from "../../components/event/dateDropTicketNote";
+import { ticketHoldersForDateChange } from "../../components/event/ticketHoldersForDateChange";
 
 const order = (status: OrderRecord["status"], source?: string): OrderRecord =>
   ({ id: `${status}-${source ?? "x"}`, status, lines: [], ...(source ? { source } : {}) }) as unknown as OrderRecord;

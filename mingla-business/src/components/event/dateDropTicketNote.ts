@@ -12,10 +12,6 @@
  *     is refunded), then the refund
  *   nobody                            → the usual notice
  */
-import { holdsTicket } from "../../services/eventOrdersAggregates";
-import type { OrderRecord } from "../../store/orderStore";
-import { isCompOrder } from "../../utils/compOrders";
-
 export interface DateDropTicketHolders {
   buyers: number;
   guestList: number;
@@ -57,16 +53,3 @@ export const dateDropNeedsAction = (
 ): boolean =>
   holders === null ||
   (holders !== undefined && (holders.buyers > 0 || holders.guestList > 0));
-
-/**
- * Who holds tickets when a When save drops a date: `buyers` get the "Refund
- * all & change?" path; guest-list tickets are refused by the server until
- * they are cancelled.
- */
-export const ticketHoldersForDateChange = (
-  orders: readonly OrderRecord[],
-): DateDropTicketHolders => {
-  const held = orders.filter(holdsTicket);
-  const guestList = held.filter(isCompOrder).length;
-  return { buyers: held.length - guestList, guestList };
-};
