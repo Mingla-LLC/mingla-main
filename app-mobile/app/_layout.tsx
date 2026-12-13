@@ -51,6 +51,7 @@ import { RouteScreenTracker } from "../src/components/RouteScreenTracker";
 import { UnifiedShareProvider } from "../src/components/share/UnifiedShareProvider";
 // #4261: every web link opens in Mingla's in-app browser (useOpenInMingla).
 import { InAppBrowserProvider } from "../src/components/InAppBrowserProvider";
+import { ToastProvider } from "../src/components/ToastManager";
 import ErrorBoundary from "../src/components/ErrorBoundary";
 import { SharedCardArrivalRoot } from "../src/components/share/SharedCardArrivalHost";
 import { MandatoryUpdateGate } from "../src/components/MandatoryUpdateGate";
@@ -231,6 +232,15 @@ function RootLayout() {
                     {/* #4261: the root in-app browser for every route. Screens
                         inside their own RN Modal mount their own provider. */}
                     <InAppBrowserProvider>
+                      {/* #4832: a root toast provider for every route. The event,
+                          experience and trip detail routes render outside
+                          app/index.tsx and draw ViewFriendProfileScreen themselves
+                          (a guest's name in "Who's going"); its FriendActionsSheet
+                          mounts CustomPaywallScreen, whose useToast() threw
+                          "useToast must be used within a ToastProvider" and crashed
+                          the app. app/index.tsx keeps its own nearer provider, so
+                          toasts there are unchanged. */}
+                      <ToastProvider>
                       <RouteScreenTracker />
                       {/* #4490 W4 (spec 06 W4 rule 4): a venue checkout the app was
                           killed in is answered on start (next to the ticket recovery). */}
@@ -247,6 +257,7 @@ function RootLayout() {
                       <ErrorBoundary>
                         <SharedCardArrivalRoot />
                       </ErrorBoundary>
+                      </ToastProvider>
                     </InAppBrowserProvider>
                   </UnifiedShareProvider>
                 </PostHogAnalyticsProvider>
