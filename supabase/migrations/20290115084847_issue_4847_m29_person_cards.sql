@@ -2302,4 +2302,67 @@ BEGIN
 END;
 $$;
 
+-- Seth 13 Dec: possible duplicates by similar name were flooded by labels standing in for a person (161 cards
+-- named "Abuja", campuses, import lists): 20,309 host pairs. Now that a card has a business (business_key), the
+-- name rule matches a label card on its business, needs 5 letters before "one name inside the other" counts, and
+-- never pairs two people at two different businesses. Grants are kept (CREATE OR REPLACE).
+CREATE OR REPLACE FUNCTION public.crm_duplicate_candidates(p_pipeline text, p_record uuid DEFAULT NULL)
+RETURNS TABLE (a_id uuid, b_id uuid, reason text, rank integer, detail text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  WITH live AS (
+    SELECT c.id, c.name_key, NULLIF(c.business_key, '') AS business_key FROM public.crm_records c
+     WHERE c.pipeline = p_pipeline AND c.deleted_at IS NULL AND c.archived_at IS NULL
+  ),
+  -- Seth 13 Dec: a "name" five or more live cards share is a label (a city like Abuja, a campus, an import list),
+  -- not a person; such a card is matched on its business instead, or not at all.
+  shared AS (
+    SELECT l.name_key FROM live l WHERE l.name_key IS NOT NULL GROUP BY l.name_key HAVING count(*) >= 5
+  ),
+  keyed AS (
+    SELECT l.id, l.business_key,
+           CASE WHEN l.name_key IS NULL OR l.name_key LIKE 'lagosicplist%' OR EXISTS (SELECT 1 FROM shared s WHERE s.name_key = l.name_key)
+                THEN l.business_key ELSE l.name_key END AS k
+      FROM live l
+  ),
+  by_ident AS (
+    SELECT LEAST(a.record_id, b.record_id) AS a_id, GREATEST(a.record_id, b.record_id) AS b_id,
+           'shared_' || a.kind AS reason, 1 AS rank, NULL::text AS detail
+      FROM public.crm_record_identifiers a
+      JOIN public.crm_record_identifiers b ON b.kind = a.kind AND b.value_key = a.value_key AND b.record_id <> a.record_id
+      JOIN live la ON la.id = a.record_id
+      JOIN live lb ON lb.id = b.record_id
+     WHERE a.status = 'ok' AND b.status = 'ok' AND (p_record IS NULL OR a.record_id = p_record)
+  ),
+  acct AS MATERIALIZED (
+    SELECT x.record_id, x.user_id FROM public.crm_identifier_accounts(p_pipeline, p_record) x
+  ),
+  by_account AS (
+    SELECT LEAST(a.record_id, b.record_id), GREATEST(a.record_id, b.record_id), 'same_account', 2, NULL::text
+      FROM acct a JOIN acct b ON b.user_id = a.user_id AND b.record_id <> a.record_id
+     WHERE p_record IS NULL OR a.record_id = p_record
+  ),
+  -- Similar: the same key, or one inside the other when the shorter has 5 or more letters ("ade" is in too many).
+  -- Two people at two different businesses are not duplicates (M29), so when both cards name a business, the
+  -- businesses must match too.
+  by_name AS (
+    SELECT LEAST(a.id, b.id), GREATEST(a.id, b.id), 'similar_name', 3, NULL::text
+      FROM keyed a JOIN keyed b ON CASE WHEN p_record IS NULL THEN a.id < b.id ELSE a.id = p_record AND b.id <> a.id END
+     WHERE char_length(a.k) >= 3 AND char_length(b.k) >= 3
+       AND (a.k = b.k
+            OR (LEAST(char_length(a.k), char_length(b.k)) >= 5
+                AND (position(a.k IN b.k) > 0 OR position(b.k IN a.k) > 0)))
+       AND (a.business_key IS NULL OR b.business_key IS NULL OR a.business_key = b.business_key
+            OR (LEAST(char_length(a.business_key), char_length(b.business_key)) >= 5
+                AND (position(a.business_key IN b.business_key) > 0 OR position(b.business_key IN a.business_key) > 0)))
+  ),
+  pairs AS (
+    SELECT DISTINCT ON (x.a_id, x.b_id) x.a_id, x.b_id, x.reason, x.rank, x.detail
+      FROM (SELECT * FROM by_ident UNION ALL SELECT * FROM by_account UNION ALL SELECT * FROM by_name) x
+     ORDER BY x.a_id, x.b_id, x.rank, x.reason
+  )
+  SELECT p.a_id, p.b_id, p.reason, p.rank, p.detail FROM pairs p
+   WHERE NOT EXISTS (SELECT 1 FROM public.crm_duplicate_dismissals d WHERE d.a_id = p.a_id AND d.b_id = p.b_id)
+$$;
+
 COMMIT;

@@ -427,6 +427,39 @@ begin
 end;
 $t$;
 
+-- ───────────────────────────── DUPES (Seth 13 Dec) ─────────────────────────────
+-- A name five or more cards share is a label (a city, a campus, an import list), matched on the business instead;
+-- two people at two different businesses are never a similar-name pair; "one inside the other" needs 5 letters.
+do $t$
+declare v_ids uuid[] := array[]::uuid[]; v uuid; i integer;
+  function_pairs text;
+begin
+  for i in 1..5 loop
+    v := gen_random_uuid(); v_ids := v_ids || v;
+    insert into public.crm_records (id, pipeline, name, business_name, stage, created_by, updated_by)
+    values (v, 'hosts', 'Zanzibarq Label', 'Qx Business Number ' || i, 'contacted', 'm29-dupes@usemingla.com', 'm29-dupes@usemingla.com');
+  end loop;
+  perform pg_temp.chk('DUPES', 'five cards sharing a label name are not paired with each other',
+    (select count(*)::text from public.crm_duplicate_candidates('hosts', v_ids[1]) d
+      where d.reason = 'similar_name' and (d.a_id = any(v_ids[2:5]) or d.b_id = any(v_ids[2:5]))), '0');
+  insert into public.crm_records (id, pipeline, name, business_name, stage, created_by, updated_by)
+  values (gen_random_uuid(), 'hosts', 'Qx Business Number 1', null, 'contacted', 'm29-dupes@usemingla.com', 'm29-dupes@usemingla.com')
+  returning id into v;
+  perform pg_temp.chk('DUPES', 'a label card is matched on its business',
+    (select count(*)::text from public.crm_duplicate_candidates('hosts', v) d where d.reason = 'similar_name' and v_ids[1] in (d.a_id, d.b_id)), '1');
+  insert into public.crm_records (id, pipeline, name, business_name, stage, created_by, updated_by) values
+    (gen_random_uuid(), 'hosts', 'Tolu Dupcheckq', 'Kitewharf Kitchen', 'contacted', 'm29-dupes@usemingla.com', 'm29-dupes@usemingla.com'),
+    (gen_random_uuid(), 'hosts', 'Tolu Dupcheckq', 'Moonquarry Studio', 'contacted', 'm29-dupes@usemingla.com', 'm29-dupes@usemingla.com'),
+    (gen_random_uuid(), 'hosts', 'Tolu Dupcheckq', 'Kitewharf Kitchen Lagos', 'contacted', 'm29-dupes@usemingla.com', 'm29-dupes@usemingla.com');
+  select string_agg(ca.business_name || '~' || cb.business_name, ',' order by ca.business_name, cb.business_name) into function_pairs
+    from public.crm_duplicate_candidates('hosts', (select id from public.crm_records where name = 'Tolu Dupcheckq' and business_name = 'Kitewharf Kitchen')) d
+    join public.crm_records ca on ca.id = least(d.a_id, d.b_id) join public.crm_records cb on cb.id = greatest(d.a_id, d.b_id)
+   where d.reason = 'similar_name';
+  perform pg_temp.lk('DUPES', 'the same person at a similar business is a pair', function_pairs, '%Kitewharf Kitchen%Kitewharf Kitchen%');
+  perform pg_temp.chk('DUPES', 'the same person at another business is not', (function_pairs like '%Moonquarry%')::text, 'false');
+end;
+$t$;
+
 -- ───────────────────────────── VERDICT ─────────────────────────────
 do $t$
 declare v_fail integer; v_n integer;
