@@ -681,7 +681,6 @@ export {
   computeOfferingVariant,
   ticketSaleEnded,
   ticketIsSoldOut,
-  waitlistTicketFor,
   ticketIsDoorOnly,
   // ORCH-1150 — RSVP Going/Not-going CTA machine (money-free).
   resolveRsvpCta,

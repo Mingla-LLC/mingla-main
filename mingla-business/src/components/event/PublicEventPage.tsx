@@ -49,6 +49,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import Head from "expo-router/head";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as OfferingRendering from "@mingla/offering-rendering";
+import { waitlistTicketFor } from "@mingla/offering-rendering/waitlistTicket";
 import {
   noDateOnSale,
   ticketsWithNoDateOnSale,
@@ -1444,7 +1445,7 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
     if (offeringCta.kind === "waitlist" && !anySelected) {
       // issue #3281 (bundle 2) — the bar offers a waitlist only for a
       // sold-out tier; join that tier's list, never one still to open.
-      const wlTicket = OfferingRendering.waitlistTicketFor(publicEvent.tickets);
+      const wlTicket = waitlistTicketFor(publicEvent.tickets);
       if (wlTicket !== undefined) setWaitlistTicketId(wlTicket.id);
       return;
     }

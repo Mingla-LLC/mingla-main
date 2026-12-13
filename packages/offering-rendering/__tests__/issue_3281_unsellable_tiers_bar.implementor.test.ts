@@ -8,10 +8,10 @@ import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   resolveOfferingCta,
   ticketStateWord,
-  waitlistTicketFor,
   type CtaState,
 } from "../offeringCta.ts";
 import type { PublicTicketProps } from "../types.ts";
+import { waitlistTicketFor } from "../waitlistTicket.ts";
 
 const PAST = "2000-01-01T00:00:00.000Z";
 const FUTURE = "2999-01-01T00:00:00.000Z";

@@ -305,6 +305,9 @@ const renderPublicEventPage = (
       case "@mingla/offering-rendering/themeAccentStyle":
       // issue #4420 audit — the desktop bar's flyer-column dock (pure).
       case "@mingla/offering-rendering/offeringFrameMetrics":
+      // [TEST-MOD-APPROVED #3281] Harness registration only: the waitlist
+      // bar's tier picker (pure); no close assertion changed.
+      case "@mingla/offering-rendering/waitlistTicket":
         return require(request);
       case "./FoundationEventPreview":
         return { FoundationEventPreview: "FoundationEventPreview" };

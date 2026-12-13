@@ -48,18 +48,6 @@ export const ticketIsDoorOnly = (ticket: PublicTicketProps): boolean =>
   ticket.availableAt === "door";
 
 /**
- * issue #3281 (bundle 2) — the tier a "Join waitlist" bar opens: the first
- * visible SOLD-OUT tier with a waitlist (the only kind the bar offers one
- * for), never a tier that is still to open or paused.
- */
-export const waitlistTicketFor = <T extends PublicTicketProps>(
-  tickets: readonly T[],
-): T | undefined =>
-  tickets.find(
-    (t) => t.visibility !== "hidden" && t.waitlistEnabled && ticketIsSoldOut(t),
-  );
-
-/**
  * A tier is sellable (quantity-pickable) when it has no blocking sub-state.
  * #4830 Bug B: a tier whose sales have not opened is not sellable.
  */

@@ -5,7 +5,8 @@
  * picked the bar says why instead of offering a Buy that leads nowhere.
  * Shared by buyer web, Explorer and Host preview (packages/offering-rendering).
  */
-import { resolveOfferingCta, waitlistTicketFor } from "../../../../../packages/offering-rendering/offeringCta";
+import { resolveOfferingCta } from "../../../../../packages/offering-rendering/offeringCta";
+import { waitlistTicketFor } from "../../../../../packages/offering-rendering/waitlistTicket";
 import type { PublicTicketProps } from "../../../../../packages/offering-rendering/types";
 
 const ticket = (over: Partial<PublicTicketProps> = {}): PublicTicketProps => ({
