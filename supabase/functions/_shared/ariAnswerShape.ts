@@ -1,6 +1,7 @@
 /** Issue #4637 — deterministic host-answer shape and repair helpers. */
 
 import { ariReplyNamesEvent } from "./ariNamedEventBinding.ts";
+import { hostAsksForWrite } from "./ariClaimCheck.ts";
 import {
   eventListModel,
   eventListSentence,
@@ -37,6 +38,18 @@ function normalizedReply(text: string): string {
 
 export function isAriFillerOnly(text: string): boolean {
   return ARI_FILLER_REPLIES.includes(normalizedReply(text));
+}
+
+/**
+ * MINGLA-INVARIANT: I-ARI-HINT-READ-NEVER-FORCES-WRITE | issue #4764 | When the model intent read fell back to hints, a hint-only wantsAction never counts as the host asking for an action; only a model-read wantsAction or the host's own write words (hostAsksForWrite) do, so a plain read such as "List my events" never forces a write continuation or a create question.
+ */
+export function answerShapeHostAskedAction(input: {
+  source: "model" | "hints";
+  wantsAction: boolean;
+  message: string;
+}): boolean {
+  return (input.source === "model" && input.wantsAction) ||
+    hostAsksForWrite(input.message);
 }
 
 export function checkAnswerShape(input: {
