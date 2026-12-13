@@ -336,7 +336,8 @@ if (process.argv.includes("--self-test")) {
       PR_DELTA_ALLOWANCE.common === 12_000 && PR_DELTA_ALLOWANCE.eager === 25_000]);
     // 2026-12-04/05: entries six to eight are #4736 (PR #4772, its bridge PR #4775, and bridge PR #4777), Seth approved in chat.
     // 2026-12-05: entry nine is #3281 (PR #4784, 3d + 3e, 6,000 B), Seth approved in chat.
-    checks.push(["one-time allowance: the table holds exactly nine entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784)", E.length === 9]);
+    // 2026-12-13: entry ten is #4764 (PR #4868, first run + contacts, 6,500 B), Seth approved in chat.
+    checks.push(["one-time allowance: the table holds exactly ten entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868)", E.length === 10]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&
