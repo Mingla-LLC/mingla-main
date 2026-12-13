@@ -7721,7 +7721,14 @@
       "paths": [
         "mingla-business/src/components/event/dateDropTicketNote.ts",
         "mingla-business/src/services/eventOrdersAggregates.ts",
-        "mingla-business/src/services/liveWhenDates.ts"
+        "mingla-business/src/services/liveWhenDates.ts",
+        "mingla-business/src/components/event/ticketHoldersForDateChange.ts"
+      ]
+    },
+    {
+      "capability_key": "checkout-tickets",
+      "paths": [
+        "packages/offering-rendering/waitlistTicket.ts"
       ]
     }
   ]
