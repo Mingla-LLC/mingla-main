@@ -114,9 +114,8 @@ export const buildSoldCountContextFromOrders = (
   capacityFloorByTier?: Record<string, number>;
 } => ({
   soldCountByTier: getEventIssuedCounts(orders),
-  // issue #3281 (bundle 2) — one owner for "buyers holding tickets": the
-  // reject dialog's count and the When step's note read the same rule.
-  soldCountForEvent: ticketHoldersForDateChange(orders).buyers,
+  // issue #3281 (bundle 2) — the same "holds a ticket" rule as the When note.
+  soldCountForEvent: orders.filter((o) => holdsTicket(o) && !isCompOrder(o)).length,
   ...(perNight !== undefined && perNight !== null
     ? {
         capacityFloorByTier: busiestNightSoldByTicketType(
@@ -197,16 +196,11 @@ export const getEventGuestById = (
 ): OrderRecord | null => getEventOrderById(orders, guestId);
 
 /**
- * issue #3281 (bundle 2) — who holds tickets, as the server counts them when a
- * When save drops a date (`business_patch_event_when` step 9: orders that are
- * paid or part-refunded, guest-list orders included). `buyers` get the
- * "Refund all & change?" path; guest-list orders are refused by the server and
- * must be cancelled.
+ * issue #3281 (bundle 2) — an order that holds tickets, as the server counts
+ * them when a When save drops a date (`business_patch_event_when` step 9:
+ * paid or part-refunded, guest-list orders included). One rule for the reject
+ * dialog's buyer count and the When step's note (`ticketHoldersForDateChange`,
+ * kept beside that note so it stays out of the eager bundle).
  */
-export const ticketHoldersForDateChange = (
-  orders: readonly OrderRecord[],
-): { buyers: number; guestList: number } => {
-  const held = orders.filter((o) => o.status === "paid" || o.status === "refunded_partial");
-  const guestList = held.filter(isCompOrder).length;
-  return { buyers: held.length - guestList, guestList };
-};
+export const holdsTicket = (o: OrderRecord): boolean =>
+  o.status === "paid" || o.status === "refunded_partial";

@@ -77,10 +77,8 @@ import {
   type LiveEvent,
   type UpdateLiveEventResult,
 } from "../../store/liveEventStore";
-import {
-  buildSoldCountContextFromOrders,
-  ticketHoldersForDateChange,
-} from "../../services/eventOrdersAggregates";
+import { buildSoldCountContextFromOrders } from "../../services/eventOrdersAggregates";
+import { ticketHoldersForDateChange } from "./dateDropTicketNote";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import {
   computeRichFieldDiffs,

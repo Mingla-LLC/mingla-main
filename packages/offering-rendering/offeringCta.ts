@@ -348,9 +348,9 @@ export const resolveOfferingCta = (
     }
     // Each tier's own card word (ticketStateWord), so the bar never disagrees
     // with a tier card; across tiers, the most hopeful word wins.
-    const words = new Set(visible.map((t) => ticketStateWord(t, false)));
+    const words = visible.map((t) => ticketStateWord(t, false));
     const title =
-      NOT_PICKABLE_BAR_ORDER.find((w) => words.has(w)) ?? "Sales ended";
+      NOT_PICKABLE_BAR_ORDER.find((w) => words.includes(w)) ?? "Sales ended";
     return { kind: "unavailable", title, subline: null, tappable: false };
   }
 

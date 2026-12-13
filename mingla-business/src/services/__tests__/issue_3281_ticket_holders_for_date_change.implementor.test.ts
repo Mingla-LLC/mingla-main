@@ -7,10 +7,11 @@
 import { describe, expect, test } from "@jest/globals";
 
 import type { OrderRecord } from "../../store/orderStore";
-import { ticketHoldersForDateChange } from "../eventOrdersAggregates";
+import { buildSoldCountContextFromOrders } from "../eventOrdersAggregates";
+import { ticketHoldersForDateChange } from "../../components/event/dateDropTicketNote";
 
 const order = (status: OrderRecord["status"], source?: string): OrderRecord =>
-  ({ id: `${status}-${source ?? "x"}`, status, ...(source ? { source } : {}) }) as unknown as OrderRecord;
+  ({ id: `${status}-${source ?? "x"}`, status, lines: [], ...(source ? { source } : {}) }) as unknown as OrderRecord;
 
 describe("#3281 ticketHoldersForDateChange", () => {
   test("paid and part-refunded orders hold tickets; refunded and cancelled ones do not", () => {
@@ -33,5 +34,12 @@ describe("#3281 ticketHoldersForDateChange", () => {
 
   test("no orders: nobody", () => {
     expect(ticketHoldersForDateChange([])).toEqual({ buyers: 0, guestList: 0 });
+  });
+
+  test("one rule: the reject dialog's buyer count matches the note's", () => {
+    const orders = [order("paid"), order("refunded_partial"), order("refunded_full"), order("paid", "comp")];
+    expect(buildSoldCountContextFromOrders(orders).soldCountForEvent).toBe(
+      ticketHoldersForDateChange(orders).buyers,
+    );
   });
 });
