@@ -54,7 +54,7 @@ Deno.test("POST only", async () => {
   assertEquals(res.status, 405);
 });
 
-Deno.test("runs steps (a) to (f) in order, one call each (#4847 M6 adds (a), P5 E11 adds (e), B2 adds (f) setup reminders)", async () => {
+Deno.test("runs steps (a) to (h) in order, one call each (#4847 M6 adds (a), P5 E11 adds (e), B2 adds (f) setup reminders, M42 adds (g) next actions and (h) escalate)", async () => {
   const calls: RunnerStep[] = [];
   const res = await runRunner(
     req(),
@@ -64,7 +64,7 @@ Deno.test("runs steps (a) to (f) in order, one call each (#4847 M6 adds (a), P5 
     ),
   );
   assertEquals(res.status, 200);
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders", "next_actions", "escalate"]);
   assertEquals([...RUNNER_STEPS], calls);
   const body = await res.json();
   assertEquals(body.ok, true);
@@ -97,7 +97,7 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
       logs,
     ),
   );
-  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders"]);
+  assertEquals(calls, ["automations", "unpark", "a_leads", "stale_answers", "qualified_leads", "setup_reminders", "next_actions", "escalate"]);
   assertEquals(res.status, 500);
   const body = await res.json();
   assertEquals(body.ok, false);
@@ -108,9 +108,29 @@ Deno.test("a failing step is recorded and the next steps still run", async () =>
     true,
     true,
     true,
+    true,
+    true,
   ]);
   // Logs carry step names and counts only, never the error text.
   assert(logs.every((l) => !l.includes("+234") && !l.includes("boom")));
   assert(logs.some((l) => l.includes("step_failed step=unpark")));
   assert(logs.some((l) => l.includes("step_threw step=a_leads")));
+});
+
+Deno.test("#4847 M42: the next-action sweep runs after the setup reminders, and escalation runs last", () => {
+  const steps = [...RUNNER_STEPS];
+  assert(steps.indexOf("next_actions") > steps.indexOf("setup_reminders"));
+  assertEquals(steps[steps.length - 1], "escalate");
+});
+
+Deno.test("#4847 M42: a failing next-action sweep never stops escalation", async () => {
+  const calls: RunnerStep[] = [];
+  const res = await runRunner(
+    req(),
+    deps((s) => s === "next_actions" ? { data: null, error: { message: "timeout" } } : { data: { done: 0 }, error: null }, calls),
+  );
+  assertEquals(res.status, 500);
+  assertEquals(calls[calls.length - 1], "escalate");
+  const body = await res.json();
+  assertEquals(body.steps.find((s: { step: string }) => s.step === "escalate").ok, true);
 });

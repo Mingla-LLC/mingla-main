@@ -16,6 +16,11 @@
 //   (e) qualified_leads #4847 E11: a card's first A or B grade on a card from an
 //                      ad is sent once as HostQualifiedLead / CreatorQualifiedLead /
 //                      LocalQualifiedLead (qualifiedLeads.ts); claim, fire, finish
+//   (g) next_actions   #4847 M42: every open host card's one next action is re-worked
+//                      (crm_engine_sweep): Work cards made, re-dated and closed by
+//                      themselves; a first paid order moves Live to First sale
+//   (h) escalate       #4847 M42: actions a working day late reach the team lead, one
+//                      grouped message per person at 09:00 (crm_engine_escalate)
 // The SQL side (outreach_runner_step) does nothing until
 // ops_settings.outreach_runner.on is true, which ships false (Spec 5/8).
 // Step (e) fires through the shared conversion path, which reads the ad
@@ -29,6 +34,8 @@ export const RUNNER_STEPS = [
   "stale_answers",
   "qualified_leads",
   "setup_reminders",
+  "next_actions",
+  "escalate",
 ] as const;
 export type RunnerStep = typeof RUNNER_STEPS[number];
 
