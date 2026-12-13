@@ -17,7 +17,7 @@ import { PersonName } from "../crm/PersonName";
 const BTN = `min-h-9 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-2.5 text-[12.5px] font-semibold disabled:opacity-50 max-sm:min-h-11 ${FOCUS}`;
 const PIPES = [["hosts", "Hosts"], ["creators", "Creators"]];
 
-function PairRow({ pipeline, pair, stage, onOpen, onMerge, onDismiss }) {
+function PairRow({ pipeline, pair, stage, onOpen, onCompare, onMerge, onDismiss }) {
   const card = (c) => (
     <span className="min-w-0">
       <button type="button" onClick={() => onOpen(c.id)} className={`break-words text-left text-[13.5px] font-semibold text-[var(--a-ink)] underline-offset-2 hover:underline ${FOCUS}`}><PersonName row={c} businessClassName="font-normal text-[var(--a-text2)]" /></button>
@@ -33,6 +33,8 @@ function PairRow({ pipeline, pair, stage, onOpen, onMerge, onDismiss }) {
         <span data-duplicate-reason="" className="w-full text-[12.5px] text-[var(--a-text2)]">{duplicateReasonWords(pair)}</span>
       </span>
       <span className="flex shrink-0 flex-wrap gap-1">
+        {/* Seth 13 Dec: both cards open side by side, so the difference is plain before merging. */}
+        <button type="button" data-duplicate-compare="" className={BTN} onClick={onCompare} data-help="Open both cards side by side to see how they differ.">Compare</button>
         <button type="button" className={BTN} onClick={onMerge} data-help="Merge one card into the other. You pick the card to keep; Undo stays on it for 7 days.">Merge…</button>
         <button type="button" className={BTN} onClick={onDismiss} data-help="They are two different hosts. The pair leaves this list and both cards' flags; your reason goes on both Histories.">Not a duplicate</button>
       </span>
@@ -69,6 +71,7 @@ export function DuplicatesView({ onChanged = null }) {
               : pairs.map((pair) => (
                 <PairRow key={`${pair.a.id}:${pair.b.id}`} pipeline={p} pair={pair} stage={stageOf(p)}
                   onOpen={(id) => ws.open({ kind: p === "creators" ? "creator" : "host", id })}
+                  onCompare={() => { const kind = p === "creators" ? "creator" : "host"; ws.closeAll(); ws.open({ kind, id: pair.a.id }); ws.open({ kind, id: pair.b.id }); }}
                   onMerge={() => setMerge({ pipeline: p, pair })}
                   onDismiss={() => setDismiss({ pipeline: p, pair })} />
               ))}

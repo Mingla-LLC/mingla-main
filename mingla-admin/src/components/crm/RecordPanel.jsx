@@ -27,6 +27,7 @@ import { useHostContacts } from "../../hooks/useHostContacts";
 import { HostPlanSection } from "./HostPlanSection";
 import { RecordHygiene } from "./RecordHygiene";
 import { HostBrandsOfferings } from "./HostBrandsOfferings";
+import { CardReview } from "../work/CardReview";
 import { hostMissing } from "../../lib/opsModel";
 import { CardFiles } from "../ops/CardFiles";
 import { useCardUploads } from "../../hooks/useCardFiles";
@@ -1262,6 +1263,8 @@ export function RecordPanel({
             <span className="min-w-0 break-words">{rule.banner.slice(rule.label.length).replace(/^ \u00b7 /, "")}</span>
           </p>
         )}
+        {/* Seth 13 Dec: a card waiting for review is reviewed right here (the box Work › Review used to open beside its list). */}
+        {(pipeline === "hosts" || pipeline === "creators") && <CardReview key={`review:${record.id}:${pipeline}`} recordId={record.id} pipeline={pipeline} embedded onDone={() => setReloadTick((n) => n + 1)} />}
         {/* Seth 12 Dec: Brands, Offerings and Venues sit at the top, just under the header. */}
         {/* #4847 B1 (Seth, 12 Dec): Contacts (Host · Team) just above Brands · Offerings · Venues · Library; the two read
             as one block (12 px apart). The Setup strip sits under the tabbed box (filled in B2). */}

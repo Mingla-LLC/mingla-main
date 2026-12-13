@@ -133,3 +133,11 @@ describe("#4847 M27 card links and duplicates", () => {
     assert.match(VIEW, /Two hosts on one brand are not listed/);
   });
 });
+
+describe("#4847 duplicates: Compare (Seth 13 Dec)", () => {
+  it("Compare opens both cards side by side", () => {
+    const v = fs.readFileSync(path.join(ROOT, "components/work/DuplicatesView.jsx"), "utf8");
+    assert.match(v, /data-duplicate-compare=""/);
+    assert.match(v, /ws\.closeAll\(\); ws\.open\(\{ kind, id: pair\.a\.id \}\); ws\.open\(\{ kind, id: pair\.b\.id \}\);/);
+  });
+});

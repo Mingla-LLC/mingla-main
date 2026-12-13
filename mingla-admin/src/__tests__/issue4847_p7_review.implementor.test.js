@@ -52,7 +52,15 @@ describe("#4847 P7 Work › Review", () => {
   });
 
   it("R-3 the card: evidence in place, proof named, Confirm, Another stage with what is missing, Undo on the toast", () => {
-    const s = read("pages/WorkReviewPage.jsx");
+    // Seth 13 Dec: the review moved onto the host card (CardReview, embedded); a Review row opens the card.
+    const s = read("components/work/CardReview.jsx");
+    const page = read("pages/WorkReviewPage.jsx");
+    assert.match(page, /onClick=\{\(\) => openCard\(r\)\}/);
+    assert.match(page, /ws\.open\(\{ kind: r\.pipeline === "creators" \? "creator" : "host", id: r\.record_id \}\)/);
+    assert.match(page, /addEventListener\("crm:review-changed"/);
+    assert.match(read("components/crm/RecordPanel.jsx"), /<CardReview key=\{`review:\$\{record\.id\}:\$\{pipeline\}`\} recordId=\{record\.id\} pipeline=\{pipeline\} embedded/);
+    assert.match(s, /if \(!c \|\| !c\.review_state\) return null;/, "a card never in review shows nothing");
+    assert.match(s, /dispatchEvent\(new CustomEvent\("crm:review-changed"\)\)/);
     assert.match(s, /aria-expanded=\{open === e\.id\}/);
     assert.match(s, /data-review-suggestion=""/);
     assert.match(s, /` · proof: \$\{sug\.proof\}` : " · no proof found"/);

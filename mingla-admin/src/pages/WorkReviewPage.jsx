@@ -28,13 +28,14 @@ import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
 import { carryPanels } from "../lib/workspacePanels";
-import { EVIDENCE_KINDS, bulkStageFor, evidenceSummary, needsWords, reviewBatchButton } from "../lib/reviewModel";
+import { EVIDENCE_KINDS, bulkStageFor, evidenceSummary, reviewBatchButton } from "../lib/reviewModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { WhatsAppImport } from "../components/work/ChannelsHealth";
 import { DuplicatesView } from "../components/work/DuplicatesView";
 import { useDuplicateCount } from "../hooks/useDuplicateCount";
 import { PEOPLE_BATCH, PeopleBatchButton, PeopleReviewBatch } from "../components/work/PeopleReviewBatch";
 import { PersonName } from "../components/crm/PersonName";
+import { CardReview } from "../components/work/CardReview";
 
 // #4847 M27: Duplicates sits beside the queue (possible duplicate cards, with a count).
 const TABS = [["queue", "Queue"], ["duplicates", "Duplicates"], ["tools", "Tools"]];
@@ -43,7 +44,6 @@ const EVIDENCE = [["any", "Any evidence"], ["with", "With evidence"], ["none", "
 const BTN = `min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold disabled:opacity-50 ${FOCUS}`;
 const INK = `min-h-11 whitespace-nowrap rounded-lg bg-[var(--a-ink)] px-3 text-[13px] font-semibold text-[var(--a-panel)] disabled:opacity-50 ${FOCUS}`;
 const PAGE = 25;
-const when = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function Seg({ items, value, onChange, label }) {
   return (
@@ -69,125 +69,6 @@ function TabRow({ value, onChange, counts = {} }) {
   );
 }
 
-// ── The card being reviewed (S41.5 to S41.9, S41.12) ──────────────────────────
-function ReviewDetail({ recordId, pipeline, onDone, onClose, phone }) {
-  const { addToast } = useToast();
-  const ws = useWorkspacePanels();
-  const [tick, setTick] = useState(0);
-  const read = useOpsPoll(() => crm.fetchReviewCard(recordId, pipeline), { key: `review-card|${recordId}|${tick}`, intervalMs: 300_000 });
-  const [open, setOpen] = useState("");
-  const [menu, setMenu] = useState(false);
-  const [sheet, setSheet] = useState(null); // { kind: "other", stage } | { kind: "undo" }
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setOpen(""); setMenu(false); setSheet(null); }, [recordId]);
-  const c = read.data;
-  const sug = c?.suggested;
-  const done = c?.review_state === "reviewed";
-  const undo = async (reason) => {
-    try {
-      const r = await crm.reviewUndo(recordId, pipeline, reason);
-      addToast({ variant: "success", title: `${c?.name || "The card"} is back at ${r.label}`, description: "It needs review again." });
-      setSheet(null); setTick((t) => t + 1); onDone(); return "";
-    } catch (e) { return errorWords(e); }
-  };
-  const confirm = async (stage, label, reason, evidence = []) => {
-    setBusy(true);
-    try {
-      const r = await crm.reviewConfirm(recordId, pipeline, stage, evidence, reason);
-      addToast({
-        variant: "success", duration: 10_000,
-        title: `${c.name}: ${r.old_label} → ${r.label}`,
-        description: "Proof and reviewer recorded. Undo for 10 seconds here, or later from the card's History.",
-        action: { label: "Undo", onClick: () => { void undo("Undone right after confirming").then((f) => { if (f) addToast({ variant: "error", title: "Not undone", description: f }); }); } },
-      });
-      setSheet(null); setMenu(false); setTick((t) => t + 1); onDone(); return "";
-    } catch (e) { return errorWords(e); }
-    finally { setBusy(false); }
-  };
-  const confirmSuggested = async () => {
-    const reason = sug.proof ? `Reviewed on the evidence: ${sug.proof}` : "Reviewed: no email, call, WhatsApp, note, demo, order or brand on sale found";
-    const f = await confirm(sug.stage, sug.label, reason.slice(0, 300), (c.evidence || []).slice(0, 50).map((e) => e.id));
-    if (f) addToast({ variant: "error", title: `${c.name} wasn’t confirmed`, description: f });
-  };
-  const body = read.loading ? <LateSkeleton rows={3} label="Loading the card" />
-    : read.error ? <ScreenError title="This card didn’t load." error={read.error} onRetry={() => read.refetch()} />
-    : !c ? null : (
-      <div className="flex min-w-0 flex-col gap-3 p-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 data-review-name="" className="break-words text-[17px] font-semibold text-[var(--a-ink)]">{c.name}</h2>
-          <p className="flex flex-wrap items-center gap-1.5 text-[13px]">
-            <span data-review-old="" className="text-[var(--a-text2)] line-through">{c.old_label} (old)</span>
-            {done && <><span aria-hidden="true">→</span><b className="text-[var(--a-ink)]">{c.stage_label}</b></>}
-            {done ? <Chip tone="live">Reviewed{c.reviewed_by ? ` by ${c.reviewed_by}` : ""}</Chip> : <Chip dashed>Needs review</Chip>}
-          </p>
-          <button type="button" onClick={() => ws.open({ kind: pipeline === "creators" ? "creator" : "host", id: recordId })}
-            className={`self-start text-[13px] font-semibold underline ${FOCUS}`}>Open the card</button>
-        </div>
-        <Box title="Evidence found" count={(c.evidence || []).length}>
-          {(c.evidence || []).length === 0 ? (
-            <p className="p-3 text-[13px] text-[var(--a-text2)]">No email, call, WhatsApp, note, demo, order or brand on sale found. With no proof the card goes to New lead{c.old_stage === "lost" || c.old_stage === "passed" ? `; ${c.old_label} stays ${c.old_label}` : ""}.</p>
-          ) : c.evidence.map((e) => (
-            <div key={e.id} data-evidence={e.kind} className="flex min-w-0 flex-col gap-1 p-3">
-              <span className="flex min-w-0 flex-wrap items-center gap-2">
-                <span aria-hidden="true" className="w-4 text-center">{EVIDENCE_KINDS[e.kind]?.icon || "•"}</span>
-                <b className="min-w-0 flex-1 break-words text-[13.5px] text-[var(--a-ink)]">{e.title} · {when(e.at)}</b>
-                <button type="button" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? "" : e.id)} className={BTN}>{open === e.id ? "Close" : "Open"}</button>
-              </span>
-              <span className={`break-words pl-6 text-[13px] text-[var(--a-text2)] ${open === e.id ? "" : "line-clamp-1"}`}>{e.detail || "No words logged."}</span>
-            </div>
-          ))}
-        </Box>
-        <Box title={done ? "Reviewed" : "Suggested stage"}>
-          <div className="flex min-w-0 flex-col gap-2 p-3">
-            {done ? (
-              <>
-                <p className="text-[13.5px]"><b>{c.stage_label}</b>{c.last_review?.proof ? ` · proof: ${c.last_review.proof}` : ""}</p>
-                {c.last_review?.reason && <p className="text-[13px] text-[var(--a-text2)]">“{c.last_review.reason}”</p>}
-                <button type="button" data-review-undo="" disabled={!c.can_confirm} onClick={() => setSheet({ kind: "undo" })} className={`${BTN} self-start`}>Undo</button>
-              </>
-            ) : sug && (
-              <>
-                <p data-review-suggestion="" className="text-[13.5px]"><b>{sug.label}</b>{sug.proof ? ` · proof: ${sug.proof}` : " · no proof found"}</p>
-                <span className="flex flex-wrap gap-1.5">
-                  <button type="button" data-review-confirm="" disabled={busy || !c.can_confirm} onClick={confirmSuggested} className={INK}>{busy ? "Saving…" : `Confirm ${sug.label}`}</button>
-                  <button type="button" aria-expanded={menu} onClick={() => setMenu(!menu)} className={BTN}>Another stage ▾</button>
-                </span>
-                {menu && (
-                  <div role="menu" aria-label="Another stage" data-review-other="" className="flex min-w-0 flex-col divide-y divide-[var(--a-line)] rounded-lg border-[1.5px] border-[var(--a-rule)]">
-                    {(sug.options || []).filter((o) => o.id !== sug.stage).map((o) => (
-                      <button key={o.id} type="button" role="menuitem" disabled={!o.ok || !c.can_confirm} aria-disabled={!o.ok}
-                        onClick={() => setSheet({ kind: "other", stage: o })}
-                        className={`min-h-11 whitespace-nowrap px-3 text-left text-[13px] ${o.ok ? "font-semibold text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>
-                        {o.label}{o.ok ? "" : ` · needs ${needsWords(o)}`}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-            <p className="text-[12.5px] text-[var(--a-text2)]">An agent may suggest; only a person confirms.</p>
-          </div>
-        </Box>
-      </div>
-    );
-  return (
-    <aside aria-label="Review this card" data-review-detail=""
-      className={phone ? "fixed inset-0 overflow-y-auto bg-[var(--a-bg)]" : "min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]"}
-      style={phone ? { zIndex: "var(--z-modal)" } : undefined}>
-      <div className="flex min-h-11 items-center gap-2 border-b-[1.5px] border-[var(--a-rule)] px-3">
-        <button type="button" onClick={onClose} className={`min-h-11 whitespace-nowrap px-1 text-[13px] font-semibold ${FOCUS}`}>{phone ? "← Back" : "Close"}</button>
-        <span className="text-[13px] font-semibold">Review</span>
-      </div>
-      {body}
-      <ReasonSheet open={sheet?.kind === "other"} title={sheet?.kind === "other" ? `Move to ${sheet.stage.label}` : ""}
-        intro="Only stages whose proof exists can be picked. The old stage is kept, so this can be undone." saveLabel="Confirm"
-        onCancel={() => setSheet(null)} onSave={(reason) => confirm(sheet.stage.id, sheet.stage.label, reason, (c?.evidence || []).slice(0, 50).map((e) => e.id))} />
-      <ReasonSheet open={sheet?.kind === "undo"} title="Undo this review" intro={`${c?.name || "The card"} goes back to ${c?.old_label || "its old stage"} and needs review again.`}
-        saveLabel="Undo" onCancel={() => setSheet(null)} onSave={undo} />
-    </aside>
-  );
-}
-
 // ── The queue ─────────────────────────────────────────────────────────────────
 function Queue({ query, go }) {
   const { addToast } = useToast();
@@ -196,17 +77,11 @@ function Queue({ query, go }) {
   const evidence = query.get("evidence") || "any";
   const page = Math.max(0, Number(query.get("page")) || 0);
   const sel = query.get("card") || "";
-  const selPipe = query.get("pipe") || null;
   const [tick, setTick] = useState(0);
   const read = useOpsPoll(() => crm.fetchReviewQueue(batch, { show, evidence, offset: page * PAGE, limit: PAGE }),
     { key: `review|${batch}|${show}|${evidence}|${page}|${tick}`, intervalMs: 120_000 });
   const [ticked, setTicked] = useState(() => new Set());
   const [bulk, setBulk] = useState(false);
-  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.innerWidth < 1024);
-  useEffect(() => {
-    const on = () => setPhone(window.innerWidth < 1024);
-    window.addEventListener("resize", on); return () => window.removeEventListener("resize", on);
-  }, []);
   const q = read.data;
   const rows = q?.rows || [];
   const bulkStage = bulkStageFor(batch);
@@ -214,6 +89,14 @@ function Queue({ query, go }) {
   useEffect(() => { setTicked(new Set(noEvidence.map((r) => r.record_id))); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   const pages = Math.max(1, Math.ceil((q?.total || 0) / PAGE));
   const refresh = () => setTick((t) => t + 1);
+  const ws = useWorkspacePanels();
+  // Seth 13 Dec: a row opens the host card itself, with the review at its top; the list follows any review made there.
+  useEffect(() => {
+    const on = () => setTick((t) => t + 1);
+    window.addEventListener("crm:review-changed", on);
+    return () => window.removeEventListener("crm:review-changed", on);
+  }, []);
+  const openCard = (r) => { go({ card: r.record_id, pipe: r.pipeline }); ws.open({ kind: r.pipeline === "creators" ? "creator" : "host", id: r.record_id }); };
   const runBulk = async (reason) => {
     try {
       const pipe = noEvidence[0]?.pipeline || "hosts";
@@ -223,7 +106,7 @@ function Queue({ query, go }) {
     } catch (e) { return errorWords(e); }
   };
   return (
-    <div className={`grid min-w-0 gap-4 ${sel && !phone ? "grid-cols-[minmax(0,1fr)_minmax(0,480px)]" : "grid-cols-1"}`}>
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="flex min-w-0 flex-col gap-3">
         {read.loading && !q ? <LateSkeleton label="Loading the review queue" /> : read.error ? <ScreenError title="The review queue didn’t load." error={read.error} onRetry={() => read.refetch()} /> : (
           <>
@@ -259,7 +142,7 @@ function Queue({ query, go }) {
                       <input type="checkbox" aria-label={`Tick ${r.name}`} checked={ticked.has(r.record_id)} className="h-5 w-5 shrink-0"
                         onChange={(e) => setTicked((s) => { const n = new Set(s); if (e.target.checked) n.add(r.record_id); else n.delete(r.record_id); return n; })} />
                     )}
-                    <button type="button" onClick={() => go({ card: r.record_id, pipe: r.pipeline })}
+                    <button type="button" onClick={() => openCard(r)}
                       className={`flex min-h-11 min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
                       <b className="break-words text-[14px] text-[var(--a-ink)]"><PersonName row={r} businessClassName="font-normal text-[var(--a-text2)]" /></b>
                       <span className="break-words text-[12.5px] text-[var(--a-text2)]">Old stage {r.old_label} · {evidenceSummary(r.counts)} · suggested {r.suggested?.label}</span>
@@ -279,7 +162,7 @@ function Queue({ query, go }) {
           </>
         )}
       </div>
-      {sel && <ReviewDetail recordId={sel} pipeline={selPipe} phone={phone} onDone={refresh} onClose={() => go({ card: null, pipe: null })} />}
+      
       <ReasonSheet open={bulk} title={`Confirm ${ticked.size} as ${bulkStage?.label || ""}?`}
         intro={`None of the ${ticked.size} has an email, call, WhatsApp, note, demo or order. Each keeps its old stage in a field, so this can be undone.`}
         saveLabel={`Confirm ${ticked.size}`} onCancel={() => setBulk(false)} onSave={runBulk} />
