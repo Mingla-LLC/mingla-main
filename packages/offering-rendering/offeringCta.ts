@@ -331,19 +331,6 @@ export const resolveOfferingCta = (
     };
   }
 
-  const allSoldOut = visible.every(ticketIsSoldOut);
-  if (allSoldOut) {
-    if (visible.some(ticketIsWaitlistable)) {
-      return { kind: "waitlist", label: "Join waitlist", tappable: true };
-    }
-    return {
-      kind: "unavailable",
-      title: "Sold out",
-      subline: null,
-      tappable: false,
-    };
-  }
-
   // issue #3281 — only tiers a buyer can pick now set the bar: a tier whose
   // sales have not opened, or are paused, never sets "From" (a cheaper
   // pre-sale tier read "From ₦5,000" while nothing at that price could be

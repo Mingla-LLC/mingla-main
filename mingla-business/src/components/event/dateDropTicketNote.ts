@@ -30,19 +30,19 @@ export const dateDropTicketNote = (
   if (holders.buyers > 0 && holders.guestList > 0) {
     const b = holders.buyers;
     const g = holders.guestList;
-    return `${b} ${b === 1 ? "buyer has a ticket" : "buyers have tickets"} and ${g} guest-list ${g === 1 ? "ticket is" : "tickets are"} issued. Cancel the guest-list ${g === 1 ? "ticket" : "tickets"} first; then saving asks you to refund ${b === 1 ? "the buyer" : `all ${b} buyers`} in full.`;
+    return `${b} ${b === 1 ? "buyer has" : "buyers have"} tickets and ${g} guest-list ${g === 1 ? "booking is" : "bookings are"} issued. Cancel the guest-list ${g === 1 ? "booking" : "bookings"} first; then saving asks you to refund ${b === 1 ? "the buyer" : `all ${b} buyers`} in full.`;
   }
   if (holders.buyers > 0) {
     const n = holders.buyers;
     return n === 1
-      ? "1 buyer has a ticket. Saving asks you to refund them in full first."
+      ? "1 buyer has tickets. Saving asks you to refund them in full first."
       : `${n} buyers have tickets. Saving asks you to refund all ${n} in full first.`;
   }
   if (holders.guestList > 0) {
     const n = holders.guestList;
     return n === 1
-      ? "1 guest-list ticket is issued. This can only be saved after it's cancelled."
-      : `${n} guest-list tickets are issued. This can only be saved after they're cancelled.`;
+      ? "1 guest-list booking is issued. This can only be saved after it's cancelled."
+      : `${n} guest-list bookings are issued. This can only be saved after they're cancelled.`;
   }
   return DATE_CHANGE_NOTICE;
 };

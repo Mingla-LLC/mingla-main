@@ -112,8 +112,10 @@ Deno.test("#3281 a sold-out tier that is also paused, ended or door-only offers 
   for (const b of blocked) {
     // Beside a tier still to open: the bar says why, it offers no waitlist.
     assertEquals(cta([b, tier({ id: "early", saleStartAt: FUTURE })]).kind, "unavailable");
-    // Every tier sold out: no waitlist to join either.
-    assertEquals(cta([b]).kind, "unavailable");
+    // Alone: no waitlist, and the bar says what its card says.
+    const alone = cta([b]);
+    assertEquals(alone.kind, "unavailable");
+    assertEquals((alone as { title: string }).title, ticketStateWord(b, false));
     assertEquals(waitlistTicketFor([b]), undefined);
   }
   // An eligible sold-out tier is picked even when a blocked one comes first.

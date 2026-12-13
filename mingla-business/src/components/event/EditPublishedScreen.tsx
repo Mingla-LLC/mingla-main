@@ -170,6 +170,17 @@ const GuestQuestionsRow = React.lazy(() =>
  * "Save changes"), so it is not in the section lists. Kept here, beside its
  * only caller, so the shared section module (eager) does not grow.
  */
+/** The fields the When section edits. */
+const WHEN_FIELD_KEYS: ReadonlySet<string> = new Set([
+  "whenMode",
+  "date",
+  "doorsOpen",
+  "endsAt",
+  "timezone",
+  "recurrenceRule",
+  "multiDates",
+]);
+
 const guestQuestionsAfterSection = (rsvpMode: boolean): SectionKey =>
   rsvpMode ? "rsvp-setup" : "tickets";
 const EventTicketCheckoutAccessCard = React.lazy(() =>
@@ -897,6 +908,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       showToast("Wait for the cover video to finish processing first.");
       return;
     }
+    // issue #3281 — while the dates could not be read, a schedule change
+    // would be judged against dates with no cancelled marks: hold it (the
+    // staged edit stays) until "Try again" loads them.
+    if (datesUnverified && fieldDiffs.some((d) => WHEN_FIELD_KEYS.has(d.fieldKey))) {
+      showToast("We couldn't load this event's dates. Tap Try again in When before saving date changes.");
+      return;
+    }
     // 1. Validate sections
     const hasErrors = sections.some((sec) => sectionErrors[sec.key].length > 0);
     if (hasErrors) {
@@ -978,6 +996,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     blockPaidSaveUntilTermsAccepted,
     currentPatch,
     coverVideoProcessing,
+    datesUnverified,
     disableLocalSaveReason,
     editState,
     fieldDiffs,
@@ -2117,13 +2136,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
             changedKeys.has("format") ||
             changedKeys.has("category"))) ||
         (sec.key === "when" &&
-          (changedKeys.has("whenMode") ||
-            changedKeys.has("date") ||
-            changedKeys.has("doorsOpen") ||
-            changedKeys.has("endsAt") ||
-            changedKeys.has("timezone") ||
-            changedKeys.has("recurrenceRule") ||
-            changedKeys.has("multiDates"))) ||
+          [...WHEN_FIELD_KEYS].some((k) => changedKeys.has(k))) ||
         (sec.key === "where" &&
           (changedKeys.has("venueName") ||
             changedKeys.has("address") ||

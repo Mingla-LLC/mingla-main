@@ -42,4 +42,9 @@ describe("#3281 ticketHoldersForDateChange", () => {
       ticketHoldersForDateChange(orders).buyers,
     );
   });
+
+  test("a guest-list booking with three tickets counts as one booking", () => {
+    const comp = { ...order("paid", "comp"), lines: [{ quantity: 3, refundedQuantity: 0 }] } as unknown as OrderRecord;
+    expect(ticketHoldersForDateChange([comp])).toEqual({ buyers: 0, guestList: 1 });
+  });
 });

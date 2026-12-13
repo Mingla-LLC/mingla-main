@@ -173,7 +173,7 @@ describe("#3281 bundle 2: the one-day sheet tells the truth about tickets", () =
 
   test("buyers: saving asks for a full refund first (one and many)", async () => {
     expect(await sheetBody(editMode({ buyers: 1, guestList: 0 }))).toBe(
-      `${ONE_DAY_LEAD}1 buyer has a ticket. Saving asks you to refund them in full first.`,
+      `${ONE_DAY_LEAD}1 buyer has tickets. Saving asks you to refund them in full first.`,
     );
     expect(await sheetBody(editMode({ buyers: 3, guestList: 0 }))).toBe(
       `${ONE_DAY_LEAD}3 buyers have tickets. Saving asks you to refund all 3 in full first.`,
@@ -184,19 +184,19 @@ describe("#3281 bundle 2: the one-day sheet tells the truth about tickets", () =
     // The server refuses to drop a date a guest-list pass holds even after
     // every buyer is refunded, so the refund alone would not be enough.
     expect(await sheetBody(editMode({ buyers: 3, guestList: 2 }))).toBe(
-      `${ONE_DAY_LEAD}3 buyers have tickets and 2 guest-list tickets are issued. Cancel the guest-list tickets first; then saving asks you to refund all 3 buyers in full.`,
+      `${ONE_DAY_LEAD}3 buyers have tickets and 2 guest-list bookings are issued. Cancel the guest-list bookings first; then saving asks you to refund all 3 buyers in full.`,
     );
     expect(await sheetBody(editMode({ buyers: 1, guestList: 1 }))).toBe(
-      `${ONE_DAY_LEAD}1 buyer has a ticket and 1 guest-list ticket is issued. Cancel the guest-list ticket first; then saving asks you to refund the buyer in full.`,
+      `${ONE_DAY_LEAD}1 buyer has tickets and 1 guest-list booking is issued. Cancel the guest-list booking first; then saving asks you to refund the buyer in full.`,
     );
   });
 
   test("guest list only: the save is refused until they're cancelled", async () => {
     expect(await sheetBody(editMode({ buyers: 0, guestList: 2 }))).toBe(
-      `${ONE_DAY_LEAD}2 guest-list tickets are issued. This can only be saved after they're cancelled.`,
+      `${ONE_DAY_LEAD}2 guest-list bookings are issued. This can only be saved after they're cancelled.`,
     );
     expect(await sheetBody(editMode({ buyers: 0, guestList: 1 }))).toBe(
-      `${ONE_DAY_LEAD}1 guest-list ticket is issued. This can only be saved after it's cancelled.`,
+      `${ONE_DAY_LEAD}1 guest-list booking is issued. This can only be saved after it's cancelled.`,
     );
   });
 
@@ -283,7 +283,10 @@ describe("#3281 bundle 2: dates that could not be read are locked", () => {
     tree.unmount();
   });
 
-  test("a single-date event is never locked by the flag", async () => {
+  // [TEST-MOD-APPROVED #3281] reversed on review: the flag is only ever set
+  // on a multi-date event, so a draft staged to one day is still that event
+  // and stays locked until its dates load.
+  test("a multi-date event staged to one day stays locked while its dates are unread", async () => {
     const { CreatorStep2When } = require("../CreatorStep2When") as { // eslint-disable-line @typescript-eslint/no-require-imports
       CreatorStep2When: React.FC<Record<string, unknown>>;
     };
@@ -305,7 +308,7 @@ describe("#3281 bundle 2: dates that could not be read are locked", () => {
         }),
       );
     });
-    expect(tree.root.findAll((n) => n.props?.testID === "issue-3281-dates-unverified")).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props?.testID === "issue-3281-dates-unverified").length).toBeGreaterThan(0);
     tree.unmount();
   });
 });

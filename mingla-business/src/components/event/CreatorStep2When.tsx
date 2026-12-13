@@ -1031,7 +1031,7 @@ export const CreatorStep2When: React.FC<StepBodyProps> = ({
   // issue #3281 (bundle 2) — the published event's dates could not be read, so
   // the list here would be the published copy, which cannot tell a cancelled
   // night from a live one. Nothing date-shaped is offered until a read works.
-  if (datesUnverified && draft.whenMode === "multi_date") {
+  if (datesUnverified) {
     return (
       <View style={styles.unverified} testID="issue-3281-dates-unverified">
         <Text style={styles.unverifiedTitle}>{`We couldn't load this ${noun}'s dates`}</Text>
