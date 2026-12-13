@@ -1,14 +1,9 @@
 // Issue #4847 B2: the setup strip, sheet, review and packs editor's pure rules (no React, no Supabase), shared with
 // the node tests.
+import { SETUP_TOKEN_MENU } from "./mergeTokens.js";
 
-export const SETUP_TOKENS = Object.freeze([
-  { value: "{first_name}", label: "First name", example: "Ada" },
-  { value: "{business}", label: "Business", example: "Lantern Room" },
-  { value: "{setup_link}", label: "Setup link", example: "host.usemingla.com/s/…" },
-  { value: "{owner_first_name}", label: "Owner's first name", example: "Sam" },
-  { value: "{owner_name}", label: "Owner's name", example: "Sam Demo" },
-  { value: "{city}", label: "City", example: "Lagos" },
-]);
+// #4847 M44: the shared list (lib/mergeTokens.js) plus the setup link; {business} and {owner_first_name} still work.
+export const SETUP_TOKENS = SETUP_TOKEN_MENU;
 
 export const STATE_WORDS = Object.freeze({
   not_sent: "Not sent", sent: "Sent", opened: "Opened", expired: "Expired", revoked: "Replaced", done: "Done",

@@ -27,8 +27,9 @@ const SETTINGS = read("components/work/EmailSendersSection.jsx");
 describe("#4847 card email composer", () => {
   it("C-1 the shared rich editor with the four card tokens", () => {
     assert.match(SHEET, /import \{ EmailBodyEditor \} from "\.\.\/email\/EmailBodyEditor"/);
-    assert.match(SHEET, /<EmailBodyEditor ref=\{editorRef\} value=\{doc\}[\s\S]*tokens=\{isSetup \? SETUP_TOKENS : CARD_EMAIL_TOKENS\}/);
-    assert.deepEqual(CARD_EMAIL_TOKENS.map((t) => t.value), ["{first_name}", "{card_name}", "{city}", "{owner_first_name}"]);
+    // [TEST-MOD #4847 M44] the shared token list (lib/mergeTokens.js), shown with what each reads on this card.
+    assert.match(SHEET, /<EmailBodyEditor ref=\{editorRef\} value=\{doc\}[\s\S]*tokens=\{menu\} fallbacks/);
+    assert.deepEqual(CARD_EMAIL_TOKENS.map((t) => t.value), ["{first_name}", "{name}", "{business_name}", "{brand_name}", "{city}", "{sender_first_name}", "{sender_name}"]);
     assert.match(SHEET, /size="xl"/);
     assert.ok(!/<textarea/.test(SHEET), "no plain textarea");
   });
@@ -56,7 +57,7 @@ describe("#4847 card email composer", () => {
   it("C-3 Preview is rendered by the server and shown sandboxed, Desktop and Mobile", () => {
     assert.match(read("services/adminSendEmailService.js"), /action: "card_preview", record_id: recordId/);
     // #4847 M38: the preview also carries the signature picked (null: follows From) and the email a reply answers.
-    assert.match(SHEET, /previewCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from: address, signature: signatureParam\(sig\), replyTo: replyTo\?\.id \|\| null \}\)/);
+    assert.match(SHEET, /previewCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from: address, signature: signatureParam\(sig\), replyTo: replyTo\?\.id \|\| null, brandId \}\)/);
     assert.match(PANE, /<iframe title="Email preview" sandbox="allow-popups" srcDoc=\{html\}/);
     assert.match(PANE, /"desktop", "Desktop preview"/);
     assert.match(PANE, /"mobile", "Mobile preview"/);
@@ -65,7 +66,7 @@ describe("#4847 card email composer", () => {
     // Seth 13 Dec: the preview sits on the right, follows the words live, and is scaled to fit (nothing cut off).
     assert.match(PANE, /width=\{view === "mobile" \? 390 : 680\}/);
     assert.match(SHEET, /setTimeout\(\(\) => loadPreview\(words\(\), from, sigPicked\), 600\)/);
-    assert.match(SHEET, /\}, \[doc, typed, subject, headline, from, sigPicked, tpl\]\);/);
+    assert.match(SHEET, /\}, \[doc, typed, subject, headline, from, sigPicked, tpl, brandId\]\);/);
     assert.match(SHEET, /lg:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1\.05fr\)\]/);
     assert.match(PANE, /transform: `scale\(\$\{scale\}\)`/);
     assert.match(PANE, /From <\/span><b className="font-semibold text-\[var\(--a-ink\)\]">\{p\?\.from \|\| from\}<\/b>/);
@@ -81,11 +82,11 @@ describe("#4847 card email composer", () => {
   });
 
   it("C-5 Send carries the document, the From and one send key", () => {
-    assert.match(SHEET, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey, signature: signatureParam\(sigPicked\), replyTo: replyTo\?\.id \|\| null \}\)/);
+    assert.match(SHEET, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey, signature: signatureParam\(sigPicked\), replyTo: replyTo\?\.id \|\| null, brandId \}\)/);
     assert.match(SHEET, /const \[sendKey\] = useState\(\(\) => blockId\(\)\);/);
     assert.match(SHEET, /return props\.open \? <CardEmailForm \{\.\.\.props\} \/> : null;/, "a fresh form, and a fresh key, each time it opens");
     assert.match(SHEET, /e\?\.words \|\|/);
-    assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId, pipeline, subject, document, from, send_key: sendKey, signature, reply_to: replyTo/);
+    assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId, pipeline, subject, document, from, send_key: sendKey, signature, reply_to: replyTo, brand_id: brandId/);
     assert.equal(hasWords([{ type: "rich_text", html: "<p><br></p>" }]), false);
     assert.equal(hasWords([{ type: "rich_text", html: "<p>&nbsp;</p>" }, { type: "rich_text", html: "<p>Hi</p>" }]), true);
     assert.equal(hasWords([]), false);

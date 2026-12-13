@@ -99,7 +99,8 @@ describe("#4847 M38 email threads and signatures", () => {
     assert.match(panel, /data-email-thread-reply=""[\s\S]{0,200}Reply<\/Button>/);
     const sheet = read("components/work/CardEmailSheet.jsx");
     assert.match(sheet, /useState\(\(\) => \(replyTo \? replySubject\(replyTo\.subject\) : ""\)\)/);
-    assert.match(sheet, /readOnly=\{!!replyTo\}/);
+    // [TEST-MOD #4847 M44] a reply shows the thread's subject read-only; a new email's subject is a chip line.
+    assert.match(sheet, /\{replyTo \? \([\s\S]{0,200}data-card-email-subject="" value=\{subject\} maxLength=\{200\} readOnly/);
     assert.match(sheet, /title=\{replyTo \? `Reply to \$\{name\}` : `Email \$\{name\}`\}/);
   });
 

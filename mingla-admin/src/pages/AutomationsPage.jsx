@@ -25,6 +25,8 @@ import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Modal, ModalBody } from "../components/ui/Modal";
 import { EmailBodyEditor } from "../components/email/EmailBodyEditor";
+import { TokenLine } from "../components/email/TokenLine";
+import { tokenWords } from "../lib/mergeTokens";
 import { useHashQuery } from "../hooks/useHashQuery";
 import { useOpsPoll } from "../hooks/useOpsWork";
 import { useCrmConfig } from "../hooks/useCrmConfig";
@@ -305,7 +307,7 @@ function StepTree({ list, path, depth, number, sel, setSel, statsOf, stages, onM
           <div key={s.id} data-automation-step={s.id} className={`flex min-w-0 flex-col ${sel === s.id ? "bg-[var(--a-well)]" : ""}`}>
             <div className="flex min-w-0 items-center gap-2 px-3 py-2">
               <button type="button" onClick={() => setSel(sel === s.id ? "" : s.id)} className={`flex min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
-                <span className="break-words text-[14px] font-semibold text-[var(--a-ink)]">{fixed ? `Round ${i + 1}: ${s.subject || s.name}` : `${n}. ${s.type === "branch" ? `Branch: ${cardBranchLine(s.cond)}` : stepLine(s)}`}</span>
+                <span className="break-words text-[14px] font-semibold text-[var(--a-ink)]">{fixed ? `Round ${i + 1}: ${tokenWords(s.subject, CARD_TOKENS) || s.name}` : `${n}. ${s.type === "branch" ? `Branch: ${cardBranchLine(s.cond)}` : stepLine(s)}`}</span>
                 {st && <span className="font-mono text-[11.5px] text-[var(--a-text2)]">{st.sent ?? 0} sent · {st.opened ?? 0} opened · {st.clicked ?? 0} clicked{st.held ? ` · ${st.held} held` : ""}</span>}
               </button>
               {!fixed && <>
@@ -364,7 +366,7 @@ function BranchFields({ step, onChange }) {
 }
 
 function stepLine(s) {
-  if (s.type === "email") return `Email: ${s.subject || s.name}`;
+  if (s.type === "email") return `Email: ${tokenWords(s.subject, CARD_TOKENS) || s.name}`;
   if (s.type === "wait") return `Wait ${s.n} ${s.unit}${s.at10 ? ", then at 10:00 their time" : ""}${s.skip_weekends ? ", weekdays only" : ""}`;
   if (s.type === "task") return `Task for the owner: ${s.title || s.name}`;
   if (s.type === "team") return `Team alert to ${(TEAM_TO.find((t) => t.id === s.to) || {}).label || s.to}`;
@@ -416,11 +418,12 @@ function StepFields({ step, stages, onChange, fixed = false }) {
         <button type="button" aria-pressed={!us} onClick={() => setUs(false)} className={PILL(!us)}>Nigeria version</button>
         <button type="button" data-us-version="" aria-pressed={us} onClick={() => { setUs(true); if (!step.versions?.us) onChange({ versions: { ...(step.versions || {}), us: { subject: step.subject, doc: step.doc } } }); }} className={PILL(us)}>US version</button>
       </span>
-      <label className="flex flex-col gap-1 font-semibold">Subject
-        <input data-email-subject="" value={us ? version.subject : step.subject} maxLength={80}
-          onChange={(e) => (us ? onChange({ versions: { ...(step.versions || {}), us: { ...version, subject: e.target.value } } }) : onChange({ subject: e.target.value }))} className={INPUT} />
-      </label>
-      <EmailBodyEditor value={(us ? version.doc : step.doc) || []} tokens={CARD_TOKENS}
+      {/* #4847 M44: short codes are chips in the subject and the words; a click sets the words for a blank. */}
+      <div className="flex flex-col gap-1 font-semibold"><span>Subject</span>
+        <TokenLine data-email-subject="" label="Subject" value={us ? version.subject : step.subject} maxLength={80} tokens={CARD_TOKENS} fallbacks
+          onChange={(text) => (us ? onChange({ versions: { ...(step.versions || {}), us: { ...version, subject: text } } }) : onChange({ subject: text }))} className={INPUT} />
+      </div>
+      <EmailBodyEditor value={(us ? version.doc : step.doc) || []} tokens={CARD_TOKENS} fallbacks
         onChange={(next) => {
           const cur = (us ? version.doc : step.doc) || [];
           const doc = typeof next === "function" ? next(cur) : next;

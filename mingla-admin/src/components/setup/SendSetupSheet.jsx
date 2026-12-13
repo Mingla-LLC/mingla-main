@@ -25,6 +25,8 @@ import { FOCUS } from "../work/WorkKit";
 import { SignaturePicker } from "../work/SignaturePicker";
 import { EmailPreviewPane } from "../work/EmailPreviewPane";
 import { EmailBodyEditor } from "../email/EmailBodyEditor";
+import { TokenLine } from "../email/TokenLine";
+import { CARD_TOKEN_DEFS, SETUP_LINK_DEF, tokenMenu } from "../../lib/mergeTokens";
 import { listCardSignatures } from "../../services/adminSendEmailService";
 import { effectiveSignature, SIGNATURE_AUTO, signatureOptions, signatureParam } from "../../lib/emailThreadModel";
 
@@ -94,6 +96,8 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
   }, [recordId, packId, off, on, from, sigPicked, subject, headline, doc, typed]);
 
   const d = view.data;
+  // #4847 M44: Insert shows what each short code reads on this card (the preview's values).
+  const menu = d?.tokens ? tokenMenu([...CARD_TOKEN_DEFS, SETUP_LINK_DEF], { ...d.tokens, setup_link: "their own setup page" }) : SETUP_TOKENS;
   const ch = channelChoices(d?.channels);
   const items = d?.items || [];
   const asked = items.filter((i) => i.asked && i.kind !== "pointer");
@@ -210,20 +214,20 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
                     )}
                   </div>
                   <p className="break-words text-[12.5px] text-[var(--a-text2)]">To <b className="font-semibold text-[var(--a-ink)]">{d.to || "no email"}</b> · sent from Gmail as that address, so replies come back to it.</p>
-                  <label className={LABEL}>Subject
-                    <input data-setup-subject="" value={subject} maxLength={200} disabled={busy} onChange={(e) => setSubject(e.target.value)} placeholder="What it's about" className={FIELD} />
-                  </label>
-                  <label className={LABEL}>Headline
-                    <input data-setup-headline="" value={headline} maxLength={200} disabled={busy} onChange={(e) => setHeadline(e.target.value)} placeholder="The big line at the top"
+                  <div className={LABEL}><span>Subject</span>
+                    <TokenLine data-setup-subject="" label="Subject" value={subject} maxLength={200} readOnly={busy} onChange={setSubject} tokens={menu} fallbacks placeholder="What it's about" className={FIELD} />
+                  </div>
+                  <div className={LABEL}><span>Headline</span>
+                    <TokenLine data-setup-headline="" label="Headline" value={headline} maxLength={200} readOnly={busy} onChange={setHeadline} tokens={menu} fallbacks placeholder="The big line at the top"
                       data-help="The large serif line at the top of the setup email." className={FIELD} />
-                  </label>
+                  </div>
                   <div data-setup-write="" className="min-w-0" onInput={() => setTyped((n) => n + 1)}>
-                    <EmailBodyEditor ref={editorRef} value={doc} onChange={(next) => setDoc((cur) => withSides(typeof next === "function" ? next(cur) : next))} tokens={SETUP_TOKENS} noDivider />
+                    <EmailBodyEditor ref={editorRef} value={doc} onChange={(next) => setDoc((cur) => withSides(typeof next === "function" ? next(cur) : next))} tokens={menu} fallbacks noDivider />
                   </div>
                   {edited && (
                     <button type="button" data-setup-reset="" onClick={() => show(copyDraft(base.draft))} className={`inline-flex min-h-9 items-center self-start whitespace-nowrap text-[13px] font-semibold text-[var(--a-ink)] underline ${FOCUS}`}>Reset to the template's words</button>
                   )}
-                  <p className="text-[12px] text-[var(--a-text2)]">Your changes go with this email only. Insert adds {"{first_name}"}, {"{business}"}, {"{city}"} and more from the card; a blank one stops the send. {reminderHelp(d.reminders)}</p>
+                  <p className="text-[12px] text-[var(--a-text2)]">Your changes go with this email only. Insert adds a short code from the card, shown with what it reads here; a blank one stops the send unless you click it and give words to use instead. {reminderHelp(d.reminders)}</p>
                 </>
               )}
               {d.reminders?.days?.length > 0 && <p className="text-[12.5px] text-[var(--a-text2)]">Reminders on day {d.reminders.days.join(" and day ")}{d.reminders.call_day ? `, a call task on day ${d.reminders.call_day}` : ""} · they stop when {firstName} replies.</p>}

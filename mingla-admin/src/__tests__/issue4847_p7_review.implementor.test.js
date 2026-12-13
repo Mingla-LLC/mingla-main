@@ -120,7 +120,7 @@ describe("#4847 P7 Work › Review", () => {
     const sheet = read("components/work/CardEmailSheet.jsx");
     // TEST-MOD #4847: the rich composer sends a document, From and a send key (Gmail send).
     // #4847 M38: plus the signature picked and the email a reply answers.
-    assert.match(sheet, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey, signature: signatureParam\(sigPicked\), replyTo: replyTo\?\.id \|\| null \}\)/);
+    assert.match(sheet, /sendCardEmail\(\{ recordId, pipeline, subject: subject\.trim\(\), document, from, sendKey, signature: signatureParam\(sigPicked\), replyTo: replyTo\?\.id \|\| null, brandId \}\)/);
     assert.match(sheet, />Use my mail app<\/a>/);
     assert.match(sheet, /e\?\.words \|\|/);
     assert.match(read("services/adminSendEmailService.js"), /action: "card_send", record_id: recordId/);

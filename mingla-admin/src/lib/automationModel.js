@@ -5,6 +5,8 @@
 // blank card automation for a trigger (S23.7, S31.6); and the sending health
 // per kind over the last 30 days (S23.16).
 
+import { CARD_TOKEN_DEFS, tokenMenu } from "./mergeTokens.js";
+
 export const STARTS = Object.freeze([
   { id: "stage_entered", label: "Stage entered" },
   { id: "grade_set", label: "Grade set" },
@@ -18,15 +20,13 @@ export const OUTCOMES = Object.freeze([
   ["no_answer", "No answer"], ["not_interested", "Not interested"], ["wrong_number", "Wrong number"],
 ]);
 
-/** The tokens a card email may use (automation_validate_flow's list). */
-export const CARD_TOKENS = Object.freeze([
-  { value: "{first_name}", label: "First name", example: "Ada" },
-  { value: "{name}", label: "Their name", example: "Ada Okafor" },
-  { value: "{card_name}", label: "Card name", example: "Harmattan Club" },
-  { value: "{city}", label: "City", example: "Lagos" },
-  { value: "{owner_name}", label: "Owner's name", example: "Kunle Adebayo" },
-  { value: "{owner_first_name}", label: "Owner's first name", example: "Kunle" },
-]);
+/**
+ * The tokens a card email may use (automation_validate_flow's list). #4847 M44: the shared list (lib/mergeTokens.js);
+ * an automation sends as the card's owner, so the sender reads as the owner here. The old names still work.
+ */
+export const CARD_TOKENS = Object.freeze(tokenMenu(CARD_TOKEN_DEFS.map((d) => (
+  d.key === "sender_first_name" ? { ...d, label: "Owner's first name", help: "The card's owner: an automation sends as them." }
+    : d.key === "sender_name" ? { ...d, label: "Owner's full name", help: "The card's owner, in full." } : d))));
 
 /** The filter group an automation sits in. System rows are booking reminders. */
 export function startsGroup(a) {

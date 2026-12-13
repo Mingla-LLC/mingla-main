@@ -14,6 +14,7 @@ import { blockId } from "../../lib/emailDocument";
 import { CUSTOM_KINDS, KIND_WORDS, SECTION_WORDS, SETUP_TOKENS, TEMPLATE_STATE_WORDS, dayWords, itemsForSave, moveItem, newCustomItem } from "../../lib/setupModel";
 import { getSetupPack, listSetupPacks, previewSetupPack, publishSetupPack, runSetupSweep, saveSetupPack, setTemplateState } from "../../services/setupService";
 import { EmailBodyEditor } from "../email/EmailBodyEditor";
+import { TokenLine } from "../email/TokenLine";
 import { Box, Chip, FOCUS, LateSkeleton, ScreenError } from "../work/WorkKit";
 
 const INPUT = `min-h-11 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] px-2 text-[14px] font-normal ${FOCUS}`;
@@ -27,16 +28,17 @@ function Words({ value, onChange, label }) {
   const after = useRef(null);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <label className={LABEL}>Subject<input className={INPUT} maxLength={200} value={value.subject} onChange={(e) => onChange({ ...value, subject: e.target.value })} /></label>
-      <label className={LABEL}>Headline<input className={INPUT} maxLength={120} value={value.headline} onChange={(e) => onChange({ ...value, headline: e.target.value })} /></label>
+      {/* #4847 M44: short codes are chips; a click on one sets the words used when it is blank. */}
+      <div className={LABEL}><span>Subject</span><TokenLine label="Subject" className={INPUT} maxLength={200} value={value.subject} tokens={SETUP_TOKENS} fallbacks onChange={(text) => onChange({ ...value, subject: text })} /></div>
+      <div className={LABEL}><span>Headline</span><TokenLine label="Headline" className={INPUT} maxLength={120} value={value.headline} tokens={SETUP_TOKENS} fallbacks onChange={(text) => onChange({ ...value, headline: text })} /></div>
       <div className={LABEL}>Before the button
-        <EmailBodyEditor ref={before} value={value.before} tokens={SETUP_TOKENS} onChange={(next) => onChange({ ...value, before: typeof next === "function" ? next(value.before) : next })} />
+        <EmailBodyEditor ref={before} value={value.before} tokens={SETUP_TOKENS} fallbacks onChange={(next) => onChange({ ...value, before: typeof next === "function" ? next(value.before) : next })} />
       </div>
       <label className={LABEL}>Button words<input className={INPUT} maxLength={40} value={value.button} onChange={(e) => onChange({ ...value, button: e.target.value })} /></label>
       <div className={LABEL}>After the button
-        <EmailBodyEditor ref={after} value={value.after} tokens={SETUP_TOKENS} onChange={(next) => onChange({ ...value, after: typeof next === "function" ? next(value.after) : next })} />
+        <EmailBodyEditor ref={after} value={value.after} tokens={SETUP_TOKENS} fallbacks onChange={(next) => onChange({ ...value, after: typeof next === "function" ? next(value.after) : next })} />
       </div>
-      <p className="text-[12.5px] text-[var(--a-text2)]">Insert adds {SETUP_TOKENS.map((t) => t.value).join(", ")}. The button always goes to their own setup link. {label === "request" ? "The pack's sections and counts show above the button." : ""} A blank field stops the send.</p>
+      <p className="text-[12.5px] text-[var(--a-text2)]">Insert adds a short code: {SETUP_TOKENS.map((t) => t.label).join(", ")}. The button always goes to their own setup link. {label === "request" ? "The pack's sections and counts show above the button." : ""} A blank one stops the send, unless you click it and give words to use instead.</p>
     </div>
   );
 }

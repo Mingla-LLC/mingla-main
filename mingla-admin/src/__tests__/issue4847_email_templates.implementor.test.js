@@ -117,7 +117,9 @@ describe("#4847 M40 email templates", () => {
     assert.match(editor, /\{!noDivider && <button type="button" title="Add divider"/);
     for (const src of [card, setup]) {
       assert.match(src, /<EmailPreviewPane /);
-      assert.match(src, /tokens=\{(isSetup \? )?SETUP_TOKENS/);
+      // [TEST-MOD #4847 M44] the token menu shows what each short code reads on this card (setup link included).
+      assert.match(src, /tokens=\{menu\} fallbacks/);
+      assert.match(src, /SETUP_LINK_DEF/);
       assert.match(src, /noDivider/);
       assert.match(src, /Reset to the template's words/);
       assert.match(src, /DISCARD_WORDS/);

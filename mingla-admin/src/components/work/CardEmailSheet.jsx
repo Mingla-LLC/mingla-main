@@ -21,6 +21,10 @@
 //     (setup-request preview with the edited words) and Send goes through setup-request (email only here; WhatsApp is
 //     in Send setup request). Back to None brings their own draft back; edited template words ask once first; "Reset
 //     to the template's words" when edited. Reminders keep the pack's own reminder words.
+//   - #4847 M44: the short codes are chips (Subject, Headline and the words), Insert shows what each reads on THIS card
+//     (from the preview: "blank on this card" when it has none), a click on a chip sets words for a blank
+//     ({first_name|there}). Brand: when the person is on more than one brand, which one {business_name} and
+//     {brand_name} mean (their main one first). A setup request is always about their main brand.
 import { useEffect, useRef, useState } from "react";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { Button } from "../ui/Button";
@@ -31,8 +35,10 @@ import { fetchEmailSenders } from "../../services/crmService";
 import { EmailBodyEditor } from "../email/EmailBodyEditor";
 import { blockId, textBlock } from "../../lib/emailDocument";
 import { FOCUS } from "./WorkKit";
-import { CARD_EMAIL_TOKENS, fromOptions, hasWords } from "../../lib/cardEmailModel";
-import { CARD_EMAIL_TEMPLATES, reminderHelp, SETUP_TOKENS } from "../../lib/setupModel";
+import { brandChoices, cardEmailTokens, fromOptions, hasWords } from "../../lib/cardEmailModel";
+import { CARD_EMAIL_TEMPLATES, reminderHelp } from "../../lib/setupModel";
+import { CARD_TOKEN_DEFS, SETUP_LINK_DEF, tokenMenu } from "../../lib/mergeTokens";
+import { TokenLine } from "../email/TokenLine";
 import { announceSetupChange, previewSetupRequest, sendSetupRequest } from "../../services/setupService";
 import { errorWords } from "../../lib/crmModel";
 import {
@@ -70,6 +76,9 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, reply
   const [tplNote, setTplNote] = useState("");
   const [tplLoading, setTplLoading] = useState(false);
   const [ask, setAsk] = useState(null); // { next } while "Discard your changes to the template?" is asked
+  const [brandId, setBrandId] = useState(null); // #4847 M44: the brand this email is about (null: their main one)
+  const [cardTokens, setCardTokens] = useState(null); // what each token reads on this card (from the preview)
+  const [brands, setBrands] = useState([]);
   const template = CARD_EMAIL_TEMPLATES.find((t) => t.id === tpl.template) || null;
   const isSetup = template?.kind === "setup";
 
@@ -100,10 +109,15 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, reply
     setPreview({ loading: true });
     const asked = isSetup
       ? previewSetupRequest({ recordId, packId: setup?.pack?.id, from: address, signature: signatureParam(sig), words: liveOverrides({ subject, headline, doc: document }, tpl.base) })
-        .then((d) => ({ subject: d.email?.subject, from: d.from, to: d.to, html: d.email?.html, blanks: d.email?.blanks, signature: d.signature, signature_address: d.signature_address, gmail_connected: d.gmail_connected }))
-      : previewCardEmail({ recordId, pipeline, subject: subject.trim(), document, from: address, signature: signatureParam(sig), replyTo: replyTo?.id || null });
+        .then((d) => ({ subject: d.email?.subject, from: d.from, to: d.to, html: d.email?.html, blanks: d.email?.blanks, signature: d.signature, signature_address: d.signature_address, gmail_connected: d.gmail_connected, tokens: d.tokens }))
+      : previewCardEmail({ recordId, pipeline, subject: subject.trim(), document, from: address, signature: signatureParam(sig), replyTo: replyTo?.id || null, brandId });
     asked
-      .then((data) => { if (seq === previewSeq.current) setPreview({ data }); })
+      .then((data) => {
+        if (seq !== previewSeq.current) return;
+        setPreview({ data });
+        if (data?.tokens) setCardTokens(data.tokens);
+        if (!isSetup && Array.isArray(data?.brands)) setBrands(data.brands);
+      })
       .catch((e) => { if (seq === previewSeq.current) setPreview({ error: e?.words || (isSetup ? errorWords(e) : "") || "The preview didn't load. Try again." }); });
   };
 
@@ -115,7 +129,7 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, reply
     const t = setTimeout(() => loadPreview(words(), from, sigPicked), 600);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, typed, subject, headline, from, sigPicked, tpl]);
+  }, [doc, typed, subject, headline, from, sigPicked, tpl, brandId]);
   const pickFrom = (address) => setFrom(address);
   const pickSignature = (value) => setSigPicked(value);
   const sigOptions = signatureOptions(sigList, options);
@@ -166,7 +180,7 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, reply
           description: `${r.warning ? `${r.warning} ` : ""}From your Gmail, with their own setup link. It is on the card's Setup strip and History.` });
         announceSetupChange(recordId);
       } else {
-        const r = await sendCardEmail({ recordId, pipeline, subject: subject.trim(), document, from, sendKey, signature: signatureParam(sigPicked), replyTo: replyTo?.id || null });
+        const r = await sendCardEmail({ recordId, pipeline, subject: subject.trim(), document, from, sendKey, signature: signatureParam(sigPicked), replyTo: replyTo?.id || null, brandId });
         addToast({ variant: "success", title: `${replyTo ? "Reply sent" : "Sent"} to ${r.to}`, description: replyTo ? "In the same thread, from Gmail. It is in the card's History." : "From your Gmail. It is on the card's History; opens and clicks show there." });
       }
       onSent?.(); onClose();
@@ -181,6 +195,10 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, reply
   const LABEL = "flex min-w-0 flex-col gap-1.5 text-[13px] font-semibold text-[var(--a-ink)]";
   const LINK = `inline-flex min-h-9 items-center whitespace-nowrap text-[13px] font-semibold text-[var(--a-ink)] underline ${FOCUS}`;
   const to = isSetup ? setup?.to || email : email;
+  // #4847 M44: Insert shows what each token reads on this card; a setup request also has the setup link.
+  const menu = isSetup ? tokenMenu([...CARD_TOKEN_DEFS, SETUP_LINK_DEF], cardTokens ? { ...cardTokens, setup_link: "their own setup page" } : null)
+    : cardEmailTokens(cardTokens);
+  const brandList = isSetup ? [] : brandChoices(brands);
   return (
     <Modal open onClose={busy ? () => {} : onClose} title={replyTo ? `Reply to ${name}` : `Email ${name}`} size="xl">
       <ModalBody>
@@ -227,27 +245,41 @@ function CardEmailForm({ recordId, pipeline, email, name, onClose, onSent, reply
                 {tplNote && <p role="alert" data-card-email-template-note="" className="text-[13px] text-[var(--color-error-700)]">{tplNote}</p>}
               </div>
             )}
-            <label className={LABEL}>Subject
-              <input data-card-email-subject="" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} readOnly={!!replyTo} placeholder="What it's about"
-                data-help={replyTo ? "A reply keeps the thread's subject, so it stays one conversation in Gmail and in their mail app." : undefined}
-                className={`${FIELD} text-[var(--a-ink)] read-only:text-[var(--a-text2)]`} />
-            </label>
-            {isSetup && (
-              <label className={LABEL}>Headline
-                <input data-card-email-headline="" value={headline} maxLength={200} onChange={(e) => setHeadline(e.target.value)} placeholder="The big line at the top"
-                  data-help="The large serif line at the top of the setup email." className={`${FIELD} text-[var(--a-ink)]`} />
+            {brandList.length > 1 && !replyTo && (
+              <label className={LABEL}>Brand
+                <select data-card-email-brand="" value={brandId || preview?.data?.brand_id || brandList[0].id} disabled={busy} onChange={(e) => setBrandId(e.target.value)}
+                  data-help="They are on more than one brand. Business name and Brand name in this email mean the brand picked here (their main brand to start)."
+                  className={`${FIELD} text-[var(--a-ink)]`}>
+                  {brandList.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+                </select>
               </label>
+            )}
+            {replyTo ? (
+              <label className={LABEL}>Subject
+                <input data-card-email-subject="" value={subject} maxLength={200} readOnly placeholder="What it's about"
+                  data-help="A reply keeps the thread's subject, so it stays one conversation in Gmail and in their mail app."
+                  className={`${FIELD} text-[var(--a-ink)] read-only:text-[var(--a-text2)]`} />
+              </label>
+            ) : (
+              <div className={LABEL}><span>Subject</span>
+                <TokenLine data-card-email-subject="" label="Subject" value={subject} onChange={setSubject} tokens={menu} fallbacks maxLength={200} placeholder="What it's about"
+                  className={`${FIELD} text-[var(--a-ink)]`} />
+              </div>
+            )}
+            {isSetup && (
+              <div className={LABEL}><span>Headline</span>
+                <TokenLine data-card-email-headline="" label="Headline" value={headline} onChange={setHeadline} tokens={menu} fallbacks maxLength={200} placeholder="The big line at the top"
+                  data-help="The large serif line at the top of the setup email." className={`${FIELD} text-[var(--a-ink)]`} />
+              </div>
             )}
             {replyTo && <p data-card-email-reply="" className="text-[12.5px] text-[var(--a-text2)]">Replying in the same thread. It goes to {email} and shows as one conversation in Gmail and on the card.</p>}
             <div data-card-email-write="" className="min-w-0" onInput={() => setTyped((n) => n + 1)}>
-              <EmailBodyEditor ref={editorRef} value={doc} onChange={(next) => setDoc((cur) => { const v = typeof next === "function" ? next(cur) : next; return isSetup ? withSides(v) : v; })} tokens={isSetup ? SETUP_TOKENS : CARD_EMAIL_TOKENS} noDivider={isSetup} />
+              <EmailBodyEditor ref={editorRef} value={doc} onChange={(next) => setDoc((cur) => { const v = typeof next === "function" ? next(cur) : next; return isSetup ? withSides(v) : v; })} tokens={menu} fallbacks noDivider={isSetup} />
             </div>
             {edited && (
               <button type="button" data-card-email-reset="" onClick={() => show(resetTemplate(tpl))} className={`${LINK} self-start`}>Reset to the template's words</button>
             )}
-            {isSetup
-              ? <p className="text-[12px] text-[var(--a-text2)]">Insert adds {"{first_name}"}, {"{business}"}, {"{city}"} and more from the card. A blank one stops the send. {reminderHelp(setup?.reminders)}</p>
-              : <p className="text-[12px] text-[var(--a-text2)]">Insert adds {"{first_name}"}, {"{card_name}"}, {"{city}"} or {"{owner_first_name}"} from the card. A blank one stops the send.</p>}
+            <p className="text-[12px] text-[var(--a-text2)]">Insert adds a short code from the card, shown with what it reads here. One that is blank on this card stops the send, unless you click it and give words to use instead (like “there” for First name).{isSetup ? ` ${reminderHelp(setup?.reminders)}` : ""}</p>
             {error && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{error}</p>}
           </div>
 

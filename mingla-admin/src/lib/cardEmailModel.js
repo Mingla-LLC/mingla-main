@@ -1,12 +1,22 @@
 // Issue #4847: the card email's pure rules, shared by CardEmailSheet and its tests.
 
-/** The card's tokens (the renderer fills them from the card; a blank one stops the send). */
-export const CARD_EMAIL_TOKENS = Object.freeze([
-  { value: "{first_name}", label: "First name", example: "Ada" },
-  { value: "{card_name}", label: "Card name", example: "Harmattan Club" },
-  { value: "{city}", label: "City", example: "Lagos" },
-  { value: "{owner_first_name}", label: "Owner's first name", example: "Kunle" },
-]);
+import { CARD_TOKEN_DEFS, tokenMenu } from "./mergeTokens.js";
+
+/**
+ * The card's tokens (the renderer fills them from the card; a blank one stops the send unless it has words for a
+ * blank). #4847 M44: the shared list (lib/mergeTokens.js); {card_name} and {owner_first_name} still work.
+ */
+export const CARD_EMAIL_TOKENS = Object.freeze(tokenMenu(CARD_TOKEN_DEFS));
+/** The menu with what each token reads on this card (the preview's values), so Insert shows the real words. */
+export function cardEmailTokens(values) {
+  return values ? tokenMenu(CARD_TOKEN_DEFS, values) : CARD_EMAIL_TOKENS;
+}
+
+/** #4847 M44: the brand choice: only when the person is on more than one brand. */
+export function brandChoices(brands) {
+  const list = (brands || []).filter((b) => b?.id && b?.name);
+  return list.length > 1 ? list.map((b) => ({ id: b.id, label: `${b.name}${b.main ? " · main" : b.team ? " · on their team" : ""}` })) : [];
+}
 
 /**
  * The From addresses this person may use (outreach_email_senders): their own when the server allows it

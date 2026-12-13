@@ -67,7 +67,8 @@ describe("#4847 M43 the follow-up emails in Automations", () => {
     assert.match(PAGE, /fixed=\{rounds\}/);
     assert.match(PAGE, /const addable = fixed \? \[\] :/);
     assert.match(PAGE, /\{!fixed && <>/);
-    assert.match(PAGE, /Round \$\{i \+ 1\}: \$\{s\.subject \|\| s\.name\}/);
+    // [TEST-MOD #4847 M44] the title reads the short codes as words ("Mingla Host for [Business name]").
+    assert.match(PAGE, /Round \$\{i \+ 1\}: \$\{tokenWords\(s\.subject, CARD_TOKENS\) \|\| s\.name\}/);
     assert.match(PAGE, /From the card&rsquo;s owner, from their own Mingla Gmail with their signature/);
   });
   it("waiting for approval: a banner and Approve and publish (publishing switches them on)", () => {
