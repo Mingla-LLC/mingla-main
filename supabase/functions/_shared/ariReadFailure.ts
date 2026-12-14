@@ -89,7 +89,7 @@ export function ariThrownTurnCode(error: unknown): string | null {
 }
 
 /**
- * MINGLA-INVARIANT: I-ARI-FAILURE-REPLY-REPLAYS | issue #4599 | A server-written failure reply (content.structured.failure v1, committed by commit_agent_chat_failure_turn under the turn's prompt version) is replayed into the model's history alongside tenant-v1 rows, so the next turn knows its last turn failed; any other non-tenant-v1 row still never crosses the model boundary.
+ * I-ARI-FAILURE-REPLY-REPLAYS (#4599, declared in its test): A server-written failure reply (content.structured.failure v1, committed by commit_agent_chat_failure_turn under the turn's prompt version) is replayed into the model's history alongside tenant-v1 rows, so the next turn knows its last turn failed; any other non-tenant-v1 row still never crosses the model boundary.
  */
 export function ariHistoryRowReplays(
   row: { role?: unknown; prompt_version?: unknown; content?: unknown },

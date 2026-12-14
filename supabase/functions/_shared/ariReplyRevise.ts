@@ -365,7 +365,7 @@ function rescopeSentence(sentence: string, names: readonly string[]): string {
 }
 
 /**
- * MINGLA-INVARIANT: I-ARI-SCOPE-CLAIM-MATCHES-READS | issue #4599 | A reply sentence that speaks for the host's brands as a group ("your brands", "any of your brands", "all your brands", "none of your brands") stands only when this turn's reads cover every accessible brand; otherwise it is rewritten to name the brand or brands that were read, whatever the host asked.
+ * I-ARI-SCOPE-CLAIM-MATCHES-READS (#4599, declared in its test): A reply sentence that speaks for the host's brands as a group ("your brands", "any of your brands", "all your brands", "none of your brands") stands only when this turn's reads cover every accessible brand; otherwise it is rewritten to name the brand or brands that were read, whatever the host asked.
  */
 export function ariScopeClaimFix(args: {
   text: string;

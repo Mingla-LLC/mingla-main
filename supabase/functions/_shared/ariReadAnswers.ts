@@ -355,7 +355,7 @@ function collectionFacts(root: Record<string, unknown>): string | null {
 }
 
 /**
- * MINGLA-INVARIANT: I-ARI-READ-ANSWERS-IN-WORDS | issue #4599 | Every read tool's deterministic answer is one sentence stating what the read returned (a count, a state, or that it found none); it never only points at the card ("The details are in the card below.").
+ * I-ARI-READ-ANSWERS-IN-WORDS (#4599, declared in its test): Every read tool's deterministic answer is one sentence stating what the read returned (a count, a state, or that it found none); it never only points at the card ("The details are in the card below.").
  */
 export function ariReadAnswerSentence(
   toolName: string,

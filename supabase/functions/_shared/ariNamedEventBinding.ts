@@ -433,7 +433,7 @@ export function ariTitleTokenOverlap(ownerText: string, title: string): number {
 }
 
 /**
- * MINGLA-INVARIANT: I-ARI-NEAR-MATCH-ASKS | issue #4599 | When an event-scoped read names no event of the brand, the one brand event whose title the host's words nearly match (token overlap at least 0.8, typos within one letter, at least two title words and one distinctive word) is offered as "Did you mean <name>?" before the read runs; a tie or a weak match never asks.
+ * I-ARI-NEAR-MATCH-ASKS (#4599, declared in its test): When an event-scoped read names no event of the brand, the one brand event whose title the host's words nearly match (token overlap at least 0.8, typos within one letter, at least two title words and one distinctive word) is offered as "Did you mean <name>?" before the read runs; a tie or a weak match never asks.
  */
 export function ariNearMatchEvent(
   ownerText: string,
