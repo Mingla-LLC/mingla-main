@@ -59,44 +59,25 @@ const DEFAULT_QUERY_RETRY_COUNT = 2;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const STATEMENT_TIMEOUT_TEXT = /57014|statement timeout|canceling statement due to statement timeout/i;
-
-const statusOf = (error: Record<string, unknown>): number | null => {
-  for (const candidate of [
-    error.status,
-    error.statusCode,
-    isRecord(error.context) ? error.context.status : undefined,
-  ]) {
-    if (typeof candidate === "number") return candidate;
-  }
-  return null;
-};
-
-const carriesStatementTimeout = (error: Record<string, unknown>): boolean => {
-  if (error.code === "57014") return true;
-  for (const field of [error.message, error.details, error.hint, error.body]) {
-    if (typeof field === "string" && STATEMENT_TIMEOUT_TEXT.test(field)) {
-      return true;
-    }
-  }
-  const context = error.context;
-  if (isRecord(context)) {
-    for (const field of [context.body, context.message, context.code]) {
-      if (typeof field === "string" && STATEMENT_TIMEOUT_TEXT.test(field)) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
+// "canceling statement due to statement timeout" contains "statement timeout".
+const STATEMENT_TIMEOUT_TEXT = /57014|statement timeout/i;
 
 export function isStatementTimeoutError(error: unknown): boolean {
   if (!isRecord(error)) return false;
-  const status = statusOf(error);
+  const context: Record<string, unknown> = isRecord(error.context) ? error.context : {};
+  // The first numeric status on the error, its statusCode or context.status.
+  const status = [error.status, error.statusCode, context.status].find(
+    (candidate) => typeof candidate === "number",
+  );
   if (status === 504) return true;
   // A 500 (or a bare PostgrestError with no status) whose code or body names
   // the statement timeout.
-  return carriesStatementTimeout(error);
+  return (
+    error.code === "57014" ||
+    [error.message, error.details, error.hint, error.body, context.body, context.message, context.code].some(
+      (field) => typeof field === "string" && STATEMENT_TIMEOUT_TEXT.test(field),
+    )
+  );
 }
 
 /** The app-wide query retry predicate (exported for the retry unit test). */

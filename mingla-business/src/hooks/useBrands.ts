@@ -28,7 +28,8 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
 import { isStatementTimeoutError } from "../config/queryClient";
-import { setOrdersFeedBrands, subscribeOrdersFeed } from "../realtime/ordersFeed";
+// #4888 — the orders feed loads on first use (src/realtime/lazyRealtime.ts).
+import { joinHostRealtime, withHostRealtime } from "../realtime/lazyRealtime";
 // META-ORCH-1232 (C2) — await-until-ready guard for the imperative brand
 // mutations (mirrors how useBrands gates the read on isAuthReady).
 // META-ORCH-1232 follow-up (fresh-signup gap) — awaitSessionAttached additionally
@@ -218,11 +219,13 @@ export const useBrands = (
   // cancelling an in-flight read.
   useEffect(() => {
     if (!enabled || accountId === null) return;
-    return subscribeOrdersFeed(accountId, {
-      queryClient: rqClient,
-      eventOrdersKey: eventOrdersKeys.detail,
-      loadEvents: getOrdersFeedEvents,
-    });
+    return joinHostRealtime((rt) =>
+      rt.subscribeOrdersFeed(accountId, {
+        queryClient: rqClient,
+        eventOrdersKey: eventOrdersKeys.detail,
+        loadEvents: getOrdersFeedEvents,
+      }),
+    );
   }, [enabled, accountId, rqClient]);
 
   const query = useQuery<Brand[]>({
@@ -258,10 +261,12 @@ export const useBrands = (
   const listVersion = query.dataUpdatedAt;
   useEffect(() => {
     if (!enabled || accountId === null || query.data === undefined) return;
-    setOrdersFeedBrands(
-      accountId,
-      brandIdsSignature.length > 0 ? brandIdsSignature.split(",") : [],
-      listVersion,
+    withHostRealtime((rt) =>
+      rt.setOrdersFeedBrands(
+        accountId,
+        brandIdsSignature.length > 0 ? brandIdsSignature.split(",") : [],
+        listVersion,
+      ),
     );
   }, [enabled, accountId, brandIdsSignature, listVersion, query.data]);
 
@@ -285,12 +290,14 @@ const useSignedInBrandOrdersFeed = (
   const feedAccountId = isAuthReady ? user?.id ?? null : null;
   useEffect(() => {
     if (brandId === null || feedAccountId === null) return;
-    return subscribeOrdersFeed(feedAccountId, {
-      queryClient: rqClient,
-      eventOrdersKey: eventOrdersKeys.detail,
-      loadEvents: getOrdersFeedEvents,
-      brandId,
-    });
+    return joinHostRealtime((rt) =>
+      rt.subscribeOrdersFeed(feedAccountId, {
+        queryClient: rqClient,
+        eventOrdersKey: eventOrdersKeys.detail,
+        loadEvents: getOrdersFeedEvents,
+        brandId,
+      }),
+    );
   }, [brandId, feedAccountId, rqClient]);
 };
 

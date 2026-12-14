@@ -19,7 +19,11 @@ import { describe, expect, test } from "@jest/globals";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const FEED = path.join("src", "realtime", "ordersFeed.ts");
-const STABLE_NAME_FILES = [FEED, path.join("src", "hooks", "useBrandStripeStatus.ts")];
+const STABLE_NAME_FILES = [
+  FEED,
+  path.join("src", "realtime", "stripeStatusChannel.ts"),
+  path.join("src", "hooks", "useBrandStripeStatus.ts"),
+];
 
 const walk = (dir: string, out: string[] = []): string[] => {
   for (const name of readdirSync(dir)) {
