@@ -185,7 +185,9 @@ before(async () => {
     await s.asPerson(
       "growth",
       `select public.crm_record_create('hosts', json_build_object(
-          'name', $t$${HOSTILE_NAME}$t$, 'contact', $t$${HOSTILE_CONTACT}$t$,
+          -- [TEST-MOD #4847] M29 titles a host card by the person read from its contact; person_known false keeps
+          -- the card titled by the name and the contact exactly as written, which is what this proof reads back.
+          'name', $t$${HOSTILE_NAME}$t$, 'contact', $t$${HOSTILE_CONTACT}$t$, 'person_known', false,
           'next_action', $t$${HOSTILE_NEXT}$t$, 'due_on', (now() at time zone 'UTC')::date)::jsonb, 'issue3802h-hostile-1')::text`,
     ),
   );
