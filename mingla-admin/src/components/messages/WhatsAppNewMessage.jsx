@@ -2,10 +2,13 @@
 // send from; the others are hidden). The default is the line the host last talked on, else Mingla Nigeria for +234
 // numbers and Mingla US for the rest. A line that already has a chat with the number just opens it; otherwise the
 // chat opens at the template step (the first message on a line must be an approved template).
-import { useEffect, useMemo, useState } from "react";
+// A line that is not connected yet (Mingla Nigeria until its number is linked) is shown dimmed and disabled: it can't
+// be picked or focused, and reads "Not connected yet". The default is a connected line; with none, Choose template is
+// off and the sheet says why.
+import { useMemo, useState } from "react";
 import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
-import { defaultSendLine, typedNumber } from "../../lib/whatsappLines";
+import { defaultSendLine, lineConnected, typedNumber } from "../../lib/whatsappLines";
 import { FOCUS } from "../work/WorkKit";
 import { CardPicker } from "./CardPicker";
 import { WhatsAppLineTag } from "./WhatsAppLineTag";
@@ -21,15 +24,18 @@ function SheetBody({ lines, items, initialNumber, initialRecord, onClose, onOpen
   const [typed, setTyped] = useState(initialNumber || "");
   const [card, setCard] = useState(initialRecord ? { id: initialRecord, name: null } : null);
   const [picking, setPicking] = useState(false);
-  const [line, setLine] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const number = typedNumber(typed);
   const sendable = useMemo(() => (Array.isArray(lines) ? lines : []).filter((l) => l.can_send !== false), [lines]);
   const existing = useMemo(() => (Array.isArray(items) ? items : []).filter((t) => number && t.number === number), [items, number]);
   const suggested = defaultSendLine(number, sendable, existing);
-  useEffect(() => { setLine(suggested); }, [suggested]);
-  const chosen = sendable.find((l) => l.key === line) || null;
+  // The person's pick holds until the suggestion changes (a new number); then the suggestion is the choice again.
+  const [pick, setPick] = useState({ for: suggested, key: suggested });
+  const line = pick.for === suggested ? pick.key : suggested;
+  const setLine = (key) => setPick({ for: suggested, key });
+  const connected = useMemo(() => sendable.filter(lineConnected), [sendable]);
+  const chosen = connected.find((l) => l.key === line) || null;
   const hasChat = !!chosen && existing.some((t) => t.line_key === chosen.key);
 
   const go = async () => {
@@ -60,16 +66,20 @@ function SheetBody({ lines, items, initialNumber, initialRecord, onClose, onOpen
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-[13px] font-semibold">Send from</legend>
           {sendable.length === 0 && <p data-wa-new-no-line="" className="text-[13px] text-[var(--a-text2)]">You can't send from any WhatsApp line yet. An admin adds you as a sender in Automations › Health.</p>}
+          {sendable.length > 0 && connected.length === 0 && <p data-wa-new-none-connected="" role="status" className="text-[13px] text-[var(--a-text2)]">No WhatsApp line is connected yet, so nothing can be sent. An admin connects a line in Automations › Health.</p>}
           {sendable.map((l) => {
             const here = existing.some((t) => t.line_key === l.key);
+            const off = !lineConnected(l);
             return (
-              <label key={l.key} data-wa-send-from={l.key} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-lg border-[1.5px] p-2.5 ${line === l.key ? "border-[var(--a-ink)]" : "border-[var(--a-line)]"}`}>
-                <input type="radio" name="wa-send-from" value={l.key} checked={line === l.key} onChange={() => setLine(l.key)} className="mt-1" />
+              <label key={l.key} data-wa-send-from={l.key} data-wa-send-from-off={off ? "" : undefined} aria-disabled={off || undefined}
+                className={`flex min-h-11 items-start gap-2 rounded-lg border-[1.5px] p-2.5 ${off ? "cursor-not-allowed border-[var(--a-line)] opacity-50" : `cursor-pointer ${line === l.key ? "border-[var(--a-ink)]" : "border-[var(--a-line)]"}`}`}>
+                <input type="radio" name="wa-send-from" value={l.key} disabled={off} checked={!off && line === l.key} onChange={() => { if (!off) setLine(l.key); }} className="mt-1" />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex flex-wrap items-center gap-1.5"><b className="text-[14px] text-[var(--a-ink)]">{l.label}</b><WhatsAppLineTag lineKey={l.key} short={l.short_label} label={l.label} /></span>
                   <span className="text-[12.5px] text-[var(--a-text2)]">
-                    {here ? "You already have a chat here." : "The host hasn't messaged this number. Only an approved template can go first."}
-                    {suggested === l.key && number && !here && l.key === "ng" ? " Suggested for Nigerian numbers." : ""}
+                    {off ? "Not connected yet"
+                      : <>{here ? "You already have a chat here." : "The host hasn't messaged this number. Only an approved template can go first."}
+                        {suggested === l.key && number && !here && l.key === "ng" ? " Suggested for Nigerian numbers." : ""}</>}
                   </span>
                 </span>
               </label>
