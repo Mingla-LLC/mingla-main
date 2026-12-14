@@ -50,8 +50,7 @@ import { filterBrandsByQuery, showsBrandSearch } from "../../utils/brandSearch";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/Icon";
-import { OverlayLayer } from "../ui/OverlayLayer";
-import { Popover } from "../ui/Popover";
+import { OverlayLayer, Popover } from "../ui/OverlayLayer";
 import { TopSheet } from "../ui/TopSheet";
 import { useWebEscapeClose } from "../ui/useWebEscapeClose";
 import { BrandMark } from "./BrandMark";
@@ -492,7 +491,6 @@ export const WorkspaceBrandMenu: React.FC<WorkspaceBrandMenuProps> = ({
     const pos = brandMenuPosition(anchor, viewport);
     return (
       <Popover
-        visible
         onClose={onClose}
         left={pos.left}
         top={pos.top}

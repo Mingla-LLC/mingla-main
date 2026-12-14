@@ -147,7 +147,7 @@ function selfTest() {
     [PLAN_DESIGN, (s) => `${s}\nDESIGN_KEYS.map((k) => k);`],
     [DESIGN_SECTION, (s) => s.replace("ctx.plan?.styleLibrary === true", "true")],
     [PAGES, (s) => s.replace("const ariAddPage = ctx.plan?.ariAddPage === true;", "const ariAddPage = true;")],
-    [PAGES, (s) => s.replace('import { Modal,', 'import { KeyboardAvoidingView, Modal,')],
+    [PAGES, (s) => s.replace('import { ScrollView,', 'import { KeyboardAvoidingView, ScrollView,')],
     [CONTENT_API, (s) => s.replaceAll('"ari_page_remove"', '"remove_page"')],
     [HARNESS_PREVIEW, (s) => s.replace('if (!__DEV__) return <Redirect href="/" />;', "")],
     [HARNESS_ADD_PAGE, (s) => `${s}\nconst a = useAuth();`],

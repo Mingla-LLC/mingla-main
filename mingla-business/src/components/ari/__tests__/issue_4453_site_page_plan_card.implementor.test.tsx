@@ -88,7 +88,7 @@ describe("#4453 m11 rework Ari's page plan card", () => {
   it("the card names the page and says Add as a Draft, never Confirm; it writes nothing on its own", async () => {
     const { renderer, onConfirm } = await mount();
     const text = textOf(renderer);
-    expect(text).toContain("THE PLAN · DRAFT");
+    expect(text).toContain("The plan · Draft");
     expect(text).toContain("Private hire");
     expect(text).toContain("Added to your menu as a Draft.");
     expect(text).toContain(SITE_PAGE_PLAN_COPY.noGuess);

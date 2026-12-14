@@ -22,7 +22,7 @@ import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
-import { Popover } from "./Popover";
+import { Popover } from "./OverlayLayer";
 import { Sheet } from "./Sheet";
 
 export interface MenuItem {
@@ -84,7 +84,6 @@ export const Menu: React.FC<MenuProps> = ({ visible, onClose, items, title, anch
     const pos = menuPopoverPosition(anchor, items.length, viewport);
     return (
       <Popover
-        visible
         onClose={onClose}
         left={pos.left}
         top={pos.top}
