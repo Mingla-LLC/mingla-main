@@ -109,7 +109,11 @@ describe("C-1 cadence round (the W3 tile reads the server's cadence)", () => {
     assert.match(read("components/crm/RecordHygiene.jsx"), /cadenceWords\(record\)/);
     // #4571 design v5: the card's status line reads the round through lib/recordCardModel.js.
     assert.match(read("lib/recordCardModel.js"), /const round = cadenceWords\(record\);/);
-    assert.match(read("components/crm/RecordPanel.jsx"), /const round = cadenceWords\(record\);/);
+    // [TEST-MOD #4847] Seth 11 Dec: the card header spells the round out in full ("Outreach round 3 of 6: call done,
+    // email to send") from the same server cadence, with the same guard as cadenceWords; it never shows a half round.
+    const panel = read("components/crm/RecordPanel.jsx");
+    assert.match(panel, /const c = record\?\.cadence;\s*const roundLine = c && Number\.isFinite\(Number\(c\.round\)\) && Number\.isFinite\(Number\(c\.of\)\)\s*\? `Outreach round \$\{c\.round\} of \$\{c\.of\}\$\{Array\.isArray\(c\.steps\) && c\.steps\.length \? `: \$\{c\.steps\.join\(", "\)\}` : ""\}`\s*: "";/);
+    assert.match(panel, /\{roundLine && <span[^>]*>\{roundLine\}<\/span>\}/);
   });
 });
 

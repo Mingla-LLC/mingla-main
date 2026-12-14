@@ -160,10 +160,15 @@ describe("F-1 files and the thread on a host or creator card", () => {
   });
   it("Thread focuses the notes composer at the top of the timeline", () => {
     // #4571 design v5: Thread is an icon button on the header's one row.
-    assert.match(panel, /data-thread-button="" title="Thread" aria-label="Thread" onClick=\{focusNote\} \/>/);
     // [TEST-MOD #4847] P9 (Seth 11 Dec): one composer. The second note box is gone; Thread focuses History's
     // composer (LogForm, which opens on Note), which sits above the timeline.
-    assert.match(panel, /const focusNote = \(\) => \{[\s\S]*?if \(fold && !fold\.open\) fold\.open = true;[\s\S]*?box\?\.querySelector\?\.\("textarea"\)\?\.focus\?\.\(\);/);
+    // [TEST-MOD #4847] 11 Dec: Thread is the header's "Log" button (aria-label "Log activity"); it opens the one
+    // composer in the "Log activity" sheet on Note (callTick 0), above the timeline in source and on screen.
+    assert.match(panel, /data-thread-button="" aria-label="Log activity"[^>]*onClick=\{focusNote\}>Log<\/Button>/);
+    assert.match(panel, /const focusNote = \(\) => \{ setLogOpen\(\{ call: false \}\); \};/);
+    assert.match(panel, /<Modal open=\{!!logOpen\} onClose=\{\(\) => setLogOpen\(null\)\} title="Log activity"/);
+    assert.match(panel, /<LogForm key=\{`\$\{record\.id\}-\$\{logOpen\?\.call \? callTick : "n"\}`\}[^>]*callTick=\{logOpen\?\.call \? callTick : 0\}/);
+    assert.match(read("components/crm/LogForm.jsx"), /useState\(callTick > 0 \? "touch" : "note"\)/);
     assert.doesNotMatch(panel, /data-record-section="note"|Add a note for the team/);
     assert.ok(panel.indexOf('data-record-section="log"') < panel.indexOf("<HistorySection"), "the composer sits above the timeline");
   });

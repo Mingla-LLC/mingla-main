@@ -31,7 +31,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { demoLocked, moveBlocker } from "../lib/crmModel.js";
+// [TEST-MOD #4847] localToday and todayIso: R-3 checks the quick add counts from the browser's own day.
+import { demoLocked, localToday, moveBlocker } from "../lib/crmModel.js";
+import { todayIso } from "../lib/opsModel.js";
 import { GOAL_MORE_PILL, GOAL_PILL_MIN, GOAL_PILLS, goalPillsThatFit } from "../lib/workBoardModel.js";
 import { pageOfHash, toastsForPage } from "../lib/toastPage.js";
 
@@ -73,9 +75,12 @@ describe("R-1 the demo lock is never offered as a move", () => {
     assert.match(tile, /\{next && !nextLocked && !signGate && \(/);
     assert.match(tile, />\s*Book a demo\s*</);
     const card = read("components/crm/RecordPanel.jsx");
-    assert.match(card, /\{nextLocked \? \(/);
-    assert.match(card, /data-next-locked=""/);
-    assert.match(card, /data-gate-action=""/);
+    // [TEST-MOD #4847] Seth 11 Dec: the card has one stage menu (no separate Move to button): a locked stage shows a
+    // lock and what unlocks it, and picking it goes to the Demos section (Book a demo) instead of moving the card.
+    assert.match(card, /locked: s\.id !== record\.stage && demoLocked\(def, record, s\.id\)/);
+    assert.match(card, /const gate = o\.locked \? \(\) => \{ closeIt\(\); const box = demosRef\.current; box\?\.scrollIntoView\?\.\(\{ block: "center" \}\); box\?\.querySelector\?\.\("a, button"\)\?\.focus\?\.\(\); \}/);
+    assert.match(card, /onClick=\{\(\) => \{ if \(gate\) \{ gate\(\); return; \} closeIt\(\); setStageAsk\(/);
+    assert.match(card, /gate \? <Lock aria-hidden="true"/);
     assert.match(card, /demoLocked\(def, record, s\.id\)/, "the stage menu disables a locked stage");
   });
 });
@@ -88,17 +93,31 @@ describe("R-2 a tile's hidden text stays inside the board", () => {
 
 describe("R-3 Today is the viewer's day", () => {
   it("the card's due choices use localToday()", () => {
+    // [TEST-MOD #4847] the host card has no Due picker any more (the due date is the Overview's Next line, from the
+    // next-action engine); the card's remaining due choices are Tasks' quick add, which counts from todayIso(), the
+    // browser's own day (as localToday() does).
     const card = read("components/crm/RecordPanel.jsx");
-    assert.match(card, /dueChoices\(localToday\(\)\)/);
-    assert.doesNotMatch(card, /dueChoices\(new Date\(\)\.toISOString\(\)/);
+    const tasks = read("components/crm/HostToDoSection.jsx");
+    for (const src of [card, tasks]) assert.doesNotMatch(src, /dueChoices\(new Date\(\)\.toISOString\(\)/);
+    assert.match(tasks, /const today = todayIso\(\);/);
+    assert.match(tasks, /dueChoices\(today\)\.map\(/);
+    const late = new Date(2026, 0, 1, 23, 30);
+    assert.equal(todayIso(late), localToday(late));
+    assert.equal(todayIso(late), "2026-01-01");
   });
 });
 
 describe("R-4 Log call goes straight to the outcomes", () => {
   it("every Log call bumps callTick, and the log form turns into an outbound phone touch", () => {
     const card = read("components/crm/RecordPanel.jsx");
-    assert.equal((card.match(/onClick=\{openLogCall\}|onLogCall=\{openLogCall\}/g) || []).length, 2);
-    assert.match(card, /callTick=\{callTick\}/);
+    // [TEST-MOD #4847] the header's Log call and the Calls box are gone: Log call is the Overview's Next line button
+    // (onLog), and the one "Log activity" sheet opens on the call outcomes when callTick moved.
+    assert.match(card, /const openLogCall = \(\) => \{ setCallTick\(\(n\) => n \+ 1\); setLogOpen\(\{ call: true \}\); \};/);
+    assert.equal((card.match(/onLog=\{\(\) => openLogCall\(\)\}/g) || []).length, 1);
+    assert.match(card, /callTick=\{logOpen\?\.call \? callTick : 0\}/);
+    const overview = read("components/work/HostOverview.jsx");
+    assert.match(overview, /<NextLine record=\{record\} here=\{here\} tick=\{tick\} onLog=\{\(\) => onLog\?\.\(\)\}/);
+    assert.match(overview, /data-log-call="" onClick=\{\(\) => onLog\?\.\(\)\}/);
     const form = read("components/crm/LogForm.jsx");
     assert.match(form, /useState\(callTick > 0 \? "touch" : "note"\)/);
     assert.match(form, /setKind\("touch"\);\s*setChannel\("phone"\);\s*setDirection\("outbound"\);/);

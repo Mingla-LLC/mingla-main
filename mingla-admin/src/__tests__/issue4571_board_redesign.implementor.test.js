@@ -42,7 +42,8 @@ import { boardColumns, filterByDueChip, isStale, pastDueWords, staleIds } from "
 import { cardProblems, cardStatus } from "../lib/recordCardModel.js";
 import { WORK_LINK_MAX, linkWorkToRecord, openWorkCount, recordLinkKind, unlinkWorkFromRecord, workPickerRows } from "../lib/recordWorkLinks.js";
 import { recordSideRoute } from "../lib/panelStack.js";
-import { activeJump, jumpSections } from "../lib/recordPanelModel.js";
+// [TEST-MOD #4847] jumpSections is no longer read: the panel has no jump-link row (J-1).
+import { activeJump } from "../lib/recordPanelModel.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(HERE, "..", rel), "utf8");
@@ -269,7 +270,8 @@ describe("W-1 link and unlink existing Work from the record panel", () => {
     assert.deepEqual(rows, [{ id: "a", number: 10, title: "Chase contract", status: "doing", owners: [{ name: "Ada" }], due_on: "2026-11-30" }]);
     const section = read("components/crm/HostToDoSection.jsx");
     assert.match(section, /ops\.searchLinks\("card", query\)/, "the picker searches with ops_link_search('card', q)");
-    assert.match(section, />Link existing work</);
+    // [TEST-MOD #4847] Seth 11 Dec: the button reads "Link a task" (same picker, same data-link-work button).
+    assert.match(section, /data-link-work=""[\s\S]{0,300}?>Link a task<\/Button>/);
     assert.match(section, /data-unlink-work=\{card\.id\}/);
   });
   it("the card's open count follows a link or unlink at once", () => {
@@ -341,16 +343,27 @@ describe("R-1 the most urgent status wins", () => {
 });
 
 describe("J-1 the panel's section jump links", () => {
+  // [TEST-MOD #4847] the 12 Dec card redesign (9021d3e5e6) took the jump-link row out of the record panel: the card
+  // is one short scroll (header, Contacts and Brands tabs, Overview, Tasks and plans, Demos, Details, History) and
+  // the panel no longer imports jumpSections or activeJump. These tests now pin the sections in body order instead
+  // of the removed nav (the unused lib/recordPanelModel.js is flagged in the #4847 report).
+  const panel = read("components/crm/RecordPanel.jsx");
+  const jumps = (src) => [...src.matchAll(/data-jump="([a-z]+)"/g)].map((m) => m[1]);
   it("hosts get their sections in body order; Needs attention only when it shows", () => {
-    assert.deepEqual(jumpSections({ isHosts: true, hasAttention: true }).map((j) => j.label),
-      // #4847 S6.2: Overview first; History closes the card. [TEST-MOD #4847] P9: History replaces Activity
-      // (its composer is at its top), so the "Log" link is gone.
-      ["Overview", "Needs attention", "Follow-up", "Contacts", "Work", "Demos", "Calls", "Plan", "On Mingla", "Team", "Details", "History"]);
-    assert.equal(jumpSections({ isHosts: true, hasAttention: false })[1].key, "followup");
+    const body = panel.slice(panel.indexOf("<div ref={bodyRef}"));
+    // A host: Contacts, Brands (then Overview), Work, Plan, Demos, Details, History; deal and the second contacts are the creator's.
+    assert.deepEqual(jumps(body), ["contacts", "brands", "deal", "contacts", "work", "plan", "demos", "details", "history"]);
+    assert.ok(body.indexOf("<HostOverview record={record}") > body.indexOf('data-jump="brands"') && body.indexOf("<HostOverview record={record}") < body.indexOf('data-jump="work"'));
+    assert.match(read("components/work/HostOverview.jsx"), /data-record-section="overview" data-jump="overview"/);
+    // Needs attention shows only when a host misses an owner or a field.
+    assert.match(panel, /\{\(noOwner \|\| missing\.length > 0\) && \(\s*<div role="status" aria-label="Needs attention" data-needs-attention="" data-jump="attention"/);
   });
   it("creators get Deal and Handle and reach, and no host-only sections", () => {
-    assert.deepEqual(jumpSections({ isHosts: false, hasAttention: false }).map((j) => j.label),
-      ["Overview", "Follow-up", "Deal", "Handle and reach", "Work", "Calls", "Details", "History"]);
+    assert.match(panel, /\{!isHosts && \(\s*<section aria-labelledby=\{fid\("deal"\)\} data-record-section="deal" data-jump="deal"/);
+    assert.match(panel, /\{!isHosts && \(\s*<section aria-labelledby=\{fid\("contacts"\)\} data-record-section="contacts" data-jump="contacts"/);
+    assert.match(panel, /\{isHosts && <div ref=\{demosRef\} data-jump="demos"/);
+    assert.match(panel, /plan=\{isHosts \? <div data-jump="plan"/);
+    assert.match(panel, /\{isHosts && \(\s*<div className="flex min-w-0 flex-col gap-3">\s*<div data-jump="contacts"/);
   });
   it("the active link is the last section that reached the top; the last one at the bottom", () => {
     const offsets = [{ key: "followup", top: -300 }, { key: "contacts", top: -20 }, { key: "work", top: 140 }];
@@ -360,15 +373,8 @@ describe("J-1 the panel's section jump links", () => {
     assert.equal(activeJump([]), "");
   });
   it("every link has a target in the panel body, and they are keyboard buttons that scroll and focus", () => {
-    // #4847: Overview and History are drawn by components/work/HostOverview.jsx inside the panel.
-    const panel = read("components/crm/RecordPanel.jsx") + read("components/work/HostOverview.jsx");
-    for (const j of jumpSections({ isHosts: true, hasAttention: true }).concat(jumpSections({ isHosts: false, hasAttention: false }))) {
-      assert.match(panel, new RegExp(`data-jump="${j.key}"`), j.key);
-    }
-    assert.match(panel, /<nav aria-label="Sections" data-jump-links=""/);
-    assert.match(panel, /<button key=\{j\.key\} type="button" data-jump-link=\{j\.key\} aria-current=\{activeSection === j\.key \? "true" : undefined\} onClick=\{\(\) => jumpTo\(j\.key\)\}/);
-    assert.match(panel, /el\.scrollIntoView\?\.\(\{ block: "start", behavior: "smooth" \}\);/);
-    assert.match(panel, /el\.focus\?\.\(\{ preventScroll: true \}\);/);
-    assert.match(panel, /box\.addEventListener\("scroll", onScroll, \{ passive: true \}\);/);
+    // [TEST-MOD #4847] no jump-link row any more: nothing in the panel draws or imports it.
+    assert.doesNotMatch(panel, /data-jump-links|data-jump-link=|jumpSections|activeJump/);
   });
 });
+
