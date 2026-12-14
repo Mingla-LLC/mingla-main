@@ -5,6 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { outreachKey } from "../_shared/outreachKeys.ts";
 import { OUTREACH_CORS, withCors } from "../_shared/outreachHttp.ts";
 import { handleWhatsAppSend } from "./handler.ts";
+import { twilioCreds, whatsappConfig } from "../_shared/twilioWhatsApp.ts";
 
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
@@ -20,6 +21,12 @@ export async function handler(req: Request): Promise<Response> {
   return withCors(
     await handleWhatsAppSend(req, {
       token: () => outreachKey("whatsapp_system_user_token"),
+      config: async () => {
+        const { data } = await service.from("ops_settings").select("value").eq("key", "whatsapp").maybeSingle();
+        return whatsappConfig(data?.value);
+      },
+      twilio: () => twilioCreds(),
+      statusCallback: `${url}/functions/v1/whatsapp-webhook?provider=twilio`,
       phoneNumberId: async () => {
         const { data } = await service.from("ops_settings").select("value").eq(
           "key",
