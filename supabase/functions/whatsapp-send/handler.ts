@@ -97,6 +97,11 @@ export async function handleWhatsAppSend(
     });
   }
 
+  // #4847 M48: no line can send while neither route has its keys, so say that before any chat is read.
+  if (body.action === "send" && !deps.token() && !(deps.twilio?.() ?? null)) {
+    return keysMissingResponse("whatsapp_system_user_token");
+  }
+
   const fetcher = deps.fetcher ?? fetch;
   // A Meta call from one phone number id; a refused token marks that line (or, with no line, all of WhatsApp)
   // disconnected for the banner.
