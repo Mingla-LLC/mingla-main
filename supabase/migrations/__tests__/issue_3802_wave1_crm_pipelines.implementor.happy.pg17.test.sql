@@ -122,7 +122,35 @@ insert into t4847_crm_fns values
   ('crm_rotation_remove'),('crm_rotation_unpause'),('crm_stage_add'),('crm_stage_move'),('crm_stage_proof_allowed'),
   ('crm_stage_proof_missing'),('crm_stage_rename'),('crm_stage_restore'),('crm_stage_retire'),('crm_stages_admin'),
   ('crm_upload_answer'),('crm_upload_file_add'),('crm_upload_file_done'),('crm_upload_get'),
-  ('crm_upload_link_create'),('crm_winback');
+  ('crm_upload_link_create'),('crm_winback'),
+  -- [TEST-MOD #4847] M25 to M44: 100 more crm_ functions (named in issue_3802_normal_form_followup N-1), vetted
+  -- by their own migrations' self-checks, the #4847 suites and the XA-1 catalog check.
+  ('crm_stage_set_proof'),('crm_4847_links_sync'),('crm_duplicate_candidates'),('crm_duplicate_dismiss'),
+  ('crm_duplicate_undismiss'),('crm_identifier_accounts'),('crm_link_target_name'),('crm_links_add_core'),
+  ('crm_links_answer'),('crm_links_apply_main'),('crm_links_json'),('crm_links_next_main'),('crm_links_person_card'),
+  ('crm_links_promote_live'),('crm_record_account_ids'),('crm_record_duplicates_json'),('crm_record_link_add'),
+  ('crm_record_link_remove'),('crm_record_link_set_main'),('crm_4847_business_line'),('crm_4847_clean_business'),
+  ('crm_4847_demo_person'),('crm_4847_person_cards_convert'),('crm_4847_person_effective'),('crm_4847_person_name'),
+  ('crm_4847_person_review_row'),('crm_4847_person_sync'),('crm_4847_record_update_fields'),
+  ('crm_4847_set_person_core'),('crm_person_review_confirm'),('crm_person_review_fix'),('crm_person_review_queue'),
+  ('crm_record_set_person'),('crm_host_contacts'),('crm_4847_email_who'),('crm_4847_thread_key'),
+  ('crm_card_email_reply_target'),('crm_card_email_thread'),('crm_card_email_thread_read'),
+  ('crm_card_email_threads'),('crm_card_email_html_source'),('crm_email_html_keep'),('crm_call_schedule_cfg'),
+  ('crm_engine_at'),('crm_engine_card_close'),('crm_engine_card_people'),('crm_engine_card_title'),
+  ('crm_engine_close_reason'),('crm_engine_demo'),('crm_engine_history'),('crm_engine_move'),('crm_engine_paid'),
+  ('crm_engine_stage_since'),('crm_engine_touch'),('crm_engine_wd_after'),('crm_engine_when'),
+  ('crm_engine_window_end'),('crm_engine_zone'),('crm_next_action_compute'),('crm_next_action_get'),
+  ('crm_next_action_hand'),('crm_next_action_json'),('crm_next_action_push'),('crm_next_action_sync'),
+  ('crm_next_actions_board'),('crm_zz_next_action_on_activity'),('crm_zz_next_action_on_alert'),
+  ('crm_zz_next_action_on_apply'),('crm_zz_next_action_on_booking'),('crm_zz_next_action_on_card'),
+  ('crm_zz_next_action_on_demo'),('crm_zz_next_action_on_owner'),('crm_zz_next_action_on_pipeline'),
+  ('crm_zz_next_action_on_record'),('crm_zz_next_action_on_setup'),('crm_4847_email_reply_alert'),
+  ('crm_call_schedule_get'),('crm_call_schedule_plan'),('crm_call_schedule_set'),('crm_conversion'),
+  ('crm_engine_escalate'),('crm_engine_on_team'),('crm_engine_sweep'),('crm_engine_tell_at'),
+  ('crm_booking_move_undo'),('crm_engine_book_move'),('crm_round_email_after_call'),('crm_round_email_finish'),
+  ('crm_round_email_flow_ok'),('crm_round_email_history'),('crm_round_email_live'),('crm_round_email_live_step'),
+  ('crm_round_email_note'),('crm_round_email_on_call'),('crm_round_email_stop'),('crm_round_email_window'),
+  ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name');
 update t3802w_selfcheck set sql = replace(sql, 'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%''',
   'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t4847_crm_fns x)');
 update t3802w_selfcheck set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p');
@@ -1745,7 +1773,6 @@ begin
       'crm_calls_recordings_due(integer)',
       'crm_calls_unlinked(integer)',
       'crm_card_email_log(uuid,uuid,text,text,text,text,text,text,text)',
-      'crm_card_email_prepare(uuid,text)',
       'crm_demo_set_outcome(uuid,text,text)',
       'crm_email_backfill_status()',
       'crm_history(uuid,text,text,timestamp with time zone,integer)',
@@ -1800,7 +1827,110 @@ begin
       'crm_upload_file_done(text,text,uuid)',
       'crm_upload_get(text)',
       'crm_upload_link_create(uuid)',
-      'crm_winback(text[],integer,text,boolean)'
+      'crm_winback(text[],integer,text,boolean)',
+      -- [TEST-MOD #4847] M25 to M44: 101 more (M44 replaces crm_card_email_prepare(uuid,text) with the
+      -- three-argument form, so the net is 100), named as in issue_3802_normal_form_followup N-1.
+      'crm_stage_set_proof(text,text,text,text)',
+      'crm_4847_links_sync()',
+      'crm_duplicate_candidates(text,uuid)',
+      'crm_duplicate_dismiss(uuid,uuid,text)',
+      'crm_duplicate_undismiss(uuid,uuid)',
+      'crm_identifier_accounts(text,uuid)',
+      'crm_link_target_name(text,uuid)',
+      'crm_links_add_core(uuid,text,uuid,text,text,text,text,text)',
+      'crm_links_answer(uuid,jsonb)',
+      'crm_links_apply_main(uuid,text,uuid,text)',
+      'crm_links_json(uuid)',
+      'crm_links_next_main(uuid,text)',
+      'crm_links_person_card(uuid)',
+      'crm_links_promote_live(uuid)',
+      'crm_record_account_ids(uuid)',
+      'crm_record_duplicates_json(crm_records)',
+      'crm_record_link_add(uuid,text,uuid,text)',
+      'crm_record_link_remove(uuid,uuid,text)',
+      'crm_record_link_set_main(uuid,uuid)',
+      'crm_4847_business_line(text,uuid,uuid,text)',
+      'crm_4847_clean_business(jsonb)',
+      'crm_4847_demo_person()',
+      'crm_4847_person_cards_convert(uuid[])',
+      'crm_4847_person_effective(text,text,text,text,boolean,text,uuid,uuid)',
+      'crm_4847_person_name(text)',
+      'crm_4847_person_review_row(crm_person_reviews)',
+      'crm_4847_person_sync()',
+      'crm_4847_record_update_fields(uuid,jsonb)',
+      'crm_4847_set_person_core(uuid,jsonb,text,text)',
+      'crm_person_review_confirm(uuid[])',
+      'crm_person_review_fix(uuid,text)',
+      'crm_person_review_queue(text,integer,integer)',
+      'crm_record_set_person(uuid,jsonb)',
+      'crm_host_contacts(uuid)',
+      'crm_4847_email_who(crm_email_log)',
+      'crm_4847_thread_key(crm_email_log)',
+      'crm_card_email_reply_target(uuid,uuid)',
+      'crm_card_email_thread(uuid)',
+      'crm_card_email_thread_read(uuid)',
+      'crm_card_email_threads(uuid)',
+      'crm_card_email_html_source(uuid)',
+      'crm_email_html_keep(uuid,text,text,jsonb,text)',
+      'crm_call_schedule_cfg()',
+      'crm_engine_at(date,time without time zone,text)',
+      'crm_engine_card_close(uuid,text)',
+      'crm_engine_card_people(uuid,text)',
+      'crm_engine_card_title(text,text,uuid,uuid)',
+      'crm_engine_close_reason(crm_next_actions,jsonb)',
+      'crm_engine_demo(uuid)',
+      'crm_engine_history(uuid,text)',
+      'crm_engine_move(uuid,text[],text,text,text)',
+      'crm_engine_paid(uuid,timestamp with time zone)',
+      'crm_engine_stage_since(uuid,text)',
+      'crm_engine_touch(uuid)',
+      'crm_engine_wd_after(timestamp with time zone,integer,text)',
+      'crm_engine_when(timestamp with time zone,text)',
+      'crm_engine_window_end(text,timestamp with time zone)',
+      'crm_engine_zone(uuid)',
+      'crm_next_action_compute(uuid)',
+      'crm_next_action_get(uuid)',
+      'crm_next_action_hand(uuid,text,text)',
+      'crm_next_action_json(crm_next_actions)',
+      'crm_next_action_push(uuid,timestamp with time zone,text)',
+      'crm_next_action_sync(uuid)',
+      'crm_next_actions_board()',
+      'crm_zz_next_action_on_activity()',
+      'crm_zz_next_action_on_alert()',
+      'crm_zz_next_action_on_apply()',
+      'crm_zz_next_action_on_booking()',
+      'crm_zz_next_action_on_card()',
+      'crm_zz_next_action_on_demo()',
+      'crm_zz_next_action_on_owner()',
+      'crm_zz_next_action_on_pipeline()',
+      'crm_zz_next_action_on_record()',
+      'crm_zz_next_action_on_setup()',
+      'crm_4847_email_reply_alert()',
+      'crm_call_schedule_get()',
+      'crm_call_schedule_plan(boolean)',
+      'crm_call_schedule_set(jsonb,text)',
+      'crm_conversion(integer)',
+      'crm_engine_escalate(timestamp with time zone)',
+      'crm_engine_on_team(text)',
+      'crm_engine_sweep(integer)',
+      'crm_engine_tell_at(timestamp with time zone,text,boolean)',
+      'crm_booking_move_undo(uuid,uuid,text,text)',
+      'crm_engine_book_move(uuid,uuid,text,text)',
+      'crm_round_email_after_call()',
+      'crm_round_email_finish(uuid,text,text,text,text,text)',
+      'crm_round_email_flow_ok(jsonb)',
+      'crm_round_email_history(crm_round_emails)',
+      'crm_round_email_live()',
+      'crm_round_email_live_step(integer)',
+      'crm_round_email_note(uuid)',
+      'crm_round_email_on_call()',
+      'crm_round_email_stop(uuid,timestamp with time zone,integer,boolean)',
+      'crm_round_email_window(timestamp with time zone,text)',
+      'crm_round_email_words(crm_round_emails)',
+      'crm_round_emails_claim(integer,timestamp with time zone)',
+      'crm_4847_card_tokens(uuid,text,uuid,text)',
+      'crm_4847_greeting_name(text,text)',
+      'crm_card_email_prepare(uuid,text,uuid)'
     ]::text[]) x));
   perform pg_temp.t3802w_check('W1-12', 'no pipeline function lives outside public',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -1862,7 +1992,11 @@ begin
           -- [TEST-MOD #4847] the outreach CRM's triggers: ICP and stage validity and the proof guard (M1, M2), the home
           -- pipeline and ICP mirrors (M1, M3), owner fill and promotion (M3), alerts, call outcomes and automation
           -- events on a touch (M6, M7, M10), demo steps and scheduler answers on a link (M14, M15).
-          and tgname not like 'crm\_4847\_%' and tgname not like 'automation\_4847\_%'), '0');
+          and tgname not like 'crm\_4847\_%' and tgname not like 'automation\_4847\_%'
+          -- [TEST-MOD #4847] M41 the next action engine's triggers (crm_zz_next_action_on_*), M43 the round email
+          -- after a call (crm_zzz_round_email_note, _later), M30 the Host library's card-gone trigger.
+          and tgname not like 'crm\_zz\_next\_action\_on\_%' and tgname not like 'crm\_zzz\_round\_email\_note%'
+          and tgname <> 'host_library_record_gone'), '0');
   end loop;
 
   -- Who writes each table, by name, in every schema.
@@ -1878,7 +2012,9 @@ begin
       -- service-role only and log every change to crm_activity.
       -- #4571 W3: setting people or a follower count stamps the record's updated_at.
       -- [TEST-MOD #4847 M29] crm_record_update's field writer is crm_4847_record_update_fields; the person is set by crm_4847_set_person_core; the one-off conversion is crm_4847_person_cards_convert.
-      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_cadence_sweep,public.crm_call_undo,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
+      -- [TEST-MOD #4847] M41/M43 the next action engine moves a card when a booking moves it (crm_engine_move) and a
+      -- person can undo that (crm_booking_move_undo); M42 the call schedule sets a card's due day (crm_call_schedule_plan).
+      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_cadence_sweep,public.crm_call_schedule_plan,public.crm_call_undo,public.crm_engine_move,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
       ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
       ('crm_record_watchers', 'public.crm_record_merge,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
       ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge'),  -- #4571 W4
@@ -1891,7 +2027,9 @@ begin
       -- that the person started a form and stopped (spec #4238 §6, approved by Seth 30 Nov 2026).
       -- [TEST-MOD #4847 M28] the retired P7 demo move no longer writes History; a demo task's outcome (ops_work_demo_outcome) does.
       -- [TEST-MOD #4847 M29] setting a card's person writes one History line (crm_4847_set_person_core); so does the one-off conversion (crm_4847_person_cards_convert).
-      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_person_cards_convert,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_duplicate_dismiss,public.crm_duplicate_undismiss,public.crm_links_add_core,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_link_remove,public.crm_record_link_set_main,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.ops_brand_autolink_one,public.ops_work_demo_outcome,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
+      -- [TEST-MOD #4847] M41/M43 the next action engine's History lines (crm_engine_history), its booking moves and
+      -- their undo (crm_engine_move, crm_booking_move_undo); M30 a Host library note (host_library_note).
+      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_person_cards_convert,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_duplicate_dismiss,public.crm_duplicate_undismiss,public.crm_engine_history,public.crm_engine_move,public.crm_links_add_core,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_link_remove,public.crm_record_link_set_main,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.host_library_note,public.ops_brand_autolink_one,public.ops_work_demo_outcome,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
       ('crm_request_keys',  'public.crm_reconcile_live,public.crm_request_claim,public.crm_request_finish')
     ) as v(tbl, want)
   loop
@@ -1912,7 +2050,9 @@ begin
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname !~ '^pg_temp' and p.prosrc ~* 'update\s+public\.crm_records\s+set\s+stage\s*='),
     -- #4452: the automation "move stage" step (forms_move_stage) is the one new stage writer.
-    'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_reconcile_live,public.crm_record_move_stage,public.crm_record_undo_stage_move,public.forms_move_stage');  -- [TEST-MOD #4847] the spec'd value
+    -- [TEST-MOD #4847] M43: a booked demo moves its card to Demo booked (crm_engine_move); a person can undo that
+    -- (crm_booking_move_undo), and undoing a merge sends the kept card back (crm_record_unmerge).
+    'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_booking_move_undo,public.crm_engine_move,public.crm_reconcile_live,public.crm_record_move_stage,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.forms_move_stage');  -- [TEST-MOD #4847] the spec'd value
   -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend, so one Undo function is left.
   perform pg_temp.t3802w_check('W1-12', 'only the exact Undo function removes a log line',
     (select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname)
@@ -1940,7 +2080,10 @@ begin
       where c.contype = 'f'
         and (c.conrelid::regclass::text like 'crm\_%') <> (c.confrelid::regclass::text like 'crm\_%')
         -- #4571 W4: a demo link points at its book_call_leads booking (INVARIANT crm-booking-one-card).
-        and c.conname <> 'crm_record_demos_booking_id_fkey'), '6');  -- [TEST-MOD #4847] the spec'd value
+        and c.conname <> 'crm_record_demos_booking_id_fkey'), '15');  -- [TEST-MOD #4847] the spec'd value
+  -- [TEST-MOD #4847] 6 to 15: M30 to M43 add host_files, setup_applies, host_upload_links, host_file_shares, the two
+  -- host_library_import_folders keys and ops_work_cards.engine_record_id (all to crm_records), crm_upload_tokens.pack_id
+  -- (to setup_packs) and crm_booking_moves.booking_id (to book_call_leads).
   -- Other work inventories every table that has a column with one of these
   -- names; a pipeline link must not enter that inventory.
   perform pg_temp.t3802w_check('W1-12', 'no pipeline column uses a name the venue-identity inventory keys on',

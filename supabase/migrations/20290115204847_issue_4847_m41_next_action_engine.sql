@@ -233,6 +233,16 @@ REVOKE ALL ON FUNCTION public.crm_engine_stage_since(uuid, text) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.crm_engine_paid(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.crm_engine_demo(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.crm_engine_history(uuid, text) FROM PUBLIC, anon, authenticated;
+-- The four time helpers (plain SQL, no owner rights) were left with the default PUBLIC EXECUTE; every crm_
+-- helper is service-role only (found by the #3802 XA-1 catalog check, as M24 did for two earlier helpers).
+REVOKE ALL ON FUNCTION public.crm_engine_at(date, time, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_engine_at(date, time, text) TO service_role;
+REVOKE ALL ON FUNCTION public.crm_engine_wd_after(timestamptz, integer, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_engine_wd_after(timestamptz, integer, text) TO service_role;
+REVOKE ALL ON FUNCTION public.crm_engine_window_end(text, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_engine_window_end(text, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.crm_engine_when(timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_engine_when(timestamptz, text) TO service_role;
 
 -- ───────────────────────────── 5. the rules ─────────────────────────────
 -- What the card's one next action is now. NULL: the card is not open (Lost, Passed, gone).
@@ -831,6 +841,29 @@ END $$;
 CREATE TRIGGER crm_zz_next_action_on_card AFTER UPDATE OF status, archived_at ON public.ops_work_cards
   FOR EACH ROW WHEN (NEW.engine_record_id IS NULL AND (NEW.status = 'done' OR NEW.archived_at IS NOT NULL))
   EXECUTE FUNCTION public.crm_zz_next_action_on_card();
+
+-- The ten trigger functions run only as triggers (no EXECUTE check when a trigger fires): nobody may call them
+-- directly. They were left with the default PUBLIC EXECUTE (found by the #3802 XA-1 catalog check).
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_activity() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_activity() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_pipeline() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_pipeline() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_record() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_record() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_owner() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_owner() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_demo() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_demo() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_booking() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_booking() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_alert() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_alert() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_setup() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_setup() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_apply() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_apply() TO service_role;
+REVOKE ALL ON FUNCTION public.crm_zz_next_action_on_card() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_zz_next_action_on_card() TO service_role;
 
 -- ───────────────────────────── 9. reads ─────────────────────────────
 -- One next action as Admin shows it.

@@ -419,6 +419,9 @@ AS $$
               WHEN extract(isodow FROM (p_due AT TIME ZONE p_zone)::date) < 6 THEN public.crm_engine_at((p_due AT TIME ZONE p_zone)::date, time '09:00', p_zone)
               ELSE public.crm_engine_at(public.crm_4571_working_days_after((p_due AT TIME ZONE p_zone)::date, 1), time '09:00', p_zone) END
 $$;
+-- A plain SQL helper: service-role only, like every crm_ helper (the #3802 XA-1 catalog check).
+REVOKE ALL ON FUNCTION public.crm_engine_tell_at(timestamptz, text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_engine_tell_at(timestamptz, text, boolean) TO service_role;
 
 CREATE FUNCTION public.crm_engine_escalate(p_now timestamptz DEFAULT now()) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''

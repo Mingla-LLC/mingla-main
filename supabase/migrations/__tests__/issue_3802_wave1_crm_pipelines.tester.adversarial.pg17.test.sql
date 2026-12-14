@@ -369,7 +369,14 @@ declare
     -- [TEST-MOD #4847] M27: many brands and places on a card, and "not a duplicate".
     'crm_record_link_add','crm_record_link_remove','crm_record_link_set_main','crm_duplicate_dismiss','crm_duplicate_undismiss',
     -- [TEST-MOD #4847] M29: a host card is a person (set the person; the "Host cards are people now" review batch).
-    'crm_record_set_person','crm_person_review_queue','crm_person_review_confirm','crm_person_review_fix'];
+    'crm_record_set_person','crm_person_review_queue','crm_person_review_confirm','crm_person_review_fix',
+    -- [TEST-MOD #4847] M25 a stage's proof rule; M30 a host's contacts; M38/M39 email threads, replies and the
+    -- kept HTML; M41 the next action (read, push, hand, the board) and the conversion numbers; M42 the call
+    -- schedule. Each reads the caller from the session (crm_ctx, or crm_4847_person for the writers).
+    'crm_stage_set_proof','crm_host_contacts','crm_card_email_threads','crm_card_email_thread',
+    'crm_card_email_thread_read','crm_card_email_reply_target','crm_card_email_html_source','crm_next_action_get',
+    'crm_next_action_push','crm_next_action_hand','crm_next_actions_board','crm_conversion','crm_call_schedule_get',
+    'crm_call_schedule_set'];
   -- #4130: the Team dashboard reader is a separately guarded aggregate RPC,
   -- with the public, pg_temp path from the approved admin contract.
   c_later_readers constant text[] := array['crm_team_pulse'];
@@ -403,7 +410,8 @@ begin
   end loop;
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'crm\_%';
-  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156)', v_n::text, '266');
+  -- [TEST-MOD #4847] M25 to M44 add a net 100 more (named in issue_3802_normal_form_followup N-1).
+  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100)', v_n::text, '366');
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_client || c_later_readers) and p.prosecdef;
   -- [TEST-MOD #4847] P1 adds crm_record_move_stage's pipeline form beside the four-argument one (both owner rights).
@@ -435,7 +443,11 @@ begin
         -- owners, alerts, call outcomes, automation events, demo steps, grade freeze) and this suite's own
         -- transaction-only first-touch fixture.
         and tgname not like 'crm\_4847\_%' and tgname not like 'automation\_4847\_%' and tgname not like 'grading\_4847\_%'
-        and tgname <> 'x4847_first_touch'), '0');
+        and tgname <> 'x4847_first_touch'
+        -- [TEST-MOD #4847] M41 the next action engine's triggers (crm_zz_next_action_on_*), M43 the round email
+        -- after a call (crm_zzz_round_email_note, _later), M30 the Host library's card-gone trigger.
+        and tgname not like 'crm\_zz\_next\_action\_on\_%' and tgname not like 'crm\_zzz\_round\_email\_note%'
+        and tgname <> 'host_library_record_gone'), '0');
     perform pg_temp.x_ok('XA-1', r.relname || ': no client role holds anything',
       not exists (select 1 from unnest(array['anon','authenticated','authenticator']) ro,
                     unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) pv
@@ -443,7 +455,7 @@ begin
   end loop;
   perform pg_temp.x_eq('XA-1', 'number of crm_ tables',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '36');  -- [TEST-MOD #4847] M29: crm_person_reviews  -- [TEST-MOD #4847] M27: crm_record_links, crm_duplicate_dismissals  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
+      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '42');  -- [TEST-MOD #4847] M38 crm_email_thread_reads, M41 crm_next_actions, M42 crm_engine_runs and crm_engine_escalations, M43 crm_round_emails and crm_booking_moves  -- [TEST-MOD #4847] M29: crm_person_reviews  -- [TEST-MOD #4847] M27: crm_record_links, crm_duplicate_dismissals  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
   perform pg_temp.x_eq('XA-1', 'no view, sequence or materialised view named crm_',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('v','m','S') and c.relname like 'crm\_%'
@@ -1382,7 +1394,8 @@ begin
     (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.prosrc ~ 'admin_team_members' and p.proname like 'crm\_%'
         -- [TEST-MOD #4847] Spec 4/8 M7: a call from a teammate is internal, and the summary names the team (read-only).
-        and p.proname not in ('crm_4847_call_touch', 'crm_call_ai_context')), null);
+        -- [TEST-MOD #4847] M41: the next action engine gives or hands a task only to an active teammate (read-only).
+        and p.proname not in ('crm_4847_call_touch', 'crm_call_ai_context', 'crm_engine_on_team', 'crm_next_action_hand')), null);
 end;
 $t$;
 

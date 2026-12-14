@@ -132,7 +132,35 @@ insert into t4847_crm_fns values
   ('crm_rotation_remove'),('crm_rotation_unpause'),('crm_stage_add'),('crm_stage_move'),('crm_stage_proof_allowed'),
   ('crm_stage_proof_missing'),('crm_stage_rename'),('crm_stage_restore'),('crm_stage_retire'),('crm_stages_admin'),
   ('crm_upload_answer'),('crm_upload_file_add'),('crm_upload_file_done'),('crm_upload_get'),
-  ('crm_upload_link_create'),('crm_winback');
+  ('crm_upload_link_create'),('crm_winback'),
+  -- [TEST-MOD #4847] M25 to M44: 100 more crm_ functions (named in issue_3802_normal_form_followup N-1), vetted
+  -- by their own migrations' self-checks, the #4847 suites and the XA-1 catalog check.
+  ('crm_stage_set_proof'),('crm_4847_links_sync'),('crm_duplicate_candidates'),('crm_duplicate_dismiss'),
+  ('crm_duplicate_undismiss'),('crm_identifier_accounts'),('crm_link_target_name'),('crm_links_add_core'),
+  ('crm_links_answer'),('crm_links_apply_main'),('crm_links_json'),('crm_links_next_main'),('crm_links_person_card'),
+  ('crm_links_promote_live'),('crm_record_account_ids'),('crm_record_duplicates_json'),('crm_record_link_add'),
+  ('crm_record_link_remove'),('crm_record_link_set_main'),('crm_4847_business_line'),('crm_4847_clean_business'),
+  ('crm_4847_demo_person'),('crm_4847_person_cards_convert'),('crm_4847_person_effective'),('crm_4847_person_name'),
+  ('crm_4847_person_review_row'),('crm_4847_person_sync'),('crm_4847_record_update_fields'),
+  ('crm_4847_set_person_core'),('crm_person_review_confirm'),('crm_person_review_fix'),('crm_person_review_queue'),
+  ('crm_record_set_person'),('crm_host_contacts'),('crm_4847_email_who'),('crm_4847_thread_key'),
+  ('crm_card_email_reply_target'),('crm_card_email_thread'),('crm_card_email_thread_read'),
+  ('crm_card_email_threads'),('crm_card_email_html_source'),('crm_email_html_keep'),('crm_call_schedule_cfg'),
+  ('crm_engine_at'),('crm_engine_card_close'),('crm_engine_card_people'),('crm_engine_card_title'),
+  ('crm_engine_close_reason'),('crm_engine_demo'),('crm_engine_history'),('crm_engine_move'),('crm_engine_paid'),
+  ('crm_engine_stage_since'),('crm_engine_touch'),('crm_engine_wd_after'),('crm_engine_when'),
+  ('crm_engine_window_end'),('crm_engine_zone'),('crm_next_action_compute'),('crm_next_action_get'),
+  ('crm_next_action_hand'),('crm_next_action_json'),('crm_next_action_push'),('crm_next_action_sync'),
+  ('crm_next_actions_board'),('crm_zz_next_action_on_activity'),('crm_zz_next_action_on_alert'),
+  ('crm_zz_next_action_on_apply'),('crm_zz_next_action_on_booking'),('crm_zz_next_action_on_card'),
+  ('crm_zz_next_action_on_demo'),('crm_zz_next_action_on_owner'),('crm_zz_next_action_on_pipeline'),
+  ('crm_zz_next_action_on_record'),('crm_zz_next_action_on_setup'),('crm_4847_email_reply_alert'),
+  ('crm_call_schedule_get'),('crm_call_schedule_plan'),('crm_call_schedule_set'),('crm_conversion'),
+  ('crm_engine_escalate'),('crm_engine_on_team'),('crm_engine_sweep'),('crm_engine_tell_at'),
+  ('crm_booking_move_undo'),('crm_engine_book_move'),('crm_round_email_after_call'),('crm_round_email_finish'),
+  ('crm_round_email_flow_ok'),('crm_round_email_history'),('crm_round_email_live'),('crm_round_email_live_step'),
+  ('crm_round_email_note'),('crm_round_email_on_call'),('crm_round_email_stop'),('crm_round_email_window'),
+  ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name');
 update t3802h_src set sql = replace(sql, 'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%''',
   'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t4847_crm_fns x)') where k = 'selfcheck';
 update t3802h_src set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p') where k = 'selfcheck';
@@ -1394,13 +1422,16 @@ begin
   v_first := j #>> '{record,id}';
   perform pg_temp.t3802h_check('H-9', 'the first press creates the host and says what was carried over',
     (j->>'status') || '/' || (j->>'icp_note') || '/' || (j->>'region_note') || '/' || (j->>'city'), 'created/set/set/issue3802h lagos');
+  -- [TEST-MOD #4847 M29] a host card is a person: the lead's contact (Ada Obi) is the title, its business name the business.
   perform pg_temp.t3802h_check('H-9', 'the host: name, first stage, source Inbound, channel Email, mapped ICP and region, the presser as owner, the lead linked',
-    (select x.name || '|' || x.stage || '|' || x.source || '|' || x.channel || '|' || x.icp || '|' || x.region_id || '|' || x.beta_lead_id || '|' || x.created_by
+    (select x.name || '/' || coalesce(x.business_name, '-') || '|' || x.stage || '|' || x.source || '|' || x.channel || '|' || x.icp || '|' || x.region_id || '|' || x.beta_lead_id || '|' || x.created_by
               || '|' || (select string_agg(o.owner_email, ',') from public.crm_record_owners o where o.record_id = x.id)
        from public.crm_records x where x.id = v_first::uuid),
-    'H8 Suya Spot|prospect|inbound|email|restaurant_bar|38020000-0000-4000-d200-000000000001|38020000-0000-4000-d600-000000000001|issue3802h-partner@test.local|issue3802h-partner@test.local');
-  perform pg_temp.t3802h_check('H-9', 'the contact is the email, then the name',
-    (select contact from public.crm_records where id = v_first::uuid), 'issue3802h-lead1@test.local ' || chr(183) || ' Ada Obi');
+    'Ada Obi/H8 Suya Spot|prospect|inbound|email|restaurant_bar|38020000-0000-4000-d200-000000000001|38020000-0000-4000-d600-000000000001|issue3802h-partner@test.local|issue3802h-partner@test.local');
+  -- [TEST-MOD #4847 M29] on a person card the contact is the person; the lead's email is kept as the card's email.
+  perform pg_temp.t3802h_check('H-9', 'the contact is the person, and the email is kept on the card',
+    (select x.contact || '|' || (select string_agg(i.kind || ':' || i.value, ',') from public.crm_record_identifiers i where i.record_id = x.id)
+       from public.crm_records x where x.id = v_first::uuid), 'Ada Obi|email:issue3802h-lead1@test.local');
   perform pg_temp.t3802h_check('H-9', 'the log says where it came from, in the presser''s name',
     (select string_agg(a.kind || ':' || coalesce(a.actor_email, 'system') || ':' || coalesce(a.body, ''), ' | ' order by a.kind)
        from public.crm_activity a where a.record_id = v_first::uuid),
@@ -1464,9 +1495,12 @@ begin
   v_snap := pg_temp.t3802h_snapshot();
   v_audit := pg_temp.t3802h_audit();
   j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000005')::text$q$));
-  perform pg_temp.t3802h_check('H-9', 'a second lead with the same business name is told the host exists; nothing is written',
-    (j->>'status') || '/' || (j #>> '{record,id}') || '/' || (pg_temp.t3802h_snapshot() = v_snap)::text || '/' || (pg_temp.t3802h_audit() - v_audit)::text,
-    'duplicate/' || v_first || '/true/0');
+  -- [TEST-MOD #4847 M29] one host card is one person and two people may share a business: a second lead from the
+  -- same business with another person (Efe) is a new card for Efe at that business, not the first person's card.
+  perform pg_temp.t3802h_check('H-9', 'a second lead with the same business name but another person is a new card for that person',
+    (j->>'status') || '/' || ((j #>> '{record,id}') <> v_first)::text || '/' || (j #>> '{record,name}') || '/' || (j #>> '{record,business}')
+      || '/' || (pg_temp.t3802h_audit() - v_audit)::text,
+    'created/true/Efe/H8 SUYA spot!/2');
 
   -- A business name that cannot be a host name.
   insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
@@ -1481,15 +1515,19 @@ begin
     ('38020000-0000-4000-d600-000000000007', array['venue_space'], 'H9 Long Contact', repeat('n', 80), 'Issue3802h Lagos',
      repeat('e', 220) || '@issue3802h-long.test.local', true, 'organiser_marketing');
   j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000007')::text$q$));
-  perform pg_temp.t3802h_check('H-9', 'a long contact is cut to 300 characters with the whole email kept',
-    (j->>'status') || '/' || char_length(j #>> '{record,contact}')::text || '/' || ((j #>> '{record,contact}') like repeat('e', 220) || '@issue3802h-long.test.local ' || chr(183) || ' nnn%')::text,
-    'created/300/true');
+  -- [TEST-MOD #4847 M29] the contact is the person (the name, at most 50 characters); the business is kept.
+  perform pg_temp.t3802h_check('H-9', 'a long contact name is the person, cut to 50 characters, with the business kept',
+    (j->>'status') || '/' || char_length(j #>> '{record,contact}')::text || '/' || ((j #>> '{record,contact}') = repeat('n', 50))::text
+      || '/' || (j #>> '{record,business}'),
+    'created/50/true/H9 Long Contact');
 
   -- A deleted host frees its lead; restoring the old one afterwards is refused.
   perform pg_temp.t3802h_as('owner', format($q$select public.crm_record_delete(%L)::text$q$, v_first));
+  -- [TEST-MOD #4847 M29] the reader also matches a card by its business, so it now shows Efe's card at the same
+  -- business, not linked to this lead: the lead is free to be added again.
   perform pg_temp.t3802h_check('H-9', 'after its host is deleted the lead is new again',
-    (select coalesce(e->>'host', 'none') from jsonb_array_elements(pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_leads_list()::text$q$))->'leads') e
-      where e->>'id' = '38020000-0000-4000-d600-000000000001'), 'none');
+    (select coalesce(e #>> '{host,linked}', 'none') from jsonb_array_elements(pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_leads_list()::text$q$))->'leads') e
+      where e->>'id' = '38020000-0000-4000-d600-000000000001'), 'false');
   j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000001')::text$q$));
   perform pg_temp.t3802h_check('H-9', 'and can be added again, as a new host',
     (j->>'status') || '/' || ((j #>> '{record,id}') <> v_first)::text, 'created/true');
