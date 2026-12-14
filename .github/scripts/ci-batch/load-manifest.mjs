@@ -658,7 +658,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4847 M48 (two WhatsApp lines): M48 (20290118104847) registered in the #1857, #1931 and #2117 inventories and the m48-whatsapp-lines suite in the #1931 and #2117 ones; M48 skipped in the filtered pre-#1931 and pre-#2117 replays (as M47 is); re-sealed.
 // #4894 Guest chat staff hidden: 20290119004894 registered in the #1857, #1931 and #2117 inventories and the guest-chat-staff-hidden suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (as #4459 and #4579 are); re-sealed.
-export const BOOTSTRAP_SHA256 = "0aa36595013808131fa29cd182e5295b5de5f357924a234f5e389a9aabe59d63";
+// #4894 tester adversarial suite (guest-chat-staff-hidden tester) registered in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "2b9527a740185baeb59bacd52dbad8eb59eeb79e25ded0b6dc43da7bc197989b";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

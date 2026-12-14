@@ -911,7 +911,8 @@ export function phase3dContractDigest(manifest) {
 // #4888 brand sales stats: listed migration 20290117014888 after 20290116094847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (its function body reads tickets.admits_count, which only the skipped #3281 R2 migration adds), and registered its pg17 suite and sidecar; re-sealed.
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4894 Guest chat staff hidden: listed migration 20290119004894 after 20290118104847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (it re-emits #4459 and #4579 readers, which both skip), and registered its pg17 suite and sidecar; re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5d153423371cad10fcee5919f29a4d627bc59ac7a059aa3c4595a3cafbfa56ab";
+// #4894 tester adversarial suite registered in the #1931 and #2117 inventories; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "d6497926836ac40bc8b418008bad30302219f3fe059d7f827732882af3a3b3a0";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
