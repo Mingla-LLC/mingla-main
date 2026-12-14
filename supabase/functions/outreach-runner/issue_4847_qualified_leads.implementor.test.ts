@@ -1,5 +1,5 @@
 // #4847 E11 (SC-28, the sending half) — outreach-runner step (e), qualified_leads.
-// MINGLA-INVARIANT: I-QUALIFIED-LEAD-ONCE | issue #4847 | each queued row is fired once with its
+// Proves I-QUALIFIED-LEAD-ONCE (#4847): each queued row is fired once with its
 //   stable event id qualified:<record>:<pipeline>, as the label's qualified kind, with the grade.
 // Hermetic: the real step over a scripted claim/finish and a scripted conversion fire.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";

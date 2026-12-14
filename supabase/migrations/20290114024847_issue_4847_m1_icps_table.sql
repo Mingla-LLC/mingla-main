@@ -29,8 +29,8 @@
 --
 -- INVARIANT (declared here, enforced by
 -- supabase/migrations/__tests__/issue_4847_p1_outreach_model.implementor.pg17.test.sql):
--- MINGLA-INVARIANT: I-CRM-ONE-MAIN-ICP-PER-PIPELINE | issue #4847 | the unique index crm_record_icps_one_main
--- MINGLA-INVARIANT: I-CRM-REASON-ON-EVERY-EDIT | issue #4847 | each #4847 edit RPC raises reason_required without a reason
+-- Invariant I-CRM-ONE-MAIN-ICP-PER-PIPELINE (#4847): the unique index crm_record_icps_one_main
+-- Invariant I-CRM-REASON-ON-EVERY-EDIT (#4847): each #4847 edit RPC raises reason_required without a reason
 --
 -- Probe (read-only):
 --   Before: select pg_get_constraintdef(oid) from pg_constraint where conname='crm_records_icp_check';  -- 1 row

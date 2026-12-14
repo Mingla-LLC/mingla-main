@@ -32,12 +32,12 @@
 --      when the call's outcome is logged. "Move to Demo booked" stays only for a booking the proof guard would
 --      not let move the card (for example a card with no person yet). A merge keeps its own stage rule.
 --
--- MINGLA-INVARIANT: I-ROUND-EMAIL-ONCE-PER-ROUND | issue #4847 | at most one round email per card, park round and
+-- Invariant I-ROUND-EMAIL-ONCE-PER-ROUND (#4847): at most one round email per card, park round and
 --   round (unique crm_round_emails_one_per_round); a claimed send is never claimed again.
 --   Test: issue_4847_round_emails_booking_moves.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-ROUND-EMAIL-ONLY-WHEN-PUBLISHED | issue #4847 | nothing is queued or sent unless the
+-- Invariant I-ROUND-EMAIL-ONLY-WHEN-PUBLISHED (#4847): nothing is queued or sent unless the
 --   call_round automation has a published version and is on (crm_round_email_live_step). Same test.
--- MINGLA-INVARIANT: I-BOOKING-MOVE-UNDONE-ON-UNLINK | issue #4847 | a stage the booking moved goes back when the
+-- Invariant I-BOOKING-MOVE-UNDONE-ON-UNLINK (#4847): a stage the booking moved goes back when the
 --   booking is unlinked or a merge undo takes it away, and only then (crm_booking_moves). Same test.
 --
 -- Probe M43:

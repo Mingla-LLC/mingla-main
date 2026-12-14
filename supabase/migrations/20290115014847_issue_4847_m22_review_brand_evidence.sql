@@ -19,7 +19,7 @@
 --
 -- Rollback: re-run the two CREATE FUNCTION bodies from 20290114184847 (as CREATE OR REPLACE).
 --
--- MINGLA-INVARIANT: I-CRM-REVIEW-BRAND-IS-EVIDENCE | issue #4847 | a card whose linked brand is on sale or has
+-- Invariant I-CRM-REVIEW-BRAND-IS-EVIDENCE (#4847): a card whose linked brand is on sale or has
 --   paid orders is never "no evidence" in the Review queue, and is suggested Live or First sale |
 --   supabase/migrations/__tests__/issue_4847_review_brand_evidence.implementor.pg17.test.sql
 

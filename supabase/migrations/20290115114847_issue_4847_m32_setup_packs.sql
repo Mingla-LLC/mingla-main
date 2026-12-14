@@ -20,10 +20,10 @@
 --
 -- Seeded: 85 standard items, 10 packs as Draft v1 with the spec's words (all words wait for Seth's approval).
 --
--- MINGLA-INVARIANT: I-SETUP-PACKS-NEVER-COLLECT-BANK-DETAILS | issue #4847 | no setup item asks for bank or payout
+-- Invariant I-SETUP-PACKS-NEVER-COLLECT-BANK-DETAILS (#4847): no setup item asks for bank or payout
 --   details: the Payouts item is a pointer (kind pointer, no input), and setup_pack_save refuses a custom item whose
 --   words ask for a bank, account, IBAN, routing or sort code. Test: issue_4847_setup_packs.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-SETUP-PACK-PUBLISH-KEEPS-SENT-VERSIONS | issue #4847 | Publish makes a new version and never
+-- Invariant I-SETUP-PACK-PUBLISH-KEEPS-SENT-VERSIONS (#4847): Publish makes a new version and never
 --   changes a published one; requests keep the version (and the item copy) they were sent with. Test:
 --   issue_4847_setup_packs.implementor.pg17.test.sql.
 --

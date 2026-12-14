@@ -1,5 +1,5 @@
 // #4847 M6 (Spec 7/8 SC-30, SC-31, SC-32): the sender on a card run.
-// MINGLA-INVARIANT: I-AUTOMATION-BLANK-NEVER-SENT | issue #4847 | a card run's email with a blank token, a missing country version or no owner is held through db.hold and never posted to Resend.
+// Proves I-AUTOMATION-BLANK-NEVER-SENT (#4847): a card run's email with a blank token, a missing country version or no owner is held through db.hold and never posted to Resend.
 // Hermetic: the real sender and the real forms-admin preview over a scripted gate and a captured Resend fetch.
 //
 //   SC-30  a card run's email comes From the card's main owner by name at the Mingla

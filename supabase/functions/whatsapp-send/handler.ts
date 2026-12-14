@@ -1,5 +1,5 @@
 // #4847 E8 whatsapp-send — messages from Admin through the Mingla number (S30.4, S39.5 to S39.7, S40).
-// MINGLA-INVARIANT: I-WHATSAPP-24H-WINDOW-SERVER | issue #4847 | nothing goes to Meta until the
+// Invariant I-WHATSAPP-24H-WINDOW-SERVER (#4847): nothing goes to Meta until the
 //   database's whatsapp_send_check says yes: text and media only inside 24 h of the person's last
 //   message, templates outside it, nothing after STOP or on a Do not contact card.
 //

@@ -44,8 +44,8 @@
 --
 -- INVARIANTS (declared here, enforced by
 -- supabase/migrations/__tests__/issue_4847_p2_grading_rotation.implementor.pg17.test.sql):
--- MINGLA-INVARIANT: I-A-LEAD-NEVER-SILENT | issue #4847 | crm_4847_a_lead_raise tells the owner, the rotation's pick, or everyone on the list; it never leaves told empty while a list has people
--- MINGLA-INVARIANT: I-NEXT-UP-BADGE-CAPPED | issue #4847 | work_next_up count is at most 99
+-- Invariant I-A-LEAD-NEVER-SILENT (#4847): crm_4847_a_lead_raise tells the owner, the rotation's pick, or everyone on the list; it never leaves told empty while a list has people
+-- Invariant I-NEXT-UP-BADGE-CAPPED (#4847): work_next_up count is at most 99
 --
 -- Probe (read-only):
 --   After: select crm_history(<a known card id>, 'all', null, null, 50);  -- has at least the card's created row

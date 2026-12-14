@@ -1,5 +1,5 @@
 // #4847 E8 whatsapp-send and E9 whatsapp-import — implementor suite (SC-40, SC-42).
-// MINGLA-INVARIANT: I-WHATSAPP-24H-WINDOW-SERVER | issue #4847 | E8 sends nothing to Meta when the
+// Proves I-WHATSAPP-24H-WINDOW-SERVER (#4847): E8 sends nothing to Meta when the
 //   database refuses (24 h window, STOP, Do not contact); the refusal goes back to the person.
 import {
   assert,

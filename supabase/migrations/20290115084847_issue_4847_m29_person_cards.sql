@@ -48,10 +48,10 @@
 --                                    crm_4847_row (Next up), crm_review_queue and the demo candidates carry
 --                                    person_known and business.
 --
--- MINGLA-INVARIANT: I-CRM-HOST-CARD-IS-A-PERSON | issue #4847 | a host card's title is its person; a card whose
+-- Invariant I-CRM-HOST-CARD-IS-A-PERSON (#4847): a host card's title is its person; a card whose
 --   person is not known yet (person_known = false) is titled by its business and cannot move past Contacted.
 --   Tests: issue_4847_person_cards.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-CRM-PERSON-REVIEW-PERSON-ONLY | issue #4847 | crm_person_review_confirm and _fix refuse an
+-- Invariant I-CRM-PERSON-REVIEW-PERSON-ONLY (#4847): crm_person_review_confirm and _fix refuse an
 --   agent caller. Test: issue_4847_person_cards.implementor.pg17.test.sql.
 --
 -- Probe M29:

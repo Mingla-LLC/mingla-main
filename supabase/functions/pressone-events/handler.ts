@@ -1,5 +1,5 @@
 // #4847 E1 pressone-events — PressOne webhooks (Spec 5/8 E1, S29.1).
-// MINGLA-INVARIANT: I-WEBHOOK-SIGNED-OR-REFUSED | issue #4847 | a PressOne delivery with a missing,
+// Invariant I-WEBHOOK-SIGNED-OR-REFUSED (#4847): a PressOne delivery with a missing,
 //   stale (> 300 s) or wrong signature, or a body changed after signing, is refused with 401 and
 //   stored as a refusal only (no payload); a replayed event id does nothing.
 //

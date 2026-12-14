@@ -1,5 +1,5 @@
 // #4847 E7 whatsapp-webhook — Meta WhatsApp Cloud API webhooks (Spec 5/8 E7, S39, S40).
-// MINGLA-INVARIANT: I-WEBHOOK-SIGNED-OR-REFUSED | issue #4847 | a POST whose X-Hub-Signature-256 is
+// Invariant I-WEBHOOK-SIGNED-OR-REFUSED (#4847): a POST whose X-Hub-Signature-256 is
 //   missing or wrong (HMAC_SHA256(whatsapp_app_secret, rawBody), constant time) gets 401 and
 //   nothing but the refusal is stored.
 //

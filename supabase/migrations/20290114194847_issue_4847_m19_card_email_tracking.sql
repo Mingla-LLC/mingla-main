@@ -14,7 +14,7 @@
 --   forms_record_engagement (copied from #4452) forms-track's open and click update the send AND its log row
 --                                              (one tracking base for both kinds of send).
 --
--- MINGLA-INVARIANT: I-MINGLA-SEND-LOGGED-AND-TRACKED | issue #4847 | every email Mingla sends to a card is a
+-- Invariant I-MINGLA-SEND-LOGGED-AND-TRACKED (#4847): every email Mingla sends to a card is a
 --   crm_email_log row with source mingla_send, and an open or a click on it updates that row (and the
 --   automation send it came from). Test: issue_4847_card_email.implementor.pg17.test.sql.
 --

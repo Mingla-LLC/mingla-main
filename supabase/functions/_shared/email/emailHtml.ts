@@ -12,7 +12,7 @@
 //   keepableHtml(html)      the HTML to keep and its state: kept, text_only (no HTML) or too_large (over 512 KB).
 //   htmlToText(html)        the words of an HTML email (for the snippet when there is no plain part).
 //
-// MINGLA-INVARIANT: I-CARD-EMAIL-HTML-CLEANED | issue #4847 | HTML from outside is scrubbed (scripts, frames, handlers,
+// Invariant I-CARD-EMAIL-HTML-CLEANED (#4847): HTML from outside is scrubbed (scripts, frames, handlers,
 //   javascript: links and tracking pixels removed) before it is kept, and never kept over 512 KB.
 //   Test: admin-send-email/issue_4847_email_html.implementor.test.ts.
 

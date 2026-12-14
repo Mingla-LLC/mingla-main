@@ -28,9 +28,9 @@
 --
 -- INVARIANTS (declared here, enforced by
 -- supabase/migrations/__tests__/issue_4847_p1_outreach_model.implementor.pg17.test.sql):
--- MINGLA-INVARIANT: I-CRM-STAGE-PROOF-FOR-EVERY-WRITER | issue #4847 | trigger crm_4847_stage_proof_guard on crm_records and crm_record_pipelines
--- MINGLA-INVARIANT: I-CRM-STAGE-IDS-NEVER-CHANGE | issue #4847 | crm_stage_rename touches only label and hint; no RPC updates crm_stages.id
--- MINGLA-INVARIANT: I-CRM-LEGACY-STAGE-NO-ENTRY | issue #4847 | trigger crm_4847_stage_valid
+-- Invariant I-CRM-STAGE-PROOF-FOR-EVERY-WRITER (#4847): trigger crm_4847_stage_proof_guard on crm_records and crm_record_pipelines
+-- Invariant I-CRM-STAGE-IDS-NEVER-CHANGE (#4847): crm_stage_rename touches only label and hint; no RPC updates crm_stages.id
+-- Invariant I-CRM-LEGACY-STAGE-NO-ENTRY (#4847): trigger crm_4847_stage_valid
 --
 -- Probe (read-only):
 --   Before: select conname from pg_constraint where conname='crm_records_stage_check';  -- 1 row

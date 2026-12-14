@@ -25,10 +25,10 @@
 --   6. crm_conversion(days): per stage, cards now, overdue now, median days to the next stage and the
 --      share that moves on (from the stage moves in History), for 30, 90 or all days.
 --
--- MINGLA-INVARIANT: I-CALL-SCHEDULE-NEVER-SENDS-TO-LOST | issue #4847 | the end of the call schedule parks
+-- Invariant I-CALL-SCHEDULE-NEVER-SENDS-TO-LOST (#4847): the end of the call schedule parks
 --   the card (park_days) and gives one more round; nothing in the schedule moves a card to Lost.
 --   Test: issue_4847_call_schedule_escalation.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-ESCALATION-ONE-MESSAGE-PER-PERSON-PER-DAY | issue #4847 | crm_engine_escalate writes at
+-- Invariant I-ESCALATION-ONE-MESSAGE-PER-PERSON-PER-DAY (#4847): crm_engine_escalate writes at
 --   most one message per (lead, person, local day) (unique crm_engine_escalations_one_a_day). Same test.
 --
 -- Probe M42:

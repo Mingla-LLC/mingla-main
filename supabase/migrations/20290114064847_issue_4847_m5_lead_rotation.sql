@@ -25,8 +25,8 @@
 --
 -- INVARIANTS (declared here, enforced by
 -- supabase/migrations/__tests__/issue_4847_p2_grading_rotation.implementor.pg17.test.sql):
--- MINGLA-INVARIANT: I-ROTATION-NO-DOUBLE-ASSIGN | issue #4847 | crm_rotation_next takes the chosen row FOR UPDATE SKIP LOCKED
--- MINGLA-INVARIANT: I-ROTATION-NO-SEEDED-PEOPLE | issue #4847 | this migration inserts no row into crm_lead_rotation
+-- Invariant I-ROTATION-NO-DOUBLE-ASSIGN (#4847): crm_rotation_next takes the chosen row FOR UPDATE SKIP LOCKED
+-- Invariant I-ROTATION-NO-SEEDED-PEOPLE (#4847): this migration inserts no row into crm_lead_rotation
 --
 -- Probe (read-only):
 --   Before: select count(*) from form_owner_rotation;  -- the baseline

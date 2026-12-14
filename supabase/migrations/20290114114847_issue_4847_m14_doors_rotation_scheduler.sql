@@ -24,8 +24,8 @@
 -- crm_4847_demo_answers; DROP TABLE crm_icp_doors; ALTER TABLE book_call_leads DROP COLUMN
 -- qualify_answers.
 --
--- MINGLA-INVARIANT: I-ICP-DOORS-IN-TABLE | issue #4847 | no ICP list is written in a routing function / issue_4847_p5_doors_scheduler.implementor.pg17.test.sql
--- MINGLA-INVARIANT: I-SCHEDULER-NEVER-SHOWS-GRADE | issue #4847 | scheduler_qualify returns a destination, never a grade or a score / issue_4847_p5_doors_scheduler.implementor.pg17.test.sql
+-- Invariant I-ICP-DOORS-IN-TABLE (#4847): no ICP list is written in a routing function / issue_4847_p5_doors_scheduler.implementor.pg17.test.sql
+-- Invariant I-SCHEDULER-NEVER-SHOWS-GRADE (#4847): scheduler_qualify returns a destination, never a grade or a score / issue_4847_p5_doors_scheduler.implementor.pg17.test.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';

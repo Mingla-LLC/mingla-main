@@ -28,7 +28,7 @@
 --                            delegation on the existing service account): {subject, shared_drive_id, host_details_folder_id}.
 --                            A DB setting, not a secret; empty values fall back to the Drive credential bundle's folder.
 --
--- MINGLA-INVARIANT: I-DRIVE-IMPORT-NEEDS-A-PERSON | issue #4847 | host_library_import_copy_claim hands out files only for a
+-- Invariant I-DRIVE-IMPORT-NEEDS-A-PERSON (#4847): host_library_import_copy_claim hands out files only for a
 --   folder a person matched (decision 'match', decided_by set); contracts are never handed out. Test:
 --   issue_4847_upload_links.implementor.pg17.test.sql.
 --

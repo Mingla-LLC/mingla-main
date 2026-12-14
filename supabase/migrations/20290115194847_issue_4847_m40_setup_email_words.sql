@@ -7,7 +7,7 @@
 --                                        when the pack's own words went. Capped at 64 KB.
 --   setup_request_words_set(req, words)  service role (setup-request send): keeps them on a setup request.
 --
--- MINGLA-INVARIANT: I-SETUP-EMAIL-WORDS-SERVICE-ONLY | issue #4847 | only the service role writes a setup request's
+-- Invariant I-SETUP-EMAIL-WORDS-SERVICE-ONLY (#4847): only the service role writes a setup request's
 --   own email words (setup_request_words_set); a person cannot; the words are an object of the four known parts
 --   only. Test: issue_4847_setup_email_words.implementor.pg17.test.sql.
 --

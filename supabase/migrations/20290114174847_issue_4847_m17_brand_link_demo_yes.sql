@@ -8,7 +8,7 @@
 -- The legacy stage `onboarded` is never set. Live still sets itself (crm_reconcile_live), and a Live
 -- card whose brand has no listing goes back to Setting up (unchanged from M3).
 --
--- MINGLA-INVARIANT: I-CRM-BRAND-LINK-ONLY-IF-DEMO-YES | issue #4847 | linking a brand moves a host card
+-- Invariant I-CRM-BRAND-LINK-ONLY-IF-DEMO-YES (#4847): linking a brand moves a host card
 --   only to Setting up and only with a demo outcome Yes; otherwise it logs Brand linked and reminds
 --   the owner; nothing sets onboarded. Test: issue_4847_brand_link.implementor.pg17.test.sql.
 --

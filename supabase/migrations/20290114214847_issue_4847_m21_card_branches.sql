@@ -9,7 +9,7 @@
 -- Each condition is evaluated when the run reaches the branch (forms_walk_path), so a later reply or upload changes the
 -- path from that point on. A form run (no card) reads replied, uploads_done and grade as false.
 --
--- MINGLA-INVARIANT: I-CARD-BRANCH-READS-THE-CARD | issue #4847 | a card automation's branch is decided from the card's own
+-- Invariant I-CARD-BRANCH-READS-THE-CARD (#4847): a card automation's branch is decided from the card's own
 --   data at the moment the run reaches it. Test: issue_4847_card_branches.implementor.pg17.test.sql.
 --
 -- Rollback: re-run automation_validate_flow from 20290114084847_issue_4847_m6_automations.sql and forms_branch_true from

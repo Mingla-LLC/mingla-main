@@ -16,7 +16,7 @@
 --                                          and Gmail's message and thread ids, so gmail-sync's copy of the same
 --                                          message (unique mailbox + gmail_id + card) is never logged again.
 --
--- MINGLA-INVARIANT: I-CARD-EMAIL-FROM-ALLOWED-ONLY | issue #4847 | a card email goes only from the sender's own
+-- Invariant I-CARD-EMAIL-FROM-ALLOWED-ONLY (#4847): a card email goes only from the sender's own
 --   usemingla.com address or a shared address an admin switched on; never from another person's address.
 --   Tests: issue_4847_email_senders.implementor.pg17.test.sql, admin-send-email/issue_4847_card_email_gmail.implementor.test.ts.
 --

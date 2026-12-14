@@ -26,13 +26,13 @@
 -- only warns (host-library-never-refuses-for-storage). A stopped or expired link answers 410 and the page says the link
 -- is closed.
 --
--- MINGLA-INVARIANT: I-UPLOAD-LINK-SHOWS-NOTHING | issue #4847 | host_upload_link_get answers the business name, the asker's
+-- Invariant I-UPLOAD-LINK-SHOWS-NOTHING (#4847): host_upload_link_get answers the business name, the asker's
 --   first name, the note, the limits and the expiry; never a file, another card field or another link. Test:
 --   issue_4847_upload_links.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-UPLOAD-LINK-STAFF-PICK-GROUP | issue #4847 | an upload link is made only with a group picked by
+-- Invariant I-UPLOAD-LINK-STAFF-PICK-GROUP (#4847): an upload link is made only with a group picked by
 --   staff (Brand assets › Logo, Photos or Menu and prices, Documents, To sort); there is no default. Test:
 --   issue_4847_upload_links.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-UPLOAD-LINK-FIVE-OPEN | issue #4847 | a host card has at most 5 open upload links. Test:
+-- Invariant I-UPLOAD-LINK-FIVE-OPEN (#4847): a host card has at most 5 open upload links. Test:
 --   issue_4847_upload_links.implementor.pg17.test.sql.
 --
 -- Probe M34:

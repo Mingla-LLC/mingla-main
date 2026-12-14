@@ -34,8 +34,8 @@
 --
 -- INVARIANTS (declared here, enforced by
 -- supabase/migrations/__tests__/issue_4847_sweep.implementor.pg17.test.sql):
--- MINGLA-INVARIANT: I-FORMS-SWEEP-NEVER-BLOCKS-ON-ONE-SESSION | issue #4847 | the per-session block ends with SET CONSTRAINTS ALL IMMEDIATE
--- MINGLA-INVARIANT: I-FORMS-UNFINISHED-NO-DEFAULT-PERSON | issue #4847 | forms_session_make_card has no literal person address
+-- Invariant I-FORMS-SWEEP-NEVER-BLOCKS-ON-ONE-SESSION (#4847): the per-session block ends with SET CONSTRAINTS ALL IMMEDIATE
+-- Invariant I-FORMS-UNFINISHED-NO-DEFAULT-PERSON (#4847): forms_session_make_card has no literal person address
 --
 -- Probe (read-only, run before and after apply):
 --   select j.jobname, d.status, count(*) from cron.job j join cron.job_run_details d using (jobid)

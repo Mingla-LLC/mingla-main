@@ -1,5 +1,5 @@
 // #4847 E11 (SC-28) — a qualified lead through the real conversion path.
-// MINGLA-INVARIANT: I-QUALIFIED-LEAD-ONCE | issue #4847 | the event id is qualified:<record>:<pipeline>; Meta,
+// Proves I-QUALIFIED-LEAD-ONCE (#4847): the event id is qualified:<record>:<pipeline>; Meta,
 //   TikTok and Reddit get HostQualifiedLead (custom), Snap gets nothing, the grade rides as lead_grade, and
 //   the match keys and identity are the card's ad subject's (crm_qualified_leads.subject_id).
 // Hermetic: the real fireAdConversion and the real senders over the in-memory table client, fetch captured.
