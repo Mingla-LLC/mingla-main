@@ -65,7 +65,8 @@ describe("#4847 M47 WhatsApp", () => {
   it("C a photo or file opens with View (signed link, new tab, toast on failure)", () => {
     assert.match(wa, /data-wa-view=\{m\.id\} onClick=\{\(\) => onView\(m\)\}/);
     assert.match(wa, /await crm\.whatsAppMediaUrl\(m\.id\)/);
-    assert.match(wa, /window\.open\(r\.url, "_blank", "noopener,noreferrer"\)/);
+    // The package's one external-open owner (ORCH-1381): no inline window.open with noopener.
+    assert.match(wa, /openExternal\(r\.url\)/);
     assert.match(wa, /title: "Couldn’t open the file"/);
   });
   it("D Link to a card searches phone numbers; New card from this chat is in the header and the side panel", () => {

@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
+import { openExternal } from "../../lib/openExternal";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
@@ -147,7 +148,7 @@ function WhatsAppThread({ threadId, disconnected, live, provider = "meta", onBac
     try {
       const r = await crm.whatsAppMediaUrl(m.id);
       if (!r?.url) throw new Error("no url");
-      window.open(r.url, "_blank", "noopener,noreferrer");
+      openExternal(r.url);
     } catch (e) {
       addToast({ variant: "error", title: "Couldn’t open the file", description: errorWords(e) });
     }
