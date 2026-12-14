@@ -18,6 +18,8 @@
 -- T-5 post authors: a staff post returns no id, no name and the flag ("As {brand}" only); a
 --     teammate's post is named by the builder; the owner's by their name.
 -- T-6 the host-only brand team chat is unchanged: its member list still has the 2 staff rows.
+-- T-8 share recipients (#1719): a Guest chat is never offered as a share target with a
+--     participant_count that includes staff, and no staff id or email appears there.
 -- T-7 catalog: the helpers are not callable by clients; every changed reader calls
 --     issue_4894_is_hidden_staff.
 --
@@ -273,6 +275,28 @@ BEGIN
   END IF;
 END;
 $t6$;
+
+-- ═══ T-8 share recipients (#1719) ═══════════════════════════════════════════════
+-- list_content_share_recipients returns participant_count for group targets. A
+-- Guest chat is never a share target (its eligibility list has no brand_guests
+-- branch), so no count that includes staff can reach anyone. If a Guest chat is
+-- ever offered, its count must leave staff out: 5 here, never 7.
+DO $t8$
+DECLARE v jsonb; t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['owner','tm','g1','s1'] LOOP
+    v := pg_temp.json_as(pg_temp.u(t), 'SELECT COALESCE(jsonb_agg(to_jsonb(r)), ''[]''::jsonb) FROM public.list_content_share_recipients() r');
+    PERFORM pg_temp.ok(NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(v) e
+         WHERE e->>'conversation_id' = pg_temp.chat()::text
+           AND COALESCE((e->>'participant_count')::integer, -1) <> 5),
+      format('T-8 share recipients for %s: the Guest chat is not offered with a count that includes staff', t));
+    PERFORM pg_temp.ok(position(pg_temp.u('s1')::text IN v::text) = 0 AND position(pg_temp.u('s2')::text IN v::text) = 0
+      AND position('i4894-s2@' IN v::text) = 0,
+      format('T-8 share recipients for %s: no staff id or email', t));
+  END LOOP;
+END;
+$t8$;
 
 -- ═══ T-7 catalog ═══════════════════════════════════════════════════════════════
 DO $t7$
