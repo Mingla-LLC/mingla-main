@@ -619,7 +619,10 @@ begin
       || '/' || (select count(*) from public.ops_work_cards where auto_key = 'brand_pick:39830000-0000-4000-b400-000000000003'), '0/0/0/1');
   perform pg_temp.w3_check('W3-BRAND', 'only Mingla''s brand link writes pipeline tables',
     (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.proname like 'ops\_%' and p.prosrc ~* '(update|insert\s+into)\s+public\.crm_'), 'ops_brand_autolink_one');
+      where n.nspname = 'public' and p.proname like 'ops\_%' and p.prosrc ~* '(update|insert\s+into)\s+public\.crm_'),
+    -- [TEST-MOD #4847] M28: ops_work_demo_outcome only adds the demo's outcome line to the card's History
+    -- (crm_activity) when a person closes a demo task; it never moves a stage.
+    'ops_brand_autolink_one,ops_work_demo_outcome');
 end;
 $brand$;
 
