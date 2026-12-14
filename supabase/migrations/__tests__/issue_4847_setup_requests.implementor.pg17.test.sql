@@ -428,6 +428,12 @@ $t$;
 do $t$
 declare v jsonb; hsh text := pg_temp.h(pg_temp.get('code1')); f jsonb; j integer; v_req uuid := pg_temp.get('req1')::uuid;
 begin
+  -- [TEST-MOD #4847] the Restaurant pack now needs "Layout or floor plan" (a picture or a PDF, commit
+  -- 53e5779cb6), so the host sends one before the last photos complete the request.
+  f := pg_temp.svc('setup_file_add', hsh, ', ''floor_plan'', ''layout.pdf'', ''application/pdf'', 4000')::jsonb;
+  perform pg_temp.obj('host-library', f->>'path', 4000);
+  v := pg_temp.svc('setup_file_done', hsh, format(', ''floor_plan'', %L::uuid', f->>'file_id'))::jsonb;
+  perform pg_temp.chk('COMPLETE', 'the layout ticks with its file', (select (i->>'done') || ':' || jsonb_array_length(i->'files') from jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') i where i->>'key' = 'floor_plan'), 'true:1');
   for j in 3..6 loop
     f := pg_temp.svc('setup_file_add', hsh, format(', ''photos'', %L, ''image/png'', 3000', 'p' || j || '.png'))::jsonb;
     perform pg_temp.obj('host-library', f->>'path', 3000);
