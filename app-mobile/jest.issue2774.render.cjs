@@ -162,6 +162,9 @@ module.exports = {
     // issue #4832 — Explorer's RSVP page restores the viewer's own reply
     // (You're going, locked while read) and closes for a past event.
     "**/__tests__/issue_4832_rsvp_state_restore.render.test.tsx",
+    // issue #4882 — Schedule from a Calendar plan moves it (no second plan);
+    // every Share button sends an explicit accessibility state.
+    "**/__tests__/issue_4882_calendar_reschedule_and_share_busy.test.tsx",
     // issue #4459 tester retest — two Chats pages alive at once (the booking
     // card's Open/Rejoin guest chat replaces to /) must not throw on the
     // enquiries channel.
