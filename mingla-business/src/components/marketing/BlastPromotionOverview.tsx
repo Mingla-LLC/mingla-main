@@ -14,7 +14,6 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -28,6 +27,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { GlassCard } from "../ui/GlassCard";
+import { Material } from "../ui/Material";
+import { OverlayLayer } from "../ui/OverlayLayer";
 import { Icon, type IconName } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 import { useEscapeLayer } from "../ui/escapeLayerStack";
@@ -701,10 +702,8 @@ function PickerMenu({
 
   if (!visible) return null;
   return (
-    <Modal
+    <OverlayLayer
       visible
-      transparent
-      animationType="none"
       onRequestClose={() => {
         if (isTopLayer()) onClose();
       }}
@@ -723,13 +722,15 @@ function PickerMenu({
           style={[styles.menu, { left: anchor.x, top: anchor.y }, motion]}
           testID="blast-overview-menu"
         >
-          <Text style={styles.menuTitle} accessibilityRole="header">
-            Show promotion for
-          </Text>
-          {children}
+          <Material kind="sheet" radius={radius.lg} style={styles.menuSurface}>
+            <Text style={styles.menuTitle} accessibilityRole="header">
+              Show promotion for
+            </Text>
+            {children}
+          </Material>
         </View>
       ) : null}
-    </Modal>
+    </OverlayLayer>
   );
 }
 
@@ -991,18 +992,14 @@ const styles = StyleSheet.create({
   menu: {
     position: "absolute",
     width: MENU_WIDTH,
-    maxHeight: 520,
-    padding: 12,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    backgroundColor: color.canvas,
-    overflow: "scroll",
     shadowColor: shadow.pane.shadowColor,
     shadowOffset: { width: 0, height: 16 },
     shadowOpacity: 0.45,
     shadowRadius: 40,
   },
+  // #4764: the menu surface is the kit's sheet material, not a painted canvas card.
+  menuSurface: { maxHeight: 520, padding: 12, overflow: "scroll" },
   menuTitle: {
     color: color.text1,
     fontSize: 15,

@@ -433,6 +433,11 @@ export type MaterialRecipe = {
   readonly blur: MaterialBlur | null;
   readonly webBackdrop: string | null;
   readonly rim: MaterialRim;
+  /**
+   * #4764 — the rim drawn where the surface is SOLID on Android (no blur to
+   * lift it). Optional: recipes without it keep `rim` everywhere.
+   */
+  readonly solidRim?: MaterialRim;
   /** #4736 D1 — only `selected` carries the single-choice recipe. */
   readonly choice?: { readonly fill: string; readonly edge: string; readonly outline: string };
 };
@@ -507,11 +512,15 @@ export const materials = {
   },
   sheet: {
     glassFill: palette.pane.sheet,
-    solidFill: palette.graphite[900],
+    // #4764 (Seth, 13 Dec): on Android a #1e1e22 sheet with a hairline 7% rim
+    // vanished into the 62% scrim (no blur lifts it). Android draws the card-3
+    // grey with a visible 1pt edge and top highlight; iOS keeps the glass.
+    solidFill: palette.graphite[820],
     reducedFill: palette.graphite[900],
     blur: chromeBlur(24),
     webBackdrop: "blur(24px) saturate(20%)",
     rim: paneRim,
+    solidRim: { top: palette.w["12"], edge: palette.w["16"], edgeWidth: 1 },
   },
 } as const satisfies Record<string, MaterialRecipe>;
 

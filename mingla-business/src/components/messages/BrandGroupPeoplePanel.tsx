@@ -1,7 +1,6 @@
 import React from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,10 +9,15 @@ import {
   View,
 } from "react-native";
 
-import { color, scrim, space } from "../../constants/designSystem";
+import { color, space } from "../../constants/designSystem";
 import type { BrandGroupMember } from "../../services/brandGroupRosterService";
 import { Icon } from "../ui/Icon";
-import { BRAND_GROUP_MINGLA_TEAM_NAME, BrandGroupMinglaMark, WithBrandGroupMinglaBadge } from "./BrandGroupMinglaMark";
+import { Sheet } from "../ui/Sheet";
+import {
+  BRAND_GROUP_MINGLA_TEAM_NAME,
+  BrandGroupMinglaMark,
+  WithBrandGroupMinglaBadge,
+} from "./BrandGroupMinglaMark";
 import { useBusinessMediaTranslation } from "../../i18n";
 
 function initials(name: string): string {
@@ -62,6 +66,8 @@ export type BrandGroupPeoplePanelProps = {
   muteBusy: boolean;
   onToggleMute: () => void;
   onClose?: () => void;
+  /** #4764: inside the kit Sheet the panel is see-through so the sheet surface shows. */
+  inSheet?: boolean;
 };
 
 export function BrandGroupPeoplePanel({
@@ -73,13 +79,17 @@ export function BrandGroupPeoplePanel({
   muteBusy,
   onToggleMute,
   onClose,
+  inSheet = false,
 }: BrandGroupPeoplePanelProps): React.ReactElement {
   // #4420 design: People per side. The Team side lists your team, then
   // Mingla as one entry. #4579: Mingla admins added to the brand are listed
   // under "Your team" by their own name with the Mingla mark (never an email).
   const { t } = useBusinessMediaTranslation();
   return (
-    <View style={styles.panel} testID="brand-group-people-panel">
+    <View
+      style={[styles.panel, inSheet ? styles.panelInSheet : null]}
+      testID="brand-group-people-panel"
+    >
       <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={styles.title}>People</Text>
@@ -159,24 +169,28 @@ export function BrandGroupPeoplePanel({
 
 export function BrandGroupPeopleSheet(props: BrandGroupPeoplePanelProps & { visible: boolean }): React.ReactElement {
   return (
-    <Modal visible={props.visible} transparent animationType="slide" onRequestClose={props.onClose}>
-      <View style={styles.backdrop}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close people list" onPress={props.onClose} style={StyleSheet.absoluteFillObject} />
-        <View style={styles.sheet} accessibilityViewIsModal>
-          <View style={styles.handle} />
-          <BrandGroupPeoplePanel {...props} />
-        </View>
-      </View>
-    </Modal>
+    <Sheet
+      visible={props.visible}
+      onClose={() => props.onClose?.()}
+      snapPoint={0.72}
+    >
+      <BrandGroupPeoplePanel {...props} inSheet />
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: scrim.modal },
-  sheet: { height: "72%", maxHeight: "78%", overflow: "hidden", paddingTop: 8, borderTopLeftRadius: 25, borderTopRightRadius: 25, borderWidth: 1, borderBottomWidth: 0, borderColor: color.lineStrong, backgroundColor: color.canvas },
-  handle: { width: 38, height: 4, alignSelf: "center", marginBottom: 4, borderRadius: 2, backgroundColor: color.fill.handle },
   panel: { flex: 1, minHeight: 0, backgroundColor: color.canvas },
-  header: { minHeight: 66, flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], borderBottomWidth: 1, borderBottomColor: color.line },
+  panelInSheet: { backgroundColor: "transparent" },
+  header: {
+    minHeight: 66,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+    paddingHorizontal: space[4],
+    borderBottomWidth: 1,
+    borderBottomColor: color.line,
+  },
   headerCopy: { flex: 1, minWidth: 0 },
   title: { color: color.text1, fontSize: 17, lineHeight: 24, fontWeight: "600" },
   subtitle: { marginTop: 2, color: color.text3, fontSize: 13 },
