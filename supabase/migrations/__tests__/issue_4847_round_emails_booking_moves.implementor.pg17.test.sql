@@ -175,7 +175,15 @@ begin
     (select string_agg((s->>'id') || ':' || (s->>'from') || ':' || (s->>'reply_to'), ',' order by o) from jsonb_array_elements(a.draft->'steps') with ordinality x(s, o)),
     'round_1:owner:owner,round_2:owner:owner,round_3:owner:owner,round_4:owner:owner,round_5:owner:owner,round_6:owner:owner');
   perform pg_temp.chk('DRAFT', 'the draft passes the flow check', public.automation_validate_flow(a.draft, 'hosts')->>'ok', 'true');
-  perform pg_temp.chk('DRAFT', 'its words use only the card tokens', (select count(*)::text from regexp_matches(a.draft::text, '\{(?!first_name|owner_first_name|card_name|city)[a-z_]+\}', 'g')), '0');
+  -- [TEST-MOD #4847] M44 renamed the card tokens and moved these six emails to {sender_first_name}
+  -- (the words Seth approved are unchanged); the allowed set is now M44's (automation_validate_flow),
+  -- and a {token|fallback words} form is checked too.
+  perform pg_temp.chk('DRAFT', 'its words use only the card tokens',
+    (select count(*)::text from regexp_matches(a.draft::text, '\{([a-z_]+)(?:\|[^{}]*)?\}', 'g') m
+      where m[1] not in ('first_name','name','business_name','brand_name','city','sender_first_name','sender_name',
+                         'card_name','owner_name','owner_first_name')), '0');
+  perform pg_temp.chk('DRAFT', 'each email is signed with {sender_first_name} (M44)',
+    (select count(*)::text from jsonb_array_elements(a.draft->'steps') x(s) where (s::text) like '%{sender_first_name}%'), '6');
   perform pg_temp.chk('DRAFT', 'not live: no step to send', coalesce(public.crm_round_email_live_step(1)::text, 'none'), 'none');
   perform pg_temp.card('d1', 'M43 Harmattan Draft', 'contacted', 'bayo');
   perform public.crm_next_action_sync(pg_temp.id('d1'));
