@@ -81,7 +81,8 @@ describe("W1-1 the Work address", () => {
   it("four views, Board by default; no By person view", () => {
     // [TEST-MOD #4847] S2: Work has four views (Next up, Pipeline, Calls, Tasks); the old Board, Today, This week and
     // This month are Tasks' sub-views, and an old view= link opens Tasks on that sub-view.
-    assert.deepEqual(WORK_VIEWS.map((v) => v.label), ["Next up", "Pipeline", "Calls", "Tasks"]);
+    // [TEST-MOD #4847] S10: the host Library is the fifth view.
+    assert.deepEqual(WORK_VIEWS.map((v) => v.label), ["Next up", "Pipeline", "Calls", "Tasks", "Library"]);
     assert.equal(parseWorkView("").view, "tasks");
     assert.equal(parseWorkView("").sub, "board");
     assert.equal(parseWorkView("view=today").view, "tasks");

@@ -363,7 +363,8 @@ describe("#3802 C-4: the contact rule on screen", () => {
     // It never blocks: the form's Save is not disabled by it.
     const FORM = read("components/crm/LogForm.jsx");
     assert.ok(FORM.includes("{logRuleWarning(record, { kind, direction }) && ("));
-    assert.ok(FORM.includes('<Button type="submit" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled}>'));
+    // [TEST-MOD #4847] Save also waits for a note's words; the contact rule still never disables it.
+    assert.ok(FORM.includes('<Button type="submit" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled || (kind === "note" && !body.trim())}>'));
   });
   it("the card and the drawer draw it (#4255: the list view is gone)", () => {
     const CARD = read("components/crm/RecordCard.jsx");
@@ -532,7 +533,10 @@ describe("#3802 C-6: every new answer from the server becomes a sentence", () =>
     assert.ok(
       /onChange=\{\(list, options\) =>\s*saveExtra\(\s*options\?\.allowShared\s*\? \{ identifiers: identifiersToSend\(list\), allow_shared_identifier: true \}\s*: \{ identifiers: identifiersToSend\(list\) \}\s*\)\s*\}/.test(DRAWER)
     );
-    assert.equal((DRAWER.match(/allow_shared_identifier/g) || []).length, 1);
+    // [TEST-MOD #4847] the card has two contact-detail fields (the header's compact one and Details); each sends the
+    // say-so the same way, and only when it was given.
+    assert.equal((DRAWER.match(/allow_shared_identifier/g) || []).length, 2);
+    assert.equal((DRAWER.match(/options\?\.allowShared\s*\? \{ identifiers: identifiersToSend\(list\), allow_shared_identifier: true \}/g) || []).length, 2);
     const FIELD = read("components/crm/IdentifiersField.jsx");
     // The same words and the same two ways forward as the Add form.
     assert.ok(FIELD.includes("`Looks like ${sharedDetailHolder(problem.message)} (same contact detail)`"));

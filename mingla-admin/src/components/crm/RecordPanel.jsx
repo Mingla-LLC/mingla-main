@@ -1173,7 +1173,7 @@ export function RecordPanel({
         onMovedQuietly={() => { setStageAsk(null); setReloadTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }} />
       <div data-record-section="stage" className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-2">
         {/* Seth 11 Dec: one stage dropdown. Every stage in order; the next one is marked; locked ones say what unlocks them. */}
-        <span data-stage-control="" data-help={`Where this card is in the ${plural} pipeline. Pick a stage to move it; you see what automations start before it moves. ${stageHelp || ""}`.trim()} className="inline-flex h-8 shrink-0 items-stretch rounded-lg border border-[var(--color-border-default,var(--gray-200))] [&>span>button]:rounded-lg">
+        <span data-stage-control="" data-help={`Where this card is in the ${plural} pipeline. Pick a stage to move it; you see what automations start before it moves. ${stageHelp || ""}`.trim()} className="inline-flex h-8 max-sm:h-11 shrink-0 items-stretch rounded-lg border border-[var(--color-border-default,var(--gray-200))] [&>span>button]:rounded-lg">
         <PropChip bare label="Stage" value={<span className="inline-flex items-center gap-1.5">{here?.label || record.stage}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-[var(--color-text-tertiary)]" /></span>} disabled={locked || pending} width="w-64">
           {(closeIt) => (
             <div className="flex flex-col">
