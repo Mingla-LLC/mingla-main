@@ -14,12 +14,14 @@
 import {
   ariPickedCreateTitle,
   ariPickedNameLead,
+  CONTINUATION_QUESTION,
   continuationFailureText,
   continuationToolSet,
   createEssentialsContextFrom,
-  createEssentialsQuestion,
   flowStartUnavailableReason,
   flowStartUnavailableText,
+  groundCreateVisibility,
+  proposalEssentialsQuestion,
   safeRefusalReason,
 } from "../_shared/agentCreateEssentials.ts";
 import { geminiErrorSummary } from "../_shared/agentGemini.ts";
@@ -144,6 +146,7 @@ import {
 } from "../_shared/money/proposeReadiness.ts";
 import {
   bindActiveBrandArg,
+  bindAdPlanDestination,
   bindDiscountTargetDefault,
   bindDiscountTicketScope,
   bindOwnerNoteProposal,
@@ -207,6 +210,8 @@ import {
 } from "../_shared/ariCardRule.ts";
 import {
   ariAsksAboutBrandsGroup,
+  ariScopeClaimCandidate,
+  ariScopeClaimFix,
   type AriReplyEdit,
   ariReplyScope,
   ariRevisedReply,
@@ -367,6 +372,7 @@ import {
   buildProposalPresentation,
   proposalOwnerLead,
 } from "../_shared/ariPresentation/registry.ts";
+import { hasRegistryPresentation } from "../_shared/ariPresentation/toolLabels.ts";
 import {
   sweepIdleAriFlowRunsForUser,
   sweepInterruptedAriTurnAttemptsForUser,
@@ -409,6 +415,8 @@ import {
   parseStartFlowArgs,
 } from "../_shared/ariFlows/startFlowTool.ts";
 import {
+  ariContinuationCandidates,
+  ariHintsConfident,
   ariIntentLoopLines,
   type AriIntentRequirement,
   ariIntentSnapshotText,
@@ -464,6 +472,8 @@ import {
 import {
   answerShapeHostAskedAction,
   answerShapeRepairInstruction,
+  type AriKnownSlots,
+  ariHostStatedSlots,
   asksForKnown,
   checkAnswerShape,
   confirmKnownSlotSentence,
@@ -471,6 +481,7 @@ import {
   deterministicReadAnswer,
   eventSettingsInitialRead,
   eventSettingsReadAfterList,
+  firstMissingSlotQuestion,
   isDirectEventSettingsRequest,
   isEventSettingsRequest,
   isUnfilteredEventListAsk,
@@ -489,6 +500,9 @@ import { selectTurnTools } from "../_shared/ariTurnToolSelection.ts";
 import {
   ariBriefWithWaiting,
   ariConversationBriefForPrompt,
+  ariBriefTicketScope,
+  ariScopeTextWithTicketScope,
+  ariTicketScopeUpdate,
   buildAriConversationBrief,
   findAriNamedOffering,
   mergeAriHistoryRows,
@@ -581,6 +595,13 @@ import {
   ariDirectReadCall,
   ariDirectReadEligible,
 } from "../_shared/ariDirectRead.ts";
+import {
+  ariFailedReadReply,
+  ariFailedReadRow,
+  ariFailureReplyReplays,
+  ariReadErrorReachesModel,
+  ariThrownTurnCode,
+} from "../_shared/ariReadFailure.ts";
 
 const MAX_MESSAGE_LENGTH = 4096;
 /** #3355 rework 3: the whole turn's wall budget (the claim check runs inside it). */
@@ -2192,9 +2213,32 @@ function errorResponse(
 }
 
 /**
- * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS): before a create_event /
- * create_rsvp card, the host must have given the name and the date. Throws
- * an owner-spoken refusal (Copy C1-C3) that the caller says as text.
+ * #4599 choice 3: who can find a new event or RSVP comes from the host's own
+ * words (or the default), never from the model's unstated pick.
+ */
+function groundProposalVisibility(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+): Record<string, unknown> {
+  return groundCreateVisibility(
+    toolName,
+    args,
+    ownerMessagesForProposal({ history, toolName, current }),
+  );
+}
+
+/**
+ * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS) and #4599 P6
+ * (I-ARI-ESSENTIALS-OWNER-CONFIRMED): before a write's card, the host must
+ * have confirmed every essential in PROPOSAL_ESSENTIALS (event and RSVP name,
+ * date, start and end; a discount's tickets, size and code; a brand's name
+ * and bank country). Throws an owner-spoken refusal the caller says as text.
  */
 function assertCreateEssentials(
   toolName: string,
@@ -2207,6 +2251,9 @@ function assertCreateEssentials(
   current: string,
   statedValues: unknown,
 ): string | null {
+  // A discount's essentials are checked after the stated-slot stage fills
+  // what the host said (assertDiscountEssentials).
+  if (toolName === "create_discount") return null;
   // Every recent owner message (an earlier card's name stays grounded).
   const ownerTexts = ownerMessagesForProposal({
     history,
@@ -2219,7 +2266,7 @@ function assertCreateEssentials(
     : null;
   // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
   const context = createEssentialsContextFrom(history, 12);
-  const question = createEssentialsQuestion(
+  const question = proposalEssentialsQuestion(
     toolName,
     args,
     ownerTexts,
@@ -2230,6 +2277,34 @@ function assertCreateEssentials(
   // #4764 F4 (tester note): a name Ari chose ("you pick") is never
   // host-confirmed; the caller names it in the proposal lead.
   return ariPickedCreateTitle(toolName, args, ownerTexts, stated, context);
+}
+
+/**
+ * #4599 P6 (I-ARI-ESSENTIALS-OWNER-CONFIRMED): a discount card needs the
+ * tickets it applies to, how much off and the code, all from the host. Run
+ * after the stated-slot stage so a value the host said is already bound.
+ */
+function assertDiscountEssentials(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+  statedValues: unknown,
+): void {
+  if (toolName !== "create_discount") return;
+  const question = proposalEssentialsQuestion(
+    toolName,
+    args,
+    ownerMessagesForProposal({ history, toolName, current, limit: 12 }),
+    statedValues && typeof statedValues === "object"
+      ? statedValues as Record<string, unknown>
+      : null,
+  );
+  if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
 }
 
 function tenantScopeResponse(
@@ -2317,6 +2392,9 @@ async function handle(req: Request): Promise<Response> {
   const turnStartedAt = Date.now();
   const requestNow = new Date();
   const turnMeter = new AriTurnMeter({ startedAtMs: requestNow.getTime() });
+  // #4599 P11: every step before the first model call is metered (auth,
+  // brief, rollouts, setup, pre_model), so phase_ms leaves no gap.
+  turnMeter.startPhase("auth");
   // Parse + validate body
   let body: RequestBody;
   try {
@@ -2537,6 +2615,9 @@ async function handle(req: Request): Promise<Response> {
       "Ari couldn't verify your brand access. Try again.",
     );
   }
+  turnMeter.endPhase("auth");
+  // #4599 P11: the conversation claim, its read and the brief.
+  turnMeter.startPhase("brief");
 
   // Prompt injection detection (flag but do not refuse)
   const injection = detectPromptInjection(requestMessage);
@@ -2919,6 +3000,8 @@ async function handle(req: Request): Promise<Response> {
   // Resolve the runtime identity immediately after the durable claim. A turn
   // that fails before prompt construction still archives the rollout's real
   // prompt version instead of guessing the on-path version.
+  turnMeter.endPhase("brief");
+  turnMeter.startPhase("rollouts");
   const [understandFirst, w2Activity, w3Shapes] = await Promise.all([
     readAriUnderstandFirst(serviceClient, activeBrand?.id ?? null),
     readAriRollout(serviceClient, ARI_W2_ACTIVITY, activeBrand?.id ?? null),
@@ -2997,6 +3080,9 @@ async function handle(req: Request): Promise<Response> {
       activeBrand?.id ?? null,
     ),
   ]);
+  turnMeter.endPhase("rollouts");
+  // #4599 P11: housekeeping, pending-card and attempt reads before the turn.
+  turnMeter.startPhase("setup");
   w2LatencyOn = w2Latency.on;
   w2RoutingOn = w2Routing.on;
   w2StreamOn = w2Stream.on;
@@ -3050,6 +3136,8 @@ async function handle(req: Request): Promise<Response> {
   // Only the invocation that atomically changes accepted -> running owns any
   // failure finalization for this attempt.
   let executionOwned = false;
+  /** #4599 (P1): the real code of an error that escaped the turn, if any. */
+  let turnThrownCode: string | null = null;
   if (typeof claimed.title === "string" && claimed.title.trim().length > 0) {
     conversationTitle = claimed.title;
   }
@@ -3083,6 +3171,8 @@ async function handle(req: Request): Promise<Response> {
         previous: conversationBrief,
         brand: { id: activeBrand.id, name: activeBrand.name },
         openRequest: requestMessage,
+        // #4599 P7: a ticket limit the host states is remembered.
+        ticketScopeFrom: requestMessage,
       })
       : null;
     conversationTitle = typeof canonicalConversation.title === "string" &&
@@ -3499,6 +3589,7 @@ async function handle(req: Request): Promise<Response> {
       );
     }
     executionOwned = true;
+    turnMeter.endPhase("setup");
     turnMeter.startPhase("pre_model");
     if (
       w2ActivityOn && !earlyUnderstandingDetailEmitted &&
@@ -3630,16 +3721,33 @@ async function handle(req: Request): Promise<Response> {
     // #3355 rework 9 (fix 6, I-ARI-CHAT-TITLE-SPECIFIC): a new chat is
     // titled from the host's first message, never a generic or duplicate
     // phrase. Off: the #3429 taxonomy title stays.
-    if (understandFirst && !body.conversation_id && ownerTurnText.trim()) {
-      const retitled = await retitleAriChat({
-        service: serviceClient,
-        userId,
-        conversationId,
-        brandId: activeBrand?.id ?? null,
-        firstMessage: ownerTurnText,
-      });
-      if (retitled) conversationTitle = retitled;
-    }
+    // #4599 P11: the title, the brand snapshot and the open setup are read
+    // beside the gap reads and the intent call, never one after another.
+    const retitlePromise =
+      understandFirst && !body.conversation_id && ownerTurnText.trim()
+        ? retitleAriChat({
+          service: serviceClient,
+          userId,
+          conversationId,
+          brandId: activeBrand?.id ?? null,
+          firstMessage: ownerTurnText,
+        })
+        : Promise.resolve(null);
+    const intentSnapshotPromise: Promise<string | null> =
+      activeBrand && ownerTurnText && !injection.flagged && understandFirst
+        ? ariIntentSnapshotText(
+          getAriBrandSnapshot({
+            caller: userClient,
+            brandId: activeBrand.id,
+            userId,
+          }),
+        )
+        : Promise.resolve(null);
+    const intentOpenRunPromise = activeBrand && engineOn
+      ? createFlowStore(serviceClient, userId)
+        .getForConversation(conversationId)
+        .catch(() => null)
+      : Promise.resolve(null);
     const [priorOwnerTexts, recentGaps, priorServed, askTeamDeclined] =
       ownerTurnText
         ? await Promise.all([
@@ -3673,7 +3781,8 @@ async function handle(req: Request): Promise<Response> {
         askTeamDeclined,
       })
       : { escalate: false, reason: null };
-    await recordAriTurnGaps({
+    // Fail-soft write; it runs beside the intent read and is awaited below.
+    const recordGapsPromise = recordAriTurnGaps({
       service: serviceClient,
       userId,
       conversationId,
@@ -3687,13 +3796,17 @@ async function handle(req: Request): Promise<Response> {
     // classifiers as labelled hints — routes the turn. It never speaks and
     // never writes; a failure, timeout, low confidence, an injection flag or
     // a structured turn (card tap) routes by the hints, as before.
-    const intentOpenRun = activeBrand && engineOn
-      ? await createFlowStore(serviceClient, userId)
-        .getForConversation(conversationId)
-        .catch(() => null)
-      : null;
+    const intentOpenRun = await intentOpenRunPromise;
     const intentOpenFlow = ariOpenFlowView(intentOpenRun);
     const intentHints = collectAriIntentHints(semanticMessage, intentOpenFlow);
+    // #4599 P11 (I-ARI-INTENT-SKIPPED-WHEN-HINTS-CONFIDENT): a plain list or
+    // a greeting is routed by the hints; the intent call is not waited for.
+    const intentHintsConfident = ariHintsConfident({
+      message: semanticMessage,
+      hints: intentHints,
+      openFlow: intentOpenFlow,
+      asksForWrite: hostAsksForWrite(semanticMessage),
+    });
     const intentSafetyReply = ariDeterministicSafetyReply(semanticMessage) !==
       null;
     const spendSnapshotPromise = w2RoutingOn
@@ -3722,34 +3835,29 @@ async function handle(req: Request): Promise<Response> {
         );
       }
     }
+    const intentSkip = !ownerTurnText
+      ? "structured_turn"
+      : !understandFirst
+      ? "rollout_off"
+      : !activeBrand
+      ? "no_brand"
+      : injection.flagged
+      ? "injection"
+      : intentHintsConfident
+      ? "hints_confident"
+      : null;
     const intentResult = await readAriIntent({
       input: {
         message: semanticMessage,
-        snapshotText: activeBrand && ownerTurnText && !injection.flagged &&
-            understandFirst
-          ? await ariIntentSnapshotText(
-            getAriBrandSnapshot({
-              caller: userClient,
-              brandId: activeBrand.id,
-              userId,
-            }),
-          )
-          : null,
+        snapshotText: intentSkip ? null : await intentSnapshotPromise,
         openFlow: intentOpenFlow,
         recentOwnerTurns: priorOwnerTexts,
         hints: intentHints,
         toolNames: AGENT_TOOLS.map((tool) => tool.name),
       },
       // The deterministic safety lanes are never routed through the model.
-      skip: !ownerTurnText
-        ? "structured_turn"
-        : !understandFirst
-        ? "rollout_off"
-        : !activeBrand
-        ? "no_brand"
-        : injection.flagged
-        ? "injection"
-        : null,
+      skip: intentSkip,
+      confident: intentHintsConfident,
       call: async (request) => {
         turnMeter.markModelCallStarted();
         try {
@@ -3774,6 +3882,11 @@ async function handle(req: Request): Promise<Response> {
       },
     });
     turnMeter.addPhase("intent", intentResult.elapsedMs);
+    {
+      const retitled = await retitlePromise;
+      if (retitled) conversationTitle = retitled;
+      await recordGapsPromise;
+    }
     const deterministicDifficulty = deterministicAriDifficulty({
       message: semanticMessage,
       hasAttachment: attachmentIds.length > 0,
@@ -4005,6 +4118,8 @@ async function handle(req: Request): Promise<Response> {
         requirementTask,
         replaceRequirements: turnRoute.wantsAction &&
           !turnRoute.amendsPending,
+        // #4599 P7: a ticket limit the host states is remembered.
+        ticketScopeFrom: semanticMessage,
       });
     }
     turnRequirements = w1Answers.on || w1Flows.on
@@ -4022,6 +4137,8 @@ async function handle(req: Request): Promise<Response> {
         fn: "agent-chat",
         source: intentResult.source,
         reason: intentResult.source === "hints" ? intentResult.reason : null,
+        // #4599 0c: how many fields of the model's read were dropped.
+        dropped_fields: intentResult.dropped?.length ?? 0,
         intent: intentResult.read.intent,
         confidence: intentResult.read.confidence,
         difficulty: intentResult.read.difficulty,
@@ -4371,6 +4488,7 @@ async function handle(req: Request): Promise<Response> {
     let modelFlowDecision: FlowTurnDecision | null = null;
     let setupTextBounced = false;
     let answerShapeBounced = false;
+    let loopShapeIssue: ReturnType<typeof checkAnswerShape> = null;
     let announcedWriteBounced = false;
     // #3355 rework 9 (fix 1): one bounce for a memory claim with no save.
     let memoryClaimBounced = false;
@@ -4779,8 +4897,9 @@ async function handle(req: Request): Promise<Response> {
           .is("deleted_at", null)
           .gt("event_dates.end_at", new Date().toISOString())
         : Promise.resolve({ data: [], error: null });
+    // #4599 (P4): the bank country is a known slot on every turn.
     const readPayoutCountry = () =>
-      brandIds.length > 0 && w1Answers.on
+      brandIds.length > 0 && activeBrand
         ? userClient.from("brands")
           .select("payment_country,payout_country")
           .eq("id", activeBrand!.id)
@@ -4895,7 +5014,7 @@ async function handle(req: Request): Promise<Response> {
     let payoutReady: boolean | null = null;
     let payoutCountry: string | null = null;
     if (brandIds.length > 0) {
-      if (w1Answers.on) {
+      {
         const payoutCountryRow = payoutCountryResult.data;
         const payoutCountryError = payoutCountryResult.error;
         if (!payoutCountryError) {
@@ -5115,6 +5234,30 @@ async function handle(req: Request): Promise<Response> {
         activeBrandId: activeBrand?.id ?? null,
       })
       : null;
+    // #4599 (P4, I-ARI-KNOWN-SLOTS-FROM-HOST-WORDS): what the host already
+    // gave, from the server's own parse of their recent words (newest wins)
+    // plus the chat's brand and records. Never only the intent read, which
+    // usually falls back to hints. A known slot is never asked again.
+    const hostOwnSlots = [
+      ...history.flatMap((row) => {
+        const text = row.role === "user"
+          ? (row.content as { text?: unknown } | null)?.text
+          : null;
+        return typeof text === "string" && text.trim() ? [text] : [];
+      }).slice(-3),
+      semanticMessage,
+    ].reduce<AriKnownSlots>(
+      (known, text) => ({ ...known, ...ariHostStatedSlots(text) }),
+      {},
+    );
+    const turnKnownSlots: AriKnownSlots = {
+      ...hostOwnSlots,
+      brand: activeBrand?.name ?? null,
+      payout_country: payoutCountry,
+      currency: activeBrand?.default_currency ?? null,
+      event: namedOffering?.title ??
+        persistedBrief?.last_object?.title ?? null,
+    };
     const historicalStreamStated = extractStatedSlots([
       ...history.flatMap((row) => {
         const text = row.role === "user"
@@ -5290,7 +5433,11 @@ async function handle(req: Request): Promise<Response> {
     // remains visible in the client but never crosses the Gemini boundary.
     const trustedHistoryPromptVersion = "tenant-v1";
     for (const m of history) {
-      if (m.prompt_version !== trustedHistoryPromptVersion) continue;
+      // #4599 (P1, I-ARI-FAILURE-REPLY-REPLAYS): a server-written failure
+      // reply replays too, so the model knows its last turn failed.
+      if (!ariFailureReplyReplays(m)) {
+        if (m.prompt_version !== trustedHistoryPromptVersion) continue;
+      }
       if (m.role === "user") {
         const text = (m.content as any)?.text ?? "";
         contents.push({
@@ -6015,8 +6162,9 @@ async function handle(req: Request): Promise<Response> {
     }
 
     const requestToolHint = readFlowRequest(semanticMessage);
-    const discountLimitClarification = w1Answers.on &&
-        requestToolHint === "create_discount" &&
+    // #4599 (choice 4): the discount-limit clarification is a correctness
+    // guard, always on (no rollout gate).
+    const discountLimitClarification = requestToolHint === "create_discount" &&
         (streamStated.unclear_limit !== undefined ||
           streamStated.per_buyer_tickets !== undefined)
       ? checkStatedSlots({
@@ -6860,8 +7008,10 @@ ${boundedAgentContext}
               message:
                 "Your reply was a tool-call marker written as text. Call the tool as a real function call, or answer the owner in plain words. Never write [mingla_tool_call ...] in a reply.",
             }
-            : w1Answers.on && !answerShapeBounced &&
-                checkAnswerShape({
+            // #4599 (P4, choice 4): the answer-shape check is a correctness
+            // guard, always on (no rollout gate).
+            : !answerShapeBounced &&
+                (loopShapeIssue = checkAnswerShape({
                   text,
                   lastStepWasRead: loopObservations.some((item) =>
                     !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
@@ -6872,38 +7022,12 @@ ${boundedAgentContext}
                       wantsAction: turnRoute.wantsAction,
                       message: semanticMessage,
                     }),
-                  knownSlots: {
-                    brand: activeBrand?.name ?? null,
-                    payout_country: payoutCountry,
-                    currency: activeBrand?.default_currency ?? null,
-                    event: namedOffering?.title ??
-                      persistedBrief?.last_object?.title ?? null,
-                  },
-                }) && (answerShapeBounced = true) &&
+                  knownSlots: turnKnownSlots,
+                })) && (answerShapeBounced = true) &&
                 (noteAriRuntimeQualitySignal("answer_shape_repaired"), true)
             ? {
               code: "ANSWER_SHAPE_INVALID",
-              message: answerShapeRepairInstruction(
-                checkAnswerShape({
-                  text,
-                  lastStepWasRead: loopObservations.some((item) =>
-                    !item.error && isReadOnlyAgentToolCall(item.tool, item.args)
-                  ),
-                  hostAskedAction: !truthReadLane &&
-                    answerShapeHostAskedAction({
-                      source: intentResult.source,
-                      wantsAction: turnRoute.wantsAction,
-                      message: semanticMessage,
-                    }),
-                  knownSlots: {
-                    brand: activeBrand?.name ?? null,
-                    payout_country: payoutCountry,
-                    currency: activeBrand?.default_currency ?? null,
-                    event: namedOffering?.title ??
-                      persistedBrief?.last_object?.title ?? null,
-                  },
-                })!,
-              ),
+              message: answerShapeRepairInstruction(loopShapeIssue!),
             }
             // #3355 rework 9 (fix 1): "I'll remember that" with no memory
             // save goes back once, so the model calls remember_note.
@@ -7304,8 +7428,14 @@ ${boundedAgentContext}
             loopResult.toolCall.args,
             userClient,
           );
-          // #4764 W2.1: no invented name and no missing date on a create card.
+          // #4764 W2.1 / #4599 P6: no invented essential on any card.
           proposalStage = "create_essentials";
+          loopResult.toolCall.args = groundProposalVisibility(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+          );
           ariPickedTitle = assertCreateEssentials(
             tool.name,
             loopResult.toolCall.args,
@@ -7324,6 +7454,12 @@ ${boundedAgentContext}
               toolName: tool.name,
               current: semanticMessage,
             }),
+          );
+          // #4599 P6: an ad's page is the brand's own, read by the server.
+          loopResult.toolCall.args = await bindAdPlanDestination(
+            tool.name,
+            loopResult.toolCall.args,
+            userClient,
           );
           // #3355 P6 follow-up: the server writes the owner note's words.
           proposalStage = "bind_owner_note";
@@ -7369,6 +7505,14 @@ ${boundedAgentContext}
             });
           }
           loopResult.toolCall.args = statedSlots.args;
+          proposalStage = "discount_essentials";
+          assertDiscountEssentials(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+            turnRoute.statedValues,
+          );
           proposalStage = "authorize";
           await authorizeAgentTool(
             tool,
@@ -9134,6 +9278,9 @@ ${boundedAgentContext}
         // #4304: set when the read's follow-up proposes the write the Host
         // asked for; it then leaves this branch for the write-proposal path.
         let promoted: FollowupProposal<NonNullable<typeof tool>> | null = null;
+        // #4599 (P1): the error the first read itself threw, if any. Only
+        // that error goes back to the model as a failed tool row.
+        let firstReadError: unknown = null;
         readTurn: try {
           const toolActivity = readToolActivity(tool.name);
           if (
@@ -9187,6 +9334,9 @@ ${boundedAgentContext}
                   operationId: null,
                 },
               );
+            } catch (readError: unknown) {
+              firstReadError = readError;
+              throw readError;
             } finally {
               turnMeter.endPhase("tools");
             }
@@ -9663,16 +9813,57 @@ ${boundedAgentContext}
               !isReadOnlyAgentToolCall(candidate.name, {}) &&
               !isAriTurnAgentStateCall(candidate.name, understandFirst)
             );
-            if (writeTools.length > 0) {
-              // #4764 W2.2: declare the reads already in the history too; only
-              // the writes may be called.
-              const continuationTools = continuationToolSet(
+            // #4764 W2.2: declare the reads already in the history too.
+            // #4599 P3 (I-ARI-CONTINUATION-ONE-WRITE): exactly one write may
+            // be called, the one this turn names (route target, setup create
+            // tool, hint). Several write schemas make Gemini 400 ("too many
+            // states"), so with no single write named the forced call is
+            // skipped: the guided setup starts, or Ari asks one question.
+            const continuationTools = writeTools.length > 0
+              ? continuationToolSet(
                 writeTools,
                 followupContents,
                 (name) =>
                   singleSelectedTools.find((item) => item.name === name) ??
                     findTool(name),
+                {
+                  candidates: ariContinuationCandidates({
+                    route: turnRoute,
+                    hints: intentHints,
+                    hintedToolName: turnTargetToolName,
+                  }),
+                  isWrite: (name) =>
+                    name !== "request_tools" &&
+                    !isReadOnlyAgentToolCall(name, {}) &&
+                    !isAriTurnAgentStateCall(name, understandFirst),
+                },
+              )
+              : null;
+            if (
+              !continuationTools && writeTools.length > 0 &&
+              hostAsksForWrite(semanticMessage)
+            ) {
+              console.info(
+                "[agent-chat] action_continuation_skipped",
+                JSON.stringify({
+                  fn: "agent-chat",
+                  issue: "4599",
+                  write_tools: writeTools.length,
+                  start_flow: Boolean(
+                    startFlowAllowed && turnRoute.startFlowHint,
+                  ),
+                }),
               );
+              if (startFlowAllowed && turnRoute.startFlowHint) {
+                return await commitModelFlowStart({
+                  flow_key: turnRoute.startFlowHint,
+                  intent_text: semanticMessage,
+                });
+              }
+              answerText = CONTINUATION_QUESTION;
+              answerIssue = null;
+            }
+            if (continuationTools) {
               try {
                 const actionContinuation = await meteredAnswerCall({
                   meter: turnMeter,
@@ -9732,7 +9923,7 @@ ${boundedAgentContext}
                 // host's own words ask for no write, it stays null and the
                 // read's deterministic answer below answers instead.
                 const failureText = continuationFailureText(
-                  writeTools.map((item) => item.name),
+                  continuationTools.allowedFunctionNames,
                   firstRun?.stage === "empty_brand" ? false : null,
                   hostAsksForWrite(semanticMessage),
                 );
@@ -9953,6 +10144,148 @@ ${boundedAgentContext}
                 resumed: true,
               });
             }
+            // #4599 (P1, I-ARI-READ-FAILURE-REACHES-MODEL): the first read's
+            // own typed error is an observation. It is stored as a failed
+            // tool row ({outcome, code, user_reason}), the model explains it
+            // in a follow-up call, and the failure copy for the real code is
+            // the floor. The turn never ends on a bare error response.
+            if (err === firstReadError && ariReadErrorReachesModel(err)) {
+              const failedRow = ariFailedReadRow(tool.name, err);
+              const failedActivity = readToolActivity(tool.name);
+              if (failedActivity) {
+                finishAriActivityStep(
+                  attemptId,
+                  failedActivity.label_key,
+                  "failed",
+                );
+              }
+              const { data: failedRowId } = await serviceClient.rpc(
+                "append_agent_chat_tool_result",
+                {
+                  p_attempt_id: attemptId,
+                  p_attempt_number: attemptNumber,
+                  p_user_id: userId,
+                  p_conversation_id: conversationId,
+                  p_client_turn_id: body.client_turn_id,
+                  p_tool_results: failedRow,
+                  p_prompt_version: TENANT_CONTEXT_VERSION,
+                  p_model_version: ariStampModelVersion(),
+                  p_now: new Date().toISOString(),
+                },
+              );
+              if (typeof failedRowId !== "string") {
+                return errorResponse(
+                  409,
+                  "TURN_STOPPED",
+                  "Ari stopped. Your message is still here.",
+                );
+              }
+              const failedContents: GeminiContentMessage[] = [
+                ...contents,
+                {
+                  role: "model",
+                  parts: [{
+                    functionCall: {
+                      name: tool.name,
+                      args: gemini.toolCall.args,
+                    },
+                    ...(gemini.toolCall.thoughtSignature
+                      ? { thoughtSignature: gemini.toolCall.thoughtSignature }
+                      : {}),
+                  }],
+                },
+                {
+                  role: "user",
+                  parts: [{
+                    functionResponse: {
+                      name: tool.name,
+                      response: {
+                        outcome: failedRow.outcome,
+                        code: failedRow.code,
+                        user_reason: failedRow.user_reason,
+                        next_step: failedRow.next_step,
+                      },
+                    },
+                  }],
+                },
+              ];
+              let failedFollowupText: string | null = null;
+              try {
+                const failedFollowup = await meteredAnswerCall({
+                  meter: turnMeter,
+                  phase: "followup_call",
+                  turnStartedAt,
+                  selectedTier: selectedRouteTier,
+                  onQuickFallback: applyQuickRoutingFallback,
+                  call: async (signal, canRetry, forceQuick) =>
+                    await callGemini({
+                      ...ariStreamingCallOptions({ resetBeforeCall: true }),
+                      stableDeclarations: w2LatencyOn,
+                      ...(forceQuick
+                        ? ariGeminiRouteOptions("quick", routeConfig)
+                        : answerRouteOptions),
+                      systemPrompt,
+                      contents: understandFirst
+                        ? withAriLocalTimesForModel(failedContents, turnZone)
+                        : failedContents,
+                      tools: [],
+                      signal,
+                      canRetry,
+                    }),
+                });
+                failedFollowupText = failedFollowup?.textResponse ?? null;
+              } catch (followupError) {
+                console.warn(
+                  "[agent-chat] failed_read_followup_failed",
+                  followupError instanceof Error
+                    ? followupError.message.slice(0, 120)
+                    : "unknown",
+                );
+              }
+              const failedReadText = failedFollowupText?.trim()
+                ? await guardReplyClaims({
+                  understandFirst,
+                  text: failedFollowupText,
+                  history,
+                  current: semanticMessage,
+                  modelStated: turnRoute.statedValues,
+                  userClient,
+                  userId,
+                  conversationId,
+                  brandId: activeBrand?.id ?? null,
+                  brandRole: activeBrand?.role ?? null,
+                  intent: intentResult.read,
+                  intentFromModel: intentResult.source === "model",
+                  turnStartedAt,
+                  meter: turnMeter,
+                  onVerification: emitTurnVerification,
+                  onRevising: emitTurnRevision,
+                })
+                : "";
+              return await commitTextTurn({
+                understandFirst,
+                client: serviceClient,
+                userId,
+                conversationId,
+                clientTurnId: body.client_turn_id,
+                previousState: taskState,
+                nextState: taskState,
+                expectedRevision: taskStateRevision,
+                previousSummary: conversationSummary,
+                text: ariFailedReadReply({
+                  followupText: failedReadText.trim() ===
+                      REPLY_EMPTY_AFTER_CHECK.trim()
+                    ? ""
+                    : failedReadText,
+                  errorCode: err.code,
+                  toolName: tool.name,
+                }),
+                classification: "read_failed",
+                startedAt: turnStartedAt,
+                meter: turnMeter,
+                traceReads: [{ tool: tool.name }],
+              });
+            }
             return errorResponse(
               err.code === "TENANT_SCOPE_UNAVAILABLE" ||
                 err.code === "ROLE_CHECK_UNAVAILABLE"
@@ -10077,7 +10410,13 @@ ${boundedAgentContext}
           gemini.toolCall.args,
           userClient,
         );
-        // #4764 W2.1: no invented name and no missing date on a create card.
+        // #4764 W2.1 / #4599 P6: no invented essential on any card.
+        gemini.toolCall.args = groundProposalVisibility(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+        );
         legacyAriPickedTitle = assertCreateEssentials(
           tool.name,
           gemini.toolCall.args,
@@ -10136,6 +10475,12 @@ ${boundedAgentContext}
             current: semanticMessage,
           }),
         );
+        // #4599 P6: an ad's page is the brand's own, read by the server.
+        gemini.toolCall.args = await bindAdPlanDestination(
+          tool.name,
+          gemini.toolCall.args,
+          userClient,
+        );
         // #3355 P6 follow-up: the server writes the owner note's words.
         gemini.toolCall.args = await bindOwnerNoteProposal(
           tool.name,
@@ -10175,6 +10520,13 @@ ${boundedAgentContext}
           });
         }
         gemini.toolCall.args = singleStatedSlots.args;
+        assertDiscountEssentials(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+          turnRoute.statedValues,
+        );
         await authorizeAgentTool(
           tool,
           gemini.toolCall.args,
@@ -10387,13 +10739,6 @@ ${boundedAgentContext}
     // always commits useful, truthful prose.
     let singleModelText = gemini.textResponse?.trim() ?? "";
     const settingsSafety = isEventSettingsRequest(semanticMessage);
-    if (!singleModelText && !w1Answers.on && !settingsSafety) {
-      return errorResponse(
-        502,
-        "MODEL_EMPTY",
-        "Ari didn't respond — try again",
-      );
-    }
     if (
       w1Memory.on &&
       memoryClaimWithoutSave({
@@ -10404,14 +10749,11 @@ ${boundedAgentContext}
     ) {
       singleModelText = MEMORY_NOT_SAVED_SENTENCE;
     }
-    if (w1Answers.on || settingsSafety) {
-      const knownSlots = {
-        brand: activeBrand?.name ?? null,
-        payout_country: payoutCountry,
-        currency: activeBrand?.default_currency ?? null,
-        event: namedOffering?.title ??
-          persistedBrief?.last_object?.title ?? null,
-      };
+    // #4599 (P4, choice 4, I-ARI-ANSWER-SHAPE-ALWAYS-ON): the one-question
+    // and known-slot repair is a correctness guard, not a rollout. It runs
+    // on every single-call text reply.
+    {
+      const knownSlots = turnKnownSlots;
       const shapeIssue = checkAnswerShape({
         text: singleModelText,
         knownSlots,
@@ -10419,15 +10761,19 @@ ${boundedAgentContext}
       const known = asksForKnown(singleModelText, knownSlots);
       if (shapeIssue === "KNOWN_SLOT_ASKED" && known) {
         noteAriRuntimeQualitySignal("answer_shape_repaired");
-        singleModelText = `${
-          confirmKnownSlotSentence(known)
-        } What should I do next?`;
+        // The known value is confirmed; the next missing detail (if the
+        // reply asked one) stays the one question.
+        const next = firstMissingSlotQuestion(singleModelText, knownSlots);
+        singleModelText = `${confirmKnownSlotSentence(known)} ${next}`;
       } else if (shapeIssue === "MULTIPLE_SLOT_QUESTIONS") {
         noteAriRuntimeQualitySignal("answer_shape_repaired");
-        singleModelText =
-          "Let's take this one detail at a time. What is the first value you want me to use?";
+        singleModelText = firstMissingSlotQuestion(
+          singleModelText,
+          knownSlots,
+        );
       } else if (
-        shapeIssue === "EMPTY_TEXT" || shapeIssue === "FILLER_ONLY"
+        shapeIssue === "EMPTY_TEXT" || shapeIssue === "FILLER_ONLY" ||
+        shapeIssue === "POINTER_ONLY"
       ) {
         noteAriRuntimeQualitySignal("answer_shape_repaired");
         singleModelText = settingsSafety
@@ -10512,6 +10858,11 @@ ${boundedAgentContext}
         : undefined,
       resumed: readInterruption || questionInterruption,
     });
+  } catch (turnError: unknown) {
+    // #4599 (P1): keep the thrown error's real code (a typed tool error's
+    // code, or MODEL_UNAVAILABLE for a provider failure) for the guard below.
+    turnThrownCode = ariThrownTurnCode(turnError);
+    throw turnError;
   } finally {
     // The provider reader has already been cancelled by agentGemini's catch.
     // Join the guarded stopped-prefix commit here so no TURN_STOPPED response
@@ -10534,10 +10885,12 @@ ${boundedAgentContext}
         attemptId,
         userId,
         attemptNumber,
-        // #4764 W1: the refusal's real code, not the catch-all; the host's
-        // failure reply keeps the TURN_ABORTED copy.
-        errorCode: currentAriTurnRefusal()?.code ?? "TURN_ABORTED",
-        replyErrorCode: "TURN_ABORTED",
+        // #4764 W1: the refusal's real code, not the catch-all. #4599 (P1):
+        // a thrown error's real code too; the host's failure reply uses that
+        // code's copy, and keeps the TURN_ABORTED copy for a refusal.
+        errorCode: currentAriTurnRefusal()?.code ?? turnThrownCode ??
+          "TURN_ABORTED",
+        replyErrorCode: turnThrownCode ?? "TURN_ABORTED",
         training: turnTraining(),
       });
       if (!failed) {
@@ -10713,7 +11066,50 @@ async function guardReplyClaims(args: GuardReplyClaimsArgs): Promise<string> {
       }),
     );
   }
-  return result.text;
+  // #4599 (P8, I-ARI-SCOPE-CLAIM-MATCHES-READS): the claim kind "scope". A
+  // sentence for all the host's brands stands only when this turn read every
+  // one; otherwise it names the brand that was read. Deterministic, so it
+  // holds when the rewrite is skipped or fails.
+  return await replyScopeClaimFix(args, result.text);
+}
+
+async function replyScopeClaimFix(
+  args: GuardReplyClaimsArgs,
+  text: string,
+): Promise<string> {
+  const readBrandIds = new Set<string>();
+  for (const item of args.observations ?? []) {
+    if (item.error || !TENANT_SCOPED_READ_TOOL_NAMES.has(item.tool)) continue;
+    if (item.tool === "list_brands") continue;
+    const brandId = (item.args as { brand_id?: unknown } | undefined)
+      ?.brand_id;
+    if (typeof brandId === "string") readBrandIds.add(brandId);
+    else if (args.brandId) readBrandIds.add(args.brandId);
+  }
+  if (readBrandIds.size === 0 || !ariScopeClaimCandidate(text)) return text;
+  try {
+    const brands = await resolveAccessibleAgentBrands(
+      args.userClient,
+      args.userId,
+    );
+    const fixed = ariScopeClaimFix({ text, readBrandIds, brands });
+    if (fixed.rewritten.length > 0) {
+      noteAriRuntimeQualitySignal("claim_replaced");
+      console.info(
+        "[agent-chat] scope claim rewritten",
+        JSON.stringify({
+          fn: "agent-chat",
+          issue: "4599",
+          sentences: fixed.rewritten.length,
+          read_brands: readBrandIds.size,
+          accessible_brands: brands.length,
+        }),
+      );
+    }
+    return fixed.text;
+  } catch {
+    return text;
+  }
 }
 
 /** #4599 R2: one structured call on the reply's own model, with a deadline. */
@@ -10966,6 +11362,14 @@ async function guardReplyClaimsChecked(args: {
   const target = args.intent?.target ?? null;
   const askedWriteThisTurn = (intentKind === "tool" || intentKind === "flow") &&
     !(target && isRead(target, {}));
+  // #4599 P11 (I-ARI-CLAIM-CHECK-WHEN-WORTH-CHECKING): no write, none asked,
+  // and this turn read what the reply restates.
+  const readBacked = !recentWrite && !askedWriteThisTurn &&
+    !hostAsksForWrite(args.current) &&
+    observations.some((item) =>
+      !item.error && item.tool !== "request_tools" &&
+      isRead(item.tool, item.args)
+    );
   // #3355 rework 7 (R7-5): "is it live?" names what the previous turn named.
   const previousTurn = previousTurnText(args.history);
   // #3355 rework 9 (fix 1): the host's notes back a recall ("I remember you
@@ -11017,6 +11421,7 @@ async function guardReplyClaimsChecked(args: {
       previousTurn,
     }),
     askedWriteThisTurn,
+    readBacked,
     // #3355 rework 7 (R7-3): a valid intent read decides write vs status.
     ...(args.intentFromModel !== undefined
       ? { intentRead: args.intentFromModel }
@@ -11274,7 +11679,60 @@ async function discountTargetTitles(
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/**
+ * #4599 choice 5 (I-ARI-ZONE-SAVED-ONCE): a new event or RSVP for a brand
+ * with no saved zone carries the zone the host named; the card says it will
+ * be saved on the brand ("Lagos time, saved for Harmattan Club"), and
+ * agent-confirm-action saves it when the create is confirmed.
+ */
+/** #4599 P7: the newest owner line that limits which tickets, or null. */
+function latestTicketScope(scopeText: string): string | null {
+  const lines = scopeText.split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const update = ariTicketScopeUpdate(lines[index]);
+    if (update !== undefined) return update;
+  }
+  return null;
+}
+
+/** #4599 P6: said instead of a card the registry cannot describe. */
+const NO_PRESENTATION_REFUSAL_TEXT =
+  "I can't show you exactly what that change would do, so I haven't set it up. Nothing was changed.";
+
+async function zoneSaveContext(
+  client: SupabaseClient,
+  toolName: string | undefined,
+  toolArgs: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  if (toolName !== "create_event" && toolName !== "create_rsvp") return null;
+  if (
+    typeof toolArgs.brand_id !== "string" ||
+    !isValidIanaTimezone(toolArgs.timezone)
+  ) return null;
+  const { data, error } = await client.from("brands")
+    .select("name,default_timezone")
+    .eq("id", toolArgs.brand_id)
+    .maybeSingle();
+  if (error || !data) return null;
+  const brand = data as Record<string, unknown>;
+  if (isValidIanaTimezone(brand.default_timezone)) return null;
+  const name = typeof brand.name === "string" && brand.name.trim()
+    ? brand.name.trim().slice(0, 80)
+    : "this brand";
+  return { timezone_saved_for: name };
+}
+
 async function brandDisplayContext(
+  client: SupabaseClient,
+  toolArgs: Record<string, unknown>,
+  toolName?: string,
+): Promise<Record<string, unknown> | null> {
+  const zoneSave = await zoneSaveContext(client, toolName, toolArgs);
+  const base = await brandDisplayContextBase(client, toolArgs);
+  return zoneSave ? { ...(base ?? {}), ...zoneSave } : base;
+}
+
+async function brandDisplayContextBase(
   client: SupabaseClient,
   toolArgs: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
@@ -11440,10 +11898,20 @@ async function commitPendingTurnBase(args: {
     .order("created_at", { ascending: false })
     .limit(128);
   // #4599 retest 19: owner words since the last discount card (bounded).
-  const scopeText = ariScopeTextForTurn(
-    (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
-    args.scopeText,
+  // #4599 P7 (I-ARI-TICKET-SCOPE-REMEMBERED): plus the ticket limit the
+  // conversation brief remembers, when this turn's words name no tickets.
+  const scopeText = ariScopeTextWithTicketScope(
+    ariScopeTextForTurn(
+      (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
+      args.scopeText,
+    ),
+    ariBriefTicketScope(args.brief, args.briefBrandId ?? null),
   );
+  // The limit this card was built for, kept on the card so Confirm can
+  // check the code still honours it (agent-confirm-action).
+  const statedTicketScope = args.toolName === "create_discount"
+    ? latestTicketScope(scopeText)
+    : null;
   // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a proposal for a
   // brand other than the chat's, which the host didn't name, asks first.
   const otherBrandIds = args.activeBrand
@@ -11633,12 +12101,47 @@ async function commitPendingTurnBase(args: {
       scheduleHousekeeping: args.scheduleHousekeeping,
     });
   }
+  // #4599 P6 (I-ARI-NO-CARD-WITHOUT-PRESENTATION): a write the registry
+  // cannot describe is refused (fail closed), never offered for Confirm
+  // behind "Ari couldn't list the details of this change".
+  if (!hasRegistryPresentation(args.toolName)) {
+    console.warn(
+      "[agent-chat] proposal refused",
+      JSON.stringify({ reason: "no_presentation", tool_name: args.toolName }),
+    );
+    return await commitTextTurnBase({
+      understandFirst: args.understandFirst,
+      client: args.client,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      clientTurnId: args.clientTurnId,
+      previousState: args.previousState,
+      nextState: args.previousState,
+      expectedRevision: args.expectedRevision,
+      previousSummary: args.previousSummary,
+      text: NO_PRESENTATION_REFUSAL_TEXT,
+      classification: `${args.classification}_no_presentation`,
+      brief: args.brief,
+      briefBrandId: args.briefBrandId,
+      startedAt: args.startedAt,
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      pace: args.pace,
+      legacyPaceHold: args.legacyPaceHold,
+      clientStreams: args.clientStreams,
+      scheduleHousekeeping: args.scheduleHousekeeping,
+    });
+  }
   const nowIso = new Date().toISOString();
   // #3355 rework 3 (R3-5): a card with a date or an amount shows it in the
   // brand's own time zone and currency before approval.
   const brandDisplay = args.understandFirst === false
     ? null
-    : await brandDisplayContext(args.pendingClient, args.toolArgs);
+    : await brandDisplayContext(
+      args.pendingClient,
+      args.toolArgs,
+      args.toolName,
+    );
   const proposalBefore = args.shapesEnabled
     ? await readProposalBeforeState(
       args.callerClient,
@@ -11653,6 +12156,9 @@ async function commitPendingTurnBase(args: {
   const baseProposalContext: Record<string, unknown> = brandDisplay
     ? { ...(args.proposalContext ?? {}), ...brandDisplay }
     : args.proposalContext ?? {};
+  if (statedTicketScope) {
+    baseProposalContext.stated_ticket_scope = statedTicketScope;
+  }
   if (proposalBefore) baseProposalContext.w3_before = proposalBefore;
   const requirementReconciliation = reconcileAriRequirements(
     args.requirements ?? [],

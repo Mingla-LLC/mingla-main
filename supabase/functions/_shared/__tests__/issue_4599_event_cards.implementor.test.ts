@@ -720,3 +720,16 @@ Deno.test("T12 an unlimited ticket type means no capacity: Highlife Live shows '
     80,
   );
 });
+
+Deno.test("#4599 a guest-list event row says 'Guest list only'; a public one has no badge", () => {
+  const events = HARMATTAN.events.map((event) => ({
+    ...event,
+    visibility: event.visibility === "hidden" ? "private" : event.visibility,
+  }));
+  const card = eventsCard(RICH_CAPS, false, { ...HARMATTAN, events });
+  assertExists(card);
+  const block = card.blocks[0] as { groups: { rows: Row[] }[] };
+  const labels = block.groups.flatMap((g) => g.rows.map((r) => String(r.status_label ?? "")));
+  assert(labels.some((label) => label.endsWith(" · Guest list only")));
+  assertFalse(labels.some((label) => /Hidden|private/.test(label)));
+});

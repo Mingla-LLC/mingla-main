@@ -233,9 +233,11 @@ Deno.test("#1999 tester: initial and read-follow-up calls share the sanitized sc
       loopBoundary.indexOf("runAgentLoop({"),
     "loop schemas must compile before the model boundary",
   );
+  // #4599 (P1): plus the tool-free follow-up that explains a failed first
+  // read (no declarations, so no schema rejection).
   assertEquals(
     source.match(/\bcallGemini\(\{/g)?.length,
-    8,
+    9,
     "every agent-chat model call must be reviewed when the boundary count changes",
   );
 

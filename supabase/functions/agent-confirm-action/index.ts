@@ -15,6 +15,8 @@ import {
   SupabaseClient,
 } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { pendingActionBrandMismatch } from "../_shared/agentBrandSetupTools.ts";
+import { saveBrandTimezoneAfterCreate } from "../_shared/agentAri10xTools.ts";
+import { discountTicketScopeIssueAtConfirm } from "./ticketScopeAtConfirm.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { TENANT_CONTEXT_VERSION } from "../_shared/agentSystemPrompt.ts";
 import { ARI_MODEL_VERSION } from "../_shared/agentGemini.ts";
@@ -68,9 +70,11 @@ import {
   expiredProposalAnswer,
 } from "./proposalExpiry.ts";
 import {
+  executionOutcomeOf,
   isAmbiguousExecutionFailure,
   requiresOperationReceipt,
   toolErrorHttpStatus,
+  unappliedTerminal,
 } from "./executionOutcome.ts";
 import {
   claimBatchPendingForConfirm,
@@ -1683,6 +1687,29 @@ async function handleConfirmAction(args: {
     return errorResponse(400, "INVALID_ARGS", scopeQuestion(editedScopeIssue));
   }
 
+  // #4599 P7 (I-ARI-TICKET-SCOPE-REMEMBERED): a code the host limited to
+  // some tickets ("regular tickets only") is re-checked at Confirm against
+  // the conversation brief (or the limit the card was built for). A code
+  // that now covers more than that, or a limit that can no longer be
+  // matched, is not written; the card stays for the host to edit or redo.
+  if (pending.tool_name === "create_discount" && pending.status === "pending") {
+    const ticketIssue = await discountTicketScopeIssueAtConfirm({
+      client: userClient,
+      args: finalArgs,
+      brief: conversationTask?.row.brief ?? null,
+      brandId: pending.related_brand_id ??
+        conversationTask?.row.brand_id ?? null,
+      storedArgs: storedWireArgs,
+    });
+    if (ticketIssue) {
+      console.warn(
+        "[agent-confirm-action] discount ticket scope changed",
+        JSON.stringify({ reason: ticketIssue.reason }),
+      );
+      return errorResponse(400, "INVALID_ARGS", ticketIssue.message);
+    }
+  }
+
   const editedCreateEventTask = body.edited_args && pending.conversation_id &&
       conversationTask?.state.active_task?.intent === "create_event"
     ? conversationTask
@@ -2137,6 +2164,95 @@ async function handleConfirmAction(args: {
       );
     }
     return errorResponse(500, "EXECUTION_FAILED", String(reason));
+  }
+
+  // #4599 P10 (I-ARI-LEDGER-MATCHES-OUTCOME): a result that says the change
+  // was put back (or only partly applied) is recorded as such, never as
+  // executed. The host hears the server's own sentence for the result.
+  const executionOutcome = executionOutcomeOf(result);
+  if (executionOutcome !== "applied") {
+    const unapplied = unappliedTerminal(
+      executionOutcome,
+      siteWorkspaceFollowupText(tool.name, result),
+    );
+    let unappliedMessageId: string | undefined;
+    try {
+      await appendPendingActivity({
+        client: pendingStateClient,
+        userId,
+        conversationId: pending.conversation_id,
+        pendingActionId: pending.id,
+        toolName: pending.tool_name,
+        activityDetail: w2ActivityOn,
+        eventType: "finalizing_started",
+      });
+      const terminalized = await terminalizePending(pendingStateClient, {
+        id: pending.id,
+        userId,
+        expectedStatus: "executing",
+        outcome: "failed",
+        failureReason: unapplied.failureReason,
+        failureReply: unapplied.failureReply,
+      });
+      unappliedMessageId = terminalized.failureMessageId ??
+        terminalized.terminalMessageId;
+    } catch (terminalError) {
+      return errorResponse(
+        500,
+        "TERMINALIZATION_FAILED",
+        String(terminalError),
+      );
+    }
+    if (pending.conversation_id) {
+      try {
+        await persistTaskOutcome({
+          client: pendingStateClient,
+          userId,
+          conversation: conversationTask,
+          pendingActionId: pending.id,
+          outcome: "failed",
+          toolName: tool.name,
+          errorCode: unapplied.failureReason,
+          assistantMessageId: unappliedMessageId,
+          w1Memory: w1MemoryOn,
+        });
+      } catch {
+        return errorResponse(
+          409,
+          "TASK_RECOVERY_REQUIRED",
+          "The action failed safely, but Ari needs a refresh to continue the plan.",
+        );
+      }
+    }
+    console.warn(
+      "[agent-confirm-action] executed result not applied",
+      JSON.stringify({
+        tool_name: tool.name,
+        outcome: executionOutcome,
+        failure_reason: unapplied.failureReason,
+      }),
+    );
+    return errorResponse(
+      409,
+      unapplied.failureReason,
+      unapplied.failureReply.text,
+    );
+  }
+
+  // #4599 choice 5 (I-ARI-ZONE-SAVED-ONCE): the zone the host named for a
+  // brand with none saved is saved on the brand, so it is never asked again.
+  // Written as the caller (RLS: brand admins and owners); a role that cannot
+  // edit the brand is simply asked again next time.
+  const zoneSave = await saveBrandTimezoneAfterCreate(
+    userClient,
+    tool.name,
+    finalArgs,
+  );
+  if (zoneSave !== "skipped") {
+    console.info(
+      "[agent-confirm-action] brand time zone",
+      JSON.stringify({ tool_name: tool.name, outcome: zoneSave }),
+    );
   }
 
   let terminalMessageId: string | undefined;

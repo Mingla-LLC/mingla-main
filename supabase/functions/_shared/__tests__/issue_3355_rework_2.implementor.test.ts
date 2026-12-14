@@ -316,7 +316,7 @@ Deno.test("Stated values: the intent read is primary, the words the cross-check 
   assertEquals(invented.kind === "ok" && invented.args.ends_at, undefined);
 });
 
-Deno.test("Stated values: the intent read carries per-code values and is still strict", () => {
+Deno.test("Stated values: the intent read carries per-code values and drops only bad entries", () => {
   const ctx = { openFlow: null, toolNames: new Set(["create_discount"]) };
   const read = parseAriIntentRead({
     intent: "tool",
@@ -330,15 +330,16 @@ Deno.test("Stated values: the intent read carries per-code values and is still s
     },
   }, ctx);
   assertEquals(read?.stated_values.per_code?.length, 2);
+  // #4599 0c: a bad key inside per_code drops that key, not the read.
   assertEquals(
     parseAriIntentRead({
       intent: "tool",
       target: "create_discount",
       confidence: 0.9,
       stated_values: { per_code: [{ code: "FAVY10", title: "nope" }] },
-    }, ctx),
-    null,
-    "an unknown key inside per_code makes the whole read invalid",
+    }, ctx)?.stated_values,
+    { per_code: [{ code: "FAVY10" }] },
+    "an unknown key inside per_code is dropped on its own",
   );
   assertEquals(
     parseAriIntentRead({
@@ -346,9 +347,9 @@ Deno.test("Stated values: the intent read carries per-code values and is still s
       target: "create_discount",
       confidence: 0.9,
       stated_values: { per_code: [{ percent_off: 10 }] },
-    }, ctx),
-    null,
-    "a per-code entry needs its code",
+    }, ctx)?.stated_values,
+    {},
+    "a per-code entry needs its code (the entry is dropped)",
   );
 });
 

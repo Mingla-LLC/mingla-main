@@ -115,8 +115,10 @@ const MAIN_PROMPT_DIGESTS: Record<string, string> = {
 // stable order, for "Show the other N") and its description says so. The tool
 // count stays 190 and the digest is recomputed the same way. The off path's
 // prompt digests and per-message selections are unchanged.
+// #4599 P6: the off path's create_event time zone line no longer suggests a
+// zone ("e.g., America/New_York"); the digest is recomputed the same way.
 const MAIN_DECLARATIONS_DIGEST =
-  "0a6b94f135285579c17aa997718ae48cb8cd17a061b93cb89f65314d9683d358";
+  "15e0b0ef0e76a27ffed3136ab9f47bbd113b6aafa455de1a4134c21d7f6ad591";
 const MAIN_DECLARATION_COUNT = 190;
 /** origin/main's selectAriTools(inferAriToolsets(m), 12, m) names. */
 const MAIN_SELECTION: Record<string, string[]> = {

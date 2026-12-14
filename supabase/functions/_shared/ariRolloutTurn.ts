@@ -109,7 +109,7 @@ const LEGACY_REPLACEMENTS: ReadonlyMap<string, AgentTool> = new Map(
 const LEGACY_CREATE_EVENT_DESCRIPTION =
   "Create an event under a brand owned by the user. Start time must be in the future. Ask the owner for the end time and the time zone; never assume a length or a zone (#3355 P7).";
 const LEGACY_CREATE_EVENT_TIMEZONE_DESCRIPTION =
-  "IANA timezone (e.g., America/New_York): the brand's own time zone or the one the owner gave. Required; there is no default.";
+  "The brand's own time zone or the one the owner named. Never guess one: ask the owner when neither is known.";
 
 function legacyCreateEvent(tool: AgentTool): AgentTool {
   const parameters = tool.parameters as {
