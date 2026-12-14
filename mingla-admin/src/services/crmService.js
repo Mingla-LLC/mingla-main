@@ -643,8 +643,9 @@ export function setEmailSender(address, { label = null, enabled = null, remove =
 }
 
 /** S39: Messages › WhatsApp. */
-export function fetchWhatsAppInbox(scope = "mine", filter = "all", search = null) {
-  return call(() => supabase.rpc("whatsapp_inbox", { p_scope: scope, p_filter: filter, p_search: search }));
+export function fetchWhatsAppInbox(scope = "mine", filter = "all", search = null, line = null) {
+  // #4847 M48: an optional line (us, ng); null is every line.
+  return call(() => supabase.rpc("whatsapp_inbox", { p_scope: scope, p_filter: filter, p_search: search, p_line: line }));
 }
 export function fetchWhatsAppThread(threadId) {
   return call(() => supabase.rpc("whatsapp_thread", { p_thread: threadId }));
@@ -665,9 +666,21 @@ export function fetchWhatsAppTemplates(threadId) {
 export function fetchWhatsAppUnread() {
   return call(() => supabase.rpc("whatsapp_unread_count"));
 }
-/** #4847 M47: owners and admins switch the WhatsApp inbox on or off (logged). */
-export function setWhatsAppInboxLive(on, reason = null) {
-  return call(() => supabase.rpc("whatsapp_inbox_live_set", { p_on: on, p_reason: reason }));
+/** #4847 M47: owners and admins switch the WhatsApp inbox on or off (logged). M48: per line (default Mingla US). */
+export function setWhatsAppInboxLive(on, reason = null, lineKey = "us") {
+  return call(() => supabase.rpc("whatsapp_inbox_live_set", { p_on: on, p_reason: reason, p_line_key: lineKey }));
+}
+/** #4847 M48: the WhatsApp lines (Health and settings): state, owner, senders, unread. */
+export function fetchWhatsAppLines() {
+  return call(() => supabase.rpc("whatsapp_lines_list"));
+}
+/** #4847 M48: owners and admins change a line's name, owner or senders (logged). */
+export function updateWhatsAppLine(key, patch) {
+  return call(() => supabase.rpc("whatsapp_line_update", { p_key: key, p_patch: patch }));
+}
+/** #4847 M48: Send from — find or make the chat for a number on a line. */
+export function openWhatsAppThread(lineKey, number, recordId = null) {
+  return call(() => supabase.rpc("whatsapp_thread_open", { p_line_key: lineKey, p_e164: number, p_record: recordId }));
 }
 /** #4847 M47: cards whose phone number has these digits (Link to a card). */
 export function searchCardsByPhone(query) {

@@ -225,7 +225,7 @@ CREATE OR REPLACE FUNCTION public.whatsapp_4847_notify_unlinked(t public.whatsap
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_email text; v_uid uuid; v_mention uuid; v_told text[] := ARRAY[]::text[]; v_src uuid; v_who text;
-        v_title text; v_body text; v_link text := 'https://admin.usemingla.com/#/messages?tab=whatsapp&thread=' || t.id::text;
+        v_title text; v_body text; v_link text := 'https://admin.usemingla.com/#/messages?tab=whatsapp&wa=' || t.id::text;
         v_assign boolean := m.kind = 'system' AND m.direction = 'outbound' AND m.import_author = 'assigned';
 BEGIN
   IF NOT v_assign AND (t.record_id IS NOT NULL OR m.imported OR m.direction <> 'inbound') THEN RETURN v_told; END IF;

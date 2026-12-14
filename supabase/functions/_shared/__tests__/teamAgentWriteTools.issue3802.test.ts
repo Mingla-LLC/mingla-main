@@ -866,6 +866,10 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "crm_review_confirm_unchanged",
       "whatsapp_inbox_live_set",
       "whatsapp_unread_count",
+      // [TEST-MOD #4847 M48] people-only: the WhatsApp lines in Health, a line's settings, and Send from.
+      "whatsapp_line_update",
+      "whatsapp_lines_list",
+      "whatsapp_thread_open",
     ].sort(),
   );
 });

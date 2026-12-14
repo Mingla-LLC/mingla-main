@@ -369,22 +369,22 @@ begin
   perform pg_temp.chk('ASSIGN', 'the chat starts with the card owner', (select assignee_email from public.whatsapp_threads where id = t), 'm48-growth@usemingla.com');
   perform pg_temp.person('seth', format($q$select public.whatsapp_thread_assign(%L, 'm48-other@usemingla.com')::text$q$, t));
   perform pg_temp.chk('ASSIGN', 'the new owner is told, with a link to the chat',
-    (select count(*)::text from public.team_mentions m where m.target_user_id = k and m.deep_link like '%thread=' || t::text), '1');
+    (select count(*)::text from public.team_mentions m where m.target_user_id = k and m.deep_link like '%wa=' || t::text), '1');
   perform pg_temp.chk('ASSIGN', 'the alert goes out',
-    (select count(*)::text from public.notification_outbox o where o.user_id = k and o.payload->>'deep_link' like '%thread=' || t::text), '1');
+    (select count(*)::text from public.notification_outbox o where o.user_id = k and o.payload->>'deep_link' like '%wa=' || t::text), '1');
   perform pg_temp.person('seth', format($q$select public.whatsapp_thread_assign(%L, 'm48-other@usemingla.com')::text$q$, t));
   perform pg_temp.chk('ASSIGN', 'giving it to the same person again tells nobody',
-    (select count(*)::text from public.team_mentions m where m.target_user_id = k and m.deep_link like '%thread=' || t::text), '1');
+    (select count(*)::text from public.team_mentions m where m.target_user_id = k and m.deep_link like '%wa=' || t::text), '1');
   perform pg_temp.person('tunde', format($q$select public.whatsapp_thread_assign(%L, 'm48-owner@usemingla.com')::text$q$, t));
   perform pg_temp.person('tunde', format($q$select public.whatsapp_thread_assign(%L, 'm48-other@usemingla.com')::text$q$, t));
   perform pg_temp.chk('ASSIGN', 'taking a chat yourself tells nobody',
-    (select count(*)::text from public.team_mentions m where m.target_user_id = k and m.deep_link like '%thread=' || t::text), '1');
+    (select count(*)::text from public.team_mentions m where m.target_user_id = k and m.deep_link like '%wa=' || t::text), '1');
   v := pg_temp.ingest('{"wamid":"wamid.M48.A1","from":"+2348000055555","phone_number_id":"48480000000001","kind":"text","body":"Hello, I saw your post"}');
   perform pg_temp.chk('ASSIGN', 'a new chat on no card on Mingla Nigeria is the line owner''s',
     (select assignee_email from public.whatsapp_threads where id = (v->>'thread_id')::uuid), 'm48-line@usemingla.com');
   perform pg_temp.chk('ASSIGN', 'and the line owner hears about it',
     (select count(*)::text from public.team_mentions m join tx_people p on p.id = m.target_user_id
-      where p.who = 'kunle' and m.deep_link like '%thread=' || (v->>'thread_id')), '1');
+      where p.who = 'kunle' and m.deep_link like '%wa=' || (v->>'thread_id')), '1');
 end;
 $t$;
 

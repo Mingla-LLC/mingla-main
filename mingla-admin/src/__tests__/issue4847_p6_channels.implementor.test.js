@@ -42,12 +42,15 @@ describe("#4847 P6 channels", () => {
     const wa = read("components/messages/WhatsAppInbox.jsx");
     assert.match(wa, /: windowOpen \? \(/, "the text composer is gated on the reply window");
     assert.match(wa, />Send a template</);
-    assert.match(wa, /They wrote STOP\. Do not contact them on WhatsApp\./);
-    assert.match(wa, /This card says Do not contact\./);
+    // [TEST-MOD #4847 M48] the composer's reasons (line, senders, STOP, Do not contact) are in lib/whatsappLines.js.
+    const lines = read("lib/whatsappLines.js");
+    assert.match(wa, /composerBlock\(/);
+    assert.match(lines, /They wrote STOP\. Do not contact them on WhatsApp\./);
+    assert.match(lines, /This card says Do not contact\./);
     assert.match(wa, /WhatsApp moves into Admin on launch day/);
     assert.match(wa, />Call back on PressOne</);
     assert.doesNotMatch(wa, /whatsAppCall\(|>Call on WhatsApp<|>WhatsApp call</, "no outbound WhatsApp call from a chat");
-    assert.match(wa, /Imported from the phone export/);
+    assert.match(lines, /Imported from the phone export/);
   });
 
   it("C-3 sends go through whatsapp-send; nothing in Admin calls Meta", () => {

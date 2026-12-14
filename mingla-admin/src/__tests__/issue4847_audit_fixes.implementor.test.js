@@ -87,7 +87,8 @@ describe("#4847 M47 WhatsApp", () => {
   it("F a banner when the inbox is off; owners and admins switch it in Health", () => {
     assert.match(wa, /\{list\.data && !live && \(\s*<p role="status" data-wa-not-live=""/);
     assert.match(health, /\{admin && \(\s*<button type="button" data-wa-inbox-live=/);
-    assert.match(svc, /supabase\.rpc\("whatsapp_inbox_live_set", \{ p_on: on, p_reason: reason \}\)/);
+    // [TEST-MOD #4847 M48] the switch is per line (default Mingla US).
+    assert.match(svc, /supabase\.rpc\("whatsapp_inbox_live_set", \{ p_on: on, p_reason: reason, p_line_key: lineKey \}\)/);
   });
 });
 
