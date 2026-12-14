@@ -51,6 +51,10 @@ jest.mock("../../services/supabase", () => ({
 }));
 jest.mock("../../config/queryClient", () => ({
   queryClient: { getQueryData: jest.fn(), getQueriesData: jest.fn(() => []) },
+  // #4888 A3 — retryOnAuthNotAttached reads the real statement-timeout predicate.
+  isStatementTimeoutError: (
+    jest.requireActual("../../config/queryClient") as { isStatementTimeoutError: (e: unknown) => boolean }
+  ).isStatementTimeoutError,
 }));
 jest.mock("../useEventOrders", () => ({ eventOrdersKeys: { detail: () => [] } }));
 jest.mock("../usePublicEvents", () => ({

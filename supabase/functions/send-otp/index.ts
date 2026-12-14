@@ -7,6 +7,7 @@ import {
   isProfileOnlyPhoneOwner,
 } from '../_shared/phoneIdentityOwnership.ts'
 import { captureEdgeExceptionAsync } from '../_shared/sentryEdge.ts'
+import { normalizeOtpPhone } from '../_shared/otpPhone.ts'
 import {
   alternativesAfter,
   CHANNEL_UNAVAILABLE_TEXT,
@@ -22,7 +23,6 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const E164_REGEX = /^\+[1-9]\d{1,14}$/
 
 // ALLOWED_CHANNELS: Twilio Verify channel allowlist.
 // WhatsApp requires Console setup (WhatsApp Sender on Verify Service).
@@ -93,8 +93,10 @@ serve(async (req) => {
       })
     }
 
-    const { phone, channel: rawChannel } = await req.json()
-    if (!phone || !E164_REGEX.test(phone)) {
+    const { phone: rawPhone, channel: rawChannel } = await req.json()
+    // #4569: one canonical number for every step below ("+2340803…" → "+234803…").
+    const phone = normalizeOtpPhone(rawPhone)
+    if (!phone) {
       return new Response(JSON.stringify({ error: 'Invalid phone number format' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
