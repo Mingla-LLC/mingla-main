@@ -658,7 +658,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4847 M48 (two WhatsApp lines): M48 (20290118104847) registered in the #1857, #1931 and #2117 inventories and the m48-whatsapp-lines suite in the #1931 and #2117 ones; M48 skipped in the filtered pre-#1931 and pre-#2117 replays (as M47 is); re-sealed.
 // #4892 SMS Blast reach: migration 20290119004892 (biz_campaign_not_delivered_v1, CREATE OR REPLACE only, replays standalone) registered in the #1857, #1931 and #2117 inventories with its pg17 suite and sidecar in the #1931 and #2117 ones; the issue_4892_not_delivered render test (run by jest.issue1780.render.cjs) registered in the #873 suite's expectedFiles and originPaths; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-export const BOOTSTRAP_SHA256 = "1b00b95d33aaf3e4f4249da0685162c720298bb3a95b94c494e9c658ab83482e";
+// #4894 Guest chat staff hidden: 20290119004894 registered in the #1857, #1931 and #2117 inventories and the guest-chat-staff-hidden suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (as #4459 and #4579 are); re-sealed.
+// #4894 tester adversarial suite (guest-chat-staff-hidden tester) registered in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "ac169815adbfd355045e5f3c3a4d75fe6df9e06c517744a1426563007a0e17b0";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

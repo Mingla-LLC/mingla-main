@@ -46,6 +46,7 @@ const SHEET_FILES = [
   "components/door/DoorModeBuyerSheet.tsx", // add buyer
   "components/door/DoorPayCodeScreen.tsx", // text them the link
   "components/onboarding/MinglaToSAcceptanceGate.tsx", // terms gate (opened from setup)
+  "components/groupChat/GroupChatModerationSheet.tsx", // #4894 Guest chat settings (member list)
 ];
 
 /** Each `<Sheet …>…</Sheet>` block (no nesting in these files). */
@@ -78,8 +79,9 @@ describe("#4389 — every setup / door / Ari sheet is bounded and scrolls inside
         expect((b.match(/<Sheet[\s\n]/g) ?? []).length).toBe(1);
       }
     }
-    // K1, N1, F1 x2, H2, Ari, delete x2, door cash/menu/pick, code, buyer, text link, terms x2.
-    expect(count).toBe(16);
+    // K1, N1, F1 x2, H2, Ari, delete x2, door cash/menu/pick, code, buyer, text link, terms x2,
+    // #4894 Guest chat settings.
+    expect(count).toBe(17);
   });
 
   test("T2: half and full stay under the top safe area with a gap (SE and a 932pt phone)", () => {
