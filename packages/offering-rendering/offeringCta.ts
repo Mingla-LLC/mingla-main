@@ -81,6 +81,27 @@ export const ticketStateWord = (
               ? PRE_SALE_STATE_WORD
               : null;
 
+/**
+ * issue #3281 — the bar offers a waitlist only for a tier whose card reads
+ * "Sold out" (a sold-out tier that is also paused, ended or door-only blocks
+ * it) and that has one. Not exported (eager bundle): `waitlistTicketFor`
+ * applies the same rule, and a test pins that the two agree.
+ */
+const ticketIsWaitlistable = (ticket: PublicTicketProps): boolean =>
+  ticket.waitlistEnabled && ticketStateWord(ticket, false) === "Sold out";
+
+/**
+ * issue #3281 — when no tier can be picked now, the bar's word: the first of
+ * these that any tier's card shows.
+ */
+const NOT_PICKABLE_BAR_ORDER = [
+  "Pay at the door",
+  PRE_SALE_STATE_WORD,
+  "Sales paused",
+  "Sold out",
+  "Sales ended",
+] as const;
+
 /** The page-level offering variant (matches PublicEventPage's `Variant`). */
 export type OfferingVariant =
   | "published"
@@ -233,6 +254,9 @@ const formatPrice = (
  *   all door-only             → unavailable("Pay at the door")
  *   all sold-out + any wl     → waitlist("Join waitlist")
  *   all sold-out              → unavailable("Sold out")
+ *   none pickable now (#3281) → waitlist if a sold-out tier has one, else
+ *                               unavailable("Pay at the door" | "On sale soon"
+ *                               | "Sales paused" | "Sold out" | "Sales ended")
  *   any free, none paid       → free(freeVerb ?? "Get free ticket")
  *   else                      → buy(buyVerb ?? "Buy ticket", "From {price}")
  */
@@ -307,25 +331,24 @@ export const resolveOfferingCta = (
     };
   }
 
-  const allSoldOut = visible.every(ticketIsSoldOut);
-  if (allSoldOut) {
-    if (visible.some((t) => t.waitlistEnabled)) {
+  // issue #3281 — only tiers a buyer can pick now set the bar: a tier whose
+  // sales have not opened, or are paused, never sets "From" (a cheaper
+  // pre-sale tier read "From ₦5,000" while nothing at that price could be
+  // bought). One owner for "can pick now": ticketIsSellable.
+  const considered = visible.filter(ticketIsSellable);
+  if (considered.length === 0) {
+    // Nothing can be bought right now, though not every tier is in one of the
+    // whole-list states above. The strip says why, the one action first.
+    if (visible.some(ticketIsWaitlistable)) {
       return { kind: "waitlist", label: "Join waitlist", tappable: true };
     }
-    return {
-      kind: "unavailable",
-      title: "Sold out",
-      subline: null,
-      tappable: false,
-    };
+    // Each tier's own card word (ticketStateWord), so the bar never disagrees
+    // with a tier card; across tiers, the most hopeful word wins.
+    const words = visible.map((t) => ticketStateWord(t, false));
+    const title =
+      NOT_PICKABLE_BAR_ORDER.find((w) => words.includes(w)) ?? "Sales ended";
+    return { kind: "unavailable", title, subline: null, tappable: false };
   }
-
-  // Sellable tickets = visible, not sold-out, not door-only, sale not ended.
-  const sellable = visible.filter(
-    (t) =>
-      !ticketIsSoldOut(t) && !ticketIsDoorOnly(t) && !ticketSaleEnded(t),
-  );
-  const considered = sellable.length > 0 ? sellable : visible;
 
   const anyPaid = considered.some((t) => !t.isFree);
   if (!anyPaid) {

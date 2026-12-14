@@ -86,6 +86,9 @@ export function normaliseEventRow(
   // for a multi-date event the row follows the running or next date.
   const phase = deriveEventPhase(event, nowMs);
   if (phase.phase === "cancelled" || phase.phase === "ended") return null;
+  // issue #3281 — every date cancelled: nothing is coming, so no Upcoming row
+  // (it would be dated at a cancelled night).
+  if (phase.noLiveDates) return null;
 
   const status: UpcomingStatus = phase.phase === "happening_now" ? "live" : "upcoming";
   const startAtStr =

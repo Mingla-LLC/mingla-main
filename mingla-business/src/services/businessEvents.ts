@@ -33,7 +33,8 @@ import {
 // issue #3281 (one-day-left events) — the When-from-dates read and rebuild are
 // Host-only, so they load on intent (one `import()`, only when a multi-date
 // event is read) and stay out of the eager shared web chunk. A failed load
-// resolves null and the editor keeps the published copy.
+// keeps the published copy and reports the dates as unread (`failed`), so the
+// editor locks them (bundle 2). Null means no multi-date event was asked for.
 type LiveWhenDays = Awaited<
   ReturnType<typeof import("./liveWhenDates")["liveWhenDaysFor"]>
 >;
@@ -45,7 +46,7 @@ const loadLiveWhenDates = async (
   try {
     return await (await import("./liveWhenDates")).liveWhenDaysFor(eventIds);
   } catch {
-    return null;
+    return { build: () => null, rows: new Map(), failed: true };
   }
 };
 
@@ -547,6 +548,10 @@ const eventFromRow = (
       (Array.isArray(businessEvent.multiDates)
         ? (businessEvent.multiDates as MultiDateEntry[])
         : null),
+    // issue #3281 (bundle 2) — the copy above has no cancelled marks: say so.
+    ...(row.is_multi_date && liveWhen?.failed
+      ? { multiDatesUnverified: true as const }
+      : {}),
     venueName: asStringOrNull(location.venueName) ?? row.location_text,
     address: asStringOrNull(location.address) ?? row.location_text,
     onlineUrl: row.online_url,
