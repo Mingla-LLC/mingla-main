@@ -908,7 +908,7 @@ export function phase3dContractDigest(manifest) {
 // #4764 contacts to guest list: listed migrations 20290116044764, 20290116054764, 20290116064764 and 20290116074764 (renamed from 20290116004764-20290116034764 so they sort after the Feature Guide words migration 20290116034764) after 20290115004842 in the #1857, #1931 and #2117 lanes, skipped all four in the filtered pre-#1931 replay (044764 patches #1931-era bodies by exact anchors; the rest build on it), and registered their four pg17 suites and sidecars; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4764 pre-#2117 replay: skipped 20290116044764-074764 by exact filename; re-sealed.
 // #4847 merge with main (13 Dec): both sides' inventories kept (the #4847 M1–M44 and the #4844/#4842/#4764 entries); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "cdae303ca7fe15b3caed4c271659a8899bf9e56c3564274d7fa3cdc965fe1ba0";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "a053eff4e9ed95a87e25307289fb8e8b33eacdee9972a2fdb0bd3cac7581a5e1";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
