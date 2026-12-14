@@ -915,19 +915,20 @@ begin
 
   -- Leads with every private field filled in with a marker.
   insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, phone, consent, source, user_agent, referer, ip_hash) values
-    ('38020000-0000-4000-e500-000000000011', array['restaurant'],                'XB8 One',   'Contact One', 'Yport',  'issue3802y-one@test.local',   '+15550000011', true, 'organiser_marketing_hero', 'YSECRET-agent-1', 'https://ysecret.example/ref', 'YSECRET-hash-1'),
-    ('38020000-0000-4000-e500-000000000012', array['cafe_bar', 'club_nightlife'], 'XB8 Two',   'Contact Two', 'Ytwin',  'issue3802y-two@test.local',   '+15550000012', true, 'organiser_marketing_nav',  'YSECRET-agent-2', null,                          'YSECRET-hash-2'),
-    ('38020000-0000-4000-e500-000000000013', array['other'],                     'XB8 Three', 'Contact Three', 'Atlantis', 'issue3802y-three@test.local', '+15550000013', true, 'organiser_marketing',     null,              null,                          null);
+    -- TEST-MOD #4847 M45: contacts are real-looking names; "Contact" is a role word the name test rejects.
+    ('38020000-0000-4000-e500-000000000011', array['restaurant'],                'XB8 One',   'Tola One', 'Yport',  'issue3802y-one@test.local',   '+15550000011', true, 'organiser_marketing_hero', 'YSECRET-agent-1', 'https://ysecret.example/ref', 'YSECRET-hash-1'),
+    ('38020000-0000-4000-e500-000000000012', array['cafe_bar', 'club_nightlife'], 'XB8 Two',   'Tola Two', 'Ytwin',  'issue3802y-two@test.local',   '+15550000012', true, 'organiser_marketing_nav',  'YSECRET-agent-2', null,                          'YSECRET-hash-2'),
+    ('38020000-0000-4000-e500-000000000013', array['other'],                     'XB8 Three', 'Tola Three', 'Atlantis', 'issue3802y-three@test.local', '+15550000013', true, 'organiser_marketing',     null,              null,                          null);
   foreach v_who in array array['owner', 'admin', 'growth', 'partner'] loop
     v_j := pg_temp.y_as(v_who, 'select public.crm_beta_leads_list()::text')::jsonb;
     perform pg_temp.y_eq('XB-8', v_who || ': the reader carries the contact name and email and none of the private fields',
-      (v_j::text like '%Contact One%')::text || '/' || (v_j::text like '%issue3802y-one@test.local%')::text
+      (v_j::text like '%Tola One%')::text || '/' || (v_j::text like '%issue3802y-one@test.local%')::text
         || '/' || (v_j::text ~* 'YSECRET|\+1555|phone|user_agent|referer|ip_hash|consent')::text, 'true/true/false');
     perform pg_temp.y_eq('XB-8', v_who || ': a lead has exactly these ten fields',
       (select string_agg(k, ',' order by k) from jsonb_object_keys(v_j -> 'leads' -> 0) k),
       'brand_name,brand_types,city,contact_name,created_at,email,host,id,source,suggested');
     perform pg_temp.y_eq('XB-8', v_who || ': the home and (for admins) the dashboard carry no lead detail at all',
-      (pg_temp.y_as(v_who, 'select public.crm_home_summary()::text') ~* 'YSECRET|\+1555|issue3802y-one@|Contact One')::text, 'false');
+      (pg_temp.y_as(v_who, 'select public.crm_home_summary()::text') ~* 'YSECRET|\+1555|issue3802y-one@|Tola One')::text, 'false');
   end loop;
   perform pg_temp.y_eq('XB-8', 'the full-admin reader is unchanged: refused for the two new roles, open to an admin',
     left(pg_temp.y_as('growth', 'select count(*)::text from public.admin_beta_leads_list()'), 9) || '/' || left(pg_temp.y_as('partner', 'select count(*)::text from public.admin_beta_leads_list()'), 9)
@@ -972,13 +973,13 @@ begin
   perform pg_temp.y_eq('XB-9', 'the card is the lead''s contact person, at the lead''s business; never the phone',
     (v_j #>> '{record,name}') || '/' || (v_j #>> '{record,contact}') || '/' || (v_j #>> '{record,business_name}') || '/' ||
     (select string_agg(i.kind || ':' || i.value, ',') from public.crm_record_identifiers i where i.record_id = v_h1),
-    'Contact One/Contact One/' || (select brand_name from public.beta_access_leads where id = c_one) || '/email:issue3802y-one@test.local');
+    'Tola One/Tola One/' || (select brand_name from public.beta_access_leads where id = c_one) || '/email:issue3802y-one@test.local');
   perform pg_temp.y_eq('XB-9', 'nothing private went onto the host or into its log or audit rows',
     ((select row_to_json(c)::text from public.crm_records c where c.id = v_h1)
       || (select string_agg(coalesce(a.body, ''), ' ') from public.crm_activity a where a.record_id = v_h1)
       || (select string_agg(l.metadata::text, ' ') from public.admin_audit_log l where l.target_id = v_h1::text) ~* 'YSECRET|\+1555')::text, 'false');
   perform pg_temp.y_eq('XB-9', 'the audit rows for the conversion carry ids and notes, no name and no address',
-    (select string_agg(l.action || ':' || (l.metadata::text ~* 'issue3802y-one@|Contact One')::text, ',' order by l.id) from public.admin_audit_log l where l.target_id = v_h1::text and l.action like 'crm.beta%'),
+    (select string_agg(l.action || ':' || (l.metadata::text ~* 'issue3802y-one@|Tola One')::text, ',' order by l.id) from public.admin_audit_log l where l.target_id = v_h1::text and l.action like 'crm.beta%'),
     'crm.beta_lead_convert:false');
 
   -- Pressed again by everyone, ten times.
@@ -1036,14 +1037,15 @@ begin
       || '/' || (select count(*)::text from (select 1 from public.crm_records where deleted_at is null group by pipeline, name_key having count(*) > 1) d), '0/0');
 
   -- The longest lead the form allows, and a name nobody can see.
+  -- TEST-MOD #4847 M45: the contact reads as a name (an all-caps run is an acronym to the name test).
   insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
-    (c_long, array['event_organiser'], 'XB9 ' || repeat('N', 116), repeat('C', 80), repeat('y', 80), repeat('e', 64) || '@' || repeat('d', 180) || '.example', true, 'organiser_marketing'),
+    (c_long, array['event_organiser'], 'XB9 ' || repeat('N', 116), 'Chidi ' || repeat('c', 74), repeat('y', 80), repeat('e', 64) || '@' || repeat('d', 180) || '.example', true, 'organiser_marketing'),
     (c_blank, array['restaurant'], U&'\2800', 'Blank', 'Yport', 'issue3802y-blank@test.local', true, 'organiser_marketing');
   v_j := pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_long))::jsonb;
   -- [TEST-MOD #4847 M29] the card is the contact person (what is left of the name after the 300-character line keeps
   -- the whole email); an email this long is not an identifier (over 200 characters), as before.
   perform pg_temp.y_eq('XB-9', 'the longest lead becomes a host; the email is never the part that is cut',
-    (v_j ->> 'status') || '/' || ((v_j #>> '{record,name}') = repeat('C', 44))::text || '/'
+    (v_j ->> 'status') || '/' || ((v_j #>> '{record,name}') = 'Chidi ' || repeat('c', 38))::text || '/'
       || (select count(*)::text from public.crm_record_identifiers i where i.record_id = (v_j #>> '{record,id}')::uuid and i.kind = 'email' and i.value = repeat('e', 64) || '@' || repeat('d', 180) || '.example')
       || '/' || (v_j ->> 'region_note'), 'created/true/0/not_launch_city');
   perform pg_temp.y_like('XB-9', 'a lead whose business name has nothing visible in it is refused in words that say what to do',

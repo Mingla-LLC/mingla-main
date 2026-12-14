@@ -1512,12 +1512,13 @@ begin
 
   -- A long email and a long name: the email is never the part that is cut.
   insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
-    ('38020000-0000-4000-d600-000000000007', array['venue_space'], 'H9 Long Contact', repeat('n', 80), 'Issue3802h Lagos',
+    ('38020000-0000-4000-d600-000000000007', array['venue_space'], 'H9 Long Contact', 'Ngozi ' || repeat('n', 74),  -- TEST-MOD #4847 M45: a person must read as a name (capitalised first word)
+      'Issue3802h Lagos',
      repeat('e', 220) || '@issue3802h-long.test.local', true, 'organiser_marketing');
   j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000007')::text$q$));
   -- [TEST-MOD #4847 M29] the contact is the person (the name, at most 50 characters); the business is kept.
   perform pg_temp.t3802h_check('H-9', 'a long contact name is the person, cut to 50 characters, with the business kept',
-    (j->>'status') || '/' || char_length(j #>> '{record,contact}')::text || '/' || ((j #>> '{record,contact}') = repeat('n', 50))::text
+    (j->>'status') || '/' || char_length(j #>> '{record,contact}')::text || '/' || ((j #>> '{record,contact}') = 'Ngozi ' || repeat('n', 44))::text
       || '/' || (j #>> '{record,business}'),
     'created/50/true/H9 Long Contact');
 
