@@ -274,9 +274,9 @@ describe("#3355 Ari reply feedback controls", () => {
   });
 
   test("proposal summaries show the selected brand name, never a UUID fragment", () => {
-    expect(proposalSource).toContain(
-      'value: brandNamesById[args.brand_id] ?? "Selected brand"',
-    );
+    // #4599 compact card: the brand's name sits in the header meta
+    // ("New event · Harmattan Club"); an unknown brand is left out.
+    expect(proposalSource).toContain("brandNamesById[liveArgs.brand_id]");
     expect(proposalSource).not.toContain(
       'value: String(args.brand_id).slice(0, 8) + "…"',
     );
