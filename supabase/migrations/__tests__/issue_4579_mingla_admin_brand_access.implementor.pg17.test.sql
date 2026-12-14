@@ -572,8 +572,11 @@ BEGIN
 
   IF v_guest IS NOT NULL THEN
     v := pg_temp.json_as(pg_temp.u('host'), format('SELECT jsonb_agg(to_jsonb(r)) FROM public.issue_4579_brand_guest_post_authors(%L, ARRAY[%L]::uuid[]) r', v_guest, pg_temp.u('gm1')));
-    PERFORM pg_temp.ok((SELECT e->>'author_name' = 'Kunle' AND (e->>'is_mingla_team')::boolean FROM jsonb_array_elements(v) e),
-      'T-6 SC-9 guest chat author: public name, flag true');
+    -- #4894 (Seth, 14 Dec 2026): a staff post in a Guest chat reads "As {brand}"
+    -- only, so the server returns no author id and no name, with the flag.
+    PERFORM pg_temp.ok((SELECT e->>'author_name' IS NULL AND e->>'author_id' IS NULL AND (e->>'is_mingla_team')::boolean
+                          FROM jsonb_array_elements(v) e),
+      'T-6 SC-9 guest chat author (#4894): no name, no id, flag true');
   END IF;
 END;
 $t6c$;
@@ -662,7 +665,8 @@ BEGIN
       'public.issue_3720_send_brand_group_message(uuid,text,uuid,uuid[],text,uuid[])'
     ]) AS sig
   LOOP
-    PERFORM pg_temp.ok((SELECT prosrc ~ 'issue_4579_|mingla_admin' FROM pg_proc WHERE oid = r.sig::regprocedure),
+    -- #4894: the Guest chat author reader applies the rule through issue_4894_is_hidden_staff.
+    PERFORM pg_temp.ok((SELECT prosrc ~ 'issue_4579_|mingla_admin|issue_4894_is_hidden_staff' FROM pg_proc WHERE oid = r.sig::regprocedure),
       'T-8 reader applies the #4579 rule: ' || r.sig);
   END LOOP;
   FOR r IN SELECT unnest(ARRAY[

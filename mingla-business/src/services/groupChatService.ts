@@ -48,7 +48,11 @@ export interface EventGroupMessage {
   /** #4459: who on the team wrote a brand post (team-only read). */
   author_id?: string | null;
   author_name?: string | null;
-  /** #4579 — the brand post's author is a Mingla admin added to the brand. */
+  /**
+   * #4579 — the brand post's author is a Mingla admin added to the brand.
+   * #4894: the server then returns no author id and no name; the post reads
+   * "As {brand}" only.
+   */
   author_is_mingla_team?: boolean;
   reply_to_id: string | null;
   related_message_ids: string[];
@@ -178,9 +182,10 @@ export async function listMessages(
   // wrote it); the team reads the author from brand_guest_post_authors.
   const brandIds = messages.filter((m) => m.sender_kind === "brand").map((m) => m.id);
   if (brandIds.length === 0) return { messages, error: null };
-  // #4579: names come from the server (issue_4579_brand_guest_post_authors), so a
-  // Mingla admin added to the brand is named by their public name and never by
-  // an email or handle; the client no longer reads profiles for this.
+  // #4579: names come from the server (issue_4579_brand_guest_post_authors);
+  // the client never reads profiles for this. #4894: a post by Mingla staff
+  // comes back with no author id and no name (is_mingla_team true), and reads
+  // "As {brand}" only.
   const { data: authors, error: authorsError } = await supabase.rpc("issue_4579_brand_guest_post_authors", {
     p_conversation_id: conversationId,
     p_message_ids: brandIds,
@@ -188,15 +193,17 @@ export async function listMessages(
   if (authorsError) return { messages, error: null };
   const byMessage = new Map(
     ((authors ?? []) as Array<{ message_id: string; author_id: string | null; author_name: string | null; is_mingla_team?: boolean | null }>)
-      .filter((a) => Boolean(a.author_id))
+      .filter((a) => Boolean(a.author_id) || a.is_mingla_team === true)
       .map((a) => [a.message_id, a]),
   );
   return {
     messages: messages.map((m) => {
       const author = byMessage.get(m.id);
-      return author
-        ? { ...m, author_id: author.author_id, author_name: author.author_name ?? "A teammate", author_is_mingla_team: author.is_mingla_team === true }
-        : m;
+      if (!author) return m;
+      if (author.is_mingla_team === true) {
+        return { ...m, author_id: null, author_name: null, author_is_mingla_team: true };
+      }
+      return { ...m, author_id: author.author_id, author_name: author.author_name ?? "A teammate", author_is_mingla_team: false };
     }),
     error: null,
   };
