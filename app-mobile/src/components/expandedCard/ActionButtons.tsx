@@ -512,12 +512,12 @@ export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React
           scrollMode="scroll"
           accessibilityLabel={t('expanded_details:action_buttons.select_date')}
           stickyFooter={
-            <View style={[styles.pickerFooter, footerInset]} testID="schedule-picker-footer">
+            <View style={[styles.pickerFooter, styles.pickerInset, footerInset]} testID="schedule-picker-footer">
               <CalendarActions state={actions.state} config={LIGHT_INLINE_CALENDAR_CONFIG} />
             </View>
           }
           header={
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, styles.pickerInset]}>
               <Text style={styles.modalTitle} numberOfLines={1} ellipsizeMode="tail">
                 {t('expanded_details:action_buttons.select_date')}
               </Text>
@@ -534,6 +534,9 @@ export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React
             </View>
           }
         >
+          {/* #4882: the calendar body had no side inset, so the month arrows,
+              the time buttons and the summary touched the screen edges. */}
+          <View style={[styles.pickerInset, styles.pickerBody]} testID="schedule-picker-body">
           <CalendarEmbed
             mode="datetime"
             label={t('expanded_details:action_buttons.select_date')}
@@ -549,6 +552,7 @@ export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React
             onDone={noopDone}
             onCancel={flow.closePicker}
           />
+          </View>
         </BaseBottomSheet>
       ) : null}
     </>
@@ -981,6 +985,14 @@ const styles = StyleSheet.create({
   },
   // #4832 rework 10 — the picker's pinned Clear / Done row (calendar styles).
   pickerFooter: {
+    paddingTop: 8,
+  },
+  // #4882: one side inset for the picker's header, body and footer (20 pt,
+  // the same as the calendar package's own sheet body).
+  pickerInset: {
+    paddingHorizontal: 20,
+  },
+  pickerBody: {
     paddingTop: 8,
   },
   modalTitle: {
