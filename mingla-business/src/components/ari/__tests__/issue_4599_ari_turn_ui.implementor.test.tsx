@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
+import { StyleSheet } from "react-native";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -606,10 +607,10 @@ describe("#4599 composer while Ari works", () => {
 });
 
 describe("#4599 A1.1 proposal card", () => {
-  // #4599 one card (live check 12-13): Edit is no longer a link on the
-  // (retired) eyebrow line but the footer's outline secondary next to the
-  // primary; Cancel drops to its own ghost row. Still never three in a row.
-  it("(h) at most two buttons in the action row; Edit is not in Cancel's row; the primary names its result", async () => {
+  // #4599 compact card (design section 6): one row, Cancel as muted text on
+  // the left, then Edit (outline) and the primary. At most one primary and
+  // one outline button; Cancel is text, never a third pill.
+  it("(h) Cancel is text, Edit the one outline, and the primary names its result", async () => {
     const renderer = await mount(
       React.createElement(ToolProposalCard, {
         toolName: "create_event",
@@ -631,10 +632,16 @@ describe("#4599 A1.1 proposal card", () => {
         node.props.accessibilityRole === "button" &&
         typeof node.props.onPress === "function",
     );
-    expect(buttons.length).toBeLessThanOrEqual(2);
+    expect(buttons.length).toBeLessThanOrEqual(3);
     const edit = byLabel(renderer.root, "Edit proposal");
     expect(edit).toHaveLength(1);
-    expect(buttons).not.toContain(edit[0]);
+    const outlined = buttons.filter((node) => {
+      const style = typeof node.props.style === "function"
+        ? (node.props.style as (s: { pressed: boolean }) => unknown)({ pressed: false })
+        : node.props.style;
+      return (StyleSheet.flatten(style as never) as { borderWidth?: number } | undefined)?.borderWidth === 1;
+    });
+    expect(outlined).toEqual([edit[0]]);
     expect(text(row as Instance)).not.toMatch(/\bConfirm\b/);
     TestRenderer.act(() => renderer.unmount());
   });

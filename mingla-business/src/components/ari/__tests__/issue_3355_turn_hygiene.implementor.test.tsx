@@ -148,14 +148,16 @@ describe("#3355 D-5 the confirmation card shows owner words only", () => {
     renderer.unmount();
   });
 
-  it("falls back to the Host table and plumbing filter for an older proposal", async () => {
+  // #4599 P5: an older proposal with no server presentation shows the
+  // owner words for the tool and no rows, never values read from raw args.
+  it("falls back to the Host table and shows no raw rows for an older proposal", async () => {
     const renderer = await mount("manage_trip_tiers", {
       ...PLUMBING,
       door_mode: "door_only",
     });
     const text = visibleText(renderer);
     expect(text.toLowerCase()).toContain("update trip prices");
-    expect(text).toContain("Door only");
+    expect(text).not.toContain("Door only");
     for (const leak of LEAKS) expect(text).not.toMatch(leak);
     renderer.unmount();
   });

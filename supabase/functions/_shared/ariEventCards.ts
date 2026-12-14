@@ -465,6 +465,8 @@ export function eventListModel(
         ? "Cancelled"
         : "Ended";
       if (hidden) row.status_label += " · Hidden";
+      // #4599: a guest-list event says so in the host's words (app shows the lock).
+      else if (event.visibility === "private") row.status_label += " · Guest list only";
       const sold = soldText(record(event.tickets));
       if (sold) row.sold = clip(sold, 40);
     }

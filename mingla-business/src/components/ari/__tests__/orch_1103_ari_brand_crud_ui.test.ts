@@ -103,7 +103,8 @@ describe("ORCH-1103 REWORK — Add-cover on CREATE is never a dead tap (Q7)", ()
   it("Create & attach mints the brand (keepPending) then opens the full picker", () => {
     expect(proposalCard).toContain("handleCreateAndAttach");
     // keepPending=true keeps the card mounted to host the picker post-commit.
-    expect(proposalCard).toMatch(/onConfirm\(editing \? editedArgs : undefined,\s*true\)/);
+    // #4599 P9: the saved edits travel whether or not the form is open.
+    expect(proposalCard).toMatch(/onConfirm\(changed \? editedArgs : undefined,\s*true\)/);
     // The minted brandId builds the target and opens the picker.
     expect(proposalCard).toContain("setCreatedBrandId(outcome.brandId)");
     expect(proposalCard).toMatch(/setCoverSheetVisible\(true\)/);

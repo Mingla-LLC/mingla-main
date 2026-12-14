@@ -63,13 +63,17 @@ import {
   isValidAdCreativeOwnerKey,
 } from "../../services/eventCoverVideoEdgeContract";
 import type { ConfirmOutcome } from "./toolProposalTypes";
+import { discountProposalFields } from "./eventProposalDisplay";
 import {
-  discountProposalFields,
-  formatEventProposalWhen,
-} from "./eventProposalDisplay";
+  ARI_VISIBILITY_WORDS,
+  type AriEventFacts,
+  eventProposalFacts,
+  isAriEventTool,
+  sameArgs,
+} from "./ariEventEditModel";
+import { AriFactIcon, visibilityFactIcon } from "./AriFactIcon";
 import { websiteSetupProposalCopy } from "./websiteSetupProposalCopy";
 import {
-  ownerSafeProposalFields,
   stopAddressProposalFields,
   readServerPresentation,
   SITE_PAGE_PLAN_COPY,
@@ -80,17 +84,9 @@ import { SitePagePlanSheet } from "./LazySitePagePlanSheet";
 import { AriBatchProposalCard } from "./AriBatchProposalCard";
 import type { AriBatchPresentation } from "../../services/agentChatService";
 
-/**
- * #4599: "private" → "Guest list only", the words the event screens use
- * (event/visibilityChoices.ts VISIBILITY_OPTIONS). Copied, not imported: a
- * module shared with the event step chunks is hoisted into the eager boot
- * chunk. issue_4599_live_confirm_card pins these equal to that file.
- */
-export const ARI_VISIBILITY_WORDS: Readonly<Record<string, string>> = {
-  public: "Anyone can find it",
-  unlisted: "Only people with the link",
-  private: "Guest list only",
-};
+// #4599: the visibility words live with the Edit model (ariEventEditModel),
+// which the editor shares; re-exported here for existing callers.
+export { ARI_VISIBILITY_WORDS };
 
 export function visibilityLabel(value: string): string {
   return ARI_VISIBILITY_WORDS[value] ?? value;
@@ -391,10 +387,19 @@ function formatAdMoneyCents(
     : `${formatted} · in your brand's payout currency`;
 }
 
+/** #4599 P5 — a card with no rows of its own shows the server's, or none. */
+function orServerFields(out: Field[], args: Record<string, unknown>): Field[] {
+  return out.length > 0 ? out : (readServerPresentation(args)?.fields ?? []);
+}
+
+/**
+ * The card's label rows. #4599 P5: only formatted values (money, local
+ * dates, owner words, what the host typed) or the server's presentation;
+ * never a stored enum, code or raw price.
+ */
 function fieldsFor(
   toolName: string,
   args: Record<string, unknown>,
-  brandNamesById: Record<string, string> = {},
   words: HostAdCardWords | null = null,
 ): Field[] {
   const out: Field[] = [];
@@ -442,18 +447,6 @@ function fieldsFor(
       label: "Effect",
       value: "Stops it for good; existing orders keep their price",
     });
-  }
-  if (toolName === "create_referral_offer") {
-    if (typeof args.name === "string")
-      out.push({ label: "Offer", value: args.name });
-    if (typeof args.audience === "string")
-      out.push({ label: "Who earns", value: args.audience.replace(/_/g, " ") });
-    if (typeof args.reward_kind === "string")
-      out.push({ label: "Reward", value: args.reward_kind });
-    if (typeof args.share_bps === "number")
-      out.push({ label: "Cash share", value: `${args.share_bps / 100}%` });
-    if (typeof args.scope_kind === "string")
-      out.push({ label: "Scope", value: args.scope_kind });
   }
   if (toolName === "invite_promoters") {
     const members = Array.isArray(args.members) ? args.members : [];
@@ -611,49 +604,14 @@ function fieldsFor(
       if (total) out.push({ label: "Refund total", value: total });
       else out.push({ label: "Refund total", value: "Preview pending" });
     }
-    if (toolName === "cancel_order") {
-      if (typeof context.payment_method === "string") {
-        out.push({ label: "Payment", value: context.payment_method });
-      }
-    }
     // #3355 P1 (D-5): charge_installment_now no longer prints a partial id;
     // the confirm phrase and reason carry the scope.
     if (typeof args.reason === "string" && args.reason.trim()) {
       out.push({ label: "Reason", value: args.reason.trim() });
     }
-    return out;
+    return orServerFields(out, args);
   }
 
-  const isSiteTool = [
-    "propose_site_content_update",
-    "propose_site_settings_update",
-    "attach_approved_site_media",
-    "create_site_preview",
-    "publish_site",
-    "rollback_site",
-  ].includes(toolName);
-  if (isSiteTool) {
-    const brandId = typeof args.brand_id === "string" ? args.brand_id : "";
-    out.push({
-      label: "Brand",
-      value: brandNamesById[brandId] ?? "Selected brand",
-    });
-    if (typeof args.page_role === "string") {
-      out.push({ label: "Page", value: args.page_role.replace(/_/g, " ") });
-    }
-    if (typeof args.change_summary === "string") {
-      out.push({ label: "Exact change", value: args.change_summary });
-    }
-    out.push({
-      label: "Effect",
-      value: ["publish_site", "rollback_site"].includes(toolName)
-        ? "Changes the verified public Website"
-        : toolName === "create_site_preview"
-          ? "Private preview — not live"
-          : "Draft only — does not publish",
-    });
-    return out;
-  }
   if (toolName === "manage_brand_hours" && Array.isArray(args.hours)) {
     const weekdayLabels = [
       "Monday",
@@ -686,112 +644,11 @@ function fieldsFor(
     if (typeof args.currency_code === "string") {
       out.push({ label: "Currency", value: args.currency_code.toUpperCase() });
     }
-    if (typeof args.decision === "string") {
-      out.push({ label: "Decision", value: args.decision.replace(/_/g, " ") });
-    }
-    return out;
+    return orServerFields(out, args);
   }
-  if (toolName === "upsert_ticket_tier") {
-    out.push({
-      label: "Event state",
-      value: String(context.lifecycle ?? "event"),
-    });
-    out.push({ label: "Action", value: String(context.action ?? "update") });
-    const tierName =
-      typeof args.name === "string" ? args.name : context.tier_name;
-    if (typeof tierName === "string")
-      out.push({ label: "Tier", value: tierName });
-    const currency =
-      typeof context.effective_currency === "string"
-        ? context.effective_currency
-        : "currency pending";
-    if (
-      typeof context.current_price_cents === "number" ||
-      typeof context.proposed_price_cents === "number"
-    ) {
-      out.push({
-        label: "Price",
-        value: `${typeof context.current_price_cents === "number" ? `${(context.current_price_cents / 100).toFixed(2)} ${currency}` : "new"} → ${typeof context.proposed_price_cents === "number" ? `${(context.proposed_price_cents / 100).toFixed(2)} ${currency}` : "Free"}`,
-      });
-    }
-    out.push({
-      label: "Capacity",
-      value: `${context.current_capacity ?? "new"} → ${context.proposed_capacity ?? "Unlimited"}`,
-    });
-    out.push({
-      label: "Payout check",
-      value: context.payout_ready === true ? "Ready" : "Not needed",
-    });
-    out.push({
-      label: "Available",
-      value: String(context.available_at ?? "both"),
-    });
-  }
-  if (
-    toolName === "set_pricing_switches" ||
-    toolName === "set_brand_pricing_defaults"
-  ) {
-    if (args.tax !== undefined)
-      out.push({
-        label: "Tax",
-        value: `${String(context.current_tax ?? "inherit")} → ${String(args.tax)}`,
-      });
-    if (args.mingla_fee !== undefined)
-      out.push({
-        label: "Mingla fee",
-        value: `${String(context.current_mingla_fee ?? "inherit")} → ${String(args.mingla_fee)}`,
-      });
-    if (args.service_fee !== undefined)
-      out.push({
-        label: "Service fee",
-        value: `${String(context.current_service_fee ?? "inherit")} → ${String(args.service_fee)}`,
-      });
-  }
-  if (toolName === "create_event" || toolName === "update_event") {
-    const when = formatEventProposalWhen(
-      args.start_at,
-      args.end_at,
-      args.timezone,
-    );
-    if (when) out.push({ label: "When", value: when });
-    if (typeof args.location_text === "string" && args.location_text) {
-      out.push({ label: "Where", value: args.location_text });
-    }
-    if (typeof args.description === "string" && args.description.trim()) {
-      out.push({ label: "Event copy", value: args.description.trim() });
-    }
-    if (typeof args.brand_id === "string") {
-      out.push({
-        label: "Brand",
-        value: brandNamesById[args.brand_id] ?? "Selected brand",
-      });
-    }
-    if (typeof args.visibility === "string") {
-      // #4599: the host's words for who can see it, never the stored value.
-      out.push({ label: "Visibility", value: visibilityLabel(args.visibility) });
-    }
-    if (Array.isArray(args.tickets)) {
-      const limitedCapacity = args.tickets.reduce<number>((total, raw) => {
-        if (typeof raw !== "object" || raw === null) return total;
-        const capacity = (raw as Record<string, unknown>).capacity;
-        return typeof capacity === "number" && Number.isInteger(capacity)
-          ? total + capacity
-          : total;
-      }, 0);
-      if (limitedCapacity > 0) {
-        const allFree = args.tickets.every(
-          (raw) =>
-            typeof raw === "object" &&
-            raw !== null &&
-            (raw as Record<string, unknown>).isFree === true,
-        );
-        out.push({
-          label: "Admission",
-          value: `${limitedCapacity} guests${allFree ? " · Free" : ""}`,
-        });
-      }
-    }
-  }
+  // #4599 compact card: an event or RSVP card shows its facts (when, where,
+  // who can see it) through formatters, not label rows (eventProposalFacts).
+  if (isAriEventTool(toolName)) return [];
   if (toolName === "create_brand" || toolName === "update_brand") {
     if (typeof args.name === "string" && args.name) {
       out.push({ label: "Name", value: args.name });
@@ -823,56 +680,12 @@ function fieldsFor(
       out.push({ label: "Cover", value: ct });
     }
   }
-  // #1982 — team / scanner / Brand People confirm summaries.
-  if (
-    toolName === "invite_brand_member" ||
-    toolName === "invite_scanner" ||
-    toolName === "revoke_brand_member" ||
-    toolName === "revoke_brand_invitation" ||
-    toolName === "revoke_scanner_invitation" ||
-    toolName === "manage_brand_people"
-  ) {
-    if (typeof args.name === "string" && args.name.trim()) {
-      out.push({ label: "Name", value: args.name.trim() });
-    }
-    if (typeof args.display_name === "string" && args.display_name.trim()) {
-      out.push({ label: "Name", value: args.display_name.trim() });
-    }
-    if (typeof args.email === "string" && args.email.trim()) {
-      out.push({ label: "Email", value: args.email.trim() });
-    }
-    if (typeof args.role === "string" && args.role.trim()) {
-      out.push({ label: "Role", value: args.role.replace(/_/g, " ") });
-    }
-    if (typeof args.scope === "string" && args.scope.trim()) {
-      out.push({ label: "Scope", value: args.scope });
-    }
-    if (toolName === "invite_scanner" && args.can_accept_payments === true) {
-      out.push({ label: "Door payments", value: "Allowed" });
-    }
-    // #3355 P1 (D-5): no partial invitation/member ids on the card.
-    if (toolName === "manage_brand_people" && typeof args.action === "string") {
-      const action = args.action.replace(/_/g, " ");
-      out.push({
-        label: "Change",
-        value: action.charAt(0).toUpperCase() + action.slice(1),
-      });
-    }
-    if (typeof args.phone_e164 === "string" && args.phone_e164.trim()) {
-      out.push({ label: "Phone", value: args.phone_e164.trim() });
-    }
-    return out;
-  }
   // #3281 3d — each stop's address choice in words ("Address: after booking").
   const stopAddressRows = stopAddressProposalFields(toolName, args);
   if (out.length === 0) {
-    // #3355 P1 (D-5): the raw-argument listing is gone. The server's
-    // presentation (or, for an older proposal, the same plumbing filter on
-    // the Host) is the only generic fallback — no keys, ids or revisions.
-    return [
-      ...(readServerPresentation(args)?.fields ?? ownerSafeProposalFields(args)),
-      ...stopAddressRows,
-    ];
+    // #4599 P5: the server's presentation is the only source of rows. With
+    // none, the card shows no rows rather than raw values (fail closed).
+    return [...(readServerPresentation(args)?.fields ?? []), ...stopAddressRows];
   }
   return [...out, ...stopAddressRows];
 }
@@ -1020,6 +833,55 @@ const CoverBand: React.FC<CoverBandProps> = ({
   );
 };
 
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * #4599 compact confirm card (design section 6) — the event's facts in one
+ * wrapping row: when, where, who can see it (and how many guests), each a
+ * 14 px line icon and 13/18 text. The description follows, up to 4 lines.
+ */
+const EventFactsRow: React.FC<{ facts: AriEventFacts }> = ({ facts }) => {
+  const theme = useAriTheme();
+  const items: { key: string; icon: Parameters<typeof AriFactIcon>[0]["name"]; text: string; lines: number }[] = [];
+  if (facts.when) items.push({ key: "when", icon: "calendar", text: facts.when, lines: 2 });
+  if (facts.where) items.push({ key: "where", icon: "location", text: facts.where, lines: 1 });
+  if (facts.visibility) {
+    items.push({
+      key: "visibility",
+      icon: visibilityFactIcon(facts.visibility),
+      text: ARI_VISIBILITY_WORDS[facts.visibility],
+      lines: 1,
+    });
+  }
+  if (facts.admission) items.push({ key: "admission", icon: "users", text: facts.admission, lines: 1 });
+  if (items.length === 0 && !facts.description) return null;
+  return (
+    <>
+      {items.length > 0 ? (
+        <View style={styles.facts} testID="ari-proposal-facts">
+          {items.map((item) => (
+            <View key={item.key} style={styles.fact} testID={`ari-proposal-fact-${item.key}`}>
+              <AriFactIcon name={item.icon} color={theme.text2} />
+              <Text style={[styles.factText, { color: theme.text1 }]} numberOfLines={item.lines}>
+                {item.text}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {facts.description ? (
+        <Text style={[styles.factDescription, { color: theme.text2 }]} numberOfLines={4}>
+          {facts.description}
+        </Text>
+      ) : null}
+    </>
+  );
+};
+
 /**
  * #4453 m11 rework (spec v2.1 §3.1, tester P2-1) — Ari's page plan. The card
  * names the page; "Add as a Draft" opens the whole plan (every block with its
@@ -1129,6 +991,10 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
 }) => {
   const [editing, setEditing] = useState(false);
   const [editedArgs, setEditedArgs] = useState<Record<string, unknown>>(args);
+  // #4599 P9 — "the host changed something" is tracked apart from "the form
+  // is open": closing the editor keeps the edits, and the card shows and
+  // confirms exactly them. Only the editor sets it; Discard clears it.
+  const [edited, setEdited] = useState(false);
   const [coverSheetVisible, setCoverSheetVisible] = useState(false);
   const [coverUploadState, setCoverUploadState] =
     useState<CoverUploadState>("idle");
@@ -1163,6 +1029,9 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
   const primaryLabel = { color: theme.onPrimary };
   const outlineLine = { borderColor: theme.lineStrong };
   const outlineLabel = { color: theme.text1 };
+  // #4599 compact card — label rows take the Ari theme (light and dark).
+  const labelInk = { color: theme.text3 };
+  const valueInk = { color: theme.text1 };
 
   const verb = readServerPresentation(args)?.verb ?? humanizeToolName(toolName);
   // ORCH-1103 REWORK 3 — after a "Create & attach" commit the picker writes the
@@ -1174,7 +1043,9 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
   const isAdPlanProposal = toolName === "approve_ad_plan";
   const isAdPlanCreativeProposal = toolName === "propose_ad_plan";
   const committedForArgs = createdBrandId !== null;
-  const approvalArgs = editing || isAdPlanProposal ? editedArgs : args;
+  const changed = edited && !sameArgs(editedArgs, args);
+  const effectiveArgs = changed ? editedArgs : args;
+  const approvalArgs = isAdPlanProposal ? editedArgs : effectiveArgs;
   const liveArgs =
     committedForArgs || isAdPlanCreativeProposal ? editedArgs : approvalArgs;
   const identity = primaryIdentity(toolName, liveArgs, brandNamesById);
@@ -1419,7 +1290,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
       // card stays mounted to host the picker and run the attach. We clear it
       // ourselves (onAttachDone) once the cover sheet closes.
       setProposalError(null);
-      const outcome = await onConfirm(editing ? editedArgs : undefined, true);
+      const outcome = await onConfirm(changed ? editedArgs : undefined, true);
       if (!outcome.ok && outcome.error && outcome.terminal !== "expired") {
         setProposalError(outcome.error);
       }
@@ -1504,8 +1375,45 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
       void confirmProposal(editedArgs);
       return;
     }
-    void confirmProposal(editing ? editedArgs : undefined);
+    void confirmProposal(changed ? editedArgs : undefined);
   };
+
+  // #4599 P9 — the editor's footer: Save keeps the edits and closes the
+  // form; Discard brings back Ari's version.
+  const handleEditChange = (next: Record<string, unknown>): void => {
+    setEditedArgs(next);
+    setEdited(true);
+  };
+  const handleEditSave = (next: Record<string, unknown>): void => {
+    setEditedArgs(next);
+    setEdited(true);
+    setEditing(false);
+  };
+  const handleEditDiscard = (): void => {
+    setEditedArgs(args);
+    setEdited(false);
+    setEditing(false);
+  };
+
+  // #4599 compact card — an event or RSVP card shows its facts in one
+  // wrapping row (when, where, who can see it), unless the server wrote the
+  // flow's own rows and the host has not edited them.
+  const flowRowsOnly =
+    record(args.__proposal_context)?.flow_rows_only === true &&
+    (readServerPresentation(args)?.fields.length ?? 0) > 0;
+  const eventFacts: AriEventFacts | null =
+    isAriEventTool(toolName) && (changed || !flowRowsOnly)
+      ? eventProposalFacts(toolName, liveArgs)
+      : null;
+  const brandName =
+    typeof liveArgs.brand_id === "string" ? brandNamesById[liveArgs.brand_id] : undefined;
+  const headerMeta = [
+    isAriEventTool(toolName) ? toolProposalOwnerCopy(toolName).title : null,
+    isAriEventTool(toolName) ? brandName : null,
+    changed ? "Edited" : null,
+  ]
+    .filter((part): part is string => typeof part === "string" && part.length > 0 && part !== identity)
+    .join(" · ");
 
   // #4599 one card — Edit is a footer action (secondary), never a link on an
   // eyebrow line; the card has no eyebrow line at all.
@@ -1528,7 +1436,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
         {/* #4599 one card — the shared header: 28 px icon well with the
             pencil, the item's own name as the title. The verb lives on the
             primary button, so no uppercase eyebrow repeats it. */}
-        <AriCardHeader icon="edit" title={identity} meta="" />
+        <AriCardHeader icon="edit" title={identity} meta={headerMeta} />
 
         {isSiteDraftConfirm || isSitePublishConfirm || isSiteRollbackConfirm ? (
           <View style={styles.assuranceRow}>
@@ -1559,22 +1467,22 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
             ) : cascade.data ? (
               <View style={styles.fields}>
                 <View style={styles.fieldRow}>
-                  <Text style={styles.fieldLabel}>Past events</Text>
-                  <Text style={styles.fieldValue}>
+                  <Text style={[styles.fieldLabel, labelInk]}>Past events</Text>
+                  <Text style={[styles.fieldValue, valueInk]}>
                     {cascade.data.pastEventCount}
                   </Text>
                 </View>
                 <View style={styles.fieldRow}>
-                  <Text style={styles.fieldLabel}>Team members</Text>
-                  <Text style={styles.fieldValue}>
+                  <Text style={[styles.fieldLabel, labelInk]}>Team members</Text>
+                  <Text style={[styles.fieldValue, valueInk]}>
                     {cascade.data.teamMemberCount}
                   </Text>
                 </View>
                 {/* #4389 — the same row as the delete sheet: any undetached
                     payment account is closed by the delete. */}
                 <View style={styles.fieldRow} testID="ari-delete-payment-account">
-                  <Text style={styles.fieldLabel}>Payment account</Text>
-                  <Text style={styles.fieldValue}>
+                  <Text style={[styles.fieldLabel, labelInk]}>Payment account</Text>
+                  <Text style={[styles.fieldValue, valueInk]}>
                     {cascade.data.hasStripeConnect
                       ? BRAND_DELETE_SHARED_COPY.delete.closedOnDelete
                       : BRAND_DELETE_SHARED_COPY.delete.none}
@@ -1582,8 +1490,8 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                 </View>
                 {cascade.data.isPaystackBrand ? (
                   <View style={styles.fieldRow} testID="ari-delete-bank-payouts">
-                    <Text style={styles.fieldLabel}>{BRAND_DELETE_SHARED_COPY.delete.bankPayouts}</Text>
-                    <Text style={styles.fieldValue}>
+                    <Text style={[styles.fieldLabel, labelInk]}>{BRAND_DELETE_SHARED_COPY.delete.bankPayouts}</Text>
+                    <Text style={[styles.fieldValue, valueInk]}>
                       {cascade.data.hasBankPayouts
                         ? BRAND_DELETE_SHARED_COPY.delete.bankPayoutsSwitchedOff
                         : BRAND_DELETE_SHARED_COPY.delete.none}
@@ -1650,13 +1558,13 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
           </>
         ) : isMoneyConfirm && moneyPhrase ? (
           <>
-            {fieldsFor(toolName, liveArgs, {}, hostAdWords).length > 0 ? (
+            {fieldsFor(toolName, liveArgs, hostAdWords).length > 0 ? (
               <View style={styles.fields}>
-                {fieldsFor(toolName, liveArgs, {}, hostAdWords).map((f, i) => (
+                {fieldsFor(toolName, liveArgs, hostAdWords).map((f, i) => (
                   <View key={i} style={styles.fieldRow}>
-                    <Text style={styles.fieldLabel}>{f.label}</Text>
+                    <Text style={[styles.fieldLabel, labelInk]}>{f.label}</Text>
                     <Text
-                      style={styles.fieldValue}
+                      style={[styles.fieldValue, valueInk]}
                       numberOfLines={
                         isAdPlanProposal || isAdPlanCreativeProposal ? 4 : 2
                       }
@@ -1777,17 +1685,21 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
           <ToolEditForm
             toolName={toolName}
             args={editedArgs}
-            onChange={setEditedArgs}
+            onChange={handleEditChange}
+            onSave={handleEditSave}
+            onDiscard={handleEditDiscard}
           />
+        ) : eventFacts && !isTypeConfirm ? (
+          <EventFactsRow facts={eventFacts} />
         ) : (
           !isTypeConfirm &&
-          fieldsFor(toolName, liveArgs, brandNamesById, hostAdWords).length > 0 && (
+          fieldsFor(toolName, liveArgs, hostAdWords).length > 0 && (
             <View style={styles.fields}>
-              {fieldsFor(toolName, liveArgs, brandNamesById, hostAdWords).map((f, i) => (
+              {fieldsFor(toolName, liveArgs, hostAdWords).map((f, i) => (
                 <View key={i} style={styles.fieldRow}>
-                  <Text style={styles.fieldLabel}>{f.label}</Text>
+                  <Text style={[styles.fieldLabel, labelInk]}>{f.label}</Text>
                   <Text
-                    style={styles.fieldValue}
+                    style={[styles.fieldValue, valueInk]}
                     numberOfLines={
                       isAdPlanCreativeProposal ||
                         f.label === "Description" ||
@@ -1810,6 +1722,9 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
           </Text>
         ) : null}
 
+        {/* #4599 P9 — while the editor is open its own footer (Discard / Save
+            changes) is the only action row. */}
+        {editing && !isTypeConfirm ? null : (
         <View style={styles.actions}>
           {/* ORCH-1103 REWORK 3 — POST-COMMIT (create-and-attach minted the
               brand): the pending action is EXECUTED. The only action opens the
@@ -1846,34 +1761,32 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
             </Pressable>
           ) : (
             <>
-              {/* #4599 one card — one primary and one secondary at most on
-                  the row: Edit is the secondary when the proposal can be
-                  edited (Cancel then drops to a ghost row below); otherwise
-                  Cancel is the secondary. */}
-              {showEditAction ? null : (
-                <Pressable
-                  onPress={onCancel}
-                  disabled={isExecuting}
-                  hitSlop={BUTTON_HIT_SLOP}
-                  style={({ pressed }) => [
-                    styles.actionBtn,
-                    styles.cancelBtn,
-                    outlineLine,
-                    pressed && styles.btnPressed,
-                    isExecuting && styles.btnDisabled,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel proposal"
-                >
-                  <Text style={[styles.cancelText, outlineLabel]} numberOfLines={1}>
-                    Cancel
-                  </Text>
-                </Pressable>
-              )}
+              {/* #4599 compact card (design section 6) — one row: Cancel as
+                  muted text on the left; Edit (outline) and the primary on
+                  the right. Labels are one line; when the row does not fit
+                  it wraps and the primary takes its own row. */}
+              <Pressable
+                onPress={onCancel}
+                disabled={isExecuting}
+                hitSlop={BUTTON_HIT_SLOP}
+                style={({ pressed }) => [
+                  styles.actionBtn,
+                  styles.linkBtn,
+                  pressed && styles.btnPressed,
+                  isExecuting && styles.btnDisabled,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel proposal"
+              >
+                <Text style={[styles.cancelText, { color: theme.text2 }]} numberOfLines={1}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <View style={styles.actionSpacer} />
 
               {showEditAction ? (
                 <Pressable
-                  onPress={() => setEditing((e) => !e)}
+                  onPress={() => setEditing(true)}
                   disabled={isExecuting}
                   hitSlop={BUTTON_HIT_SLOP}
                   style={({ pressed }) => [
@@ -1884,12 +1797,12 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     isExecuting && styles.btnDisabled,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel={editing ? "Stop editing" : "Edit proposal"}
+                  accessibilityLabel="Edit proposal"
                   accessibilityState={{ disabled: isExecuting }}
                   testID="ari-proposal-edit"
                 >
                   <Text style={[styles.cancelText, outlineLabel]} numberOfLines={1}>
-                    {editing ? "Done editing" : "Edit"}
+                    Edit
                   </Text>
                 </Pressable>
               ) : null}
@@ -1929,7 +1842,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                 <Pressable
                   onPress={() =>
                     void confirmProposal({
-                      ...(editing ? editedArgs : args),
+                      ...effectiveArgs,
                       legal_name: legalNameInput.trim(),
                       confirm_phrase: "DELETE",
                     })
@@ -1962,7 +1875,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                 <Pressable
                   onPress={() =>
                     void confirmProposal({
-                      ...(editing || isAdPlanProposal ? editedArgs : args),
+                      ...approvalArgs,
                       confirm_phrase: moneyPhrase,
                     })
                   }
@@ -2035,27 +1948,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
             </>
           )}
         </View>
-        {!committed && showEditAction ? (
-          <View style={styles.ghostRow}>
-            <Pressable
-              onPress={onCancel}
-              disabled={isExecuting}
-              hitSlop={BUTTON_HIT_SLOP}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                styles.ghostBtn,
-                pressed && styles.btnPressed,
-                isExecuting && styles.btnDisabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel proposal"
-            >
-              <Text style={[styles.cancelText, { color: theme.text2 }]} numberOfLines={1}>
-                Cancel
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
+        )}
       </View>
 
       {/* ORCH-1103 — cover picker, mounted as a JSX child of the host
@@ -2355,6 +2248,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
     gap: space[2],
   },
   actionBtn: {
@@ -2370,16 +2264,38 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
     borderWidth: 1,
   },
-  // Ghost = text only, for the extra action when Edit is the secondary; it
-  // sits on its own row under the primary + secondary pair.
-  ghostRow: {
-    marginTop: space[1],
-    flexDirection: "row",
-    justifyContent: "center",
-  },
-  ghostBtn: {
+  // #4599 compact card — Cancel is muted text on the left of the row.
+  linkBtn: {
     backgroundColor: "transparent",
-    paddingHorizontal: space[2],
+    paddingHorizontal: space[1],
+  },
+  actionSpacer: { flexGrow: 1 },
+  // #4599 compact card facts: one wrapping row indented 38 (icon well 28 +
+  // header gap 10) so it lines up with the title; 14 px icon + 13/18 text.
+  facts: {
+    marginTop: ariCardTokens.gap,
+    marginLeft: ariCardTokens.iconWell + ariCardTokens.gap,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 14,
+    rowGap: 6,
+  },
+  fact: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    maxWidth: "100%",
+  },
+  factText: {
+    fontSize: FIELD_VALUE_FONT,
+    lineHeight: 18,
+    flexShrink: 1,
+  },
+  factDescription: {
+    marginTop: 8,
+    marginLeft: ariCardTokens.iconWell + ariCardTokens.gap,
+    fontSize: FIELD_VALUE_FONT,
+    lineHeight: 18,
   },
   // Primary = the paper pill (fill from the theme); takes the rest of the row.
   confirmBtn: {

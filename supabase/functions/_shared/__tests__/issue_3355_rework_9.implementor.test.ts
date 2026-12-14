@@ -619,8 +619,10 @@ Deno.test("#3355 R9-6 retitle keeps a manual title and writes the generated one"
   );
   assertMatch(
     chat,
-    /if \(understandFirst && !body\.conversation_id && ownerTurnText\.trim\(\)\) \{\s+const retitled = await retitleAriChat\(/,
+    // #4599 P11: the retitle runs beside the intent read, awaited after it.
+    /understandFirst && !body\.conversation_id && ownerTurnText\.trim\(\)\s+\? retitleAriChat\(/,
   );
+  assertMatch(chat, /const retitled = await retitlePromise;/);
   const conversation = Deno.readTextFileSync(
     new URL("../../agent-conversation/index.ts", import.meta.url),
   );
