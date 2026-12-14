@@ -1094,7 +1094,7 @@ BEGIN
     FROM (SELECT x.id, public.host_file_object_bytes(x.bucket, x.storage_path) AS sz FROM public.host_files x
            WHERE x.bucket IS NOT NULL AND x.purged_at IS NULL AND x.uploaded_at IS NOT NULL) o
    WHERE o.id = f.id AND o.sz IS NOT NULL AND o.sz BETWEEN 1 AND 104857600 AND o.sz <> f.size_bytes;
-  DELETE FROM public.host_library_usage;
+  DELETE FROM public.host_library_usage WHERE true;  -- every row; pg-safeupdate refuses a DELETE without WHERE (#4573)
   INSERT INTO public.host_library_usage (scope, bytes, files, reconciled_at, updated_at)
   SELECT 'library', COALESCE(sum(f.size_bytes), 0), count(*), now(), now() FROM public.host_files f WHERE public.host_library_counts(f);
   INSERT INTO public.host_library_usage (scope, bytes, files, reconciled_at, updated_at)

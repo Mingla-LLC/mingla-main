@@ -2242,7 +2242,8 @@ BEGIN
     WHEN person IS NOT NULL AND public.crm_name_key(person) <> public.crm_name_key(old_name) THEN 'renamed'
     WHEN person IS NOT NULL THEN 'same'
     WHEN NULLIF(btrim(COALESCE(contact, '')), '') IS NOT NULL THEN 'unclear'
-    ELSE 'none' END;
+    ELSE 'none' END
+   WHERE true;  -- every row; pg-safeupdate refuses an UPDATE without WHERE (#4573)
 
   -- Renamed: the person is the title, the old title the business. Names were unique per pipeline before, so the
   -- person and the old title together are unique too.
