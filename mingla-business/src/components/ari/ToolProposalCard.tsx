@@ -1029,6 +1029,9 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
   const primaryLabel = { color: theme.onPrimary };
   const outlineLine = { borderColor: theme.lineStrong };
   const outlineLabel = { color: theme.text1 };
+  // #4599 compact card — label rows take the Ari theme (light and dark).
+  const labelInk = { color: theme.text3 };
+  const valueInk = { color: theme.text1 };
 
   const verb = readServerPresentation(args)?.verb ?? humanizeToolName(toolName);
   // ORCH-1103 REWORK 3 — after a "Create & attach" commit the picker writes the
@@ -1464,22 +1467,22 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
             ) : cascade.data ? (
               <View style={styles.fields}>
                 <View style={styles.fieldRow}>
-                  <Text style={styles.fieldLabel}>Past events</Text>
-                  <Text style={styles.fieldValue}>
+                  <Text style={[styles.fieldLabel, labelInk]}>Past events</Text>
+                  <Text style={[styles.fieldValue, valueInk]}>
                     {cascade.data.pastEventCount}
                   </Text>
                 </View>
                 <View style={styles.fieldRow}>
-                  <Text style={styles.fieldLabel}>Team members</Text>
-                  <Text style={styles.fieldValue}>
+                  <Text style={[styles.fieldLabel, labelInk]}>Team members</Text>
+                  <Text style={[styles.fieldValue, valueInk]}>
                     {cascade.data.teamMemberCount}
                   </Text>
                 </View>
                 {/* #4389 — the same row as the delete sheet: any undetached
                     payment account is closed by the delete. */}
                 <View style={styles.fieldRow} testID="ari-delete-payment-account">
-                  <Text style={styles.fieldLabel}>Payment account</Text>
-                  <Text style={styles.fieldValue}>
+                  <Text style={[styles.fieldLabel, labelInk]}>Payment account</Text>
+                  <Text style={[styles.fieldValue, valueInk]}>
                     {cascade.data.hasStripeConnect
                       ? BRAND_DELETE_SHARED_COPY.delete.closedOnDelete
                       : BRAND_DELETE_SHARED_COPY.delete.none}
@@ -1487,8 +1490,8 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                 </View>
                 {cascade.data.isPaystackBrand ? (
                   <View style={styles.fieldRow} testID="ari-delete-bank-payouts">
-                    <Text style={styles.fieldLabel}>{BRAND_DELETE_SHARED_COPY.delete.bankPayouts}</Text>
-                    <Text style={styles.fieldValue}>
+                    <Text style={[styles.fieldLabel, labelInk]}>{BRAND_DELETE_SHARED_COPY.delete.bankPayouts}</Text>
+                    <Text style={[styles.fieldValue, valueInk]}>
                       {cascade.data.hasBankPayouts
                         ? BRAND_DELETE_SHARED_COPY.delete.bankPayoutsSwitchedOff
                         : BRAND_DELETE_SHARED_COPY.delete.none}
@@ -1559,9 +1562,9 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
               <View style={styles.fields}>
                 {fieldsFor(toolName, liveArgs, hostAdWords).map((f, i) => (
                   <View key={i} style={styles.fieldRow}>
-                    <Text style={styles.fieldLabel}>{f.label}</Text>
+                    <Text style={[styles.fieldLabel, labelInk]}>{f.label}</Text>
                     <Text
-                      style={styles.fieldValue}
+                      style={[styles.fieldValue, valueInk]}
                       numberOfLines={
                         isAdPlanProposal || isAdPlanCreativeProposal ? 4 : 2
                       }
@@ -1694,9 +1697,9 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
             <View style={styles.fields}>
               {fieldsFor(toolName, liveArgs, hostAdWords).map((f, i) => (
                 <View key={i} style={styles.fieldRow}>
-                  <Text style={styles.fieldLabel}>{f.label}</Text>
+                  <Text style={[styles.fieldLabel, labelInk]}>{f.label}</Text>
                   <Text
-                    style={styles.fieldValue}
+                    style={[styles.fieldValue, valueInk]}
                     numberOfLines={
                       isAdPlanCreativeProposal ||
                         f.label === "Description" ||

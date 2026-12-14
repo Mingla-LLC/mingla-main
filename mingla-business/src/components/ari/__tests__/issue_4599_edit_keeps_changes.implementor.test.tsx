@@ -47,6 +47,10 @@ import {
   readEventDraft,
   sameArgs,
 } from "../ariEventEditModel";
+// eslint-disable-next-line import/first
+import { ARI_DARK_THEME, ARI_LIGHT_THEME, AriThemeContext, type AriTheme } from "../ariTheme";
+// eslint-disable-next-line import/first
+import { StyleSheet } from "react-native";
 
 const BRAND = "6f7d1c52-0d4e-4a43-9a0e-1f6b7f2a9b10";
 const EVENT_ARGS = {
@@ -331,4 +335,51 @@ describe("#4599 compact confirm card (design section 6)", () => {
     }
     await TestRenderer.act(async () => renderer.unmount());
   });
+});
+
+describe("#4599 compact card and editor follow the Ari theme (light and dark)", () => {
+  const mountThemed = async (theme: AriTheme) => {
+    let renderer!: ReturnType<typeof TestRenderer.create>;
+    await TestRenderer.act(async () => {
+      renderer = TestRenderer.create(
+        <AriThemeContext.Provider value={theme}>
+          <ToolProposalCard
+            toolName="create_event"
+            args={EVENT_ARGS}
+            isExecuting={false}
+            onConfirm={async () => ({ ok: true })}
+            onCancel={() => undefined}
+            brandNamesById={{ [BRAND]: "Harmattan Club" }}
+          />
+        </AriThemeContext.Provider>,
+      );
+    });
+    return renderer;
+  };
+  const flat = (style: unknown): Record<string, unknown> =>
+    (StyleSheet.flatten(
+      typeof style === "function" ? (style as (s: { pressed: boolean }) => unknown)({ pressed: false }) : style,
+    ) ?? {}) as Record<string, unknown>;
+
+  it.each([["dark", ARI_DARK_THEME], ["light", ARI_LIGHT_THEME]] as const)(
+    "%s: the facts, the primary and the editor's Save take the theme's colours",
+    async (_name, theme) => {
+      const renderer = await mountThemed(theme);
+      const fact = renderer.root.findAll(
+        (n) => n.props.testID === "ari-proposal-fact-where" && typeof n.type === "string",
+      )[0];
+      const factText = fact.findAll((n) => n.type === "Text")[0];
+      expect(flat(factText.props.style).color).toBe(theme.text1);
+      const confirm = renderer.root.findAll(
+        (n) => n.props.testID === "ari-proposal-confirm" && typeof n.props.onPress === "function",
+      )[0];
+      expect(flat(confirm.props.style).backgroundColor).toBe(theme.primaryFill);
+      await press(renderer.root, "ari-proposal-edit");
+      const save = renderer.root.findAll(
+        (n) => n.props.testID === "ari-edit-save" && typeof n.props.onPress === "function",
+      )[0];
+      expect(flat(save.props.style).backgroundColor).toBe(theme.primaryFill);
+      await TestRenderer.act(async () => renderer.unmount());
+    },
+  );
 });
