@@ -78,8 +78,8 @@ describe("D-3 the inbox and the banner", () => {
   it("the banner follows the count and is silent at zero", () => {
     assert.equal(bannerWords(0), "");
     assert.equal(bannerWords(null), "");
-    assert.equal(bannerWords(1), "1 booked demo is not linked to a host card");
-    assert.equal(bannerWords(3), "3 booked demos are not linked to a host card");
+    assert.equal(bannerWords(1), "1 demo booking isn't on a host card yet (not in Demo booked)");
+    assert.equal(bannerWords(3), "3 demo bookings aren't on a host card yet (not in Demo booked)");
   });
 });
 

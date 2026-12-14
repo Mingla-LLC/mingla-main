@@ -880,3 +880,22 @@ Deno.test("R-2 a thread Gmail no longer knows: sent once more without it (4xx me
   );
   assertEquals(posts.length, 1);
 });
+
+Deno.test("R-3 (#4847 M47) a reply goes to whoever last wrote to us in the thread; a bad address falls back to the card's", async () => {
+  const target = (reply_to: string) => (_record: string, _email: string) =>
+    Promise.resolve({
+      data: {
+        id: PARENT, mailbox: "info@usemingla.com", gmail_id: "18c0ffee01", thread_id: "t-in-info",
+        message_id: "18c0ffee01", subject: "Your page on Mingla", reply_to,
+      },
+      error: null,
+    });
+  const x = deps({ replyTarget: target("Partner@Harmattan.example.test") });
+  const r = await handleCardSend({ ...BODY, from: "info@usemingla.com", reply_to: PARENT }, x.d);
+  assertEquals(r.status, 200);
+  assertStringIncludes(head(x.sent[0].mime), "To: partner@harmattan.example.test\r\n");
+  const y = deps({ replyTarget: target("not an address\r\nBcc: someone@example.test") });
+  const r2 = await handleCardSend({ ...BODY, from: "info@usemingla.com", reply_to: PARENT }, y.d);
+  assertEquals(r2.status, 200);
+  assertStringIncludes(head(y.sent[0].mime), "To: tunde@lantern.example.test\r\n");
+});

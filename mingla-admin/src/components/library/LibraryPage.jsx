@@ -9,7 +9,7 @@ import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { useLibraryThumbs } from "../../hooks/useHostLibrary";
 import { useCrmConfig } from "../../hooks/useCrmConfig";
 import { loadErrorWords } from "../../lib/crmModel";
-import { LIBRARY_FILTERS, LIBRARY_SORTS, agoWords, filtersToSend, folderCounts, initials, meterState, setupWords, sizeLabel } from "../../lib/hostLibraryModel";
+import { LIBRARY_FILTERS, LIBRARY_SORTS, agoWords, folderTitle, filtersToSend, folderCounts, initials, meterState, setupWords, sizeLabel } from "../../lib/hostLibraryModel";
 import { listHostLibrary } from "../../services/hostLibraryService";
 import { FileThumb, FOCUS } from "./LibraryBits";
 import { DriveImportView } from "./DriveImportView";
@@ -38,22 +38,23 @@ function Meter({ usage }) {
 
 function Folder({ f, thumbs, onOpen }) {
   const unknown = f.person_known === false;
+  const head = folderTitle(f);
   return (
     <li className="min-w-0">
-      <button type="button" onClick={() => onOpen(f)} data-library-folder={f.record_id} aria-label={`Open ${unknown ? f.business || f.name : f.name}’s library`}
+      <button type="button" onClick={() => onOpen(f)} data-library-folder={f.record_id} aria-label={`Open ${head.title}’s library`}
         className={`flex h-full min-h-[116px] w-full min-w-0 flex-col gap-2 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-3 text-left transition-shadow hover:border-[var(--a-rule,var(--gray-400))] hover:shadow-sm ${FOCUS}`}>
         <span className="flex min-w-0 items-center gap-2.5">
           <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--a-chip,var(--gray-100))] text-[11px] font-bold text-[var(--a-chip-ink,var(--color-text-secondary))]">{initials(f.name, unknown)}</span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13.5px] font-semibold text-[var(--color-text-primary)]">{unknown ? "Person not known yet" : f.name}</span>
-            <span className="block truncate text-[12px] text-[var(--color-text-tertiary)]">{f.business || (unknown ? f.name : "No brand yet")}</span>
+            <span className="block truncate text-[13.5px] font-semibold text-[var(--color-text-primary)]">{head.title}</span>
+            {head.subtitle && <span className="block truncate text-[12px] text-[var(--color-text-tertiary)]">{head.subtitle}</span>}
           </span>
         </span>
         {f.thumbs?.length > 0 && (
           <span className="flex gap-1">{f.thumbs.map((id) => <FileThumb key={id} file={{ kind: "image" }} url={thumbs[id]} size={40} />)}</span>
         )}
         <span className="mt-auto block truncate text-[11.5px] text-[var(--color-text-secondary)]">{folderCounts(f)} · {setupWords(f.setup)}</span>
-        <span className="block truncate text-[11px] text-[var(--color-text-tertiary)]">{f.last_upload_at ? `Last upload ${agoWords(f.last_upload_at)}` : `Card made ${agoWords(f.created_at)}`}</span>
+        <span className="block truncate text-[11px] text-[var(--color-text-tertiary)]">{f.last_activity_at ? `Last activity ${agoWords(f.last_activity_at)}` : f.last_upload_at ? `Last upload ${agoWords(f.last_upload_at)}` : `Card made ${agoWords(f.created_at)}`}</span>
       </button>
     </li>
   );
@@ -68,7 +69,7 @@ export function LibraryPage() {
   const [query, setQuery] = useState("");
   const q = useDebounced(query);
   const [filters, setFilters] = useState({ setup: "", files: "", brand_group: "", stage: "", owner: "" });
-  const [sort, setSort] = useState("last_upload");
+  const [sort, setSort] = useState("last_activity");
   const [mode, setMode] = useState(phone ? "list" : "folders");
   const [page, setPage] = useState(0);
   const [tick, setTick] = useState(0);
@@ -162,8 +163,8 @@ export function LibraryPage() {
               {folders.map((f) => (
                 <tr key={f.record_id} data-library-row={f.record_id} className="cursor-pointer hover:bg-[var(--gray-50)]" onClick={() => open(f)}>
                   <td className="px-3 py-2"><button type="button" onClick={(e) => { e.stopPropagation(); open(f); }} className={`min-w-0 text-left ${FOCUS}`}>
-                    <span className="block font-semibold text-[var(--color-text-primary)]">{f.person_known === false ? "Person not known yet" : f.name}</span>
-                    <span className="block text-[12px] text-[var(--color-text-tertiary)]">{f.business || "No brand yet"}</span>
+                    <span className="block font-semibold text-[var(--color-text-primary)]">{folderTitle(f).title}</span>
+                    {folderTitle(f).subtitle && <span className="block text-[12px] text-[var(--color-text-tertiary)]">{folderTitle(f).subtitle}</span>}
                   </button></td>
                   <td className="px-3 py-2 tabular-nums">{f.files}{f.bytes ? ` · ${sizeLabel(f.bytes)}` : ""}</td>
                   <td className="px-3 py-2">{agoWords(f.last_upload_at) || "—"}</td>

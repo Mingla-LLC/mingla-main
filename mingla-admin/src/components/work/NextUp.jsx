@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mail, MessageCircle } from "lucide-react";
 import { useNextUp, announceNextUpChange } from "../../hooks/useNextUp";
-import { byDay, closedRows, dueWords, leadToldWords, standupGroups, verbWords } from "../../lib/nextAction";
+import { byDay, closedRows, dueWords, leadToldWords, overdueSplit, standupGroups, verbWords } from "../../lib/nextAction";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
 import { useToast } from "../../context/ToastContext";
@@ -342,6 +342,22 @@ export function NextUpView({ me }) {
                     {d.items.map((item, i) => <Row key={`${item.alert_id || item.record_id || item.card_id}:${i}`} item={item} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />)}
                   </details>
                 ))
+                : s.key === "overdue" ? (() => {
+                  // #4847 M47: newest overdue first; more than 14 days overdue folds into "Older (N)".
+                  const { recent, older } = overdueSplit(s.items, now);
+                  const row = (item, i, pre) => <Row key={`${pre}${item.alert_id || item.record_id || item.card_id}:${i}`} item={item} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />;
+                  return (
+                    <>
+                      {recent.map((item, i) => row(item, i, ""))}
+                      {older.length > 0 && (
+                        <details data-overdue-older={older.length} className="min-w-0">
+                          <summary className={`flex min-h-9 cursor-pointer items-center gap-2 bg-[var(--a-well)] px-3 text-[12.5px] font-semibold ${FOCUS}`}>Older ({older.length})<span className="font-normal text-[var(--a-text2)]">· more than 14 days overdue</span></summary>
+                          {older.map((item, i) => row(item, i, "old:"))}
+                        </details>
+                      )}
+                    </>
+                  );
+                })()
                 : s.items.map((item, i) => (
                   <Row key={`${item.alert_id || item.record_id || item.card_id}:${i}`} item={item} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />
                 ))}
