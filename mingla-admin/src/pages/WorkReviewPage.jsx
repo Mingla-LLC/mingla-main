@@ -82,6 +82,7 @@ function Queue({ query, go }) {
     { key: `review|${batch}|${show}|${evidence}|${page}|${tick}`, intervalMs: 120_000 });
   const [ticked, setTicked] = useState(() => new Set());
   const [bulk, setBulk] = useState(false);
+  const [unchanged, setUnchanged] = useState(false);
   const q = read.data;
   const rows = q?.rows || [];
   const bulkStage = bulkStageFor(batch);
@@ -105,9 +106,23 @@ function Queue({ query, go }) {
       setBulk(false); refresh(); return "";
     } catch (e) { return errorWords(e); }
   };
+  // #4847 M47: one button for every card whose suggested stage is the stage it is in already (a person runs it).
+  const runUnchanged = async (reason) => {
+    try {
+      const r = await crm.reviewConfirmUnchanged(reason);
+      addToast({ variant: "success", title: `${r.confirmed} confirmed where the stage stays the same`,
+        description: r.skipped ? `${r.skipped} need a person to look at them. ${r.still_needs_review} still need review.` : `${r.still_needs_review} still need review.` });
+      setUnchanged(false); refresh(); return "";
+    } catch (e) { return errorWords(e); }
+  };
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="flex min-w-0 flex-col gap-3">
+        {q?.can_confirm !== false && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <button type="button" data-review-unchanged="" onClick={() => setUnchanged(true)} className={BTN}>Confirm cards whose stage wouldn’t change</button>
+          </div>
+        )}
         {read.loading && !q ? <LateSkeleton label="Loading the review queue" /> : read.error ? <ScreenError title="The review queue didn’t load." error={read.error} onRetry={() => read.refetch()} /> : (
           <>
             <nav aria-label="Batches" className="flex flex-wrap gap-1.5">
@@ -166,6 +181,9 @@ function Queue({ query, go }) {
       <ReasonSheet open={bulk} title={`Confirm ${ticked.size} as ${bulkStage?.label || ""}?`}
         intro={`None of the ${ticked.size} has an email, call, WhatsApp, note, demo or order. Each keeps its old stage in a field, so this can be undone.`}
         saveLabel={`Confirm ${ticked.size}`} onCancel={() => setBulk(false)} onSave={runBulk} />
+      <ReasonSheet open={unchanged} title="Confirm cards whose stage wouldn’t change?"
+        intro="Every card in Needs review whose suggested stage is the stage it is in now is confirmed as it is (up to 500 at a time). Each can be undone from its card."
+        saveLabel="Confirm them" onCancel={() => setUnchanged(false)} onSave={runUnchanged} />
     </div>
   );
 }

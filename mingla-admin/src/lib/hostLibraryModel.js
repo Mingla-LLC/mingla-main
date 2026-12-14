@@ -236,12 +236,22 @@ export function folderCounts(f) {
   return parts.length ? parts.join(" · ") : "No files yet";
 }
 
+// #4847 M47: Last activity (the newest upload, touch, note or move) is the default sort.
 export const LIBRARY_SORTS = Object.freeze([
+  Object.freeze({ value: "last_activity", label: "Last activity" }),
   Object.freeze({ value: "last_upload", label: "Last upload" }),
   Object.freeze({ value: "name", label: "Name" }),
   Object.freeze({ value: "most_files", label: "Most files" }),
   Object.freeze({ value: "setup", label: "Setup progress" }),
 ]);
+
+/** A folder's title and subtitle: the business is the title; the person shows under it only when known. */
+export function folderTitle(f) {
+  const unknown = f?.person_known === false;
+  const business = String(f?.business || "").trim();
+  if (business) return { title: business, subtitle: unknown ? null : (f?.name || null) };
+  return { title: f?.name || "No name yet", subtitle: null };
+}
 
 export const LIBRARY_FILTERS = Object.freeze({
   setup: Object.freeze([

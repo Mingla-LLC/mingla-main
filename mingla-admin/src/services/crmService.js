@@ -619,6 +619,10 @@ export function actOnCardRun(runId, action, { days = 7, reason = null } = {}) {
 export function fetchEmailInbox(scope = "mine", filter = "all", search = null) {
   return call(() => supabase.rpc("admin_email_inbox", { p_scope: scope, p_filter: filter, p_search: search, p_limit: 100 }));
 }
+/** #4847 M47: an email on no card (and the rest of its Gmail thread) goes onto a card. */
+export function linkEmail(emailId, recordId) {
+  return call(() => supabase.rpc("crm_email_link", { p_email: emailId, p_record: recordId }));
+}
 export function fetchEmailThread(thread) {
   return call(() => supabase.rpc("admin_email_thread", { p_thread: thread }));
 }
@@ -656,6 +660,18 @@ export function linkWhatsApp(threadId, recordId) {
 }
 export function fetchWhatsAppTemplates(threadId) {
   return call(() => supabase.rpc("whatsapp_templates_list", { p_thread: threadId }));
+}
+/** #4847 M47: the Messages › WhatsApp tab badge (chats with unread messages, on a card or not). */
+export function fetchWhatsAppUnread() {
+  return call(() => supabase.rpc("whatsapp_unread_count"));
+}
+/** #4847 M47: owners and admins switch the WhatsApp inbox on or off (logged). */
+export function setWhatsAppInboxLive(on, reason = null) {
+  return call(() => supabase.rpc("whatsapp_inbox_live_set", { p_on: on, p_reason: reason }));
+}
+/** #4847 M47: cards whose phone number has these digits (Link to a card). */
+export function searchCardsByPhone(query) {
+  return call(() => supabase.rpc("crm_card_phone_search", { p_query: query }));
 }
 /** The server refuses text outside 24 hours, after STOP and on Do not contact (S39.5, S39.11). */
 export function sendWhatsApp(threadId, { kind = "text", body = "", template = null } = {}) {
@@ -700,6 +716,10 @@ export function reviewConfirm(recordId, pipeline, stage, evidence, reason) {
 /** S41.10: a page (up to 25) of cards with no evidence, to their suggestion, with one reason. */
 export function reviewConfirmBulk(recordIds, pipeline, stage, reason) {
   return call(() => supabase.rpc("crm_review_confirm_bulk", { p_records: recordIds, p_pipeline: pipeline, p_stage: stage, p_reason: reason }));
+}
+/** #4847 M47: confirm every Needs review card whose suggested stage is the stage it is in (one reason, audited). */
+export function reviewConfirmUnchanged(reason) {
+  return call(() => supabase.rpc("crm_review_confirm_unchanged", { p_reason: reason }));
 }
 /** S41.9: the old stage comes back and the card needs review again. */
 export function reviewUndo(recordId, pipeline, reason) {

@@ -103,7 +103,7 @@ export function HostLibraryPanel({ recordId, onClose, onOpenSide }) {
             <div className="flex min-w-0 items-center gap-2.5">
               <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--a-chip,var(--gray-100))] text-[12px] font-bold text-[var(--a-chip-ink,var(--color-text-secondary))]">{initials(rec?.name, rec?.person_known === false)}</span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] font-semibold text-[var(--color-text-primary)]">{rec?.person_known === false ? "Person not known yet" : rec?.name}</span>
+                <span className="block truncate text-[13.5px] font-semibold text-[var(--color-text-primary)]">{rec?.person_known === false ? (rec?.business || rec?.name) : rec?.name}</span>
                 <span className="block truncate text-[12px] text-[var(--color-text-tertiary)]">{(data?.brands || []).map((b) => b.name).join(" · ") || rec?.business || "No brand on Mingla yet"}</span>
               </span>
               <button type="button" onClick={() => onOpenSide?.("host", recordId)} className={BTN} aria-label="Open the host card">Card</button>

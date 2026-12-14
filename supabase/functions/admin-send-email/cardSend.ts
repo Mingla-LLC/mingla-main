@@ -21,7 +21,7 @@
 //     (the screen sends the address, never HTML; the server reads it from Gmail). Default: the From's own.
 //     The choice is kept on the log row (outreach_email_sent_meta) with the email's own Message-ID.
 //   - #4847 M38: Reply: reply_to names an email on this card (crm_card_email_reply_target, as the caller). The
-//     reply goes to the card's address with "Re: <subject>", In-Reply-To and References, in the same Gmail thread
+//     reply goes to the last address that wrote to us in the thread (M47), else the card's address, with "Re: <subject>", In-Reply-To and References, in the same Gmail thread
 //     (planReply), so it shows as one conversation in Gmail, in their mail app and on the card.
 //   - card_signatures lists the signatures this person may use, each shown / none / unavailable.
 //   - #4847 M39: once logged, the email's HTML exactly as sent (the MIME text/html part) is kept with the log row
@@ -358,7 +358,13 @@ async function compose(
     };
   }
   const from = picked.from;
-  const { to, sent_by: sentBy, card } = prep.data;
+  const { sent_by: sentBy, card } = prep.data;
+  // #4847 M47: a reply goes to whoever last wrote to us in the thread (the database names only an address that
+  // emailed this card in that thread); otherwise the card's own address.
+  const replyAddress = typeof reply?.reply_to === "string" && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(reply.reply_to.trim())
+    ? reply.reply_to.trim().toLowerCase()
+    : null;
+  const to = replyAddress ?? prep.data.to;
   const allowed = allowedFrom(choices);
   const sigPick = pickSignature(allowed, body.signature, from);
   if ("error" in sigPick) {
@@ -425,7 +431,7 @@ async function compose(
     layout: CARD_EMAIL_LAYOUT,
     signatureHtml,
   });
-  email.to = [to]; // the card's own address, never anyone else
+  email.to = [to]; // the card's own address, or (a reply) the address that last wrote to us in this thread
   return {
     to,
     sentBy,

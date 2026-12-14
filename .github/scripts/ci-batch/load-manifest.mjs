@@ -646,6 +646,7 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M41 and M42 (the next-action engine; the call schedule and escalation): M41 (20290115204847) and M42 (20290115214847) registered in the #1857, #1931 and #2117 inventories and the next-action-engine and call-schedule-escalation suites in the #1931 and #2117 ones; M41 and M42 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
 // #4847 M43 (round emails and booking moves): M43 (20290115224847) registered in the #1857, #1931 and #2117 inventories and the round-emails-booking-moves suite in the #1931 and #2117 ones; M43 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
 // #4847 M44 (card tokens): M44 (20290115234847) registered in the #1857, #1931 and #2117 inventories and the card-tokens suite in the #1931 and #2117 ones; M44 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
+// #4847 M47 (audit fixes): M47 (20290116104847) registered in the #1857, #1931 and #2117 inventories and the audit-fixes suite in the #1931 and #2117 ones; M47 skipped in the filtered pre-#1931 and pre-#2117 replays; re-sealed.
 // #4844 gig today in listing zone: listed 20290114014844 after 20290113024599 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it replaces gig_save over tables only skipped migrations shape), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4842 rates follow bank: listed 20290115004842 after 20290114014844 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 replay (it replaces the creator verification recompute and adds a payee_accounts trigger over tables only skipped migrations shape), and registered its pg17 suite and sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4764 Phase 1: the #1881 sign-in suite routes on mingla-business/src/utils/authFlowError.ts in place of the deleted authFailureCopy.ts (AuthContext no longer shows native Alerts); re-sealed on top of #4844 and #4842.
@@ -654,7 +655,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4764 pre-#2117 replay: skipped 20290116044764-074764 by exact filename (044764 anchors on full-chain bodies that lane does not build); re-sealed.
 // #4847 merge with main (13 Dec): both sides' inventories kept (the #4847 M1–M44 and the #4844/#4842/#4764 entries); re-sealed.
 // #4888 brand sales stats: listed migration 20290117014888 after 20290116094847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (its function body reads tickets.admits_count, which only the skipped #3281 R2 migration adds), and registered its pg17 suite and sidecar; re-sealed.
-export const BOOTSTRAP_SHA256 = "9c92cbec7b8ba0fecfd5467875d04b82b397a8ea8e11aded187ffc955be76419";
+// #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
+export const BOOTSTRAP_SHA256 = "2679015fd5f32ecc50df8941d51868051940f0f75515b101fb3f10cfc190634e";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

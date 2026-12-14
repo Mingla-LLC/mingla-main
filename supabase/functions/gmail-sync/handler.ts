@@ -8,7 +8,11 @@
 //               mail to or from an address on a card, and stops or pauses the card's sequences on a
 //               reply. Attachments are not kept (Q-5 open), only their names.
 // ?mode=renew   (scheduled) users.watch per enabled mailbox: a watch lasts 7 days.
-// ?mode=backfill (scheduled) 12 months per mailbox, 100 a page, 2 mailboxes a run, resumable.
+// ?mode=backfill (scheduled) 12 months per mailbox, 100 a page, 2 mailboxes a run, resumable. #4847 M47: a
+//               mailbox whose back-fill is done gets a `recent` pass in the same run, so the one */5 job keeps
+//               new mail coming while Gmail push (Pub/Sub) is not set up.
+// ?mode=recent  (scheduled) each enabled mailbox: messages newer_than:2d (100 a page, at most 2 pages), ingested
+//               (the mailbox + Gmail id dedupe makes repeats safe); last_ok_at or last_error per mailbox.
 // Auth to Gmail: a service-account JWT with sub = the mailbox (domain-wide delegation, scope
 // gmail.readonly). #4847 P7: the GOOGLE_CALENDAR_KEYS drive_storage account (Seth, via the conductor);
 // its delegation already grants gmail.readonly. Missing or unreadable: 503.
@@ -273,6 +277,46 @@ async function ingestIds(
   return logged;
 }
 
+/** The most recent pages of one mailbox (newer_than:2d). */
+export const RECENT_QUERY = "newer_than:2d";
+export const RECENT_MAX_PAGES = 2;
+
+/** #4847 M47: read the last two days of each mailbox; each mailbox's own result is kept on its sync state. */
+export async function syncRecent(
+  deps: GmailDeps,
+  mailboxes: string[],
+): Promise<{ mailboxes: number; logged: number; failed: number; keys_missing: boolean }> {
+  let logged = 0, failed = 0, done = 0;
+  for (const mailbox of mailboxes) {
+    const token = await deps.token(mailbox);
+    if (!token) return { mailboxes: done, logged, failed, keys_missing: true };
+    try {
+      let page: string | null = null;
+      let pages = 0;
+      do {
+        const q = new URLSearchParams({ q: RECENT_QUERY, maxResults: "100" });
+        if (page) q.set("pageToken", page);
+        const list = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages?${q}`) as {
+          messages?: { id: string }[];
+          nextPageToken?: string;
+        };
+        logged += await ingestIds(deps, token, mailbox, [...new Set((list.messages ?? []).map((m) => m.id))]);
+        page = list.nextPageToken ?? null;
+        pages++;
+      } while (page && pages < RECENT_MAX_PAGES);
+      await deps.rpc("gmail_sync_state_set", { p_mailbox: mailbox, p_patch: {} }); // last_ok_at = now, last_error cleared
+      done++;
+    } catch (e) {
+      failed++;
+      await deps.rpc("gmail_sync_state_set", {
+        p_mailbox: mailbox,
+        p_patch: { error: `recent: ${String((e as Error).message ?? e).slice(0, 190)}` },
+      });
+    }
+  }
+  return { mailboxes: done, logged, failed, keys_missing: false };
+}
+
 export async function handleGmail(
   req: Request,
   deps: GmailDeps,
@@ -439,8 +483,16 @@ export async function handleGmail(
     }
     return json(200, { ok: true, renewed });
   }
+  if (mode === "recent") {
+    const r = await syncRecent(deps, boxes.map((b) => b.mailbox));
+    if (r.keys_missing) return workspaceKeyMissing();
+    return json(200, { ok: true, ...r });
+  }
   if (mode === "backfill") {
     let pages = 0, logged = 0;
+    // #4847 M47: mailboxes already back-filled get the recent pass in the same run (push is not set up).
+    const recent = await syncRecent(deps, boxes.filter((x) => !!x.backfill_done_at).map((b) => b.mailbox));
+    if (recent.keys_missing) return workspaceKeyMissing();
     for (const b of boxes.filter((x) => !x.backfill_done_at).slice(0, 2)) {
       const token = await deps.token(b.mailbox);
       if (!token) return workspaceKeyMissing();
@@ -476,12 +528,12 @@ export async function handleGmail(
         });
       }
     }
-    return json(200, { ok: true, pages, logged });
+    return json(200, { ok: true, pages, logged, recent });
   }
   return json(400, {
     ok: false,
     code: "mode",
-    message: "mode is push, renew or backfill.",
+    message: "mode is push, renew, backfill or recent.",
   });
 }
 

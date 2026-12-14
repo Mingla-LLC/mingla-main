@@ -6,6 +6,7 @@
 //   Gmail (S28.6, Q32): each mailbox, on or off (admins switch), back-fill progress.
 //   WhatsApp (S30, S31.21): live or not, disconnected; the chat export import (S30.6) moved to
 //   Work › Review › Tools in P7 (U8: "The WhatsApp import screen sits in the Review queue's tools").
+//   #4847 M47: owners and admins switch the WhatsApp inbox on or off here (whatsapp_inbox_live_set, logged).
 //   Webhooks: deliveries in the last 24 hours, refused (bad signature) and failed.
 import { useState } from "react";
 import * as crm from "../../services/crmService";
@@ -39,6 +40,15 @@ export function ChannelsHealth() {
       addToast({ variant: "success", title: r.finished ? "Back-fill finished" : r.paused ? "Back-fill waits for tomorrow" : "Back-fill ran", description: `${r.calls || 0} calls this run.` });
       read.refetch({ quiet: true });
     } catch (e) { addToast({ variant: "error", title: "Back-fill didn’t run", description: errorWords(e) }); }
+    finally { setBusy(""); }
+  };
+  const switchInbox = async (on) => {
+    setBusy("wa-live");
+    try {
+      await crm.setWhatsAppInboxLive(on);
+      addToast({ variant: "success", title: on ? "WhatsApp inbox switched on" : "WhatsApp inbox switched off" });
+      read.refetch({ quiet: true });
+    } catch (e) { addToast({ variant: "error", title: "Not changed", description: errorWords(e) }); }
     finally { setBusy(""); }
   };
   const toggle = async (mailbox, enabled) => {
@@ -98,6 +108,10 @@ export function ChannelsHealth() {
             <Chip tone={wa.inbox_live ? "live" : "plain"}>{wa.inbox_live ? "Inbox live" : "Not live until launch day"}</Chip>
             <Chip tone={wa.calls_live ? "live" : "plain"}>{wa.calls_live ? "Calls on" : "Calls off"}</Chip>
             {wa.disconnected && <Chip tone="due">Disconnected: {wa.disconnected_reason || "token refused"}</Chip>}
+            {admin && (
+              <button type="button" data-wa-inbox-live={wa.inbox_live ? "on" : "off"} disabled={busy === "wa-live"} onClick={() => switchInbox(!wa.inbox_live)}
+                className={`${BTN} ml-auto disabled:opacity-50`}>{busy === "wa-live" ? "Saving…" : wa.inbox_live ? "Switch inbox off" : "Switch inbox on"}</button>
+            )}
           </span>
           <span>Chat exports are imported in <a className="font-semibold underline" href="#/work-review?tab=tools">Work › Review › Tools</a>.</span>
         </div>

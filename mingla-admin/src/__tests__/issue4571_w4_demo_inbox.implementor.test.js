@@ -78,8 +78,8 @@ describe("D-3 the inbox and the banner", () => {
   it("the banner follows the count and is silent at zero", () => {
     assert.equal(bannerWords(0), "");
     assert.equal(bannerWords(null), "");
-    assert.equal(bannerWords(1), "1 booked demo is not linked to a host card");
-    assert.equal(bannerWords(3), "3 booked demos are not linked to a host card");
+    assert.equal(bannerWords(1), "1 demo booking isn't on a host card yet (not in Demo booked)");
+    assert.equal(bannerWords(3), "3 demo bookings aren't on a host card yet (not in Demo booked)");
   });
 });
 
@@ -115,7 +115,8 @@ describe("D-5 where it lives", () => {
   it("the banner is on the Hosts board only and a failed count is said, not zero", () => {
     const b = read("components/leads/DemosBanner.jsx");
     assert.match(b, /Couldn't check for booked demos that need linking/);
-    assert.match(b, /href="#\/inbound"/);
+    // #4847 M47: Review opens Pipeline › Needs linking at Demos to link (one shared constant), not #/inbound.
+    assert.match(b, /href=\{DEMOS_TO_LINK_HREF\}/);
   });
   it("the seven new RPCs are called from the one crm service only", () => {
     const svc = read("services/crmService.js");

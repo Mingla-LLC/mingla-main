@@ -2,7 +2,9 @@
 // to the card by address and shown as a thread: who sent it (the team member, or an automation as
 // them), when, opened. M46: one conversation is one row; an email on a card opens the card's own
 // thread view here (every message, oldest first, the newest open at the bottom) with Reply, which
-// sends from the card's email composer in the same thread. An email not on a card is read only.
+// sends from the card's email composer in the same thread. An email not on a card is read only, with Link to a
+// card (#4847 M47: it and the rest of its Gmail thread go onto the card, then it opens as the card's thread).
+// M47: Everyone first (as WhatsApp), Needs linking, and the open thread follows the list's newest email.
 import { useState } from "react";
 import * as crm from "../../services/crmService";
 import { useOpsPoll } from "../../hooks/useOpsWork";
@@ -10,11 +12,23 @@ import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { Chip, FOCUS, LateSkeleton, ScreenError } from "../work/WorkKit";
 import { whenShort } from "../../lib/channelsModel";
 import { EmailThreadPanel } from "../work/EmailThreadPanel";
+import { CardPicker } from "./CardPicker";
+import { useToast } from "../../context/ToastContext";
+import { errorWords } from "../../lib/crmModel";
 
-const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"]];
+const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"], ["unlinked", "Needs linking"]];
+
+/** The empty list in plain words. */
+function emptyEmailWords({ mailboxesOn, scope, filter, q }) {
+  if (Number(mailboxesOn || 0) === 0) return "Admin isn't reading any mailbox yet. An admin can switch one on in Automations › Health.";
+  if (scope === "mine" && filter === "all" && !String(q || "").trim()) return "No emails on your cards yet. Switch to Everyone to see the whole team's.";
+  if (filter === "needs_reply") return "Nothing needs a reply.";
+  if (filter === "unlinked") return "Every email is on a card.";
+  return "No messages here yet";
+}
 
 export function EmailInbox() {
-  const [scope, setScope] = useState("mine");
+  const [scope, setScope] = useState("everyone");
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null);
@@ -23,6 +37,8 @@ export function EmailInbox() {
   const back = useOpsPoll(() => crm.fetchEmailBackfill(), { key: "email-backfill", intervalMs: 120_000 });
   const items = Array.isArray(list.data?.items) ? list.data.items : [];
   const on = Number(list.data?.mailboxes_on || 0);
+  // The open thread follows the list: its newest email (open_id) stays fresh as replies arrive.
+  const current = open ? items.find((t) => t.thread === open.thread) || open : null;
   return (
     <div data-email-inbox="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       {back.data?.running && (
@@ -35,7 +51,7 @@ export function EmailInbox() {
           <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--a-line)] p-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <span role="group" aria-label="Whose email" className="flex rounded-lg border-[1.5px] border-[var(--a-rule)] p-0.5">
-                {[["mine", "Mine"], ["everyone", "Everyone"]].map(([v, w]) => (
+                {[["everyone", "Everyone"], ["mine", "Mine"]].map(([v, w]) => (
                   <button key={v} type="button" aria-pressed={scope === v} onClick={() => setScope(v)}
                     className={`h-8 rounded-md px-2.5 text-[12.5px] font-semibold ${scope === v ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
                 ))}
@@ -52,7 +68,7 @@ export function EmailInbox() {
             {list.loading ? <LateSkeleton rows={5} label="Loading email" />
               : list.error ? <div className="p-3"><ScreenError title="Email didn’t load." error={list.error} onRetry={() => list.refetch()} /></div>
                 : items.length === 0 ? (
-                  <p className="p-4 text-[14px] text-[var(--a-text2)]">{on === 0 ? "No mailbox is synced yet. An admin switches a mailbox on in Automations › Health; until then emails logged by the connector show here." : "No messages here yet"}</p>
+                  <p data-email-empty="" className="p-4 text-[14px] text-[var(--a-text2)]">{emptyEmailWords({ mailboxesOn: on, scope, filter, q })}</p>
                 ) : items.map((t) => (
                   <button key={t.thread} type="button" data-email-row={t.thread} onClick={() => setOpen(t)} aria-current={open?.thread === t.thread ? "true" : undefined}
                     className={`flex w-full min-w-0 flex-col gap-0.5 border-b border-[var(--a-line)] px-3 py-2.5 text-left ${open?.thread === t.thread ? "bg-[var(--a-well)] shadow-[inset_3px_0_0_var(--a-ink)]" : ""} ${FOCUS}`}>
@@ -67,18 +83,21 @@ export function EmailInbox() {
                 ))}
           </div>
         </section>
-        {open?.open_id
-          ? <EmailThreadPanel inline key={open.thread} emailId={open.open_id} onClose={() => setOpen(null)}
+        {current?.open_id
+          ? <EmailThreadPanel inline key={current.thread} emailId={current.open_id} onClose={() => setOpen(null)}
               onOpenSide={(kind, id) => ws.open({ kind, id })} />
-          : open ? <EmailThread key={open.thread} row={open} onBack={() => setOpen(null)} />
+          : current ? <EmailThread key={current.thread} row={current} onBack={() => setOpen(null)}
+              onLinked={(row) => { setOpen(row); list.refetch({ quiet: true }); }} />
           : <div className="hidden min-w-0 flex-1 items-center justify-center p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick a thread.</div>}
       </div>
     </div>
   );
 }
 
-function EmailThread({ row, onBack }) {
+function EmailThread({ row, onBack, onLinked }) {
   const ws = useWorkspacePanels();
+  const { addToast } = useToast();
+  const [linkOpen, setLinkOpen] = useState(false);
   const read = useOpsPoll(() => crm.fetchEmailThread(row.thread), { key: `email-thread|${row.thread}`, intervalMs: 60_000 });
   const msgs = Array.isArray(read.data?.messages) ? read.data.messages : [];
   return (
@@ -88,7 +107,19 @@ function EmailThread({ row, onBack }) {
         <b className="min-w-0 flex-1 break-words text-[15px] text-[var(--a-ink)]">{row.subject || "(no subject)"}</b>
         {row.record_id && <button type="button" onClick={() => ws.open({ kind: row.pipeline === "creators" ? "creator" : "host", id: row.record_id })}
           className={`min-h-9 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Open card</button>}
+        {!row.record_id && row.email_id && <button type="button" data-email-link="" onClick={() => setLinkOpen(true)}
+          className={`min-h-9 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`}>Link to a card</button>}
       </header>
+      <CardPicker open={linkOpen} title="Link this email to a card" onClose={() => setLinkOpen(false)}
+        onPick={async (rec) => {
+          try {
+            const r = await crm.linkEmail(row.email_id, rec.id);
+            setLinkOpen(false);
+            addToast({ variant: "success", title: `Linked to ${rec.name}` });
+            onLinked?.({ ...row, record_id: rec.id, name: rec.name, pipeline: rec.pipeline, open_id: r?.open_id || row.email_id,
+                         thread: row.thread });
+          } catch (e) { addToast({ variant: "error", title: "Not linked", description: errorWords(e) }); throw e; }
+        }} />
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {read.loading ? <LateSkeleton rows={4} label="Loading the thread" /> : read.error ? <ScreenError title="The thread didn’t load." error={read.error} onRetry={() => read.refetch()} />
           : msgs.map((m) => (
