@@ -3,8 +3,8 @@
 --
 -- MINGLA-INVARIANT: I-ONE-CONVERSATION-ONE-EMAIL-THREAD | issue #4847 | emails on one card with the same subject (Re: and Fwd: aside) and no Gmail thread id are one thread in Messages and on the card
 --
---   KEY      crm_4847_thread_key: Gmail's thread id when there is one; else the card and the subject without Re:/Fwd:;
---            else the one email.
+--   KEY      crm_4847_thread_key (M47): on a card, the card and the subject without Re:/Fwd:; off a card, Gmail's
+--            thread id; else the one email.
 --   INBOX    admin_email_inbox: four connector emails of one conversation are one row (count 4, the newest email as
 --            open_id, needs a reply when the newest is theirs); another subject on the same card is its own row; the
 --            same subject on another card is its own row; an email not on a card has no open_id.
@@ -152,7 +152,8 @@ begin
   perform pg_temp.mail('a4', h, 'inbound', 'Re:  harmattan club drives on mingla', 20);
   perform pg_temp.mail('b1', h, 'outbound', 'Your setup pack', 10);
   perform pg_temp.mail('c1', h2, 'outbound', 'Harmattan Club drives on Mingla', 5);
-  perform pg_temp.mail('g1', h, 'outbound', 'Fwd: Harmattan Club drives on Mingla', 4, 'gmailthreadm46');
+  -- #4847 M47: Gmail's thread id keys an email only off a card (on a card the subject keys it).
+  perform pg_temp.mail('g1', null, 'outbound', 'Fwd: Harmattan Club drives on Mingla', 4, 'gmailthreadm46');
   perform pg_temp.mail('u1', null, 'inbound', 'Hello', 3);
 end;
 $t$;
@@ -163,7 +164,7 @@ begin
   perform pg_temp.chk('KEY', 'Re:, RE: Re: and case do not split a conversation',
     (select count(distinct public.crm_4847_thread_key(e))::text from public.crm_email_log e
       where e.id in (pg_temp.id('a1'), pg_temp.id('a2'), pg_temp.id('a3'), pg_temp.id('a4'))), '1');
-  perform pg_temp.chk('KEY', 'Gmail''s thread id wins', (select public.crm_4847_thread_key(e) from public.crm_email_log e where e.id = pg_temp.id('g1')), 'gmailthreadm46');
+  perform pg_temp.chk('KEY', 'off a card, Gmail''s thread id keys the email', (select public.crm_4847_thread_key(e) from public.crm_email_log e where e.id = pg_temp.id('g1')), 'gmailthreadm46');
   perform pg_temp.chk('KEY', 'another card is another thread',
     ((select public.crm_4847_thread_key(e) from public.crm_email_log e where e.id = pg_temp.id('a1'))
       = (select public.crm_4847_thread_key(e) from public.crm_email_log e where e.id = pg_temp.id('c1')))::text, 'false');
@@ -202,8 +203,8 @@ do $t$
 declare v jsonb;
 begin
   v := pg_temp.person('kemi', format('select public.crm_card_email_threads(%L)::text', pg_temp.id('drive')))::jsonb;
-  perform pg_temp.chk('CARD', 'the card lists the conversation once (plus its other subject and the Gmail thread)',
-    (select string_agg(x->>'count', ',' order by (x->>'count')::int desc) from jsonb_array_elements(v->'threads') x), '4,1,1');
+  perform pg_temp.chk('CARD', 'the card lists the conversation once (plus its other subject)',
+    (select string_agg(x->>'count', ',' order by (x->>'count')::int desc) from jsonb_array_elements(v->'threads') x), '4,1');
   v := pg_temp.person('kemi', format('select public.crm_card_email_thread(%L)::text', pg_temp.id('a1')))::jsonb;
   perform pg_temp.chk('CARD', 'opening any email shows every message, oldest first',
     (select string_agg(x->>'id', ',' order by n) from jsonb_array_elements(v->'messages') with ordinality t(x, n)),
