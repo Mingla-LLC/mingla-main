@@ -48,7 +48,7 @@ import {
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { useScrollToTopOnStepChange } from "../../hooks/useScrollToTopOnStepChange";
 import { Button } from "../ui/Button";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { CONFIRM_DIALOG_EXIT_SETTLE_MS, ConfirmDialog } from "../ui/ConfirmDialog";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 import { IconChrome } from "../ui/IconChrome";
@@ -2234,7 +2234,7 @@ const TripCreatorWizardSession: React.FC<TripCreatorWizardSessionProps> = ({
     if (onDiscardTrip === undefined) {
       // No discard handler wired — close dialog and exit anyway.
       setDiscardDialogVisible(false);
-      onExit();
+      setTimeout(onExit, CONFIRM_DIALOG_EXIT_SETTLE_MS);
       return;
     }
     setDiscardError(null);
@@ -2242,7 +2242,7 @@ const TripCreatorWizardSession: React.FC<TripCreatorWizardSessionProps> = ({
     try {
       await onDiscardTrip();
       setDiscardDialogVisible(false);
-      onExit();
+      setTimeout(onExit, CONFIRM_DIALOG_EXIT_SETTLE_MS);
     } catch (e) {
       // issue #3801 — the thrown value is developer wording (an Error) or a
       // PostgREST plain object; neither is shown. The reason is kept for the

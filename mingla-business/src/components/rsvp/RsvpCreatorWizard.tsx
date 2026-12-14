@@ -86,7 +86,7 @@ import {
 import { isChipInPayoutReady } from "../../utils/chipInPayoutReadiness";
 
 import { Button } from "../ui/Button";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { CONFIRM_DIALOG_EXIT_SETTLE_MS, ConfirmDialog } from "../ui/ConfirmDialog";
 import { UNSAVED_AUTOSAVE_FAILED_DIALOG } from "../../utils/unsavedChangesGuard";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
@@ -951,7 +951,7 @@ export const RsvpCreatorWizard: React.FC<RsvpCreatorWizardProps> = ({
     try {
       await discardDraft(liveDraft);
       setDiscardDialogVisible(false);
-      onExit("discarded");
+      setTimeout(() => onExit("discarded"), CONFIRM_DIALOG_EXIT_SETTLE_MS);
     } catch (error) {
       setDiscardError(discardErrorMessage(error));
     } finally {
