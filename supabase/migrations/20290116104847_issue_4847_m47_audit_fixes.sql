@@ -22,9 +22,9 @@
 -- Email
 --   G  admin_email_inbox: the row limit applies inside (one row per thread, newest first), counts come from one
 --      grouped pass, the owner shown is the main owner first, and every row carries email_id (for Link to a card).
---   H  crm_4847_thread_key: bounded keys. On a card: the card and an md5 of the subject without Re:/Fwd: (so a Gmail
---      thread and the connector's copies of it land together); off a card: Gmail's thread id, else the one email.
---      Known limits: two unrelated emails on one card with the same subject ("Hello") are one thread; a thread's
+--   H  crm_4847_thread_key: Gmail's thread id when an email has one (md5 past 100 characters); an email with none joins
+--      the Gmail conversation on its card with the same subject, else the card and an md5 of the subject; off a card,
+--      the one email. Known limits: two connector-only emails on one card with the same subject ("Hello") are one thread; a thread's
 --      read mark (crm_email_thread_reads) keyed the old way is not found, so a thread may show "New reply" once.
 --   I  crm_card_email_thread and crm_card_email_reply_target carry reply_to: the last address that wrote to us in
 --      the thread (not a Mingla address), else the card's email. admin-send-email sends a reply there.
@@ -480,14 +480,35 @@ DELETE FROM public.whatsapp_messages m
 -- H. Bounded email thread keys
 -- ---------------------------------------------------------------------------
 -- Replaces 20290116094847_issue_4847_m46_one_email_thread.sql.
-CREATE OR REPLACE FUNCTION public.crm_4847_thread_key(e public.crm_email_log) RETURNS text
+-- Normalised subject: no Re:/Fwd:/Aw: prefixes, spaces collapsed, lower case.
+CREATE OR REPLACE FUNCTION public.crm_4847_norm_subject(p text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = ''
 AS $$
+  SELECT lower(btrim(regexp_replace(regexp_replace(COALESCE(p, ''), '\s+', ' ', 'g'),
+                                    '^\s*((re|fwd?|aw)\s*(\[[0-9]+\])?\s*:\s*)+', '', 'i')))
+$$;
+REVOKE ALL ON FUNCTION public.crm_4847_norm_subject(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_4847_norm_subject(text) TO service_role;
+
+-- Gmail's thread id is the conversation whenever an email has one (bounded with md5 past 100 characters), so two
+-- Gmail conversations with the same subject on one card stay apart. An email with no thread id (logged by the
+-- connector) joins the Gmail conversation on the same card with the same subject, if there is one; otherwise the
+-- card and an md5 of the subject; off a card, the email alone.
+CREATE OR REPLACE FUNCTION public.crm_4847_thread_key(e public.crm_email_log) RETURNS text
+LANGUAGE sql STABLE SET search_path = ''
+AS $$
   SELECT CASE
-    WHEN e.record_id IS NOT NULL AND s.subj <> '' THEN 'subj:' || e.record_id::text || ':' || md5(s.subj)
-    ELSE COALESCE(e.thread_id, 'id:' || e.id::text) END
-  FROM (SELECT lower(btrim(regexp_replace(regexp_replace(COALESCE(e.subject, ''), '\s+', ' ', 'g'),
-                                          '^\s*((re|fwd?|aw)\s*(\[[0-9]+\])?\s*:\s*)+', '', 'i'))) AS subj) s
+    WHEN NULLIF(e.thread_id, '') IS NOT NULL THEN
+      CASE WHEN char_length(e.thread_id) <= 100 THEN e.thread_id ELSE 'gt:' || md5(e.thread_id) END
+    WHEN e.record_id IS NOT NULL AND s.subj <> '' THEN COALESCE(
+      (SELECT CASE WHEN char_length(o.thread_id) <= 100 THEN o.thread_id ELSE 'gt:' || md5(o.thread_id) END
+         FROM public.crm_email_log o
+        WHERE o.record_id = e.record_id AND NULLIF(o.thread_id, '') IS NOT NULL
+          AND public.crm_4847_norm_subject(o.subject) = s.subj
+        ORDER BY COALESCE(o.sent_at, o.created_at), o.id LIMIT 1),
+      'subj:' || e.record_id::text || ':' || md5(s.subj))
+    ELSE 'id:' || e.id::text END
+  FROM (SELECT public.crm_4847_norm_subject(e.subject) AS subj) s
 $$;
 REVOKE ALL ON FUNCTION public.crm_4847_thread_key(public.crm_email_log) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_4847_thread_key(public.crm_email_log) TO service_role;

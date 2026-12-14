@@ -3,8 +3,8 @@
 --
 -- MINGLA-INVARIANT: I-ONE-CONVERSATION-ONE-EMAIL-THREAD | issue #4847 | emails on one card with the same subject (Re: and Fwd: aside) and no Gmail thread id are one thread in Messages and on the card
 --
---   KEY      crm_4847_thread_key (M47): on a card, the card and the subject without Re:/Fwd:; off a card, Gmail's
---            thread id; else the one email.
+--   KEY      crm_4847_thread_key (M47): Gmail's thread id when there is one; an email with none joins the Gmail
+--            conversation on its card with the same subject, else the card and the subject without Re:/Fwd:; else the one email.
 --   INBOX    admin_email_inbox: four connector emails of one conversation are one row (count 4, the newest email as
 --            open_id, needs a reply when the newest is theirs); another subject on the same card is its own row; the
 --            same subject on another card is its own row; an email not on a card has no open_id.
@@ -152,7 +152,7 @@ begin
   perform pg_temp.mail('a4', h, 'inbound', 'Re:  harmattan club drives on mingla', 20);
   perform pg_temp.mail('b1', h, 'outbound', 'Your setup pack', 10);
   perform pg_temp.mail('c1', h2, 'outbound', 'Harmattan Club drives on Mingla', 5);
-  -- #4847 M47: Gmail's thread id keys an email only off a card (on a card the subject keys it).
+  -- #4847 M47: on this card a Gmail email with this subject would pull a1-a4 into its thread, so g1 sits off the card.
   perform pg_temp.mail('g1', null, 'outbound', 'Fwd: Harmattan Club drives on Mingla', 4, 'gmailthreadm46');
   perform pg_temp.mail('u1', null, 'inbound', 'Hello', 3);
 end;

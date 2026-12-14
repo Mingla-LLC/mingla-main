@@ -177,6 +177,11 @@ begin
   perform pg_temp.chk('KEY', 'a long subject keeps the key bounded',
     (select (char_length(public.crm_4847_thread_key(e)) <= 74)::text from public.crm_email_log e where e.id = pg_temp.id('long')), 'true');
   perform pg_temp.chk('KEY', 'off a card, Gmail''s thread id', (select public.crm_4847_thread_key(e) from public.crm_email_log e where e.id = pg_temp.id('u1')), 'gt-unlinked-m47');
+  -- two separate Gmail conversations with the same subject on one card stay apart
+  perform pg_temp.mail('s1', pg_temp.id('lantern'), 'outbound', 'Same words M47', 12, 'gt-same-a');
+  perform pg_temp.mail('s2', pg_temp.id('lantern'), 'inbound', 'Re: Same words M47', 11, 'gt-same-b');
+  perform pg_temp.chk('KEY', 'two Gmail conversations with one subject on a card stay two threads',
+    (select count(distinct public.crm_4847_thread_key(e))::text from public.crm_email_log e where e.id in (pg_temp.id('s1'), pg_temp.id('s2'))), '2');
 end;
 $t$;
 
