@@ -72,7 +72,7 @@ describe("#4847 S10 host setup page", () => {
     expect(html).toMatch(/2 of 5/);
     expect(html).toContain("Bank details: add them yourself in the Mingla Host app under Payouts.");
     expect(html).toContain('aria-valuenow="2"');
-    // #4847 P7: the first paid date is picked from the Mingla calendar (I-4523), never typed as YYYY-MM-DD.
+    // #4847 P7: the first paid date is picked from the Mingla calendar (I-4523-DATES-ARE-PICKED), never typed as YYYY-MM-DD.
     expect(html).toMatch(/<button[^>]*aria-label="Pick the date"[^>]*data-testid="setup-date-first_paid_date/);
     expect(html).toContain("Choose a date");
     expect(html).not.toContain("YYYY-MM-DD");

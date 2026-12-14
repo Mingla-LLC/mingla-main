@@ -6,6 +6,7 @@
 --   edit, is a person's change with a reason, saved as a version; an agent, anon and a missing reason are refused.
 -- MINGLA-INVARIANT: I-CRM-AUTO-STAGE-KEEPS-ITS-PROOF | issue #4847 | Live (automatic), legacy stages, states (Lost,
 --   Stopped) and the Locals stages keep their proof rule; they can be renamed only.
+-- MINGLA-INVARIANT: I-CRM-REVIEW-SUGGESTS-OWN-PROOF-ONLY | issue #4847 | crm_4847_review_suggest skips stages with no rule or a reused rule.
 -- MINGLA-INVARIANT: I-INBOX-NAMES-CARD-ALERTS | issue #4847 | team_inbox gives a Work board alert told through the
 --   team path its kind, channel, title and card ('crm'), so Admin never shows it as "A teammate mentioned you".
 --

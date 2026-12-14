@@ -3,6 +3,7 @@
 --
 -- MINGLA-INVARIANT: I-ICP-DOORS-IN-TABLE | issue #4847 | the router and the scheduler read crm_icp_doors.
 -- MINGLA-INVARIANT: I-SCHEDULER-NEVER-SHOWS-GRADE | issue #4847 | scheduler_qualify answers a destination only.
+-- MINGLA-INVARIANT: I-FORMS-ROUND-ROBIN-IS-LEAD-ROTATION | issue #4847 | a round-robin form card goes to the lead rotation; the old owner table is retired (M23).
 --
 --   DOORS    the seeded doors give the same ICPs as the old code; a new door row is used at once;
 --            crm_icp_users names doors, so an ICP with no door and no live form can be retired.

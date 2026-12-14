@@ -1,5 +1,6 @@
 // #4847 M39 — implementor suite: a card's emails keep their real HTML (admin-send-email card email, setup-request,
 // gmail-sync ingest, the on-demand fetch). Fakes only: no network, demo names and example.test addresses.
+// MINGLA-INVARIANT: I-CARD-EMAIL-HTML-CLEANED | issue #4847 | HTML from outside is scrubbed (scripts, frames, handlers, remote styles) before it is kept or shown.
 //
 //   K-1 a card email keeps its HTML exactly as sent (the MIME text/html part) with its log row
 //   K-2 a setup request and its reminder keep their HTML exactly as sent

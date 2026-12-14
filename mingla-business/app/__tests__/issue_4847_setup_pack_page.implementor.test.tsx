@@ -151,7 +151,7 @@ describe("#4847 B2 setup page v2", () => {
     expect(html).toMatch(/role="radiogroup"[^>]*aria-label="Age limit"|aria-label="Age limit"[^>]*role="radiogroup"/);
     expect((html.match(/role="radio"/g) ?? []).length).toBe(3);
     expect((html.match(/role="checkbox"/g) ?? []).length).toBeGreaterThanOrEqual(3 + 1); // cuisines + the none option
-    // dates are picked (I-4523), never typed; the time is chosen from a list
+    // dates are picked (I-4523-DATES-ARE-PICKED), never typed; the time is chosen from a list
     expect(html).toMatch(/<button[^>]*aria-label="Pick the date"[^>]*data-testid="setup-date-first_night/);
     expect(html).toMatch(/<select[^>]*aria-label="Date and time: time"/);
     expect(html).not.toMatch(/type="date"|type="datetime-local"|YYYY-MM-DD/);
