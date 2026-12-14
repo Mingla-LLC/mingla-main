@@ -335,6 +335,305 @@ export function createEssentialsContextFrom(
   return { lastAssistantText, nameAlreadyAsked };
 }
 
+// ---------------------------------------------------------------------------
+// #4599 P6 (I-ARI-ESSENTIALS-OWNER-CONFIRMED): one table of the slots the
+// host must have confirmed before a write's card. A missing essential gets
+// one plain question (Copy E*), never a guess. The time zone of an event or
+// RSVP and an ad's destination page are checked by their server binders
+// (bindProposalTimezone, bindAdPlanDestination): the zone counts only when
+// the host named it or the brand has one saved, and the page is resolved by
+// the server from brand_id, never from a model slug.
+// ---------------------------------------------------------------------------
+
+export type ProposalEssential =
+  | "name"
+  | "date"
+  | "start"
+  | "end"
+  | "time_zone"
+  | "which_tickets"
+  | "how_much"
+  | "code"
+  | "payout_country"
+  | "destination";
+
+export const PROPOSAL_ESSENTIALS: Readonly<
+  Record<string, readonly ProposalEssential[]>
+> = Object.freeze({
+  create_event: ["name", "date", "start", "end", "time_zone"],
+  create_rsvp: ["name", "date", "start", "end", "time_zone"],
+  create_discount: ["which_tickets", "how_much", "code"],
+  create_brand: ["name", "payout_country"],
+  propose_ad_plan: ["destination"],
+});
+
+export const ESSENTIALS_COPY = Object.freeze({
+  E_START: "What time does it start?",
+  E_TICKETS: "Which tickets should this discount apply to?",
+  E_AMOUNT: "How much off should it be?",
+  E_CODE: "What code should people type at checkout?",
+  E_BRAND_NAME: "What should I call the brand?",
+  E_BANK_COUNTRY: "Which country is your bank account in?",
+  E_TIME_ZONE: "Which time zone is this in?",
+  E_DESTINATION: "Which page should the ad send people to?",
+});
+
+const BRAND_GENERIC_WORDS: ReadonlySet<string> = new Set([
+  "brand",
+  "brands",
+  "business",
+  "company",
+  "page",
+  "organiser",
+  "organizer",
+]);
+
+function ownerWordsText(ownerTexts: readonly string[]): string {
+  return ownerTexts.join("\n");
+}
+
+/** Digits of a number as the host might type it ("5000", "5,000", "50.00"). */
+function hostSaidNumber(text: string, value: number): boolean {
+  if (!Number.isFinite(value) || value <= 0) return false;
+  const plain = text.replace(/(\d),(?=\d{3}\b)/g, "$1").replace(
+    /(\d+(?:\.\d+)?)\s*k\b/gi,
+    (_match, digits: string) => String(Math.round(Number(digits) * 1000)),
+  );
+  const candidates = new Set<string>([String(value)]);
+  if (Number.isInteger(value / 100)) candidates.add(String(value / 100));
+  else candidates.add((value / 100).toFixed(2));
+  for (const candidate of candidates) {
+    const escaped = candidate.replace(/\./g, "\\.");
+    if (new RegExp(`(?:^|[^\\d.])${escaped}(?:\\.0+)?(?![\\d])`).test(plain)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The host said the discount's size: its percent, "free" for 100%, or its amount. */
+function discountAmountGrounded(
+  args: Record<string, unknown>,
+  text: string,
+  stated: Record<string, unknown> | null | undefined,
+): boolean {
+  if (args.value_type === "percent" || typeof args.value_bps === "number") {
+    const bps = Number(args.value_bps);
+    if (!Number.isFinite(bps) || bps <= 0) return false;
+    if (typeof stated?.value_bps === "number" && stated.value_bps === bps) {
+      return true;
+    }
+    const percent = bps / 100;
+    const pattern = new RegExp(
+      `(?:^|[^\\d.])${String(percent).replace(/\./g, "\\.")}\\s*(?:%|per\\s?cent|percent)`,
+      "i",
+    );
+    if (pattern.test(text)) return true;
+    return bps === 10_000 && /\bfree\b/i.test(text);
+  }
+  const minor = Number(args.value_minor);
+  if (!Number.isFinite(minor) || minor <= 0) return false;
+  return hostSaidNumber(text, minor);
+}
+
+/** The host named the bank country (its name, code or a common alias). */
+export function payoutCountryGrounded(
+  country: unknown,
+  ownerTexts: readonly string[],
+): boolean {
+  if (!nonEmpty(country)) return false;
+  const code = country.trim().toUpperCase();
+  const text = ` ${normalized(ownerWordsText(ownerTexts))} `;
+  const names = new Set<string>([code.toLowerCase()]);
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "region" }).of(code);
+    if (name) names.add(normalized(name));
+  } catch {
+    // not a region code
+  }
+  const aliases: Record<string, readonly string[]> = {
+    GB: ["uk", "britain", "great britain", "england", "scotland", "wales"],
+    US: ["usa", "america", "united states", "the states"],
+    NG: ["naija"],
+  };
+  for (const alias of aliases[code] ?? []) names.add(alias);
+  for (const name of names) {
+    // A bare two-letter code counts only as a word in upper case ("US", "NG").
+    if (name.length === 2) {
+      const upper = name.toUpperCase();
+      if (new RegExp(`\\b${upper}\\b`).test(ownerWordsText(ownerTexts))) {
+        return true;
+      }
+      continue;
+    }
+    if (text.includes(` ${name} `)) return true;
+  }
+  return false;
+}
+
+/** A free-events-only brand needs no bank country (create_brand description). */
+function freeEventsOnly(text: string): boolean {
+  return /\bfree(?:\s+events?)?\s+only\b|\bonly\s+(?:do\s+|run\s+|have\s+)?free\b/i
+    .test(text);
+}
+
+function discountCodeGrounded(
+  code: unknown,
+  ownerTexts: readonly string[],
+): boolean {
+  if (!nonEmpty(code)) return false;
+  const wanted = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!wanted) return false;
+  return ownerTexts.some((text) =>
+    text.toUpperCase().split(/[^A-Z0-9-]+/).some((token) =>
+      token.replace(/-/g, "") === wanted
+    )
+  );
+}
+
+function hasTime(value: unknown): boolean {
+  return nonEmpty(value) && /^\d{1,2}:\d{2}$/.test(value.trim());
+}
+
+/**
+ * #4599 P6: the one question before a write's card, from PROPOSAL_ESSENTIALS,
+ * or null when every essential the host must confirm is there. The event and
+ * RSVP name, date and end keep the #4764 order and copy (C1-C3).
+ */
+export function proposalEssentialsQuestion(
+  toolName: string,
+  args: Record<string, unknown> | null | undefined,
+  ownerTexts: readonly string[],
+  statedValues?: Record<string, unknown> | null,
+  context?: CreateEssentialsContext | null,
+): string | null {
+  if (!Object.prototype.hasOwnProperty.call(PROPOSAL_ESSENTIALS, toolName)) {
+    return null;
+  }
+  const input = args ?? {};
+  const text = ownerWordsText(ownerTexts);
+  if (EVENT_CREATES.has(toolName)) {
+    const base = createEssentialsQuestion(
+      toolName,
+      input,
+      ownerTexts,
+      statedValues,
+      context,
+    );
+    if (base) return base;
+    if (toolName === "create_rsvp") {
+      const statedStart = nonEmpty(statedValues?.start_time) ||
+        nonEmpty(statedValues?.doors_open);
+      if (!hasTime(input.doors_open) && !statedStart) {
+        return ESSENTIALS_COPY.E_START;
+      }
+      if (!hasTime(input.ends_at)) return CREATE_ESSENTIALS_COPY.C3;
+    }
+    return null;
+  }
+  if (toolName === "create_discount") {
+    const targets = Array.isArray(input.targets) ? input.targets : [];
+    if (targets.length === 0 && input.scope_kind !== "brand") {
+      return ESSENTIALS_COPY.E_TICKETS;
+    }
+    if (!discountAmountGrounded(input, text, statedValues)) {
+      return ESSENTIALS_COPY.E_AMOUNT;
+    }
+    if (
+      input.kind !== "automatic" && input.kind !== "sale_price" &&
+      !discountCodeGrounded(input.code, ownerTexts) &&
+      !(nonEmpty(statedValues?.code) &&
+        discountCodeGrounded(input.code, [String(statedValues?.code)]))
+    ) {
+      return ESSENTIALS_COPY.E_CODE;
+    }
+    return null;
+  }
+  if (toolName === "create_brand") {
+    // A brand name is the host's own words, and never only generic ones
+    // ("My Brand", "New Business").
+    const brandWords = nonEmpty(input.name) ? words(input.name) : [];
+    const generic = brandWords.every((word) =>
+      GENERIC_TITLE_WORDS.has(word) || BRAND_GENERIC_WORDS.has(word)
+    );
+    if (
+      brandWords.length === 0 || generic ||
+      !ownerTexts.some((owner) =>
+        ` ${normalized(owner)} `.includes(` ${brandWords.join(" ")} `)
+      )
+    ) return ESSENTIALS_COPY.E_BRAND_NAME;
+    if (freeEventsOnly(text) && !nonEmpty(input.payout_country)) return null;
+    if (!payoutCountryGrounded(input.payout_country, ownerTexts)) {
+      return ESSENTIALS_COPY.E_BANK_COUNTRY;
+    }
+    return null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// #4599 choice 3 (I-ARI-VISIBILITY-FROM-HOST-OR-DEFAULT): who can find a new
+// event comes from the host's words, or the default with no question. A
+// model's pick the host never said ("Guest list only" for an open party) is
+// replaced by the default.
+// ---------------------------------------------------------------------------
+
+const VISIBILITY_WORDS: ReadonlyArray<[RegExp, string]> = [
+  [
+    /^\s*guest[- ]?list\b|\bguest[- ]?list[- ]only\b|\bonly (?:on )?(?:the )?guest[- ]?list\b|\binvite[- ]only\b|\b(?:make|keep|set) it (?:to )?private\b|\bprivate (?:event|rsvp|listing)\b|\binvitation[- ]only\b|\bonly (?:people|guests) (?:i|we) (?:add|invite)\b/i,
+    "private",
+  ],
+  [
+    /\bunlisted\b|\blink[- ]only\b|\b(?:only )?(?:people|anyone) with (?:the|a) link\b|\b(?:make|keep|set) it (?:to )?(?:hidden|unlisted)\b|\boff (?:the|my|our) (?:brand )?page\b/i,
+    "unlisted",
+  ],
+  [
+    /^\s*(?:anyone|everyone)(?: can find it)?\s*[.!]?\s*$|\bpublic\b(?!\s+holiday)|\banyone can (?:find|see|come|join)\b|\bopen to (?:everyone|anyone|all|the public)\b/i,
+    "public",
+  ],
+];
+
+/** The visibility the host's words choose, or null when they choose none. */
+export function hostStatedVisibility(
+  ownerTexts: readonly string[],
+): "public" | "unlisted" | "private" | null {
+  // Newest message first: a later answer wins.
+  for (let index = ownerTexts.length - 1; index >= 0; index -= 1) {
+    const text = ownerTexts[index] ?? "";
+    for (const [pattern, value] of VISIBILITY_WORDS) {
+      if (pattern.test(text)) return value as "public" | "unlisted" | "private";
+    }
+  }
+  return null;
+}
+
+/**
+ * create_event: the host's stated visibility, else public ("Anyone can find
+ * it"), never the model's unstated pick. create_rsvp: the host's stated
+ * choice; an unstated model pick is dropped so withRsvpCreateDefaults applies
+ * the app's RSVP default.
+ */
+export function groundCreateVisibility(
+  toolName: string,
+  args: Record<string, unknown>,
+  ownerTexts: readonly string[],
+): Record<string, unknown> {
+  if (!EVENT_CREATES.has(toolName)) return args;
+  const stated = hostStatedVisibility(ownerTexts);
+  if (toolName === "create_event") {
+    const visibility = stated ?? "public";
+    return args.visibility === visibility ? args : { ...args, visibility };
+  }
+  if (stated) {
+    return args.requested_visibility === stated
+      ? args
+      : { ...args, requested_visibility: stated };
+  }
+  if (!("requested_visibility" in args)) return args;
+  const { requested_visibility: _dropped, ...rest } = args;
+  return rest;
+}
+
 /**
  * #4764 F2 (spec S5): Ari's new RSVP follows the app's default. When the host
  * did not choose who can see it, it is "Only people with the link".

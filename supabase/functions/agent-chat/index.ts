@@ -17,9 +17,10 @@ import {
   continuationFailureText,
   continuationToolSet,
   createEssentialsContextFrom,
-  createEssentialsQuestion,
   flowStartUnavailableReason,
   flowStartUnavailableText,
+  groundCreateVisibility,
+  proposalEssentialsQuestion,
   safeRefusalReason,
 } from "../_shared/agentCreateEssentials.ts";
 import { geminiErrorSummary } from "../_shared/agentGemini.ts";
@@ -144,6 +145,7 @@ import {
 } from "../_shared/money/proposeReadiness.ts";
 import {
   bindActiveBrandArg,
+  bindAdPlanDestination,
   bindDiscountTargetDefault,
   bindDiscountTicketScope,
   bindOwnerNoteProposal,
@@ -2192,9 +2194,32 @@ function errorResponse(
 }
 
 /**
- * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS): before a create_event /
- * create_rsvp card, the host must have given the name and the date. Throws
- * an owner-spoken refusal (Copy C1-C3) that the caller says as text.
+ * #4599 choice 3: who can find a new event or RSVP comes from the host's own
+ * words (or the default), never from the model's unstated pick.
+ */
+function groundProposalVisibility(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+): Record<string, unknown> {
+  return groundCreateVisibility(
+    toolName,
+    args,
+    ownerMessagesForProposal({ history, toolName, current }),
+  );
+}
+
+/**
+ * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS) and #4599 P6
+ * (I-ARI-ESSENTIALS-OWNER-CONFIRMED): before a write's card, the host must
+ * have confirmed every essential in PROPOSAL_ESSENTIALS (event and RSVP name,
+ * date, start and end; a discount's tickets, size and code; a brand's name
+ * and bank country). Throws an owner-spoken refusal the caller says as text.
  */
 function assertCreateEssentials(
   toolName: string,
@@ -2207,6 +2232,9 @@ function assertCreateEssentials(
   current: string,
   statedValues: unknown,
 ): string | null {
+  // A discount's essentials are checked after the stated-slot stage fills
+  // what the host said (assertDiscountEssentials).
+  if (toolName === "create_discount") return null;
   // Every recent owner message (an earlier card's name stays grounded).
   const ownerTexts = ownerMessagesForProposal({
     history,
@@ -2219,7 +2247,7 @@ function assertCreateEssentials(
     : null;
   // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
   const context = createEssentialsContextFrom(history, 12);
-  const question = createEssentialsQuestion(
+  const question = proposalEssentialsQuestion(
     toolName,
     args,
     ownerTexts,
@@ -2230,6 +2258,34 @@ function assertCreateEssentials(
   // #4764 F4 (tester note): a name Ari chose ("you pick") is never
   // host-confirmed; the caller names it in the proposal lead.
   return ariPickedCreateTitle(toolName, args, ownerTexts, stated, context);
+}
+
+/**
+ * #4599 P6 (I-ARI-ESSENTIALS-OWNER-CONFIRMED): a discount card needs the
+ * tickets it applies to, how much off and the code, all from the host. Run
+ * after the stated-slot stage so a value the host said is already bound.
+ */
+function assertDiscountEssentials(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+  statedValues: unknown,
+): void {
+  if (toolName !== "create_discount") return;
+  const question = proposalEssentialsQuestion(
+    toolName,
+    args,
+    ownerMessagesForProposal({ history, toolName, current, limit: 12 }),
+    statedValues && typeof statedValues === "object"
+      ? statedValues as Record<string, unknown>
+      : null,
+  );
+  if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
 }
 
 function tenantScopeResponse(
@@ -7304,8 +7360,14 @@ ${boundedAgentContext}
             loopResult.toolCall.args,
             userClient,
           );
-          // #4764 W2.1: no invented name and no missing date on a create card.
+          // #4764 W2.1 / #4599 P6: no invented essential on any card.
           proposalStage = "create_essentials";
+          loopResult.toolCall.args = groundProposalVisibility(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+          );
           ariPickedTitle = assertCreateEssentials(
             tool.name,
             loopResult.toolCall.args,
@@ -7324,6 +7386,12 @@ ${boundedAgentContext}
               toolName: tool.name,
               current: semanticMessage,
             }),
+          );
+          // #4599 P6: an ad's page is the brand's own, read by the server.
+          loopResult.toolCall.args = await bindAdPlanDestination(
+            tool.name,
+            loopResult.toolCall.args,
+            userClient,
           );
           // #3355 P6 follow-up: the server writes the owner note's words.
           proposalStage = "bind_owner_note";
@@ -7369,6 +7437,14 @@ ${boundedAgentContext}
             });
           }
           loopResult.toolCall.args = statedSlots.args;
+          proposalStage = "discount_essentials";
+          assertDiscountEssentials(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+            turnRoute.statedValues,
+          );
           proposalStage = "authorize";
           await authorizeAgentTool(
             tool,
@@ -10077,7 +10153,13 @@ ${boundedAgentContext}
           gemini.toolCall.args,
           userClient,
         );
-        // #4764 W2.1: no invented name and no missing date on a create card.
+        // #4764 W2.1 / #4599 P6: no invented essential on any card.
+        gemini.toolCall.args = groundProposalVisibility(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+        );
         legacyAriPickedTitle = assertCreateEssentials(
           tool.name,
           gemini.toolCall.args,
@@ -10136,6 +10218,12 @@ ${boundedAgentContext}
             current: semanticMessage,
           }),
         );
+        // #4599 P6: an ad's page is the brand's own, read by the server.
+        gemini.toolCall.args = await bindAdPlanDestination(
+          tool.name,
+          gemini.toolCall.args,
+          userClient,
+        );
         // #3355 P6 follow-up: the server writes the owner note's words.
         gemini.toolCall.args = await bindOwnerNoteProposal(
           tool.name,
@@ -10175,6 +10263,13 @@ ${boundedAgentContext}
           });
         }
         gemini.toolCall.args = singleStatedSlots.args;
+        assertDiscountEssentials(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+          turnRoute.statedValues,
+        );
         await authorizeAgentTool(
           tool,
           gemini.toolCall.args,
