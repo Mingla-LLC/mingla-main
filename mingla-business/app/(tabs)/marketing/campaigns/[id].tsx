@@ -7,10 +7,14 @@
  *   - Preview: the send snapshot ("Exactly as sent"); a method sent before the
  *     snapshot existed is rebuilt from the saved message and says so; a draft
  *     or scheduled send shows what will go.
- *   - Email numbers: delivered, opened (an estimate), clicks, recipients.
+ *   - Email numbers: delivered, opened (an estimate), clicks.
  *   - SMS numbers: sent, held for quiet hours, failed, link taps, segments and
- *     the confirmed cost. No per-recipient list (it held no address to show).
+ *     the confirmed cost.
  *   - Push numbers: sent, not delivered, skipped, from the push ledger.
+ *   - #4892 "Didn't get it" under every method's numbers: the brand's own
+ *     people by name with one plain reason, followers as one unnamed line
+ *     with no reason. Never a phone number or an email address (the email
+ *     tab's masked-address list with raw codes is gone).
  *
  * Layout: one column on iOS, Android and narrow web; preview and numbers side
  * by side on web at 1024px and wider. No height is derived from the window
@@ -44,6 +48,9 @@ import { color, materials, radius, space, type } from "../../../../src/constants
 import { useCampaignReport } from "../../../../src/hooks/marketing/useCampaignReport";
 import { useCampaignGroupView } from "../../../../src/hooks/marketing/useCampaignGroupView";
 import { useCampaignFailureReason } from "../../../../src/hooks/marketing/useCampaignFailureReason";
+import { useCampaignNotDelivered } from "../../../../src/hooks/marketing/useCampaignNotDelivered";
+import { DARK_THEME } from "../../../../src/hooks/useHostTheme";
+import { CampaignNotDeliveredList } from "../../../../src/components/marketing/CampaignNotDeliveredList";
 import { useResponsiveLayout } from "../../../../src/hooks/useResponsiveLayout";
 import {
   METHOD_LABEL,
@@ -60,7 +67,6 @@ import {
   type CampaignGroupMember,
 } from "../../../../src/services/marketing/marketingCampaignGroupViewService";
 import type { CampaignReport } from "../../../../src/services/marketing/marketingReportService";
-import type { MessageStatus } from "../../../../src/types/marketing";
 import { campaignFailureCopy } from "../../../../src/features/marketing/campaignFailureCopy";
 
 // #4273 — the composer's panes load on demand, through their one owner: the
@@ -77,20 +83,6 @@ const CAMPAIGN_ID_RE =
 // Clears the floating "New campaign" button on phones and narrow web.
 const FLOATING_ACTION_CLEARANCE = 88;
 
-// Friendly per-recipient status copy. Replaces raw DB enums in the
-// recipient detail list. Anything missing falls back to the raw value.
-const RECIPIENT_STATUS_LABEL: Record<string, string> = {
-  queued: "Waiting in line",
-  sent: "Sent",
-  delivered: "Delivered",
-  opened: "Opened",
-  clicked: "Clicked a link",
-  bounced: "Bounced — bad address",
-  failed: "Send failed",
-  unsubscribed: "Unsubscribed",
-  preview_skipped: "Preview only (no real email sent)",
-};
-
 function formatDateTime(iso: string | null): string {
   if (iso === null) return "—";
   const d = new Date(iso);
@@ -102,26 +94,6 @@ function formatDateTime(iso: string | null): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function statusTone(status: MessageStatus): string {
-  if (status === "sent" || status === "delivered" || status === "clicked") {
-    return color.text1;
-  }
-  if (status === "failed" || status === "bounced") return color.warning;
-  if (status === "unsubscribed") return color.warning;
-  if (status === "preview_skipped") return color.text3;
-  return color.text2;
-}
-
-function maskEmail(email: string | null): string {
-  if (email === null) return "—";
-  const at = email.indexOf("@");
-  if (at < 1) return email;
-  const local = email.slice(0, at);
-  const domain = email.slice(at);
-  if (local.length <= 3) return local + "**" + domain;
-  return local.slice(0, 3) + "**" + domain;
 }
 
 /** The status line for one method (headline + detail). */
@@ -188,6 +160,11 @@ export default function CampaignReportRoute(): React.ReactElement {
   // #4596 — why a failed method (push included) did not go out.
   const failureReason = useCampaignFailureReason(
     active !== null && active.status === "failed" ? active.campaignId : null,
+  );
+
+  // #4892 — who this method did not reach, once it started sending.
+  const notDelivered = useCampaignNotDelivered(
+    active !== null && sendStarted(active) ? active.campaignId : null,
   );
 
   const handleBack = useCallback(() => {
@@ -311,6 +288,19 @@ export default function CampaignReportRoute(): React.ReactElement {
           ) : (
             <EmailNumbers report={reportQuery.data} oneColumn={statOneColumn} />
           )}
+          {started ? (
+            // The report page is still dark-only; the list takes its theme so
+            // it already reads on the light (paper) Host theme too.
+            <CampaignNotDeliveredList
+              rows={notDelivered.data}
+              hasResolved={notDelivered.hasResolved}
+              isError={notDelivered.isError}
+              onRetry={() => {
+                void notDelivered.refetch();
+              }}
+              theme={DARK_THEME}
+            />
+          ) : null}
         </View>
       </View>
     </View>
@@ -348,7 +338,7 @@ export default function CampaignReportRoute(): React.ReactElement {
 }
 
 const EmailNumbers: React.FC<{ report: CampaignReport; oneColumn: boolean }> = ({ report, oneColumn }) => {
-  const { campaign, recipientStats, clickStats, recipients } = report;
+  const { campaign, recipientStats, clickStats } = report;
   const isLivePreviewOnly =
     recipientStats.preview_skipped > 0 && recipientStats.accepted === 0;
   const openedPct =
@@ -441,43 +431,6 @@ const EmailNumbers: React.FC<{ report: CampaignReport; oneColumn: boolean }> = (
         ) : null}
       </View>
 
-      {/* Per-recipient (email only: an SMS row held no address to show) */}
-      <Text style={styles.sectionLabel}>EVERY RECIPIENT</Text>
-      {recipients.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Text style={styles.emptyText}>
-            No recipients yet. Give it a minute — we process scheduled
-            campaigns in batches and your list will fill in here as the send
-            completes.
-          </Text>
-        </View>
-      ) : (
-        <View style={styles.recipientList}>
-          {recipients.map((r) => (
-            <View key={r.id} style={styles.recipientRow}>
-              <Text style={styles.recipientEmail} numberOfLines={1}>
-                {maskEmail(r.recipient_email)}
-              </Text>
-              <View style={styles.recipientMeta}>
-                <Text style={[styles.recipientStatus, { color: statusTone(r.status) }]}>
-                  {RECIPIENT_STATUS_LABEL[r.status] ?? r.status}
-                </Text>
-                {r.click_count > 0 ? (
-                  <Text style={styles.recipientClicks}>
-                    · tapped {r.click_count} link
-                    {r.click_count === 1 ? "" : "s"}
-                  </Text>
-                ) : null}
-              </View>
-              {r.failure_reason !== null ? (
-                <Text style={styles.recipientFailure} numberOfLines={2}>
-                  Reason: {r.failure_reason}
-                </Text>
-              ) : null}
-            </View>
-          ))}
-        </View>
-      )}
     </View>
   );
 };
@@ -929,52 +882,5 @@ const styles = StyleSheet.create({
     ...type.small,
     color: color.text2,
     marginTop: space[2],
-  },
-  emptyCard: {
-    paddingVertical: space[6],
-    paddingHorizontal: space[4],
-    borderRadius: radius.lg,
-    backgroundColor: color.fill.inset,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.line,
-  },
-  emptyText: {
-    ...type.body,
-    color: color.text2,
-    textAlign: "center",
-  },
-  recipientList: {
-    gap: space[1],
-  },
-  recipientRow: {
-    paddingHorizontal: space[4],
-    paddingVertical: space[2],
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.line,
-    backgroundColor: color.fill.inset,
-    gap: 4,
-  },
-  recipientEmail: {
-    ...type.body,
-    color: color.text1,
-    fontWeight: "500",
-  },
-  recipientMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space[1],
-  },
-  recipientStatus: {
-    ...type.small,
-    fontWeight: "600",
-  },
-  recipientClicks: {
-    ...type.small,
-    color: color.text2,
-  },
-  recipientFailure: {
-    ...type.small,
-    color: color.warning,
   },
 });
