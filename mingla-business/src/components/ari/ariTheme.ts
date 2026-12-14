@@ -46,6 +46,13 @@ export type AriTheme = {
   iconWell: string;
   /** #4599 one card — the receipt tick. */
   success: string;
+  /** #4599 one card — the footer's primary pill fill (paper on graphite,
+   *  ink on paper). Orange is never a button fill. */
+  primaryFill: string;
+  /** #4599 one card — the label on the primary pill. */
+  onPrimary: string;
+  /** #4599 one card — the frame line of a destructive (typed) confirm. */
+  dangerLine: string;
 };
 
 export const ARI_LIGHT_THEME_LIVE = false;
@@ -121,6 +128,9 @@ export const ariScheme = {
     linkUnderline: color?.linkUnderline,
     iconWell: color?.fill?.tile,
     success: color?.successText,
+    primaryFill: color?.paper,
+    onPrimary: color?.ink,
+    dangerLine: color?.errorLine,
   },
   light: {
     canvas: color?.paperUi?.canvas,
@@ -135,6 +145,9 @@ export const ariScheme = {
     linkUnderline: color?.paperUi?.text3,
     iconWell: color?.paperUi?.canvas,
     success: color?.onPaper?.success,
+    primaryFill: color?.ink,
+    onPrimary: color?.paper,
+    dangerLine: color?.onPaper?.danger,
   },
 } as const;
 

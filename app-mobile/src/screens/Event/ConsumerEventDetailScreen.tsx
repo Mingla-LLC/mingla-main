@@ -126,6 +126,12 @@ import { RsvpPassSheet } from "../../components/activity/RsvpPassSheet";
 import { useMyGoingRsvps } from "../../hooks/useCalendarEntries";
 import type { ConsumerRsvpRow } from "../../services/calendarService";
 import { claimedGuestPassFor } from "../../utils/rsvpGuestPassState";
+import { useOwnRsvpReply } from "../../hooks/useOwnRsvpReply";
+import {
+  explorerRsvpAcquisitionRecheckMs,
+  explorerRsvpAcquisitionState,
+  type ServerAcquisitionClosed,
+} from "../../utils/explorerRsvpAcquisition";
 
 import {
   BaseBottomSheet,
@@ -249,6 +255,7 @@ import {
 } from "../../components/addOns/publicAddOnsSlot";
 // issue #3281 S6 — the RSVP form's free add-on picker (deep paths, no barrel).
 import { RsvpAddOnsPicker } from "@mingla/offering-rendering/RsvpAddOnsPicker";
+import { EventAcquisitionNotice } from "@mingla/offering-rendering/EventOfferingBody";
 // #3281 — the glass header that turns solid once the cover scrolls away (deep
 // paths, so the suites that mock the barrel stay untouched).
 import { OfferingPremiumHeader } from "@mingla/offering-rendering/OfferingPremiumHeader";
@@ -1602,8 +1609,50 @@ export default function ConsumerEventDetailScreen({
   // consumer-event-sheet address/format-parity gate's "no fabricated format" rule holds
   // for the real (seeded → cardToPublicEvent-derived) render path.
   const seedlessPlaceholderFormat = "in-person" as PublicEventProps["format"];
+  // #4832 — a past RSVP event takes no replies. Mirrors Host web
+  // (PublicEventPage): the shared acquisition rule on the event's end, and the
+  // server's refusal (rsvp_event_ended / rsvp_date_unavailable) closes the
+  // page even when the seed's dates could not tell.
+  const [rsvpServerClosed, setRsvpServerClosed] =
+    useState<ServerAcquisitionClosed>(null);
+  const [rsvpNowMs, setRsvpNowMs] = useState(() => Date.now());
+  const rsvpSeedEventId = seed?.eventId ?? null;
+  useEffect(() => {
+    setRsvpServerClosed(null);
+  }, [rsvpSeedEventId]);
+  const rsvpEventIdRef = useRef(rsvpSeedEventId);
+  rsvpEventIdRef.current = rsvpSeedEventId;
+  // The shared state closes the confirm dialog in the same call that reports
+  // the refusal. Closing the page a turn later lets the dialog's visible=false
+  // commit first, so a presented native window is never unmounted (#4832).
+  const handleRsvpAcquisitionClosed = useCallback(
+    (kind: "ended" | "unavailable") => {
+      const closedFor = rsvpSeedEventId;
+      setTimeout(() => {
+        if (closedFor === rsvpEventIdRef.current) setRsvpServerClosed(kind);
+      }, 0);
+    },
+    [rsvpSeedEventId],
+  );
+  const rsvpEndDates = {
+    masterEndAtUtc: seed?.masterEndAtUtc ?? null,
+    nextEndAtUtc: seed?.nextEndAtUtc ?? null,
+  };
+  const rsvpAcquisitionState = explorerRsvpAcquisitionState(
+    rsvpEndDates,
+    rsvpServerClosed,
+    rsvpNowMs,
+    validatedDayCanonical?.event.acquisitionState,
+  );
+  // An open page closes on its own when the event's end passes.
+  const rsvpRecheckMs = explorerRsvpAcquisitionRecheckMs(rsvpEndDates, rsvpNowMs);
+  useEffect(() => {
+    if (!isRsvp || rsvpRecheckMs === null) return undefined;
+    const timer = setTimeout(() => setRsvpNowMs(Date.now()), rsvpRecheckMs + 1);
+    return () => clearTimeout(timer);
+  }, [isRsvp, rsvpRecheckMs]);
   const rsvpPublicEvent: PublicEventProps = seed !== null
-    ? cardToPublicEvent(seed, [])
+    ? { ...cardToPublicEvent(seed, []), acquisitionState: rsvpAcquisitionState }
     : {
         id: "",
         name: "",
@@ -1868,8 +1917,27 @@ export default function ConsumerEventDetailScreen({
       ),
     [rsvpHandoffId, user],
   );
+  // #4832 — the viewer's own reply, restored from their going list (the
+  // Calendar's read) the way Host web restores it from the server: "You're
+  // going" and the pass, never a fresh Going for someone who already replied.
+  const ownRsvpReply = useOwnRsvpReply<ConsumerRsvpRow>({
+    userId: user?.id ?? null,
+    eventId: seed?.eventId ?? null,
+    enabled: isRsvp,
+    read: myGoingRsvps,
+    display: {
+      eventName: rsvpPublicEvent.name,
+      dateLine: rsvpPublicEvent.dateLine,
+      venueLine: rsvpPublicEvent.venueName ?? "",
+    },
+  });
   const rsvpState = useRsvpOfferingState({
     event: rsvpPublicEvent,
+    restoredRsvp: ownRsvpReply.restoredRsvp,
+    recoveryNotice: ownRsvpReply.recoveryNotice,
+    onRecoveryRetry: ownRsvpReply.onRecoveryRetry,
+    onRsvpResolved: ownRsvpReply.onRsvpResolved,
+    onAcquisitionClosed: handleRsvpAcquisitionClosed,
     brand: rsvpBrand,
     palette,
     theme,
@@ -2472,6 +2540,16 @@ export default function ConsumerEventDetailScreen({
                   onOpenPass={() => setGuestPassOpen(true)}
                 />
               ) : null}
+              {rsvpAcquisitionState.kind !== "current" ? (
+                <EventAcquisitionNotice
+                  state={rsvpAcquisitionState}
+                  eventType="rsvp"
+                  brandName={seed.brandName || "The organizer"}
+                  palette={palette}
+                  theme={theme}
+                  focusOnMount={rsvpServerClosed !== null}
+                />
+              ) : null}
               <RsvpOfferingBody
                 event={rsvpPublicEvent}
                 brand={rsvpBrand}
@@ -2493,6 +2571,7 @@ export default function ConsumerEventDetailScreen({
                 onCopyAddress={copyAddressForTarget}
                 staticMapUrl={rsvpBodyStaticMapUrl}
                 state={rsvpState}
+                onAcquisitionClosed={handleRsvpAcquisitionClosed}
                 // #4508 round 8: a claimed guest holds a pass, so the page shows
                 // that pass (the card above) instead of the RSVP adder and the
                 // Going / Maybe / Can't go box, as for an attendee with a pass.
@@ -2559,6 +2638,9 @@ export default function ConsumerEventDetailScreen({
             (styles.nativeFloatWrap, zIndex:60, bottom:floatBarBottom) so the z-order
             + float positioning match the standard event page on consumer too. */}
         {isRsvp && claimedGuestPass !== null ? null : isRsvp ? (
+          // #4832 — a closed (past) RSVP event pins no live Going / Maybe /
+          // Can't go; the page shows the closed notice instead.
+          rsvpAcquisitionState.kind !== "current" ? null : (
           <View
             style={[styles.nativeFloatWrap, { bottom: floatBarBottom }]}
             pointerEvents="box-none"
@@ -2572,6 +2654,7 @@ export default function ConsumerEventDetailScreen({
               testID="orch-1163-consumer-rsvp-dock"
             />
           </View>
+          )
         ) : floatingPillVisible ? (
           <View
             style={[styles.nativeFloatWrap, { bottom: floatBarBottom }]}

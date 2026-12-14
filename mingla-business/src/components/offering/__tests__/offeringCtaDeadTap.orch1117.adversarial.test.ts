@@ -249,7 +249,9 @@ describe("ORCH-1117 adversarial B2 — mixed unavailable tiers (DOCUMENTED GAP P
   // visible. Recommended fix: when `sellable.length === 0`, return an
   // unavailable("Not on sale") strip instead of falling back to `visible`.
 
-  it("[GAP] door-only + sale-ended mix currently resolves to a tappable buy (no sellable tier)", () => {
+  // [TEST-MOD-APPROVED #3281] the gap is closed: with no tier pickable now the
+  // bar says why and is not tappable (offeringCta.ts, "none pickable now").
+  it("door-only + sale-ended mix reads Pay at the door, not a tappable buy (#3281)", () => {
     const cta = resolveOfferingCta({
       variant: "published",
       bookable: true,
@@ -259,14 +261,10 @@ describe("ORCH-1117 adversarial B2 — mixed unavailable tiers (DOCUMENTED GAP P
       ],
       currency: "GBP",
     });
-    // CURRENT behavior (the gap): a tappable buy. A future fix should flip this
-    // to a non-tappable strip — at which point this assertion is updated in a
-    // follow-on ORCH with its own [TEST-MOD-APPROVED].
-    expect(cta.tappable).toBe(true);
-    expect(cta.kind).toBe("buy");
+    expect(cta).toEqual({ kind: "unavailable", title: "Pay at the door", subline: null, tappable: false });
   });
 
-  it("[GAP] sold-out + door-only mix (no waitlist) currently resolves to a tappable buy", () => {
+  it("sold-out + door-only mix (no waitlist) reads Pay at the door (#3281)", () => {
     const cta = resolveOfferingCta({
       variant: "published",
       bookable: true,
@@ -276,7 +274,7 @@ describe("ORCH-1117 adversarial B2 — mixed unavailable tiers (DOCUMENTED GAP P
       ],
       currency: "GBP",
     });
-    expect(cta.tappable).toBe(true);
+    expect(cta).toEqual({ kind: "unavailable", title: "Pay at the door", subline: null, tappable: false });
   });
 
   it("not-bookable gate WINS over an otherwise-sellable tier (precedence)", () => {

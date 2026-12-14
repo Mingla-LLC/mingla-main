@@ -31,7 +31,6 @@ import {
 import { AlertTriangle, Pencil, Play, Plus, X } from "lucide-react-native";
 
 import {
-  ariPalette,
   ariThread,
   type as typeTokens,
   color,
@@ -41,7 +40,11 @@ import {
   space,
 } from "../../constants/designSystem";
 import { isToolProposalEditable, ToolEditForm } from "./ToolEditForm";
-import { GlassChrome } from "../ui/GlassChrome";
+// #4599 one card — the live confirm card wears the canonical Ari card:
+// card surface, hairline, radius 16, the shared header, no glass and no tint.
+import { AriCardFrame } from "./AriCardFrame";
+import { AriCardHeader } from "./renditions/AriCardHeader";
+import { ariCardTokens, useAriTheme } from "./ariTheme";
 import { CoverPickerSheet } from "../ui/LazyCoverPickerSheet";
 import type { CoverPatch } from "../ui/CoverPicker";
 import { adCreativeCoverTarget, type CoverTarget } from "../ui/coverTarget";
@@ -77,6 +80,22 @@ import { SitePagePlanSheet } from "./LazySitePagePlanSheet";
 import { AriBatchProposalCard } from "./AriBatchProposalCard";
 import type { AriBatchPresentation } from "../../services/agentChatService";
 
+/**
+ * #4599: "private" → "Guest list only", the words the event screens use
+ * (event/visibilityChoices.ts VISIBILITY_OPTIONS). Copied, not imported: a
+ * module shared with the event step chunks is hoisted into the eager boot
+ * chunk. issue_4599_live_confirm_card pins these equal to that file.
+ */
+export const ARI_VISIBILITY_WORDS: Readonly<Record<string, string>> = {
+  public: "Anyone can find it",
+  unlisted: "Only people with the link",
+  private: "Guest list only",
+};
+
+export function visibilityLabel(value: string): string {
+  return ARI_VISIBILITY_WORDS[value] ?? value;
+}
+
 // Premium proposal-card metrics — tighter than the default kit values.
 // #4238 W6b — the Host ad lines (goal, visits-for-now apps, media count;
 // the apply_ad_suggestion money) load lazily with the Host Ads words.
@@ -98,18 +117,13 @@ async function plainAdRefusal(message: string): Promise<string> {
   }
 }
 
-const CARD_PADDING = ariThread.cardPad; // 16 (#4599)
 /** #4599 A1.1 — web desktop rows never stretch a button past 280 px. */
 const PRIMARY_MAX_WIDTH_WEB = 280;
-/** #4599 A1.1 — the Edit link is 32 tall with a 44 px hit area. */
-const EDIT_LINK_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
-const IDENTITY_FONT = ariThread.cardTitleFont; // 15
-const IDENTITY_LINE = ariThread.cardTitleLine; // 21
 const FIELD_LABEL_FONT = 11;
 const FIELD_VALUE_FONT = 13;
-const VERB_FONT = 10;
-const VERB_LETTER_SPACING = 1.1;
-const BUTTON_HEIGHT = ariThread.btnHeight;
+/** #4599 one card — footer buttons are 36 high inside a 44 px target. */
+const BUTTON_HEIGHT = ariCardTokens.buttonHeight;
+const BUTTON_HIT_SLOP = ariCardTokens.buttonHitSlop;
 const BUTTON_FONT = 13;
 
 const EMPTY_COVER_PATCH: CoverPatch = {
@@ -753,7 +767,8 @@ function fieldsFor(
       });
     }
     if (typeof args.visibility === "string") {
-      out.push({ label: "Visibility", value: args.visibility });
+      // #4599: the host's words for who can see it, never the stored value.
+      out.push({ label: "Visibility", value: visibilityLabel(args.visibility) });
     }
     if (Array.isArray(args.tickets)) {
       const limitedCapacity = args.tickets.reduce<number>((total, raw) => {
@@ -1017,6 +1032,9 @@ const CoverBand: React.FC<CoverBandProps> = ({
 function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolProposalCardProps, "args" | "isExecuting" | "onConfirm" | "onCancel">): React.ReactElement {
   const [planOpen, setPlanOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const theme = useAriTheme();
+  const primaryFill = { backgroundColor: theme.primaryFill };
+  const primaryLabel = { color: theme.onPrimary };
   const page = args.page !== null && typeof args.page === "object" ? (args.page as Record<string, unknown>) : {};
   const title = typeof page.title === "string" && page.title.trim() ? page.title.trim() : "New page";
   const add = async (): Promise<void> => {
@@ -1030,13 +1048,10 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
     }
   };
   return (
-    <GlassChrome intensity="cardElevated" tintColor={color.fill.tile} borderColor={ariPalette.proposalBorder} radius="lg" style={styles.card}>
+    <AriCardFrame testID="site-page-plan-frame" style={styles.card}>
       <View style={styles.inner} accessibilityRole="summary" testID="site-page-plan-card">
-        <Text style={styles.reviewBoundaryStandalone}>Review before Ari acts</Text>
-        <View style={styles.headerRow}>
-          <Text style={styles.verb} numberOfLines={1}>{SITE_PAGE_PLAN_COPY.heading.toUpperCase()}</Text>
-        </View>
-        <Text style={styles.identity} numberOfLines={2}>{title}</Text>
+        {/* #4599 one card — the shared header; no eyebrow line. */}
+        <AriCardHeader icon="edit" title={title} meta={SITE_PAGE_PLAN_COPY.heading} />
         <View style={styles.assuranceRow}>
           <Text style={styles.assuranceText}>{`${SITE_PAGE_PLAN_COPY.addedToMenu}.`}</Text>
         </View>
@@ -1048,24 +1063,24 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
           <Pressable
             onPress={onCancel}
             disabled={isExecuting}
-            hitSlop={{ top: 5, bottom: 5 }}
-            style={({ pressed }) => [styles.actionBtn, styles.cancelBtn, styles.planDismissBtn, pressed && styles.btnPressed, isExecuting && styles.btnDisabled]}
+            hitSlop={BUTTON_HIT_SLOP}
+            style={({ pressed }) => [styles.actionBtn, styles.cancelBtn, { borderColor: theme.lineStrong }, pressed && styles.btnPressed, isExecuting && styles.btnDisabled]}
             accessibilityRole="button"
             accessibilityLabel={SITE_PAGE_PLAN_COPY.dismiss}
             testID="site-page-plan-card-dismiss"
           >
-            <Text style={styles.cancelText} numberOfLines={1}>{SITE_PAGE_PLAN_COPY.dismiss}</Text>
+            <Text style={[styles.cancelText, { color: theme.text1 }]} numberOfLines={1}>{SITE_PAGE_PLAN_COPY.dismiss}</Text>
           </Pressable>
           <Pressable
             onPress={() => setPlanOpen(true)}
             disabled={isExecuting}
-            hitSlop={{ top: 5, bottom: 5 }}
-            style={({ pressed }) => [styles.actionBtn, styles.confirmBtn, pressed && styles.btnPressed, isExecuting && styles.btnDisabled]}
+            hitSlop={BUTTON_HIT_SLOP}
+            style={({ pressed }) => [styles.actionBtn, styles.confirmBtn, primaryFill, pressed && styles.btnPressed, isExecuting && styles.btnDisabled]}
             accessibilityRole="button"
             accessibilityLabel={SITE_PAGE_PLAN_COPY.confirm}
             testID="site-page-plan-card-open"
           >
-            <Text style={styles.confirmText} numberOfLines={1}>{isExecuting ? "Working…" : SITE_PAGE_PLAN_COPY.confirm}</Text>
+            <Text style={[styles.confirmText, primaryLabel]} numberOfLines={1}>{isExecuting ? "Working…" : SITE_PAGE_PLAN_COPY.confirm}</Text>
           </Pressable>
         </View>
       </View>
@@ -1082,7 +1097,7 @@ function SitePagePlanCard({ args, isExecuting, onConfirm, onCancel }: Pick<ToolP
         }}
         copy={SITE_PAGE_PLAN_COPY}
       />
-    </GlassChrome>
+    </AriCardFrame>
   );
 }
 
@@ -1141,6 +1156,13 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
   );
   const [creatingForCover, setCreatingForCover] = useState(false);
   const [proposalError, setProposalError] = useState<string | null>(null);
+  const theme = useAriTheme();
+  // #4599 one card — primary = the paper pill with ink text (theme-aware);
+  // secondary = outline. Orange is never a button fill.
+  const primaryFill = { backgroundColor: theme.primaryFill };
+  const primaryLabel = { color: theme.onPrimary };
+  const outlineLine = { borderColor: theme.lineStrong };
+  const outlineLabel = { color: theme.text1 };
 
   const verb = readServerPresentation(args)?.verb ?? humanizeToolName(toolName);
   // ORCH-1103 REWORK 3 — after a "Create & attach" commit the picker writes the
@@ -1485,62 +1507,28 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
     void confirmProposal(editing ? editedArgs : undefined);
   };
 
+  // #4599 one card — Edit is a footer action (secondary), never a link on an
+  // eyebrow line; the card has no eyebrow line at all.
+  const showEditAction =
+    !committed &&
+    !isBrandDelete &&
+    !isAccountDeletion &&
+    !(isMoneyConfirm && moneyPhrase) &&
+    canEditProposal;
+
   return (
-    <GlassChrome
-      intensity="cardElevated"
-      tintColor={color.fill.tile}
-      borderColor={
-        isTypeConfirm ? color.errorLine : ariPalette.proposalBorder
-      }
-      radius="lg"
-      style={styles.card}
+    <AriCardFrame
+      testID="ari-proposal-card"
+      style={[
+        styles.card,
+        isTypeConfirm ? { borderColor: theme.dangerLine } : null,
+      ]}
     >
       <View style={styles.inner} accessibilityRole="summary">
-        {/* #4599 A1.1 — Edit is a small link on the eyebrow line, never a
-            third button in the action row. */}
-        <View style={styles.eyebrowRow}>
-          <Text style={styles.reviewBoundary} numberOfLines={1}>
-            Review before Ari acts
-          </Text>
-          {!committed &&
-          !isBrandDelete &&
-          !isAccountDeletion &&
-          !(isMoneyConfirm && moneyPhrase) &&
-          canEditProposal ? (
-            <Pressable
-              onPress={() => setEditing((e) => !e)}
-              disabled={isExecuting}
-              hitSlop={EDIT_LINK_HIT_SLOP}
-              style={({ pressed }) => [
-                styles.editLink,
-                pressed && styles.btnPressed,
-                isExecuting && styles.btnDisabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={editing ? "Stop editing" : "Edit proposal"}
-              accessibilityState={{ disabled: isExecuting }}
-            >
-              <Text style={styles.editLinkText} numberOfLines={1}>
-                {editing ? "Done editing" : "Edit"}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-        <View style={styles.headerRow}>
-          {isTypeConfirm ? (
-            <AlertTriangle size={12} color={color.danger} />
-          ) : null}
-          <Text
-            style={[styles.verb, isTypeConfirm && styles.verbDanger]}
-            numberOfLines={1}
-          >
-            {verb.toUpperCase()}
-          </Text>
-        </View>
-
-        <Text style={styles.identity} numberOfLines={2}>
-          {identity}
-        </Text>
+        {/* #4599 one card — the shared header: 28 px icon well with the
+            pencil, the item's own name as the title. The verb lives on the
+            primary button, so no uppercase eyebrow repeats it. */}
+        <AriCardHeader icon="edit" title={identity} meta="" />
 
         {isSiteDraftConfirm || isSitePublishConfirm || isSiteRollbackConfirm ? (
           <View style={styles.assuranceRow}>
@@ -1732,24 +1720,26 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     hitSlop={{ top: 5, bottom: 5 }}
                     style={({ pressed }) => [
                       styles.createAttachCancel,
+                      outlineLine,
                       pressed && styles.btnPressed,
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="Not now"
                   >
-                    <Text style={styles.cancelText} numberOfLines={1}>Not now</Text>
+                    <Text style={[styles.cancelText, outlineLabel]} numberOfLines={1}>Not now</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => void handleCreateAndAttach()}
                     hitSlop={{ top: 5, bottom: 5 }}
                     style={({ pressed }) => [
                       styles.createAttachConfirm,
+                      primaryFill,
                       pressed && styles.btnPressed,
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="Create the brand and add a cover"
                   >
-                    <Text style={styles.confirmText} numberOfLines={1}>Create &amp; attach</Text>
+                    <Text style={[styles.confirmText, primaryLabel]} numberOfLines={1}>Create &amp; attach</Text>
                   </Pressable>
                 </View>
               </View>
@@ -1832,10 +1822,11 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
               disabled={
                 isExecuting || creatingForCover || coverUploadState !== "idle"
               }
-              hitSlop={{ top: 5, bottom: 5 }}
+              hitSlop={BUTTON_HIT_SLOP}
               style={({ pressed }) => [
                 styles.actionBtn,
                 styles.confirmBtn,
+                primaryFill,
                 pressed && styles.btnPressed,
                 (isExecuting ||
                   creatingForCover ||
@@ -1851,25 +1842,57 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                   coverUploadState !== "idle",
               }}
             >
-              <Text style={styles.confirmText} numberOfLines={1}>View result</Text>
+              <Text style={[styles.confirmText, primaryLabel]} numberOfLines={1}>View result</Text>
             </Pressable>
           ) : (
             <>
-              <Pressable
-                onPress={onCancel}
-                disabled={isExecuting}
-                hitSlop={{ top: 5, bottom: 5 }}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  styles.cancelBtn,
-                  pressed && styles.btnPressed,
-                  isExecuting && styles.btnDisabled,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel proposal"
-              >
-                <Text style={styles.cancelText} numberOfLines={1}>Cancel</Text>
-              </Pressable>
+              {/* #4599 one card — one primary and one secondary at most on
+                  the row: Edit is the secondary when the proposal can be
+                  edited (Cancel then drops to a ghost row below); otherwise
+                  Cancel is the secondary. */}
+              {showEditAction ? null : (
+                <Pressable
+                  onPress={onCancel}
+                  disabled={isExecuting}
+                  hitSlop={BUTTON_HIT_SLOP}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    styles.cancelBtn,
+                    outlineLine,
+                    pressed && styles.btnPressed,
+                    isExecuting && styles.btnDisabled,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel proposal"
+                >
+                  <Text style={[styles.cancelText, outlineLabel]} numberOfLines={1}>
+                    Cancel
+                  </Text>
+                </Pressable>
+              )}
+
+              {showEditAction ? (
+                <Pressable
+                  onPress={() => setEditing((e) => !e)}
+                  disabled={isExecuting}
+                  hitSlop={BUTTON_HIT_SLOP}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    styles.cancelBtn,
+                    outlineLine,
+                    pressed && styles.btnPressed,
+                    isExecuting && styles.btnDisabled,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={editing ? "Stop editing" : "Edit proposal"}
+                  accessibilityState={{ disabled: isExecuting }}
+                  testID="ari-proposal-edit"
+                >
+                  <Text style={[styles.cancelText, outlineLabel]} numberOfLines={1}>
+                    {editing ? "Done editing" : "Edit"}
+                  </Text>
+                </Pressable>
+              ) : null}
 
               {/* Delete-variant has no Edit button; the typed-name field is the gate */}
               {isBrandDelete ? (
@@ -1881,7 +1904,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     })
                   }
                   disabled={isExecuting || !canDelete}
-                  hitSlop={{ top: 5, bottom: 5 }}
+                  hitSlop={BUTTON_HIT_SLOP}
                   style={({ pressed }) => [
                     styles.actionBtn,
                     styles.deleteBtn,
@@ -1912,7 +1935,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     })
                   }
                   disabled={isExecuting || !canAccountDeletion}
-                  hitSlop={{ top: 5, bottom: 5 }}
+                  hitSlop={BUTTON_HIT_SLOP}
                   style={({ pressed }) => [
                     styles.actionBtn,
                     styles.deleteBtn,
@@ -1944,7 +1967,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     })
                   }
                   disabled={confirmDisabled || !canMoneyConfirm}
-                  hitSlop={{ top: 5, bottom: 5 }}
+                  hitSlop={BUTTON_HIT_SLOP}
                   style={({ pressed }) => [
                     styles.actionBtn,
                     styles.deleteBtn,
@@ -1974,13 +1997,15 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                   <Pressable
                     onPress={handleStandardConfirm}
                     disabled={confirmDisabled}
-                    hitSlop={{ top: 5, bottom: 5 }}
+                    hitSlop={BUTTON_HIT_SLOP}
                     style={({ pressed }) => [
                       styles.actionBtn,
                       styles.confirmBtn,
+                      primaryFill,
                       pressed && styles.btnPressed,
                       confirmDisabled && styles.btnDisabled,
                     ]}
+                    testID="ari-proposal-confirm"
                     accessibilityRole="button"
                     accessibilityLabel={
                       isSitePublishConfirm
@@ -1993,7 +2018,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
                     }
                     accessibilityState={{ disabled: confirmDisabled }}
                   >
-                    <Text style={styles.confirmText} numberOfLines={1}>
+                    <Text style={[styles.confirmText, primaryLabel]} numberOfLines={1}>
                       {isExecuting
                         ? "Working…"
                         : isSitePublishConfirm
@@ -2010,6 +2035,27 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
             </>
           )}
         </View>
+        {!committed && showEditAction ? (
+          <View style={styles.ghostRow}>
+            <Pressable
+              onPress={onCancel}
+              disabled={isExecuting}
+              hitSlop={BUTTON_HIT_SLOP}
+              style={({ pressed }) => [
+                styles.actionBtn,
+                styles.ghostBtn,
+                pressed && styles.btnPressed,
+                isExecuting && styles.btnDisabled,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel proposal"
+            >
+              <Text style={[styles.cancelText, { color: theme.text2 }]} numberOfLines={1}>
+                Cancel
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       {/* ORCH-1103 — cover picker, mounted as a JSX child of the host
@@ -2066,7 +2112,7 @@ const StandardToolProposalCard: React.FC<ToolProposalCardProps> = ({
           adFitSummary={adVideoFitSummary}
         />
       ) : null}
-    </GlassChrome>
+    </AriCardFrame>
   );
 };
 
@@ -2083,46 +2129,10 @@ const styles = StyleSheet.create({
     marginLeft: 24 + ariThread.orbGap,
     maxWidth: ariThread.bubbleMaxWidth,
   },
+  // #4599 one card — 12×14 padding; the header sits at the top.
   inner: {
-    padding: CARD_PADDING,
-  },
-  reviewBoundaryStandalone: {
-    color: color.text2,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  reviewBoundary: {
-    flexShrink: 1,
-    color: color.text2,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: "600",
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  verb: {
-    fontSize: VERB_FONT,
-    lineHeight: 12,
-    fontWeight: "600",
-    letterSpacing: VERB_LETTER_SPACING,
-    color: color.text2,
-  },
-  verbDanger: {
-    // Words stay legible-neutral (secondary); danger lives in the glyph.
-    color: color.text2,
-  },
-  identity: {
-    marginTop: 8,
-    fontSize: IDENTITY_FONT,
-    lineHeight: IDENTITY_LINE,
-    fontWeight: "600",
-    color: color.text1,
-    letterSpacing: -0.1,
+    paddingHorizontal: ariCardTokens.padH,
+    paddingVertical: ariCardTokens.padV,
   },
   fields: {
     marginTop: 8,
@@ -2278,30 +2288,20 @@ const styles = StyleSheet.create({
   createAttachCancel: {
     height: ariThread.controlSize,
     paddingHorizontal: space[4],
-    borderRadius: 10,
+    borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: color.lineStrong,
   },
+  // #4599 one card — the fill comes from the theme (primaryFill).
   createAttachConfirm: {
     height: ariThread.controlSize,
     paddingHorizontal: space[4],
-    borderRadius: 10,
+    borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: ariPalette.userBubble,
     overflow: "hidden",
-    ...Platform.select({
-      ios: {
-        shadowColor: ariPalette.ember,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.35,
-        shadowRadius: 8,
-      },
-      default: {},
-    }),
   },
   // ----- delete variant ----------------------------------------------------
   assuranceRow: {
@@ -2349,65 +2349,47 @@ const styles = StyleSheet.create({
     lineHeight: typeTokens.caption.lineHeight,
   },
   // ----- actions -----------------------------------------------------------
+  // #4599 one card — the footer: one line per label; when the buttons do not
+  // fit side by side the row wraps (stacks) instead of wrapping a label.
   actions: {
     marginTop: 12,
     flexDirection: "row",
-    gap: 6,
+    flexWrap: "wrap",
+    gap: space[2],
   },
   actionBtn: {
     height: BUTTON_HEIGHT,
-    borderRadius: 10,
+    borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: space[2],
-  },
-  // #4599 A1.1 — compact secondary (content width) + the primary takes the
-  // rest. At most two buttons in the row; never wraps.
-  cancelBtn: {
-    flexShrink: 0,
     paddingHorizontal: space[4],
+    flexShrink: 0,
+  },
+  // Secondary = outline (line colour from the theme).
+  cancelBtn: {
     backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: color.lineStrong,
   },
-  eyebrowRow: {
+  // Ghost = text only, for the extra action when Edit is the secondary; it
+  // sits on its own row under the primary + secondary pair.
+  ghostRow: {
+    marginTop: space[1],
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space[2],
-    marginBottom: 8,
-  },
-  editLink: {
-    minHeight: 32,
     justifyContent: "center",
-    paddingHorizontal: space[1],
   },
-  editLinkText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "600",
-    color: color.text1,
+  ghostBtn: {
+    backgroundColor: "transparent",
+    paddingHorizontal: space[2],
   },
+  // Primary = the paper pill (fill from the theme); takes the rest of the row.
   confirmBtn: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: ariPalette.userBubble,
+    flexGrow: 1,
     maxWidth: Platform.OS === "web" ? PRIMARY_MAX_WIDTH_WEB : undefined,
     overflow: "hidden",
-    ...Platform.select({
-      ios: {
-        shadowColor: ariPalette.ember,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.35,
-        shadowRadius: 8,
-      },
-      default: {},
-    }),
   },
   // ORCH-1103 — destructive action wears red, the one departure from userBubble.
   deleteBtn: {
-    flex: 1,
-    minWidth: 0,
+    flexGrow: 1,
     backgroundColor: color.danger,
     maxWidth: Platform.OS === "web" ? PRIMARY_MAX_WIDTH_WEB : undefined,
     overflow: "hidden",
@@ -2418,14 +2400,13 @@ const styles = StyleSheet.create({
   },
   cancelText: {
     fontSize: BUTTON_FONT,
-    fontWeight: "500",
-    color: color.text2,
+    fontWeight: "600",
+    color: color.text1,
     letterSpacing: -0.1,
   },
   confirmText: {
     fontSize: BUTTON_FONT,
-    fontWeight: "600",
-    color: color.ink,
+    fontWeight: "700",
     letterSpacing: -0.1,
   },
   deleteText: {
@@ -2439,9 +2420,6 @@ const styles = StyleSheet.create({
   },
   btnPressed: {
     opacity: 0.85,
-  },
-  planDismissBtn: {
-    flex: 1.4,
   },
   btnDisabled: {
     opacity: 0.4,
