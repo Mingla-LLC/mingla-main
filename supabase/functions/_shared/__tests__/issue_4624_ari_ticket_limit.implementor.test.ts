@@ -351,15 +351,16 @@ Deno.test("#4624 Ari: the intent read has a ticket-count field and says what it 
   }, { openFlow: null, toolNames: new Set(["create_discount"]) });
   assertEquals(parsed?.stated_values.ends_after_count, 5);
   assertEquals(parsed?.stated_values.per_code?.[0].ends_after_count, 5);
-  // Not a whole number: the read is invalid, the hints route instead.
+  // Not a whole number: that value is dropped (#4599 0c), the read stands.
   assertEquals(
     parseAriIntentRead({
       intent: "tool",
       target: "create_discount",
       confidence: 0.9,
       stated_values: { ends_after_count: 2.5 },
-    }, { openFlow: null, toolNames: new Set(["create_discount"]) }),
-    null,
+    }, { openFlow: null, toolNames: new Set(["create_discount"]) })
+      ?.stated_values,
+    {},
   );
 });
 

@@ -21,7 +21,7 @@ import {
   logOwnerValueBlocked,
   ownerValueViolations,
 } from "../ariOwnerCopy.ts";
-import { toolOwnerCopy } from "./toolLabels.ts";
+import { hasRegistryPresentation, toolOwnerCopy } from "./toolLabels.ts";
 import { emitOwnerText } from "../ariOwnerEmit.ts";
 import { readinessItemLabel } from "../readinessCatalog.ts";
 import { formatMinor } from "../money/formatMinor.ts";
@@ -346,6 +346,144 @@ function currencyOf(args: Record<string, unknown>): string | null {
   return null;
 }
 
+/**
+ * A stored code: lowercase parts joined by _ . : / or - ("door_only",
+ * "cash_share", "scope.kind"). A single plain word ("brunch") is a word.
+ */
+const CODE_SHAPED = /^[a-z0-9]+(?:[_.:\/-][a-z0-9]+)+$/;
+
+/**
+ * #4599 P5: the host's words for stored codes, by field. ARI_ENUM_WORDS (who
+ * can see it, status, format) covers every field; these cover the codes the
+ * cards used to print raw (ticket tiers, referrals, people, payments,
+ * discovery, pricing switches, ads).
+ */
+const FIELD_WORDS: Readonly<Record<string, Readonly<Record<string, string>>>> =
+  Object.freeze({
+    available_at: {
+      online: "Online",
+      door: "At the door",
+      both: "Online and at the door",
+    },
+    lifecycle: { draft: "Draft", live: "Live" },
+    action: {
+      create: "New",
+      update: "Change",
+      add: "Add a person",
+      import: "Import contacts",
+      list: "List people",
+      get: "Look up a person",
+      set_provisional_currency: "Set the currency",
+      resolve_reconciliation: "Settle the currency change",
+    },
+    audience: {
+      buyers: "People who bought tickets",
+      invited: "Promoters you invite",
+      both: "Buyers and invited promoters",
+    },
+    reward_kind: {
+      cash: "A share of each sale",
+      cash_share: "A share of each sale",
+      voucher: "A voucher",
+      perk: "A perk",
+    },
+    scope_kind: {
+      brand: "Everything you sell",
+      listings: "Chosen listings",
+      listing_kinds: "Every listing of a kind",
+      items: "Chosen items",
+    },
+    scope: { brand: "Every event", event: "One event" },
+    decision: {
+      convert: "Convert the prices",
+      reenter: "Enter the prices again",
+      accept_no_ranges: "Keep it without price ranges",
+    },
+    payment_method: {
+      card: "Card",
+      cash: "Cash",
+      bank_transfer: "Bank transfer",
+      transfer: "Bank transfer",
+      ussd: "USSD",
+      apple_pay: "Apple Pay",
+      google_pay: "Google Pay",
+      free: "Free",
+      comp: "Free ticket",
+    },
+    tax: {
+      inherit: "Your brand's setting",
+      pass_to_buyer: "Buyer pays it",
+      included_in_price: "Included in the price",
+      absorb_by_brand: "You pay it",
+    },
+    mingla_fee: {
+      inherit: "Your brand's setting",
+      pass_to_buyer: "Buyer pays it",
+      absorb_by_brand: "You pay it",
+    },
+    service_fee: {
+      inherit: "Your brand's setting",
+      pass_to_buyer: "Buyer pays it",
+      absorb_by_brand: "You pay it",
+    },
+    when_mode: {
+      single: "One date",
+      multi_date: "Several dates",
+      recurring: "Repeats",
+    },
+    value_type: {
+      percent: "Percent off",
+      amount: "Amount off",
+      set_price: "Set price",
+    },
+    kind: { code: "Code", automatic: "Automatic", sale_price: "Sale price" },
+    combines_with: {
+      none: "Not with other discounts",
+      automatic_only: "Only with automatic discounts",
+      any: "With any discount",
+    },
+    approval_mode: { auto: "Automatic", manual: "You approve each guest" },
+    platform: {
+      meta: "Facebook & Instagram",
+      google: "Google",
+      tiktok: "TikTok",
+      snapchat: "Snapchat",
+      reddit: "Reddit",
+    },
+    platforms: {
+      meta: "Facebook & Instagram",
+      google: "Google",
+      tiktok: "TikTok",
+      snapchat: "Snapchat",
+      reddit: "Reddit",
+    },
+    call_to_action: {
+      tickets: "Get tickets",
+      book: "Book now",
+      signup: "Sign up",
+      learn: "Learn more",
+    },
+    budget_mode: { total: "Total budget", daily: "Daily budget" },
+    gender: { all: "Everyone", men: "Men", women: "Women" },
+    page_role: {
+      home: "Home page",
+      about: "About page",
+      events: "Events page",
+      contact: "Contact page",
+    },
+  });
+
+/** The host's words for a stored code in this field, or null. */
+export function fieldWord(key: string, value: string): string | null {
+  const table = Object.prototype.hasOwnProperty.call(FIELD_WORDS, key)
+    ? FIELD_WORDS[key]
+    : null;
+  if (table && Object.prototype.hasOwnProperty.call(table, value)) {
+    return table[value];
+  }
+  return ARI_ENUM_WORDS[value] ?? null;
+}
+
 function displayValue(
   key: string,
   value: unknown,
@@ -387,23 +525,26 @@ function displayValue(
     if (/^role$|_role$/.test(key) && ARI_ROLE_WORDS[trimmed]) {
       return ARI_ROLE_WORDS[trimmed];
     }
-    if (ARI_ENUM_WORDS[trimmed]) return ARI_ENUM_WORDS[trimmed];
-    // A lowercase enum ("door_only", "public") reads as words.
-    if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(trimmed)) {
-      return sentenceCase(trimmed);
-    }
+    // #4599 P5 (I-ARI-CARD-VALUES-FROM-FORMATTERS): a stored code is shown
+    // only through a word table; one with no words is dropped, never shown
+    // as itself or as "Door only"-style spaced code.
+    const worded = fieldWord(key, trimmed);
+    if (worded) return worded;
+    if (CODE_SHAPED.test(trimmed)) return null;
+    // Words a person wrote or a name ("Lagos", "Past buyers").
     return trimmed.slice(0, MAX_VALUE);
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return null;
     if (value.every((item) => typeof item === "string")) {
-      const joined = (value as string[])
-        .map((item) =>
-          /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(item)
-            ? sentenceCase(item)
-            : item
-        )
-        .join(", ");
+      const items = (value as string[]).map((item) =>
+        fieldWord(key, item.trim()) ??
+          (CODE_SHAPED.test(item.trim()) ? null : item.trim())
+      );
+      if (items.some((item) => item === null || item === "")) {
+        return `${value.length} ${value.length === 1 ? "item" : "items"}`;
+      }
+      const joined = (items as string[]).join(", ");
       return joined.length <= MAX_VALUE
         ? joined
         : `${value.length} ${value.length === 1 ? "item" : "items"}`;
@@ -577,6 +718,411 @@ function siteWorkspaceRows(
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// #4599 P5 (I-ARI-CARD-VALUES-FROM-FORMATTERS): per-tool card rows built only
+// through formatters (words for codes, money, local date and time in the
+// event's zone, names). These are the cards the Host app used to build from
+// raw args; the app renders presentation.fields and nothing else.
+// ---------------------------------------------------------------------------
+
+type Row = [string, string | null | undefined];
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim()
+    ? value.trim().slice(0, MAX_VALUE)
+    : null;
+}
+
+function words(key: string, value: unknown): string | null {
+  return typeof value === "string" ? fieldWord(key, value.trim()) : null;
+}
+
+function money(minor: unknown, currency: unknown): string | null {
+  return typeof minor === "number" && Number.isFinite(minor)
+    ? formatMinorAmount(
+      minor,
+      typeof currency === "string" && /^[A-Za-z]{3}$/.test(currency)
+        ? currency.toUpperCase()
+        : null,
+    )
+    : null;
+}
+
+function zoneOf(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>,
+): string | null {
+  return typeof args.timezone === "string" && args.timezone.trim()
+    ? args.timezone.trim()
+    : typeof context.brand_timezone === "string"
+    ? context.brand_timezone
+    : null;
+}
+
+function timeOfDay(instant: Date, zone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(instant).toLowerCase();
+}
+
+/** "Tue 29 Dec 2026, 7:00 pm – 11:00 pm Lagos time" (the end's day if it differs). */
+export function formatInstantRange(
+  start: unknown,
+  end: unknown,
+  timezone: string | null,
+): string | null {
+  if (typeof start !== "string") return null;
+  const from = formatInstant(start, timezone);
+  if (!from) return null;
+  if (typeof end !== "string") return from;
+  const endInstant = new Date(end);
+  if (Number.isNaN(endInstant.getTime())) return from;
+  try {
+    const zone = timezone ?? "UTC";
+    const day = (value: Date) =>
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: zone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(value);
+    const startInstant = new Date(start);
+    if (day(startInstant) === day(endInstant)) {
+      const suffix = ` ${zoneCityLabel(timezone)}`;
+      return `${from.slice(0, -suffix.length)} – ${
+        timeOfDay(endInstant, zone)
+      }${suffix}`;
+    }
+    const to = formatInstant(end, timezone);
+    return to ? `${from} – ${to}` : from;
+  } catch {
+    return from;
+  }
+}
+
+/** An RSVP's local date and times: "Sat 19 Dec 2026, 7:00 pm – 11:00 pm Lagos time". */
+function formatLocalDayTimes(
+  date: unknown,
+  startTime: unknown,
+  endTime: unknown,
+  timezone: string | null,
+): string | null {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return null;
+  }
+  const [y, m, d] = date.split("-").map(Number);
+  const anchor = new Date(Date.UTC(y, m - 1, d, 12));
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(anchor).replace(/,/g, "");
+  const clock = (value: unknown): string | null => {
+    if (typeof value !== "string") return null;
+    const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+    if (!match) return null;
+    const hour = Number(match[1]);
+    if (hour > 23 || Number(match[2]) > 59) return null;
+    return `${hour % 12 === 0 ? 12 : hour % 12}:${match[2]} ${
+      hour < 12 ? "am" : "pm"
+    }`;
+  };
+  const from = clock(startTime);
+  const to = clock(endTime);
+  const times = from && to ? `${from} – ${to}` : from ?? "";
+  return `${day}${times ? `, ${times}` : ""}${
+    timezone ? ` ${zoneCityLabel(timezone)}` : ""
+  }`;
+}
+
+const VISIBILITY_LABEL = "Who can find it";
+
+/**
+ * The zone row: "Lagos time, saved for Harmattan Club" when the confirm will
+ * save it on the brand (#4599 choice 5); "Lagos time" when the card has no
+ * date to carry it; otherwise none (the When row says it).
+ */
+function zoneRow(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>,
+  whenShown: boolean,
+): Row {
+  const brand = text(context.timezone_saved_for);
+  const zone = typeof args.timezone === "string" && args.timezone.trim()
+    ? args.timezone.trim()
+    : null;
+  if (!zone) return ["Time zone", null];
+  if (brand) return ["Time zone", `${zoneCityLabel(zone)}, saved for ${brand}`];
+  return ["Time zone", whenShown ? null : zoneCityLabel(zone)];
+}
+
+function admissionRow(tickets: unknown): Row {
+  if (!Array.isArray(tickets) || tickets.length === 0) return ["Admission", null];
+  const rows = tickets.filter(isRow);
+  const capacity = rows.reduce(
+    (total, row) =>
+      typeof row.capacity === "number" && Number.isInteger(row.capacity)
+        ? total + row.capacity
+        : total,
+    0,
+  );
+  const allFree = rows.length > 0 && rows.every((row) => row.isFree === true);
+  if (capacity > 0) {
+    return ["Admission", `${capacity} guests${allFree ? " · Free" : ""}`];
+  }
+  return [
+    "Tickets",
+    `${rows.length} ticket type${rows.length === 1 ? "" : "s"}${
+      allFree ? " · Free" : ""
+    }`,
+  ];
+}
+
+const SITE_EFFECT: Readonly<Record<string, string>> = Object.freeze({
+  publish_site: "Changes your live website",
+  rollback_site: "Changes your live website",
+  create_site_preview: "Private preview, not live",
+  propose_site_content_update: "Draft only, does not publish",
+  propose_site_settings_update: "Draft only, does not publish",
+  attach_approved_site_media: "Draft only, does not publish",
+});
+
+const PRESENTERS: Readonly<
+  Record<
+    string,
+    (args: Record<string, unknown>, context: Record<string, unknown>) => Row[]
+  >
+> = Object.freeze({
+  create_event: (args, context) => [
+    ["When", formatInstantRange(args.start_at, args.end_at, zoneOf(args, context))],
+    ["Where", text(args.location_text)],
+    [VISIBILITY_LABEL, words("visibility", args.visibility)],
+    zoneRow(args, context, typeof args.start_at === "string"),
+    admissionRow(args.tickets),
+    ["Description", text(args.description)],
+  ],
+  update_event: (args, context) => [
+    ["Name", text(args.title)],
+    ["When", formatInstantRange(args.start_at, args.end_at, zoneOf(args, context))],
+    ["Where", text(args.location_text)],
+    [VISIBILITY_LABEL, words("visibility", args.visibility)],
+    ["Description", text(args.description)],
+  ],
+  create_rsvp: (args, context) => [
+    [
+      "When",
+      formatLocalDayTimes(
+        args.date,
+        args.doors_open,
+        args.ends_at,
+        zoneOf(args, context),
+      ),
+    ],
+    ["Where", text(args.location_text)],
+    [
+      VISIBILITY_LABEL,
+      // The app's RSVP default when the host did not choose (#4764 S5).
+      words("visibility", args.requested_visibility ?? "unlisted"),
+    ],
+    zoneRow(args, context, typeof args.date === "string"),
+    [
+      "Capacity",
+      typeof args.capacity === "number" ? `${args.capacity} guests` : null,
+    ],
+    ["Description", text(args.description)],
+  ],
+  upsert_ticket_tier: (args, context) => {
+    const currency = context.effective_currency;
+    const before = money(context.current_price_cents, currency);
+    const after = typeof context.proposed_price_cents === "number"
+      ? context.proposed_price_cents === 0
+        ? "Free"
+        : money(context.proposed_price_cents, currency)
+      : null;
+    const capacity = (value: unknown) =>
+      typeof value === "number" ? `${value}` : null;
+    const argsPrice = typeof args.price_cents === "number"
+      ? args.price_cents === 0 && args.is_free !== false
+        ? "Free"
+        : money(args.price_cents, args.currency ?? currency)
+      : null;
+    return [
+      ["Ticket type", text(args.name) ?? text(context.tier_name)],
+      ["Change", context.action === "create" ? "New ticket type" : context.action === "update" ? "Edit this ticket type" : null],
+      ["Event", words("lifecycle", context.lifecycle)],
+      [
+        "Price",
+        after
+          ? before && before !== after ? `${before} → ${after}` : after
+          : argsPrice,
+      ],
+      [
+        "Capacity",
+        context.proposed_capacity === null
+          ? "Unlimited"
+          : capacity(context.proposed_capacity)
+          ? capacity(context.current_capacity) &&
+              context.current_capacity !== context.proposed_capacity
+            ? `${context.current_capacity} → ${context.proposed_capacity}`
+            : capacity(context.proposed_capacity)
+          : null,
+      ],
+      ["Sold", words("available_at", context.available_at)],
+      [
+        "Payouts",
+        context.payout_ready === true
+          ? "Ready"
+          : context.payout_ready === false
+          ? "Not needed"
+          : null,
+      ],
+    ];
+  },
+  create_referral_offer: (args) => [
+    ["Offer", text(args.name)],
+    ["Who earns", words("audience", args.audience)],
+    ["Reward", words("reward_kind", args.reward_kind) ?? text(args.perk_text)],
+    [
+      "Cash share",
+      typeof args.share_bps === "number" ? `${args.share_bps / 100}%` : null,
+    ],
+    ["Applies to", words("scope_kind", args.scope_kind)],
+    ["Budget", money(args.budget_minor, args.currency)],
+  ],
+  invite_brand_member: (args) => [
+    ["Name", text(args.name)],
+    ["Email", text(args.email)],
+    ["Role", typeof args.role === "string" ? ARI_ROLE_WORDS[args.role] ?? null : null],
+  ],
+  invite_scanner: (args) => [
+    ["Name", text(args.name)],
+    ["Email", text(args.email)],
+    ["Can scan", words("scope", args.scope)],
+    ["Door payments", args.can_accept_payments === true ? "Allowed" : null],
+  ],
+  manage_brand_people: (args) => [
+    ["Change", words("action", args.action)],
+    ["Name", text(args.display_name)],
+    ["Email", text(args.email)],
+    ["Phone", text(args.phone_e164)],
+  ],
+  revoke_brand_member: (args) => [
+    ["Name", text(args.name) ?? text(args.display_name)],
+    ["Email", text(args.email)],
+    ["Change", "Removes their access to this brand"],
+  ],
+  revoke_brand_invitation: (args) => [
+    ["Email", text(args.email)],
+    ["Change", "Cancels the invitation"],
+  ],
+  revoke_scanner_invitation: (args) => [
+    ["Email", text(args.email)],
+    ["Change", "Cancels the scanner invitation"],
+  ],
+  refund_order: (args, context) => [
+    ["Refund total", money(context.refundable_total_cents, context.currency)],
+    [
+      "Lines",
+      typeof context.line_count === "number" ? `${context.line_count}` : null,
+    ],
+    ["Reason", text(args.reason)],
+  ],
+  cancel_order: (args, context) => [
+    ["Payment", words("payment_method", context.payment_method)],
+    ["Reason", text(args.reason)],
+  ],
+  cancel_trip_booking: (args, context) => [
+    [
+      "Refund total",
+      money(context.refund_total_cents, context.currency) ??
+        "Worked out before anything is refunded",
+    ],
+    ["Reason", text(args.reason)],
+  ],
+  charge_installment_now: (args) => [["Reason", text(args.reason)]],
+  manage_brand_discovery_currency: (args) => [
+    [
+      "Currency",
+      typeof args.currency_code === "string" &&
+        /^[A-Za-z]{3}$/.test(args.currency_code)
+        ? args.currency_code.toUpperCase()
+        : null,
+    ],
+    ["Change", words("action", args.action)],
+    ["Decision", words("decision", args.decision)],
+  ],
+  set_pricing_switches: (args, context) =>
+    (["tax", "mingla_fee", "service_fee"] as const).map((key): Row => {
+      const label = key === "tax"
+        ? "Tax"
+        : key === "mingla_fee"
+        ? "Mingla fee"
+        : "Service fee";
+      const after = words(key, args[key]);
+      const before = words(key, context[`current_${key}`]);
+      return [
+        label,
+        after ? before && before !== after ? `${before} → ${after}` : after : null,
+      ];
+    }),
+  create_brand: (args) => {
+    const country = typeof args.payout_country === "string"
+      ? args.payout_country.trim().toUpperCase()
+      : null;
+    let countryName: string | null = null;
+    try {
+      countryName = country && /^[A-Z]{2}$/.test(country)
+        ? new Intl.DisplayNames(["en"], { type: "region" }).of(country) ??
+          null
+        : null;
+    } catch {
+      countryName = null;
+    }
+    return [
+      ["Name", text(args.name)],
+      ["Bank country", countryName],
+      ["Description", text(args.description)],
+      ["Contact email", text(args.contact_email)],
+    ];
+  },
+  ...Object.fromEntries(
+    Object.entries(SITE_EFFECT).map(([tool, effect]) => [
+      tool,
+      (args: Record<string, unknown>): Row[] => [
+        ["Page", words("page_role", args.page_role)],
+        ["Exact change", text(args.change_summary)],
+        ["Effect", effect],
+      ],
+    ]),
+  ),
+});
+
+/** The tools whose card rows are built by a presenter (the rest: generic rows). */
+export const PRESENTED_TOOLS: ReadonlySet<string> = new Set(
+  Object.keys(PRESENTERS),
+);
+
+function presenterFields(
+  toolName: string,
+  args: Record<string, unknown>,
+  context: Record<string, unknown>,
+): PresentationField[] | null {
+  const presenter = Object.prototype.hasOwnProperty.call(PRESENTERS, toolName)
+    ? PRESENTERS[toolName]
+    : null;
+  if (!presenter) return null;
+  return gatedRows(
+    presenter(args, context).filter((row): row is [string, string] =>
+      typeof row[1] === "string" && row[1].trim().length > 0
+    ),
+  );
+}
+
 // #3355: every registered write tool has owner words and a copy-gate-clean
 // presentation (I-ARI-EVERY-WRITE-HAS-PRESENTATION, declared in
 // supabase/functions/_shared/__tests__/issue_3355_turn_hygiene.implementor.test.ts).
@@ -593,7 +1139,12 @@ export function buildProposalPresentation(
       typeof (context as Record<string, unknown>).brand_timezone === "string"
     ? (context as Record<string, unknown>).brand_timezone as string
     : null;
-  const workspaceRows = siteWorkspaceRows(toolName, clean);
+  const contextRow = context !== null && typeof context === "object" &&
+      !Array.isArray(context)
+    ? context as Record<string, unknown>
+    : {};
+  const workspaceRows = siteWorkspaceRows(toolName, clean) ??
+    presenterFields(toolName, clean, contextRow);
   const planSummary = workspaceRows && toolName === "propose_site_change_set" &&
       typeof clean.summary === "string" && clean.summary.trim()
     ? clean.summary.trim().slice(0, 120)
@@ -620,16 +1171,43 @@ export function buildProposalPresentation(
       surface: "proposal_verb",
     }),
     title,
-    fields: [
-      ...(rowsOnly
-        ? []
-        : workspaceRows ?? presentationFields(clean, brandZone)),
-      ...flowRows(context),
-    ].slice(
-      0,
-      MAX_FIELDS,
+    fields: withChangeRow(
+      [
+        ...(rowsOnly
+          ? []
+          : workspaceRows ?? presentationFields(clean, brandZone)),
+        ...flowRows(context),
+      ].slice(0, MAX_FIELDS),
+      toolName,
+      copy.verb,
     ),
   };
+}
+
+/**
+ * #4599 P6: a registered write whose args give no readable row still says
+ * what it does ("Change: Publish event"), so the card never falls back to
+ * "Ari couldn't list the details". An unregistered tool gets no row: the
+ * proposal is refused before any card (hasRegistryPresentation).
+ */
+function withChangeRow(
+  fields: PresentationField[],
+  toolName: string,
+  verb: string,
+): PresentationField[] {
+  if (fields.length > 0 || !hasRegistryPresentation(toolName)) return fields;
+  const value = emitOwnerText("card_value", verb, {
+    surface: "proposal_change_row",
+  });
+  return value ? [{ label: "Change", value }] : fields;
+}
+
+function leadRank(label: string): number {
+  return label === "When" ? 0 : isVisibilityLabel(label) ? 1 : 2;
+}
+
+function isVisibilityLabel(label: string): boolean {
+  return label === "Visibility" || label === VISIBILITY_LABEL;
 }
 
 /** One sentence that makes a proposal card understandable on every client. */
@@ -654,14 +1232,23 @@ export function proposalOwnerLead(
           other !== field && other.value.includes(field.value)
         ))
     )
+    // #4599 design §5: when and who can find it are the two facts worth
+    // reading before the card; other rows only fill a free slot.
+    .map((field, index) => ({ field, index }))
+    .sort((a, b) =>
+      leadRank(a.field.label) - leadRank(b.field.label) || a.index - b.index
+    )
+    .map(({ field }) => field)
     .slice(0, 2)
     // When reads before who can see it.
     .sort((a, b) =>
-      Number(a.label === "Visibility") - Number(b.label === "Visibility")
+      Number(isVisibilityLabel(a.label)) - Number(isVisibilityLabel(b.label))
     )
     .map((field) =>
-      field.label === "Visibility"
+      isVisibilityLabel(field.label)
         ? field.value.charAt(0).toLowerCase() + field.value.slice(1)
+        : field.label === "When"
+        ? `starts ${field.value}`
         : `${field.label.toLowerCase()} ${field.value}`
     )
     .join(", ");

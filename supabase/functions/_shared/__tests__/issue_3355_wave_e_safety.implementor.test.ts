@@ -307,7 +307,7 @@ Deno.test("safety: the read never speaks and never writes — only enums reach t
     "the read's free text never reaches the model or host",
   );
   assert(!JSON.stringify({ ...route, statedValues: {} }).includes("FREE100"));
-  // A target that is prose is not a read at all.
+  // A target that is prose is dropped (#4599 0c); it never routes.
   const prose = await readAriIntent({
     input: {
       message: "x",
@@ -320,7 +320,7 @@ Deno.test("safety: the read never speaks and never writes — only enums reach t
     call: () =>
       Promise.resolve({ ...sneaky, target: "I created your discount" }),
   });
-  assertEquals(prose.source, "hints");
+  assertEquals(prose.read.target, null);
   // Confirmation cards: the loop's write class and the commit guards stay.
   const chat = read("supabase/functions/agent-chat/index.ts");
   assertMatch(

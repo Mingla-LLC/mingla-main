@@ -21,12 +21,11 @@ import {
   Text,
   View,
 } from "react-native";
-import Svg, { Path } from "react-native-svg";
-
-import { color } from "../../../constants/designSystem";
 import { routeForEventRow } from "../../../utils/routeForEventRow";
 import { Icon } from "../../ui/Icon";
+import { AriFactIcon, type AriFactIconName } from "../AriFactIcon";
 import { AriPremiumButton as Button } from "../AriPremiumButton";
+import { useAriTheme } from "../ariTheme";
 import type {
   AriEventListGroupV1,
   AriEventListRowV1,
@@ -76,20 +75,38 @@ function visibleGroups(
   });
 }
 
-const EyeOff: React.FC = () => (
-  <Svg
-    width={12}
-    height={12}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={color.text3}
-    strokeWidth={2}
-    strokeLinecap="round"
-  >
-    <Path d="M9.9 4.2A10 10 0 0 1 12 4c7 0 10 8 10 8a13 13 0 0 1-1.7 2.7M6.6 6.6A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.4-1.6" />
-    <Path d="M2 2l20 20M14.1 14.1a3 3 0 0 1-4.2-4.2" />
-  </Svg>
-);
+/**
+ * #4599 compact card (design section 6) — who can see a row. The server marks
+ * a link-only event "Hidden" (stored "hidden" is the app's "unlisted"); a
+ * guest-list event, when the server names it, gets the lock. "Anyone can find
+ * it" is the normal case and has no badge.
+ */
+const ROW_VISIBILITY: readonly { suffix: string; words: string; icon: AriFactIconName }[] = [
+  { suffix: HIDDEN_SUFFIX, words: "Link only", icon: "link" },
+  { suffix: " · Guest list only", words: "Guest list only", icon: "lock" },
+];
+
+function splitStatus(label: string): { status: string; visibility: (typeof ROW_VISIBILITY)[number] | null } {
+  for (const entry of ROW_VISIBILITY) {
+    if (label.endsWith(entry.suffix)) {
+      return { status: label.slice(0, -entry.suffix.length), visibility: entry };
+    }
+  }
+  return { status: label, visibility: null };
+}
+
+/** "4 of 11 sold" → count "4" and rest "/11 sold"; anything else is shown whole. */
+function soldParts(sold: string): { count: string; rest: string; ratio: number | null } {
+  const match = /^([\d,]+) of ([\d,]+) (sold|claimed)$/.exec(sold);
+  if (!match) return { count: "", rest: sold, ratio: null };
+  const n = Number(match[1].replace(/,/g, ""));
+  const total = Number(match[2].replace(/,/g, ""));
+  return {
+    count: match[1],
+    rest: `/${match[2]} ${match[3]}`,
+    ratio: total > 0 ? Math.min(1, Math.max(0, n / total)) : null,
+  };
+}
 
 const pressedStyle = (state: PressableStateCallbackType): boolean =>
   state.pressed || (state as { hovered?: boolean }).hovered === true;
@@ -99,10 +116,16 @@ const EventRow: React.FC<{
   first: boolean;
   onOpen: (action: AriRenditionActionV1) => void;
 }> = ({ row, first, onOpen }) => {
-  const hidden = row.status_label.endsWith(HIDDEN_SUFFIX);
-  const status = hidden
-    ? row.status_label.slice(0, -HIDDEN_SUFFIX.length)
-    : row.status_label;
+  const theme = useAriTheme();
+  const { status, visibility } = splitStatus(row.status_label);
+  const dot =
+    row.ref.status === "cancelled"
+      ? theme.dangerLine
+      : row.ref.status === "live" || row.ref.status === "scheduled"
+        ? theme.success
+        : theme.text3;
+  const meta = [status, row.when, row.place].filter(Boolean).join(" · ");
+  const sold = row.sold ? soldParts(row.sold) : null;
   return (
     <Pressable
       accessibilityRole="button"
@@ -111,61 +134,61 @@ const EventRow: React.FC<{
       onPress={() => onOpen(eventRowAction(row))}
       style={(state) => [
         styles.row,
-        !first && styles.rowDivider,
+        !first && [styles.rowDivider, { borderTopColor: theme.line }],
         pressedStyle(state) && styles.rowPressed,
       ]}
     >
       <View style={styles.main}>
-        <Text style={styles.title} numberOfLines={1}>
+        <Text
+          style={[
+            styles.title,
+            { color: theme.text1, textDecorationColor: theme.line },
+          ]}
+          numberOfLines={1}
+        >
           {row.title}
         </Text>
         <View style={styles.meta}>
-          {row.when ? <Text style={styles.metaText}>{row.when}</Text> : null}
-          <View
-            style={[
-              styles.chip,
-              status === "Live now" && styles.chipLive,
-              status === "Cancelled" && styles.chipCancelled,
-            ]}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                status === "Live now" && styles.chipTextLive,
-                status === "Cancelled" && styles.chipTextCancelled,
-              ]}
-            >
-              {status}
-            </Text>
-          </View>
-          {hidden ? (
-            <View style={[styles.chip, styles.chipHidden]}>
-              <EyeOff />
-              <Text style={[styles.chipText, styles.chipTextHidden]}>
-                Hidden
+          <View style={[styles.dot, { backgroundColor: dot }]} testID="ari-event-row-dot" />
+          <Text style={[styles.metaText, { color: theme.text2 }]} numberOfLines={1}>
+            {row.when_extra ? `${meta} · ${row.when_extra}` : meta}
+          </Text>
+          {visibility ? (
+            <View style={styles.visibility}>
+              <AriFactIcon name={visibility.icon} size={12} color={theme.text2} />
+              <Text style={[styles.metaText, { color: theme.text2 }]} numberOfLines={1}>
+                {visibility.words}
               </Text>
             </View>
           ) : null}
-          {row.when_extra ? (
-            <Text style={styles.extraText}>{row.when_extra}</Text>
-          ) : null}
         </View>
       </View>
-      {row.sold || row.place ? (
+      {sold ? (
         <View style={styles.side}>
-          {row.sold ? (
-            <Text style={styles.sold} numberOfLines={1}>
-              {row.sold}
-            </Text>
-          ) : null}
-          {row.place ? (
-            <Text style={styles.place} numberOfLines={1}>
-              {row.place}
-            </Text>
+          <Text style={[styles.soldRest, { color: theme.text2 }]} numberOfLines={1}>
+            {sold.count ? (
+              <Text style={[styles.soldCount, { color: theme.text1 }]}>{sold.count}</Text>
+            ) : null}
+            {sold.rest}
+          </Text>
+          {sold.ratio !== null ? (
+            <View style={[styles.meterTrack, { backgroundColor: theme.line }]}>
+              <View
+                style={[
+                  styles.meterFill,
+                  { backgroundColor: theme.text1, width: `${Math.round(sold.ratio * 100)}%` },
+                ]}
+              />
+            </View>
           ) : null}
         </View>
+      ) : row.ref.status === "draft" ? (
+        <View style={styles.side}>
+          <Text style={[styles.soldRest, { color: theme.text2 }]} numberOfLines={1}>
+            No tickets yet
+          </Text>
+        </View>
       ) : null}
-      <Icon name="chevR" size={16} color={color.text3} />
     </Pressable>
   );
 };
@@ -175,6 +198,7 @@ export const AriEventListBlock: React.FC<{
   total: number;
   onOpen: (action: AriRenditionActionV1) => void;
 }> = ({ groups, total, onOpen }) => {
+  const theme = useAriTheme();
   const [expanded, setExpanded] = useState(false);
   const sent = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const shown = expanded
@@ -186,7 +210,11 @@ export const AriEventListBlock: React.FC<{
       {shown.map((group, groupIndex) => (
         <View key={group.id} accessibilityLabel={group.label}>
           <Text
-            style={[styles.groupLabel, groupIndex > 0 && styles.groupLabelGap]}
+            style={[
+              styles.groupLabel,
+              { color: theme.text3 },
+              groupIndex > 0 && styles.groupLabelGap,
+            ]}
             accessibilityRole="header"
           >
             {group.label.toUpperCase()}
@@ -229,92 +257,85 @@ export const AriEventListBlock: React.FC<{
             pressedStyle(state) && styles.rowPressed,
           ]}
         >
-          <Text style={styles.moreText}>{`${more} more in Events`}</Text>
-          <Icon name="chevR" size={16} color={color.text3} />
+          <Text style={[styles.moreText, { color: theme.text2 }]}>{`${more} more in Events`}</Text>
+          <Icon name="chevR" size={16} color={theme.text3} />
         </Pressable>
       ) : null}
     </View>
   );
 };
 
+// #4599 compact card (design section 6): rows 52 tall with a 44 px tap
+// floor, one meta line cut with an ellipsis, a faint underline under the
+// name, no chevron; pressing dims the row to 60%. Colours from the Ari theme.
 const styles = StyleSheet.create({
   groupLabel: {
-    color: color.text3,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: "600",
-    letterSpacing: 0.6,
-    marginBottom: 6,
+    letterSpacing: 0.66,
+    marginBottom: 4,
+    marginTop: 4,
   },
-  groupLabelGap: { marginTop: 16 },
+  groupLabelGap: { marginTop: 12 },
   row: {
-    minHeight: 56,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
     paddingHorizontal: 8,
     marginHorizontal: -8,
-    borderRadius: 12,
   },
   rowDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.line,
   },
-  rowPressed: { backgroundColor: color.fill.pressed },
-  main: { flex: 1, minWidth: 0, gap: 3 },
+  rowPressed: { opacity: 0.6 },
+  main: { flex: 1, minWidth: 0, gap: 2 },
   title: {
-    color: color.text1,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 14,
+    lineHeight: 19,
     fontWeight: "600",
+    textDecorationLine: "underline",
   },
   meta: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    columnGap: 6,
-    rowGap: 4,
+    gap: 6,
+    overflow: "hidden",
   },
-  metaText: { color: color.text2, fontSize: 13, lineHeight: 18 },
-  extraText: { color: color.text3, fontSize: 13, lineHeight: 18 },
-  chip: {
-    height: 20,
+  dot: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
+  metaText: { fontSize: 12, lineHeight: 16, flexShrink: 1 },
+  visibility: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 7,
-    borderRadius: 999,
-    backgroundColor: color.fill.tile,
+    flexShrink: 0,
   },
-  chipLive: { backgroundColor: color.successTint },
-  chipCancelled: { backgroundColor: color.errorTint },
-  chipHidden: {
-    backgroundColor: "transparent",
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-  },
-  chipText: {
-    color: color.text2,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: "600",
-  },
-  chipTextLive: { color: color.successText },
-  chipTextCancelled: { color: color.errorText },
-  chipTextHidden: { color: color.text3 },
   side: {
-    maxWidth: "40%",
+    flexShrink: 0,
     alignItems: "flex-end",
-    gap: 3,
   },
-  sold: {
-    color: color.text2,
+  soldCount: {
     fontSize: 13,
     lineHeight: 18,
+    fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
-  place: { color: color.text3, fontSize: 12, lineHeight: 16 },
+  soldRest: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
+  },
+  meterTrack: {
+    width: 64,
+    height: 3,
+    borderRadius: 2,
+    marginTop: 5,
+    overflow: "hidden",
+  },
+  meterFill: { height: "100%", opacity: 0.7 },
   showAll: { marginTop: 10, minHeight: 44 },
   moreRow: {
     minHeight: 44,
@@ -324,7 +345,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     marginHorizontal: -8,
     marginTop: 4,
-    borderRadius: 12,
   },
-  moreText: { color: color.text2, fontSize: 13, lineHeight: 18 },
+  moreText: { fontSize: 13, lineHeight: 18 },
 });

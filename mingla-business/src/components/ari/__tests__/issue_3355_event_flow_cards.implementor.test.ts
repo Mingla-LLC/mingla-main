@@ -176,9 +176,11 @@ describe("#3355 P7 event flow cards", () => {
     expect(source).toMatch(
       /if \(context\.flow_rows_only === true\) \{\s*const server = readServerPresentation\(args\);\s*if \(server && server\.fields\.length > 0\) return server\.fields;/,
     );
-    // The branch runs before the event-specific raw rows ("Visibility").
+    // The branch runs before the event card's facts (#4599 compact card),
+    // and the card keeps the flow rows until the host edits them.
     expect(source.indexOf("context.flow_rows_only === true")).toBeLessThan(
-      source.indexOf('out.push({ label: "Visibility"'),
+      source.indexOf("if (isAriEventTool(toolName)) return [];"),
     );
+    expect(source).toContain("isAriEventTool(toolName) && (changed || !flowRowsOnly)");
   });
 });

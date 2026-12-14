@@ -1841,15 +1841,11 @@ export function buildGenericProposalRendition(args: {
     ]
     : rows.length > 0
     ? [{ type: "key_value", version: 1, id: "scope", rows }]
-    : [{
-      type: "callout",
-      version: 1,
-      id: "scope-unavailable",
-      tone: "warning",
-      title: "Review required",
-      body:
-        "Ari couldn't list the details of this change. Ask Ari what it will change before you confirm.",
-    }];
+    : null;
+  // #4599 P6 (I-ARI-NO-CARD-WITHOUT-PRESENTATION): a write with no
+  // presentation is never offered for Confirm behind a warning; agent-chat
+  // refuses it before any card, and no rendition is built for it here.
+  if (!blocks) return null;
   return {
     schema_version: 2,
     rendition_id: stableRenditionId("proposal", args.toolName),

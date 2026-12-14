@@ -614,6 +614,16 @@ export function toolOwnerCopy(toolName: string): ToolOwnerCopy {
     : row("Review this change", "Review this change", "Saved in Mingla");
 }
 
+/**
+ * #4599 P6 (I-ARI-NO-CARD-WITHOUT-PRESENTATION): a write has owner words in
+ * the registry. One that does not is refused before any card (fail closed),
+ * never shown as "Ari couldn't list the details of this change".
+ */
+export function hasRegistryPresentation(toolName: string): boolean {
+  return Object.prototype.hasOwnProperty.call(WRITE_TOOL_OWNER_COPY, toolName) ||
+    Object.prototype.hasOwnProperty.call(LEGACY_TOOL_OWNER_COPY, toolName);
+}
+
 /** A lowercase phrase for prose ("publish event"), or null when unknown. */
 export function toolOwnerPhrase(toolName: string): string | null {
   return Object.prototype.hasOwnProperty.call(WRITE_TOOL_OWNER_COPY, toolName)

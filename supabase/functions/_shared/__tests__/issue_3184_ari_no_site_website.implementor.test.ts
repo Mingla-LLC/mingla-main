@@ -349,7 +349,7 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   fn: () => {
-    assertEquals(PROMPT_VERSION, "v47"); // #4599 W3 active-brand authority
+    assertEquals(PROMPT_VERSION, "v48"); // #4599 v48 always-on answer shape
     const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
     for (
       const line of [
