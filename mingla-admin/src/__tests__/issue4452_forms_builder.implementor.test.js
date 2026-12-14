@@ -330,12 +330,14 @@ describe("#4452 T-AUTO automation timing, stop rules and branches (risky path)",
     assert.ok(h.M.publishReview(CREATORS(), flow, "x").errors.some((e) => e.code === "waits_over_90_days"));
     assert.equal(h.F.totalWaitDays(flow.steps), 91);
   });
-  it("stop rules: unsubscribe is always on, replied is Coming soon (off), booked and stage default on", () => {
-    assert.deepEqual(h.F.normalizeStops({ booked: false, replied: true, unsub: false, stage: false }), { booked: false, replied: false, unsub: true, stage: false });
-    assert.deepEqual(h.F.normalizeStops(null), { booked: true, replied: false, unsub: true, stage: true });
+  // #4847 M6 (S23.17): "they reply" became a real stop, on unless turned off.
+  it("stop rules: unsubscribe is always on; replied, booked and stage default on", () => {
+    assert.deepEqual(h.F.normalizeStops({ booked: false, replied: true, unsub: false, stage: false }), { booked: false, replied: true, unsub: true, stage: false });
+    assert.deepEqual(h.F.normalizeStops({ replied: false }), { booked: true, replied: false, unsub: true, stage: true });
+    assert.deepEqual(h.F.normalizeStops(null), { booked: true, replied: true, unsub: true, stage: true });
     const rules = Object.fromEntries(h.F.STOP_RULES.map((r) => [r.id, r]));
     assert.equal(rules.unsub.locked && rules.unsub.always, true);
-    assert.equal(rules.replied.locked && rules.replied.soon, true);
+    assert.equal(Boolean(rules.replied.locked || rules.replied.soon), false);
   });
   it("a pipeline move needs the card on (F-4)", () => {
     const flow = FLOW();

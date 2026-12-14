@@ -1094,7 +1094,7 @@ export function AdminPage() {
           </div>
         ) : error ? (
           <div className="flex flex-col items-center justify-center py-12 px-5 gap-3 text-center" role="alert">
-            <AlertCircle className="w-10 h-10 text-[#ef4444]" aria-hidden="true" />
+            <AlertCircle className="w-10 h-10 text-[var(--color-error-500)]" aria-hidden="true" />
             <p className="text-sm text-[var(--color-text-primary)] font-medium">Couldn&apos;t load the team</p>
             <p className="text-xs text-[var(--color-text-tertiary)]">
               {[error.title, error.description].filter(Boolean).join(" ")}

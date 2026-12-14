@@ -33,6 +33,7 @@ export function DateBody({
   // or venue zone yet; exit: each caller passes `timeZone`.
   timeZone = detectDeviceTimezone(),
   openOnMount = false,
+  tokens,
 }: DateFieldProps & { openOnMount?: boolean }): React.ReactElement {
   return (
     <CalendarField
@@ -49,7 +50,7 @@ export function DateBody({
       timeZone={timeZone}
       clearable={Platform.OS === "web"}
       defaultOpen={openOnMount}
-      config={HOST_CALENDAR_CONFIG}
+      config={tokens ? { tokens, primitives: HOST_CALENDAR_CONFIG.primitives } : HOST_CALENDAR_CONFIG}
     />
   );
 }

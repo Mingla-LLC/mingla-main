@@ -29,6 +29,7 @@
 //   POST https://api.resend.com/emails
 //   https://resend.com/docs/api-reference/emails/send-email
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // ORCH-1205 — use the shared CORS allow-list (it includes x-client-info, which

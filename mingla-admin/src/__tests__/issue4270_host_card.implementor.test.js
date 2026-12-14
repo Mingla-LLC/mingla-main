@@ -75,33 +75,58 @@ describe("C-1 the host card's order", () => {
   // the Plan, On Mingla, Brand and team, then Details.
   it("Stage, people, Needs attention, Work, Demos, Calls, Plan, On Mingla, Brand and team, then Details", () => {
     const at = (needle) => { const i = drawer.indexOf(needle); assert.ok(i > 0, `missing ${needle}`); return i; };
+    // [TEST-MOD #4847] 12 Dec redesign: Needs attention is a strip at the very top of the header, then the On Mingla
+    // pill and the one stage row; the body is Contacts, Brands tabs, Overview (its Next line replaces the Follow-up
+    // grid), Tasks and plans (the Plan inside), Demos, Details, History. The Calls box is gone (L-1 in
+    // issue4847_card_live_edits), On Mingla is the header pill, Brand and team became Contacts › Team and the Brands tab.
     const order = [
-      // #4571 design v5: the header row (stage), then Needs attention first, then the Follow-up grid.
-      at('data-record-section="stage"'),
       at('data-needs-attention=""'),
-      at('data-record-section="people"'),
+      at('dataAttr="header-on-mingla"'),
+      at('data-record-section="stage"'),
+      at("<HostContacts record={record}"),
+      at("<HostBrandsOfferings record={record}"),
+      at("<HostOverview record={record}"),
       at("<HostToDoSection"),
-      at("<DemosSection record={record}"),
-      at("<CallsSection activity="),
       at("<HostPlanSection"),
-      at("<OnMinglaSection"),
-      at("<HostTeamSection"),
+      at("<DemosSection record={record}"),
       at("<DetailsFold isHosts detailsRef"),
+      at('data-record-section="history-card"'),
     ];
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
+    for (const gone of ["<CallsSection", "<OnMinglaSection", "<HostTeamSection", 'data-record-section="people"']) assert.ok(!drawer.includes(gone), gone);
     // Wave 3: the Plan block shows (HostPlanSection, data-host-section="plan").
     assert.match(code("components/crm/HostPlanSection.jsx"), /data-host-section="plan"/);
   });
   it("the stage row and people chips hold stage, Move to, next follow-up, due, owners and watchers; Details folds the rest", () => {
-    const top = drawer.slice(drawer.indexOf('data-record-section="stage"'), drawer.indexOf("<HostToDoSection"));
-    for (const words of ['label="Stage"', 'label="Next follow-up"', 'label="Due"', "Move to {next.label}", 'label="Owners"', 'label="Watching"', "Needs attention", "Assign to me", "Fill in", "Log call"]) assert.ok(top.includes(words), words);
+    // [TEST-MOD #4847] 12 Dec redesign: the header (Needs attention strip to the end of the stage row) holds the
+    // stage menu, owners, watchers, Fill in, Assign to me and Log; "Move to" is the stage menu's Next mark; the next
+    // follow-up and its due date are the Overview's one Next line (the next-action engine, with Push…).
+    const top = drawer.slice(drawer.indexOf('aria-label="Needs attention"'), drawer.indexOf('["owners"].map'));
+    for (const words of ['label="Stage"', "isNext && !gate", 'part="owners"', 'label="Watching"', "Needs attention", "Assign to me", "Fill in", "data-thread-button"]) assert.ok(top.includes(words), words);
+    const overview = code("components/work/HostOverview.jsx");
+    assert.match(overview, /pipeline === "hosts" \? \(\s*<NextLine record=\{record\}/);
+    assert.match(overview, /<Popover label="Owners"/);
+    const nextLine = code("components/work/NextLine.jsx");
+    assert.match(nextLine, /data-next-due=""/);
+    assert.match(nextLine, />Push…</);
     assert.doesNotMatch(drawer, /type="date"/, "#4523: no typed date field");
+    // [TEST-MOD #4847] Seth 11 Dec: nothing is folded any more (DetailsFold renders its children); a creator's ICP,
+    // region, contact and identifiers, and the ClickUp imports, stay under it. A host's region, ICP and source are in
+    // the header line, contacts in Contacts and the brand link in the On Mingla pill. Preferred channel and
+    // Channels used are no longer on the card (see the #4847 report).
     const fold = drawer.slice(drawer.indexOf("<DetailsFold isHosts detailsRef"), drawer.indexOf("</DetailsFold>"));
-    for (const words of ['label="ICP"', 'label="Region"', "<IdentifiersField", "<ContactRuleField", "Preferred channel", 'label="Source"', "Channels used", "<MinglaLinkField", "Imported from ClickUp"]) assert.ok(fold.includes(words), words);
+    for (const words of ['label="ICP"', 'label="Region"', "<IdentifiersField", "<ContactRuleField", "Imported from ClickUp"]) assert.ok(fold.includes(words), words);
+    assert.match(drawer, /if \(isHosts \|\| !isHosts\) return <>\{children\}<\/>;/);
+    const pill = drawer.slice(drawer.indexOf('dataAttr="header-on-mingla"'), drawer.indexOf('data-record-section="stage"'));
+    assert.ok(pill.includes("<MinglaLinkField"), "the brand link is in the On Mingla pill");
     // #4571 design v5: Activity (signals, the log form, notes, the timeline) is its own section after Details.
-    const activity = drawer.slice(drawer.indexOf('data-record-section="activity"'));
-    for (const words of ["<RecentTouchNotice", "<LogForm", "<ActivityLog"]) assert.ok(activity.includes(words) && !fold.includes(words), words);
-    assert.match(drawer, /Details · contact, type, region, contact rule, channels and imports/);
+    // [TEST-MOD #4847] P9 (S28.3, Seth 11 Dec): it is History now: signals, the one composer, then the timeline.
+    // [TEST-MOD #4847] 11 Dec: the one composer (signals + LogForm) is the "Log activity" sheet the header's Log opens;
+    // History is the timeline. Neither is in Details.
+    const sheet = drawer.slice(drawer.indexOf('title="Log activity"'), drawer.indexOf("</Modal>"));
+    for (const words of ["<RecentTouchNotice", "<LogForm"]) assert.ok(sheet.includes(words) && !fold.includes(words), words);
+    const activity = drawer.slice(drawer.indexOf('data-record-section="history-card"'));
+    assert.ok(activity.includes("<HistorySection") && !fold.includes("<HistorySection"), "<HistorySection");
   });
   it("a deep link to a folded field opens Details first", () => {
     assert.match(drawer, /const fold = target\?\.closest\?\.\("details"\)/);
@@ -116,7 +141,8 @@ describe("C-2 On Mingla lists what the brand has (D9, D10)", () => {
     assert.doesNotMatch(section, /Add \{which\}/);
     assert.doesNotMatch(section, /Work on this host/);
     assert.doesNotMatch(section, /setExpectedEvent\(item,/);
-    assert.match(section, /No events, experiences or trips coming up\. Hosts create them in the Host app\./);
+    // [TEST-MOD #4847 M27] the empty line got shorter words; it still names the Host app (and, with no brand, how it links).
+    assert.match(section, /Nothing coming up\. Hosts add events in the Host app\./);
     // A saved promised date still repeats and cancels.
     assert.match(section, /ops\.setExpectedEvent\(\{ record_id: id, id: x\.id, repeats \}/);
     assert.match(section, /ops\.setExpectedEvent\(\{ record_id: id, id: x\.id, status: "cancelled"/);
@@ -167,20 +193,30 @@ describe("C-3 To do and Add work item (D4)", () => {
     assert.equal(quickAddItem({ title: "x", owners: [], due: "", recordId: "r1", hostSees: true, filesUrl: "https://a.test" }).on_brand_plan, true);
     const section = code("components/crm/HostToDoSection.jsx");
     assert.match(section, /hostSees: false/);
-    assert.match(section, /Host can see this task on their plan/);
-    assert.match(section, /\{busy \? "Adding…" : "Add work item"\}/);
+    // [TEST-MOD #4847] Seth 11 Dec: the tick box became a "Host sees" switch chip (off by default, help tip says what it
+    // does), and the add button reads "Add".
+    assert.match(section, /role="switch" aria-checked=\{form\.hostSees\}[^>]*onClick=\{\(\) => set\(\{ hostSees: !form\.hostSees \}\)\}/);
+    assert.match(section, /data-help="Show this task to the host on their plan in the Host app\. Off: only the team sees it\."/);
+    assert.match(section, /\{busy \? "Adding…" : "Add"\}/);
     assert.match(section, /`Added\. Card \$\{row\.card\?\.number \?\? ""\} is in To do for \$\{names\.length \? names\.join\(", "\) : "its owners"\}\.`/);
     assert.match(section, /You’re offline/);
   });
 });
 
 describe("C-4 Brand and team: the brand once", () => {
-  it("the brand, Open Brand group, owners and the brand's team; On Mingla does not repeat it", () => {
-    const team = code("components/crm/HostTeamSection.jsx");
-    assert.match(team, /Open Brand group/);
-    assert.match(team, /#\/brand-groups\?brand=/); // #4452 §7.2
-    assert.match(team, /Mingla owners/);
-    assert.match(team, /BRAND_ROLE_WORDS\[m\.role\]/);
+  it("the brand, Open Brand group, owners and the brand's team; On Mingla does not repeat it", async () => {
+    // [TEST-MOD #4847 B1] Brand and team (HostTeamSection) left the host card: each brand shows once in the Brands tab
+    // and opens beside the card; the brand's team, by name and role only, is Contacts › Team; the Mingla owners are
+    // the header's Owners. The card no longer links to the Brand group (#4452 §7.2): flagged in the #4847 report.
+    const panel = code("components/crm/RecordPanel.jsx");
+    assert.doesNotMatch(panel, /<HostTeamSection/);
+    const brands = code("components/crm/HostBrandsOfferings.jsx");
+    assert.match(brands, /const open = \(kind, id\) => \(typeof onOpenSide === "function" \? onOpenSide\(kind, id\) : window\.location\.assign\(sideHref\(\{ kind, id \}\)\)\);/);
+    assert.match(brands, /data-host-brand=\{b\.id\} onClick=\{\(\) => open\("brand", b\.id\)\}/);
+    const { teamLine } = await import("../lib/hostContactsModel.js");
+    assert.equal(teamLine({ role: "brand_owner", name: "Ade", email: "ade@x.test" }), "Owner");
+    assert.match(code("components/crm/HostContacts.jsx"), /\{teamLine\(m, multi\)\}/);
+    assert.match(panel, /part="owners"/);
     const section = code("components/crm/OnMinglaSection.jsx");
     assert.doesNotMatch(section, /Brand linked/);
     assert.doesNotMatch(section, /data\.brand\.name|brand\?\.name/);

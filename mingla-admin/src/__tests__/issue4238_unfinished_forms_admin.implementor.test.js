@@ -116,7 +116,7 @@ describe("#4238 U-A3 the detail", () => {
     assert.match(html, /data-answer="venue" data-answered="no"/);
     assert.match(html, /Not answered/);
     assert.match(html, /data-answer="name" data-answered="yes"/);
-    for (const words of ["Opened the form", "Name and number saved", "Last answer \\(phone\\)", "Marked unfinished", "Work card made"]) assert.match(html, new RegExp(words));
+    for (const words of ["Opened the form", "Name and number saved", "Last answer \\(phone\\)", "Marked unfinished", "Pipeline card made"]) assert.match(html, new RegExp(words));
     assert.match(html, /Ad: meta · meta · hosts-lagos · video-a/);
   });
   it("Message on WhatsApp, Open Work card and Add to Hosts pipeline", () => {

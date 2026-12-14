@@ -198,9 +198,10 @@ Deno.test("#3802 Wave 2: route, CRM access, RPC boundary and responsive controls
   assert(calendarAt > 0, "Calendar is in the Outreach group");
   // #4452 §7.0: Forms sits right after Leads (the old Inbound leads), so the
   // Calendar now follows Forms: Leads, Forms, Calendar, Team dashboard.
-  const inboundAt = outreach.findIndex((item: { id: string }) => item.id === "inbound");
-  assertEquals(outreach[inboundAt + 1]?.id, "forms");
-  assertEquals(calendarAt, inboundAt + 2);
+  // [TEST-MOD #4847] S1: Leads moved into Work › Pipeline; Grading and Automations lead the group, then
+  // Forms, Gigs and Disputes, then the Calendar.
+  assertEquals(outreach.map((item: { id: string }) => item.id).slice(0, calendarAt),
+    ["grading", "automations", "forms", "program-gigs", "program-disputes"]);
   // [TEST-MOD] #4820: Outreach › Booking sits right after Calendar.
   assertEquals(outreach[calendarAt + 1]?.id, "booking");
   assertEquals(outreach[calendarAt + 2]?.id, "team-dashboard");

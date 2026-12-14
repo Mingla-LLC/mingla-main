@@ -1,7 +1,13 @@
-// #4640 — first-party demo reminders and scheduled confirmation Work cards.
-// Cron only. The service-role bearer is checked again in code before a job is
-// claimed. Reminder/work idempotency lives in the database, not this isolate.
+// #4640 — first-party demo reminders. Cron only. The service-role bearer is
+// checked again in code before a job is claimed. Reminder idempotency lives in
+// the database, not this isolate.
+// #4847 M6 (Q27, Q4, S16): each reminder's subject and line come from its
+// system automation (booking_reminder_claim returns them), and a reminder for a
+// booking not yet confirmed carries a Confirm button that closes the host's
+// "Confirm new demo" task. #4847 M28: the demo tasks are Work cards again, made
+// here when due ("Reconfirm demo" 2 hours before the call).
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { escapeHtml } from "../_shared/email/escape.ts";
@@ -25,8 +31,15 @@ export interface ReminderJob {
   meet_url: string | null;
   venue: string | null;
   audience: "host" | "creator" | "local";
+  /** #4847 M6: the system automation's words. */
+  subject?: string | null;
+  lead?: string | null;
+  /** #4847 M6: one-use Confirm token (only its hash is stored), or null once confirmed. */
+  confirm_token?: string | null;
 }
 
+// [TRANSITIONAL] #4847: the words before M6 is applied (booking_reminder_claim
+// then returns no subject). Exit: M6 applied in production; then delete WORDS.
 const WORDS = {
   "24h": {
     subject: "Your Mingla call is tomorrow",
@@ -59,8 +72,23 @@ function when(iso: string, zone: string | null): string {
   }
 }
 
+/** #4847 M6: the Confirm link, served by growth-tools-book (no sign-in). */
+export function confirmUrl(token: string): string {
+  const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+  return `${base}/functions/v1/growth-tools-book?confirm=${
+    encodeURIComponent(token)
+  }`;
+}
+
 export function reminderEmail(job: ReminderJob): GrowthToolsEmail {
-  const words = WORDS[job.kind];
+  const words = {
+    subject: (job.subject ?? "").trim() || WORDS[job.kind].subject,
+    lead: (job.lead ?? "").trim() || WORDS[job.kind].lead,
+  };
+  const confirm = typeof job.confirm_token === "string" &&
+      /^[0-9a-f]{64}$/.test(job.confirm_token)
+    ? confirmUrl(job.confirm_token)
+    : null;
   const support = Deno.env.get("SUPPORT_EMAIL") ?? "support@usemingla.com";
   const callWhen = when(job.call_at, job.booker_time_zone);
   const meet =
@@ -84,7 +112,13 @@ export function reminderEmail(job: ReminderJob): GrowthToolsEmail {
     }, ${escapeHtml(words.lead)}</p>
     <p style="margin:0;font-size:15px;"><strong>${
       escapeHtml(callWhen)
-    }</strong></p>${button}
+    }</strong></p>${button}${
+      confirm
+        ? `<p style="margin:16px 0 0;font-size:15px;"><a href="${
+          escapeHtml(confirm)
+        }" style="color:${SHELL_TOKENS.BRAND_INK};font-weight:600;">Confirm I'll be there</a></p>`
+        : ""
+    }
     <p style="margin:20px 0 0;color:${SHELL_TOKENS.BRAND_MUTED};font-size:13px;">The calendar invite has the same video link. Reply if your plans changed.</p>`;
   return {
     to: [job.email],
@@ -99,8 +133,8 @@ export function reminderEmail(job: ReminderJob): GrowthToolsEmail {
         "MINGLA_FOOTER_ADDRESS",
       ) ?? "Mingla, hello@usemingla.com",
     }),
-    text: `${words.lead}\n\n${callWhen}${
-      meet ? `\n\nJoin: ${meet}` : ""
+    text: `${words.lead}\n\n${callWhen}${meet ? `\n\nJoin: ${meet}` : ""}${
+      confirm ? `\n\nConfirm you'll be there: ${confirm}` : ""
     }\n\nReply if your plans changed.`,
     replyTo: support,
   };
@@ -128,7 +162,8 @@ export async function handler(req: Request): Promise<Response> {
     cards_created: 0,
     cards_failed: 0,
   };
-
+  // #4847 M28: the demo tasks are Work cards again; the database decides what is
+  // due and builds each card (on the board and on the booking's host card).
   const work = await db.rpc("booking_work_claim", { p_limit: 30 });
   if (work.error) return json({ error: "claim_failed" }, 500);
   for (const id of Array.isArray(work.data) ? work.data : []) {

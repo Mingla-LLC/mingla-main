@@ -10,7 +10,7 @@ import { CheckCheck } from "lucide-react";
 import { LoadError } from "../ui/LoadError";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../../context/ToastContext";
-import * as collaboration from "../../services/teamCollaborationService";
+import { markRead } from "./markRead";
 import * as ops from "../../services/opsService";
 import { markInboxRead } from "../../services/dashboardService";
 import { announceMessagesChange } from "../../hooks/useMessages";
@@ -18,6 +18,7 @@ import { alertHashRoute, SUPPORT_ALERT_TYPES } from "../../lib/emailAlerts";
 import { NOTIFICATION_FILTERS, notificationGroups, rowTarget } from "../../lib/messagesModel";
 import { opsErrorWords, requestKey } from "../../lib/opsModel";
 import { timeAgo } from "../../lib/formatters";
+import { workspace } from "../../hooks/useWorkspacePanels";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 const ACT = `min-h-8 rounded-md px-2 text-[12.5px] font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)] hover:text-[var(--color-text-primary)] ${FOCUS}`;
@@ -28,11 +29,6 @@ const EMPTY_WORDS = {
   all: "Nothing here yet.",
 };
 
-async function markRead(source) {
-  if (!source || source.read_at) return;
-  if (source.type === "mention") await collaboration.markMentionRead(source.id);
-  else if (source.type === "support") await collaboration.markSupportAlertRead(source.id);
-}
 
 function Row({ row, onOpenChat, onHide }) {
   const { addToast } = useToast();
@@ -55,6 +51,7 @@ function Row({ row, onOpenChat, onHide }) {
     if (!target) return;
     markRead(row.source).then(announceMessagesChange).catch((error) => console.warn("[Messages] not marked read:", error?.message || error));
     if (target.tab === "chats") onOpenChat(target.threadId);
+    else if (target.panel) workspace.open(target.panel);
     else window.location.hash = target.hash;
   };
   const sendReply = async (e) => {
@@ -101,7 +98,7 @@ function Row({ row, onOpenChat, onHide }) {
           </form>
         )}
         <div className="mt-1 flex flex-wrap gap-0.5">
-          {target && <button type="button" onClick={open} className={ACT}>{row.group === "decide" ? "Review and approve" : row.kind === "chat" ? "Open chat" : row.kind === "support" ? "Open" : "Open card"}</button>}
+          {target && <button type="button" onClick={open} className={ACT}>{row.group === "decide" ? "Review and approve" : row.kind === "chat" ? "Open chat" : row.kind === "support" || row.kind === "link" ? "Open" : "Open card"}</button>}
           {row.kind === "card" && row.group === "mention" && <button type="button" onClick={() => setReplying((r) => !r)} aria-expanded={replying ? "true" : "false"} className={ACT}>Reply</button>}
           <button type="button" disabled={busy} onClick={done} className={ACT}>Done</button>
         </div>

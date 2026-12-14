@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy",
+  "name": "pressone-events",
+  "verify_jwt": false,
+  "gateway_reason": "PressOne signs every delivery (HMAC over timestamp and body); the function refuses anything unsigned, stale or altered before storing it (#4847 E1).",
+  "env": {
+    "migration_fallback_top_level": [],
+    "optional_top_level": [],
+    "required_bundle_fields": {
+      "OUTREACH_CHANNEL_KEYS": [
+        "pressone_webhook_secret"
+      ]
+    },
+    "required_top_level": []
+  }
+}

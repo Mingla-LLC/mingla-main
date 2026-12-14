@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What panel two can show. */
 // #4677: `request` is a Support request (a ticket card), drawn by Work.
 // #4794: `drafts` is retired; a stored or linked `drafts:` panel is dropped.
-export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request"]);
+export const SIDE_KINDS = Object.freeze(["card", "host", "creator", "content", "event", "expected", "brand", "thread", "request", "offering", "library", "file", "setup", "email-thread"]);
 
 /**
  * #4270 W7: a Brand group's side panel also opens a brand's own Calendar
@@ -36,8 +36,8 @@ export const PANEL_NARROW_PX = 1024;
  */
 export const PANEL_WIDE_PX = 1600;
 
-/** The most panels a page shows at once. */
-export const PANEL_MAX = 3;
+// #4847 S14.5: there is no panel limit any more (PANEL_MAX is gone). The
+// workspace panels (lib/workspacePanels.js) hold any number, in the address.
 
 /** #4810: the Calendar also opens a booked call beside a day's list (`call:<id>`). */
 export const CALENDAR_SIDE_KINDS = Object.freeze([...SIDE_KINDS, "call"]);
@@ -51,10 +51,15 @@ export const SIDE_KIND_WORDS = Object.freeze({
   event: "event",
   expected: "promised event",
   brand: "brand",
+  offering: "offering",
   calendar: "calendar",
   thread: "thread",
   request: "request",
   call: "call",
+  library: "library",
+  file: "file",
+  setup: "setup review",
+  "email-thread": "email thread",
 });
 
 function validId(kind, id) {
@@ -184,10 +189,11 @@ export function sideHref(side) {
     // #4255 W3: a card's thread opens beside the card.
     case "thread":
       return `#/work-board?card=${s.id}&side=thread:${s.id}`;
+    // #4847: a host or creator opens as a workspace panel in Work › Pipeline.
     case "host":
-      return `#/outreach?tab=hosts&card=${s.id}`;
+      return `#/work-board?view=pipeline&tab=hosts&panels=host:${s.id}`;
     case "creator":
-      return `#/outreach?tab=creators&card=${s.id}`;
+      return `#/work-board?view=pipeline&tab=creators&panels=creator:${s.id}`;
     case "content":
       return `#/content-calendar?card=${s.id}`;
     case "event":
@@ -195,9 +201,20 @@ export function sideHref(side) {
       return `#/content-calendar?event=${s.kind}:${s.id}`;
     case "brand":
       return `#/brands?brandId=${s.id}`;
+    // Seth 12 Dec: an event, experience or trip opens beside the brand or host.
+    case "offering":
+      return `#/business-offerings?offeringId=${s.id}`;
     // #4677: a Support request opens beside the Support list in Work.
     case "request":
       return `#/work-board?support=open&side=request:${s.id}`;
+    // #4847 B1: a host's library and a library file open beside Work › Library.
+    case "library":
+      return `#/work-board?view=library&panels=library:${s.id}`;
+    case "file":
+      return `#/work-board?view=library&panels=file:${s.id}`;
+    // #4847 M38: an email thread opens beside Work.
+    case "email-thread":
+      return `#/work-board?panels=email-thread:${s.id}`;
     default:
       return "";
   }

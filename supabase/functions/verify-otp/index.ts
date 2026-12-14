@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { seedReviewerAccount } from '../_shared/seedReviewerAccount.ts'
+import { normalizeOtpPhone } from '../_shared/otpPhone.ts'
 import {
   conflictingPhoneOwners,
   getPhoneIdentityOwners,
@@ -12,7 +13,6 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const E164_REGEX = /^\+[1-9]\d{1,14}$/
 const CODE_REGEX = /^\d{6}$/
 
 /**
@@ -78,8 +78,10 @@ serve(async (req) => {
       })
     }
 
-    const { phone, code } = await req.json()
-    if (!phone || !E164_REGEX.test(phone)) {
+    const { phone: rawPhone, code } = await req.json()
+    // #4569: the same canonical number send-otp texted, used for every step below.
+    const phone = normalizeOtpPhone(rawPhone)
+    if (!phone) {
       return new Response(JSON.stringify({ error: 'Invalid phone number format' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

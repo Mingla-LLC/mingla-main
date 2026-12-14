@@ -394,7 +394,7 @@ export function RefundOperationsPage() {
         }
       />
       {error && (
-        <div role="alert" className="rounded-lg border border-[var(--color-error-200,#fecaca)] bg-[var(--color-error-50)] p-4 text-sm text-[var(--color-text-primary)]">
+        <div role="alert" className="rounded-lg border border-[var(--color-error-200)] bg-[var(--color-error-50)] p-4 text-sm text-[var(--color-text-primary)]">
           {error}{" "}
           {sessionExpired
             ? (
@@ -482,12 +482,12 @@ export function RefundOperationsPage() {
         </SectionCard>
       )}
       {tripLoadError && (
-        <div role="alert" className="rounded-lg border border-[var(--color-error-200,#fecaca)] bg-[var(--color-error-50)] p-3 text-sm">
+        <div role="alert" className="rounded-lg border border-[var(--color-error-200)] bg-[var(--color-error-50)] p-3 text-sm">
           {tripLoadError}
         </div>
       )}
       {moreError && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--color-error-200,#fecaca)] bg-[var(--color-error-50)] p-3 text-sm">
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--color-error-200)] bg-[var(--color-error-50)] p-3 text-sm">
           {moreError}
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             Refresh queue
@@ -505,7 +505,7 @@ export function RefundOperationsPage() {
         </Button>
       )}
       {openError && (
-        <div role="alert" className="rounded-lg border border-[var(--color-error-200,#fecaca)] bg-[var(--color-error-50)] p-3 text-sm">
+        <div role="alert" className="rounded-lg border border-[var(--color-error-200)] bg-[var(--color-error-50)] p-3 text-sm">
           {openError}
         </div>
       )}
@@ -579,7 +579,7 @@ export function RefundOperationsPage() {
               </table>
             )}
           {actionError && (
-            <div role="alert" className="rounded-lg border border-[var(--color-error-200,#fecaca)] bg-[var(--color-error-50)] p-3 text-sm">
+            <div role="alert" className="rounded-lg border border-[var(--color-error-200)] bg-[var(--color-error-50)] p-3 text-sm">
               {actionError}
             </div>
           )}

@@ -9,13 +9,43 @@ import { isTicketCard } from "./ticketModel.js";
 const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+// #4847 S2.1: Work's four views. Each person's last view is remembered
+// (rememberedWorkView); Tasks is the default for everyone.
 export const WORK_VIEWS = Object.freeze([
+  Object.freeze({ value: "next_up", label: "Next up" }),
+  Object.freeze({ value: "pipeline", label: "Pipeline" }),
+  Object.freeze({ value: "calls", label: "Calls" }),
+  Object.freeze({ value: "tasks", label: "Tasks" }),
+  // #4847 B1 (Seth, 12 Dec): Library is the last Work tab.
+  Object.freeze({ value: "library", label: "Library" }),
+]);
+const VIEW_VALUES = WORK_VIEWS.map((v) => v.value);
+export const DEFAULT_WORK_VIEW = "tasks";
+
+// #4847 S5.1, S18.6: today's Board, Today, This week and This month are the
+// Tasks sub-views: Board, Standup (today's Today view), This week, This month.
+export const WORK_TASK_VIEWS = Object.freeze([
   Object.freeze({ value: "board", label: "Board" }),
-  Object.freeze({ value: "today", label: "Today" }),
+  Object.freeze({ value: "today", label: "Standup" }),
   Object.freeze({ value: "week", label: "This week" }),
   Object.freeze({ value: "month", label: "This month" }),
 ]);
-const VIEW_VALUES = WORK_VIEWS.map((v) => v.value);
+const SUB_VALUES = WORK_TASK_VIEWS.map((v) => v.value);
+
+const VIEW_KEY = "mingla-work-view";
+/** The view this person used last (per person, in this browser), or Tasks. */
+export function rememberedWorkView(storage, email) {
+  try {
+    const v = storage?.getItem(`${VIEW_KEY}:${String(email || "").toLowerCase()}`);
+    return VIEW_VALUES.includes(v) ? v : DEFAULT_WORK_VIEW;
+  } catch {
+    return DEFAULT_WORK_VIEW;
+  }
+}
+export function rememberWorkView(storage, email, view) {
+  if (!VIEW_VALUES.includes(view)) return;
+  try { storage?.setItem(`${VIEW_KEY}:${String(email || "").toLowerCase()}`, view); } catch { /* a browser that refuses still works */ }
+}
 
 // #4255: one "Show" filter (Needs attention became one of its options, D9)
 // and one "Linked to" filter. With the owner and the search they filter every
@@ -29,6 +59,8 @@ export const WORK_SHOW = Object.freeze([
   Object.freeze({ value: "needs_ok", label: "Needs your OK" }),
   Object.freeze({ value: "overdue", label: "Overdue" }),
   Object.freeze({ value: "blocked", label: "Blocked" }),
+  // #4847 S15, S18.1: open cards nobody owns yet.
+  Object.freeze({ value: "up_for_grabs", label: "Up for grabs" }),
 ]);
 export const WORK_LINKED = Object.freeze([
   Object.freeze({ value: "", label: "Anything" }),
@@ -39,11 +71,20 @@ export const WORK_LINKED = Object.freeze([
   Object.freeze({ value: "support", label: "Support conversations" }),
 ]);
 // #4420: tickets are Work cards of kind "ticket"; this filter splits them from ordinary cards.
+// #4847 S5.2, S18.2d (Q5): Type defaults to Ops: engineering cards (a card
+// with a GitHub link) are hidden until Engineering or Everything is picked.
 export const WORK_TYPE = Object.freeze([
-  Object.freeze({ value: "", label: "All" }),
+  Object.freeze({ value: "", label: "Ops" }),
   Object.freeze({ value: "tickets", label: "Tickets" }),
   Object.freeze({ value: "cards", label: "Cards" }),
+  Object.freeze({ value: "engineering", label: "Engineering" }),
+  Object.freeze({ value: "all", label: "Everything" }),
 ]);
+
+/** An engineering card: one that links a GitHub issue or pull request. */
+export function isEngineeringCard(card) {
+  return (Array.isArray(card?.links) ? card.links : []).some((l) => l?.kind === "github");
+}
 const TYPE_VALUES = WORK_TYPE.map((o) => o.value).filter(Boolean);
 const SHOW_VALUES = WORK_SHOW.map((o) => o.value).filter(Boolean);
 const LINKED_VALUES = WORK_LINKED.map((o) => o.value).filter(Boolean);
@@ -56,17 +97,22 @@ const LINKED_VALUES = WORK_LINKED.map((o) => o.value).filter(Boolean);
  * `who=watching` is Show: Cards I watch. #4794: the retired message-draft
  * values (`draft`, `record`, `drafts=all`) are ignored, so the board opens.
  */
-export function parseWorkView(search) {
+export function parseWorkView(search, fallbackView = DEFAULT_WORK_VIEW) {
   const p = new URLSearchParams(typeof search === "string" ? search : "");
   const owner = String(p.get("owner") || "").trim().toLowerCase();
   const tab = p.get("tab");
-  let view = VIEW_VALUES.includes(p.get("view")) ? p.get("view") : "board";
-  if (tab === "activity") view = "today";
+  // #4847: view is one of the four; an old view=board|today|week|month (and
+  // tab=activity) is Tasks with that sub-view. No view: the caller's default.
+  const raw = p.get("view");
+  let view = VIEW_VALUES.includes(raw) ? raw : SUB_VALUES.includes(raw) ? "tasks" : fallbackView;
+  let sub = SUB_VALUES.includes(p.get("sub")) ? p.get("sub") : SUB_VALUES.includes(raw) ? raw : "board";
+  if (tab === "activity") { view = "tasks"; sub = "today"; }
   let show = SHOW_VALUES.includes(p.get("show")) ? p.get("show") : "";
   if (!show && tab === "attention") show = "attention";
   if (!show && p.get("who") === "watching") show = "watch";
   return {
     view,
+    sub,
     owner: owner && owner.includes("@") && owner.length <= 320 ? owner : null,
     q: String(p.get("q") || "").slice(0, 160),
     show,
@@ -121,6 +167,8 @@ export function workFilter(cards, { owner = null, show = "", linked = "", type =
     }
     if (type === "tickets" && !isTicketCard(c)) return false;
     if (type === "cards" && isTicketCard(c)) return false;
+    if (type === "engineering" && !isEngineeringCard(c)) return false;
+    if (type !== "engineering" && type !== "all" && isEngineeringCard(c)) return false;
     if (linked) {
       const kinds = linkKinds(c);
       if (linked === "calendar" ? !(kinds.has("event") || kinds.has("expected") || kinds.has("content")) : !kinds.has(linked === "support" ? "support_conversation" : linked)) return false;
@@ -139,6 +187,8 @@ export function workFilter(cards, { owner = null, show = "", linked = "", type =
         return isOverdue(c, today);
       case "blocked":
         return c.status !== "done" && !!c.blocked;
+      case "up_for_grabs":
+        return c.status !== "done" && !(c.owners || []).length;
       default:
         return true;
     }
@@ -334,22 +384,34 @@ const NO_OWNER = "";
  * on the team come after them. `totals` count each card once.
  */
 export function periodRows(cards, win, people = []) {
-  const totals = { done: 0, doing: 0, blocked: 0, waiting: 0 };
+  // #4847 S18.6: the Standup (win.view "today") lists Up for grabs first, and each row
+  // also shows the open cards due today or overdue.
+  const standup = win?.view === "today";
+  const totals = { done: 0, doing: 0, blocked: 0, waiting: 0, ...(standup ? { due: 0 } : {}) };
   const byEmail = new Map();
   const names = new Map();
   const row = (email, name) => {
-    if (!byEmail.has(email)) byEmail.set(email, { email, name, done: [], doing: [], blocked: [], waiting: [] });
+    if (!byEmail.has(email)) byEmail.set(email, { email, name, done: [], doing: [], blocked: [], waiting: [], ...(standup ? { due: [] } : {}) });
     return byEmail.get(email);
   };
   for (const p of Array.isArray(people) ? people : []) if (p?.email && !p.invited) names.set(String(p.email).toLowerCase(), p.name || p.email);
   for (const card of Array.isArray(cards) ? cards : []) {
+    const dueToday = standup && card.status !== "done" && card.due_on && String(card.due_on).slice(0, 10) <= win.dueBy;
+    if (dueToday) {
+      totals.due += 1;
+      const owners = Array.isArray(card.owners) && card.owners.length ? card.owners : [{ email: NO_OWNER, name: "Up for grabs" }];
+      for (const o of owners) {
+        const email = String(o.email || "").toLowerCase();
+        row(email, email ? names.get(email) || o.name || email : "Up for grabs").due.push(card);
+      }
+    }
     const bucket = periodBucket(card, win);
     if (!bucket) continue;
     totals[bucket] += 1;
     const owners = Array.isArray(card.owners) && card.owners.length ? card.owners : [{ email: NO_OWNER, name: "No owner" }];
     for (const o of owners) {
       const email = String(o.email || "").toLowerCase();
-      row(email, email ? names.get(email) || o.name || email : "No owner")[bucket].push(card);
+      row(email, email ? names.get(email) || o.name || email : standup ? "Up for grabs" : "No owner")[bucket].push(card);
     }
   }
   const byDue = (a, b) => String(a.due_on || "9999").localeCompare(String(b.due_on || "9999")) || (Number(a.number) || 0) - (Number(b.number) || 0);
@@ -359,11 +421,12 @@ export function periodRows(cards, win, people = []) {
     r.doing.sort(byDue);
     r.blocked.sort(byDue);
     r.waiting.sort(byDue);
+    if (r.due) r.due.sort(byDue);
   }
   const order = [...names.keys()];
   const rows = [...byEmail.values()].sort((a, b) => {
-    if (a.email === NO_OWNER) return 1;
-    if (b.email === NO_OWNER) return -1;
+    if (a.email === NO_OWNER) return standup ? -1 : 1;
+    if (b.email === NO_OWNER) return standup ? 1 : -1;
     const ia = order.indexOf(a.email);
     const ib = order.indexOf(b.email);
     if (ia !== ib) return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib);

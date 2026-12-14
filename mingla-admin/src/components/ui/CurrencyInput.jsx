@@ -62,13 +62,13 @@ export function CurrencyInput({
             "w-full h-10 text-sm bg-[var(--color-background-primary)] text-[var(--color-text-primary)]",
             "border rounded-lg outline-none transition-all duration-150 pl-14 pr-3",
             error
-              ? "border-[#ef4444] focus:border-[#ef4444] focus:ring-2 focus:ring-[#fee2e2]"
+              ? "border-[var(--color-error-500)] focus:border-[var(--color-error-500)] focus:ring-2 focus:ring-[var(--color-error-100)]"
               : "border-[var(--gray-300)] focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]",
           ].join(" ")}
           {...props}
         />
       </div>
-      {error && <p className="mt-1 text-xs text-[#ef4444]">{error}</p>}
+      {error && <p className="mt-1 text-xs text-[var(--color-error-500)]">{error}</p>}
       {!error && helper && <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">{helper}</p>}
     </div>
   );

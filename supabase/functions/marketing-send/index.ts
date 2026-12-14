@@ -26,6 +26,7 @@
 //   - Cron: supabase/migrations/20260603000000_orch_0815_b_marketing_send_cron.sql
 //   - Phase A schema: supabase/migrations/20260602000003_orch_0815_marketing_hub_phase_a.sql
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logError } from "../_shared/structuredLog.ts";
 import {

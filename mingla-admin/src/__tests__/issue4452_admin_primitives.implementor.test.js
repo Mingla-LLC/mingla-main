@@ -53,7 +53,7 @@ describe("#4452 T-7.1b cards", () => {
   it("StatCard: radius 16, line border, shadow, the 28 x 3 orange tick, serif 34 px value", () => {
     const html = h.stat();
     for (const c of ["rounded-2xl", "border-[var(--a-line)]", "shadow-[var(--a-shadow)]", "p-[18px]"]) assert.ok(html.includes(c), c);
-    assert.match(html, /data-stat-tick=""[^>]*class="[^"]*h-\[3px\] w-7[^"]*bg-\[#eb7825\]/);
+    assert.match(html, /data-stat-tick=""[^>]*class="[^"]*h-\[3px\] w-7[^"]*bg-\[var\(--a-acc\)\]/); // #4847 S36: the orange is the --a-acc token
     assert.match(html, /class="font-serif text-\[34px\] font-normal leading-\[1.05\][^"]*">3</);
     assert.doesNotMatch(html, /border-l-\[3px\]/, "the old left stripe is gone");
   });

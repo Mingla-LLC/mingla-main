@@ -14,7 +14,7 @@ export function StatCard({ icon: Icon, label, value, trend, trendUp, className =
         className,
       ].join(" ")}
     >
-      <span aria-hidden="true" data-stat-tick="" className="absolute left-[18px] top-0 h-[3px] w-7 rounded-b-[3px] bg-[#eb7825]" />
+      <span aria-hidden="true" data-stat-tick="" className="absolute left-[18px] top-0 h-[3px] w-7 rounded-b-[3px] bg-[var(--a-acc)]" />
       {/* #4452 (B4): the icon circle is drawn only around an icon; a card
           without one (and without a trend) starts with its label. */}
       {(Icon || trend) && (
@@ -66,10 +66,10 @@ export function SectionCard({ title, subtitle, badge, action, children, classNam
 }
 
 const ALERT_CONFIG = {
-  info:    { bg: "bg-[var(--color-info-50)]",    border: "border-l-[#3b82f6]", text: "text-[var(--color-info-700)]",    Icon: Info },
-  success: { bg: "bg-[var(--color-success-50)]", border: "border-l-[#22c55e]", text: "text-[var(--color-success-700)]", Icon: CheckCircle },
-  warning: { bg: "bg-[var(--color-warning-50)]", border: "border-l-[#f59e0b]", text: "text-[var(--color-warning-700)]", Icon: AlertTriangle },
-  error:   { bg: "bg-[var(--color-error-50)]",   border: "border-l-[#ef4444]", text: "text-[var(--color-error-700)]",   Icon: AlertCircle },
+  info:    { bg: "bg-[var(--color-info-50)]",    border: "border-l-[var(--color-info-500)]", text: "text-[var(--color-info-700)]",    Icon: Info },
+  success: { bg: "bg-[var(--color-success-50)]", border: "border-l-[var(--color-success-500)]", text: "text-[var(--color-success-700)]", Icon: CheckCircle },
+  warning: { bg: "bg-[var(--color-warning-50)]", border: "border-l-[var(--color-warning-500)]", text: "text-[var(--color-warning-700)]", Icon: AlertTriangle },
+  error:   { bg: "bg-[var(--color-error-50)]",   border: "border-l-[var(--color-error-500)]", text: "text-[var(--color-error-700)]",   Icon: AlertCircle },
 };
 
 export function AlertCard({ variant = "info", title, children, action, className = "" }) {

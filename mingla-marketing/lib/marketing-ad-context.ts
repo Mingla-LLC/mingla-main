@@ -16,7 +16,7 @@
 // loaded only now), so the pair deduplicates.
 
 import { isMarketingAdsOn } from '@/components/marketing/marketing-capture'
-import { readFirstPartyClickId } from '@/lib/landing-campaign'
+import { readFirstPartyClickId, readLandingCampaign } from '@/lib/landing-campaign'
 
 export interface MarketingAdContext {
   click_id?: string
@@ -24,6 +24,8 @@ export interface MarketingAdContext {
   fbc?: string
   ttp?: string
   scid?: string
+  /** #4847 E11 (Q7): the Google click id the visit arrived with (ads on only). */
+  gclid?: string
   tracking_opt_out: boolean
   page_url: string
 }
@@ -62,6 +64,10 @@ export function marketingAdContext(): MarketingAdContext | null {
   if (fbc) out.fbc = fbc
   if (ttp) out.ttp = ttp
   if (scid) out.scid = scid
+  // #4847 E11 (Q7): keep the Google click id from now on, so a Google qualified
+  // lead can be uploaded once the card is graded A or B.
+  const landing = readLandingCampaign(true)
+  if (landing.clickId?.key === 'gclid') out.gclid = landing.clickId.value
   return out
 }
 

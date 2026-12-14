@@ -139,7 +139,9 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
           "relative flex h-full w-full flex-col",
           "bg-[var(--color-background-primary)] shadow-[var(--shadow-xl)] outline-none",
           "border-l border-[var(--gray-200)]",
-          "motion-safe:animate-[slide-in-right_200ms_ease-out]",
+          // #4847 (Seth 11 Dec): the panel that holds this already appears in place;
+          // sliding the content in as well read as the card opening twice.
+          "motion-safe:animate-[fade-in_120ms_ease-out]",
         ].join(" ")}
       >
         {/* #4255 W3: a bare panel (the work card, its thread) draws its own
@@ -195,7 +197,7 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
         )}
         {/* A drawer opened from inside a panel is an ordinary drawer again. */}
         <PanelSlotContext.Provider value={null}>
-          <div className={bare ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
+          <div className={bare ? "relative flex min-h-0 flex-1 flex-col overflow-hidden" : "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
           {footer && (
             <div ref={footerRef} className="shrink-0 border-t border-[var(--gray-200)] px-4 py-3 sm:px-5">
               {footer}
@@ -254,7 +256,7 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
           </button>
         </div>
         )}
-        <div className={bare ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
+        <div className={bare ? "relative flex min-h-0 flex-1 flex-col overflow-hidden" : "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
         {footer && (
           <div ref={footerRef} className="shrink-0 border-t border-[var(--gray-200)] px-4 py-3 sm:px-5">
             {footer}

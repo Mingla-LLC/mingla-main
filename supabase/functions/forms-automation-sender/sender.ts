@@ -12,9 +12,21 @@
 // - Team alerts go to TEAM_ALERT_TO with Reply-To the person, never to the person.
 // - Retries: 429 / 5xx / network → back off (SQL: 15 min, 1 h, 6 h); another
 //   4xx fails at once. Logs carry ids only.
+// - #4847 M6: a card run (Pipeline or Grading automation) is filled from the
+//   card: {first_name} (the contact), {name}, {card_name}, {city},
+//   {owner_name}, {owner_first_name}; From can be the card's main owner; a
+//   step may carry a Nigeria and a US version, picked by the card's country.
+//   A token that comes out blank on a card holds the send (forms_hold_send)
+//   and nothing is posted (S25.5). A sent email's exact subject and HTML are
+//   stored with it (S25.8). The preview (forms-admin) uses this same renderer.
 
+import { checkRecipients } from "../_shared/sendGuard.ts";
 import { escapeHtml } from "../_shared/email/escape.ts";
-import { renderGenericBody } from "../_shared/email/genericBody.ts";
+import { personalShell } from "../_shared/email/personalShell.ts";
+import {
+  renderDocumentHtml,
+  renderGenericBody,
+} from "../_shared/email/genericBody.ts";
 import {
   LOGO_PILL_URL,
   renderFacts,
@@ -23,6 +35,7 @@ import {
 import type { ActionBarInput } from "../_shared/email/actionBar.ts";
 import type { EmailContentBlock } from "../_shared/email/types.ts";
 import {
+  FALLBACK_FROM,
   type FormFrom,
   formSender,
   type FormTeamTo,
@@ -30,9 +43,44 @@ import {
   teamAlertTo,
 } from "../_shared/formsSenders.ts";
 import { clickUrl, openPixelUrl } from "../forms-track/sign.ts";
+import {
+  blankTokens,
+  CARD_TOKEN_KEYS,
+  fillTokens,
+  TOKEN_ALIASES,
+  withAliases,
+} from "../_shared/mergeTokens.ts";
+
+/** #4847 M6: the card a card run is about, and its main owner (the sender). */
+export interface GateCard {
+  id: string | null;
+  name: string;
+  contact: string | null;
+  pipeline: "hosts" | "creators";
+  label: "host" | "creator";
+  email: string | null;
+  city: string | null;
+  country: string | null;
+  zone: string | null;
+  icp: string | null;
+  grade: string | null;
+  stage: string | null;
+  owner_email: string | null;
+  owner_name: string | null;
+  /**
+   * #4847 M44: the token values worked out by the database (crm_4847_card_tokens): first_name, name, business_name,
+   * brand_name, city, sender_first_name, sender_name. Absent on the preview's sample card (worked out here then).
+   */
+  tokens?: Record<string, string> | null;
+}
 
 export interface GateSend {
   action: "send";
+  /** #4847 M6: present on a card run (no form submission). */
+  card?: GateCard | null;
+  automation?: { id: string; name: string | null; origin: string } | null;
+  /** #4847 M6: the preview filled from the Harmattan Club sample card. */
+  sample?: boolean;
   send_id: string;
   run_id: string;
   attempts: number;
@@ -73,7 +121,11 @@ export interface SenderDb {
     status: "sent" | "failed" | "retry",
     error: string | null,
     providerId: string | null,
+    html?: string | null,
+    subject?: string | null,
   ): Promise<void>;
+  /** #4847 M6 S25.5: hold a send with a blank and give the owner a task. */
+  hold?(sendId: string, fields: string[]): Promise<void>;
 }
 
 export interface SenderDeps {
@@ -87,19 +139,16 @@ export interface SenderDeps {
 
 const SITE = "https://usemingla.com";
 
-/** {token} → escaped value, one pass (no re-expansion). */
+/**
+ * {token} → escaped value, one pass (no re-expansion). #4847 M44: {token|words} uses the words when the value is
+ * blank (_shared/mergeTokens.ts).
+ */
 export function mergeTokens(
   text: string,
   values: Record<string, string>,
   escape: boolean,
 ): string {
-  return text.replace(
-    /\{([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)\}/g,
-    (_m, token: string) => {
-      const v = values[token] ?? "";
-      return escape ? escapeHtml(v) : v;
-    },
-  );
+  return fillTokens(text, values, escape ? { escape: escapeHtml } : {});
 }
 
 function answerText(v: unknown): string {
@@ -119,6 +168,7 @@ function answerText(v: unknown): string {
 }
 
 export function tokenValues(g: GateSend): Record<string, string> {
+  if (g.card) return cardTokenValues(g.card);
   const name = g.person.name ?? "";
   const values: Record<string, string> = {
     first_name: name.split(" ")[0] || "there",
@@ -133,6 +183,103 @@ export function tokenValues(g: GateSend): Record<string, string> {
     values[`answers.${k}`] = answerText(v);
   }
   return values;
+}
+
+/**
+ * #4847 M6: a card run's tokens. No stand-in words: a blank stays blank and holds the send (unless the words give a
+ * fallback, {first_name|there}). #4847 M44: the values are the database's (card.tokens); the old names ({card_name},
+ * {owner_first_name}, {owner_name}) read the new ones. A card without them (the preview's sample) is worked out here.
+ */
+export function cardTokenValues(c: GateCard): Record<string, string> {
+  if (c.tokens && typeof c.tokens === "object") return withAliases(c.tokens);
+  const contact = (c.contact ?? "").trim();
+  const owner = (c.owner_name ?? "").trim() === "A teammate"
+    ? ""
+    : (c.owner_name ?? "").trim();
+  return withAliases({
+    first_name: contact.split(/\s+/)[0] ?? "",
+    name: contact,
+    business_name: c.name ?? "",
+    brand_name: c.name ?? "",
+    city: c.city ?? "",
+    sender_name: owner,
+    sender_first_name: owner.split(/\s+/)[0] ?? "",
+  });
+}
+
+/** #4847 M44: every name a card email may use (the new ones and the old ones they replace). */
+export const CARD_TOKENS_ALLOWED: readonly string[] = [
+  ...CARD_TOKEN_KEYS,
+  ...Object.keys(TOKEN_ALIASES),
+];
+
+const TOKEN_RE = /\{([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)(?:\|[^{}|<>\n]{1,40})?\}/g;
+
+function stepTexts(step: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(step.subject);
+  walk(step.doc);
+  walk((step.button as { text?: unknown } | undefined)?.text);
+  return out;
+}
+
+/** Every {token} in a step's subject, document and button text. */
+export function tokensUsed(step: Record<string, unknown>): string[] {
+  const out = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === "string") {
+      for (const m of v.matchAll(TOKEN_RE)) out.add(m[1]);
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(step.subject);
+  walk(step.doc);
+  walk((step.button as { text?: unknown } | undefined)?.text);
+  return [...out].sort();
+}
+
+/**
+ * #4847 M6: the step a card gets: its country's version (S23.11) when the step
+ * has one, else the step itself. A version that exists but has no subject or
+ * words is a blank.
+ */
+export function pickVersion(
+  step: Record<string, unknown>,
+  country: string | null | undefined,
+): { step: Record<string, unknown>; blank: string | null } {
+  const versions = step.versions as
+    | Record<string, { subject?: unknown; doc?: unknown }>
+    | undefined;
+  const key = (country ?? "").toLowerCase();
+  if (!versions || !(key in versions)) return { step, blank: null };
+  const v = versions[key] ?? {};
+  const merged = { ...step, ...v };
+  const empty = typeof v.subject !== "string" || v.subject.trim() === "" ||
+    !Array.isArray(v.doc) || v.doc.length === 0;
+  return { step: merged, blank: empty ? `${key}_version` : null };
+}
+
+/** #4847 M6 S25.5: the blanks that hold a card run's email (none for a form run). */
+export function blanksFor(g: GateSend): string[] {
+  if (!g.card || g.email_kind === "team_alert") return [];
+  const { step, blank } = pickVersion(g.step, g.card.country);
+  const values = cardTokenValues(g.card);
+  const out = new Set<string>(blank ? [blank] : []);
+  // #4847 M44: a token with fallback words never holds; an unknown name always does (it can never be filled).
+  for (const t of blankTokens(stepTexts(step), values, CARD_TOKENS_ALLOWED)) {
+    out.add(t);
+  }
+  if (!g.to) out.add("email");
+  if (
+    (String(step.from ?? "") === "owner" ||
+      String(step.reply_to ?? "") === "owner") && !g.card.owner_email
+  ) out.add("owner");
+  return [...out].sort();
 }
 
 function answersFacts(g: GateSend): Array<[string, string]> {
@@ -177,6 +324,8 @@ function barFor(g: GateSend): ActionBarInput | null {
 }
 
 export interface RenderedEmail {
+  /** #4847 M6: blank tokens found (a card run with any is held, not sent). */
+  blanks: string[];
   from: string;
   to: string[];
   replyTo: string;
@@ -186,11 +335,50 @@ export interface RenderedEmail {
   headers: Record<string, string>;
 }
 
+/** #4847 P6 (S25.5): in a preview, a blank shows as ⟦token⟧ in the words and is marked in the HTML. */
+export const BLANK_OPEN = "\u27e6";
+export const BLANK_CLOSE = "\u27e7";
+const BLANK_MARK = new RegExp(`${BLANK_OPEN}([a-z0-9_]+)${BLANK_CLOSE}`, "g");
+
+/**
+ * #4847 card email: "branded" is the Mingla frame (logo header, footer); "personal" is the words and the
+ * sender's signature only, like an email written in Gmail. A card email passes its layout and signature here.
+ */
+export type EmailLayout = "branded" | "personal";
+export interface RenderOptions {
+  markBlanks?: boolean;
+  layout?: EmailLayout;
+  /** Personal layout: the sender's Gmail signature (HTML, already cleaned), set under the words. */
+  signatureHtml?: string | null;
+}
+
 export async function renderFormEmail(
   g: GateSend,
   deps: Pick<SenderDeps, "signUnsubscribe" | "trackBase" | "env">,
+  opts: RenderOptions = {},
 ): Promise<RenderedEmail> {
+  const out = await renderFormEmailCore(g, deps, opts.markBlanks === true, opts);
+  if (!opts.markBlanks) return out;
+  return {
+    ...out,
+    // A blank is shown in the preview frame as a highlighted name, never sent (a send with a blank is held).
+    html: out.html.replace(BLANK_MARK, (_m, t: string) =>
+      `<mark data-blank="${t}" style="background:#fde68a;color:#111110;border-radius:3px;padding:0 3px;">${t.replace(/_/g, " ")}</mark>`),
+    subject: out.subject.replace(BLANK_MARK, (_m, t: string) => `[${t.replace(/_/g, " ")}]`),
+  };
+}
+
+async function renderFormEmailCore(
+  g: GateSend,
+  deps: Pick<SenderDeps, "signUnsubscribe" | "trackBase" | "env">,
+  markBlanks: boolean,
+  opts: RenderOptions = {},
+): Promise<RenderedEmail> {
+  // #4847 M6: a card gets its country's version of the step.
+  if (g.card) g = { ...g, step: pickVersion(g.step, g.card.country).step };
+  const blanks = blanksFor(g);
   const values = tokenValues(g);
+  if (markBlanks) for (const t of blanks) values[t] = `${BLANK_OPEN}${t}${BLANK_CLOSE}`;
   const secret = deps.env("UNSUBSCRIBE_TOKEN_SECRET") ?? "";
   const testPrefix = g.is_test ? "[Test] " : "";
   if (g.email_kind === "team_alert") {
@@ -225,6 +413,7 @@ export async function renderFormEmail(
         renderFacts(facts)
       }`;
     return {
+      blanks,
       from: teamAlertFrom(),
       to: g.is_test
         ? [g.to]
@@ -282,15 +471,27 @@ export async function renderFormEmail(
     }>`;
     headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
   }
-  let html = renderShell({
-    preheader: generic.preheader,
-    bodyHtml: body,
-    supportEmail: "support@usemingla.com",
-    logoUrl: LOGO_PILL_URL,
-    footerAddress: "Mingla, Raleigh NC",
-    actionBar: barFor(g),
-    unsubscribeUrl,
-  });
+  let text = generic.text;
+  let html: string;
+  if (opts.layout === "personal") {
+    // #4847: the words, then the signature; no logo, no frame (a follow-up keeps its unsubscribe line).
+    const words = renderDocumentHtml(personalize(g.step.doc, values));
+    const sig = (opts.signatureHtml ?? "").trim();
+    html = personalShell(subject, words.html, sig, unsubscribeUrl);
+    text = words.text +
+      (sig ? `\n\n-- \n${htmlToText(sig)}` : "") +
+      (unsubscribeUrl ? `\n\nUnsubscribe: ${unsubscribeUrl}` : "");
+  } else {
+    html = renderShell({
+      preheader: generic.preheader,
+      bodyHtml: body,
+      supportEmail: "support@usemingla.com",
+      logoUrl: LOGO_PILL_URL,
+      footerAddress: "Mingla, Raleigh NC",
+      actionBar: barFor(g),
+      unsubscribeUrl,
+    });
+  }
   if (secret) {
     // Track every link except the unsubscribe ones and mailto, then add the open pixel.
     const hrefs = [
@@ -319,16 +520,50 @@ export async function renderFormEmail(
       }" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;" /></body>`,
     );
   }
-  const sender = formSender(String(g.step.from ?? "hosts") as FormFrom);
+  const sender = senderFor(g);
   return {
+    blanks,
     from: sender.from,
     to: [g.to],
     replyTo: sender.replyTo,
     subject,
     html,
-    text: generic.text,
+    text,
     headers,
   };
+}
+
+function htmlToText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * #4847 M6 (E6, S23.11): From the card's main owner, by name, at the Mingla
+ * sending address (today's sender format); replies go to the owner.
+ */
+export function senderFor(g: GateSend): { from: string; replyTo: string } {
+  const from = String(g.step.from ?? "hosts");
+  const owner = g.card?.owner_email ?? null;
+  if (from === "owner" && owner) {
+    const name = (g.card?.owner_name ?? "").replace(/[<>"\r\n]/g, "").trim() ||
+      "Mingla";
+    return { from: `${name} at Mingla <${FALLBACK_FROM}>`, replyTo: owner };
+  }
+  const base = formSender((from === "owner" ? "hosts" : from) as FormFrom);
+  return String(g.step.reply_to ?? "") === "owner" && owner
+    ? { from: base.from, replyTo: owner }
+    : base;
 }
 
 /** #4640: new email buttons use the scheduler registry key; old saved flows keep their aliases. */
@@ -371,6 +606,7 @@ export async function runSender(
     skipped: 0,
     failed: 0,
     retry: 0,
+    held: 0,
   };
   for (const c of claimed) {
     try {
@@ -380,10 +616,31 @@ export async function runSender(
         continue;
       }
       const email = await renderFormEmail(g, deps);
+      // #4847 M6 S25.5: a blank on a card holds the email; nothing is posted.
+      if (email.blanks.length > 0) {
+        if (deps.db.hold) await deps.db.hold(c.id, email.blanks);
+        else await deps.db.finish(c.id, "failed", "blank_fields", null);
+        out.held += 1;
+        log(
+          `[forms-automation-sender] held send=${c.id} blanks=${email.blanks.length}`,
+        );
+        continue;
+      }
       // Re-check right before the POST (an unsubscribe while we rendered).
       const again = await deps.db.gate(c.id);
       if (again.action !== "send") {
         out.skipped += 1;
+        continue;
+      }
+      // #4847 test send lock: a recipient off MINGLA_SEND_ALLOWLIST fails the send; nothing is posted.
+      const guard = checkRecipients([email.to].flat(), {
+        env: deps.env,
+        channel: "forms",
+        log,
+      });
+      if (!guard.ok) {
+        await deps.db.finish(c.id, "failed", guard.code, null);
+        out.failed += 1;
         continue;
       }
       if (!resendKey) {
@@ -424,7 +681,8 @@ export async function runSender(
       if (res.ok) {
         const id =
           ((await res.json().catch(() => ({}))) as { id?: string }).id ?? null;
-        await deps.db.finish(c.id, "sent", null, id);
+        // #4847 M6 S25.8: the exact copy that went is kept with the send.
+        await deps.db.finish(c.id, "sent", null, id, email.html, email.subject);
         out.sent += 1;
       } else if (res.status === 429 || res.status >= 500) {
         await deps.db.finish(c.id, "retry", `resend_${res.status}`, null);

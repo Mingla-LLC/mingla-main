@@ -27,6 +27,9 @@ import {
 
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
+import { isStatementTimeoutError } from "../config/queryClient";
+// #4888 — the orders feed loads on first use (src/realtime/lazyRealtime.ts).
+import { joinHostRealtime, withHostRealtime } from "../realtime/lazyRealtime";
 // META-ORCH-1232 (C2) — await-until-ready guard for the imperative brand
 // mutations (mirrors how useBrands gates the read on isAuthReady).
 // META-ORCH-1232 follow-up (fresh-signup gap) — awaitSessionAttached additionally
@@ -35,12 +38,12 @@ import { supabase } from "../services/supabase";
 // JWT to outgoing PostgREST requests (insert would still go out as anon).
 import { awaitAuthReady, awaitSessionAttached } from "../utils/authReadyGate";
 import { withTimeout } from "../utils/withTimeout";
-import { eventOrdersKeys } from "./useEventOrders";
 import { publicEventKeys } from "./usePublicEvents";
 // ORCH-1251 — brandKeys now lives in a standalone keyless module so AuthContext
 // can import it without a require-cycle. Imported here for internal use +
 // re-exported below for backward compat.
 import { brandKeys } from "./brandKeys";
+import { eventOrdersKeys } from "./useEventOrders";
 import { brandReadinessKeys } from "./brandReadinessKeys";
 import {
   BrandsAuthSessionNotAttachedError,
@@ -48,6 +51,7 @@ import {
   createVenueBrandPendingReview,
   getBrands,
   getBrand,
+  getOrdersFeedEvents,
   updateBrand,
   softDeleteBrand,
   type CreateBrandInput,
@@ -118,9 +122,12 @@ export const retryOnAuthNotAttached = (
   failureCount: number,
   error: unknown,
 ): boolean =>
-  isBrandsAuthSessionNotAttachedError(error)
-    ? failureCount < NOT_ATTACHED_RETRY_MAX
-    : failureCount < GENUINE_ERROR_RETRY_MAX;
+  // #4888 A3 — a statement timeout (57014 / 504) is never retried here either.
+  isStatementTimeoutError(error)
+    ? false
+    : isBrandsAuthSessionNotAttachedError(error)
+      ? failureCount < NOT_ATTACHED_RETRY_MAX
+      : failureCount < GENUINE_ERROR_RETRY_MAX;
 
 /**
  * ORCH-1254 — retry backoff. The not-attached transient uses a SHORT fixed delay
@@ -205,58 +212,23 @@ export const useBrands = (
     prevEnabledRef.current = enabled;
   }, [enabled, accountId, rqClient]);
 
-  // ORCH-0816 — Realtime subscription on `public.orders` for brand-stats
-  // freshness. RLS gates per-brand visibility, so the owner only receives
-  // events for orders on their own brand's events. Pattern mirrors
-  // `useBrandStripeBankVerification` verbatim. Requires migration
-  // `20260602000004_orch_0816_orders_realtime_publication.sql`.
+  // ORCH-0816 / #4888 — brand-stats freshness from order changes. Every hook
+  // instance joins the account's ONE shared, throttled orders feed
+  // (src/realtime/ordersFeed.ts) instead of opening its own channel; the feed
+  // invalidates brandKeys.list(accountId) at most once per 5 s without
+  // cancelling an in-flight read.
   useEffect(() => {
     if (!enabled || accountId === null) return;
-    const channelName = `brand-stats-orders-${accountId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-        },
-        // ORCH-0862 / F-5: scope the invalidates so a single order change
-        // doesn't fan out into a 5000-line cache-cascade storm. Previously
-        // `brandKeys.all` invalidated EVERY brand-related query (list +
-        // detail + cascade-preview for every brand the user has access to),
-        // and `eventOrdersKeys.all` invalidated orders for every event.
-        // Combined with the screen's own subscribers, that caused the
-        // 82-concurrent-HTTP-request storm observed in the Symptom A freeze
-        // (sim syslog evidence 2026-05-17 14:46:22–26). Surgical fix:
-        //   - brandKeys.list(accountId) — only this account's brand list
-        //     (refreshes revenue/attendees on the home brand cards)
-        //   - eventOrdersKeys.detail(eventId) IF the payload exposes the
-        //     event_id; fall back to no-op if missing (the broad invalidate
-        //     was already overreach — a missing payload doesn't justify
-        //     re-firing the whole-app invalidate).
-        (payload: { new?: Record<string, unknown>; old?: Record<string, unknown> }) => {
-          rqClient.invalidateQueries({ queryKey: brandKeys.list(accountId) });
-          const eventId =
-            (payload?.new?.event_id as string | undefined) ??
-            (payload?.old?.event_id as string | undefined) ??
-            null;
-          if (eventId !== null) {
-            rqClient.invalidateQueries({
-              queryKey: eventOrdersKeys.detail(eventId),
-            });
-          }
-        },
-      )
-      .subscribe();
-
-    return (): void => {
-      void supabase.removeChannel(channel);
-    };
+    return joinHostRealtime((rt) =>
+      rt.subscribeOrdersFeed(accountId, {
+        queryClient: rqClient,
+        eventOrdersKey: eventOrdersKeys.detail,
+        loadEvents: getOrdersFeedEvents,
+      }),
+    );
   }, [enabled, accountId, rqClient]);
 
-  return useQuery<Brand[]>({
+  const query = useQuery<Brand[]>({
     queryKey: enabled ? brandKeys.list(accountId) : DISABLED_KEY,
     enabled,
     staleTime: STALE_TIME_MS,
@@ -280,6 +252,53 @@ export const useBrands = (
       return fetchBrandsList(accountId);
     },
   });
+
+  // #4888 B2 — after each brand-list load, tell the feed which brands this
+  // account has, so it listens only to their scheduled / live events (and
+  // re-subscribes when that event set changes). Deduped inside the feed, so
+  // every useBrands instance can report the same load.
+  const brandIdsSignature = (query.data ?? []).map((b) => b.id).join(",");
+  const listVersion = query.dataUpdatedAt;
+  useEffect(() => {
+    if (!enabled || accountId === null || query.data === undefined) return;
+    withHostRealtime((rt) =>
+      rt.setOrdersFeedBrands(
+        accountId,
+        brandIdsSignature.length > 0 ? brandIdsSignature.split(",") : [],
+        listVersion,
+      ),
+    );
+  }, [enabled, accountId, brandIdsSignature, listVersion, query.data]);
+
+  return query;
+};
+
+// ----- #4888 useBrand's orders-feed subscription -------------------------
+
+/**
+ * #4888 — joins the signed-in Host's shared orders feed (src/realtime/
+ * ordersFeed.ts) for one brand, so that brand's detail (exact key: the nested
+ * readiness reads are NOT reloaded) is refreshed at most once per 5 s. Only
+ * when auth is ready and someone is signed in: anonymous buyer pages open no
+ * orders channel. Kept out of useBrand's body so the by-id READ stays ungated.
+ */
+const useSignedInBrandOrdersFeed = (
+  brandId: string | null,
+  rqClient: ReturnType<typeof useQueryClient>,
+): void => {
+  const { isAuthReady, user } = useAuth();
+  const feedAccountId = isAuthReady ? user?.id ?? null : null;
+  useEffect(() => {
+    if (brandId === null || feedAccountId === null) return;
+    return joinHostRealtime((rt) =>
+      rt.subscribeOrdersFeed(feedAccountId, {
+        queryClient: rqClient,
+        eventOrdersKey: eventOrdersKeys.detail,
+        loadEvents: getOrdersFeedEvents,
+        brandId,
+      }),
+    );
+  }, [brandId, feedAccountId, rqClient]);
 };
 
 // ----- useBrand (single) -------------------------------------------------
@@ -290,43 +309,11 @@ export const useBrand = (
   const enabled = brandId !== null;
   const rqClient = useQueryClient();
 
-  // ORCH-0816 — same Realtime pattern as useBrands, scoped per brand. RLS
-  // still constrains delivery to the brand team. Used by BrandProfileView.
-  useEffect(() => {
-    if (!enabled || brandId === null) return;
-    const channelName = `brand-stats-orders-detail-${brandId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-        },
-        // ORCH-0862 / F-5: scope the secondary invalidate the same way as
-        // the useBrands handler. `eventOrdersKeys.all` was over-broad;
-        // extract event_id from the payload and invalidate only that
-        // event's orders. brandKeys.detail(brandId) is already scoped.
-        (payload: { new?: Record<string, unknown>; old?: Record<string, unknown> }) => {
-          rqClient.invalidateQueries({ queryKey: brandKeys.detail(brandId) });
-          const eventId =
-            (payload?.new?.event_id as string | undefined) ??
-            (payload?.old?.event_id as string | undefined) ??
-            null;
-          if (eventId !== null) {
-            rqClient.invalidateQueries({
-              queryKey: eventOrdersKeys.detail(eventId),
-            });
-          }
-        },
-      )
-      .subscribe();
-
-    return (): void => {
-      void supabase.removeChannel(channel);
-    };
-  }, [enabled, brandId, rqClient]);
+  // ORCH-0816 / #4888 — order changes refresh this brand's detail through the
+  // signed-in Host's shared orders feed. The READ above stays ungated
+  // (I-PROPOSED-1232-F: public pages depend on the anon by-id read); only the
+  // realtime subscription waits for a signed-in, auth-ready user.
+  useSignedInBrandOrdersFeed(enabled ? brandId : null, rqClient);
 
   return useQuery<Brand | null>({
     queryKey: enabled ? brandKeys.detail(brandId) : DISABLED_KEY,

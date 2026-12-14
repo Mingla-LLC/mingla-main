@@ -173,6 +173,10 @@ const ALLOWLIST = new Map([
   ["supabase/functions/verify-otp/index.ts", new Set(["twilio_verify"])],
   // #4063 centralizes the same SMS-only Verify calls for claim-only contacts.
   ["supabase/functions/_shared/twilioVerify.ts", new Set(["twilio_verify"])],
+  // #4847: Mingla's WhatsApp number runs on Twilio. WhatsApp shares Twilio's Messages.json endpoint
+  // but is not SMS: every send sets From/To to whatsapp:+…, goes through whatsapp_send_check (24-hour
+  // window, STOP, Do not contact) and the test send lock first, and never falls back to SMS.
+  ["supabase/functions/_shared/twilioWhatsApp.ts", new Set(["twilio_messages"])],
 ]);
 
 // #1541 tester T-7 — TEST FIXTURES THAT LEGITIMATELY NAME A PROVIDER ENDPOINT.

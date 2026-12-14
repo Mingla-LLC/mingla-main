@@ -1,6 +1,7 @@
 // Issue #4063 — public claim-pointer resolver and one-tap email proof.
 // A code identifies a subject for display; it never grants ownership.
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import {
   qrTokenPepper,

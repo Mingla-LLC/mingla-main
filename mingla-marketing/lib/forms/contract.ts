@@ -13,7 +13,7 @@
 
 export const FIELD_TYPES = [
   "name", "email", "phone", "short", "long", "single", "multi", "dropdown",
-  "social", "date", "consent",
+  "social", "date", "consent", "qualifier",
 ] as const;
 export type FieldType = typeof FIELD_TYPES[number];
 
@@ -65,6 +65,16 @@ export interface FormField {
   source?: "options" | "google_city";
   show_if?: ShowIf;
   placeholder?: string;
+  /** #4847 U10: the qualifier block asks a rubric's questions: one ICP (fixed) or "what do you run" first (ask). */
+  mode?: "fixed" | "ask";
+  /** #4847 U10: the ICP's short id when mode is fixed. */
+  icp?: string;
+}
+
+/** #4847 U10: a qualifier answer: the ICP picked (ask mode) and {question key: answer key}. */
+export interface QualifierAnswer {
+  icp: string | null;
+  answers: Record<string, string>;
 }
 
 export interface FormRouting {
@@ -154,6 +164,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   "short.too_long": "That answer is too long.",
   "long.required": "Add an answer.",
   "long.too_long": "That answer is too long.",
+  "qualifier.required": "Answer these few questions.",
+  "qualifier.invalid": "Answer these few questions.",
   "unknown_field": "This form was just updated. Check your answers and send again.",
   "too_large": "That's too much text for one form.",
 };
@@ -170,6 +182,10 @@ const RESERVED_SLUGS = ["thanks", "booked", "preview", "api", "new"];
 const SCHEDULER_KEY_RE = /^[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?$/;
 const SAFE_AFTER_LINK_RE = /^(?:https:\/\/[^\s]+|\/[A-Za-z0-9][^\s]*)$/;
 const CHOICE_TYPES: FieldType[] = ["single", "multi", "dropdown"];
+/** #4847 U10: an ICP id, a grading question key and an answer key (the database's own shapes). */
+const ICP_ID_RE = /^[a-z][a-z0-9_]{1,39}$/;
+const QUESTION_KEY_RE = /^[a-z][a-z0-9_]{0,59}$/;
+const ANSWER_KEY_RE = /^[a-z0-9][a-z0-9_]{0,39}$/;
 const EMAIL_RE = /^[^ \t\n\r\f\u000B@]+@[^ \t\n\r\f\u000B@]+\.[a-z]{2,}$/;
 const HANDLE_RE = /^[A-Za-z0-9_.]{2,30}$/;
 // #4238 social field: what counts as a link. Only a plain space is treated as
@@ -229,6 +245,7 @@ export function validateDefinition(def: unknown): ContractError[] {
   let names = 0;
   let phones = 0;
   let consents = 0;
+  let qualifiers = 0;
   fields.forEach((f: unknown, i: number) => {
     const p = `fields[${i}]`;
     if (!isObj(f)) {
@@ -254,6 +271,20 @@ export function validateDefinition(def: unknown): ContractError[] {
       if (f.required !== true) push(`${p}.required`, "email_not_required"); // R-1
     }
     if (type === "name") names += 1;
+    // #4847 U10: one qualifier block per form, on a Host or Creator form, fixed to one ICP or asking.
+    if (type === "qualifier") {
+      qualifiers += 1;
+      if (def.audience !== "host" && def.audience !== "creator") push(`${p}.type`, "qualifier_audience");
+      if (f.mode === "fixed") {
+        if (!isStr(f.icp) || !ICP_ID_RE.test(f.icp)) push(`${p}.icp`, "bad_qualifier");
+      } else if (f.mode === "ask") {
+        if (f.icp !== undefined) push(`${p}.icp`, "bad_qualifier");
+      } else {
+        push(`${p}.mode`, "bad_qualifier");
+      }
+    } else if (f.mode !== undefined || f.icp !== undefined) {
+      push(`${p}.mode`, "bad_qualifier");
+    }
     if (type === "phone") phones += 1;
     if (type === "consent") {
       consents += 1;
@@ -291,7 +322,7 @@ export function validateDefinition(def: unknown): ContractError[] {
     }
   });
   if (emails !== 1) push("fields", "email_field_count"); // R-1
-  if (names > 1 || phones > 1 || consents > 1) push("fields", "duplicate_singleton"); // R-2
+  if (names > 1 || phones > 1 || consents > 1 || qualifiers > 1) push("fields", "duplicate_singleton"); // R-2, #4847 U10
   if (def.audience === "host" && (phones !== 1 || !(fields as FormField[]).some((f) => f.type === "phone" && f.required === true))) {
     push("fields", "host_phone_required");
   }
@@ -683,6 +714,12 @@ export function validateAnswers(def: FormDefinition, answers: unknown, today: st
         else out.values[f.key] = { platform: (v as Record<string, unknown>).platform, ...r };
         break;
       }
+      case "qualifier": {
+        const q = qualifierOf(f, v);
+        if ("code" in q) err(f.key, q.code);
+        else out.values[f.key] = q;
+        break;
+      }
       case "date": {
         const from = isStr(v) ? v : isObj(v) && isStr(v.from) ? v.from : null;
         const to = isObj(v) && isStr(v.to) ? v.to : null;
@@ -705,6 +742,36 @@ export function validateAnswers(def: FormDefinition, answers: unknown, today: st
     out.consent = false;
   }
   return out;
+}
+
+/**
+ * #4847 U10: a qualifier answer, checked for shape only (the server scores it against the rubric's
+ * live version and ignores a question or an answer the rubric does not have). Fixed mode takes the
+ * field's own ICP; ask mode needs the ICP the person picked. Required: an ICP and at least one answer.
+ */
+export function qualifierOf(f: FormField, v: unknown): QualifierAnswer | { code: "invalid" | "required" } {
+  if (!isObj(v)) return { code: "invalid" };
+  const picked = v.icp;
+  let icp: string | null = null;
+  if (f.mode === "fixed") {
+    if (picked !== undefined && picked !== null && picked !== f.icp) return { code: "invalid" };
+    icp = isStr(f.icp) ? f.icp : null;
+  } else if (picked !== undefined && picked !== null) {
+    if (!isStr(picked) || !ICP_ID_RE.test(picked)) return { code: "invalid" };
+    icp = picked;
+  }
+  const raw = v.answers === undefined || v.answers === null ? {} : v.answers;
+  if (!isObj(raw)) return { code: "invalid" };
+  const keys = Object.keys(raw).sort();
+  if (keys.length > 20) return { code: "invalid" };
+  const answers: Record<string, string> = {};
+  for (const k of keys) {
+    const a = raw[k];
+    if (!QUESTION_KEY_RE.test(k) || !isStr(a) || !ANSWER_KEY_RE.test(a)) return { code: "invalid" };
+    answers[k] = a;
+  }
+  if (f.required && (icp === null || keys.length === 0)) return { code: "required" };
+  return { icp, answers };
 }
 
 /** The typo suggestion for the "Fix it" button (R-10), or null. */

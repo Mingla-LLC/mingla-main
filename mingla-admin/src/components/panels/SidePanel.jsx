@@ -34,6 +34,15 @@ import * as contentService from "../../services/contentCalendarService";
 import { sideHref } from "../../lib/panelStack";
 // #4571 W3: the host and creator card loads on first open.
 const RecordPanel = lazy(() => import("../crm/RecordPanel").then((m) => ({ default: m.RecordPanel })));
+// Seth 12 Dec: an offering (event, experience, trip) opens in a panel, the same view as the Offerings page.
+const OfferingPanel = lazy(() => import("../offerings/OfferingPanel").then((m) => ({ default: m.OfferingPanel })));
+// #4847 B1: a host's library and one library file.
+const HostLibraryPanel = lazy(() => import("../library/HostLibraryPanel").then((m) => ({ default: m.HostLibraryPanel })));
+// #4847 B2: Review and apply a host's setup answers.
+const SetupReviewPanel = lazy(() => import("../setup/SetupReviewPanel").then((m) => ({ default: m.SetupReviewPanel })));
+// #4847 M38: one email thread on a card (id = any email in it).
+const EmailThreadPanel = lazy(() => import("../work/EmailThreadPanel").then((m) => ({ default: m.EmailThreadPanel })));
+const FilePreviewPanel = lazy(() => import("../library/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })));
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
@@ -149,7 +158,6 @@ function RecordSide({ side, onClose, onOpenSide }) {
         onRequestMove={requestMove}
         onDelete={async () => false}
         onRefreshRegions={cfg.retry}
-        footerExtra={<FullPageLink side={side} />}
         onOpenSide={onOpenSide}
       />
       </Suspense>
@@ -277,6 +285,17 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
       return <EventSide side={side} onClose={onClose} actions={eventActions} />;
     case "brand":
       return <BrandSide side={side} onClose={onClose} onChanged={() => onChanged?.("brand")} onOpenSide={onOpenSide} />;
+    case "offering":
+      return (
+        <Drawer open onClose={onClose} title="Offering">
+          <div data-offering-panel="" className="flex min-w-0 flex-col gap-3">
+            <Suspense fallback={<p role="status" className="text-[13px] text-[var(--color-text-tertiary)]">Loading…</p>}>
+              <OfferingPanel offeringId={side.id} onOpenSide={onOpenSide} />
+            </Suspense>
+            <div className="border-t border-[var(--gray-200)]"><FullPageLink side={side} /></div>
+          </div>
+        </Drawer>
+      );
     case "request":
       return (
         <Drawer open onClose={onClose} title="Support request">
@@ -286,6 +305,33 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
           </div>
         </Drawer>
       );
+    // #4847 B1: a host's library (id = the host card) and one file in it.
+    case "library":
+    case "file": {
+      const Body = side.kind === "library" ? HostLibraryPanel : FilePreviewPanel;
+      const open = typeof onOpenSide === "function" ? onOpenSide : (kind, id) => window.location.assign(sideHref({ kind, id }));
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Library"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <Body key={side.id} recordId={side.id} fileId={side.id} onClose={onClose} onOpenSide={open} />
+        </Suspense>
+      );
+    }
+    case "setup": {
+      const open = typeof onOpenSide === "function" ? onOpenSide : (kind, id) => window.location.assign(sideHref({ kind, id }));
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Review and apply"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <SetupReviewPanel key={side.id} recordId={side.id} onClose={onClose} onOpenSide={open} />
+        </Suspense>
+      );
+    }
+    case "email-thread": {
+      const open = typeof onOpenSide === "function" ? onOpenSide : (kind, id) => window.location.assign(sideHref({ kind, id }));
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Email thread"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <EmailThreadPanel key={side.id} emailId={side.id} onClose={onClose} onOpenSide={open} />
+        </Suspense>
+      );
+    }
     // #4255 W3: a work card's thread, beside the card.
     case "thread":
       return <CardThread key={side.id} cardId={side.id} onClose={onClose} onCardChanged={() => onChanged?.("card")} />;

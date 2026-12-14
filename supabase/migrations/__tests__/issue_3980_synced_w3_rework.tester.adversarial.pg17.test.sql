@@ -430,11 +430,13 @@ begin
   perform pg_temp.rt_check('RT-D11', 'two brands share one card''s number: the card keeps the first brand',
     (select coalesce(brand_id::text, 'none') from public.crm_records where id = '39890000-0000-4000-c200-000000000003'),
     '39890000-0000-4000-b500-000000000002');
-  perform pg_temp.rt_check('RT-D11', 'and the second brand gets a pick card naming that card, linking nothing',
-    (select count(*) from public.ops_work_cards w join public.ops_work_links l on l.card_id = w.id and l.kind = 'host'
-      where w.auto_key = 'brand_pick:39890000-0000-4000-b500-000000000003' and w.status <> 'done'
-        and l.target_id = '39890000-0000-4000-c200-000000000003')::text || '/' ||
-    (select count(*) from public.crm_records where brand_id = '39890000-0000-4000-b500-000000000003')::text, '1/0');
+  -- [TEST-MOD #4847] M27: a card holds several brands, so the second brand is added to that card as another brand
+  -- (the first stays its main brand) and nobody is asked to pick.
+  perform pg_temp.rt_check('RT-D11', 'and the second brand is added to that card as another brand, with no pick card',
+    (select count(*) from public.ops_work_cards w
+      where w.auto_key = 'brand_pick:39890000-0000-4000-b500-000000000003' and w.status <> 'done')::text || '/' ||
+    (select count(*) from public.crm_record_links where record_id = '39890000-0000-4000-c200-000000000003' and kind = 'brand'
+       and brand_id = '39890000-0000-4000-b500-000000000003' and removed_at is null and not is_main)::text, '0/1');
   perform pg_temp.rt_check('RT-D11', 'two exact candidates (email on one, phone on the other) link nothing and make one pick card',
     (select count(*) from public.crm_records where brand_id = '39890000-0000-4000-b500-000000000004')::text || '/' ||
     (select count(*) from public.ops_work_cards where auto_key = 'brand_pick:39890000-0000-4000-b500-000000000004' and status <> 'done')::text, '0/1');
@@ -453,7 +455,8 @@ begin
   v := public.ops_brand_autolink();
   -- #3980 W3 rework 3 [TEST-MOD-APPROVED #3980]: 6, not 5: RT Same Country now has its pick card (above).
   perform pg_temp.rt_check('RT-D11', 'two more runs make no second card for any of these brands',
-    (select count(*) from public.ops_work_cards where auto_key ~ '^brand_(pick|lost):39890000-0000-4000-b500')::text, '6');
+    -- [TEST-MOD #4847] 5, not 6: the second sharing brand joins its card (M27) instead of getting a pick card.
+    (select count(*) from public.ops_work_cards where auto_key ~ '^brand_(pick|lost):39890000-0000-4000-b500')::text, '5');
   perform pg_temp.rt_check('RT-D11', 'and no brand is ever linked to a Lost card',
     (select count(*) from public.crm_records where stage = 'lost' and brand_id is not null and name like 'RT %')::text, '0');
 end;

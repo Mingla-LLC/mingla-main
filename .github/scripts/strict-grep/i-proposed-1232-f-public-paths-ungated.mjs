@@ -101,6 +101,15 @@ const EXPECTED_BUYER = [
   "/receipt/",
   // #4514 — /form/{formId}, a brand form's personal link (token in the URL fragment, anon).
   "/form/",
+  // #4847 S10 — /setup/{token}, a host's "What we need" upload page (token in the path, anon,
+  // web only; checked by its hash in the database). [TEST-MOD #4847]
+  "/setup/",
+  // #4847 B2 — /s/{code}, a host's setup page (12-character code in the path, anon, web only;
+  // checked by its hash in the database). [TEST-MOD #4847]
+  "/s/",
+  // #4847 B3 — /u/{code}, a host's upload page (12-character code in the path, anon, web only, upload only;
+  // checked by its hash in the database). [TEST-MOD #4847]
+  "/u/",
 ].sort();
 const EXPECTED_CONNECT = [
   "/connect-onboarding",
@@ -164,7 +173,7 @@ function runSelfTest() {
     f++;
   }
   // F3 — prefix snapshot compare
-  const goodCold = `export const PUBLIC_BUYER_ROUTE_PREFIXES = ["/e/","/t/","/b/","/exp/","/checkout/","/checkout-trip/","/checkout-experience/","/reserve/","/refund/","/o/","/booking/","/attendance/claim/","/m/","/pay/","/stay/pay/","/visit/","/paid/","/receipt/","/form/"];`;
+  const goodCold = `export const PUBLIC_BUYER_ROUTE_PREFIXES = ["/e/","/t/","/b/","/exp/","/checkout/","/checkout-trip/","/checkout-experience/","/reserve/","/refund/","/o/","/booking/","/attendance/claim/","/m/","/pay/","/stay/pay/","/visit/","/paid/","/receipt/","/form/","/setup/","/s/","/u/"];`;
   const badCold = `export const PUBLIC_BUYER_ROUTE_PREFIXES = ["/e/","/t/"];`;
   const badMissingRefund = `export const PUBLIC_BUYER_ROUTE_PREFIXES = ["/e/","/t/","/b/","/exp/","/checkout/","/checkout-trip/","/checkout-experience/","/reserve/","/o/","/booking/","/attendance/claim/"];`;
   const badRefundsLookalike = `export const PUBLIC_BUYER_ROUTE_PREFIXES = ["/e/","/t/","/b/","/exp/","/checkout/","/checkout-trip/","/checkout-experience/","/reserve/","/refunds/","/o/","/booking/","/attendance/claim/"];`;

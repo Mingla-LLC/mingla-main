@@ -38,8 +38,8 @@ import {
 
 const BAR_TONE = {
   default: "bg-[var(--color-brand-500)]",
-  warning: "bg-[#f59e0b]",
-  error: "bg-[#ef4444]",
+  warning: "bg-[var(--color-warning-500)]",
+  error: "bg-[var(--color-error-500)]",
 };
 
 function UsageCell({ used, limit }) {
