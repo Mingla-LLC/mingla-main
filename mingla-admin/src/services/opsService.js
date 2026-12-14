@@ -46,6 +46,10 @@ async function call(run) {
   return readPersonAsTodo(result.data);
 }
 
+// #4847 S14.6: the Pipeline's saved views (re-exported by crmService.js for the filter bar).
+export const fetchSavedViews = () => call(() => supabase.rpc("ops_saved_views_list"));
+export const saveView = (id, name, params, shared) => call(() => supabase.rpc("ops_saved_view_save", { p_id: id, p_name: name, p_params: params, p_shared: !!shared }));
+export const deleteView = (id) => call(() => supabase.rpc("ops_saved_view_delete", { p_id: id }));
 export const fetchOpsConfig = (today) => call(() => supabase.rpc("ops_config", { p_today: today || null }));
 export const listWork = (query = {}) => call(() => supabase.rpc("ops_work_list", { p_query: query }));
 
@@ -82,6 +86,8 @@ export const updateWork = (id, changes, revision, requestKey) =>
 export const startWork = (id, revision) => call(() => supabase.rpc("ops_work_start", { p_id: id, p_expected_revision: revision }));
 export const closeWork = (id, proof, result, revision) =>
   call(() => supabase.rpc("ops_work_close", { p_id: id, p_proof: proof, p_result: result || null, p_expected_revision: revision }));
+// #4847 M28: how a closed demo task went (confirmed | moved | no_answer); the host card's History says so.
+export const demoOutcome = (id, outcome) => call(() => supabase.rpc("ops_work_demo_outcome", { p_card_id: id, p_outcome: outcome }));
 export const pushBackWork = (id, kind, reason, proof, revision) =>
   call(() => supabase.rpc("ops_work_push_back", { p_id: id, p_kind: kind, p_reason: reason, p_proof: proof || [], p_expected_revision: revision }));
 // #4398: the watcher confirms a card waiting In review, or sends it back with what is missing.

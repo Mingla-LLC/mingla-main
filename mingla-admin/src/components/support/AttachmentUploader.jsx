@@ -34,7 +34,7 @@ export function UploadThumbnails({ uploads, disabled = false }) {
                 disabled={disabled}
                 title={item.error || "The upload didn't finish"}
                 aria-label={`Retry ${item.name}: ${item.error || "the upload didn't finish"}`}
-                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-[rgba(185,28,28,.78)] text-[10px] font-semibold text-white"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-[color-mix(in srgb, var(--color-error-700) 78%, transparent)] text-[10px] font-semibold text-white"
               >
                 <RotateCw className="h-4 w-4" aria-hidden="true" />
                 Retry

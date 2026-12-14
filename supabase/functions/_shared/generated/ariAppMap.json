@@ -1657,6 +1657,26 @@
       "capability_keys": []
     },
     {
+      "pattern": "/s/[code]",
+      "params": [
+        "code"
+      ],
+      "title": "S",
+      "title_source": "path",
+      "file": "mingla-business/app/s/[code].tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/setup/[token]",
+      "params": [
+        "token"
+      ],
+      "title": "Setup",
+      "title_source": "path",
+      "file": "mingla-business/app/setup/[token].tsx",
+      "capability_keys": []
+    },
+    {
       "pattern": "/stay/[groupId]",
       "params": [
         "groupId"
@@ -1769,6 +1789,16 @@
       "title": "Trip create",
       "title_source": "path",
       "file": "mingla-business/app/trip/create.tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/u/[code]",
+      "params": [
+        "code"
+      ],
+      "title": "U",
+      "title_source": "path",
+      "file": "mingla-business/app/u/[code].tsx",
       "capability_keys": []
     },
     {

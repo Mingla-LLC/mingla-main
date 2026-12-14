@@ -30,17 +30,18 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 export function LinkChips({ links, open = false, max = 2 }) {
   const { shown, more } = linkChips(links, max);
   if (!shown.length) return null;
-  const chip = "inline-flex max-w-[12rem] min-w-0 items-center rounded-full bg-[var(--gray-100)] px-2 py-px text-[11px] text-[var(--color-text-secondary)]";
+  // #4847 P7: a chip's words wrap (a booking's label is long); never cut.
+  const chip = "inline-flex max-w-full min-w-0 items-center rounded-[10px] bg-[var(--gray-100)] px-2 py-px text-[11px] text-[var(--color-text-secondary)]";
   return (
     <span data-link-chips="" className="inline-flex min-w-0 flex-wrap items-center gap-1">
       {shown.map((l) => {
         const side = open ? linkSide(l) : null;
         return side ? (
           <SideLink key={`${l.kind}:${l.id}`} side={side} aria-label={`Open ${l.label}`} className={`${chip} hover:underline ${FOCUS}`}>
-            <span className="truncate">{l.label}</span>
+            <span className="break-words [overflow-wrap:anywhere]">{l.label}</span>
           </SideLink>
         ) : (
-          <span key={`${l.kind}:${l.id}`} className={chip}><span className="truncate">{l.label}</span></span>
+          <span key={`${l.kind}:${l.id}`} className={chip}><span className="break-words [overflow-wrap:anywhere]">{l.label}</span></span>
         );
       })}
       {more > 0 && <span data-links-more="" aria-label={`and ${more} more linked`} className={chip}>+{more}</span>}

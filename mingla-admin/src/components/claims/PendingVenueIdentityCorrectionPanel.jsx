@@ -209,7 +209,7 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
 
   return (
     <div
-      className="space-y-3 rounded-lg border border-white/10 bg-black/10 p-3"
+      className="space-y-3 rounded-lg border border-[var(--a-line)] bg-black/10 p-3"
       data-testid="issue-2099-admin-panel"
     >
       <div className="text-xs font-semibold text-[var(--color-text-primary)]">
@@ -232,7 +232,7 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
       ) : (
         <>
           <p
-            className="rounded-lg bg-white/5 p-2 text-xs text-[var(--color-text-secondary)]"
+            className="rounded-lg bg-[var(--a-well)] p-2 text-xs text-[var(--color-text-secondary)]"
             data-testid="issue-2099-admin-current"
           >
             Current: {preview.current?.name} · {preview.current?.slug} ·{" "}
@@ -247,7 +247,7 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
               aria-describedby="issue-2099-admin-status"
               value={proposal.name}
               onChange={(e) => editField("name", e.target.value)}
-              className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-2 text-sm text-[var(--color-text-primary)]"
+              className="mt-1 min-h-11 w-full rounded-lg border border-[var(--a-line)] bg-[var(--a-well)] px-2 text-sm text-[var(--color-text-primary)]"
             />
           </label>
 
@@ -259,7 +259,7 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
               aria-describedby="issue-2099-admin-slug-error issue-2099-admin-status"
               value={proposal.slug}
               onChange={(e) => editField("slug", e.target.value)}
-              className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-2 text-sm text-[var(--color-text-primary)]"
+              className="mt-1 min-h-11 w-full rounded-lg border border-[var(--a-line)] bg-[var(--a-well)] px-2 text-sm text-[var(--color-text-primary)]"
             />
           </label>
           <p id="issue-2099-admin-slug-error" className="text-xs text-[var(--color-text-secondary)]">
@@ -276,7 +276,7 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
               aria-describedby="issue-2099-admin-status"
               value={proposal.category}
               onChange={(e) => editField("category", e.target.value)}
-              className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-2 text-sm text-[var(--color-text-primary)]"
+              className="mt-1 min-h-11 w-full rounded-lg border border-[var(--a-line)] bg-[var(--a-well)] px-2 text-sm text-[var(--color-text-primary)]"
             >
               {Object.entries(CORRECTION_CATEGORY_LABELS).map(([key, label]) => (
                 <option key={key} value={key}>

@@ -31,7 +31,8 @@ const SIGNATURES = Object.freeze({
   sms_intent: /\bsms:/g,
   x_share_intent: /(?:twitter\.com\/intent\/tweet|x\.com\/intent\/post)/g,
   appsflyer_content_payload: /deep_link_(?:value|sub\d+)/g,
-  inline_short_content_url: /usemingla\.com\/s\//g,
+  // #4847: host.usemingla.com/s/{code} is a host's setup page on Host web, not a content share.
+  inline_short_content_url: /(?<!host\.)usemingla\.com\/s\//g,
 });
 
 function walk(directory, output = []) {

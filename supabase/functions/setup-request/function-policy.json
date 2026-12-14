@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy",
+  "name": "setup-request",
+  "verify_jwt": true,
+  "gateway_reason": "A signed-in teammate sends a host's setup request, previews it and applies the answers (the database checks the Hosts and creators area as them); the reminder sweep takes the scheduled service-role caller (#4847 B2).",
+  "env": {
+    "migration_fallback_top_level": [],
+    "optional_top_level": ["CRON_SECRET", "MINGLA_SEND_ALLOWLIST"],
+    "required_bundle_fields": {
+      "GOOGLE_CALENDAR_KEYS": [
+        "drive_storage.client_email",
+        "drive_storage.private_key"
+      ],
+      "OUTREACH_CHANNEL_KEYS": [
+        "whatsapp_system_user_token"
+      ]
+    },
+    "required_top_level": []
+  }
+}

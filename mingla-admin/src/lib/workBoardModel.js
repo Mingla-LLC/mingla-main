@@ -16,6 +16,7 @@ export const GROUP_LABELS = Object.freeze({ todo: "Not started", doing: "Active"
 export const GROUPS = Object.freeze(["todo", "doing", "done"]);
 
 /** Colours offered for a new or recoloured column (stored as data on the column). */
+// palette-data: stored column colours (ops_work_statuses.color must match ^#[0-9a-f]{6}$ on the server); shown only as a small dot.
 export const COLUMN_COLORS = Object.freeze(["#8a847b", "#2f6fd6", "#f97316", "#7a4fd1", "#c2367a", "#c27a12", "#1f8a5b", "#c42b1c"]);
 
 export const MAX_DEPTH = 2;

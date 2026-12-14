@@ -153,8 +153,9 @@ export function violations(files) {
   // (GOOGLE_SEEDING_API_KEY); the absolute ceiling moves 90 -> 91.
   // #4334: Seth approved unsetting the retired map-vendor token on 2026-11-20 in chat; the declared set is exactly 90 under the unchanged 87/91 ceilings.
   // #4599: ARI_MODEL_KEYS is the 91st governed name; the declared set is exactly 91 under the 99-name ceiling.
-  if (manifest.rollout?.expected_user_managed_count !== 91) {
-    failures.push("manifest: expected user-managed count must be 91");
+  // #4847: OUTREACH_CHANNEL_KEYS is the 92nd governed name (Seth approved, relayed by the #4847 conductor); the declared set is exactly 92 under the 99-name ceiling.
+  if (manifest.rollout?.expected_user_managed_count !== 92) {
+    failures.push("manifest: expected user-managed count must be 92");
   }
   // #1643: Seth decided 2026-11-28 that any count below Supabase's hard limit
   // of 100 is fine; one 99-name ceiling, no dated capacity exceptions.
@@ -198,9 +199,9 @@ export function violations(files) {
   ) {
     failures.push("manifest: bundled notification HMAC authority missing");
   }
-  if (records.size !== 91) {
+  if (records.size !== 92) {
     failures.push(
-      `manifest: exact record count must be 91, got ${records.size}`,
+      `manifest: exact record count must be 92, got ${records.size}`,
     );
   }
   if (
@@ -431,7 +432,7 @@ function selfTest() {
     {
       key: "manifest",
       value: valid.manifest.replace(
-        '"expected_user_managed_count": 91',
+        '"expected_user_managed_count": 92',
         '"expected_user_managed_count": 90',
       ),
       expected: "expected user-managed count",
@@ -555,6 +556,6 @@ if (process.argv.includes("--self-test")) {
     process.exit(1);
   }
   console.log(
-    "issue-1430 refund replay safety gate PASS (provider identity, dark Stripe failure, bundled authority, exact 91-name manifest)",
+    "issue-1430 refund replay safety gate PASS (provider identity, dark Stripe failure, bundled authority, exact 92-name manifest)",
   );
 }

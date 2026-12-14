@@ -106,7 +106,10 @@ const COMPILED_SRC: Record<string, string> = {
   // rewrites did not exist when #1485 froze this exhaustive transcription.
   // Their real compiled forms keep every rewrite covered without weakening the
   // last catch-all or the /_expo/static/ exclusion.
-  "/s/:code": "^/s(?:/([^/]+?))$",
+  // TEST-MOD #4847 B3: the content-share rewrite takes only a 16-character share code. A 12-character setup code
+  // (host.usemingla.com/s/<code>, #4847 B2) falls through to the SPA's setup page; before, every /s/ path went to
+  // api/content-share, which needs the marketing proxy's secret and answered a setup link "Shared page not found".
+  "/s/:code([0-9A-Za-z]{16})": "^/s(?:/([0-9A-Za-z]{16}))$",
   // [TEST-MOD-APPROVED #1615] Variant A retired the current PNG producer after
   // physical WhatsApp rejected it; this keeps #1485's exhaustive route oracle
   // exact for the revisioned r2 JPEG without changing its catch-all behavior.
@@ -123,6 +126,10 @@ const COMPILED_SRC: Record<string, string> = {
   // [TEST-MOD-APPROVED #3827] The bearer route is server-rendered before the
   // SPA catch-all; keep the exhaustive compiled-route oracle aware of it.
   "/g/:token": "^/g(?:/([^/]+?))$",
+  // TEST-MOD #4847 B3: files.usemingla.com/f/<code> (a share link's page) and /f/<code>/<file> (its streamed
+  // download) are server documents (api/file-share), never the SPA.
+  "/f/:code": "^/f(?:/([^/]+?))$",
+  "/f/:code/:file": "^/f(?:/([^/]+?))(?:/([^/]+?))$",
   // #4420 — the event's calendar file (Add to calendar), served by api/event-calendar.
   "/e/:brandSlug/:eventSlug/calendar.ics": "^/e(?:/([^/]+?))(?:/([^/]+?))/calendar\\.ics$",
   "/e/:brandSlug/:eventSlug": "^/e(?:/([^/]+?))(?:/([^/]+?))$",
@@ -310,9 +317,11 @@ describe("#1485 T2/A — every route in the real app/ tree still resolves", () =
   });
 
   it("A.0b — stable share routes resolve before the unchanged SPA catch-all", () => {
+    // TEST-MOD #4847 B3: the share rewrite's source carries its 16-character code pattern (see COMPILED_SRC).
     expect(resolveForBrowser("/s/Aa0Bb1Cc2Dd3Ee4F")).toEqual({
-      source: "/s/:code", destination: "/api/content-share?code=:code",
+      source: "/s/:code([0-9A-Za-z]{16})", destination: "/api/content-share?code=:code",
     });
+    expect(resolveForBrowser("/s/Ab3dEf7hJk9m")).toEqual({ source: catchAll.source, destination: "/" });
     // [TEST-MOD-APPROVED #1615] The route assertion must exercise the same
     // exact immutable r2 JPEG path represented in COMPILED_SRC above.
     expect(resolveForBrowser("/og/s/Aa0Bb1Cc2Dd3Ee4F/v7-r2.jpg")).toEqual({

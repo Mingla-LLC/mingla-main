@@ -39,13 +39,17 @@
 \set t3802c_old_fn `sed -n '/^CREATE FUNCTION public.crm_ident_key(/,/^\$\$;/p' supabase/migrations/20270831003802_issue_3802_wave4_agent_write_setup.sql | sed '1s/^CREATE FUNCTION/CREATE OR REPLACE FUNCTION/'`
 \set t3802c_old_hits `sed -n '/^CREATE FUNCTION public.crm_identifier_hits(/,/^\$\$;/p' supabase/migrations/20270831003802_issue_3802_wave4_agent_write_setup.sql | sed '1s/^CREATE FUNCTION/CREATE OR REPLACE FUNCTION/'`
 \set t3802c_old_file `cat supabase/migrations/20270831003802_issue_3802_wave4_agent_write_setup.sql`
+-- [TEST-MOD #4847] M29 (host cards are people) replaces team_agent_records_find so find_records searches a card's
+-- business too; its body is now the one M29 writes.
+\set t3802c_m29_file `cat supabase/migrations/20290115084847_issue_4847_m29_person_cards.sql`
 
 begin;
 
 create temp table t3802c_results (seq serial primary key, test text, label text, ok boolean, detail text) on commit drop;
 create temp table t3802c_src (k text primary key, sql text) on commit drop;
 insert into t3802c_src values ('new_file', :'t3802c_new_file'), ('w3_file', :'t3802c_w3_file'), ('check', :'t3802c_check'),
-  ('old_fn', :'t3802c_old_fn'), ('old_file', :'t3802c_old_file'), ('old_hits', :'t3802c_old_hits');
+  ('old_fn', :'t3802c_old_fn'), ('old_file', :'t3802c_old_file'), ('old_hits', :'t3802c_old_hits'),
+  ('m29_file', :'t3802c_m29_file');  -- [TEST-MOD #4847] M29's team_agent_records_find
 
 create function pg_temp.t3802c_check(p_test text, p_label text, p_got text, p_want text) returns void
 language plpgsql as $fn$
@@ -64,6 +68,17 @@ declare
 begin
   v := substring(v from position(E'AS $$' in v) + 5);
   return substring(v from 1 for position(E'\n$$;' in v));
+end;
+$fn$;
+
+-- [TEST-MOD #4847] the same, for a file that quotes a body with $function$ (M29 writes team_agent_records_find so).
+create function pg_temp.t3802c_body_of_fn(p_sql text, p_head text) returns text
+language plpgsql as $fn$
+declare
+  v text := substring(p_sql from position(p_head in p_sql));
+begin
+  v := substring(v from position(E'AS $function$' in v) + 13);
+  return substring(v from 1 for position(E'\n$function$' in v));
 end;
 $fn$;
 
@@ -103,11 +118,13 @@ begin
     (select string_agg(m[1] || m[2], ',' order by m[2]) from regexp_matches((select sql from t3802c_src where k = 'new_file'),
        '^CREATE (OR REPLACE )?FUNCTION public\.([a-z_]+)\(', 'gn') as m),
     'OR REPLACE crm_ident_key,OR REPLACE crm_identifier_hits,OR REPLACE team_agent_records_find');
-  perform pg_temp.t3802c_check('N-1', 'crm_identifier_hits() and team_agent_records_find() are the functions the follow-up file writes',
+  -- [TEST-MOD #4847] team_agent_records_find is now the function #4847 M29 writes (it also searches a card's business).
+  perform pg_temp.t3802c_check('N-1', 'crm_identifier_hits() is the function the follow-up file writes, team_agent_records_find() the one #4847 M29 writes',
     (select string_agg(((select prosrc from pg_proc where oid = f::regprocedure)
-       = pg_temp.t3802c_body_of((select sql from t3802c_src where k = 'new_file'), h))::text, ',' order by f)
-       from (values ('public.crm_identifier_hits(text,jsonb,uuid)', 'CREATE OR REPLACE FUNCTION public.crm_identifier_hits('),
-                    ('public.team_agent_records_find(jsonb)', 'CREATE OR REPLACE FUNCTION public.team_agent_records_find(')) v(f, h)),
+       = case when src = 'm29_file' then pg_temp.t3802c_body_of_fn((select sql from t3802c_src where k = src), h)
+              else pg_temp.t3802c_body_of((select sql from t3802c_src where k = src), h) end)::text, ',' order by f)
+       from (values ('public.crm_identifier_hits(text,jsonb,uuid)', 'CREATE OR REPLACE FUNCTION public.crm_identifier_hits(', 'new_file'),
+                    ('public.team_agent_records_find(jsonb)', 'CREATE OR REPLACE FUNCTION public.team_agent_records_find(', 'm29_file')) v(f, h, src)),
     'true,true');
   perform pg_temp.t3802c_check('N-1', 'the agent search is the Wave 4 body with one change: part of an email or a handle, whatever its case',
     (replace(pg_temp.t3802c_body_of((select sql from t3802c_src where k = 'new_file'), 'CREATE OR REPLACE FUNCTION public.team_agent_records_find('),
@@ -129,7 +146,7 @@ begin
   -- a new or dropped function shows by name. It is the same inventory as
   -- issue_3802_wave1_crm_pipelines W1-12 (c_client || c_internal ||
   -- c_later_readers): 53 before #4571, then W3 seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two.
-  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2: 110)',
+  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 256: 366)',
     (select string_agg(p.oid::regprocedure::text, ' ' order by p.oid::regprocedure::text)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'),
     (select string_agg(x, ' ' order by x) from unnest(array[
@@ -179,10 +196,117 @@ begin
       -- #4571 W7
       'crm_4571_stage_move_ok(uuid,text,text,text,timestamp with time zone,uuid)', 'crm_4571_stage_refusal(text)',
     -- #4571 hosts board speed
-    'crm_4571_record_work_pairs(uuid[])', 'crm_4571_records_json(uuid[])'
+    'crm_4571_record_work_pairs(uuid[])', 'crm_4571_records_json(uuid[])',
+    -- [TEST-MOD #4847] the outreach CRM (M1 to M23): 156 crm_ functions for ICPs, stages, pipelines, grading,
+    -- rotation, Next up, automations, calls, email, WhatsApp, the upload link, review and the data moves.
+    'crm_4847_a_lead_raise(uuid,text)', 'crm_4847_a_lead_sweep()', 'crm_4847_ad_subject(uuid)',
+    'crm_4847_alert_clear(uuid,text,text[],text,text)', 'crm_4847_alert_notify(uuid,text[],text,text)',
+    'crm_4847_alert_raise(uuid,text,text,text,timestamp with time zone,text,jsonb)', 'crm_4847_alerts_on_answer()',
+    'crm_4847_alerts_on_pipeline()', 'crm_4847_alerts_on_touch()',
+    'crm_4847_answers_save_core(uuid,text,jsonb,text,jsonb,text,text)', 'crm_4847_apply_call_outcome()',
+    'crm_4847_audit(text,text,text,text,jsonb,text)', 'crm_4847_call_by(timestamp with time zone,text,integer)',
+    'crm_4847_call_row(crm_calls)', 'crm_4847_call_touch(crm_calls)', 'crm_4847_can_hear(uuid)',
+    'crm_4847_card_country(uuid)', 'crm_4847_card_zone(uuid)', 'crm_4847_cards_for_phone(text)',
+    'crm_4847_channel_words(text)', 'crm_4847_check_pipeline(text)', 'crm_4847_demo_answers()',
+    'crm_4847_demo_steps_on_link()', 'crm_4847_demo_steps_sync(uuid)', 'crm_4847_door_icp(text,text,text)',
+    'crm_4847_flow_first(jsonb)', 'crm_4847_home_mirror()', 'crm_4847_home_sync(boolean)', 'crm_4847_icp_mirror()',
+    'crm_4847_icp_rubric_copy()', 'crm_4847_icp_valid()', 'crm_4847_icps_json(text)', 'crm_4847_lead_idents(uuid)',
+    'crm_4847_lead_link(uuid,uuid,text)', 'crm_4847_main_icp_regrade()', 'crm_4847_match_leads(boolean)',
+    'crm_4847_move_admin()', 'crm_4847_move_demo_cards(boolean)', 'crm_4847_move_runs()',
+    'crm_4847_move_undo(uuid,text)', 'crm_4847_owner_fill()', 'crm_4847_owner_promote()',
+    'crm_4847_park_core(uuid,text,date,text,text,text)', 'crm_4847_park_returns()', 'crm_4847_person()',
+    'crm_4847_pipeline_row_guard()', 'crm_4847_proof_refusal(text,text,text)', 'crm_4847_proof_words(text)',
+    'crm_4847_qualified_lead()', 'crm_4847_reason(text)', 'crm_4847_record_icp_set_core(uuid,text,text[],text,text)',
+    'crm_4847_record_in(uuid,text)', 'crm_4847_regrade(uuid,text,uuid,text,text,text)', 'crm_4847_restoring()',
+    'crm_4847_review_apply(text,uuid,text,text,jsonb,text,uuid)', 'crm_4847_review_batch_label(smallint)',
+    'crm_4847_review_counts(uuid)', 'crm_4847_review_evidence(uuid,integer)', 'crm_4847_review_person()',
+    'crm_4847_review_proof_text(uuid,text)', 'crm_4847_review_restore(boolean)', 'crm_4847_review_suggest(uuid,text)',
+    'crm_4847_review_total(jsonb)', 'crm_4847_review_undo_core(text,uuid,text,text)',
+    'crm_4847_rotation_country(text)', 'crm_4847_rotation_everyone(text)', 'crm_4847_rotation_json(text)',
+    'crm_4847_rotation_log(text,text,text,jsonb,text,text)', 'crm_4847_row(uuid,text)',
+    'crm_4847_stage_check(text,text,text,boolean)', 'crm_4847_stage_json(crm_stages)',
+    'crm_4847_stage_pipeline(text)', 'crm_4847_stage_proof_guard()', 'crm_4847_stage_snapshot(text)',
+    'crm_4847_stage_valid()', 'crm_4847_stage_version(text,text,text,text)', 'crm_4847_stages_json(text)',
+    'crm_4847_stale_answers()', 'crm_4847_submission_country(form_submissions)', 'crm_4847_target_icp_valid()',
+    'crm_4847_upload_items()', 'crm_4847_upload_mark(text,text,jsonb)', 'crm_4847_upload_token(text,boolean)',
+    'crm_4847_upload_view(crm_upload_tokens)', 'crm_alert_clear(uuid,text)', 'crm_board_list(text)',
+    'crm_call_ai_context(uuid)', 'crm_call_ai_result(uuid,text,text,text,jsonb,text)',
+    'crm_call_ingest(text,jsonb,text)', 'crm_call_link(uuid,uuid)', 'crm_call_recording_access(uuid)',
+    'crm_call_recording_ready(text,text,text)', 'crm_call_recording_set(uuid,text,text,bigint,text)',
+    'crm_call_transcript(uuid)', 'crm_call_undo(uuid,text)', 'crm_calls_ai_due(integer)',
+    'crm_calls_list(text,text,text)', 'crm_calls_recordings_due(integer)', 'crm_calls_unlinked(integer)',
+    'crm_card_email_log(uuid,uuid,text,text,text,text,text,text,text)',
+    'crm_demo_set_outcome(uuid,text,text)', 'crm_email_backfill_status()',
+    'crm_history(uuid,text,text,timestamp with time zone,integer)', 'crm_icp_add(text,text,text,text,text,boolean)',
+    'crm_icp_create_and_set(uuid,text,text,text)', 'crm_icp_rename(text,text,text,text)',
+    'crm_icp_reorder(text,text[],text)', 'crm_icp_retire(text,text,text,text)', 'crm_icp_similar(text,text)',
+    'crm_icp_users(text,text)', 'crm_move_preview(uuid,text,text)', 'crm_owner_loads()',
+    'crm_place_pool_load(uuid,numeric,integer,text,boolean)', 'crm_qualified_lead_finish(text,text,text)',
+    'crm_qualified_leads_claim(integer)', 'crm_record_assign(uuid,text,text,text)', 'crm_record_calls(uuid)',
+    'crm_record_demo_steps(uuid)', 'crm_record_icp_set(uuid,text,text[],text,text)',
+    'crm_record_move_stage(uuid,text,text,text,text,boolean)', 'crm_record_owners_set(uuid,text,text[],text,text)',
+    'crm_record_park(uuid,text,date,text)', 'crm_record_pick_up(uuid,text)',
+    'crm_record_pipeline_add(uuid,text,text,text)', 'crm_record_pipelines_get(uuid)',
+    'crm_record_pipelines_json(uuid)', 'crm_record_set_grade_by_hand(uuid,text,text,text)',
+    'crm_record_unpark(uuid,text,text)', 'crm_review_card(uuid,text)',
+    'crm_review_confirm_bulk(uuid[],text,text,text)', 'crm_review_confirm(uuid,text,text,jsonb,text)',
+    'crm_review_queue(smallint,text,text,integer,integer)',
+    'crm_review_undo_batch(smallint,timestamp with time zone,integer,text)', 'crm_review_undo(uuid,text,text)',
+    'crm_rotation_add(text,text,text)', 'crm_rotation_get(text)', 'crm_rotation_move(text,text,integer,text)',
+    'crm_rotation_next(text,boolean,timestamp with time zone)', 'crm_rotation_pause(text,text,date,text)',
+    'crm_rotation_remove(text,text,text)', 'crm_rotation_unpause(text,text,text)',
+    'crm_stage_add(text,text,text,text,text,text,text)', 'crm_stage_move(text,text[],text)',
+    'crm_stage_proof_allowed(uuid,text,text)', 'crm_stage_proof_missing(uuid,text,text,text)',
+    'crm_stage_rename(text,text,text,text,text)', 'crm_stage_restore(bigint,text)',
+    'crm_stage_retire(text,text,text)', 'crm_stages_admin(text)', 'crm_upload_answer(text,text,text)',
+    'crm_upload_file_add(text,text,text,text,bigint)', 'crm_upload_file_done(text,text,uuid)', 'crm_upload_get(text)',
+    'crm_upload_link_create(uuid)', 'crm_winback(text[],integer,text,boolean)',
+    -- [TEST-MOD #4847] the outreach CRM (M25 to M44): 101 more crm_ functions (stage proof, many brands and places
+    -- on a card and duplicates, host cards are people, host contacts, email threads and HTML, the next action
+    -- engine, the call schedule and escalation, round emails and booking moves, card tokens). M44 replaces
+    -- crm_card_email_prepare(uuid,text) with crm_card_email_prepare(uuid,text,uuid), so the net is 100.
+    'crm_stage_set_proof(text,text,text,text)', 'crm_4847_links_sync()', 'crm_duplicate_candidates(text,uuid)',
+    'crm_duplicate_dismiss(uuid,uuid,text)', 'crm_duplicate_undismiss(uuid,uuid)',
+    'crm_identifier_accounts(text,uuid)', 'crm_link_target_name(text,uuid)',
+    'crm_links_add_core(uuid,text,uuid,text,text,text,text,text)', 'crm_links_answer(uuid,jsonb)',
+    'crm_links_apply_main(uuid,text,uuid,text)', 'crm_links_json(uuid)', 'crm_links_next_main(uuid,text)',
+    'crm_links_person_card(uuid)', 'crm_links_promote_live(uuid)', 'crm_record_account_ids(uuid)',
+    'crm_record_duplicates_json(crm_records)', 'crm_record_link_add(uuid,text,uuid,text)',
+    'crm_record_link_remove(uuid,uuid,text)', 'crm_record_link_set_main(uuid,uuid)',
+    'crm_4847_business_line(text,uuid,uuid,text)', 'crm_4847_clean_business(jsonb)', 'crm_4847_demo_person()',
+    'crm_4847_person_cards_convert(uuid[])', 'crm_4847_person_effective(text,text,text,text,boolean,text,uuid,uuid)',
+    'crm_4847_person_name(text)', 'crm_4847_person_review_row(crm_person_reviews)', 'crm_4847_person_sync()',
+    'crm_4847_record_update_fields(uuid,jsonb)', 'crm_4847_set_person_core(uuid,jsonb,text,text)',
+    'crm_person_review_confirm(uuid[])', 'crm_person_review_fix(uuid,text)',
+    'crm_person_review_queue(text,integer,integer)', 'crm_record_set_person(uuid,jsonb)', 'crm_host_contacts(uuid)',
+    'crm_4847_email_who(crm_email_log)', 'crm_4847_thread_key(crm_email_log)',
+    'crm_card_email_reply_target(uuid,uuid)', 'crm_card_email_thread(uuid)', 'crm_card_email_thread_read(uuid)',
+    'crm_card_email_threads(uuid)', 'crm_card_email_html_source(uuid)',
+    'crm_email_html_keep(uuid,text,text,jsonb,text)', 'crm_call_schedule_cfg()', 'crm_engine_at(date,time without time zone,text)', 'crm_engine_card_close(uuid,text)', 'crm_engine_card_people(uuid,text)',
+    'crm_engine_card_title(text,text,uuid,uuid)', 'crm_engine_close_reason(crm_next_actions,jsonb)',
+    'crm_engine_demo(uuid)', 'crm_engine_history(uuid,text)', 'crm_engine_move(uuid,text[],text,text,text)',
+    'crm_engine_paid(uuid,timestamp with time zone)', 'crm_engine_stage_since(uuid,text)', 'crm_engine_touch(uuid)',
+    'crm_engine_wd_after(timestamp with time zone,integer,text)', 'crm_engine_when(timestamp with time zone,text)',
+    'crm_engine_window_end(text,timestamp with time zone)', 'crm_engine_zone(uuid)', 'crm_next_action_compute(uuid)',
+    'crm_next_action_get(uuid)', 'crm_next_action_hand(uuid,text,text)', 'crm_next_action_json(crm_next_actions)',
+    'crm_next_action_push(uuid,timestamp with time zone,text)', 'crm_next_action_sync(uuid)',
+    'crm_next_actions_board()', 'crm_zz_next_action_on_activity()', 'crm_zz_next_action_on_alert()',
+    'crm_zz_next_action_on_apply()', 'crm_zz_next_action_on_booking()', 'crm_zz_next_action_on_card()',
+    'crm_zz_next_action_on_demo()', 'crm_zz_next_action_on_owner()', 'crm_zz_next_action_on_pipeline()',
+    'crm_zz_next_action_on_record()', 'crm_zz_next_action_on_setup()', 'crm_4847_email_reply_alert()',
+    'crm_call_schedule_get()', 'crm_call_schedule_plan(boolean)', 'crm_call_schedule_set(jsonb,text)',
+    'crm_conversion(integer)', 'crm_engine_escalate(timestamp with time zone)', 'crm_engine_on_team(text)',
+    'crm_engine_sweep(integer)', 'crm_engine_tell_at(timestamp with time zone,text,boolean)',
+    'crm_booking_move_undo(uuid,uuid,text,text)', 'crm_engine_book_move(uuid,uuid,text,text)',
+    'crm_round_email_after_call()', 'crm_round_email_finish(uuid,text,text,text,text,text)',
+    'crm_round_email_flow_ok(jsonb)', 'crm_round_email_history(crm_round_emails)', 'crm_round_email_live()',
+    'crm_round_email_live_step(integer)', 'crm_round_email_note(uuid)', 'crm_round_email_on_call()',
+    'crm_round_email_stop(uuid,timestamp with time zone,integer,boolean)', 'crm_round_email_window(timestamp with time zone,text)', 'crm_round_email_words(crm_round_emails)', 'crm_round_emails_claim(integer,timestamp with time zone)', 'crm_4847_card_tokens(uuid,text,uuid,text)', 'crm_4847_greeting_name(text,text)',
+    'crm_card_email_prepare(uuid,text,uuid)'
     ]::text[]) x));
-  perform pg_temp.t3802c_check('N-1', 'and that is 110 crm_ functions',
-    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '110');
+  -- [TEST-MOD #4847] M1 to M23 add 156, M25 to M44 a net 100 more (named above).
+  perform pg_temp.t3802c_check('N-1', 'and that is 366 crm_ functions (#4847 adds 256, TEST-MOD)',
+    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '366');
   perform pg_temp.t3802c_check('N-1', 'is_admin_user() has the source it had before Wave 4',
     (select md5(prosrc) from pg_proc where oid = 'public.is_admin_user()'::regprocedure), 'dc5465a20a4246c6921be0469e261a8b');
 end;

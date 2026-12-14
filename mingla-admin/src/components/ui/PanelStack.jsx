@@ -224,6 +224,8 @@ export function PanelStack({ stack = null, first = null, second = null, third = 
     const onKeyDown = (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector('[aria-modal="true"]')) return;
+      // An open menu (Popover) takes the Esc first; the panel stays open.
+      if (document.querySelector('[data-popover-button][aria-expanded="true"]')) return;
       const root = rootRef.current;
       const active = document.activeElement;
       if (active && (FIELD_TAGS.has(active.tagName) || active.isContentEditable)) {

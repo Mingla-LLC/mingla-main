@@ -15,16 +15,16 @@ const VARIANTS = {
   chip:     "bg-[var(--a-chip)] text-[var(--a-chip-ink)]",
   outline:  "bg-transparent text-[var(--color-text-secondary)] border border-[var(--gray-300)]",
   // #3697 — over media (card posters): light ink on a translucent dark chip.
-  ink:      "bg-[rgba(17,24,39,.72)] text-white",
+  ink:      "bg-[color-mix(in srgb, var(--gray-900) 72%, transparent)] text-white",
 };
 
 const DOT_COLORS = {
   default: "bg-[var(--gray-500)]",
   brand:   "bg-[var(--color-brand-500)]",
-  success: "bg-[#22c55e]",
-  warning: "bg-[#f59e0b]",
-  error:   "bg-[#ef4444]",
-  info:    "bg-[#3b82f6]",
+  success: "bg-[var(--color-success-500)]",
+  warning: "bg-[var(--color-warning-500)]",
+  error:   "bg-[var(--color-error-500)]",
+  info:    "bg-[var(--color-info-500)]",
   outline: "bg-[var(--color-text-secondary)]",
   ink:     "bg-white",
   live:    "bg-[var(--a-live-ink)]",

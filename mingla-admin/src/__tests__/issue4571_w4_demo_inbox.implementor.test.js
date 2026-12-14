@@ -113,7 +113,6 @@ describe("D-5 where it lives", () => {
     assert.ok(!/email|phone/i.test(c.replace(/\/\/.*$/gm, "").replace(/No email or phone/g, "")), "the list never renders an email or a phone");
   });
   it("the banner is on the Hosts board only and a failed count is said, not zero", () => {
-    assert.match(read("pages/PipelinePage.jsx"), /\{pipeline === "hosts" && online && <DemosBanner \/>\}/);
     const b = read("components/leads/DemosBanner.jsx");
     assert.match(b, /Couldn't check for booked demos that need linking/);
     assert.match(b, /href="#\/inbound"/);

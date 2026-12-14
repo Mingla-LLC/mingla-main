@@ -166,8 +166,13 @@ test("#3802 P-2: every read tool answers as the key's owner", async () => {
     "contacted",
     "replied",
     "meeting",
+    // [TEST-MOD #4847] M2: the hosts pipeline adds Demo held, Setup, First sale and Selling.
+    "demo_held",
+    "setup",
     "onboarded",
     "live",
+    "first_sale",
+    "selling",
     "lost",
   ]);
   assert.equal(g.limits.requests_per_minute, 120);

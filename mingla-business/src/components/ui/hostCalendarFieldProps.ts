@@ -8,6 +8,8 @@
  * so Metro emits nothing for it.
  */
 
+import type { CalendarTokens } from "@mingla/calendar/types";
+
 /** What every lazily loaded Host field shares (see `lazyHostField`). */
 export interface HostFieldBase {
   label: string;
@@ -40,6 +42,11 @@ export interface DateFieldProps {
    * zone line in the calendar footer.
    */
   timeZone?: string;
+  /**
+   * #4847 B2 — the calendar's colours for a light (paper) page, such as the
+   * host's setup page. Omitted: the Host app's own tokens.
+   */
+  tokens?: CalendarTokens;
 }
 
 export interface HostDateTimeFieldProps extends HostFieldBase {

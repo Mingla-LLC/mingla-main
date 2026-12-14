@@ -105,7 +105,8 @@ while [[ "$#" -gt 0 ]]; do
       governed_bundle_deploy=true
       shift 2
       ;;
-    --ad-input|--delivery-input|--google-input)
+    # #4847: --outreach-input supplies OUTREACH_CHANNEL_KEYS (PressOne and WhatsApp functions), like --google-input.
+    --ad-input|--delivery-input|--google-input|--outreach-input)
       [[ "$#" -ge 2 && -n "$2" ]] || { echo "FAIL deploy: $1 requires a secure input path" >&2; exit 2; }
       coordinator_args+=("$1" "$2")
       governed_bundle_deploy=true

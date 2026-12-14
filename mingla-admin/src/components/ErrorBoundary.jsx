@@ -54,13 +54,13 @@ export class ErrorBoundary extends Component {
               width: 48,
               height: 48,
               borderRadius: "50%",
-              background: "var(--color-error-50, #fef2f2)",
+              background: "var(--color-error-50)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <AlertTriangle style={{ width: 24, height: 24, color: "#ef4444" }} />
+            <AlertTriangle style={{ width: 24, height: 24, color: "var(--color-error-500)" }} />
           </div>
           <h2
             style={{
@@ -95,7 +95,7 @@ export class ErrorBoundary extends Component {
               fontWeight: 600,
               borderRadius: 8,
               background: "var(--color-brand-500)",
-              color: "#fff",
+              color: "var(--a-white)",
               border: "none",
               cursor: "pointer",
               transition: "background 150ms ease",

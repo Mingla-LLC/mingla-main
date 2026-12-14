@@ -153,7 +153,7 @@ export function FormBuilder({ formId, tab, onTab, onBack }) {
   const liveV = meta.live_version?.version;
   const pill = form.status === "live" ? ["live", `Live v${liveV}`] : form.status === "archived" ? ["stop", "Archived"] : ["draft", `Draft v${(meta.versions || 0) + 1}`];
   const tabs = BUILDER_TABS.filter((t) => !(t.id === "automations" && form.template === "book_call_extra"))
-    .map((t) => ({ ...t, label: t.id === "publish" && publishBad ? <span className="inline-flex items-center gap-1.5">Publish <span aria-label="Some checks fail" className="h-2 w-2 rounded-full bg-[#eb7825]" /></span> : t.id === "fields" ? `Fields ${def.fields.length}` : t.label }));
+    .map((t) => ({ ...t, label: t.id === "publish" && publishBad ? <span className="inline-flex items-center gap-1.5">Publish <span aria-label="Some checks fail" className="h-2 w-2 rounded-full bg-[var(--a-acc)]" /></span> : t.id === "fields" ? `Fields ${def.fields.length}` : t.label }));
   const common = { form, def, edit, canEdit, schedulers, flow, setFlow: (f) => { setFlow(f); setFlowDirty(true); }, stops, setStops: (x) => { setStops(x); setFlowDirty(true); }, kinds, auto, reloadAuto: async () => { const a = await getAutomation(formId); setAuto(a); setFlow(a.draft); setStops(normalizeStops(a.stops)); setFlowDirty(false); }, meta, setMeta, review, reload: load, onTab };
 
   return (
@@ -189,7 +189,7 @@ export function FormBuilder({ formId, tab, onTab, onBack }) {
           </div>
         )}
         {s.saveError && !s.conflict && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-[#fee2e2] px-3 py-2 text-sm text-[#991b1b]">
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--color-error-100)] px-3 py-2 text-sm text-[var(--color-brand-800)]">
             <span>{s.saveError}</span>
             <Button size="sm" variant="secondary" onClick={save}>Try again</Button>
           </div>

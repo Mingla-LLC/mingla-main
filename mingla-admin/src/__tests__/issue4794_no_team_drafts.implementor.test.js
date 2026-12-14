@@ -97,7 +97,8 @@ describe("#4794 SC-2: old draft links open the Work board", () => {
   it("the board ignores draft, record and drafts=all", () => {
     for (const search of ["drafts=all", `draft=${ID}`, `record=${ID}`, `draft=${ID}&record=${ID}&drafts=all`]) {
       const view = parseWorkView(search);
-      assert.equal(view.view, "board", search);
+      assert.equal(view.view, "tasks", search); // #4847: the board is Tasks › Board
+      assert.equal(view.sub, "board", search);
       assert.ok(!("draft" in view) && !("record" in view) && !("allDrafts" in view), search);
     }
     const page = fs.readFileSync(path.join(SRC, "pages/WorkBoardPage.jsx"), "utf8");

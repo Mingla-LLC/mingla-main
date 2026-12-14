@@ -112,7 +112,7 @@ export function SupportThread({ ticket, messages, urls, profilesById, myUserId }
               className={[
                 "max-w-[88%] rounded-2xl px-3 py-2 text-sm",
                 note
-                  ? "w-full border-2 border-dashed border-[#d4a72c] bg-[#fff8db] text-[#5c4813]"
+                  ? "w-full border-2 border-dashed border-[var(--color-brand-400)] bg-[var(--color-brand-100)] text-[var(--color-brand-900)]"
                   : staff
                     ? "bg-[var(--color-brand-500)] text-white"
                     : "bg-[var(--gray-100)] text-[var(--color-text-primary)]",

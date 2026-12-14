@@ -150,7 +150,8 @@ Deno.test("#3980 W3 rework tester GROUP: per person, a two-owner card is under e
   const of = (name: string) => rows.find((r: { name: string }) => r.name === name)?.blocked.map((c: { id: string }) => c.id);
   assertEquals(of("Seth"), ["a", "c"]);
   assertEquals(of("Kunle"), ["a"]);
-  assertEquals(of("No owner"), ["b"]);
-  assertEquals(rows.map((r: { name: string }) => r.name), ["Seth", "Kunle", "No owner"]);
+  // [TEST-MOD #4847] S18.6: on the Standup (the today view) an ownerless card is Up for grabs, listed first.
+  assertEquals(of("Up for grabs"), ["b"]);
+  assertEquals(rows.map((r: { name: string }) => r.name), ["Up for grabs", "Seth", "Kunle"]);
   assertEquals(periodRows([], win, []).rows, []);
 });

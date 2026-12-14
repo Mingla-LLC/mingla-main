@@ -23,6 +23,7 @@
 // Service-role auth + ledger transition + rollup recompute behaviour remains
 // preserved from ORCH-0777. The private in-app PDF is best effort (#4063).
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import {
   classifyNotificationProviderFailure,

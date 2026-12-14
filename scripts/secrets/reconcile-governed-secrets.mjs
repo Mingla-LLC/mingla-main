@@ -919,6 +919,11 @@ function parseArgs(argv) {
     else if (value === "--sites-input") {
       args.sitesPath = argv[++index];
     }
+    // #4847 — OUTREACH_CHANNEL_KEYS, the bundle the PressOne and WhatsApp
+    // functions declare (Seth approved the bundle; values are added at go-live).
+    else if (value === "--outreach-input") {
+      args.outreachPath = argv[++index];
+    }
     else if (value === "--delivery-v3-input") {
       args.deliveryV3Path = argv[++index];
     } else if (value === "--delivery-v4-input") {
@@ -931,6 +936,7 @@ function parseArgs(argv) {
       args.deliveryPath,
       args.googlePath,
       args.sitesPath,
+      args.outreachPath,
       args.deliveryV3Path,
       args.deliveryV4Path,
     ].filter((path) => path === "-").length > 1
@@ -961,6 +967,11 @@ function main() {
       if (args.sitesPath !== undefined) {
         bundleInputs.MINGLA_SITES_SECURITY_JSON = loadSecureBundleInput(
           args.sitesPath,
+        );
+      }
+      if (args.outreachPath !== undefined) {
+        bundleInputs.OUTREACH_CHANNEL_KEYS = loadSecureBundleInput(
+          args.outreachPath,
         );
       }
       const result = runGovernedBundleDeployment({

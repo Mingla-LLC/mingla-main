@@ -43,7 +43,7 @@ function calendarHref(kind, id, onDate) {
   return `#/content-calendar?${p.toString()}`;
 }
 
-export function OnMinglaSection({ record, read, online }) {
+export function OnMinglaSection({ record, read, online, compact = false }) {
   const { addToast } = useToast();
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(null);
@@ -95,10 +95,10 @@ export function OnMinglaSection({ record, read, online }) {
     <section aria-labelledby={`on-mingla-${id}`} data-host-section="on-mingla" className="flex min-w-0 flex-col gap-3">
       <JustHappened target={`host:${id}`} items={data?.changes} />
 
-      <div className="flex min-w-0 flex-col gap-2 border-t border-[var(--gray-200)] pt-3">
+      <div className={`flex min-w-0 flex-col gap-1.5 ${compact ? "" : "border-t border-[var(--gray-200)] pt-3"}`}>
         <h3 id={`on-mingla-${id}`} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-[14px] font-semibold text-[var(--color-text-primary)]">
           <span>On Mingla</span>
-          {!state.loading && <span className="text-[12.5px] font-medium text-[var(--color-text-tertiary)]">{data?.brand ? "From the brand, automatic" : "Not on Mingla yet"}</span>}
+          {!state.loading && <span data-help={compact && !data?.brand ? "When this host signs up on Mingla with the email, phone or handle on this card, their brand links here by itself and the card can move to Live." : undefined} className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${data?.brand ? "bg-[var(--color-success-50)] text-[var(--color-success-700)]" : "bg-[var(--gray-100)] text-[var(--color-text-tertiary)]"}`}>{data?.brand ? "Signed up" : "Not signed up yet"}</span>}
         </h3>
         {state.loading ? (
           <div role="status" className="flex flex-col gap-2"><span className="sr-only">Loading this host’s events…</span><div className="h-3 w-2/3 animate-pulse rounded bg-[var(--gray-100)]" /><div className="h-3 w-1/2 animate-pulse rounded bg-[var(--gray-100)]" /></div>
@@ -109,9 +109,12 @@ export function OnMinglaSection({ record, read, online }) {
           </div>
         ) : (
           <>
-            {!data?.brand && <p className={`rounded-xl bg-[var(--gray-100)] px-3 py-2 text-[13px] text-[var(--color-text-primary)] ${WORDS}`}>When they sign up with this email, phone or handle, Mingla links the brand by itself.</p>}
-            {upcoming.length === 0 ? (
-              <p className="text-[13px] text-[var(--color-text-tertiary)]">No events, experiences or trips coming up. Hosts create them in the Host app.</p>
+            {/* Seth 11 Dec: one quiet line when there is nothing to show. */}
+            {upcoming.length === 0 ? (compact && !data?.brand ? null :
+              <p className={`text-[12.5px] text-[var(--color-text-tertiary)] ${WORDS}`}
+                data-help={data?.brand ? "Events, experiences and trips this host has coming up on Mingla. Hosts create them in the Host app; they show here by themselves." : "When this host signs up on Mingla with the email, phone or handle on this card, their brand links here by itself and the card can move to Live."}>
+                {data?.brand ? "Nothing coming up. Hosts add events in the Host app." : "Links itself when they sign up with this card's email, phone or handle."}
+              </p>
             ) : (
               <ul className="flex min-w-0 flex-col gap-1">
                 {upcoming.map((u) => (

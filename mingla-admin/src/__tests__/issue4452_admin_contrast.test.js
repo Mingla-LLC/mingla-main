@@ -81,15 +81,16 @@ describe("#4452 T-7.1 admin contrast", () => {
     });
   }
 
-  it("the v13 expected values hold (±0.15)", () => {
+  // #4847 S36 (design v21, Q6): the page is white now (black in dark) and the
+  // soft fill is the --a-well grey, so the expected ratios moved with them.
+  it("the v21 expected values hold (±0.15)", () => {
     const near = (r, lo, hi, label) => assert.ok(r >= lo - 0.15 && r <= hi + 0.15, `${label} = ${r.toFixed(2)}`);
-    // v13: light dim 4.7–4.9 and muted 5.3–5.6 (on the page and soft fills; on white they are higher).
-    for (const bg of ["--a-bg", "--a-soft"]) {
-      near(ratio(LIGHT, "--a-dim", bg), 4.7, 4.9, `light dim/${bg}`);
-      near(ratio(LIGHT, "--a-muted", bg), 5.3, 5.6, `light muted/${bg}`);
-    }
+    near(ratio(LIGHT, "--a-dim", "--a-bg"), 5.37, 5.37, "light dim/--a-bg");
+    near(ratio(LIGHT, "--a-dim", "--a-soft"), 4.83, 4.83, "light dim/--a-soft");
+    near(ratio(LIGHT, "--a-muted", "--a-bg"), 6.07, 6.07, "light muted/--a-bg");
+    near(ratio(LIGHT, "--a-muted", "--a-soft"), 5.46, 5.46, "light muted/--a-soft");
     near(ratio(LIGHT, "--a-chip-ink", "--a-chip"), 5.9, 5.9, "light chip");
-    near(ratio(DARK, "--a-chip-ink", "--a-chip"), 6.8, 6.8, "dark chip");
+    near(ratio(DARK, "--a-chip-ink", "--a-chip"), 7.0, 7.0, "dark chip");
     near(ratio(LIGHT, "--a-hover-ink", "--a-hover-bg"), 6.4, 6.4, "ink on orange hover");
     for (const env of [LIGHT, DARK]) {
       for (const k of ["live", "stop", "sched"]) assert.ok(ratio(env, `--a-${k}-ink`, `--a-${k}-bg`) >= 5.6 - 0.15, k);

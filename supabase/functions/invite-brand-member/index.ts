@@ -30,6 +30,7 @@
 //   https://resend.com/docs/api-reference/emails/send-email
 //   Mirrors supabase/functions/beta-access-lead-submit/index.ts:212-219.
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // escapeHtml is the canonical escape; the escHtml alias below delegates to it.

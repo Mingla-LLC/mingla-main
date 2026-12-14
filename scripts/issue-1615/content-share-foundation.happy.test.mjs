@@ -92,6 +92,8 @@ test('H7 later stages add receivers without mutating the stage-2 migration contr
   // [TEST-MOD-APPROVED #1615] The branch has intentionally advanced beyond
   // dependency stage 2; pinning absence now rejects the required receiver stage.
   assert.equal(fs.existsSync(path.join(ROOT, 'app-mobile/app/s/[code].tsx')), true);
-  assert.match(read('mingla-business/vercel.json'), /"source": "\/s\/:code"/);
+  // [TEST-MOD #4847] Host web's content-share receiver takes only 16-character codes (every content-share code is
+  // ^[0-9A-Za-z]{16}$); a host's 12-character setup code at /s/ falls through to the setup page.
+  assert.match(read('mingla-business/vercel.json'), /"source": "\/s\/:code\(\[0-9A-Za-z\]\{16\}\)", "destination": "\/api\/content-share\?code=:code"/);
   assert.match(read('mingla-marketing/vercel.json'), /"source": "\/s\/:code"/);
 });

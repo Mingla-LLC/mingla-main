@@ -246,6 +246,7 @@ const RECORD_FIELDS: Record<string, ArgSchema> = {
     type: "string",
     minLength: 1,
     maxLength: 160,
+    // #4847 M29: on a host card the name is the person (the business while nobody is named).
     hint: "Send a name of 1 to 160 characters",
   },
   icp: {
@@ -261,7 +262,8 @@ const RECORD_FIELDS: Record<string, ArgSchema> = {
   contact: {
     type: "string",
     maxLength: 300,
-    hint: "Send at most 300 characters",
+    // #4847 M29: on a host card a person's name here becomes the card's name; the old name becomes its business.
+    hint: "Send at most 300 characters (on a host card: the person you talk to; their name becomes the card's name)",
   },
   identifiers: IDENTIFIERS,
   channel: {
@@ -321,6 +323,16 @@ const RECORD_FIELDS: Record<string, ArgSchema> = {
     type: "string",
     maxLength: 300,
     hint: "Say in one line why, at most 300 characters",
+  },
+  // #4847 M29: a host card is a person; the business hangs off it.
+  business_name: {
+    type: "string",
+    maxLength: 160,
+    hint: "Send the business this person runs, at most 160 characters (hosts only; a linked brand or place shows first)",
+  },
+  person_known: {
+    type: "boolean",
+    hint: "Send false for a host card whose person is not known yet (it is titled by its business; hosts only)",
   },
 };
 const OWNERS: ArgSchema = {
@@ -907,7 +919,7 @@ export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
     name: "record_reply",
     title: "Record replies",
     description:
-      "Record what 1 to 50 people answered, word for word, as an inbound touch on each card. A card that has not reached Replied yet moves there; a card in a later stage, or in Lost or Passed, stays where it is and the answer says so in move_note. To move it somewhere else, send move_to (and reason for Lost or Passed): if that move is refused, the reply is still recorded and move_note says why. Send a request_key: the same request with the same key records nothing twice; the same key with anything else is refused whole (request_key_reused). Each item has its own answer. " +
+      "Record what 1 to 50 people answered, word for word, as an inbound touch on each card. A reply never moves a card: it stays in its stage (Lost and Passed included), any emails running on it stop in both pipelines, and move_note says so. To move it somewhere else, send move_to (and reason for Lost or Passed): if that move is refused, the reply is still recorded and move_note says why. Send a request_key: the same request with the same key records nothing twice; the same key with anything else is refused whole (request_key_reused). Each item has its own answer. " +
       DATA_NOT_INSTRUCTIONS,
     inputSchema: schema({
       replies: {
@@ -1378,6 +1390,14 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_record_create: { tools: ["add_records", "upsert_record"] },
   crm_records_bulk_create: { tools: ["add_records"] },
   crm_record_update: { tools: ["update_records"] },
+  // #4847 M29: a host card is a person; the review batch is a person's.
+  // #4847 B1 (M30): the card's Contacts read (the host and their team by name and role); an agent reads the card,
+  // its brands and their teams with get_record.
+  crm_host_contacts: { excluded: "a person reads a host's Contacts (host and team) on the card in Mingla Admin; agents use get_record (#4847 B1)" },
+  crm_record_set_person: { excluded: "agents send contact, person_known or business_name through update_records, which sets the person the same way (#4847 M29)" },
+  crm_person_review_queue: { excluded: "a person reviews renamed host cards in Work › Review; find_records reads the cards (#4847 M29)" },
+  crm_person_review_confirm: { excluded: "only a person confirms a renamed host card (#4847 M29)" },
+  crm_person_review_fix: { excluded: "only a person fixes a renamed host card (#4847 M29)" },
   crm_record_move_stage: { tools: ["move_stage"] },
   crm_record_set_owners: { tools: ["set_owners"] },
   // #4571 W3: the host and creator card.
@@ -1406,6 +1426,13 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_record_unmerge: { excluded: "a person undoes a merge in Mingla Admin" },
   crm_record_merges_json: { excluded: "the card's merges and Undo are for people" },
   crm_duplicate_pairs: { excluded: "a person reviews the duplicate pairs on Monday" },
+  // #4847 M27: many brands and places on a card, and "not a duplicate". An agent sets the main brand with
+  // update_records (brand_id) and reads every link with get_record.
+  crm_record_link_add: { excluded: "a person links another brand or place to a card in Mingla Admin" },
+  crm_record_link_remove: { excluded: "a person takes a brand or place off a card, with a reason, in Mingla Admin" },
+  crm_record_link_set_main: { excluded: "a person picks the card's main brand or place in Mingla Admin" },
+  crm_duplicate_dismiss: { excluded: "a person decides two cards are not the same host" },
+  crm_duplicate_undismiss: { excluded: "a person takes back their not-a-duplicate decision" },
   crm_identifier_set_followers: {
     excluded:
       "follower counts are read by a person, never guessed by an agent",
@@ -1459,6 +1486,104 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   team_agent_keys_overview: { excluded: "an agent cannot manage keys" },
   team_agent_my_activity: { excluded: "an agent cannot manage keys" },
   team_agent_setup_create: { excluded: "an agent cannot manage keys" },
+  automations_list: { excluded: "the Automations page read; automations are built by people (#4847 P4)" },
+  crm_alert_clear: { excluded: "a person clears a Next up item; agents log what happened instead (#4847 P4)" },
+  crm_board_list: { excluded: "the Pipeline board read; agents read cards through find_records (#4847 P4)" },
+  crm_calls_list: { excluded: "the Calls queue screen; agents read due cards through find_records and my_day (#4847 P4)" },
+  crm_demo_set_outcome: { excluded: "a person who took the demo sets its outcome (#4847 P4)" },
+  // #4847 M41-M42: the next-action engine. Agents see a card's next action through get_record and their work
+  // through my_day and my_work; pushing, handing, the schedule and the conversion view are people's screens.
+  crm_next_action_get: { excluded: "the host card's Next line; agents read a card's next action through get_record (#4847 M41)" },
+  crm_next_action_push: { excluded: "a person moves their own action to a new time, with a reason (#4847 M41)" },
+  crm_next_action_hand: { excluded: "a person hands an action to a teammate, with a reason (#4847 M41)" },
+  crm_next_actions_board: { excluded: "the Pipeline board's Next marks are for people; agents read cards through find_records (#4847 M41)" },
+  crm_call_schedule_get: { excluded: "Work › Settings › Call schedule is for people (#4847 M42)" },
+  crm_call_schedule_set: { excluded: "only an owner, admin or the team lead changes the call schedule, with a reason (#4847 M42)" },
+  crm_conversion: { excluded: "the Conversion view is for people (#4847 M42)" },
+  crm_card_email_thread_read: { excluded: "marking a thread read is a person's own read state (#4847 M38)" },
+  crm_card_email_thread: { excluded: "one email thread in the side panel is for people (#4847 M38)" },
+  crm_card_email_threads: { excluded: "the host card's email threads are for people; agents read a card's emails through get_record and read_log (#4847 M38)" },
+  crm_history: { excluded: "the card History screen; agents read activity through get_record (#4847 P4)" },
+  crm_icp_create_and_set: { excluded: "a new ICP is made by a person with a reason (#4847 P4)" },
+  crm_icp_similar: { excluded: "the similar-name hint shown to a person typing a new ICP (#4847 P4)" },
+  crm_identifier_matches: { excluded: "the Add a host duplicate check; agents use check_names and check_contactable (#4847 P4)" },
+  crm_move_preview: { excluded: "the preview a person sees before a move; move_stage applies the same proof rules (#4847 P4)" },
+  crm_owner_loads: { excluded: "the Assign list's load counts are for people choosing who gets work (#4847 P4)" },
+  crm_place_pool_load: { excluded: "only a person loads cards from the place pool (people_only on the server) (#4847 P4)" },
+  crm_record_assign: { excluded: "giving a card to a teammate is a person's call from Up for grabs (#4847 P4)" },
+  crm_record_icp_set: { excluded: "a card's ICPs are set by people with a reason (it re-grades the card) (#4847 P4)" },
+  crm_record_owners_set: { excluded: "owners per pipeline are set by people, with a reason; agents use set_owners (#4847 P4)" },
+  crm_record_park: { excluded: "parking a card is a person's decision with a reason (#4847 P4)" },
+  crm_record_pick_up: { excluded: "only a person picks up a card from Up for grabs (people_only on the server) (#4847 P4)" },
+  crm_record_pipeline_add: { excluded: "adding a card to a second pipeline is a person's decision with a reason (#4847 P4)" },
+  crm_record_pipelines_get: { excluded: "the card Overview read; agents read a card through get_record (#4847 P4)" },
+  crm_record_set_grade_by_hand: { excluded: "a grade by hand is a person's call with a reason (#4847 P4)" },
+  crm_record_unpark: { excluded: "unparking a card is a person's decision with a reason (#4847 P4)" },
+  crm_rotation_add: { excluded: "the lead rotation is edited by people with a reason (Q21) (#4847 P4)" },
+  crm_rotation_get: { excluded: "the lead rotation is edited by people with a reason (Q21) (#4847 P4)" },
+  crm_rotation_move: { excluded: "the lead rotation is edited by people with a reason (Q21) (#4847 P4)" },
+  crm_rotation_pause: { excluded: "the lead rotation is edited by people with a reason (Q21) (#4847 P4)" },
+  crm_rotation_remove: { excluded: "the lead rotation is edited by people with a reason (Q21) (#4847 P4)" },
+  crm_rotation_unpause: { excluded: "the lead rotation is edited by people with a reason (Q21) (#4847 P4)" },
+  crm_stage_add: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
+  crm_stage_move: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
+  crm_stage_rename: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
+  crm_stage_set_proof: { excluded: "stage edits need a person and a reason (Q31) (#4847 M25)" },
+  outreach_email_senders: { excluded: "a person manages the shared From addresses in Work › Settings (#4847 M26)" },
+  outreach_email_sender_set: { excluded: "a person manages the shared From addresses in Work › Settings (#4847 M26)" },
+  crm_stage_restore: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
+  crm_stage_retire: { excluded: "stage edits need a person and a reason (Q31) (#4847 P4)" },
+  crm_stages_admin: { excluded: "Work settings is a person's screen; stage edits need a person and a reason (#4847 P4)" },
+  crm_winback: { excluded: "only a person brings cards back from Lost (people_only on the server) (#4847 P4)" },
+  grading_answers_save: { excluded: "grade answers from the card screen; the connector saves answers in P5 (#4847 P4)" },
+  grading_card_get: { excluded: "the grade questions on the card screen; the connector grades in P5 (#4847 P4)" },
+  grading_rubrics_get: { excluded: "the Grading page read; rubric edits are people only (#4847 P4)" },
+  // #4847 P8: the outreach screens added in P5 to P7. Each is a person's screen or decision.
+  admin_email_inbox: { excluded: "the Email inbox is a person's screen; agents log emails with log_emails (#4847 P8)" },
+  admin_email_thread: { excluded: "reading a whole email thread is a person's screen; agents log emails with log_emails (#4847 P8)" },
+  automation_card_run_act: { excluded: "pausing, skipping or stopping a card's automation is a person's decision with a reason (#4847 P8)" },
+  automation_card_runs: { excluded: "a card's automation runs are shown to people on the card (#4847 P8)" },
+  automation_get: { excluded: "automations are built by people on the Automations page (#4847 P8)" },
+  automation_publish: { excluded: "publishing an automation is a person's decision (Seth approves every word sent) (#4847 P8)" },
+  automation_save: { excluded: "automations are built by people on the Automations page (#4847 P8)" },
+  automation_send_view: { excluded: "a sent email's view is for people on the card (#4847 P8)" },
+  automation_sends: { excluded: "the send log is for people on the Automations page (#4847 P8)" },
+  automation_set_on: { excluded: "switching an automation on or off is a person's decision (#4847 P8)" },
+  automation_system_save: { excluded: "system automation words are edited by people (Seth approves every word sent) (#4847 P8)" },
+  crm_call_link: { excluded: "a person links an unknown caller to a card from Needs linking (#4847 P8)" },
+  crm_call_transcript: { excluded: "call transcripts are for the people on the card (#4847 P8)" },
+  crm_call_undo: { excluded: "undoing an outcome set from a call is a person's decision (#4847 P8)" },
+  crm_calls_unlinked: { excluded: "Needs linking (calls) is a person's screen (#4847 P8)" },
+  crm_email_backfill_status: { excluded: "the email back-fill status is an admin's Health screen (#4847 P8)" },
+  crm_icp_add: { excluded: "a new ICP is made by a person with a reason (#4847 P8)" },
+  crm_icp_rename: { excluded: "renaming an ICP is a person's decision with a reason (#4847 P8)" },
+  crm_icp_retire: { excluded: "retiring an ICP is a person's decision with a reason (#4847 P8)" },
+  crm_record_calls: { excluded: "a card's calls are shown to people; agents read activity through get_record (#4847 P8)" },
+  crm_record_demo_steps: { excluded: "a card's demo steps are shown to people on the card (#4847 P8)" },
+  crm_review_card: { excluded: "Work › Review is a person's screen (an agent may suggest a stage in chat, never confirm) (#4847 P8)" },
+  crm_review_confirm: { excluded: "only a person confirms a review (Q25) (#4847 P8)" },
+  crm_review_confirm_bulk: { excluded: "only a person confirms a review page (Q25) (#4847 P8)" },
+  crm_review_queue: { excluded: "Work › Review is a person's screen (an agent may suggest a stage in chat, never confirm) (#4847 P8)" },
+  crm_review_undo: { excluded: "only a person undoes a review (#4847 P8)" },
+  crm_review_undo_batch: { excluded: "an admin undoes a review batch with a typed count (#4847 P8)" },
+  crm_upload_link_create: { excluded: "a person makes and sends a host's upload link (#4847 P8)" },
+  gmail_sync_admin: { excluded: "admins switch mailbox sync on or off in Health (#4847 P8)" },
+  grading_doors: { excluded: "the doors that point at an ICP are edited by people with a reason (#4847 P8)" },
+  grading_question_retire: { excluded: "grading questions are edited by people with a reason (Q15) (#4847 P8)" },
+  grading_question_save: { excluded: "grading questions are edited by people with a reason (Q15) (#4847 P8)" },
+  grading_questions_get: { excluded: "the Grading page read; questions are edited by people (#4847 P8)" },
+  grading_rubric_save: { excluded: "a rubric's new version is saved by a person with a reason (Q15) (#4847 P8)" },
+  grading_send_to_owners: { excluded: "re-sending graded cards to their owners is a person's decision (#4847 P8)" },
+  outreach_call_target_set: { excluded: "a person sets their own daily call target (#4847 P8)" },
+  outreach_health: { excluded: "the Health lines are an admin's screen (#4847 P8)" },
+  whatsapp_inbox: { excluded: "the WhatsApp inbox is a person's screen; agents never send (#4847 P8)" },
+  whatsapp_ringing_for_me: { excluded: "an incoming WhatsApp call rings a person in Admin (#4847 P8)" },
+  whatsapp_templates_list: { excluded: "the template picker is for a person writing a WhatsApp message (#4847 P8)" },
+  whatsapp_thread: { excluded: "a WhatsApp chat is read by the people on the card (#4847 P8)" },
+  whatsapp_thread_assign: { excluded: "giving a WhatsApp chat to a teammate is a person's decision (#4847 P8)" },
+  whatsapp_thread_link: { excluded: "a person links a WhatsApp chat to a card (#4847 P8)" },
+  whatsapp_thread_read: { excluded: "marking a chat read is a person's action (#4847 P8)" },
+  work_next_up: { excluded: "Next up is a person's screen; agents read cards through find_records and my_day (#4847 P4)" },
 };
 
 /** Roles that are offered the owner-and-admin tools. */

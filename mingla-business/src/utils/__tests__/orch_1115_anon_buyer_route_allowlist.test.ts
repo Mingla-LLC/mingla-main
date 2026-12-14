@@ -273,6 +273,12 @@ describe("ORCH-1115 T-9 (single source of truth) — exactly one allowlist; web 
       "/receipt/",
       // #4514 — a brand form's personal link (token in the URL fragment).
       "/form/",
+      // TEST-MOD #4847 (S10): a host's What we need upload page, opened with its token; no sign-in by design.
+      "/setup/",
+      // TEST-MOD #4847 (B2): a host's setup page, opened with its 12-character code; no sign-in by design.
+      "/s/",
+      // TEST-MOD #4847 (B3): a host's upload page, opened with its 12-character code; upload only, no sign-in by design.
+      "/u/",
     ]);
   });
 
