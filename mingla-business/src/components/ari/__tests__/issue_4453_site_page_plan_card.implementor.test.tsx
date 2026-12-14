@@ -63,10 +63,17 @@ const press = async (renderer: ReturnType<typeof TestRenderer.create>, testID: s
   if (!node) throw new Error(`no ${testID}`);
   await TestRenderer.act(async () => { (node.props.onPress as () => void)(); for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
 };
-// The plan sheet's Modal (the one whose onRequestClose closes the plan): its `visible` prop.
+// #4764: the plan opens in the kit Modal (shared surface + backdrop). Its `visible` prop.
 const visible = (renderer: ReturnType<typeof TestRenderer.create>): boolean =>
-  renderer.root.findAll((n) => typeof n.props.onRequestClose === "function" && "visible" in n.props && n.props.transparent === true)
+  renderer.root.findAll((n) => typeof n.props.onClose === "function" && "visible" in n.props && typeof n.type !== "string")
     .some((n) => n.props.visible === true);
+// The kit Modal's backdrop (tap outside to close).
+const KIT_SCRIM_LABEL = "Dismiss modal";
+const pressScrim = async (renderer: ReturnType<typeof TestRenderer.create>) => {
+  const node = renderer.root.findAll((n) => n.props.accessibilityLabel === KIT_SCRIM_LABEL && typeof n.props.onPress === "function")[0];
+  if (!node) throw new Error("no kit scrim");
+  await TestRenderer.act(async () => { (node.props.onPress as () => void)(); for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
+};
 
 async function mount(onConfirm = jest.fn(async () => ({ ok: true })), onCancel = jest.fn()) {
   let renderer!: ReturnType<typeof TestRenderer.create>;
@@ -81,7 +88,7 @@ describe("#4453 m11 rework Ari's page plan card", () => {
   it("the card names the page and says Add as a Draft, never Confirm; it writes nothing on its own", async () => {
     const { renderer, onConfirm } = await mount();
     const text = textOf(renderer);
-    expect(text).toContain("THE PLAN · DRAFT");
+    expect(text).toContain("The plan · Draft");
     expect(text).toContain("Private hire");
     expect(text).toContain("Added to your menu as a Draft.");
     expect(text).toContain(SITE_PAGE_PLAN_COPY.noGuess);
@@ -124,7 +131,7 @@ describe("#4453 m11 rework Ari's page plan card", () => {
     await press(renderer, "site-page-plan-cancel");
     expect(visible(renderer)).toBe(false);
     await press(renderer, "site-page-plan-card-open");
-    await press(renderer, "site-page-plan-scrim");
+    await pressScrim(renderer);
     expect(visible(renderer)).toBe(false);
     expect(onCancel).not.toHaveBeenCalled();
     await press(renderer, "site-page-plan-card-open");
@@ -136,12 +143,12 @@ describe("#4453 m11 rework Ari's page plan card", () => {
   it("the scrim is a sibling behind the dialog, never its parent (no <button> inside a <button> on web)", async () => {
     const { renderer } = await mount();
     await press(renderer, "site-page-plan-card-open");
-    const scrims = renderer.root.findAll((n) => n.props.testID === "site-page-plan-scrim" && typeof n.props.onPress === "function");
+    const scrims = renderer.root.findAll((n) => n.props.accessibilityLabel === KIT_SCRIM_LABEL && typeof n.props.onPress === "function");
     expect(scrims.length).toBeGreaterThan(0);
     for (const scrimNode of scrims) {
       // Nothing pressable and no dialog content inside the scrim (the scrim's own
       // host node repeats its testID, so it is excluded by testID).
-      const inner = scrimNode.findAll((n: Node) => n.props.testID !== "site-page-plan-scrim" && (typeof n.props.onPress === "function" || n.props.testID === "site-page-plan-sheet"));
+      const inner = scrimNode.findAll((n: Node) => n.props.accessibilityLabel !== KIT_SCRIM_LABEL && (typeof n.props.onPress === "function" || n.props.testID === "site-page-plan-sheet"));
       expect(inner).toHaveLength(0);
     }
     // The dialog itself is not a pressable, so a tap inside never closes the plan.

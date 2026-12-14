@@ -8,15 +8,21 @@
  */
 
 import React from "react";
-import { Modal as RNModal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { PressableStateCallbackType } from "react-native";
 
-import { color, radius, shadow, space, type } from "../../constants/designSystem";
+import { color, radius, space, type } from "../../constants/designSystem";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
-import { Material } from "./Material";
+import { Popover } from "./OverlayLayer";
 import { Sheet } from "./Sheet";
 
 export interface MenuItem {
@@ -77,33 +83,51 @@ export const Menu: React.FC<MenuProps> = ({ visible, onClose, items, title, anch
     if (!visible) return null;
     const pos = menuPopoverPosition(anchor, items.length, viewport);
     return (
-      <RNModal visible transparent animationType="none" onRequestClose={onClose}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" accessibilityRole="button" />
-        <View style={[styles.popover, shadow.menu, { left: pos.left, top: pos.top }]} testID={testID}>
-          <Material kind="sheet" radius={radius.md} style={styles.popoverSurface}>
-            {items.map((item) => (
-              <Pressable
-                key={item.key}
-                onPress={() => run(item)}
-                disabled={item.disabled}
-                accessibilityRole="menuitem"
-                accessibilityLabel={item.label}
-                accessibilityState={{ disabled: item.disabled === true }}
-                testID={item.testID}
+      <Popover
+        onClose={onClose}
+        left={pos.left}
+        top={pos.top}
+        width={MENU_POPOVER_WIDTH}
+        closeLabel="Close menu"
+        testID={testID}
+        surfaceStyle={styles.popoverSurface}
+      >
+        {items.map((item) => (
+          <Pressable
+            key={item.key}
+            onPress={() => run(item)}
+            disabled={item.disabled}
+            accessibilityRole="menuitem"
+            accessibilityLabel={item.label}
+            accessibilityState={{ disabled: item.disabled === true }}
+            testID={item.testID}
+          >
+            {(state: PressableStateCallbackType & { hovered?: boolean }) => (
+              <View
+                style={[
+                  styles.popRow,
+                  state.hovered || state.pressed ? styles.popRowHover : null,
+                  item.disabled ? styles.disabled : null,
+                ]}
               >
-                {(state: PressableStateCallbackType & { hovered?: boolean }) => (
-                  <View style={[styles.popRow, state.hovered || state.pressed ? styles.popRowHover : null, item.disabled ? styles.disabled : null]}>
-                    {item.icon !== undefined ? <Icon name={item.icon} size={16} color={item.danger ? color.errorText : color.text2} /> : null}
-                    <Text style={[styles.popLabel, item.danger ? styles.danger : null]} numberOfLines={1}>
-                      {item.label}
-                    </Text>
-                  </View>
-                )}
-              </Pressable>
-            ))}
-          </Material>
-        </View>
-      </RNModal>
+                {item.icon !== undefined ? (
+                  <Icon
+                    name={item.icon}
+                    size={16}
+                    color={item.danger ? color.errorText : color.text2}
+                  />
+                ) : null}
+                <Text
+                  style={[styles.popLabel, item.danger ? styles.danger : null]}
+                  numberOfLines={1}
+                >
+                  {item.label}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+        ))}
+      </Popover>
     );
   }
 
@@ -144,7 +168,6 @@ export const Menu: React.FC<MenuProps> = ({ visible, onClose, items, title, anch
 };
 
 const styles = StyleSheet.create({
-  popover: { position: "absolute", width: MENU_POPOVER_WIDTH, borderRadius: radius.md },
   popoverSurface: { paddingVertical: space[2] },
   popRow: { flexDirection: "row", alignItems: "center", gap: space[3], minHeight: 40, paddingHorizontal: space[4] },
   popRowHover: { backgroundColor: color.fill.rowHover },

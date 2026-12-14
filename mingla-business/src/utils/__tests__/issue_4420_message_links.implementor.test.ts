@@ -123,7 +123,8 @@ describe("SC-16 part of a message can be selected and copied", () => {
     const thread = source("app/messages/[conversationId].tsx");
     expect(thread).toContain('case "select_text":');
     expect(thread).toContain("canSelectText: Platform.OS !== \"web\"");
-    expect(thread).toContain("onRequestClose={() => setSelectText(null)}");
+    // #4764 — the kit Modal owns backdrop and back dismiss.
+    expect(thread).toContain("<Modal visible onClose={() => setSelectText(null)}>");
     expect(thread).toContain('accessibilityLabel={t("messages.close")}');
     expect(thread).toContain('testID="brand-group-select-text-close"');
     expect(thread).toContain("showSoftInputOnFocus={false}");

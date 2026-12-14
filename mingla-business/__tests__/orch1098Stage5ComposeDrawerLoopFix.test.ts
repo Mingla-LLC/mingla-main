@@ -88,10 +88,11 @@ describe("ORCH-1098 Stage 5 — compose drawer loop fix (Residual 1)", () => {
     expect(body).not.toMatch(/useWindowDimensions/);
   });
 
-  test("PARITY: native base TemplatePreviewDrawer.tsx is untouched (still the full Modal drawer)", () => {
+  test("PARITY: native base TemplatePreviewDrawer.tsx is untouched (still the full drawer)", () => {
     // The native swipe + live-preview drawer must remain — the fix is a
-    // web-gate, not a global rip-out. iOS/Android still render the rich Modal.
-    expect(nativeRaw).toMatch(/<Modal\b/);
-    expect(nativeRaw).toMatch(/useWindowDimensions/);
+    // web-gate, not a global rip-out. #4764: the drawer is the kit Sheet,
+    // which shows as a side panel on wide screens and a sheet on phones.
+    expect(nativeRaw).toMatch(/<Sheet\b/);
+    expect(nativeRaw).toMatch(/presentation="panel"/);
   });
 });
