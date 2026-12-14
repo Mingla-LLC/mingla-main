@@ -53,6 +53,21 @@ printf '%s|jwt_false=%s\n' "$*" "$false_count" >> "$ISSUE1456_CALLS"
 action="$2"
 name="$3"
 if [[ "$ISSUE1456_MODE" == serve-interrupt && "$action" == serve ]]; then exit 130; fi
+# #4599 / #4764 — transient failure: beta fails once, then deploys.
+if [[ "$action" == deploy && "$name" == beta && "$ISSUE1456_MODE" == flaky-once ]]; then
+  if [[ ! -f "$ISSUE1456_CALLS.beta-failed" ]]; then
+    touch "$ISSUE1456_CALLS.beta-failed"
+    printf '%s\n' 'Error: upload bundle timed out (flaky-once-4599)' >&2
+    exit 1
+  fi
+  printf 'completed %s %s\n' "$action" "$name"
+  exit 0
+fi
+# #4599 / #4764 — persistent failure: Supabase's own message must reach stderr.
+if [[ "$action" == deploy && "$name" == beta && "$ISSUE1456_MODE" == always-fail ]]; then
+  printf '%s\n' 'Error: Entrypoint path does not exist (always-fail-4599-real-error)' >&2
+  exit 1
+fi
 if [[ "$action" == deploy && "$name" == beta ]]; then
   if [[ "$ISSUE1456_MODE" == duplicate ]]; then
     printf '%s\n' 'unexpected deploy status 409: {"message":"deployment already exists"}' >&2
@@ -121,6 +136,7 @@ async function runDeploy(mode) {
       ISSUE1456_NODE_CALLS: current.nodeCallsPath,
       ISSUE1456_CONFIG: current.configPath,
       ISSUE1456_MODE: mode,
+      MINGLA_EDGE_DEPLOY_RETRY_DELAY_SECONDS: "0",
     },
   });
   return {
@@ -199,10 +215,39 @@ assert.equal(duplicate.restoredBake, originalBake);
 
 const conflict = await runDeploy("other-conflict");
 assert.notEqual(conflict.result.status, 0, "any different deployment failure must stay fatal");
-assert.equal(conflict.calls.length, 2, "a real failure must stop before the next function");
+// #4599 / #4764 — a failed function is retried once (alpha, beta, beta) and
+// then the run stops before the next function.
+assert.equal(conflict.calls.length, 3, "a real failure is retried once, then stops before the next function");
+assert.match(conflict.calls[1], /deploy beta/);
+assert.match(conflict.calls[2], /deploy beta/);
 assert.doesNotMatch(conflict.calls.join("\n"), /gamma/);
 assert.equal(conflict.restoredConfig, originalConfig);
 assert.equal(conflict.restoredBake, originalBake);
+
+// #4599 / #4764 — a transient failure deploys on the one retry and the run passes.
+const flaky = await runDeploy("flaky-once");
+assert.equal(flaky.result.status, 0, flaky.result.stderr);
+assert.deepEqual(
+  flaky.calls.map((call) => call.split(" ").slice(0, 3).join(" ")),
+  ["functions deploy alpha", "functions deploy beta", "functions deploy beta", "functions deploy gamma"],
+  "beta is retried once and gamma still deploys",
+);
+assert.match(flaky.result.stderr, /flaky-once-4599/, "the first failure's own output is printed");
+assert.match(flaky.result.stderr, /RETRY deploy: beta/);
+assert.match(flaky.result.stdout, /PASS deployed gamma/);
+assert.equal(flaky.restoredConfig, originalConfig);
+
+// #4599 / #4764 — a persistent failure prints Supabase's real message before FAIL.
+const alwaysFail = await runDeploy("always-fail");
+assert.notEqual(alwaysFail.result.status, 0);
+assert.equal(alwaysFail.calls.length, 3, "alpha, beta, beta retry; gamma never runs");
+assert.doesNotMatch(alwaysFail.calls.join("\n"), /gamma/);
+assert.match(alwaysFail.result.stderr, /always-fail-4599-real-error/, "Supabase's own error must reach the log");
+const realErrorAt = alwaysFail.result.stderr.lastIndexOf("always-fail-4599-real-error");
+const failAt = alwaysFail.result.stderr.indexOf("FAIL deploy: function deployment failed for beta");
+assert.ok(failAt > realErrorAt, "the real error is printed before the FAIL line");
+assert.equal(alwaysFail.restoredConfig, originalConfig);
+assert.equal(alwaysFail.restoredBake, originalBake);
 
 const materializeFailure = await runDeploy("materialize-fail");
 assert.equal(materializeFailure.result.status, 73);

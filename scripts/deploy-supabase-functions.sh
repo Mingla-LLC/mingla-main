@@ -258,17 +258,38 @@ cp "$config_file" "$config_backup"
 node "${repo_root}/.github/scripts/ci-discovery/function-policy.mjs" \
   --write-config "$config_file"
 
+# #4599 / #4764 — a failed deploy prints Supabase's own output (it used to be
+# captured and dropped, so the log said only "FAIL deploy") and is retried once
+# after a short wait before the run fails. The exact 409 "deployment already
+# exists" answer stays a success. The wait is settable for the wrapper tests.
+deploy_retry_delay="${MINGLA_EDGE_DEPLOY_RETRY_DELAY_SECONDS:-20}"
+if [[ ! "$deploy_retry_delay" =~ ^[0-9]+$ ]]; then
+  echo "FAIL deploy: MINGLA_EDGE_DEPLOY_RETRY_DELAY_SECONDS must be a whole number of seconds" >&2
+  exit 2
+fi
 for function_name in "${functions[@]}"; do
-  set +e
-  deploy_output=$(supabase functions deploy "$function_name" \
-    --project-ref "$project_ref" \
-    --use-api 2>&1)
-  deploy_status=$?
-  set -e
-  if [[ "$deploy_status" -ne 0 && "$deploy_output" != *'unexpected deploy status 409: {"message":"deployment already exists"}'* ]]; then
-    echo "FAIL deploy: function deployment failed for ${function_name}" >&2
-    exit "$deploy_status"
-  fi
+  deploy_attempt=1
+  while true; do
+    set +e
+    deploy_output=$(supabase functions deploy "$function_name" \
+      --project-ref "$project_ref" \
+      --use-api 2>&1)
+    deploy_status=$?
+    set -e
+    if [[ "$deploy_status" -eq 0 || "$deploy_output" == *'unexpected deploy status 409: {"message":"deployment already exists"}'* ]]; then
+      break
+    fi
+    echo "--- supabase functions deploy ${function_name} (attempt ${deploy_attempt}, status ${deploy_status}) ---" >&2
+    printf '%s\n' "$deploy_output" >&2
+    echo "--- end of supabase output ---" >&2
+    if [[ "$deploy_attempt" -ge 2 ]]; then
+      echo "FAIL deploy: function deployment failed for ${function_name}" >&2
+      exit "$deploy_status"
+    fi
+    echo "RETRY deploy: ${function_name} failed; retrying once in ${deploy_retry_delay}s" >&2
+    sleep "$deploy_retry_delay"
+    deploy_attempt=$((deploy_attempt + 1))
+  done
   echo "PASS deployed ${function_name}"
 done
 
