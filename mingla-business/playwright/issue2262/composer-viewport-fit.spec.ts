@@ -585,10 +585,16 @@ test.describe("#2262 — scheduling is reachable from the chip", () => {
     await page.waitForSelector(TIME_SLOT, { timeout: 5000 });
     await page.waitForTimeout(300); // the calendar's open transition
 
+    // #4882 opens the time list scrolled to the chosen time, so slots above it
+    // are scrolled out of the list while still inside the window. The user can
+    // only see (and pick) slots inside the list's own visible box.
     const firstSlot = (await page.evaluate((sel) => {
+      const list = document.querySelector('[data-testid="composer-schedule-datetime-calendar-time-list"]');
+      const box = list === null ? null : list.getBoundingClientRect();
       for (const el of Array.from(document.querySelectorAll(sel))) {
         const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight) {
+        const inList = box === null || (r.top >= box.top && r.bottom <= box.bottom);
+        if (r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight && inList) {
           return el.getAttribute("data-testid");
         }
       }
