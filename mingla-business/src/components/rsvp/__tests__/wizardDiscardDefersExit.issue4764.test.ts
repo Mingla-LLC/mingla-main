@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-WIZARD-DISCARD-EXIT-DEFERRED-PAST-DIALOG-DISMISS | issue #4764 | A creator wizard (RSVP, event, trip) never leaves its route in the same tick it closes the discard dialog; it waits CONFIRM_DIALOG_EXIT_SETTLE_MS so Android Fabric does not crash.
 /**
  * #4764 — Android crash on "Discard this RSVP?" → Discard (device-proven on the
  * store Host 1.3.1 app, Samsung A72, 13 Dec 2026). Same shape as #1360 / #1376.
@@ -19,10 +20,6 @@
  * RsvpGuestConsole.removeConfirmDeferred.issue1376 — the wiring is asserted over
  * SOURCE TEXT. FAILS-ON-REVERT: put `onExit(...)` back in the same tick and the
  * deferred `setTimeout(` call disappears from the confirm handler → RED.
- *
- * MINGLA-INVARIANT: I-WIZARD-DISCARD-EXIT-DEFERRED-PAST-DIALOG-DISMISS — a
- * creator wizard never leaves its route in the same tick it closes the discard
- * dialog.
  */
 import { readFileSync } from "fs";
 import { join } from "path";
