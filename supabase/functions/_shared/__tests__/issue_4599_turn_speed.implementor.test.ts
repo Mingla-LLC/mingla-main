@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-ARI-INTENT-SKIPPED-WHEN-HINTS-CONFIDENT | issue #4599 | When the keyword hints already route the turn (a plain list of the host's own things or a bare greeting, no open or parked setup, no write in the words, no setup/request/readiness/Website hint) the intent model call is skipped, so a plain "List my events" turn makes at most 2 sequential model calls (main + follow-up); every other turn still waits for the intent read.
+// MINGLA-INVARIANT: I-ARI-CLAIM-CHECK-WHEN-WORTH-CHECKING | issue #4599 | The model claim check runs on every reply that states anything, except a reply that only restates this turn's own successful reads on a turn with no write; a reply that is only questions or acknowledgements is checked only when a claim, money amount or chat object sits inside it.
 //
 // Measured (December, 98 turns): 3.3 model calls per turn; the intent read
 // (~1.9 s) and the claim check (~1 s) ran on every turn, one after another.

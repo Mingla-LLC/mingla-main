@@ -7411,7 +7411,8 @@ function replySentences(text: string): string[] {
  *   read, and the deterministic truth pass (counts, sold counts, brand
  *   scope) still runs on them.
  *
- * MINGLA-INVARIANT: I-ARI-CLAIM-CHECK-WHEN-WORTH-CHECKING | issue #4599 | (narrows I-ARI-CLAIM-CHECK-EVERY-REPLY of #3355 rework 5) The model claim check runs on every reply that states anything, except a reply that only restates this turn's own successful reads on a turn with no write (and no claim marker, money or chat object); a reply that is only questions or acknowledgements runs it only when a claim, money amount or chat object sits inside it. Enforced by supabase/functions/_shared/__tests__/issue_4599_turn_speed.implementor.test.ts, issue_3355_rework_5.implementor.test.ts (R5-16, R5-17) and issue_3355_rework_3.implementor.test.ts (R3-2, R3-3).
+ * Invariant I-ARI-CLAIM-CHECK-WHEN-WORTH-CHECKING (#4599): declared in
+ *   _shared/__tests__/issue_4599_turn_speed.implementor.test.ts.
  */
 export function claimCheckWanted(args: {
   intent: string | null;
