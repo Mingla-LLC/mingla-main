@@ -369,6 +369,7 @@ import {
   buildProposalPresentation,
   proposalOwnerLead,
 } from "../_shared/ariPresentation/registry.ts";
+import { hasRegistryPresentation } from "../_shared/ariPresentation/toolLabels.ts";
 import {
   sweepIdleAriFlowRunsForUser,
   sweepInterruptedAriTurnAttemptsForUser,
@@ -11369,7 +11370,50 @@ async function discountTargetTitles(
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/**
+ * #4599 choice 5 (I-ARI-ZONE-SAVED-ONCE): a new event or RSVP for a brand
+ * with no saved zone carries the zone the host named; the card says it will
+ * be saved on the brand ("Lagos time, saved for Harmattan Club"), and
+ * agent-confirm-action saves it when the create is confirmed.
+ */
+/** #4599 P6: said instead of a card the registry cannot describe. */
+const NO_PRESENTATION_REFUSAL_TEXT =
+  "I can't show you exactly what that change would do, so I haven't set it up. Nothing was changed.";
+
+async function zoneSaveContext(
+  client: SupabaseClient,
+  toolName: string | undefined,
+  toolArgs: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  if (toolName !== "create_event" && toolName !== "create_rsvp") return null;
+  if (
+    typeof toolArgs.brand_id !== "string" ||
+    !isValidIanaTimezone(toolArgs.timezone)
+  ) return null;
+  const { data, error } = await client.from("brands")
+    .select("name,default_timezone")
+    .eq("id", toolArgs.brand_id)
+    .maybeSingle();
+  if (error || !data) return null;
+  const brand = data as Record<string, unknown>;
+  if (isValidIanaTimezone(brand.default_timezone)) return null;
+  const name = typeof brand.name === "string" && brand.name.trim()
+    ? brand.name.trim().slice(0, 80)
+    : "this brand";
+  return { timezone_saved_for: name };
+}
+
 async function brandDisplayContext(
+  client: SupabaseClient,
+  toolArgs: Record<string, unknown>,
+  toolName?: string,
+): Promise<Record<string, unknown> | null> {
+  const zoneSave = await zoneSaveContext(client, toolName, toolArgs);
+  const base = await brandDisplayContextBase(client, toolArgs);
+  return zoneSave ? { ...(base ?? {}), ...zoneSave } : base;
+}
+
+async function brandDisplayContextBase(
   client: SupabaseClient,
   toolArgs: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
@@ -11728,12 +11772,47 @@ async function commitPendingTurnBase(args: {
       scheduleHousekeeping: args.scheduleHousekeeping,
     });
   }
+  // #4599 P6 (I-ARI-NO-CARD-WITHOUT-PRESENTATION): a write the registry
+  // cannot describe is refused (fail closed), never offered for Confirm
+  // behind "Ari couldn't list the details of this change".
+  if (!hasRegistryPresentation(args.toolName)) {
+    console.warn(
+      "[agent-chat] proposal refused",
+      JSON.stringify({ reason: "no_presentation", tool_name: args.toolName }),
+    );
+    return await commitTextTurnBase({
+      understandFirst: args.understandFirst,
+      client: args.client,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      clientTurnId: args.clientTurnId,
+      previousState: args.previousState,
+      nextState: args.previousState,
+      expectedRevision: args.expectedRevision,
+      previousSummary: args.previousSummary,
+      text: NO_PRESENTATION_REFUSAL_TEXT,
+      classification: `${args.classification}_no_presentation`,
+      brief: args.brief,
+      briefBrandId: args.briefBrandId,
+      startedAt: args.startedAt,
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      pace: args.pace,
+      legacyPaceHold: args.legacyPaceHold,
+      clientStreams: args.clientStreams,
+      scheduleHousekeeping: args.scheduleHousekeeping,
+    });
+  }
   const nowIso = new Date().toISOString();
   // #3355 rework 3 (R3-5): a card with a date or an amount shows it in the
   // brand's own time zone and currency before approval.
   const brandDisplay = args.understandFirst === false
     ? null
-    : await brandDisplayContext(args.pendingClient, args.toolArgs);
+    : await brandDisplayContext(
+      args.pendingClient,
+      args.toolArgs,
+      args.toolName,
+    );
   const proposalBefore = args.shapesEnabled
     ? await readProposalBeforeState(
       args.callerClient,

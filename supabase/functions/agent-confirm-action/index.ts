@@ -15,6 +15,7 @@ import {
   SupabaseClient,
 } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { pendingActionBrandMismatch } from "../_shared/agentBrandSetupTools.ts";
+import { saveBrandTimezoneAfterCreate } from "../_shared/agentAri10xTools.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { TENANT_CONTEXT_VERSION } from "../_shared/agentSystemPrompt.ts";
 import { ARI_MODEL_VERSION } from "../_shared/agentGemini.ts";
@@ -2137,6 +2138,22 @@ async function handleConfirmAction(args: {
       );
     }
     return errorResponse(500, "EXECUTION_FAILED", String(reason));
+  }
+
+  // #4599 choice 5 (I-ARI-ZONE-SAVED-ONCE): the zone the host named for a
+  // brand with none saved is saved on the brand, so it is never asked again.
+  // Written as the caller (RLS: brand admins and owners); a role that cannot
+  // edit the brand is simply asked again next time.
+  const zoneSave = await saveBrandTimezoneAfterCreate(
+    userClient,
+    tool.name,
+    finalArgs,
+  );
+  if (zoneSave !== "skipped") {
+    console.info(
+      "[agent-confirm-action] brand time zone",
+      JSON.stringify({ tool_name: tool.name, outcome: zoneSave }),
+    );
   }
 
   let terminalMessageId: string | undefined;

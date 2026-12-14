@@ -85,6 +85,9 @@ const VERIFIED_PROPOSAL_CONTEXT_KEYS = new Set([
   // time zone and currency (display only; read by the server).
   "brand_timezone",
   "brand_currency",
+  // #4599 choice 5: the brand a new event's zone will be saved on (display
+  // only; agent-confirm-action saves the zone itself after the create).
+  "timezone_saved_for",
   // #3355 rework 4 (R4-8): the event titles a discount card applies to.
   "discount_target_titles",
   // #4637: the owner's conditions and their exact proposal mapping. Display

@@ -1902,6 +1902,37 @@ export async function bindProposalTimezone(
 }
 
 /**
+ * #4599 choice 5 (I-ARI-ZONE-SAVED-ONCE): after a confirmed event or RSVP
+ * create for a brand with no saved zone, the zone the host named is saved
+ * on the brand (brands.default_timezone), only while it is still empty, so
+ * Ari never asks again. bindProposalTimezone only lets a zone through for
+ * such a brand when the host named it. Never throws: the create stands.
+ */
+export async function saveBrandTimezoneAfterCreate(
+  client: SupabaseClient,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<"saved" | "already_set" | "skipped" | "failed"> {
+  if (toolName !== "create_event" && toolName !== "create_rsvp") {
+    return "skipped";
+  }
+  if (!isUuid(args.brand_id) || !validIanaTimezone(args.timezone)) {
+    return "skipped";
+  }
+  try {
+    const { data, error } = await client.from("brands")
+      .update({ default_timezone: String(args.timezone).trim() })
+      .eq("id", args.brand_id)
+      .is("default_timezone", null)
+      .select("id");
+    if (error) return "failed";
+    return Array.isArray(data) && data.length > 0 ? "saved" : "already_set";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
  * #4599 P6 (I-ARI-ESSENTIALS-OWNER-CONFIRMED): an ad plan's page belongs to
  * the brand the plan is for. The brand part of the destination is read by
  * the server from brand_id (as the caller, RLS), never taken from the
