@@ -20,6 +20,18 @@ jest.mock("../../ui/Sheet", () => {
   return { Sheet: (props: Record<string, unknown>) => ReactModule.createElement("sheet", props, props.children) };
 });
 
+// #4764 (#4897) moved the composer's pop-ups onto the kit Modal, which loads
+// Reanimated; its native half is absent under Jest, so stand it in as
+// composerBandContract.issue2262.render.test.tsx does.
+jest.mock("../../ui/Modal", () => {
+  const ReactModule = require("react");
+  return {
+    __esModule: true,
+    Modal: (props: { visible: boolean; children?: unknown }) =>
+      props.visible ? ReactModule.createElement(ReactModule.Fragment, null, props.children) : null,
+  };
+});
+
 jest.mock("../ComposerV2/richEditor", () => {
   const ReactLocal = jest.requireActual("react");
   const RN = jest.requireActual("react-native");
