@@ -2,6 +2,7 @@
 
 import { ariReplyNamesEvent } from "./ariNamedEventBinding.ts";
 import { hostAsksForWrite } from "./ariClaimCheck.ts";
+import { ariReadAnswerSentence, ariReadRows } from "./ariReadAnswers.ts";
 import {
   eventListModel,
   eventListSentence,
@@ -23,13 +24,21 @@ export type AriAnswerShapeIssue =
   | "ACTION_ENDED_ON_READ"
   | "CARD_WITHOUT_PROSE"
   | "KNOWN_SLOT_ASKED"
-  | "MULTIPLE_SLOT_QUESTIONS";
+  | "MULTIPLE_SLOT_QUESTIONS"
+  | "POINTER_ONLY";
 
 export interface AriKnownSlots {
   brand?: string | null;
   payout_country?: string | null;
   currency?: string | null;
   event?: string | null;
+  /** #4599 (P4): from the server's own parse of the host's words. */
+  title?: string | null;
+  date?: string | null;
+  time?: string | null;
+  timezone?: string | null;
+  /** Owner words: "Anyone can find it", "Only people with the link", "Guest list only". */
+  visibility?: string | null;
 }
 
 function normalizedReply(text: string): string {
@@ -68,10 +77,11 @@ export function checkAnswerShape(input: {
     input.lastStepWasRead && input.hostAskedAction && !input.hasProposal &&
     !asksOneQuestion(input.text)
   ) return "ACTION_ENDED_ON_READ";
+  if (isAriPointerOnly(input.text)) return "POINTER_ONLY";
   if (input.knownSlots && asksForKnown(input.text, input.knownSlots)) {
     return "KNOWN_SLOT_ASKED";
   }
-  if (questionSentences(input.text).length > 1) {
+  if (slotRequestCount(input.text) > 1) {
     return "MULTIPLE_SLOT_QUESTIONS";
   }
   return null;
@@ -91,7 +101,9 @@ export function answerShapeRepairInstruction(
     case "KNOWN_SLOT_ASKED":
       return "Do not ask for a value already present in the turn context. State the known value and continue.";
     case "MULTIPLE_SLOT_QUESTIONS":
-      return "Ask exactly one question for the first missing value.";
+      return "Ask exactly one question for the first missing value. Never send a numbered or bulleted list of the details you need.";
+    case "POINTER_ONLY":
+      return "Answer the owner's question in words with the key result in the first sentence. Do not only point at the card.";
   }
 }
 
@@ -101,18 +113,39 @@ const SLOT_PATTERNS: Readonly<Record<keyof AriKnownSlots, RegExp>> = {
     /\b(?:which|what)\s+(?:bank|payout)\s+country\b|\bwhere\s+is\s+your\s+bank\b/i,
   currency: /\b(?:which|what)\s+currency\b/i,
   event: /\b(?:which|what)\s+event\b|\bevent\s+should\b/i,
+  title:
+    /\bwhat\s+(?:should|do\s+you\s+want\s+to|would\s+you\s+like\s+to)\s+(?:i\s+|we\s+)?(?:call|name)\b|\bwhat(?:['’]s|\s+is|\s+should\s+be)\s+(?:the\s+)?(?:event['’]?s?\s+)?(?:name|title)\b|^\s*(?:event\s+)?(?:name|title)\b/i,
+  date:
+    /\b(?:which|what)\s+(?:date|day)\b|\bwhen\s+(?:is|will|should|does|do)\b|^\s*(?:event\s+)?date\b/i,
+  time:
+    /\b(?:what|which)\s+(?:start\s+)?time(?!\s*zone)\b|\bstart\s+time\b|^\s*(?:start\s+)?time(?!\s*zone)\b/i,
+  timezone: /\btime\s*zone\b/i,
+  visibility:
+    /\bwho\s+(?:should|can|will)\s+(?:be\s+able\s+to\s+)?(?:find|see|view)\b|\bvisibility\b|\b(?:public|unlisted|private)\b[^?]{0,60}?\bor\s+(?:\w+\s+){0,2}?(?:public|unlisted|private)\b|\bbe\s+(?:public|unlisted|private|hidden|listed)\b/i,
 };
+
+/** Slots judged only on what the reply asks (questions and list items). */
+const ASKED_ONLY_SLOTS: ReadonlySet<keyof AriKnownSlots> = new Set([
+  "title",
+  "date",
+  "time",
+  "timezone",
+  "visibility",
+]);
 
 export function asksForKnown(
   text: string,
   known: AriKnownSlots,
 ): { slot: keyof AriKnownSlots; value: string } | null {
+  const asked = [...questionSentences(text), ...requestedSlotItems(text)];
   for (const slot of Object.keys(SLOT_PATTERNS) as (keyof AriKnownSlots)[]) {
     const value = known[slot];
-    if (
-      typeof value === "string" && value.trim() &&
-      SLOT_PATTERNS[slot].test(text)
-    ) return { slot, value: value.trim() };
+    if (typeof value !== "string" || !value.trim()) continue;
+    const pattern = SLOT_PATTERNS[slot];
+    const hit = ASKED_ONLY_SLOTS.has(slot)
+      ? asked.some((part) => pattern.test(part))
+      : pattern.test(text);
+    if (hit) return { slot, value: value.trim() };
   }
   return null;
 }
@@ -133,13 +166,52 @@ function questionSentences(text: string): string[] {
     [];
 }
 
+/** A line that is a numbered or bulleted list item, without its marker. */
+const LIST_ITEM = /^\s*(?:\d+[.)]|[-*••])\s+(.+?)\s*$/;
+
+/**
+ * Words before a list that make it a form ("To create your event I need:",
+ * "Please confirm:"), not an answer listing results.
+ */
+const SLOT_REQUEST_CUE =
+  /\b(?:i\s+(?:just\s+|will\s+|still\s+)?need|i['’]ll\s+need|need\s+(?:a\s+few|some|these|the\s+following)|please\s+(?:confirm|provide|share|send|tell|give|let\s+me\s+know)|let\s+me\s+know|could\s+you\s+(?:confirm|provide|share|tell|give)|can\s+you\s+(?:confirm|provide|share|tell|give)|tell\s+me|before\s+i\s+(?:can|create|draft|set)|missing|the\s+following\s+details)\b/i;
+
+/**
+ * #4599 (P4): the items of a numbered or bulleted form-style list ("1. Which
+ * brand 2. Title …"). A list is a form when the words before it ask for
+ * details, or when every item is itself a question. A list of results (the
+ * events a read returned) is not.
+ */
+export function requestedSlotItems(text: string): string[] {
+  const lines = text.split("\n");
+  const firstItem = lines.findIndex((line) => LIST_ITEM.test(line));
+  if (firstItem < 0) return [];
+  const items = lines.flatMap((line) => {
+    const match = LIST_ITEM.exec(line);
+    return match ? [match[1].replace(/[*_`]/g, "").trim()] : [];
+  });
+  if (items.length < 2) return [];
+  const lead = lines.slice(0, firstItem).join(" ");
+  const allQuestions = items.every((item) => /\?\s*$/.test(item));
+  return SLOT_REQUEST_CUE.test(lead) || allQuestions ? items : [];
+}
+
+/** How many separate details a reply asks the host for. */
+export function slotRequestCount(text: string): number {
+  const items = requestedSlotItems(text);
+  const outside = questionSentences(
+    text.split("\n").filter((line) => !LIST_ITEM.test(line)).join("\n"),
+  ).length;
+  return items.length + outside;
+}
+
 export function asksOneQuestion(text: string): boolean {
   return questionSentences(text).length === 1;
 }
 
 export function questionSlotCount(text: string): number {
   const slots = new Set<number>();
-  for (const question of questionSentences(text)) {
+  for (const question of [...questionSentences(text), ...requestedSlotItems(text)]) {
     QUESTION_SLOT_PATTERNS.forEach((pattern, index) => {
       if (pattern.test(question)) slots.add(index);
     });
@@ -147,31 +219,172 @@ export function questionSlotCount(text: string): number {
   return slots.size;
 }
 
-function ownerSubject(toolName: string): string {
-  const fixed: Record<string, string> = {
-    list_brands: "your brands",
-    list_events: "your events",
-    get_event_settings: "the event settings",
-    list_discounts: "the discount codes",
-    list_event_orders: "the event orders",
-    list_brand_team: "the brand team",
-    list_memory_notes: "your saved Ari notes",
-    get_brand_site: "the website",
-    get_operator_snapshot: "your workspace",
-  };
-  return fixed[toolName] ?? "your workspace";
+/** One plain question per slot, in the host's words. */
+const SLOT_QUESTION: Readonly<Record<keyof AriKnownSlots, string>> = {
+  brand: "Which brand is this for?",
+  payout_country: "Which country is your bank in?",
+  currency: "Which currency should I use?",
+  event: "Which event is this for?",
+  title: "What should it be called?",
+  date: "What date is it on?",
+  time: "What time does it start and end?",
+  timezone: "Which time zone?",
+  visibility: "Who should be able to find it?",
+};
+
+function slotOf(part: string): keyof AriKnownSlots | null {
+  for (
+    const slot of [
+      "timezone",
+      "visibility",
+      "payout_country",
+      "currency",
+      "title",
+      "time",
+      "date",
+      "brand",
+      "event",
+    ] as (keyof AriKnownSlots)[]
+  ) {
+    if (SLOT_PATTERNS[slot].test(part)) return slot;
+  }
+  if (/\b(?:name|title)\b/i.test(part)) return "title";
+  if (/\b(?:date|day)\b/i.test(part)) return "date";
+  if (/\btime\b/i.test(part)) return "time";
+  if (/\b(?:public|unlisted|private)\b/i.test(part)) return "visibility";
+  if (/\b(?:brand|business)\b/i.test(part)) return "brand";
+  return null;
+}
+
+/**
+ * #4599 (P4): the repair for a reply that asks several things at once. The
+ * first detail the host has not already given becomes the one question
+ * (a slot question in plain words, or the model's own question when it is
+ * about something else). "Who should be able to find it?" is asked only
+ * when it is the only thing missing; otherwise the card's default applies.
+ */
+export function firstMissingSlotQuestion(
+  text: string,
+  known: AriKnownSlots = {},
+): string {
+  const parts = [...requestedSlotItems(text), ...questionSentences(
+    text.split("\n").filter((line) => !LIST_ITEM.test(line)).join("\n"),
+  )];
+  const missing = parts.flatMap((
+    part,
+  ): Array<{ slot: keyof AriKnownSlots | null; part: string }> => {
+    const slot = slotOf(part);
+    if (slot) {
+      const value = known[slot];
+      return typeof value === "string" && value.trim() ? [] : [{ slot, part }];
+    }
+    return [{ slot: null, part }];
+  });
+  const first = missing.find((item) => item.slot !== "visibility") ??
+    missing[0];
+  if (!first) return "What should I do next?";
+  if (first.slot) return SLOT_QUESTION[first.slot];
+  const question = first.part.replace(/^[^A-Za-z0-9]+/, "").trim();
+  return /\?$/.test(question) ? question : `${question}?`;
+}
+
+const VISIBILITY_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /\bguest[\s-]*list[\s-]*only\b|\binvite[\s-]*only\b|\bonly\s+(?:(?:the\s+)?guests|people)\s+(?:i|we)\s+(?:add|invite)\b|\bprivate\s+event\b|\bmake\s+it\s+private\b|\bkeep\s+it\s+private\b/i,
+    "Guest list only",
+  ],
+  [
+    /\bonly\s+(?:people|those|guests|folks)\s+with\s+(?:the|a)\s+link\b|\b(?:anyone|people)\s+with\s+the\s+link\b|\blink[\s-]*only\b|\bunlisted\b|\bnot\s+on\s+(?:my|our|the)\s+(?:brand\s+)?page\b/i,
+    "Only people with the link",
+  ],
+  [
+    /\banyone\s+can\s+find\s+it\b|\bopen\s+to\s+(?:anyone|everyone|the\s+public|all)\b|\bpublic\s+event\b|\bmake\s+it\s+public\b|\b(?:list|show)\s+it\s+(?:publicly|on\s+(?:my|our|the)\s+(?:brand\s+)?page)\b|\banyone\s+can\s+(?:see|join|come)\b/i,
+    "Anyone can find it",
+  ],
+];
+
+/**
+ * #4599 choice 1: the visibility the host's own words chose, in owner words,
+ * or null. "guest list only", "anyone can find it", "only people with the
+ * link" and their natural variants each match exactly one choice.
+ */
+export function ariHostStatedVisibility(text: string): string | null {
+  const matches = VISIBILITY_WORDS.filter(([pattern]) => pattern.test(text));
+  return matches.length === 1 ? matches[0][1] : null;
+}
+
+const MONTH =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const WEEKDAY =
+  "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?";
+const HOST_DATE = new RegExp(
+  [
+    `\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b(?:\\s+\\d{4})?`,
+    `\\b${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4})?`,
+    `\\b\\d{4}-\\d{2}-\\d{2}\\b`,
+    `\\b(?:this|next|on)\\s+${WEEKDAY}\\b`,
+    `\\b(?:today|tonight|tomorrow)\\b`,
+  ].join("|"),
+  "i",
+);
+const HOST_TIME =
+  /\b\d{1,2}(?::\d{2})?\s*(?:[-–—]|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:at\s+)?(?:[01]?\d|2[0-3]):[0-5]\d\b|\bnoon\b|\bmidnight\b/i;
+const HOST_ZONE =
+  /\b(?:WAT|GMT|BST|UTC|CET|CEST|EAT|SAST|EST|EDT|CST|CDT|MST|MDT|PST|PDT)\b|\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+time\b(?!\s*zone)/;
+const HOST_TITLE =
+  /\b(?:called|named|titled)\s+["“']?([^"”'\n.,;]{2,80}?)["”']?(?=\s*(?:[.,;]|\s+(?:on|at|for|from|in|this|next|tomorrow|tonight)\b|$))/i;
+
+/**
+ * #4599 (P4): the details the host's own words state, from the server's own
+ * parse (never only the model intent read, which often falls back to hints).
+ * A slot the host stated is never asked again.
+ */
+export function ariHostStatedSlots(text: string): AriKnownSlots {
+  const slots: AriKnownSlots = {};
+  if (!text.trim()) return slots;
+  const title = HOST_TITLE.exec(text)?.[1]?.trim();
+  if (title) slots.title = title;
+  const date = HOST_DATE.exec(text)?.[0]?.trim();
+  if (date) slots.date = date;
+  const time = HOST_TIME.exec(text)?.[0]?.trim();
+  if (time) slots.time = time;
+  const zone = HOST_ZONE.exec(text)?.[0]?.trim();
+  if (zone) slots.timezone = zone;
+  const visibility = ariHostStatedVisibility(text);
+  if (visibility) slots.visibility = visibility;
+  return slots;
+}
+
+/** A sentence that only points at the card instead of answering. */
+const CARD_POINTER = [
+  /^(?:the\s+)?(?:full\s+|current\s+)?details\s+are\s+(?:in|on)\s+the\s+card(?:\s+below)?\.?$/i,
+  /^(?:please\s+)?see\s+the\s+card(?:\s+below)?(?:\s+for\s+(?:the\s+)?details)?\.?$/i,
+  /^(?:you\s+can\s+)?(?:see|find|check)\s+(?:the\s+)?(?:details|everything|them|it|the\s+info(?:rmation)?)\s+(?:in|on)\s+the\s+card(?:\s+below)?\.?$/i,
+  /^the\s+card\s+below\s+(?:shows|has|lists)(?:\s+(?:the\s+)?(?:details|everything))?\.?$/i,
+  /^here\s+(?:are|is)\s+the\s+(?:details|info(?:rmation)?)\.?$/i,
+  /^here['’]s\s+the\s+(?:details|info(?:rmation)?)\.?$/i,
+];
+
+function isCardPointerSentence(sentence: string): boolean {
+  const plain = sentence.replace(/[*_]/g, "").replace(/[:]$/, ".").trim();
+  return CARD_POINTER.some((pattern) => pattern.test(plain));
+}
+
+/**
+ * #4599 (P2): true when the reply's only content is a pointer at the card
+ * (with at most filler or a generic offer around it). It answers nothing.
+ */
+export function isAriPointerOnly(text: string): boolean {
+  const sentences = sentencesOf(text.trim());
+  return sentences.some(isCardPointerSentence) &&
+    sentences.every((sentence) =>
+      isCardPointerSentence(sentence) || isAriFillerOnly(sentence) ||
+      GENERIC_OFFER.test(sentence)
+    );
 }
 
 function resultRows(result: unknown): unknown[] | null {
-  if (Array.isArray(result)) return result;
-  if (!result || typeof result !== "object") return null;
-  for (
-    const key of ["rows", "items", "events", "brands", "orders", "discounts"]
-  ) {
-    const value = (result as Record<string, unknown>)[key];
-    if (Array.isArray(value)) return value;
-  }
-  return null;
+  return ariReadRows(result);
 }
 
 const EMPTY_NOUN: Readonly<Record<string, string>> = {
@@ -183,7 +396,11 @@ const EMPTY_NOUN: Readonly<Record<string, string>> = {
   list_memory_notes: "saved Ari notes",
 };
 
-/** Last-resort read answer: specific enough to replace filler, never invented. */
+/**
+ * Last-resort read answer: specific enough to replace filler, never invented.
+ * #4599 (P2): every read tool answers in its own sentence
+ * (`ariReadAnswerSentence`); none only points at the card.
+ */
 export function deterministicReadAnswer(
   toolName: string,
   result: unknown,
@@ -191,7 +408,6 @@ export function deterministicReadAnswer(
   now: Date = new Date(),
   titles: ReadonlyMap<string, string> = new Map(),
 ): string {
-  const subject = ownerSubject(toolName);
   // #4599: a sales read states the number and names the event it actually
   // covered (by id), never only a pointer at the card.
   if (toolName === "get_event_order_reconciliation") {
@@ -203,21 +419,7 @@ export function deterministicReadAnswer(
     const model = eventListModel(result, now);
     if (model) return eventListSentence(model);
   }
-  const rows = resultRows(result);
-  if (rows) {
-    if (rows.length === 0) {
-      const noun = EMPTY_NOUN[toolName] ?? "matching records";
-      const brand = brandName?.trim();
-      return brand && toolName !== "list_brands"
-        ? `I couldn't find any ${noun} for ${brand}.`
-        : `I couldn't find any ${noun}.`;
-    }
-    return `I checked ${subject} and found ${rows.length}. The details are in the card below.`;
-  }
-  if (result === null || result === undefined) {
-    return `I checked ${subject}, but there was no saved result to show. Want me to try a different route?`;
-  }
-  return `I checked ${subject}. The current details are in the card below.`;
+  return ariReadAnswerSentence(toolName, result, { brandName });
 }
 
 export function confirmKnownSlotSentence(
@@ -228,7 +430,15 @@ export function confirmKnownSlotSentence(
     payout_country: "bank country",
     currency: "currency",
     event: "event",
+    title: "name",
+    date: "date",
+    time: "time",
+    timezone: "time zone",
+    visibility: "who can find it",
   };
+  if (known.slot === "visibility") {
+    return `I'll set it to ${known.value.toLocaleLowerCase()}.`;
+  }
   return `I'll use ${known.value} as the ${noun[known.slot]}.`;
 }
 
@@ -675,12 +885,6 @@ export function splitBackedAbsence(
   };
 }
 
-/** #4599: a sentence that only points at the card answers nothing. */
-const CARD_POINTER = [
-  /^(?:the\s+)?(?:current\s+)?details\s+are\s+in\s+the\s+card\s+below\.?$/i,
-  /^see\s+the\s+card\s+below\.?$/i,
-];
-
 const GENERIC_OFFER =
   /^(?:(?:do\s+you\s+)?want\s+me\s+to|would\s+you\s+like\s+(?:me\s+to|to)|shall\s+i|should\s+i|can\s+i|anything\s+else)\b[^?]{0,80}\??$/i;
 
@@ -696,7 +900,7 @@ export function isAriFillerOrOfferOnly(text: string): boolean {
   return sentences.length > 0 &&
     sentences.every((sentence) =>
       isAriFillerOnly(sentence) || GENERIC_OFFER.test(sentence) ||
-      CARD_POINTER.some((pattern) => pattern.test(sentence))
+      isCardPointerSentence(sentence)
     );
 }
 

@@ -286,9 +286,10 @@ Deno.test("agent-chat wires every current answer call through metering and deadl
   );
   // #4637 adds one direct-read and one parallel-read answer path. All eight
   // current answer calls must remain wrapped by the same meter and deadline.
-  assertEquals(chat.match(/await meteredAnswerCall\(\{/g)?.length, 8);
-  assertEquals(chat.match(/await callGemini\(\{/g)?.length, 8);
-  assertEquals(chat.match(/\bsignal,\s*\n\s*canRetry,/g)?.length, 8);
+  // #4599 (P1): plus the follow-up that explains a failed first read.
+  assertEquals(chat.match(/await meteredAnswerCall\(\{/g)?.length, 9);
+  assertEquals(chat.match(/await callGemini\(\{/g)?.length, 9);
+  assertEquals(chat.match(/\bsignal,\s*\n\s*canRetry,/g)?.length, 9);
   // #4599 R2: the rewrite of a flagged reply is the third structured call,
   // metered the same way (meteredModelCall) with its own deadline.
   assertEquals(chat.match(/callGeminiStructured\(\{/g)?.length, 3);

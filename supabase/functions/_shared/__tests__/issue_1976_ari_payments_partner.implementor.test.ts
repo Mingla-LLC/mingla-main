@@ -145,7 +145,7 @@ Deno.test("#1976 implementor: payout + tax tools are finance-gated read-only", (
 Deno.test("#1976 implementor: prompt v16 advertises enriched payout/tax copy", () => {
   // [TEST-MOD-APPROVED #1980] prompt version advanced for marketing/growth tools.
   // [TEST-MOD-APPROVED #1981] prompt v17→v18 for refund/cancel discovery (append-only auth).
-  assertEquals(PROMPT_VERSION, "v47"); // #4599 W3 active-brand authority
+  assertEquals(PROMPT_VERSION, "v48"); // #4599 v48 always-on answer shape
   // #3355 Wave B: tools are advertised by the capability index (it feeds
   // each tool's generated description), no longer pasted into the prompt.
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false }) +

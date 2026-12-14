@@ -376,7 +376,85 @@ export function verifyAriEventScopedRead(input: {
       candidate: clearlyNamed[0],
     };
   }
+  // #4599 (P1): the model's id is not one of the brand's events (a misspelt
+  // name, so the read would fail INVALID_ARGS). Ask about the one event the
+  // host's words nearly name instead of failing the turn.
+  if (!requested) {
+    const near = ariNearMatchEvent(input.ownerText, events);
+    if (near) {
+      return { kind: "ask", text: `Did you mean ${near.title}?`, candidate: near };
+    }
+  }
   return { kind: "run", title: requested?.title ?? null };
+}
+
+/** Edit distance of at most one (a typo, a dropped or doubled letter). */
+function withinOneEdit(left: string, right: string): boolean {
+  if (left === right) return true;
+  if (Math.abs(left.length - right.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (left.length > right.length) i += 1;
+    else if (right.length > left.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return edits + (left.length - i) + (right.length - j) <= 1;
+}
+
+/** A host word that nearly matches a title word. */
+function nearToken(word: string, titleToken: string): boolean {
+  if (word === titleToken) return true;
+  if (word.length >= 3 && titleToken.startsWith(word)) return true;
+  return word.length >= 4 && titleToken.length >= 4 &&
+    withinOneEdit(word, titleToken);
+}
+
+/** The share of a title's words the host's words nearly match (0 to 1). */
+export function ariTitleTokenOverlap(ownerText: string, title: string): number {
+  const titleTokens = normalize(title).split(" ").filter(Boolean);
+  if (titleTokens.length === 0) return 0;
+  const words = normalize(ownerText).split(" ").filter(Boolean);
+  const hits = titleTokens.filter((token) =>
+    words.some((word) => nearToken(word, token))
+  ).length;
+  return hits / titleTokens.length;
+}
+
+/**
+ * MINGLA-INVARIANT: I-ARI-NEAR-MATCH-ASKS | issue #4599 | When an event-scoped read names no event of the brand, the one brand event whose title the host's words nearly match (token overlap at least 0.8, typos within one letter, at least two title words and one distinctive word) is offered as "Did you mean <name>?" before the read runs; a tie or a weak match never asks.
+ */
+export function ariNearMatchEvent(
+  ownerText: string,
+  brandEvents: readonly AriBrandEvent[],
+): AriBrandEvent | null {
+  const events = cleanEvents(brandEvents);
+  const words = normalize(ownerText).split(" ").filter(Boolean);
+  const scored = events.flatMap((event) => {
+    const tokens = normalize(event.title).split(" ").filter(Boolean);
+    if (tokens.length < 2) return [];
+    const distinctive = tokens.some((token) =>
+      token.length >= 4 && !GENERIC_TOKENS.has(token) &&
+      words.some((word) => nearToken(word, token))
+    );
+    if (!distinctive) return [];
+    const score = ariTitleTokenOverlap(ownerText, event.title);
+    return score >= 0.8 ? [{ event, score }] : [];
+  }).sort((left, right) => right.score - left.score);
+  if (scored.length === 0) return null;
+  if (scored.length > 1 && scored[1].score === scored[0].score) return null;
+  return scored[0].event;
 }
 
 /**

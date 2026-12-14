@@ -274,6 +274,127 @@ export function ariReplyScope(args: {
   };
 }
 
+/**
+ * #4599 (P8): a sentence that speaks for the host's brands as a group
+ * ("None of your brands have events", "any of your brands", "all your
+ * brands"), whatever the host asked.
+ */
+const SCOPE_CLAIM =
+  /\b(?:none|all|any|each|every\s+one|neither|either)\s+of\s+(?:your|the)\s+(?:\d[\d,]*\s+)?brands\b|\ball\s+(?:of\s+)?your\s+brands\b|\byour\s+brands\b|\bno\s+(?:other\s+)?brands?\s+(?:of\s+yours\s+)?(?:has|have)\b|\bacross\s+(?:all\s+)?(?:of\s+)?your\s+brands\b/i;
+
+/**
+ * A question, an offer, or an honest scope note ("I only checked Harmattan
+ * Club, not your other brands") does not speak for every brand.
+ */
+const SCOPE_NOT_A_CLAIM =
+  /\?\s*$|^\s*(?:want\s+me|would\s+you|shall\s+i|should\s+i|can\s+i|i\s+can|let\s+me|if\s+you)\b|\bonly\s+(?:checked|looked|read)\b|\bchecked\s+only\b|\bnot\s+(?:all|every|each)\b|\bother\s+brands\b|\bwhich\s+of\s+your\s+brands\b/i;
+
+/** Cheap pre-check: the text may speak for the host's brands as a group. */
+export function ariScopeClaimCandidate(text: string): boolean {
+  return SCOPE_CLAIM.test(text);
+}
+
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** One sentence that names the brands that were read instead of all of them. */
+function rescopeSentence(sentence: string, names: readonly string[]): string {
+  const subject = joinNames(names);
+  const one = names.length === 1;
+  const has = one ? "has" : "have";
+  const is = one ? "is" : "are";
+  const rules: Array<[RegExp, (...m: string[]) => string]> = [
+    [
+      /\b(?:none|neither)\s+of\s+(?:your|the)\s+(?:\d[\d,]*\s+)?brands\s+(?:has|have)\s+(?:any\s+)?/i,
+      () => `${subject} ${has} no `,
+    ],
+    [
+      /\b(?:none|neither)\s+of\s+(?:your|the)\s+(?:\d[\d,]*\s+)?brands\s+(?:is|are)\s+/i,
+      () => `${subject} ${one ? "isn't" : "aren't"} `,
+    ],
+    [
+      /\b(?:none|neither)\s+of\s+(?:your|the)\s+(?:\d[\d,]*\s+)?brands\s+(\w+)/i,
+      (_m, verb) => `${subject} ${one ? "doesn't" : "don't"} ${verb.replace(/s$/, "")}`,
+    ],
+    [
+      /\bno\s+(?:other\s+)?brands?\s+(?:of\s+yours\s+)?(?:has|have)\s+(?:any\s+)?/i,
+      () => `${subject} ${has} no `,
+    ],
+    [
+      /\byour\s+brands\s+(?:don['’]?t|do\s+not|haven['’]?t|have\s+not)\s+(?:have\s+)?(?:any\s+)?/i,
+      () => `${subject} ${has} no `,
+    ],
+    [
+      /\b(?:all|each|every\s+one)\s+(?:of\s+)?your\s+(?:\d[\d,]*\s+)?brands\s+(?:has|have)\b/i,
+      () => `${subject} ${has}`,
+    ],
+    [
+      /\b(?:all|each|every\s+one)\s+(?:of\s+)?your\s+(?:\d[\d,]*\s+)?brands\s+(?:is|are)\b/i,
+      () => `${subject} ${is}`,
+    ],
+    [
+      /\byour\s+brands\s+(?:has|have)\b/i,
+      () => `${subject} ${has}`,
+    ],
+    [
+      /\byour\s+brands\s+(?:is|are)\b/i,
+      () => `${subject} ${is}`,
+    ],
+    [
+      /\b(?:for|on|in|across|from)\s+(?:any|all|each|either)\s+(?:of\s+)?(?:your|the)\s+(?:\d[\d,]*\s+)?brands\b/i,
+      () => `for ${subject}`,
+    ],
+    [
+      /\bacross\s+(?:all\s+)?(?:of\s+)?your\s+brands\b/i,
+      () => `for ${subject}`,
+    ],
+    [
+      /\b(?:any|all|either)\s+of\s+(?:your|the)\s+(?:\d[\d,]*\s+)?brands\b/i,
+      () => subject,
+    ],
+  ];
+  for (const [pattern, replace] of rules) {
+    if (pattern.test(sentence)) {
+      const out = sentence.replace(pattern, replace as never).trim();
+      return out.charAt(0).toUpperCase() + out.slice(1);
+    }
+  }
+  return `I only checked ${subject}, so I can't say that for your other brands.`;
+}
+
+/**
+ * MINGLA-INVARIANT: I-ARI-SCOPE-CLAIM-MATCHES-READS | issue #4599 | A reply sentence that speaks for the host's brands as a group ("your brands", "any of your brands", "all your brands", "none of your brands") stands only when this turn's reads cover every accessible brand; otherwise it is rewritten to name the brand or brands that were read, whatever the host asked.
+ */
+export function ariScopeClaimFix(args: {
+  text: string;
+  readBrandIds: ReadonlySet<string>;
+  brands: ReadonlyArray<{ id: string; name: string }>;
+}): { text: string; rewritten: string[] } {
+  if (!SCOPE_CLAIM.test(args.text) || args.readBrandIds.size === 0) {
+    return { text: args.text, rewritten: [] };
+  }
+  const checked = args.brands.filter((brand) => args.readBrandIds.has(brand.id))
+    .map((brand) => brand.name.trim()).filter(Boolean);
+  if (checked.length === 0 || checked.length >= args.brands.length) {
+    return { text: args.text, rewritten: [] };
+  }
+  const rewritten: string[] = [];
+  const text = args.text.split("\n").map((line) =>
+    line.replace(/[^.!?\n]+(?:[.!?]+|$)/g, (sentence) => {
+      if (!SCOPE_CLAIM.test(sentence) || SCOPE_NOT_A_CLAIM.test(sentence)) {
+        return sentence;
+      }
+      const lead = sentence.match(/^\s*/)?.[0] ?? "";
+      const fixed = rescopeSentence(sentence.trim(), checked);
+      rewritten.push(sentence.trim());
+      return `${lead}${fixed}`;
+    })
+  ).join("\n");
+  return { text, rewritten };
+}
+
 /** The outcome signal of one guarded reply (R0). */
 export type AriReviseOutcome =
   | "clean"
