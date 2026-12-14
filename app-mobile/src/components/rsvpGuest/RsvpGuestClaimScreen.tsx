@@ -82,6 +82,11 @@ const CALL_CODE_PROMPT = "Enter the 6-digit code we're calling you with.";
 // #4569: Nigerian numbers get their code on WhatsApp first.
 const WHATSAPP_REFUSED_TEXT = "We can't send a WhatsApp code to this number.";
 const WHATSAPP_SENT_TEXT = "We sent a code to your WhatsApp";
+// #4569: the "Confirm your number" card follows the same channel as the button.
+const whatsappConfirmCopyWithLast4 = (last4: string) =>
+  `This invite was sent to the number ending ${last4}. We'll send it a code on WhatsApp. It becomes the phone number on your Mingla account.`;
+const WHATSAPP_CONFIRM_COPY_NO_LAST4 =
+  "We'll send your number a code on WhatsApp. It becomes the phone number on your Mingla account.";
 const WHATSAPP_CODE_PROMPT = "Enter the 6-digit code we sent to your WhatsApp.";
 // The existing 30 s wait before "Didn't get it?" (same as onboarding).
 const FALLBACK_AFTER_SECONDS = 30;
@@ -503,7 +508,11 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
             <ProgramCard>
               <Text style={styles.label}>Confirm your number</Text>
               <Text style={styles.copy}>
-                {r.phoneLast4
+                {sendCta === "whatsapp"
+                  ? r.phoneLast4
+                    ? whatsappConfirmCopyWithLast4(r.phoneLast4)
+                    : WHATSAPP_CONFIRM_COPY_NO_LAST4
+                  : r.phoneLast4
                   ? `This invite was sent to the number ending ${r.phoneLast4}. We'll text it a code. It becomes the phone number on your Mingla account.`
                   : "We'll text your number a code. It becomes the phone number on your Mingla account."}
               </Text>

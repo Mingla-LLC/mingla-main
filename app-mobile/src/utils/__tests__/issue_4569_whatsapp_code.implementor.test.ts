@@ -135,3 +135,11 @@ Deno.test("#4569 RSVP claim: same rules, plus the WhatsApp fallback after 30 s",
   assertStringIncludes(RSVP, "label=\"Call me\"");
   assertStringIncludes(RSVP, "otpPickerChannels(refusedForNumber(refused, codeSentTo))");
 });
+
+Deno.test("#4569 RSVP confirm-number card follows the button channel", () => {
+  assertStringIncludes(RSVP, "We'll send it a code on WhatsApp. It becomes the phone number on your Mingla account.");
+  assertStringIncludes(RSVP, "\"We'll send your number a code on WhatsApp. It becomes the phone number on your Mingla account.\"");
+  assertStringIncludes(RSVP, "{sendCta === \"whatsapp\"\n                  ? r.phoneLast4\n                    ? whatsappConfirmCopyWithLast4(r.phoneLast4)\n                    : WHATSAPP_CONFIRM_COPY_NO_LAST4");
+  assertStringIncludes(RSVP, "We'll text it a code. It becomes the phone number on your Mingla account.");
+  assertStringIncludes(RSVP, "We'll text your number a code. It becomes the phone number on your Mingla account.");
+});
