@@ -670,6 +670,8 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
           setOptionsOpen(false);
           setRenameText(null);
         }}
+        // #4764: sized to its rows (title + Mute, plus Rename / Add people / Leave in a group).
+        snapPoint={TEAM_OPTIONS_BASE + (thread?.kind === "group" ? 4 : 1) * TEAM_OPTIONS_ROW}
         testID="team-options-sheet"
       >
         <View style={styles.sheet}>
@@ -742,6 +744,9 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
     </SafeScreen>
   );
 }
+
+const TEAM_OPTIONS_ROW = 68;
+const TEAM_OPTIONS_BASE = 140;
 
 function SheetButton({ label, hint, danger, onPress }: { label: string; hint?: string; danger?: boolean; onPress: () => void }): React.ReactElement {
   return (
