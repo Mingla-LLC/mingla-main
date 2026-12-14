@@ -29,11 +29,9 @@ import { joinHostRealtime } from "../realtime/lazyRealtime";
 
 const STALE_TIME_MS = 30 * 1000; // 30s — matches webhook + poll fallback per D-B2-11
 
-export const brandStripeStatusKeys = {
-  all: ["brand-stripe-status"] as const,
-  detail: (brandId: string): readonly ["brand-stripe-status", string] =>
-    [...brandStripeStatusKeys.all, brandId] as const,
-};
+// Re-exported from its keyless leaf module (#4888) so existing imports keep working.
+import { brandStripeStatusKeys } from "./brandStripeStatusKeys";
+export { brandStripeStatusKeys };
 
 const DISABLED_KEY = ["brand-stripe-status-disabled"] as const;
 

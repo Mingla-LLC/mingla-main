@@ -10,7 +10,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { brandKeys } from "../hooks/brandKeys";
-import { brandStripeStatusKeys } from "../hooks/useBrandStripeStatus";
+import { brandStripeStatusKeys } from "../hooks/brandStripeStatusKeys";
 
 export const stripeStatusChannelName = (brandId: string): string =>
   `stripe-status:${brandId}`;
