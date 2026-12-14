@@ -11,6 +11,7 @@ import { FileRow, FOCUS, PendingUploads } from "../library/LibraryBits";
 import { usePicker } from "../../hooks/useFilePicker";
 import { useLibraryUploads } from "../../hooks/useHostLibrary";
 import { UploadLinkMaker, UploadLinksList } from "../library/LinkTools";
+import { openExternal } from "../../lib/openExternal";
 
 const HEAD = "sticky top-0 z-[1] flex min-h-7 items-center justify-between gap-2 bg-[var(--gray-50)] px-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)] dark:bg-[var(--a-soft)]";
 
@@ -22,7 +23,7 @@ export function HostLibraryTab({ record, library, disabled = false, open }) {
   const groups = groupFiles(files).filter((g) => g.files.length);
   const answers = Array.isArray(library.data?.setup_answers) ? library.data.setup_answers : [];
   const bytes = files.reduce((n, f) => n + (f.copy_of ? 0 : Number(f.size_bytes) || 0), 0);
-  const openFile = (f) => (f.kind === "link" && f.url ? window.open(f.url, "_blank", "noopener,noreferrer") : open("file", f.id));
+  const openFile = (f) => (f.kind === "link" && f.url ? openExternal(f.url) : open("file", f.id));
   return (
     <div data-host-library-tab="" className="flex min-w-0 flex-col"
       onDragOver={(e) => { if (!disabled) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}

@@ -16,6 +16,7 @@ import { libraryChanged, useHostLibrary, useLibraryUploads } from "../../hooks/u
 import { addHostLink, restoreHostFile } from "../../services/hostLibraryService";
 import { DropZone, FileRow, FileThumb, FOCUS, PendingUploads } from "./LibraryBits";
 import { ShareLinkMaker, ShareLinksList, UploadLinkMaker, UploadLinksList } from "./LinkTools";
+import { openExternal } from "../../lib/openExternal";
 
 const SUBHEAD = "flex min-h-7 items-center justify-between gap-2 text-[12px] font-semibold text-[var(--color-text-secondary)]";
 const BTN = `inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--a-line,var(--gray-300))] px-2.5 text-[12.5px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] disabled:opacity-50 max-sm:h-11 ${FOCUS}`;
@@ -63,7 +64,7 @@ export function HostLibraryPanel({ recordId, onClose, onOpenSide }) {
   const usage = hostUsage(data?.usage);
   const answers = Array.isArray(data?.setup_answers) ? data.setup_answers : [];
   const deleted = Array.isArray(data?.deleted) ? data.deleted : [];
-  const open = (f) => (f.kind === "link" && f.url ? window.open(f.url, "_blank", "noopener,noreferrer") : onOpenSide?.("file", f.id));
+  const open = (f) => (f.kind === "link" && f.url ? openExternal(f.url) : onOpenSide?.("file", f.id));
   const chatShared = byKey.brand_group.files.find((f) => f.shared && sharedWords(f));
   const addLink = async (e) => {
     e.preventDefault();

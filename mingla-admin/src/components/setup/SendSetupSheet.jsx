@@ -29,6 +29,7 @@ import { TokenLine } from "../email/TokenLine";
 import { CARD_TOKEN_DEFS, SETUP_LINK_DEF, tokenMenu } from "../../lib/mergeTokens";
 import { listCardSignatures } from "../../services/adminSendEmailService";
 import { effectiveSignature, SIGNATURE_AUTO, signatureOptions, signatureParam } from "../../lib/emailThreadModel";
+import { openExternal } from "../../lib/openExternal";
 
 const PILL = (on) => `min-h-9 whitespace-nowrap rounded-md px-3 text-[13px] font-semibold disabled:opacity-40 ${on ? "bg-[var(--a-panel)] text-[var(--a-ink)] shadow-sm" : "text-[var(--a-text2)]"} ${FOCUS}`;
 
@@ -129,7 +130,7 @@ function SendSetupForm({ recordId, name, onClose, onSent }) {
     try {
       const r = await sendSetupRequest({ recordId, packId: d.pack.id, off, on, channels: picked, from: from || null, signature: signatureParam(sigPicked), sendKey,
         words: byEmail ? setupOverrides(current(document), base.draft) : null });
-      if (r.wa_url) window.open(r.wa_url, "_blank", "noopener");
+      if (r.wa_url) openExternal(r.wa_url);
       addToast({ variant: "success", title: `Setup request sent to ${firstName}`,
         description: `${r.wa_url ? "WhatsApp opened with the words written in: press send there. " : ""}${r.warning ? `${r.warning} ` : ""}The link is on the card's Setup strip.` });
       announceSetupChange(recordId);
