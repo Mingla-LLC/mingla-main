@@ -12,6 +12,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+// #4764: the team thread now opens the kit Sheet, whose module reads __DEV__.
+(globalThis as { __DEV__?: boolean }).__DEV__ = false;
+
 const mockRpc = jest.fn();
 jest.mock("../../../services/supabase", () => ({
   supabase: { rpc: (...args: unknown[]) => mockRpc(...args) },

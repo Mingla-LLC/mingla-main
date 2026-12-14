@@ -18,7 +18,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -73,6 +72,7 @@ import type { BrandGroupPickedFile } from "../messages/brandGroupFilePickerShare
 import type { ViewerRequest } from "../media/MediaViewer";
 import { Icon } from "../ui/Icon";
 import { SafeScreen } from "../ui/SafeScreen";
+import { Sheet } from "../ui/Sheet";
 import { Toast } from "../ui/Toast";
 import { PersonAvatar, TeamAccessGate, TeamAvatar } from "./TeamCommon";
 import { useTeamText, type TeamT } from "./teamText";
@@ -664,29 +664,60 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
         copy={{ title: t("team.attach_title"), subtitle: t("team.attach_hint"), camera: t("team.camera"), photos: t("team.photos"), files: t("team.documents"), close: t("team.close") }}
       />
 
-      <Modal visible={optionsOpen} transparent animationType="fade" onRequestClose={() => setOptionsOpen(false)}>
-        <View style={styles.overlay}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("team.close")} style={StyleSheet.absoluteFill} onPress={() => { setOptionsOpen(false); setRenameText(null); }} />
-          <View style={styles.sheet} testID="team-options-sheet">
-            <Text style={styles.sheetTitle}>{thread?.title ?? ""}</Text>
-            <SheetButton label={thread?.muted ? t("team.unmute") : t("team.mute")} hint={t("team.mute_hint")} onPress={toggleMute} />
-            {thread?.kind === "group" ? (
-              <>
-                {renameText === null ? (
-                  <SheetButton label={t("team.rename")} onPress={() => setRenameText(thread.title)} />
-                ) : (
-                  <View style={styles.linkRow}>
-                    <TextInput value={renameText} onChangeText={setRenameText} maxLength={80} style={styles.linkInput} accessibilityLabel={t("team.group_name")} autoFocus />
-                    <Pressable accessibilityRole="button" accessibilityLabel={t("team.save")} onPress={saveRename} style={styles.chip}><Text style={styles.chipText}>{t("team.save")}</Text></Pressable>
-                  </View>
-                )}
-                <SheetButton label={t("team.add_people")} onPress={() => { setOptionsOpen(false); router.push(`/team?compose=add&thread=${threadId}` as never); }} />
-                <SheetButton label={t("team.leave")} danger onPress={leave} />
-              </>
-            ) : null}
-          </View>
+      <Sheet
+        visible={optionsOpen}
+        onClose={() => {
+          setOptionsOpen(false);
+          setRenameText(null);
+        }}
+        testID="team-options-sheet"
+      >
+        <View style={styles.sheet}>
+          <Text style={styles.sheetTitle}>{thread?.title ?? ""}</Text>
+          <SheetButton
+            label={thread?.muted ? t("team.unmute") : t("team.mute")}
+            hint={t("team.mute_hint")}
+            onPress={toggleMute}
+          />
+          {thread?.kind === "group" ? (
+            <>
+              {renameText === null ? (
+                <SheetButton
+                  label={t("team.rename")}
+                  onPress={() => setRenameText(thread.title)}
+                />
+              ) : (
+                <View style={styles.linkRow}>
+                  <TextInput
+                    value={renameText}
+                    onChangeText={setRenameText}
+                    maxLength={80}
+                    style={styles.linkInput}
+                    accessibilityLabel={t("team.group_name")}
+                    autoFocus
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("team.save")}
+                    onPress={saveRename}
+                    style={styles.chip}
+                  >
+                    <Text style={styles.chipText}>{t("team.save")}</Text>
+                  </Pressable>
+                </View>
+              )}
+              <SheetButton
+                label={t("team.add_people")}
+                onPress={() => {
+                  setOptionsOpen(false);
+                  router.push(`/team?compose=add&thread=${threadId}` as never);
+                }}
+              />
+              <SheetButton label={t("team.leave")} danger onPress={leave} />
+            </>
+          ) : null}
         </View>
-      </Modal>
+      </Sheet>
 
       {viewer ? (
         <React.Suspense fallback={null}>
@@ -912,13 +943,37 @@ const styles = StyleSheet.create({
   suggestions: { borderRadius: radius.md, backgroundColor: brandGroupChat.surfaceRaised, paddingVertical: 4 },
   suggestion: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[2], minHeight: 40 },
   suggestionText: { color: brandGroupChat.textPrimary, fontSize: 14 },
-  everyoneMark: { width: 26, height: 26, borderRadius: 13, backgroundColor: brandGroupChat.mentionBg, alignItems: "center", justifyContent: "center" },
-  attach: { width: 36, height: size.btn.phone, alignItems: "center", justifyContent: "center" },
-  overlay: { flex: 1, backgroundColor: brandGroupChat.scrim, justifyContent: "flex-end", padding: space[4] },
-  sheet: { borderRadius: radius.xl, backgroundColor: brandGroupChat.surface, padding: space[4], gap: space[1], width: "100%", maxWidth: 560, alignSelf: "center" },
-  sheetTitle: { color: brandGroupChat.textPrimary, fontSize: 16, fontWeight: "700", paddingBottom: space[1] },
-  sheetButton: { minHeight: 48, justifyContent: "center", paddingVertical: space[1] },
-  sheetButtonText: { color: brandGroupChat.textPrimary, fontSize: 15, fontWeight: "600" },
+  everyoneMark: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: brandGroupChat.mentionBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  attach: {
+    width: 36,
+    height: size.btn.phone,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheet: { gap: space[1], width: "100%" },
+  sheetTitle: {
+    color: brandGroupChat.textPrimary,
+    fontSize: 16,
+    fontWeight: "700",
+    paddingBottom: space[1],
+  },
+  sheetButton: {
+    minHeight: 48,
+    justifyContent: "center",
+    paddingVertical: space[1],
+  },
+  sheetButtonText: {
+    color: brandGroupChat.textPrimary,
+    fontSize: 15,
+    fontWeight: "600",
+  },
   sheetHint: { color: brandGroupChat.textSoft, fontSize: 12 },
   toastWrap: { position: "absolute", top: 80, left: 0, right: 0, zIndex: 100, elevation: 12 },
 });

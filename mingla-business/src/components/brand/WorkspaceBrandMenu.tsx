@@ -21,13 +21,25 @@
  * Loaded on demand by WorkspaceBrandSwitcher, so none of this is on the boot
  * path.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Modal as RNModal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { TextInput } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useRouter } from "expo-router";
 
-import { color, radius, shadow, space, type } from "../../constants/designSystem";
+import { color, radius, space, type } from "../../constants/designSystem";
 import { useAuth } from "../../context/AuthContext";
 import { useBrandListState } from "../../hooks/useBrandListShim";
 import { useBrandSetupStates } from "../../hooks/useBrandSetupStates";
@@ -38,7 +50,8 @@ import { filterBrandsByQuery, showsBrandSearch } from "../../utils/brandSearch";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/Icon";
-import { Material } from "../ui/Material";
+import { OverlayLayer } from "../ui/OverlayLayer";
+import { Popover } from "../ui/Popover";
 import { TopSheet } from "../ui/TopSheet";
 import { useWebEscapeClose } from "../ui/useWebEscapeClose";
 import { BrandMark } from "./BrandMark";
@@ -478,33 +491,28 @@ export const WorkspaceBrandMenu: React.FC<WorkspaceBrandMenuProps> = ({
     if (!visible) return null;
     const pos = brandMenuPosition(anchor, viewport);
     return (
-      <RNModal visible transparent animationType="none" onRequestClose={onClose}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-          accessibilityLabel="Close the brand menu"
-          accessibilityRole="button"
-          testID="workspace-brand-backdrop"
-        />
-        <View
-          style={[styles.popover, shadow.menu, { left: pos.left, top: pos.top, maxHeight: pos.maxHeight }]}
-          testID="workspace-brand-popover"
-        >
-          <Material kind="sheet" radius={radius.md} style={styles.popoverSurface}>
-            {body}
-          </Material>
-        </View>
-      </RNModal>
+      <Popover
+        visible
+        onClose={onClose}
+        left={pos.left}
+        top={pos.top}
+        width={BRAND_MENU_WIDTH}
+        maxHeight={pos.maxHeight}
+        closeLabel="Close the brand menu"
+        testID="workspace-brand-popover"
+        backdropTestID="workspace-brand-backdrop"
+        surfaceStyle={styles.popoverSurface}
+      >
+        {body}
+      </Popover>
     );
   }
 
   // A layer of its own: the chip sits in a small bar, and the TopSheet fills whatever it is in.
   return (
-    <RNModal
+    <OverlayLayer
       visible={visible || sheetLayer}
-      transparent
       statusBarTranslucent
-      animationType="none"
       onRequestClose={onClose}
       onDismiss={onClosed}
     >
@@ -518,12 +526,11 @@ export const WorkspaceBrandMenu: React.FC<WorkspaceBrandMenuProps> = ({
           </View>
         </TopSheet>
       </GestureHandlerRootView>
-    </RNModal>
+    </OverlayLayer>
   );
 };
 
 const styles = StyleSheet.create({
-  popover: { position: "absolute", width: BRAND_MENU_WIDTH, borderRadius: radius.md },
   popoverSurface: { flexShrink: 1, paddingVertical: space[2] },
   sheetLayer: { flex: 1 },
   // Breathing room inside the panel: the title and the rows start 20 from its edge, as in the full brand sheet.

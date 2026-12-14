@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, {
   Circle,
   Defs,
@@ -42,6 +42,7 @@ import {
   AnalyticsModuleSkeleton,
 } from "./AnalyticsModuleState";
 import { GlassCard } from "../ui/GlassCard";
+import { Sheet } from "../ui/Sheet";
 import { primaryActionCount, trafficOutcomeCopy } from "./trafficOutcomeCopy";
 
 const RANGE_LABELS: Record<TrafficRange, string> = {
@@ -934,28 +935,14 @@ export const TrafficAnalyticsDashboard: React.FC<
             .filter((module) => module.id !== "selectedPage")
             .map((module) => <View key={module.id}>{nodes[module.id]}</View>)}
       {!isWideDesktop && enoughTraffic && pageDetail !== null ? (
-        <Modal
+        <Sheet
           visible
-          transparent
-          animationType="slide"
-          onRequestClose={onClearSelectedPage}
+          onClose={() => onClearSelectedPage?.()}
+          snapPoint="half"
+          testID="traffic-selected-page-sheet"
         >
-          <Pressable
-            style={styles.sheetBackdrop}
-            onPress={onClearSelectedPage}
-            accessibilityRole="button"
-            accessibilityLabel="Close selected page details"
-          >
-            {/* orch-strict-grep-allow pressable-no-label — event containment only; the sheet content owns accessibility */}
-            <Pressable
-              style={styles.sheet}
-              onPress={(event) => event.stopPropagation()}
-            >
-              <View style={styles.sheetHandle} />
-              {pageDetail}
-            </Pressable>
-          </Pressable>
-        </Modal>
+          <View style={styles.sheetBody}>{pageDetail}</View>
+        </Sheet>
       ) : null}
     </View>
   );
@@ -1292,29 +1279,7 @@ const styles = StyleSheet.create({
     gap: space[6],
   },
   gridCell: { minWidth: 0 },
-  sheetBackdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: color.canvas,
-  },
-  sheet: {
-    maxHeight: "88%",
-    padding: space[4],
-    paddingBottom: space[7],
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    backgroundColor: color.canvas,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: radius.full,
-    backgroundColor: color.text4,
-    alignSelf: "center",
-    marginBottom: space[4],
-  },
+  sheetBody: { padding: space[4], paddingBottom: space[7] },
 });
 
 export default TrafficAnalyticsDashboard;
