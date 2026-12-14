@@ -41,10 +41,12 @@ VALUES (pg_temp.u('a1'), pg_temp.u('01'), pg_temp.u('b1'), 'Everyone',
 INSERT INTO public.brand_people(id, brand_id, display_name, record_status, linked_user_id) VALUES
   (pg_temp.u('bb1'), pg_temp.u('b1'), 'Adaeze Okafor', 'active', NULL),
   (pg_temp.u('bb2'), pg_temp.u('b1'), 'Chidi Eze', 'active', NULL),
-  (pg_temp.u('bb3'), pg_temp.u('b1'), 'Kemi Bello', 'active', pg_temp.u('12'));
+  (pg_temp.u('bb3'), pg_temp.u('b1'), 'Kemi Bello', 'active', pg_temp.u('12')),
+  (pg_temp.u('bb4'), pg_temp.u('b1'), 'Dami Ojo', 'active', NULL);
 INSERT INTO public.brand_person_contact_methods(id, brand_id, brand_person_id, channel, normalized_value, provenance_scope, is_exportable, is_primary, record_state, marketing_consent_state) VALUES
   (pg_temp.u('dd1'), pg_temp.u('b1'), pg_temp.u('bb1'), 'phone', '+13365550101', 'brand_owned', true, true, 'active', 'unknown'),
-  (pg_temp.u('dd2'), pg_temp.u('b1'), pg_temp.u('bb2'), 'email', 'chidi@example.test', 'brand_owned', true, true, 'active', 'unknown');
+  (pg_temp.u('dd2'), pg_temp.u('b1'), pg_temp.u('bb2'), 'email', 'chidi@example.test', 'brand_owned', true, true, 'active', 'unknown'),
+  (pg_temp.u('dd4'), pg_temp.u('b1'), pg_temp.u('bb4'), 'phone', '+9991234567', 'brand_owned', true, true, 'active', 'unknown');
 -- A ticket buyer known only from an order.
 INSERT INTO public.events(id, brand_id, created_by, title, slug, event_type, status, visibility, timezone, theme) VALUES
   (pg_temp.u('ee1'), pg_temp.u('b1'), pg_temp.u('01'), 'Winter Social', 'issue-4892-winter', 'event', 'scheduled', 'public', 'UTC', '{}'::jsonb);
@@ -77,6 +79,12 @@ INSERT INTO public.marketing_book_send_targets(execution_id, buyer_contact_key, 
 VALUES (pg_temp.u('ea1'), pg_temp.dg('tolu@example.test'), pg_temp.dg('+12025559101'), 'sms', 'queued', 'allowed', 1, 79);
 INSERT INTO public.marketing_book_send_targets(execution_id, recipient_user_id, ring, circle_snapshot_version, contact_value_digest, channel, outcome, reason, segment_count, allocated_cost_minor)
 VALUES (pg_temp.u('ea1'), pg_temp.u('11'), 'follower', 1, pg_temp.dg('+12025550111'), 'sms', 'queued', 'allowed', 1, 79);
+-- #4892 review: sealed at the quote as unpriced (no message row is ever
+-- written): a Book person on +999 and a follower on +999.
+INSERT INTO public.marketing_book_send_targets(execution_id, brand_person_id, contact_method_id, contact_value_digest, channel, outcome, reason, segment_count)
+VALUES (pg_temp.u('ea1'), pg_temp.u('bb4'), pg_temp.u('dd4'), pg_temp.dg('+9991234567'), 'sms', 'queued', 'allowed', 0);
+INSERT INTO public.marketing_book_send_targets(execution_id, recipient_user_id, ring, circle_snapshot_version, contact_value_digest, channel, outcome, reason, segment_count)
+VALUES (pg_temp.u('ea1'), pg_temp.u('13'), 'follower', 1, pg_temp.dg('+9991234568'), 'sms', 'queued', 'allowed', 0);
 INSERT INTO public.marketing_book_send_targets(execution_id, brand_person_id, contact_method_id, contact_value_digest, channel, outcome, reason)
 VALUES (pg_temp.u('ea2'), pg_temp.u('bb2'), pg_temp.u('dd2'), pg_temp.dg('chidi@example.test'), 'email', 'queued', 'allowed');
 
@@ -142,7 +150,14 @@ DO $t$ BEGIN
     EXISTS (SELECT 1 FROM t4892_rows WHERE campaign = 'c1' AND display_name IS NULL
       AND reason_code IS NULL AND recipient_kind = 'wider'), '');
   PERFORM pg_temp.chk('N-4 SMS: only not-delivered rows (no delivered, no held for quiet hours)',
-    (SELECT count(*) FROM t4892_rows WHERE campaign = 'c1') = 3, '');
+    (SELECT count(*) FROM t4892_rows WHERE campaign = 'c1') = 5, '');
+  PERFORM pg_temp.chk('N-13 SMS: a Book person skipped at the quote (country Mingla cannot text) is named with that reason',
+    EXISTS (SELECT 1 FROM t4892_rows WHERE campaign = 'c1' AND display_name = 'Dami Ojo'
+      AND reason_code = 'sms_unpriced_country' AND recipient_kind = 'known'),
+    (SELECT string_agg(row_to_json(t)::text, ' ') FROM t4892_rows t WHERE campaign = 'c1'));
+  PERFORM pg_temp.chk('N-14 SMS: a follower skipped at the quote is listed with no name and no reason',
+    (SELECT count(*) FROM t4892_rows WHERE campaign = 'c1' AND recipient_kind = 'wider'
+      AND display_name IS NULL AND reason_code IS NULL) = 2, '');
   PERFORM pg_temp.chk('N-5 email: a bounced Book person is named (address matched case- and space-blind)',
     EXISTS (SELECT 1 FROM t4892_rows WHERE campaign = 'c2' AND display_name = 'Chidi Eze'
       AND status = 'bounced' AND reason_code = 'resend_bounce:MailboxFull' AND recipient_kind = 'known')
@@ -166,7 +181,7 @@ DO $t$ BEGIN
     pg_get_function_result('public.biz_campaign_not_delivered_v1(uuid)'::regprocedure)
       = 'TABLE(display_name text, channel text, status text, reason_code text, recipient_kind text)',
     pg_get_function_result('public.biz_campaign_not_delivered_v1(uuid)'::regprocedure));
-  PERFORM pg_temp.chk('N-10 a brand member reads the same list', pg_temp.r('member') = '3', pg_temp.r('member'));
+  PERFORM pg_temp.chk('N-10 a brand member reads the same list', pg_temp.r('member') = '5', pg_temp.r('member'));
   PERFORM pg_temp.chk('N-11 a stranger to the brand is refused', pg_temp.r('stranger') LIKE '42501:%', pg_temp.r('stranger'));
   PERFORM pg_temp.chk('N-12 anon cannot call it', pg_temp.r('anon') = '42501', pg_temp.r('anon'));
 END $t$;

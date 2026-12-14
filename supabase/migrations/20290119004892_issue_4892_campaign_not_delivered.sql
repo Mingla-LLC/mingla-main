@@ -20,7 +20,9 @@
 -- row's own reason: only a 'book' push is the brand's own person.
 --
 -- Not delivered = message status failed or bounced (unsubscribed and
--- complained mean it arrived), push status failed or skipped.
+-- complained mean it arrived), push status failed or skipped, and a sealed
+-- SMS target the quote could not price (sms_unpriced_country), which never
+-- gets a message row.
 
 BEGIN;
 
@@ -51,15 +53,29 @@ BEGIN
    WHERE e.campaign_id = p_campaign_id;
 
   RETURN QUERY
-  WITH missed AS (
-    SELECT m.id, m.channel AS m_channel, m.status AS m_status, m.failure_reason,
+  WITH sent_rows AS (
+    SELECT m.channel AS m_channel, m.status AS m_status, m.failure_reason,
       CASE WHEN m.channel = 'sms'
         THEN encode(extensions.digest(convert_to(COALESCE(m.recipient_phone, ''), 'UTF8'), 'sha256'), 'hex')
         ELSE encode(extensions.digest(convert_to(lower(btrim(COALESCE(m.recipient_email, ''))), 'UTF8'), 'sha256'), 'hex')
       END AS digest
     FROM public.marketing_messages m
     WHERE m.campaign_id = p_campaign_id
-      AND m.status IN ('failed', 'bounced')
+  ), missed AS (
+    SELECT x.m_channel, x.m_status, x.failure_reason, x.digest
+      FROM sent_rows x
+     WHERE x.m_status IN ('failed', 'bounced')
+    UNION ALL
+    -- #4892 review: a recipient the quote sealed as unpriced (Mingla can't
+    -- text their country) never gets a message row, so it is read from the
+    -- sealed target. Skipped when the send already wrote a row for it.
+    SELECT t.channel, 'skipped', 'sms_unpriced_country', t.contact_value_digest
+      FROM public.marketing_book_send_targets t
+     WHERE v_execution IS NOT NULL
+       AND t.execution_id = v_execution
+       AND t.reason = 'sms_unpriced_country'
+       AND t.contact_value_digest IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM sent_rows y WHERE y.digest = t.contact_value_digest)
   ), message_rows AS (
     SELECT
       CASE

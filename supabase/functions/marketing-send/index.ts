@@ -355,7 +355,8 @@ const MIN_DEFER_INTERVAL_MS = 5 * 60 * 1000; // never re-check sooner than 5 min
 
 /**
  * #4892 — the failure_reason for a stored phone that is not E.164 (it can never
- * be texted). Written as a failed row so the host sees it counted and listed.
+ * be texted). A defensive backstop: upstream validation refuses such numbers
+ * when they are saved, so this is not expected to fire.
  */
 export const SMS_INVALID_RECIPIENT = "invalid_recipient";
 
@@ -2935,9 +2936,11 @@ async function sendSms(
         continue;
       }
       if (!isValidE164(phone.trim())) {
-        // #4892 — a number that is not E.164 can never be texted. Record it
-        // as failed('invalid_recipient') so the host sees it counted and named
-        // in "Didn't get it", instead of the guest vanishing from every count.
+        // #4892 — DEFENSIVE BACKSTOP, not a path a host can reach today: Book
+        // contacts are normalised to E.164 when saved (issue_1770_normalize_phone),
+        // buyers are filtered by the same rule and followers' phones are
+        // verified. If a non-E.164 number ever does arrive, it is recorded as
+        // failed('invalid_recipient') rather than dropped from every count.
         const { error: invalidErr } = await supabase
           .from("marketing_messages")
           .upsert(
