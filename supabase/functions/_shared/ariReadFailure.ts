@@ -96,6 +96,13 @@ export function ariHistoryRowReplays(
   trustedPromptVersion: string,
 ): boolean {
   if (row.prompt_version === trustedPromptVersion) return true;
+  return ariFailureReplyReplays(row);
+}
+
+/** The non-tenant-v1 half of ariHistoryRowReplays: a server-written failure reply. */
+export function ariFailureReplyReplays(
+  row: { role?: unknown; prompt_version?: unknown; content?: unknown },
+): boolean {
   if (row.role !== "assistant") return false;
   if (
     typeof row.prompt_version !== "string" ||

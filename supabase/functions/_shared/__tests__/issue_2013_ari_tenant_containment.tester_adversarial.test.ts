@@ -10,7 +10,7 @@ import {
 import { buildSystemPrompt, type BrandSummary } from "../agentSystemPrompt.ts";
 import { findTool, ToolError } from "../agentTools.ts";
 import { resolveAccessibleAgentBrands } from "../agentTenantScope.ts";
-import { ariHistoryRowReplays } from "../ariReadFailure.ts";
+import { ariFailureReplyReplays } from "../ariReadFailure.ts";
 
 const USER_A = "00000000-0000-4000-8000-00000000000a";
 const OWN_A = "10000000-0000-4000-8000-00000000000a";
@@ -170,12 +170,12 @@ Deno.test("#2013 tester: pre-containment tool results cannot re-enter scoped Gem
   const executable = source.slice(start, end)
     .replace("const contents: GeminiContentMessage[] = [];", "const contents = [];")
     .replaceAll(" as any", "") + "\nreturn contents;";
-  // #4599 (P1): the boundary consults the shared replay predicate (which
-  // admits only tenant-v1 rows and server-written failure replies).
+  // #4599 (P1): the boundary keeps its inline tenant-v1 check and admits
+  // only server-written failure replies besides.
   const serialize = ((history: unknown[]) =>
-    new Function("history", "ariHistoryRowReplays", executable)(
+    new Function("history", "ariFailureReplyReplays", executable)(
       history,
-      ariHistoryRowReplays,
+      ariFailureReplyReplays,
     )) as (history: unknown[]) => unknown[];
   const contents = serialize([{
     role: "tool",

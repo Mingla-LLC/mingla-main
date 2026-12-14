@@ -35,6 +35,7 @@ import {
 import {
   ariFailedReadReply,
   ariFailedReadRow,
+  ariFailureReplyReplays,
   ariHistoryRowReplays,
   ariReadErrorReachesModel,
   ariThrownTurnCode,
@@ -216,9 +217,9 @@ Deno.test("#4599 P1: a failure reply replays into history; other foreign rows ne
     .replace("const contents: GeminiContentMessage[] = [];", "const contents = [];")
     .replaceAll(" as any", "") + "\nreturn contents;";
   const serialize = (history: unknown[]) =>
-    new Function("history", "ariHistoryRowReplays", executable)(
+    new Function("history", "ariFailureReplyReplays", executable)(
       history,
-      ariHistoryRowReplays,
+      ariFailureReplyReplays,
     ) as unknown[];
   const encoded = JSON.stringify(serialize([
     {

@@ -598,7 +598,7 @@ import {
 import {
   ariFailedReadReply,
   ariFailedReadRow,
-  ariHistoryRowReplays,
+  ariFailureReplyReplays,
   ariReadErrorReachesModel,
   ariThrownTurnCode,
 } from "../_shared/ariReadFailure.ts";
@@ -5435,7 +5435,9 @@ async function handle(req: Request): Promise<Response> {
     for (const m of history) {
       // #4599 (P1, I-ARI-FAILURE-REPLY-REPLAYS): a server-written failure
       // reply replays too, so the model knows its last turn failed.
-      if (!ariHistoryRowReplays(m, trustedHistoryPromptVersion)) continue;
+      if (!ariFailureReplyReplays(m)) {
+        if (m.prompt_version !== trustedHistoryPromptVersion) continue;
+      }
       if (m.role === "user") {
         const text = (m.content as any)?.text ?? "";
         contents.push({
