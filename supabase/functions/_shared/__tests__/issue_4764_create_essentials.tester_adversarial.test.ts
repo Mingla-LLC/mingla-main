@@ -152,6 +152,7 @@ Deno.test("adv: continuation tool set never allows a read to be called", () => {
   const set = continuationToolSet(writes, contents, (name) =>
     name === "ghost_tool" ? null : { name }
   );
+  assert(set);
   assertEquals(set.allowedFunctionNames, ["create_rsvp"]);
   assertEquals(set.tools.map((t) => t.name), ["create_rsvp", "get_operator_snapshot"]);
   for (const allowed of set.allowedFunctionNames) {

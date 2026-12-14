@@ -14,6 +14,7 @@
 import {
   ariPickedCreateTitle,
   ariPickedNameLead,
+  CONTINUATION_QUESTION,
   continuationFailureText,
   continuationToolSet,
   createEssentialsContextFrom,
@@ -409,6 +410,7 @@ import {
   parseStartFlowArgs,
 } from "../_shared/ariFlows/startFlowTool.ts";
 import {
+  ariContinuationCandidates,
   ariIntentLoopLines,
   type AriIntentRequirement,
   ariIntentSnapshotText,
@@ -9663,16 +9665,57 @@ ${boundedAgentContext}
               !isReadOnlyAgentToolCall(candidate.name, {}) &&
               !isAriTurnAgentStateCall(candidate.name, understandFirst)
             );
-            if (writeTools.length > 0) {
-              // #4764 W2.2: declare the reads already in the history too; only
-              // the writes may be called.
-              const continuationTools = continuationToolSet(
+            // #4764 W2.2: declare the reads already in the history too.
+            // #4599 P3 (I-ARI-CONTINUATION-ONE-WRITE): exactly one write may
+            // be called, the one this turn names (route target, setup create
+            // tool, hint). Several write schemas make Gemini 400 ("too many
+            // states"), so with no single write named the forced call is
+            // skipped: the guided setup starts, or Ari asks one question.
+            const continuationTools = writeTools.length > 0
+              ? continuationToolSet(
                 writeTools,
                 followupContents,
                 (name) =>
                   singleSelectedTools.find((item) => item.name === name) ??
                     findTool(name),
+                {
+                  candidates: ariContinuationCandidates({
+                    route: turnRoute,
+                    hints: intentHints,
+                    hintedToolName: turnTargetToolName,
+                  }),
+                  isWrite: (name) =>
+                    name !== "request_tools" &&
+                    !isReadOnlyAgentToolCall(name, {}) &&
+                    !isAriTurnAgentStateCall(name, understandFirst),
+                },
+              )
+              : null;
+            if (
+              !continuationTools && writeTools.length > 0 &&
+              hostAsksForWrite(semanticMessage)
+            ) {
+              console.info(
+                "[agent-chat] action_continuation_skipped",
+                JSON.stringify({
+                  fn: "agent-chat",
+                  issue: "4599",
+                  write_tools: writeTools.length,
+                  start_flow: Boolean(
+                    startFlowAllowed && turnRoute.startFlowHint,
+                  ),
+                }),
               );
+              if (startFlowAllowed && turnRoute.startFlowHint) {
+                return await commitModelFlowStart({
+                  flow_key: turnRoute.startFlowHint,
+                  intent_text: semanticMessage,
+                });
+              }
+              answerText = CONTINUATION_QUESTION;
+              answerIssue = null;
+            }
+            if (continuationTools) {
               try {
                 const actionContinuation = await meteredAnswerCall({
                   meter: turnMeter,
@@ -9732,7 +9775,7 @@ ${boundedAgentContext}
                 // host's own words ask for no write, it stays null and the
                 // read's deterministic answer below answers instead.
                 const failureText = continuationFailureText(
-                  writeTools.map((item) => item.name),
+                  continuationTools.allowedFunctionNames,
                   firstRun?.stage === "empty_brand" ? false : null,
                   hostAsksForWrite(semanticMessage),
                 );

@@ -1157,6 +1157,31 @@ export function routeAriTurn(args: {
   };
 }
 
+/**
+ * #4599 P3 (I-ARI-CONTINUATION-ONE-WRITE): the write tools this turn names,
+ * best first, for the forced-write continuation: the route's target tool (or
+ * the registered tool a hint named), the setup's create tool, then the
+ * keyword hints' own request and offering. continuationWriteTarget takes the
+ * first one the turn can call.
+ */
+export function ariContinuationCandidates(args: {
+  route: Pick<AriTurnRoute, "targetTool" | "startFlowHint">;
+  hints: Pick<AriIntentHints, "request" | "offering">;
+  hintedToolName?: string | null;
+}): string[] {
+  const setupTool = (key: string | null | undefined) =>
+    key ? ARI_SETUP_CREATE_TOOLS[key] ?? null : null;
+  return [
+    args.route.targetTool,
+    args.hintedToolName ?? null,
+    setupTool(args.route.startFlowHint),
+    args.hints.request ?? null,
+    setupTool(args.hints.offering),
+  ].filter((name, index, all): name is string =>
+    typeof name === "string" && name.length > 0 && all.indexOf(name) === index
+  );
+}
+
 /** The loop model's labelled hint lines for this turn (data, not orders). */
 export function ariIntentLoopLines(route: AriTurnRoute): string[] {
   const lines = [`intent_read: ${route.label} (${route.source})`];

@@ -406,17 +406,63 @@ export function functionCallNamesIn(contents: unknown): string[] {
 }
 
 /**
- * The forced-write continuation's tool set: the write tools plus every tool
- * already called in the contents (declared, so the history is valid), while
- * only the writes may be called (allowed names are a subset of declarations).
+ * #4599 P3 (I-ARI-CONTINUATION-ONE-WRITE): the single write the forced-write
+ * continuation may call. The first candidate (the route's target tool, the
+ * intent read's target, the setup's create tool, the hint's tool, in that
+ * order) that is one of the turn's writes wins; a candidate outside the
+ * turn's set counts when `lookup` finds it and `isWrite` says it writes. With
+ * no named candidate, a turn that offers exactly one write uses it. Otherwise
+ * null: no single write can be named, so the caller skips the forced call.
+ */
+export function continuationWriteTarget<T extends { name: string }>(args: {
+  writeTools: readonly T[];
+  candidates: ReadonlyArray<string | null | undefined>;
+  lookup?: (name: string) => T | null | undefined;
+  isWrite?: (name: string) => boolean;
+}): T | null {
+  const names = args.candidates.filter((name): name is string =>
+    typeof name === "string" && name.trim().length > 0
+  );
+  for (const name of names) {
+    const tool = args.writeTools.find((item) => item.name === name);
+    if (tool) return tool;
+  }
+  if (args.lookup && args.isWrite) {
+    for (const name of names) {
+      if (!args.isWrite(name)) continue;
+      const tool = args.lookup(name);
+      if (tool) return tool;
+    }
+  }
+  return args.writeTools.length === 1 ? args.writeTools[0] : null;
+}
+
+/**
+ * The forced-write continuation's tool set: exactly ONE callable write (the
+ * turn's named target, see continuationWriteTarget) plus every tool already
+ * called in the contents (declared, so the history is valid). Gemini rejects
+ * a forced call whose allowed names span many write schemas ("too many
+ * states", HTTP 400), so several writes are never offered together. Null when
+ * no single write can be named: the caller then asks or starts the setup.
  */
 export function continuationToolSet<T extends { name: string }>(
   writeTools: readonly T[],
   contents: unknown,
   lookup: (name: string) => T | null | undefined,
-): { tools: T[]; allowedFunctionNames: string[] } {
-  const tools = [...writeTools];
-  const declared = new Set(tools.map((tool) => tool.name));
+  target: {
+    candidates?: ReadonlyArray<string | null | undefined>;
+    isWrite?: (name: string) => boolean;
+  } = {},
+): { tools: T[]; allowedFunctionNames: string[] } | null {
+  const write = continuationWriteTarget({
+    writeTools,
+    candidates: target.candidates ?? [],
+    lookup,
+    isWrite: target.isWrite,
+  });
+  if (!write) return null;
+  const tools = [write];
+  const declared = new Set([write.name]);
   for (const name of functionCallNamesIn(contents)) {
     if (declared.has(name)) continue;
     const tool = lookup(name);
@@ -424,11 +470,16 @@ export function continuationToolSet<T extends { name: string }>(
     tools.push(tool);
     declared.add(name);
   }
-  return {
-    tools,
-    allowedFunctionNames: writeTools.map((tool) => tool.name),
-  };
+  return { tools, allowedFunctionNames: [write.name] };
 }
+
+/**
+ * #4599 P3: the one plain question when the host asked for a change but no
+ * single write can be named. No forced call ran, so nothing failed, and the
+ * words follow what the host asked, never the tools the turn happened to load.
+ */
+export const CONTINUATION_QUESTION =
+  "What would you like me to create or change?";
 
 export type FlowStartUnavailableReason =
   | "not_allowed"
