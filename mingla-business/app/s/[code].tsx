@@ -4,9 +4,19 @@
  * Router needs this native sibling so the route tree stays the same. It renders not-found. It
  * ships only in a future Host app build, never as an OTA without Seth's approval (Standing hold).
  */
-import React from "react";
+import React, { Suspense } from "react";
 
-import NotFoundScreen from "../+not-found";
+// Lazy on purpose: the web export bundles this sibling too, and a static import of +not-found from
+// several route files hoists the whole not-found screen into the eager __common chunk (#4847).
+const LazyNotFound = React.lazy(() => import("../+not-found"));
+
+function NotFoundScreen(): React.ReactElement {
+  return (
+    <Suspense fallback={null}>
+      <LazyNotFound />
+    </Suspense>
+  );
+}
 
 export default function HostSetupLinkNativeRoute(): React.ReactElement {
   return <NotFoundScreen />;

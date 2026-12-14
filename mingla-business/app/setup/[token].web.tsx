@@ -13,14 +13,19 @@
  * renders the pack-driven setup page (src/components/setup/SetupPackPage.tsx), the same page as
  * /s/{code}. Older tokens keep this five-item page.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { color } from "../../src/constants/designSystem";
 import { ScrollView } from "../../src/wrappers/SmartScrollView";
 import { DateField } from "../../src/components/ui/DateField";
-import { SetupPackPage, type SetupView as PackView } from "../../src/components/setup/SetupPackPage";
+import type { SetupView as PackView } from "../../src/components/setup/SetupPackPage";
+
+// Lazy: /s/{code} shares this page, so a static import would hoist it into the eager __common chunk.
+const SetupPackPage = React.lazy(() =>
+  import("../../src/components/setup/SetupPackPage").then((mod) => ({ default: mod.SetupPackPage })),
+);
 
 type Item = { key: string; label: string; hint: string; kind: "file" | "text" | "date"; accept: "image" | "any" | null; done: boolean; files: number };
 type View_ = { brand: string; items: Item[]; done: number; total: number };
@@ -99,7 +104,13 @@ export default function HostSetupRoute(): React.ReactElement {
   if (load.state === "loading") {
     return <View style={styles.page}><ActivityIndicator color={color.ink} /></View>;
   }
-  if (load.state === "pack") return <SetupPackPage code={token} initialView={load.view} />;
+  if (load.state === "pack") {
+    return (
+      <Suspense fallback={<View style={styles.page}><ActivityIndicator color={color.ink} /></View>}>
+        <SetupPackPage code={token} initialView={load.view} />
+      </Suspense>
+    );
+  }
   if (load.state !== "ready") {
     const words = load.state === "expired" ? "This link has expired"
       : load.state === "revoked" ? "This link was replaced by a newer one. Use the newest link we sent you."

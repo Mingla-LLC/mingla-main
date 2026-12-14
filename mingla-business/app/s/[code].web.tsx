@@ -5,16 +5,31 @@
  * layout never sends the host to sign-in. NO useAuth here: the 12-character code in the path is the
  * only key, checked by its hash in the database (host-setup-upload). The page itself lives in
  * src/components/setup/SetupPackPage.tsx (shared with /setup/{token} for version-2 links).
+ * It loads lazily: two routes share it, so a static import would hoist it into the eager
+ * __common chunk every Host page downloads at boot.
  */
-import React from "react";
+import React, { Suspense } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
-import { SetupPackPage } from "../../src/components/setup/SetupPackPage";
+import { color } from "../../src/constants/designSystem";
+
+const SetupPackPage = React.lazy(() =>
+  import("../../src/components/setup/SetupPackPage").then((mod) => ({ default: mod.SetupPackPage })),
+);
 
 const CODE = /^[A-Za-z0-9]{12}$/;
 
 export default function HostSetupLinkRoute(): React.ReactElement {
   const params = useLocalSearchParams<{ code?: string | string[] }>();
   const raw = Array.isArray(params.code) ? params.code[0] ?? "" : params.code ?? "";
-  return <SetupPackPage code={CODE.test(raw) ? raw : null} />;
+  return (
+    <Suspense fallback={<View style={styles.loading}><ActivityIndicator color={color.ink} accessibilityLabel="Loading" /></View>}>
+      <SetupPackPage code={CODE.test(raw) ? raw : null} />
+    </Suspense>
+  );
 }
+
+const styles = StyleSheet.create({
+  loading: { flex: 1, minHeight: "100%", alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
+});
