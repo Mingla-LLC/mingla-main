@@ -5,7 +5,8 @@
 //
 // Angle: BEHAVIOR + SOURCE-CONTRACT. Two proofs:
 //   RC-1 disposition matrix — an out-of-window recipient with a RESOLVABLE tz
-//     DEFERS (never terminal-fails); an unresolvable tz FAILS immediately; the
+//     DEFERS (never terminal-fails); an unresolvable tz is SENT at once (#4892,
+//     Seth 14 Dec 2026: never held or failed for an unknown local time); the
 //     defer is bounded (24 h / 30 attempts) so it can't loop forever.
 //   RC-3 idempotency — across two cron passes over a mixed-tz audience, each
 //     recipient is dispatched to the (mock) provider AT MOST ONCE and ends with
@@ -82,7 +83,7 @@ function countryFromE164(phone: string): string | null {
 type SmsDisposition =
   | { action: "send" }
   | { action: "defer"; next_attempt_at: string; attempt_count: number }
-  | { action: "fail"; reason: "unknown_timezone" | "quiet_hours_unreachable" };
+  | { action: "fail"; reason: "quiet_hours_unreachable" };
 
 function decideSmsDisposition(
   phone: string,
@@ -91,7 +92,7 @@ function decideSmsDisposition(
   existing: { status?: string | null; attempt_count?: number | null; created_at?: string | null } | null,
 ): SmsDisposition {
   const tz = resolveRecipientTz(phone, cc);
-  if (tz === null) return { action: "fail", reason: "unknown_timezone" };
+  if (tz === null) return { action: "send" }; // #4892
   if (isWithinQuietHours(phone, cc, now)) return { action: "send" };
   const attempt = (existing?.attempt_count ?? 0) + 1;
   const ageMs = existing?.created_at ? now.getTime() - new Date(existing.created_at).getTime() : 0;
@@ -139,16 +140,14 @@ Deno.test("defer increments attempt_count off the existing deferred row", () => 
   assertEquals(d.attempt_count, 3);
 });
 
-Deno.test("unknown timezone (unrecognized area code) → FAIL(unknown_timezone), never defer", () => {
+Deno.test("unknown timezone (unrecognized area code) → SEND now (#4892), never fail or defer", () => {
   const d = decideSmsDisposition("+15005550000", "US", NOW, null); // 500 not a real NANP area code
-  assertEquals(d.action, "fail");
-  if (d.action !== "fail") throw new Error("unreachable");
-  assertEquals(d.reason, "unknown_timezone");
+  assertEquals(d.action, "send");
 });
 
-Deno.test("unknown market (null country) → FAIL(unknown_timezone)", () => {
+Deno.test("unknown market (null country) → SEND now (#4892): no window to hold it to", () => {
   const d = decideSmsDisposition("+448000000000", null, NOW, null);
-  assertEquals(d.action, "fail");
+  assertEquals(d.action, "send");
 });
 
 Deno.test("aged past 24 h → FAIL(quiet_hours_unreachable) instead of looping", () => {
@@ -246,7 +245,13 @@ Deno.test("source carries the RC-1 defer + idempotency machinery (anti-revert)",
   srcHas("export function decideSmsDisposition", "the pure, exported disposition helper must exist (SPEC §5.1)");
   srcHas('status: "deferred"', "out-of-window recipients must be written status='deferred', not terminal failed");
   srcHas("quiet_hours_unreachable", "the bounded-termination fail reason must exist");
-  srcHas("unknown_timezone", "the unresolvable-tz fail reason must exist");
+  // #4892 — an unknown zone is sent, never failed: the shipped helper must
+  // return "send" for it and must not write unknown_timezone any more.
+  srcHas('if (tz === null) return { action: "send" };', "an unknown local time sends at once (#4892)");
+  assert(
+    !/reason:\s*"unknown_timezone"/.test(SRC),
+    "unknown_timezone must not be written as a fail reason any more (#4892)",
+  );
   srcHas("MAX_DEFER_AGE_MS", "the 24 h age bound must exist");
   srcHas("MAX_DEFER_ATTEMPTS", "the 30-attempt bound must exist");
   // The in-loop terminal-skip idempotency guard.

@@ -353,6 +353,12 @@ const MAX_DEFER_AGE_MS = 24 * 60 * 60 * 1000; // 24 h — guarantees every resol
 const MAX_DEFER_ATTEMPTS = 30; // belt-and-suspenders attempt cap.
 const MIN_DEFER_INTERVAL_MS = 5 * 60 * 1000; // never re-check sooner than 5 min.
 
+/**
+ * #4892 — the failure_reason for a stored phone that is not E.164 (it can never
+ * be texted). Written as a failed row so the host sees it counted and listed.
+ */
+export const SMS_INVALID_RECIPIENT = "invalid_recipient";
+
 // ORCH-1270 — a marketing_messages row in any of these statuses is TERMINAL:
 // the sendSms loop SKIPS it entirely (no write, no send) so a recipient is never
 // re-dispatched under cron re-invocation (idempotency guard, SPEC §5.1 rule 1).
@@ -409,15 +415,18 @@ export function isInterruptedSmsRow(
 export type SmsDisposition =
   | { action: "send" }
   | { action: "defer"; next_attempt_at: string; attempt_count: number }
-  | { action: "fail"; reason: "unknown_timezone" | "quiet_hours_unreachable" };
+  | { action: "fail"; reason: "quiet_hours_unreachable" };
 
 /**
  * ORCH-1270 — decide what to do with ONE SMS recipient (SPEC §5.1 rules 2-4).
  * Rule 1 (already-terminal skip) is enforced by the caller BEFORE this is
  * called, so `existing` here is either null (fresh) or a 'deferred' row.
  *
- *  2. Unknown timezone (unresolvable market / area code) → fail('unknown_timezone').
- *     Do NOT defer — it can never pass the window check, so deferring loops forever.
+ *  2. Unknown timezone (unresolvable area code) → send now. #4892 (Seth,
+ *     14 Dec 2026): a host's Blast goes out; Mingla never holds or fails a
+ *     text because it cannot work out the guest's local time. Never deferred
+ *     either: there is no window to wait for. `unknown_timezone` is no longer
+ *     written; it survives only on older rows.
  *  3. In window → send.
  *  4. Out of window, resolvable tz → defer with an approximate next_attempt_at,
  *     UNLESS the row has aged past MAX_DEFER_AGE_MS or exceeded MAX_DEFER_ATTEMPTS,
@@ -436,9 +445,9 @@ export function decideSmsDisposition(
     }
     | null,
 ): SmsDisposition {
-  // Rule 2 — unresolvable recipient timezone is terminal (honest), never deferred.
+  // Rule 2 — #4892: no known local time → no window to hold it to: send now.
   const tz = resolveRecipientTz(phone, countryCode);
-  if (tz === null) return { action: "fail", reason: "unknown_timezone" };
+  if (tz === null) return { action: "send" };
 
   // Rule 3 — inside the recipient-local window → send now.
   if (isWithinQuietHours(phone, countryCode, now)) return { action: "send" };
@@ -2505,7 +2514,7 @@ interface SmsContact {
 // #4273 — every payout country now maps (and Canada splits from +1 by area
 // code). Each has its own quiet-hours window (SMS_COUNTRIES) and its own
 // SMS switch (sms_live_enabled.<cc>, off until set). An unmapped prefix still
-// returns null → quiet-hours fails it closed (unknown_timezone).
+// returns null and is refused by the price/switch check before quiet hours.
 
 /**
  * Branded short links (SPEC §6.7): rewrite every http(s) URL in the SMS body
@@ -2520,7 +2529,7 @@ interface SmsContact {
  * Resolve the recipient-local IANA timezone(s) for quiet-hours evaluation.
  * #4273 — every mapped country has a row in SMS_COUNTRIES; US and CA resolve
  * the zone from the NANP area code; a country or area code Mingla cannot
- * place returns null (fail closed: unknown_timezone). A number that can be in
+ * place returns null (#4892: sent at once, no window). A number that can be in
  * several zones returns the first; the window check uses all of them.
  */
 function resolveRecipientTz(
@@ -2893,11 +2902,7 @@ async function sendSms(
     const batch = deliverable.slice(i, i + SMS_BATCH_SIZE);
     for (const contact of batch) {
       const phone = contact.raw_phone;
-      if (phone === null || !isValidE164(phone.trim())) {
-        // Non-E.164 phone — skip, do NOT write a row (mirrors email's
-        // suppressed-skip discipline: report deliverable, not total).
-        continue;
-      }
+      if (phone === null) continue;
       const countryCode = smsMarketingCountry(phone);
       const inviteContext = offeringContext(
         contact as ResolvedContact,
@@ -2927,6 +2932,26 @@ async function sendSms(
         .maybeSingle();
       if (selErr) throw new Error(`message_select:${selErr.message}`);
       if (shouldSkipDispatchedRecipient(existing)) {
+        continue;
+      }
+      if (!isValidE164(phone.trim())) {
+        // #4892 — a number that is not E.164 can never be texted. Record it
+        // as failed('invalid_recipient') so the host sees it counted and named
+        // in "Didn't get it", instead of the guest vanishing from every count.
+        const { error: invalidErr } = await supabase
+          .from("marketing_messages")
+          .upsert(
+            {
+              campaign_id: campaign.id,
+              recipient_phone: phone,
+              channel: "sms",
+              status: "failed",
+              failure_reason: SMS_INVALID_RECIPIENT,
+            },
+            { onConflict: "campaign_id,recipient_phone" },
+          );
+        if (invalidErr) throw new Error(`message_upsert:${invalidErr.message}`);
+        failed += 1;
         continue;
       }
       const unpricedReason = smsRoutes === null || switches === null
