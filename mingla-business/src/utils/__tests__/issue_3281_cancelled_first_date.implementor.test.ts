@@ -23,7 +23,7 @@ import {
   shownMultiDateIndex,
   type EventDateLike,
 } from "../eventDateDisplay";
-import { withActiveDateFirst } from "../eventLifecycle";
+import { deriveEventPhase, deriveLiveStatus, withActiveDateFirst } from "../eventLifecycle";
 import { multiDatesWithoutCancelledFlag } from "../multiDatePricingMode";
 
 const blank = { title: null, description: null, venueName: null, address: null, onlineUrl: null };
@@ -150,12 +150,19 @@ describe("#3281 with the Hub card's running-or-next date (withActiveDateFirst)",
     );
   });
 
-  test("the only future date cancelled: the card never shows a past date (fleet R1)", () => {
+  // [TEST-MOD-APPROVED #3281 bundle 2] fleet R1 reversed on purpose: a
+  // cancelled night is never "next" (it does not drive the phase), so once the
+  // last live date has passed the event has ENDED and its card names that last
+  // real date, not the cancelled night it will never hold.
+  test("the only future date cancelled: the event has ended on its last live date", () => {
     // Fri 4 Dec has passed; Sat 19 Dec, the last date, is cancelled; 10 Dec.
     const e = event([day("d1", "2026-12-04"), day("d2", "2026-12-19", true)]);
-    const line = formatDraftDateLine(withActiveDateFirst(e, at("2026-12-10T12:00:00Z")));
-    expect(line).toBe(lineOf("2026-12-19"));
-    expect(line).not.toBe(lineOf("2026-12-04"));
+    const now = at("2026-12-10T12:00:00Z");
+    expect(deriveEventPhase(e, now).phase).toBe("ended");
+    expect(deriveLiveStatus(e, now)).toBe("past");
+    const line = formatDraftDateLine(withActiveDateFirst(e, now));
+    expect(line).toBe(lineOf("2026-12-04"));
+    expect(line).not.toBe(lineOf("2026-12-19"));
   });
 
   test("two cancelled next dates, then a live one: the live one", () => {
