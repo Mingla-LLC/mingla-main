@@ -653,7 +653,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4764 contacts to guest list: listed migrations 20290116044764, 20290116054764, 20290116064764 and 20290116074764 (renamed from 20290116004764-20290116034764 so they sort after the Feature Guide words migration 20290116034764) after 20290115004842 in the #1857, #1931 and #2117 lanes, skipped all four in the filtered pre-#1931 replay (044764 patches #1931-era bodies by exact anchors; the rest build on it), and registered their four pg17 suites and sidecars; re-sealed.
 // #4764 pre-#2117 replay: skipped 20290116044764-074764 by exact filename (044764 anchors on full-chain bodies that lane does not build); re-sealed.
 // #4847 merge with main (13 Dec): both sides' inventories kept (the #4847 M1–M44 and the #4844/#4842/#4764 entries); re-sealed.
-export const BOOTSTRAP_SHA256 = "173c1b29927636ed60585fb85cf2e9d6abaf2f5d81326993cdb13b7564a7bb9b";
+// #4888 brand sales stats: listed migration 20290117014888 after 20290116094847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (its function body reads tickets.admits_count, which only the skipped #3281 R2 migration adds), and registered its pg17 suite and sidecar; re-sealed.
+export const BOOTSTRAP_SHA256 = "9c92cbec7b8ba0fecfd5467875d04b82b397a8ea8e11aded187ffc955be76419";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

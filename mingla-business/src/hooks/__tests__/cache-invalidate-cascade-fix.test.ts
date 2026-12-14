@@ -40,6 +40,9 @@ const USE_BUSINESS_EVENTS_PATH = join(
   "useBusinessEvents.ts",
 );
 const USE_BRANDS_PATH = join(__dirname, "..", "useBrands.ts");
+// #4888 — the orders Realtime handler moved out of useBrands/useBrand into the
+// one shared feed; the F-5 scoping rules below now read both files.
+const ORDERS_FEED_PATH = join(__dirname, "..", "..", "realtime", "ordersFeed.ts");
 
 describe("ORCH-0862 F-4 — writePublishedEventCaches does NOT invalidate the detail key it just wrote", () => {
   const source = readFileSync(USE_BUSINESS_EVENTS_PATH, "utf8");
@@ -99,7 +102,8 @@ describe("ORCH-0862 F-4 — writePublishedEventCaches does NOT invalidate the de
 });
 
 describe("ORCH-0862 F-5 — Realtime postgres_changes handlers use scoped invalidates", () => {
-  const source = readFileSync(USE_BRANDS_PATH, "utf8");
+  const source =
+    readFileSync(USE_BRANDS_PATH, "utf8") + "\n" + readFileSync(ORDERS_FEED_PATH, "utf8");
 
   test("source loads + contains both useBrands and useBrand", () => {
     expect(source.length).toBeGreaterThan(0);

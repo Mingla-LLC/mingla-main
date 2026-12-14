@@ -2,10 +2,13 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 const mockFrom = jest.fn();
+// #4888 — brand totals come from the biz_brand_sales_stats RPC.
+const mockRpc = jest.fn();
 
 jest.mock("../supabase", () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
+    rpc: (...args: unknown[]) => mockRpc(...args),
     // #1062 [biz-jest-residual-burndown] Wave 1 / B3c [TEST-MOD-APPROVED ORCH-1062] —
     // getBrands precheck-reads supabase.auth.getSession() (META-ORCH-1232/1235) and
     // throws without a session, so the mock needs `auth`. Sourced from the shared
@@ -74,30 +77,25 @@ const eventsQuery = (
   return builder;
 };
 
-interface OrderStatsFixture {
-  total_cents: number | null;
+// #4888 — one row per (brand, currency) from public.biz_brand_sales_stats.
+interface SalesStatsRow {
+  brand_id: string | null;
   currency: string | null;
-  payment_status: string | null;
-  refunded_amount_cents: number | null;
-  /** ORCH-0816 — optional so existing fixtures don't need a value. */
-  created_at?: string | null;
-  events: { brand_id: string | null } | null;
-  order_line_items: { quantity: number | null }[] | null;
+  rev_cents: number | string | null;
+  rev7d_cents: number | string | null;
+  attendees: number | string | null;
 }
 
-const ordersQuery = (
-  result: { data: OrderStatsFixture[]; error: Error | null },
-) => {
-  const builder = {
-    select: jest.fn(() => builder),
-    in: jest.fn(() => builder),
-    not: jest.fn(() => Promise.resolve(result)),
-  };
-  return builder;
-};
+const salesStats = (data: SalesStatsRow[] | null, error: Error | null = null) =>
+  mockRpc.mockImplementation(async (name: unknown) => {
+    if (name !== "biz_brand_sales_stats") throw new Error(`unexpected rpc ${String(name)}`);
+    return { data, error };
+  });
 
 beforeEach(() => {
   mockFrom.mockReset();
+  mockRpc.mockReset();
+  salesStats([]);
 });
 
 describe("getBrands", () => {
@@ -114,14 +112,12 @@ describe("getBrands", () => {
       ],
       error: null,
     });
-    const orderStatsQuery = ordersQuery({ data: [], error: null });
     mockFrom.mockImplementation((table: unknown) => {
       // #1062 Wave 1 / B3c — getBrands reads brand_team_members (empty here) before the
       // owner-union from("brands"); route it so it does not throw. Plumbing only.
       if (table === "brand_team_members") return createChainableQuery({ data: [] });
       if (table === "brands") return brandListQuery;
       if (table === "events") return eventCountQuery;
-      if (table === "orders") return orderStatsQuery;
       throw new Error(`unexpected table ${String(table)}`);
     });
 
@@ -148,70 +144,32 @@ describe("getBrands", () => {
       data: [{ brand_id: "brand-1" }],
       error: null,
     });
-    const orderStatsQuery = ordersQuery({
-      data: [
-        // paid: 2 + 3 attendees, £50 + £75
-        {
-          total_cents: 5000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          events: { brand_id: "brand-1" },
-          order_line_items: [{ quantity: 2 }],
-        },
-        {
-          total_cents: 7500,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          events: { brand_id: "brand-1" },
-          order_line_items: [{ quantity: 1 }, { quantity: 2 }],
-        },
-        // partial_refund: still counted, net is total - refunded
-        {
-          total_cents: 4000,
-          currency: "GBP",
-          payment_status: "partial_refund",
-          refunded_amount_cents: 1000,
-          events: { brand_id: "brand-1" },
-          order_line_items: [{ quantity: 1 }],
-        },
-        // mixed currency: dropped from GMV (brand default is GBP)
-        {
-          total_cents: 9999,
-          currency: "USD",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          events: { brand_id: "brand-1" },
-          order_line_items: [{ quantity: 1 }],
-        },
-      ],
-      error: null,
-    });
+    // #4888 — the server sums: GBP paid 5000 + 7500 and partial refund 4000-1000
+    // (2 + 3 + 1 attendees); a USD order (1 attendee) is a separate row.
+    salesStats([
+      { brand_id: "brand-1", currency: "GBP", rev_cents: 15500, rev7d_cents: 0, attendees: 6 },
+      { brand_id: "brand-1", currency: "USD", rev_cents: 9999, rev7d_cents: 0, attendees: "1" },
+    ]);
     mockFrom.mockImplementation((table: unknown) => {
       // #1062 Wave 1 / B3c — getBrands reads brand_team_members (empty here) before the
       // owner-union from("brands"); route it so it does not throw. Plumbing only.
       if (table === "brand_team_members") return createChainableQuery({ data: [] });
       if (table === "brands") return brandListQuery;
       if (table === "events") return eventCountQuery;
-      if (table === "orders") return orderStatsQuery;
       throw new Error(`unexpected table ${String(table)}`);
     });
 
     const brands = await getBrands("account-1");
     expect(brands).toHaveLength(1);
-    // Attendees: 2 + 3 + 1 + 1 = 7 (USD order still adds attendees, just not GMV)
+    // Attendees: 6 + 1 = 7 (USD order still adds attendees, just not GMV)
     expect(brands[0].stats.attendees).toBe(7);
     // GMV in GBP: (5000 + 7500 + (4000 - 1000)) / 100 = 155
     expect(brands[0].stats.rev).toBe(155);
-    expect(orderStatsQuery.in).toHaveBeenCalledWith("events.brand_id", [
-      "brand-1",
-    ]);
-    expect(orderStatsQuery.not).toHaveBeenCalledWith(
-      "payment_status",
-      "in",
-      "(failed,cancelled,refunded)",
-    );
+    expect(mockRpc).toHaveBeenCalledWith("biz_brand_sales_stats", {
+      p_brand_ids: ["brand-1"],
+    });
+    // SC-6: no order rows are read for the tiles.
+    expect(mockFrom).not.toHaveBeenCalledWith("orders");
   });
 
   test("does not query event counts when the account has no brands", async () => {
@@ -235,198 +193,66 @@ describe("getBrands", () => {
   });
 });
 
-describe("aggregateBrandStatsByBrandIds", () => {
+describe("aggregateBrandStatsByBrandIds (#4888: one server sum)", () => {
   test("returns zeroed buckets without querying when brandIds is empty", async () => {
     const result = await aggregateBrandStatsByBrandIds([]);
     expect(result.size).toBe(0);
     expect(mockFrom).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
-  test("buckets attendees per brand across multiple brands", async () => {
-    const orderStatsQuery = ordersQuery({
-      data: [
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 3 }],
-        },
-        {
-          total_cents: 2000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          events: { brand_id: "brand-B" },
-          order_line_items: [{ quantity: 5 }],
-        },
-      ],
-      error: null,
+  test("one RPC for all brands, and zero order-row reads (SC-6)", async () => {
+    salesStats([]);
+    await aggregateBrandStatsByBrandIds(["brand-A", "brand-B"]);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledWith("biz_brand_sales_stats", {
+      p_brand_ids: ["brand-A", "brand-B"],
     });
-    mockFrom.mockImplementation((table: unknown) => {
-      if (table === "orders") return orderStatsQuery;
-      throw new Error(`unexpected table ${String(table)}`);
-    });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  test("buckets attendees and revenue per brand across multiple brands", async () => {
+    salesStats([
+      { brand_id: "brand-A", currency: "GBP", rev_cents: 1000, rev7d_cents: 400, attendees: 3 },
+      { brand_id: "brand-B", currency: "GBP", rev_cents: "2000", rev7d_cents: "0", attendees: "5" },
+    ]);
     const result = await aggregateBrandStatsByBrandIds(["brand-A", "brand-B"]);
     expect(result.get("brand-A")?.attendees).toBe(3);
+    expect(result.get("brand-A")?.revByCurrencyCents.get("GBP")).toBe(1000);
+    expect(result.get("brand-A")?.rev7dByCurrencyCents.get("GBP")).toBe(400);
     expect(result.get("brand-B")?.attendees).toBe(5);
+    expect(result.get("brand-B")?.revByCurrencyCents.get("GBP")).toBe(2000);
+  });
+
+  test("a no-currency row adds attendees only; currencies stay isolated", async () => {
+    salesStats([
+      { brand_id: "brand-A", currency: null, rev_cents: 0, rev7d_cents: 0, attendees: 4 },
+      { brand_id: "brand-A", currency: "gbp ", rev_cents: 500, rev7d_cents: 500, attendees: 1 },
+      { brand_id: "brand-A", currency: "NGN", rev_cents: 90000, rev7d_cents: 0, attendees: 2 },
+    ]);
+    const result = await aggregateBrandStatsByBrandIds(["brand-A"]);
+    const a = result.get("brand-A");
+    expect(a?.attendees).toBe(7);
+    expect(a?.revByCurrencyCents.get("GBP")).toBe(500);
+    expect(a?.rev7dByCurrencyCents.get("GBP")).toBe(500);
+    expect(a?.revByCurrencyCents.get("NGN")).toBe(90000);
+    expect(a?.rev7dByCurrencyCents.get("NGN")).toBe(0);
+    expect(a?.revByCurrencyCents.size).toBe(2);
   });
 
   test("skips rows with null brand_id or unknown brandIds", async () => {
-    const orderStatsQuery = ordersQuery({
-      data: [
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          events: { brand_id: null },
-          order_line_items: [{ quantity: 99 }],
-        },
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          events: { brand_id: "unrelated-brand" },
-          order_line_items: [{ quantity: 99 }],
-        },
-      ],
-      error: null,
-    });
-    mockFrom.mockImplementation(() => orderStatsQuery);
+    salesStats([
+      { brand_id: null, currency: "GBP", rev_cents: 1000, rev7d_cents: 0, attendees: 99 },
+      { brand_id: "unrelated-brand", currency: "GBP", rev_cents: 1000, rev7d_cents: 0, attendees: 99 },
+    ]);
     const result = await aggregateBrandStatsByBrandIds(["brand-A"]);
     expect(result.get("brand-A")?.attendees).toBe(0);
     expect(result.get("brand-A")?.revByCurrencyCents.size).toBe(0);
   });
-});
 
-// ORCH-0816 — windowed last-7-day GMV alongside lifetime totals.
-describe("aggregateBrandStatsByBrandIds — ORCH-0816 7-day window", () => {
-  const nowIso = (offsetMs: number): string =>
-    new Date(Date.now() - offsetMs).toISOString();
-
-  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
-  test("splits lifetime and 7-day buckets by created_at", async () => {
-    const orderStatsQuery = ordersQuery({
-      data: [
-        // 1 day old — counts toward both lifetime and 7-day
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          created_at: nowIso(1 * ONE_DAY_MS),
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 1 }],
-        },
-        // 6 days old — counts toward both lifetime and 7-day
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          created_at: nowIso(6 * ONE_DAY_MS),
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 1 }],
-        },
-        // 30 days old — counts toward lifetime only
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          created_at: nowIso(30 * ONE_DAY_MS),
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 1 }],
-        },
-      ],
-      error: null,
-    });
-    mockFrom.mockImplementation(() => orderStatsQuery);
-    const result = await aggregateBrandStatsByBrandIds(["brand-A"]);
-    const bucket = result.get("brand-A");
-    expect(bucket).toBeDefined();
-    // Lifetime: 3 orders × 1000 cents = 3000
-    expect(bucket?.revByCurrencyCents.get("GBP")).toBe(3000);
-    // 7-day: 2 orders × 1000 cents = 2000 (the 30-day-old order is excluded)
-    expect(bucket?.rev7dByCurrencyCents.get("GBP")).toBe(2000);
-  });
-
-  test("nets refunded_amount_cents in both windows", async () => {
-    const orderStatsQuery = ordersQuery({
-      data: [
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "partial_refund",
-          refunded_amount_cents: 300,
-          created_at: nowIso(2 * ONE_DAY_MS),
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 1 }],
-        },
-      ],
-      error: null,
-    });
-    mockFrom.mockImplementation(() => orderStatsQuery);
-    const result = await aggregateBrandStatsByBrandIds(["brand-A"]);
-    const bucket = result.get("brand-A");
-    expect(bucket?.revByCurrencyCents.get("GBP")).toBe(700);
-    expect(bucket?.rev7dByCurrencyCents.get("GBP")).toBe(700);
-  });
-
-  test("excludes rows with null created_at from 7-day window, keeps in lifetime", async () => {
-    const orderStatsQuery = ordersQuery({
-      data: [
-        {
-          total_cents: 5000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          created_at: null,
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 1 }],
-        },
-      ],
-      error: null,
-    });
-    mockFrom.mockImplementation(() => orderStatsQuery);
-    const result = await aggregateBrandStatsByBrandIds(["brand-A"]);
-    const bucket = result.get("brand-A");
-    expect(bucket?.revByCurrencyCents.get("GBP")).toBe(5000);
-    expect(bucket?.rev7dByCurrencyCents.has("GBP")).toBe(false);
-  });
-
-  test("keeps currency buckets isolated across windows", async () => {
-    const orderStatsQuery = ordersQuery({
-      data: [
-        {
-          total_cents: 1000,
-          currency: "GBP",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          created_at: nowIso(2 * ONE_DAY_MS),
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 1 }],
-        },
-        {
-          total_cents: 9999,
-          currency: "USD",
-          payment_status: "paid",
-          refunded_amount_cents: 0,
-          created_at: nowIso(2 * ONE_DAY_MS),
-          events: { brand_id: "brand-A" },
-          order_line_items: [{ quantity: 1 }],
-        },
-      ],
-      error: null,
-    });
-    mockFrom.mockImplementation(() => orderStatsQuery);
-    const result = await aggregateBrandStatsByBrandIds(["brand-A"]);
-    const bucket = result.get("brand-A");
-    expect(bucket?.rev7dByCurrencyCents.get("GBP")).toBe(1000);
-    expect(bucket?.rev7dByCurrencyCents.get("USD")).toBe(9999);
+  test("an RPC error surfaces (never a silent zero)", async () => {
+    const boom = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
+    salesStats(null, boom);
+    await expect(aggregateBrandStatsByBrandIds(["brand-A"])).rejects.toBe(boom);
   });
 });
