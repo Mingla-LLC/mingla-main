@@ -1602,4 +1602,127 @@ BEGIN
 END;
 $function$;
 
+
+-- #4847 M27: ops_brand_autolink (#4134's body, one change): a brand already on a host card as another brand is not
+-- picked again each run, so it never takes one of the run's 25 places from a new brand.
+CREATE OR REPLACE FUNCTION public.ops_brand_autolink()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE v_since timestamptz; b record; v_res jsonb; v_linked integer := 0; v_created integer := 0; v_pick integer := 0;
+        v_busy integer := 0; v_settled boolean; v_status text;
+BEGIN
+  v_since := public.ops_try_timestamptz(public.ops_setting('brand_auto_since') #>> '{}');
+  IF v_since IS NULL THEN RETURN jsonb_build_object('linked', 0, 'created', 0, 'pick', 0); END IF;
+  -- #3980 W3 rework 2: a brand whose pick or reopen card a person closed is
+  -- decided ("stays Lost" included); a brand the last run could not settle
+  -- waits until its next try. #3980 W3 rework 3: only a person's close is a
+  -- decision (an agent's close is not). #3980 W4 rework: "decided" is
+  -- ops_brand_decided, the same function the owner's preview and confirm
+  -- read.
+  -- #3980 W4 rework 2: a decided brand is asked again on exactly the test
+  -- the preview and the confirm use: ops_brand_new_exact, a host card that
+  -- matches exactly and is not on the card the person closed, whenever that
+  -- card appeared (before or after the close). To keep each run cheap, a
+  -- decided brand is looked at when something could have changed its
+  -- answer: never looked at since the person's latest close, a card or
+  -- brand change since its last look (a contact point added, a card or the
+  -- brand edited), or a day since its last look. At most 25 brands a run,
+  -- and a run never waits for a brand an owner's confirm is working on.
+  -- #3980 Wave 4 prep: the order puts real changes before routine looks.
+  -- Tier 0: brands nobody decided about. Tier 1: a decided brand with a real
+  -- change since its last look (or since the close, if never looked at): the
+  -- brand edited, or a host card with one of its contact points added or
+  -- edited. Tier 2: a decided brand never looked at since the person's latest
+  -- close. Tier 3: decided brands due only for their daily look. So a real
+  -- change is never held behind many routine looks.
+  FOR b IN SELECT c.id, c.decided_id FROM (
+           SELECT c0.*,
+                  CASE WHEN c0.decided_id IS NULL THEN 0
+                       WHEN c0.updated_at > COALESCE(c0.looked_at, c0.closed_at)
+                         OR public.ops_brand_changed_since(c0.id, COALESCE(c0.looked_at, c0.closed_at)) THEN 1
+                       WHEN c0.looked_at IS NULL OR c0.looked_at < c0.closed_at THEN 2
+                       ELSE 3 END AS tier
+             FROM (
+             SELECT br.id, br.created_at, d.id AS decided_id, d.closed_at,
+                    (SELECT t.updated_at FROM public.ops_brand_autolink_waits t
+                      WHERE t.brand_id = br.id AND t.last_status = 'decided') AS looked_at,
+                    br.updated_at
+               FROM public.brands br
+               LEFT JOIN LATERAL public.ops_brand_decided(br.id) d ON true
+              WHERE br.deleted_at IS NULL AND br.created_at >= v_since
+                AND NOT EXISTS (SELECT 1 FROM public.crm_records h WHERE h.brand_id = br.id AND h.pipeline = 'hosts' AND h.deleted_at IS NULL)
+                -- #4847 M27: a brand on a host card as another brand (crm_record_links) is carded too.
+                AND NOT EXISTS (SELECT 1 FROM public.crm_record_links l JOIN public.crm_records h ON h.id = l.record_id
+                                  WHERE l.kind = 'brand' AND l.brand_id = br.id AND l.removed_at IS NULL
+                                    AND h.pipeline = 'hosts' AND h.deleted_at IS NULL)
+                AND NOT EXISTS (SELECT 1 FROM public.ops_work_cards k WHERE k.auto_key IN ('brand_pick:' || br.id, 'brand_lost:' || br.id)
+                                  AND k.archived_at IS NULL AND k.status <> 'done')
+                AND NOT EXISTS (SELECT 1 FROM public.ops_brand_autolink_waits t WHERE t.brand_id = br.id AND t.next_at > now())) c0
+             OFFSET 0) c
+            WHERE c.tier < 3 OR c.looked_at < now() - interval '1 day'
+            -- Brands nobody decided about come first, so looks at decided
+            -- brands never hold back a new brand; daily-only looks come last.
+            ORDER BY c.tier, c.created_at, c.id LIMIT 25 LOOP
+    v_settled := false; v_status := NULL;
+    BEGIN
+      IF b.decided_id IS NOT NULL AND cardinality(public.ops_brand_new_exact(b.id, b.decided_id)) = 0 THEN
+        -- Still decided: nothing matches exactly that is not on the card.
+        v_status := 'decided';
+      -- #3980 W4 rework 2: the run never waits for a brand someone else is
+      -- working on (an owner's confirm holds it): it leaves the brand for the
+      -- next run, with no wait and nothing counted. So a confirm and a run
+      -- can never wait for each other.
+      ELSIF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('ops_brand_autolink:' || b.id, 0)) THEN
+        v_status := 'busy';
+      ELSE
+        v_res := public.ops_brand_autolink_one(b.id);
+        v_status := v_res->>'status';
+        CASE v_status WHEN 'linked' THEN v_linked := v_linked + 1; WHEN 'created' THEN v_created := v_created + 1;
+                      WHEN 'pick' THEN v_pick := v_pick + 1; WHEN 'ask_reopen' THEN v_pick := v_pick + 1; ELSE NULL; END CASE;
+        v_settled := v_status IN ('linked', 'created', 'has_card', 'gone')
+                     OR (v_status IN ('pick', 'ask_reopen') AND v_res->'card'->>'status' IN ('added', 'kept', 'reopened') AND v_res->'card'->>'id' IS NOT NULL);
+        IF NOT v_settled AND v_status <> 'decided' THEN
+          v_status := left(v_status || COALESCE(':' || (v_res->'card'->>'status'), ''), 40);
+        END IF;
+      END IF;
+    EXCEPTION
+      -- Two writers met on the same card at the same moment: the brand is
+      -- left for the next run, never held back as if it failed.
+      WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN
+        v_status := 'busy';
+      WHEN others THEN
+        RAISE WARNING 'ops_brand_autolink: brand % stopped (% %)', b.id, SQLSTATE, SQLERRM;
+        v_status := 'stopped';
+    END;
+    IF v_status = 'busy' THEN
+      v_busy := v_busy + 1;
+      CONTINUE;
+    END IF;
+    BEGIN
+      IF v_status = 'decided' THEN
+        -- #3980 W3 rework 3: still decided. No wait; the time of this look is
+        -- kept so the brand is looked at again only when something changed.
+        INSERT INTO public.ops_brand_autolink_waits AS t (brand_id, tries, next_at, last_status)
+        VALUES (b.id, 1, now(), 'decided')
+        ON CONFLICT (brand_id) DO UPDATE SET tries = 1, next_at = now(), last_status = 'decided', updated_at = now();
+      ELSIF v_settled THEN
+        DELETE FROM public.ops_brand_autolink_waits t WHERE t.brand_id = b.id;
+      ELSE
+        INSERT INTO public.ops_brand_autolink_waits AS t (brand_id, tries, next_at, last_status)
+        VALUES (b.id, 1, now() + interval '1 hour', COALESCE(v_status, 'unsettled'))
+        ON CONFLICT (brand_id) DO UPDATE
+          SET tries = LEAST(t.tries + 1, 1000),
+              next_at = now() + LEAST(interval '1 hour' * power(2, LEAST(t.tries, 10)), interval '7 days'),
+              last_status = EXCLUDED.last_status, updated_at = now();
+      END IF;
+    EXCEPTION WHEN others THEN RAISE WARNING 'ops_brand_autolink: brand % wait not saved (% %)', b.id, SQLSTATE, SQLERRM;
+    END;
+  END LOOP;
+  RETURN jsonb_build_object('linked', v_linked, 'created', v_created, 'pick', v_pick, 'busy', v_busy);
+END;
+$function$;
+
 COMMIT;

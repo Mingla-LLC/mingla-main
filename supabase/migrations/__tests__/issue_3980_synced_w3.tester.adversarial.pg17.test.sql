@@ -543,9 +543,13 @@ begin
         and l.target_id = '39870000-0000-4000-c200-000000000002')::text, 'none/1');
   perform pg_temp.w3t_check('T-BRAND', 'a card already linked to another brand is never re-linked',
     (select brand_id::text from public.crm_records where id = '39870000-0000-4000-c200-000000000003'), '39870000-0000-4000-b500-000000000098');
-  perform pg_temp.w3t_like('T-BRAND', 'and that brand gets a card for a person to pick, naming the linked card',
-    (select instructions from public.ops_work_cards where auto_key = 'brand_pick:39870000-0000-4000-b500-000000000003' and status <> 'done'),
-    '%share its email or phone: W3T Linked Card.%');
+  -- [TEST-MOD #4847] M27: a card can hold several brands, so that brand is added to the card as another brand
+  -- (its main brand is kept) and nobody is asked to pick.
+  perform pg_temp.w3t_check('T-BRAND', 'and that brand is added to the card as another brand, with no pick card',
+    (select count(*) from public.crm_record_links where record_id = '39870000-0000-4000-c200-000000000003' and kind = 'brand'
+       and brand_id = '39870000-0000-4000-b500-000000000003' and removed_at is null and not is_main)::text
+      || '/' || (select count(*) from public.ops_work_cards where auto_key = 'brand_pick:39870000-0000-4000-b500-000000000003' and status <> 'done')::text,
+    '1/0');
   perform pg_temp.w3t_check('T-BRAND', 'a partial email (same start, longer domain) matches nobody and gets its own card',
     (select string_agg(name || '/' || stage, ',') from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000005'), 'W3T Partial Email/prospect');  -- [TEST-MOD #4847] M17
   perform pg_temp.w3t_check('T-BRAND', 'a name that differs only in case and spaces makes no second card',
