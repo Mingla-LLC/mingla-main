@@ -909,12 +909,18 @@ Deno.test("P6: Ari never proposes an offering with an empty time zone", async ()
     timezone: "",
   }, brandClient({ default_timezone: "Europe/Paris", country_code: "GB" }));
   assertEquals(fromBrand.timezone, "Europe/Paris");
-  const fromMarket = await bindProposalTimezone(
-    "create_event",
-    base,
-    brandClient({ default_timezone: null, country_code: "GB" }),
+  // #4599 choice 5 (Seth, 12-13): a brand with no saved zone is asked once,
+  // never given its country's default; the answer is saved on the brand.
+  const noCountryDefault = await assertRejects(
+    () =>
+      bindProposalTimezone(
+        "create_event",
+        base,
+        brandClient({ default_timezone: null, country_code: "GB" }),
+      ),
+    ToolError,
   );
-  assertEquals(fromMarket.timezone, "Europe/London");
+  assertEquals(noCountryDefault.code, "TIMEZONE_NEEDED");
   const kept = await bindProposalTimezone("create_event", {
     ...base,
     timezone: "Africa/Lagos",

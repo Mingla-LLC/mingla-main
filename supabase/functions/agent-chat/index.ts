@@ -18,9 +18,10 @@ import {
   continuationFailureText,
   continuationToolSet,
   createEssentialsContextFrom,
-  createEssentialsQuestion,
   flowStartUnavailableReason,
   flowStartUnavailableText,
+  groundCreateVisibility,
+  proposalEssentialsQuestion,
   safeRefusalReason,
 } from "../_shared/agentCreateEssentials.ts";
 import { geminiErrorSummary } from "../_shared/agentGemini.ts";
@@ -145,6 +146,7 @@ import {
 } from "../_shared/money/proposeReadiness.ts";
 import {
   bindActiveBrandArg,
+  bindAdPlanDestination,
   bindDiscountTargetDefault,
   bindDiscountTicketScope,
   bindOwnerNoteProposal,
@@ -370,6 +372,7 @@ import {
   buildProposalPresentation,
   proposalOwnerLead,
 } from "../_shared/ariPresentation/registry.ts";
+import { hasRegistryPresentation } from "../_shared/ariPresentation/toolLabels.ts";
 import {
   sweepIdleAriFlowRunsForUser,
   sweepInterruptedAriTurnAttemptsForUser,
@@ -497,6 +500,9 @@ import { selectTurnTools } from "../_shared/ariTurnToolSelection.ts";
 import {
   ariBriefWithWaiting,
   ariConversationBriefForPrompt,
+  ariBriefTicketScope,
+  ariScopeTextWithTicketScope,
+  ariTicketScopeUpdate,
   buildAriConversationBrief,
   findAriNamedOffering,
   mergeAriHistoryRows,
@@ -2207,9 +2213,32 @@ function errorResponse(
 }
 
 /**
- * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS): before a create_event /
- * create_rsvp card, the host must have given the name and the date. Throws
- * an owner-spoken refusal (Copy C1-C3) that the caller says as text.
+ * #4599 choice 3: who can find a new event or RSVP comes from the host's own
+ * words (or the default), never from the model's unstated pick.
+ */
+function groundProposalVisibility(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+): Record<string, unknown> {
+  return groundCreateVisibility(
+    toolName,
+    args,
+    ownerMessagesForProposal({ history, toolName, current }),
+  );
+}
+
+/**
+ * #4764 W2.1 (I-4764-CREATE-ASKS-ESSENTIALS) and #4599 P6
+ * (I-ARI-ESSENTIALS-OWNER-CONFIRMED): before a write's card, the host must
+ * have confirmed every essential in PROPOSAL_ESSENTIALS (event and RSVP name,
+ * date, start and end; a discount's tickets, size and code; a brand's name
+ * and bank country). Throws an owner-spoken refusal the caller says as text.
  */
 function assertCreateEssentials(
   toolName: string,
@@ -2222,6 +2251,9 @@ function assertCreateEssentials(
   current: string,
   statedValues: unknown,
 ): string | null {
+  // A discount's essentials are checked after the stated-slot stage fills
+  // what the host said (assertDiscountEssentials).
+  if (toolName === "create_discount") return null;
   // Every recent owner message (an earlier card's name stays grounded).
   const ownerTexts = ownerMessagesForProposal({
     history,
@@ -2234,7 +2266,7 @@ function assertCreateEssentials(
     : null;
   // #4764 F4: Ari's suggested name the host accepted, and ask at most once.
   const context = createEssentialsContextFrom(history, 12);
-  const question = createEssentialsQuestion(
+  const question = proposalEssentialsQuestion(
     toolName,
     args,
     ownerTexts,
@@ -2245,6 +2277,34 @@ function assertCreateEssentials(
   // #4764 F4 (tester note): a name Ari chose ("you pick") is never
   // host-confirmed; the caller names it in the proposal lead.
   return ariPickedCreateTitle(toolName, args, ownerTexts, stated, context);
+}
+
+/**
+ * #4599 P6 (I-ARI-ESSENTIALS-OWNER-CONFIRMED): a discount card needs the
+ * tickets it applies to, how much off and the code, all from the host. Run
+ * after the stated-slot stage so a value the host said is already bound.
+ */
+function assertDiscountEssentials(
+  toolName: string,
+  args: Record<string, unknown>,
+  history: ReadonlyArray<{
+    role?: unknown;
+    content?: unknown;
+    tool_calls?: unknown;
+  }>,
+  current: string,
+  statedValues: unknown,
+): void {
+  if (toolName !== "create_discount") return;
+  const question = proposalEssentialsQuestion(
+    toolName,
+    args,
+    ownerMessagesForProposal({ history, toolName, current, limit: 12 }),
+    statedValues && typeof statedValues === "object"
+      ? statedValues as Record<string, unknown>
+      : null,
+  );
+  if (question) throw new ToolError("CREATE_ESSENTIALS_NEEDED", question);
 }
 
 function tenantScopeResponse(
@@ -3111,6 +3171,8 @@ async function handle(req: Request): Promise<Response> {
         previous: conversationBrief,
         brand: { id: activeBrand.id, name: activeBrand.name },
         openRequest: requestMessage,
+        // #4599 P7: a ticket limit the host states is remembered.
+        ticketScopeFrom: requestMessage,
       })
       : null;
     conversationTitle = typeof canonicalConversation.title === "string" &&
@@ -4056,6 +4118,8 @@ async function handle(req: Request): Promise<Response> {
         requirementTask,
         replaceRequirements: turnRoute.wantsAction &&
           !turnRoute.amendsPending,
+        // #4599 P7: a ticket limit the host states is remembered.
+        ticketScopeFrom: semanticMessage,
       });
     }
     turnRequirements = w1Answers.on || w1Flows.on
@@ -7362,8 +7426,14 @@ ${boundedAgentContext}
             loopResult.toolCall.args,
             userClient,
           );
-          // #4764 W2.1: no invented name and no missing date on a create card.
+          // #4764 W2.1 / #4599 P6: no invented essential on any card.
           proposalStage = "create_essentials";
+          loopResult.toolCall.args = groundProposalVisibility(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+          );
           ariPickedTitle = assertCreateEssentials(
             tool.name,
             loopResult.toolCall.args,
@@ -7382,6 +7452,12 @@ ${boundedAgentContext}
               toolName: tool.name,
               current: semanticMessage,
             }),
+          );
+          // #4599 P6: an ad's page is the brand's own, read by the server.
+          loopResult.toolCall.args = await bindAdPlanDestination(
+            tool.name,
+            loopResult.toolCall.args,
+            userClient,
           );
           // #3355 P6 follow-up: the server writes the owner note's words.
           proposalStage = "bind_owner_note";
@@ -7427,6 +7503,14 @@ ${boundedAgentContext}
             });
           }
           loopResult.toolCall.args = statedSlots.args;
+          proposalStage = "discount_essentials";
+          assertDiscountEssentials(
+            tool.name,
+            loopResult.toolCall.args,
+            history,
+            semanticMessage,
+            turnRoute.statedValues,
+          );
           proposalStage = "authorize";
           await authorizeAgentTool(
             tool,
@@ -10324,7 +10408,13 @@ ${boundedAgentContext}
           gemini.toolCall.args,
           userClient,
         );
-        // #4764 W2.1: no invented name and no missing date on a create card.
+        // #4764 W2.1 / #4599 P6: no invented essential on any card.
+        gemini.toolCall.args = groundProposalVisibility(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+        );
         legacyAriPickedTitle = assertCreateEssentials(
           tool.name,
           gemini.toolCall.args,
@@ -10383,6 +10473,12 @@ ${boundedAgentContext}
             current: semanticMessage,
           }),
         );
+        // #4599 P6: an ad's page is the brand's own, read by the server.
+        gemini.toolCall.args = await bindAdPlanDestination(
+          tool.name,
+          gemini.toolCall.args,
+          userClient,
+        );
         // #3355 P6 follow-up: the server writes the owner note's words.
         gemini.toolCall.args = await bindOwnerNoteProposal(
           tool.name,
@@ -10422,6 +10518,13 @@ ${boundedAgentContext}
           });
         }
         gemini.toolCall.args = singleStatedSlots.args;
+        assertDiscountEssentials(
+          tool.name,
+          gemini.toolCall.args,
+          history,
+          semanticMessage,
+          turnRoute.statedValues,
+        );
         await authorizeAgentTool(
           tool,
           gemini.toolCall.args,
@@ -11574,7 +11677,60 @@ async function discountTargetTitles(
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/**
+ * #4599 choice 5 (I-ARI-ZONE-SAVED-ONCE): a new event or RSVP for a brand
+ * with no saved zone carries the zone the host named; the card says it will
+ * be saved on the brand ("Lagos time, saved for Harmattan Club"), and
+ * agent-confirm-action saves it when the create is confirmed.
+ */
+/** #4599 P7: the newest owner line that limits which tickets, or null. */
+function latestTicketScope(scopeText: string): string | null {
+  const lines = scopeText.split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const update = ariTicketScopeUpdate(lines[index]);
+    if (update !== undefined) return update;
+  }
+  return null;
+}
+
+/** #4599 P6: said instead of a card the registry cannot describe. */
+const NO_PRESENTATION_REFUSAL_TEXT =
+  "I can't show you exactly what that change would do, so I haven't set it up. Nothing was changed.";
+
+async function zoneSaveContext(
+  client: SupabaseClient,
+  toolName: string | undefined,
+  toolArgs: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  if (toolName !== "create_event" && toolName !== "create_rsvp") return null;
+  if (
+    typeof toolArgs.brand_id !== "string" ||
+    !isValidIanaTimezone(toolArgs.timezone)
+  ) return null;
+  const { data, error } = await client.from("brands")
+    .select("name,default_timezone")
+    .eq("id", toolArgs.brand_id)
+    .maybeSingle();
+  if (error || !data) return null;
+  const brand = data as Record<string, unknown>;
+  if (isValidIanaTimezone(brand.default_timezone)) return null;
+  const name = typeof brand.name === "string" && brand.name.trim()
+    ? brand.name.trim().slice(0, 80)
+    : "this brand";
+  return { timezone_saved_for: name };
+}
+
 async function brandDisplayContext(
+  client: SupabaseClient,
+  toolArgs: Record<string, unknown>,
+  toolName?: string,
+): Promise<Record<string, unknown> | null> {
+  const zoneSave = await zoneSaveContext(client, toolName, toolArgs);
+  const base = await brandDisplayContextBase(client, toolArgs);
+  return zoneSave ? { ...(base ?? {}), ...zoneSave } : base;
+}
+
+async function brandDisplayContextBase(
   client: SupabaseClient,
   toolArgs: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
@@ -11740,10 +11896,20 @@ async function commitPendingTurnBase(args: {
     .order("created_at", { ascending: false })
     .limit(128);
   // #4599 retest 19: owner words since the last discount card (bounded).
-  const scopeText = ariScopeTextForTurn(
-    (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
-    args.scopeText,
+  // #4599 P7 (I-ARI-TICKET-SCOPE-REMEMBERED): plus the ticket limit the
+  // conversation brief remembers, when this turn's words name no tickets.
+  const scopeText = ariScopeTextWithTicketScope(
+    ariScopeTextForTurn(
+      (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
+      args.scopeText,
+    ),
+    ariBriefTicketScope(args.brief, args.briefBrandId ?? null),
   );
+  // The limit this card was built for, kept on the card so Confirm can
+  // check the code still honours it (agent-confirm-action).
+  const statedTicketScope = args.toolName === "create_discount"
+    ? latestTicketScope(scopeText)
+    : null;
   // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a proposal for a
   // brand other than the chat's, which the host didn't name, asks first.
   const otherBrandIds = args.activeBrand
@@ -11933,12 +12099,47 @@ async function commitPendingTurnBase(args: {
       scheduleHousekeeping: args.scheduleHousekeeping,
     });
   }
+  // #4599 P6 (I-ARI-NO-CARD-WITHOUT-PRESENTATION): a write the registry
+  // cannot describe is refused (fail closed), never offered for Confirm
+  // behind "Ari couldn't list the details of this change".
+  if (!hasRegistryPresentation(args.toolName)) {
+    console.warn(
+      "[agent-chat] proposal refused",
+      JSON.stringify({ reason: "no_presentation", tool_name: args.toolName }),
+    );
+    return await commitTextTurnBase({
+      understandFirst: args.understandFirst,
+      client: args.client,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      clientTurnId: args.clientTurnId,
+      previousState: args.previousState,
+      nextState: args.previousState,
+      expectedRevision: args.expectedRevision,
+      previousSummary: args.previousSummary,
+      text: NO_PRESENTATION_REFUSAL_TEXT,
+      classification: `${args.classification}_no_presentation`,
+      brief: args.brief,
+      briefBrandId: args.briefBrandId,
+      startedAt: args.startedAt,
+      meter: args.meter,
+      activityDetail: args.activityDetail,
+      pace: args.pace,
+      legacyPaceHold: args.legacyPaceHold,
+      clientStreams: args.clientStreams,
+      scheduleHousekeeping: args.scheduleHousekeeping,
+    });
+  }
   const nowIso = new Date().toISOString();
   // #3355 rework 3 (R3-5): a card with a date or an amount shows it in the
   // brand's own time zone and currency before approval.
   const brandDisplay = args.understandFirst === false
     ? null
-    : await brandDisplayContext(args.pendingClient, args.toolArgs);
+    : await brandDisplayContext(
+      args.pendingClient,
+      args.toolArgs,
+      args.toolName,
+    );
   const proposalBefore = args.shapesEnabled
     ? await readProposalBeforeState(
       args.callerClient,
@@ -11953,6 +12154,9 @@ async function commitPendingTurnBase(args: {
   const baseProposalContext: Record<string, unknown> = brandDisplay
     ? { ...(args.proposalContext ?? {}), ...brandDisplay }
     : args.proposalContext ?? {};
+  if (statedTicketScope) {
+    baseProposalContext.stated_ticket_scope = statedTicketScope;
+  }
   if (proposalBefore) baseProposalContext.w3_before = proposalBefore;
   const requirementReconciliation = reconcileAriRequirements(
     args.requirements ?? [],
