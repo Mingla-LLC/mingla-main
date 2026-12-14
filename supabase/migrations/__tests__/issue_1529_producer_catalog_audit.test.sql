@@ -307,6 +307,13 @@ DECLARE
     'brand_form_blast_hold_if_closed',
     -- #4571 W3 host/creator watcher notice: Admin in-app plus a Host team-screen push, no SMS; writes an explicit NULL country_code. issue_4571_w3_crm_card_watchers_contacts.implementor.pg17 asserts the notice.
     'crm_notify_watchers',
+    -- [TEST-MOD #4847] Work board alerts (M10) and late-task escalation (M42): Admin in-app plus a Host team-screen
+    -- push, no SMS; both write an explicit NULL country_code, like crm_notify_watchers.
+    'crm_4847_alert_notify',
+    'crm_engine_escalate',
+    -- [TEST-MOD #4847] M47: an unlinked WhatsApp chat alerts its owner (Admin in-app plus a Host team-screen push,
+    -- no SMS); it writes an explicit NULL country_code. issue_4847_audit_fixes.implementor.pg17 asserts the alert.
+    'whatsapp_4847_notify_unlinked',
     -- #3281 3e: the guest's "meeting point sent" row (in-app, push, email, SMS)
     -- writes mingla_e164_country(contact); issue_3281_3e_meeting_point.implementor.happy.pg17 (S-1) asserts it.
     'issue_3281_write_meeting_point'
@@ -494,6 +501,13 @@ DECLARE
     'brand_form_blast_hold_if_closed',
     -- #4571 W3 host/creator watcher notice: Admin in-app plus a Host team-screen push, no SMS; writes an explicit NULL country_code. issue_4571_w3_crm_card_watchers_contacts.implementor.pg17 asserts the notice.
     'crm_notify_watchers',
+    -- [TEST-MOD #4847] Work board alerts (M10) and late-task escalation (M42): Admin in-app plus a Host team-screen
+    -- push, no SMS; both write an explicit NULL country_code, like crm_notify_watchers.
+    'crm_4847_alert_notify',
+    'crm_engine_escalate',
+    -- [TEST-MOD #4847] M47: an unlinked WhatsApp chat alerts its owner (Admin in-app plus a Host team-screen push,
+    -- no SMS); it writes an explicit NULL country_code. issue_4847_audit_fixes.implementor.pg17 asserts the alert.
+    'whatsapp_4847_notify_unlinked',
     -- #3281 3e: the guest's "meeting point sent" row (in-app, push, email, SMS)
     -- writes mingla_e164_country(contact); issue_3281_3e_meeting_point.implementor.happy.pg17 (S-1) asserts it.
     'issue_3281_write_meeting_point'

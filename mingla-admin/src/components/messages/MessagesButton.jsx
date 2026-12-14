@@ -9,6 +9,7 @@
 import { MessageSquareText } from "lucide-react";
 import { useMessages, useTeamTimeZoneSync } from "../../hooks/useMessages";
 import { messagesButtonLabel } from "../../lib/messagesModel";
+import { workspace } from "../../hooks/useWorkspacePanels";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
@@ -20,10 +21,12 @@ export function MessagesButton({ active = false }) {
   if (!messages.enabled) return null;
   const count = messages.count || 0;
   const label = messagesButtonLabel(count);
+  // #4847 S17.1: Messages opens as a panel at the right end of the row,
+  // beside whatever is on screen; the full page stays one click away inside it.
   // Already on the page: stay put, so the open tab and thread are kept.
   const openMessages = () => {
     if (active) return;
-    window.location.hash = "#/messages";
+    workspace.open({ kind: "inbox", id: "all" });
   };
 
   return (

@@ -20,6 +20,7 @@ import { useServerRead } from "../hooks/useServerRead";
 import { LeadsList } from "../components/leads/LeadsList";
 import { FormBuilder } from "../components/forms/FormBuilder";
 import { GoogleConversionsCard } from "../components/forms/GoogleConversionsCard";
+import { CopyFormLink } from "../components/forms/OwnPageTab";
 import { UnfinishedTab } from "../components/forms/UnfinishedTab";
 import { LabelPill, ReadOnlyHint } from "../components/forms/formsUi";
 import {
@@ -120,8 +121,8 @@ export function FormsTable({ rows, canEdit, onEdit, onDuplicate, onArchive, onUn
                 <td className="px-4 py-3.5">{isToolForm(f) ? <span data-tool-form-badge=""><Badge variant="info">{TOOL_FORM_BADGE}</Badge></span> : <LabelPill label={f.audience} />}</td>
                 <td className="px-4 py-3.5">
                   {tags.length ? (
-                    <div className="flex flex-wrap gap-1">{tags.map((t) => <span key={t} className="rounded-full bg-[var(--a-soft)] px-2 py-0.5 text-xs text-[var(--a-text2)]">{t}</span>)}{f.own_page && <span className="rounded-full bg-[var(--a-soft)] px-2 py-0.5 text-xs text-[var(--a-text2)]">/apply/{f.own_page}</span>}</div>
-                  ) : f.own_page ? <span className="rounded-full bg-[var(--a-soft)] px-2 py-0.5 text-xs text-[var(--a-text2)]">/apply/{f.own_page}</span> : <span className="text-xs text-[var(--color-text-tertiary)]">Not on any page</span>}
+                    <div className="flex flex-wrap gap-1">{tags.map((t) => <span key={t} className="rounded-full bg-[var(--a-soft)] px-2 py-0.5 text-xs text-[var(--a-text2)]">{t}</span>)}{f.own_page && <span className="rounded-full bg-[var(--a-soft)] px-2 py-0.5 text-xs text-[var(--a-text2)]">/apply/{f.own_page}</span>}{f.own_page && <CopyFormLink slug={f.own_page} />}</div>
+                  ) : f.own_page ? <span className="flex flex-wrap items-center gap-1"><span className="rounded-full bg-[var(--a-soft)] px-2 py-0.5 text-xs text-[var(--a-text2)]">/apply/{f.own_page}</span><CopyFormLink slug={f.own_page} /></span> : <span className="text-xs text-[var(--color-text-tertiary)]">Not on any page</span>}
                 </td>
                 <td className="px-4 py-3.5 tabular-nums">{f.subs_7d}</td>
                 <td className="px-4 py-3.5">{f.goes_to}</td>

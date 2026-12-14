@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import type { CalendarStyles } from "./styles";
@@ -14,6 +14,8 @@ export interface TimeListProps {
   testIDPrefix?: string;
   /** Beside the grid (wide datetime): as tall as the grid. */
   tall?: boolean;
+  /** #4882: slots per row; every slot in a row is the same width. */
+  columns?: number;
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -29,26 +31,79 @@ export function timeSlots(step: number, min?: WallTime, max?: WallTime): WallTim
   return slots;
 }
 
-/** Scrollable HH:mm slots. Disabled slots are simply not offered. */
-export function TimeList({ value, onChange, stepMinutes = 15, min, max, styles, testIDPrefix = "time", tall = false }: TimeListProps): React.ReactElement {
+/**
+ * #4882: the slot the list opens on — the chosen time, or the last slot at or
+ * before it when the chosen time is off the step (21:19 opens on 21:15).
+ */
+export function anchorSlot(slots: readonly WallTime[], value: WallTime | ""): WallTime | null {
+  if (value === "" || slots.length === 0) return null;
+  let anchor: WallTime = slots[0];
+  for (const slot of slots) {
+    if (slot > value) break;
+    anchor = slot;
+  }
+  return anchor;
+}
+
+/** Scrollable HH:mm slots in rows of equal columns. Disabled slots are simply not offered. */
+export function TimeList({ value, onChange, stepMinutes = 15, min, max, styles, testIDPrefix = "time", tall = false, columns = 4 }: TimeListProps): React.ReactElement {
   const slots = useMemo(() => timeSlots(stepMinutes, min, max), [stepMinutes, min, max]);
+  const cols = Math.max(1, Math.floor(columns));
+  const rows = useMemo(() => {
+    const out: WallTime[][] = [];
+    for (let i = 0; i < slots.length; i += cols) out.push(slots.slice(i, i + cols));
+    return out;
+  }, [slots, cols]);
+  // #4882: open on the chosen time instead of 00:00. Scrolled once, when the
+  // anchor's row first lays out, so a hand that scrolls afterwards wins.
+  const anchor = anchorSlot(slots, value);
+  const scrollRef = useRef<ScrollView | null>(null);
+  const scrolledRef = useRef(false);
   return (
-    <ScrollView style={tall ? styles.timeListTall : styles.timeList} nestedScrollEnabled testID={`${testIDPrefix}-list`}>
+    <ScrollView
+      ref={scrollRef}
+      style={tall ? styles.timeListTall : styles.timeList}
+      nestedScrollEnabled
+      testID={`${testIDPrefix}-list`}
+    >
       <View style={styles.timeWrap}>
-        {slots.map((slot) => {
-          const selected = slot === value;
+        {rows.map((row) => {
+          const holdsAnchor = anchor !== null && row.includes(anchor);
           return (
-            <Pressable
-              key={slot}
-              accessibilityRole="button"
-              accessibilityLabel={slot}
-              accessibilityState={{ selected }}
-              onPress={() => onChange(slot)}
-              testID={`${testIDPrefix}-${slot}`}
-              style={[styles.timeItem, selected && styles.cellSelected]}
+            <View
+              key={row[0]}
+              style={styles.timeRow}
+              onLayout={
+                holdsAnchor
+                  ? (event) => {
+                      if (scrolledRef.current) return;
+                      scrolledRef.current = true;
+                      scrollRef.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: false });
+                    }
+                  : undefined
+              }
             >
-              <Text style={[styles.cellText, selected && styles.cellTextSelected]}>{slot}</Text>
-            </Pressable>
+              {row.map((slot) => {
+                const selected = slot === value;
+                return (
+                  <Pressable
+                    key={slot}
+                    accessibilityRole="button"
+                    accessibilityLabel={slot}
+                    accessibilityState={{ selected }}
+                    onPress={() => onChange(slot)}
+                    testID={`${testIDPrefix}-${slot}`}
+                    style={[styles.timeItem, selected && styles.cellSelected]}
+                  >
+                    <Text style={[styles.cellText, selected && styles.cellTextSelected]}>{slot}</Text>
+                  </Pressable>
+                );
+              })}
+              {/* Keep the last row's slots the same width as the rows above. */}
+              {Array.from({ length: cols - row.length }, (_, i) => (
+                <View key={`pad-${i}`} style={styles.timeSpacer} />
+              ))}
+            </View>
           );
         })}
       </View>

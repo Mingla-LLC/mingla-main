@@ -77,3 +77,24 @@ Deno.test("#4238 T-CAT the usemingla.com lead and call rows equal the server cat
     );
   }
 });
+
+// #4847 E11 (SC-28 catalogue half): the three qualified-lead kinds exist on the
+// server with Seth's names (Q6: HostQualifiedLead, CreatorQualifiedLead,
+// LocalQualifiedLead on Meta, TikTok and Reddit; none on Snap), and the browser
+// twin's rows equal them.
+Deno.test("#4847 E11 the qualified-lead rows equal the server catalogue and its browser twin", async () => {
+  const expected = {
+    host_qualified_lead: { meta: "HostQualifiedLead", tiktok: "HostQualifiedLead", snap: null, reddit: "HostQualifiedLead" },
+    creator_qualified_lead: { meta: "CreatorQualifiedLead", tiktok: "CreatorQualifiedLead", snap: null, reddit: "CreatorQualifiedLead" },
+    local_qualified_lead: { meta: "LocalQualifiedLead", tiktok: "LocalQualifiedLead", snap: null, reddit: "LocalQualifiedLead" },
+  };
+  for (const [kind, row] of Object.entries(expected)) {
+    assertEquals(HOST_FUNNEL_EVENT_NAMES[kind as keyof typeof HOST_FUNNEL_EVENT_NAMES], row, `${kind} on the server`);
+  }
+  const rows = browserRows(await Deno.readTextFile(BROWSER), "QUALIFIED_LEAD_PIXEL_EVENTS", "} as const");
+  assertEquals(rows, expected);
+  // A qualified lead never reuses Lead (the form already fires it).
+  for (const kind of Object.keys(expected)) {
+    assertEquals(Object.values(HOST_FUNNEL_EVENT_NAMES[kind as keyof typeof HOST_FUNNEL_EVENT_NAMES]).includes("Lead"), false);
+  }
+});

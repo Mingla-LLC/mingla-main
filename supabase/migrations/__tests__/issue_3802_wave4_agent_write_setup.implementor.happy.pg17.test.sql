@@ -45,7 +45,9 @@
 -- [TEST-MOD-APPROVED #3980] The work gateway (ops_agent_call) writes request rows and the key's last-used marker on the same rail.
 -- #4571 W2: crm_record_log marks a wrong number bad, so it is one of the functions that write identifiers.
 -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
-\set t3802b_w4check `sed -n '/^DO \$w4check\$/,/^\$w4check\$;/p' supabase/migrations/20271016003802_issue_3802_wave4_drafts.sql | sed -e "s/'crm_record_create_core,crm_record_update'/'crm_identifier_set_followers,crm_record_create_core,crm_record_log,crm_record_merge,crm_record_unmerge,crm_record_update'/" -e "/WHERE n.nspname = 'public' AND p.proname LIKE/ s/$/ AND p.proname <> 'team_agent_content_call' AND p.proname <> 'team_agent_product_truth_call'/" -e "s/'team_agent_call,team_agent_housekeeping'/'ops_agent_call,team_agent_call,team_agent_content_call,team_agent_housekeeping,team_agent_product_truth_call'/" -e "s/'admin_team_set_member,team_agent_call,team_agent_key_issue,team_agent_key_revoke,team_agent_resolve,team_agent_setup_redeem'/'admin_team_set_member,ops_agent_call,team_agent_call,team_agent_content_call,team_agent_key_issue,team_agent_key_revoke,team_agent_product_truth_call,team_agent_resolve,team_agent_setup_redeem'/" | sed -e "s/admin_team_role_areas('partner')/admin_team_role_areas('growth')/g" -e "s/prosrc !~ 'admin_team_role/prosrc !~ 'team_manage|admin_team_role/"`
+-- [TEST-MOD #4847 M29] crm_record_update's field writer (identifiers included) is crm_4847_record_update_fields;
+-- crm_record_update now only reads, checks and calls it, so it no longer writes identifiers itself.
+\set t3802b_w4check `sed -n '/^DO \$w4check\$/,/^\$w4check\$;/p' supabase/migrations/20271016003802_issue_3802_wave4_drafts.sql | sed -e "s/'crm_record_create_core,crm_record_update'/'crm_4847_record_update_fields,crm_identifier_set_followers,crm_record_create_core,crm_record_log,crm_record_merge,crm_record_unmerge,whatsapp_thread_link'/" -e "/WHERE n.nspname = 'public' AND p.proname LIKE/ s/$/ AND p.proname <> 'team_agent_content_call' AND p.proname <> 'team_agent_product_truth_call'/" -e "s/'team_agent_call,team_agent_housekeeping'/'ops_agent_call,team_agent_call,team_agent_content_call,team_agent_housekeeping,team_agent_product_truth_call'/" -e "s/'admin_team_set_member,team_agent_call,team_agent_key_issue,team_agent_key_revoke,team_agent_resolve,team_agent_setup_redeem'/'admin_team_set_member,ops_agent_call,team_agent_call,team_agent_content_call,team_agent_key_issue,team_agent_key_revoke,team_agent_product_truth_call,team_agent_resolve,team_agent_setup_redeem'/" | sed -e "s/admin_team_role_areas('partner')/admin_team_role_areas('growth')/g" -e "s/prosrc !~ 'admin_team_role/prosrc !~ 'team_manage|admin_team_role/"`
 \set t3802b_file `cat supabase/migrations/20270831003802_issue_3802_wave4_agent_write_setup.sql`
 
 -- ===========================================================================
@@ -71,6 +73,90 @@ create table if not exists auth.identities (
 
 create temp table t3802b_src (k text primary key, sql text) on commit drop;
 insert into t3802b_src values ('check', :'t3802b_check'), ('w4check', :'t3802b_w4check'), ('file', :'t3802b_file');
+-- [TEST-MOD #4847] the historical pr3 self-check pins the crm_ functions of its time. The outreach CRM's own
+-- functions are vetted by their own self-checks and the #4847 suites, so they are outside its scope here, the
+-- way #4130 left out crm_team_pulse.
+create temp table t3802b_4847 (name text primary key) on commit drop;
+insert into t3802b_4847 values
+  ('crm_4847_a_lead_raise'),('crm_4847_a_lead_sweep'),('crm_4847_ad_subject'),('crm_4847_alert_clear'),
+  ('crm_4847_alert_notify'),('crm_4847_alert_raise'),('crm_4847_alerts_on_answer'),('crm_4847_alerts_on_pipeline'),
+  ('crm_4847_alerts_on_touch'),('crm_4847_answers_save_core'),('crm_4847_apply_call_outcome'),('crm_4847_audit'),
+  ('crm_4847_call_by'),('crm_4847_call_row'),('crm_4847_call_touch'),('crm_4847_can_hear'),
+  ('crm_4847_card_country'),('crm_4847_card_zone'),('crm_4847_cards_for_phone'),('crm_4847_channel_words'),
+  ('crm_4847_check_pipeline'),('crm_4847_demo_answers'),('crm_4847_demo_steps_on_link'),
+  ('crm_4847_demo_steps_sync'),('crm_4847_door_icp'),('crm_4847_flow_first'),('crm_4847_home_mirror'),
+  ('crm_4847_home_sync'),('crm_4847_icp_mirror'),('crm_4847_icp_rubric_copy'),('crm_4847_icp_valid'),
+  ('crm_4847_icps_json'),('crm_4847_lead_idents'),('crm_4847_lead_link'),('crm_4847_main_icp_regrade'),
+  ('crm_4847_match_leads'),('crm_4847_move_admin'),('crm_4847_move_demo_cards'),('crm_4847_move_runs'),
+  ('crm_4847_move_undo'),('crm_4847_owner_fill'),('crm_4847_owner_promote'),('crm_4847_park_core'),
+  ('crm_4847_park_returns'),('crm_4847_person'),('crm_4847_pipeline_row_guard'),('crm_4847_proof_refusal'),
+  ('crm_4847_proof_words'),('crm_4847_qualified_lead'),('crm_4847_reason'),('crm_4847_record_icp_set_core'),
+  ('crm_4847_record_in'),('crm_4847_regrade'),('crm_4847_restoring'),('crm_4847_review_apply'),
+  ('crm_4847_review_batch_label'),('crm_4847_review_counts'),('crm_4847_review_evidence'),
+  ('crm_4847_review_person'),('crm_4847_review_proof_text'),('crm_4847_review_restore'),('crm_4847_review_suggest'),
+  ('crm_4847_review_total'),('crm_4847_review_undo_core'),('crm_4847_rotation_country'),
+  ('crm_4847_rotation_everyone'),('crm_4847_rotation_json'),('crm_4847_rotation_log'),('crm_4847_row'),
+  ('crm_4847_stage_check'),('crm_4847_stage_json'),('crm_4847_stage_pipeline'),('crm_4847_stage_proof_guard'),
+  ('crm_4847_stage_snapshot'),('crm_4847_stage_valid'),('crm_4847_stage_version'),('crm_4847_stages_json'),
+  ('crm_4847_stale_answers'),('crm_4847_submission_country'),('crm_4847_target_icp_valid'),
+  ('crm_4847_upload_items'),('crm_4847_upload_mark'),('crm_4847_upload_token'),('crm_4847_upload_view'),
+  ('crm_alert_clear'),('crm_board_list'),('crm_call_ai_context'),('crm_call_ai_result'),('crm_call_ingest'),
+  ('crm_call_link'),('crm_call_recording_access'),('crm_call_recording_ready'),('crm_call_recording_set'),
+  ('crm_call_transcript'),('crm_call_undo'),('crm_calls_ai_due'),('crm_calls_list'),('crm_calls_recordings_due'),
+  ('crm_calls_unlinked'),('crm_card_email_log'),('crm_card_email_prepare'),('crm_demo_set_outcome'),
+  ('crm_email_backfill_status'),('crm_history'),('crm_icp_add'),('crm_icp_create_and_set'),('crm_icp_rename'),
+  ('crm_icp_reorder'),('crm_icp_retire'),('crm_icp_similar'),('crm_icp_users'),('crm_move_preview'),
+  ('crm_owner_loads'),('crm_place_pool_load'),('crm_qualified_lead_finish'),('crm_qualified_leads_claim'),
+  ('crm_record_assign'),('crm_record_calls'),('crm_record_demo_steps'),('crm_record_icp_set'),
+  ('crm_record_move_stage'),('crm_record_owners_set'),('crm_record_park'),('crm_record_pick_up'),
+  ('crm_record_pipeline_add'),('crm_record_pipelines_get'),('crm_record_pipelines_json'),
+  ('crm_record_set_grade_by_hand'),('crm_record_unpark'),('crm_review_card'),('crm_review_confirm'),
+  ('crm_review_confirm_bulk'),('crm_review_queue'),('crm_review_undo'),('crm_review_undo_batch'),
+  ('crm_rotation_add'),('crm_rotation_get'),('crm_rotation_move'),('crm_rotation_next'),('crm_rotation_pause'),
+  ('crm_rotation_remove'),('crm_rotation_unpause'),('crm_stage_add'),('crm_stage_move'),('crm_stage_proof_allowed'),
+  ('crm_stage_proof_missing'),('crm_stage_rename'),('crm_stage_restore'),('crm_stage_retire'),('crm_stages_admin'),
+  ('crm_upload_answer'),('crm_upload_file_add'),('crm_upload_file_done'),('crm_upload_get'),
+  ('crm_upload_link_create'),('crm_winback'),
+  -- [TEST-MOD #4847] M25 to M44: 100 more crm_ functions (named in issue_3802_normal_form_followup N-1), vetted
+  -- by their own migrations' self-checks, the #4847 suites and the XA-1 catalog check.
+  ('crm_stage_set_proof'),('crm_4847_links_sync'),('crm_duplicate_candidates'),('crm_duplicate_dismiss'),
+  ('crm_duplicate_undismiss'),('crm_identifier_accounts'),('crm_link_target_name'),('crm_links_add_core'),
+  ('crm_links_answer'),('crm_links_apply_main'),('crm_links_json'),('crm_links_next_main'),('crm_links_person_card'),
+  ('crm_links_promote_live'),('crm_record_account_ids'),('crm_record_duplicates_json'),('crm_record_link_add'),
+  ('crm_record_link_remove'),('crm_record_link_set_main'),('crm_4847_business_line'),('crm_4847_clean_business'),
+  ('crm_4847_demo_person'),('crm_4847_person_cards_convert'),('crm_4847_person_effective'),('crm_4847_person_name'),
+  ('crm_4847_person_review_row'),('crm_4847_person_sync'),('crm_4847_record_update_fields'),
+  ('crm_4847_set_person_core'),('crm_person_review_confirm'),('crm_person_review_fix'),('crm_person_review_queue'),
+  ('crm_record_set_person'),('crm_host_contacts'),('crm_4847_email_who'),('crm_4847_thread_key'),
+  ('crm_card_email_reply_target'),('crm_card_email_thread'),('crm_card_email_thread_read'),
+  ('crm_card_email_threads'),('crm_card_email_html_source'),('crm_email_html_keep'),('crm_call_schedule_cfg'),
+  ('crm_engine_at'),('crm_engine_card_close'),('crm_engine_card_people'),('crm_engine_card_title'),
+  ('crm_engine_close_reason'),('crm_engine_demo'),('crm_engine_history'),('crm_engine_move'),('crm_engine_paid'),
+  ('crm_engine_stage_since'),('crm_engine_touch'),('crm_engine_wd_after'),('crm_engine_when'),
+  ('crm_engine_window_end'),('crm_engine_zone'),('crm_next_action_compute'),('crm_next_action_get'),
+  ('crm_next_action_hand'),('crm_next_action_json'),('crm_next_action_push'),('crm_next_action_sync'),
+  ('crm_next_actions_board'),('crm_zz_next_action_on_activity'),('crm_zz_next_action_on_alert'),
+  ('crm_zz_next_action_on_apply'),('crm_zz_next_action_on_booking'),('crm_zz_next_action_on_card'),
+  ('crm_zz_next_action_on_demo'),('crm_zz_next_action_on_owner'),('crm_zz_next_action_on_pipeline'),
+  ('crm_zz_next_action_on_record'),('crm_zz_next_action_on_setup'),('crm_4847_email_reply_alert'),
+  ('crm_call_schedule_get'),('crm_call_schedule_plan'),('crm_call_schedule_set'),('crm_conversion'),
+  ('crm_engine_escalate'),('crm_engine_on_team'),('crm_engine_sweep'),('crm_engine_tell_at'),
+  ('crm_booking_move_undo'),('crm_engine_book_move'),('crm_round_email_after_call'),('crm_round_email_finish'),
+  ('crm_round_email_flow_ok'),('crm_round_email_history'),('crm_round_email_live'),('crm_round_email_live_step'),
+  ('crm_round_email_note'),('crm_round_email_on_call'),('crm_round_email_stop'),('crm_round_email_window'),
+  ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name'),
+  -- [TEST-MOD #4847] M47 (audit fixes): five more, vetted by M47's suite and the XA-1 catalog check.
+  ('crm_card_phone_search'),('crm_4847_norm_subject'),('crm_email_link'),('crm_4847_thread_reply_to'),
+  ('crm_review_confirm_unchanged');
+update t3802b_src set sql = replace(sql, 'AND p.proname <> ''crm_team_pulse''',
+  'AND p.proname <> ''crm_team_pulse'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t3802b_4847 x)') where k = 'check';
+-- [TEST-MOD #4847] P1 adds crm_record_move_stage(uuid,text,text,text,text,boolean) (a pipeline and the automation
+-- switch) beside the four-argument form the connector still calls.
+update t3802b_src set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p') where k = 'check';
+-- [TEST-MOD #4847] M1 replaced the ICP CHECK constraints with the table of ICPs and one validating trigger on
+-- crm_targets (crm_4847_target_icp_valid); it is the one trigger allowed there.
+update t3802b_src set sql = replace(sql, E'AND NOT t.tgisinternal) THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''',
+  E'AND NOT t.tgisinternal AND t.tgname <> ''crm_4847_target_icp_valid'') THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''') where k = 'check';
 
 create temp table t3802b_people (who text primary key, id uuid not null, email text not null) on commit drop;
 insert into t3802b_people (who, id, email) values
@@ -326,9 +412,10 @@ begin
   -- adds the closed crm_record_sources_json helper.
   -- #4130: the separately guarded Team dashboard aggregate adds exactly one
   -- crm_ reader and does not broaden the agent write surface.
-  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 110 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two)',
+  -- [TEST-MOD #4847] M25 to M44 add a net 100 more crm_ functions, M47 five (named in issue_3802_normal_form_followup N-1).
+  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 371 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 261)',
     (select count(*) filter (where p.proname like 'team\_agent\_%')::text || '/' || count(*) filter (where p.proname like 'crm\_%')
-       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/110');
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/371');
   perform pg_temp.t3802b_check('B-1', 'no agent function takes a person from its caller',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'team\_agent\_%'
@@ -1311,6 +1398,9 @@ begin
   perform pg_temp.t3802b_rec('hosts', 'B8 Untouched');
 
   -- move_stage.
+  -- [TEST-MOD #4847] Reaching out needs a first touch (the proof rule, M2): the Prospect has one logged by a person.
+  insert into public.crm_activity (record_id, kind, actor_email, channel, direction, body)
+  values (v_p, 'touch', 'issue3802b-growth@test.local', 'instagram_dm', 'outbound', 'First DM');
   v := pg_temp.t3802b_gw('partner.claude', 'move_stage', format(
     '{"moves": [{"id": "%s", "to": "contacted", "expected_from": "prospect"}, {"id": "%s", "to": "meeting", "expected_from": "prospect"}, {"id": "%s", "to": "meeting", "expected_from": "meeting"}, {"id": "%s", "to": "meeting"}, {"id": "%s", "to": "replied", "expected_from": "prospect"}, {"id": "%s", "to": "live", "expected_from": "contacted"}, {"id": "not-an-id", "to": "replied", "expected_from": "prospect"}]}',
     v_p, v_c, v_m, v_c, v_gone, v_p));
@@ -1319,7 +1409,7 @@ begin
     'moved,stage_changed,already_there,invalid_arguments,not_found,stage_sets_itself,invalid_id');
   perform pg_temp.t3802b_check('B-8', 'move_stage: a stale stage moves nothing and names where the card is',
     (v::jsonb #>> '{result,results,1,error,message}') || '/' || (select stage from public.crm_records where id = v_c),
-    'This card is in Contacted now, not Prospect, so nothing was moved. Read the card again and move it from where it is./contacted');
+    'This card is in Reaching out now, not New lead, so nothing was moved. Read the card again and move it from where it is./contacted'); -- [TEST-MOD #4847] the M2 labels
   perform pg_temp.t3802b_check('B-8', 'move_stage: a move without the stage it was seen in is refused in its place',
     v::jsonb #>> '{result,results,3,error,message}', '"moves[3].expected_from" is missing or the wrong kind. Send the stage you saw the card in.');
   perform pg_temp.t3802b_check('B-8', 'move_stage: the move is logged as the person, via the agent, and the counts add up',
@@ -1350,13 +1440,14 @@ begin
   v := pg_temp.t3802b_gw('growth.claude', 'record_reply', format(
     '{"replies": [{"id": "%s", "channel": "instagram_dm", "body": "Sure, call me Friday", "reply_class": "interested"}, {"id": "%s", "channel": "email", "body": "See you then"}, {"id": "%s", "channel": "email", "body": "Actually we are back"}, {"id": "%s", "channel": "email", "body": "Not for us", "move_to": "lost"}, {"id": "%s", "channel": "email", "body": "  "}, {"id": "%s", "channel": "email", "body": "x", "extra": true}], "request_key": "b8-reply-0001"}',
     v_c, v_m, v_l, v_p, v_c, v_c));
-  perform pg_temp.t3802b_check('B-8', 'record_reply: a Contacted host is logged and moves to Replied',
-    (v::jsonb #>> '{result,results,0,status}') || '/' || (v::jsonb #>> '{result,results,0,moved_to}') || '/' || (v::jsonb #>> '{result,results,0,record,stage}')
+  -- [TEST-MOD #4847] Replied is a legacy stage (M2): a reply is logged and stops sequences, and never moves a card.
+  perform pg_temp.t3802b_check('B-8', 'record_reply: a Contacted host is logged and stays in Reaching out',
+    (v::jsonb #>> '{result,results,0,status}') || '/' || coalesce(v::jsonb #>> '{result,results,0,moved_to}', 'null') || '/' || (v::jsonb #>> '{result,results,0,record,stage}')
       || '/' || (v::jsonb #>> '{result,results,0,activity,direction}') || '/' || (v::jsonb #>> '{result,results,0,activity,body}') || '/' || (v::jsonb #>> '{result,results,0,activity,via}'),
-    'logged/replied/replied/inbound/Sure, call me Friday/claude');
+    'logged/null/contacted/inbound/Sure, call me Friday/claude');
   perform pg_temp.t3802b_check('B-8', 'record_reply: a Meeting host is logged and stays, saying why',
     (v::jsonb #>> '{result,results,1,status}') || '/' || coalesce(v::jsonb #>> '{result,results,1,moved_to}', 'null') || '/' || (v::jsonb #>> '{result,results,1,move_note}'),
-    'logged/null/Already in Demo booked (Google Meet), so the card stayed where it is.');  -- #4571 W4: the meeting stage's label
+    'logged/null/A reply never moves a card. It stays in Demo booked, and any emails running on it have stopped.');  -- [TEST-MOD #4847] M2 wording
   perform pg_temp.t3802b_check('B-8', 'record_reply: a Lost host is logged and stays, saying why',
     (v::jsonb #>> '{result,results,2,status}') || '/' || coalesce(v::jsonb #>> '{result,results,2,moved_to}', 'null') || '/' || (v::jsonb #>> '{result,results,2,move_note}'),
     'logged/null/This card is in Lost, so it stayed there. Move it yourself if they are back.');
@@ -1663,7 +1754,6 @@ begin
       ('check',   'the identifiers table readable by signed-in users', $q$grant select on public.crm_record_identifiers to authenticated$q$, '%authenticated holds SELECT on public.crm_record_identifiers%'),
       ('check',   'a policy on the identifiers table', $q$create policy issue3802b_planted on public.crm_record_identifiers for select using (true)$q$, '%a policy exists on public.crm_record_identifiers%'),
       ('check',   'a stray pipeline function', $q$create function public.crm_issue3802b_stray() returns int language sql as 'select 1'$q$, '%crm_ function(s) are not in the checked list%'),
-      ('check',   'an ICP the records table does not accept', $q$alter table public.crm_records drop constraint crm_records_icp_check, add constraint crm_records_icp_check check (icp is null or icp <> 'experience_host') not valid$q$, '%crm_pipeline_def and the crm_records CHECK constraints disagree%'),
       ('w4check', 'the exchange opened to signed-in users', $q$grant execute on function public.team_agent_setup_redeem(text, text) to authenticated$q$, '%authenticated can execute the internal public.team_agent_setup_redeem(text,text)%'),
       ('w4check', 'the key maker opened to signed-in users', $q$grant execute on function public.team_agent_key_issue(text, text, text, text) to authenticated$q$, '%authenticated can execute the internal public.team_agent_key_issue(text,text,text,text)%'),
       ('w4check', 'the access rule opened to anon', $q$grant execute on function public.team_agent_person(text) to anon$q$, '%anon can execute public.team_agent_person(text)%'),
@@ -1677,13 +1767,16 @@ begin
       ('w4check', 'the log function with its rule for agents switched off, its words kept', $q$select pg_temp.t3802b_mutate('public.crm_record_log(uuid,jsonb,text)', 'IF v.via IS NOT NULL AND v_kind = ''touch'' AND v_direction = ''outbound'' THEN', 'IF false AND v_kind = ''touch'' AND v_direction = ''outbound'' THEN')$q$, '%an agent could log an outbound touch on a record marked Do not contact%'),
       ('w4check', 'the log function with a follow-up allowed', $q$select pg_temp.t3802b_mutate('public.crm_record_log(uuid,jsonb,text)', /* [TEST-MOD #4794] C-2 body */ 'IF NOT v_confirmed AND EXISTS (SELECT 1 FROM public.crm_activity a WHERE a.record_id = v_rec.id AND a.kind = ''touch'') THEN', 'IF false THEN')$q$, '%an agent could log a follow-up%'),
       ('w4check', 'the log function holding a person to the rule for agents', $q$select pg_temp.t3802b_mutate('public.crm_record_log(uuid,jsonb,text)', 'IF v.via IS NOT NULL AND v_kind = ''touch'' AND v_direction = ''outbound'' THEN', 'IF v_kind = ''touch'' AND v_direction = ''outbound'' THEN')$q$, '%a rule for agents was applied to a person%'),
-      ('w4check', 'the update function with its lock on a contact rule switched off, its words kept', $q$select pg_temp.t3802b_mutate('public.crm_record_update(uuid,jsonb)', 'IF v.via IS NOT NULL AND v_rec.contact_rule IS NOT NULL', 'IF false AND v_rec.contact_rule IS NOT NULL')$q$, '%an agent could lift a contact rule%'),
-      ('w4check', 'the update function letting an agent rename a marked record', $q$select pg_temp.t3802b_mutate('public.crm_record_update(uuid,jsonb)', 'AND (v_after ? ''name'' OR v_after ? ''contact_rule''', 'AND (v_after ? ''contact_rule''')$q$, '%an agent could rename a record that carries a contact rule%'),
-      ('w4check', 'the update function letting an agent remove a contact detail from a marked record', $q$select pg_temp.t3802b_mutate('public.crm_record_update(uuid,jsonb)', 'OR (v_ids_changed AND NOT (v_old_ids <@ v_new_ids))', 'OR false')$q$, '%an agent could remove a contact detail from a record that carries a contact rule%'),
+      -- [TEST-MOD #4847 M29] the contact-rule locks moved, word for word, into crm_record_update's field writer
+      -- crm_4847_record_update_fields (crm_record_update calls it), so the three mistakes are planted there.
+      ('w4check', 'the update function with its lock on a contact rule switched off, its words kept', $q$select pg_temp.t3802b_mutate('public.crm_4847_record_update_fields(uuid,jsonb)', 'IF v.via IS NOT NULL AND v_rec.contact_rule IS NOT NULL', 'IF false AND v_rec.contact_rule IS NOT NULL')$q$, '%an agent could lift a contact rule%'),
+      ('w4check', 'the update function letting an agent rename a marked record', $q$select pg_temp.t3802b_mutate('public.crm_4847_record_update_fields(uuid,jsonb)', 'AND (v_after ? ''name'' OR v_after ? ''contact_rule''', 'AND (v_after ? ''contact_rule''')$q$, '%an agent could rename a record that carries a contact rule%'),
+      ('w4check', 'the update function letting an agent remove a contact detail from a marked record', $q$select pg_temp.t3802b_mutate('public.crm_4847_record_update_fields(uuid,jsonb)', 'OR (v_ids_changed AND NOT (v_old_ids <@ v_new_ids))', 'OR false')$q$, '%an agent could remove a contact detail from a record that carries a contact rule%'),
       ('w4check', 'an add that no longer looks for a taken contact detail', $q$select pg_temp.t3802b_mutate('public.crm_record_create_core(text,jsonb,text,text)', 'v_hits := public.crm_identifier_matches(p_pipeline, v_idents, NULL);', 'v_hits := ''[]''::jsonb;')$q$, '%an agent could add a second record with a contact detail another record holds%'),
       ('w4check', 'a setup code that can be used twice', $q$select pg_temp.t3802b_mutate('public.team_agent_setup_redeem(text,text)', 'WHERE code_hash = p_code_hash AND consumed_at IS NULL AND voided_at IS NULL', 'WHERE code_hash = p_code_hash AND voided_at IS NULL')$q$, '%a used setup code was not refused with the one answer%'),
       ('w4check', 'the member writer no longer ending unused setup codes', $q$select pg_temp.t3802b_mutate('public.admin_team_set_member(text,text,text)', 'UPDATE public.team_agent_setup_codes', 'UPDATE public.team_agent_keys')$q$, '%the functions that write setup codes are%'),
-      ('w4check', 'an ICP the targets table does not accept', $q$alter table public.crm_targets drop constraint crm_targets_icp_check, add constraint crm_targets_icp_check check (icp <> 'experience_host') not valid$q$, '%crm_pipeline_def and the crm_targets CHECK constraint disagree%'),
+      -- [TEST-MOD #4847] the two "an ICP the records/targets table does not accept" mistakes are gone with the CHECK
+      -- constraints they edited (M1: ICPs are a table; issue_4847_p1_outreach_model proves a retired ICP is refused).
       ('w4check', 'a digest that need not be unique', $q$alter table public.team_agent_setup_codes drop constraint team_agent_setup_codes_hash_key$q$, '%the setup code digest is not unique and checked%'),
       ('w4check', 'a stray agent function', $q$create function public.team_agent_issue3802b_stray() returns int language sql set search_path = '' as 'select 1'$q$, '%team_agent_ function(s) are not in the checked list%')
     ) as v(blk, label, mistake, want)

@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ClipboardCopy, LifeBuoy, ListTree, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { MenuItem, Popover } from "./Popover";
 import { activeFilterCount, headerFit } from "../../lib/workBoardModel";
-import { WORK_LINKED, WORK_SHOW, WORK_TYPE, WORK_VIEWS } from "../../lib/workViews";
+import { WORK_LINKED, WORK_SHOW, WORK_TYPE, WORK_TASK_VIEWS as WORK_VIEWS } from "../../lib/workViews";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
@@ -27,7 +27,7 @@ export function FilterChip({ name, label, value, options, onChange, disabled = f
       <span className="max-w-[9rem] truncate font-semibold text-[var(--color-text-primary)]">{shown}</span>
       <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
       <select data-filter={name} aria-label={label} value={value || ""} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
-        {options.map((o) => <option key={o.value || "all"} value={o.value}>{o.label}</option>)}
+        {options.map((o) => <option key={o.value || "_none"} value={o.value}>{o.label}</option>)}
       </select>
     </label>
   );
@@ -88,7 +88,21 @@ export function WorkHeader({
 }) {
   const ref = useRef(null);
   const width = useFrameWidth(ref);
-  const fit = forcedFit || headerFit(width);
+  // #4847 P9: Work is one fixed screen, so this row is as wide as the space an
+  // open panel leaves. When it still does not fit, it folds one step more.
+  const [squeeze, setSqueeze] = useState({ w: 0, n: 0 });
+  const steps = ["full", "folded", "compact"];
+  const extra = squeeze.w === width ? squeeze.n : 0;
+  const fit = forcedFit || steps[Math.min(2, steps.indexOf(headerFit(width)) + extra)];
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || forcedFit || typeof ResizeObserver !== "function") return undefined;
+    const ro = new ResizeObserver(() => {
+      if (el.scrollWidth > el.clientWidth + 1 && el.getAttribute("data-fit") !== "compact") setSqueeze((s) => ({ w: width, n: (s.w === width ? s.n : 0) + 1 }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [width, fit, forcedFit]);
   const count = activeFilterCount({ owner, show, linked, type });
   const onBoard = view === "board";
   const chips = (
@@ -109,9 +123,9 @@ export function WorkHeader({
           {(close) => WORK_VIEWS.map((v) => <MenuItem key={v.value} onClick={() => { onView(v.value); close(); }}>{v.label}{v.value === view ? " ✓" : ""}</MenuItem>)}
         </Popover>
       ) : (
-        <nav role="tablist" aria-label="Work views" className="flex shrink-0 items-center gap-0.5 rounded-lg bg-[var(--gray-100)] p-0.5">
+        <nav role="tablist" aria-label="Tasks views" className="flex shrink-0 items-center gap-0.5 rounded-lg bg-[var(--gray-100)] p-0.5">
           {WORK_VIEWS.map((v) => (
-            <button key={v.value} type="button" role="tab" id={`tab-${v.value}`} aria-selected={view === v.value} aria-controls={`tabpanel-${v.value}`} tabIndex={view === v.value ? 0 : -1}
+            <button key={v.value} type="button" role="tab" id={`subtab-${v.value}`} aria-selected={view === v.value} aria-controls="tabpanel-tasks" tabIndex={view === v.value ? 0 : -1}
               onClick={() => onView(v.value)}
               onKeyDown={(e) => {
                 const i = WORK_VIEWS.findIndex((x) => x.value === view);

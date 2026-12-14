@@ -66,7 +66,15 @@ import { useToast } from "../context/ToastContext";
 import * as ops from "../services/opsService";
 import { addDays, cardReasons, mondayOf, opsErrorWords, parseWorkSearch, todayIso } from "../lib/opsModel";
 import { canChangeColumns, liveColumns, moveErrorWords, moveLocally, planMove } from "../lib/workBoardModel";
-import { pageFiltersActive, parseWorkView, periodWindow, standupPeople, standupRows, standupText, workFilter } from "../lib/workViews";
+import { WORK_VIEWS, pageFiltersActive, parseWorkView, periodWindow, rememberWorkView, rememberedWorkView, standupPeople, standupRows, standupText, workFilter } from "../lib/workViews";
+import { NextUpView } from "../components/work/NextUp";
+import { PipelineView } from "../components/work/PipelineView";
+import { CallsView, PlacePoolSheet, WinbackSheet } from "../components/work/CallsView";
+import { LibraryPage } from "../components/library/LibraryPage";
+import { FOCUS } from "../components/work/WorkKit";
+import { workspace } from "../hooks/useWorkspacePanels";
+import { carryPanels } from "../lib/workspacePanels";
+import { Popover, MenuItem } from "../components/ops/Popover";
 import { openCount, supportPanelFromParams } from "../lib/supportRequests";
 import { subscribeRequestList } from "../lib/supportLive";
 import { supabase } from "../lib/supabase";
@@ -79,10 +87,27 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const BOARD_LIMIT = 300;
 
+/** #4847 S5.6: cards grouped by their first linked host (No host last). */
+function hostLanes(cards) {
+  const lanes = new Map();
+  for (const c of cards) {
+    const host = (Array.isArray(c.links) ? c.links : []).find((l) => l?.kind === "host");
+    const key = host ? host.id : "none";
+    if (!lanes.has(key)) lanes.set(key, { key, label: host ? host.label || "Host" : "No host", cards: [] });
+    lanes.get(key).cards.push(c);
+  }
+  return [...lanes.values()].sort((a, b) => (a.key === "none") - (b.key === "none") || a.label.localeCompare(b.label));
+}
+
 export function WorkBoardPage() {
   const [search, setSearch] = useHashQuery("work-board");
   const query = useMemo(() => parseWorkSearch(search), [search]);
-  const view = useMemo(() => parseWorkView(search), [search]);
+  const { access: who0 } = useAuth();
+  // #4847 S2.1: each person's last view is remembered; Tasks is the default.
+  const remembered = useMemo(() => rememberedWorkView(typeof window !== "undefined" ? window.localStorage : null, who0?.email), [who0?.email]);
+  const view = useMemo(() => parseWorkView(search, remembered), [search, remembered]);
+  useEffect(() => { rememberWorkView(typeof window !== "undefined" ? window.localStorage : null, who0?.email, view.view); }, [view.view, who0?.email]);
+  const [sheet, setSheet] = useState("");
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const showSubtasks = params.get("subs") === "1";
   const goalId = UUID_RE.test(params.get("goal") || "") ? params.get("goal").toLowerCase() : null;
@@ -106,16 +131,17 @@ export function WorkBoardPage() {
   const today = todayIso();
   const ownerFilter = view.owner || (params.get("who") === "mine" ? people.me : null);
   const who = view.show === "watch" ? "watching" : "all";
-  const onBoard = view.view === "board" && canBoard;
+  const onTasks = view.view === "tasks";
+  const onBoard = onTasks && view.sub === "board" && canBoard;
   const statuses = useWorkStatuses({ enabled: onBoard });
   const columns = useMemo(() => liveColumns(statuses.data?.columns || config.data?.columns || []), [statuses.data, config.data]);
   const canChange = canChangeColumns(statuses.data, config.data);
   const list = useOpsWork({ who, week: query.week, owner: ownerFilter, q: view.q, limit: BOARD_LIMIT, perStatus: true, subtasks: showSubtasks, goalId, enabled: onBoard });
-  const win = useMemo(() => (onBoard ? null : periodWindow(view.view)), [onBoard, view.view]);
+  const win = useMemo(() => (onBoard || !onTasks ? null : periodWindow(view.sub)), [onBoard, onTasks, view.sub]);
   const period = useOpsPoll(() => loadPeriod(win, { owner: ownerFilter, who, q: view.q }), {
-    key: `${access?.email || ""}|period|${view.view}|${win ? win.from.toISOString() : ""}|${ownerFilter || ""}|${who}|${view.q}`,
-    intervalMs: view.view === "today" ? 60_000 : 120_000,
-    enabled: !onBoard && canBoard,
+    key: `${access?.email || ""}|period|${view.sub}|${win ? win.from.toISOString() : ""}|${ownerFilter || ""}|${who}|${view.q}`,
+    intervalMs: view.sub === "today" ? 60_000 : 120_000,
+    enabled: onTasks && !onBoard && canBoard,
   });
   // #4677: the Support requests (the toggle's count and the panel's list).
   const requests = useOpsPoll(() => ops.listRequests(supportPanel.open || !canBoard ? supportPanel.filter : "open"), {
@@ -212,10 +238,13 @@ export function WorkBoardPage() {
   const go = (patch, opts) => {
     const p = new URLSearchParams(search);
     for (const [k, value] of Object.entries(patch)) {
-      if (value === null || value === undefined || value === false || value === "" || (k === "view" && value === "board")) p.delete(k);
+      if (value === null || value === undefined || value === false || value === "" || (k === "sub" && value === "board")) p.delete(k);
       else p.set(k, value === true ? "1" : String(value));
     }
-    if (Object.hasOwn(patch, "view") || Object.hasOwn(patch, "show")) { p.delete("tab"); p.delete("att"); }
+    if (Object.hasOwn(patch, "sub") || Object.hasOwn(patch, "show")) { p.delete("tab"); p.delete("att"); }
+    // #4847: moving between the four views keeps the panels; the old Tasks
+    // sub-view word in view= is rewritten as sub=.
+    if (Object.hasOwn(patch, "view") && ["board", "today", "week", "month"].includes(p.get("view"))) p.delete("view");
     if (Object.hasOwn(patch, "owner") || Object.hasOwn(patch, "show")) p.delete("who");
     if (FIRST_PANEL_KEYS.some((k) => patch[k])) {
       for (const k of FIRST_PANEL_KEYS) if (!Object.hasOwn(patch, k)) p.delete(k);
@@ -231,7 +260,8 @@ export function WorkBoardPage() {
   const filtersOn = !!(view.owner || view.show || view.linked || view.type || view.q || params.get("who"));
   const clearFilters = () => { setTyped(""); go({ owner: null, show: null, linked: null, type: null, q: null, who: null }, { replace: true }); };
 
-  const openCard = (id) => go({ card: id });
+  // #4847 S14: a Work card opens as a workspace panel (beside any view).
+  const openCard = (id) => workspace.open({ kind: "card", id });
   const closeDrawer = () => {
     const id = query.card;
     go({ card: null, add: null, newticket: null, plan: null, request: null, side: null, third: null, focus: null, addcol: null });
@@ -372,10 +402,56 @@ export function WorkBoardPage() {
   const firstSize = planning || (query.card && focus) ? "full" : query.card ? "card" : "default";
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <PageHeader title="Work" inline={<WorkHeader
-        view={view.view}
-        onView={(v) => go({ view: v }, { replace: true })}
+    <div className="@container/work flex min-w-0 flex-col gap-3" data-work-page={view.view} data-fit-view="">
+      {/* #4847 P9 (S0.9, Seth 11 Dec): Work is one fixed screen. The title row, the view tabs and the
+          filters keep their height; the view under them takes the rest and scrolls inside itself (a
+          board sideways and per column), so the page never scrolls and an open panel stays at the
+          right. Under 600px the tabs take their own row under the title, so all four views are on
+          screen (S32.2). */}
+      <div className="min-w-0 shrink-0"><PageHeader title="Work" phoneWrap inline={
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-[599.98px]:contents @max-[780px]/work:contents">
+          {/* #4847 S2.1, S32.2: the four views; the one on screen is ink filled, 36px; a row that scrolls sideways on a phone (44px). */}
+          <nav role="tablist" aria-label="Work views" className="flex min-w-0 shrink gap-1.5 overflow-x-auto max-[599.98px]:order-last max-[599.98px]:w-full @max-[780px]/work:order-last @max-[780px]/work:w-full">
+            {WORK_VIEWS.map((v) => (
+              <button key={v.value} type="button" role="tab" id={`tab-${v.value}`} aria-selected={view.view === v.value} aria-controls={`tabpanel-${v.value}`}
+                onClick={() => go({ view: v.value }, { replace: true })}
+                className={`h-9 shrink-0 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[14px] font-semibold max-[599.98px]:h-11 max-[599.98px]:px-2.5 ${view.view === v.value ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-ink)] hover:bg-[var(--a-well)]"} ${FOCUS}`}>{v.label}</button>
+            ))}
+          </nav>
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            {/* #4847 P8: Review and Settings sit on the title line at every width (S32.2 phone top bar): one line each,
+                44px tall on a phone, so a phone or tablet can reach both without the desktop header. */}
+            <a href="#/work-review" data-work-review-link="" className={`inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold max-[599.98px]:h-11 max-[599.98px]:px-2.5 ${FOCUS}`}
+              onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels("#/work-review", window.location.hash); }}>Review</a>
+            <a href="#/work-settings" data-work-settings-link="" className={`inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-[var(--a-line)] px-3 text-[13px] font-semibold max-[599.98px]:h-11 max-[599.98px]:px-2.5 ${FOCUS}`}
+              onClick={(e) => { e.preventDefault(); window.location.hash = carryPanels("#/work-settings", window.location.hash); }}>Settings</a>
+            {/* #4847 S2.12: + New: Work card, Host, Creator, Add from place pool, Bring back Lost. */}
+            <Popover label="New" role="menu" width="w-56" align="right" dataAttr="work-new" disabled={!online} rootClassName="shrink-0"
+              button={<span className="inline-flex items-center gap-1 whitespace-nowrap">+ New</span>}
+              buttonClassName="inline-flex h-9 items-center rounded-lg bg-[var(--a-acc)] px-3 text-[13px] font-semibold text-[var(--a-ink)] disabled:opacity-50">
+              {(close) => (
+                <>
+                  <MenuItem onClick={() => { close(); go({ view: "tasks", add: true }); }}>Work card</MenuItem>
+                  <MenuItem onClick={() => { close(); go({ view: "pipeline", tab: "hosts", addhost: "hosts" }); }}>Host</MenuItem>
+                  <MenuItem onClick={() => { close(); go({ view: "pipeline", tab: "creators", addhost: "creators" }); }}>Creator</MenuItem>
+                  <MenuItem onClick={() => { close(); setSheet("pool"); }}>Add from place pool</MenuItem>
+                  <MenuItem onClick={() => { close(); setSheet("winback"); }}>Bring back Lost</MenuItem>
+                </>
+              )}
+            </Popover>
+          </span>
+        </div>
+      } /></div>
+      {!online && <div className="shrink-0"><AlertCard variant="warning" title="You’re offline">You’re offline. You can read Work; adding and changes need a connection.</AlertCard></div>}
+      {view.view === "next_up" && <div role="tabpanel" id="tabpanel-next_up" aria-labelledby="tab-next_up" data-work-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><NextUpView me={people.me} /></div>}
+      {view.view === "pipeline" && <div role="tabpanel" id="tabpanel-pipeline" aria-labelledby="tab-pipeline" className="flex min-h-0 min-w-0 flex-1 flex-col"><PipelineView me={people.me} /></div>}
+      {view.view === "calls" && <div role="tabpanel" id="tabpanel-calls" aria-labelledby="tab-calls" data-work-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><CallsView me={people.me} /></div>}
+      {view.view === "library" && <div role="tabpanel" id="tabpanel-library" aria-labelledby="tab-library" data-work-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><LibraryPage /></div>}
+      <PlacePoolSheet open={sheet === "pool"} onClose={() => setSheet("")} onDone={() => {}} />
+      <WinbackSheet open={sheet === "winback"} onClose={() => setSheet("")} onDone={() => {}} />
+      {onTasks && <div data-work-frame="" className="min-w-0 shrink-0"><WorkHeader
+        view={view.sub}
+        onView={(v) => go({ sub: v }, { replace: true })}
         typed={typed}
         onTyped={setTyped}
         onSearch={(q) => { if (q !== view.q) setFilter({ q: q || null }); }}
@@ -399,13 +475,12 @@ export function WorkBoardPage() {
         onNewCard={() => go({ add: true })}
         onCopyStandup={copyStandup}
         online={online}
-      />} />
-      {!online && <AlertCard variant="warning" title="You’re offline">You’re offline. You can read Work; adding and changes need a connection.</AlertCard>}
+      /></div>}
 
-      <div role="tabpanel" id={`tabpanel-${view.view}`} aria-labelledby={`tab-${view.view}`} className="min-w-0">
+      {onTasks && <div role="tabpanel" id="tabpanel-tasks" aria-labelledby="tab-tasks" data-work-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-auto">
         {onBoard ? (
           <div className="flex min-w-0 flex-col gap-2">
-            <SprintBar
+            <div className="sticky left-0 min-w-0"><SprintBar
               sprint={sprint}
               plan={plan.data && (isThisWeek || plan.data?.sprint?.starts_on === sprint?.starts_on) ? plan.data : null}
               today={today}
@@ -417,7 +492,7 @@ export function WorkBoardPage() {
               onWeek={(d) => go({ week: addDays(query.week || thisWeek, d) === thisWeek ? null : addDays(query.week || thisWeek, d), goal: null }, { replace: true })}
               onThisWeek={() => go({ week: null, goal: null }, { replace: true })}
               onPlan={() => go({ plan: true })}
-            />
+            /></div>
             {list.stale && <AlertCard variant="warning" title="The board may be out of date" action={<Button variant="secondary" className="min-h-11" onClick={() => list.refetch()}>Try again</Button>}>{list.paused ? STALE_PAUSED_WORDS : null}</AlertCard>}
             {list.loading || (statuses.loading && !columns.length) ? (
               <div className="flex gap-2.5 overflow-hidden" aria-busy="true" aria-label="Loading the board"><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="w-[280px] shrink-0"><Skeleton height={320} /></div><div className="hidden w-[280px] shrink-0 md:block"><Skeleton height={320} /></div></div>
@@ -428,19 +503,31 @@ export function WorkBoardPage() {
             ) : cards.length === 0 && !filtersOn && !query.week && !goalId && columns.length === 0 ? (
               <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">No cards yet. Add one, or set a host’s next event on their card: its steps appear here by themselves.</p></SectionCard>
             ) : (
-              <WorkBoard
-                columns={columns}
-                cards={cards}
-                info={view.show || view.linked || view.type ? null : list.data?.status_columns || null}
-                today={today}
-                selectedId={query.card}
-                onSelect={(card) => openCard(card.id)}
-                canChange={canChange}
-                online={online}
-                onMoveCard={onMoveCard}
-                onAddCard={(col) => go({ add: true, addcol: col.id })}
-                columnActions={columnActions}
-              />
+              <>
+              {/* #4847 S5.6: Group by host: one swimlane per host, the same columns. */}
+              <div className="sticky left-0 flex items-center gap-2">
+                <button type="button" data-group-by-host="" aria-pressed={params.get("group") === "host"} onClick={() => setFilter({ group: params.get("group") === "host" ? null : "host" })}
+                  className={`h-9 rounded-full border-[1.5px] px-3 text-[12.5px] font-semibold ${params.get("group") === "host" ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)] text-[var(--a-text2)]"} ${FOCUS}`}>Group by host</button>
+              </div>
+              {(params.get("group") === "host" ? hostLanes(cards) : [{ key: "all", label: "", cards }]).map((lane) => (
+                <div key={lane.key} data-host-lane={lane.key} className="flex min-w-0 flex-col gap-1.5">
+                  {lane.label && <h3 className="text-[14px] font-semibold text-[var(--a-ink)]">{lane.label} <span className="font-normal text-[var(--a-text2)]">· {lane.cards.length}</span></h3>}
+                  <WorkBoard
+                    columns={columns}
+                    cards={lane.cards}
+                    info={view.show || view.linked || view.type || lane.key !== "all" ? null : list.data?.status_columns || null}
+                    today={today}
+                    selectedId={query.card}
+                    onSelect={(card) => openCard(card.id)}
+                    canChange={canChange && lane.key === "all"}
+                    online={online}
+                    onMoveCard={onMoveCard}
+                    onAddCard={(col) => go({ add: true, addcol: col.id })}
+                    columnActions={columnActions}
+                  />
+                </div>
+              ))}
+              </>
             )}
           </div>
         ) : canBoard ? (
@@ -449,7 +536,7 @@ export function WorkBoardPage() {
           // #4677: Support staff without the Work board see the Support panel alone.
           <SectionCard><p className="text-[13px] text-[var(--color-text-secondary)]">You see Support requests here. The rest of Work needs a Work board role: ask an admin in Team and roles.</p></SectionCard>
         )}
-      </div>
+      </div>}
 
       {closing && (
         <CloseCardDialog card={closing.card} column={closing.column} me={people.me} busy={closeBusy}

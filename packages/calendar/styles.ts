@@ -75,9 +75,12 @@ export function createCalendarStyles(t: CalendarTokens) {
     dateTimeRow: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
     dateTimeGrid: { flex: 3 },
     dateTimeTimes: { flex: 2, minWidth: 168 },
-    timeWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    timeWrap: { gap: 8 },
+    // #4882 — equal columns: each row is its own flex row, every slot flex 1.
+    timeRow: { flexDirection: "row", gap: 8 },
+    timeSpacer: { flex: 1 },
     timeItem: {
-      minWidth: 72,
+      flex: 1,
       minHeight: 44,
       paddingHorizontal: 10,
       borderRadius: t.radius,
@@ -86,6 +89,9 @@ export function createCalendarStyles(t: CalendarTokens) {
       backgroundColor: t.fieldFill,
     },
     sectionLabel: { color: t.textMuted, fontSize: 12, fontWeight: "700" },
+    // #4882 — "Time" on the left, the zone on the right, above the times.
+    timeHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 8 },
+    tzInline: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
     // Trigger row
     host: { gap: 2 },
     fieldLabel: { color: t.textMuted, fontSize: 13 },

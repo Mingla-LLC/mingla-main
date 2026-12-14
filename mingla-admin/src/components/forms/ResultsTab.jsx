@@ -47,7 +47,7 @@ export function ResultsTab({ form, def = null }) {
                     <span>{s.label}</span>
                     <span className="tabular-nums"><b className="font-semibold">{s.value === null ? "—" : s.value}</b>{s.pct !== null ? <span className="ml-2 text-xs text-[var(--color-text-tertiary)]">{s.pct}%</span> : null}</span>
                   </div>
-                  <div className="mt-1 h-2 rounded-full bg-[var(--a-soft)]"><div className="h-2 rounded-full bg-[#eb7825]" style={{ width: `${s.width}%` }} /></div>
+                  <div className="mt-1 h-2 rounded-full bg-[var(--a-soft)]"><div className="h-2 rounded-full bg-[var(--a-acc)]" style={{ width: `${s.width}%` }} /></div>
                 </li>
               ))}
             </ol>

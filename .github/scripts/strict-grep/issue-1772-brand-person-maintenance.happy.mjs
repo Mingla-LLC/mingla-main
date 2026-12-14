@@ -383,11 +383,12 @@ export function audit(base = repoRoot) {
   if ((secretManifest?.secrets ?? []).some((entry) => entry.name === "BRAND_PERSON_ERASURE_CHALLENGE_SECRET")) failures.push("standalone erasure secret name is forbidden");
 
   // [TEST-MOD-APPROVED #4276] — [secret count 91 approved by Seth]: GOOGLE_SEEDING_API_KEY
+  // // #4847: OUTREACH_CHANNEL_KEYS is the 92nd governed name (Seth approved, relayed by the #4847 conductor); the declared set is exactly 92 under the 99-name ceiling.
   // fills approved slot 91; every #1772 field and ordering check stays fixed.
   // [TEST-MOD-APPROVED #4334] — [secret count 90 approved by Seth]: the retired map-vendor token is
   // unset, so the proof names the exact 91-name envelope.
   for (const needle of [
-    "91-name envelope",
+    "92-name envelope",
     "canonical standard Base64",
     "fail-closed handler ordering",
     "provider executes the Node proof before both happy Deno suites",

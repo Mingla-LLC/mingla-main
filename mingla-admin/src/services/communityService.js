@@ -482,12 +482,17 @@ export async function uploadOfficialBrandGroupFile(prepared, onProgress) {
 }
 
 export async function finalizeOfficialBrandGroupFile(fileId) {
+  return (await finalizeOfficialBrandGroupFileDetail(fileId)).messageId;
+}
+
+/** #4847 M31: the finished file's message and, when it is kept in the host library, its library row. */
+export async function finalizeOfficialBrandGroupFileDetail(fileId) {
   const { data, error } = await invokeWithRefresh("brand-group-files", {
     body: { action: "finalize", file_id: fileId },
   });
   if (error) throw error;
   if (data?.code) throw new Error(data.code === "DRIVE_NOT_READY" ? "The shared Drive folder is still being prepared. Try again shortly." : "Couldn't finish this file. Try again.");
-  return data?.message_id ?? null;
+  return { messageId: data?.message_id ?? null, hostFileId: data?.host_file_id ?? null };
 }
 
 export async function openOfficialBrandGroupFile(fileId, { thumb = false } = {}) {

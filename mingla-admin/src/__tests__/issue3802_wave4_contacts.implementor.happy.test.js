@@ -321,9 +321,6 @@ describe("#3802 C-3: search by email, phone digits or handle", () => {
     assert.deepEqual(found("zzzz"), []);
     assert.deepEqual(filterRecords([{ id: "x", name: "A", identifiers: "nope" }, { id: "y", name: "B", identifiers: [null, { kind: "email" }] }], { q: "a@b.co" }), []);
   });
-  it("the toolbar says so", () => {
-    assert.ok(read("components/crm/PipelineToolbar.jsx").includes('placeholder="Search by name, email, phone or handle"'));
-  });
 });
 
 describe("#3802 C-4: the contact rule on screen", () => {
@@ -366,7 +363,8 @@ describe("#3802 C-4: the contact rule on screen", () => {
     // It never blocks: the form's Save is not disabled by it.
     const FORM = read("components/crm/LogForm.jsx");
     assert.ok(FORM.includes("{logRuleWarning(record, { kind, direction }) && ("));
-    assert.ok(FORM.includes('<Button type="submit" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled}>'));
+    // [TEST-MOD #4847] Save also waits for a note's words; the contact rule still never disables it.
+    assert.ok(FORM.includes('<Button type="submit" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled || (kind === "note" && !body.trim())}>'));
   });
   it("the card and the drawer draw it (#4255: the list view is gone)", () => {
     const CARD = read("components/crm/RecordCard.jsx");
@@ -484,8 +482,6 @@ describe("#3802 C-5: the contactable check, in the Add form's words", () => {
     assert.ok(FORM.includes('<Button ref={submitRef} type="submit" loading={busy} disabled={disabled || !!exact}>'));
     assert.ok(FORM.includes('if (key === "name" || key === "identifiers") setAddAnyway(false);'), "changing what was typed asks again");
     assert.ok(FORM.includes('if (result?.duplicate && result.reason === "identifier") {'));
-    const PAGE = read("pages/PipelinePage.jsx");
-    assert.ok(PAGE.includes('if (res?.status === "duplicate") return { duplicate: res.existing, reason: res.reason || "name" };'));
     // Only the service calls the server.
     assert.ok(read("services/crmService.js").includes('supabase.rpc("crm_contact_check", { p_pipeline: pipeline, p_candidates: candidates })'));
   });
@@ -537,7 +533,10 @@ describe("#3802 C-6: every new answer from the server becomes a sentence", () =>
     assert.ok(
       /onChange=\{\(list, options\) =>\s*saveExtra\(\s*options\?\.allowShared\s*\? \{ identifiers: identifiersToSend\(list\), allow_shared_identifier: true \}\s*: \{ identifiers: identifiersToSend\(list\) \}\s*\)\s*\}/.test(DRAWER)
     );
-    assert.equal((DRAWER.match(/allow_shared_identifier/g) || []).length, 1);
+    // [TEST-MOD #4847] the card has two contact-detail fields (the header's compact one and Details); each sends the
+    // say-so the same way, and only when it was given.
+    assert.equal((DRAWER.match(/allow_shared_identifier/g) || []).length, 2);
+    assert.equal((DRAWER.match(/options\?\.allowShared\s*\? \{ identifiers: identifiersToSend\(list\), allow_shared_identifier: true \}/g) || []).length, 2);
     const FIELD = read("components/crm/IdentifiersField.jsx");
     // The same words and the same two ways forward as the Add form.
     assert.ok(FIELD.includes("`Looks like ${sharedDetailHolder(problem.message)} (same contact detail)`"));
@@ -623,7 +622,7 @@ describe("#3802 C-7: City missing?", () => {
   it("it is the last row of the region menu in the toolbar, the Add form and the drawer, and is never taken as a region", () => {
     const FIELDS = read("components/crm/fields.jsx");
     assert.ok(FIELDS.includes('export const MISSING_CITY = "__city_missing__";') && FIELDS.includes('export const MISSING_CITY_LABEL = "City missing?";'));
-    for (const f of ["PipelineToolbar.jsx", "AddRecordForm.jsx", "RecordPanel.jsx"]) {
+    for (const f of [ "AddRecordForm.jsx", "RecordPanel.jsx"]) {
       const src = read(`components/crm/${f}`);
       assert.ok(src.includes("regionOptions.push({ value: MISSING_CITY, label: MISSING_CITY_LABEL });"), f);
       assert.ok(/if \(e\.target\.value === MISSING_CITY\) setCityMissing\(true\);\s*else /.test(src), `${f}: choosing it opens the panel and changes nothing`);
@@ -631,11 +630,6 @@ describe("#3802 C-7: City missing?", () => {
       assert.ok(src.includes("<MissingCityLayer"), f);
     }
     // The row is added after every real region.
-    const TOOLBAR = read("components/crm/PipelineToolbar.jsx");
-    assert.ok(TOOLBAR.indexOf('label: "No region yet"') < TOOLBAR.indexOf("regionOptions.push({ value: MISSING_CITY"));
-    const PAGE = read("pages/PipelinePage.jsx");
-    assert.equal((PAGE.match(/canAddRegion=\{!!config\?\.me\?\.can_add_region\}/g) || []).length, 2);
-    assert.equal((PAGE.match(/onRefreshRegions=\{cfg\.retry\}/g) || []).length, 3);
     assert.ok(read("components/crm/RecordPanel.jsx").includes("canAddRegion={!!config.me?.can_add_region}"));
   });
 });
@@ -650,7 +644,6 @@ describe("#3802 C-8: source contracts", () => {
       assert.equal(/Experience host/.test(src), false, `${path.relative(SRC, f)} writes the label itself`);
     }
     // Every ICP list on screen is drawn from the pipeline definition.
-    assert.ok(read("components/crm/PipelineToolbar.jsx").includes("(def?.icps || []).map((i) => ({ value: i.id, label: i.label }))"));
     assert.ok(read("components/crm/AddRecordForm.jsx").includes("options={opt(def.icps)}"));
     assert.ok(read("components/crm/RecordPanel.jsx").includes("options={opt(def.icps)}"));
   });

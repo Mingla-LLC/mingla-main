@@ -94,9 +94,12 @@ describe("B-4 Needs linking names the stage and the brand", () => {
   });
   it("the card and the tile use these words", () => {
     const card = read("components/crm/RecordPanel.jsx");
-    assert.match(card, /<b>Needs linking\.<\/b> \{needsLinkingWords\(record\)\}/);
+    // [TEST-MOD #4847] Seth 12 Dec: the Demos note is one short line ("Needs linking: no booked demo or Mingla brand
+    // yet.") and its help tip is needsLinkingWords; the stage menu puts demoLockWords under a locked stage.
+    assert.match(card, /data-demo-needs-linking="" data-help=\{needsLinkingWords\(record\)\}/);
+    assert.match(card, /<b>Needs linking:<\/b> no booked demo or Mingla brand yet\./);
     assert.doesNotMatch(card, /This card was in Demo booked before demos were linked/);
-    assert.match(card, /o\.locked \? ` · \$\{demoLockWords\(o\.value\)\}` : ""/);
+    assert.match(card, /\{o\.locked \? <span className="[^"]*">\{demoLockWords\(o\.value\)\}<\/span>/);
     const tile = read("components/crm/RecordCard.jsx");
     assert.match(tile, /needs a linked demo or the host's Mingla brand\. Open the card to book a demo or link the brand\./);
   });

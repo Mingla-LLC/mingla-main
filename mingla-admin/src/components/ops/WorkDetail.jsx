@@ -80,7 +80,10 @@ import { AUTO_GROW_CLASS, useAutoGrow } from "./useAutoGrow";
 import { linkSide, sideHref } from "../../lib/panelStack";
 import { CalendarInput } from "@mingla/calendar-web";
 import { isTicketCard, ticketNumber } from "../../lib/ticketModel";
+import { DEMO_OUTCOMES, demoCloseProblem, demoTaskLine, outcomeHistoryWords, whatsappHref } from "../../lib/demoTaskModel";
+import { demoLink } from "../../services/crmService";
 
+const DEMO_HOST_KIND = [{ value: "host", label: "Host" }];  // #4847 M28: a demo links to a host card only
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 // #4571 W2: these labels already say what they are ("Call · …", "Demo · …").
 const SELF_NAMED_KINDS = new Set(["call", "booking"]);
@@ -131,13 +134,13 @@ function troubleWords(card, today) {
 }
 
 /** A property chip: its value, or a faint "+ Due" when empty; it opens a small picker. */
-export function PropChip({ label, value, empty, children, disabled, danger = false, width = "w-64" }) {
+export function PropChip({ label, value, empty, children, disabled, danger = false, width = "w-64", bare = false }) {
   return (
     <Popover label={label} width={width} disabled={disabled} dataAttr={`prop:${label}`}
       button={value
-        ? <span className="inline-flex min-w-0 items-center gap-1"><span className="text-[var(--color-text-tertiary)]">{label}</span><span className={`truncate font-semibold ${danger ? "text-[var(--color-error-700)]" : "text-[var(--color-text-primary)]"}`}>{value}</span></span>
+        ? <span className="inline-flex min-w-0 items-center gap-1">{!bare && <span className="text-[var(--color-text-tertiary)]">{label}</span>}<span className={`whitespace-nowrap font-semibold ${danger ? "text-[var(--color-error-700)]" : "text-[var(--color-text-primary)]"}`}>{value}</span></span>
         : <span className="text-[var(--color-text-tertiary)]">+ {empty || label}</span>}
-      buttonClassName={`${CHIP} ${danger ? "bg-[var(--color-error-50)]" : value ? "bg-[var(--gray-50)]" : ""}`}>
+      buttonClassName={bare ? `inline-flex h-8 items-center gap-1 whitespace-nowrap px-2.5 text-[12.5px] font-semibold hover:bg-[var(--gray-100)] disabled:opacity-60 ${FOCUS}` : `${CHIP} ${danger ? "bg-[var(--color-error-50)]" : value ? "bg-[var(--gray-50)]" : ""}`}>
       {(close) => <div className="flex flex-col gap-2 p-1">{typeof children === "function" ? children(close) : children}</div>}
     </Popover>
   );
@@ -172,6 +175,10 @@ export function WorkDetail({ cardId, config, online, onChanged, headingRef, onBa
   const [form, setForm] = useState("");
   const [closeTo, setCloseTo] = useState(null);
   const [closeChildren, setCloseChildren] = useState(false);
+  // #4847 M28: a demo task asks how it went when it closes; No answer offers WhatsApp after.
+  const [outcome, setOutcome] = useState("");
+  const [afterNoAnswer, setAfterNoAnswer] = useState(null);
+  const [linkingHost, setLinkingHost] = useState(false);
   const [linking, setLinking] = useState(false);
   // #4571 W2: the link being removed, and whether its subtasks lose it too (off by default).
   const [unlinking, setUnlinking] = useState(null);
@@ -333,6 +340,7 @@ export function WorkDetail({ cardId, config, online, onChanged, headingRef, onBa
   const due = dueLabel(card, today);
   const releaseItems = Array.isArray(card.release_items) ? card.release_items : null;
   const closedWords = (a) => (a?.review ? `Sent to ${a.review.watcher_name} to confirm` : "Card closed");
+  const demo = read.data?.demo || null;  // #4847 M28: a demo's Confirm / Reconfirm task
 
   // The status pill and the ⋯ menu's Move to: a Closed column asks for proof first.
   const moveTo = (to) => {
@@ -342,11 +350,32 @@ export function WorkDetail({ cardId, config, online, onChanged, headingRef, onBa
   };
   const startClose = () => { setCloseTo(doneColumn || null); setForm(form === "close" ? "" : "close"); };
   const submitClose = async (proof, res) => {
+    if (demo && demoCloseProblem(demo, outcome)) return;
+    const result = res || (demo ? outcomeHistoryWords(demo.step, outcome) : "");
     const to = closeTo || doneColumn;
     const a = to
-      ? await run("close", () => ops.moveWork(card.id, to.id, card.revision, { proof, result: res || null, closeChildren }), closedWords)
-      : await run("close", () => ops.closeWork(card.id, proof, res || null, card.revision), closedWords);
-    if (a) { setForm(""); setCloseTo(null); setCloseChildren(false); }
+      ? await run("close", () => ops.moveWork(card.id, to.id, card.revision, { proof, result: result || null, closeChildren }), closedWords)
+      : await run("close", () => ops.closeWork(card.id, proof, result || null, card.revision), closedWords);
+    if (a) {
+      setForm(""); setCloseTo(null); setCloseChildren(false);
+      if (demo) {
+        // The host card's History says how it went (ops_work_demo_outcome).
+        try {
+          await ops.demoOutcome(card.id, outcome);
+          await refresh();
+        } catch (error) {
+          addToast({ variant: "error", title: "Closed, but how it went wasn’t saved", description: opsErrorWords(error) });
+        }
+        setAfterNoAnswer(outcome === "no_answer" ? { href: whatsappHref(demo.phone) } : null);
+        setOutcome("");
+      }
+    }
+  };
+  const linkHostCard = async (pick) => {
+    await demoLink(demo.booking_id, pick.id, "picked");
+    setLinkingHost(false);
+    await refresh();
+    addToast({ variant: "success", title: `Linked to ${pick.label || "the host card"}. The task is on its Tasks and plans now.` });
   };
 
   // #4398: reopening is never a dead end. The server fills missing people from
@@ -477,6 +506,38 @@ export function WorkDetail({ cardId, config, online, onChanged, headingRef, onBa
             </p>
           </div>
 
+          {/* #4847 M28: a demo task says which call it is for and which host card it sits on. */}
+          {demo && (
+            <section data-demo-task="" aria-label="Demo" className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-[var(--gray-200)] px-3 py-2 text-[12.5px] text-[var(--color-text-secondary)]">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--color-info-50)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--color-info-700)]">Demo</span>
+              <span className="min-w-0 flex-1 break-words">{demoTaskLine(demo)}</span>
+              {demo.record ? (
+                <SideLink side={{ kind: "host", id: demo.record.id }} href={sideHref({ kind: "host", id: demo.record.id })} data-demo-host={demo.record.id}
+                  className={`inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2 font-semibold text-[var(--color-brand-700)] hover:bg-[var(--gray-50)] ${FOCUS}`}>{demo.record.name || "Host card"}</SideLink>
+              ) : demo.can_link ? (
+                <Button variant="secondary" size="sm" className="h-8 whitespace-nowrap max-sm:h-11" data-demo-link-host="" disabled={locked}
+                  data-help="This demo isn't on a host card yet. Link it and the task shows on that host's Tasks and plans, with its owners." onClick={() => setLinkingHost(true)}>Link to a host card</Button>
+              ) : null}
+            </section>
+          )}
+          {demo && linkingHost && (
+            // The same host search as Demos › Needs linking (Pick another host), then crm_demo_link.
+            <RecordPicker kinds={DEMO_HOST_KIND} onClose={() => setLinkingHost(false)}
+              onPick={async (pick) => {
+                try { await linkHostCard(pick); }
+                catch (error) { addToast({ variant: "error", title: "Not linked", description: opsErrorWords(error) }); }
+              }} />
+          )}
+          {demo && afterNoAnswer && (
+            <div role="status" data-demo-no-answer="" className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-[var(--color-warning-50)] px-3 py-2 text-[12.5px] text-[var(--color-warning-700)]">
+              <span className="min-w-0 flex-1 break-words">No answer. Send them a WhatsApp?</span>
+              {afterNoAnswer.href
+                ? <a href={afterNoAnswer.href} target="_blank" rel="noreferrer" data-demo-whatsapp="" className={`inline-flex h-8 items-center whitespace-nowrap rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-2.5 font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`}>Send a WhatsApp</a>
+                : <span className="whitespace-nowrap">No phone number on the card</span>}
+              <button type="button" onClick={() => setAfterNoAnswer(null)} className={`h-8 whitespace-nowrap rounded-lg px-2 font-semibold hover:bg-[var(--gray-100)] ${FOCUS}`}>Not now</button>
+            </div>
+          )}
+
           {/* (3) Status, two lines at most */}
           <section data-next-step="" aria-label="Status" className="flex min-w-0 flex-col gap-1.5">
             <div data-status-line="" className="flex min-w-0 flex-wrap items-center gap-2">
@@ -507,10 +568,11 @@ export function WorkDetail({ cardId, config, online, onChanged, headingRef, onBa
               </p>
             )}
             {/* #4398: where the card is in the Done flow, in words. */}
-            {!card.archived && !closed && (
+            {/* Seth 12 Dec: the plain "To do · X owns this" box is gone; it shows only for review or a send-back. */}
+            {!card.archived && !closed && (card.review || card.sent_back) && (
               <div data-review-state="" className="flex min-w-0 flex-col gap-1 rounded-xl bg-[var(--color-background-secondary)] px-3 py-2">
-                <span className="text-[12px] font-bold text-[var(--color-text-primary)]">{card.review ? "In review" : column?.name || "To do"}</span>
-                <span className="break-words text-[12.5px] text-[var(--color-text-secondary)]">{role.words}</span>
+                {card.review && <span className="text-[12px] font-bold text-[var(--color-text-primary)]">In review</span>}
+                {card.review && <span className="break-words text-[12.5px] text-[var(--color-text-secondary)]">{role.words}</span>}
                 {card.review && <span data-review-wait="" className="text-[12px] font-semibold text-[var(--color-info-700)]">{waitingWords(card)}</span>}
                 {card.sent_back && !card.review && <span data-sent-back="" className="break-words text-[12px] font-semibold text-[var(--color-error-700)]">Sent back by {card.sent_back.by_name}: {card.sent_back.reason}</span>}
               </div>
@@ -567,7 +629,20 @@ export function WorkDetail({ cardId, config, online, onChanged, headingRef, onBa
                     <span>Close the {openSubs} open {openSubs === 1 ? "subtask" : "subtasks"} too</span>
                   </label>
                 )}
-                <ProofForm busy={busy === "close"} disabled={locked} submitLabel={closeWords.submit} busyLabel={closeWords.busy} onCancel={() => { setForm(""); setCloseTo(null); }} onSubmit={submitClose} />
+                {demo && (
+                  <fieldset data-demo-outcome="" className="flex min-w-0 flex-col gap-1.5">
+                    <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">How did it go?</legend>
+                    <div role="radiogroup" aria-label="How did it go?" className="flex flex-wrap gap-1.5">
+                      {DEMO_OUTCOMES.map((o) => (
+                        <button key={o.value} type="button" role="radio" aria-checked={outcome === o.value} data-outcome={o.value} disabled={locked || busy === "close"}
+                          onClick={() => setOutcome(o.value)}
+                          className={`min-h-9 whitespace-nowrap rounded-lg border px-3 text-[13px] font-semibold max-sm:min-h-11 ${outcome === o.value ? "border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-[var(--color-background-primary)]" : "border-[var(--gray-300)] text-[var(--color-text-primary)] hover:bg-[var(--gray-50)]"} ${FOCUS}`}>{o.label}</button>
+                      ))}
+                    </div>
+                    {outcome && <p className="text-[12px] text-[var(--color-text-tertiary)]">The host card’s History will say: “{outcomeHistoryWords(demo.step, outcome)}”</p>}
+                  </fieldset>
+                )}
+                <ProofForm busy={busy === "close"} disabled={locked} blocked={demo ? demoCloseProblem(demo, outcome) : ""} submitLabel={closeWords.submit} busyLabel={closeWords.busy} onCancel={() => { setForm(""); setCloseTo(null); setOutcome(""); }} onSubmit={submitClose} />
               </div>
             )}
             {form === "push" && <PushBackForm busy={busy === "push"} disabled={locked} onCancel={() => setForm("")} onSubmit={async (kind, reason, proof) => { const a = await run("push", () => ops.pushBackWork(card.id, kind, reason, proof, card.revision), kind === "declined" ? "Pushed back: not needed" : "Closed: already done"); if (a) setForm(""); }} />}

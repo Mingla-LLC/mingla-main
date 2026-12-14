@@ -295,9 +295,9 @@ begin
   j := (select public.crm_record_json(c) from public.crm_records c where c.id = pg_temp.id('ea'));
   perform pg_temp.chk('REPLIED', 'a Contacted card suggests Replied, with the subject', j->'suggest_replied'->>'subject', 'Re: Hosting on Mingla');
   perform pg_temp.chk('REPLIED', 'it is never applied', pg_temp.stage('ea'), 'contacted');
-  perform pg_temp.move('tao', 'ea', 'replied');
-  perform pg_temp.chk('REPLIED', 'after the move nothing is suggested',
-    (select (public.crm_record_json(c)->'suggest_replied')::text from public.crm_records c where c.id = pg_temp.id('ea')), 'null');
+  -- #4847: Replied is a legacy host stage, so taking the suggestion is refused and the card stays.
+  perform pg_temp.lk('REPLIED', 'moving into legacy Replied is refused', pg_temp.move('tao', 'ea', 'replied'), 'ERR:22023:legacy_stage:%');
+  perform pg_temp.chk('REPLIED', 'and the card stays in Reaching out', pg_temp.stage('ea'), 'contacted');
 end;
 $t$;
 

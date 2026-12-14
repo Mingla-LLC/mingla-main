@@ -8,6 +8,7 @@
     "migration_fallback_top_level": [],
     "optional_top_level": [
       "BUSINESS_WEB_ORIGIN",
+      "MINGLA_SEND_ALLOWLIST",
       "RESEND_API_KEY",
       "app.qr_token_pepper"
     ],

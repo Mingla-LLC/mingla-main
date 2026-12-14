@@ -97,7 +97,8 @@ test('the page sends the new fields and the #3601 source through bookCall, and r
   }
   assert.match(client, /const source = \(params\.get\('source'\) \?\? 'direct'\)\.slice\(0, 40\)/, '#3601 source default kept')
   // [TEST-MOD] #4820: the page reads the whole window through fetchBookingCalendar.
-  assert.match(client, /fetchBookingCalendar\(schedulerKey\)/, 'live slots use the selected registry profile')
+  // [TEST-MOD #4847] the page starts on the route's profile (slotKey) and a host's grade may move it (S19.15).
+  assert.match(client, /const \[slotKey, setSlotKey\] = useState\(schedulerKey\)[\s\S]*fetchBookingCalendar\(key\)/, 'live slots use the selected registry profile')
   // #4339: Book a call's transport is lib/booking-call.ts (re-exported by growth-tools-submit).
   const submit = code(read('lib/booking-call.ts'))
   assert.match(code(read('lib/growth-tools-submit.ts')), /export \{\s*bookCall,\s*fetchBookingSlots,/)

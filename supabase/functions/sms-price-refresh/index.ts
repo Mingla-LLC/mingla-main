@@ -11,6 +11,7 @@
 // price and is alerted to the api_health ops recipients. Termii (NG) is a
 // fixed price and is never fetched. It never logs credentials or prices.
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { constantTimeEqual } from "../_shared/fxRates.ts";
 import { resolveAlertRecipientValue } from "../_shared/secretBundle.ts";

@@ -104,6 +104,8 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
       "issue_3720_list_brand_groups",
       "issue_3720_mark_brand_group_read",
       "issue_3720_prepare_brand_group_files",
+      // #4847: saving a chat file to the host library makes its thumbnail.
+      "host_file_thumb_prepare",
       "issue_3720_send_brand_group_message",
       "issue_3988_set_brand_group_muted",
       "issue_4270_brand_group_inbox",

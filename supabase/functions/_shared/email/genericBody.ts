@@ -194,6 +194,20 @@ function renderDocumentBlock(
   };
 }
 
+/**
+ * #4847 card email: the document's blocks alone (no title, no frame), for an email that should read like one
+ * a person wrote in Gmail. The same block renderer and allow-list as the campaign body.
+ */
+export function renderDocumentHtml(
+  document: EmailContentBlock[],
+): { html: string; text: string } {
+  const blocks = document.map(renderDocumentBlock).filter((block) => block.html);
+  return {
+    html: blocks.map((block) => block.html).join(""),
+    text: blocks.map((block) => block.text).filter(Boolean).join("\n\n"),
+  };
+}
+
 export function renderGenericBody(input: GenericBodyInput): {
   html: string;
   text: string;

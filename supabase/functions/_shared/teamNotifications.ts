@@ -203,6 +203,15 @@ export function renderTeamMessage(
     title = card
       ? `${sender} needs your decision · ${card}`
       : `${sender} needs your decision`;
+  } else if (
+    String(payload.source_kind ?? "") === "crm_record" && reason === "a_lead"
+  ) {
+    // #4847 S22.3: a new A lead must be called within 15 minutes; nobody
+    // "moved" it, so the push names the lead and the deadline.
+    const record = teamCut(payload.record_name, 40);
+    title = record
+      ? `New A lead: ${record}. Call within 15 minutes`
+      : "New A lead. Call within 15 minutes";
   } else if (String(payload.source_kind ?? "") === "crm_record") {
     // #4571 W3: a host or creator card you watch moved stage.
     const record = teamCut(payload.record_name, 40);

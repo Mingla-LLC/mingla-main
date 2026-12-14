@@ -283,7 +283,8 @@ insert into t3980w4t_b values
   (13, 'W4T Name Twin',                      'Lagos',   null, null, 'nametwin-brand@w4t3980.test', null, '{}', 'pick'),
   (14, 'W4T B Fresh',                        'Lagos',   null, null, 'fresh@w4t3980.test', null, '{}', 'create'),
   (15, 'W4T B Fresh Live',                   'Lagos',   null, null, 'freshlive@w4t3980.test', null, '{}', 'create'),
-  (16, 'W4T B Taken',                        'Lagos',   null, null, 'taken@w4t3980.test', null, '{}', 'pick'),
+  -- [TEST-MOD #4847] M27: card 16 already has a brand; this one is added to it as another brand (link), not a pick.
+  (16, 'W4T B Taken',                        'Lagos',   null, null, 'taken@w4t3980.test', null, '{}', 'link'),
   (17, 'W4T Deleted Name',                   'Lagos',   null, null, 'deleted@w4t3980.test', null, '{}', 'create'),
   (18, 'W4T B Creator Email',                'Lagos',   null, null, 'creator@w4t3980.test', null, '{}', 'create'),
   (19, 'The Rooftop',                        'Lagos',   null, null, 'rooftop-brand@w4t3980.test', null, '{}', 'pick'),

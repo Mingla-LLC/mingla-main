@@ -46,11 +46,19 @@ export function demoStatusWords(status) {
   return "Demo booked";
 }
 
-/** "N booked demos are not linked to a host card", or "" for none. */
+/** "N demo bookings aren't on a host card yet", or "" for none.
+ *  #4847 M47: these are bookings (Leads › Demos to link), not cards, so they are not in the Demo booked column;
+ *  the words say so, and Review opens exactly that list (DEMOS_TO_LINK_HREF). */
 export function bannerWords(count) {
   const n = Number(count);
   if (!Number.isFinite(n) || n <= 0) return "";
-  return n === 1 ? "1 booked demo is not linked to a host card" : `${n} booked demos are not linked to a host card`;
+  return n === 1 ? "1 demo booking isn't on a host card yet (not in Demo booked)" : `${n} demo bookings aren't on a host card yet (not in Demo booked)`;
+}
+/** The Review link: Work › Pipeline › Needs linking (where Leads › Demos to link lives), scrolled to that list. */
+export const DEMOS_TO_LINK_HREF = "#/work-board?view=pipeline&filter=needs_linking&tab=hosts&focus=demos-to-link";
+/** True when the page was opened to show Demos to link. */
+export function wantsDemosToLink(hash) {
+  return new URLSearchParams(String(hash || "").split("?")[1] || "").get("focus") === "demos-to-link";
 }
 
 /** The inbox with each list guaranteed to be an array (a missing list is empty, never invented). */

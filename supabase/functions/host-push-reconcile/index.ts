@@ -14,6 +14,7 @@
 // does, and the provider delete switch is the code constant
 // PROVIDER_DELETE_ENABLED (on since #4564, capped per run; see run.ts).
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import {
   jsonResponse,

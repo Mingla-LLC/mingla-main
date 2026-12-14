@@ -97,6 +97,7 @@ test('H3 admission is synchronous, single-flight, foreground-only and bounded at
   assert.match(watchdog, /remainingMs = Math\.max\(0, remainingMs - \(Date\.now\(\) - activeStartedAt\)\)/);
 });
 
+// #4882: the busy state is always explicit; undefined left Android's native busy flag set.
 test('H4 the existing Share control owns busy UI while every non-opted-in plate stays default-idle', () => {
   const modal = read(FILES.modal);
   const actions = read(FILES.actions);
@@ -117,11 +118,11 @@ test('H4 the existing Share control owns busy UI while every non-opted-in plate 
   assert.match(share, /<View ref=\{shareControlRef\} collapsable=\{false\}>/);
   assert.match(share, /onPress=\{onShare\}/);
   assert.match(share, /disabled=\{shareBusy\}/);
-  assert.match(share, /accessibilityState=\{shareBusy \? \{ disabled: true, busy: true \} : undefined\}/);
+  assert.match(share, /accessibilityState=\{\{ disabled: shareBusy, busy: shareBusy \}\}/);
   assert.match(share, /shareBusy \? \([\s\S]*<ActivityIndicator/);
   assert.match(plate, /shareHandoffEnabled = false/);
   assert.match(plate, /shareBusy = false/);
-  assert.match(plate, /accessibilityState=\{shareBusy \? \{ disabled: true, busy: true \} : undefined\}/);
+  assert.match(plate, /accessibilityState=\{\{ disabled: shareBusy, busy: shareBusy \}\}/);
   assert.match(plate, /disabled=\{shareBusy\}/);
   assert.match(plate, /shareHandoffEnabled && pressed \? styles\.shareButtonPressed : null/);
   assert.match(plate, /shareButtonPressed:\s*\{\s*opacity: 0\.55/);

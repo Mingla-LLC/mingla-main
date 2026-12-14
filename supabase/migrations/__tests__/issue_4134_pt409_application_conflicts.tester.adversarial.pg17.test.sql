@@ -433,6 +433,11 @@ $fn$;
 -- so the replays below need a stand-in table of that name and the two
 -- functions as section B wrote them (read from the migration file itself, not
 -- copied). All three are dropped again after T4, like the #4382 copies.
+-- [TEST-MOD #4847] #4847 re-defines crm_record_create_core (the card kit) and ops_brand_autolink (M27: a brand
+-- already on a card as another brand is not picked again), so both are put back from section B (read from the
+-- migration file itself, not copied) and restored and md5-checked the same way. No assertion changed.
+\set t4134_rcc `sed -n '/^CREATE OR REPLACE FUNCTION public.crm_record_create_core(p_pipeline text, p_fields jsonb, p_actor text, p_via text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
+\set t4134_oba `sed -n '/^CREATE OR REPLACE FUNCTION public.ops_brand_autolink()$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 \set t4134_tds `sed -n '/^CREATE OR REPLACE FUNCTION public.team_draft_save(p_items jsonb, p_request_key text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 \set t4134_tdu `sed -n '/^CREATE OR REPLACE FUNCTION public.team_draft_unsend(p_id uuid)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 CREATE TEMP TABLE t4134_superseded AS
@@ -457,7 +462,10 @@ SELECT p.oid, pg_temp.t4134_def(p.oid) AS def, md5(pg_temp.t4134_def(p.oid)) AS 
                  'public.issue_1389_cancel_preview(uuid,uuid[],bigint,uuid)'::regprocedure,
                  'public.issue_1389_prepare_payment(uuid,text,bigint,uuid)'::regprocedure,
                  'public.team_agent_call(text,text,jsonb,text)'::regprocedure,
-                 'public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure);
+                 'public.biz_guest_roster_list(uuid,text,text,text,jsonb,integer)'::regprocedure,
+                 -- [TEST-MOD #4847] M27 and later re-define these two targets.
+                 'public.crm_record_create_core(text,jsonb,text,text)'::regprocedure,
+                 'public.ops_brand_autolink()'::regprocedure);
 
 BEGIN;
 SET LOCAL search_path TO pg_catalog, pg_temp;
@@ -4543,6 +4551,9 @@ $function$
 :t4134_tac
 -- [TEST-MOD #3281] biz_guest_roster_list as section B wrote it.
 :t4134_grl
+-- [TEST-MOD #4847] crm_record_create_core and ops_brand_autolink as section B wrote them.
+:t4134_rcc
+:t4134_oba
 -- [TEST-MOD #4794] the stand-in draft table and the two draft targets as
 -- section B wrote them; Phase 2 dropped all three.
 CREATE TABLE public.team_drafts (id uuid PRIMARY KEY);

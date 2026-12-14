@@ -36,6 +36,8 @@ export interface DriveBinding {
 }
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+/** #4847 B3: the Drive import reads only; its token cannot write, move, rename or delete anything. */
+export const DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 
 function base64Url(value: Uint8Array | string): string {
@@ -123,6 +125,9 @@ export class GoogleDriveClient {
     readonly sharedDriveId: string,
     readonly hostDetailsFolderId: string,
     private readonly fetcher: typeof fetch = fetch,
+    private readonly scope: string = DRIVE_SCOPE,
+    /** #4847 B3: a Workspace user to act as (domain-wide delegation), for a Shared Drive the account itself is not on. */
+    private readonly subject: string | null = null,
   ) {
     if (!sharedDriveId || !hostDetailsFolderId) throw new Error("DRIVE_CONFIG_INVALID");
   }
@@ -135,10 +140,11 @@ export class GoogleDriveClient {
     const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
     const payload = base64Url(JSON.stringify({
       iss: this.serviceAccount.client_email,
-      scope: DRIVE_SCOPE,
+      scope: this.scope,
       aud: this.serviceAccount.token_uri ?? "https://oauth2.googleapis.com/token",
       iat: now,
       exp: now + 3600,
+      ...(this.subject ? { sub: this.subject } : {}),
     }));
     const key = await crypto.subtle.importKey(
       "pkcs8",
@@ -461,6 +467,31 @@ export class GoogleDriveClient {
     return await this.fetcher(target, {
       headers: { Authorization: `Bearer ${token}` },
     });
+  }
+
+  /** #4847 B3: every child of a folder (files and folders), all pages. A read. */
+  async listChildren(folderId: string): Promise<DriveFile[]> {
+    if (!folderId) throw new Error("DRIVE_CONFIG_INVALID");
+    const out: DriveFile[] = [];
+    let pageToken = "";
+    for (let page = 0; page < 50; page++) {
+      const params = new URLSearchParams({
+        q: `'${q(folderId)}' in parents and trashed=false`,
+        corpora: "drive",
+        driveId: this.sharedDriveId,
+        includeItemsFromAllDrives: "true",
+        supportsAllDrives: "true",
+        pageSize: "1000",
+        fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime)",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await this.request(`/drive/v3/files?${params.toString()}`);
+      const body = await response.json() as { files?: DriveFile[]; nextPageToken?: string };
+      if (Array.isArray(body.files)) out.push(...body.files);
+      if (!body.nextPageToken) break;
+      pageToken = body.nextPageToken;
+    }
+    return out;
   }
 
   async listFolderFiles(folderId: string): Promise<DriveFile[]> {

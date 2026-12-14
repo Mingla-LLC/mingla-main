@@ -44,6 +44,12 @@ export interface HostAdContext {
   fbc: string | null;
   ttp: string | null;
   scid: string | null;
+  /**
+   * #4847 E11 (Seth's Q7): the Google click id (gclid) the page arrived with,
+   * kept from now on on forms and the scheduler so a Google qualified lead can
+   * be uploaded once leads carry one. Never kept with ads off.
+   */
+  gclid?: string | null;
   trackingOptOut: boolean;
   pageUrl: string | null;
   clientIpAddress: string | null;
@@ -55,6 +61,8 @@ const bounded = (value: unknown, max: number): string | null =>
 
 /** A first-party click id (attribution-capture mints a UUID). */
 const CLICK_ID_RE = /^[A-Za-z0-9_-]{8,200}$/;
+/** #4847 E11: a Google click id as Google issues it (URL-safe, bounded). */
+const GCLID_RE = /^[A-Za-z0-9._~-]{10,200}$/;
 
 /** Only an https page on a Mingla host (or a Vercel preview) is kept. */
 export function boundedPageUrl(value: unknown): string | null {
@@ -92,6 +100,7 @@ export function parseHostAdContext(
     fbc: optOut ? null : bounded(body.fbc, 500),
     ttp: optOut ? null : bounded(body.ttp, 500),
     scid: optOut ? null : bounded(body.scid, 500),
+    gclid: optOut ? null : (() => { const g = bounded(body.gclid, 200); return g && GCLID_RE.test(g) ? g : null; })(),
     trackingOptOut: optOut,
     pageUrl: boundedPageUrl(body.page_url),
     clientIpAddress: optOut ? null : (forwarded ? forwarded.slice(0, 100) : null),
@@ -130,6 +139,7 @@ export async function upsertAdMatchContext(
     fbc: ad?.fbc ?? null,
     ttp: ad?.ttp ?? null,
     scid: ad?.scid ?? null,
+    gclid: ad?.gclid ?? null,
     client_ip: ad?.clientIpAddress ?? null,
     client_user_agent: ad?.clientUserAgent ?? null,
     ad_tracking_opt_out: ad?.trackingOptOut === true,
@@ -141,7 +151,7 @@ export async function upsertAdMatchContext(
     const { data: existing, error: readError } = await supabase
       .from("ad_match_contexts")
       .select(
-        "id,click_id,fbp,fbc,ttp,scid,surface,ad_tracking_opt_out,install_attribution",
+        "id,click_id,fbp,fbc,ttp,scid,gclid,surface,ad_tracking_opt_out,install_attribution",
       )
       .eq("subject_type", input.subjectType)
       .eq("subject_id", input.subjectId)
@@ -167,11 +177,12 @@ export async function upsertAdMatchContext(
         fbc: null,
         ttp: null,
         scid: null,
+        gclid: null,
         client_ip: null,
         client_user_agent: null,
       });
     } else if (!row.ad_tracking_opt_out && prior.ad_tracking_opt_out !== true) {
-      for (const key of ["click_id", "fbp", "fbc", "ttp", "scid"] as const) {
+      for (const key of ["click_id", "fbp", "fbc", "ttp", "scid", "gclid"] as const) {
         if (!prior[key] && row[key]) patch[key] = row[key];
       }
       if (Object.keys(patch).length > 0 && input.surface === "web") {

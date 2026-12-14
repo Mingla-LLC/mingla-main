@@ -25,9 +25,9 @@ function MetricCard({ label, value, hint, tone = "default" }) {
   const display = value == null ? "—" : String(value);
   const toneClass =
     tone === "danger"
-      ? "text-[#ef4444]"
+      ? "text-[var(--color-error-500)]"
       : tone === "warn"
-        ? "text-[#f59e0b]"
+        ? "text-[var(--color-warning-500)]"
         : "text-[var(--color-text-primary)]";
   return (
     <div className="border border-[var(--gray-200)] rounded-xl p-4 flex flex-col gap-1 min-h-[108px]">

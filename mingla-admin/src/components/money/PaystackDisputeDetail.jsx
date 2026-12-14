@@ -51,7 +51,7 @@ const mono = (v) => (v ? <span className="font-mono text-xs break-all">{v}</span
 function deadlineCell(deadline) {
   const { overdue, label } = deadlineCountdown(deadline);
   return (
-    <span className={overdue ? "text-[#b91c1c] font-medium" : "text-[var(--color-text-secondary)]"}>
+    <span className={overdue ? "text-[var(--color-error-700)] font-medium" : "text-[var(--color-text-secondary)]"}>
       {deadline ? `${formatDateTime(deadline)} (${label})` : "—"}
     </span>
   );
@@ -110,7 +110,7 @@ function buildSections(bundle) {
         { label: "Delivery records", render: () => (dossier.delivery_records || []).length },
         {
           label: "Gaps to cover manually",
-          render: () => (gaps.length ? <span className="text-[#b45309]">{gaps.join(", ")}</span> : "None"),
+          render: () => (gaps.length ? <span className="text-[var(--color-warning-700)]">{gaps.join(", ")}</span> : "None"),
         },
         {
           label: "Full dossier",

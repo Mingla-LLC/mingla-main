@@ -135,7 +135,8 @@ Deno.test("#3980 rework: the To review header counts what the menu badge counts"
   assertMatch(hook, /total: needsPerson \+ wording,/);
   assertMatch(hook, /window\.addEventListener\(REVIEW_CHANGED, refresh\)/);
   // #4130: Needs you left the menu; Work carries the count of your own waiting cards.
-  assertMatch(code("components/layout/Sidebar.jsx"), /item\.id === "work-board" \? reviewCount\.cards/);
+  // [TEST-MOD #4847] S1.1: the menu's Work count is Next up (due today or overdue); this hook still feeds the Dashboard.
+  assertMatch(code("components/layout/Sidebar.jsx"), /item\.id === "work-board" \? nextUp\.count/);
   // #4270 (D20): the Work count is this person's own open cards due today or
   // overdue (ops_my_counts due_today_mine + overdue_mine), read through
   // dueTodayState, so the menu and the Dashboard count the same thing.
