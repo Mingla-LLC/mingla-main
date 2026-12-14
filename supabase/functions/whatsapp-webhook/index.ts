@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { outreachKey } from "../_shared/outreachKeys.ts";
 import { fetchWithTimeout } from "../_shared/outreachHttp.ts";
 import { handleWhatsAppWebhook } from "./handler.ts";
+import { twilioCreds } from "../_shared/twilioWhatsApp.ts";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
@@ -28,7 +29,32 @@ export async function handler(req: Request): Promise<Response> {
       return typeof t === "string" && t.length >= 16 ? t : null;
     },
     rpc: async (name, args) => await supabase.rpc(name, args),
+    twilio: () => twilioCreds(),
+    // Twilio signs the public address; inside the edge runtime req.url is the internal one.
+    publicUrl: (req) => {
+      const u = new URL(req.url);
+      return `${Deno.env.get("SUPABASE_URL") ?? ""}/functions/v1/whatsapp-webhook${u.search}`;
+    },
     saveMedia: async (mediaId, messageId) => {
+      // Twilio route: the media id is Twilio's media URL, fetched with the account's keys.
+      if (mediaId.startsWith("https://api.twilio.com/")) {
+        const creds = twilioCreds();
+        if (!creds) return null;
+        const file = await fetchWithTimeout(fetch, mediaId, {
+          headers: { authorization: "Basic " + btoa(`${creds.sid}:${creds.token}`) },
+        }, 30_000);
+        if (!file.ok) throw new Error(`media download ${file.status}`);
+        const bytes = await file.arrayBuffer();
+        if (bytes.byteLength > 25 * 1024 * 1024) return null;
+        const now = new Date();
+        const path = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${messageId}`;
+        const { error } = await supabase.storage.from("whatsapp-media").upload(path, bytes, {
+          contentType: file.headers.get("content-type") ?? "application/octet-stream",
+          upsert: false,
+        });
+        if (error) throw new Error(error.message);
+        return path;
+      }
       const token = outreachKey("whatsapp_system_user_token");
       if (!token) return null;
       const meta = await fetchWithTimeout(

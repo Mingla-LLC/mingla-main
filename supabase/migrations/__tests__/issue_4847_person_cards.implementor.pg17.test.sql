@@ -16,8 +16,8 @@
 --   GATE      a "not known yet" card moves to Contacted but not past it ("Add the person you're talking to before
 --             moving past ..."), crm_move_preview says 'person'; once the person is added the gate is gone; Live
 --             (moved by the system) keeps its own proof.
---   SYNC      update_records' contact on a "not known yet" card names its person (the old title moves to the
---             business); a new title on a person card is copied to contact; business_name and person_known
+--   SYNC      (M45) update_records' contact never renames a card and a new title never overwrites the contact;
+--             crm_record_set_person names the person on purpose; business_name and person_known
 --             through crm_record_update; crm_record_set_person writes History and refuses a card with no business.
 --   SEARCH    crm_duplicate_check, ops_link_search and find_records (team_agent_records_find) find a card by its
 --             business; the link label is "Person · Business".
@@ -272,12 +272,17 @@ $t$;
 do $t$
 declare v text;
 begin
+  -- TEST-MOD #4847 M45: editing the contact never renames a card, and a new title never overwrites the contact;
+  -- a person is named on purpose (crm_record_set_person).
   v := pg_temp.person('tao', format($q$select public.crm_record_update(%L, '{"contact": "Kemi Pool P29"}'::jsonb)::text$q$, pg_temp.id('pool')));
-  perform pg_temp.chk('SYNC', 'contact on a "not known yet" card names its person; the old title is the business', pg_temp.show('pool'),
+  perform pg_temp.chk('SYNC', 'contact on a "not known yet" card is kept as typed; the card is not renamed', pg_temp.show('pool'),
+    'Lantern Pool Venue P29|Lantern Pool Venue P29|false|Kemi Pool P29');
+  v := pg_temp.person('tao', format($q$select public.crm_record_set_person(%L, '{"person": "Kemi Pool P29"}'::jsonb)::text$q$, pg_temp.id('pool')));
+  perform pg_temp.chk('SYNC', 'naming the person on purpose makes it a person card; the old title is the business', pg_temp.show('pool'),
     'Kemi Pool P29|Lantern Pool Venue P29|true|Kemi Pool P29');
   v := pg_temp.agent('tao', format($q$select public.crm_record_update(%L, '{"name": "Kemi Pool-Ade P29"}'::jsonb)::text$q$, pg_temp.id('pool')));
-  perform pg_temp.chk('SYNC', 'a new title on a person card is copied to contact (an agent, through update_records)', pg_temp.show('pool'),
-    'Kemi Pool-Ade P29|Lantern Pool Venue P29|true|Kemi Pool-Ade P29');
+  perform pg_temp.chk('SYNC', 'a new title on a person card leaves the contact as it was (an agent, through update_records)', pg_temp.show('pool'),
+    'Kemi Pool-Ade P29|Lantern Pool Venue P29|true|Kemi Pool P29');
   v := pg_temp.person('tao', format($q$select public.crm_record_update(%L, '{"business_name": "Lantern Pool Terrace P29", "next_action": "Call"}'::jsonb)::text$q$, pg_temp.id('pool')));
   perform pg_temp.chk('SYNC', 'business_name and other fields together through crm_record_update',
     (v::jsonb)->'record'->>'business' || '|' || ((v::jsonb)->'record'->>'next_action') || '|' || ((v::jsonb)->>'changed'),

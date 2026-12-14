@@ -6,7 +6,7 @@
   "gateway_reason": "A signed-in teammate; the database checks the Hosts and creators area as them and the 24-hour window before Meta is called (#4847 E8).",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": ["MINGLA_SEND_ALLOWLIST"],
+    "optional_top_level": ["MINGLA_SEND_ALLOWLIST", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"],
     "required_bundle_fields": {
       "OUTREACH_CHANNEL_KEYS": [
         "whatsapp_system_user_token"

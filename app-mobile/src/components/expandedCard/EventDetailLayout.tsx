@@ -337,7 +337,7 @@ export default function EventDetailLayout({
           disabled={shareBusy}
           accessibilityRole="button"
           accessibilityLabel={t("cards:expanded.share")}
-          accessibilityState={shareBusy ? { disabled: true, busy: true } : undefined}
+          accessibilityState={{ disabled: shareBusy, busy: shareBusy }} // #4882: explicit, so Android clears busy
         >
           {shareBusy ? (
             <ActivityIndicator size={16} color={colors.white} />

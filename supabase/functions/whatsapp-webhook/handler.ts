@@ -8,7 +8,18 @@
 // failed with Meta's reason), calls (connect rings Admin, terminate logs; a missed call goes to
 // Next up). Photos and files are copied into the private whatsapp-media bucket when the token is
 // set. Logs carry ids only: never a number, a key or a message body.
+// Twilio route (?provider=twilio, or a form-encoded POST): X-Twilio-Signature is checked with the
+// account's auth token against the public URL before anything is stored; an incoming message and a
+// delivery state go through the same ingest and status calls as Meta's, and Twilio gets empty TwiML.
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
+import {
+  formFields,
+  mapTwilioInbound,
+  mapTwilioStatus,
+  type TwilioCreds,
+  twimlOk,
+  verifyTwilioSignature,
+} from "../_shared/twilioWhatsApp.ts";
 import {
   hmacSha256Hex,
   json,
@@ -38,6 +49,79 @@ export interface WhatsAppWebhookDeps {
     toPath: string,
   ) => Promise<boolean>;
   log?: (line: string) => void;
+  /** Twilio's account keys (the Twilio route checks signatures with the auth token). */
+  twilio?: () => TwilioCreds | null;
+  /** The public URL Twilio signed (Supabase's internal request URL differs). */
+  publicUrl?: (req: Request) => string;
+}
+
+/** The Twilio route: signed form posts for incoming messages and delivery states. */
+export async function handleTwilioWebhook(req: Request, deps: WhatsAppWebhookDeps): Promise<Response> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const creds = deps.twilio?.() ?? null;
+  if (!creds) {
+    return json(503, { ok: false, code: "keys_missing", message: "Twilio isn't set up on the server yet." });
+  }
+  const fields = formFields(await req.text());
+  const url = deps.publicUrl ? deps.publicUrl(req) : req.url;
+  const ok = await verifyTwilioSignature(creds.token, url, fields, req.headers.get("x-twilio-signature"));
+  if (!ok) {
+    await deps.rpc("provider_webhook_record", {
+      p_provider: "whatsapp",
+      p_event_type: null,
+      p_dedupe_key: null,
+      p_signature_ok: false,
+      p_payload: null,
+    });
+    log("[whatsapp-webhook] refused: bad_twilio_signature");
+    return json(401, { ok: false, code: "bad_signature", message: "Signature is not valid." });
+  }
+  const statusEvent = !!fields.MessageStatus && fields.MessageStatus.toLowerCase() !== "received";
+  const sid = fields.MessageSid ?? "";
+  const rec = await deps.rpc("provider_webhook_record", {
+    p_provider: "whatsapp",
+    p_event_type: statusEvent ? "twilio_status" : "twilio_message",
+    p_dedupe_key: `twilio:${sid}:${statusEvent ? fields.MessageStatus : "in"}`,
+    p_signature_ok: true,
+    p_payload: fields,
+  });
+  if (rec.error) {
+    log(`[whatsapp-webhook] store failed: ${rec.error.message ?? "unknown"}`);
+    return json(500, { ok: false, code: "store_failed", message: "Could not store the event. Twilio will retry." });
+  }
+  const stored = rec.data as { id: number | null; duplicate: boolean };
+  if (stored.duplicate) return twimlOk();
+  const errors: string[] = [];
+  if (statusEvent) {
+    const st = mapTwilioStatus(fields);
+    if (st) {
+      const r = await deps.rpc("whatsapp_status_update", { p_wamid: st.sid, p_status: st.status, p_error: st.error });
+      if (r.error) errors.push(r.error.message ?? "status");
+    }
+  } else {
+    const mapped = mapTwilioInbound(fields);
+    if (mapped) {
+      const r = await deps.rpc("whatsapp_ingest_message", { p: mapped });
+      if (r.error) errors.push(r.error.message ?? "ingest");
+      else {
+        const out = obj(r.data);
+        if (mapped.media_ref && deps.saveMedia && typeof out.message_id === "string") {
+          try {
+            const path = await deps.saveMedia(String(mapped.media_ref), out.message_id);
+            if (path) {
+              await deps.rpc("whatsapp_media_set", { p_message: out.message_id, p_path: path });
+              await keepSetupReply(out.message_id, deps);
+            }
+          } catch (e) {
+            log(`[whatsapp-webhook] media copy failed for message ${out.message_id}: ${String((e as Error).message).slice(0, 80)}`);
+          }
+        }
+      }
+    }
+  }
+  await deps.rpc("provider_webhook_done", { p_id: stored.id, p_error: errors.length ? errors.join("; ").slice(0, 400) : null });
+  if (errors.length) log(`[whatsapp-webhook] event ${stored.id}: ${errors.length} part(s) failed`);
+  return twimlOk();
 }
 
 /**
@@ -137,6 +221,13 @@ export async function handleWhatsAppWebhook(
       code: "verify_failed",
       message: "Verify token does not match.",
     });
+  }
+  if (
+    req.method === "POST" &&
+    (url.searchParams.get("provider") === "twilio" ||
+      (req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded"))
+  ) {
+    return await handleTwilioWebhook(req, deps);
   }
   if (req.method !== "POST") {
     return json(405, {
