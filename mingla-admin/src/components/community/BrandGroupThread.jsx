@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CalendarPlus, MoreHorizontal, Reply, Smile } from "lucide-react";
 import { Skeleton } from "../ui/Skeleton";
+import { sizeLabel } from "../../lib/hostLibraryModel";
 import { PlanActivityCard } from "./PlanActivityCard";
 import { REACTION_EMOJI, clockTime, initialsOf, personName } from "../../lib/brandGroupInbox";
 
@@ -61,7 +62,57 @@ function MoreMenu({ selected, hasText, onSelect, onSignal, onCopy, onClose }) {
 }
 
 /** One message with its actions, reactions and (my newest) Seen by. */
-function MessageRow({ message, mine, roleWords, pills, seenBy, nameFor, selected, canPlan, onReact, onReply, onAddToPlan, onSelect, onSignal, onCopy, onPreview }) {
+// #4847 B1 (M31): a chat file as a real card: the stored thumbnail of a picture or video (240 px wide), else a type
+// tile; name, type and size.
+function ChatFileCard({ message, info, thumb, onPreview }) {
+  const mime = String(info?.mime || message.file_mime || "");
+  const kind = message.message_type === "video" ? "video" : message.message_type === "image" ? "image" : "file";
+  const type = kind === "image" ? "Picture" : kind === "video" ? "Video" : mime === "application/pdf" ? "PDF" : "File";
+  const size = message.file_size ? sizeLabel(message.file_size) : "";
+  return (
+    <button type="button" onClick={() => onPreview(message)} data-chat-file={message.file_id} aria-label={`Open ${message.file_name}`}
+      className={`flex min-w-52 max-w-[260px] flex-col overflow-hidden rounded-xl border border-current/20 text-left hover:bg-black/5 ${FOCUS}`}>
+      {thumb && (kind === "image" || kind === "video") && (
+        <span className="relative block w-full bg-black/5"><img src={thumb} alt="" loading="lazy" className="block max-h-[200px] w-full object-cover" />
+          {kind === "video" && <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-[22px] text-white drop-shadow">▶</span>}</span>
+      )}
+      <span className="flex min-w-0 items-center gap-3 p-2">
+        {!(thumb && (kind === "image" || kind === "video")) && (
+          <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-black/10 text-[11px] font-bold">{kind === "video" ? "▶" : kind === "image" ? "IMG" : mime === "application/pdf" ? "PDF" : "FILE"}</span>
+        )}
+        <span className="min-w-0"><strong className="block truncate">{message.file_name}</strong><span className="text-[11px] opacity-70">{[type, size].filter(Boolean).join(" · ") || "Secure shared file"} · Open</span></span>
+      </span>
+    </button>
+  );
+}
+
+// #4847 B1: staff only, under a chat file: where it sits in the host library, Save to Brand assets, Open in the library.
+function LibraryLine({ info, library, mine }) {
+  const [saving, setSaving] = useState(false);
+  if (!info) return null;
+  if (!info.in_library) return <span data-library-line="drive" className="text-[11px] text-[var(--color-text-tertiary)]">In the shared Drive folder · moves to the library later</span>;
+  const saved = Array.isArray(info.saved) ? info.saved : [];
+  const where = saved.length ? `Brand assets › ${saved.map((x) => SAVED_WORDS[x.sub_label] || "Photos").join(", ")}` : "Brand group";
+  return (
+    <span data-library-line="" className={`flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-text-tertiary)] ${mine ? "justify-end" : ""}`}>
+      <span className="rounded-full bg-[var(--gray-100)] px-1.5 py-0.5 font-semibold text-[var(--color-text-secondary)]">In library · {where}</span>
+      <button type="button" onClick={() => library.onOpenFile(info.host_file_id)} className={`min-h-7 rounded px-1 font-semibold text-[var(--color-text-secondary)] underline-offset-2 hover:underline max-sm:min-h-11 ${FOCUS}`}>Open</button>
+      {!saved.length && (
+        <label className="inline-flex items-center">
+          <span className="sr-only">Save to Brand assets</span>
+          <select value="" disabled={saving} onChange={async (e) => { const v = e.target.value; if (!v) return; setSaving(true); try { await library.onSave(info.host_file_id, v); } finally { setSaving(false); } }}
+            className={`h-7 rounded-md border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-1 text-[11px] font-semibold text-[var(--color-text-secondary)] max-sm:h-11 ${FOCUS}`}>
+            <option value="">Save to Brand assets…</option>
+            <option value="logo">Logo</option><option value="photos">Photos</option><option value="menu">Menu and prices</option>
+          </select>
+        </label>
+      )}
+    </span>
+  );
+}
+const SAVED_WORDS = { logo: "Logo", photos: "Photos", menu: "Menu" };
+
+function MessageRow({ message, mine, roleWords, pills, seenBy, nameFor, selected, canPlan, onReact, onReply, onAddToPlan, onSelect, onSignal, onCopy, onPreview, library = null }) {
   const [open, setOpen] = useState(null); // "react" | "more" | null
   const reactButton = useRef(null);
   const moreButton = useRef(null);
@@ -91,12 +142,10 @@ function MessageRow({ message, mine, roleWords, pills, seenBy, nameFor, selected
             </blockquote>
           )}
           {message.file_id ? (
-            <button type="button" onClick={() => onPreview(message)} className={`flex min-w-52 items-center gap-3 rounded-xl border border-current/20 p-2 text-left hover:bg-black/5 ${FOCUS}`}>
-              <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-black/10 text-[11px] font-bold">{message.message_type === "video" ? "▶" : message.message_type === "image" ? "IMG" : "FILE"}</span>
-              <span className="min-w-0"><strong className="block truncate">{message.file_name}</strong><span className="text-[11px] opacity-70">{message.file_size ? `${(message.file_size / 1024 / 1024).toFixed(1)} MB` : "Secure shared file"} · Preview</span></span>
-            </button>
+            <ChatFileCard message={message} info={library?.byFile?.get?.(message.file_id) || null} thumb={library?.thumbs?.[library?.byFile?.get?.(message.file_id)?.host_file_id]} onPreview={onPreview} />
           ) : <p className={`whitespace-pre-wrap ${WORDS}`}>{message.content}</p>}
         </div>
+        {message.file_id && library && <LibraryLine info={library.byFile?.get?.(message.file_id) || null} library={library} mine={mine} />}
         {pills?.length > 0 && (
           <div data-reactions="" className="flex flex-wrap gap-1.5">
             {pills.map((pill) => (
@@ -155,7 +204,7 @@ function PendingBubble({ item, onRetry, onDelete }) {
 export function BrandGroupThread({
   group, entries, pending = [], loading, myUserId, roleWordsFor, reactions, seenBy, nameFor = null, typing,
   planItems, onOpenSide, canPlan, selectedIds = [], onReact, onReply, onAddToPlan, onToggleSelect,
-  onSignal, onCopy, onPreview, onRetrySend, onDeleteSend,
+  onSignal, onCopy, onPreview, onRetrySend, onDeleteSend, library = null,
 }) {
   const scroller = useRef(null);
   const [showNew, setShowNew] = useState(false);
@@ -226,6 +275,7 @@ export function BrandGroupThread({
                 onSignal={() => onSignal(message)}
                 onCopy={() => onCopy(message)}
                 onPreview={onPreview}
+                library={library}
               />
             );
           })}

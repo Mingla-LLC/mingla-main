@@ -475,13 +475,14 @@ begin
     (select string_agg(right(r->>'brand_id', 1) || '=' || (r->>'status') || ':' || pr.action, ',' order by r->>'brand_id')
        from jsonb_array_elements(p->'results') r join t3980w4_preview pr on pr.brand_id = (r->>'brand_id')::uuid),
     '1=linked:link,2=created:create,3=pick:pick,4=ask_reopen:reopen,5=pick:pick,7=pick:pick,9=created:create');
-  perform pg_temp.w4_check('W4-BCONF', 'the matching card is linked and moves to Onboarded',
+  -- #4847: a brand link no longer moves a card (Onboarded is legacy; Setting up needs its proof).
+  perform pg_temp.w4_check('W4-BCONF', 'the matching card is linked and keeps its stage',
     (select brand_id::text || '/' || stage from public.crm_records where id = '39840000-0000-4000-c200-000000000001'),
-    '39840000-0000-4000-b400-000000000001/onboarded');
+    '39840000-0000-4000-b400-000000000001/contacted');
   perform pg_temp.w4_check('W4-BCONF', 'the new cards start where the preview said',
     (select string_agg(name || '=' || stage, ',' order by name) from public.crm_records
       where brand_id in ('39840000-0000-4000-b400-000000000002', '39840000-0000-4000-b400-000000000009')),
-    'W43980 Live Venue=live,W43980 New Rooftop=onboarded');
+    'W43980 Live Venue=live,W43980 New Rooftop=prospect');  -- #4847: was onboarded
   select * into v_lost from public.crm_records where id = '39840000-0000-4000-c200-000000000004';
   perform pg_temp.w4_check('W4-BCONF', 'the Lost card is never linked or reopened by itself', coalesce(v_lost.brand_id::text, 'none') || '/' || v_lost.stage, 'none/lost');
   perform pg_temp.w4_check('W4-BCONF', 'a person is asked: one pick card for each ambiguous brand and one reopen card',

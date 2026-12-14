@@ -400,7 +400,9 @@ describe("F-2 the Work page fits a 390px phone (fix-up, 10 Nov)", () => {
       assert.doesNotMatch(row, /overflow-hidden/, fit);
     }
     const pageHeader = code("components/ui/PageHeader.jsx");
-    assert.match(pageHeader, /data-page-header="inline" className="flex h-12 min-w-0 flex-nowrap items-center gap-3">/);
+    // #4847 Part A: under 600px the Work header may wrap (phoneWrap) so all four views fit; still never overflow-hidden.
+    assert.match(pageHeader, /data-page-header="inline" className=\{`flex h-12 min-w-0 flex-nowrap items-center gap-3 \$\{phoneWrap/);
+    assert.doesNotMatch(pageHeader, /data-page-header="inline"[^>]*overflow-hidden/);
   });
   it("on a phone the search box may shrink to nothing, and the views and Filters buttons never shrink under their words", () => {
     const compact = h.header({ fit: "compact" });
@@ -468,7 +470,9 @@ describe("R-4 the header folds by the whole Work frame (rework)", () => {
   it("WorkHeader measures the frame (the page's scroll area), not its own row", () => {
     const src = code("components/ops/WorkHeader.jsx");
     assert.match(src, /el\.closest\("\[data-work-frame\], main"\)/);
-    assert.match(src, /const fit = forcedFit \|\| headerFit\(width\);/);
+    // [TEST-MOD #4847] P9: Work is one fixed screen, so the frame is as wide as an open panel leaves it; the
+    // fold still starts from headerFit(frame width) and folds one step more only when the row still overflows.
+    assert.match(src, /const fit = forcedFit \|\| steps\[Math\.min\(2, steps\.indexOf\(headerFit\(width\)\) \+ extra\)\];/);
     assert.doesNotMatch(src, /width \+ 64/);
   });
 });

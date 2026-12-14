@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/__tests__/issue_4847_host_setup_upload.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4847-host-setup-upload",
+  "profile": "deno-2-unit"
+}

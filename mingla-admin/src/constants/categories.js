@@ -21,16 +21,16 @@ export const CATEGORY_LABELS = {
 };
 
 export const CATEGORY_COLORS = {
-  nature: "#22c55e",
-  icebreakers: "#f97316",
-  drinks_and_music: "#a855f7",
-  brunch_lunch_casual: "#ef4444",
-  upscale_fine_dining: "#dc2626",
-  movies_theatre: "#3b82f6",
-  creative_arts: "#ec4899",
-  play: "#f59e0b",
-  flowers: "#f472b6",
-  groceries: "#6b7280",
+  nature: "var(--color-success-500)",
+  icebreakers: "var(--color-brand-500)",
+  drinks_and_music: "var(--color-info-500)",
+  brunch_lunch_casual: "var(--color-error-500)",
+  upscale_fine_dining: "var(--color-error-600)",
+  movies_theatre: "var(--color-info-500)",
+  creative_arts: "var(--color-error-500)",
+  play: "var(--color-warning-500)",
+  flowers: "var(--gray-300)",
+  groceries: "var(--gray-500)",
 };
 
 export const ALL_CATEGORIES = Object.keys(CATEGORY_LABELS);

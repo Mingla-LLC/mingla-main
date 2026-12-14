@@ -4,6 +4,7 @@
  * Existing profile email → n1 confirm (24h). Unknown email → n4 invite (72h).
  * verify_jwt: false — public; rate-limited by durable IP bucket + per-email silent.
  */
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { serviceClient, ticketCorsHeaders } from "../_shared/ticketCheckout.ts";
 import {

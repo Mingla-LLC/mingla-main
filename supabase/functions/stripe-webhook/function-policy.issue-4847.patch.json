@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4847",
+  "target": {
+    "kind": "function",
+    "name": "stripe-webhook"
+  },
+  "basePolicySha256": "89a8eb129d2eb8add47e8ea8eea44b1a58cd6a23732cb1db56064991c0f177cd",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "MINGLA_SEND_ALLOWLIST",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "7de371f47bf1841756b7d9c6a88a1180f1a0a134323b4473f8a14e9ae332dcf4",
+  "reason": "#4847 test send lock: the function reads the optional MINGLA_SEND_ALLOWLIST (unset in production, so nothing changes there); on a local or test copy it refuses any email or WhatsApp send to a recipient off the list. Not a secret; no new secret."
+}

@@ -68,7 +68,7 @@ test('WIRE the page asks for the whole window and the month calendar replaces th
   assert.match(call, /shape: 'compact'/)
   assert.match(call, /export async function fetchBookingSlots\(/, 'the form success-screen chips keep the legacy call')
   const client = read('app/schedule/ScheduleClient.tsx')
-  assert.match(client, /fetchBookingCalendar\(schedulerKey\)/)
+  assert.match(client, /const \[slotKey, setSlotKey\] = useState\(schedulerKey\)[\s\S]*fetchBookingCalendar\(key\)/)
   assert.match(client, /<BookingMonthPicker/)
   assert.doesNotMatch(client, /className="days"/, 'the row of day buttons is gone')
   assert.match(client, /const key = dayKey\(date\)/, 'days are keyed by the booker\'s local date')
@@ -127,7 +127,8 @@ async function mountPage(TR) {
   const { tsxRenderer } = await import('./issue-4452-tsx-render.mjs')
   const renderer = tsxRenderer('issue-4820-calendar-render-', {
     stubs: {
-      'next/navigation': 'module.exports = { useSearchParams() { return { get() { return null } } } }',
+      // [TEST-MOD #4847] the host says what they run on the landing page (?icp=events), so the questions step can pick a rubric.
+      'next/navigation': "module.exports = { useSearchParams() { return { get(k) { return k === 'icp' ? 'events' : null } } } }",
       'next/link': "const React = require('react'); module.exports = { __esModule: true, default: function Link(p) { return React.createElement('a', { href: p.href }, p.children) } }",
       '@/components/marketing/marketing-capture': 'module.exports = { captureMarketing() {}, captureSearchMeasurement() {} }',
       '@/components/landing/explorer-handoff': "const React = require('react'); module.exports = { ExplorerHandoffButton(p) { return React.createElement('button', null, p.children) } }",
@@ -141,6 +142,8 @@ async function mountPage(TR) {
       '@/lib/marketing-ad-context': 'module.exports = { marketingAdContext() { return null } }',
       '@/lib/forms/utm': 'module.exports = { sessionUtm() { return {} } }',
       '@/lib/page-measurement': 'module.exports = { landingIcp(v) { return v } }',
+      // [TEST-MOD #4847] no rubric for this ICP: the questions step goes straight to the times (S19.14).
+      '@/lib/scheduler-qualify': 'module.exports = { qualifyCountry() { return "NG" }, async fetchQualify() { return { ok: true, questions: [], next: { kind: "slots" }, answers: {} } } }',
     },
   })
   const { ScheduleClient } = renderer.load('app/schedule/ScheduleClient.tsx')

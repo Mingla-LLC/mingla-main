@@ -456,7 +456,7 @@ function RunStatus({ runId, serperRate, onChanged, liveRun = null, liveReady = f
       {run.rules_only && <p className="text-xs text-[var(--color-warning-700)]">Rules only was chosen for this run: places can go live without Intelligence.</p>}
 
       {approval && (
-        <div className="flex flex-col gap-2 rounded-lg border border-[var(--color-warning-200,#fde68a)] bg-[var(--color-warning-50)] p-3">
+        <div className="flex flex-col gap-2 rounded-lg border border-[var(--color-warning-200)] bg-[var(--color-warning-50)] p-3">
           <b className="text-sm">{stageLabel(approval.stage)} is waiting for your OK</b>
           <ul className="list-disc pl-5 text-sm tabular-nums">
             {approvalLines(approval, serperRate).map((l) => <li key={l}>{l}</li>)}

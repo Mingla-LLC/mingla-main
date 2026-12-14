@@ -27,6 +27,7 @@
 //   payload fields { from, to[], subject, html, text } per the canonical reference.
 //   Mirrors the live call at supabase/functions/marketing-send/index.ts:794-808.
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // ORCH-1205 — use the shared CORS allow-list (it includes x-client-info, which

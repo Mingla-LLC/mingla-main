@@ -236,6 +236,8 @@ test('#4640 canonical embedded scheduler renders prefill, confirmation and A7 re
       '@/lib/marketing-ad-context': 'module.exports = { marketingAdContext() { return null } }',
       '@/lib/forms/utm': 'module.exports = { sessionUtm() { return {} } }',
       '@/lib/page-measurement': 'module.exports = { landingIcp(value) { return value } }',
+      // [TEST-MOD #4847] the form already answered the questions, so the step goes straight to the times.
+      '@/lib/scheduler-qualify': 'module.exports = { qualifyCountry() { return "NG" }, async fetchQualify() { return { ok: true, questions: [], next: { kind: "slots" }, answers: {} } } }',
     },
   })
   let mounted

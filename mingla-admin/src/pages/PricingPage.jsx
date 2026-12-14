@@ -379,7 +379,7 @@ export function PricingPage() {
               <button
                 role="menuitem"
                 onClick={() => onRemoveClick(row)}
-                className="block w-full text-left px-3 py-2 text-sm text-[#b91c1c] hover:bg-[var(--gray-100)] cursor-pointer"
+                className="block w-full text-left px-3 py-2 text-sm text-[var(--color-error-700)] hover:bg-[var(--gray-100)] cursor-pointer"
               >
                 Remove override
               </button>

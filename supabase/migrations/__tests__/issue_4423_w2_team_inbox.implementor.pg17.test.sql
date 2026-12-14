@@ -257,8 +257,10 @@ begin
                     when 3 then array['admin.support_ticket_message'] else array['business.order_paid'] end;
         a := pg_temp.old_team_inbox(t, l); b := public.team_inbox(t, l);
         -- #4571: each card also lists every owner and watcher; the rest is unchanged.
+        -- [TEST-MOD #4847] M25 adds one key to every mention, 'crm' (what a Work board alert is about;
+        -- null for mentions and work updates). Additive: it is dropped here so the old body still compares.
         b := jsonb_set(b, '{mentions}', coalesce((select jsonb_agg(case when jsonb_typeof(m->'card') = 'object'
-               then jsonb_set(m, '{card}', (m->'card') - 'owners' - 'watchers' - 'owner_emails' - 'watcher_emails') else m end order by o)
+               then jsonb_set(m - 'crm', '{card}', (m->'card') - 'owners' - 'watchers' - 'owner_emails' - 'watcher_emails') else m - 'crm' end order by o)
                from jsonb_array_elements(b->'mentions') with ordinality x(m, o)), '[]'::jsonb));
         v_cases := v_cases + 1;
         if a is distinct from b then

@@ -2,11 +2,11 @@
 // menu, the card's ⋯ menu, the filter chips and the property chips. It closes
 // on a click outside and on Esc (which then does not close the panel too), and
 // gives focus back to the button that opened it.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
-export function Popover({ label, button, buttonClassName = "", rootClassName = "", align = "left", width = "w-60", role = "dialog", children, disabled = false, open: givenOpen, onOpenChange, dataAttr }) {
+export function Popover({ label, button, buttonClassName = "", rootClassName = "", align = "left", width = "w-60", role = "dialog", children, disabled = false, open: givenOpen, onOpenChange, dataAttr, help }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = givenOpen ?? ownOpen;
   const setOpen = (v) => { if (onOpenChange) onOpenChange(v); else setOwnOpen(v); };
@@ -35,8 +35,23 @@ export function Popover({ label, button, buttonClassName = "", rootClassName = "
     setRefocus(false); // eslint-disable-line react-hooks/set-state-in-effect
   }, [refocus, open]);
   const close = () => { setOpen(false); setRefocus(true); };
+  // Keep the menu inside its panel (or the window): shift it sideways if it would spill.
+  const menuRef = useRef(null);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    if (!open || !menuRef.current) { setShift(0); return; }
+    const m = menuRef.current.getBoundingClientRect();
+    const box = rootRef.current?.closest("[data-panel-slot], [role='dialog'], aside")?.getBoundingClientRect() || { left: 0, right: window.innerWidth };
+    const pad = 8;
+    const left = Math.max(box.left, 0) + pad;
+    const right = Math.min(box.right, window.innerWidth) - pad;
+    let dx = 0;
+    if (m.right - shift > right) dx = right - (m.right - shift);
+    if (m.left - shift + dx < left) dx = left - (m.left - shift);
+    if (dx !== shift) setShift(dx);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <span ref={rootRef} className={`relative inline-flex min-w-0 ${rootClassName}`}>
+    <span ref={rootRef} data-help={open ? undefined : help} className={`relative inline-flex min-w-0 ${rootClassName}`}>
       <button
         ref={buttonRef}
         type="button"
@@ -54,6 +69,8 @@ export function Popover({ label, button, buttonClassName = "", rootClassName = "
       {open && (
         <div
           id={id}
+          ref={menuRef}
+          style={shift ? { transform: `translateX(${shift}px)` } : undefined}
           role={role}
           aria-label={label}
           className={`absolute top-full z-30 mt-1 ${align === "right" ? "right-0" : "left-0"} ${width} max-w-[90vw] rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1.5 text-[13px] shadow-[var(--shadow-lg)]`}

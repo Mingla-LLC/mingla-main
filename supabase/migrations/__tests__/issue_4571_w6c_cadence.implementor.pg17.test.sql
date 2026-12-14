@@ -10,8 +10,9 @@
 --            distinct days of info@ mail to the card's busiest address);
 --            round = min + 1 (emails + 1 with no phone); the card carries it.
 --   SWEEP    the script's cases: team owners only; first touch Prospect to
---            Contacted; 6 + 6 to Lost with the script's reason; 6 emails and
---            no phone to Lost; touches in Replied do not count (decision 8);
+--            Contacted; 6 + 6 parks the card (60 days, then one more round;
+--            [TEST-MOD #4847 M42] Seth's decision A: never Lost); 6 emails and
+--            no phone parks too; touches in Replied do not count (decision 8);
 --            back in Contacted the count resumes; info@ days count; never
 --            Replied, Demo booked, Onboarded, Live or archived; touched today
 --            and due: due_on + 2 working days and "Round n+1 of 6..."; overdue
@@ -25,8 +26,8 @@
 --            scheduled weekdays 20:00 UTC.
 --
 -- FAILS-ON-REVERT: deleting the stage_at IN ('prospect','contacted') filter in
--- crm_4571_cadence counts the Replied touches and moves "Quiet In Replied" to
--- Lost (SWEEP fails); without the migration nothing here exists.
+-- crm_4571_cadence counts the Replied touches and parks "Quiet In Replied"
+-- (SWEEP fails); without the migration nothing here exists.
 --
 -- Run from the repository root as supabase_admin.
 
@@ -300,11 +301,13 @@ begin
   perform pg_temp.touches('replied', 'phone', 6, 'contacted');
   perform pg_temp.touches('replied', 'email', 6, 'contacted');
   alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records disable trigger crm_4847_stage_proof_guard; alter table public.crm_records disable trigger crm_4847_stage_valid;  -- #4847: the fixture writes a stage the new guards refuse
   insert into public.crm_records (id, pipeline, name, stage, created_by, updated_by) values
     ('45760000-0000-4000-e000-0000000c0001', 'hosts', 'Stage Meeting W6c', 'meeting', 'x', 'x'),
     ('45760000-0000-4000-e000-0000000c0002', 'hosts', 'Stage Onboarded W6c', 'onboarded', 'x', 'x'),
     ('45760000-0000-4000-e000-0000000c0003', 'hosts', 'Stage Live W6c', 'live', 'x', 'x');
   alter table public.crm_records enable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records enable trigger crm_4847_stage_proof_guard; alter table public.crm_records enable trigger crm_4847_stage_valid;
   perform pg_temp.keep('meeting', '45760000-0000-4000-e000-0000000c0001');
   perform pg_temp.keep('onboarded', '45760000-0000-4000-e000-0000000c0002');
   perform pg_temp.keep('live', '45760000-0000-4000-e000-0000000c0003');
@@ -385,14 +388,16 @@ begin
   perform pg_temp.chk('SWEEP', 'the script''s next action text',
     (select next_action from public.crm_cadence_sweep_actions where run_id = v_run and record_id = pg_temp.id('first') and action = 'advance'),
     'Round 1 of 6: call from PressOne, then send email 1. 1 calls and 0 emails so far');
-  perform pg_temp.chk('SWEEP', '6 + 6: Lost', pg_temp.act(v_run, 'done'), 'lost:planned');
-  perform pg_temp.chk('SWEEP', 'the script''s Lost reason',
+  -- [TEST-MOD #4847 M42] Seth's decision A: the end of the schedule parks the card (60 days, then one more round), never Lost.
+  perform pg_temp.chk('SWEEP', '6 + 6: parked', pg_temp.act(v_run, 'done'), 'parked:planned');
+  perform pg_temp.chk('SWEEP', 'the park reason',
     (select reason from public.crm_cadence_sweep_actions where run_id = v_run and record_id = pg_temp.id('done')),
-    format('No meeting after 6 calls and 6 emails (cadence from %s)', to_char(v_today - 30, 'FMDD Mon YYYY')));
-  perform pg_temp.chk('SWEEP', 'no phone and 6 emails: Lost', pg_temp.act(v_run, 'nophone'), 'lost:planned');
-  perform pg_temp.chk('SWEEP', 'decision 8: touches in Replied do not count, so no Lost', pg_temp.act(v_run, 'quiet'), '<none>');
-  perform pg_temp.chk('SWEEP', 'back in Contacted the count resumes: Lost', pg_temp.act(v_run, 'resume'), 'lost:planned');
-  perform pg_temp.chk('SWEEP', 'info@ mail days count toward 6 + 6', pg_temp.act(v_run, 'maildays'), 'lost:planned');
+    'No meeting after 6 rounds (6 calls, 6 emails): parked 60 days, then one more round');
+  perform pg_temp.chk('SWEEP', 'no phone and 6 emails: parked', pg_temp.act(v_run, 'nophone'), 'parked:planned');
+  perform pg_temp.chk('SWEEP', 'decision 8: touches in Replied do not count, so no park', pg_temp.act(v_run, 'quiet'), '<none>');
+  perform pg_temp.chk('SWEEP', 'back in Contacted the count resumes: parked', pg_temp.act(v_run, 'resume'), 'parked:planned');
+  perform pg_temp.chk('SWEEP', 'info@ mail days count toward 6 + 6', pg_temp.act(v_run, 'maildays'), 'parked:planned');
+  perform pg_temp.chk('SWEEP', 'nothing goes to Lost', (select count(*)::text from public.crm_cadence_sweep_actions where run_id = v_run and action = 'lost'), '0');
   perform pg_temp.chk('SWEEP', 'info@ mail in Replied does not', pg_temp.act(v_run, 'mailhalf'), '<none>');
   perform pg_temp.chk('SWEEP', 'never Replied', pg_temp.act(v_run, 'replied'), '<none>');
   perform pg_temp.chk('SWEEP', 'never Demo booked', pg_temp.act(v_run, 'meeting'), '<none>');
@@ -404,7 +409,7 @@ begin
   perform pg_temp.chk('SWEEP', 'touches before the restart do not finish a card', pg_temp.act(v_run, 'old'), '<none>');
   perform pg_temp.chk('SWEEP', 'overdue counted for the first owner', j->'overdue'->>'kemi.w64571@test.local', '1');
   perform pg_temp.lk('SWEEP', 'the summary line is the script''s', j->>'summary',
-    v_today::text || ' sweep (dry run): % active cards; to Lost 4; Prospect->Contacted 1; next round dated 1; overdue by owner {"kemi.w64571@test.local": 1}');
+    v_today::text || ' sweep (dry run): % active cards; parked 4 (one more round after 60 days); Prospect->Contacted 1; next round dated 1; undated rounds dated %; overdue by owner {"kemi.w64571@test.local": 1}');
   perform pg_temp.chk('SWEEP', 'the run is stored with the line', (select summary from public.crm_cadence_sweep_runs where id = v_run), j->>'summary');
 end;
 $t$;
@@ -468,12 +473,13 @@ begin
   j := public.crm_cadence_sweep_cron();
   v_run := (j->>'run_id')::uuid;
   perform pg_temp.chk('APPLY', 'a real run', j->>'dry_run', 'false');
-  perform pg_temp.chk('APPLY', 'Six And Six is Lost with the reason', (select stage || '|' || stage_reason from public.crm_records where id = pg_temp.id('done')),
-    format('lost|No meeting after 6 calls and 6 emails (cadence from %s)', to_char(v_today - 30, 'FMDD Mon YYYY')));
-  perform pg_temp.chk('APPLY', 'the move is in the history as system',
-    (select coalesce(actor_email, '<null>') || '|' || via || '|' || from_stage || '>' || to_stage from public.crm_activity where record_id = pg_temp.id('done') and kind = 'stage_move'),
-    '<null>|system|contacted>lost');
-  perform pg_temp.chk('APPLY', 'and audited', (select count(*)::text from public.admin_audit_log where action = 'crm.stage_move' and target_id = pg_temp.id('done')::text and admin_email = 'system'), '1');
+  -- [TEST-MOD #4847 M42] decision A: parked 60 days with the reason, still in Reaching out, never Lost.
+  perform pg_temp.chk('APPLY', 'Six And Six is parked 60 days with the reason, not Lost',
+    (select c.stage || '|' || (x.parked_until - v_today)::text || '|' || x.parked_reason from public.crm_records c join public.crm_record_pipelines x on x.record_id = c.id and x.pipeline = 'hosts' where c.id = pg_temp.id('done')),
+    'contacted|60|No meeting after 6 rounds (6 calls, 6 emails): parked 60 days, then one more round');
+  perform pg_temp.chk('APPLY', 'the park is in the history as system',
+    (select count(*)::text from public.crm_activity where record_id = pg_temp.id('done') and kind = 'note' and via = 'system' and body like 'Parked until %'), '1');
+  perform pg_temp.chk('APPLY', 'and no stage move', (select count(*)::text from public.crm_activity where record_id = pg_temp.id('done') and kind = 'stage_move'), '0');
   perform pg_temp.chk('APPLY', 'First Touch is Contacted, due in 2 working days, with its next action',
     (select stage || '|' || due_on::text || '|' || next_action from public.crm_records where id = pg_temp.id('first')),
     'contacted|' || public.crm_4571_working_days_after(v_today, 2)::text || '|Round 1 of 6: call from PressOne, then send email 1. 1 calls and 0 emails so far');
@@ -486,7 +492,7 @@ begin
     (select body_md from public.ops_work_messages where card_id = v_card and via = 'system'), 'Nightly cadence sweep: ' || v_today::text || ' sweep (APPLY): %');
   perform pg_temp.chk('APPLY', 'the run names its message', (select (report_message_id is not null)::text || coalesce(report_error, '') from public.crm_cadence_sweep_runs where id = v_run), 'true');
   j := public.crm_cadence_sweep(true, 'manual');
-  perform pg_temp.chk('APPLY', 'the next night nothing is moved twice', (j->'counts'->>'lost') || '/' || (j->'counts'->>'contacted'), '0/0');
+  perform pg_temp.chk('APPLY', 'the next night nothing is moved twice', (j->'counts'->>'parked') || '/' || (j->'counts'->>'contacted'), '0/0');
   v := pg_temp.person('seth', $q$select public.crm_cadence_sweep_configure('off')::text$q$);
   perform pg_temp.chk('APPLY', 'switch-off', (v::jsonb)->>'mode', 'off');
 end;

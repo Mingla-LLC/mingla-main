@@ -117,7 +117,10 @@ describe("L-1 link chips", () => {
     assert.deepEqual(linkChips(undefined), { shown: [], more: 0 });
   });
   it("are drawn on tiles and subtask rows", () => {
-    assert.match(read("mingla-admin/src/components/ops/WorkBoard.jsx"), /<LinkChips links=\{card\.links\} \/>/);
+    // #4847 S5.5a: a tile's hosts are their own chips (HostChips, which open the host); the other links stay word chips.
+    const board = read("mingla-admin/src/components/ops/WorkBoard.jsx");
+    assert.match(board, /<LinkChips links=\{\(card\.links \|\| \[\]\)\.filter\(/);
+    assert.match(board, /<HostChips links=\{card\.links\} \/>/);
     assert.match(read("mingla-admin/src/components/ops/CardSubtasks.jsx"), /<LinkChips links=\{sub\.links\} open \/>/);
   });
 });

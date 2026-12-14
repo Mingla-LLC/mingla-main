@@ -19,11 +19,14 @@ const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
 const stripComments = (s) => s.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
-describe("#4517 the top-bar Messages button opens the page", () => {
+// #4847 S17.1 changed this: the button opens Messages as a workspace panel at
+// the right end of the row (the full page is one click inside it). The button
+// itself still draws no floating box of its own.
+describe("#4517 / #4847 the top-bar Messages button opens Messages as a panel", () => {
   const button = stripComments(read("components/messages/MessagesButton.jsx"));
-  it("its click goes to #/messages and does nothing when already there", () => {
+  it("its click opens the inbox panel and does nothing on the page", () => {
     assert.match(button, /onClick=\{openMessages\}/);
-    assert.match(button, /if \(active\) return;\s*window\.location\.hash = "#\/messages";/);
+    assert.match(button, /if \(active\) return;\s*workspace\.open\(\{ kind: "inbox", id: "all" \}\);/);
   });
   it("renders no floating panel: no fixed box, no open state, no Open full page", () => {
     assert.equal(/\bfixed\b|position:\s*"?fixed|setOpen|useState|data-messages-panel|role="dialog"|Open full page|MessagesBody/.test(button), false);

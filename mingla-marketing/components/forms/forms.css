@@ -279,3 +279,7 @@
   :is([data-landing], :root) .bk-light .bk-card { border: 0; border-radius: 0; padding: 20px 0 0; border-top: 1px solid #e7e3da; }
   :is([data-landing], :root) .bk-light { margin-top: 8px; }
 }
+
+/* #4847 U10: the qualifier block — one question after another, the same answer cards as a single choice. */
+:is([data-landing], :root) .fk-qualifier { display: grid; gap: 18px; }
+:is([data-landing], :root) .fk-q { display: grid; gap: 8px; }

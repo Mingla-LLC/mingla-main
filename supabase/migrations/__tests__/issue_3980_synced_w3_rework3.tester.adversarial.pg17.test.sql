@@ -254,9 +254,10 @@ begin
     'none/contacted/1');
   perform pg_temp.w3t3_check('E2E', 'the same Nigerian number on a Lagos card (0905) and a Lagos brand (+234 905) still links by itself',
     pg_temp.w3t3_brand_of('3a970000-0000-4000-c100-000000000004'), '3a970000-0000-4000-b100-000000000004');
-  perform pg_temp.w3t3_check('E2E', 'no host card in this test moved stage except the one that linked',
+  -- #4847: a brand link no longer moves a card (Onboarded is legacy; Setting up needs its proof).
+  perform pg_temp.w3t3_check('E2E', 'no host card in this test moved stage',
     (select string_agg(name || '=' || stage, ',' order by name) from public.crm_records where id::text like '3a970000-0000-4000-c100-%'),
-    'W3T3 Known Lagos=onboarded,W3T3 Known London Seven=contacted,W3T3 London Seven No Region=contacted,W3T3 Twin No Region=contacted');
+    'W3T3 Known Lagos=contacted,W3T3 Known London Seven=contacted,W3T3 London Seven No Region=contacted,W3T3 Twin No Region=contacted');
   perform pg_temp.w3t3_like('WORDS', 'a number on a side with no country says no country is on record to tell if it is the same number',
     (select instructions from public.ops_work_cards where auto_key = 'brand_pick:3a970000-0000-4000-b100-000000000001'),
     '%a phone number that ends the same, and no country is on record to tell if it is the same number%');

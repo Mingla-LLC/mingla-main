@@ -54,6 +54,7 @@ import {
   buildAdminDiscoveryRangeUpdate,
 } from "../lib/deckCardPreviewRules";
 import { PageHeader } from "../components/ui/PageHeader";
+import { resolveColor, tokenColor } from "../lib/cssTokens";
 import { PlaceScoreOverride } from "../components/placePool/PlaceScoreOverride";
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -441,7 +442,7 @@ function PlaceDetailModal({ place, open, onClose, onSave }) {
               <div className="flex items-center gap-2">
                 <span className="text-[var(--color-text-secondary)]">Category:</span>
                 {placeCategory ? (
-                  <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full text-white" style={{ backgroundColor: CATEGORY_COLORS[placeCategory] || "#6b7280" }}>
+                  <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full text-white" style={{ backgroundColor: CATEGORY_COLORS[placeCategory] || "var(--gray-500)" }}>
                     {CATEGORY_LABELS[placeCategory] || placeCategory}
                   </span>
                 ) : <Badge variant="error">None</Badge>}
@@ -706,7 +707,7 @@ function PlaceDetailModal({ place, open, onClose, onSave }) {
                           ? "text-white border-transparent"
                           : "text-[var(--color-text-secondary)] border-[var(--gray-300)] bg-[var(--color-background-primary)] hover:border-[var(--color-brand-500)]"
                       }`}
-                      style={editForm.ai_categories.includes(c) ? { backgroundColor: CATEGORY_COLORS[c] || "#6b7280" } : {}}
+                      style={editForm.ai_categories.includes(c) ? { backgroundColor: CATEGORY_COLORS[c] || "var(--gray-500)" } : {}}
                       onClick={() => setEditForm((f) => ({
                         ...f,
                         ai_categories: f.ai_categories.includes(c)
@@ -946,10 +947,10 @@ function getTileStatus(tile, ops, placesNearTile) {
 }
 
 const TILE_STATUS_STYLES = {
-  unseeded: { color: "#9ca3af", fillOpacity: 0.08, weight: 1 },
-  partial: { color: "#60a5fa", fillOpacity: 0.10, weight: 1.5 },
-  full: { color: "#22c55e", fillOpacity: 0.12, weight: 1.5 },
-  error: { color: "#ef4444", fillOpacity: 0.08, weight: 2, dashArray: "4 2" },
+  unseeded: { color: "var(--gray-400)", fillOpacity: 0.08, weight: 1 },
+  partial: { color: "var(--color-info-500)", fillOpacity: 0.10, weight: 1.5 },
+  full: { color: "var(--color-success-500)", fillOpacity: 0.12, weight: 1.5 },
+  error: { color: "var(--color-error-500)", fillOpacity: 0.08, weight: 2, dashArray: "4 2" },
 };
 
 function MapTab({ scope, registeredCity, tiles, seedingOps }) {
@@ -1016,11 +1017,11 @@ function MapTab({ scope, registeredCity, tiles, seedingOps }) {
       {/* Legend */}
       <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
         {showTiles && <>
-          <span><span className="inline-block w-3 h-3 rounded-full bg-[#9ca3af] mr-1" />Unseeded</span>
-          <span><span className="inline-block w-3 h-3 rounded-full bg-[#60a5fa] mr-1" />Partial</span>
-          <span><span className="inline-block w-3 h-3 rounded-full bg-[#22c55e] mr-1" />Fully Seeded</span>
-          <span><span className="inline-block w-3 h-3 rounded-full border-2 border-[#ef4444] mr-1" />Errors</span>
-          <span><span className="inline-block w-3 h-3 rounded-full border-2 border-[#f59e0b] mr-1" />Coverage Gap (&lt;5 places)</span>
+          <span><span className="inline-block w-3 h-3 rounded-full bg-[var(--gray-400)] mr-1" />Unseeded</span>
+          <span><span className="inline-block w-3 h-3 rounded-full bg-[var(--color-info-500)] mr-1" />Partial</span>
+          <span><span className="inline-block w-3 h-3 rounded-full bg-[var(--color-success-500)] mr-1" />Fully Seeded</span>
+          <span><span className="inline-block w-3 h-3 rounded-full border-2 border-[var(--color-error-500)] mr-1" />Errors</span>
+          <span><span className="inline-block w-3 h-3 rounded-full border-2 border-[var(--color-warning-500)] mr-1" />Coverage Gap (&lt;5 places)</span>
         </>}
         <span className="ml-auto">{places.length} places</span>
       </div>
@@ -1049,16 +1050,16 @@ function MapTab({ scope, registeredCity, tiles, seedingOps }) {
           {/* City boundary (registered cities only) — bbox rectangle for new model, circle fallback for legacy */}
           {registeredCity && registeredCity.bbox_sw_lat && registeredCity.bbox_ne_lat ? (
             <Rectangle bounds={[[registeredCity.bbox_sw_lat, registeredCity.bbox_sw_lng], [registeredCity.bbox_ne_lat, registeredCity.bbox_ne_lng]]}
-              pathOptions={{ color: "#6b7280", dashArray: "8 4", fillOpacity: 0.03, weight: 2 }} />
+              pathOptions={{ color: tokenColor("--gray-500"), dashArray: "8 4", fillOpacity: 0.03, weight: 2 }} />
           ) : registeredCity && registeredCity.coverage_radius_km > 0 ? (
             <Circle center={[registeredCity.center_lat, registeredCity.center_lng]} radius={registeredCity.coverage_radius_km * 1000}
-              pathOptions={{ color: "#6b7280", dashArray: "8 4", fillOpacity: 0.03, weight: 2 }} />
+              pathOptions={{ color: tokenColor("--gray-500"), dashArray: "8 4", fillOpacity: 0.03, weight: 2 }} />
           ) : null}
 
           {/* Tile circles with status coloring (registered cities only) */}
           {tileData.map((t) => (
             <Circle key={t.id} center={[t.center_lat, t.center_lng]} radius={t.radius_m}
-              pathOptions={TILE_STATUS_STYLES[t.status] || TILE_STATUS_STYLES.unseeded}>
+              pathOptions={((st) => ({ ...st, color: resolveColor(st.color) }))(TILE_STATUS_STYLES[t.status] || TILE_STATUS_STYLES.unseeded)}>
               <Popup><div className="text-xs">Tile #{t.tile_index} · {t.nearbyCount} places · {t.status}</div></Popup>
             </Circle>
           ))}
@@ -1066,13 +1067,13 @@ function MapTab({ scope, registeredCity, tiles, seedingOps }) {
           {/* Coverage gap warning circles */}
           {tileData.filter((t) => t.hasGap && t.status !== "unseeded").map((t) => (
             <Circle key={`gap-${t.id}`} center={[t.center_lat, t.center_lng]} radius={t.radius_m}
-              pathOptions={{ color: "#f59e0b", fillOpacity: 0, weight: 2, dashArray: "6 3" }} />
+              pathOptions={{ color: tokenColor("--color-warning-500"), fillOpacity: 0, weight: 2, dashArray: "6 3" }} />
           ))}
 
           {/* Place pins */}
           {filteredPlaces.map((p) => (
             <CircleMarker key={p.id} center={[p.lat, p.lng]} radius={5}
-              pathOptions={{ color: CATEGORY_COLORS[p.mingla_category] || "#6b7280", fillColor: CATEGORY_COLORS[p.mingla_category] || "#6b7280", fillOpacity: 0.8, weight: 1 }}>
+              pathOptions={{ color: resolveColor(CATEGORY_COLORS[p.mingla_category]) || tokenColor("--gray-500"), fillColor: resolveColor(CATEGORY_COLORS[p.mingla_category]) || tokenColor("--gray-500"), fillOpacity: 0.8, weight: 1 }}>
               <Popup>
                 <div className="text-xs">
                   <strong>{p.name}</strong><br />
@@ -2669,9 +2670,9 @@ function StatsTab({ city, stats, refreshKey }) {
                             b.status === "failed" ? "bg-[var(--color-error-50)]" : ""
                           }`}>
                             {b.status === "completed" ? (
-                              <CheckCircle className="w-3 h-3 text-[#22c55e] shrink-0" />
+                              <CheckCircle className="w-3 h-3 text-[var(--color-success-500)] shrink-0" />
                             ) : b.status === "failed" ? (
-                              <AlertTriangle className="w-3 h-3 text-[#ef4444] shrink-0" />
+                              <AlertTriangle className="w-3 h-3 text-[var(--color-error-500)] shrink-0" />
                             ) : b.status === "skipped" ? (
                               <SkipForward className="w-3 h-3 text-[var(--color-text-secondary)] shrink-0" />
                             ) : (

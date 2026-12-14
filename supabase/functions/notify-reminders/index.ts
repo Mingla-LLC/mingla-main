@@ -19,6 +19,7 @@
 // verify_jwt=false (config.toml): invoked by pg_cron with the service-role bearer,
 // which is checked exactly (isExactServiceBearer): it now triggers paid texts.
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {

@@ -91,7 +91,8 @@ test("Explorer custom sharing and both snippet systems remain protected", () => 
   assert.ok(
     vercel.rewrites.some(
       (entry) =>
-        entry.source === "/s/:code" &&
+        // TEST-MOD #4847 B3: the share code is 16 characters; 12-character setup codes reach the SPA.
+        entry.source === "/s/:code([0-9A-Za-z]{16})" &&
         entry.destination === "/api/content-share?code=:code",
     ),
   );

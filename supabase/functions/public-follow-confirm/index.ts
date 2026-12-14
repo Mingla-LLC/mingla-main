@@ -3,6 +3,7 @@
  * GET never mutates (email scanners). POST writes brand_follows + sends n2 once.
  * verify_jwt: false — authenticated by HS256 web_follow:confirm token.
  */
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { serviceClient, ticketCorsHeaders } from "../_shared/ticketCheckout.ts";
 import {

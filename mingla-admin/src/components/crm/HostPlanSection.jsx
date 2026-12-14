@@ -163,7 +163,7 @@ export function nextPlanEvent(items, today) {
  * `prefill` (#4270 W7, Brand groups): { key, title, note, type }; a new key
  * opens the Add to plan form with those values (from selected messages).
  */
-export function HostPlanSection({ record, online, onChanged, prefill = null }) {
+export function HostPlanSection({ record, online, onChanged, prefill = null, embedded = false }) {
   const { addToast } = useToast();
   const directory = usePeopleDirectory();
   const team = directory.people;
@@ -180,7 +180,16 @@ export function HostPlanSection({ record, online, onChanged, prefill = null }) {
   const keyRef = useRef({ key: null, value: null });
   const today = todayIso();
   const data = read.data;
-  const weeks = useMemo(() => planWeeks(data?.items, data?.today || today), [data, today]);
+  const weeks = useMemo(() => {
+    const w = planWeeks(data?.items, data?.today || today);
+    if (!embedded) return w;
+    // Seth 12 Dec: inside Tasks and plans the plan reads newest first.
+    const day = data?.today || today;
+    return w.slice().reverse().filter((x) => x.items.length || x.today).map((x) => {
+      const items = x.items.slice().reverse();
+      return { ...x, items, todayIndex: x.today ? items.filter((i) => String(i.on) >= day).length : -1 };
+    });
+  }, [data, today, embedded]);
   const problems = planFormProblems(form, today);
   const problemFor = (field) => (tried ? problems.find((p) => p.field === field)?.message || "" : "");
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -251,11 +260,18 @@ export function HostPlanSection({ record, online, onChanged, prefill = null }) {
 
   const fixes = refused?.status === "refused" ? refused.fixes || [] : [];
   return (
-    <section aria-labelledby={`host-plan-${id}`} data-host-section="plan" className="flex min-w-0 flex-col gap-2 border-t border-[var(--gray-200)] pt-3">
+    embedded && !record?.brand_id ? null :
+    <section aria-labelledby={`host-plan-${id}`} data-host-section="plan" className={`flex min-w-0 flex-col gap-2 ${embedded ? "pt-1" : "border-t border-[var(--gray-200)] pt-3"}`}>
+      {embedded ? (
+        <h4 id={`host-plan-${id}`} className={`${LABEL} flex items-center justify-between gap-2`} data-help="The brand's plan, shared with the host: dated posts, tasks they can see and their events, newest first.">
+          <span>Plan</span><span className="font-medium normal-case tracking-normal">Shared with the host</span>
+        </h4>
+      ) : (
       <h3 id={`host-plan-${id}`} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-[14px] font-semibold text-[var(--color-text-primary)]">
         <span>Plan</span>
         <span className="text-[12.5px] font-medium text-[var(--color-text-tertiary)]">Shared with the host</span>
       </h3>
+      )}
       {!record?.brand_id ? (
         <p className="text-[13px] text-[var(--color-text-tertiary)]">The plan starts when this host has a brand on Mingla.</p>
       ) : read.loading ? (

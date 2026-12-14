@@ -159,7 +159,7 @@ function evidenceDue(due) {
   const hours = Math.floor(Math.abs(ms) / 3600000);
   const urgent = ms <= 0 || hours < 72;
   const label = ms <= 0 ? "overdue" : hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-  return <span className={urgent ? "text-[#b91c1c] font-medium" : "text-[var(--color-text-secondary)]"}>{label}</span>;
+  return <span className={urgent ? "text-[var(--color-error-700)] font-medium" : "text-[var(--color-text-secondary)]"}>{label}</span>;
 }
 
 // ── Per-tab column / csv definitions ──────────────────────────────────────────
@@ -193,7 +193,7 @@ function disputeDueCell(due, row) {
   if (row.provider === "paystack") {
     const { overdue, label } = deadlineCountdown(due);
     const late = overdue && !row.evidence_reviewed_at;
-    return <span className={late ? "text-[#b91c1c] font-medium" : "text-[var(--color-text-secondary)]"}>{label}</span>;
+    return <span className={late ? "text-[var(--color-error-700)] font-medium" : "text-[var(--color-text-secondary)]"}>{label}</span>;
   }
   return evidenceDue(due);
 }

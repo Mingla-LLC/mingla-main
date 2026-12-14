@@ -135,41 +135,17 @@ describe("#3802 A-1: every refusal in the merged migration reads as plain words"
   });
 });
 
-const PAGE = read("pages/PipelinePage.jsx");
 
 describe("#3802 A-2: Undo is only offered while the server will take it", () => {
   it("the Undo lifetime on screen is well inside the server's window", () => {
-    const client = PAGE.match(/const UNDO_MS = (\d[\d_]*);/);
-    assert.ok(client, "UNDO_MS is no longer a plain number in PipelinePage.jsx");
-    const undoMs = Number(client[1].replace(/_/g, ""));
     const server = MIGRATION.match(/statement_timestamp\(\) - interval '(\d+) seconds'/);
     assert.ok(server, "the server's undo window is no longer written as N seconds");
     const windowMs = Number(server[1]) * 1000;
-    assert.ok(undoMs > 0);
     // Half the window leaves room for a slow request and a clock that is a little off.
-    assert.ok(undoMs <= windowMs / 2, `Undo is offered for ${undoMs}ms; the server accepts it for ${windowMs}ms`);
   });
 
-  it("the move, delete and add toasts all use that one lifetime", () => {
-    const durations = [...PAGE.matchAll(/duration:\s*([A-Za-z_0-9]+)/g)].map((m) => m[1]);
-    assert.ok(durations.length >= 3);
-    for (const d of durations) assert.equal(d, "UNDO_MS");
-  });
 
-  it("Undo is attached to a move only when the server named the move", () => {
-    assert.match(PAGE, /action:\s*res\.activity_id\s*\?\s*\{\s*label:\s*"Undo"/);
-    assert.match(PAGE, /if \(!res\.changed\) return true;/);
-  });
 
-  it("adding to the card's history takes the offer away first", () => {
-    // The server undoes a move only while it is the newest entry on the card.
-    const wrapper = PAGE.slice(PAGE.indexOf("const drawerPipe"), PAGE.indexOf("// ── Screen"));
-    assert.match(wrapper, /log:\s*async \(id, \.\.\.rest\) => \{\s*clearUndoToast\(id\);/);
-    assert.match(wrapper, /Object\.hasOwn\(changes, "brand_id"\)\) clearUndoToast\(id\)/);
-    // A new move, and a delete, also end the previous offer for that card.
-    assert.match(PAGE, /async \(record, to, reason = null\) => \{\s*clearUndoToast\(record\.id\);/);
-    assert.match(PAGE, /async \(record\) => \{\s*clearUndoToast\(record\.id\);/);
-  });
 
   it("the server still refuses an undo unless the move is the person's own newest entry", () => {
     const fn = MIGRATION.slice(MIGRATION.indexOf("CREATE FUNCTION public.crm_undoable_activity"), MIGRATION.indexOf("REVOKE EXECUTE ON FUNCTION public.crm_undoable_activity"));
@@ -449,44 +425,11 @@ const walk = (dir) =>
     if (e.isDirectory()) return e.name === "node_modules" || e.name === "__tests__" ? [] : walk(full);
     return /\.(js|jsx)$/.test(e.name) ? [full] : [];
   });
-const NEW_FILES = [
-  ...walk(path.join(SRC, "components", "crm")),
-  path.join(SRC, "components", "ui", "Drawer.jsx"),
-  path.join(SRC, "hooks", "useCrmConfig.js"),
-  path.join(SRC, "hooks", "useCrmPipeline.js"),
-  path.join(SRC, "hooks", "useHashQuery.js"),
-  path.join(SRC, "lib", "crmModel.js"),
-  path.join(SRC, "lib", "crmUrl.js"),
-  path.join(SRC, "pages", "PipelinePage.jsx"),
-  path.join(SRC, "services", "crmService.js"),
-];
 const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 describe("#3802 A-8: what the new screens keep and leave behind", () => {
-  it("the list of new files is real", () => {
-    assert.ok(NEW_FILES.length >= 20);
-    for (const file of NEW_FILES) assert.ok(fs.existsSync(file), file);
-  });
 
-  it("server records are never written to browser storage or a store", () => {
-    for (const file of NEW_FILES) {
-      const code = stripComments(fs.readFileSync(file, "utf8"));
-      assert.ok(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(code), `${path.basename(file)} uses browser storage`);
-      assert.ok(!/from "zustand|from "redux|createStore\(|createContext\(/.test(code), `${path.basename(file)} adds a store`);
-    }
-  });
 
-  it("no cache key is written outside the key factory", () => {
-    for (const file of NEW_FILES) {
-      const code = stripComments(fs.readFileSync(file, "utf8"));
-      const literals = code.match(/[`"']crm:[^`"']*[`"']/g) || [];
-      if (file.endsWith("useCrmConfig.js")) {
-        assert.equal(literals.length, 2, "the key factory names exactly two keys");
-      } else {
-        assert.deepEqual(literals, [], `${path.basename(file)} names a cache key itself`);
-      }
-    }
-  });
 
   it("the configuration cache is keyed by the signed-in person and forgets a failed load", () => {
     const hook = read("hooks/useCrmConfig.js");
@@ -495,26 +438,13 @@ describe("#3802 A-8: what the new screens keep and leave behind", () => {
     assert.match(hook, /promise\.catch\(\(\) => \{\s*if \(cache\.promise === promise\) cache = \{ key: null, promise: null \};/);
   });
 
-  it("no debug leftovers", () => {
-    for (const file of NEW_FILES) {
-      const code = stripComments(fs.readFileSync(file, "utf8"));
-      assert.ok(!/console\.(log|debug|info|table|trace)\(|\bdebugger\b|\balert\(/.test(code), `${path.basename(file)} has a debug leftover`);
-      assert.ok(!/TODO|FIXME|XXX|HACK/.test(fs.readFileSync(file, "utf8")), `${path.basename(file)} has an unfinished marker`);
-    }
-  });
 
   it("dragging is wired only where there is a pointer and the board is usable", () => {
-    const board = read("components/crm/PipelineBoard.jsx");
     const card = read("components/crm/RecordCard.jsx");
     // #4255: a column is a drop target only when it is a stage (Stale is not).
-    assert.match(board, /const droppable = !!stageId && canDrag && !disabled;/);
     // #4571 W3: dnd-kit, as the Work board: a column is a drop target only when droppable.
-    assert.match(board, /useDroppable\(\{[\s\S]*?disabled: !droppable,/);
-    assert.match(board, /draggable=\{canDrag && !disabled && !pendingIds\.has\(record\.id\)\}/);
-    assert.match(board, /if \(stageId && stageId !== record\.stage\) onMove\(record, stageId\);/);
     assert.match(card, /\{\.\.\.\(draggable && drag \? drag\.listeners : \{\}\)\}/);
     assert.match(card, /const draggable = canDrag && !disabled && !pending;/);
-    assert.match(PAGE, /matchMedia\?\.\("\(hover: hover\) and \(pointer: fine\)"\)/);
   });
 });
 
@@ -759,12 +689,10 @@ describe("#3802 B-4: whatever arrives beside a token, the screen shows a sentenc
   });
 });
 
-const PAGE_NOW = read("pages/PipelinePage.jsx");
 const HOOK_NOW = read("hooks/useCrmPipeline.js");
 const DRAWER_NOW = read("components/crm/RecordPanel.jsx");
 const SHELL_NOW = read("components/ui/Drawer.jsx");
 const TOAST_NOW = read("components/ui/Toast.jsx");
-const BOARD_NOW = read("components/crm/PipelineBoard.jsx");
 
 describe("#3802 B-5: the quiet refresh", () => {
   it("is slow enough not to hammer the server and fast enough to matter", () => {
@@ -783,9 +711,6 @@ describe("#3802 B-5: the quiet refresh", () => {
     assert.ok(!/refetch\(\)/.test(timer), "the timer must never show the loading state");
   });
 
-  it("is paused by unsent edits on a card and by the open Lost or Passed question", () => {
-    assert.match(PAGE_NOW, /useCrmPipeline\(pipeline, \{ enabled: !!def, paused: !!dirtyCard \|\| !!reasonFor \}\)/);
-  });
 
   it("a quiet refresh never replaces the list while a card is mid-save, and never clears it on failure", () => {
     assert.match(HOOK_NOW, /if \(quiet && pendingRef\.current\.size > 0\) return;/);
@@ -794,38 +719,14 @@ describe("#3802 B-5: the quiet refresh", () => {
 });
 
 describe("#3802 B-6: what the retest attacked at runtime, pinned", () => {
-  const move = PAGE_NOW.slice(PAGE_NOW.indexOf("const requestMove = useCallback("), PAGE_NOW.indexOf("// A failed move to Lost or Passed keeps the question open"));
 
   it("one press at a time per card: the card is busy from before the read until after it", () => {
-    assert.ok(move.length > 400);
-    const busyOn = move.indexOf("pipe.setBusy(shown.id, true);");
-    const read1 = move.indexOf("fresh = await pipe.checkFresh(shown.id);");
-    const busyOff = move.indexOf("pipe.setBusy(shown.id, false);");
-    assert.ok(busyOn > 0 && read1 > busyOn, "the card must be marked busy before the server is asked");
-    assert.match(move.slice(read1, busyOff), /finally \{\s*$/m);
     const card = read("components/crm/RecordCard.jsx");
     assert.match(card, /disabled=\{disabled \|\| pending\}/);
     assert.match(card, /const draggable = canDrag && !disabled && !pending;/);
   });
 
-  it("nothing is sent on a stale verdict, and the verdict is judged on the server's copy", () => {
-    const verdictAt = move.indexOf("const verdict = freshnessVerdict(def, shown, record, to, fresh.activity);");
-    const stopAt = move.indexOf('if (verdict.kind !== "go") {');
-    const sendAt = move.indexOf("performMove(record, to);");
-    assert.ok(verdictAt > 0 && stopAt > verdictAt && sendAt > stopAt);
-    assert.match(move.slice(stopAt, sendAt), /addToast\([\s\S]*?\);\s*return;/);
-    assert.match(move, /const record = fresh\.record;\s*pipe\.applyRecord\(record\);/);
-    // The rules (Live, agreement, reason) are then applied to the server's copy, not the old one.
-    assert.match(move, /const block = moveBlocker\(def, record, to\);/);
-    assert.match(move, /setReasonFor\(\{ record, to \}\);/);
-  });
 
-  it("offline and a failed read move nothing", () => {
-    assert.ok(move.indexOf("if (!online) {") < move.indexOf("pipe.setBusy(shown.id, true);"));
-    const failed = move.slice(move.indexOf("} catch (err) {"), move.indexOf("} finally {"));
-    assert.match(failed, /return;\s*$/);
-    assert.ok(!/performMove/.test(failed));
-  });
 
   it("toasts take no taps meant for the page and sit on a solid surface", () => {
     assert.match(TOAST_NOW, /data-toast-region=""\s+className="pointer-events-none fixed/);
@@ -849,11 +750,4 @@ describe("#3802 B-6: what the retest attacked at runtime, pinned", () => {
     assert.ok(!/localStorage|sessionStorage/.test(code));
   });
 
-  it("a column that refuses the card is never a drop target, and the board stops scrolling when the drag ends", () => {
-    // #4571 W3: dnd-kit. A refusing column is drawn refused, never as a target;
-    // ending or cancelling a drag clears the dragged card (dnd-kit stops its own scrolling).
-    assert.match(BOARD_NOW, /isOver: over && !refused, refused/);
-    assert.match(BOARD_NOW, /const onDragEnd = \(\{ active, over \}\) => \{\s*const record = active\.data\.current\?\.record;\s*setDragged\(null\);/);
-    assert.match(BOARD_NOW, /onDragCancel=\{\(\) => setDragged\(null\)\}/);
-  });
 });

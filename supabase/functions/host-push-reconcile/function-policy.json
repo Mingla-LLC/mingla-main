@@ -11,7 +11,7 @@
       "RESEND_API_KEY",
       "app.qr_token_pepper"
     ],
-    "optional_top_level": ["ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY"],
+    "optional_top_level": ["MINGLA_SEND_ALLOWLIST", "ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY"],
     "migration_fallback_top_level": [],
     "required_bundle_fields": {}
   }

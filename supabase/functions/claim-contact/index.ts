@@ -1,6 +1,7 @@
 // Issue #4063 — authenticated verification of extra claim-only contacts.
 // This function never writes profiles, GoTrue users, or the phone identity ledger.
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import {
   qrTokenPepper,

@@ -17,7 +17,7 @@
     { "source": "/robots.txt", "destination": "/api/robots" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
     { "source": "/indexnow-key.txt", "destination": "/api/indexnow-key" },
-    { "source": "/s/:code", "destination": "/api/content-share?code=:code" },
+    { "source": "/s/:code([0-9A-Za-z]{16})", "destination": "/api/content-share?code=:code" },
     { "source": "/og/s/:code/v:version-r2.jpg", "destination": "/api/content-share-image?code=:code&version=:version" },
     { "source": "/share/:shareId.png", "destination": "/api/shared-card-image?shareId=:shareId&surface=s4" },
     { "source": "/og/share/:shareId.png", "destination": "/api/shared-card-image?shareId=:shareId&surface=s5" },
@@ -27,6 +27,8 @@
     { "source": "/og/trip/:tripId.png", "destination": "/api/og-trip?tripId=:tripId" },
     { "source": "/og/venue/:brandSlug/:venueSlug.png", "destination": "/api/og-venue?brandSlug=:brandSlug&venueSlug=:venueSlug" },
     { "source": "/g/:token", "destination": "/api/ticket-link?token=:token" },
+    { "source": "/f/:code", "destination": "/api/file-share?code=:code" },
+    { "source": "/f/:code/:file", "destination": "/api/file-share?code=:code&file=:file" },
     { "source": "/e/:brandSlug/:eventSlug/calendar.ics", "destination": "/api/event-calendar?brandSlug=:brandSlug&eventSlug=:eventSlug" },
     { "source": "/e/:brandSlug/:eventSlug", "destination": "/api/public-event?brandSlug=:brandSlug&eventSlug=:eventSlug" },
     { "source": "/t/:brandSlug/:tripSlug", "destination": "/api/public-trip?brandSlug=:brandSlug&tripSlug=:tripSlug" },
@@ -236,6 +238,25 @@
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
     },
+    {
+      "source": "/setup/:path*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/s/:path*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/u/:path*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+
     {
       "source": "/home/:path*",
       "headers": [

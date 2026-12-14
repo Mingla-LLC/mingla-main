@@ -574,6 +574,20 @@ export const HOST_FUNNEL_PIXEL_EVENTS: Record<
 };
 
 /**
+ * #4847 E11 — the qualified-lead names, kept equal to the server catalogue
+ * (supabase/functions/_shared/adEventCatalog.ts HOST_FUNNEL_EVENT_NAMES) by
+ * issue_4238_event_catalog_parity.test.ts. The browser never fires these: a
+ * card is graded after the visit, so the server sends them alone (event id
+ * `qualified:<record>:<pipeline>`). They live here so a future browser twin
+ * uses the same names, and so the catalogue cannot drift unnoticed.
+ */
+export const QUALIFIED_LEAD_PIXEL_EVENTS = {
+  host_qualified_lead: { meta: "HostQualifiedLead", tiktok: "HostQualifiedLead", snap: null, reddit: "HostQualifiedLead" },
+  creator_qualified_lead: { meta: "CreatorQualifiedLead", tiktok: "CreatorQualifiedLead", snap: null, reddit: "CreatorQualifiedLead" },
+  local_qualified_lead: { meta: "LocalQualifiedLead", tiktok: "LocalQualifiedLead", snap: null, reddit: "LocalQualifiedLead" },
+} as const;
+
+/**
  * Fire one host-funnel event on host web. A provider that is not booted yet is
  * booted WITHOUT a PageView (host routes never send buyer PageViews, W2-4).
  * Meta and TikTok get custom events, Reddit a Custom event; each carries the

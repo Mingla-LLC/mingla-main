@@ -49,6 +49,7 @@ import { fireMarketingLead } from '@/lib/marketing-pixels'
 import { postGrowthTools } from '@/lib/growth-tools-transport'
 import { visitorRegion } from '@/lib/visitor-region'
 import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
+import { QualifierBlock, type QualifierFormField, type QualifierValue } from './qualifier-block'
 import './forms.css'
 
 export interface RendererForm {
@@ -458,6 +459,20 @@ function ConsentField(props: FieldProps) {
   )
 }
 
+// #4847 U10: the qualifier block (components/forms/qualifier-block.tsx) inside the field's shell.
+function QualifierField(props: FieldProps) {
+  const field = props.field as QualifierFormField
+  const id = `fk-${field.key}`
+  const { err, touch, refresh } = useFieldError(props)
+  return (
+    <FieldShell field={field} error={err?.message ?? null} id={id}>
+      <QualifierBlock id={id} fieldKey={field.key} choices={field.qualifier?.choices ?? []} fixed={field.mode === 'fixed'} fixedIcp={field.icp ?? null}
+        initial={props.answers.current[field.key] as QualifierValue | undefined}
+        onChange={(v) => { props.onValue(field.key, v, true); touch(); refresh() }} />
+    </FieldShell>
+  )
+}
+
 export interface FormRendererProps {
   form: RendererForm
   placement: 'inline' | 'popup' | 'form_page' | 'book_call_details'
@@ -760,6 +775,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       case 'social': return <SocialField key={f.key} {...p} />
       case 'date': return <DateField key={f.key} {...p} />
       case 'consent': return <ConsentField key={f.key} {...p} />
+      case 'qualifier': return <QualifierField key={f.key} {...p} />
     }
   }
   const noticeKey = saveOn ? [...shownFields].reverse().find((f) => contactKeys.has(f.key))?.key ?? null : null

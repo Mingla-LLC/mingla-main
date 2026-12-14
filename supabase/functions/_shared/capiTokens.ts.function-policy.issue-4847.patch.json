@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "kind": "shared-module-policy-patch",
+  "ownerIssue": "#4847",
+  "target": {
+    "kind": "shared_module",
+    "module_path": "supabase/functions/_shared/capiTokens.ts"
+  },
+  "basePolicySha256": "11cf1ebb24110f6d234d57bdb9243c6232614eb81200616fc62427d511cbc1d0",
+  "operations": [
+    {
+      "op": "remove_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/adConversionFire.ts@60701:deps.getToken:grouped_reference:deps.getToken",
+      "expectedPresent": true
+    },
+    {
+      "op": "add_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/adConversionFire.ts@62169:deps.getToken:grouped_reference:deps.getToken",
+      "expectedAbsent": true
+    },
+    {
+      "op": "remove_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/adConversionFire.ts@78507:deps.getToken:grouped_reference:deps.getToken",
+      "expectedPresent": true
+    },
+    {
+      "op": "add_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/adConversionFire.ts@79975:deps.getToken:grouped_reference:deps.getToken",
+      "expectedAbsent": true
+    },
+    {
+      "op": "remove_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/metaCapi.ts@5302:getToken:call_argument:metaApiVersion:getToken",
+      "expectedPresent": true
+    },
+    {
+      "op": "add_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/metaCapi.ts@5411:getToken:call_argument:metaApiVersion:getToken",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "f4139cfc6bbeeaaa308ce59452a9d2c7da7722bfa504adabc9e154f8eac89019",
+  "reason": "Issue #4847 adds the qualified-lead event (lead grade, the Google click id) to adConversionFire.ts and metaCapi.ts, which moves the existing deps.getToken / metaApiVersion(getToken) references; the same references are re-declared at their new offsets."
+}

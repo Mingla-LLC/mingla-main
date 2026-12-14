@@ -162,8 +162,13 @@ Deno.test("T-4.4 SC-50 the retry lane parses each prefix back to its own kind an
   assertEquals(parseHostFunnelEventId(`lead:tool:${SUB}`), { kind: "host_lead", subjectType: "lead", subjectId: `tool:${SUB}` });
   assertEquals(parseHostFunnelEventId(`creator_call:${BOOK}`), { kind: "creator_call_booked", subjectType: "lead", subjectId: BOOK });
   assertEquals(parseHostFunnelEventId(`host_call:${BOOK}`)?.kind, "host_call_booked");
-  const prefixes = Object.values(HOST_FUNNEL_EVENT_ID_PREFIX);
-  assertEquals(new Set(prefixes).size, prefixes.length, "every prefix is unique");
+  // #4847 E11: the three qualified-lead kinds share `qualified:`; the pipeline at the end
+  // of the id (qualified:<record>:<pipeline>) tells them apart, so the retry lane still
+  // never resends one label as another.
+  const prefixes = [...new Set(Object.values(HOST_FUNNEL_EVENT_ID_PREFIX))];
+  assertEquals(prefixes.length, Object.keys(HOST_FUNNEL_EVENT_ID_PREFIX).length - 2, "every prefix is unique (the qualified kinds share one)");
+  assertEquals(parseHostFunnelEventId(`qualified:${BOOK}:creators`)?.kind, "creator_qualified_lead");
+  assertEquals(parseHostFunnelEventId(`qualified:${BOOK}:hosts`)?.kind, "host_qualified_lead");
   for (const p of prefixes) {
     for (const q of prefixes) if (p !== q) assert(!p.startsWith(q), `${p} must not start with ${q}`);
   }
