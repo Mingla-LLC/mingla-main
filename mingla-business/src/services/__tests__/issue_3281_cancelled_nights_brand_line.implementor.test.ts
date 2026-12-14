@@ -9,8 +9,13 @@
  * pins the seam: a server-shaped copy, through the real mapper, gives the line
  * of the first night that is not cancelled.
  *
- * Fails on revert: without the server mark (the `unmarked` copy, which is what
- * the server stored before 20290119003281) the line is the cancelled night's.
+ * This is the client half of the contract; the server half (the copy really
+ * carries the mark, and business_public_events_view.public_theme passes it
+ * to the web) is proved in pg17 by
+ * supabase/migrations/__tests__/issue_3281_cancelled_nights_server.implementor.pg17.test.sql
+ * (C-1, C-8). The `unmarked` case below is the copy the server stored before
+ * 20290119003281: it still gives the cancelled night's line, so the client
+ * alone never fixed the card.
  */
 import { describe, expect, jest, test } from "@jest/globals";
 

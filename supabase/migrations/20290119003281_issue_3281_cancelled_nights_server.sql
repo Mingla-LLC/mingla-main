@@ -11,14 +11,19 @@
 --    (eventDateDisplay.ts), so marking the copy is the whole fix:
 --      - issue_3281_when_snapshot_from_dates: a cancelled row's entry carries
 --        `"cancelled": true`; no other entry carries the key, and a flag sent
---        back by a client never survives (Host's type is `cancelled?: true`).
+--        back by a client on a multi-date save never survives (Host's type is
+--        `cancelled?: true`). A recurring copy is the client's rule list and
+--        is stored as sent, as before; Host strips the flag before sending.
 --      - issue_3281_sync_cancelled_flags(): new, internal. Re-marks the copy
 --        from the rows, writing only when something changed. Only a
 --        multi_date copy is touched; entries are never added or dropped.
+--        issue_3281_copy_entry_is_date() (new, internal) matches an entry to
+--        its row: by key or d_<id>, or, for a row with no key, by start.
 --      - business_cancel_event_date: calls it after the cancel.
 --      - issue_3281_backfill_cancelled_flags(): new, internal, run once below,
 --        so events cancelled before this migration are marked too. It locks
---        each event (ordered by id) before writing, as the cancel does.
+--        each event (ordered by id) before writing, as the cancel does, and
+--        reports (WARNING) any cancelled night it has no copy entry to mark.
 -- 2. issue_3426_offering_schedule, which puts an offering in the brand page's
 --    Happening now / Upcoming / Past sections (and Explorer's Happening now),
 --    counted cancelled rows: a cancelled night in progress read "happening
@@ -64,6 +69,27 @@ END;
 $drift$;
 
 -- ── 1. Re-mark the organiser's When copy from the rows ─────────────────────
+-- Is this copy entry that date row? The id the snapshot writes is the row's
+-- occurrence_key, or d_<row id> for a row without one. A row still without a
+-- key (published before keys existed) is matched the way
+-- issue_3281_sync_occurrence_keys matches it: the entry's local date and start
+-- time, in the row's zone, equal the row's start (compared as text, so a
+-- malformed date in the copy never raises inside a cancel).
+CREATE FUNCTION public.issue_3281_copy_entry_is_date(
+  p_entry jsonb, p_key text, p_date_id uuid, p_start_at timestamptz, p_timezone text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path TO 'public', 'pg_temp'
+AS $fn$
+  SELECT jsonb_typeof(p_entry) = 'object'
+     AND (p_entry->>'id' = COALESCE(p_key, 'd_' || replace(p_date_id::text, '-', ''))
+          OR (p_key IS NULL
+              AND to_char(p_start_at AT TIME ZONE p_timezone, 'YYYY-MM-DD') = p_entry->>'date'
+              AND to_char(p_start_at AT TIME ZONE p_timezone, 'HH24:MI:SS')
+                  = COALESCE(NULLIF(p_entry->>'startTime', ''), '00:00') || ':00'));
+$fn$;
+
 CREATE FUNCTION public.issue_3281_sync_cancelled_flags(p_event_id uuid)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -85,8 +111,7 @@ BEGIN
   END IF;
 
   -- Same entries, same order; each object entry loses any old flag and gets
-  -- `cancelled: true` only when its row (matched by the copy's id, as the
-  -- snapshot builds it) is cancelled.
+  -- `cancelled: true` only when its row is cancelled.
   SELECT COALESCE(jsonb_agg(
            CASE WHEN jsonb_typeof(m.value) = 'object' THEN
              (m.value - 'cancelled')
@@ -94,8 +119,7 @@ BEGIN
                   SELECT 1 FROM public.event_dates d
                    WHERE d.event_id = p_event_id
                      AND d.status = 'cancelled'
-                     AND COALESCE(d.occurrence_key, 'd_' || replace(d.id::text, '-', ''))
-                         = m.value->>'id')
+                     AND public.issue_3281_copy_entry_is_date(m.value, d.occurrence_key, d.id, d.start_at, d.timezone))
                 THEN jsonb_build_object('cancelled', true) ELSE '{}'::jsonb END
            ELSE m.value END
            ORDER BY m.n), '[]'::jsonb)
@@ -492,8 +516,11 @@ END;
 $fn$;
 
 -- ── 5. Mark copies of nights cancelled before this migration ──────────────
-CREATE FUNCTION public.issue_3281_backfill_cancelled_flags()
-RETURNS integer
+-- Returns how many copies it marked and how many cancelled nights it could not
+-- mark: a row without a key whose copy entry carries neither its d_<id> nor
+-- its start (a copy that drifted from the rows) has no entry to mark.
+CREATE FUNCTION public.issue_3281_backfill_cancelled_flags(
+  OUT marked integer, OUT unmatched integer)
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
@@ -501,8 +528,8 @@ SET search_path TO 'public', 'pg_temp'
 AS $fn$
 DECLARE
   r record;
-  v_marked integer := 0;
 BEGIN
+  marked := 0;
   FOR r IN
     SELECT e.id
       FROM public.events e
@@ -514,27 +541,52 @@ BEGIN
                                  '$[*] ? (exists(@.cancelled))'))
      ORDER BY e.id
   LOOP
-    -- The cancel locks the event before its date; so does this.
-    PERFORM 1 FROM public.events WHERE id = r.id FOR UPDATE;
+    -- The cancel and the When save lock the event before its dates; so does
+    -- this. NO KEY UPDATE serialises with them without blocking the key-share
+    -- locks that checkouts and notice fan-outs take on the event.
+    PERFORM 1 FROM public.events WHERE id = r.id FOR NO KEY UPDATE;
     IF public.issue_3281_sync_cancelled_flags(r.id) THEN
-      v_marked := v_marked + 1;
+      marked := marked + 1;
     END IF;
   END LOOP;
-  RETURN v_marked;
+
+  SELECT count(*)::integer INTO unmatched
+    FROM public.events e
+    JOIN public.event_dates d ON d.event_id = e.id AND d.status = 'cancelled'
+   WHERE e.theme #>> '{business_event,whenMode}' = 'multi_date'
+     AND jsonb_typeof(e.theme #> '{business_event,multiDates}') = 'array'
+     AND NOT EXISTS (
+       SELECT 1 FROM jsonb_array_elements(e.theme #> '{business_event,multiDates}') m
+        WHERE public.issue_3281_copy_entry_is_date(m.value, d.occurrence_key, d.id, d.start_at, d.timezone));
 END;
 $fn$;
 
+REVOKE ALL ON FUNCTION public.issue_3281_copy_entry_is_date(jsonb, text, uuid, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_3281_copy_entry_is_date(jsonb, text, uuid, timestamptz, text) TO service_role;
 REVOKE ALL ON FUNCTION public.issue_3281_sync_cancelled_flags(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_sync_cancelled_flags(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.issue_3281_backfill_cancelled_flags() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_backfill_cancelled_flags() TO service_role;
 
+COMMENT ON FUNCTION public.issue_3426_offering_schedule(uuid, text, jsonb) IS
+  '#3426 — the ONE date classifier for a public brand page: happening_now / '
+  'upcoming / past from the offering''s event_dates that are not cancelled '
+  '(#3281: when every dated row is cancelled the offering gets no section; '
+  'experiences with no dates at all fall back to a FUTURE stored '
+  'next_occurrence_at as upcoming only). Zero rows when the offering cannot be '
+  'placed. Never reads events.status. Not executable by anon or authenticated; '
+  'called only from pg_public_brand_offering_section and '
+  'pg_public_brand_upcoming.';
+
 DO $backfill$
 DECLARE
-  v_n integer;
+  v record;
 BEGIN
-  v_n := public.issue_3281_backfill_cancelled_flags();
-  RAISE NOTICE 'issue #3281 cancelled nights: % event copies marked', v_n;
+  SELECT * INTO v FROM public.issue_3281_backfill_cancelled_flags();
+  RAISE NOTICE 'issue #3281 cancelled nights: % event copies marked', v.marked;
+  IF v.unmatched > 0 THEN
+    RAISE WARNING 'issue #3281 cancelled nights: % cancelled nights match no entry in their When copy and stay unmarked', v.unmatched;
+  END IF;
 END;
 $backfill$;
 

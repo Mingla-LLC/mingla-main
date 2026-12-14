@@ -13,6 +13,7 @@ export const TARGET =
 
 /** Functions this migration defines for the first time. */
 export const CANCELLED_NIGHTS_NEW_FUNCTIONS = [
+  "issue_3281_copy_entry_is_date",
   "issue_3281_sync_cancelled_flags",
   "issue_3281_backfill_cancelled_flags",
 ];

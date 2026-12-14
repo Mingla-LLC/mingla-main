@@ -18,13 +18,21 @@
 --   C-6   the backfill marks a cancelled-before copy and clears a stale flag,
 --         counts both, writes nothing on a second run, leaves other theme
 --         keys alone, and records no buyer edit notice
+--   C-7   rows without a key: matched by d_<id>, or by local date and start;
+--         a drifted entry is not guessed at and the backfill reports it; a
+--         malformed copy date never raises in a cancel
+--   C-8   a cancel as authenticated marks the copy; the anon public view's
+--         public_theme carries the mark (address withheld too)
+--   C-9   the backfill marks a deleted event's copy without raising
 --   S-1   schedule: a cancelled night in progress, a cancelled next night,
 --         every future night cancelled (past), every night cancelled (no
 --         section), an experience whose dates are all cancelled (no section),
---         and an experience with no dates yet (stored date, unchanged)
+--         an overlap of a cancelled and an active running night, an
+--         experience with mixed dates, and an experience with no dates yet
+--         (stored date, unchanged)
 --
--- Fails on revert: with the pre-20290119003281 bodies, C-1, C-2, C-3, C-6 and
--- S-1 fail (no marks; cancelled rows classified), and B-00/B-01 fail (the new
+-- Fails on revert: with the pre-20290119003281 bodies, C-1, C-2, C-3, C-6,
+-- C-7, C-8 and S-1 fail (no marks; cancelled rows classified), and B-00/B-01 fail (the new
 -- helpers do not exist).
 \set ON_ERROR_STOP on
 
@@ -37,6 +45,7 @@ SELECT s AS sig, md5(pg_get_functiondef(s::regprocedure)) AS def_md5
     'public.issue_3281_when_snapshot_from_dates(uuid,text,jsonb,jsonb,text,jsonb)',
     'public.issue_3426_offering_schedule(uuid,text,jsonb)',
     'public.business_cancel_event_date(uuid,uuid,text,boolean)',
+    'public.issue_3281_copy_entry_is_date(jsonb,text,uuid,timestamptz,text)',
     'public.issue_3281_sync_cancelled_flags(uuid)',
     'public.issue_3281_backfill_cancelled_flags()']) s;
 CREATE TEMP TABLE t3281cn_events AS SELECT id, xmin::text AS x FROM public.events;
@@ -52,24 +61,32 @@ GRANT EXECUTE ON FUNCTION public.issue_3281_sync_cancelled_flags(uuid) TO authen
 \set ON_ERROR_STOP off
 \ir ../20290119003281_issue_3281_cancelled_nights_server.sql
 \set ON_ERROR_STOP on
+-- The verdict is recorded first and the probe grant revoked before it can
+-- fail, so a failing B-00 never leaves the helper executable by authenticated.
 DO $b00$
+DECLARE v_fail text := '';
 BEGIN
   IF current_setting('t3281cn.guard_error') NOT LIKE 'issue #3281 cancelled nights drift: public.issue_3281_when_snapshot_from_dates(uuid,text,jsonb,jsonb,text,jsonb) expected 557678c1eddff820b00cbfb59120f726, got %' THEN
-    RAISE EXCEPTION 'B-00 FAIL: the drift guard did not refuse: %', current_setting('t3281cn.guard_error');
+    v_fail := 'the drift guard did not refuse: ' || current_setting('t3281cn.guard_error');
+  ELSIF EXISTS (SELECT 1 FROM t3281cn_md5 t WHERE md5(pg_get_functiondef(t.sig::regprocedure)) IS DISTINCT FROM t.def_md5) THEN
+    v_fail := 'a refused second run changed a definition';
+  ELSIF NOT has_function_privilege('authenticated', 'public.issue_3281_sync_cancelled_flags(uuid)', 'EXECUTE') THEN
+    v_fail := 'a refused second run still revoked a grant (not atomic)';
+  ELSIF EXISTS (SELECT 1 FROM public.events e JOIN t3281cn_events t ON t.id = e.id WHERE e.xmin::text <> t.x) THEN
+    v_fail := 'a refused second run wrote an event row';
   END IF;
-  IF EXISTS (SELECT 1 FROM t3281cn_md5 t WHERE md5(pg_get_functiondef(t.sig::regprocedure)) IS DISTINCT FROM t.def_md5) THEN
-    RAISE EXCEPTION 'B-00 FAIL: a refused second run changed a definition';
-  END IF;
-  IF NOT has_function_privilege('authenticated', 'public.issue_3281_sync_cancelled_flags(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'B-00 FAIL: a refused second run still revoked a grant (not atomic)';
-  END IF;
-  IF EXISTS (SELECT 1 FROM public.events e JOIN t3281cn_events t ON t.id = e.id WHERE e.xmin::text <> t.x) THEN
-    RAISE EXCEPTION 'B-00 FAIL: a refused second run wrote an event row';
-  END IF;
-  RAISE NOTICE 'PASS  B-00 a second run is refused whole';
+  PERFORM set_config('t3281cn.b00', v_fail, false);
 END;
 $b00$;
 REVOKE EXECUTE ON FUNCTION public.issue_3281_sync_cancelled_flags(uuid) FROM authenticated;
+DO $b00v$
+BEGIN
+  IF current_setting('t3281cn.b00') <> '' THEN
+    RAISE EXCEPTION 'B-00 FAIL: %', current_setting('t3281cn.b00');
+  END IF;
+  RAISE NOTICE 'PASS  B-00 a second run is refused whole';
+END;
+$b00v$;
 DROP TABLE t3281cn_md5;
 DROP TABLE t3281cn_events;
 
@@ -99,6 +116,11 @@ BEGIN
       AND has_function_privilege('service_role', v_sig, 'EXECUTE'),
       'B-01 ' || v_sig || ' is service_role only');
   END LOOP;
+  PERFORM pg_temp.cn_assert(
+    NOT has_function_privilege('anon', 'public.issue_3281_copy_entry_is_date(jsonb,text,uuid,timestamptz,text)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.issue_3281_copy_entry_is_date(jsonb,text,uuid,timestamptz,text)', 'EXECUTE')
+    AND has_function_privilege('service_role', 'public.issue_3281_copy_entry_is_date(jsonb,text,uuid,timestamptz,text)', 'EXECUTE'),
+    'B-01 the entry matcher is service_role only');
   PERFORM pg_temp.cn_assert(
     NOT has_function_privilege('anon', 'public.issue_3281_when_snapshot_from_dates(uuid,text,jsonb,jsonb,text,jsonb)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.issue_3281_when_snapshot_from_dates(uuid,text,jsonb,jsonb,text,jsonb)', 'EXECUTE'),
@@ -335,7 +357,7 @@ END $c4$;
 -- C-6 the backfill
 -------------------------------------------------------------------------------
 DO $c6$
-DECLARE a record; b record; c record; v_n integer; v_xa text; v_xb text; v_xc text; v_notices bigint;
+DECLARE a record; b record; c record; v_n record; v_xa text; v_xb text; v_xc text; v_notices bigint;
 BEGIN
   -- a: a night cancelled before this migration (row cancelled, copy unmarked).
   SELECT * INTO a FROM pg_temp.cn_event('c6a', '[[1,"18:00","22:00"],[2,"18:00","22:00"]]');
@@ -349,10 +371,18 @@ BEGIN
   SELECT * INTO c FROM pg_temp.cn_event('c6c', '[[1,"18:00","22:00"],[2,"18:00","22:00"]]');
   PERFORM pg_temp.cn_cancel(c.o_event, c.o_owner, 2);
   SELECT xmin::text INTO v_xc FROM public.events WHERE id = c.o_event;
+  -- Settle the fixture's own edit notices now (they are deferred to commit)
+  -- and keep settling at each statement, so only the backfill's writes are
+  -- left to record one.
+  SET CONSTRAINTS ALL IMMEDIATE;
+  PERFORM pg_temp.cn_assert((SELECT count(*) FROM public.event_edit_notice_pending
+                              WHERE event_id IN (a.o_event, b.o_event)) = 0,
+    'C-6 the fixture''s own notices are settled, so the notice check below can fail');
   SELECT pg_temp.cn_notices(a.o_event) + pg_temp.cn_notices(b.o_event) INTO v_notices;
 
-  v_n := public.issue_3281_backfill_cancelled_flags();
-  PERFORM pg_temp.cn_assert(v_n >= 2, 'C-6 the backfill counts what it marked (' || v_n || ')');
+  SELECT * INTO v_n FROM public.issue_3281_backfill_cancelled_flags();
+  SET CONSTRAINTS ALL IMMEDIATE;
+  PERFORM pg_temp.cn_assert(v_n.marked >= 2, 'C-6 the backfill counts what it marked (' || v_n.marked || ')');
   PERFORM pg_temp.cn_assert(pg_temp.cn_marked(a.o_event) = 'k1', 'C-6 a cancelled-before night is marked');
   PERFORM pg_temp.cn_assert(pg_temp.cn_marked(b.o_event) = '', 'C-6 a stale flag on an active night is cleared');
   PERFORM pg_temp.cn_assert((SELECT xmin::text FROM public.events WHERE id = c.o_event) = v_xc,
@@ -365,12 +395,112 @@ BEGIN
 
   SELECT xmin::text INTO v_xa FROM public.events WHERE id = a.o_event;
   SELECT xmin::text INTO v_xb FROM public.events WHERE id = b.o_event;
-  v_n := public.issue_3281_backfill_cancelled_flags();
-  PERFORM pg_temp.cn_assert(v_n = 0
+  SELECT * INTO v_n FROM public.issue_3281_backfill_cancelled_flags();
+  PERFORM pg_temp.cn_assert(v_n.marked = 0
     AND (SELECT xmin::text FROM public.events WHERE id = a.o_event) = v_xa
     AND (SELECT xmin::text FROM public.events WHERE id = b.o_event) = v_xb,
-    'C-6 a second run marks nothing and writes nothing (' || v_n || ')');
+    'C-6 a second run marks nothing and writes nothing (' || v_n.marked || ')');
 END $c6$;
+
+-------------------------------------------------------------------------------
+-- C-7 rows without an occurrence_key (published before keys existed)
+-------------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.cn_cancel_id(p_event uuid, p_owner uuid, p_date uuid)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', p_owner::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  v := public.business_cancel_event_date(p_event, p_date, 'The venue cancelled this night', false);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  RETURN v;
+END $$;
+
+-- Drop row k<n>'s key and give its copy entry (index n-1) another id / fields.
+CREATE FUNCTION pg_temp.cn_unkey(p_event uuid, p_n int, p_entry_patch jsonb) RETURNS uuid
+LANGUAGE plpgsql AS $$
+DECLARE v_id uuid := pg_temp.cn_row(p_event, p_n);
+BEGIN
+  UPDATE public.event_dates SET occurrence_key = NULL WHERE id = v_id;
+  UPDATE public.events
+     SET theme = jsonb_set(theme, ARRAY['business_event', 'multiDates', (p_n - 1)::text],
+                           (theme #> ARRAY['business_event', 'multiDates', (p_n - 1)::text])
+                           || replace(p_entry_patch::text, '$ROW', 'd_' || replace(v_id::text, '-', ''))::jsonb)
+   WHERE id = p_event;
+  RETURN v_id;
+END $$;
+
+DO $c7$
+DECLARE f record; d1 uuid; d2 uuid; d3 uuid; v_res jsonb; v_bf record; v_before integer;
+BEGIN
+  SELECT * INTO f FROM pg_temp.cn_event('c7', '[[1,"18:00","22:00"],[2,"18:00","22:00"],[3,"18:00","22:00"]]');
+  d1 := pg_temp.cn_unkey(f.o_event, 1, '{"id":"$ROW"}');   -- the d_<id> the snapshot writes
+  d2 := pg_temp.cn_unkey(f.o_event, 2, '{"id":"h2"}');     -- the client's own id, start still matches
+  d3 := pg_temp.cn_unkey(f.o_event, 3, '{"id":"h3","startTime":"19:00"}'); -- the copy drifted from the row
+
+  PERFORM pg_temp.cn_cancel_id(f.o_event, f.o_owner, d1);
+  PERFORM pg_temp.cn_assert(pg_temp.cn_marked(f.o_event) = 'd_' || replace(d1::text, '-', ''),
+    'C-7 a keyless row is matched by its d_<id> (' || pg_temp.cn_marked(f.o_event) || ')');
+  PERFORM pg_temp.cn_cancel_id(f.o_event, f.o_owner, d2);
+  PERFORM pg_temp.cn_assert(pg_temp.cn_marked(f.o_event) = 'd_' || replace(d1::text, '-', '') || ',h2',
+    'C-7 a keyless row is matched by its local date and start time (' || pg_temp.cn_marked(f.o_event) || ')');
+
+  SELECT unmatched INTO v_before FROM public.issue_3281_backfill_cancelled_flags();
+  v_res := pg_temp.cn_cancel_id(f.o_event, f.o_owner, d3);
+  PERFORM pg_temp.cn_assert(v_res->>'status' = 'cancelled' AND pg_temp.cn_marked(f.o_event) NOT LIKE '%h3%',
+    'C-7 a drifted copy entry is not guessed at; the cancel still succeeds');
+  SELECT * INTO v_bf FROM public.issue_3281_backfill_cancelled_flags();
+  PERFORM pg_temp.cn_assert(v_bf.unmatched = v_before + 1,
+    'C-7 the backfill reports the night it could not mark (' || v_before || ' -> ' || v_bf.unmatched || ')');
+
+  -- A malformed date in the copy never raises inside a cancel.
+  SELECT * INTO f FROM pg_temp.cn_event('c7m', '[[1,"18:00","22:00"],[2,"18:00","22:00"]]');
+  d1 := pg_temp.cn_unkey(f.o_event, 1, '{"id":"h1","date":"2026-02-31","startTime":"25:99"}');
+  v_res := pg_temp.cn_cancel_id(f.o_event, f.o_owner, d1);
+  PERFORM pg_temp.cn_assert(v_res->>'status' = 'cancelled' AND pg_temp.cn_marked(f.o_event) = '',
+    'C-7 a malformed copy date: the cancel succeeds and marks nothing');
+END $c7$;
+
+-------------------------------------------------------------------------------
+-- C-8 end to end: a host cancels as authenticated; the buyer-facing view shows
+-- the mark (also with the address withheld until a ticket)
+-------------------------------------------------------------------------------
+DO $c8$
+DECLARE f record; v_pt jsonb;
+BEGIN
+  SELECT * INTO f FROM pg_temp.cn_event('c8', '[[1,"18:00","22:00"],[2,"18:00","22:00"]]');
+  UPDATE public.events SET theme = jsonb_set(theme, '{business_event,hideAddressUntilTicket}', 'true')
+   WHERE id = f.o_event;
+  PERFORM set_config('request.jwt.claim.sub', f.o_owner::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.business_cancel_event_date(f.o_event, pg_temp.cn_row(f.o_event, 1), 'The venue cancelled this night', false);
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.cn_assert(pg_temp.cn_marked(f.o_event) = 'k1',
+    'C-8 a cancel as authenticated marks the copy through the internal helper');
+  SET LOCAL ROLE anon;
+  SELECT public_theme INTO v_pt FROM public.business_public_events_view WHERE id = f.o_event;
+  RESET ROLE;
+  PERFORM pg_temp.cn_assert(v_pt #> '{business_event,multiDates,0,cancelled}' = 'true'::jsonb
+    AND NOT (v_pt #> '{business_event,multiDates,1}') ? 'cancelled',
+    'C-8 business_public_events_view.public_theme carries the mark to the web (' || COALESCE(v_pt #>> '{business_event,multiDates}', 'null') || ')');
+END $c8$;
+
+-------------------------------------------------------------------------------
+-- C-9 the backfill marks a deleted event's copy too (the copy follows the rows
+-- whatever the event's state; nothing raises)
+-------------------------------------------------------------------------------
+DO $c9$
+DECLARE f record;
+BEGIN
+  SELECT * INTO f FROM pg_temp.cn_event('c9', '[[1,"18:00","22:00"],[2,"18:00","22:00"]]');
+  UPDATE public.event_dates SET status = 'cancelled', cancelled_at = now(), cancel_reason = 'before the fix'
+   WHERE id = pg_temp.cn_row(f.o_event, 2);
+  UPDATE public.events SET deleted_at = now() WHERE id = f.o_event;
+  PERFORM public.issue_3281_backfill_cancelled_flags();
+  PERFORM pg_temp.cn_assert(pg_temp.cn_marked(f.o_event) = 'k2', 'C-9 a deleted event''s copy is marked');
+END $c9$;
 
 -------------------------------------------------------------------------------
 -- S-1 brand page sections decide on the nights that are not cancelled
@@ -429,6 +559,16 @@ BEGIN
   v := pg_temp.cn_sched_event('experience', '[[23,25,"cancelled"]]', v_next);
   PERFORM pg_temp.cn_assert(pg_temp.cn_sched(v) = '(none)',
     'S-1 an experience whose dates are all cancelled does not fall back to its stored date (' || pg_temp.cn_sched(v) || ')');
+
+  -- Overlap: a cancelled night that started earlier and ends later than the
+  -- running active night gives neither the start nor the end.
+  v := pg_temp.cn_sched_event('event', '[[-2,3,"cancelled"],[-1,1,"active"]]');
+  PERFORM pg_temp.cn_assert(pg_temp.cn_sched(v) = 'happening_now@-1..1',
+    'S-1 overlap: happening now runs on the active night only (' || pg_temp.cn_sched(v) || ')');
+
+  v := pg_temp.cn_sched_event('experience', '[[23,25,"cancelled"],[47,49,"active"]]', v_next);
+  PERFORM pg_temp.cn_assert(pg_temp.cn_sched(v) = 'upcoming@47..49',
+    'S-1 an experience with a cancelled and an active date reads its active date (' || pg_temp.cn_sched(v) || ')');
 
   v := pg_temp.cn_sched_event('experience', '[]', v_next);
   PERFORM pg_temp.cn_assert(pg_temp.cn_sched(v) LIKE 'upcoming@48..%',
