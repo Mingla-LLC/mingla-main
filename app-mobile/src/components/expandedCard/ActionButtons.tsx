@@ -118,6 +118,12 @@ export type CardScheduleRequest = {
   onScheduleSuccess?: (card: ExpandedCardData) => void;
   onClose?: () => void;
   initialScheduleAt: Date | null;
+  /**
+   * #4882: the open calendar entry this card was opened from. The Calendar
+   * opens a plan's card under the ENTRY's id (CalendarTab `source.id = entry.id`),
+   * so a Schedule from there must move that entry, never insert a second one.
+   */
+  existingEntryId?: string | null;
 };
 
 type AvailabilityCheck = { isOpen: boolean; isAssumption: boolean; reason?: string };
@@ -309,6 +315,37 @@ export function useCardScheduleFlow(): CardScheduleFlow {
       }
 
       const scheduledDateISO = scheduledDateTime.toISOString();
+
+      // #4882: rescheduling a plan opened from the Calendar moves that plan.
+      // Inserting here wrote a second entry under the entry's id (the unique
+      // pending index is keyed on card_id, so it never caught it).
+      if (request.existingEntryId) {
+        const moved = await CalendarService.updateEntry(request.existingEntryId, user.id, {
+          scheduled_at: scheduledDateISO,
+        });
+        queryClient.invalidateQueries({ queryKey: ["calendarEntries", user.id] });
+        if (moved.device_calendar_event_id) {
+          try {
+            await DeviceCalendarService.updateEventOnDeviceCalendar(moved.device_calendar_event_id, {
+              startDate: scheduledDateTime,
+              endDate: new Date(scheduledDateTime.getTime() + (moved.duration_minutes || 120) * 60_000),
+            });
+          } catch (deviceCalendarError) {
+            console.warn("Failed to move the device calendar event:", deviceCalendarError);
+          }
+        }
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        toastManager.success(
+          t('expanded_details:action_buttons.scheduled_toast', { title: card.title }),
+          3000,
+        );
+        if (onScheduleSuccess) {
+          onScheduleSuccess(card);
+        } else if (onClose) {
+          onClose();
+        }
+        return;
+      }
 
       // Determine source based on current mode
       const source: "solo" | "collaboration" =
@@ -573,6 +610,13 @@ function ActionButtonsBar({
         !entry.archived_at,
     );
   }, [calendarEntries, card.id]);
+  // #4882: the Calendar opens a plan's card under the entry's own id.
+  const openCalendarEntryId = useMemo(() => {
+    const entry = calendarEntries.find(
+      (e) => e.id === card.id && e.status === "pending" && !e.archived_at,
+    );
+    return entry?.id ?? null;
+  }, [calendarEntries, card.id]);
 
   /**
    * #1605 wave 4 — THE HOURS BLOCK MOVED OUT, AND SO DID THE OPEN/CLOSED BADGE.
@@ -690,7 +734,7 @@ function ActionButtonsBar({
     }
 
     // Always reset and show date/time picker (the flow captures this card).
-    flow.begin({ card, isSaved, currentMode, onCardRemoved, onScheduleSuccess, onClose, initialScheduleAt });
+    flow.begin({ card, isSaved, currentMode, onCardRemoved, onScheduleSuccess, onClose, initialScheduleAt, existingEntryId: openCalendarEntryId });
   };
 
   /**
@@ -840,7 +884,9 @@ function ActionButtonsBar({
             activeOpacity={0.55}
             disabled={shareBusy}
             accessibilityRole="button"
-            accessibilityState={shareBusy ? { disabled: true, busy: true } : undefined}
+            // #4882: always an explicit state. Dropping the prop to undefined left Android's
+            // native busy flag set long after the share finished.
+            accessibilityState={{ disabled: shareBusy, busy: shareBusy }}
             accessibilityLabel={shareLabel}
           >
             {shareBusy ? (
