@@ -45,6 +45,69 @@ const FIVE_MINUTES_MS = 5 * 60 * 1000;
  */
 const DEFAULT_QUERY_RETRY_COUNT = 2;
 
+/**
+ * #4888 A3 — a statement timeout is NOT a transient blip. Postgres cancelled the
+ * read because the database was already overloaded; retrying it 3x at 1s / 2s
+ * only adds load at the worst moment (the Host order-reload storm). These are
+ * never retried by default:
+ *   - Postgres `57014` (query_canceled / statement timeout) on the error's
+ *     `code` (PostgrestError) or anywhere in its message / details / body;
+ *   - HTTP 504 (gateway timeout) on `status`, `statusCode` or `context.status`;
+ *   - HTTP 500 whose body carries 57014 / "statement timeout".
+ * Every other 5xx, network failure and timeout keeps today's policy.
+ */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const STATEMENT_TIMEOUT_TEXT = /57014|statement timeout|canceling statement due to statement timeout/i;
+
+const statusOf = (error: Record<string, unknown>): number | null => {
+  for (const candidate of [
+    error.status,
+    error.statusCode,
+    isRecord(error.context) ? error.context.status : undefined,
+  ]) {
+    if (typeof candidate === "number") return candidate;
+  }
+  return null;
+};
+
+const carriesStatementTimeout = (error: Record<string, unknown>): boolean => {
+  if (error.code === "57014") return true;
+  for (const field of [error.message, error.details, error.hint, error.body]) {
+    if (typeof field === "string" && STATEMENT_TIMEOUT_TEXT.test(field)) {
+      return true;
+    }
+  }
+  const context = error.context;
+  if (isRecord(context)) {
+    for (const field of [context.body, context.message, context.code]) {
+      if (typeof field === "string" && STATEMENT_TIMEOUT_TEXT.test(field)) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+export function isStatementTimeoutError(error: unknown): boolean {
+  if (!isRecord(error)) return false;
+  const status = statusOf(error);
+  if (status === 504) return true;
+  // A 500 (or a bare PostgrestError with no status) whose code or body names
+  // the statement timeout.
+  return carriesStatementTimeout(error);
+}
+
+/** The app-wide query retry predicate (exported for the retry unit test). */
+export const defaultQueryRetry = (
+  failureCount: number,
+  error: unknown,
+): boolean =>
+  isPermissionDeniedError(error) || isStatementTimeoutError(error)
+    ? false
+    : failureCount < DEFAULT_QUERY_RETRY_COUNT;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -69,10 +132,10 @@ export const queryClient = new QueryClient({
       // written yet. Everything that is NOT a permission denial — 5xx, timeout,
       // malformed payload, genuine network failure — retries exactly as before
       // (SC-6, SC-8). Mutation defaults (`retry: 0`) are untouched.
-      retry: (failureCount, error) =>
-        isPermissionDeniedError(error)
-          ? false
-          : failureCount < DEFAULT_QUERY_RETRY_COUNT,
+      //
+      // #4888 A3 — a statement timeout (57014 / 504) is terminal too: see
+      // isStatementTimeoutError above.
+      retry: (failureCount, error) => defaultQueryRetry(failureCount, error),
       retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 4000),
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
