@@ -573,6 +573,22 @@ describe("#3802 P-8: source contracts", () => {
       "crm_stages_admin",
       "crm_upload_link_create",
       "crm_winback",
+      // [TEST-MOD #4847] M29 person cards, M38 email threads, M41-M42 the next-action engine and call schedule.
+      "crm_next_action_get",
+      "crm_next_action_push",
+      "crm_next_action_hand",
+      "crm_next_actions_board",
+      "crm_call_schedule_get",
+      "crm_call_schedule_set",
+      "crm_conversion",
+      "crm_card_email_threads",
+      "crm_card_email_thread",
+      "crm_card_email_thread_read",
+      "crm_record_set_person",
+      "crm_person_review_queue",
+      "crm_person_review_confirm",
+      "crm_person_review_fix",
+      "crm_host_contacts",
     ].sort());
     // Bulk add is for the agent connector (a later wave); the screen never calls it.
     assert.ok(!SERVICE.includes("crm_records_bulk_create"));
