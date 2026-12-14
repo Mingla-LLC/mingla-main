@@ -28,7 +28,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
 import { isStatementTimeoutError } from "../config/queryClient";
-import { subscribeOrdersFeed } from "../realtime/ordersFeed";
+import { setOrdersFeedBrands, subscribeOrdersFeed } from "../realtime/ordersFeed";
 // META-ORCH-1232 (C2) — await-until-ready guard for the imperative brand
 // mutations (mirrors how useBrands gates the read on isAuthReady).
 // META-ORCH-1232 follow-up (fresh-signup gap) — awaitSessionAttached additionally
@@ -50,6 +50,7 @@ import {
   createVenueBrandPendingReview,
   getBrands,
   getBrand,
+  getOrdersFeedEvents,
   updateBrand,
   softDeleteBrand,
   type CreateBrandInput,
@@ -220,10 +221,11 @@ export const useBrands = (
     return subscribeOrdersFeed(accountId, {
       queryClient: rqClient,
       eventOrdersKey: eventOrdersKeys.detail,
+      loadEvents: getOrdersFeedEvents,
     });
   }, [enabled, accountId, rqClient]);
 
-  return useQuery<Brand[]>({
+  const query = useQuery<Brand[]>({
     queryKey: enabled ? brandKeys.list(accountId) : DISABLED_KEY,
     enabled,
     staleTime: STALE_TIME_MS,
@@ -247,6 +249,23 @@ export const useBrands = (
       return fetchBrandsList(accountId);
     },
   });
+
+  // #4888 B2 — after each brand-list load, tell the feed which brands this
+  // account has, so it listens only to their scheduled / live events (and
+  // re-subscribes when that event set changes). Deduped inside the feed, so
+  // every useBrands instance can report the same load.
+  const brandIdsSignature = (query.data ?? []).map((b) => b.id).join(",");
+  const listVersion = query.dataUpdatedAt;
+  useEffect(() => {
+    if (!enabled || accountId === null || query.data === undefined) return;
+    setOrdersFeedBrands(
+      accountId,
+      brandIdsSignature.length > 0 ? brandIdsSignature.split(",") : [],
+      listVersion,
+    );
+  }, [enabled, accountId, brandIdsSignature, listVersion, query.data]);
+
+  return query;
 };
 
 // ----- #4888 useBrand's orders-feed subscription -------------------------
@@ -269,6 +288,7 @@ const useSignedInBrandOrdersFeed = (
     return subscribeOrdersFeed(feedAccountId, {
       queryClient: rqClient,
       eventOrdersKey: eventOrdersKeys.detail,
+      loadEvents: getOrdersFeedEvents,
       brandId,
     });
   }, [brandId, feedAccountId, rqClient]);

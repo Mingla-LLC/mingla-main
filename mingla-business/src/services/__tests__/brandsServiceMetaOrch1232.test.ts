@@ -14,6 +14,8 @@ const mockGetSession = jest.fn() as jest.MockedFunction<
 jest.mock("../supabase", () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
+    // #4888 — brand totals come from the biz_brand_sales_stats RPC (empty here).
+    rpc: async () => ({ data: [], error: null }),
     auth: {
       getSession: (...args: unknown[]) => mockGetSession(...args),
     },

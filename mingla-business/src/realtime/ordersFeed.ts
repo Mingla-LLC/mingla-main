@@ -30,6 +30,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { brandKeys } from "../hooks/brandKeys";
+import { reportNonFatal } from "../diagnostics/reportNonFatal";
 
 /** At most one flush per this window per account (SC-2). */
 export const ORDERS_FEED_FLUSH_MS = 5000;
@@ -56,6 +57,17 @@ export interface OrdersFeedSubscriber {
   eventOrdersKey: (eventId: string) => QueryKey;
   /** Set by useBrand: this brand's detail is refreshed on a flush. */
   brandId?: string | null;
+  /**
+   * #4888 B2 — loads the brands' scheduled / live events (at most 100) the
+   * feed listens to (`getOrdersFeedEvents` from brandsService). Injected for
+   * the same require-cycle reason as `eventOrdersKey`.
+   */
+  loadEvents: (brandIds: string[]) => Promise<OrdersFeedEventRef[]>;
+}
+
+export interface OrdersFeedEventRef {
+  eventId: string;
+  brandId: string;
 }
 
 interface FeedEntry {
@@ -69,6 +81,17 @@ interface FeedEntry {
   pendingChange: boolean;
   flushTimer: ReturnType<typeof setTimeout> | null;
   releaseTimer: ReturnType<typeof setTimeout> | null;
+  /** #4888 B2 — brand ids from the account's brand list (useBrands data). */
+  listBrandIds: string[];
+  /** Bumped by each brand-list load, so a reload re-reads the event set. */
+  listVersion: number;
+  /** event id -> brand id for the events the open channel listens to. */
+  eventBrand: Map<string, string>;
+  /** Sorted, comma-joined event ids of the OPEN channel's filter. */
+  channelFilterKey: string | null;
+  lastLoadKey: string;
+  loadGeneration: number;
+  refreshTimer: ReturnType<typeof setTimeout> | null;
 }
 
 const feeds = new Map<string, FeedEntry>();
@@ -86,10 +109,24 @@ const flush = (entry: FeedEntry): void => {
   entry.pendingChange = false;
 
   const clients = new Map<QueryClient, OrdersFeedSubscriber["eventOrdersKey"]>();
-  const brandIds = new Set<string>();
+  const subscribedBrandIds = new Set<string>();
   for (const sub of entry.subscribers) {
     clients.set(sub.queryClient, sub.eventOrdersKey);
-    if (sub.brandId) brandIds.add(sub.brandId);
+    if (sub.brandId) subscribedBrandIds.add(sub.brandId);
+  }
+  // #4888 B2 — only the brands whose events changed get their detail
+  // refreshed. An event we cannot place (a change with no event id, or one
+  // that raced a re-subscribe) refreshes every subscribed brand instead.
+  let brandIds = subscribedBrandIds;
+  const touched = new Set<string>();
+  let unplaced = eventIds.length === 0;
+  for (const eventId of eventIds) {
+    const brandId = entry.eventBrand.get(eventId);
+    if (brandId === undefined) unplaced = true;
+    else touched.add(brandId);
+  }
+  if (!unplaced) {
+    brandIds = new Set([...subscribedBrandIds].filter((id) => touched.has(id)));
   }
 
   // ORCH-0862 / F-5: invalidates stay scoped — this account's list, the
@@ -128,8 +165,13 @@ const onChange = (entry: FeedEntry, payload: OrderChangePayload): void => {
   }
 };
 
+const sortedEventIds = (entry: FeedEntry): string[] =>
+  [...entry.eventBrand.keys()].sort();
+
 const openChannel = (entry: FeedEntry): void => {
   if (entry.channel !== null || entry.subscribers.size === 0) return;
+  // #4888 B2 — no scheduled or live events: nothing can sell, no channel.
+  if (entry.eventBrand.size === 0) return;
   if (entry.removal !== null) {
     // A previous channel with this name is still leaving; supabase.channel()
     // would hand back that leaving channel. Open once it is gone.
@@ -141,31 +183,30 @@ const openChannel = (entry: FeedEntry): void => {
     });
     return;
   }
+  const eventIds = sortedEventIds(entry);
+  entry.channelFilterKey = eventIds.join(",");
   entry.channel = supabase
     .channel(ordersFeedChannelName(entry.accountId))
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "orders" },
+      {
+        event: "*",
+        schema: "public",
+        table: "orders",
+        // #4888 B2 — only the brands' scheduled / live events (<= 100).
+        filter: `event_id=in.(${eventIds.join(",")})`,
+      },
       (payload: OrderChangePayload) => onChange(entry, payload),
     )
     .subscribe();
 };
 
-const closeChannel = (entry: FeedEntry): void => {
-  entry.releaseTimer = null;
-  if (entry.subscribers.size > 0) return;
-  if (entry.flushTimer !== null) {
-    clearTimeout(entry.flushTimer);
-    entry.flushTimer = null;
-  }
-  entry.pendingEventIds.clear();
-  entry.pendingChange = false;
+/** Leave the open channel (if any); the removal is awaited by the next open. */
+const dropChannel = (entry: FeedEntry): void => {
   const channel = entry.channel;
   entry.channel = null;
-  if (channel === null) {
-    if (entry.removal === null) feeds.delete(entry.accountId);
-    return;
-  }
+  entry.channelFilterKey = null;
+  if (channel === null) return;
   const removal: Promise<void> = Promise.resolve()
     .then(() => supabase.removeChannel(channel))
     .then(
@@ -184,6 +225,86 @@ const closeChannel = (entry: FeedEntry): void => {
       }
     });
   entry.removal = removal;
+};
+
+/** Apply a freshly loaded event set; re-subscribe only when it changed. */
+const applyEvents = (entry: FeedEntry, events: OrdersFeedEventRef[]): void => {
+  const next = new Map<string, string>();
+  for (const e of events) next.set(e.eventId, e.brandId);
+  const nextKey = [...next.keys()].sort().join(",");
+  entry.eventBrand = next;
+  if (entry.channel !== null && entry.channelFilterKey === nextKey) return;
+  dropChannel(entry);
+  openChannel(entry);
+};
+
+const allBrandIds = (entry: FeedEntry): string[] => {
+  const ids = new Set(entry.listBrandIds);
+  for (const sub of entry.subscribers) if (sub.brandId) ids.add(sub.brandId);
+  return [...ids].sort();
+};
+
+/**
+ * Re-read the event set when the brands (or the brand list load) changed.
+ * Scheduled on the next tick so the many hooks mounting together on Home
+ * cause one lookup, not one per hook.
+ */
+const refreshEvents = (entry: FeedEntry): void => {
+  if (entry.refreshTimer !== null) return;
+  entry.refreshTimer = setTimeout(() => {
+    entry.refreshTimer = null;
+    runRefresh(entry);
+  }, 0);
+};
+
+const runRefresh = (entry: FeedEntry): void => {
+  if (entry.subscribers.size === 0) return;
+  const brandIds = allBrandIds(entry);
+  const key = `${brandIds.join(",")}|${entry.listVersion}`;
+  if (key === entry.lastLoadKey) return;
+  entry.lastLoadKey = key;
+  const generation = ++entry.loadGeneration;
+  if (brandIds.length === 0) {
+    applyEvents(entry, []);
+    return;
+  }
+  const loader = [...entry.subscribers][0].loadEvents;
+  void loader(brandIds).then(
+    (events) => {
+      if (generation !== entry.loadGeneration) return;
+      applyEvents(entry, events);
+    },
+    (error: unknown) => {
+      if (generation !== entry.loadGeneration) return;
+      // Keep whatever channel is open; the next brand-list load retries.
+      entry.lastLoadKey = "";
+      reportNonFatal("ordersFeed.loadEvents", error, { brandCount: brandIds.length });
+    },
+  );
+};
+
+const closeChannel = (entry: FeedEntry): void => {
+  entry.releaseTimer = null;
+  if (entry.subscribers.size > 0) return;
+  if (entry.flushTimer !== null) {
+    clearTimeout(entry.flushTimer);
+    entry.flushTimer = null;
+  }
+  entry.pendingEventIds.clear();
+  entry.pendingChange = false;
+  entry.eventBrand = new Map();
+  entry.listBrandIds = [];
+  entry.lastLoadKey = "";
+  entry.loadGeneration += 1;
+  if (entry.refreshTimer !== null) {
+    clearTimeout(entry.refreshTimer);
+    entry.refreshTimer = null;
+  }
+  if (entry.channel === null) {
+    if (entry.removal === null) feeds.delete(entry.accountId);
+    return;
+  }
+  dropChannel(entry);
 };
 
 /**
@@ -207,6 +328,13 @@ export const subscribeOrdersFeed = (
       pendingChange: false,
       flushTimer: null,
       releaseTimer: null,
+      listBrandIds: [],
+      listVersion: 0,
+      eventBrand: new Map(),
+      channelFilterKey: null,
+      lastLoadKey: "",
+      loadGeneration: 0,
+      refreshTimer: null,
     };
     feeds.set(accountId, entry);
   }
@@ -219,6 +347,7 @@ export const subscribeOrdersFeed = (
     feed.releaseTimer = null;
   }
   openChannel(feed);
+  refreshEvents(feed);
 
   let left = false;
   return (): void => {
@@ -234,11 +363,37 @@ export const subscribeOrdersFeed = (
   };
 };
 
+/**
+ * #4888 B2 — useBrands reports the account's brand ids after each brand-list
+ * load (`version` = the list query's dataUpdatedAt). The feed re-reads the
+ * scheduled / live events when that changes and re-subscribes only when the
+ * event set itself changed. Safe to call from every useBrands instance.
+ */
+export const setOrdersFeedBrands = (
+  accountId: string,
+  brandIds: string[],
+  version: number,
+): void => {
+  const entry = feeds.get(accountId);
+  if (entry === undefined || entry.subscribers.size === 0) return;
+  const sorted = [...new Set(brandIds)].sort();
+  if (
+    entry.listVersion === version &&
+    sorted.join(",") === entry.listBrandIds.join(",")
+  ) {
+    return;
+  }
+  entry.listBrandIds = sorted;
+  entry.listVersion = version;
+  refreshEvents(entry);
+};
+
 /** Test-only: drop every feed without touching the network. */
 export const __resetOrdersFeedsForTests = (): void => {
   for (const entry of feeds.values()) {
     if (entry.flushTimer !== null) clearTimeout(entry.flushTimer);
     if (entry.releaseTimer !== null) clearTimeout(entry.releaseTimer);
+    if (entry.refreshTimer !== null) clearTimeout(entry.refreshTimer);
   }
   feeds.clear();
 };

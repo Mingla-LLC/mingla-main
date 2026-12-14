@@ -64,6 +64,12 @@ jest.mock("../../services/brandsService", () => ({
     runs.detail += 1;
     return hangThenTimeout({ id: "48880000-0000-4000-8000-0000000000b2" });
   },
+  // #4888 B2 — the brand's three live events.
+  getOrdersFeedEvents: async () =>
+    ["e1", "e2", "e3"].map((n) => ({
+      eventId: `48880000-0000-4000-8000-0000000000${n}`,
+      brandId: "48880000-0000-4000-8000-0000000000b2",
+    })),
 }));
 jest.mock("../../diagnostics/sentry", () => ({ captureException: () => undefined }));
 

@@ -46,6 +46,10 @@ jest.mock("../../services/brandsService", () => ({
   BrandsAuthSessionNotAttachedError: class BrandsAuthSessionNotAttachedError extends Error {},
   getBrands: (...a: unknown[]) => (getBrands as (...x: unknown[]) => unknown)(...a),
   getBrand: (...a: unknown[]) => (getBrand as (...x: unknown[]) => unknown)(...a),
+  // #4888 B2 — the brand's one live event.
+  getOrdersFeedEvents: async () => [
+    { eventId: "48880000-0000-4000-8000-0000000000e1", brandId: "48880000-0000-4000-8000-0000000000b1" },
+  ],
 }));
 jest.mock("../../diagnostics/sentry", () => ({ captureException: () => undefined }));
 

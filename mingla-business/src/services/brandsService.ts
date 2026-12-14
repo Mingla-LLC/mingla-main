@@ -21,7 +21,6 @@
  */
 
 import { supabase } from "./supabase";
-import { activeAdmissionCount } from "../utils/compOrders";
 // Issue #1835 — every error leaving this service must be a real Error.
 import { normalizeSupabaseError } from "../utils/supabaseErrorMessage";
 import {
@@ -59,21 +58,20 @@ interface EventBrandIdRow {
 
 // ORCH-0810 — brand KPI aggregation (attendees + GMV).
 // Const #9 fix: tiles previously rendered hardcoded zeros under an "all time"
-// label. Real aggregation reads orders joined to events.brand_id, excluding
-// failed / cancelled / fully-refunded payments. GMV is summed in the brand's
-// defaultCurrency only; mixed-currency orders for the same brand are ignored
-// in the headline tile (the brand chose one default currency at create time).
-interface OrderStatsRow {
-  total_cents: number | null;
+// label. GMV is summed in the brand's defaultCurrency only; mixed-currency
+// orders for the same brand are ignored in the headline tile (the brand chose
+// one default currency at create time).
+//
+// #4888 — the sums are computed by the server in one call
+// (`public.biz_brand_sales_stats`), not by downloading every order row. One row
+// per (brand, currency); `currency` is null for orders with no currency, which
+// still count toward attendees but never toward revenue.
+interface BrandSalesStatsRow {
+  brand_id: string | null;
   currency: string | null;
-  payment_status: string | null;
-  refunded_amount_cents: number | null;
-  // ORCH-0816 — used to bucket orders into the last-7-day window for the
-  // home-screen "Last 7 days" tile. Lifetime totals remain on `rev`.
-  created_at: string | null;
-  events: { brand_id: string | null } | null;
-  order_line_items: { quantity: number | null }[] | null;
-  tickets: { status: string | null; admitsCount: number | null }[] | null;
+  rev_cents: number | string | null;
+  rev7d_cents: number | string | null;
+  attendees: number | string | null;
 }
 
 interface BrandStatsAggregate {
@@ -83,8 +81,6 @@ interface BrandStatsAggregate {
   // lifetime total so the home tile and the brand-profile tile share one query.
   rev7dByCurrencyCents: Map<string, number>;
 }
-
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Thrown by `createBrand` when slug collides with an existing non-deleted brand
@@ -729,10 +725,54 @@ async function getEventCountsByBrandIds(
   return counts;
 }
 
+// #4888 B2 — the events whose order changes the Host's orders feed listens to:
+// the brands' scheduled or live events (newest first), at most
+// ORDERS_FEED_MAX_EVENTS (the realtime `in` filter limit).
+export const ORDERS_FEED_EVENT_STATUSES = ["scheduled", "live"] as const;
+export const ORDERS_FEED_MAX_EVENTS = 100;
+
+export interface OrdersFeedEvent {
+  eventId: string;
+  brandId: string;
+}
+
+export async function getOrdersFeedEvents(
+  brandIds: string[],
+): Promise<OrdersFeedEvent[]> {
+  if (brandIds.length === 0) return [];
+  // orch-strict-grep-allow events-type-filter — every offering type sells orders; the feed must hear all of them
+  const { data, error } = await supabase
+    .from("events")
+    .select("id, brand_id")
+    .in("brand_id", brandIds)
+    .in("status", [...ORDERS_FEED_EVENT_STATUSES])
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(ORDERS_FEED_MAX_EVENTS);
+  if (error) throw error;
+  const out: OrdersFeedEvent[] = [];
+  for (const row of (data ?? []) as { id: string | null; brand_id: string | null }[]) {
+    if (row.id === null || row.brand_id === null) continue;
+    out.push({ eventId: row.id, brandId: row.brand_id });
+  }
+  return out;
+}
+
 // ORCH-0810 — aggregate attendees + GMV across all orders for a set of brands.
 // Excludes orders with payment_status in (failed, cancelled, refunded) so
 // fully-refunded and cancelled orders do not inflate the headline tiles.
 // partial_refund orders are included with refunded_amount_cents netted out.
+//
+// #4888 — one server call (`biz_brand_sales_stats`) returns the sums. It applies
+// the same rules the client used to (ORCH-0816 7-day window, the
+// activeAdmissionCount attendee rule) and checks brand membership once per
+// brand; the app no longer reads order rows for the tiles.
+const numberOrZero = (value: number | string | null | undefined): number => {
+  if (value === null || value === undefined) return 0;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : 0;
+};
+
 export async function aggregateBrandStatsByBrandIds(
   brandIds: string[],
 ): Promise<Map<string, BrandStatsAggregate>> {
@@ -746,49 +786,31 @@ export async function aggregateBrandStatsByBrandIds(
   }
   if (brandIds.length === 0) return result;
 
-  // ORCH-0816 — single round-trip computes BOTH lifetime and 7-day buckets.
-  // Client-side window filtering keeps the query identical to the prior shape
-  // and avoids two network calls per brand list refresh.
-  const sinceIso = new Date(Date.now() - SEVEN_DAYS_MS).toISOString();
-
-  const { data, error } = await supabase
-    .from("orders")
-    .select(
-      "total_cents,currency,payment_status,refunded_amount_cents,created_at,events!inner(brand_id),order_line_items(quantity),tickets(status,admitsCount:admits_count)",
-    )
-    .in("events.brand_id", brandIds)
-    .not("payment_status", "in", "(failed,cancelled,refunded)");
+  const { data, error } = await supabase.rpc("biz_brand_sales_stats", {
+    p_brand_ids: brandIds,
+  });
 
   if (error) throw error;
 
-  for (const row of (data ?? []) as unknown as OrderStatsRow[]) {
-    const brandId = row.events?.brand_id ?? null;
+  for (const row of (data ?? []) as BrandSalesStatsRow[]) {
+    const brandId = row.brand_id ?? null;
     if (brandId === null) continue;
     const bucket = result.get(brandId);
     if (bucket === undefined) continue;
 
-    bucket.attendees += activeAdmissionCount(
-      row.tickets,
-      (row.order_line_items ?? []).reduce(
-        (sum, line) => sum + (line.quantity ?? 0),
-        0,
-      ),
-    );
+    bucket.attendees += numberOrZero(row.attendees);
 
-    const net = (row.total_cents ?? 0) - (row.refunded_amount_cents ?? 0);
     const currency = (row.currency ?? "").trim().toUpperCase();
     if (currency.length === 0) continue;
     bucket.revByCurrencyCents.set(
       currency,
-      (bucket.revByCurrencyCents.get(currency) ?? 0) + net,
+      (bucket.revByCurrencyCents.get(currency) ?? 0) + numberOrZero(row.rev_cents),
     );
-
-    if (row.created_at !== null && row.created_at >= sinceIso) {
-      bucket.rev7dByCurrencyCents.set(
-        currency,
-        (bucket.rev7dByCurrencyCents.get(currency) ?? 0) + net,
-      );
-    }
+    bucket.rev7dByCurrencyCents.set(
+      currency,
+      (bucket.rev7dByCurrencyCents.get(currency) ?? 0) +
+        numberOrZero(row.rev7d_cents),
+    );
   }
 
   return result;
