@@ -88,6 +88,9 @@ const VERIFIED_PROPOSAL_CONTEXT_KEYS = new Set([
   // #4599 choice 5: the brand a new event's zone will be saved on (display
   // only; agent-confirm-action saves the zone itself after the create).
   "timezone_saved_for",
+  // #4599 P7: the host's ticket limit this discount card was built for
+  // (re-checked by agent-confirm-action before the write).
+  "stated_ticket_scope",
   // #3355 rework 4 (R4-8): the event titles a discount card applies to.
   "discount_target_titles",
   // #4637: the owner's conditions and their exact proposal mapping. Display

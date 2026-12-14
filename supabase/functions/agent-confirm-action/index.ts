@@ -16,6 +16,7 @@ import {
 } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { pendingActionBrandMismatch } from "../_shared/agentBrandSetupTools.ts";
 import { saveBrandTimezoneAfterCreate } from "../_shared/agentAri10xTools.ts";
+import { discountTicketScopeIssueAtConfirm } from "./ticketScopeAtConfirm.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { TENANT_CONTEXT_VERSION } from "../_shared/agentSystemPrompt.ts";
 import { ARI_MODEL_VERSION } from "../_shared/agentGemini.ts";
@@ -1684,6 +1685,29 @@ async function handleConfirmAction(args: {
   });
   if (editedScopeIssue) {
     return errorResponse(400, "INVALID_ARGS", scopeQuestion(editedScopeIssue));
+  }
+
+  // #4599 P7 (I-ARI-TICKET-SCOPE-REMEMBERED): a code the host limited to
+  // some tickets ("regular tickets only") is re-checked at Confirm against
+  // the conversation brief (or the limit the card was built for). A code
+  // that now covers more than that, or a limit that can no longer be
+  // matched, is not written; the card stays for the host to edit or redo.
+  if (pending.tool_name === "create_discount" && pending.status === "pending") {
+    const ticketIssue = await discountTicketScopeIssueAtConfirm({
+      client: userClient,
+      args: finalArgs,
+      brief: conversationTask?.row.brief ?? null,
+      brandId: pending.related_brand_id ??
+        conversationTask?.row.brand_id ?? null,
+      storedArgs: storedWireArgs,
+    });
+    if (ticketIssue) {
+      console.warn(
+        "[agent-confirm-action] discount ticket scope changed",
+        JSON.stringify({ reason: ticketIssue.reason }),
+      );
+      return errorResponse(400, "INVALID_ARGS", ticketIssue.message);
+    }
   }
 
   const editedCreateEventTask = body.edited_args && pending.conversation_id &&

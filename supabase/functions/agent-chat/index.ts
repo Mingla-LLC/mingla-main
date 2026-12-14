@@ -492,6 +492,9 @@ import { selectTurnTools } from "../_shared/ariTurnToolSelection.ts";
 import {
   ariBriefWithWaiting,
   ariConversationBriefForPrompt,
+  ariBriefTicketScope,
+  ariScopeTextWithTicketScope,
+  ariTicketScopeUpdate,
   buildAriConversationBrief,
   findAriNamedOffering,
   mergeAriHistoryRows,
@@ -3140,6 +3143,8 @@ async function handle(req: Request): Promise<Response> {
         previous: conversationBrief,
         brand: { id: activeBrand.id, name: activeBrand.name },
         openRequest: requestMessage,
+        // #4599 P7: a ticket limit the host states is remembered.
+        ticketScopeFrom: requestMessage,
       })
       : null;
     conversationTitle = typeof canonicalConversation.title === "string" &&
@@ -4062,6 +4067,8 @@ async function handle(req: Request): Promise<Response> {
         requirementTask,
         replaceRequirements: turnRoute.wantsAction &&
           !turnRoute.amendsPending,
+        // #4599 P7: a ticket limit the host states is remembered.
+        ticketScopeFrom: semanticMessage,
       });
     }
     turnRequirements = w1Answers.on || w1Flows.on
@@ -11376,6 +11383,16 @@ async function discountTargetTitles(
  * be saved on the brand ("Lagos time, saved for Harmattan Club"), and
  * agent-confirm-action saves it when the create is confirmed.
  */
+/** #4599 P7: the newest owner line that limits which tickets, or null. */
+function latestTicketScope(scopeText: string): string | null {
+  const lines = scopeText.split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const update = ariTicketScopeUpdate(lines[index]);
+    if (update !== undefined) return update;
+  }
+  return null;
+}
+
 /** #4599 P6: said instead of a card the registry cannot describe. */
 const NO_PRESENTATION_REFUSAL_TEXT =
   "I can't show you exactly what that change would do, so I haven't set it up. Nothing was changed.";
@@ -11579,10 +11596,20 @@ async function commitPendingTurnBase(args: {
     .order("created_at", { ascending: false })
     .limit(128);
   // #4599 retest 19: owner words since the last discount card (bounded).
-  const scopeText = ariScopeTextForTurn(
-    (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
-    args.scopeText,
+  // #4599 P7 (I-ARI-TICKET-SCOPE-REMEMBERED): plus the ticket limit the
+  // conversation brief remembers, when this turn's words name no tickets.
+  const scopeText = ariScopeTextWithTicketScope(
+    ariScopeTextForTurn(
+      (scopeRows ?? []).reverse().map(ariScopeHistoryLine),
+      args.scopeText,
+    ),
+    ariBriefTicketScope(args.brief, args.briefBrandId ?? null),
   );
+  // The limit this card was built for, kept on the card so Confirm can
+  // check the code still honours it (agent-confirm-action).
+  const statedTicketScope = args.toolName === "create_discount"
+    ? latestTicketScope(scopeText)
+    : null;
   // #4599 B3 (I-ARI-BRAND-READ-MATCHES-ACTIVE-BRAND): a proposal for a
   // brand other than the chat's, which the host didn't name, asks first.
   const otherBrandIds = args.activeBrand
@@ -11827,6 +11854,9 @@ async function commitPendingTurnBase(args: {
   const baseProposalContext: Record<string, unknown> = brandDisplay
     ? { ...(args.proposalContext ?? {}), ...brandDisplay }
     : args.proposalContext ?? {};
+  if (statedTicketScope) {
+    baseProposalContext.stated_ticket_scope = statedTicketScope;
+  }
   if (proposalBefore) baseProposalContext.w3_before = proposalBefore;
   const requirementReconciliation = reconcileAriRequirements(
     args.requirements ?? [],
