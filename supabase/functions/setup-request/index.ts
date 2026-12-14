@@ -4,6 +4,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { isAuthorizedCronCaller } from "../_shared/cronCallerAuth.ts";
 import { outreachKey } from "../_shared/outreachKeys.ts";
+import { isContentSid, twilioCreds, twilioSend, whatsappConfig } from "../_shared/twilioWhatsApp.ts";
 import {
   fetchWithTimeout,
   json,
@@ -59,6 +60,23 @@ export function setupDeps(): SetupDeps {
         "key",
         "whatsapp",
       ).maybeSingle();
+      // #4847 Twilio route: the template is a Twilio Content SID; params fill {{1}}… and the link
+      // code is the last variable.
+      const cfg = whatsappConfig(data?.value);
+      if (cfg.provider === "twilio") {
+        const creds = twilioCreds();
+        if (!creds || !cfg.from_e164) return { ok: false, reason: "WhatsApp isn't set up" };
+        if (!isContentSid(template)) return { ok: false, reason: "The setup template isn't a Twilio template yet" };
+        const tw = await twilioSend({
+          creds,
+          from: cfg.from_e164,
+          to: e164,
+          contentSid: template,
+          variables: [...params.map((p) => p.slice(0, 200)), code],
+          statusCallback: `${url}/functions/v1/whatsapp-webhook?provider=twilio`,
+        });
+        return tw.ok ? { ok: true } : { ok: false, reason: tw.reason ?? "Twilio refused it" };
+      }
       const phoneId = (data?.value as { phone_number_id?: string } | null)
         ?.phone_number_id;
       if (!token || !phoneId) {

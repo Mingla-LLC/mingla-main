@@ -11,7 +11,11 @@
 //              and returns Meta's offer; accept sends the browser's answer (pre_accept, then
 //              accept); recording starts in the browser only after the announcement (S40.4).
 // A Meta auth error (401, or error code 190) marks WhatsApp disconnected for the banner (S31.21).
+// Twilio route (ops_settings 'whatsapp'.provider = "twilio"): text and Content templates go through
+// Twilio's Messages API from 'whatsapp'.from_e164 with the account's Twilio keys; a template is named
+// by its Content SID (HX…), its params fill {{1}}, {{2}}…; calls stay on the Meta route.
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
+import { isContentSid, twilioSend, type TwilioCreds, type WhatsAppConfig } from "../_shared/twilioWhatsApp.ts";
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
 import { checkRecipients } from "../_shared/sendGuard.ts";
 
@@ -35,6 +39,12 @@ export interface SendDeps {
   log?: (line: string) => void;
   /** The env the test send lock reads (MINGLA_SEND_ALLOWLIST); defaults to Deno.env. */
   env?: (name: string) => string | undefined;
+  /** The WhatsApp settings row (provider, from_e164); absent means the Meta route. */
+  config?: () => Promise<WhatsAppConfig>;
+  /** Twilio's account keys, for the Twilio route. */
+  twilio?: () => TwilioCreds | null;
+  /** Where Twilio posts delivery states (the whatsapp-webhook function). */
+  statusCallback?: string | null;
 }
 
 const refusal = (m: string) => ({
@@ -87,10 +97,19 @@ export async function handleWhatsAppSend(
     });
   }
 
-  const token = deps.token();
-  if (!token) return keysMissingResponse("whatsapp_system_user_token");
-  const phoneId = await deps.phoneNumberId();
-  if (!phoneId) {
+  const cfg = deps.config ? await deps.config() : { provider: "meta" as const, from_e164: null, phone_number_id: null };
+  const viaTwilio = cfg.provider === "twilio" && body.action === "send";
+  const creds = viaTwilio ? (deps.twilio?.() ?? null) : null;
+  if (viaTwilio && !creds) {
+    return json(503, { ok: false, code: "keys_missing", message: "Twilio isn't set up on the server yet." });
+  }
+  if (viaTwilio && !cfg.from_e164) {
+    return json(503, { ok: false, code: "not_set_up", message: "Set the WhatsApp number to send from in settings first." });
+  }
+  const token = viaTwilio ? "" : deps.token();
+  if (!viaTwilio && !token) return keysMissingResponse("whatsapp_system_user_token");
+  const phoneId = viaTwilio ? "" : await deps.phoneNumberId();
+  if (!viaTwilio && !phoneId) {
     return json(503, {
       ok: false,
       code: "not_set_up",
@@ -181,7 +200,7 @@ export async function handleWhatsAppSend(
         language?: string;
         params?: string[];
       };
-      if (!tpl.name || !tpl.language) {
+      if (!tpl.name || (!tpl.language && !viaTwilio)) {
         return json(400, {
           ok: false,
           code: "bad_template",
@@ -208,6 +227,37 @@ export async function handleWhatsAppSend(
             : [],
         },
       };
+    }
+    if (viaTwilio) {
+      const tpl = (body.template ?? {}) as { name?: string; params?: string[] };
+      if (kind === "template" && !isContentSid(tpl.name)) {
+        return json(400, { ok: false, code: "bad_template", message: "Pick a Twilio template (its Content SID starts with HX)." });
+      }
+      const tw = await twilioSend({
+        creds: creds!,
+        from: cfg.from_e164!,
+        to: c.wa_e164!,
+        body: kind === "text" ? text! : undefined,
+        contentSid: kind === "template" ? tpl.name : undefined,
+        variables: kind === "template" ? (tpl.params ?? []).map(String) : undefined,
+        statusCallback: deps.statusCallback ?? null,
+        fetcher: deps.fetcher,
+      });
+      await deps.rpc("whatsapp_record_outbound", {
+        p_thread: body.thread_id,
+        p_kind: kind,
+        p_body: text,
+        p_template: tplName,
+        p_wamid: tw.sid,
+        p_sender: who.email,
+        p_status: tw.ok ? "sent" : "failed",
+        p_error: tw.ok ? null : `${tw.reason}${tw.code ? ` (${tw.code})` : ""}`,
+      });
+      if (!tw.ok) {
+        log(`[whatsapp-send] Twilio refused a send for a thread: ${tw.status}`);
+        return json(502, { ok: false, code: "twilio_refused", message: `Not sent: ${tw.reason}` });
+      }
+      return json(200, { ok: true, wamid: tw.sid });
     }
     const sent = await graph("messages", payload);
     const wamid = sent.out.messages?.[0]?.id ?? null;

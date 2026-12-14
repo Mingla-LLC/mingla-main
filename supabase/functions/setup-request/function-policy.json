@@ -6,7 +6,7 @@
   "gateway_reason": "A signed-in teammate sends a host's setup request, previews it and applies the answers (the database checks the Hosts and creators area as them); the reminder sweep takes the scheduled service-role caller (#4847 B2).",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": ["CRON_SECRET", "MINGLA_SEND_ALLOWLIST"],
+    "optional_top_level": ["CRON_SECRET", "MINGLA_SEND_ALLOWLIST", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"],
     "required_bundle_fields": {
       "GOOGLE_CALENDAR_KEYS": [
         "drive_storage.client_email",
