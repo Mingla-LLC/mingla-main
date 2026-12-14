@@ -376,7 +376,10 @@ declare
     'crm_stage_set_proof','crm_host_contacts','crm_card_email_threads','crm_card_email_thread',
     'crm_card_email_thread_read','crm_card_email_reply_target','crm_card_email_html_source','crm_next_action_get',
     'crm_next_action_push','crm_next_action_hand','crm_next_actions_board','crm_conversion','crm_call_schedule_get',
-    'crm_call_schedule_set'];
+    'crm_call_schedule_set',
+    -- [TEST-MOD #4847] M47 (audit fixes): find a card by phone, link an email to a card, and confirm a review
+    -- row unchanged. Each gates on is_admin_user or crm_ctx; the two M47 helpers stay service-role only.
+    'crm_card_phone_search','crm_email_link','crm_review_confirm_unchanged'];
   -- #4130: the Team dashboard reader is a separately guarded aggregate RPC,
   -- with the public, pg_temp path from the approved admin contract.
   c_later_readers constant text[] := array['crm_team_pulse'];
@@ -410,8 +413,8 @@ begin
   end loop;
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'crm\_%';
-  -- [TEST-MOD #4847] M25 to M44 add a net 100 more (named in issue_3802_normal_form_followup N-1).
-  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100)', v_n::text, '366');
+  -- [TEST-MOD #4847] M25 to M44 add a net 100 more (named in issue_3802_normal_form_followup N-1); M47 adds five.
+  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100, M47 five)', v_n::text, '371');
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_client || c_later_readers) and p.prosecdef;
   -- [TEST-MOD #4847] P1 adds crm_record_move_stage's pipeline form beside the four-argument one (both owner rights).

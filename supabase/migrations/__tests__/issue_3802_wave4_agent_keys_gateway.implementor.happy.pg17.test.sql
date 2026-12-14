@@ -324,10 +324,10 @@ begin
   -- [TEST-MOD-APPROVED #3802] Wave 6 adds one closed source-summary helper.
   -- #4130: the separately guarded Team dashboard aggregate adds exactly one
   -- crm_ reader and does not broaden the agent gateway.
-  -- [TEST-MOD #4847] M25 to M44 add a net 100 more (named in issue_3802_normal_form_followup N-1); none is an agent gateway.
-  perform pg_temp.t3802k_check('K-1', 'there are exactly 366 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 256, none an agent gateway)',
+  -- [TEST-MOD #4847] M25 to M44 add a net 100 more, M47 five (named in issue_3802_normal_form_followup N-1); none is an agent gateway.
+  perform pg_temp.t3802k_check('K-1', 'there are exactly 371 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 261, none an agent gateway)',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.proname like 'crm\_%'), '366');
+      where n.nspname = 'public' and p.proname like 'crm\_%'), '371');
 
   foreach t in array array['public.team_agent_keys', 'public.team_agent_calls'] loop
     perform pg_temp.t3802k_check('K-1', t || ': row security on, no policy, no trigger',

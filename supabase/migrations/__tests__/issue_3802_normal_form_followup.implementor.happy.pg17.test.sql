@@ -146,7 +146,7 @@ begin
   -- a new or dropped function shows by name. It is the same inventory as
   -- issue_3802_wave1_crm_pipelines W1-12 (c_client || c_internal ||
   -- c_later_readers): 53 before #4571, then W3 seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two.
-  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 256: 366)',
+  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 261: 371)',
     (select string_agg(p.oid::regprocedure::text, ' ' order by p.oid::regprocedure::text)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'),
     (select string_agg(x, ' ' order by x) from unnest(array[
@@ -302,11 +302,14 @@ begin
     'crm_round_email_flow_ok(jsonb)', 'crm_round_email_history(crm_round_emails)', 'crm_round_email_live()',
     'crm_round_email_live_step(integer)', 'crm_round_email_note(uuid)', 'crm_round_email_on_call()',
     'crm_round_email_stop(uuid,timestamp with time zone,integer,boolean)', 'crm_round_email_window(timestamp with time zone,text)', 'crm_round_email_words(crm_round_emails)', 'crm_round_emails_claim(integer,timestamp with time zone)', 'crm_4847_card_tokens(uuid,text,uuid,text)', 'crm_4847_greeting_name(text,text)',
-    'crm_card_email_prepare(uuid,text,uuid)'
+    'crm_card_email_prepare(uuid,text,uuid)',
+    -- [TEST-MOD #4847] M47 (audit fixes)
+    'crm_card_phone_search(text)', 'crm_email_link(uuid,uuid)', 'crm_review_confirm_unchanged(text,integer)',
+    'crm_4847_norm_subject(text)', 'crm_4847_thread_reply_to(uuid,text)'
     ]::text[]) x));
-  -- [TEST-MOD #4847] M1 to M23 add 156, M25 to M44 a net 100 more (named above).
-  perform pg_temp.t3802c_check('N-1', 'and that is 366 crm_ functions (#4847 adds 256, TEST-MOD)',
-    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '366');
+  -- [TEST-MOD #4847] M1 to M23 add 156, M25 to M44 a net 100 more, M47 five (named above).
+  perform pg_temp.t3802c_check('N-1', 'and that is 371 crm_ functions (#4847 adds 261, TEST-MOD)',
+    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '371');
   perform pg_temp.t3802c_check('N-1', 'is_admin_user() has the source it had before Wave 4',
     (select md5(prosrc) from pg_proc where oid = 'public.is_admin_user()'::regprocedure), 'dc5465a20a4246c6921be0469e261a8b');
 end;
