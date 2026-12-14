@@ -29,9 +29,11 @@ import { joinHostRealtime } from "../realtime/lazyRealtime";
 
 const STALE_TIME_MS = 30 * 1000; // 30s — matches webhook + poll fallback per D-B2-11
 
-// Re-exported from its keyless leaf module (#4888) so existing imports keep working.
-import { brandStripeStatusKeys } from "./brandStripeStatusKeys";
-export { brandStripeStatusKeys };
+export const brandStripeStatusKeys = {
+  all: ["brand-stripe-status"] as const,
+  detail: (brandId: string): readonly ["brand-stripe-status", string] =>
+    [...brandStripeStatusKeys.all, brandId] as const,
+};
 
 const DISABLED_KEY = ["brand-stripe-status-disabled"] as const;
 
@@ -63,7 +65,7 @@ export function useBrandStripeStatus(
   // The channel code loads on first use (src/realtime/stripeStatusChannel.ts).
   useEffect(() => {
     if (!enabled || brandId === null) return;
-    return joinHostRealtime((rt) => rt.subscribeStripeStatus(brandId, queryClient));
+    return joinHostRealtime((rt) => rt.subscribeStripeStatus(brandId, queryClient, brandStripeStatusKeys.detail(brandId)));
   }, [enabled, brandId, queryClient]);
 
   return useQuery<RefreshStatusResult>({

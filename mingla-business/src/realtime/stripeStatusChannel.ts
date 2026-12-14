@@ -6,11 +6,10 @@
  * stays out of the eager web bundle.
  */
 
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { brandKeys } from "../hooks/brandKeys";
-import { brandStripeStatusKeys } from "../hooks/brandStripeStatusKeys";
 
 export const stripeStatusChannelName = (brandId: string): string =>
   `stripe-status:${brandId}`;
@@ -21,6 +20,8 @@ const STRIPE_STATUS_RELEASE_GRACE_MS = 2000;
 type RealtimeChannel = ReturnType<typeof supabase.channel>;
 
 interface StripeStatusEntry {
+  /** brandStripeStatusKeys.detail(brandId), passed in so this module imports no hooks. */
+  statusKey: QueryKey;
   clients: Map<object, QueryClient>;
   channel: RealtimeChannel | null;
   removal: Promise<void> | null;
@@ -33,7 +34,7 @@ const stripeStatusChannels = new Map<string, StripeStatusEntry>();
 const invalidateStripeStatus = (brandId: string, entry: StripeStatusEntry): void => {
   for (const qc of new Set(entry.clients.values())) {
     void qc.invalidateQueries({
-      queryKey: brandStripeStatusKeys.detail(brandId),
+      queryKey: entry.statusKey,
     });
     // Also invalidate brand detail to refresh derived stripeStatus
     // populated by mapBrandRowToUi from the cache columns
@@ -107,10 +108,12 @@ const closeStripeStatusChannel = (brandId: string, entry: StripeStatusEntry): vo
 export const subscribeStripeStatus = (
   brandId: string,
   queryClient: QueryClient,
+  statusKey: QueryKey,
 ): (() => void) => {
   let entry = stripeStatusChannels.get(brandId);
   if (entry === undefined) {
     entry = {
+      statusKey,
       clients: new Map(),
       channel: null,
       removal: null,
