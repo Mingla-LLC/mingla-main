@@ -31,16 +31,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from "react-native";
 
-import { color, materials, radius, scrim, space, type } from "../../../constants/designSystem";
+import {
+  color,
+  materials,
+  radius,
+  space,
+  type,
+} from "../../../constants/designSystem";
+import { Sheet } from "../../ui/Sheet";
 import {
   previewBlocks,
   type PreviewBlock,
@@ -52,7 +57,6 @@ import {
   substituteOnce,
 } from "./templateDrawerHelpers";
 
-const TABLET_BREAKPOINT_PX = 768;
 const PREVIEW_DEBOUNCE_MS = 250;
 
 export interface TemplatePreviewDrawerProps {
@@ -82,8 +86,6 @@ export function TemplatePreviewDrawer(
     onApplyReplace,
     onApplyAtCursor,
   } = props;
-  const { width } = useWindowDimensions();
-  const isTablet = width >= TABLET_BREAKPOINT_PX;
 
   // Sort starter-first then by name — stable so the swiper index is meaningful.
   const sortedTemplates = useMemo(
@@ -170,26 +172,14 @@ export function TemplatePreviewDrawer(
   const isEmpty = sortedTemplates.length === 0;
 
   return (
-    <Modal
+    <Sheet
       visible={visible}
-      transparent
-      animationType={isTablet ? "fade" : "slide"}
-      onRequestClose={onClose}
+      onClose={onClose}
+      snapPoint="full"
+      presentation="panel"
       testID="composer-v2-template-drawer"
     >
-      <Pressable
-        style={styles.scrim}
-        onPress={onClose}
-        accessibilityLabel="Close template drawer"
-        accessibilityRole="button"
-      />
-      <View
-        style={[
-          styles.drawer,
-          isTablet ? styles.drawerTablet : styles.drawerPhone,
-        ]}
-        accessibilityViewIsModal
-      >
+      <View style={styles.drawer} accessibilityViewIsModal>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Templates</Text>
           <Pressable
@@ -313,7 +303,7 @@ export function TemplatePreviewDrawer(
           </>
         )}
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
@@ -339,31 +329,9 @@ function PreviewBlockView(props: PreviewBlockViewProps): React.ReactElement {
 // ─── Styles ────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  scrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: scrim.modal,
-  },
   drawer: {
-    position: "absolute",
-    backgroundColor: color.canvas,
-    borderColor: color.lineStrong,
+    flex: 1,
     overflow: "hidden",
-  },
-  drawerTablet: {
-    top: 0,
-    right: 0,
-    bottom: 0,
-    width: 360,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-  },
-  drawerPhone: {
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: "85%",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
   },
   header: {
     flexDirection: "row",

@@ -4,7 +4,6 @@ import { HostShellInsetContext } from "../../src/components/ui/hostShellContext"
 import { useVisibleBandShift } from "../../src/components/messages/webVisualViewport";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -43,6 +42,9 @@ import { LazyGroupChatPanel, ensureMessagesEnglish, threadSupport } from "../../
 import { Button } from "../../src/components/ui/Button";
 import { createRetryableLazyErrorBoundary } from "../../src/components/ui/RetryableLazyBoundary";
 import { Icon } from "../../src/components/ui/Icon";
+import { Menu } from "../../src/components/ui/Menu";
+import { Modal } from "../../src/components/ui/Modal";
+import { Sheet } from "../../src/components/ui/Sheet";
 import { SafeScreen } from "../../src/components/ui/SafeScreen";
 import { Toast, type ToastKind } from "../../src/components/ui/Toast";
 import { brandGroupChat } from "../../src/constants/brandGroupChatTokens";
@@ -1553,14 +1555,16 @@ function BrandGroupThreadScreen({
       </HostChatKeyboardFrame>
 
       {!railAllowed && peopleSheetOpen && side === "guests" && guestChat ? (
-        <Modal visible transparent animationType="slide" onRequestClose={() => setPeopleSheetOpen(false)}>
-          <View style={styles.peopleScrim}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("messages.close")} style={StyleSheet.absoluteFill} onPress={() => setPeopleSheetOpen(false)} />
-            <View style={styles.peopleSheet}>
-              <LazyBrandGuestPeoplePanel conversationId={guestChat.conversation_id} onClose={() => setPeopleSheetOpen(false)} />
-            </View>
-          </View>
-        </Modal>
+        <Sheet
+          visible
+          onClose={() => setPeopleSheetOpen(false)}
+          snapPoint={0.72}
+        >
+          <LazyBrandGuestPeoplePanel
+            conversationId={guestChat.conversation_id}
+            onClose={() => setPeopleSheetOpen(false)}
+          />
+        </Sheet>
       ) : !railAllowed && peopleSheetOpen ? (
         <BrandGroupPeopleSheet
           visible
@@ -1576,64 +1580,89 @@ function BrandGroupThreadScreen({
       ) : null}
 
       {optionsOpen ? (
-        <Modal visible transparent animationType="fade" onRequestClose={() => setOptionsOpen(false)}>
-          {/* The scrim is a sibling behind the card, never its parent: a button inside a button is invalid on web. */}
-          <View style={styles.optionsScrim}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close options" style={StyleSheet.absoluteFill} onPress={() => setOptionsOpen(false)} />
-            <View style={styles.optionsCard} testID="brand-group-options-menu">
-              <Pressable accessibilityRole="button" accessibilityLabel="Show people" onPress={() => { setOptionsOpen(false); openPeople(); }} style={({ pressed }) => [styles.optionRow, pressed && styles.optionRowPressed]}>
-                <Icon name="users" size={18} color={brandGroupChat.textSecondary} />
-                <Text style={styles.optionText}>People</Text>
-              </Pressable>
-              {mediaShown ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Show media" onPress={() => { setOptionsOpen(false); openMedia(); }} style={({ pressed }) => [styles.optionRow, pressed && styles.optionRowPressed]}>
-                  <Icon name="grid" size={18} color={brandGroupChat.textSecondary} />
-                  <Text style={styles.optionText}>{t("chat.media")}</Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={group?.muted ? "Unmute notifications" : "Mute notifications"}
-                disabled={!group || muteBusy}
-                onPress={() => { setOptionsOpen(false); void toggleMute(); }}
-                style={({ pressed }) => [styles.optionRow, pressed && styles.optionRowPressed, (!group || muteBusy) && styles.optionRowDisabled]}
-              >
-                <Icon name={group?.muted ? "volume" : "volumeOff"} size={18} color={brandGroupChat.textSecondary} />
-                <Text style={styles.optionText}>{group?.muted ? "Unmute notifications" : "Mute notifications"}</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Modal>
+        <Menu
+          visible
+          onClose={() => setOptionsOpen(false)}
+          testID="brand-group-options-menu"
+          items={[
+            {
+              key: "people",
+              label: "People",
+              icon: "users",
+              onPress: () => {
+                setOptionsOpen(false);
+                openPeople();
+              },
+            },
+            ...(mediaShown
+              ? [
+                  {
+                    key: "media",
+                    label: t("chat.media"),
+                    icon: "grid" as const,
+                    onPress: () => {
+                      setOptionsOpen(false);
+                      openMedia();
+                    },
+                  },
+                ]
+              : []),
+            {
+              key: "mute",
+              label: group?.muted
+                ? "Unmute notifications"
+                : "Mute notifications",
+              icon: group?.muted ? ("volume" as const) : ("volumeOff" as const),
+              disabled: !group || muteBusy,
+              onPress: () => {
+                setOptionsOpen(false);
+                void toggleMute();
+              },
+            },
+          ]}
+        />
       ) : null}
 
       {selectText !== null ? (
-        <Modal visible transparent animationType="fade" onRequestClose={() => setSelectText(null)}>
+        <Modal visible onClose={() => setSelectText(null)}>
           {/* #4420 SC-16: the message in a read-only field the OS lets you
               partly select and copy. Close button, backdrop and back all
               dismiss it. */}
-          <View style={styles.optionsScrim}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("messages.close")} style={StyleSheet.absoluteFill} onPress={() => setSelectText(null)} />
-            <View style={styles.selectSheet} testID="brand-group-select-text">
-              <View style={styles.selectSheetHead}>
-                <Text style={styles.selectSheetTitle}>{t("messages.select_text")}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={t("messages.close")} hitSlop={6} onPress={() => setSelectText(null)} style={styles.iconButton} testID="brand-group-select-text-close">
-                  <Icon name="close" size={18} color={brandGroupChat.textPrimary} />
-                </Pressable>
-              </View>
-              <Text style={styles.selectSheetHint}>{t("messages.select_hint")}</Text>
-              <TextInput
-                value={selectText}
-                onChangeText={() => undefined}
-                multiline
-                scrollEnabled
-                showSoftInputOnFocus={false}
-                caretHidden
-                contextMenuHidden={false}
-                accessibilityLabel={t("messages.select_field_a11y")}
-                style={styles.selectSheetField}
-                testID="brand-group-select-text-field"
-              />
+          <View style={styles.selectSheet} testID="brand-group-select-text">
+            <View style={styles.selectSheetHead}>
+              <Text style={styles.selectSheetTitle}>
+                {t("messages.select_text")}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("messages.close")}
+                hitSlop={6}
+                onPress={() => setSelectText(null)}
+                style={styles.iconButton}
+                testID="brand-group-select-text-close"
+              >
+                <Icon
+                  name="close"
+                  size={18}
+                  color={brandGroupChat.textPrimary}
+                />
+              </Pressable>
             </View>
+            <Text style={styles.selectSheetHint}>
+              {t("messages.select_hint")}
+            </Text>
+            <TextInput
+              value={selectText}
+              onChangeText={() => undefined}
+              multiline
+              scrollEnabled
+              showSoftInputOnFocus={false}
+              caretHidden
+              contextMenuHidden={false}
+              accessibilityLabel={t("messages.select_field_a11y")}
+              style={styles.selectSheetField}
+              testID="brand-group-select-text-field"
+            />
           </View>
         </Modal>
       ) : null}
@@ -1785,22 +1814,60 @@ const styles = StyleSheet.create({
   mentionStateText: { color: brandGroupChat.textMuted, fontSize: 12, padding: space[2] },
   mentionOption: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: brandGroupChat.hairline },
   mentionOptionPressed: { backgroundColor: brandGroupChat.strip },
-  mentionAvatar: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: brandGroupChat.mentionBg },
-  mentionAvatarText: { color: brandGroupChat.mentionText, fontSize: 13, fontWeight: "800" },
-  mentionName: { color: brandGroupChat.textPrimary, fontSize: 13, fontWeight: "700" },
-  mentionUsername: { color: brandGroupChat.textMuted, fontSize: 11, marginTop: 1 },
-  attachButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  optionsScrim: { flex: 1, alignItems: "flex-end", paddingTop: 64, paddingHorizontal: space[4], backgroundColor: brandGroupChat.scrim },
-  peopleScrim: { flex: 1, justifyContent: "flex-end", backgroundColor: brandGroupChat.scrim },
-  peopleSheet: { height: "72%", overflow: "hidden", paddingBottom: space[7], borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderBottomWidth: 0, borderColor: color.lineStrong, backgroundColor: color.canvas },
-  selectSheet: { alignSelf: "stretch", maxHeight: "80%", gap: space[2], padding: space[5], paddingBottom: space[7], borderRadius: 28, borderWidth: 1, borderColor: brandGroupChat.hairline, backgroundColor: brandGroupChat.surface },
-  selectSheetHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  selectSheetTitle: { color: brandGroupChat.textPrimary, fontSize: 17, fontWeight: "700" },
+  mentionAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: brandGroupChat.mentionBg,
+  },
+  mentionAvatarText: {
+    color: brandGroupChat.mentionText,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  mentionName: {
+    color: brandGroupChat.textPrimary,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  mentionUsername: {
+    color: brandGroupChat.textMuted,
+    fontSize: 11,
+    marginTop: 1,
+  },
+  attachButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  selectSheet: { alignSelf: "stretch", gap: space[2] },
+  selectSheetHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  selectSheetTitle: {
+    color: brandGroupChat.textPrimary,
+    fontSize: 17,
+    fontWeight: "700",
+  },
   selectSheetHint: { color: brandGroupChat.textSoft, fontSize: 13 },
-  selectSheetField: { minHeight: 120, maxHeight: 360, padding: space[3], borderRadius: 16, borderWidth: 1, borderColor: color.line, backgroundColor: color.fill.input, color: brandGroupChat.textPrimary, fontSize: 16, lineHeight: 22, textAlignVertical: "top" },
-  optionsCard: { width: 240, overflow: "hidden", borderRadius: 16, borderWidth: 1, borderColor: brandGroupChat.hairline, backgroundColor: brandGroupChat.surface },
-  optionRow: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 },
+  selectSheetField: {
+    minHeight: 120,
+    maxHeight: 360,
+    padding: space[3],
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.fill.input,
+    color: brandGroupChat.textPrimary,
+    fontSize: 16,
+    lineHeight: 22,
+    textAlignVertical: "top",
+  },
   optionRowPressed: { backgroundColor: brandGroupChat.strip },
-  optionRowDisabled: { opacity: 0.5 },
-  optionText: { color: brandGroupChat.textPrimary, fontSize: 15, fontWeight: "600" },
 });

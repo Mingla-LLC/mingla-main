@@ -45,6 +45,7 @@ import {
 } from "../../constants/designSystem";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
+import { Material } from "../ui/Material";
 import { Input } from "../ui/Input";
 import { Spinner } from "../ui/Spinner";
 import {
@@ -634,8 +635,10 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
             accessibilityLabel="Close bank picker"
             onPress={closePicker}
           />
+          {/* #4764: the shared sheet surface (visible on Android), keyboard tuning untouched. */}
+          <Material kind="sheet" style={[styles.sheet, sheetDynamicStyle]}>
           <View
-            style={[styles.sheet, sheetDynamicStyle]}
+            style={styles.sheetInner}
             accessibilityViewIsModal
             accessibilityLabel="Choose your bank"
             role="dialog"
@@ -761,6 +764,7 @@ export const BrandPaystackOnboardView: React.FC<BrandPaystackOnboardViewProps> =
               </View>
             )}
           </View>
+          </Material>
         </KeyboardAvoidingView>
       </Modal>
         </>
@@ -833,9 +837,10 @@ const styles = StyleSheet.create({
     paddingTop: space[6],
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    backgroundColor: color.canvas,
-    overflow: "hidden",
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
   },
+  sheetInner: { flexShrink: 1, minHeight: 0 },
   sheetTitle: {
     ...type.row,
     color: color.text1,

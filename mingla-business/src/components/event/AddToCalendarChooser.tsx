@@ -12,15 +12,8 @@
  * on a background download (the bug: in-app browsers ignore downloads, so the
  * old button did nothing). Auth-free: this is an anonymous buyer route.
  */
-import React, { useMemo, useState } from "react";
-import {
-  Modal as RNModal,
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import React, { useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   buildCalendarChooser,
@@ -29,10 +22,10 @@ import {
 } from "@mingla/offering-rendering/calendarChooser";
 import type { OfferingCalendarEntry } from "@mingla/offering-rendering/offeringCalendar.cjs";
 
-import { color, radius, shadow, space, type } from "../../constants/designSystem";
+import { color, radius, space, type } from "../../constants/designSystem";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { Icon } from "../ui/Icon";
-import { MENU_POPOVER_WIDTH, menuPopoverPosition, type MenuAnchor } from "../ui/Menu";
+import { Menu, type MenuAnchor, type MenuItem } from "../ui/Menu";
 import { Sheet } from "../ui/Sheet";
 
 export interface AddToCalendarChooserProps {
@@ -128,9 +121,9 @@ export const AddToCalendarChooser: React.FC<AddToCalendarChooserProps> = ({
   testID = "add-to-calendar-chooser",
 }) => {
   const { isWideDesktop } = useResponsiveLayout();
-  const viewport = useWindowDimensions();
   const [followUp, setFollowUp] = useState<boolean>(false);
   const [copyState, setCopyState] = useState<CopyState>("idle");
+  const followUpRef = useRef<boolean>(false);
 
   const model: CalendarChooserModel = useMemo(
     () =>
@@ -145,6 +138,7 @@ export const AddToCalendarChooser: React.FC<AddToCalendarChooserProps> = ({
   );
 
   const close = (): void => {
+    followUpRef.current = false;
     setFollowUp(false);
     setCopyState("idle");
     onClose();
@@ -154,6 +148,7 @@ export const AddToCalendarChooser: React.FC<AddToCalendarChooserProps> = ({
     // Synchronous, inside the tap: open first, then update state.
     openCalendarOption(option);
     if (option.followUp && model.followUp !== null) {
+      followUpRef.current = true;
       setFollowUp(true);
       void copyLink(model.followUp.copyLink).then((ok) => setCopyState(ok ? "copied" : "idle"));
       return;
@@ -169,26 +164,27 @@ export const AddToCalendarChooser: React.FC<AddToCalendarChooserProps> = ({
   const popover = isWideDesktop && anchor !== null && !followUp;
 
   if (popover && anchor !== null) {
-    if (!visible) return null;
-    const pos = menuPopoverPosition(anchor, model.options.length, viewport);
+    // The kit Menu closes itself, then runs the pressed row. A row that opens
+    // the follow-up sheet must keep this chooser open, so the real close waits
+    // one tick and skips when the row has just switched to the follow-up.
+    const menuItems: MenuItem[] = model.options.map((option) => ({
+      key: option.id,
+      label: option.label,
+      testID: `add-to-calendar-${option.id}`,
+      onPress: () => choose(option),
+    }));
     return (
-      <RNModal visible transparent animationType="none" onRequestClose={close}>
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={close}
-          accessibilityRole="button"
-          accessibilityLabel="Close calendar options"
-        />
-        <View
-          style={[styles.popover, shadow.menu, { left: pos.left, top: pos.top }]}
-          accessibilityRole="menu"
-          testID={testID}
-        >
-          {model.options.map((option) => (
-            <Row key={option.id} option={option} compact onPress={() => choose(option)} />
-          ))}
-        </View>
-      </RNModal>
+      <Menu
+        visible={visible}
+        onClose={() => {
+          setTimeout(() => {
+            if (!followUpRef.current) close();
+          }, 0);
+        }}
+        items={menuItems}
+        anchor={anchor}
+        testID={testID}
+      />
     );
   }
 
@@ -244,15 +240,6 @@ export const AddToCalendarChooser: React.FC<AddToCalendarChooserProps> = ({
 export default AddToCalendarChooser;
 
 const styles = StyleSheet.create({
-  popover: {
-    position: "absolute",
-    width: MENU_POPOVER_WIDTH,
-    borderRadius: radius.md,
-    backgroundColor: color.card2,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.line,
-    paddingVertical: space[2],
-  },
   sheetBody: { paddingHorizontal: space[4], paddingBottom: space[6] },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 },
   title: { ...type.row, color: color.text1 },
