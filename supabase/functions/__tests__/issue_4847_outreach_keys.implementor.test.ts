@@ -1,6 +1,6 @@
 // #4847 P6 — OUTREACH_CHANNEL_KEYS is read only through _shared/outreachKeys.ts, and every function
 // that needs it answers 503 with a plain message until Seth adds it (Spec 5/8 §4; Standing hold).
-// MINGLA-INVARIANT: outreach-keys-503-until-set | issue #4847 | a missing OUTREACH_CHANNEL_KEYS (or a
+// MINGLA-INVARIANT: I-OUTREACH-KEYS-503-UNTIL-SET | issue #4847 | a missing OUTREACH_CHANNEL_KEYS (or a
 //   missing field in it) gives 503 code keys_missing from every channel function, never a crash.
 import {
   assert,

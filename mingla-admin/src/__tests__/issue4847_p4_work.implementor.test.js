@@ -1,7 +1,7 @@
 // #4847 P4 — Work's views, the workspace panels, the shared filter bar, the
 // menu and the badge (SC-2, SC-3, SC-47, SC-48 in code; the browser
 // walkthrough proves the same on screen).
-// MINGLA-INVARIANT: work-panels-unlimited-in-url | issue #4847 | every open panel is kept, in order, in panels=; there is no panel limit.
+// MINGLA-INVARIANT: I-WORK-PANELS-UNLIMITED-IN-URL | issue #4847 | every open panel is kept, in order, in panels=; there is no panel limit.
 //
 // FAILS-ON-REVERT: on the code before P4 the imports fail (lib/workspacePanels,
 // lib/workFilters and lib/nextUp do not exist), the menu still lists Hosts and

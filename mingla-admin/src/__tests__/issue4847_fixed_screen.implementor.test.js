@@ -1,6 +1,6 @@
 // Issue #4847 S0.9 — Admin is one fixed screen.
 //
-// MINGLA-INVARIANT: admin-one-screen | issue #4847 | While the Admin shell is on the page the window
+// MINGLA-INVARIANT: I-ADMIN-ONE-SCREEN | issue #4847 | While the Admin shell is on the page the window
 // is exactly one screen tall and never scrolls: html, body and #root are locked to 100% with
 // overflow hidden, and the two scroll boxes (the page area <main> and the menu <nav>) are
 // positioned, so a screen-reader-only label (position: absolute) cannot escape them and stretch

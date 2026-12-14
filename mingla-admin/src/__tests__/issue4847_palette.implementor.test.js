@@ -1,6 +1,6 @@
 // #4847 S36 (Q6): one black-and-white look for all of Admin. Every colour lives
 // in globals.css as a token; no other Admin file writes a colour.
-// MINGLA-INVARIANT: admin-palette-tokens-only | issue #4847 | no hex, rgb() or hsl() colour in mingla-admin/src outside globals.css and the listed host-facing previews.
+// MINGLA-INVARIANT: I-ADMIN-PALETTE-TOKENS-ONLY | issue #4847 | no hex, rgb() or hsl() colour in mingla-admin/src outside globals.css and the listed host-facing previews.
 //
 // Exempt by path (S36.5): host-facing pieces drawn inside Admin follow the
 // email and site standards (emails, the website and form previews, the blog

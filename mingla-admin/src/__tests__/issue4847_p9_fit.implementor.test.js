@@ -1,12 +1,12 @@
 // Issue #4847 P9 (Seth's walkthrough, 11 Dec 2026) — implementor suite.
 //
-// MINGLA-INVARIANT: admin-inbox-names-card-alerts | issue #4847 | A Work board alert told through the team path
+// MINGLA-INVARIANT: I-ADMIN-INBOX-NAMES-CARD-ALERTS | issue #4847 | A Work board alert told through the team path
 //   (a host's WhatsApp reply, a missed call, an A lead, a task) is never shown as "A teammate mentioned you": it
 //   names the card and the channel ("Harmattan Night Market replied on WhatsApp") and opens that card.
-// MINGLA-INVARIANT: admin-work-one-screen | issue #4847 | Work and Messages are marked data-fit-view: the shell
+// MINGLA-INVARIANT: I-ADMIN-WORK-ONE-SCREEN | issue #4847 | Work and Messages are marked data-fit-view: the shell
 //   gives them exactly the screen (globals.css) and they scroll inside their own boxes. The browser check is
 //   issue4847_work_fits_screen.browser.test.mjs.
-// MINGLA-INVARIANT: admin-stage-edits-one-path | issue #4847 | the Pipeline column menu and Work › Settings ›
+// MINGLA-INVARIANT: I-ADMIN-STAGE-EDITS-ONE-PATH | issue #4847 | the Pipeline column menu and Work › Settings ›
 //   Stages edit stages through the same sheet (StageSheet) and rules (lib/stageEdits): Live, legacy stages and
 //   states are renamed only; a move sends every stage once.
 //

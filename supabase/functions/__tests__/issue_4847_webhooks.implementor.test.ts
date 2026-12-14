@@ -1,5 +1,5 @@
 // #4847 E1 pressone-events and E7 whatsapp-webhook — implementor suite (SC-35, SC-36 store calls, SC-41 inbound).
-// MINGLA-INVARIANT: webhook-signed-or-refused | issue #4847 | E1 and E7 refuse a bad signature, a stale
+// MINGLA-INVARIANT: I-WEBHOOK-SIGNED-OR-REFUSED | issue #4847 | E1 and E7 refuse a bad signature, a stale
 //   timestamp (E1, 301 s), a replayed id (E1) and a body altered after signing, storing only the refusal.
 // Hermetic: the real handlers over a scripted rpc. Fixtures are hand-built (fixtures/*.json); no real numbers.
 import {
