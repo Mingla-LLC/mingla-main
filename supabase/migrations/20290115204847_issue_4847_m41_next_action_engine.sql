@@ -227,6 +227,13 @@ AS $$
   VALUES (p_record, 'note', NULL, 'system', left(p_body, 4000), clock_timestamp(), clock_timestamp(), 'hosts')
 $$;
 
+-- The rule helpers run only inside the engine's own SECURITY DEFINER functions: nobody calls them directly.
+REVOKE ALL ON FUNCTION public.crm_engine_zone(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.crm_engine_stage_since(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.crm_engine_paid(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.crm_engine_demo(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.crm_engine_history(uuid, text) FROM PUBLIC, anon, authenticated;
+
 -- ───────────────────────────── 5. the rules ─────────────────────────────
 -- What the card's one next action is now. NULL: the card is not open (Lost, Passed, gone).
 -- Keys: action, key, title, verb, due_at (null with due_now = "from when it started"), owner, closes,
