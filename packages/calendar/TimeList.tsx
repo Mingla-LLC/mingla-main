@@ -16,6 +16,12 @@ export interface TimeListProps {
   tall?: boolean;
   /** #4882: slots per row; every slot in a row is the same width. */
   columns?: number;
+  /**
+   * #4882: false lays the rows out flat for a host that already scrolls (a
+   * scrolling sheet on Android hands a nested list's drag to the sheet, so the
+   * inner list never moves). Default true: the list scrolls on its own.
+   */
+  scrolls?: boolean;
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -46,7 +52,7 @@ export function anchorSlot(slots: readonly WallTime[], value: WallTime | ""): Wa
 }
 
 /** Scrollable HH:mm slots in rows of equal columns. Disabled slots are simply not offered. */
-export function TimeList({ value, onChange, stepMinutes = 15, min, max, styles, testIDPrefix = "time", tall = false, columns = 4 }: TimeListProps): React.ReactElement {
+export function TimeList({ value, onChange, stepMinutes = 15, min, max, styles, testIDPrefix = "time", tall = false, columns = 4, scrolls = true }: TimeListProps): React.ReactElement {
   const slots = useMemo(() => timeSlots(stepMinutes, min, max), [stepMinutes, min, max]);
   const cols = Math.max(1, Math.floor(columns));
   const rows = useMemo(() => {
@@ -59,13 +65,7 @@ export function TimeList({ value, onChange, stepMinutes = 15, min, max, styles, 
   const anchor = anchorSlot(slots, value);
   const scrollRef = useRef<ScrollView | null>(null);
   const scrolledRef = useRef(false);
-  return (
-    <ScrollView
-      ref={scrollRef}
-      style={tall ? styles.timeListTall : styles.timeList}
-      nestedScrollEnabled
-      testID={`${testIDPrefix}-list`}
-    >
+  const grid = (
       <View style={styles.timeWrap}>
         {rows.map((row) => {
           const holdsAnchor = anchor !== null && row.includes(anchor);
@@ -74,7 +74,7 @@ export function TimeList({ value, onChange, stepMinutes = 15, min, max, styles, 
               key={row[0]}
               style={styles.timeRow}
               onLayout={
-                holdsAnchor
+                holdsAnchor && scrolls
                   ? (event) => {
                       if (scrolledRef.current) return;
                       scrolledRef.current = true;
@@ -107,6 +107,16 @@ export function TimeList({ value, onChange, stepMinutes = 15, min, max, styles, 
           );
         })}
       </View>
+  );
+  if (!scrolls) return <View testID={`${testIDPrefix}-list`}>{grid}</View>;
+  return (
+    <ScrollView
+      ref={scrollRef}
+      style={tall ? styles.timeListTall : styles.timeList}
+      nestedScrollEnabled
+      testID={`${testIDPrefix}-list`}
+    >
+      {grid}
     </ScrollView>
   );
 }
