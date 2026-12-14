@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4764-DISCARD-KEEPS-WIZARD-MOUNTED | issue #4764 | While a creator wizard's draft is being discarded, its route keeps rendering the wizard against the last draft and skips its missing-draft redirects; the wizard's own exit is the only navigation.
+// MINGLA-INVARIANT: I-4764-DISCARD-KEEPS-WIZARD-MOUNTED | issue #4764 | While a creator wizard's work is being discarded, its route keeps rendering the wizard against the last loaded record and skips its missing-record redirects; the wizard's own exit is the only navigation.
 /**
  * #4764 — Android crash on "Discard this RSVP?" → Discard, still present after
  * #4878 (device-proven on the store Host app, live critical-10 OTA, Samsung
