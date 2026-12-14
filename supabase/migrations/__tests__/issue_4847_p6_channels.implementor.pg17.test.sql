@@ -355,7 +355,9 @@ begin
   perform pg_temp.chk('SC39', 'our reply is logged outbound with no inbound touch', (v->>'direction') || ':' ||
     (select count(*)::text from public.crm_activity where record_id = pg_temp.id('lantern') and kind = 'touch' and channel = 'email'), 'outbound:2');
   perform pg_temp.chk('SC39', 'Messages › Email shows the thread to the owner, newest first',
-    (select (i->>'thread') || ':' || (i->>'count') || ':' || (i->>'direction') from jsonb_array_elements(pg_temp.person('kemi', 'select public.admin_email_inbox(''mine'', ''all'', NULL, 50)::text')::jsonb->'items') i where i->>'thread' = 't1'), 't1:2:outbound');
+    -- #4847 M47: on a card the thread is keyed by the card and the subject (Gmail's t1 and any connector copies together).
+    (select (i->>'count') || ':' || (i->>'direction') from jsonb_array_elements(pg_temp.person('kemi', 'select public.admin_email_inbox(''mine'', ''all'', NULL, 50)::text')::jsonb->'items') i
+      where i->>'thread' = 'subj:' || pg_temp.id('lantern') || ':' || md5('two things left')), '2:outbound');
   perform pg_temp.chk('SC39', 'the thread reads both messages with bodies',
     (select string_agg(m->>'body', ' / ' order by m->>'at') from jsonb_array_elements(pg_temp.person('kemi', 'select public.admin_email_thread(''t1'')::text')::jsonb->'messages') m),
     'Here is the logo. Menu tomorrow. / Thanks!');
