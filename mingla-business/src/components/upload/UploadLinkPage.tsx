@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color } from "../../constants/designSystem";
+import { newUuid } from "../../lib/secureId";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 
 // ─────────────────────────────── the server's view ───────────────────────────────
@@ -145,12 +146,8 @@ async function makeThumb(file: File): Promise<Blob | null> {
   }
 }
 
-const newBatch = (): string => {
-  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (c?.randomUUID) return c.randomUUID();
-  const h = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
-  return `${h(8)}-${h(4)}-4${h(3)}-a${h(3)}-${h(12)}`;
-};
+/** One upload batch id, from the app's one secure id owner (#4656). */
+const newBatch = (): string => newUuid();
 
 // ─────────────────────────────── the page (state) ───────────────────────────────
 
