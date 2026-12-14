@@ -8,6 +8,8 @@
 //   W-5  Health: one row per line, status words, Settings (name, owner, senders, the replies switch per line)
 //   W-6  the thread header: line tag, Owner ▾, "Also on", "from phone" / "from Admin", the dividers
 //   W-7  the card's WhatsApp opens New message; an alert's ?wa= opens the chat
+//   W-8  the filter row stays on ONE line (WhatsApp and Email share its styles); a line that isn't connected can't be
+//        picked in New message, and with no connected line the button is off and the sheet says why
 //
 // Run: node --test src/__tests__/issue4847_whatsapp_lines.implementor.test.js (from mingla-admin).
 import { describe, it } from "node:test";
@@ -16,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  composerBlock, defaultSendLine, importedDividerWords, inboxQuery, lineSegments, lineStatusWords, lineSubtitle,
+  composerBlock, defaultSendLine, importedDividerWords, inboxQuery, lineConnected, lineSegments, lineStatusWords, lineSubtitle,
   lineTagStyle, loadInboxFilters, newMessageHash, saveInboxFilters, sentFromWords, typedNumber, waLinkFromHash,
   windowClosedWords,
 } from "../lib/whatsappLines.js";
@@ -28,6 +30,8 @@ const sheet = read("components/messages/WhatsAppNewMessage.jsx");
 const health = read("components/work/ChannelsHealth.jsx");
 const svc = read("services/crmService.js");
 const css = read("globals.css");
+const email = read("components/messages/EmailInbox.jsx");
+const rowStyles = read("components/messages/filterRowStyles.js");
 
 const US = { key: "us", label: "Mingla US", short_label: "US", provider: "twilio", mode: "api", status: "online", inbox_live: true, unread: 2, can_send: true };
 const NG = { key: "ng", label: "Mingla Nigeria", short_label: "NG", provider: "meta", mode: "coexistence", status: "online", inbox_live: true, unread: 5, can_send: true };
@@ -48,7 +52,7 @@ describe("#4847 M48 W-1 the filter row", () => {
     assert.deepEqual(inboxQuery({}), { scope: "everyone", filter: "all", line: null });
     assert.deepEqual(inboxQuery({ unlinked: true }).filter, "unlinked");
     assert.doesNotMatch(wa, /\["everyone", "Everyone"\], \["mine", "Mine"\]/);
-    assert.match(wa, /\[\["mine", "Mine"\], \["needsReply", "Needs reply"\], \["unlinked", "Needs linking"\]\]/);
+    assert.match(wa, /\["mine", "Mine", [^\]]+\], \["needsReply", "Needs reply", [^\]]+\], \["unlinked", "Unlinked", "Unlinked: needs linking to a card"\]/);
     assert.match(svc, /supabase\.rpc\("whatsapp_inbox", \{ p_scope: scope, p_filter: filter, p_search: search, p_line: line \}\)/);
   });
   it("the choices are remembered per person, and a broken store never throws", () => {
@@ -190,5 +194,54 @@ describe("#4847 M48 W-7 links into the inbox", () => {
     assert.deepEqual(waLinkFromHash("#/messages?tab=whatsapp&wa=t-1"), { thread: "t-1", number: null, record: null });
     assert.deepEqual(waLinkFromHash("#/messages"), { thread: null, number: null, record: null });
     assert.match(read("components/work/HostOverview.jsx"), /href=\{newMessageHash\(digits, record\.id\)\} data-contact-icon="whatsapp"/);
+  });
+});
+
+describe("#4847 M48 W-8 the filter row fits one line; a line that isn't connected can't be picked", () => {
+  it("the filter row never wraps: no flex-wrap, scrolls sideways with no visible scrollbar, tight chips", () => {
+    assert.match(rowStyles, /export const FILTER_ROW = "admin-control-scroll [^"]*flex-nowrap[^"]*overflow-x-auto/);
+    assert.doesNotMatch(rowStyles, /\bflex-wrap\b/);
+    assert.match(css, /\.admin-control-scroll \{[^}]*scrollbar-width: none;/);
+    assert.match(css, /\.admin-control-scroll::-webkit-scrollbar \{\s*display: none;/);
+    // every button stays one line and keeps its width (the row scrolls rather than squeezing or wrapping)
+    for (const fn of ["filterSegmentClass", "filterChipClass"]) {
+      const body = rowStyles.slice(rowStyles.indexOf(`export function ${fn}`));
+      assert.match(body.slice(0, body.indexOf("\n}")), /shrink-0 [^`]*whitespace-nowrap[^`]*px-2 text-\[12px\]/, fn);
+    }
+  });
+  it("WhatsApp and Email both use the shared one-line row", () => {
+    assert.match(wa, /<div data-wa-filter-row="" className=\{FILTER_ROW\}>/);
+    assert.match(wa, /<span role="group" aria-label="Line" className=\{FILTER_SEGMENT\}>/);
+    assert.match(wa, /className=\{filterChipClass\(filters\[k\] === true\)\}/);
+    assert.match(wa, /aria-label=\{full\} title=\{full\}/);
+    assert.match(email, /<div data-email-filter-row="" className=\{FILTER_ROW\}>/);
+    assert.match(email, /className=\{filterChipClass\(filter === v\)\}/);
+    for (const src of [wa, email]) {
+      const row = src.slice(src.indexOf("filter-row=\"\""), src.indexOf('<input type="search"'));
+      assert.doesNotMatch(row, /flex-wrap|"Needs linking"/);
+    }
+  });
+  it("only online or history-importing lines are connected", () => {
+    assert.equal(lineConnected(US), true);
+    assert.equal(lineConnected({ ...NG, status: "history_importing" }), true);
+    for (const status of ["not_connected", "connecting", "disconnected"]) assert.equal(lineConnected({ ...NG, status }), false, status);
+    assert.equal(lineConnected({ key: "us" }), true, "an older payload with no status");
+  });
+  it("Send from defaults to the first connected line; none connected is null", () => {
+    const ngOff = { ...NG, status: "not_connected" };
+    assert.equal(defaultSendLine("+2348000011111", [US, ngOff]), "us", "a +234 number falls back to the connected line");
+    assert.equal(defaultSendLine("+2348000011111", [US, ngOff], [{ line_key: "ng", last_at: "2029-01-18" }]), "us", "a chat on a line that isn't connected is skipped");
+    assert.equal(defaultSendLine(null, [{ ...US, status: "disconnected" }, NG]), "ng");
+    assert.equal(defaultSendLine("+15550111222", [{ ...US, status: "not_connected" }, ngOff]), null);
+  });
+  it("the sheet: a line that isn't connected is disabled, dimmed and reads Not connected yet; none connected says why", () => {
+    assert.match(sheet, /const connected = useMemo\(\(\) => sendable\.filter\(lineConnected\), \[sendable\]\);/);
+    assert.match(sheet, /const chosen = connected\.find\(\(l\) => l\.key === line\) \|\| null;/);
+    assert.match(sheet, /const off = !lineConnected\(l\);/);
+    assert.match(sheet, /<input type="radio" name="wa-send-from" value=\{l\.key\} disabled=\{off\} checked=\{!off && line === l\.key\}/);
+    assert.match(sheet, /off \? "cursor-not-allowed border-\[var\(--a-line\)\] opacity-50"/);
+    assert.match(sheet, /\{off \? "Not connected yet"/);
+    assert.match(sheet, /data-wa-new-none-connected="" role="status"[^>]*>No WhatsApp line is connected yet, so nothing can be sent\./);
+    assert.match(sheet, /data-wa-new-go="" disabled=\{!number \|\| !chosen \|\| busy\}/);
   });
 });

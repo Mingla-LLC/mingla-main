@@ -31,6 +31,7 @@ import {
 } from "../../lib/whatsappLines";
 import { WhatsAppLineTag } from "./WhatsAppLineTag";
 import { WhatsAppNewMessage } from "./WhatsAppNewMessage";
+import { FILTER_ROW, FILTER_SEGMENT, filterChipClass, filterSegmentClass } from "./filterRowStyles";
 
 // PressOne is a Nigerian line: Call back on PressOne only for +234 numbers.
 const pressOneCanCall = (number) => /^\+234/.test(String(number || ""));
@@ -41,6 +42,9 @@ function disconnectedWords(data) {
   if (data?.provider === "twilio") return `WhatsApp sending is paused: ${data?.disconnected_reason || "Twilio refused the send."}`;
   return `WhatsApp is disconnected: ${data?.disconnected_reason || "Meta refused Mingla's token."} Replies are off. Seth and Taofeek have been told.`;
 }
+// The filter chips: [key, the short word on the chip, the full meaning for screen readers and the tooltip]. The row
+// stays on one line (filterRowStyles), so "Needs linking" reads "Unlinked" on the chip.
+const WA_CHIPS = [["mine", "Mine", "Mine: chats assigned to me"], ["needsReply", "Needs reply", "Needs reply"], ["unlinked", "Unlinked", "Unlinked: needs linking to a card"]];
 const BTN = `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`;
 
 export function WhatsAppInbox() {
@@ -82,21 +86,21 @@ export function WhatsAppInbox() {
               <b className="text-[14px] text-[var(--a-ink)]">WhatsApp</b>
               <button type="button" data-wa-new="" onClick={() => setNewOpen(true)} className={BTN}>New message</button>
             </div>
-            <div data-wa-filter-row="" className="flex flex-wrap items-center gap-1.5">
-              <span role="group" aria-label="Line" className="flex rounded-lg border-[1.5px] border-[var(--a-rule)] p-0.5">
+            <div data-wa-filter-row="" className={FILTER_ROW}>
+              <span role="group" aria-label="Line" className={FILTER_SEGMENT}>
                 {lineSegments(lines).map((s) => (
                   <button key={s.key} type="button" data-wa-line={s.key} aria-pressed={filters.line === s.key} title={s.title} onClick={() => setF({ line: s.key })}
-                    className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-semibold ${filters.line === s.key ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>
+                    className={filterSegmentClass(filters.line === s.key)}>
                     {s.label}
                     {s.unread > 0 && <span data-wa-line-unread={s.key} className="text-[12px] font-bold text-[var(--color-brand-500)]">{s.unread}</span>}
                   </button>
                 ))}
               </span>
-              {/* Mine: chats assigned to me (off is everyone's). Needs reply and Needs linking are one server filter. */}
-              {[["mine", "Mine"], ["needsReply", "Needs reply"], ["unlinked", "Needs linking"]].map(([k, w]) => (
-                <button key={k} type="button" data-wa-chip={k} aria-pressed={filters[k] === true}
+              {/* Mine: chats assigned to me (off is everyone's). Needs reply and Unlinked (needs linking) are one server filter. */}
+              {WA_CHIPS.map(([k, w, full]) => (
+                <button key={k} type="button" data-wa-chip={k} aria-pressed={filters[k] === true} aria-label={full} title={full}
                   onClick={() => setF(k === "needsReply" ? { needsReply: !filters.needsReply, unlinked: false } : k === "unlinked" ? { unlinked: !filters.unlinked, needsReply: false } : { mine: !filters.mine })}
-                  className={`min-h-8 rounded-full border px-2.5 text-[12px] font-semibold ${filters[k] ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{w}</button>
+                  className={filterChipClass(filters[k] === true)}>{w}</button>
               ))}
             </div>
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search WhatsApp" placeholder="Search WhatsApp…"

@@ -13,10 +13,13 @@ import { Chip, FOCUS, LateSkeleton, ScreenError } from "../work/WorkKit";
 import { whenShort } from "../../lib/channelsModel";
 import { EmailThreadPanel } from "../work/EmailThreadPanel";
 import { CardPicker } from "./CardPicker";
+import { FILTER_ROW, FILTER_SEGMENT, filterChipClass, filterSegmentClass } from "./filterRowStyles";
 import { useToast } from "../../context/ToastContext";
 import { errorWords } from "../../lib/crmModel";
 
-const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"], ["unlinked", "Needs linking"]];
+// The filter row stays on one line (filterRowStyles, shared with WhatsApp): "Needs linking" reads "Unlinked" on the chip,
+// with the full meaning for screen readers and the tooltip.
+const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"], ["unlinked", "Unlinked", "Unlinked: needs linking to a card"]];
 
 /** The empty list in plain words. */
 function emptyEmailWords({ mailboxesOn, scope, filter, q }) {
@@ -49,16 +52,16 @@ export function EmailInbox() {
       <div className="flex min-h-0 min-w-0 flex-1">
         <section aria-label="Email threads" className={`flex min-h-0 w-full min-w-0 flex-col border-r border-[var(--a-line)] min-[900px]:w-[340px] min-[900px]:shrink-0 ${open ? "max-[899px]:hidden" : ""}`}>
           <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--a-line)] p-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span role="group" aria-label="Whose email" className="flex rounded-lg border-[1.5px] border-[var(--a-rule)] p-0.5">
+            <div data-email-filter-row="" className={FILTER_ROW}>
+              <span role="group" aria-label="Whose email" className={FILTER_SEGMENT}>
                 {[["everyone", "Everyone"], ["mine", "Mine"]].map(([v, w]) => (
                   <button key={v} type="button" aria-pressed={scope === v} onClick={() => setScope(v)}
-                    className={`h-8 rounded-md px-2.5 text-[12.5px] font-semibold ${scope === v ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
+                    className={filterSegmentClass(scope === v)}>{w}</button>
                 ))}
               </span>
-              {FILTERS.map(([v, w]) => (
-                <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)}
-                  className={`min-h-8 rounded-full border px-2.5 text-[12px] font-semibold ${filter === v ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{w}</button>
+              {FILTERS.map(([v, w, full]) => (
+                <button key={v} type="button" aria-pressed={filter === v} aria-label={full || undefined} title={full || undefined} onClick={() => setFilter(v)}
+                  className={filterChipClass(filter === v)}>{w}</button>
               ))}
             </div>
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search email" placeholder="Search email…"
