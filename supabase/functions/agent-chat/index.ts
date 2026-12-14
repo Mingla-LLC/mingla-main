@@ -4024,6 +4024,8 @@ async function handle(req: Request): Promise<Response> {
         fn: "agent-chat",
         source: intentResult.source,
         reason: intentResult.source === "hints" ? intentResult.reason : null,
+        // #4599 0c: how many fields of the model's read were dropped.
+        dropped_fields: intentResult.dropped?.length ?? 0,
         intent: intentResult.read.intent,
         confidence: intentResult.read.confidence,
         difficulty: intentResult.read.difficulty,

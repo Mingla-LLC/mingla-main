@@ -102,7 +102,7 @@ Deno.test("E1: the response schema is the contract (intents, flow actions, requi
   assertEquals(json.properties.target.type, ["string", "null"]);
 });
 
-Deno.test("E1: strict validation — any bad shape is no read at all", () => {
+Deno.test("E1: validation — a bad core voids the read; any other bad field is dropped alone", () => {
   const ok = {
     intent: "tool" as const,
     target: "create_discount",
@@ -119,27 +119,47 @@ Deno.test("E1: strict validation — any bad shape is no read at all", () => {
   };
   assertEquals(parseAriIntentRead(ok, ctx()), parsed);
   assertEquals(parseAriIntentRead(JSON.stringify(ok), ctx()), parsed);
+  // The core of the read voids it (the hints route instead).
   for (
     const bad of [
       null,
       "not json",
       [],
-      { ...ok, extra: 1 },
       { ...ok, intent: "write" },
       { ...ok, confidence: 1.2 },
       { ...ok, confidence: "high" },
-      { ...ok, target: 7 },
-      { ...ok, target: "I created your code" },
-      { ...ok, stated_values: { percent_off: 150 } },
-      { ...ok, stated_values: { secret: "x" } },
       { ...ok, intent: "flow", target: "create_discount" },
       { ...ok, intent: "flow", target: null },
-      { ...ok, flow_action: "park" }, // no setup to act on
       { ...ok, intent: "flow_answer", target: null }, // no live setup
     ]
   ) {
     assertEquals(parseAriIntentRead(bad, ctx()), null, JSON.stringify(bad));
   }
+  // #4599 0c (I-ARI-INTENT-READ-FIELD-BY-FIELD): any other bad field is
+  // dropped on its own and the rest of the read stands.
+  assertEquals(parseAriIntentRead({ ...ok, extra: 1 }, ctx()), parsed);
+  for (const target of [7, "I created your code"]) {
+    assertEquals(parseAriIntentRead({ ...ok, target }, ctx()), {
+      ...parsed,
+      target: null,
+    });
+  }
+  assertEquals(
+    parseAriIntentRead(
+      { ...ok, stated_values: { code: "FAVY10", percent_off: 150 } },
+      ctx(),
+    )?.stated_values,
+    { code: "FAVY10" },
+  );
+  assertEquals(
+    parseAriIntentRead(
+      { ...ok, stated_values: { code: "FAVY10", secret: "x" } },
+      ctx(),
+    )?.stated_values,
+    { code: "FAVY10" },
+  );
+  // A flow action with no setup to act on is dropped, not trusted.
+  assertEquals(parseAriIntentRead({ ...ok, flow_action: "park" }, ctx()), parsed);
   // #3355 Wave F: a day the model wrote as the host did ("19 Dec", "20th")
   // drops that one value, not the whole read.
   for (const day of ["19 Dec", "20th"]) {
@@ -161,12 +181,13 @@ Deno.test("E1: strict validation — any bad shape is no read at all", () => {
     parseAriIntentRead(
       { ...ok, intent: "flow_answer", flow_action: "resume" },
       ctx(LIVE_CARD),
-    ),
-    null,
+    )?.flow_action,
+    "answer",
   );
   assertEquals(
-    parseAriIntentRead({ ...ok, flow_action: "answer" }, ctx(PARKED)),
-    null,
+    parseAriIntentRead({ ...ok, flow_action: "answer" }, ctx(PARKED))
+      ?.flow_action,
+    undefined,
   );
   assertEquals(
     parseAriIntentRead(
