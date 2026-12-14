@@ -1,13 +1,15 @@
 // Issue #4847 S28.6, S31.18 — Messages › Email: every email to or from a host or creator, matched
 // to the card by address and shown as a thread: who sent it (the team member, or an automation as
-// them), when, opened. Read only here: email is written in Gmail (or sent from the card), and a reply
-// logs itself and stops or pauses that card's sequence (S13.7).
+// them), when, opened. M46: one conversation is one row; an email on a card opens the card's own
+// thread view here (every message, oldest first, the newest open at the bottom) with Reply, which
+// sends from the card's email composer in the same thread. An email not on a card is read only.
 import { useState } from "react";
 import * as crm from "../../services/crmService";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { Chip, FOCUS, LateSkeleton, ScreenError } from "../work/WorkKit";
 import { whenShort } from "../../lib/channelsModel";
+import { EmailThreadPanel } from "../work/EmailThreadPanel";
 
 const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"]];
 
@@ -16,6 +18,7 @@ export function EmailInbox() {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null);
+  const ws = useWorkspacePanels();
   const list = useOpsPoll(() => crm.fetchEmailInbox(scope, filter, q.trim() || null), { key: `email|${scope}|${filter}|${q}`, intervalMs: 30_000 });
   const back = useOpsPoll(() => crm.fetchEmailBackfill(), { key: "email-backfill", intervalMs: 120_000 });
   const items = Array.isArray(list.data?.items) ? list.data.items : [];
@@ -64,7 +67,10 @@ export function EmailInbox() {
                 ))}
           </div>
         </section>
-        {open ? <EmailThread key={open.thread} row={open} onBack={() => setOpen(null)} />
+        {open?.open_id
+          ? <EmailThreadPanel inline key={open.thread} emailId={open.open_id} onClose={() => setOpen(null)}
+              onOpenSide={(kind, id) => ws.open({ kind, id })} />
+          : open ? <EmailThread key={open.thread} row={open} onBack={() => setOpen(null)} />
           : <div className="hidden min-w-0 flex-1 items-center justify-center p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick a thread.</div>}
       </div>
     </div>

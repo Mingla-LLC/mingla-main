@@ -108,7 +108,24 @@ function MessageLine({ m, onOpen }) {
   );
 }
 
-export function EmailThreadPanel({ emailId, onClose, onOpenSide }) {
+/** Messages › Email shows the same thread in its own pane (inline); the card shows it as a side panel. */
+function InlineShell({ title, footer, onClose, children, scrollKey }) {
+  // The newest message is at the bottom: open the pane there.
+  const body = useRef(null);
+  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [scrollKey]);
+  return (
+    <section aria-label={title} data-email-thread-inline="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--a-line)] p-3">
+        <button type="button" onClick={onClose} aria-label="Back to email" className={`min-h-9 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold min-[900px]:hidden ${FOCUS}`}>Back</button>
+        <b className="min-w-0 flex-1 break-words text-[15px] text-[var(--a-ink)]">{title}</b>
+      </header>
+      <div ref={body} className="min-h-0 flex-1 overflow-y-auto p-3">{children}</div>
+      {footer && <footer className="shrink-0 border-t border-[var(--a-line)] p-3">{footer}</footer>}
+    </section>
+  );
+}
+
+export function EmailThreadPanel({ emailId, onClose, onOpenSide, inline = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [replying, setReplying] = useState(false);
@@ -142,9 +159,10 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide }) {
     }
   }, [want]);
 
+  const Shell = inline ? InlineShell : Drawer;
   const toggle = (id, on) => setOpened((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
   return (
-    <Drawer open onClose={onClose} title={data?.subject ? withoutRawIds(data.subject) : "Email thread"}
+    <Shell open onClose={onClose} scrollKey={`${emailId}|${messages.length}`} title={data?.subject ? withoutRawIds(data.subject) : "Email thread"}
       footer={record ? (
         <div className="flex min-w-0 items-center justify-between gap-2">
           <button type="button" onClick={() => onOpenSide?.(record.pipeline === "creators" ? "creator" : "host", record.id)}
@@ -181,6 +199,6 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide }) {
         <CardEmailSheet open={replying} recordId={record.id} pipeline={record.pipeline === "creators" ? "creators" : "hosts"} email={record.email} name={record.name}
           replyTo={{ id: last.id, subject: last.subject || data.subject, from: ours?.mailbox || null }} onClose={() => setReplying(false)} onSent={() => setTimeout(load, 400)} />
       )}
-    </Drawer>
+    </Shell>
   );
 }
