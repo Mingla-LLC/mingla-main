@@ -1,7 +1,7 @@
 -- Issue #4847 P7 (M21): branch steps in the card automation builder -- implementor suite. Harness copied from
 -- issue_4847_brand_link. Everything rolls back.
 --
--- MINGLA-INVARIANT: card-branch-reads-the-card | issue #4847 | a card automation's branch is decided from the card's own data
+-- MINGLA-INVARIANT: I-CARD-BRANCH-READS-THE-CARD | issue #4847 | a card automation's branch is decided from the card's own data
 --   at the moment the run reaches it.
 --
 --   SAVE     a card flow may branch on the last email, a demo booked, a reply, the five uploads or the grade; a grade

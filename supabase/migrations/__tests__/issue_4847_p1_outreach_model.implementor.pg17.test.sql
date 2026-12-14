@@ -1,12 +1,12 @@
 -- Issue #4847 P1 (M1 ICPs, M2 stages, M3 pipelines/owners/park/grade/outcomes) -- implementor
 -- suite on the fully replayed PG17 schema. Everything is rolled back.
 --
--- MINGLA-INVARIANT: crm-stage-proof-for-every-writer | issue #4847 | crm_4847_stage_proof_guard (crm_records) and crm_4847_pipeline_row_guard (crm_record_pipelines) refuse a forward move without the target stage's proof, for a person, an agent and a direct write.
--- MINGLA-INVARIANT: crm-stage-ids-never-change | issue #4847 | crm_stage_rename changes only label and hint.
--- MINGLA-INVARIANT: crm-legacy-stage-no-entry | issue #4847 | crm_4847_stage_valid refuses any move into a legacy stage.
--- MINGLA-INVARIANT: crm-reason-on-every-edit | issue #4847 | every #4847 edit RPC raises reason_required without a reason.
--- MINGLA-INVARIANT: crm-one-main-icp-per-pipeline | issue #4847 | crm_record_icps_one_main.
--- MINGLA-INVARIANT: crm-home-stage-single-owner | issue #4847 | crm_4847_pipeline_row_guard refuses a direct write to the home row's stage.
+-- MINGLA-INVARIANT: I-CRM-STAGE-PROOF-FOR-EVERY-WRITER | issue #4847 | crm_4847_stage_proof_guard (crm_records) and crm_4847_pipeline_row_guard (crm_record_pipelines) refuse a forward move without the target stage's proof, for a person, an agent and a direct write.
+-- MINGLA-INVARIANT: I-CRM-STAGE-IDS-NEVER-CHANGE | issue #4847 | crm_stage_rename changes only label and hint.
+-- MINGLA-INVARIANT: I-CRM-LEGACY-STAGE-NO-ENTRY | issue #4847 | crm_4847_stage_valid refuses any move into a legacy stage.
+-- MINGLA-INVARIANT: I-CRM-REASON-ON-EVERY-EDIT | issue #4847 | every #4847 edit RPC raises reason_required without a reason.
+-- MINGLA-INVARIANT: I-CRM-ONE-MAIN-ICP-PER-PIPELINE | issue #4847 | crm_record_icps_one_main.
+-- MINGLA-INVARIANT: I-CRM-HOME-STAGE-SINGLE-OWNER | issue #4847 | crm_4847_pipeline_row_guard refuses a direct write to the home row's stage.
 --
 --   SC9   an ICP added with a reason shows in the definition, the connector's config,
 --         the add path and targets at once; an agent cannot add one.

@@ -1,7 +1,7 @@
 -- Issue #4847 M39: a card's emails keep their real HTML -- implementor suite.
 -- Harness copied from issue_4847_email_threads (same helpers). Everything rolls back. Fake people, example.test addresses.
 --
--- MINGLA-INVARIANT: card-email-html-staff-only | issue #4847 | an email's HTML is read only through the crm_ctx
+-- MINGLA-INVARIANT: I-CARD-EMAIL-HTML-STAFF-ONLY | issue #4847 | an email's HTML is read only through the crm_ctx
 --   team check (crm_card_email_thread, crm_card_email_html_source); only the service role writes it, and the first
 --   HTML kept is never replaced.
 --

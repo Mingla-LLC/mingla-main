@@ -3,12 +3,12 @@
 -- 20290115154847_issue_4847_m36_file_used_on.sql and 20290115164847_issue_4847_m37_drive_import.sql on the fully
 -- replayed PG17 schema. Everything is rolled back. Fixtures use demo names and example.test addresses only.
 --
--- MINGLA-INVARIANT: upload-link-shows-nothing | issue #4847 | the upload page sees only the business, the asker, the note, limits, expiry.
--- MINGLA-INVARIANT: upload-link-staff-pick-group | issue #4847 | an upload link needs a group staff picked; no default.
--- MINGLA-INVARIANT: upload-link-five-open | issue #4847 | at most 5 open upload links per host card.
--- MINGLA-INVARIANT: share-link-only-its-files | issue #4847 | a share link reads only its own live files until it ends or stops.
--- MINGLA-INVARIANT: used-on-only-current-uses | issue #4847 | "Used on" lists a brand or offering only while it still shows the file.
--- MINGLA-INVARIANT: drive-import-needs-a-person | issue #4847 | nothing is copied from Drive before a person matched the folder; contracts never.
+-- MINGLA-INVARIANT: I-UPLOAD-LINK-SHOWS-NOTHING | issue #4847 | the upload page sees only the business, the asker, the note, limits, expiry.
+-- MINGLA-INVARIANT: I-UPLOAD-LINK-STAFF-PICK-GROUP | issue #4847 | an upload link needs a group staff picked; no default.
+-- MINGLA-INVARIANT: I-UPLOAD-LINK-FIVE-OPEN | issue #4847 | at most 5 open upload links per host card.
+-- MINGLA-INVARIANT: I-SHARE-LINK-ONLY-ITS-FILES | issue #4847 | a share link reads only its own live files until it ends or stops.
+-- MINGLA-INVARIANT: I-USED-ON-ONLY-CURRENT-USES | issue #4847 | "Used on" lists a brand or offering only while it still shows the file.
+-- MINGLA-INVARIANT: I-DRIVE-IMPORT-NEEDS-A-PERSON | issue #4847 | nothing is copied from Drive before a person matched the folder; contracts never.
 --
 --   GRANTS   MAKE   PAGE   SENT   CLOSED   SHARE   USED   IMPORT
 --

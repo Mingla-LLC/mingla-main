@@ -1,7 +1,7 @@
 -- Issue #4847 P5 (M13: the qualified-lead ad event, the Google click id, Every door) -- implementor
 -- suite on the fully replayed PG17 schema. Everything is rolled back. Fixtures use the demo brands.
 --
--- MINGLA-INVARIANT: qualified-lead-once | issue #4847 | a card's first A or B grade queues ONE
+-- MINGLA-INVARIANT: I-QUALIFIED-LEAD-ONCE | issue #4847 | a card's first A or B grade queues ONE
 --   qualified:<record>:<pipeline> event, only for a card from an ad; a regrade adds nothing; C adds nothing.
 --
 --   SC28     first A or B on an ad card queues one event (event id qualified:<record>:<pipeline>,

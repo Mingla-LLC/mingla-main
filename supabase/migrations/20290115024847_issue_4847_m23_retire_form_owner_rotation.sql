@@ -20,7 +20,7 @@
 -- CREATE TABLE public.form_owner_rotation, its RLS and grants), then re-run forms_session_make_card from
 -- 20290114074847. The rotation pointers are not restored (each form starts its round again).
 --
--- MINGLA-INVARIANT: forms-round-robin-is-lead-rotation | #4847 | a round-robin form (sent or unfinished)
+-- MINGLA-INVARIANT: I-FORMS-ROUND-ROBIN-IS-LEAD-ROTATION | issue #4847 | a round-robin form (sent or unfinished)
 --   picks its owner from crm_rotation_next; form_owner_rotation no longer exists |
 --   supabase/migrations/__tests__/issue_4847_p5_doors_scheduler.implementor.pg17.test.sql
 

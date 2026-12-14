@@ -21,7 +21,7 @@
 --                                                     assets) and the host cards on the brand (Open library).
 --   Existing Drive files stay on Drive (provider 'drive') until the migration job (P7) copies them.
 --
--- MINGLA-INVARIANT: brand-group-files-api-stable | issue #4847 | the brand-group-files function keeps its request and
+-- MINGLA-INVARIANT: I-BRAND-GROUP-FILES-API-STABLE | issue #4847 | the brand-group-files function keeps its request and
 --   response shapes for both providers (finalize, GET file, GET variant=thumb), so Host app builds that predate M31
 --   keep working. Tests: supabase/functions/brand-group-files/issue_4847_library.implementor.test.ts,
 --   issue_4847_host_library.implementor.pg17.test.sql.

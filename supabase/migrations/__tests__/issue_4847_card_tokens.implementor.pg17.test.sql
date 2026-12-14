@@ -2,9 +2,9 @@
 -- replayed PG17 schema. Everything is rolled back. Fake people (example.test, fake @usemingla.com senders), the demo
 -- brands' names only.
 --
--- MINGLA-INVARIANT: card-token-first-name-is-a-name | issue #4847 | {first_name} is blank (never a city, label, role or the business's own word) when the card's "who" is not a person's name.
--- MINGLA-INVARIANT: card-token-business-never-the-person | issue #4847 | {business_name} (and the old {card_name}) is the picked or main brand, else the place, else the typed business; never the person's own name.
--- MINGLA-INVARIANT: card-token-sender-is-who-sends | issue #4847 | a card email is signed by the person sending ({sender_first_name} and the old {owner_first_name}); an automation by the card's owner.
+-- MINGLA-INVARIANT: I-CARD-TOKEN-FIRST-NAME-IS-A-NAME | issue #4847 | {first_name} is blank (never a city, label, role or the business's own word) when the card's "who" is not a person's name.
+-- MINGLA-INVARIANT: I-CARD-TOKEN-BUSINESS-NEVER-THE-PERSON | issue #4847 | {business_name} (and the old {card_name}) is the picked or main brand, else the place, else the typed business; never the person's own name.
+-- MINGLA-INVARIANT: I-CARD-TOKEN-SENDER-IS-WHO-SENDS | issue #4847 | a card email is signed by the person sending ({sender_first_name} and the old {owner_first_name}); an automation by the card's owner.
 --
 --   NAME     a person's first name; a city ("Abuja"), an import label ("Lagos ICP 3 · Bars"), lower case, an acronym,
 --            the business's own first word: blank; a title keeps the surname ("Mr Bello").

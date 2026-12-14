@@ -1,5 +1,5 @@
 // #4847 outreach-runner (Spec 5/8 E10, steps b to d) — implementor suite.
-// MINGLA-INVARIANT: outreach-runner-step-isolation | issue #4847 | each runner step is its own rpc call; a failing step never stops the next.
+// MINGLA-INVARIANT: I-OUTREACH-RUNNER-STEP-ISOLATION | issue #4847 | each runner step is its own rpc call; a failing step never stops the next.
 // Hermetic: the real runner over a scripted step client and a scripted caller check.
 import {
   assert,

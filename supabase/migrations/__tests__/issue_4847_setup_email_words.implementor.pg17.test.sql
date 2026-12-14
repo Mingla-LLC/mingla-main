@@ -1,7 +1,7 @@
 -- Issue #4847 M40: a setup request keeps the words the person wrote for its email -- implementor suite.
 -- Harness trimmed from issue_4847_email_html (same helpers). Everything rolls back. Fake people, example.test addresses.
 --
--- MINGLA-INVARIANT: setup-email-words-service-only | issue #4847 | only the service role writes a setup request's
+-- MINGLA-INVARIANT: I-SETUP-EMAIL-WORDS-SERVICE-ONLY | issue #4847 | only the service role writes a setup request's
 --   own email words (setup_request_words_set); a person cannot; the words are an object of the four known parts
 --   only.
 --

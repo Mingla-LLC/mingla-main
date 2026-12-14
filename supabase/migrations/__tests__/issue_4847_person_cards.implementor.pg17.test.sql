@@ -2,8 +2,8 @@
 -- 20290115084847_issue_4847_m29_person_cards.sql on the fully replayed PG17 schema. Everything is rolled back.
 -- Fixtures use the demo brands (Harmattan, Lantern) and +234 000 numbers only.
 --
--- MINGLA-INVARIANT: crm-host-card-is-a-person | issue #4847 | a host card's title is its person; a card whose person is not known yet is titled by its business and cannot move past Contacted.
--- MINGLA-INVARIANT: crm-person-review-person-only | issue #4847 | crm_person_review_confirm and _fix refuse an agent caller.
+-- MINGLA-INVARIANT: I-CRM-HOST-CARD-IS-A-PERSON | issue #4847 | a host card's title is its person; a card whose person is not known yet is titled by its business and cannot move past Contacted.
+-- MINGLA-INVARIANT: I-CRM-PERSON-REVIEW-PERSON-ONLY | issue #4847 | crm_person_review_confirm and _fix refuse an agent caller.
 --
 --   CREATE    a person named in "contact" becomes the title and the typed name its business; person_known false
 --             (or a place-pool card with nobody named) is a "contact not known yet" card titled by its business;

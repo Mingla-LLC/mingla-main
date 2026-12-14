@@ -1,6 +1,6 @@
 // #4847: the test send lock. With MINGLA_SEND_ALLOWLIST set, no email or WhatsApp leaves for anyone off it;
 // with it unset (production), nothing changes.
-// MINGLA-INVARIANT: test-send-allowlist | issue #4847 | when MINGLA_SEND_ALLOWLIST is set, every outbound email
+// MINGLA-INVARIANT: I-TEST-SEND-ALLOWLIST | issue #4847 | when MINGLA_SEND_ALLOWLIST is set, every outbound email
 //   (Resend, Gmail) and WhatsApp message is refused unless every recipient is allowed; unset, sends are untouched.
 // Hermetic: fake fetchers and an injected env.
 //

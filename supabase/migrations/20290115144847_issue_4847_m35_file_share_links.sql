@@ -15,7 +15,7 @@
 --                           counts), host_file_share_file (where one shared, still-live file's bytes or thumbnail are,
 --                           for the page's server to stream; a download counts).
 --
--- MINGLA-INVARIANT: share-link-only-its-files | issue #4847 | a share link reads only the files listed on it when it was
+-- MINGLA-INVARIANT: I-SHARE-LINK-ONLY-ITS-FILES | issue #4847 | a share link reads only the files listed on it when it was
 --   made, only while each is live, only until it ends or is stopped. Test:
 --   issue_4847_upload_links.implementor.pg17.test.sql.
 --

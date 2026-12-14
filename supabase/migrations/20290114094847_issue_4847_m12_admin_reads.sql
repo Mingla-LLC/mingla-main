@@ -27,8 +27,8 @@
 -- Rollback: DROP the functions in 1-7; ALTER TABLE outreach_person_settings DROP COLUMN weekly_call_target;
 -- restore 8 and 9 from 20290114084847 / 20281130074571 / 20290104014794 (the bodies they patch).
 --
--- MINGLA-INVARIANT: crm-reply-never-moves | #4847 | team_agent_call record_reply branch | issue_4847_p4_admin.implementor.pg17.test.sql
--- MINGLA-INVARIANT: crm-owners-per-pipeline | #4847 | crm_record_json and siblings read the home pipeline's owners | same test
+-- MINGLA-INVARIANT: I-CRM-REPLY-NEVER-MOVES | issue #4847 | team_agent_call record_reply branch / issue_4847_p4_admin.implementor.pg17.test.sql
+-- MINGLA-INVARIANT: I-CRM-OWNERS-PER-PIPELINE | issue #4847 | crm_record_json and siblings read the home pipeline's owners / same test
 
 ALTER TABLE public.outreach_person_settings
   ADD COLUMN IF NOT EXISTS weekly_call_target smallint NOT NULL DEFAULT 60 CHECK (weekly_call_target BETWEEN 1 AND 1000);

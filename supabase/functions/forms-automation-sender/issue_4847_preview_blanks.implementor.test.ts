@@ -1,5 +1,5 @@
 // #4847 P6 (S25.5) — blanks are highlighted INSIDE the preview frame, never sent.
-// MINGLA-INVARIANT: preview-blanks-marked-never-sent | issue #4847 | the preview's marked copy shows
+// MINGLA-INVARIANT: I-PREVIEW-BLANKS-MARKED-NEVER-SENT | issue #4847 | the preview's marked copy shows
 //   each blank where it sits; the sender's copy never carries a marker (a blank holds the send).
 import {
   assert,

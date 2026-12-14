@@ -2,9 +2,9 @@
 -- fully replayed PG17 schema. Everything is rolled back. Fixtures use the demo brands
 -- (Harmattan Club, Lantern Room) and +234 000 numbers only.
 --
--- MINGLA-INVARIANT: system-automation-always-on | issue #4847 | automations_system_always_on (with the delete guard) refuses switching off or deleting a booking reminder or demo step.
--- MINGLA-INVARIANT: automation-once-per-card | issue #4847 | runs_once_per_card: one run per automation, card and pipeline.
--- MINGLA-INVARIANT: automation-blank-never-sent | issue #4847 | forms_hold_send holds a send with a blank (and the gate holds a card with no email); the owner gets a task.
+-- MINGLA-INVARIANT: I-SYSTEM-AUTOMATION-ALWAYS-ON | issue #4847 | automations_system_always_on (with the delete guard) refuses switching off or deleting a booking reminder or demo step.
+-- MINGLA-INVARIANT: I-AUTOMATION-ONCE-PER-CARD | issue #4847 | runs_once_per_card: one run per automation, card and pipeline.
+-- MINGLA-INVARIANT: I-AUTOMATION-BLANK-NEVER-SENT | issue #4847 | forms_hold_send holds a send with a blank (and the gate holds a card with no email); the owner gets a task.
 -- [TEST-MOD #4847 M28] the demo-steps-not-work-cards invariant is retired: the demo tasks are Work cards
 -- again, on the board and the host card (demo-task-one-card-two-places, issue_4847_demo_tasks suite).
 --

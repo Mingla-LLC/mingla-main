@@ -2,11 +2,11 @@
 -- 20290115114847_issue_4847_m32_setup_packs.sql and 20290115124847_issue_4847_m33_setup_requests.sql on the fully
 -- replayed PG17 schema. Everything is rolled back. Fixtures use demo names and example.test addresses only.
 --
--- MINGLA-INVARIANT: setup-packs-never-collect-bank-details | issue #4847 | no setup item asks for bank details; a custom item that does is refused.
--- MINGLA-INVARIANT: setup-pack-publish-keeps-sent-versions | issue #4847 | Publish makes a new version and never changes a published one.
--- MINGLA-INVARIANT: setup-answers-reach-brand-only-through-review | issue #4847 | only setup_apply (staff) writes brand fields, only ticked ones, with a 24-hour undo.
--- MINGLA-INVARIANT: setup-reply-files-only-open-requests | issue #4847 | reply files are kept only for a card with an open setup request.
--- MINGLA-INVARIANT: setup-page-shows-business-name-only | issue #4847 | the host page view carries no other card field.
+-- MINGLA-INVARIANT: I-SETUP-PACKS-NEVER-COLLECT-BANK-DETAILS | issue #4847 | no setup item asks for bank details; a custom item that does is refused.
+-- MINGLA-INVARIANT: I-SETUP-PACK-PUBLISH-KEEPS-SENT-VERSIONS | issue #4847 | Publish makes a new version and never changes a published one.
+-- MINGLA-INVARIANT: I-SETUP-ANSWERS-REACH-BRAND-ONLY-THROUGH-REVIEW | issue #4847 | only setup_apply (staff) writes brand fields, only ticked ones, with a 24-hour undo.
+-- MINGLA-INVARIANT: I-SETUP-REPLY-FILES-ONLY-OPEN-REQUESTS | issue #4847 | reply files are kept only for a card with an open setup request.
+-- MINGLA-INVARIANT: I-SETUP-PAGE-SHOWS-BUSINESS-NAME-ONLY | issue #4847 | the host page view carries no other card field.
 --
 --   GRANTS   PACKS   SAVE/PUBLISH   PREPARE/CREATE/SENT   STRIP   PAGE/ANSWER/SKIP/FILES/FINISH   REPLY/SORT
 --   COMPLETE   REVIEW/APPLY/UNDO   RENEW/REPLACE   REMIND

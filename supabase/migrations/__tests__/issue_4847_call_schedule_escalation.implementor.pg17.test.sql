@@ -2,8 +2,8 @@
 -- 20290115214847_issue_4847_m42_call_schedule_escalation.sql on the replayed PG17 schema (M41 first).
 -- Everything is rolled back. Fake people (example.test), the demo brands' names only.
 --
--- MINGLA-INVARIANT: call-schedule-never-sends-to-lost | issue #4847 | the end of the call schedule parks the card and gives one more round; nothing in the schedule moves a card to Lost.
--- MINGLA-INVARIANT: escalation-one-message-per-person-per-day | issue #4847 | crm_engine_escalate writes at most one message per (lead, person, local day).
+-- MINGLA-INVARIANT: I-CALL-SCHEDULE-NEVER-SENDS-TO-LOST | issue #4847 | the end of the call schedule parks the card and gives one more round; nothing in the schedule moves a card to Lost.
+-- MINGLA-INVARIANT: I-ESCALATION-ONE-MESSAGE-PER-PERSON-PER-DAY | issue #4847 | crm_engine_escalate writes at most one message per (lead, person, local day).
 --
 --   PARK     the last no-answer of the schedule parks the card for park_days (60), never Lost; back from park
 --            it is "Call round 1 of 1"; after that round the owner decides; the rounds come from the settings.

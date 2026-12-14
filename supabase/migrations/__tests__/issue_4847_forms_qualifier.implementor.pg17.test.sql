@@ -1,8 +1,8 @@
 -- Issue #4847 P7 (M20, U10): the Forms qualifier block -- implementor suite. Harness copied from issue_4847_brand_link.
 -- Everything rolls back.
 --
--- MINGLA-INVARIANT: I-4452-ONE-FORM-RULESET | issue #4847 | the qualifier answer rules: SQL == TS on every embedded vector.
--- MINGLA-INVARIANT: forms-qualifier-scored-on-server | issue #4847 | a form's qualifier answers are scored only by the
+-- Proves I-4452-ONE-FORM-RULESET (owned by #4452): the qualifier answer rules: SQL == TS on every embedded vector.
+-- MINGLA-INVARIANT: I-FORMS-QUALIFIER-SCORED-ON-SERVER | issue #4847 | a form's qualifier answers are scored only by the
 --   server against the rubric's live version (points sent by a page are never read), and the public form data carries
 --   no points, cut-offs or grade.
 --

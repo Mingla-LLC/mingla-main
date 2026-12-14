@@ -1,5 +1,5 @@
 // #4847 M43 round emails (outreach-runner step round_emails) — implementor suite.
-// MINGLA-INVARIANT: round-email-once-per-round | issue #4847 | a claimed round email is sent at most once: its id is the
+// MINGLA-INVARIANT: I-ROUND-EMAIL-ONCE-PER-ROUND | issue #4847 | a claimed round email is sent at most once: its id is the
 //   Gmail send key (outreach_email_claim) and a taken key is never sent again.
 // Hermetic: the real sendRoundEmails over a scripted rpc client and a fake Gmail. Fake people (example.test), the demo
 // brands' names only. The database side (who is claimed, the stop rules, working hours, the cap, publishing) is the

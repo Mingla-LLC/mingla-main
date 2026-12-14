@@ -2,12 +2,12 @@
 -- outreach runner's steps b to d) -- implementor suite on the fully replayed PG17 schema.
 -- Everything is rolled back. Fixtures use the demo brands (Harmattan Club, Lantern Room).
 --
--- MINGLA-INVARIANT: grading-versions-append-only | issue #4847 | grading_4847_versions_frozen refuses UPDATE and DELETE on grading_rubric_versions.
--- MINGLA-INVARIANT: grading-rules-beat-points | issue #4847 | grading_score applies min rules, then max rules, after the cut-offs.
--- MINGLA-INVARIANT: rotation-no-double-assign | issue #4847 | crm_rotation_next takes the chosen row FOR UPDATE SKIP LOCKED.
--- MINGLA-INVARIANT: rotation-no-seeded-people | issue #4847 | crm_lead_rotation is empty after the migrations.
--- MINGLA-INVARIANT: a-lead-never-silent | issue #4847 | crm_4847_a_lead_raise tells the owner, the rotation's pick, or everyone on the list.
--- MINGLA-INVARIANT: next-up-badge-capped | issue #4847 | work_next_up count is at most 99.
+-- MINGLA-INVARIANT: I-GRADING-VERSIONS-APPEND-ONLY | issue #4847 | grading_4847_versions_frozen refuses UPDATE and DELETE on grading_rubric_versions.
+-- MINGLA-INVARIANT: I-GRADING-RULES-BEAT-POINTS | issue #4847 | grading_score applies min rules, then max rules, after the cut-offs.
+-- MINGLA-INVARIANT: I-ROTATION-NO-DOUBLE-ASSIGN | issue #4847 | crm_rotation_next takes the chosen row FOR UPDATE SKIP LOCKED.
+-- MINGLA-INVARIANT: I-ROTATION-NO-SEEDED-PEOPLE | issue #4847 | crm_lead_rotation is empty after the migrations.
+-- MINGLA-INVARIANT: I-A-LEAD-NEVER-SILENT | issue #4847 | crm_4847_a_lead_raise tells the owner, the rotation's pick, or everyone on the list.
+-- MINGLA-INVARIANT: I-NEXT-UP-BADGE-CAPPED | issue #4847 | work_next_up count is at most 99.
 --
 --   SC23  a rubric save makes version n+1; cards graded earlier keep version n and their
 --         grade; a version never changes; a question edit re-versions the rubrics that ask it.

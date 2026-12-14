@@ -22,13 +22,13 @@
 --                   is under half done, stopping on a reply, a logged call or completion; the call task on day 10; an
 --                   owner task 3 days before the link expires. setup_reminder_done writes the History line.
 --
--- MINGLA-INVARIANT: setup-answers-reach-brand-only-through-review | issue #4847 | a host's setup answers never write to a
+-- MINGLA-INVARIANT: I-SETUP-ANSWERS-REACH-BRAND-ONLY-THROUGH-REVIEW | issue #4847 | a host's setup answers never write to a
 --   brand from the host page: only setup_apply (staff, crm_ctx()) writes brand fields, only the ticked ones, and keeps
 --   the old values for a 24-hour undo. Test: issue_4847_setup_requests.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: setup-reply-files-only-open-requests | issue #4847 | a WhatsApp or email reply file is kept in the host
+-- MINGLA-INVARIANT: I-SETUP-REPLY-FILES-ONLY-OPEN-REQUESTS | issue #4847 | a WhatsApp or email reply file is kept in the host
 --   library only when the card has an open setup request (sent, not revoked, not expired); otherwise nothing is kept.
 --   Test: issue_4847_setup_requests.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: setup-page-shows-business-name-only | issue #4847 | the host page's view carries the business name,
+-- MINGLA-INVARIANT: I-SETUP-PAGE-SHOWS-BUSINESS-NAME-ONLY | issue #4847 | the host page's view carries the business name,
 --   the owner's first name and the request's own items and answers, never another card field. Test:
 --   issue_4847_setup_requests.implementor.pg17.test.sql.
 --

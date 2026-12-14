@@ -1,8 +1,8 @@
 -- Issue #4847 P4 (Admin UI reads, M12) -- implementor suite on the fully replayed PG17 schema.
 -- Everything is rolled back. Fixtures use the demo brands (Harmattan Club, Lantern Room).
 --
--- MINGLA-INVARIANT: crm-reply-never-moves | issue #4847 | team_agent_call record_reply logs the reply and moves nothing.
--- MINGLA-INVARIANT: crm-owners-per-pipeline | issue #4847 | crm_record_json and its siblings list the home pipeline's owners only.
+-- MINGLA-INVARIANT: I-CRM-REPLY-NEVER-MOVES | issue #4847 | team_agent_call record_reply logs the reply and moves nothing.
+-- MINGLA-INVARIANT: I-CRM-OWNERS-PER-PIPELINE | issue #4847 | crm_record_json and its siblings list the home pipeline's owners only.
 --
 --   BOARD    crm_board_list: one row per card in the pipeline; a legacy stage sits in its
 --            shown_in column with Needs review; owners are that pipeline's (main first);

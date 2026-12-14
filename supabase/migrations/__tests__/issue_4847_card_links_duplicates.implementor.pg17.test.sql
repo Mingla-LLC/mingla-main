@@ -1,9 +1,9 @@
 -- Issue #4847 M27: many brands and places on one card, and possible duplicates flagged and resolved -- implementor suite.
 -- Harness copied from issue_4847_email_senders (same helpers). Everything rolls back.
 --
--- MINGLA-INVARIANT: crm-main-link-mirrors-column | issue #4847 | crm_records.brand_id / place_id always equal the
+-- MINGLA-INVARIANT: I-CRM-MAIN-LINK-MIRRORS-COLUMN | issue #4847 | crm_records.brand_id / place_id always equal the
 --   card's active main link of that kind; every change to the main brand runs crm_apply_brand_link.
--- MINGLA-INVARIANT: crm-duplicate-dismissal-hides-pair | issue #4847 | a pair marked "not a duplicate" is never
+-- MINGLA-INVARIANT: I-CRM-DUPLICATE-DISMISSAL-HIDES-PAIR | issue #4847 | a pair marked "not a duplicate" is never
 --   offered again until a person takes the mark off.
 --
 --   BACKFILL  the sync trigger keeps old-style writers (update_records, a direct column write) in step.

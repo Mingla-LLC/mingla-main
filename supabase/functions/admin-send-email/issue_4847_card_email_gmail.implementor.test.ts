@@ -1,5 +1,5 @@
 // #4847: a card email goes through Gmail, from an address the sender may use, with their Gmail signature.
-// MINGLA-INVARIANT: card-email-from-allowed-only | issue #4847 | a card email goes only from the sender's own
+// MINGLA-INVARIANT: I-CARD-EMAIL-FROM-ALLOWED-ONLY | issue #4847 | a card email goes only from the sender's own
 //   usemingla.com address or a shared address an admin switched on; never from another person's address, and
 //   never through another provider when Gmail can't send.
 // Hermetic: cardSend.ts and gmailSend.ts over fakes; Google's token and Gmail endpoints are faked fetchers.

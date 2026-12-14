@@ -1,7 +1,7 @@
 -- Issue #4847 M38: email threads on the host card, replies in the same thread and the signature picked -- implementor suite.
 -- Harness copied from issue_4847_email_senders (same helpers). Everything rolls back. Fake people, example.test addresses.
 --
--- MINGLA-INVARIANT: card-email-thread-staff-only | issue #4847 | a card's email threads and their bodies are read
+-- MINGLA-INVARIANT: I-CARD-EMAIL-THREAD-STAFF-ONLY | issue #4847 | a card's email threads and their bodies are read
 --   only through the crm_ctx team check (Hosts and Creators area); nobody reads crm_email_thread_reads directly;
 --   a reply target must be an email on the same card.
 --

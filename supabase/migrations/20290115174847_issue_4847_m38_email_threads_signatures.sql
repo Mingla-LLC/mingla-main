@@ -22,7 +22,7 @@
 --                                          From mailbox and the signature; marks nothing.
 --   crm_card_email_thread_read(id)         as the caller: marks that thread read for them.
 --
--- MINGLA-INVARIANT: card-email-thread-staff-only | issue #4847 | a card's email threads and their bodies are read
+-- MINGLA-INVARIANT: I-CARD-EMAIL-THREAD-STAFF-ONLY | issue #4847 | a card's email threads and their bodies are read
 --   only through the crm_ctx team check (Hosts and Creators area); nobody reads crm_email_thread_reads directly;
 --   a reply target must be an email on the same card. Test: issue_4847_email_threads.implementor.pg17.test.sql.
 --

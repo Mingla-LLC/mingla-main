@@ -1,5 +1,5 @@
--- MINGLA-INVARIANT: forms-sweep-never-blocks-on-one-session | issue #4847 | forms_sessions_sweep handles each session in its own block that ends with SET CONSTRAINTS ALL IMMEDIATE, so a deferred check fails inside the block, the session is marked failed and the run still commits.
--- MINGLA-INVARIANT: forms-unfinished-no-default-person | issue #4847 | forms_session_make_card makes a pipeline card with the form's routing owner or nobody; its source names no person's address.
+-- MINGLA-INVARIANT: I-FORMS-SWEEP-NEVER-BLOCKS-ON-ONE-SESSION | issue #4847 | forms_sessions_sweep handles each session in its own block that ends with SET CONSTRAINTS ALL IMMEDIATE, so a deferred check fails inside the block, the session is marked failed and the run still commits.
+-- MINGLA-INVARIANT: I-FORMS-UNFINISHED-NO-DEFAULT-PERSON | issue #4847 | forms_session_make_card makes a pipeline card with the form's routing owner or nobody; its source names no person's address.
 \set ON_ERROR_STOP on
 -- #4847 P0 (F-1): executable PostgreSQL 17 proof, after the full migration replay.
 --

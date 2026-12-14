@@ -36,8 +36,8 @@
 --
 -- INVARIANTS (declared here, enforced by
 -- supabase/migrations/__tests__/issue_4847_p2_grading_rotation.implementor.pg17.test.sql):
---   MINGLA-INVARIANT: grading-versions-append-only | #4847 | trigger grading_4847_versions_frozen refuses UPDATE and DELETE on grading_rubric_versions
---   MINGLA-INVARIANT: grading-rules-beat-points | #4847 | grading_score applies min rules, then max rules, after the cut-offs
+-- MINGLA-INVARIANT: I-GRADING-VERSIONS-APPEND-ONLY | issue #4847 | trigger grading_4847_versions_frozen refuses UPDATE and DELETE on grading_rubric_versions
+-- MINGLA-INVARIANT: I-GRADING-RULES-BEAT-POINTS | issue #4847 | grading_score applies min rules, then max rules, after the cut-offs
 --
 -- Probe (read-only):
 --   Before: select count(*) from information_schema.tables where table_name like 'grading_%';  -- 0

@@ -1,7 +1,7 @@
 -- Issue #4847 P6 (M17): the brand-link rule, Seth 11 Dec 2026: "Only if demo yes" -- implementor suite.
 -- Fixtures and helpers are copied from issue_4571_w7_brand_counts (same harness). Everything rolls back.
 --
--- MINGLA-INVARIANT: crm-brand-link-only-if-demo-yes | issue #4847 | linking a brand moves a host card
+-- MINGLA-INVARIANT: I-CRM-BRAND-LINK-ONLY-IF-DEMO-YES | issue #4847 | linking a brand moves a host card
 --   only to Setting up and only with a demo outcome Yes (through the proof guard); otherwise the stage
 --   stays, History says "Brand linked" and the owner gets a Next up reminder; onboarded is never set.
 --

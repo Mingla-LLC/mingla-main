@@ -16,7 +16,7 @@
 --                                the host's brands, whose stored object has the same content tag (eTag) and size as
 --                                the library file (the file was copied, or downloaded and uploaded again unchanged).
 --
--- MINGLA-INVARIANT: used-on-only-current-uses | issue #4847 | host_file_used_on lists a brand or offering use only while
+-- MINGLA-INVARIANT: I-USED-ON-ONLY-CURRENT-USES | issue #4847 | host_file_used_on lists a brand or offering use only while
 --   the brand or offering still shows that file (by recorded address or by the same stored bytes). Test:
 --   issue_4847_upload_links.implementor.pg17.test.sql.
 --

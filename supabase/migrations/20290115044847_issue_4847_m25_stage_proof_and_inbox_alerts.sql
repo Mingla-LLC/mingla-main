@@ -21,10 +21,10 @@
 -- 20281130014571_issue_4571_w1_people_and_goals.sql and crm_stage_restore from
 -- 20290114034847_issue_4847_m2_stages_table.sql; put the old action CHECK back once no 'proof' version exists.
 --
--- MINGLA-INVARIANT: crm-stage-edits-need-a-person-and-reason | #4847 | crm_stage_set_proof (crm_4847_person, crm_4847_reason) | issue_4847_p9_stage_proof_inbox.implementor.pg17.test.sql
--- MINGLA-INVARIANT: crm-auto-stage-keeps-its-proof | #4847 | crm_stage_set_proof refuses is_auto, legacy, state, derived | same test
--- MINGLA-INVARIANT: crm-review-suggests-own-proof-only | #4847 | crm_4847_review_suggest skips no-rule and reused-rule stages | same test
--- MINGLA-INVARIANT: inbox-names-card-alerts | #4847 | team_inbox 'crm' key for crm_record alert rows | same test
+-- MINGLA-INVARIANT: I-CRM-STAGE-EDITS-NEED-A-PERSON-AND-REASON | issue #4847 | crm_stage_set_proof (crm_4847_person, crm_4847_reason) / issue_4847_p9_stage_proof_inbox.implementor.pg17.test.sql
+-- MINGLA-INVARIANT: I-CRM-AUTO-STAGE-KEEPS-ITS-PROOF | issue #4847 | crm_stage_set_proof refuses is_auto, legacy, state, derived / same test
+-- MINGLA-INVARIANT: I-CRM-REVIEW-SUGGESTS-OWN-PROOF-ONLY | issue #4847 | crm_4847_review_suggest skips no-rule and reused-rule stages / same test
+-- MINGLA-INVARIANT: I-INBOX-NAMES-CARD-ALERTS | issue #4847 | team_inbox 'crm' key for crm_record alert rows / same test
 
 BEGIN;
 

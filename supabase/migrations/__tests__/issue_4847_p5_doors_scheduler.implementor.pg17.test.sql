@@ -1,8 +1,8 @@
 -- Issue #4847 P5 (M14: ICP doors, forms round robin on the lead rotation, the scheduler questions
 -- step) -- implementor suite on the fully replayed PG17 schema. Everything is rolled back.
 --
--- MINGLA-INVARIANT: icp-doors-in-table | issue #4847 | the router and the scheduler read crm_icp_doors.
--- MINGLA-INVARIANT: scheduler-never-shows-grade | issue #4847 | scheduler_qualify answers a destination only.
+-- MINGLA-INVARIANT: I-ICP-DOORS-IN-TABLE | issue #4847 | the router and the scheduler read crm_icp_doors.
+-- MINGLA-INVARIANT: I-SCHEDULER-NEVER-SHOWS-GRADE | issue #4847 | scheduler_qualify answers a destination only.
 --
 --   DOORS    the seeded doors give the same ICPs as the old code; a new door row is used at once;
 --            crm_icp_users names doors, so an ICP with no door and no live form can be retired.

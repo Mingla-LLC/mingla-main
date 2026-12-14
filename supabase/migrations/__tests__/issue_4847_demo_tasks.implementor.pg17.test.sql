@@ -3,8 +3,8 @@
 -- PG17 schema. Everything is rolled back. Fixtures use the demo brands (Harmattan, Lantern)
 -- and +234 000 numbers only.
 --
--- MINGLA-INVARIANT: demo-task-one-card-two-places | issue #4847 | issue_4847_demo_task_apply links a demo's Work card to the booking's host card, so the host card's Tasks and plans lists the same card.
--- MINGLA-INVARIANT: demo-task-no-demo-step-alert | issue #4847 | crm_4847_demo_steps_sync raises no 'demo_step' alert; the demo's tasks are Work cards.
+-- MINGLA-INVARIANT: I-DEMO-TASK-ONE-CARD-TWO-PLACES | issue #4847 | issue_4847_demo_task_apply links a demo's Work card to the booking's host card, so the host card's Tasks and plans lists the same card.
+-- MINGLA-INVARIANT: I-DEMO-TASK-NO-DEMO-STEP-ALERT | issue #4847 | crm_4847_demo_steps_sync raises no 'demo_step' alert; the demo's tasks are Work cards.
 --
 --   PEOPLE   a linked booking: the host card's main owner owns, its other owners watch; no
 --            host card: whoever took the call owns, Seth watches; nobody: Kunle owns, Seth

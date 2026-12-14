@@ -17,7 +17,7 @@
 --   forms_default_definition (wrapper)                   new Host and Creator forms save unfinished answers and
 --     make a pipeline card by default (Q20).
 --
--- MINGLA-INVARIANT: forms-qualifier-scored-on-server | issue #4847 | a form's qualifier answers are scored only by the
+-- MINGLA-INVARIANT: I-FORMS-QUALIFIER-SCORED-ON-SERVER | issue #4847 | a form's qualifier answers are scored only by the
 --   server against the rubric's live version (points sent by a page are never read), and the visitor's page never
 --   receives points or a grade. Test: issue_4847_forms_qualifier.implementor.pg17.test.sql.
 --

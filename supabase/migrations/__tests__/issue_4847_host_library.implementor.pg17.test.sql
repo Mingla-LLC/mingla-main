@@ -3,10 +3,10 @@
 -- 20290115104847_issue_4847_m31_brand_group_library.sql on the fully replayed PG17 schema. Everything is rolled back.
 -- Fixtures use the demo brands (Harmattan, Lantern) and example.test addresses only.
 --
--- MINGLA-INVARIANT: host-library-staff-only | issue #4847 | host_files has RLS on and no grants; every read and write is a definer RPC gated by crm_ctx() or service_role; host-library objects are readable only for a live row, by staff.
--- MINGLA-INVARIANT: host-library-never-refuses-for-storage | issue #4847 | host_file_prepare refuses only a wrong type or an over-size file; storage use only warns.
--- MINGLA-INVARIANT: host-contacts-team-no-addresses | issue #4847 | crm_host_contacts team rows carry a name and a role, never an email or a phone.
--- MINGLA-INVARIANT: brand-group-files-api-stable | issue #4847 | the library claim/complete keep the chat message, audit and pushes of issue_3720_complete_brand_group_file; authorize only adds fields.
+-- MINGLA-INVARIANT: I-HOST-LIBRARY-STAFF-ONLY | issue #4847 | host_files has RLS on and no grants; every read and write is a definer RPC gated by crm_ctx() or service_role; host-library objects are readable only for a live row, by staff.
+-- MINGLA-INVARIANT: I-HOST-LIBRARY-NEVER-REFUSES-FOR-STORAGE | issue #4847 | host_file_prepare refuses only a wrong type or an over-size file; storage use only warns.
+-- MINGLA-INVARIANT: I-HOST-CONTACTS-TEAM-NO-ADDRESSES | issue #4847 | crm_host_contacts team rows carry a name and a role, never an email or a phone.
+-- MINGLA-INVARIANT: I-BRAND-GROUP-FILES-API-STABLE | issue #4847 | the library claim/complete keep the chat message, audit and pushes of issue_3720_complete_brand_group_file; authorize only adds fields.
 --
 --   GRANTS    no client reads host_files or host_library_usage; the helpers are the server's; the screens refuse anon
 --             and a signed-in person without the crm area.

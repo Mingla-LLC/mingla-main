@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-4238-UNFINISHED-ONE-CARD | issue #4238 (amended by #4847) | An unfinished form session makes a pipeline card only with a name and a phone or email, never a second card for a person already on the pipeline (a note instead), and its submit notes that card and clears the follow-up.
+-- MINGLA-INVARIANT: I-4238-UNFINISHED-ONE-CARD | issue #4238 | An unfinished form session makes a pipeline card only with a name and a phone or email, never a second card for a person already on the pipeline (a note instead), and its submit notes that card and clears the follow-up. (amended by #4847)
 \set ON_ERROR_STOP on
 -- #4238 unfinished form sessions: executable PostgreSQL 17 proof, after the full migration replay.
 --

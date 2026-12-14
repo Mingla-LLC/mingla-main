@@ -1,7 +1,7 @@
 -- Issue #4847 M26: the From addresses a card email may use, the send key, and Gmail's id on the log -- implementor suite.
 -- Harness copied from issue_4847_card_email (same helpers). Everything rolls back.
 --
--- MINGLA-INVARIANT: card-email-from-allowed-only | issue #4847 | a card email goes only from the sender's own
+-- MINGLA-INVARIANT: I-CARD-EMAIL-FROM-ALLOWED-ONLY | issue #4847 | a card email goes only from the sender's own
 --   usemingla.com address or a shared address an admin switched on; never from another person's address.
 --
 --   LIST     a teammate sees their own address (allowed only on usemingla.com), the shared ones and whether they

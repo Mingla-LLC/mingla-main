@@ -1,5 +1,5 @@
 // #4847 M14 (S19.14 to S19.17, SC-29) — growth-tools-book's `qualify` action.
-// MINGLA-INVARIANT: scheduler-never-shows-grade | issue #4847 | the qualify answer carries questions and a
+// MINGLA-INVARIANT: I-SCHEDULER-NEVER-SHOWS-GRADE | issue #4847 | the qualify answer carries questions and a
 //   destination only; a grade or a score from the server never reaches the visitor.
 // Hermetic: handleQualify over a scripted rpc.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";

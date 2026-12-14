@@ -1,9 +1,9 @@
 -- Issue #4847 P7 (M18): the Review queue and the one-off data moves -- implementor suite.
 -- Harness copied from issue_4847_brand_link (same people and helpers). Everything rolls back.
 --
--- MINGLA-INVARIANT: crm-review-person-only | issue #4847 | crm_review_confirm, the bulk form, both undos and the
+-- MINGLA-INVARIANT: I-CRM-REVIEW-PERSON-ONLY | issue #4847 | crm_review_confirm, the bulk form, both undos and the
 --   lead link refuse an agent caller; agents may read the queue and its suggestions.
--- MINGLA-INVARIANT: crm-review-proof-from-new-lead | issue #4847 | a review confirm checks the target stage's proof as
+-- MINGLA-INVARIANT: I-CRM-REVIEW-PROOF-FROM-NEW-LEAD | issue #4847 | a review confirm checks the target stage's proof as
 --   if the card were at New lead, so an old stage never stands in for proof.
 --
 --   QUEUE    batches with done of total read live; suggestions name their proof; no proof is New lead; Lost stays Lost.

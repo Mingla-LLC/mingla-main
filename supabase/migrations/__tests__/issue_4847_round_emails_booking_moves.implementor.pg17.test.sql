@@ -2,9 +2,9 @@
 -- for 20290115224847_issue_4847_m43_round_emails_booking_moves.sql on the replayed PG17 schema. Everything is
 -- rolled back. Fake people (example.test, and fake @usemingla.com senders), the demo brands' names only.
 --
--- MINGLA-INVARIANT: round-email-once-per-round | issue #4847 | at most one round email per card, park round and round; a claimed send is never claimed again.
--- MINGLA-INVARIANT: round-email-only-when-published | issue #4847 | nothing is queued or sent unless the call_round automation has a published version and is on.
--- MINGLA-INVARIANT: booking-move-undone-on-unlink | issue #4847 | a stage the booking moved goes back when the booking is unlinked or a merge undo takes it away, and only then.
+-- MINGLA-INVARIANT: I-ROUND-EMAIL-ONCE-PER-ROUND | issue #4847 | at most one round email per card, park round and round; a claimed send is never claimed again.
+-- MINGLA-INVARIANT: I-ROUND-EMAIL-ONLY-WHEN-PUBLISHED | issue #4847 | nothing is queued or sent unless the call_round automation has a published version and is on.
+-- MINGLA-INVARIANT: I-BOOKING-MOVE-UNDONE-ON-UNLINK | issue #4847 | a stage the booking moved goes back when the booking is unlinked or a merge undo takes it away, and only then.
 --
 --   DRAFT    the follow-up emails ship as a draft that is not live (six steps round_1..round_6, from the owner); a
 --            No answer while it is a draft queues nothing and the round's task says "follow-up emails wait for

@@ -29,14 +29,14 @@
 --   Card deleted              its files are archived ("Card deleted"); a merged card's files move to the card it was
 --                             merged into.
 --
--- MINGLA-INVARIANT: host-library-staff-only | issue #4847 | host_files has RLS on and no grants; every read and
+-- MINGLA-INVARIANT: I-HOST-LIBRARY-STAFF-ONLY | issue #4847 | host_files has RLS on and no grants; every read and
 --   write goes through a SECURITY DEFINER RPC gated by crm_ctx() (staff with the crm area) or service_role. Storage
 --   objects in host-library are readable only for a live row, by staff. Test:
 --   issue_4847_host_library.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: host-library-never-refuses-for-storage | issue #4847 | host_file_prepare refuses only a wrong type
+-- MINGLA-INVARIANT: I-HOST-LIBRARY-NEVER-REFUSES-FOR-STORAGE | issue #4847 | host_file_prepare refuses only a wrong type
 --   or a file over its kind's size (pictures 15 MB, documents and audio 25 MB, video 100 MB); storage use only
 --   warns (Seth, 12 Dec). Test: issue_4847_host_library.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: host-contacts-team-no-addresses | issue #4847 | crm_host_contacts team rows carry a name and a
+-- MINGLA-INVARIANT: I-HOST-CONTACTS-TEAM-NO-ADDRESSES | issue #4847 | crm_host_contacts team rows carry a name and a
 --   role, never an email or a phone. Test: issue_4847_host_library.implementor.pg17.test.sql.
 --
 -- Probe M30:

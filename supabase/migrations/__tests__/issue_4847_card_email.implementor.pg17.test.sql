@@ -1,7 +1,7 @@
 -- Issue #4847 P7 (M19, E6): email Mingla sends to a card is logged on the card and tracked -- implementor suite.
 -- Harness copied from issue_4847_brand_link (same people and helpers). Everything rolls back.
 --
--- MINGLA-INVARIANT: mingla-send-logged-and-tracked | issue #4847 | every email Mingla sends to a card is a crm_email_log
+-- MINGLA-INVARIANT: I-MINGLA-SEND-LOGGED-AND-TRACKED | issue #4847 | every email Mingla sends to a card is a crm_email_log
 --   row with source mingla_send, and an open or a click on it updates that row (and the automation send it came from).
 --
 --   PREP     a person gets the card's address and its sender (the main owner by name; the caller when no owner);

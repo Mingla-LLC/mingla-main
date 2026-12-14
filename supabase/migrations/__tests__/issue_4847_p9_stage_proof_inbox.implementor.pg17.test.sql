@@ -2,11 +2,11 @@
 -- Harness copied from issue_4847_review_brand_evidence (same people and helpers). Everything rolls back.
 -- Demo brands only.
 --
--- MINGLA-INVARIANT: crm-stage-edits-need-a-person-and-reason | issue #4847 | crm_stage_set_proof, like every S35
+-- MINGLA-INVARIANT: I-CRM-STAGE-EDITS-NEED-A-PERSON-AND-REASON | issue #4847 | crm_stage_set_proof, like every S35
 --   edit, is a person's change with a reason, saved as a version; an agent, anon and a missing reason are refused.
--- MINGLA-INVARIANT: crm-auto-stage-keeps-its-proof | issue #4847 | Live (automatic), legacy stages, states (Lost,
+-- MINGLA-INVARIANT: I-CRM-AUTO-STAGE-KEEPS-ITS-PROOF | issue #4847 | Live (automatic), legacy stages, states (Lost,
 --   Stopped) and the Locals stages keep their proof rule; they can be renamed only.
--- MINGLA-INVARIANT: inbox-names-card-alerts | issue #4847 | team_inbox gives a Work board alert told through the
+-- MINGLA-INVARIANT: I-INBOX-NAMES-CARD-ALERTS | issue #4847 | team_inbox gives a Work board alert told through the
 --   team path its kind, channel, title and card ('crm'), so Admin never shows it as "A teammate mentioned you".
 --
 --   PROOF    a person sets a stage's proof rule with a reason: the rule changes, a 'proof' version is saved, a

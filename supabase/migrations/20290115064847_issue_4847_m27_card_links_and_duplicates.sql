@@ -37,10 +37,10 @@
 --                                         other live cards linked to the same one), and duplicates the open
 --                                         possible duplicates of the card.
 --
--- MINGLA-INVARIANT: crm-main-link-mirrors-column | issue #4847 | crm_records.brand_id / place_id always equal the
+-- MINGLA-INVARIANT: I-CRM-MAIN-LINK-MIRRORS-COLUMN | issue #4847 | crm_records.brand_id / place_id always equal the
 --   card's active main link of that kind (or NULL when it has none of that kind); every change to the main brand
 --   runs crm_apply_brand_link. Tests: issue_4847_card_links_duplicates.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: crm-duplicate-dismissal-hides-pair | issue #4847 | a pair marked "not a duplicate" is never
+-- MINGLA-INVARIANT: I-CRM-DUPLICATE-DISMISSAL-HIDES-PAIR | issue #4847 | a pair marked "not a duplicate" is never
 --   offered again by crm_duplicate_pairs or the card's duplicates list, until a person takes the mark off.
 --
 -- Probe M27:

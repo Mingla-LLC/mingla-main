@@ -47,7 +47,7 @@
 --
 -- INVARIANT (declared here, enforced by
 -- supabase/migrations/__tests__/issue_4847_p1_outreach_model.implementor.pg17.test.sql):
---   MINGLA-INVARIANT: crm-home-stage-single-owner | #4847 | trigger crm_4847_pipeline_row_guard refuses a direct write to the home row's stage
+-- MINGLA-INVARIANT: I-CRM-HOME-STAGE-SINGLE-OWNER | issue #4847 | trigger crm_4847_pipeline_row_guard refuses a direct write to the home row's stage
 --
 -- Probe (read-only):
 --   Before: select count(*) from information_schema.tables where table_name='crm_record_pipelines';  -- 0

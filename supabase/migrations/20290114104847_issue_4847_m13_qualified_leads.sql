@@ -23,7 +23,7 @@
 -- functions in 3-5; DROP TABLE crm_qualified_leads; ALTER TABLE ad_match_contexts
 -- DROP COLUMN gclid; restore ad_conversions_event_type_check without 'qualified_lead'.
 --
--- MINGLA-INVARIANT: qualified-lead-once | #4847 | crm_qualified_leads PK (record_id, pipeline) + event id qualified:<record>:<pipeline> | issue_4847_p5_qualified.implementor.pg17.test.sql
+-- MINGLA-INVARIANT: I-QUALIFIED-LEAD-ONCE | issue #4847 | crm_qualified_leads PK (record_id, pipeline) + event id qualified:<record>:<pipeline> / issue_4847_p5_qualified.implementor.pg17.test.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';

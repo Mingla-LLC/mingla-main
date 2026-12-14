@@ -1,5 +1,5 @@
 // #4847 U10 (S20, S22.12): the Forms qualifier block in the one form contract.
-// MINGLA-INVARIANT: I-4452-ONE-FORM-RULESET | issue #4847 | the qualifier answer rules are the same in TS and SQL (vectors
+// Proves I-4452-ONE-FORM-RULESET (owned by #4452): the qualifier answer rules are the same in TS and SQL (vectors
 //   embedded in issue_4847_forms_qualifier.implementor.pg17.test.sql, regenerated here).
 //
 //   Q-1  the pg17 suite embeds exactly today's TS qualifier vectors

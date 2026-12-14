@@ -1,7 +1,7 @@
 -- Issue #4847 P8 (M22): Work › Review counts a linked brand that is on sale as evidence -- implementor suite.
 -- Harness copied from issue_4847_review (same people and helpers). Everything rolls back. Demo brands only.
 --
--- MINGLA-INVARIANT: crm-review-brand-is-evidence | issue #4847 | a card whose linked brand is on sale or has paid
+-- MINGLA-INVARIANT: I-CRM-REVIEW-BRAND-IS-EVIDENCE | issue #4847 | a card whose linked brand is on sale or has paid
 --   orders is never "no evidence" in the Review queue, a page-at-a-time confirm refuses it, and its suggestion is
 --   Live (brand on sale) or First sale (a paid order), by the stage proof rules.
 --

@@ -1,5 +1,5 @@
 // #4847 E6 (S6.1c, S25): an email from a card goes through Gmail, tracked, and is logged on the card.
-// MINGLA-INVARIANT: mingla-send-logged-and-tracked | issue #4847 | a card email is rendered by the automations'
+// MINGLA-INVARIANT: I-MINGLA-SEND-LOGGED-AND-TRACKED | issue #4847 | a card email is rendered by the automations'
 //   renderer with tracked links and the open pixel on the log row's id, is From an address the sender may use,
 //   and is logged (outreach_email_log_gmail) only after Gmail accepts it.
 // Hermetic: cardSend.ts over a fake prepare, a fake senders list, a captured Gmail send and a captured log call.

@@ -2,10 +2,10 @@
 -- implementor suite on the fully replayed PG17 schema. Everything is rolled back. Fixtures use the demo
 -- brands (Harmattan Club, Lantern Room) and obviously fake +234 000 numbers.
 --
--- MINGLA-INVARIANT: recordings-private | issue #4847 | the call-recordings bucket has no storage policy;
+-- MINGLA-INVARIANT: I-RECORDINGS-PRIVATE | issue #4847 | the call-recordings bucket has no storage policy;
 --   a recording or transcript is reached only through crm_call_recording_access / crm_call_transcript,
 --   which allow admins and the card's owners and refuse everyone else.
--- MINGLA-INVARIANT: whatsapp-24h-window-server | issue #4847 | whatsapp_send_check refuses text and media
+-- MINGLA-INVARIANT: I-WHATSAPP-24H-WINDOW-SERVER | issue #4847 | whatsapp_send_check refuses text and media
 --   24 h after the person's last message, everything after STOP, and a Do not contact card.
 --
 --   SC36   a call matches the card by its full number or the last 9 digits; one touch per call; a repeat

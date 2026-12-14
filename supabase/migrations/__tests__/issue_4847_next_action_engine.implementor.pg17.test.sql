@@ -2,9 +2,9 @@
 -- 20290115204847_issue_4847_m41_next_action_engine.sql on the replayed PG17 schema. Everything is rolled
 -- back. Fake people (example.test), the demo brands' names only (Harmattan, Lantern).
 --
--- MINGLA-INVARIANT: next-action-one-open-task-per-card | issue #4847 | at most one open engine Work card per host card; a changed action closes the old card with its reason first.
--- MINGLA-INVARIANT: next-action-engine-task-closes-by-condition | issue #4847 | an engine Work card is never closed, archived or deleted by hand.
--- MINGLA-INVARIANT: next-action-stage-moves-on-proof | issue #4847 | the engine moves a stage only through the proof guard, with the proof in History.
+-- MINGLA-INVARIANT: I-NEXT-ACTION-ONE-OPEN-TASK-PER-CARD | issue #4847 | at most one open engine Work card per host card; a changed action closes the old card with its reason first.
+-- MINGLA-INVARIANT: I-NEXT-ACTION-ENGINE-TASK-CLOSES-BY-CONDITION | issue #4847 | an engine Work card is never closed, archived or deleted by hand.
+-- MINGLA-INVARIANT: I-NEXT-ACTION-STAGE-MOVES-ON-PROOF | issue #4847 | the engine moves a stage only through the proof guard, with the proof in History.
 --
 --   RULES    per stage: call round (grade first, new A-lead within the hour), answer (Replied), book or
 --            link (Demo booked, no booking), log the demo (2 h after), send setup (Demo held, 18:00),

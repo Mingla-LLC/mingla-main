@@ -31,10 +31,10 @@
 -- Review moves start no automation (the audit row says automations skipped, as crm_record_move_stage's
 -- p_skip_automations does), so moving today's cards sends nothing to hosts.
 --
--- MINGLA-INVARIANT: crm-review-person-only | issue #4847 | crm_review_confirm, its bulk form and both
+-- MINGLA-INVARIANT: I-CRM-REVIEW-PERSON-ONLY | issue #4847 | crm_review_confirm, its bulk form and both
 --   undos refuse an agent caller (via claude or codex); agents may read the queue and its suggestions.
 --   Test: issue_4847_review.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: crm-review-proof-from-new-lead | issue #4847 | a review confirm checks the target
+-- MINGLA-INVARIANT: I-CRM-REVIEW-PROOF-FROM-NEW-LEAD | issue #4847 | a review confirm checks the target
 --   stage's proof as if the card were at New lead, so an old stage never stands in for proof.
 --   Test: issue_4847_review.implementor.pg17.test.sql.
 --

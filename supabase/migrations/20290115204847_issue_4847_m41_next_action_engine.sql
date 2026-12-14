@@ -46,13 +46,13 @@
 --      and column counts), crm_record_work and ops_card_lite say which cards are Auto.
 --   8. Person actions: crm_next_action_push (a new time, with a reason), crm_next_action_hand.
 --
--- MINGLA-INVARIANT: next-action-one-open-task-per-card | issue #4847 | at most one open engine Work card
+-- MINGLA-INVARIANT: I-NEXT-ACTION-ONE-OPEN-TASK-PER-CARD | issue #4847 | at most one open engine Work card
 --   per host card (unique index ops_work_cards_engine_open); a changed action closes the old card with its
 --   reason before the new one opens. Test: issue_4847_next_action_engine.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: next-action-engine-task-closes-by-condition | issue #4847 | an engine Work card is
+-- MINGLA-INVARIANT: I-NEXT-ACTION-ENGINE-TASK-CLOSES-BY-CONDITION | issue #4847 | an engine Work card is
 --   never closed, archived or deleted by hand (ops_work_cards_engine_guard); only the engine closes it.
 --   Same test.
--- MINGLA-INVARIANT: next-action-stage-moves-on-proof | issue #4847 | the engine moves a stage only through
+-- MINGLA-INVARIANT: I-NEXT-ACTION-STAGE-MOVES-ON-PROOF | issue #4847 | the engine moves a stage only through
 --   the proof guard and writes the proof to History. Same test.
 --
 -- Probe M41:
