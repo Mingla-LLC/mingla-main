@@ -38,7 +38,8 @@ Deno.test("T-1 twilioSignature matches Twilio's published example", async () => 
 
 Deno.test("T-2 mapping and config", () => {
   const m = mapTwilioInbound({ From: "whatsapp:+2348000000001", MessageSid: SID, Body: "Hello", ProfileName: "Ada" }, new Date("2026-12-14T08:00:00Z"));
-  assertEquals(m, { wamid: SID, from: "+2348000000001", name: "Ada", kind: "text", body: "Hello", media_ref: null, occurred_at: "2026-12-14T08:00:00.000Z" });
+  // [TEST-MOD #4847 M48] the mapping also carries the number it was sent to (To), which picks the line.
+  assertEquals(m, { wamid: SID, from: "+2348000000001", to_e164: null, name: "Ada", kind: "text", body: "Hello", media_ref: null, occurred_at: "2026-12-14T08:00:00.000Z" });
   const img = mapTwilioInbound({ From: "whatsapp:+2348000000001", MessageSid: "MM" + "b".repeat(32), NumMedia: "1", MediaUrl0: "https://api.twilio.com/media/x", MediaContentType0: "image/jpeg" });
   assertEquals([img?.kind, img?.media_ref, img?.body], ["image", "https://api.twilio.com/media/x", null]);
   assertEquals(mapTwilioInbound({ From: "whatsapp:+2348000000001", MessageSid: "not-a-sid", Body: "x" }), null);
