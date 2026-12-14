@@ -62,13 +62,23 @@ export function typedNumber(raw) {
 }
 
 /**
+ * A line can send once it is connected: online, or importing its history (the server sends then too). Mingla Nigeria
+ * is not_connected until its number is linked. A line with no status (an older payload) counts as connected.
+ */
+export const SENDING_STATUSES = ["online", "history_importing"];
+export function lineConnected(line = {}) {
+  return !line?.status || SENDING_STATUSES.includes(line.status);
+}
+
+/**
  * Send from: the line the host last talked on (a chat already there), else +234 numbers on Mingla Nigeria and
- * everyone else on Mingla US. Only lines the person may send from count; null when there is none.
- *   lines    [{key, can_send}]
+ * everyone else on Mingla US, else the first connected line. Only lines the person may send from AND that are
+ * connected count; null when there is none.
+ *   lines    [{key, can_send, status}]
  *   existing [{line_key, last_at}] the chats this number already has
  */
 export function defaultSendLine(number, lines, existing = []) {
-  const sendable = (Array.isArray(lines) ? lines : []).filter((l) => l.can_send !== false).map((l) => l.key);
+  const sendable = (Array.isArray(lines) ? lines : []).filter((l) => l.can_send !== false && lineConnected(l)).map((l) => l.key);
   if (!sendable.length) return null;
   const chats = (Array.isArray(existing) ? existing : [])
     .filter((c) => sendable.includes(c.line_key))

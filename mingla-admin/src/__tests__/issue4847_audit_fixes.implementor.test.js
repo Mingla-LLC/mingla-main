@@ -101,7 +101,8 @@ describe("#4847 M47 Email", () => {
   it("J Everyone first, Needs linking, Link to a card", () => {
     assert.match(email, /const \[scope, setScope\] = useState\("everyone"\);/);
     assert.match(email, /\[\["everyone", "Everyone"\], \["mine", "Mine"\]\]/);
-    assert.match(email, /\["unlinked", "Needs linking"\]/);
+    // #4847 W-8: the chip reads "Unlinked" so the row fits one line; "needs linking" stays in its aria-label.
+    assert.match(email, /\["unlinked", "Unlinked", "Unlinked: needs linking to a card"\]/);
     assert.match(email, /data-email-link="" onClick=\{\(\) => setLinkOpen\(true\)\}/);
     assert.match(email, /await crm\.linkEmail\(row\.email_id, rec\.id\)/);
     assert.match(svc, /supabase\.rpc\("crm_email_link", \{ p_email: emailId, p_record: recordId \}\)/);
