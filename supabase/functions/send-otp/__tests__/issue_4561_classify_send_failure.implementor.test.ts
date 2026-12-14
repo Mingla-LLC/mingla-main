@@ -231,7 +231,7 @@ Deno.test("#4561 adversarial: a refusal is 422 channel_unavailable, never the re
   const refused = FN.slice(FN.indexOf("case 'channel_unavailable':"));
   const block = refused.slice(0, refused.indexOf("case 'send_failed':"));
   assertStringIncludes(block, "status: 422");
-  assertStringIncludes(block, "alternatives: alternativesAfter(channel)");
+  assertStringIncludes(block, "alternatives: alternativesAfter(channel, phone)");
   assertStringIncludes(block, "error: CHANNEL_UNAVAILABLE_TEXT");
   assertStringIncludes(
     FN,
