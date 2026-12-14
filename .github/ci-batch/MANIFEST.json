@@ -18219,6 +18219,7 @@
         "supabase/migrations/20290116104847_issue_4847_m47_audit_fixes.sql",
         "supabase/migrations/20290117014888_issue_4888_brand_sales_stats.sql",
         "supabase/migrations/20290118104847_issue_4847_m48_whatsapp_lines.sql",
+        "supabase/migrations/20290119004892_issue_4892_campaign_not_delivered.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20379,6 +20380,7 @@
         "supabase/migrations/20290116104847_issue_4847_m47_audit_fixes.sql",
         "supabase/migrations/20290117014888_issue_4888_brand_sales_stats.sql",
         "supabase/migrations/20290118104847_issue_4847_m48_whatsapp_lines.sql",
+        "supabase/migrations/20290119004892_issue_4892_campaign_not_delivered.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -22718,6 +22720,8 @@
         "supabase/migrations/__tests__/issue_4847_upload_links.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -26858,6 +26862,7 @@
         "supabase/migrations/20290116104847_issue_4847_m47_audit_fixes.sql",
         "supabase/migrations/20290117014888_issue_4888_brand_sales_stats.sql",
         "supabase/migrations/20290118104847_issue_4847_m48_whatsapp_lines.sql",
+        "supabase/migrations/20290119004892_issue_4892_campaign_not_delivered.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -29197,6 +29202,8 @@
         "supabase/migrations/__tests__/issue_4847_upload_links.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -33299,7 +33306,8 @@
         "mingla-business/src/components/marketing/__tests__/issue_3682_subject_once.render.test.tsx",
         "mingla-business/src/hooks/useOfferingAccountInvites.ts",
         "supabase/functions/offering-invite-dispatch/issue_1770_dispatch.happy.test.ts",
-        "mingla-business/src/components/marketing/__tests__/issue_4656_composer_fit.render.test.tsx"
+        "mingla-business/src/components/marketing/__tests__/issue_4656_composer_fit.render.test.tsx",
+        "mingla-business/app/(tabs)/marketing/campaigns/__tests__/issue_4892_not_delivered.render.test.tsx"
       ],
       "steps": [
         {
@@ -33529,6 +33537,7 @@
         "mingla-business/__tests__/GuestRosterExperience.issue3682.render.test.tsx",
         "mingla-business/__tests__/GuestRosterExperience.issue873.render.test.tsx",
         "mingla-business/app/(tabs)/marketing/campaigns/__tests__/issue_4273_sent_report.render.test.tsx",
+        "mingla-business/app/(tabs)/marketing/campaigns/__tests__/issue_4892_not_delivered.render.test.tsx",
         "mingla-business/jest.issue1780.render.cjs",
         "mingla-business/jest.issue1780.web.render.cjs",
         "mingla-business/jest.issue873.render.cjs",
@@ -56515,5 +56524,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "57523bc8a6768b9763947ec14ca82cdcbf1d06ccb11a31f7d65bab92496e8cd6"
+  "phase3eContractSha256": "75dd4863c6881b94afa6451a647a0b8cf744b35f0d202549bee59a0fa1953e3b"
 }
