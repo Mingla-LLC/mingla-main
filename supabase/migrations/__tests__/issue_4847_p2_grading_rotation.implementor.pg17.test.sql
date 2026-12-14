@@ -365,8 +365,23 @@ begin
   perform pg_temp.chk('SC26', 'its call-by time is arrival + 15 minutes in the card''s working hours',
     (a.due_by = public.crm_4847_call_by((pg_temp.px('eo2')).joined_at, 'Africa/Lagos', 15))::text, 'true');
   nu := pg_temp.next_up('tao');
-  perform pg_temp.chk('SC26', 'it is in the owner''s Overdue or Due today (due within the hour)',
-    (select string_agg(s->>'key', ',') from jsonb_array_elements(nu->'sections') s, jsonb_array_elements(s->'items') i where (i->>'record_id')::uuid = pg_temp.id('eo2')) in ('overdue', 'today')::text, 'true');
+  -- The call round is due within the hour, so in the last hour of the owner's day (22:00-23:00 UTC for
+  -- Lagos) it falls on tomorrow and Next up rightly puts it in Coming up; asserting Due today then made
+  -- this suite fail for one hour every night. Read the box against the item's own due time and Next up's
+  -- own now/today/zone: Overdue when past, Overdue or Due today when due today, else Coming up.
+  perform pg_temp.chk('SC26', 'it is in the owner''s Overdue or Due today (due within the hour; Coming up across midnight)',
+    (select string_agg(
+              (case when (i->>'due')::timestamptz < (nu->>'now')::timestamptz then s->>'key' in ('overdue')
+                    when ((i->>'due')::timestamptz at time zone (nu->>'time_zone'))::date = (nu->>'today')::date
+                      then s->>'key' in ('overdue', 'today')
+                    else s->>'key' = 'soon' end)::text, ',')
+       from jsonb_array_elements(nu->'sections') s, jsonb_array_elements(s->'items') i
+      where (i->>'record_id')::uuid = pg_temp.id('eo2')), 'true');
+  perform pg_temp.chk('SC26', 'the call round is due within the hour',
+    (select string_agg(((i->>'due')::timestamptz between (nu->>'now')::timestamptz
+                         and (nu->>'now')::timestamptz + interval '1 hour')::text, ',')
+       from jsonb_array_elements(nu->'sections') s, jsonb_array_elements(s->'items') i
+      where (i->>'record_id')::uuid = pg_temp.id('eo2')), 'true');
   perform pg_temp.chk('SC26', 'with the card in it', pg_temp.section_has(nu, 'new_a_leads', 'eo2'), 'true');
   perform pg_temp.chk('SC26', 'the owner gets an email at once (admin.team_mention)', pg_temp.outbox('tao', 'admin.team_mention', 'eo2'), '1');
   perform pg_temp.chk('SC26', 'and a Host app push (business.team_mention, held in quiet hours by the drain)', pg_temp.outbox('tao', 'business.team_mention', 'eo2'), '1');
