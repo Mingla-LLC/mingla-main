@@ -44,7 +44,7 @@ function disconnectedWords(data) {
 }
 // The filter chips: [key, the short word on the chip, the full meaning for screen readers and the tooltip]. The row
 // stays on one line (filterRowStyles), so "Needs linking" reads "Unlinked" on the chip.
-const WA_CHIPS = [["mine", "Mine", "Mine: chats assigned to me"], ["needsReply", "Needs reply", "Needs reply"], ["unlinked", "Unlinked", "Unlinked: needs linking to a card"]];
+const WA_CHIPS = [["mine", "Mine", "Mine: chats assigned to me"], ["needsReply", "Reply", "Needs reply: waiting on us"], ["unlinked", "Unlinked", "Unlinked: needs linking to a card"]];
 const BTN = `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`;
 
 export function WhatsAppInbox() {

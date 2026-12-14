@@ -52,7 +52,7 @@ describe("#4847 M48 W-1 the filter row", () => {
     assert.deepEqual(inboxQuery({}), { scope: "everyone", filter: "all", line: null });
     assert.deepEqual(inboxQuery({ unlinked: true }).filter, "unlinked");
     assert.doesNotMatch(wa, /\["everyone", "Everyone"\], \["mine", "Mine"\]/);
-    assert.match(wa, /\["mine", "Mine", [^\]]+\], \["needsReply", "Needs reply", [^\]]+\], \["unlinked", "Unlinked", "Unlinked: needs linking to a card"\]/);
+    assert.match(wa, /\["mine", "Mine", [^\]]+\], \["needsReply", "Reply", [^\]]+\], \["unlinked", "Unlinked", "Unlinked: needs linking to a card"\]/);
     assert.match(svc, /supabase\.rpc\("whatsapp_inbox", \{ p_scope: scope, p_filter: filter, p_search: search, p_line: line \}\)/);
   });
   it("the choices are remembered per person, and a broken store never throws", () => {

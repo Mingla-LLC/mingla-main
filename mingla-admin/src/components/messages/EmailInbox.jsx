@@ -19,7 +19,7 @@ import { errorWords } from "../../lib/crmModel";
 
 // The filter row stays on one line (filterRowStyles, shared with WhatsApp): "Needs linking" reads "Unlinked" on the chip,
 // with the full meaning for screen readers and the tooltip.
-const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"], ["unlinked", "Unlinked", "Unlinked: needs linking to a card"]];
+const FILTERS = [["all", "All"], ["needs_reply", "Reply", "Needs a reply: waiting on us"], ["unlinked", "Unlinked", "Unlinked: needs linking to a card"]];
 
 /** The empty list in plain words. */
 function emptyEmailWords({ mailboxesOn, scope, filter, q }) {
