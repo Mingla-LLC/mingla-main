@@ -144,9 +144,20 @@ describe("#4420 Material — the platform recipe", () => {
       fill: materials.pane.glassFill,
       blur: null,
       backdropFilter: "blur(10px) saturate(20%)",
+      rim: materials.pane.rim,
     });
     const sheet = resolveMaterial("sheet", { platform: "web", reduceTransparency: false, realBlur: true });
     expect(sheet.backdropFilter).toBe("blur(24px) saturate(20%)");
+  });
+
+  test("#4764 Android sheets draw the visible solid rim; iOS keeps the glass rim", () => {
+    const android = resolveMaterial("sheet", { platform: "android", reduceTransparency: false, realBlur: false });
+    expect(android.fill).toBe(materials.sheet.solidFill);
+    expect(android.rim).toBe(materials.sheet.solidRim);
+    const ios = resolveMaterial("sheet", { platform: "ios", reduceTransparency: false, realBlur: false });
+    expect(ios.rim).toBe(materials.sheet.rim);
+    const pane = resolveMaterial("pane", { platform: "android", reduceTransparency: false, realBlur: false });
+    expect(pane.rim).toBe(materials.pane.rim);
   });
 
   test("web without real blur falls back to solid", () => {
