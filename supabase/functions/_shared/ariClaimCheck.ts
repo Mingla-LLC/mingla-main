@@ -7372,18 +7372,74 @@ export function dedupeReplySentences(text: string): string {
 
 // ── The gate and the call ───────────────────────────────────────────────────
 
+/** #4599 P11: a sentence that is only an acknowledgement ("Got it."). */
+const ACK_SENTENCE =
+  /^(?:(?:got\s+it|sure(?:\s+thing)?|ok(?:ay)?|of\s+course|no\s+problem|happy\s+to\s+help|you['’]?re\s+(?:very\s+)?welcome|thanks?(?:\s+you)?|thank\s+you|alright|all\s+right|understood|sounds\s+good|hello|hi|hey|good\s+(?:morning|afternoon|evening))(?:\s+[\p{L}]+)?[,!.\s]*)+$/iu;
 /**
- * Whether this turn's reply is checked: every model reply with text.
+ * #4599 P11: a claim marker anywhere in the reply, questions included
+ * ("Since I've created FAVY10, want me to share it?", "…which is now
+ * live?"): a completion, promise, memory or ticket form, a checklist tick,
+ * or a state reached "now". Deliberately broad; the judge decides.
+ */
+const CLAIM_MARKER =
+  /\bI['’]?(?:ve|ll|d|\s+have|\s+will|\s+had|\s+just|\s+already)\b|\b(?:has|have|had)\s+been\b|\b(?:was|were)\s+\p{L}+ed\b|\bwill\s+(?:be|now|go|start|apply|appear|show|stay|get|run|send|open|end)\b|\b(?:is|are|it['’]?s)\s+(?:now|set|done|up|good\s+to\s+go|ready|sorted)\b|\bnow\s+\p{L}+|\b(?:done|all\s+set|went\s+through|up\s+and\s+running|good\s+to\s+go|remember(?:ed)?|noted|don\s+(?:do|set|dey)|dey\s+work)\b|[✅✔☑]|\b(?:j['’]ai|c['’]est\s+fait)\b/iu;
+/**
+ * A past participle that may report a write ("FAVY10 created", "published").
+ * On a read-backed turn it restates the read's own state, so it is a marker
+ * only when the turn is not read-backed.
+ */
+const WRITE_PARTICIPLE =
+  /\b(?:saved|sent|created|published|notified|shared|updated|deleted|removed|refunded|scheduled|added)\b/iu;
+
+function replySentences(text: string): string[] {
+  return text.replace(/[*_`]/g, "").split(/(?<=[.!?])\s+|\n+/u).map((item) =>
+    item.replace(/^(?:[-•]|\d+[.)])\s+/u, "").trim()
+  ).filter(Boolean);
+}
+
+/**
+ * Whether this turn's reply is checked (#4599 P11): only when it holds
+ * something worth checking.
+ * - A reply that is only questions and acknowledgements ("Got it. What
+ *   date is it?") is not checked, unless a claim sits inside a question
+ *   ("Since I've created FAVY10, want me to share it?"), it names a chat
+ *   object or a money amount.
+ * - Any statement (a number, a date, a status or any other fact) is
+ *   checked, except on a read-backed turn: the turn wrote nothing, the host
+ *   asked for no write, this turn's own reads succeeded, and the reply holds
+ *   no claim marker, money amount or chat object. Those facts restate the
+ *   read, and the deterministic truth pass (counts, sold counts, brand
+ *   scope) still runs on them.
  *
- * MINGLA-INVARIANT: I-ARI-CLAIM-CHECK-EVERY-REPLY | issue #3355 | (rework 5, Seth 2026-11-11 "check all"; replaces the rework 4 claim-check gate, R4-10) Every model reply with text runs the claim check — question, chat and how-to turns included — so a false "Yes, your support ticket has been opened" or "I'll remember that" on a turn with no write is caught (R5-16). Read and how-to answers are never blanked: the judge lists no claim for them, and the deterministic pass matches only completion, remember, checklist and status-as-fact forms (enforced by supabase/functions/_shared/__tests__/issue_3355_rework_5.implementor.test.ts and issue_3355_rework_3.implementor.test.ts R3-2).
+ * MINGLA-INVARIANT: I-ARI-CLAIM-CHECK-WHEN-WORTH-CHECKING | issue #4599 | (narrows I-ARI-CLAIM-CHECK-EVERY-REPLY of #3355 rework 5) The model claim check runs on every reply that states anything, except a reply that only restates this turn's own successful reads on a turn with no write (and no claim marker, money or chat object); a reply that is only questions or acknowledgements runs it only when a claim, money amount or chat object sits inside it. Enforced by supabase/functions/_shared/__tests__/issue_4599_turn_speed.implementor.test.ts, issue_3355_rework_5.implementor.test.ts (R5-16, R5-17) and issue_3355_rework_3.implementor.test.ts (R3-2, R3-3).
  */
 export function claimCheckWanted(args: {
   intent: string | null;
   recentWrite: boolean;
   text: string;
   objects: readonly string[];
+  /** #4599 P11: no write; the reply restates this turn's own reads. */
+  readBacked?: boolean;
 }): boolean {
-  return args.text.trim().length > 0;
+  const sentences = replySentences(args.text);
+  if (sentences.length === 0) return false;
+  const lower = args.text.toLowerCase();
+  MONEY_OR_PERCENT.lastIndex = 0;
+  const money = MONEY_OR_PERCENT.test(args.text);
+  MONEY_OR_PERCENT.lastIndex = 0;
+  const marked = money || CLAIM_MARKER.test(args.text) ||
+    (!args.readBacked && WRITE_PARTICIPLE.test(args.text)) ||
+    sentences.some(isStatusExclamation) ||
+    args.objects.some((name) =>
+      name.trim().length > 0 && lower.includes(name.trim().toLowerCase())
+    );
+  if (marked) return true;
+  const statements = sentences.filter((sentence) =>
+    !/\?\s*$/.test(sentence) && !ACK_SENTENCE.test(sentence)
+  );
+  if (statements.length === 0) return false;
+  if (args.recentWrite) return true;
+  return !args.readBacked;
 }
 
 export type ClaimCheckSource = "skipped" | "model" | "fallback";
@@ -7725,6 +7781,11 @@ export async function checkReplyClaims(args: {
    */
   statusRead?: StatusReadPlan;
   askedWriteThisTurn: boolean;
+  /**
+   * #4599 P11: the turn wrote nothing, the host asked for no write and the
+   * reply restates this turn's own successful reads (see claimCheckWanted).
+   */
+  readBacked?: boolean;
   /** The host's write was just approved (post-approval continuation). */
   approved?: boolean;
   /** What the host asked for this turn (the intent's tool); all when unset. */
@@ -7761,6 +7822,7 @@ export async function checkReplyClaims(args: {
       recentWrite: args.recentWrite,
       text: args.text,
       objects: args.objects,
+      readBacked: args.readBacked,
     })
   ) {
     return {

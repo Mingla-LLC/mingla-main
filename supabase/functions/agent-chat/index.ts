@@ -411,6 +411,7 @@ import {
 } from "../_shared/ariFlows/startFlowTool.ts";
 import {
   ariContinuationCandidates,
+  ariHintsConfident,
   ariIntentLoopLines,
   type AriIntentRequirement,
   ariIntentSnapshotText,
@@ -2319,6 +2320,9 @@ async function handle(req: Request): Promise<Response> {
   const turnStartedAt = Date.now();
   const requestNow = new Date();
   const turnMeter = new AriTurnMeter({ startedAtMs: requestNow.getTime() });
+  // #4599 P11: every step before the first model call is metered (auth,
+  // brief, rollouts, setup, pre_model), so phase_ms leaves no gap.
+  turnMeter.startPhase("auth");
   // Parse + validate body
   let body: RequestBody;
   try {
@@ -2539,6 +2543,9 @@ async function handle(req: Request): Promise<Response> {
       "Ari couldn't verify your brand access. Try again.",
     );
   }
+  turnMeter.endPhase("auth");
+  // #4599 P11: the conversation claim, its read and the brief.
+  turnMeter.startPhase("brief");
 
   // Prompt injection detection (flag but do not refuse)
   const injection = detectPromptInjection(requestMessage);
@@ -2921,6 +2928,8 @@ async function handle(req: Request): Promise<Response> {
   // Resolve the runtime identity immediately after the durable claim. A turn
   // that fails before prompt construction still archives the rollout's real
   // prompt version instead of guessing the on-path version.
+  turnMeter.endPhase("brief");
+  turnMeter.startPhase("rollouts");
   const [understandFirst, w2Activity, w3Shapes] = await Promise.all([
     readAriUnderstandFirst(serviceClient, activeBrand?.id ?? null),
     readAriRollout(serviceClient, ARI_W2_ACTIVITY, activeBrand?.id ?? null),
@@ -2999,6 +3008,9 @@ async function handle(req: Request): Promise<Response> {
       activeBrand?.id ?? null,
     ),
   ]);
+  turnMeter.endPhase("rollouts");
+  // #4599 P11: housekeeping, pending-card and attempt reads before the turn.
+  turnMeter.startPhase("setup");
   w2LatencyOn = w2Latency.on;
   w2RoutingOn = w2Routing.on;
   w2StreamOn = w2Stream.on;
@@ -3501,6 +3513,7 @@ async function handle(req: Request): Promise<Response> {
       );
     }
     executionOwned = true;
+    turnMeter.endPhase("setup");
     turnMeter.startPhase("pre_model");
     if (
       w2ActivityOn && !earlyUnderstandingDetailEmitted &&
@@ -3632,16 +3645,33 @@ async function handle(req: Request): Promise<Response> {
     // #3355 rework 9 (fix 6, I-ARI-CHAT-TITLE-SPECIFIC): a new chat is
     // titled from the host's first message, never a generic or duplicate
     // phrase. Off: the #3429 taxonomy title stays.
-    if (understandFirst && !body.conversation_id && ownerTurnText.trim()) {
-      const retitled = await retitleAriChat({
-        service: serviceClient,
-        userId,
-        conversationId,
-        brandId: activeBrand?.id ?? null,
-        firstMessage: ownerTurnText,
-      });
-      if (retitled) conversationTitle = retitled;
-    }
+    // #4599 P11: the title, the brand snapshot and the open setup are read
+    // beside the gap reads and the intent call, never one after another.
+    const retitlePromise =
+      understandFirst && !body.conversation_id && ownerTurnText.trim()
+        ? retitleAriChat({
+          service: serviceClient,
+          userId,
+          conversationId,
+          brandId: activeBrand?.id ?? null,
+          firstMessage: ownerTurnText,
+        })
+        : Promise.resolve(null);
+    const intentSnapshotPromise: Promise<string | null> =
+      activeBrand && ownerTurnText && !injection.flagged && understandFirst
+        ? ariIntentSnapshotText(
+          getAriBrandSnapshot({
+            caller: userClient,
+            brandId: activeBrand.id,
+            userId,
+          }),
+        )
+        : Promise.resolve(null);
+    const intentOpenRunPromise = activeBrand && engineOn
+      ? createFlowStore(serviceClient, userId)
+        .getForConversation(conversationId)
+        .catch(() => null)
+      : Promise.resolve(null);
     const [priorOwnerTexts, recentGaps, priorServed, askTeamDeclined] =
       ownerTurnText
         ? await Promise.all([
@@ -3675,7 +3705,8 @@ async function handle(req: Request): Promise<Response> {
         askTeamDeclined,
       })
       : { escalate: false, reason: null };
-    await recordAriTurnGaps({
+    // Fail-soft write; it runs beside the intent read and is awaited below.
+    const recordGapsPromise = recordAriTurnGaps({
       service: serviceClient,
       userId,
       conversationId,
@@ -3689,13 +3720,17 @@ async function handle(req: Request): Promise<Response> {
     // classifiers as labelled hints — routes the turn. It never speaks and
     // never writes; a failure, timeout, low confidence, an injection flag or
     // a structured turn (card tap) routes by the hints, as before.
-    const intentOpenRun = activeBrand && engineOn
-      ? await createFlowStore(serviceClient, userId)
-        .getForConversation(conversationId)
-        .catch(() => null)
-      : null;
+    const intentOpenRun = await intentOpenRunPromise;
     const intentOpenFlow = ariOpenFlowView(intentOpenRun);
     const intentHints = collectAriIntentHints(semanticMessage, intentOpenFlow);
+    // #4599 P11 (I-ARI-INTENT-SKIPPED-WHEN-HINTS-CONFIDENT): a plain list or
+    // a greeting is routed by the hints; the intent call is not waited for.
+    const intentHintsConfident = ariHintsConfident({
+      message: semanticMessage,
+      hints: intentHints,
+      openFlow: intentOpenFlow,
+      asksForWrite: hostAsksForWrite(semanticMessage),
+    });
     const intentSafetyReply = ariDeterministicSafetyReply(semanticMessage) !==
       null;
     const spendSnapshotPromise = w2RoutingOn
@@ -3724,34 +3759,29 @@ async function handle(req: Request): Promise<Response> {
         );
       }
     }
+    const intentSkip = !ownerTurnText
+      ? "structured_turn"
+      : !understandFirst
+      ? "rollout_off"
+      : !activeBrand
+      ? "no_brand"
+      : injection.flagged
+      ? "injection"
+      : intentHintsConfident
+      ? "hints_confident"
+      : null;
     const intentResult = await readAriIntent({
       input: {
         message: semanticMessage,
-        snapshotText: activeBrand && ownerTurnText && !injection.flagged &&
-            understandFirst
-          ? await ariIntentSnapshotText(
-            getAriBrandSnapshot({
-              caller: userClient,
-              brandId: activeBrand.id,
-              userId,
-            }),
-          )
-          : null,
+        snapshotText: intentSkip ? null : await intentSnapshotPromise,
         openFlow: intentOpenFlow,
         recentOwnerTurns: priorOwnerTexts,
         hints: intentHints,
         toolNames: AGENT_TOOLS.map((tool) => tool.name),
       },
       // The deterministic safety lanes are never routed through the model.
-      skip: !ownerTurnText
-        ? "structured_turn"
-        : !understandFirst
-        ? "rollout_off"
-        : !activeBrand
-        ? "no_brand"
-        : injection.flagged
-        ? "injection"
-        : null,
+      skip: intentSkip,
+      confident: intentHintsConfident,
       call: async (request) => {
         turnMeter.markModelCallStarted();
         try {
@@ -3776,6 +3806,11 @@ async function handle(req: Request): Promise<Response> {
       },
     });
     turnMeter.addPhase("intent", intentResult.elapsedMs);
+    {
+      const retitled = await retitlePromise;
+      if (retitled) conversationTitle = retitled;
+      await recordGapsPromise;
+    }
     const deterministicDifficulty = deterministicAriDifficulty({
       message: semanticMessage,
       hasAttachment: attachmentIds.length > 0,
@@ -11011,6 +11046,14 @@ async function guardReplyClaimsChecked(args: {
   const target = args.intent?.target ?? null;
   const askedWriteThisTurn = (intentKind === "tool" || intentKind === "flow") &&
     !(target && isRead(target, {}));
+  // #4599 P11 (I-ARI-CLAIM-CHECK-WHEN-WORTH-CHECKING): no write, none asked,
+  // and this turn read what the reply restates.
+  const readBacked = !recentWrite && !askedWriteThisTurn &&
+    !hostAsksForWrite(args.current) &&
+    observations.some((item) =>
+      !item.error && item.tool !== "request_tools" &&
+      isRead(item.tool, item.args)
+    );
   // #3355 rework 7 (R7-5): "is it live?" names what the previous turn named.
   const previousTurn = previousTurnText(args.history);
   // #3355 rework 9 (fix 1): the host's notes back a recall ("I remember you
@@ -11062,6 +11105,7 @@ async function guardReplyClaimsChecked(args: {
       previousTurn,
     }),
     askedWriteThisTurn,
+    readBacked,
     // #3355 rework 7 (R7-3): a valid intent read decides write vs status.
     ...(args.intentFromModel !== undefined
       ? { intentRead: args.intentFromModel }

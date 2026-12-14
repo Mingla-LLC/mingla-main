@@ -77,6 +77,8 @@ Deno.test("turn meter sums every model call and prices thinking as output", () =
     attempt_status: "completed",
   });
   assertEquals(snapshot.phase_ms, {
+    auth: 0,
+    brief: 0,
     claim_check: 0,
     commit: 0,
     context: 0,
@@ -84,6 +86,8 @@ Deno.test("turn meter sums every model call and prices thinking as output", () =
     intent: 120,
     main_call: 0,
     pre_model: 0,
+    rollouts: 0,
+    setup: 0,
     tools: 0,
   });
   assertEquals(snapshot.runtime_keys, [

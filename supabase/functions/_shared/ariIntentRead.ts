@@ -469,7 +469,7 @@ export function buildAriIntentReadRequest(input: AriIntentReadInput): {
   };
 }
 
-// ── Validation, field by field (#4599 0c) ───────────────────────────────────────────────────────
+// ── Validation, field by field (#4599 0c) ──────────────────────────────────
 
 export interface AriIntentParseContext {
   openFlow: AriOpenFlowView | null;
@@ -656,7 +656,10 @@ export function parseAriIntentReadDetailed(
     !ARI_INTENT_READ_KEYS.has(key)
   );
   if (extra.length > 0) {
-    dropped.push({ field: "(extra keys)", reason: `unknown_key:${extra.length}` });
+    dropped.push({
+      field: "(extra keys)",
+      reason: `unknown_key:${extra.length}`,
+    });
   }
   if (
     typeof record.intent !== "string" ||
@@ -796,7 +799,9 @@ export function parseAriIntentReadDetailed(
           return;
         }
         const key = requirement.key as string;
-        if (hedgedKeys.includes(key)) return;
+        if (hedgedKeys.includes(key)) {
+          return;
+        }
         requirements.push({
           key: key.toLowerCase(),
           text: (requirement.text as string).replace(/\s+/g, " ").trim(),
@@ -957,6 +962,46 @@ export function ariIntentFromHints(
   return { ...base, intent: "chat", target: null, wants_action: false };
 }
 
+// ── When the hints already know the turn (#4599 P11) ───────────────────────
+
+const PLAIN_LIST_ASK =
+  /^(?:(?:please|pls|hey|hi|ari|ok(?:ay)?|so|and|can\s+you|could\s+you)[\s,!]+)*(?:list|show(?:\s+me)?|what(?:['’]s|\s+is|\s+are)|which\s+are|how\s+many)\s+(?:(?:all|of)\s+)*(?:my|our)\s+(?:(?:upcoming|past|live|active|current|draft|published|open)\s+)?(?:events?|brands?|discounts?|discount\s+codes?|promo\s+codes?|codes?|trips?|experiences?|venues?|stays?|rsvps?|campaigns?|blasts?)(?:\s+(?:please|for\s+now|right\s+now|this\s+week|this\s+month))?\s*[?.!]*$/i;
+const PLAIN_GREETING =
+  /^(?:hi|hello|hey|thanks|thank\s+you|thank\s+u|ok(?:ay)?|cool|great|nice|good\s+(?:morning|afternoon|evening))(?:\s+ari)?[\s!.]*$/i;
+
+/**
+ * #4599 P11 (I-ARI-INTENT-SKIPPED-WHEN-HINTS-CONFIDENT): the turn the keyword
+ * hints already route as well as the model read would: a plain list of the
+ * host's own things ("List my events") or a bare greeting, with no setup
+ * open or parked, no write in the words and no setup, request, readiness or
+ * Website hint. The intent call is then skipped instead of blocking the main
+ * call. Anything else (null) waits for the model read as before.
+ */
+export function ariHintsConfident(args: {
+  message: string;
+  hints: AriIntentHints;
+  openFlow: AriOpenFlowView | null;
+  /** hostAsksForWrite(message), from the caller. */
+  asksForWrite: boolean;
+}): "list" | "greeting" | null {
+  const text = args.message.replace(/\s+/g, " ").trim();
+  if (!text || text.length > 120 || args.openFlow || args.asksForWrite) {
+    return null;
+  }
+  const hints = args.hints;
+  if (
+    hints.offering || hints.contact_import || hints.website_setup ||
+    hints.website_lane || hints.readiness ||
+    // "request" alone is the generic verb ("list", "show"); a named request
+    // (discount, tiers, refund…) always waits for the model read.
+    (hints.request && hints.request !== "request") ||
+    hints.event_planner || hints.flow_text || hints.card_choice
+  ) return null;
+  if (PLAIN_GREETING.test(text)) return "greeting";
+  if (PLAIN_LIST_ASK.test(text)) return "list";
+  return null;
+}
+
 // ── The call ────────────────────────────────────────────────────────────────
 
 export type AriIntentFallbackReason =
@@ -965,6 +1010,9 @@ export type AriIntentFallbackReason =
   | "injection"
   // #3355 rework 8: the rollout switch is off for this brand.
   | "rollout_off"
+  // #4599 P11: the keyword hints already know the turn (a plain list of the
+  // host's own things, or a greeting), so the model read is not waited for.
+  | "hints_confident"
   | "timeout"
   | "error"
   | "invalid"
@@ -1009,15 +1057,34 @@ export async function readAriIntent(args: {
   skip?:
     | Extract<
       AriIntentFallbackReason,
-      "structured_turn" | "no_brand" | "injection" | "rollout_off"
+      | "structured_turn"
+      | "no_brand"
+      | "injection"
+      | "rollout_off"
+      | "hints_confident"
     >
     | null;
+  /**
+   * #4599 P11: what ariHintsConfident said (with skip "hints_confident"):
+   * the read is then the plain one it names, a question or a greeting, that
+   * asks for no action.
+   */
+  confident?: "list" | "greeting" | null;
   timeoutMs?: number;
   now?: () => number;
 }): Promise<AriIntentResult> {
   const now = args.now ?? (() => Date.now());
   const started = now();
-  const hintsRead = ariIntentFromHints(args.input.hints, args.input.openFlow);
+  const fromHints = ariIntentFromHints(args.input.hints, args.input.openFlow);
+  const hintsRead: AriIntentRead =
+    args.skip === "hints_confident" && args.confident
+      ? {
+        ...fromHints,
+        intent: args.confident === "list" ? "question" : "chat",
+        target: null,
+        wants_action: false,
+      }
+      : fromHints;
   const fallback = (
     reason: AriIntentFallbackReason,
     modelCalls: 0 | 1,

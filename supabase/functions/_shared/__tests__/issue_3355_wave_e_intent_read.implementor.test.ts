@@ -159,7 +159,10 @@ Deno.test("E1: validation — a bad core voids the read; any other bad field is 
     { code: "FAVY10" },
   );
   // A flow action with no setup to act on is dropped, not trusted.
-  assertEquals(parseAriIntentRead({ ...ok, flow_action: "park" }, ctx()), parsed);
+  assertEquals(
+    parseAriIntentRead({ ...ok, flow_action: "park" }, ctx()),
+    parsed,
+  );
   // #3355 Wave F: a day the model wrote as the host did ("19 Dec", "20th")
   // drops that one value, not the whole read.
   for (const day of ["19 Dec", "20th"]) {
