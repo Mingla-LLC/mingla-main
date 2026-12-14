@@ -18,8 +18,9 @@
  * `feedback_toast_needs_absolute_wrap.md`).
  */
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   radius as radiusTokens,
@@ -34,6 +35,7 @@ import type { Brand } from "../../store/currentBrandStore";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
+import { sheetFitHeight } from "../ui/sheetFitHeight";
 
 import type { EventCardStatus } from "./EventListCard";
 import { isRsvpManageTarget } from "./rsvpManageTarget";
@@ -418,16 +420,19 @@ export const EventManageMenu: React.FC<EventManageMenuProps> = ({
     onPromote,
   ]);
 
-  // Snap calculation — content fit per DEC-084 numeric snap support.
-  // Each row ~52px + header padding ~32 + safe spacing ~28 = ~112 + N×52.
-  const snapPx = 32 + 28 + actions.length * 52 + space[4];
+  // #4764 — sized to the MEASURED body plus the kit sheet's chrome and the
+  // bottom safe area (sheetFitHeight). The old hand sum (32 + 28 + N×52 + 16)
+  // left out the handle band and the Android navigation bar, so the last row
+  // (Delete draft) sat behind the nav bar on a Samsung A72.
+  const insets = useSafeAreaInsets();
+  const [bodyHeight, setBodyHeight] = useState<number | null>(null);
 
   // Avoid noisy "unused brand var" lint if we don't read it directly:
   void brand;
 
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint={snapPx}>
-      <View style={styles.body}>
+    <Sheet visible={visible} onClose={onClose} snapPoint={sheetFitHeight(bodyHeight, insets.bottom)}>
+      <View style={styles.body} onLayout={(event) => setBodyHeight(event.nativeEvent.layout.height)}>
         <Text style={styles.heading}>
           {isRsvp ? "Manage RSVP" : "Manage event"}
         </Text>
