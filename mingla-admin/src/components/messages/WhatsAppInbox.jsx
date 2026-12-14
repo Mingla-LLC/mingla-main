@@ -279,7 +279,7 @@ function Bubble({ m, onRetry, onView }) {
         </span>
         {m.status === "failed" && (
           <span className="mt-1 flex flex-wrap items-center gap-2 text-[12px]">
-            <span>Not sent: {m.error || "Meta gave no reason."}</span>
+            <span>Not sent: {m.error || "No reason was given."}</span>
             {onRetry && <button type="button" onClick={onRetry} className={`rounded-md border border-current px-2 py-0.5 font-semibold ${FOCUS}`}>Retry</button>}
           </span>
         )}
