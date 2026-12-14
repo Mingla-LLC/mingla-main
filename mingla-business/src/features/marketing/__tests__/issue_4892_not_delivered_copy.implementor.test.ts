@@ -1,10 +1,9 @@
+// MINGLA-INVARIANT: I-4892-EVERY-SEND-REASON-HAS-WORDS | issue #4892 | Every failure reason marketing-send, the SMS adapter or the push send can write is either in NOT_DELIVERED_REASON_COPY or in NOT_DELIVERED_SYSTEM_CODES; a new code with neither fails this drift test.
 /**
  * #4892 — the "Didn't get it" words: the approved line for every reason a
  * host can cause, one "our side" line for the rest, never a code on screen.
  *
  * Run: npx jest src/features/marketing/__tests__/issue_4892_not_delivered_copy.implementor.test.ts --maxWorkers=2
- *
- * MINGLA-INVARIANT: I-4892-EVERY-SEND-REASON-HAS-WORDS | issue #4892 | Every failure reason marketing-send, the SMS adapter or the push send can write is either in NOT_DELIVERED_REASON_COPY or in NOT_DELIVERED_SYSTEM_CODES; a new code with neither fails this drift test.
  *
  * FAILS ON REVERT: drop a line from the copy map, change approved wording,
  * or add a failure_reason to the send code without classifying it here.
