@@ -205,20 +205,17 @@ BEGIN
 END;
 $$;
 
-DO $g$
-DECLARE f text;
-BEGIN
-  FOREACH f IN ARRAY ARRAY['public.issue_4847_brand_group_provider()', 'public.issue_4847_claim_brand_group_file_library(uuid,uuid)',
-                           'public.issue_4847_complete_brand_group_file_library(uuid,text,bigint,integer,integer,integer,boolean)',
-                           'public.issue_4847_brand_group_thumb_ready(uuid)'] LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
-  END LOOP;
-  REVOKE ALL ON FUNCTION public.issue_3720_authorize_brand_group_file(uuid,uuid) FROM PUBLIC, anon, authenticated;
-  GRANT EXECUTE ON FUNCTION public.issue_3720_authorize_brand_group_file(uuid,uuid) TO service_role;
-  REVOKE ALL ON FUNCTION public.host_library_chat_files(uuid) FROM PUBLIC, anon;
-  GRANT EXECUTE ON FUNCTION public.host_library_chat_files(uuid) TO authenticated, service_role;
-END
-$g$;
+REVOKE ALL ON FUNCTION public.issue_4847_brand_group_provider() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4847_brand_group_provider() TO service_role;
+REVOKE ALL ON FUNCTION public.issue_4847_claim_brand_group_file_library(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4847_claim_brand_group_file_library(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_4847_complete_brand_group_file_library(uuid,text,bigint,integer,integer,integer,boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4847_complete_brand_group_file_library(uuid,text,bigint,integer,integer,integer,boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_4847_brand_group_thumb_ready(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4847_brand_group_thumb_ready(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.issue_3720_authorize_brand_group_file(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_3720_authorize_brand_group_file(uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.host_library_chat_files(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.host_library_chat_files(uuid) TO authenticated, service_role;
 
 COMMIT;
