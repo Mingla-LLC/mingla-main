@@ -9,6 +9,10 @@
 // #4847 M47: on the Twilio route the banner and the template picker name no Meta token or price; a
 // chat on no card has Link to a card and New card from this chat in its header (always visible);
 // "Photo or file" opens with View; the inbox shows when it is switched off (Automations › Health).
+// #4847 M48: two lines (Mingla US on Twilio, Mingla Nigeria on Meta, kept on a teammate's phone). One filter row
+// (All | US n | NG n, then Mine and Needs reply, remembered per person), a line tag on every chat, the line, Owner
+// and "Also on" in the chat header, "Sending as" over the composer, "from phone" or "from Admin" under our
+// messages, and New message with Send from. A chat opens from ?wa=<chat>; ?new=<number> opens New message.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
@@ -20,8 +24,14 @@ import { useToast } from "../../context/ToastContext";
 import { Chip, FOCUS, LateSkeleton, ScreenError } from "../work/WorkKit";
 import { CardPicker } from "./CardPicker";
 import { windowWords, sendStateWords, whenShort } from "../../lib/channelsModel";
+import { useAuth } from "../../context/AuthContext";
+import {
+  composerBlock, importedDividerWords, inboxQuery, lineSegments, loadInboxFilters, saveInboxFilters, sentFromWords,
+  waLinkFromHash, windowClosedWords,
+} from "../../lib/whatsappLines";
+import { WhatsAppLineTag } from "./WhatsAppLineTag";
+import { WhatsAppNewMessage } from "./WhatsAppNewMessage";
 
-const FILTERS = [["all", "All"], ["needs_reply", "Needs a reply"], ["unlinked", "Needs linking"]];
 // PressOne is a Nigerian line: Call back on PressOne only for +234 numbers.
 const pressOneCanCall = (number) => /^\+234/.test(String(number || ""));
 // The template picker's country words: the person's own country, never a fall back to Nigeria.
@@ -34,15 +44,24 @@ function disconnectedWords(data) {
 const BTN = `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold ${FOCUS}`;
 
 export function WhatsAppInbox() {
-  const [scope, setScope] = useState("everyone");
-  const [filter, setFilter] = useState("all");
+  const { session } = useAuth();
+  const me = session?.user?.email || "";
+  const link = useMemo(() => waLinkFromHash(typeof window === "undefined" ? "" : window.location.hash), []);
+  // The filter row a person last used is remembered on this browser (try/catch inside).
+  const [filters, setFilters] = useState(() => loadInboxFilters(me));
+  const setF = (patch) => setFilters((f) => { const next = { ...f, ...patch }; saveInboxFilters(me, next); return next; });
   const [q, setQ] = useState("");
-  const [openId, setOpenId] = useState(null);
-  const list = useOpsPoll(() => crm.fetchWhatsAppInbox(scope, filter, q.trim() || null), { key: `wa|${scope}|${filter}|${q}`, intervalMs: 15_000 });
+  const [openId, setOpenId] = useState(link.thread);
+  const [startTemplate, setStartTemplate] = useState(false);
+  const [newOpen, setNewOpen] = useState(!!link.number);
+  const { scope, filter, line } = inboxQuery(filters);
+  const list = useOpsPoll(() => crm.fetchWhatsAppInbox(scope, filter, q.trim() || null, line), { key: `wa|${scope}|${filter}|${line}|${q}`, intervalMs: 15_000 });
   const data = list.data || {};
   const items = Array.isArray(data.items) ? data.items : [];
+  const lines = Array.isArray(data.lines) ? data.lines : [];
   const live = data.live === true;
   const provider = data.provider === "twilio" ? "twilio" : "meta";
+  const openThread = (id, { template = false } = {}) => { setStartTemplate(template); setOpenId(id); };
 
   return (
     <div data-whatsapp-inbox="" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -59,16 +78,25 @@ export function WhatsAppInbox() {
       <div className="flex min-h-0 min-w-0 flex-1">
         <section aria-label="WhatsApp chats" className={`flex min-h-0 w-full min-w-0 flex-col border-r border-[var(--a-line)] min-[900px]:w-[320px] min-[900px]:shrink-0 ${openId ? "max-[899px]:hidden" : ""}`}>
           <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--a-line)] p-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span role="group" aria-label="Whose chats" className="flex rounded-lg border-[1.5px] border-[var(--a-rule)] p-0.5">
-                {[["everyone", "Everyone"], ["mine", "Mine"]].map(([v, w]) => (
-                  <button key={v} type="button" aria-pressed={scope === v} onClick={() => setScope(v)}
-                    className={`h-8 rounded-md px-2.5 text-[12.5px] font-semibold ${scope === v ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
+            <div className="flex items-center justify-between gap-2">
+              <b className="text-[14px] text-[var(--a-ink)]">WhatsApp</b>
+              <button type="button" data-wa-new="" onClick={() => setNewOpen(true)} className={BTN}>New message</button>
+            </div>
+            <div data-wa-filter-row="" className="flex flex-wrap items-center gap-1.5">
+              <span role="group" aria-label="Line" className="flex rounded-lg border-[1.5px] border-[var(--a-rule)] p-0.5">
+                {lineSegments(lines).map((s) => (
+                  <button key={s.key} type="button" data-wa-line={s.key} aria-pressed={filters.line === s.key} title={s.title} onClick={() => setF({ line: s.key })}
+                    className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-semibold ${filters.line === s.key ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>
+                    {s.label}
+                    {s.unread > 0 && <span data-wa-line-unread={s.key} className="text-[12px] font-bold text-[var(--color-brand-500)]">{s.unread}</span>}
+                  </button>
                 ))}
               </span>
-              {FILTERS.map(([v, w]) => (
-                <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)}
-                  className={`min-h-8 rounded-full border px-2.5 text-[12px] font-semibold ${filter === v ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{w}</button>
+              {/* Mine: chats assigned to me (off is everyone's). Needs reply and Needs linking are one server filter. */}
+              {[["mine", "Mine"], ["needsReply", "Needs reply"], ["unlinked", "Needs linking"]].map(([k, w]) => (
+                <button key={k} type="button" data-wa-chip={k} aria-pressed={filters[k] === true}
+                  onClick={() => setF(k === "needsReply" ? { needsReply: !filters.needsReply, unlinked: false } : k === "unlinked" ? { unlinked: !filters.unlinked, needsReply: false } : { mine: !filters.mine })}
+                  className={`min-h-8 rounded-full border px-2.5 text-[12px] font-semibold ${filters[k] ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-line)]"} ${FOCUS}`}>{w}</button>
               ))}
             </div>
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search WhatsApp" placeholder="Search WhatsApp…"
@@ -84,7 +112,7 @@ export function WhatsAppInbox() {
                   </div>
                 ) : items.length === 0 ? <p className="p-4 text-[14px] text-[var(--a-text2)]">{filter === "needs_reply" ? "No chats need a reply" : "No WhatsApp chats here yet"}</p>
                   : items.map((t) => (
-                    <button key={t.id} type="button" data-wa-row={t.id} onClick={() => setOpenId(t.id)} aria-current={openId === t.id ? "true" : undefined}
+                    <button key={t.id} type="button" data-wa-row={t.id} onClick={() => openThread(t.id)} aria-current={openId === t.id ? "true" : undefined}
                       className={`flex w-full min-w-0 flex-col gap-0.5 border-b border-[var(--a-line)] px-3 py-2.5 text-left ${openId === t.id ? "bg-[var(--a-well)] shadow-[inset_3px_0_0_var(--a-ink)]" : ""} ${FOCUS}`}>
                       <span className="text-[10.5px] font-bold uppercase tracking-wide text-[var(--a-text2)]">WhatsApp{t.record_id ? "" : " · Needs linking"}</span>
                       <span className="flex min-w-0 items-start gap-2">
@@ -95,31 +123,41 @@ export function WhatsAppInbox() {
                         <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--a-text2)]">{t.opted_out ? "STOP" : t.last || ""}</span>
                         {t.unread > 0 && <span className="min-w-[20px] rounded-full bg-[var(--color-brand-500)] px-1.5 text-center text-[11px] font-bold text-white">{t.unread}</span>}
                       </span>
-                      <span className="text-[11.5px] text-[var(--a-text2)]">{t.assignee || "No owner"} · {windowWords(t.window_left_seconds, true)}</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--a-text2)]">
+                        <WhatsAppLineTag lineKey={t.line_key} short={t.line_short} label={t.line_label} />
+                        <span>{t.assignee || "No owner"} · {windowWords(t.window_left_seconds, true)}</span>
+                      </span>
                     </button>
                   ))}
           </div>
         </section>
-        {openId ? <WhatsAppThread key={openId} threadId={openId} disconnected={!!data.disconnected} live={live} provider={provider} onBack={() => setOpenId(null)} onChanged={() => list.refetch({ quiet: true })} />
+        {openId ? <WhatsAppThread key={openId} threadId={openId} disconnected={!!data.disconnected} live={live} provider={provider} startTemplate={startTemplate}
+          onOpen={(id) => openThread(id)} onBack={() => setOpenId(null)} onChanged={() => list.refetch({ quiet: true })} />
           : <div className="hidden min-w-0 flex-1 items-center justify-center p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick a chat.</div>}
       </div>
+      <WhatsAppNewMessage open={newOpen} lines={lines} items={items} initialNumber={link.number || ""} initialRecord={link.record} onClose={() => setNewOpen(false)}
+        onOpened={(id, how) => { setNewOpen(false); openThread(id, how); list.refetch({ quiet: true }); }} />
     </div>
   );
 }
 
-function WhatsAppThread({ threadId, disconnected, live, provider = "meta", onBack, onChanged }) {
+function WhatsAppThread({ threadId, disconnected, live, provider = "meta", startTemplate = false, onOpen, onBack, onChanged }) {
   const { addToast } = useToast();
   const ws = useWorkspacePanels();
   const { people } = usePeopleDirectory();
   const read = useOpsPoll(() => crm.fetchWhatsAppThread(threadId), { key: `wa-thread|${threadId}`, intervalMs: 5_000 });
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tplOpen, setTplOpen] = useState(false);
+  const [tplOpen, setTplOpen] = useState(startTemplate);
   const [linkOpen, setLinkOpen] = useState(false);
   const [making, setMaking] = useState(false);
   const scroller = useRef(null);
   const t = read.data?.thread || {};
   const card = read.data?.card || null;
+  // #4847 M48: the chat's line (its provider, status and switch), and the same number on the other line.
+  const ln = read.data?.line || {};
+  const others = Array.isArray(read.data?.other_lines) ? read.data.other_lines : [];
+  const lineProvider = ln.provider || t.provider || provider;
   const msgs = useMemo(() => (Array.isArray(read.data?.messages) ? read.data.messages : []), [read.data]);
   const imported = msgs.filter((m) => m.imported);
   const liveMsgs = msgs.filter((m) => !m.imported);
@@ -129,11 +167,13 @@ function WhatsAppThread({ threadId, disconnected, live, provider = "meta", onBac
   const windowOpen = Number(t.window_left_seconds || 0) > 0;
   // Outside the window a template is the only way: on Twilio only one with a Content SID can go.
   const tpls = useOpsPoll(() => crm.fetchWhatsAppTemplates(threadId), { key: `wa-tpl-any|${threadId}`, intervalMs: 600_000, enabled: !read.loading && !windowOpen });
-  const noTemplate = provider === "twilio" && tpls.data && (Array.isArray(tpls.data.items) ? tpls.data.items.length : 0) === 0;
-  const blocked = disconnected ? "Replies are off while WhatsApp is disconnected."
-    : !live ? "WhatsApp moves into Admin on launch day."
-      : t.opted_out ? "They wrote STOP. Do not contact them on WhatsApp."
-        : card?.contact_rule === "do_not_contact" ? "This card says Do not contact." : "";
+  const noTemplate = lineProvider === "twilio" && tpls.data && (Array.isArray(tpls.data.items) ? tpls.data.items.length : 0) === 0;
+  // The line's switch (else the inbox's), connection and senders; STOP and Do not contact (whatsappLines.composerBlock).
+  const blocked = composerBlock({ line: { ...ln, inbox_live: ln.key ? ln.inbox_live : live }, thread: t, card, disconnected });
+  const assign = async (email) => {
+    try { await crm.assignWhatsApp(threadId, email); read.refetch({ quiet: true }); onChanged?.(); }
+    catch (err) { addToast({ variant: "error", title: "Not assigned", description: errorWords(err) }); }
+  };
 
   const send = async (payload) => {
     setBusy(true);
@@ -182,8 +222,24 @@ function WhatsAppThread({ threadId, disconnected, live, provider = "meta", onBac
           <span className="flex min-w-0 items-center gap-2">
             <button type="button" onClick={onBack} className={`${BTN} min-[900px]:hidden`} aria-label="Back to chats">Back</button>
             <b className="min-w-0 flex-1 break-words text-[15px] text-[var(--a-ink)]">{t.name || t.number}</b>
+            <WhatsAppLineTag lineKey={ln.key} short={ln.label} label={ln.label} />
           </span>
-          <span className="text-[12.5px] text-[var(--a-text2)]">{t.number} · WhatsApp · {t.assignee ? `assigned to ${t.assignee}` : "No owner"}</span>
+          <span className="flex min-w-0 flex-wrap items-center gap-2 text-[12.5px] text-[var(--a-text2)]">
+            <span>{t.number} · WhatsApp</span>
+            {/* Owner ▾: the chat's owner, at any screen width (the side panel's Assign stays too). */}
+            <label className="inline-flex items-center gap-1 font-semibold text-[var(--a-ink)]">
+              <span className="sr-only">Owner</span>
+              <select data-wa-owner="" aria-label="Owner" value={t.assignee_email || ""} onChange={(e) => assign(e.target.value)}
+                className={`min-h-9 max-w-[14rem] rounded-lg border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] px-2 text-[12.5px] font-semibold ${FOCUS}`}>
+                <option value="">Owner: nobody</option>
+                {people.map((p) => <option key={p.email} value={p.email}>Owner: {p.name || p.email}</option>)}
+              </select>
+            </label>
+          </span>
+          {others.map((o) => (
+            <button key={o.thread_id} type="button" data-wa-also-on={o.key} onClick={() => onOpen?.(o.thread_id)}
+              className={`self-start text-[12.5px] font-semibold underline ${FOCUS}`}>Also on {o.label} · {o.messages} {o.messages === 1 ? "message" : "messages"}</button>
+          ))}
           <span className="flex flex-wrap items-center gap-1.5">
             <Chip tone={windowOpen ? "live" : "due"}>{windowWords(t.window_left_seconds)}</Chip>
             {t.opted_out && <Chip tone="due">STOP: do not contact on WhatsApp</Chip>}
@@ -194,12 +250,15 @@ function WhatsAppThread({ threadId, disconnected, live, provider = "meta", onBac
         </header>
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto bg-[var(--a-bg)] p-3">
           {msgs.length === 0 && <p className="text-[14px] text-[var(--a-text2)]">No messages yet.</p>}
-          {imported.length > 0 && <Divider>Imported from the phone export</Divider>}
+          {imported.length > 0 && <Divider>{importedDividerWords(imported)}</Divider>}
           {imported.map((m) => <Bubble key={m.id} m={m} onView={viewMedia} />)}
-          {imported.length > 0 && liveMsgs.length > 0 && <Divider>From here the chat runs in Admin</Divider>}
+          {imported.length > 0 && liveMsgs.length > 0 && <Divider>Live from here</Divider>}
           {liveMsgs.map((m) => <Bubble key={m.id} m={m} onView={viewMedia} onRetry={m.status === "failed" ? () => send(retryPayload(m)) : null} />)}
         </div>
         <footer className="shrink-0 border-t border-[var(--a-line)] p-2.5">
+          {ln.label && !blocked && (
+            <p data-wa-sending-as="" className="mb-1.5 text-[12px] text-[var(--a-text2)]">Sending as <b className="text-[var(--a-ink)]">{ln.label}</b>{ln.e164 ? ` (${ln.e164})` : ""}. The host sees the {ln.label} number.</p>
+          )}
           {blocked ? <p data-wa-blocked="" className="text-[13px] font-semibold text-[var(--a-text2)]">{blocked}</p>
             : windowOpen ? (
               <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void send({ kind: "text", body: text.trim() }); }}>
@@ -210,7 +269,7 @@ function WhatsAppThread({ threadId, disconnected, live, provider = "meta", onBac
               </form>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1 text-[13px] text-[var(--a-text2)]">{noTemplate ? "Outside the 24-hour window only an approved template can go. No approved Twilio template yet." : "Outside the 24-hour window only an approved template can go."}</span>
+                <span className="min-w-0 flex-1 text-[13px] text-[var(--a-text2)]">{windowClosedWords(ln, noTemplate)}</span>
                 <button type="button" data-wa-template="" disabled={noTemplate} title={noTemplate ? "No approved Twilio template yet" : undefined} onClick={() => setTplOpen(true)} className={`h-11 whitespace-nowrap rounded-lg bg-[var(--a-ink)] px-4 text-[14px] font-semibold text-[var(--a-panel)] disabled:opacity-50 ${FOCUS}`}>Send a template</button>
               </div>
             )}
@@ -231,10 +290,7 @@ function WhatsAppThread({ threadId, disconnected, live, provider = "meta", onBac
             </dl>
             <button type="button" onClick={() => ws.open({ kind: card.pipeline === "creators" ? "creator" : "host", id: card.id })} className={BTN}>Open card</button>
             <label className="flex flex-col gap-1 font-semibold">Assign
-              <select data-wa-assign="" value={t.assignee_email || ""} onChange={async (e) => {
-                try { await crm.assignWhatsApp(threadId, e.target.value); read.refetch({ quiet: true }); onChanged?.(); }
-                catch (err) { addToast({ variant: "error", title: "Not assigned", description: errorWords(err) }); }
-              }} className="min-h-10 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] font-normal">
+              <select data-wa-assign="" value={t.assignee_email || ""} onChange={(e) => assign(e.target.value)} className="min-h-10 rounded-lg border border-[var(--a-line)] bg-[var(--a-panel)] font-normal">
                 <option value="">No owner</option>
                 {people.map((p) => <option key={p.email} value={p.email}>{p.name || p.email}</option>)}
               </select>
@@ -267,6 +323,7 @@ function Bubble({ m, onRetry, onView }) {
   const ours = m.direction === "outbound";
   if (m.kind === "call" || m.kind === "system") return <Divider>{m.body || "Call"} · {whenShort(m.at)}</Divider>;
   const state = ours && !m.imported ? sendStateWords(m.status) : null;
+  const from = sentFromWords(m);
   return (
     <div className={`my-1.5 flex ${ours ? "justify-end" : "justify-start"}`}>
       <div data-wa-bubble={m.direction} className={`max-w-[80%] rounded-xl border-[1.5px] px-3 py-2 text-[14px] ${ours ? "border-[var(--a-ink)] bg-[var(--a-ink)] text-[var(--a-panel)]" : "border-[var(--a-rule)] bg-[var(--a-panel)] text-[var(--a-ink)]"}`}>
@@ -275,6 +332,7 @@ function Bubble({ m, onRetry, onView }) {
         <span className="whitespace-pre-wrap break-words">{m.body || (m.has_media ? "Photo or file" : "")}</span>
         {m.has_media && onView && <button type="button" data-wa-view={m.id} onClick={() => onView(m)} className={`mt-1 block rounded-md border border-current px-2 py-0.5 text-[12px] font-semibold ${FOCUS}`}>View</button>}
         <span className="mt-1 flex items-center justify-end gap-1.5 text-[11px] opacity-80">
+          {from && <span data-wa-from={m.source}>{from} ·</span>}
           {whenShort(m.at)}
           {state && <span data-wa-state={m.status || "sending"} className={state.pill ? "rounded-full bg-[var(--a-panel)] px-1.5 text-[var(--a-ink)]" : ""}>{state.mark}</span>}
         </span>

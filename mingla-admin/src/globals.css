@@ -112,6 +112,11 @@
   --a-sched-ink:#1d4ed8;
   --a-sched-bg:#dbeafe;
   --a-draft-ink:var(--a-text2);
+  /* #4847 M48: the WhatsApp line tags (blue Mingla US, green Mingla Nigeria), >= 4.5:1 in light and dark. */
+  --a-line-us-ink:#1e40af;
+  --a-line-us-bg:#dbeafe;
+  --a-line-ng-ink:#0b6b40;
+  --a-line-ng-bg:#d9f5e6;
   /* The primary button's hover is ink on orange (6.4:1), not white (3.0:1): §12 Q-10. */
   --a-hover-ink:#141413;
   --a-hover-bg:#eb7825;
@@ -223,6 +228,10 @@
     --a-stop-bg:#451a03;
     --a-sched-ink:#93c5fd;
     --a-sched-bg:#172554;
+    --a-line-us-ink:#9db8ff;
+    --a-line-us-bg:#13224a;
+    --a-line-ng-ink:#6fd6a4;
+    --a-line-ng-bg:#0a2e1d;
   }
 }
 
@@ -252,6 +261,10 @@
   --a-stop-bg:#451a03;
   --a-sched-ink:#93c5fd;
   --a-sched-bg:#172554;
+  --a-line-us-ink:#9db8ff;
+  --a-line-us-bg:#13224a;
+  --a-line-ng-ink:#6fd6a4;
+  --a-line-ng-bg:#0a2e1d;
 
   --color-background-primary:   var(--a-panel);
   --color-background-secondary: var(--a-bg);

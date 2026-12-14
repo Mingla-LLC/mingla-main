@@ -8,6 +8,18 @@
 // failed with Meta's reason), calls (connect rings Admin, terminate logs; a missed call goes to
 // Next up). Photos and files are copied into the private whatsapp-media bucket when the token is
 // set. Logs carry ids only: never a number, a key or a message body.
+// #4847 M48 two lines: every event names its line (Twilio's To, Meta's value.metadata.phone_number_id) and
+// whatsapp_ingest_message files it on that line's chat; a number on no line is counted as unknown_line (the raw
+// event stays stored) and never filed on Mingla US. Coexistence (Mingla Nigeria, the number kept in the WhatsApp
+// Business app) adds three webhook fields, shaped as Meta documents them in "Onboard WhatsApp Business app users"
+// (https://developers.facebook.com/docs/whatsapp/embedded-signup/custom-flows/onboarding-business-app-users):
+//   smb_message_echoes  value.message_echoes[] {from (the business number), to (the contact), id, timestamp, type,
+//                       <type>{...}}: a message typed on the phone, stored as an outbound 'phone' message.
+//   history             value.history[] {metadata {phase, chunk_order, progress 0-100}, threads[] {id, context {wa_id},
+//                       messages[] {from, id, timestamp, type, <type>, history_context {status}}}}; a message is ours
+//                       when from is the business number (metadata.display_phone_number). A declined share arrives
+//                       as history[].errors[] (code 2593109). Stored as imported 'history' messages.
+//   smb_app_state_sync  value.state_sync[] (contacts added or removed on the phone): only the raw event is kept.
 // Twilio route (?provider=twilio, or a form-encoded POST): X-Twilio-Signature is checked with the
 // account's auth token against the public URL before anything is stored; an incoming message and a
 // delivery state go through the same ingest and status calls as Meta's, and Twilio gets empty TwiML.
@@ -103,7 +115,10 @@ export async function handleTwilioWebhook(req: Request, deps: WhatsAppWebhookDep
     if (mapped) {
       const r = await deps.rpc("whatsapp_ingest_message", { p: mapped });
       if (r.error) errors.push(r.error.message ?? "ingest");
-      else {
+      else if (isUnknownLine(r.data)) {
+        log(`[whatsapp-webhook] event ${stored.id}: sent to a number on no WhatsApp line`);
+        errors.push("unknown_line");
+      } else {
         const out = obj(r.data);
         if (mapped.media_ref && deps.saveMedia && typeof out.message_id === "string") {
           try {
@@ -157,13 +172,94 @@ const e164 = (raw: unknown): string | null => {
   return d.length >= 6 && d.length <= 16 ? "+" + d : null;
 };
 
+/** #4847 M48: whatsapp_ingest_message refused the event because its number is on no line. */
+export const isUnknownLine = (data: unknown): boolean =>
+  obj(data).ok === false && obj(data).reason === "unknown_line";
+
 /** One Cloud API message → the ingest shape. */
 export function mapMessage(m: Obj, contacts: unknown[]): Obj | null {
   const from = e164(m.from);
   if (!from || typeof m.id !== "string") return null;
-  const type = String(m.type ?? "text");
   const name =
     obj(obj(arr(contacts).find((c) => obj(c).wa_id === m.from)).profile).name;
+  const { kind, body, media } = messageContent(m);
+  const ts = Number(m.timestamp);
+  return {
+    wamid: m.id,
+    from,
+    name: typeof name === "string" ? name : null,
+    kind,
+    body,
+    media_ref: media,
+    occurred_at: Number.isFinite(ts) && ts > 0
+      ? new Date(ts * 1000).toISOString()
+      : null,
+  };
+}
+
+/**
+ * #4847 M48: one smb_message_echoes item (a message typed in the WhatsApp Business app on the line's phone):
+ * {from: the business number, to: the contact, id, timestamp, type, <type>}. Without `to` (a contact known only by
+ * a business-scoped user id) there is no chat to file it on: null.
+ */
+export function mapEcho(e: Obj, phoneNumberId: string | null): Obj | null {
+  const contact = e164(e.to);
+  if (!contact || typeof e.id !== "string") return null;
+  const { kind, body, media } = messageContent(e);
+  const ts = Number(e.timestamp);
+  return {
+    wamid: e.id,
+    source: "phone",
+    from: e164(e.from) ?? contact,
+    contact,
+    phone_number_id: phoneNumberId,
+    kind,
+    body,
+    media_ref: media,
+    occurred_at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000).toISOString() : null,
+  };
+}
+
+/**
+ * #4847 M48: the messages of one history item (Meta's one-time history sync), in the ingest shape. The chat is the
+ * thread's context.wa_id (else its id); a message is ours when `from` is the business number, or when it names no
+ * sender at all (from_user_id is only set on the contact's messages).
+ */
+export function mapHistory(h: Obj, phoneNumberId: string | null, businessNumber: string | null): Obj[] {
+  const out: Obj[] = [];
+  for (const th of arr(h.threads)) {
+    const thread = obj(th);
+    const contact = e164(obj(thread.context).wa_id ?? thread.id);
+    if (!contact) continue;
+    for (const raw of arr(thread.messages)) {
+      const m = obj(raw);
+      if (typeof m.id !== "string") continue;
+      const from = e164(m.from);
+      const ours = (from !== null && from === businessNumber) || (from === null && !m.from_user_id);
+      const content = m.type === "media_placeholder"
+        ? { kind: "system", body: "A photo or file (not shared in the history)", media: null }
+        : messageContent(m);
+      const ts = Number(m.timestamp);
+      out.push({
+        wamid: m.id,
+        source: "history",
+        direction: ours ? "outbound" : "inbound",
+        from: from ?? (ours ? businessNumber : contact),
+        contact,
+        phone_number_id: phoneNumberId,
+        kind: content.kind,
+        body: content.body,
+        media_ref: content.media,
+        occurred_at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000).toISOString() : null,
+      });
+    }
+  }
+  return out;
+}
+
+/** The kind, words and media id of a Cloud API message (inbound, echo or history). */
+function messageContent(m: Obj): { kind: string; body: string | null; media: string | null } {
+  const type = String(m.type ?? "text");
   let kind = "system", body: string | null = null, media: string | null = null;
   if (type === "text") {
     kind = "text";
@@ -185,18 +281,7 @@ export function mapMessage(m: Obj, contacts: unknown[]): Obj | null {
     kind = "text";
     body = String(obj(i.button_reply).title ?? obj(i.list_reply).title ?? "");
   } else body = `(${type} message)`;
-  const ts = Number(m.timestamp);
-  return {
-    wamid: m.id,
-    from,
-    name: typeof name === "string" ? name : null,
-    kind,
-    body,
-    media_ref: media,
-    occurred_at: Number.isFinite(ts) && ts > 0
-      ? new Date(ts * 1000).toISOString()
-      : null,
-  };
+  return { kind, body, media };
 }
 
 export async function handleWhatsAppWebhook(
@@ -294,22 +379,77 @@ export async function handleWhatsAppWebhook(
   if (stored.duplicate) return json(200, { ok: true, duplicate: true });
 
   const errors: string[] = [];
-  let messages = 0, statuses = 0, calls = 0;
+  let messages = 0, statuses = 0, calls = 0, echoes = 0, history = 0, unknownLine = 0;
   for (const entry of arr(payload.entry)) {
     for (const change of arr(obj(entry).changes)) {
       const field = String(obj(change).field ?? "");
       const value = obj(obj(change).value);
-      if (field === "messages") {
-        for (const m of arr(value.messages)) {
-          const mapped = mapMessage(obj(m), arr(value.contacts));
+      // #4847 M48: the line this event is for.
+      const meta = obj(value.metadata);
+      const phoneNumberId = typeof meta.phone_number_id === "string" && meta.phone_number_id
+        ? meta.phone_number_id
+        : null;
+      const ingest = async (p: Obj): Promise<Obj | null> => {
+        const r = await deps.rpc("whatsapp_ingest_message", { p });
+        if (r.error) {
+          errors.push(r.error.message ?? "ingest");
+          return null;
+        }
+        if (isUnknownLine(r.data)) {
+          unknownLine++;
+          return null;
+        }
+        return obj(r.data);
+      };
+      if (field === "smb_message_echoes") {
+        for (const e of arr(value.message_echoes)) {
+          const mapped = mapEcho(obj(e), phoneNumberId);
           if (!mapped) continue;
-          const r = await deps.rpc("whatsapp_ingest_message", { p: mapped });
-          if (r.error) {
-            errors.push(r.error.message ?? "ingest");
+          const out = await ingest(mapped);
+          if (!out) continue;
+          echoes++;
+          if (mapped.media_ref && deps.saveMedia && typeof out.message_id === "string" && out.duplicate !== true) {
+            try {
+              const path = await deps.saveMedia(String(mapped.media_ref), out.message_id);
+              if (path) await deps.rpc("whatsapp_media_set", { p_message: out.message_id, p_path: path });
+            } catch (err) {
+              log(`[whatsapp-webhook] media copy failed for message ${out.message_id}: ${String((err as Error).message).slice(0, 80)}`);
+            }
+          }
+        }
+      } else if (field === "history") {
+        const business = e164(meta.display_phone_number);
+        for (const item of arr(value.history)) {
+          const h = obj(item);
+          if (arr(h.errors).length) {
+            // The phone's owner declined to share history (code 2593109): nothing to import.
+            log(`[whatsapp-webhook] event ${stored.id}: history not shared (${String(obj(arr(h.errors)[0]).code ?? "")})`);
             continue;
           }
+          for (const mapped of mapHistory(h, phoneNumberId, business)) {
+            const out = await ingest(mapped);
+            if (out && out.duplicate !== true) history++;
+          }
+          const progress = Number(obj(h.metadata).progress);
+          if (Number.isFinite(progress)) {
+            const r = await deps.rpc("whatsapp_line_history_progress", {
+              p: { phone_number_id: phoneNumberId },
+              p_progress: Math.round(progress),
+            });
+            if (r.error) errors.push(r.error.message ?? "history_progress");
+          }
+        }
+      } else if (field === "smb_app_state_sync") {
+        // Contacts added or removed on the phone: the raw event is stored above; nothing else is kept.
+        continue;
+      } else if (field === "messages") {
+        for (const m of arr(value.messages)) {
+          const base = mapMessage(obj(m), arr(value.contacts));
+          if (!base) continue;
+          const mapped: Obj = { ...base, phone_number_id: phoneNumberId };
+          const out = await ingest(mapped);
+          if (!out) continue;
           messages++;
-          const out = obj(r.data);
           if (
             mapped.media_ref && deps.saveMedia &&
             typeof out.message_id === "string"
@@ -360,6 +500,7 @@ export async function handleWhatsAppWebhook(
               call_id: call.id,
               from: e164(call.from),
               sdp: obj(call.session).sdp ?? null,
+              phone_number_id: phoneNumberId,
               duration: call.duration ?? null,
               at: call.timestamp
                 ? new Date(Number(call.timestamp) * 1000).toISOString()
@@ -367,21 +508,26 @@ export async function handleWhatsAppWebhook(
             },
           });
           if (r.error) errors.push(r.error.message ?? "call");
+          else if (isUnknownLine(r.data)) unknownLine++;
           else calls++;
         }
       }
     }
   }
+  const problems = unknownLine ? [...errors, `unknown_line x${unknownLine}`] : errors;
   await deps.rpc("provider_webhook_done", {
     p_id: stored.id,
-    p_error: errors.length ? errors.join("; ").slice(0, 400) : null,
+    p_error: problems.length ? problems.join("; ").slice(0, 400) : null,
   });
   if (errors.length) {
     log(
       `[whatsapp-webhook] event ${stored.id}: ${errors.length} part(s) failed`,
     );
   }
+  if (unknownLine) {
+    log(`[whatsapp-webhook] event ${stored.id}: ${unknownLine} part(s) for a number on no WhatsApp line`);
+  }
   // 200 even when a part failed: the event is stored with its error for Health; a 5xx would make
   // Meta re-send parts that already went in.
-  return json(200, { ok: errors.length === 0, messages, statuses, calls });
+  return json(200, { ok: errors.length === 0, messages, statuses, calls, echoes, history, unknown_line: unknownLine });
 }

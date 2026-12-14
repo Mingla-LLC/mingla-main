@@ -387,6 +387,8 @@ begin
   -- SC40: the server rule.
   perform pg_temp.chk('SC40', 'before launch, nothing is sent', public.whatsapp_send_check(v_t, 'text')->>'code', 'not_live');
   update public.ops_settings set value = value || '{"inbox_live": true}' where key = 'whatsapp';
+  -- [TEST-MOD #4847 M48] the US line's row is where its switch lives now (whatsapp_inbox_live_set keeps both in step).
+  update public.whatsapp_lines set inbox_live = true where key = 'us';
   update public.whatsapp_threads set last_inbound_at = clock_timestamp() - interval '23 hours 59 minutes' where id = v_t;
   perform pg_temp.chk('SC40', 'inside 24 hours, text may go', public.whatsapp_send_check(v_t, 'text')->>'ok', 'true');
   update public.whatsapp_threads set last_inbound_at = clock_timestamp() - interval '24 hours 1 second' where id = v_t;

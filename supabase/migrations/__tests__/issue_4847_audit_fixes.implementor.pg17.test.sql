@@ -154,6 +154,8 @@ begin
   values ('whatsapp', jsonb_build_object('provider', 'twilio', 'inbox_live', true, 'from_e164', '+15550100',
           'prices', jsonb_build_object('NG', jsonb_build_object('marketing', 0.0516), 'US', jsonb_build_object('marketing', 0.025))), 'm47')
   on conflict (key) do update set value = public.ops_settings.value - 'disconnected_at' - 'disconnected_reason' || excluded.value;
+  -- [TEST-MOD #4847 M48] the US line's row is the truth for the US line (Twilio, on, online).
+  update public.whatsapp_lines set provider = 'twilio', inbox_live = true, status = 'online' where key = 'us';
   h := pg_temp.host('drive', 'Harmattan Club M47');
   h2 := pg_temp.host('lantern', 'Lantern Room M47');
   perform pg_temp.mail('c1', h, 'outbound', 'Friday plans', 50);

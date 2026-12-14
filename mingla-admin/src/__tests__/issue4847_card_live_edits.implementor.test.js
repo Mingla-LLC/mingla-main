@@ -29,7 +29,8 @@ describe("#4847 host card live edits (12 Dec)", () => {
     assert.match(PANEL, /<HeaderContactIcons record=\{record\}/);
     assert.match(OVERVIEW, /export function HeaderContactIcons/);
     assert.match(OVERVIEW, /href=\{`tel:\$\{digits\}`\} data-contact-icon="call"/);
-    assert.match(OVERVIEW, /href=\{`https:\/\/wa\.me\/[^`]*`\} target="_blank" rel="noreferrer" data-contact-icon="whatsapp"/);
+    // [TEST-MOD #4847 M48] WhatsApp opens Admin's New message (Send from: Mingla US or Mingla Nigeria), not wa.me.
+    assert.match(OVERVIEW, /href=\{newMessageHash\(digits, record\.id\)\} data-contact-icon="whatsapp"/);
     assert.match(OVERVIEW, /data-contact-icon="email"[^>]*onClick=\{\(\) => setMail\(email\)\}/);
   });
 
