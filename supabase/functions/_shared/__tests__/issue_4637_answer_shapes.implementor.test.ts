@@ -237,7 +237,7 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
     includeWebsiteRules: false,
     answerShapes: true,
   });
-  assertEquals(PROMPT_VERSION, "v47");
+  assertEquals(PROMPT_VERSION, "v48");
   assertEquals(
     prompt.match(/ANSWER SHAPE — use this for every reply:/g)?.length,
     1,
@@ -255,27 +255,21 @@ Deno.test("#4637 Wave 3 prompt has one answer-shape contract and retains legal r
     includeWebsiteRules: true,
     answerShapes: false,
   });
-  assertEquals(ariPromptVersionFor(true, true), "v47");
-  assertEquals(ariPromptVersionFor(true, false), "v44");
-  assertFalse(rolloutOff.includes("ANSWER SHAPE — use this for every reply:"));
-  assertStringIncludes(rolloutOff, "coming in a future update");
-  assertStringIncludes(
-    rolloutOff,
-    "Answer read and how-to questions fully: dates, numbers and states a tool returned are fine to say.",
-  );
-  const offDigest = Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(rolloutOff),
-      ),
-    ),
-  ).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  // #4599 W3: the v44 prompt is byte-identical except the active-brand
-  // sentence (spec §3: "Do not infer a missing brand" is replaced).
+  // #4599 v48 (choice 4): the answer contract is always on, so the rollout
+  // no longer changes the prompt or its identifier.
+  assertEquals(ariPromptVersionFor(true, true), "v48");
+  assertEquals(ariPromptVersionFor(true, false), "v48");
+  assertStringIncludes(rolloutOff, "ANSWER SHAPE — use this for every reply:");
+  assertStringIncludes(rolloutOff, "WHO CAN FIND AN EVENT");
+  assertFalse(rolloutOff.includes("coming in a future update"));
+  assertFalse(rolloutOff.includes("Answer read and how-to questions fully"));
   assertEquals(
-    offDigest,
-    "34973e89561e284392f36a10a91e24a844a39782b4ab653e4041adbf83930996",
+    buildSystemPrompt(null, [], {
+      injectStrictReminder: false,
+      includeWebsiteRules: false,
+      answerShapes: false,
+    }),
+    prompt,
   );
   assertFalse(rolloutOff.includes("Do not infer a missing brand"));
 });

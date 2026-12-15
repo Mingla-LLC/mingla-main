@@ -66,7 +66,9 @@ describe("#4420 D4 Media is Team-only", () => {
     expect(route).toContain('(desktopDetailTab === "media" && !mediaShown) ? "people"');
     expect(route).toContain("if (!railAllowed && mediaPanelOpen && mediaShown && conversationId) {");
     expect(route).toContain('...(mediaShown ? [{ key: "media"');
-    expect((route.match(/\{mediaShown \? \(/g) ?? []).length).toBe(2);
+    // #4764: the options menu is the kit Menu now, so its Media row is the conditional
+    // spread above; the Media button stays the one JSX branch.
+    expect((route.match(/\{mediaShown \? \(/g) ?? []).length).toBe(1);
   });
 });
 

@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useUnsavedChangesGuard } from "../../../../hooks/useUnsavedChangesGuard";
-import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { Modal } from "../../../ui/Modal";
 import { useWebsite } from "../WebsiteContext";
 import { Banner, Body, Hint, Row, RowText, WButton, ui } from "../ui";
 import { WebsiteIcon } from "../WebsiteIcon";
@@ -21,7 +29,7 @@ import { BrandSitesError } from "../../../../services/brandSitesService";
 import { formatTripDates } from "../../../../sites/websiteCopy";
 import type { CollectionSection } from "../../../../sites/websiteNav";
 
-import { color, scrim } from "../../../../constants/designSystem";
+import { color } from "../../../../constants/designSystem";
 /*
  * #2829 W9r — what every collection editor shares: the breadcrumb, Save /
  * Cancel (a sticky bar on desktop, Save in the top bar on phones), the "saved
@@ -267,22 +275,43 @@ export function RichTextEditor({ value, onChange, label, disabled }: {
           setFocus(blocks.length);
         }} disabled={disabled} style={styles.addBlock} testID="rte-add-block" />
       </View>
-      <Hint style={styles.rteHint}>Select words, then press B or I. **Bold** and *italic* marks you type work too.</Hint>
-      <Modal visible={linking} transparent animationType="fade" onRequestClose={() => setLinking(false)}>
-        <View style={styles.scrim}>
-          <View style={styles.dialog} role="dialog" aria-modal accessibilityLabel="Add a link">
-            <Text style={styles.dialogTitle}>Add a link</Text>
-            <Body>The selected words link to this address.</Body>
-            <TextInput value={href} onChangeText={setHref} autoCapitalize="none" autoCorrect={false} accessibilityLabel="Link address" style={styles.linkInput} autoFocus />
-            <View style={styles.dialogActions}>
-              <WButton label="Cancel" onPress={() => setLinking(false)} />
-              <WButton label="Add link" variant="primary" onPress={() => {
+      <Hint style={styles.rteHint}>
+        Select words, then press B or I. **Bold** and *italic* marks you type
+        work too.
+      </Hint>
+      <Modal visible={linking} onClose={() => setLinking(false)}>
+        <View
+          style={styles.dialog}
+          role="dialog"
+          aria-modal
+          accessibilityLabel="Add a link"
+        >
+          <Text style={styles.dialogTitle}>Add a link</Text>
+          <Body>The selected words link to this address.</Body>
+          <TextInput
+            value={href}
+            onChangeText={setHref}
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel="Link address"
+            style={styles.linkInput}
+            autoFocus
+          />
+          <View style={styles.dialogActions}>
+            <WButton label="Cancel" onPress={() => setLinking(false)} />
+            <WButton
+              label="Add link"
+              variant="primary"
+              onPress={() => {
                 const block = blocks[focus];
-                const next = block ? linkSelection(block.text, selection.current, href) : null;
+                const next = block
+                  ? linkSelection(block.text, selection.current, href)
+                  : null;
                 if (next && block) update(focus, { text: next.text });
                 setLinking(false);
-              }} testID="rte-link-add" />
-            </View>
+              }}
+              testID="rte-link-add"
+            />
           </View>
         </View>
       </Modal>
@@ -328,39 +357,78 @@ export function OfferingPicker({ selected, onChange, disabled, kind = "trip", si
             </Row>
           ))}
         </View>
-      ) : <Hint>{single ? "No trip chosen." : "No trips linked yet."}</Hint>}
-      <WButton label={single ? "Choose a Mingla trip" : "Link a Mingla trip"} icon="plus" variant="ghost" size="sm" onPress={() => setOpen(true)} disabled={disabled} style={styles.offerAdd} testID="offering-picker-open" />
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.scrim} onPress={() => setOpen(false)} role="button" accessibilityLabel="Close">
-          <Pressable style={styles.dialog} role="dialog" aria-modal accessibilityLabel="Your Mingla trips" onPress={() => undefined}>
-            <Text style={styles.dialogTitle}>Your Mingla trips</Text>
-            {offerings.isLoading ? <Hint>Loading your trips…</Hint> : all.length === 0 ? <Hint>You have no public Mingla trips yet.</Hint> : (
-              <View style={styles.offerList}>
-                {all.map((row) => {
-                  const on = selected.includes(row.id);
-                  return (
-                    <Pressable
-                      key={row.id}
-                      onPress={() => {
-                        onChange(single ? [row.id] : on ? selected.filter((id) => id !== row.id) : [...selected, row.id]);
-                        if (single) setOpen(false);
-                      }}
-                      role="checkbox"
-                      aria-checked={on}
-                      accessibilityLabel={row.title}
-                      style={styles.offerRow}
-                      testID={`offering-option-${row.id}`}
-                    >
-                      <RowText title={row.title} lines={[formatTripDates(row.start_at, row.end_at, row.timezone) + (row.ended ? " · Ended" : "")]} />
-                      {on ? <WebsiteIcon name="check" color={ui.accent} /> : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
-            <View style={styles.dialogActions}><WButton label="Done" onPress={() => setOpen(false)} testID="offering-picker-done" /></View>
-          </Pressable>
-        </Pressable>
+      ) : (
+        <Hint>{single ? "No trip chosen." : "No trips linked yet."}</Hint>
+      )}
+      <WButton
+        label={single ? "Choose a Mingla trip" : "Link a Mingla trip"}
+        icon="plus"
+        variant="ghost"
+        size="sm"
+        onPress={() => setOpen(true)}
+        disabled={disabled}
+        style={styles.offerAdd}
+        testID="offering-picker-open"
+      />
+      <Modal visible={open} onClose={() => setOpen(false)}>
+        <View
+          style={styles.dialog}
+          role="dialog"
+          aria-modal
+          accessibilityLabel="Your Mingla trips"
+        >
+          <Text style={styles.dialogTitle}>Your Mingla trips</Text>
+          {offerings.isLoading ? (
+            <Hint>Loading your trips…</Hint>
+          ) : all.length === 0 ? (
+            <Hint>You have no public Mingla trips yet.</Hint>
+          ) : (
+            <View style={styles.offerList}>
+              {all.map((row) => {
+                const on = selected.includes(row.id);
+                return (
+                  <Pressable
+                    key={row.id}
+                    onPress={() => {
+                      onChange(
+                        single
+                          ? [row.id]
+                          : on
+                            ? selected.filter((id) => id !== row.id)
+                            : [...selected, row.id],
+                      );
+                      if (single) setOpen(false);
+                    }}
+                    role="checkbox"
+                    aria-checked={on}
+                    accessibilityLabel={row.title}
+                    style={styles.offerRow}
+                    testID={`offering-option-${row.id}`}
+                  >
+                    <RowText
+                      title={row.title}
+                      lines={[
+                        formatTripDates(
+                          row.start_at,
+                          row.end_at,
+                          row.timezone,
+                        ) + (row.ended ? " · Ended" : ""),
+                      ]}
+                    />
+                    {on ? <WebsiteIcon name="check" color={ui.accent} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          <View style={styles.dialogActions}>
+            <WButton
+              label="Done"
+              onPress={() => setOpen(false)}
+              testID="offering-picker-done"
+            />
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -388,12 +456,46 @@ const styles = StyleSheet.create({
   quote: { borderLeftWidth: 3, borderLeftColor: ui.accent, paddingLeft: 12, color: ui.t2 },
   addBlock: { alignSelf: "flex-start", marginTop: 6 },
   rteHint: { marginTop: 6 },
-  scrim: { flex: 1, backgroundColor: scrim.modal, alignItems: "center", justifyContent: "center", padding: 16 },
-  dialog: { width: "100%", maxWidth: 520, maxHeight: "90%", backgroundColor: color.card, borderWidth: 1, borderColor: ui.border2, borderRadius: 24, padding: 20 },
-  dialogTitle: { fontSize: 18, lineHeight: 24, fontWeight: "700", color: ui.t1, marginBottom: 6 },
-  dialogActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 16 },
-  linkInput: { marginTop: 12, minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: ui.border2, paddingHorizontal: 12, color: ui.t1, fontFamily: mono },
-  offerList: { borderWidth: 1, borderColor: ui.cardBorder, borderRadius: 12, overflow: "hidden", marginTop: 10 },
-  offerRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 14, minHeight: 56, borderTopWidth: 1, borderTopColor: ui.cardBorder },
+  dialog: { width: "100%" },
+  dialogTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: "700",
+    color: ui.t1,
+    marginBottom: 6,
+  },
+  dialogActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 16,
+  },
+  linkInput: {
+    marginTop: 12,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: ui.border2,
+    paddingHorizontal: 12,
+    color: ui.t1,
+    fontFamily: mono,
+  },
+  offerList: {
+    borderWidth: 1,
+    borderColor: ui.cardBorder,
+    borderRadius: 12,
+    overflow: "hidden",
+    marginTop: 10,
+  },
+  offerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    minHeight: 56,
+    borderTopWidth: 1,
+    borderTopColor: ui.cardBorder,
+  },
   offerAdd: { alignSelf: "flex-start", marginTop: 8 },
 });

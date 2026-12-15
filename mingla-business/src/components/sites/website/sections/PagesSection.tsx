@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { DraftReviewCard } from "./DraftReviewCard";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal } from "../../../ui/Modal";
 import { useRouter } from "expo-router";
 import { useWebsite } from "../WebsiteContext";
 import { useUnsavedChangesGuard } from "../../../../hooks/useUnsavedChangesGuard";
@@ -20,9 +21,8 @@ import { PLAN_OFFERING_OPTIONS } from "../../../../../../packages/site-contracts
 import { ARI_PAGE_CHIPS, ARI_PAGE_LIMITS, ariPagePrompt } from "../../../../../../packages/site-contracts/src/ariPage.ts";
 import { useAriSeedStore } from "../../../../store/ariSeedStore";
 import { useWebEscapeClose } from "../../../ui/useWebEscapeClose";
-import { KeyboardAvoidingView } from "../../../../wrappers/SmartKeyboardAvoidingView";
 
-import { color, scrim } from "../../../../constants/designSystem";
+import { color } from "../../../../constants/designSystem";
 const OFFERING_KIND_WORDS: Record<string, { plural: string; kind: string }> = {
   trips: { plural: "trips", kind: "trip" },
   events: { plural: "events", kind: "event" },
@@ -232,30 +232,68 @@ function AddPageDialog({ visible, onClose }: { visible: boolean; onClose: () => 
     });
   };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" role="button">
-        <Pressable style={styles.dialog} role="dialog" aria-modal accessibilityLabel="Add a page" onPress={() => undefined}>
-          <Text style={styles.dialogTitle} role="heading">Add a page</Text>
-          <Body>Pages for things you offer fill themselves from Mingla. Or add a page of your own words.</Body>
-          <View style={styles.dialogList}>
-            {options.map((option) => (
-              <Row key={option.key}>
-                <RowText title={option.label} lines={[`From your Mingla ${option.label.toLowerCase()} · shows an honest "nothing on yet" sign-up until your first one`]} />
-                {canAdd
-                  ? <WButton label={`Add ${option.label} page`} size="sm" onPress={() => add(option.key, option.label)} loading={busy} testID={`add-page-${option.key}`} />
-                  : <WButton label="Ask an admin" icon="msg" size="sm" onPress={() => ctx.askAdmin("plan")} loading={ctx.asking} />}
-              </Row>
-            ))}
-            <Row>
-              <RowText title="A page of your own words" lines={["Opens the page editor, where you name it and write it"]} />
-              <WButton label="Open the page editor" size="sm" onPress={() => { onClose(); ctx.controller.actions.openStudio(); }} testID="add-page-own" />
+    <Modal visible={visible} onClose={onClose}>
+      <View
+        style={styles.dialog}
+        role="dialog"
+        aria-modal
+        accessibilityLabel="Add a page"
+      >
+        <Text style={styles.dialogTitle} role="heading">
+          Add a page
+        </Text>
+        <Body>
+          Pages for things you offer fill themselves from Mingla. Or add a page
+          of your own words.
+        </Body>
+        <View style={styles.dialogList}>
+          {options.map((option) => (
+            <Row key={option.key}>
+              <RowText
+                title={option.label}
+                lines={[
+                  `From your Mingla ${option.label.toLowerCase()} · shows an honest "nothing on yet" sign-up until your first one`,
+                ]}
+              />
+              {canAdd ? (
+                <WButton
+                  label={`Add ${option.label} page`}
+                  size="sm"
+                  onPress={() => add(option.key, option.label)}
+                  loading={busy}
+                  testID={`add-page-${option.key}`}
+                />
+              ) : (
+                <WButton
+                  label="Ask an admin"
+                  icon="msg"
+                  size="sm"
+                  onPress={() => ctx.askAdmin("plan")}
+                  loading={ctx.asking}
+                />
+              )}
             </Row>
-          </View>
-          <View style={styles.dialogActions}>
-            <WButton label="Cancel" onPress={onClose} testID="add-page-cancel" />
-          </View>
-        </Pressable>
-      </Pressable>
+          ))}
+          <Row>
+            <RowText
+              title="A page of your own words"
+              lines={["Opens the page editor, where you name it and write it"]}
+            />
+            <WButton
+              label="Open the page editor"
+              size="sm"
+              onPress={() => {
+                onClose();
+                ctx.controller.actions.openStudio();
+              }}
+              testID="add-page-own"
+            />
+          </Row>
+        </View>
+        <View style={styles.dialogActions}>
+          <WButton label="Cancel" onPress={onClose} testID="add-page-cancel" />
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -277,26 +315,55 @@ function AskAriForPageSheet({ visible, onClose }: { visible: boolean; onClose: (
     router.push(`/(tabs)/ari?brandId=${encodeURIComponent(ctx.brandId)}&sitesIntent=edit` as never);
   };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" role="button">
-          <Pressable style={styles.dialog} role="dialog" aria-modal accessibilityLabel="Add a page with Ari" onPress={() => undefined} testID="ari-page-sheet">
-            <Text style={styles.dialogTitle} role="heading">Add a page with Ari</Text>
-            <Body>Tell Ari what the page is about. Ari shows you a plan first, and the page is added hidden, as a Draft, until you publish it.</Body>
-            <View style={styles.chips}>
-              {ARI_PAGE_CHIPS.map((chip) => (
-                <WButton key={chip} label={chip} size="sm" onPress={() => open(chip)} testID={`ari-page-chip-${chip.toLowerCase().replace(/[^a-z]+/g, "-")}`} />
-              ))}
-            </View>
-            <Field label="Or describe the page" value={topic} onChangeText={setTopic} max={120} placeholder="For example: our tasting menu nights" testID="ari-page-topic" />
-            <Text style={styles.help}>Ari won&apos;t guess prices, people or policies. Bookings and payments always go through Mingla.</Text>
-            <View style={styles.dialogActions}>
-              <WButton label="Cancel" onPress={onClose} testID="ari-page-cancel" />
-              <WButton label="Ask Ari" icon="msg" onPress={() => open(topic)} disabled={!topic.trim()} testID="ari-page-ask" />
-            </View>
-          </Pressable>
-        </Pressable>
-      </KeyboardAvoidingView>
+    <Modal visible={visible} onClose={onClose}>
+      <View
+        style={styles.dialog}
+        role="dialog"
+        aria-modal
+        accessibilityLabel="Add a page with Ari"
+        testID="ari-page-sheet"
+      >
+        <Text style={styles.dialogTitle} role="heading">
+          Add a page with Ari
+        </Text>
+        <Body>
+          Tell Ari what the page is about. Ari shows you a plan first, and the
+          page is added hidden, as a Draft, until you publish it.
+        </Body>
+        <View style={styles.chips}>
+          {ARI_PAGE_CHIPS.map((chip) => (
+            <WButton
+              key={chip}
+              label={chip}
+              size="sm"
+              onPress={() => open(chip)}
+              testID={`ari-page-chip-${chip.toLowerCase().replace(/[^a-z]+/g, "-")}`}
+            />
+          ))}
+        </View>
+        <Field
+          label="Or describe the page"
+          value={topic}
+          onChangeText={setTopic}
+          max={120}
+          placeholder="For example: our tasting menu nights"
+          testID="ari-page-topic"
+        />
+        <Text style={styles.help}>
+          Ari won&apos;t guess prices, people or policies. Bookings and payments
+          always go through Mingla.
+        </Text>
+        <View style={styles.dialogActions}>
+          <WButton label="Cancel" onPress={onClose} testID="ari-page-cancel" />
+          <WButton
+            label="Ask Ari"
+            icon="msg"
+            onPress={() => open(topic)}
+            disabled={!topic.trim()}
+            testID="ari-page-ask"
+          />
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -382,32 +449,63 @@ function AriDraftPageCard({ row, readOnly, ariAddPage }: { row: SitePageRow; rea
         <WButton label="Edit" size="sm" onPress={() => (ctx.editPage ? ctx.editPage(row.id) : ctx.controller.actions.openStudio(row.id))} loading={ctx.controller.isOpeningStudio} />
         <WButton label="Publish this page" size="sm" onPress={() => setConfirming("publish")} disabled={readOnly} testID={`ari-publish-${row.path}`} />
       </View>
-      <Modal visible={confirming !== null} transparent animationType="fade" onRequestClose={() => setConfirming(null)}>
-        <Pressable style={styles.scrim} onPress={() => setConfirming(null)} accessibilityLabel="Close" role="button">
-          <Pressable style={styles.dialog} role="dialog" aria-modal accessibilityLabel={confirming === "remove" ? "Remove this page" : "Publish this page"} onPress={() => undefined} testID="ari-confirm-sheet">
-            <Text style={styles.dialogTitle} role="heading">{confirming === "remove" ? `Remove ${row.title}?` : `Publish ${row.title}?`}</Text>
-            {confirming === "remove" ? (
-              <Body>The Draft page and its menu entry are removed. Your website&apos;s history keeps a copy.</Body>
-            ) : (
-              <>
-                <Body>{`This marks its ${row.review_count ?? 0} ${row.review_count === 1 ? "section" : "sections"} as reviewed and switches the page on. It goes live with your next website publish.`}</Body>
-                {questions.length ? <Text style={styles.help}>{`${questions.length} ${questions.length === 1 ? "question" : "questions"} unanswered. Those rows stay hidden.`}</Text> : null}
-              </>
-            )}
-            <View style={styles.dialogActions}>
-              <WButton label="Cancel" onPress={() => setConfirming(null)} testID="ari-confirm-cancel" />
-              <WButton label={confirming === "remove" ? "Remove" : "Publish this page"} onPress={confirm} loading={action.isPending} testID="ari-confirm-go" />
-            </View>
-          </Pressable>
-        </Pressable>
+      <Modal visible={confirming !== null} onClose={() => setConfirming(null)}>
+        <View
+          style={styles.dialog}
+          role="dialog"
+          aria-modal
+          accessibilityLabel={
+            confirming === "remove" ? "Remove this page" : "Publish this page"
+          }
+          testID="ari-confirm-sheet"
+        >
+          <Text style={styles.dialogTitle} role="heading">
+            {confirming === "remove"
+              ? `Remove ${row.title}?`
+              : `Publish ${row.title}?`}
+          </Text>
+          {confirming === "remove" ? (
+            <Body>
+              The Draft page and its menu entry are removed. Your website&apos;s
+              history keeps a copy.
+            </Body>
+          ) : (
+            <>
+              <Body>{`This marks its ${row.review_count ?? 0} ${row.review_count === 1 ? "section" : "sections"} as reviewed and switches the page on. It goes live with your next website publish.`}</Body>
+              {questions.length ? (
+                <Text
+                  style={styles.help}
+                >{`${questions.length} ${questions.length === 1 ? "question" : "questions"} unanswered. Those rows stay hidden.`}</Text>
+              ) : null}
+            </>
+          )}
+          <View style={styles.dialogActions}>
+            <WButton
+              label="Cancel"
+              onPress={() => setConfirming(null)}
+              testID="ari-confirm-cancel"
+            />
+            <WButton
+              label={confirming === "remove" ? "Remove" : "Publish this page"}
+              onPress={confirm}
+              loading={action.isPending}
+              testID="ari-confirm-go"
+            />
+          </View>
+        </View>
       </Modal>
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12, marginBottom: 12 },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 12,
+    marginBottom: 12,
+  },
   questions: { marginTop: 12, gap: 10 },
   question: { gap: 6 },
   questionText: { fontSize: 13, lineHeight: 18, color: ui.t2 },
@@ -423,11 +521,40 @@ const styles = StyleSheet.create({
   menuPreviewInner: { flexDirection: "row", alignItems: "center", gap: 18, paddingVertical: 12, paddingHorizontal: 16, minWidth: "100%" },
   menuLogo: { fontSize: 20, color: color.ink, marginRight: "auto", fontWeight: "700" },
   menuItem: { fontSize: 13, fontWeight: "600", color: color.ink },
-  help: { fontSize: 12, lineHeight: 16, color: ui.t3, marginTop: 6, marginBottom: 14 },
-  group: { fontSize: 15, fontWeight: "600", color: ui.t1, marginTop: 24, marginBottom: 8 },
-  scrim: { flex: 1, backgroundColor: scrim.modal, alignItems: "center", justifyContent: "center", padding: 16 },
-  dialog: { width: "100%", maxWidth: 560, backgroundColor: color.card, borderWidth: 1, borderColor: ui.border2, borderRadius: 24, padding: 20, ...(Platform.OS === "web" ? { cursor: "default" } : {}) } as object,
-  dialogTitle: { fontSize: 18, lineHeight: 24, fontWeight: "700", color: ui.t1, marginBottom: 6 },
-  dialogList: { marginTop: 12, borderWidth: 1, borderColor: ui.cardBorder, borderRadius: 16, overflow: "hidden" },
-  dialogActions: { flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, marginTop: 16 },
+  help: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: ui.t3,
+    marginTop: 6,
+    marginBottom: 14,
+  },
+  group: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: ui.t1,
+    marginTop: 24,
+    marginBottom: 8,
+  },
+  dialog: { width: "100%" },
+  dialogTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: "700",
+    color: ui.t1,
+    marginBottom: 6,
+  },
+  dialogList: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: ui.cardBorder,
+    borderRadius: 16,
+    overflow: "hidden",
+  },
+  dialogActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 16,
+  },
 });

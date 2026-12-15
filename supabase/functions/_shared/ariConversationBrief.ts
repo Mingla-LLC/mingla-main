@@ -15,6 +15,63 @@ export interface AriConversationBrief {
   waiting?: { tool: string; title: string };
   requirement_task?: string;
   requirements: AriIntentRequirement[];
+  /**
+   * #4599 P7 (I-ARI-TICKET-SCOPE-REMEMBERED): the host's own sentence that
+   * limited a discount to some tickets ("regular tickets only"), kept until
+   * a write is done or the host names tickets again without a limit.
+   */
+  ticket_scope?: { text: string };
+}
+
+/** A limit on which tickets (only / just / except / limited to …). */
+const TICKET_WORD = /\b(?:tickets?|tiers?|ticket types?)\b/i;
+const RESTRICTIVE = /\b(?:only|just|except|excluding|limited to|not (?:for|on))\b/i;
+
+/**
+ * #4599 P7: what this owner message says about which tickets a discount
+ * covers: the limiting sentence, null when it names tickets with no limit
+ * (a new, wider ask), undefined when it says nothing about tickets.
+ */
+export function ariTicketScopeUpdate(
+  ownerText: string | null | undefined,
+): string | null | undefined {
+  const text = String(ownerText ?? "").replace(/\s+/g, " ").trim();
+  if (!text || !TICKET_WORD.test(text)) return undefined;
+  const sentence = text.split(/(?<=[.!?])\s+/).find((part) =>
+    TICKET_WORD.test(part) && RESTRICTIVE.test(part)
+  );
+  return sentence ? sentence.slice(0, 160) : null;
+}
+
+/**
+ * #4599 P7: the owner words a discount's ticket scope is checked against:
+ * the turn's own words, plus the remembered limit when those words do not
+ * name tickets themselves ("ok make it" after "regular tickets only").
+ */
+export function ariScopeTextWithTicketScope(
+  scopeText: string,
+  remembered: string | null | undefined,
+): string {
+  const kept = typeof remembered === "string" ? remembered.trim() : "";
+  if (!kept) return scopeText;
+  const lines = scopeText.split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const update = ariTicketScopeUpdate(lines[index]);
+    if (update !== undefined) return scopeText;
+  }
+  return `${scopeText}\n${kept}`;
+}
+
+/** The remembered ticket limit of a brief for this brand, if any. */
+export function ariBriefTicketScope(
+  brief: unknown,
+  brandId: string | null,
+): string | null {
+  if (!brief || typeof brief !== "object" || Array.isArray(brief)) return null;
+  const row = brief as Partial<AriConversationBrief>;
+  if (!brandId || row.brand?.id !== brandId) return null;
+  const text = row.ticket_scope?.text;
+  return typeof text === "string" && text.trim() ? text.trim() : null;
 }
 
 export interface AriBriefOffering {
@@ -40,6 +97,13 @@ export function buildAriConversationBrief(input: {
   requirementTask?: string | null;
   /** A fresh request for the same tool replaces prior request conditions. */
   replaceRequirements?: boolean;
+  /**
+   * #4599 P7: this turn's owner words. A ticket limit they state is kept; a
+   * ticket ask with no limit clears it; words about other things keep it.
+   */
+  ticketScopeFrom?: string | null;
+  /** #4599 P7: drop the remembered ticket limit (a write was done). */
+  clearTicketScope?: boolean;
 }): AriConversationBrief {
   const candidate = input.previous && typeof input.previous === "object" &&
       !Array.isArray(input.previous)
@@ -93,6 +157,13 @@ export function buildAriConversationBrief(input: {
   const lastObject = input.lastObject === undefined
     ? cleanLastObject(previous.last_object)
     : cleanLastObject(input.lastObject);
+  const priorTicketScope = clean(previous.ticket_scope?.text, 160);
+  const ticketUpdate = ariTicketScopeUpdate(input.ticketScopeFrom);
+  const ticketScope = input.clearTicketScope
+    ? null
+    : ticketUpdate === undefined
+    ? priorTicketScope
+    : ticketUpdate;
   return {
     schema_version: 1,
     brand: { id: input.brand.id, name: brandName },
@@ -106,6 +177,7 @@ export function buildAriConversationBrief(input: {
       ? { requirement_task: requirementTask }
       : {}),
     requirements,
+    ...(ticketScope ? { ticket_scope: { text: ticketScope } } : {}),
   };
 }
 
@@ -211,6 +283,8 @@ export function ariBriefAfterOutcome(input: {
     waiting: input.nextWaiting ?? null,
     requirements: null,
     requirementTask: null,
+    // #4599 P7: a done write ends the ask its ticket limit belonged to.
+    clearTicketScope: input.outcome === "executed",
     ...(input.lastObject !== undefined ? { lastObject: input.lastObject } : {}),
   });
 }
@@ -254,6 +328,7 @@ export function renderAriConversationBrief(
     done: brief.done,
     ...(brief.waiting ? { waiting: brief.waiting.title } : {}),
     requirements: brief.requirements.map((item) => item.text),
+    ...(brief.ticket_scope ? { ticket_limit: brief.ticket_scope.text } : {}),
   }).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
 }
 

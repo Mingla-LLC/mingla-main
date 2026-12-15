@@ -910,9 +910,10 @@ export function phase3dContractDigest(manifest) {
 // #4847 merge with main (13 Dec): both sides' inventories kept (the #4847 M1–M44 and the #4844/#4842/#4764 entries); re-sealed.
 // #4888 brand sales stats: listed migration 20290117014888 after 20290116094847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (its function body reads tickets.admits_count, which only the skipped #3281 R2 migration adds), and registered its pg17 suite and sidecar; re-sealed.
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #3281 cancelled nights server: 20290119003281 registered in the #1857, #1931 and #2117 inventories and its pg17 suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (its drift guard pins issue_3281_when_snapshot_from_dates, issue_3426_offering_schedule and business_cancel_event_date, whose migrations those replays skip); re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4894 Guest chat staff hidden: listed migration 20290119004894 after 20290118104847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (it re-emits #4459 and #4579 readers, which both skip), and registered its pg17 suite and sidecar; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4894 tester adversarial suite registered in the #1931 and #2117 inventories; re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "394fe324c5888fd907a4515674eedac6aeba1835c5763299dfeddef225cd9d15";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "7be54b93d7b352bef29c97439f9445c94f94b15372e50792be0f3bd8dab98928";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

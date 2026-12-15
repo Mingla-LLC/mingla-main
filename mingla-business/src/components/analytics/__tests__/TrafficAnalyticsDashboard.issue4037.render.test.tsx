@@ -10,6 +10,18 @@ import type {
   TrafficSource,
 } from "../../../services/trafficAnalyticsService";
 
+// #4764: the selected-page detail is the kit Sheet, which needs native
+// gesture and animation modules this renderer does not have. It renders its
+// children while visible, as the bare Modal it replaced did.
+jest.mock("../../ui/Sheet", () => ({
+  Sheet: (props: { visible: boolean; children?: React.ReactNode }) => {
+    const ReactModule = require("react") as typeof React;
+    return props.visible
+      ? ReactModule.createElement(ReactModule.Fragment, null, props.children)
+      : null;
+  },
+}));
+
 jest.mock("../../ui/Skeleton", () => ({
   Skeleton: (props: object) => {
     const ReactModule = require("react") as typeof React;

@@ -60,7 +60,7 @@ function ruleLines(prompt: string): string[] {
 }
 
 Deno.test("B3: the prompt is principles — no capability list, about 80 rule lines (at most 150), v30", () => {
-  assertEquals(PROMPT_VERSION, "v47"); // #4599 W3 active-brand authority
+  assertEquals(PROMPT_VERSION, "v48"); // #4599 v48 always-on answer shape
   const prompt = buildSystemPrompt(null, []);
   assert(!prompt.includes("CAPABILITIES (your tools):"));
   assert(!/^- create_brand — /m.test(prompt), "no per-tool advertisement");

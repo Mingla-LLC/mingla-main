@@ -153,8 +153,8 @@ describe("#4599 the live confirm card is the canonical card", () => {
     expect(edit).toBeDefined();
     expect(flat(edit.props.style).borderWidth).toBe(1);
     expect(flat(edit.props.style).backgroundColor).toBe("transparent");
-    // One primary + one secondary on the row: Edit sits beside the primary,
-    // Cancel is a ghost on its own row.
+    // #4599 compact card (design section 6): one row, Cancel as muted text
+    // on the left, then Edit (outline) and the primary.
     const confirm = renderer.root.findAll(
       (node) =>
         node.props.testID === "ari-proposal-confirm" &&
@@ -171,6 +171,7 @@ describe("#4599 the live confirm card is the canonical card", () => {
         typeof node.props.onPress === "function",
     );
     expect(rowButtons.map((node) => node.props.accessibilityLabel)).toEqual([
+      "Cancel proposal",
       "Edit proposal",
       "Create event",
     ]);
@@ -181,13 +182,18 @@ describe("#4599 the live confirm card is the canonical card", () => {
     await TestRenderer.act(async () => {
       (edit.props.onPress as () => void)();
     });
+    // #4599 P9: while the form is open its own footer (Discard / Save
+    // changes) is the only action row; the card's row steps aside.
     expect(
       renderer.root.findAll(
         (node) =>
-          node.props.accessibilityLabel === "Stop editing" &&
+          node.props.testID === "ari-proposal-confirm" &&
           typeof node.props.onPress === "function",
       ),
-    ).not.toHaveLength(0);
+    ).toHaveLength(0);
+    const form = renderer.root.findAll((node) => node.type === "ToolEditForm")[0];
+    expect(typeof form.props.onSave).toBe("function");
+    expect(typeof form.props.onDiscard).toBe("function");
     expect(renderer.root.findAll((node) => node.type === "ToolEditForm")).not.toHaveLength(0);
     renderer.unmount();
   });

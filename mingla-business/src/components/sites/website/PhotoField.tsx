@@ -1,7 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { brandSiteKeys } from "../../../sites/brandSiteKeys";
-import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { Modal } from "../../ui/Modal";
 import * as ImagePicker from "expo-image-picker";
 import { useWebsite } from "./WebsiteContext";
 import { Body, Hint, Spinner, WButton, ui } from "./ui";
@@ -199,103 +209,189 @@ export function PhotoChooser({ visible, onClose, onPick, kind = "image" }: {
     : phone ? "Pick from your photos or take one" : "Pick a photo from your computer";
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} role="button" accessibilityLabel="Close">
-        <Pressable style={styles.dialog} role="dialog" aria-modal accessibilityLabel={kind === "video" ? "Choose a video" : "Choose a photo"} onPress={() => undefined}>
-          <Text style={styles.title} role="heading">{kind === "video" ? "Choose a video" : "Choose a photo"}</Text>
-          <Body>{kind === "video"
+    <Modal visible={visible} onClose={onClose}>
+      <View
+        style={styles.dialog}
+        role="dialog"
+        aria-modal
+        accessibilityLabel={
+          kind === "video" ? "Choose a video" : "Choose a photo"
+        }
+      >
+        <Text style={styles.title} role="heading">
+          {kind === "video" ? "Choose a video" : "Choose a photo"}
+        </Text>
+        <Body>
+          {kind === "video"
             ? "An MP4 up to 15 seconds. It plays muted, on a loop, with a pause button."
-            : "From your website's photos, or upload one. Photos must be JPEG, PNG or WebP under 20 MB."}</Body>
-          {/* #4572 item 12 — Upload is its own block, apart from the thumbnails. */}
-          <Pressable
-            onPress={onUpload}
-            disabled={busy !== null || importing}
-            role="button"
-            accessibilityRole="button"
-            accessibilityLabel={`${uploadLabel}. ${uploadHint}`}
-            accessibilityState={{ disabled: busy !== null || importing, busy: busy !== null }}
-            style={[styles.uploadBlock, busy !== null || importing ? styles.uploadBlockOff : null]}
-            testID="photo-upload"
-          >
-            <View style={styles.uploadIcon}><WebsiteIcon name="upload" size={18} color={ui.t1} /></View>
-            <View style={styles.uploadWords}>
-              <Text style={styles.uploadTitle}>{uploadLabel}</Text>
-              <Text style={styles.uploadHint}>{uploadHint}</Text>
-            </View>
-          </Pressable>
-          {kind === "image" ? (
-            library.isLoading ? <Spinner label="Loading your photos" /> : library.isError ? (
-              <Hint>Your photos couldn&apos;t be loaded. You can still upload one.</Hint>
-            ) : items.length === 0 && busy === null ? (
-              importing ? (
-                <View style={styles.importing} role="status" accessibilityLiveRegion="polite" testID="photo-importing">
-                  <View style={styles.importLine}><ActivityIndicator size="small" color={ui.t2} /><Text style={styles.importText}>Bringing in your brand and venue photos…</Text></View>
-                  <View style={styles.gridInner}>{[0, 1, 2, 3].map((index) => <View key={index} style={[styles.gridItem, styles.tilePlaceholder]} />)}</View>
-                </View>
-              ) : (
-                <View style={styles.emptyState} testID="photo-empty">
-                  <WebsiteIcon name="image" size={24} color={ui.t3} />
-                  <Text style={styles.emptyTitle}>No photos here yet</Text>
-                  <Text style={styles.emptyBody}>
-                    {importState.phase === "failed"
-                      ? "We couldn’t bring in your brand and venue photos. Try again, or upload one from this device."
-                      : importState.phase === "none_found"
-                        ? "We didn’t find any brand photos to bring in. Upload one from this device."
-                        : "Bring in your logo, cover, event flyers and venue photos to use them on your website."}
-                  </Text>
-                  <WButton
-                    label={importState.phase === "failed" ? "Try again" : "Bring in my brand and venue photos"}
-                    variant="primary"
-                    size="sm"
-                    onPress={runImport}
-                    testID="photo-bring-in"
-                  />
-                </View>
-              )
-            ) : (
-              <>
-                <View style={styles.divider} testID="photo-divider">
-                  <Text style={styles.dividerText}>{`Your photos (${items.length})`}</Text>
-                  <View style={styles.dividerLine} />
-                </View>
-                <ScrollView style={styles.grid} contentContainerStyle={styles.gridInner}>
-                  {importing ? (
-                    <View style={[styles.gridItem, styles.tilePlaceholder, styles.tileBusy]} role="status" testID="photo-importing-tile">
-                      <ActivityIndicator size="small" color={ui.t2} />
-                      <Text style={styles.tileBusyText}>Bringing in…</Text>
-                    </View>
-                  ) : null}
-                  {busy !== null ? (
-                    <View style={[styles.gridItem, styles.tilePlaceholder, styles.tileBusy]} role="status" accessibilityLiveRegion="polite" testID="photo-uploading-tile">
-                      <ActivityIndicator size="small" color={ui.t2} />
-                      <Text style={styles.tileBusyText}>{busy === "uploading" ? "Uploading…" : "Checking the file…"}</Text>
-                    </View>
-                  ) : null}
-                  {items.map((item) => (
-                    <Pressable
-                      key={item.id}
-                      onPress={() => onPick({ id: item.id, thumb_url: item.thumb_url })}
-                      role="button"
-                      accessibilityRole="button"
-                      accessibilityLabel={`Use ${item.filename}`}
-                      style={styles.gridItem}
-                      testID={`photo-library-${item.id}`}
-                    >
-                      {item.thumb_url ? <Image source={{ uri: item.thumb_url }} style={styles.gridImage} resizeMode="cover" /> : <View style={styles.gridImage} />}
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </>
-            )
-          ) : busy !== null ? (
-            <View style={styles.importLine} role="status" testID="photo-uploading-tile">
-              <ActivityIndicator size="small" color={ui.t2} />
-              <Text style={styles.importText}>{busy === "uploading" ? "Uploading…" : "Checking the file…"}</Text>
-            </View>
-          ) : null}
-          <View style={styles.actions}><WButton label="Cancel" onPress={onClose} testID="photo-cancel" /></View>
+            : "From your website's photos, or upload one. Photos must be JPEG, PNG or WebP under 20 MB."}
+        </Body>
+        {/* #4572 item 12 — Upload is its own block, apart from the thumbnails. */}
+        <Pressable
+          onPress={onUpload}
+          disabled={busy !== null || importing}
+          role="button"
+          accessibilityRole="button"
+          accessibilityLabel={`${uploadLabel}. ${uploadHint}`}
+          accessibilityState={{
+            disabled: busy !== null || importing,
+            busy: busy !== null,
+          }}
+          style={[
+            styles.uploadBlock,
+            busy !== null || importing ? styles.uploadBlockOff : null,
+          ]}
+          testID="photo-upload"
+        >
+          <View style={styles.uploadIcon}>
+            <WebsiteIcon name="upload" size={18} color={ui.t1} />
+          </View>
+          <View style={styles.uploadWords}>
+            <Text style={styles.uploadTitle}>{uploadLabel}</Text>
+            <Text style={styles.uploadHint}>{uploadHint}</Text>
+          </View>
         </Pressable>
-      </Pressable>
+        {kind === "image" ? (
+          library.isLoading ? (
+            <Spinner label="Loading your photos" />
+          ) : library.isError ? (
+            <Hint>
+              Your photos couldn&apos;t be loaded. You can still upload one.
+            </Hint>
+          ) : items.length === 0 && busy === null ? (
+            importing ? (
+              <View
+                style={styles.importing}
+                role="status"
+                accessibilityLiveRegion="polite"
+                testID="photo-importing"
+              >
+                <View style={styles.importLine}>
+                  <ActivityIndicator size="small" color={ui.t2} />
+                  <Text style={styles.importText}>
+                    Bringing in your brand and venue photos…
+                  </Text>
+                </View>
+                <View style={styles.gridInner}>
+                  {[0, 1, 2, 3].map((index) => (
+                    <View
+                      key={index}
+                      style={[styles.gridItem, styles.tilePlaceholder]}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : (
+              <View style={styles.emptyState} testID="photo-empty">
+                <WebsiteIcon name="image" size={24} color={ui.t3} />
+                <Text style={styles.emptyTitle}>No photos here yet</Text>
+                <Text style={styles.emptyBody}>
+                  {importState.phase === "failed"
+                    ? "We couldn’t bring in your brand and venue photos. Try again, or upload one from this device."
+                    : importState.phase === "none_found"
+                      ? "We didn’t find any brand photos to bring in. Upload one from this device."
+                      : "Bring in your logo, cover, event flyers and venue photos to use them on your website."}
+                </Text>
+                <WButton
+                  label={
+                    importState.phase === "failed"
+                      ? "Try again"
+                      : "Bring in my brand and venue photos"
+                  }
+                  variant="primary"
+                  size="sm"
+                  onPress={runImport}
+                  testID="photo-bring-in"
+                />
+              </View>
+            )
+          ) : (
+            <>
+              <View style={styles.divider} testID="photo-divider">
+                <Text
+                  style={styles.dividerText}
+                >{`Your photos (${items.length})`}</Text>
+                <View style={styles.dividerLine} />
+              </View>
+              <ScrollView
+                style={styles.grid}
+                contentContainerStyle={styles.gridInner}
+              >
+                {importing ? (
+                  <View
+                    style={[
+                      styles.gridItem,
+                      styles.tilePlaceholder,
+                      styles.tileBusy,
+                    ]}
+                    role="status"
+                    testID="photo-importing-tile"
+                  >
+                    <ActivityIndicator size="small" color={ui.t2} />
+                    <Text style={styles.tileBusyText}>Bringing in…</Text>
+                  </View>
+                ) : null}
+                {busy !== null ? (
+                  <View
+                    style={[
+                      styles.gridItem,
+                      styles.tilePlaceholder,
+                      styles.tileBusy,
+                    ]}
+                    role="status"
+                    accessibilityLiveRegion="polite"
+                    testID="photo-uploading-tile"
+                  >
+                    <ActivityIndicator size="small" color={ui.t2} />
+                    <Text style={styles.tileBusyText}>
+                      {busy === "uploading"
+                        ? "Uploading…"
+                        : "Checking the file…"}
+                    </Text>
+                  </View>
+                ) : null}
+                {items.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() =>
+                      onPick({ id: item.id, thumb_url: item.thumb_url })
+                    }
+                    role="button"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Use ${item.filename}`}
+                    style={styles.gridItem}
+                    testID={`photo-library-${item.id}`}
+                  >
+                    {item.thumb_url ? (
+                      <Image
+                        source={{ uri: item.thumb_url }}
+                        style={styles.gridImage}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <View style={styles.gridImage} />
+                    )}
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </>
+          )
+        ) : busy !== null ? (
+          <View
+            style={styles.importLine}
+            role="status"
+            testID="photo-uploading-tile"
+          >
+            <ActivityIndicator size="small" color={ui.t2} />
+            <Text style={styles.importText}>
+              {busy === "uploading" ? "Uploading…" : "Checking the file…"}
+            </Text>
+          </View>
+        ) : null}
+        <View style={styles.actions}>
+          <WButton label="Cancel" onPress={onClose} testID="photo-cancel" />
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -310,9 +406,14 @@ const styles = StyleSheet.create({
   slotChipText: { color: color.text1, fontSize: 12, fontWeight: "600" },
   slotText: { color: ui.t3, fontSize: 13 },
   slotActions: { flexDirection: "row", gap: 8, marginTop: 8 },
-  scrim: { flex: 1, backgroundColor: scrim.modal, alignItems: "center", justifyContent: "center", padding: 16 },
-  dialog: { width: "100%", maxWidth: 560, maxHeight: "90%", backgroundColor: color.card, borderWidth: 1, borderColor: ui.border2, borderRadius: 24, padding: 20 },
-  title: { fontSize: 18, lineHeight: 24, fontWeight: "700", color: ui.t1, marginBottom: 6 },
+  dialog: { width: "100%" },
+  title: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: "700",
+    color: ui.t1,
+    marginBottom: 6,
+  },
   uploadBlock: {
     marginTop: 12, minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 10,
     borderRadius: 14, borderWidth: 1, borderStyle: "dashed", borderColor: color.lineStrong, backgroundColor: color.fill.tableHead,

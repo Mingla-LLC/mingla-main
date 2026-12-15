@@ -1,19 +1,11 @@
 import React from "react";
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { showAlert } from "../ui/showAlert";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { useKeyboardIsVisible } from "../../wrappers/useKeyboardIsVisible";
 import { programFormChrome } from "../programs/programLayout";
 
-import { color, edge, radius, scrim, space } from "../../constants/designSystem";
+import { color, edge, radius, space } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
 import type {
   ReferralAudience,
@@ -25,6 +17,7 @@ import type {
   ReferralTier,
 } from "../../services/referralService";
 import { Button } from "../ui/Button";
+import { Sheet } from "../ui/Sheet";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 const AUDIENCES: {
@@ -100,7 +93,6 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
   onClose,
   onSave,
 }) => {
-  const { width } = useWindowDimensions();
   const keyboardVisible = useKeyboardIsVisible();
   const [name, setName] = React.useState("");
   const [audience, setAudience] = React.useState<ReferralAudience>("buyers");
@@ -320,300 +312,297 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
   };
 
   return (
-    <Modal
+    <Sheet
       visible={visible}
-      animationType="slide"
-      transparent={width >= 900}
-      onRequestClose={onClose}
+      onClose={onClose}
+      snapPoint="full"
+      presentation="panel"
     >
-      <View style={[styles.overlay, width < 900 && styles.overlayMobile]}>
-        <View style={[styles.sheet, width < 900 && styles.sheetMobile]}>
-          <View style={styles.header}>
-            <View style={styles.grow}>
-              <Text style={styles.title}>
-                {offer ? "Edit referral offer" : "Create referral offer"}
-              </Text>
-              <Text style={styles.help}>
-                Decide who can share and exactly what they earn.
-              </Text>
-            </View>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close offer editor"
-            >
-              <Text style={styles.close}>Close</Text>
-            </Pressable>
+      <View style={styles.sheet}>
+        <View style={styles.header}>
+          <View style={styles.grow}>
+            <Text style={styles.title}>
+              {offer ? "Edit referral offer" : "Create referral offer"}
+            </Text>
+            <Text style={styles.help}>
+              Decide who can share and exactly what they earn.
+            </Text>
           </View>
-          <ScrollView
-            contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close offer editor"
           >
-            <View style={styles.section}>
-              <Text style={styles.label}>Start from a preset</Text>
-              <Text style={styles.help}>
-                Choose a common setup, then adjust every field before saving.
-              </Text>
-              <View style={styles.cards}>
-                <ChoiceCard
-                  title="Buyer cash share"
-                  copy="10% of eligible sales for every buyer who shares."
-                  selected={false}
-                  disabled={!canCash}
-                  onPress={() => applyPreset("buyer_cash")}
-                />
-                <ChoiceCard
-                  title="Buyer voucher"
-                  copy="10% off a future order, valid for 30 days."
-                  selected={false}
-                  onPress={() => applyPreset("buyer_voucher")}
-                />
-                <ChoiceCard
-                  title="Invited promoter perk"
-                  copy="A host-defined perk after five qualifying sales."
-                  selected={false}
-                  onPress={() => applyPreset("promoter_perk")}
-                />
-              </View>
-            </View>
-            <Field label="Offer name">
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                style={styles.input}
-                placeholder="e.g. Launch week promoters"
-                placeholderTextColor={color.text3}
-                maxLength={60}
+            <Text style={styles.close}>Close</Text>
+          </Pressable>
+        </View>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.section}>
+            <Text style={styles.label}>Start from a preset</Text>
+            <Text style={styles.help}>
+              Choose a common setup, then adjust every field before saving.
+            </Text>
+            <View style={styles.cards}>
+              <ChoiceCard
+                title="Buyer cash share"
+                copy="10% of eligible sales for every buyer who shares."
+                selected={false}
+                disabled={!canCash}
+                onPress={() => applyPreset("buyer_cash")}
               />
-            </Field>
-            <ChoiceGroup
-              label="Who can earn"
-              rows={AUDIENCES}
-              value={audience}
-              onChange={(value) => setAudience(value as ReferralAudience)}
+              <ChoiceCard
+                title="Buyer voucher"
+                copy="10% off a future order, valid for 30 days."
+                selected={false}
+                onPress={() => applyPreset("buyer_voucher")}
+              />
+              <ChoiceCard
+                title="Invited promoter perk"
+                copy="A host-defined perk after five qualifying sales."
+                selected={false}
+                onPress={() => applyPreset("promoter_perk")}
+              />
+            </View>
+          </View>
+          <Field label="Offer name">
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              style={styles.input}
+              placeholder="e.g. Launch week promoters"
+              placeholderTextColor={color.text3}
+              maxLength={60}
             />
-            <ChoiceGroup
-              label="Reward"
-              rows={REWARDS}
-              value={rewardKind}
-              onChange={(value) => setRewardKind(value as ReferralRewardKind)}
-              disabledValue={!canCash ? "cash" : undefined}
-            />
-            {rewardKind === "cash" ? (
-              <>
-                <Field label="Share of eligible sales">
-                  <View style={styles.inline}>
+          </Field>
+          <ChoiceGroup
+            label="Who can earn"
+            rows={AUDIENCES}
+            value={audience}
+            onChange={(value) => setAudience(value as ReferralAudience)}
+          />
+          <ChoiceGroup
+            label="Reward"
+            rows={REWARDS}
+            value={rewardKind}
+            onChange={(value) => setRewardKind(value as ReferralRewardKind)}
+            disabledValue={!canCash ? "cash" : undefined}
+          />
+          {rewardKind === "cash" ? (
+            <>
+              <Field label="Share of eligible sales">
+                <View style={styles.inline}>
+                  <TextInput
+                    value={sharePercent}
+                    onChangeText={setSharePercent}
+                    keyboardType="decimal-pad"
+                    style={[styles.input, styles.smallInput]}
+                  />
+                  <Text style={styles.suffix}>%</Text>
+                </View>
+              </Field>
+              <Text style={styles.help}>
+                Provider transfer fees are deducted from the payee’s payout, not
+                added to the buyer’s total.
+              </Text>
+              <View style={styles.section}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.label}>Sales tiers</Text>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Add tier"
+                    onPress={() =>
+                      setTiers((rows) =>
+                        rows.length >= 5
+                          ? rows
+                          : [
+                              ...rows,
+                              {
+                                minSales: 10,
+                                shareBps: Math.min(5000, cashBps + 500),
+                              },
+                            ],
+                      )
+                    }
+                  />
+                </View>
+                {tiers.map((tier, index) => (
+                  <View key={index} style={styles.tierRow}>
                     <TextInput
-                      value={sharePercent}
-                      onChangeText={setSharePercent}
-                      keyboardType="decimal-pad"
-                      style={[styles.input, styles.smallInput]}
-                    />
-                    <Text style={styles.suffix}>%</Text>
-                  </View>
-                </Field>
-                <Text style={styles.help}>
-                  Provider transfer fees are deducted from the payee’s payout,
-                  not added to the buyer’s total.
-                </Text>
-                <View style={styles.section}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.label}>Sales tiers</Text>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      label="Add tier"
-                      onPress={() =>
+                      accessibilityLabel={`Tier ${index + 1} sales`}
+                      value={String(tier.minSales)}
+                      onChangeText={(value) =>
                         setTiers((rows) =>
-                          rows.length >= 5
-                            ? rows
-                            : [
-                                ...rows,
-                                {
-                                  minSales: 10,
-                                  shareBps: Math.min(5000, cashBps + 500),
-                                },
-                              ],
+                          rows.map((row, i) =>
+                            i === index
+                              ? { ...row, minSales: Number(value) }
+                              : row,
+                          ),
                         )
                       }
+                      keyboardType="number-pad"
+                      style={[styles.input, styles.tierInput]}
                     />
-                  </View>
-                  {tiers.map((tier, index) => (
-                    <View key={index} style={styles.tierRow}>
-                      <TextInput
-                        accessibilityLabel={`Tier ${index + 1} sales`}
-                        value={String(tier.minSales)}
-                        onChangeText={(value) =>
-                          setTiers((rows) =>
-                            rows.map((row, i) =>
-                              i === index
-                                ? { ...row, minSales: Number(value) }
-                                : row,
-                            ),
-                          )
-                        }
-                        keyboardType="number-pad"
-                        style={[styles.input, styles.tierInput]}
-                      />
-                      <Text style={styles.help}>sales →</Text>
-                      <TextInput
-                        accessibilityLabel={`Tier ${index + 1} percent`}
-                        value={String(tier.shareBps / 100)}
-                        onChangeText={(value) =>
-                          setTiers((rows) =>
-                            rows.map((row, i) =>
-                              i === index
-                                ? {
-                                    ...row,
-                                    shareBps: Math.round(Number(value) * 100),
-                                  }
-                                : row,
-                            ),
-                          )
-                        }
-                        keyboardType="decimal-pad"
-                        style={[styles.input, styles.tierInput]}
-                      />
-                      <Text style={styles.help}>%</Text>
-                      <Pressable
-                        onPress={() =>
-                          setTiers((rows) => rows.filter((_, i) => i !== index))
-                        }
-                      >
-                        <Text style={styles.remove}>Remove</Text>
-                      </Pressable>
-                    </View>
-                  ))}
-                </View>
-              </>
-            ) : null}
-            {rewardKind === "voucher" ? (
-              <View style={styles.twoCols}>
-                <Field label="Voucher value">
-                  <View style={styles.inline}>
+                    <Text style={styles.help}>sales →</Text>
                     <TextInput
-                      value={voucherPercent}
-                      onChangeText={setVoucherPercent}
+                      accessibilityLabel={`Tier ${index + 1} percent`}
+                      value={String(tier.shareBps / 100)}
+                      onChangeText={(value) =>
+                        setTiers((rows) =>
+                          rows.map((row, i) =>
+                            i === index
+                              ? {
+                                  ...row,
+                                  shareBps: Math.round(Number(value) * 100),
+                                }
+                              : row,
+                          ),
+                        )
+                      }
                       keyboardType="decimal-pad"
-                      style={[styles.input, styles.smallInput]}
+                      style={[styles.input, styles.tierInput]}
                     />
-                    <Text style={styles.suffix}>%</Text>
+                    <Text style={styles.help}>%</Text>
+                    <Pressable
+                      onPress={() =>
+                        setTiers((rows) => rows.filter((_, i) => i !== index))
+                      }
+                    >
+                      <Text style={styles.remove}>Remove</Text>
+                    </Pressable>
                   </View>
-                </Field>
-                <Field label="Expires after">
-                  <View style={styles.inline}>
-                    <TextInput
-                      value={voucherDays}
-                      onChangeText={setVoucherDays}
-                      keyboardType="number-pad"
-                      style={[styles.input, styles.smallInput]}
-                    />
-                    <Text style={styles.suffix}>days</Text>
-                  </View>
-                </Field>
-              </View>
-            ) : null}
-            {rewardKind === "perk" ? (
-              <View style={styles.twoCols}>
-                <Field label="Perk">
-                  <TextInput
-                    value={perkText}
-                    onChangeText={setPerkText}
-                    style={styles.input}
-                    placeholder="Free drink"
-                    placeholderTextColor={color.text3}
-                    maxLength={80}
-                  />
-                </Field>
-                <Field label="Unlocks after">
-                  <View style={styles.inline}>
-                    <TextInput
-                      value={perkThreshold}
-                      onChangeText={setPerkThreshold}
-                      keyboardType="number-pad"
-                      style={[styles.input, styles.smallInput]}
-                    />
-                    <Text style={styles.suffix}>sales</Text>
-                  </View>
-                </Field>
-              </View>
-            ) : null}
-            <Field label="Maximum reward budget (optional)">
-              <View style={styles.inline}>
-                <Text style={styles.suffix}>{currency}</Text>
-                <TextInput
-                  value={budget}
-                  onChangeText={setBudget}
-                  keyboardType="decimal-pad"
-                  style={styles.input}
-                  placeholder="No cap"
-                  placeholderTextColor={color.text3}
-                />
-              </View>
-            </Field>
-            <View style={styles.section}>
-              <Text style={styles.label}>Where it works</Text>
-              <View style={styles.cards}>
-                {(
-                  [
-                    {
-                      value: "brand",
-                      title: "Whole brand",
-                      copy: "Works on everything this brand sells.",
-                    },
-                    {
-                      value: "listings",
-                      title: "Chosen listings",
-                      copy: "Select the exact events or venues.",
-                    },
-                  ] as const
-                ).map((row) => (
-                  <ChoiceCard
-                    key={row.value}
-                    {...row}
-                    selected={scope === row.value}
-                    onPress={() => setScope(row.value)}
-                  />
                 ))}
               </View>
-              {scope === "listings" ? (
-                <View style={styles.listings}>
-                  {listings.length === 0 ? (
-                    <Text style={styles.help}>No eligible listings yet.</Text>
-                  ) : (
-                    listings.map((option) => {
-                      const checked = selectedListing(targets, option);
-                      return (
-                        <Pressable
-                          key={`${option.listingKind}:${option.listingId}`}
-                          accessibilityLabel={`Toggle ${option.label}`}
-                          onPress={() => toggleListing(option)}
-                          style={[styles.listing, checked && styles.selected]}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked }}
-                        >
-                          <Text style={styles.check}>{checked ? "✓" : ""}</Text>
-                          <View style={styles.grow}>
-                            <Text style={styles.cardTitle}>{option.label}</Text>
-                            <Text style={styles.help}>{option.typeLabel}</Text>
-                          </View>
-                        </Pressable>
-                      );
-                    })
-                  )}
+            </>
+          ) : null}
+          {rewardKind === "voucher" ? (
+            <View style={styles.twoCols}>
+              <Field label="Voucher value">
+                <View style={styles.inline}>
+                  <TextInput
+                    value={voucherPercent}
+                    onChangeText={setVoucherPercent}
+                    keyboardType="decimal-pad"
+                    style={[styles.input, styles.smallInput]}
+                  />
+                  <Text style={styles.suffix}>%</Text>
                 </View>
-              ) : null}
+              </Field>
+              <Field label="Expires after">
+                <View style={styles.inline}>
+                  <TextInput
+                    value={voucherDays}
+                    onChangeText={setVoucherDays}
+                    keyboardType="number-pad"
+                    style={[styles.input, styles.smallInput]}
+                  />
+                  <Text style={styles.suffix}>days</Text>
+                </View>
+              </Field>
             </View>
-            <View style={styles.preview}>
-              <Text style={styles.previewLabel}>
-                What people will understand
-              </Text>
-              <Text style={styles.previewText}>{rewardPreview}</Text>
+          ) : null}
+          {rewardKind === "perk" ? (
+            <View style={styles.twoCols}>
+              <Field label="Perk">
+                <TextInput
+                  value={perkText}
+                  onChangeText={setPerkText}
+                  style={styles.input}
+                  placeholder="Free drink"
+                  placeholderTextColor={color.text3}
+                  maxLength={80}
+                />
+              </Field>
+              <Field label="Unlocks after">
+                <View style={styles.inline}>
+                  <TextInput
+                    value={perkThreshold}
+                    onChangeText={setPerkThreshold}
+                    keyboardType="number-pad"
+                    style={[styles.input, styles.smallInput]}
+                  />
+                  <Text style={styles.suffix}>sales</Text>
+                </View>
+              </Field>
             </View>
-          </ScrollView>
-          {/* #3872 round 2 — keyboard rule: the footer hides while typing so
+          ) : null}
+          <Field label="Maximum reward budget (optional)">
+            <View style={styles.inline}>
+              <Text style={styles.suffix}>{currency}</Text>
+              <TextInput
+                value={budget}
+                onChangeText={setBudget}
+                keyboardType="decimal-pad"
+                style={styles.input}
+                placeholder="No cap"
+                placeholderTextColor={color.text3}
+              />
+            </View>
+          </Field>
+          <View style={styles.section}>
+            <Text style={styles.label}>Where it works</Text>
+            <View style={styles.cards}>
+              {(
+                [
+                  {
+                    value: "brand",
+                    title: "Whole brand",
+                    copy: "Works on everything this brand sells.",
+                  },
+                  {
+                    value: "listings",
+                    title: "Chosen listings",
+                    copy: "Select the exact events or venues.",
+                  },
+                ] as const
+              ).map((row) => (
+                <ChoiceCard
+                  key={row.value}
+                  {...row}
+                  selected={scope === row.value}
+                  onPress={() => setScope(row.value)}
+                />
+              ))}
+            </View>
+            {scope === "listings" ? (
+              <View style={styles.listings}>
+                {listings.length === 0 ? (
+                  <Text style={styles.help}>No eligible listings yet.</Text>
+                ) : (
+                  listings.map((option) => {
+                    const checked = selectedListing(targets, option);
+                    return (
+                      <Pressable
+                        key={`${option.listingKind}:${option.listingId}`}
+                        accessibilityLabel={`Toggle ${option.label}`}
+                        onPress={() => toggleListing(option)}
+                        style={[styles.listing, checked && styles.selected]}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked }}
+                      >
+                        <Text style={styles.check}>{checked ? "✓" : ""}</Text>
+                        <View style={styles.grow}>
+                          <Text style={styles.cardTitle}>{option.label}</Text>
+                          <Text style={styles.help}>{option.typeLabel}</Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.preview}>
+            <Text style={styles.previewLabel}>What people will understand</Text>
+            <Text style={styles.previewText}>{rewardPreview}</Text>
+          </View>
+        </ScrollView>
+        {/* #3872 round 2 — keyboard rule: the footer hides while typing so
               it never rides over the field being edited. */}
-          {programFormChrome({ keyboardVisible, hasFooter: true }).showFooter ? (
+        {programFormChrome({ keyboardVisible, hasFooter: true }).showFooter ? (
           <View style={styles.footer}>
             <Button variant="secondary" label="Cancel" onPress={onClose} />
             <Button
@@ -622,10 +611,9 @@ export const ReferralOfferSheet: React.FC<ReferralOfferSheetProps> = ({
               onPress={() => void save()}
             />
           </View>
-          ) : null}
-        </View>
+        ) : null}
       </View>
-    </Modal>
+    </Sheet>
   );
 };
 
@@ -691,22 +679,7 @@ const ChoiceGroup: React.FC<{
 );
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: scrim.modal,
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-  overlayMobile: { backgroundColor: color.canvas },
-  sheet: {
-    width: 760,
-    maxWidth: "100%",
-    maxHeight: "100%",
-    backgroundColor: color.canvas,
-    borderLeftWidth: 1,
-    borderColor: edge.ringInputFocus.borderColor,
-  },
-  sheetMobile: { width: "100%", flex: 1 },
+  sheet: { flex: 1 },
   header: {
     flexDirection: "row",
     alignItems: "flex-start",

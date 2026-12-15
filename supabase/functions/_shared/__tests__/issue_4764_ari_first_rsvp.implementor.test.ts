@@ -183,7 +183,7 @@ Deno.test("#4764 R2: a required, non-nullable child that is null is still refuse
 
 // ── W2.2 continuation tool set ───────────────────────────────────────────
 
-Deno.test("#4764 W2.2 the continuation declares history reads, allows only writes", () => {
+Deno.test("#4764 W2.2 the continuation declares history reads, allows only the named write", () => {
   const contents = [
     { role: "user", parts: [{ text: "A free RSVP" }] },
     {
@@ -201,17 +201,24 @@ Deno.test("#4764 W2.2 the continuation declares history reads, allows only write
     { name: "create_event" },
     { name: "get_market_rules" },
   ];
+  const lookup = (name: string) => registry.find((tool) => tool.name === name);
+  // #4599 P3: two writes and no named target is no forced call at all.
+  assertEquals(
+    continuationToolSet([registry[0], registry[1]], contents, lookup),
+    null,
+  );
   const set = continuationToolSet(
     [registry[0], registry[1]],
     contents,
-    (name) => registry.find((tool) => tool.name === name),
+    lookup,
+    { candidates: ["create_rsvp"] },
   );
+  assert(set);
   assertEquals(set.tools.map((tool) => tool.name), [
     "create_rsvp",
-    "create_event",
     "get_market_rules",
   ]);
-  assertEquals(set.allowedFunctionNames, ["create_rsvp", "create_event"]);
+  assertEquals(set.allowedFunctionNames, ["create_rsvp"]);
   // Allowed names are always a subset of declarations.
   for (const name of set.allowedFunctionNames) {
     assert(set.tools.some((tool) => tool.name === name));

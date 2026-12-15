@@ -117,6 +117,20 @@ jest.mock("../TemplatePreviewDrawer", () => ({
   TemplatePreviewDrawer: (): null => null,
 }));
 
+/**
+ * The link prompt uses the kit `Modal` (#4764), which animates with reanimated.
+ * It is out of flow and adds nothing to the band contract, and the jest
+ * runtime has no native worklets, so it renders its children only while visible.
+ */
+jest.mock("../../../ui/Modal", () => {
+  const ReactLocal = jest.requireActual("react") as typeof React;
+  return {
+    __esModule: true,
+    Modal: (props: { visible: boolean; children?: React.ReactNode }): unknown =>
+      props.visible ? ReactLocal.createElement(ReactLocal.Fragment, null, props.children) : null,
+  };
+});
+
 jest.mock("expo-linear-gradient", () => {
   const ReactLocal = jest.requireActual("react") as typeof React;
   const RN = jest.requireActual("react-native") as { View: React.ComponentType<object> };
