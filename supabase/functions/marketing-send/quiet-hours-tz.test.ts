@@ -12,7 +12,9 @@
 //   - a West-Coast +1 (415, Pacific) at a moment that is 5 AM PT / 8 AM ET is
 //     BLOCKED (was wrongly allowed under the Eastern anchor);
 //   - the same instant for an Eastern +1 (212) at 8 AM ET is ALLOWED;
-//   - an unknown area code → DENY (no Eastern guess);
+//   - an unknown area code → the WINDOW check denies (no Eastern guess); #4892:
+//     marketing-send then sends it at once instead of failing it
+//     (orch-1270-tester-boundaries.test.ts pins that on the real helper);
 //   - NG still uses the WAT window.
 // It also asserts the live source carries the area-code map + the phone-aware
 // signature so a TRUE LINE DELETION of the fix fails this test (fails-on-revert).
@@ -96,7 +98,7 @@ Deno.test("Central + Mountain recipients evaluate in their own zone", () => {
   assertEquals(isWithinQuietHours("+13035550000", "US", EIGHT_AM_ET), false, "Denver 6 AM blocked");
 });
 
-Deno.test("unknown US area code → conservative DENY (no Eastern guess)", () => {
+Deno.test("unknown US area code → the window check DENIES (no Eastern guess; #4892 sends it at once)", () => {
   assertEquals(isWithinQuietHours("+15005550000", "US", EIGHT_AM_ET), false);
 });
 

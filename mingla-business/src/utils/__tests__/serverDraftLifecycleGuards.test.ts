@@ -275,7 +275,9 @@ describe("server-backed draft lifecycle guards", () => {
     expect(dialogSource).toContain("confirmLoading");
     expect(dialogSource).toContain("errorMessage");
     expect(editSource).toContain("isLocalOnlyDraft(draftToDiscard)");
-    expect(wizardSource).toContain("isLocalOnlyDraft(draft)");
+    // #4764 — the route owns every discard (local and server) when it passes a
+    // handler; the wizard deletes locally only without one.
+    expect(wizardSource).toContain("if (onDiscardServerDraft === undefined)");
     expect(hookSource).toContain("onError");
     expect(hookSource).toContain("useDiscardServerDraft");
   });

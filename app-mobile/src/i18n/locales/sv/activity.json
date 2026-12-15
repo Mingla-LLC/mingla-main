@@ -205,6 +205,7 @@
     "assumptionWarning": "{{assumption}}. Please verify opening hours before scheduling.",
     "selectDate": "Select Date",
     "selectTime": "Select Time",
+    "noTimesLeftToday": "Inga tider kvar i dag. Välj ett datum i stället.",
     "cancel": "Avbryt",
     "done": "Klar",
     "rightNow": "Right now",

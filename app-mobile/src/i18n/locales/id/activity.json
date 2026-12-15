@@ -202,6 +202,7 @@
     "assumptionWarning": "{{assumption}}. Silakan verifikasi jam buka sebelum menjadwalkan.",
     "selectDate": "Pilih Tanggal",
     "selectTime": "Pilih Waktu",
+    "noTimesLeftToday": "Tidak ada waktu tersisa hari ini. Pilih tanggal lain.",
     "cancel": "Batal",
     "done": "Selesai",
     "rightNow": "Sekarang juga",

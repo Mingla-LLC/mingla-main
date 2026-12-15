@@ -202,6 +202,7 @@
     "assumptionWarning": "{{assumption}}. 예약 전에 영업시간을 확인해 주세요.",
     "selectDate": "날짜 선택",
     "selectTime": "시간 선택",
+    "noTimesLeftToday": "오늘은 남은 시간이 없어요. 날짜를 선택하세요.",
     "cancel": "취소",
     "done": "완료",
     "rightNow": "지금 바로",

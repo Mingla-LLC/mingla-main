@@ -208,6 +208,7 @@
     "assumptionWarning": "{{assumption}}. Please verify opening hours before scheduling.",
     "selectDate": "Select Date",
     "selectTime": "Select Time",
+    "noTimesLeftToday": "Nu mai sunt ore azi. Alege o dată.",
     "cancel": "Anulează",
     "done": "Gata",
     "rightNow": "Right now",

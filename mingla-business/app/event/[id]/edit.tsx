@@ -33,6 +33,7 @@ import {
 import { Spinner } from "../../../src/components/ui/Spinner";
 import { Toast } from "../../../src/components/ui/Toast";
 import { useDraftFollowsBrandCurrency } from "../../../src/hooks/useDraftFollowsBrandCurrency";
+import { heldDuringDiscard, useDiscardLatch, withDiscardLatch } from "../../../src/hooks/useDiscardLatch";
 import { Button } from "../../../src/components/ui/Button";
 import {
   EventCreatorWizard,
@@ -348,6 +349,9 @@ export default function EventEditRoute(): React.ReactElement {
   // route lacked this guard entirely: when the legacy migration loop swapped
   // the store entry from behind the wizard, `useDraftById(d_*)` went null and
   // the wizard subtree unmounted instantly (proven live on the Samsung).
+  // #4764 — up while a discard is in flight: the wizard (and its closing
+  // Discard dialog) stays mounted against the last draft until its own exit.
+  const discardLatch = useDiscardLatch();
   const lastResolvedDraftRef = React.useRef<DraftEvent | null>(null);
   if (!isEditPublished && draft !== null) {
     lastResolvedDraftRef.current = draft;
@@ -416,6 +420,9 @@ export default function EventEditRoute(): React.ReactElement {
     // mount has moved into the autosave wrapper below (gated on
     // `isDraftDirty`). Untouched client-only drafts no longer insert a
     // ghost row on mount.
+    // #4764 — a discard in flight owns the exit (the wizard's own onExit,
+    // after the dialog dismisses); no missing-draft redirect underneath it.
+    if (discardLatch.leavingRef.current) return undefined;
     if (typeof idParam !== "string" || idParam.length === 0) {
       router.replace(safeEventsExitRoute() as never);
       return;
@@ -568,11 +575,11 @@ export default function EventEditRoute(): React.ReactElement {
   // while the URL id is still d_* AND a draft was previously resolved this
   // session; the safety belt above or the bounce path always terminates that
   // state.
-  const renderDraft: DraftEvent | null =
-    draft ??
-    (migrationInFlight || isLegacyLocalDraftId
-      ? lastResolvedDraftRef.current
-      : null);
+  const renderDraft: DraftEvent | null = heldDuringDiscard(
+    draft,
+    lastResolvedDraftRef.current,
+    migrationInFlight || isLegacyLocalDraftId || discardLatch.leaving,
+  );
 
   const recentEvent = isEditPublished ? resolvedLiveEvent : renderDraft;
   useSuccessfulBusinessRecentOpen({
@@ -701,7 +708,8 @@ export default function EventEditRoute(): React.ReactElement {
   }, [draft, initialStep, router]);
 
   const handleDiscardDraft = React.useCallback(
-    async (draftToDiscard: DraftEvent): Promise<void> => {
+    async (draftToDiscard: DraftEvent): Promise<void> =>
+      withDiscardLatch(discardLatch, async (): Promise<void> => {
       if (isLocalOnlyDraft(draftToDiscard)) {
         if (user !== null) {
           discardBusinessRecentDraft({
@@ -715,8 +723,8 @@ export default function EventEditRoute(): React.ReactElement {
         return;
       }
       await discardServerDraft.discardDraft(draftToDiscard);
-    },
-    [deleteDraft, discardServerDraft, user],
+      }),
+    [deleteDraft, discardLatch, discardServerDraft, user],
   );
 
   // ORCH-0893 [Eager server-draft on creator entry — replace with client-id + lazy autosave]:
@@ -945,7 +953,7 @@ export default function EventEditRoute(): React.ReactElement {
     );
   }
 
-  if (draft === null && missingDraftTimedOut) {
+  if (draft === null && missingDraftTimedOut && !discardLatch.leaving) {
     return (
       <View
         style={[

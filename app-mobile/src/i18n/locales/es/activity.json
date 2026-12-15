@@ -208,6 +208,7 @@
     "assumptionWarning": "{{assumption}}. Verifica los horarios de apertura antes de agendar.",
     "selectDate": "Seleccionar fecha",
     "selectTime": "Seleccionar hora",
+    "noTimesLeftToday": "Ya no quedan horas hoy. Elige una fecha.",
     "cancel": "Cancelar",
     "done": "Listo",
     "rightNow": "Ahora mismo",
