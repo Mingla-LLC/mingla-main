@@ -50,7 +50,18 @@ export const TripStartGate: React.FC<TripStartGateProps> = ({
 
   return (
     <View style={styles.host}>
-      <GlassCard variant="elevated" padding={space[6]} radius="xl" contentStyle={styles.card}>
+      {/* #4764 — the width cap goes on the card itself (style), not only its
+          inner content: with the host centring children, a capped INNER box
+          let the card grow to its unwrapped text and run off both sides of an
+          Android phone (Samsung A72). */}
+      <GlassCard
+        variant="elevated"
+        padding={space[6]}
+        radius="xl"
+        style={styles.cardFrame}
+        contentStyle={styles.card}
+        testID="trip-start-card"
+      >
         <Text style={styles.eyebrow}>{brandName}</Text>
         <Text accessibilityRole="header" style={styles.title}>
           Name your trip
@@ -112,10 +123,12 @@ const styles = StyleSheet.create({
     padding: space[5],
     backgroundColor: color.canvas,
   },
-  card: {
-    gap: space[4],
+  cardFrame: {
     width: "100%",
     maxWidth: 480,
+  },
+  card: {
+    gap: space[4],
   },
   eyebrow: {
     fontSize: type.caption.fontSize,
