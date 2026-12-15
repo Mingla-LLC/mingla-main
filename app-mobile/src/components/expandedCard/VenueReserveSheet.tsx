@@ -78,6 +78,7 @@ import { resolveTheme } from "@mingla/offering-rendering/themeResolver";
 import { useGuestVenueTables } from "../../hooks/useGuestVenueTables";
 import { VenueReserveTableStep } from "./VenueReserveTableStep";
 import { postHogService } from "../../services/postHogService";
+import { claimActivationSafely } from "../../services/activationClaim";
 
 export interface VenueReserveSheetProps {
   visible: boolean;
@@ -517,6 +518,9 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
         void Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Success,
         );
+        // #4912 — a first reservation can be the person's activation. Here,
+        // the one success path, so every surface that mounts the sheet counts.
+        claimActivationSafely("reservation", { brand_id: brandId, venue_id: venueId });
         onReserved(outcome.reservationId);
         resetAndClose();
         return;

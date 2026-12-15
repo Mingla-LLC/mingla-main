@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4764-SHEETS-FIT-INCLUDE-SAFE-AREA | issue #4764 | A bottom sheet sized to its content uses sheetFitHeight: the measured body plus the 24pt handle band, space[6] and the bottom safe area, so no row ever sits behind the Android navigation bar.
+// MINGLA-INVARIANT: I-4764-SHEETS-FIT-INCLUDE-SAFE-AREA | issue #4764 | A bottom sheet sized to its content uses sheetFitHeight: the measured body plus the 24pt handle band, space[6] and the bottom safe area, so no row ever sits behind the Android navigation bar (Manage event, trip / experience options).
 /**
  * #4764 — Hub → draft ⋯ → "Manage event" hid its last row (Delete draft)
  * behind the Android navigation bar on a Samsung A72 (14 Dec 2026). The menu
@@ -52,5 +52,45 @@ describe("#4764 Manage event sizes to its measured body", () => {
 
   test("the old hand sum is gone", () => {
     expect(src).not.toMatch(/actions\.length \* 52/);
+  });
+});
+
+/**
+ * #4764 — trip / experience "⋯" options sheet (OfferingManageSheet) showed
+ * only "Edit trip" on a Samsung A72: its hand sum (44 + N×52 + 24) left out
+ * the handle band, the body padding and the navigation bar, so Orders, Share,
+ * Cancel and Delete sat below the screen (15 Dec 2026).
+ * FAILS-ON-REVERT: put the hand sum back.
+ */
+describe("#4764 trip / experience options sheet sizes to its measured body", () => {
+  const src = read("offering/OfferingManageSheet.tsx");
+
+  test("the sheet height comes from sheetFitHeight with the bottom inset", () => {
+    expect(src).toMatch(/snapPoint=\{sheetFitHeight\(bodyHeight, insets\.bottom\)\}/);
+    expect(src).toMatch(/onLayout=\{\(event\) => setBodyHeight\(event\.nativeEvent\.layout\.height\)\}/);
+    expect(src).toMatch(/useSafeAreaInsets\(\)/);
+  });
+
+  test("the old hand sum is gone", () => {
+    expect(src).not.toMatch(/actions\.length \* 52/);
+  });
+});
+
+/**
+ * #4764 — "Name your trip" ran off both sides of a Samsung A72: the 480 cap
+ * sat on the card's inner content, so the centred card grew to its unwrapped
+ * text. The cap now sits on the card frame.
+ * FAILS-ON-REVERT: move width / maxWidth back into contentStyle only.
+ */
+describe("#4764 Name your trip card stays inside the screen", () => {
+  const src = read("trip/TripStartGate.tsx");
+
+  test("the card frame carries the width cap", () => {
+    expect(src).toMatch(/style=\{styles\.cardFrame\}/);
+    expect(src).toMatch(/cardFrame:\s*\{\s*width: "100%",\s*maxWidth: 480,\s*\}/);
+  });
+
+  test("the inner content style no longer carries the cap", () => {
+    expect(src).toMatch(/card:\s*\{\s*gap: space\[4\],\s*\}/);
   });
 });

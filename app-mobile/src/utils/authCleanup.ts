@@ -11,6 +11,7 @@ import {
   resetAppsFlyerDeviceCache,
 } from "../services/appsFlyerService";
 import { clearNativeAdAttribution } from "../services/nativeAdAttributionService";
+import { LINK_CITY_KEY } from "../services/explorerFunnelLogic";
 import { SEEN_MATCHES_KEY_PREFIX } from "../hooks/useSeenSessionMatches";
 import { TEAM_BRAND_CACHE_PREFIX } from "../components/connections/teamBrandCache";
 import { clearDeckVenueHandoff } from "../components/venuePage/deckVenueHandoff";
@@ -60,7 +61,8 @@ export function privateKeysToSweep(allKeys: readonly string[], reason: string): 
 }
 
 function keptOnSweep(key: string, reason: string): boolean {
-  return reason === "initial-no-session" && key === DEFERRED_DEEPLINK_KEY;
+  // #4912: the city an ad link carried waits for onboarding the same way.
+  return reason === "initial-no-session" && (key === DEFERRED_DEEPLINK_KEY || key === LINK_CITY_KEY);
 }
 
 export async function performPrivateAuthCleanup(options: CleanupOptions): Promise<void> {
@@ -176,6 +178,17 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
     clearAllHeldHandoffs();
   } catch (error) {
     console.warn(`[AUTH_CLEANUP] held payment hand-off clear failed (${reason}):`, error);
+  }
+
+  // #4912 — the PostHog city belongs to the person who chose it. On EVERY
+  // cleanup, account switches included (those skip the integrations block),
+  // or identify() would re-apply it to the next person.
+  try {
+    const { postHogService } =
+      require("../services/postHogService") as typeof import("../services/postHogService");
+    postHogService.forgetCity();
+  } catch (error) {
+    console.warn(`[AUTH_CLEANUP] PostHog city clear failed (${reason}):`, error);
   }
 
   try {

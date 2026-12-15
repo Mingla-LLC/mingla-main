@@ -127,7 +127,12 @@
         "app-mobile/src/i18n/locales/en/onboarding.json",
         "app-mobile/src/utils/edgeFunctionError.ts",
         "supabase/functions/send-otp/classifySendFailure.ts",
-        "supabase/functions/verify-otp/index.ts"
+        "supabase/functions/verify-otp/index.ts",
+        "app-mobile/src/services/activationClaim.ts",
+        "app-mobile/src/services/explorerFunnelAnalytics.ts",
+        "app-mobile/src/services/explorerFunnelLogic.ts",
+        "supabase/migrations/20290122004912_issue_4912_explorer_activation.sql",
+        "app-mobile/src/hooks/linkCitySeed.ts"
       ]
     },
     {
@@ -3079,7 +3084,8 @@
         "app-mobile/src/components/calendar/explorerCalendarConfig.tsx",
         "app-mobile/src/components/calendar/explorerInlineCalendar.tsx",
         "app-mobile/src/components/PostExperienceModal.tsx",
-        "app-mobile/src/components/expandedCard/ActionButtons.tsx"
+        "app-mobile/src/components/expandedCard/ActionButtons.tsx",
+        "app-mobile/src/services/savedCardsService.ts"
       ]
     },
     {

@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 import { ExpandedCardData } from "../types/expandedCardTypes";
 import { userActivityService } from "./userActivityService";
+import { claimActivationSafely } from "./activationClaim";
 
 export interface SavedCardRecord {
   id: string;
@@ -101,6 +102,9 @@ export const savedCardsService = {
       }
       return;
     }
+
+    // #4912 — a first save can be the person's activation.
+    claimActivationSafely("save", { card_id: typeof card.id === "string" ? card.id : null });
 
     await userActivityService.recordActivity(profileId, {
       activity_type: "saved_card",
