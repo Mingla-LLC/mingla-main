@@ -64,6 +64,19 @@ const pad2 = (n: number): string => String(n).padStart(2, "0");
 /** "HH:mm" for the shared picker's time value. */
 const toHm = (d: Date): string => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
+/**
+ * #4882: the first slot on the step that has not passed yet (18:41 → 19:00,
+ * 18:30:00 → 18:30). Past midnight's last slot it returns "24:00", which is
+ * after every slot, so "Today" then offers none.
+ */
+export const firstOpenSlotToday = (now: Date, stepMinutes: number): string => {
+  let minutes = now.getHours() * 60 + now.getMinutes();
+  if (now.getSeconds() > 0 || now.getMilliseconds() > 0) minutes += 1;
+  const slot = Math.ceil(minutes / stepMinutes) * stepMinutes;
+  if (slot >= 24 * 60) return "24:00";
+  return `${pad2(Math.floor(slot / 60))}:${pad2(slot % 60)}`;
+};
+
 export default function ProposeDateTimeModal({
   visible,
   onClose,
@@ -634,6 +647,9 @@ export default function ProposeDateTimeModal({
                         onChange={handleTimeSlotPicked}
                         tokens={DARK_TOKENS}
                         stepMinutes={30}
+                        // #4882: "Today" offers only times still ahead.
+                        min={selectedDateOption === "today" ? firstOpenSlotToday(new Date(), 30) : undefined}
+                        emptyText={t('activity:proposeDateTimeModal.noTimesLeftToday')}
                         scrolls={false}
                         testID="propose-time-grid"
                       />

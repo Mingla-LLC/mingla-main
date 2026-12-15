@@ -12,6 +12,7 @@
  *   - No OS DateTimePicker is left in the sheet.
  *   - The times lie flat in the sheet's own scroll (half-hourly): a nested
  *     list inside a scrolling sheet never got the drag on Android (phone check).
+ *   - "Today" offers only times still ahead; past the last slot it says so.
  *
  * Runs under app-mobile/jest.issue2774.render.cjs (`--maxWorkers=2` locally).
  * FAILS ON e41dbceb95: the calendar is mode "single", there is no time grid,
@@ -62,6 +63,7 @@ jest.mock("react-i18next", () => {
 });
 
 const ProposeDateTimeModal = require("../ProposeDateTimeModal").default as typeof import("../ProposeDateTimeModal").default;
+const { firstOpenSlotToday } = require("../ProposeDateTimeModal") as typeof import("../ProposeDateTimeModal");
 const { Text, TouchableOpacity } = require("react-native");
 
 const card = { id: "frankies", title: "Frankie's of Raleigh", openingHours: null };
@@ -86,6 +88,16 @@ function press(root: any, label: string) {
 }
 
 beforeEach(() => { mockCalendarProps = null; });
+afterEach(() => { jest.useRealTimers(); });
+
+/** Pin the clock to a local time today (fake timers also fake Date). */
+function at(h: number, m: number, sec = 0) {
+  jest.useFakeTimers({ now: new Date(2026, 11, 14, h, m, sec, 0), doNotFake: ["nextTick", "setImmediate"] });
+}
+
+const slotIds = (grid: any): string[] =>
+  grid.findAll((n: any) => typeof n.props.testID === "string" && /-slot-\d\d:\d\d$/.test(n.props.testID) && typeof n.props.onPress === "function")
+    .map((n: any) => n.props.testID.slice(-5));
 
 test("Pick a Date opens the shared date + time picker, inset from the panel edge", () => {
   const root = mount();
@@ -108,6 +120,7 @@ test("Done on the date + time picker sets both, and the summary names them", () 
 });
 
 test("Today shows the four-column time grid with the zone on its heading; one tap picks", () => {
+  at(10, 5);
   const root = mount();
   press(root, "Today");
   const grid = root.root.findByProps({ testID: "propose-time-grid" });
@@ -118,6 +131,45 @@ test("Today shows the four-column time grid with the zone on its heading; one ta
   TestRenderer.act(() => slot.props.onPress());
   expect(root.root.findAllByProps({ testID: "propose-time-inline-picker" })).toHaveLength(0);
   expect(textOf(root.root)).toContain("Today at 6:30 PM");
+});
+
+test("the first open slot today rounds up to the step and never goes back", () => {
+  expect(firstOpenSlotToday(new Date(2026, 11, 14, 18, 41), 30)).toBe("19:00");
+  expect(firstOpenSlotToday(new Date(2026, 11, 14, 18, 30, 0), 30)).toBe("18:30");
+  expect(firstOpenSlotToday(new Date(2026, 11, 14, 18, 30, 1), 30)).toBe("19:00");
+  expect(firstOpenSlotToday(new Date(2026, 11, 14, 0, 0, 0), 30)).toBe("00:00");
+  expect(firstOpenSlotToday(new Date(2026, 11, 14, 23, 31), 30)).toBe("24:00");
+});
+
+test("Today hides times that have already passed", () => {
+  at(18, 41);
+  const root = mount();
+  press(root, "Today");
+  const slots = slotIds(root.root.findByProps({ testID: "propose-time-grid" }));
+  expect(slots[0]).toBe("19:00");
+  expect(slots).not.toContain("18:30");
+  expect(slots).not.toContain("00:00");
+  expect(slots[slots.length - 1]).toBe("23:30");
+});
+
+test("late at night Today says no times are left instead of an empty grid", () => {
+  at(23, 45);
+  const root = mount();
+  press(root, "Today");
+  const grid = root.root.findByProps({ testID: "propose-time-grid" });
+  expect(slotIds(grid)).toHaveLength(0);
+  expect(textOf(grid)).toContain("No times left today. Pick a date instead.");
+});
+
+test("This Weekend still offers the whole day (the day is never today)", () => {
+  at(18, 41);
+  const root = mount();
+  press(root, "This Weekend");
+  const day = root.root.findAll((n: any) => n.type === TouchableOpacity && /Saturday|Sat/.test(textOf(n)))[0];
+  if (!day) throw new Error("no Saturday button");
+  TestRenderer.act(() => day.props.onPress());
+  const slots = slotIds(root.root.findByProps({ testID: "propose-time-grid" }));
+  expect(slots[0]).toBe("00:00");
 });
 
 test("no OS DateTimePicker is left in the sheet", () => {

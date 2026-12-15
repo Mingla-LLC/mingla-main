@@ -6,7 +6,7 @@
  */
 import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
-import { TimeList } from '@mingla/calendar/TimeList';
+import { TimeList, timeSlots } from '@mingla/calendar/TimeList';
 import { createCalendarStyles } from '@mingla/calendar/styles';
 import { formatTimezoneLabel } from '@mingla/calendar/core/labels';
 import { todayInZone } from '@mingla/calendar/core/calendarDate';
@@ -20,6 +20,10 @@ export interface InlineTimeGridProps {
   heading: string;
   tokens: CalendarTokens;
   stepMinutes?: 5 | 15 | 30;
+  /** Earliest slot offered (HH:mm); earlier slots are not shown. */
+  min?: WallTime;
+  /** Shown in place of the grid when `min` leaves no slots. */
+  emptyText?: string;
   /** False when the host sheet already scrolls (see TimeList `scrolls`). */
   scrolls?: boolean;
   testID?: string;
@@ -31,12 +35,15 @@ export function InlineTimeGrid({
   heading,
   tokens,
   stepMinutes = 15,
+  min,
+  emptyText,
   scrolls = true,
   testID = 'inline-time',
 }: InlineTimeGridProps): React.ReactElement {
   const styles = useMemo(() => createCalendarStyles(tokens), [tokens]);
   const timeZone = deviceTimeZone();
   const tzLabel = formatTimezoneLabel(timeZone, todayInZone(timeZone), undefined);
+  const hasSlots = timeSlots(stepMinutes, min).length > 0;
   return (
     <View testID={testID}>
       <View style={styles.timeHead}>
@@ -48,15 +55,22 @@ export function InlineTimeGrid({
           </Text>
         </View>
       </View>
-      <TimeList
-        value={value}
-        onChange={onChange}
-        stepMinutes={stepMinutes}
-        columns={4}
-        scrolls={scrolls}
-        styles={styles}
-        testIDPrefix={`${testID}-slot`}
-      />
+      {hasSlots ? (
+        <TimeList
+          value={value}
+          onChange={onChange}
+          stepMinutes={stepMinutes}
+          min={min}
+          columns={4}
+          scrolls={scrolls}
+          styles={styles}
+          testIDPrefix={`${testID}-slot`}
+        />
+      ) : (
+        <Text style={[styles.tzLine, { paddingVertical: 12 }]} testID={`${testID}-empty`}>
+          {emptyText}
+        </Text>
+      )}
     </View>
   );
 }
