@@ -286,9 +286,12 @@ export interface MultiDateEntry {
   endTime: string;
   overrides: MultiDateOverrides;
   /**
-   * issue #3281 — display only: this date's event_dates row is cancelled. Set
-   * only when Host reads a live event's rows; never sent to the server or
-   * stored (`multiDatesWithoutCancelledFlag` strips it on every save).
+   * issue #3281 — display only: this date's event_dates row is cancelled. Host
+   * sets it when it reads a live event's rows, and the server's stored copy
+   * (theme.business_event.multiDates) carries it too, derived from the rows
+   * (20290119003281); the public brand page skips such a night. Host never
+   * sends it (`multiDatesWithoutCancelledFlag` strips it on every save), and
+   * the server ignores one that is sent.
    */
   cancelled?: true;
 }
