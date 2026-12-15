@@ -911,7 +911,8 @@ export function phase3dContractDigest(manifest) {
 // #4888 brand sales stats: listed migration 20290117014888 after 20290116094847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (its function body reads tickets.admits_count, which only the skipped #3281 R2 migration adds), and registered its pg17 suite and sidecar; re-sealed.
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #3281 cancelled nights server: 20290119003281 registered in the #1857, #1931 and #2117 inventories and its pg17 suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (its drift guard pins issue_3281_when_snapshot_from_dates, issue_3426_offering_schedule and business_cancel_event_date, whose migrations those replays skip); re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "66aeb16d33c218483f83fd55ee98b4f91ca0489966f0dc471acaa2edce15e4d0";
+// #4880 venue Revenue card: migration 20290121004880 registered after #3281's in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays (as #3281 is), and its pg17 suite and sidecar registered; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "f77da7c439f5aae840f988f17842fad8a5616b8e94da878eb0d591e0bbe56517";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
