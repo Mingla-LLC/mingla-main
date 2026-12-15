@@ -650,7 +650,6 @@ export default function ProposeDateTimeModal({
                         // #4882: "Today" offers only times still ahead.
                         min={selectedDateOption === "today" ? firstOpenSlotToday(new Date(), 30) : undefined}
                         emptyText={t('activity:proposeDateTimeModal.noTimesLeftToday')}
-                        scrolls={false}
                         testID="propose-time-grid"
                       />
                     </View>
