@@ -1,18 +1,22 @@
 /**
  * #4894 (a): the Guest chat settings sheet scrolls, and its count is its rows.
  *
- * The sheet opens at a fixed "half" height and the panel clips what does not
- * fit. Before this, the member list was a plain View, so with many members the
- * rows past the fold could not be reached (nor removed). Now the title, the
- * Announcements toggle and the count stay pinned and the list scrolls inside
- * SheetScrollLayout.
+ * The panel is a fixed height and clips what does not fit. Before #4900 the
+ * member list was a plain View, so rows past the fold could not be reached
+ * (nor removed). #4900 pinned the title, toggle, note and count above a
+ * scrolling list in a "half" sheet; on the shared Android phone (1080x2400,
+ * default text size) that header filled the half sheet and left the list a
+ * strip about half a row tall (15 Dec 2026). Now only the title is pinned:
+ * the toggle, note, count and members scroll together in a tall ("full") sheet.
  *
- * T1 30 participants: every member row is inside the scroll body; the pinned
- *    header (title, toggle, count) is outside it.
+ * T1 30 participants: every member row, the toggle and the count are inside
+ *    the one scroll body; only the title is outside it.
+ * T3 the sheet opens at the "full" snap point, so the list has room.
  * T2 the "All members · N" count equals the rows rendered (the server's list,
  *    which no longer holds Mingla staff), and the last guest can be removed.
  *
- * FAILS ON REVERT: put the member list back in a plain View → T1.
+ * FAILS ON REVERT: put the member list back in a plain View, or pin the
+ * toggle and count above it again → T1; open the sheet at "half" → T3.
  */
 import { afterEach, describe, expect, jest, test } from "@jest/globals";
 import React from "react";
@@ -30,8 +34,8 @@ jest.mock("../../ui/Sheet", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const R = require("react") as typeof React;
   return {
-    Sheet: ({ visible, children }: { visible: boolean; children?: React.ReactNode }) =>
-      visible ? R.createElement("MockSheet", null, children) : null,
+    Sheet: ({ visible, snapPoint, children }: { visible: boolean; snapPoint?: unknown; children?: React.ReactNode }) =>
+      visible ? R.createElement("MockSheet", { snapPoint }, children) : null,
   };
 });
 
@@ -98,8 +102,8 @@ function render(list: EventGroupParticipant[], onRemove = jest.fn()): Node {
 const host = (root: Node, id: string): Node[] =>
   root.findAll((n) => typeof n.type === "string" && n.props.testID === id);
 
-describe("#4894 (a) Guest chat settings: pinned header, scrolling member list", () => {
-  test("T1: with 30 participants every row is inside the scroll body; the header is not", () => {
+describe("#4894 (a) Guest chat settings: pinned title, everything else scrolls", () => {
+  test("T1: with 30 participants every row, the toggle and the count are inside the scroll body; the title is not", () => {
     const list = participants(30);
     const root = render(list);
     const scrolls = root.findAll((n) => n.type === ScrollView);
@@ -110,10 +114,18 @@ describe("#4894 (a) Guest chat settings: pinned header, scrolling member list", 
       expect({ id: p.user_id, rows: row.length }).toEqual({ id: p.user_id, rows: 1 });
       expect({ id: p.user_id, inScroll: isInside(row[0] as Node, scroll) }).toEqual({ id: p.user_id, inScroll: true });
     }
-    const header = host(root, "group-chat-moderation-header")[0] as Node;
-    expect(isInside(header, scroll)).toBe(false);
+    const title = host(root, "group-chat-moderation-header")[0] as Node;
+    expect(isInside(title, scroll)).toBe(false);
     const toggle = root.findAll((n) => n.type === Switch)[0] as Node;
-    expect(isInside(toggle, scroll)).toBe(false);
+    expect(isInside(toggle, scroll)).toBe(true);
+    const count = host(root, "group-chat-moderation-count")[0] as Node;
+    expect(isInside(count, scroll)).toBe(true);
+  });
+
+  test("T3: the sheet opens tall (full), not half", () => {
+    const root = render(participants(5));
+    const sheet = root.findAll((n) => n.type === "MockSheet")[0] as Node;
+    expect(sheet.props.snapPoint).toBe("full");
   });
 
   test("T2: the count equals the rows rendered, and the last guest can still be removed", () => {
