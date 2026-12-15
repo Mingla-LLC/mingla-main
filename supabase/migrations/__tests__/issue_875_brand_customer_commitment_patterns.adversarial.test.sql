@@ -894,8 +894,8 @@ BEGIN
       ('public.brand_conversion_rollup(uuid)'::text, 'c57b570636a34b25732bb910f3f4c947'::text),
       -- [TEST-MOD-APPROVED #3697] Wave 2 rollup reads ad_spend_daily; rebank definition+ACL fingerprint.
       ('public.ad_campaign_conversion_rollup(uuid)'::text, 'f0774bbdbd3e8d44fe66b5843b58f190'::text),
-      -- [TEST-MOD-APPROVED #4596] #4601 lets accepted brand members read this RPC; definition+ACL rebanked.
-      ('public.venue_intelligence_overview(uuid,uuid)'::text, 'a0e33bf2ba0797093585849a6150e3fe'::text)
+      -- [TEST-MOD-APPROVED #4880] #4906 adds a venue's paid food and drink orders to this RPC; definition+ACL rebanked.
+      ('public.venue_intelligence_overview(uuid,uuid)'::text, 'e5f0c91652ce1eaea5e963cd7f134c9b'::text)
   ),
   actual AS (
     SELECT
