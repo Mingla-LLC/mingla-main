@@ -17,6 +17,7 @@ import {
   SEND_FAILED_TEXT,
   type SendFailure,
 } from './classifySendFailure.ts'
+import { resolveDefaultOtpChannel } from './otpDefaultChannel.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -30,6 +31,10 @@ const corsHeaders = {
 // investigation ORCH-0370 for UX and rate-limit implications.
 const ALLOWED_CHANNELS = ['sms', 'whatsapp', 'call'] as const
 type AllowedChannel = typeof ALLOWED_CHANNELS[number]
+// #4569: a new app asks for 'default'; the server picks the channel from the
+// destination country's otp_default_channel. Explicit channels are unchanged.
+const REQUESTABLE_CHANNELS = [...ALLOWED_CHANNELS, 'default'] as const
+type RequestedChannel = typeof REQUESTABLE_CHANNELS[number]
 
 // #4561: report a provider refusal without delaying the response. No phone
 // number, user id or provider text goes into the event or the log line.
@@ -116,8 +121,8 @@ serve(async (req) => {
       })
     }
 
-    const channel: AllowedChannel = rawChannel ?? 'sms'
-    if (!ALLOWED_CHANNELS.includes(channel)) {
+    const requested: RequestedChannel = rawChannel ?? 'sms'
+    if (!REQUESTABLE_CHANNELS.includes(requested)) {
       return new Response(JSON.stringify({ error: 'Invalid channel. Must be sms, whatsapp, or call.' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -207,6 +212,19 @@ serve(async (req) => {
       })
     }
 
+    // #4569: resolve 'default' only now, when a code is really going out. The
+    // lookup falls back to SMS on any problem; it never fails the send.
+    const channel: AllowedChannel = requested === 'default'
+      ? await resolveDefaultOtpChannel(
+        (country) => serviceClient
+          .from('sms_country_switches')
+          .select('otp_default_channel')
+          .eq('country', country)
+          .maybeSingle(),
+        phone,
+      )
+      : requested
+
     const accountSid = Deno.env.get('TWILIO_ACCOUNT_SID')!
     const authToken = Deno.env.get('TWILIO_AUTH_TOKEN')!
     const serviceSid = Deno.env.get('TWILIO_VERIFY_SERVICE_SID')!
@@ -244,7 +262,7 @@ serve(async (req) => {
             error: CHANNEL_UNAVAILABLE_TEXT,
             code: 'channel_unavailable',
             channel,
-            alternatives: alternativesAfter(channel),
+            alternatives: alternativesAfter(channel, phone),
           }), {
             status: 422,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },

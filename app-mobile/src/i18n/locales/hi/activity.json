@@ -205,6 +205,7 @@
     "assumptionWarning": "{{assumption}}। शेड्यूल करने से पहले खुलने का समय जांच लें।",
     "selectDate": "तारीख चुनें",
     "selectTime": "समय चुनें",
+    "noTimesLeftToday": "आज कोई समय नहीं बचा। इसके बजाय एक तारीख चुनें।",
     "cancel": "रद्द करें",
     "done": "हो गया",
     "rightNow": "अभी",

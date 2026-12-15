@@ -910,7 +910,12 @@ export function phase3dContractDigest(manifest) {
 // #4847 merge with main (13 Dec): both sides' inventories kept (the #4847 M1–M44 and the #4844/#4842/#4764 entries); re-sealed.
 // #4888 brand sales stats: listed migration 20290117014888 after 20290116094847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (its function body reads tickets.admits_count, which only the skipped #3281 R2 migration adds), and registered its pg17 suite and sidecar; re-sealed.
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "57523bc8a6768b9763947ec14ca82cdcbf1d06ccb11a31f7d65bab92496e8cd6";
+// #3281 cancelled nights server: 20290119003281 registered in the #1857, #1931 and #2117 inventories and its pg17 suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (its drift guard pins issue_3281_when_snapshot_from_dates, issue_3426_offering_schedule and business_cancel_event_date, whose migrations those replays skip); re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4894 Guest chat staff hidden: listed migration 20290119004894 after 20290118104847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (it re-emits #4459 and #4579 readers, which both skip), and registered its pg17 suite and sidecar; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4894 tester adversarial suite registered in the #1931 and #2117 inventories; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4569 WhatsApp codes: migration 20290120004569 registered in the #1857, #1931 and #2117 inventories; re-sealed.
+// #4880 venue Revenue card: migration 20290121004880 registered after #4569's in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays, and its pg17 suite and sidecar registered; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "2beb54fa86d9a6b45d3904e064f4863d84e3c79fd827ac0f6ed906add30ff814";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

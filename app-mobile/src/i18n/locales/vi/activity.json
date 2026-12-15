@@ -202,6 +202,7 @@
     "assumptionWarning": "{{assumption}}. Vui lòng xác minh giờ mở cửa trước khi đặt lịch.",
     "selectDate": "Chọn ngày",
     "selectTime": "Chọn giờ",
+    "noTimesLeftToday": "Hôm nay không còn giờ nào. Hãy chọn ngày khác.",
     "cancel": "Hủy",
     "done": "Xong",
     "rightNow": "Ngay bây giờ",

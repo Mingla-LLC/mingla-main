@@ -1,10 +1,15 @@
-// #3682 wave 3 — the words for a send-now where some recipients failed at the
-// provider. Pure (no client imports) so screens and services share it.
+// #3682 wave 3 — the words for a send-now where some recipients were not
+// reached. Pure (no client imports) so screens and services share it.
 
-/** Truthful line for a send where some recipients failed at the provider. */
+/**
+ * Truthful line for a send where some recipients did not get it. #4892: it
+ * never blames "the provider" — Mingla itself holds or refuses most of these
+ * (a number that doesn't look right, a country it can't text yet), so the line
+ * points the host to the report, where each one is named with its reason.
+ */
 export function partialSendLine(delivered: number, failed: number): string {
   const people = (n: number): string => `${n} ${n === 1 ? "person" : "people"}`;
-  return `Sent to ${people(delivered)}. ${people(failed)} couldn't be reached by the provider.`;
+  return `Sent to ${people(delivered)}. ${people(failed)} didn't get it. See who in Campaigns.`;
 }
 
 const peopleCount = (n: number): string => `${n} ${n === 1 ? "person" : "people"}`;

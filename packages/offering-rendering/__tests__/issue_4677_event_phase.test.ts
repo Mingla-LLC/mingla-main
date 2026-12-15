@@ -18,7 +18,7 @@ const fixtures = JSON.parse(
   cases: Array<{
     name: string;
     now: string;
-    occurrences: Array<[string, string]>;
+    occurrences: Array<[string, string] | [string, string, "cancelled"]>;
     sql: "happening_now" | "upcoming" | "past";
   }>;
 };
@@ -39,30 +39,56 @@ const base = (patch: Partial<EventPhaseInput>): EventPhaseInput => ({
 });
 
 // Literal transcription of the SQL CASE in
-// supabase/migrations/20270707003426_issue_3426_brand_offering_sections.sql
-// (n_invalid = 0 is guaranteed by the fixtures).
+// supabase/migrations/20270707003426_issue_3426_brand_offering_sections.sql,
+// as re-emitted by 20290119003281_issue_3281_cancelled_nights_server.sql
+// (#3281): it decides on the rows that are not cancelled, and gives no section
+// ("none") when there are rows and every one is cancelled.
+// (n_invalid = 0 is guaranteed by the event_dates end > start CHECK.)
+type Occ = [string, string] | [string, string, "cancelled"];
 const sqlSection = (
-  occurrences: Array<[string, string]>,
+  occurrences: Array<Occ>,
   nowMs: number,
-): "happening_now" | "upcoming" | "past" => {
-  const rows = occurrences.map(([s, e]) => [Date.parse(s), Date.parse(e)] as const);
+): "happening_now" | "upcoming" | "past" | "none" => {
+  const rows = occurrences
+    .filter((o) => o[2] !== "cancelled")
+    .map(([s, e]) => [Date.parse(s), Date.parse(e)] as const);
+  if (rows.length === 0 && occurrences.length > 0) return "none";
   if (rows.some(([s, e]) => s <= nowMs && e > nowMs)) return "happening_now";
   if (rows.some(([s]) => s > nowMs)) return "upcoming";
   return "past";
 };
+
+const toInput = (occurrences: Array<Occ>) =>
+  occurrences.map(([startAt, endAt, c]) => ({ startAt, endAt, ...(c ? { cancelled: true } : {}) }));
 
 Deno.test("issue #4677 C parity: phase equals issue_3426_offering_schedule on every fixture", () => {
   if (fixtures.cases.length < 10) throw new Error("fixtures went missing");
   for (const c of fixtures.cases) {
     const nowMs = Date.parse(c.now);
     eq(sqlSection(c.occurrences, nowMs), c.sql, `${c.name} (SQL transcription)`);
-    const phase = resolveEventPhase(
-      base({
-        nowMs,
-        occurrences: c.occurrences.map(([startAt, endAt]) => ({ startAt, endAt })),
-      }),
-    );
+    const phase = resolveEventPhase(base({ nowMs, occurrences: toInput(c.occurrences) }));
     eq(phase, c.sql === "past" ? "ended" : c.sql, c.name);
+  }
+  if (!fixtures.cases.some((c) => c.occurrences.some((o) => o[2] === "cancelled"))) {
+    throw new Error("the #3281 cancelled fixtures went missing");
+  }
+});
+
+// The one place the two differ, on purpose: every date cancelled. The brand
+// page gives the offering no section; Host's own pill reads "upcoming" (with
+// noLiveDates) until the last cancelled date would have ended, then "ended".
+Deno.test("issue #3281 parity: every date cancelled — SQL none, Host upcoming then ended", () => {
+  const occ: Array<Occ> = [
+    ["2026-12-06T19:00:00Z", "2026-12-06T23:00:00Z", "cancelled"],
+    ["2026-12-07T19:00:00Z", "2026-12-07T23:00:00Z", "cancelled"],
+  ];
+  for (const [iso, host] of [["2026-12-06T12:00:00Z", "upcoming"], ["2026-12-06T20:00:00Z", "upcoming"],
+                             ["2026-12-08T00:00:00Z", "ended"]] as const) {
+    const nowMs = Date.parse(iso);
+    eq(sqlSection(occ, nowMs), "none", `SQL at ${iso}`);
+    const d = resolveEventPhaseDetail(base({ nowMs, occurrences: toInput(occ) }));
+    eq(d.phase, host, `Host at ${iso}`);
+    if (host === "upcoming") eq(d.noLiveDates, true, `Host noLiveDates at ${iso}`);
   }
 });
 
@@ -75,17 +101,18 @@ Deno.test("issue #4677 C parity: randomised valid schedules agree with the SQL r
   const origin = Date.parse("2026-12-01T00:00:00Z");
   for (let i = 0; i < 500; i++) {
     const n = 1 + Math.floor(rand() * 4);
-    const occ: Array<[string, string]> = [];
+    const occ: Array<Occ> = [];
     for (let k = 0; k < n; k++) {
       const s = origin + Math.floor(rand() * 20 * 86_400_000 / 60_000) * 60_000;
       const e = s + (1 + Math.floor(rand() * 600)) * 60_000;
-      occ.push([new Date(s).toISOString(), new Date(e).toISOString()]);
+      const window: [string, string] = [new Date(s).toISOString(), new Date(e).toISOString()];
+      // #3281: about one date in four is cancelled.
+      occ.push(rand() < 0.25 ? [...window, "cancelled"] : window);
     }
     const nowMs = origin + Math.floor(rand() * 22 * 86_400_000 / 60_000) * 60_000;
     const sql = sqlSection(occ, nowMs);
-    const phase = resolveEventPhase(
-      base({ nowMs, occurrences: occ.map(([startAt, endAt]) => ({ startAt, endAt })) }),
-    );
+    if (sql === "none") continue; // every date cancelled: pinned in its own test below
+    const phase = resolveEventPhase(base({ nowMs, occurrences: toInput(occ) }));
     eq(phase, sql === "past" ? "ended" : sql, `random case ${i}`);
   }
 });

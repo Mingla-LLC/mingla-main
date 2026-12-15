@@ -694,7 +694,12 @@ function MessageInterfaceInner({
   const headerTitle = cleanName(friend.name);
   // Issue #4261 amendment 1 (B-4): one owner for who is in the chat now, the
   // live participants query; the chat-open snapshot only until it loads.
-  const participantsQuery = useConversationParticipants(conversationId, currentUserId);
+  // #4894: a brand Guest chat reads its people (names, mentions) from the
+  // server's member list, which never holds Mingla staff.
+  const participantsQuery = useConversationParticipants(conversationId, currentUserId, {
+    brandGuest: Boolean(friend.brandGuest),
+    removed: Boolean(friend.brandGuest?.removed),
+  });
   const liveParticipants = isGroupChat ? participantsQuery.data : undefined;
   const headerParticipants = useMemo(
     () => liveGroupMembers(friend.participants ?? [], liveParticipants, currentUserId),

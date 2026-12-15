@@ -88,9 +88,18 @@ export function classifySendFailure(status: number, body: unknown): SendFailure 
   return { failureClass, code: PUBLIC_CODE[failureClass], providerCode }
 }
 
-/** The channels the app may still offer after `refused` was refused. */
-export function alternativesAfter(refused: OtpChannel): OtpChannel[] {
-  return (['call'] as OtpChannel[]).filter((c) => c !== refused)
+/**
+ * The channels the app may still offer after `refused` was refused.
+ * #4569: a Nigerian (+234) number may also get its code on WhatsApp or by
+ * text, so it is offered WhatsApp, text and call (never the refused one).
+ * Every other number keeps the #4561 rule: call only.
+ */
+export function alternativesAfter(refused: OtpChannel, phone?: string): OtpChannel[] {
+  const candidates: OtpChannel[] =
+    typeof phone === 'string' && phone.startsWith('+234')
+      ? ['whatsapp', 'sms', 'call']
+      : ['call']
+  return candidates.filter((c) => c !== refused)
 }
 
 // Strings the installed app matches on or shows. Old builds read only `error`.

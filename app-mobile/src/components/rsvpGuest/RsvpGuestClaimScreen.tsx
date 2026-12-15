@@ -34,8 +34,12 @@ import { PhoneInput } from "../onboarding/PhoneInput";
 import { useAppStore } from "../../store/appStore";
 import { sendOtp, verifyOtp, type OtpChannel } from "../../services/otpService";
 import {
+  otpPickerChannels,
+  phoneStepCta,
   phoneStepPresentation,
+  phoneStepRequestChannel,
   refusedForNumber,
+  sentOtpChannel,
   shouldDismissKeyboardFor,
   SUPPORT_EMAIL,
   withRefusedChannel,
@@ -75,6 +79,17 @@ const SMS_REFUSED_TEXT = "We can't text this number.";
 const ALL_REFUSED_TEXT =
   "We couldn't reach this number by text or call. Try a different number, or email us and we'll help.";
 const CALL_CODE_PROMPT = "Enter the 6-digit code we're calling you with.";
+// #4569: Nigerian numbers get their code on WhatsApp first.
+const WHATSAPP_REFUSED_TEXT = "We can't send a WhatsApp code to this number.";
+const WHATSAPP_SENT_TEXT = "We sent a code to your WhatsApp";
+// #4569: the "Confirm your number" card follows the same channel as the button.
+const whatsappConfirmCopyWithLast4 = (last4: string) =>
+  `This invite was sent to the number ending ${last4}. We'll send it a code on WhatsApp. It becomes the phone number on your Mingla account.`;
+const WHATSAPP_CONFIRM_COPY_NO_LAST4 =
+  "We'll send your number a code on WhatsApp. It becomes the phone number on your Mingla account.";
+const WHATSAPP_CODE_PROMPT = "Enter the 6-digit code we sent to your WhatsApp.";
+// The existing 30 s wait before "Didn't get it?" (same as onboarding).
+const FALLBACK_AFTER_SECONDS = 30;
 // The dark program surface for the shared phone field.
 // #4508 R2 / round 8: room under the focused number field for the whole
 // "Text me a code" button above the Done bar. On a device the floating Done
@@ -122,6 +137,8 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
   // #4561: channels refused for the typed number, and how the code went out.
   const [refused, setRefused] = useState<{ number: string; channels: OtpChannel[] }>({ number: "", channels: [] });
   const [sentChannel, setSentChannel] = useState<OtpChannel>("sms");
+  // #4569: seconds until "Didn't get it?" shows after a WhatsApp code.
+  const [fallbackIn, setFallbackIn] = useState(0);
   const [otp, setOtp] = useState("");
   const [pass, setPass] = useState<{ qr: string; name: string } | null>(null);
   const [passError, setPassError] = useState(false);
@@ -247,10 +264,13 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
     error ? { message: error, phoneTaken: false } : null,
     // No call-only refusal is reachable here: the button calls only after a
     // refused text, so the next refusal is the all-refused state.
-    { smsRefused: SMS_REFUSED_TEXT, allRefused: ALL_REFUSED_TEXT },
+    { smsRefused: SMS_REFUSED_TEXT, whatsappRefused: WHATSAPP_REFUSED_TEXT, allRefused: ALL_REFUSED_TEXT },
   );
-  const sendChannel = numberPresentation.sendChannel;
-  const allRefused = sendChannel === null;
+  // #4569: the first send is 'default' (the server picks: WhatsApp for
+  // Nigeria once on, SMS elsewhere); the button says which.
+  const requestChannel = phoneStepRequestChannel(refusedChannels);
+  const sendCta = phoneStepCta(typedE164, refusedChannels);
+  const allRefused = numberPresentation.sendChannel === null;
   // #4561 P3-2: Email support sits below the send button, past the room the
   // keyboard offset keeps clear, so close the keyboard when it appears.
   const numberStepDismissesKeyboard = codeSentTo === null && shouldDismissKeyboardFor(numberPresentation);
@@ -262,20 +282,23 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
     if (busy !== null) return;
     if (typedE164 === null) { setError("Enter the number this invite was sent to."); return; }
     if (!typedMatches) { setError(`That's not the number ending ${last4}. Enter the number the invite was sent to.`); return; }
-    if (sendChannel === null) return;
+    if (requestChannel === null) return;
     setBusy("send");
     setError(null);
-    const result = sendChannel === "sms" ? await sendOtp(typedE164) : await sendOtp(typedE164, sendChannel);
+    const result = await sendOtp(typedE164, requestChannel);
     if (!mounted.current) return;
     setBusy(null);
     if (!result.success) {
       mixpanelService.track("Phone Code Send Failed", {
         surface: "rsvp_claim",
-        channel: sendChannel,
+        channel: requestChannel,
         failure_class: result.code ?? "send_failed",
       });
       if (result.code === "channel_unavailable") {
-        const next = withRefusedChannel(refusedChannels, result.channel ?? sendChannel);
+        const next = withRefusedChannel(
+          refusedChannels,
+          result.channel ?? (requestChannel === "default" ? "sms" : requestChannel),
+        );
         setRefused({ number: typedE164, channels: next });
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         setError(null); // the refusal message is derived (numberPresentation)
@@ -284,13 +307,57 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
       setError(result.error ?? "We couldn't send the code. Try again.");
       return;
     }
-    if (sendChannel !== "sms") {
-      mixpanelService.track("Phone Code Fallback Sent", { surface: "rsvp_claim", channel: sendChannel });
+    // The code view shows the channel the server actually used.
+    const sent = sentOtpChannel(result.channel, requestChannel);
+    if (requestChannel !== "default") {
+      mixpanelService.track("Phone Code Fallback Sent", { surface: "rsvp_claim", channel: sent });
     }
-    setSentChannel(sendChannel);
+    setSentChannel(sent);
+    setFallbackIn(sent === "whatsapp" ? FALLBACK_AFTER_SECONDS : 0);
     setCodeSentTo(typedE164);
     setOtp("");
-  }, [busy, typedE164, typedMatches, last4, sendChannel, refusedChannels]);
+  }, [busy, typedE164, typedMatches, last4, requestChannel, refusedChannels]);
+
+  // #4569: count down to "Didn't get it?" after a WhatsApp code.
+  useEffect(() => {
+    if (fallbackIn <= 0) return;
+    const timer = setTimeout(() => setFallbackIn((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [fallbackIn]);
+
+  // #4569: "Text me instead" / "Call me" after a WhatsApp code, to the number
+  // the code went to. A refused channel is remembered and no longer offered.
+  const resendVia = useCallback(async (channel: OtpChannel): Promise<void> => {
+    if (busy !== null || codeSentTo === null) return;
+    setBusy("send");
+    setError(null);
+    const result = await sendOtp(codeSentTo, channel);
+    if (!mounted.current) return;
+    setBusy(null);
+    if (!result.success) {
+      mixpanelService.track("Phone Code Send Failed", {
+        surface: "rsvp_claim",
+        channel,
+        failure_class: result.code ?? "send_failed",
+      });
+      if (result.code === "channel_unavailable") {
+        const prior = refusedForNumber(refused, codeSentTo);
+        setRefused({ number: codeSentTo, channels: withRefusedChannel(prior, channel) });
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        setError(channel === "call" ? "We can't call this number." : SMS_REFUSED_TEXT);
+        return;
+      }
+      setError(result.error ?? "We couldn't send the code. Try again.");
+      return;
+    }
+    mixpanelService.track("Phone Code Fallback Sent", { surface: "rsvp_claim", channel });
+    setSentChannel(sentOtpChannel(result.channel, channel));
+    setFallbackIn(0);
+    setOtp("");
+  }, [busy, codeSentTo, refused]);
+  const fallbackChannels = codeSentTo !== null && sentChannel === "whatsapp" && fallbackIn === 0
+    ? otpPickerChannels(refusedForNumber(refused, codeSentTo))
+    : [];
 
   const emailSupport = useCallback((): void => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -303,7 +370,13 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
   const verifyAndClaim = useCallback(async (): Promise<void> => {
     if (busy !== null || codeSentTo === null) return;
     if (!/^\d{6}$/.test(otp.trim())) {
-      setError(sentChannel === "call" ? CALL_CODE_PROMPT : "Enter the 6-digit code we texted you.");
+      setError(
+        sentChannel === "call"
+          ? CALL_CODE_PROMPT
+          : sentChannel === "whatsapp"
+            ? WHATSAPP_CODE_PROMPT
+            : "Enter the 6-digit code we texted you.",
+      );
       return;
     }
     setBusy("verify");
@@ -435,7 +508,11 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
             <ProgramCard>
               <Text style={styles.label}>Confirm your number</Text>
               <Text style={styles.copy}>
-                {r.phoneLast4
+                {sendCta === "whatsapp"
+                  ? r.phoneLast4
+                    ? whatsappConfirmCopyWithLast4(r.phoneLast4)
+                    : WHATSAPP_CONFIRM_COPY_NO_LAST4
+                  : r.phoneLast4
                   ? `This invite was sent to the number ending ${r.phoneLast4}. We'll text it a code. It becomes the phone number on your Mingla account.`
                   : "We'll text your number a code. It becomes the phone number on your Mingla account."}
               </Text>
@@ -455,7 +532,13 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
                     showDoneAccessory={false}
                   />
                   <ProgramButton
-                    label={sendChannel === "call" ? "Call me with the code" : "Text me a code"}
+                    label={
+                      sendCta === "call"
+                        ? "Call me with the code"
+                        : sendCta === "whatsapp"
+                          ? "Send code on WhatsApp"
+                          : "Text me a code"
+                    }
                     onPress={() => void sendCode()}
                     busy={busy === "send"}
                     disabled={allRefused || (busy !== null && busy !== "send")}
@@ -474,13 +557,43 @@ export function RsvpGuestClaimScreen({ code }: { code: string }): React.ReactEle
                     textContentType="oneTimeCode"
                     autoComplete="sms-otp"
                     maxLength={6}
-                    hint={`Sent to the number ending ${codeSentTo.replace(/\D/g, "").slice(-4)}`}
+                    hint={sentChannel === "whatsapp"
+                      ? WHATSAPP_SENT_TEXT
+                      : `Sent to the number ending ${codeSentTo.replace(/\D/g, "").slice(-4)}`}
                     editable={busy === null}
                   />
+                  {codeSentTo !== null && sentChannel === "whatsapp" && fallbackIn > 0 ? (
+                    <Text style={[styles.muted, styles.gap]}>{`Resend in ${fallbackIn}s`}</Text>
+                  ) : null}
+                  {fallbackChannels.length > 0 ? (
+                    <View style={styles.gap}>
+                      <Text style={styles.muted}>{"Didn't get it? Try another way:"}</Text>
+                      {fallbackChannels.includes("sms") ? (
+                        <ProgramButton
+                          label="Text me instead"
+                          variant="secondary"
+                          onPress={() => void resendVia("sms")}
+                          busy={busy === "send"}
+                          disabled={busy !== null && busy !== "send"}
+                          style={styles.gap}
+                        />
+                      ) : null}
+                      {fallbackChannels.includes("call") ? (
+                        <ProgramButton
+                          label="Call me"
+                          variant="secondary"
+                          onPress={() => void resendVia("call")}
+                          busy={busy === "send"}
+                          disabled={busy !== null && busy !== "send"}
+                          style={styles.gap}
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
                   <ProgramButton
                     label="Use a different number"
                     variant="ghost"
-                    onPress={() => { setCodeSentTo(null); setOtp(""); setError(null); }}
+                    onPress={() => { setCodeSentTo(null); setOtp(""); setError(null); setFallbackIn(0); }}
                     disabled={busy !== null}
                   />
                 </>

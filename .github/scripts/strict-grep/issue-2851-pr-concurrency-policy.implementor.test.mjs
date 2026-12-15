@@ -1276,7 +1276,10 @@ const PR_FAMILY_WITHOUT_CONCURRENCY_SHA256 =
   // the rebased branch.
   "9a6367e21dd04c27bf721685490a488c4cc347f32f414f566b097f27af12564a";
 const DENIED_FULL_SHA256 = [
-  "9ca2a41b615930e24419623c052caf0b81c3be272e06a66f0db8762405ac713b",
+  // [#4892] Re-derived: the daily Android App Links probe gained a second job,
+  // the monthly NANPA area-code check (no new workflow, per #2148). Triggers
+  // and concurrency are unchanged; it stays outside the PR cancellation mandate.
+  "07ee0d6573c4bf9ccca7aa39cf9f32f1c80002026e1e9307fab4dc259af4f5c8",
   // [TEST-MOD-APPROVED #3493] Re-derived from the reviewed bytes after the
   // bundle-baseline ratchet lane gained the exact main-push Business export
   // proof and shared movement verdict. The lane remains outside PR

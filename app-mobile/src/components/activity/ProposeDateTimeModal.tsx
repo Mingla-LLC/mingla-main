@@ -4,13 +4,12 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Platform,
 } from "react-native";
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
 import { Icon } from "../ui/Icon";
-import DateTimePicker from "@react-native-community/datetimepicker";
 import { CalendarEmbed } from "@mingla/calendar/CalendarField";
-import { deviceTimeZone, DARK_INLINE_CALENDAR_CONFIG, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
+import { deviceTimeZone, DARK_INLINE_CALENDAR_CONFIG, DARK_TOKENS, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
+import { InlineTimeGrid } from "../calendar/InlineTimeGrid";
 import { toDayString } from "../../utils/programFormat";
 import DateOptionsGrid from "./DateOptionsGrid";
 import WeekendDaySelection from "./WeekendDaySelection";
@@ -61,6 +60,22 @@ interface ProposeDateTimeModalProps {
 }
 
 const noopDone = (): void => undefined;
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+/** "HH:mm" for the shared picker's time value. */
+const toHm = (d: Date): string => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+/**
+ * #4882: the first slot on the step that has not passed yet (18:41 → 19:00,
+ * 18:30:00 → 18:30). Past midnight's last slot it returns "24:00", which is
+ * after every slot, so "Today" then offers none.
+ */
+export const firstOpenSlotToday = (now: Date, stepMinutes: number): string => {
+  let minutes = now.getHours() * 60 + now.getMinutes();
+  if (now.getSeconds() > 0 || now.getMilliseconds() > 0) minutes += 1;
+  const slot = Math.ceil(minutes / stepMinutes) * stepMinutes;
+  if (slot >= 24 * 60) return "24:00";
+  return `${pad2(Math.floor(slot / 60))}:${pad2(slot % 60)}`;
+};
 
 export default function ProposeDateTimeModal({
   visible,
@@ -207,41 +222,38 @@ export default function ProposeDateTimeModal({
   // [ORCH-0649 — CONSTITUTION #2] Local parseTimeString + checkPlaceAvailability
   // DELETED. The shared scheduling helper owns the open/closed/unknown decision.
 
-  /**
-   * #4523: the custom date is picked on the shared Mingla calendar, on both
-   * platforms. A day tap is the only thing that changes it (changing month never
-   * does), and it advances to the time step.
-   */
-  const handleCalendarDayPicked = (day: string) => {
-    if (day === "") return;
-    const [y, m, d] = day.split("-").map(Number);
-    setCustomDate(new Date(y, m - 1, d, 12, 0, 0, 0));
+  const resetAvailability = () => {
     setIsAvailabilityChecked(false);
     setIsPlaceOpen(false);
     setProposedDateTime(null);
     setAvailabilityIssueMessage(null);
+  };
+
+  /**
+   * #4882: "Pick a Date" uses the shared picker's date + time mode, the same
+   * one the card's own Schedule button opens: day and time in one panel, the
+   * zone on the Time heading, Done commits both.
+   */
+  const handleCalendarDateTimePicked = ({ date, time }: { date: string; time: string }) => {
+    const [y, m, d] = date.split("-").map(Number);
+    const [hh, mm] = time.split(":").map(Number);
+    setCustomDate(new Date(y, m - 1, d, 12, 0, 0, 0));
+    setCustomTime(new Date(y, m - 1, d, hh, mm, 0, 0));
+    resetAvailability();
     setShowDatePicker(false);
-    setShowTimePicker(true);
   };
 
-  const handleTimePickerChange = (_event: any, time?: Date) => {
-    if (Platform.OS === "android") {
-      setShowTimePicker(false);
-    }
-    // On iOS: do NOT dismiss — onChange fires on every spinner scroll.
-    // The user dismisses via "Done", "Cancel", or backdrop tap.
-
-    if (time) {
-      setCustomTime(time);
-      setIsAvailabilityChecked(false);
-      setIsPlaceOpen(false);
-      setProposedDateTime(null);
-      setAvailabilityIssueMessage(null);
-    }
-  };
-
-  /** iOS only: user tapped "Done" on the time picker modal */
-  const handleTimePickerDone = () => {
+  /**
+   * #4882: "Today" and "This Weekend" already know the day, so they show the
+   * same time grid on its own (it replaced the phone's clock dial). One tap
+   * picks the time and closes the panel.
+   */
+  const handleTimeSlotPicked = (time: string) => {
+    const [hh, mm] = time.split(":").map(Number);
+    const picked = new Date();
+    picked.setHours(hh, mm, 0, 0);
+    setCustomTime(picked);
+    resetAvailability();
     setShowTimePicker(false);
   };
 
@@ -592,48 +604,55 @@ export default function ProposeDateTimeModal({
                         </TouchableOpacity>
                       </View>
                     </View>
-                    <CalendarEmbed
-                      mode="single"
-                      label={t('activity:proposeDateTimeModal.selectDate')}
-                      value={toDayString(customDate)}
-                      onChange={handleCalendarDayPicked}
-                      min={toDayString(new Date())}
-                      timeZone={deviceTimeZone()}
-                      labels={calendarLabels}
-                      config={DARK_INLINE_CALENDAR_CONFIG}
-                      testID="propose-date-calendar"
-                      onDone={noopDone}
-                      onCancel={() => setShowDatePicker(false)}
-                    />
+                    {/* #4882: inset like the panel header so dates, times and the zone never touch the edge. */}
+                    <View style={styles.inlinePickerBody} testID="propose-date-picker-body">
+                      <CalendarEmbed
+                        mode="datetime"
+                        label={t('activity:proposeDateTimeModal.selectDate')}
+                        value={{ date: toDayString(customDate), time: customTime ? toHm(customTime) : "" }}
+                        onChange={handleCalendarDateTimePicked}
+                        min={toDayString(new Date())}
+                        // #4882: this sheet scrolls as a whole; a nested time list would never get
+                        // the drag on Android, so the times lie flat, half-hourly to stay short.
+                        timeStepMinutes={30}
+                        timeListScrolls={false}
+                        timeZone={deviceTimeZone()}
+                        labels={calendarLabels}
+                        config={DARK_INLINE_CALENDAR_CONFIG}
+                        testID="propose-date-calendar"
+                        onDone={noopDone}
+                        onCancel={() => setShowDatePicker(false)}
+                      />
+                    </View>
                   </View>
                 )}
 
-                {showTimePicker && Platform.OS === "ios" && (
+                {showTimePicker && (
                   <View
                     style={styles.inlinePickerPanel}
                     testID="propose-time-inline-picker"
                   >
                     <View style={styles.inlinePickerHeader}>
-                      <Text style={styles.inlinePickerTitle}>Select Time</Text>
+                      <Text style={styles.inlinePickerTitle}>{t('activity:proposeDateTimeModal.selectTime')}</Text>
                       <View style={styles.inlinePickerActions}>
                         <TouchableOpacity onPress={() => setShowTimePicker(false)}>
-                          <Text style={styles.inlinePickerCancel}>Cancel</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={handleTimePickerDone}>
-                          <Text style={styles.inlinePickerDone}>Done</Text>
+                          <Text style={styles.inlinePickerCancel}>{t('activity:proposeDateTimeModal.cancel')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
-                    <DateTimePicker
-                      value={customTime || new Date()}
-                      mode="time"
-                      display="spinner"
-                      is24Hour={false}
-                      onChange={handleTimePickerChange}
-                      style={styles.inlineTimePicker}
-                      themeVariant="dark"
-                      textColor="#FFFFFF"
-                    />
+                    <View style={styles.inlinePickerBody}>
+                      <InlineTimeGrid
+                        heading={calendarLabels.time_heading}
+                        value={customTime ? toHm(customTime) : ""}
+                        onChange={handleTimeSlotPicked}
+                        tokens={DARK_TOKENS}
+                        stepMinutes={30}
+                        // #4882: "Today" offers only times still ahead.
+                        min={selectedDateOption === "today" ? firstOpenSlotToday(new Date(), 30) : undefined}
+                        emptyText={t('activity:proposeDateTimeModal.noTimesLeftToday')}
+                        testID="propose-time-grid"
+                      />
+                    </View>
                   </View>
                 )}
               </View>
@@ -667,16 +686,6 @@ export default function ProposeDateTimeModal({
               )}
       </BaseBottomSheet>
 
-      {/* Android native pickers — render directly (native dialogs always on top) */}
-      {showTimePicker && Platform.OS === "android" && (
-        <DateTimePicker
-          value={customTime || new Date()}
-          mode="time"
-          display="default"
-          is24Hour={false}
-          onChange={handleTimePickerChange}
-        />
-      )}
     </>
   );
 }
@@ -948,11 +957,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#F59E0B",
   },
-  inlineDatePicker: {
-    minHeight: 320,
-  },
-  inlineTimePicker: {
-    height: 190,
+  inlinePickerBody: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 14,
   },
   availabilityMessage: {
     flexDirection: "row",

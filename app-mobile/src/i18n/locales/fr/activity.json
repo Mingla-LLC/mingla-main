@@ -208,6 +208,7 @@
     "assumptionWarning": "{{assumption}}. Veuillez vérifier les horaires d'ouverture avant de planifier.",
     "selectDate": "Sélectionner la date",
     "selectTime": "Sélectionner l'heure",
+    "noTimesLeftToday": "Plus d'horaires disponibles aujourd'hui. Choisissez une date.",
     "cancel": "Annuler",
     "done": "Terminé",
     "rightNow": "Tout de suite",

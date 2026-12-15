@@ -53,6 +53,10 @@ jest.mock("../../../../../src/hooks/marketing/useCampaignReport", () => ({
 jest.mock("../../../../../src/hooks/marketing/useCampaignFailureReason", () => ({
   useCampaignFailureReason: () => null,
 }));
+// #4892 — the "Didn't get it" read (its own suite: issue_4892_not_delivered.render.test.tsx).
+jest.mock("../../../../../src/hooks/marketing/useCampaignNotDelivered", () => ({
+  useCampaignNotDelivered: () => ({ data: [], isError: false, hasResolved: true, refetch: jest.fn() }),
+}));
 
 // The campaign list's boundaries (P2-3): data, brand, delete and the dialog.
 let mockListRows: unknown[] = [];
@@ -250,7 +254,7 @@ describe("#4273 T-16 a three-method blast", () => {
     expect(mockReportFor).toHaveBeenLastCalledWith(null);
   });
 
-  it("the email tab keeps the email numbers and the recipient list, From as sent", async () => {
+  it("the email tab keeps the email numbers, From as sent, and no masked-address list (#4892)", async () => {
     ready(blast());
     const renderer = await mount();
     act(() => tab(renderer, "Email · Sent").props.onPress());
@@ -260,7 +264,9 @@ describe("#4273 T-16 a three-method blast", () => {
     expect(text).toContain("[first name]");
     expect(text).toContain("Words in [brackets] were filled in for each guest.");
     expect(text).toContain("What these numbers mean");
-    expect(text).toContain("EVERY RECIPIENT");
+    // #4892 — the masked-address list with raw codes is replaced by "Didn't get it".
+    expect(text).not.toContain("EVERY RECIPIENT");
+    expect(text).not.toContain("gue**@example.test");
     expect(text).toMatch(/Audience:\s+Your Book/);
   });
 });

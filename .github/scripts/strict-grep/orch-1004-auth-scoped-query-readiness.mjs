@@ -161,6 +161,7 @@ const AUTH_SCOPED_HOOK_FILES = [
   // #4273 polish: sent-campaign group view (biz_marketing_campaign_group_view_v1,
   // auth.uid() author or brand-member check). Folds isAuthReady into enabled.
   "marketing/useCampaignGroupView.ts",
+  "marketing/useCampaignNotDelivered.ts", // #4892 "Didn't get it" list
   "marketing/useBrandCustomers.ts",
   "marketing/useEventBuyers.ts",
   // #4596 — the event Blasts count and roster (biz_marketing_event_audiences_v1,

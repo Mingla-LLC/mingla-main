@@ -184,6 +184,8 @@ const BOUNDARY: Record<string, () => unknown> = {
     useSuccessfulBusinessRecentOpen: (): void => undefined,
   }),
   useTrips: () => useTripsModule,
+  // #4764 — the discard latch (pure hook; the real one).
+  useDiscardLatch: () => jest.requireActual("../../../hooks/useDiscardLatch"),
   TripCreatorWizard: () => ({ TripCreatorWizard: WizardProbe }),
   EditPublishedTripScreen: () => ({ EditPublishedTripScreen: leaf("EditPublishedTripScreen") }),
   Button: () => ({ Button: leaf("Button") }),
