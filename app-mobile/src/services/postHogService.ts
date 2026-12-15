@@ -110,6 +110,7 @@ class PostHogService {
   private pendingPersonProperties: Array<{ set: JsonProps; setOnce: JsonProps }> = [];
   // #4912 — the city registered this session, re-applied after identify.
   private city: string | null = null;
+  private cityGenerationValue = 0;
   private readonly screenTracker = createScreenTracker({
     getClient: () => (this.isReady() ? this.client : null),
     isOptedOut: () => useAppStore.getState().analyticsOptOut === true,
@@ -348,10 +349,12 @@ class PostHogService {
   registerCity(city: string | null | undefined): void {
     const name = typeof city === "string" ? city.trim().slice(0, 120) : "";
     if (name.length === 0) return;
+    // Nothing is kept while analytics is off, so the city is sent in full
+    // once it is back on.
+    if (useAppStore.getState().analyticsOptOut === true) return;
     // Already this person's city this session: nothing new to send.
     if (name === this.city) return;
     this.city = name;
-    if (useAppStore.getState().analyticsOptOut === true) return;
     // Before the client exists the city is applied at init, and the person
     // property waits in the queue.
     if (this.isReady()) this.applyCity(name);
@@ -383,6 +386,7 @@ class PostHogService {
    */
   forgetCity(): void {
     this.city = null;
+    this.cityGenerationValue += 1;
     this.pendingPersonProperties = this.pendingPersonProperties.filter(
       (entry) => !("city" in entry.set),
     );
@@ -400,6 +404,14 @@ class PostHogService {
     } catch {
       // Non-fatal — analytics never breaks the UI.
     }
+  }
+
+  /**
+   * #4912 — changes on every forgetCity (sign-out, account switch). A city
+   * lookup started before it must not register its answer after it.
+   */
+  cityGeneration(): number {
+    return this.cityGenerationValue;
   }
 
   /** Clear identity on signout (SC-7 / Constitution #6). */

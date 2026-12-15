@@ -1049,7 +1049,7 @@ const OnboardingFlow = ({
   }, [])
 
   // #4912 — an ad link's city: preset it before the location step, the same
-  // four preference fields the launch-city picker writes (I-1028 one location
+  // four preference fields the launch-city picker writes (the one location
   // owner), then hide the location step. Only while the person is still before
   // step 3 and has no location yet; a ticket's city wins (finish_setup seed).
   // The held city is cleared when onboarding completes, not here.

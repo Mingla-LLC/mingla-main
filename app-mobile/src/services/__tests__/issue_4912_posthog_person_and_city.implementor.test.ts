@@ -216,3 +216,45 @@ Deno.test("P-5 initialize() hands the built client to adoptClient (the only hand
   if (!init.includes("this.adoptClient(client);")) throw new Error("initialize must call this.adoptClient(client)");
   if (init.includes("this.client = client")) throw new Error("the hand-off must stay in adoptClient");
 });
+
+Deno.test("C-9 a city chosen while analytics was off is sent in full once it is back on", async () => {
+  const { svc, calls, state, makeReady } = await load();
+  makeReady();
+  svc.registerCity("Lagos");
+  state.analyticsOptOut = true;
+  svc.registerCity("Paris");
+  state.analyticsOptOut = false;
+  calls.length = 0;
+  svc.registerCity("Paris");
+  assertEquals(calls, [["register", { city: "Paris" }], ["setPersonProperties", { city: "Paris" }, {}, false]]);
+});
+
+Deno.test("C-10 with the real funnel: a city answer in flight at sign-out never reaches the next person", async () => {
+  const { svc, calls, makeReady } = await load();
+  makeReady();
+  const resolver = await import("../oneLinkResolver.ts");
+  const logic = await loadWithFakes("src/services/explorerFunnelLogic.ts", { "./oneLinkResolver": resolver });
+  let release!: (v: unknown) => void;
+  const pending = new Promise((r) => (release = r));
+  let next: unknown = null;
+  const funnel = await loadWithFakes("src/services/explorerFunnelAnalytics.ts", {
+    "@react-native-async-storage/async-storage": { default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} } },
+    "./supabase": { supabase: {} },
+    "./postHogService": { postHogService: svc },
+    "../hooks/useLaunchCityGate": { checkLaunchCity: async () => next ?? (await pending) },
+    "./analyticsOptOut": { explorerAnalyticsOptedOut: () => false },
+    "./explorerFunnelLogic": logic,
+    "./activationClaim": {},
+  });
+  const a = funnel.noteCityFromPoint(6.45, 3.4); // person A's point, check in flight
+  svc.forgetCity(); // A signs out
+  calls.length = 0;
+  release({ status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] });
+  assertEquals(await a, "Lagos");
+  assertEquals(calls, [], "A's late answer registers nothing");
+  svc.identify("user-B");
+  next = { status: "out_of_city", liveCities: [] };
+  await funnel.noteCityFromPoint(40.4, -3.7); // B's point, in no live city
+  assertEquals(calls[0]?.[0], "identify");
+  assertEquals(JSON.stringify(calls).includes("city"), false, "B carries no city");
+});

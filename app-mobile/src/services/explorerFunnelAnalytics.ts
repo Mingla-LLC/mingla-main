@@ -142,9 +142,10 @@ export async function fetchLinkCity(slug: string): Promise<LiveCity | null> {
 // ── City ───────────────────────────────────────────────────────────────────
 
 let lastPoint: { lat: number; lng: number; city: string | null } | null = null
-let pointInFlight: { lat: number; lng: number; answer: Promise<string | null> } | null = null
+type PointKey = { lat: number; lng: number }
+const pointsInFlight = new Map<string, { key: PointKey; answer: Promise<string | null> }>()
 // The newest point asked about wins: an older answer arriving late is not registered.
-let pointAsked = 0
+let newestPoint: PointKey | null = null
 
 /** About a kilometre: GPS drift inside it needs no second city check. */
 const roundPoint = (value: number): number => Math.round(value * 100) / 100
@@ -155,37 +156,46 @@ const roundPoint = (value: number): number => Math.round(value * 100) / 100
  * name is ever sent: never the typed place or address. Resolves to that name,
  * or null when the point is in no live city or the check fails (the city is
  * left as it was). The same point (to about a kilometre) is checked once:
- * every screen that reads the location calls this.
+ * every screen that reads the location calls this. An answer is registered
+ * only if its point is still the newest asked and no sign-out came between.
  */
 export async function noteCityFromPoint(lat: unknown, lng: unknown): Promise<string | null> {
   try {
     if (!isFiniteNumber(lat) || !isFiniteNumber(lng)) return null
     // Nothing to note for a person with analytics off.
     if (explorerAnalyticsOptedOut()) return null
-    const key = { lat: roundPoint(lat), lng: roundPoint(lng) }
-    if (lastPoint !== null && lastPoint.lat === key.lat && lastPoint.lng === key.lng) {
+    const id = `${roundPoint(lat)},${roundPoint(lng)}`
+    if (lastPoint !== null && `${lastPoint.lat},${lastPoint.lng}` === id) {
+      newestPoint = lastPoint
       // Registered again (a no-op unless a sign-out in between forgot it).
       if (lastPoint.city !== null) postHogService.registerCity(lastPoint.city)
       return lastPoint.city
     }
-    if (pointInFlight !== null && pointInFlight.lat === key.lat && pointInFlight.lng === key.lng) {
-      return await pointInFlight.answer
+    const joined = pointsInFlight.get(id)
+    if (joined !== undefined) {
+      newestPoint = joined.key
+      return await joined.answer
     }
-    const asked = ++pointAsked
+    const key: PointKey = { lat: roundPoint(lat), lng: roundPoint(lng) }
+    newestPoint = key
+    const generation = postHogService.cityGeneration()
     const answer = (async () => {
       const result = await checkLaunchCity(lat, lng)
       if (result.status === 'check_failed') return null
       const city = result.status === 'in_city' ? result.matchedCity.name : null
-      if (asked !== pointAsked) return city
-      lastPoint = { ...key, city }
-      if (city !== null) postHogService.registerCity(city)
+      const entry = { ...key, city }
+      lastPoint = entry
+      if (newestPoint === key) {
+        newestPoint = entry
+        if (city !== null && postHogService.cityGeneration() === generation) postHogService.registerCity(city)
+      }
       return city
     })()
-    pointInFlight = { ...key, answer }
+    pointsInFlight.set(id, { key, answer })
     try {
       return await answer
     } finally {
-      if (pointInFlight?.answer === answer) pointInFlight = null
+      pointsInFlight.delete(id)
     }
   } catch {
     return null
@@ -252,5 +262,6 @@ export function resetActivationSessionForTests(): void {
   settledUsers.clear()
   claimsInFlight.clear()
   lastPoint = null
-  pointInFlight = null
+  pointsInFlight.clear()
+  newestPoint = null
 }

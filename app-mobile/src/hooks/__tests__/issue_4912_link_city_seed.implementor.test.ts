@@ -128,13 +128,22 @@ async function onboarding(): Promise<string> {
   return await Deno.readTextFile(new URL("../../components/OnboardingFlow.tsx", import.meta.url));
 }
 
+/** The text between two anchors; a missing anchor fails (never the whole file). */
+function between(src: string, from: string, to: string): string {
+  const start = src.indexOf(from);
+  if (start < 0) throw new Error(`anchor missing: ${from}`);
+  const end = src.indexOf(to, start);
+  if (end < 0) throw new Error(`anchor missing: ${to}`);
+  return src.slice(start, end + to.length);
+}
+
 function need(src: string, needle: string, what: string): void {
   if (!src.includes(needle)) throw new Error(`OnboardingFlow.tsx: ${what}\n  missing: ${needle}`);
 }
 
 Deno.test("W-1 OnboardingFlow feeds the seed the real state and effects", async () => {
   const src = await onboarding();
-  const effect = src.slice(src.indexOf("if (!shouldTryLinkCitySeed({"), src.indexOf("}, [data.coordinates, deferredLocationSeed, navState.step"));
+  const effect = between(src, "if (!shouldTryLinkCitySeed({", "}, [data.coordinates, deferredLocationSeed, navState.step, onboardingMode, queryClient, setProfile, user?.id])");
   need(src, "from '../hooks/linkCitySeed'", "imports the helper");
   need(effect, "userId: user?.id,", "gate: the signed-in person");
   need(effect, "attempted: linkCitySeedAttemptedRef.current,", "gate: once");
@@ -158,6 +167,8 @@ Deno.test("W-1 OnboardingFlow feeds the seed the real state and effects", async 
     throw new Error("the in-flight flag must be cleared in finally");
   }
   need(src, "|| linkCitySeeded,", "skipLocation reads the latch");
+  // The step options recompute when the latch lands, or the step never hides.
+  need(src, "}), [deferredLocationSeeded, foundItems.length, linkCitySeeded, onboardingMode, phonePreVerified])", "the options depend on the latch");
   need(src, "identityLocale(\n      linkCityLocaleRef.current,", "the details step prefers the link city's locale");
 });
 
@@ -166,6 +177,14 @@ Deno.test("W-2 the onboarding PostHog events are sent, and the completion event 
   for (const event of ["onboarding_step_viewed", "onboarding_step_completed", "onboarding_completed", "onboarding_city_set"]) {
     need(src, `postHogService.capture('${event}'`, `sends ${event}`);
   }
+  // The first screen's view: sent once, on mount.
+  const first = between(src, "const firstStepViewSentRef = useRef(false)", "}, [])");
+  for (const line of [
+    "if (firstStepViewSentRef.current) return\n    firstStepViewSentRef.current = true\n    postHogService.capture('onboarding_step_viewed', {",
+    "step: navState.step,",
+    "substep: navState.subStep,",
+    "location_skipped: onboardingSequenceOptions.skipLocation === true,",
+  ]) need(first, line, "the first screen's view");
   if (src.split("postHogService.capture('onboarding_step_viewed'").length < 3) {
     throw new Error("onboarding_step_viewed must be sent for the first screen and on every change");
   }
@@ -174,6 +193,11 @@ Deno.test("W-2 the onboarding PostHog events are sent, and the completion event 
   if (/\bcity\b/.test(props)) throw new Error("onboarding_completed must not send its own city");
   need(src, "void clearLinkCity()", "clears the held city on completion");
   for (const source of ["'gps'", "'picker'", "'ticket'"]) need(src, `city_source: ${source}`, `notes the ${source} source`);
+  need(
+    src,
+    "postHogService.registerCity(city.name)\n      postHogService.capture('onboarding_city_set', { city: city.name, city_id: city.id, city_source: 'picker' })",
+    "the picker registers the city it captures",
+  );
   if (src.split("postHogService.registerCity(gateResult.matchedCity.name)").length + src.split("postHogService.registerCity(result.matchedCity.name)").length < 4) {
     throw new Error("both GPS paths register the matched live city");
   }
@@ -186,5 +210,6 @@ Deno.test("W-3 the person's solo location sets their city on every launch, lazil
   need(src, "if (currentMode !== 'solo' || !query.data?.lat || !query.data?.lng) return;", "solo only");
   need(src, "require('../services/explorerFunnelAnalytics')", "lazy load");
   need(src, "void funnel.noteCityFromPoint(query.data.lat, query.data.lng);", "notes the point");
+  need(src, "}, [currentMode, query.data?.lat, query.data?.lng]);", "re-runs when the location changes");
   if (/^import .*explorerFunnelAnalytics/m.test(src)) throw new Error("analytics must not be a static import of the hook");
 });

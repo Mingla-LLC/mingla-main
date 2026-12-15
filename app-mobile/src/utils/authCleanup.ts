@@ -172,6 +172,14 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
   //     --experimental-vm-modules), so a test that signs out could never observe
   //     this line running — a clear nothing can falsify is not a clear.
   // Same lazy-require shape as useAuthSimple.ts and queryClient.ts already use.
+  try {
+    const { clearAllHeldHandoffs } =
+      require("../payments/nativeCheckoutFlow") as typeof import("../payments/nativeCheckoutFlow");
+    clearAllHeldHandoffs();
+  } catch (error) {
+    console.warn(`[AUTH_CLEANUP] held payment hand-off clear failed (${reason}):`, error);
+  }
+
   // #4912 — the PostHog city belongs to the person who chose it. On EVERY
   // cleanup, account switches included (those skip the integrations block),
   // or identify() would re-apply it to the next person.
@@ -181,14 +189,6 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
     postHogService.forgetCity();
   } catch (error) {
     console.warn(`[AUTH_CLEANUP] PostHog city clear failed (${reason}):`, error);
-  }
-
-  try {
-    const { clearAllHeldHandoffs } =
-      require("../payments/nativeCheckoutFlow") as typeof import("../payments/nativeCheckoutFlow");
-    clearAllHeldHandoffs();
-  } catch (error) {
-    console.warn(`[AUTH_CLEANUP] held payment hand-off clear failed (${reason}):`, error);
   }
 
   try {

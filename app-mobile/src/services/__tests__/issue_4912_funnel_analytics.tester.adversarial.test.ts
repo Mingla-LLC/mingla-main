@@ -38,6 +38,7 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
     failSetItem: false,
     launchCity: { status: "out_of_city" } as unknown,
     launchCalls: [] as unknown[][],
+    cityGeneration: 0,
   };
   const fakes = {
     "@react-native-async-storage/async-storage": {
@@ -79,6 +80,7 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
         setPersonProperties: (...a: unknown[]) => posthog.props.push(a),
         capture: (...a: unknown[]) => posthog.events.push(a),
         registerCity: (...a: unknown[]) => posthog.events.push(["registerCity", ...a]),
+        cityGeneration: () => world.cityGeneration,
       },
     },
     "../hooks/useLaunchCityGate": {
@@ -264,6 +266,85 @@ Deno.test("G-5 the newest point wins: an older answer arriving late is not regis
   releaseOld();
   await older;
   assertEquals(world.posthog.events, [["registerCity", "London"]]);
+});
+
+Deno.test("G-6 the newest point wins over a cached or joined older one", async () => {
+  // A cached point asked again while a newer check is in flight.
+  {
+    const { world, funnel } = await loadFunnel();
+    let releaseLondon!: () => void;
+    const gate = new Promise<void>((r) => (releaseLondon = r));
+    world.launchCity = async (lat: number) => {
+      if (lat < 10) return { status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] };
+      await gate;
+      return { status: "in_city", matchedCity: { id: "c2", name: "London" }, liveCities: [] };
+    };
+    await funnel.noteCityFromPoint(6.45, 3.4);
+    const london = funnel.noteCityFromPoint(51.5, -0.12);
+    await funnel.noteCityFromPoint(6.45, 3.4);
+    releaseLondon();
+    assertEquals(await london, "London", "the late answer still resolves to its own city");
+    const regs = world.posthog.events.filter((e) => e[0] === "registerCity").map((e) => e[1]);
+    assertEquals(regs[regs.length - 1], "Lagos");
+  }
+  // An in-flight point asked again after a newer one: it is the newest again.
+  {
+    const { world, funnel } = await loadFunnel();
+    const gates = new Map<number, () => void>();
+    world.launchCity = (lat: number) =>
+      new Promise((resolve) =>
+        gates.set(lat, () =>
+          resolve({ status: "in_city", matchedCity: { id: String(lat), name: lat < 10 ? "Lagos" : "London" }, liveCities: [] }),
+        ),
+      );
+    const lagos = funnel.noteCityFromPoint(6.45, 3.4);
+    const london = funnel.noteCityFromPoint(51.5, -0.12);
+    const lagosAgain = funnel.noteCityFromPoint(6.45, 3.4);
+    await settle();
+    gates.get(51.5)!();
+    await london;
+    gates.get(6.45)!();
+    assertEquals(await Promise.all([lagos, lagosAgain]), ["Lagos", "Lagos"]);
+    assertEquals(world.launchCalls.length, 2);
+    assertEquals(world.posthog.events, [["registerCity", "Lagos"]]);
+  }
+});
+
+Deno.test("G-8 an answer that lands after a sign-out registers nothing; the next ask does", async () => {
+  const { world, funnel } = await loadFunnel();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  world.launchCity = async () => {
+    await gate;
+    return { status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] };
+  };
+  const before = funnel.noteCityFromPoint(6.45, 3.4);
+  world.cityGeneration += 1; // forgetCity: sign-out or account switch
+  release();
+  assertEquals(await before, "Lagos");
+  assertEquals(world.posthog.events, []);
+  assertEquals(await funnel.noteCityFromPoint(6.45, 3.4), "Lagos");
+  assertEquals(world.posthog.events, [["registerCity", "Lagos"]]);
+});
+
+Deno.test("G-7 the cache key is the whole point, to about a kilometre", async () => {
+  const { world, funnel } = await loadFunnel();
+  world.launchCity = async (_lat: number, lng: number) =>
+    lng < 5
+      ? { status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] }
+      : { status: "out_of_city", liveCities: [] };
+  assertEquals(await funnel.noteCityFromPoint(6.45, 3.4), "Lagos");
+  assertEquals(await funnel.noteCityFromPoint(6.45, 13.4), null, "same latitude, 1,100 km east");
+  assertEquals(await funnel.noteCityFromPoint(16.45, 3.4), "Lagos", "same longitude, another latitude is checked");
+  assertEquals(world.launchCalls.length, 3);
+  const near = await loadFunnel();
+  near.world.launchCity = { status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] };
+  await near.funnel.noteCityFromPoint(6.45, 3.40);
+  await near.funnel.noteCityFromPoint(6.45, 3.43);
+  assertEquals(near.world.launchCalls.length, 2, "points about 3 km apart are checked separately");
+  // An out-of-city answer is remembered too.
+  await near.funnel.noteCityFromPoint(6.45, 3.43);
+  assertEquals(near.world.launchCalls.length, 2);
 });
 
 // ── Activation ─────────────────────────────────────────────────────────────
