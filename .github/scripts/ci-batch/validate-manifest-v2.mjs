@@ -915,7 +915,7 @@ export function phase3dContractDigest(manifest) {
 // #4894 tester adversarial suite registered in the #1931 and #2117 inventories; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4569 WhatsApp codes: migration 20290120004569 registered in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4880 venue Revenue card: migration 20290121004880 registered after #4569's in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays, and its pg17 suite and sidecar registered; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "a8b4d02d574871450c4c7ad997e6fc03aab09ae90b10c7c843fba6555b8a5ff2";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "2beb54fa86d9a6b45d3904e064f4863d84e3c79fd827ac0f6ed906add30ff814";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

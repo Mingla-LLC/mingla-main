@@ -22732,8 +22732,8 @@
         "supabase/migrations/__tests__/issue_4847_upload_links.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_upload_links.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4880_venue_revenue_food_sales.implementor.pg17.test.sql",
-        "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4880_venue_revenue_food_sales.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql.ci-suite.json",
@@ -29229,8 +29229,8 @@
         "supabase/migrations/__tests__/issue_4847_upload_links.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_upload_links.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4880_venue_revenue_food_sales.implementor.pg17.test.sql",
-        "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4880_venue_revenue_food_sales.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4888_brand_sales_stats.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4892_campaign_not_delivered.implementor.pg17.test.sql.ci-suite.json",
@@ -56558,5 +56558,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "a8b4d02d574871450c4c7ad997e6fc03aab09ae90b10c7c843fba6555b8a5ff2"
+  "phase3eContractSha256": "2beb54fa86d9a6b45d3904e064f4863d84e3c79fd827ac0f6ed906add30ff814"
 }
