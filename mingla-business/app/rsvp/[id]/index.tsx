@@ -40,7 +40,7 @@ import {
 } from "../../../src/store/liveEventStore";
 import { useDraftById } from "../../../src/store/draftEventStore";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
-import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
+import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
 import { rsvpDashboardGoing } from "../../../src/utils/rsvpDashboardGoing";
 
@@ -447,7 +447,8 @@ export default function RsvpDetailScreen(): React.ReactElement {
   }
 
   const status = deriveScreenStatus(event);
-  const dateLine = formatDraftDateLine(event);
+  // issue #3281 — the running or next date, never the series' first (past) one.
+  const dateLine = formatDraftDateLine(withActiveDateFirst(event));
   const going = rsvpDashboardGoing({
     detailCount: detailGoingCount,
     listCount: listGoingCount,
