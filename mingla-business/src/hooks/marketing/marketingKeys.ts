@@ -25,6 +25,9 @@ export const marketingKeys = {
     // #4596 — why a failed method did not go out (every channel, push too).
     failureReason: (campaignId: string): readonly unknown[] =>
       ["marketing", "campaigns", "failure-reason", campaignId] as const,
+    // #4892 — who one method of the campaign did not reach ("Didn't get it").
+    notDelivered: (campaignId: string): readonly unknown[] =>
+      ["marketing", "campaigns", "not-delivered", campaignId] as const,
   },
   overview: {
     all: ["marketing", "overview"] as const,
