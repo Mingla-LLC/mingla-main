@@ -59,7 +59,7 @@ import {
 } from "../../../src/utils/permissionGates";
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
-import { deriveLiveStatus } from "../../../src/utils/eventLifecycle";
+import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
 import {
   EMPTY_SUMMARY,
   computeReconciliation,
@@ -352,7 +352,8 @@ export default function ReconciliationRoute(): React.ReactElement {
   }
 
   // 3. Populated render — full screen
-  const dateLine = formatDraftDateLine(event);
+  // issue #3281 — the running or next date, never the series' first (past) one.
+  const dateLine = formatDraftDateLine(withActiveDateFirst(event));
 
   return (
     <View

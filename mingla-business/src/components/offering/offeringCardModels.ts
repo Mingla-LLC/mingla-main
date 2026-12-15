@@ -9,6 +9,7 @@
 
 import { formatCurrencyRound } from "../../utils/currency";
 import { formatDraftDateLine } from "../../utils/eventDateDisplay";
+import { withActiveDateFirst } from "../../utils/eventLifecycle";
 import type { Trip } from "../../services/tripsService";
 import type { VenueExperience } from "../../services/experiencesService";
 import type { LiveEvent } from "../../store/liveEventStore";
@@ -181,7 +182,8 @@ export function liveEventToOfferingModel(
   event: LiveEvent,
   status: OfferingCardStatus,
 ): OfferingListCardModel {
-  const dateLine = formatDraftDateLine(event);
+  // issue #3281 — the running or next date, never the series' first (past) one.
+  const dateLine = formatDraftDateLine(withActiveDateFirst(event));
   const venue = event.venueName;
   const subline =
     venue !== null && venue.length > 0 ? `${dateLine} · ${venue}` : dateLine;
