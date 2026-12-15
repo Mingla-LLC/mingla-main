@@ -20,6 +20,16 @@ jest.mock("../../ui/Sheet", () => {
   return { Sheet: (props: Record<string, unknown>) => ReactModule.createElement("sheet", props, props.children) };
 });
 
+// #4764 — the composer's link prompt is the kit Modal (reanimated); the jest
+// runtime has no native worklets. Out of flow here: children only while visible.
+jest.mock("../../ui/Modal", () => {
+  const ReactModule = require("react");
+  return {
+    Modal: (props: { visible: boolean; children?: unknown }) =>
+      props.visible ? ReactModule.createElement(ReactModule.Fragment, null, props.children) : null,
+  };
+});
+
 jest.mock("../ComposerV2/richEditor", () => {
   const ReactLocal = jest.requireActual("react");
   const RN = jest.requireActual("react-native");
