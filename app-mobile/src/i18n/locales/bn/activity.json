@@ -205,6 +205,7 @@
     "assumptionWarning": "{{assumption}}। নির্ধারণের আগে খোলার সময় যাচাই করুন।",
     "selectDate": "তারিখ নির্বাচন",
     "selectTime": "সময় নির্বাচন",
+    "noTimesLeftToday": "আজ আর কোনো সময় বাকি নেই। বরং একটি তারিখ বেছে নিন।",
     "cancel": "বাতিল",
     "done": "সম্পন্ন",
     "rightNow": "এখনই",

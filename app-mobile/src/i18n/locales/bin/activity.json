@@ -205,6 +205,7 @@
     "assumptionWarning": "{{assumption}}. Ladian uki ne a gha khuae ne u gha m\u1ecden ede\u1eb9.",
     "selectDate": "H\u1ecdo Ede\u1eb9",
     "selectTime": "H\u1ecdo Uki",
+    "noTimesLeftToday": "No times left today. Pick a date instead.",
     "cancel": "Naanaa",
     "done": "A Vbe Ru",
     "rightNow": "Ye na na",

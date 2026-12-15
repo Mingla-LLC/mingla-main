@@ -117,8 +117,11 @@ const SCAN_ROOTS = [
   // sweep because a picker added to a route file must still be covered, and
   // `minFiles` still proves the root was opened.
   { path: "mingla-business/app", minFiles: 100, minElements: 0 },
-  // measured after #4523: 1377 files, 6 elements, 4 importing files
-  { path: "app-mobile/src", minFiles: 500, minElements: 5 },
+  // measured after #4523: 1377 files, 6 elements, 4 importing files.
+  // #4882: the Likes schedule sheet (ProposeDateTimeModal) now picks its time on
+  // the shared Mingla time grid, so it renders no native picker: 4 elements in
+  // 3 importing files, floor re-derived with the same headroom.
+  { path: "app-mobile/src", minFiles: 500, minElements: 3 },
   // measured after #4523 checkpoints 17-18: 462 files, 0 elements. The form
   // renderer's date question and the stay dates field were the only package
   // pickers and both now use the Mingla calendar, so this root is lowered to
@@ -147,7 +150,9 @@ const PACKAGE_ID = "@react-native-community/datetimepicker";
 const CENSUS_FILES = [
   "mingla-business/src/components/event/CreatorStep2When.tsx",
   "mingla-business/src/components/event/MultiDateOverrideSheet.tsx",
-  "app-mobile/src/components/activity/ProposeDateTimeModal.tsx",
+  // #4882: ProposeDateTimeModal left the census (no native picker any more);
+  // the chat plan-time sheet is Explorer's remaining date + native time pairing.
+  "app-mobile/src/components/chat/PlanTimePickerSheet.tsx",
 ];
 
 // ---------------------------------------------------------------------------

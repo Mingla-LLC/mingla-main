@@ -202,6 +202,7 @@
     "assumptionWarning": "{{assumption}} กรุณาตรวจสอบเวลาเปิดทำการก่อนจัดกำหนดการ",
     "selectDate": "เลือกวันที่",
     "selectTime": "เลือกเวลา",
+    "noTimesLeftToday": "วันนี้ไม่มีเวลาเหลือแล้ว เลือกวันที่แทน",
     "cancel": "ยกเลิก",
     "done": "เสร็จสิ้น",
     "rightNow": "ตอนนี้เลย",
