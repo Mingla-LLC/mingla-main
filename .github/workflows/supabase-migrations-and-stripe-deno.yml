@@ -26,9 +26,6 @@ on:
       - "supabase/functions/_shared/**"
       - "supabase/functions/_shared/__tests__/**"
       - "supabase/functions/__tests__/**"
-      # Issue #4904: birthday and holiday reminder functions (guard job below).
-      - "supabase/functions/notify-birthday-reminder/**"
-      - "supabase/functions/notify-holiday-reminder/**"
       - "supabase/functions/competitor-intel-worker/**"
       - "supabase/functions/growth-tools-run/**"
       - "supabase/functions/growth-tools-report/**"
@@ -470,9 +467,6 @@ on:
       - "supabase/migrations/**"
       - "supabase/functions/_shared/**"
       - "supabase/functions/__tests__/**"
-      # Issue #4904: birthday and holiday reminder functions (guard job below).
-      - "supabase/functions/notify-birthday-reminder/**"
-      - "supabase/functions/notify-holiday-reminder/**"
       - "supabase/functions/competitor-intel-worker/**"
       - "supabase/functions/growth-tools-run/**"
       - "supabase/functions/growth-tools-report/**"
@@ -2311,31 +2305,5 @@ jobs:
               exit 1
             fi
             echo "ISSUE-866 creative-library Deno tests failed (attempt ${attempt}), retrying in 10s..."
-            sleep 10
-          done
-
-  issue-4904-reminder-profiles-deno-tests:
-    if: ${{ github.event.pull_request.draft != true }}
-    name: "Deno tests for #4904 Explorer birthday and holiday reminders (I-REMINDERS-NO-PROFILES-EMBED-VIA-AUTH-FK)"
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: denoland/setup-deno@v1
-        with:
-          deno-version: "1.46.x"
-      - name: Run #4904 reminder profiles Deno tests
-        run: |
-          set -euo pipefail
-          # #4904: the only CI run of this guard. It fails if either reminder
-          # function embeds profiles through an auth.users foreign key again.
-          for attempt in 1 2 3; do
-            if deno test --allow-read --no-check supabase/functions/__tests__/issue_4904_reminder_profiles.test.ts; then
-              exit 0
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "#4904 reminder Deno tests failed after 3 attempts"
-              exit 1
-            fi
-            echo "#4904 reminder Deno tests failed (attempt ${attempt}), retrying in 10s..."
             sleep 10
           done

@@ -1,6 +1,7 @@
 // Issue #4904: Explorer birthday and holiday reminders never sent, because each
 // embedded `profiles` through a foreign key that points at auth.users
-// (PGRST200). Guards I-REMINDERS-NO-PROFILES-EMBED-VIA-AUTH-FK.
+// (PGRST200).
+// MINGLA-INVARIANT: I-REMINDERS-NO-PROFILES-EMBED-VIA-AUTH-FK | issue #4904 | reminder functions load profiles by id, never embed profiles through an auth.users foreign key
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import { loadProfilesById, PROFILE_ID_CHUNK, type ProfilesReader } from "../_shared/loadProfilesById.ts";
 
