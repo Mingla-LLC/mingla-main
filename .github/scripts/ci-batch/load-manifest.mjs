@@ -662,7 +662,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4894 Guest chat staff hidden: 20290119004894 registered in the #1857, #1931 and #2117 inventories and the guest-chat-staff-hidden suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (as #4459 and #4579 are); re-sealed.
 // #4894 tester adversarial suite (guest-chat-staff-hidden tester) registered in the #1931 and #2117 inventories; re-sealed.
 // #4569 WhatsApp codes: migration 20290120004569 (otp_default_channel on sms_country_switches) registered in the #1857, #1931 and #2117 inventories; not skipped (additive ALTER on a table every replay creates); re-sealed.
-export const BOOTSTRAP_SHA256 = "2beca41c4f4ffd7e73ca42610f1d99ca77f678744c98887a08808863cc8be42c";
+// #4880 venue Revenue card: migration 20290121004880 registered after #4569's in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays, and its pg17 suite and sidecar registered; re-sealed.
+export const BOOTSTRAP_SHA256 = "7ccf7d11cce69cca438b9c08405a882a4abfec5746f338919685fc25b6bf27ff";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
