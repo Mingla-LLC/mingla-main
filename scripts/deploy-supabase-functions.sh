@@ -258,6 +258,33 @@ cp "$config_file" "$config_backup"
 node "${repo_root}/.github/scripts/ci-discovery/function-policy.mjs" \
   --write-config "$config_file"
 
+# #4599 — deploy one function. `--use-api` uploads the raw source, which
+# Supabase caps at 5 MB (HTTP 413 "exceeds the maximum deployment size"); a
+# retry can never clear that. On that answer only, bundle with Docker instead
+# (no --use-api: the CLI builds an eszip locally, capped at 20 MB) in the same
+# attempt. Extra args (e.g. --workdir) go before --use-api, as before. Sets
+# fn_deploy_output (every attempt's output) and returns the final status.
+fn_deploy_output=""
+deploy_function() {
+  local name="$1"
+  shift
+  local output status=0
+  output=$(supabase functions deploy "$name" \
+    --project-ref "$project_ref" \
+    "$@" \
+    --use-api 2>&1) || status=$?
+  fn_deploy_output="$output"
+  if [[ "$status" -ne 0 && "$output" == *'exceeds the maximum deployment size'* ]]; then
+    echo "NOTE deploy: ${name} over the API source cap; bundled with Docker" >&2
+    status=0
+    output=$(supabase functions deploy "$name" \
+      --project-ref "$project_ref" \
+      "$@" 2>&1) || status=$?
+    fn_deploy_output="${fn_deploy_output}"$'\n'"--- Docker bundle attempt ---"$'\n'"${output}"
+  fi
+  return "$status"
+}
+
 # #4599 / #4764 — a failed deploy prints Supabase's own output (it used to be
 # captured and dropped, so the log said only "FAIL deploy") and is retried once
 # after a short wait before the run fails. The exact 409 "deployment already
@@ -270,12 +297,9 @@ fi
 for function_name in "${functions[@]}"; do
   deploy_attempt=1
   while true; do
-    set +e
-    deploy_output=$(supabase functions deploy "$function_name" \
-      --project-ref "$project_ref" \
-      --use-api 2>&1)
-    deploy_status=$?
-    set -e
+    deploy_status=0
+    deploy_function "$function_name" || deploy_status=$?
+    deploy_output="$fn_deploy_output"
     if [[ "$deploy_status" -eq 0 || "$deploy_output" == *'unexpected deploy status 409: {"message":"deployment already exists"}'* ]]; then
       break
     fi
@@ -325,12 +349,10 @@ rollback_governed() {
       rollback_status=1
       continue
     fi
-    if supabase functions deploy "$function_name" \
-      --project-ref "$project_ref" \
-      --workdir "$rollback_dir" \
-      --use-api >/dev/null 2>&1; then
+    if deploy_function "$function_name" --workdir "$rollback_dir"; then
       echo "ROLLBACK redeployed ${function_name} from ${rollback_commit}"
     else
+      printf '%s\n' "$fn_deploy_output" >&2
       echo "FAIL rollback: redeploy of ${function_name} from ${rollback_commit} failed" >&2
       rollback_status=1
     fi

@@ -63,6 +63,20 @@ if [[ "$action" == deploy && "$name" == beta && "$ISSUE1456_MODE" == flaky-once 
   printf 'completed %s %s\n' "$action" "$name"
   exit 0
 fi
+# #4599 — over the 5 MB API source cap: --use-api answers 413; Docker bundling
+# (no --use-api) succeeds, or in size-cap-both-fail also fails.
+if [[ "$action" == deploy && "$name" == beta && ( "$ISSUE1456_MODE" == size-cap-docker-ok || "$ISSUE1456_MODE" == size-cap-both-fail ) ]]; then
+  if [[ "$*" == *--use-api* ]]; then
+    printf '%s\n' 'unexpected deploy status 413: {"message":"Function source code exceeds the maximum deployment size (5 MB). Reduce the size of your function and try again."}' >&2
+    exit 1
+  fi
+  if [[ "$ISSUE1456_MODE" == size-cap-both-fail ]]; then
+    printf '%s\n' 'Error: failed to bundle with docker (docker-bundle-4599)' >&2
+    exit 1
+  fi
+  printf 'completed %s %s (docker)\n' "$action" "$name"
+  exit 0
+fi
 # #4599 / #4764 — persistent failure: Supabase's own message must reach stderr.
 if [[ "$action" == deploy && "$name" == beta && "$ISSUE1456_MODE" == always-fail ]]; then
   printf '%s\n' 'Error: Entrypoint path does not exist (always-fail-4599-real-error)' >&2
@@ -248,6 +262,34 @@ const failAt = alwaysFail.result.stderr.indexOf("FAIL deploy: function deploymen
 assert.ok(failAt > realErrorAt, "the real error is printed before the FAIL line");
 assert.equal(alwaysFail.restoredConfig, originalConfig);
 assert.equal(alwaysFail.restoredBake, originalBake);
+
+// #4599 — the API's 5 MB source cap (413) goes straight to a Docker bundle in
+// the same attempt (no 20 s retry spent on it); the run passes.
+const sizeCapDocker = await runDeploy("size-cap-docker-ok");
+assert.equal(sizeCapDocker.result.status, 0, sizeCapDocker.result.stderr);
+assert.equal(sizeCapDocker.calls.length, 4, "alpha, beta (API), beta (Docker), gamma");
+assert.match(sizeCapDocker.calls[1], /^functions deploy beta .*--use-api/);
+assert.match(sizeCapDocker.calls[2], /^functions deploy beta /);
+assert.doesNotMatch(sizeCapDocker.calls[2], /--use-api/, "the fallback bundles with Docker (no --use-api)");
+assert.match(sizeCapDocker.calls[2], /--project-ref gqnoajqerqhnvulmnyvv/);
+assert.match(sizeCapDocker.calls[3], /gamma .*--use-api/, "later functions still use the API");
+assert.match(sizeCapDocker.result.stderr, /NOTE deploy: beta over the API source cap; bundled with Docker/);
+assert.doesNotMatch(sizeCapDocker.result.stderr, /RETRY deploy/, "a 413 is not spent on the timed retry");
+assert.equal(sizeCapDocker.restoredConfig, originalConfig);
+
+// #4599 — both bundlers fail: the run fails and BOTH outputs reach stderr.
+const sizeCapBoth = await runDeploy("size-cap-both-fail");
+assert.notEqual(sizeCapBoth.result.status, 0);
+assert.doesNotMatch(sizeCapBoth.calls.join("\n"), /gamma/);
+assert.match(sizeCapBoth.result.stderr, /exceeds the maximum deployment size/);
+assert.match(sizeCapBoth.result.stderr, /docker-bundle-4599/);
+assert.ok(
+  sizeCapBoth.result.stderr.lastIndexOf("docker-bundle-4599") <
+    sizeCapBoth.result.stderr.indexOf("FAIL deploy: function deployment failed for beta"),
+  "both outputs are printed before the FAIL line",
+);
+assert.equal(sizeCapBoth.restoredConfig, originalConfig);
+assert.equal(sizeCapBoth.restoredBake, originalBake);
 
 const materializeFailure = await runDeploy("materialize-fail");
 assert.equal(materializeFailure.result.status, 73);
