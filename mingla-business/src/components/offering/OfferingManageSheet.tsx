@@ -20,8 +20,9 @@
  * row primitive so all three read identically.
  */
 
-import React, { useMemo } from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   radius as radiusTokens,
@@ -30,6 +31,7 @@ import {
 } from "../../constants/designSystem";
 import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
+import { sheetFitHeight } from "../ui/sheetFitHeight";
 import { offeringKindConfig, type OfferingKind } from "./offeringKind";
 // Pure (no-JSX) action-config layer — kept separate so callers + tests can
 // build the per-kind action list without importing React Native.
@@ -70,20 +72,25 @@ export const OfferingManageSheet: React.FC<OfferingManageSheetProps> = ({
 }) => {
   const cfg = offeringKindConfig(kind);
 
-  // Content-fit snap: heading (~44) + each row ~52 + bottom padding.
-  const snapPx = useMemo<number>(
-    () => 44 + actions.length * 52 + space[6],
-    [actions.length],
-  );
+  // #4764 — sized to the MEASURED body plus the kit sheet's chrome and the
+  // bottom safe area (sheetFitHeight). The old hand sum (44 + N×52 + 24) left
+  // out the handle band, the body's own padding and the Android navigation
+  // bar, so on a Samsung A72 only "Edit trip" showed and Orders, Share,
+  // Cancel and Delete sat behind the nav bar.
+  const insets = useSafeAreaInsets();
+  const [bodyHeight, setBodyHeight] = useState<number | null>(null);
 
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
-      snapPoint={snapPx}
+      snapPoint={sheetFitHeight(bodyHeight, insets.bottom)}
       testID={testID ?? "offering-manage-sheet"}
     >
-      <View style={styles.body}>
+      <View
+        style={styles.body}
+        onLayout={(event) => setBodyHeight(event.nativeEvent.layout.height)}
+      >
         <Text style={styles.heading}>{cfg.manageSheetTitle}</Text>
         <View style={styles.actionsList}>
           {actions.map((action) => (
