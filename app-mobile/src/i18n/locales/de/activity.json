@@ -205,6 +205,7 @@
     "assumptionWarning": "{{assumption}}. Bitte überprüfe die Öffnungszeiten vor der Planung.",
     "selectDate": "Datum wählen",
     "selectTime": "Zeit wählen",
+    "noTimesLeftToday": "Heute sind keine Zeiten mehr frei. Wähle stattdessen ein Datum.",
     "cancel": "Abbrechen",
     "done": "Fertig",
     "rightNow": "Jetzt sofort",

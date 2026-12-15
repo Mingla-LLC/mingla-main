@@ -189,9 +189,10 @@ function run() {
     assert.match(code(src), /wrapInRNModal/, `T-6 ${name} z-stacks over the tab bar via wrapInRNModal`);
   }
 
-  // ── T-7: ProposeDateTime keeps DateTimePicker; iOS pickers render inline
-  //        inside the sheet so they cannot be hidden by a nested RN Modal stack.
-  assert.match(code(propose), /<DateTimePicker\b/, "T-7 Propose keeps the DateTimePicker");
+  // ── T-7: ProposeDateTime pickers render inline inside the sheet so they
+  //        cannot be hidden by a nested RN Modal stack. #4882: the time step is
+  //        the shared Mingla time grid, so no OS DateTimePicker remains.
+  assert.doesNotMatch(code(propose), /<DateTimePicker\b/, "T-7 Propose picks time on the shared grid, not the OS DateTimePicker");
   assert.doesNotMatch(code(propose), /<RNModal\b/, "T-7 Propose must not put iOS pickers in nested RN Modal(s)");
   assert.doesNotMatch(
     code(propose),

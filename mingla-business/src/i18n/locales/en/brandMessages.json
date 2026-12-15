@@ -75,6 +75,7 @@
     "list_end": "All {{n}} brands",
     "list_end_one": "Your only brand",
     "sender_as_brand": "As {{brand}} · by {{who}}",
+    "sender_as_brand_only": "As {{brand}}",
     "by_you": "you",
     "by_teammate": "a teammate",
     "plan_card_by_one": "{{name}} added 1 item to the plan",

@@ -159,6 +159,39 @@ describe("#4882 TimeList: equal columns, opens on the chosen time", () => {
     tree.unmount();
   });
 
+  it("scrolls={false} lays the rows flat for a sheet that already scrolls (no nested list, no anchor scroll)", () => {
+    // Phone check: inside the scrolling Likes schedule sheet, Android gave the
+    // drag to the sheet and the nested list never moved past 02:45.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ScrollView } = require("react-native");
+    const tree = mount(<TimeList value="21:19" onChange={jest.fn()} stepMinutes={30} styles={styles} testIDPrefix="t" columns={4} scrolls={false} />);
+    expect(tree.root.findAll((n) => n.type === ScrollView)).toHaveLength(0);
+    expect(rows(tree)).toHaveLength(12); // 48 half-hour slots / 4
+    expect(rows(tree).filter((r) => typeof r.props.onLayout === "function")).toHaveLength(0);
+    tree.unmount();
+  });
+
+  it("the datetime picker passes timeListScrolls={false} through to its time list", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ScrollView } = require("react-native");
+    const tree = mount(
+      <CalendarSurface
+        mode="datetime"
+        label="When"
+        value={{ date: "2026-12-17", time: "19:30" }}
+        onChange={jest.fn()}
+        timeZone="America/New_York"
+        timeStepMinutes={30}
+        timeListScrolls={false}
+        onDone={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    const list = tree.root.find((n) => n.props.testID === "calendar-time-list");
+    expect(list.type).not.toBe(ScrollView);
+    tree.unmount();
+  });
+
   it("with no time chosen, no row scrolls (the list starts at the top)", () => {
     const tree = mount(<TimeList value="" onChange={jest.fn()} stepMinutes={15} styles={styles} testIDPrefix="t" columns={4} />);
     expect(rows(tree).filter((r) => typeof r.props.onLayout === "function")).toHaveLength(0);

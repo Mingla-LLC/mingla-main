@@ -56,7 +56,8 @@ describe("#3682 wave 3 — partial send-now", () => {
       mode: "partial", delivered: 2, deferred: 0, failed: 1, skippedAfterConfirm: 0,
     });
     expect(invoke.mock.calls[0][1].body.action).toBe("confirm_push_v1");
-    expect(partialSendLine(2, 1)).toBe("Sent to 2 people. 1 person couldn't be reached by the provider.");
+    // #4892 — the line no longer blames the provider; it points to the report.
+    expect(partialSendLine(2, 1)).toBe("Sent to 2 people. 1 person didn't get it. See who in Campaigns.");
   });
 
   it("a full send is still a plain send with zero failed", async () => {

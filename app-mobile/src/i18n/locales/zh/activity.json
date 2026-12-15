@@ -202,6 +202,7 @@
     "assumptionWarning": "{{assumption}}。请在安排前确认营业时间。",
     "selectDate": "选择日期",
     "selectTime": "选择时间",
+    "noTimesLeftToday": "今天已没有可选时间。请改选日期。",
     "cancel": "取消",
     "done": "完成",
     "rightNow": "现在",

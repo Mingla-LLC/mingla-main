@@ -658,7 +658,12 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4847 M48 (two WhatsApp lines): M48 (20290118104847) registered in the #1857, #1931 and #2117 inventories and the m48-whatsapp-lines suite in the #1931 and #2117 ones; M48 skipped in the filtered pre-#1931 and pre-#2117 replays (as M47 is); re-sealed.
 // #3281 cancelled nights server: 20290119003281 registered in the #1857, #1931 and #2117 inventories and its pg17 suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (its drift guard pins bodies whose migrations those replays skip); re-sealed.
-export const BOOTSTRAP_SHA256 = "88b0c473622b23473fcb1e9ebdd00a60c78ec9edfdd4de24a852e0c4dcb74e69";
+// #4892 SMS Blast reach: migration 20290119004892 (biz_campaign_not_delivered_v1, CREATE OR REPLACE only, replays standalone) registered in the #1857, #1931 and #2117 inventories with its pg17 suite and sidecar in the #1931 and #2117 ones; the issue_4892_not_delivered render test (run by jest.issue1780.render.cjs) registered in the #873 suite's expectedFiles and originPaths; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+// #4894 Guest chat staff hidden: 20290119004894 registered in the #1857, #1931 and #2117 inventories and the guest-chat-staff-hidden suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (as #4459 and #4579 are); re-sealed.
+// #4894 tester adversarial suite (guest-chat-staff-hidden tester) registered in the #1931 and #2117 inventories; re-sealed.
+// #4569 WhatsApp codes: migration 20290120004569 (otp_default_channel on sms_country_switches) registered in the #1857, #1931 and #2117 inventories; not skipped (additive ALTER on a table every replay creates); re-sealed.
+// #4880 venue Revenue card: migration 20290121004880 registered after #4569's in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays, and its pg17 suite and sidecar registered; re-sealed.
+export const BOOTSTRAP_SHA256 = "7ccf7d11cce69cca438b9c08405a882a4abfec5746f338919685fc25b6bf27ff";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

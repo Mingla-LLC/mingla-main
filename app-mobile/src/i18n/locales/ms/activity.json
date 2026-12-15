@@ -202,6 +202,7 @@
     "assumptionWarning": "{{assumption}}. Sila sahkan waktu operasi sebelum menjadualkan.",
     "selectDate": "Pilih Tarikh",
     "selectTime": "Pilih Masa",
+    "noTimesLeftToday": "Tiada masa lagi hari ini. Pilih tarikh lain.",
     "cancel": "Batal",
     "done": "Selesai",
     "rightNow": "Sekarang juga",

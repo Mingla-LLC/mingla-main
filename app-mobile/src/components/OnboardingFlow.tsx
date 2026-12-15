@@ -38,12 +38,14 @@ import { throttledReverseGeocode, clearGeocodeCache } from '../utils/throttledGe
 // forward/limit=1 single-shot. inBottomSheet={false} because onboarding is a
 // plain SafeAreaView+ScrollView, not a gorhom <BottomSheet>.
 import { AddressInput, type PlaceDetails } from './location/AddressInput'
-import { sendOtp, verifyOtp, OtpChannel, type SendOtpResult } from '../services/otpService'
+import { sendOtp, verifyOtp, OtpChannel, type OtpRequestChannel, type SendOtpResult } from '../services/otpService'
 import {
   codeStepPresentation,
+  phoneStepCta,
   phoneStepPresentation,
-  phoneStepSendChannel,
+  phoneStepRequestChannel,
   refusedForNumber,
+  sentOtpChannel,
   shouldDismissKeyboardFor,
   SUPPORT_EMAIL,
   withRefusedChannel,
@@ -1486,6 +1488,7 @@ const OnboardingFlow = ({
   const refusalMessages = useMemo(() => ({
     smsRefused: t('onboarding:phone.error_sms_refused'),
     callRefused: t('onboarding:phone.error_call_refused'),
+    whatsappRefused: t('onboarding:phone.error_whatsapp_refused'),
     allRefused: t('onboarding:phone.error_all_refused'),
   }), [t])
   // One owner for the phone step's message, support route and button state.
@@ -1496,6 +1499,11 @@ const OnboardingFlow = ({
       refusalMessages,
     ),
     [refusedChannels, phoneError, phoneErrorKind, refusalMessages],
+  )
+  // #4569: what the phone step's button says (WhatsApp for a +234 first send).
+  const phoneCta = useMemo(
+    () => phoneStepCta(buildE164(), refusedChannels),
+    [buildE164, refusedChannels],
   )
   // #4561 P3-2: the moment the phone step presents the support route, close
   // the keyboard so Email support and the address are not covered.
@@ -1518,17 +1526,18 @@ const OnboardingFlow = ({
     // Android reads the error line's live region; iOS needs an explicit announce.
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message)
   }, [])
-  const trackSendFailure = useCallback((result: SendOtpResult, channel: OtpChannel) => {
+  const trackSendFailure = useCallback((result: SendOtpResult, channel: OtpRequestChannel) => {
     mixpanelService.track('Phone Code Send Failed', {
       surface: 'onboarding',
       channel,
       failure_class: result.code ?? 'send_failed',
     })
   }, [])
-  const showPhoneSendFailure = useCallback((result: SendOtpResult, channel: OtpChannel, e164: string) => {
+  const showPhoneSendFailure = useCallback((result: SendOtpResult, channel: OtpRequestChannel, e164: string) => {
     trackSendFailure(result, channel)
     if (result.code === 'channel_unavailable') {
-      const refused = recordRefusal(e164, result.channel ?? channel)
+      // #4569: a 'default' refusal is recorded on the channel the server used.
+      const refused = recordRefusal(e164, result.channel ?? (channel === 'default' ? 'sms' : channel))
       // The message itself is derived from the refusal (phonePresentation);
       // the announcement reads the same derivation, so they always match.
       setPhoneError(null)
@@ -1565,14 +1574,15 @@ const OnboardingFlow = ({
       return
     }
     const e164 = buildE164()
-    const sendChannel = phoneStepSendChannel(refusedForNumber(refusedSends, e164))
-    if (sendChannel === null) return // #4561 Q-1: text and call both refused for this number
+    const requestChannel = phoneStepRequestChannel(refusedForNumber(refusedSends, e164))
+    if (requestChannel === null) return // #4561 Q-1: text and call both refused for this number
     setPhoneError(null)
     setPhoneErrorKind(null)
     setSendingOtp(true)
-    logger.onboarding('Sending OTP', { phone: e164.slice(0, 4) + '****', channel: sendChannel })
-    // The first channel is SMS unless the provider refused it for this number.
-    const result = sendChannel === 'sms' ? await sendOtp(e164) : await sendOtp(e164, sendChannel)
+    logger.onboarding('Sending OTP', { phone: e164.slice(0, 4) + '****', channel: requestChannel })
+    // #4569: the first send is 'default' (the server picks: WhatsApp for
+    // Nigeria once on, SMS elsewhere); after a refusal the next channel by name.
+    const result = await sendOtp(e164, requestChannel)
     setSendingOtp(false)
     if (result.success) {
       // Server confirmed phone is already verified — skip OTP, mark verified
@@ -1582,10 +1592,12 @@ const OnboardingFlow = ({
         goToSubStep('gender_identity')
         return
       }
-      if (sendChannel !== 'sms') {
-        mixpanelService.track('Phone Code Fallback Sent', { surface: 'onboarding', channel: sendChannel })
+      // The code screen shows the channel the server actually used.
+      const sentChannel = sentOtpChannel(result.channel, requestChannel)
+      if (requestChannel !== 'default') {
+        mixpanelService.track('Phone Code Fallback Sent', { surface: 'onboarding', channel: sentChannel })
       }
-      setActiveChannel(sendChannel)
+      setActiveChannel(sentChannel)
       setChannelConfirmation(null)
       setShowChannelOptions(false)
       setPickerRefusal(null)
@@ -1594,7 +1606,7 @@ const OnboardingFlow = ({
       setOtpAttempts(0)
       goNext() // advance to OTP sub-step
     } else {
-      showPhoneSendFailure(result, sendChannel, e164)
+      showPhoneSendFailure(result, requestChannel, e164)
     }
   }, [isPhoneValid, buildE164, goNext, data.phoneVerified, goToSubStep, refusedSends, showPhoneSendFailure])
 
@@ -2531,9 +2543,12 @@ const OnboardingFlow = ({
           : {
             // #4561: after a refused text the button calls; with both refused
             // it stays disabled until the number changes (Q-1).
-            label: phonePresentation.sendChannel === 'call'
+            // #4569: a +234 number's first send says WhatsApp.
+            label: phoneCta === 'call'
               ? t('onboarding:phone.cta_call_me')
-              : t('onboarding:phone.cta_send_code'),
+              : phoneCta === 'whatsapp'
+                ? t('onboarding:phone.cta_send_code_whatsapp')
+                : t('onboarding:phone.cta_send_code'),
             disabled: !isPhoneValid() || !smsConsentChecked || phonePresentation.sendChannel === null,
             loading: sendingOtp,
             onPress: handleSendOtp,
@@ -2629,7 +2644,7 @@ const OnboardingFlow = ({
       default:
         return { label: t('common:next'), disabled: false, loading: false, onPress: handleGoNext, hide: false }
     }
-  }, [navState, data, otpCode, otpLoading, sendingOtp, isPhoneValid, smsConsentChecked, phonePresentation, valuePropBeat, locationStatus, selectedLocation, savingPrefs, prefsSaveError, handleGoNext, handleSendOtp, handleVerifyOtp, handleLocationRequest, handleManualLocation, handleSavePreferences, handleSaveIdentity, persistStep, goToSubStep, launchGate, launchGateSelectedCity, launchGateWriting, handleLaunchGateConfirmCity, handleLaunchGateProceedWithGps, handleLaunchGateRetry, onboardingMode, claimNamePrefilled])
+  }, [navState, data, otpCode, otpLoading, sendingOtp, isPhoneValid, smsConsentChecked, phonePresentation, phoneCta, valuePropBeat, locationStatus, selectedLocation, savingPrefs, prefsSaveError, handleGoNext, handleSendOtp, handleVerifyOtp, handleLocationRequest, handleManualLocation, handleSavePreferences, handleSaveIdentity, persistStep, goToSubStep, launchGate, launchGateSelectedCity, launchGateWriting, handleLaunchGateConfirmCity, handleLaunchGateProceedWithGps, handleLaunchGateRetry, onboardingMode, claimNamePrefilled])
 
   // ─── Render Step Content ───
   // #4561: the one support route (Q-2/Q-8): mailto plus the address as text,
@@ -2893,7 +2908,9 @@ const OnboardingFlow = ({
           <Text style={styles.body}>
             {activeChannel === 'call'
               ? t('onboarding:otp.body_call', { phone: buildE164() })
-              : t('onboarding:otp.body', { phone: buildE164() })}
+              : activeChannel === 'whatsapp'
+                ? t('onboarding:otp.body_whatsapp')
+                : t('onboarding:otp.body', { phone: buildE164() })}
           </Text>
           {channelConfirmation && (
             <Text style={styles.channelConfirmation}>{channelConfirmation}</Text>
@@ -2949,7 +2966,9 @@ const OnboardingFlow = ({
                       accessibilityLabel={t('onboarding:otp.resend_sms_accessibility')}
                     >
                       <Icon name="message-square" size={18} color={colors.text.secondary} />
-                      <Text style={styles.channelButtonText}>{t('onboarding:otp.resend_sms')}</Text>
+                      <Text style={styles.channelButtonText} numberOfLines={1}>
+                        {activeChannel === 'whatsapp' ? t('onboarding:otp.text_me_instead') : t('onboarding:otp.resend_sms')}
+                      </Text>
                     </Pressable>
                   ) : null}
                   {codePresentation.pickerChannels.includes('call') ? (
@@ -2960,7 +2979,9 @@ const OnboardingFlow = ({
                       accessibilityLabel={t('onboarding:otp.call_me_accessibility')}
                     >
                       <Icon name="call" size={18} color={colors.text.secondary} />
-                      <Text style={styles.channelButtonText}>{t('onboarding:otp.call_me')}</Text>
+                      <Text style={styles.channelButtonText} numberOfLines={1}>
+                        {activeChannel === 'whatsapp' ? t('onboarding:otp.call_me_short') : t('onboarding:otp.call_me')}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>

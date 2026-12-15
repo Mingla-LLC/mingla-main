@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "../services/supabase";
 import { chatKeys } from "./queryKeys";
+import { brandGuestParticipantsFromMembers } from "../components/chat/brandGuestParticipants";
 
 export interface ChatParticipant {
   userId: string;
@@ -24,6 +25,28 @@ const readableName = (profile: ProfileRow | undefined): string => {
   return "Unknown";
 };
 
+/**
+ * #4894: a brand Guest chat reads its people from the server's member list
+ * (issue_4459_list_brand_guest_members), which leaves Mingla staff out and
+ * builds every name server-side (never an email or a handle). See
+ * brandGuestParticipantsFromMembers. A removed guest reads nobody.
+ */
+export interface ConversationParticipantsOptions {
+  brandGuest?: boolean;
+  removed?: boolean;
+}
+
+async function fetchBrandGuestParticipants(
+  conversationId: string,
+  currentUserId: string | null | undefined,
+): Promise<ChatParticipant[]> {
+  const { data, error } = await supabase.rpc("issue_4459_list_brand_guest_members", {
+    p_conversation_id: conversationId,
+  });
+  if (error) throw error;
+  return brandGuestParticipantsFromMembers(data, currentUserId);
+}
+
 // Two-step fetch: conversation_participants.user_id FK targets auth.users(id),
 // NOT public.profiles(id), so PostgREST has no relationship to walk for an
 // implicit `profiles!inner(...)` join (errors with "Could not find a
@@ -33,14 +56,24 @@ const readableName = (profile: ProfileRow | undefined): string => {
 export function useConversationParticipants(
   conversationId: string | null,
   currentUserId?: string | null,
+  options?: ConversationParticipantsOptions,
 ) {
+  const brandGuest = options?.brandGuest === true;
+  const removed = options?.removed === true;
   return useQuery<ChatParticipant[]>({
-    queryKey: chatKeys.participants(conversationId),
+    // #4894: the source is part of the key (invalidations by the
+    // participants prefix still reach it); a Guest chat's people change
+    // rarely, so it polls the member list once a minute, not every 5 s.
+    queryKey: [...chatKeys.participants(conversationId), brandGuest ? "brand_guest" : "roster"],
     enabled: !!conversationId,
     staleTime: 30_000,
-    refetchInterval: 5_000,
+    refetchInterval: brandGuest ? 60_000 : 5_000,
     queryFn: async () => {
       if (!conversationId) return [];
+      if (brandGuest) {
+        if (removed) return [];
+        return fetchBrandGuestParticipants(conversationId, currentUserId);
+      }
 
       const { data: rows, error: rowsError } = await supabase
         .from("conversation_participants")

@@ -67,6 +67,8 @@ type SurfaceModeProps =
       /** When set, Clear commits "no value" through this and closes (an optional field). */
       onClear?: () => void;
       timeStepMinutes?: 5 | 15 | 30;
+      /** #4882: false when the host sheet already scrolls (see TimeList `scrolls`). */
+      timeListScrolls?: boolean;
       minTime?: WallTime;
       maxTime?: WallTime;
     };
@@ -644,6 +646,7 @@ export function CalendarSurface(props: CalendarSurfaceProps): React.ReactElement
             value={dateTimeDraft.time}
             onChange={(time) => setDateTimeDraft((cur) => ({ ...cur, time }))}
             stepMinutes={props.timeStepMinutes ?? 15}
+            scrolls={props.timeListScrolls !== false}
             min={timeMin}
             max={timeMax}
             styles={styles}

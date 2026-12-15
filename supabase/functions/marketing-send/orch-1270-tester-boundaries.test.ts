@@ -79,18 +79,31 @@ t("NG WAT midnight (00:00 WAT = 23:00Z) → DEFER; next_attempt_at ≈ next 08:0
   assertEquals(new Date(d.next_attempt_at).getUTCHours(), 7);
 });
 
-// ── Unknown timezone → terminal fail, NEVER infinite defer (real fn) ───────────
-t("unrecognized US area code (500) → FAIL(unknown_timezone), not defer", () => {
+// ── Unknown timezone → SEND now, never fail and never defer (real fn) ─────────
+// #4892 (Seth, 14 Dec 2026): a text is never held or failed because Mingla
+// cannot work out the guest's local time. (A country Mingla cannot text is
+// refused earlier, by the price/switch check, before this helper runs.)
+t("unrecognized US area code (500) at 02:00Z → SEND now (#4892), not fail, not defer", () => {
   const d = decideSmsDisposition("+15005550000", "US", new Date("2026-07-15T02:00:00Z"), null);
-  assertEquals(d.action, "fail");
-  if (d.action !== "fail") throw new Error("unreachable");
-  assertEquals(d.reason, "unknown_timezone");
+  assertEquals(d.action, "send");
 });
-t("null country / +44 UK → FAIL(unknown_timezone) (no market)", () => {
+t("null country / +44 with no market → SEND now (#4892): no window to hold it to", () => {
   const d = decideSmsDisposition("+447700900000", null, new Date("2026-07-15T02:00:00Z"), null);
-  assertEquals(d.action, "fail");
-  if (d.action !== "fail") throw new Error("unreachable");
-  assertEquals(d.reason, "unknown_timezone");
+  assertEquals(d.action, "send");
+});
+t("a deferred row whose zone can no longer be placed → SEND now, never quiet_hours_unreachable", () => {
+  const existing = {
+    status: "deferred",
+    attempt_count: 30,
+    created_at: new Date(Date.parse("2026-07-15T02:00:00Z") - 25 * HOUR_MS).toISOString(),
+  };
+  const d = decideSmsDisposition("+15005550000", "US", new Date("2026-07-15T02:00:00Z"), existing);
+  assertEquals(d.action, "send");
+});
+t("a KNOWN zone outside its window still defers (quiet hours unchanged for known zones)", () => {
+  // 336 was missing before #4892; it is Eastern now. 02:00Z = 22:00 EDT → hold.
+  const d = decideSmsDisposition("+13365550000", "US", new Date("2026-07-15T02:00:00Z"), null);
+  assertEquals(d.action, "defer");
 });
 
 // ── EXACT termination boundaries (attempt count) ───────────────────────────────

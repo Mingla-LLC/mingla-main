@@ -133,6 +133,13 @@ export async function extractFunctionErrorFields(
 export type OtpDeliveryChannel = 'sms' | 'whatsapp' | 'call'
 
 /**
+ * #4569: what the app may ASK send-otp for. 'default' lets the server pick
+ * from the destination country's switch (WhatsApp for Nigeria once ops turns
+ * it on, SMS everywhere else) and it replies with the channel it used.
+ */
+export type OtpRequestChannel = OtpDeliveryChannel | 'default'
+
+/**
  * What a failed send means. A body with no recognised `code` (an older
  * server, a network failure, a gateway page) is the retryable `send_failed`.
  */
@@ -166,11 +173,20 @@ function isOtpChannel(value: unknown): value is OtpDeliveryChannel {
   return typeof value === 'string' && (OTP_CHANNELS as readonly string[]).includes(value)
 }
 
+/**
+ * The channel a 'default' request was refused on: the server's `channel` when
+ * it is one 'default' can resolve to (sms or whatsapp), else sms.
+ */
+function defaultRefusalChannel(body: Record<string, unknown> | null): OtpDeliveryChannel {
+  const named = body?.channel
+  return named === 'whatsapp' || named === 'sms' ? named : 'sms'
+}
+
 /** Map a send-otp error body (or none) to a failed result. */
 export function readSendOtpFailure(
   body: Record<string, unknown> | null,
   message: string,
-  requestedChannel: OtpDeliveryChannel,
+  requestedChannel: OtpRequestChannel,
 ): SendOtpFailure {
   const rawCode = body?.code
   const code: SendOtpFailureCode =
@@ -181,8 +197,9 @@ export function readSendOtpFailure(
   if (code === 'channel_unavailable') {
     // The refusal is recorded against the channel the app ASKED for. A reply
     // naming another channel is ignored: it must never mark a channel refused
-    // that was not requested (#4561 rework, gap 3).
-    const channel = requestedChannel
+    // that was not requested (#4561 rework, gap 3). A 'default' request named
+    // no channel, so the server's choice (sms or whatsapp only) is used (#4569).
+    const channel = requestedChannel === 'default' ? defaultRefusalChannel(body) : requestedChannel
     const offered = Array.isArray(body?.alternatives) ? (body?.alternatives as unknown[]) : []
     result.channel = channel
     result.alternatives = offered.filter(isOtpChannel).filter((c) => c !== channel)
@@ -219,6 +236,50 @@ export function otpPickerChannels(
   return OFFERED_CHANNELS.filter((c) => !refused.includes(c))
 }
 
+/** #4569: a Nigerian (+234) number gets its first code on WhatsApp. */
+export function isWhatsAppFirstNumber(e164: string | null | undefined): boolean {
+  return typeof e164 === 'string' && e164.startsWith('+234')
+}
+
+/**
+ * #4569: what the phone step's main button asks send-otp for. The first send
+ * is 'default' (the server picks); once a 'default' send was refused on
+ * WhatsApp it asks for SMS by name, then a call, then nothing.
+ */
+export function phoneStepRequestChannel(
+  refused: readonly OtpDeliveryChannel[],
+): OtpRequestChannel | null {
+  const send = phoneStepSendChannel(refused)
+  if (send === 'sms' && !refused.includes('whatsapp')) return 'default'
+  return send
+}
+
+/**
+ * #4569: what the phone step's main button says it will do: WhatsApp for a
+ * +234 number's first send, text for everyone else, call after a refused text.
+ */
+export function phoneStepCta(
+  e164: string | null | undefined,
+  refused: readonly OtpDeliveryChannel[],
+): OtpDeliveryChannel | null {
+  const request = phoneStepRequestChannel(refused)
+  if (request === 'default') return isWhatsAppFirstNumber(e164) ? 'whatsapp' : 'sms'
+  return request
+}
+
+/**
+ * #4569: the channel a successful send actually went on. The screen shows the
+ * server's answer; an older server that names none used what was asked
+ * ('default' meant SMS before #4569).
+ */
+export function sentOtpChannel(
+  serverChannel: unknown,
+  requested: OtpRequestChannel,
+): OtpDeliveryChannel {
+  if (isOtpChannel(serverChannel)) return serverChannel
+  return requested === 'default' ? 'sms' : requested
+}
+
 /** Refusals remembered for `number`; any other number (digits or country) has none. */
 export function refusedForNumber(
   remembered: { number: string; channels: readonly OtpDeliveryChannel[] },
@@ -241,6 +302,8 @@ export interface RefusalMessages {
   smsRefused: string
   /** Optional for older callers; a refused call is then described as nothing. */
   callRefused?: string
+  /** #4569: a refused WhatsApp code (the button then texts). Optional. */
+  whatsappRefused?: string
   allRefused: string
 }
 
@@ -256,6 +319,7 @@ function refusalMessage(
   if (phoneStepSendChannel(refused) === null) return messages.allRefused
   if (refused.includes('sms')) return messages.smsRefused
   if (refused.includes('call')) return messages.callRefused ?? null
+  if (refused.includes('whatsapp')) return messages.whatsappRefused ?? null
   return null
 }
 
