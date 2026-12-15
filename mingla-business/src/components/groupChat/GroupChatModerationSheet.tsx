@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from "re
 import { color, radius, space } from "../../constants/designSystem";
 import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Icon";
+import { SheetScrollLayout } from "../ui/SheetScrollLayout";
 import type { EventGroupParticipant } from "../../services/groupChatService";
 
 export interface GroupChatModerationSheetProps {
@@ -27,61 +28,72 @@ export const GroupChatModerationSheet: React.FC<GroupChatModerationSheetProps> =
 }) => (
   <Sheet visible={visible} onClose={onClose} snapPoint="half">
     <View style={styles.host}>
-      <Text style={styles.title}>Guest chat settings</Text>
-      <View style={styles.toggleRow}>
-        <View style={styles.toggleCopy}>
-          <Text style={styles.rowTitle}>Announcements only</Text>
-          <Text style={styles.rowSub}>Only your brand can post. Guests can still read.</Text>
+      {/* #4894: the title, the Announcements toggle and the count stay pinned;
+          only the member list scrolls (the panel is a fixed height and clips). */}
+      <View style={styles.header} testID="group-chat-moderation-header">
+        <Text style={styles.title}>Guest chat settings</Text>
+        <View style={styles.toggleRow}>
+          <View style={styles.toggleCopy}>
+            <Text style={styles.rowTitle}>Announcements only</Text>
+            <Text style={styles.rowSub}>Only your brand can post. Guests can still read.</Text>
+          </View>
+          <Switch
+            value={broadcastOnly}
+            onValueChange={onToggleBroadcastOnly}
+            trackColor={{ false: color.fill.step, true: color.paper }}
+            thumbColor={broadcastOnly ? color.ink : color.text1}
+          />
         </View>
-        <Switch
-          value={broadcastOnly}
-          onValueChange={onToggleBroadcastOnly}
-          trackColor={{ false: color.fill.step, true: color.paper }}
-          thumbColor={broadcastOnly ? color.ink : color.text1}
-        />
-      </View>
 
-      <Text style={styles.rowSub}>Your posts notify every guest. A guest message notifies you only when it tags or replies to you.</Text>
-      <Text style={styles.sectionLabel}>All members · {participants.length}</Text>
-      {loading ? <ActivityIndicator color={color.text2} /> : null}
-      {participants.map((participant) => (
-        <View key={participant.user_id} style={styles.memberRow}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {participant.display_name.trim().charAt(0).toUpperCase() || "B"}
-            </Text>
+        <Text style={styles.rowSub}>Your posts notify every guest. A guest message notifies you only when it tags or replies to you.</Text>
+        <Text style={styles.sectionLabel} testID="group-chat-moderation-count">All members · {participants.length}</Text>
+      </View>
+      <SheetScrollLayout testID="group-chat-moderation-members">
+        {loading ? <ActivityIndicator color={color.text2} /> : null}
+        {participants.map((participant) => (
+          <View key={participant.user_id} style={styles.memberRow} testID={`group-chat-member-${participant.user_id}`}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {participant.display_name.trim().charAt(0).toUpperCase() || "B"}
+              </Text>
+            </View>
+            <View style={styles.memberInfo}>
+              <Text style={styles.rowTitle} numberOfLines={1}>
+                {participant.display_name}
+              </Text>
+              <Text style={styles.rowSub} numberOfLines={1}>
+                {participant.is_team
+                  ? "Your team"
+                  : `${participant.shown_as_going ? "Shown as going · " : ""}Joined ${new Date(participant.joined_at).toLocaleDateString()}`}
+              </Text>
+            </View>
+            {/* #4459: the brand team stays in its Guest chat; only guests can be removed. */}
+            {participant.is_team ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${participant.display_name} from the Guest chat`}
+                onPress={() => onRemoveParticipant(participant.user_id)}
+                style={styles.removeButton}
+              >
+                <Icon name="trash" size={16} color={color.errorText} />
+              </Pressable>
+            )}
           </View>
-          <View style={styles.memberInfo}>
-            <Text style={styles.rowTitle} numberOfLines={1}>
-              {participant.display_name}
-            </Text>
-            <Text style={styles.rowSub} numberOfLines={1}>
-              {participant.is_team
-                ? "Your team"
-                : `${participant.shown_as_going ? "Shown as going · " : ""}Joined ${new Date(participant.joined_at).toLocaleDateString()}`}
-            </Text>
-          </View>
-          {/* #4459: the brand team stays in its Guest chat; only guests can be removed. */}
-          {participant.is_team ? null : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${participant.display_name} from the Guest chat`}
-              onPress={() => onRemoveParticipant(participant.user_id)}
-              style={styles.removeButton}
-            >
-              <Icon name="trash" size={16} color={color.errorText} />
-            </Pressable>
-          )}
-        </View>
-      ))}
+        ))}
+      </SheetScrollLayout>
     </View>
   </Sheet>
 );
 
 const styles = StyleSheet.create({
   host: {
+    flex: 1,
     gap: space[4],
-    padding: space[6],
+    paddingHorizontal: space[6],
+    paddingTop: space[6],
+  },
+  header: {
+    gap: space[4],
   },
   title: {
     fontSize: 18,
