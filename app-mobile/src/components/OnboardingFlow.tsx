@@ -77,6 +77,9 @@ import { withTimeout } from '../utils/withTimeout'
 import { signOutWithPrivateCleanup } from '../utils/authCleanup'
 import { logAppsFlyerEvent } from '../services/appsFlyerService'
 import { mixpanelService } from '../services/mixpanelService'
+// #4912 — the Explorer ad funnel in PostHog, and the ad link's city.
+import { postHogService } from '../services/postHogService'
+import { clearLinkCity, fetchLinkCity, noteCityFromPoint, readLinkCity } from '../services/explorerFunnelAnalytics'
 import {
   type ClaimedEntry,
   type PendingClaim,
@@ -98,7 +101,8 @@ import { OnboardingFriendsAndPairingStep } from './onboarding/OnboardingFriendsA
 import { OnboardingConsentStep } from './onboarding/OnboardingConsentStep'
 import { TicketsFoundStep } from './onboarding/TicketsFoundStep'
 import { LaunchCityPicker } from './onboarding/LaunchCityPicker'
-import { checkLaunchCity, type LaunchCityWithBbox } from '../hooks/useLaunchCityGate'
+import { buildLaunchCityOverride, checkLaunchCity, type LaunchCityWithBbox } from '../hooks/useLaunchCityGate'
+import { identityLocale, linkCityLocale, runLinkCitySeed, shouldTryLinkCitySeed, type LinkCityLocale } from '../hooks/linkCitySeed'
 import { Checkbox } from './ui/checkbox'
 import InAppBrowserModal from './InAppBrowserModal'
 import { LEGAL_URLS } from '../constants/urls'
@@ -372,6 +376,14 @@ const GettingExperiencesScreen: React.FC<GettingExperiencesScreenProps> = ({
         mixpanelService.setUserPropertyOnce({
           onboarding_completed_at: new Date().toISOString(),
         })
+        // #4912 — onboarding done. The person's live city rides on the event as
+        // the `city` super property; data.cityName can be a GPS suburb, so it is
+        // not sent here (an event property would override the super property).
+        postHogService.capture('onboarding_completed', {
+          country: data.userCountry || null,
+        })
+        // #4912 — an ad link's city has done its job.
+        void clearLinkCity()
 
         // Only clear persistence AFTER DB confirms success
         await clearOnboardingData()
@@ -797,6 +809,13 @@ const OnboardingFlow = ({
   const [claimPhonePrefilled, setClaimPhonePrefilled] = useState(false)
   const [deferredLocationSeeded, setDeferredLocationSeeded] = useState(false)
   const deferredLocationSeedAttemptedRef = useRef(false)
+  // #4912 — an ad link's city, set before the location step (latched: it never
+  // flips while the person is on that step).
+  const [linkCitySeeded, setLinkCitySeeded] = useState(false)
+  // Set once a held city was found (a link that arrives later is still read
+  // at the next step change); in flight blocks overlapping reads.
+  const linkCitySeedAttemptedRef = useRef(false)
+  const linkCitySeedInFlightRef = useRef(false)
 
   useEffect(() => {
     if (
@@ -831,6 +850,16 @@ const OnboardingFlow = ({
         }),
       )
       setDeferredLocationSeeded(true)
+      // #4912 — the ticket's venue point -> the live city it is in (never the
+      // venue's own place text).
+      // A venue in no live city sends no `city` (a null would override the
+      // super property on this event).
+      void noteCityFromPoint(seed.lat, seed.lng).then((city) => {
+        postHogService.capture('onboarding_city_set', {
+          ...(city !== null ? { city } : {}),
+          city_source: 'ticket',
+        })
+      })
     }).catch((error) => {
       logger.onboarding('deferred location seed failed; keeping location step', {
         error: error instanceof Error ? error.message : String(error),
@@ -933,9 +962,9 @@ const OnboardingFlow = ({
   const onboardingSequenceOptions = useMemo(() => ({
     needsLanguage: !isDeviceLanguageSupported(),
     phonePreVerified,
-    skipLocation: onboardingMode === 'finish_setup' && deferredLocationSeeded,
+    skipLocation: (onboardingMode === 'finish_setup' && deferredLocationSeeded) || linkCitySeeded,
     showTicketConfirmation: foundItems.length > 0,
-  }), [deferredLocationSeeded, foundItems.length, onboardingMode, phonePreVerified])
+  }), [deferredLocationSeeded, foundItems.length, linkCitySeeded, onboardingMode, phonePreVerified])
 
   // ─── State Machine ───
   const {
@@ -985,6 +1014,18 @@ const OnboardingFlow = ({
         substep: prevSubStepRef.current,
       })
       mixpanelService.trackOnboardingStepViewed(navState.step)
+      // #4912 — the same funnel in PostHog (city rides along as a super property).
+      postHogService.capture('onboarding_step_completed', {
+        step: prevStepRef.current,
+        substep: prevSubStepRef.current,
+        mode: onboardingMode,
+      })
+      postHogService.capture('onboarding_step_viewed', {
+        step: navState.step,
+        substep: navState.subStep,
+        mode: onboardingMode,
+        location_skipped: onboardingSequenceOptions.skipLocation === true,
+      })
       prevStepRef.current = navState.step
       prevSubStepRef.current = navState.subStep
     } else if (navState.subStep !== prevSubStepRef.current) {
@@ -992,6 +1033,90 @@ const OnboardingFlow = ({
       prevSubStepRef.current = navState.subStep
     }
   }, [navState.step, navState.subStep])
+
+  // #4912 — the first screen's view (the effect above fires only on a change).
+  const firstStepViewSentRef = useRef(false)
+  useEffect(() => {
+    if (firstStepViewSentRef.current) return
+    firstStepViewSentRef.current = true
+    postHogService.capture('onboarding_step_viewed', {
+      step: navState.step,
+      substep: navState.subStep,
+      mode: onboardingMode,
+      location_skipped: onboardingSequenceOptions.skipLocation === true,
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // #4912 — an ad link's city: preset it before the location step, the same
+  // four preference fields the launch-city picker writes (I-1028 one location
+  // owner), then hide the location step. Only while the person is still before
+  // step 3 and has no location yet; a ticket's city wins (finish_setup seed).
+  // The held city is cleared when onboarding completes, not here.
+  const navStepRef = useRef(navState.step)
+  navStepRef.current = navState.step
+  const linkCityLocaleRef = useRef<LinkCityLocale | null>(null)
+  useEffect(() => {
+    if (!shouldTryLinkCitySeed({
+      userId: user?.id,
+      attempted: linkCitySeedAttemptedRef.current,
+      inFlight: linkCitySeedInFlightRef.current,
+      step: navState.step,
+      hasCoordinates: data.coordinates != null,
+      ticketSeedWins: onboardingMode === 'finish_setup' && deferredLocationSeed !== null,
+    })) return
+    linkCitySeedInFlightRef.current = true
+    const userId = user!.id
+    void runLinkCitySeed({
+      readHeldSlug: async () => (await readLinkCity())?.slug ?? null,
+      markAttempted: () => { linkCitySeedAttemptedRef.current = true },
+      fetchCity: fetchLinkCity,
+      currentStep: () => navStepRef.current,
+      writeCity: async (city) => {
+        await PreferencesService.updateUserPreferences(userId, buildLaunchCityOverride(city))
+      },
+      applyCity: (city) => {
+        queryClient.invalidateQueries({ queryKey: ['userPreferences', userId] })
+        queryClient.invalidateQueries({ queryKey: ['userLocation', userId] })
+        // The Step-4 save reads these (resolveOnboardingLocationOverride), so the
+        // link city survives it.
+        setData((previous) => ({
+          ...previous,
+          useGpsLocation: false,
+          cityName: city.name,
+          manualLocation: city.name,
+          coordinates: { lat: city.center_lat, lng: city.center_lng },
+        }))
+        // Skipping the location step skips its locale detection: take currency
+        // and units from the city's country instead. The details step saves its
+        // own locale later, so it reads this ref and keeps the city's. An
+        // unknown country gives no locale (the phone country's stays).
+        const locale = linkCityLocale(detectLocaleFromCountryName(city.country))
+        if (locale !== null) {
+          linkCityLocaleRef.current = locale
+          PreferencesService.updateUserProfile(userId, locale).catch((err) => {
+            console.warn('Locale DB write failed for the link city:', err?.message)
+          })
+          const currentProfile = useAppStore.getState().profile
+          if (currentProfile) {
+            setProfile({ ...currentProfile, ...locale })
+          }
+        }
+        postHogService.registerCity(city.name)
+        postHogService.capture('onboarding_city_set', {
+          city: city.name,
+          city_id: city.id,
+          city_source: 'link',
+        })
+      },
+      latch: () => setLinkCitySeeded(true),
+      log: (message, extra) => logger.onboarding(message, extra),
+    }).catch(() => {
+      // Never blocks onboarding.
+    }).finally(() => {
+      linkCitySeedInFlightRef.current = false
+    })
+  }, [data.coordinates, deferredLocationSeed, navState.step, onboardingMode, queryClient, setProfile, user?.id])
 
   // ── #4226 People journey: record every onboarding step as it is shown, the
   // first one included (the server keeps the furthest). Key = the sub-step name.
@@ -1858,6 +1983,13 @@ const OnboardingFlow = ({
       setLaunchGate({ phase: 'checking' })
       const gateResult = await checkLaunchCity(loc.latitude, loc.longitude)
       if (gateResult.status === 'in_city') {
+        // #4912 — the live city the GPS point fell in (not the geocoded suburb).
+        postHogService.registerCity(gateResult.matchedCity.name)
+        postHogService.capture('onboarding_city_set', {
+          city: gateResult.matchedCity.name,
+          city_id: gateResult.matchedCity.id,
+          city_source: 'gps',
+        })
         setLaunchGate({ phase: 'idle' })
         autoAdvanceRef.current = setTimeout(() => goNextRef.current(), 1200)
       } else if (gateResult.status === 'out_of_city') {
@@ -1949,6 +2081,13 @@ const OnboardingFlow = ({
     setLaunchGate({ phase: 'checking' })
     const result = await checkLaunchCity(data.coordinates.lat, data.coordinates.lng)
     if (result.status === 'in_city') {
+      // #4912 — as in captureLocation.
+      postHogService.registerCity(result.matchedCity.name)
+      postHogService.capture('onboarding_city_set', {
+        city: result.matchedCity.name,
+        city_id: result.matchedCity.id,
+        city_source: 'gps',
+      })
       setLaunchGate({ phase: 'idle' })
       autoAdvanceRef.current = setTimeout(() => goNextRef.current(), 1200)
     } else if (result.status === 'out_of_city') {
@@ -2003,6 +2142,9 @@ const OnboardingFlow = ({
         coordinates: { lat: city.center_lat, lng: city.center_lng },
         cityName: city.name,
       }))
+      // #4912 — the live city the person picked, and how it was chosen.
+      postHogService.registerCity(city.name)
+      postHogService.capture('onboarding_city_set', { city: city.name, city_id: city.id, city_source: 'picker' })
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       setLaunchGateWriting(false)
       setLaunchGate({ phase: 'idle' })
@@ -2349,9 +2491,16 @@ const OnboardingFlow = ({
       hasBirthday: !!data.userBirthday,
     })
 
-    // Derive currency and measurement from country selection
-    const derivedCurrency = getCurrencyByCountryCode(data.userCountry)?.currencyCode ?? 'USD'
-    const derivedMeasurement = getMeasurementSystem(data.userCountry)
+    // Derive currency and measurement from country selection. #4912: an ad
+    // link's city already set them from the city's country (the location step,
+    // which would otherwise set them after this one, is skipped).
+    const { currency: derivedCurrency, measurement_system: derivedMeasurement } = identityLocale(
+      linkCityLocaleRef.current,
+      {
+        currency: getCurrencyByCountryCode(data.userCountry)?.currencyCode ?? 'USD',
+        measurement_system: getMeasurementSystem(data.userCountry),
+      },
+    )
 
     // Fire-and-forget profile save — do NOT block navigation
     PreferencesService.updateUserProfile(user.id, {

@@ -104,6 +104,12 @@ class PostHogService {
   private client: PostHog | null = null;
   private initialized = false;
   private readonly isWeb = Platform.OS === "web";
+  // #4912 — person properties set before the client exists (the install
+  // conversion can arrive before iOS's ATT answer lets PostHog start). Sent
+  // once the client is ready; dropped if the person turns analytics off.
+  private pendingPersonProperties: Array<{ set: JsonProps; setOnce: JsonProps }> = [];
+  // #4912 — the city registered this session, re-applied after identify.
+  private city: string | null = null;
   private readonly screenTracker = createScreenTracker({
     getClient: () => (this.isReady() ? this.client : null),
     isOptedOut: () => useAppStore.getState().analyticsOptOut === true,
@@ -191,19 +197,31 @@ class PostHogService {
           sampleRate: PH_REPLAY_SAMPLE_RATE,
         },
       });
-      this.client = client;
-      this.initialized = true;
-      // #4226 — every event says which app sent it.
-      registerAppSuperProperty(client);
-      // Honor the persisted opt-out at boot (default = opted-IN, anonymous).
-      if (useAppStore.getState().analyticsOptOut) {
-        client.optOut();
-      }
+      this.adoptClient(client);
     } catch (error) {
       // Analytics must never break boot; log, never throw.
       console.warn("[postHog] init failed:", error);
       this.initialized = true;
     }
+  }
+
+  /**
+   * The client is built: make it this service's, then send what arrived before
+   * it existed (#4912: the city and queued person properties). Called only by
+   * initialize(); separate so tests drive the real hand-off.
+   */
+  adoptClient(client: PostHog): void {
+    this.client = client;
+    this.initialized = true;
+    // #4226 — every event says which app sent it.
+    registerAppSuperProperty(client);
+    // Honor the persisted opt-out at boot (default = opted-IN, anonymous).
+    if (useAppStore.getState().analyticsOptOut) {
+      client.optOut();
+    }
+    // #4912 — what arrived before the client existed.
+    if (this.city !== null && !useAppStore.getState().analyticsOptOut) this.applyCity(this.city);
+    this.flushPendingPersonProperties();
   }
 
   /** Bind the Supabase user.id as the distinct_id (SC-7). */
@@ -213,6 +231,8 @@ class PostHogService {
       this.client.identify(userId, clean(properties));
       // #4226 — identify can reset registered properties on some SDK paths.
       registerAppSuperProperty(this.client);
+      // #4912 — the city too, when this session knows it.
+      if (this.city !== null) this.applyCity(this.city);
     } catch (e) {
       console.warn("[postHog] identify failed:", e);
     }
@@ -286,8 +306,107 @@ class PostHogService {
     }
   }
 
+  /**
+   * #4912 — set properties on the person: `set` overwrites, `setOnce` keeps a
+   * value already there. Queued until the client is ready; nothing is sent or
+   * kept while the person has analytics off. Never throws.
+   */
+  setPersonProperties(set: AnalyticsProps, setOnce: AnalyticsProps): void {
+    if (useAppStore.getState().analyticsOptOut === true) return;
+    const entry = { set: clean(set) ?? {}, setOnce: clean(setOnce) ?? {} };
+    if (Object.keys(entry.set).length === 0 && Object.keys(entry.setOnce).length === 0) return;
+    if (!this.isReady() || this.client === null) {
+      if (this.initialized) return; // no client on this build (web / no key)
+      this.pendingPersonProperties.push(entry);
+      if (this.pendingPersonProperties.length > 10) this.pendingPersonProperties.shift();
+      return;
+    }
+    this.sendPersonProperties(entry);
+  }
+
+  private flushPendingPersonProperties(): void {
+    const pending = this.pendingPersonProperties;
+    this.pendingPersonProperties = [];
+    if (useAppStore.getState().analyticsOptOut === true) return;
+    for (const entry of pending) this.sendPersonProperties(entry);
+  }
+
+  private sendPersonProperties(entry: { set: JsonProps; setOnce: JsonProps }): void {
+    if (this.client === null) return;
+    try {
+      this.client.setPersonProperties(entry.set, entry.setOnce, false);
+    } catch {
+      // Non-fatal — analytics never breaks the UI.
+    }
+  }
+
+  /**
+   * #4912 — the person's city on every event (super property `city`) and on
+   * their profile. A blank city is ignored: the last known city stays. Never
+   * throws; nothing while analytics is off.
+   */
+  registerCity(city: string | null | undefined): void {
+    const name = typeof city === "string" ? city.trim().slice(0, 120) : "";
+    if (name.length === 0) return;
+    // Already this person's city this session: nothing new to send.
+    if (name === this.city) return;
+    this.city = name;
+    if (useAppStore.getState().analyticsOptOut === true) return;
+    // Before the client exists the city is applied at init, and the person
+    // property waits in the queue.
+    if (this.isReady()) this.applyCity(name);
+    this.setPersonProperties({ city: name }, {});
+  }
+
+  private applyCity(name: string): void {
+    if (this.client === null) return;
+    try {
+      const pending: unknown = this.client.register({ city: name });
+      if (
+        pending !== null &&
+        typeof (pending as { catch?: unknown }).catch === "function"
+      ) {
+        void (pending as Promise<void>).catch(() => {
+          // Non-fatal — analytics never breaks the UI.
+        });
+      }
+    } catch {
+      // Non-fatal — analytics never breaks the UI.
+    }
+  }
+
+  /**
+   * #4912 — sign-out or account switch: the next person must not carry this
+   * person's city (the super property is kept on the device by the SDK, and
+   * identify() would re-apply the remembered one). Queued install properties
+   * stay: they describe the device's install, not the person. Never throws.
+   */
+  forgetCity(): void {
+    this.city = null;
+    this.pendingPersonProperties = this.pendingPersonProperties.filter(
+      (entry) => !("city" in entry.set),
+    );
+    if (this.client === null) return;
+    try {
+      const pending: unknown = this.client.unregister("city");
+      if (
+        pending !== null &&
+        typeof (pending as { catch?: unknown }).catch === "function"
+      ) {
+        void (pending as Promise<void>).catch(() => {
+          // Non-fatal — analytics never breaks the UI.
+        });
+      }
+    } catch {
+      // Non-fatal — analytics never breaks the UI.
+    }
+  }
+
   /** Clear identity on signout (SC-7 / Constitution #6). */
   reset(): void {
+    // #4912 — the next person starts with no city and no queued properties.
+    this.city = null;
+    this.pendingPersonProperties = [];
     this.screenTracker.reset();
     if (!this.isReady() || this.client === null) return;
     try {

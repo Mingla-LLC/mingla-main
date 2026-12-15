@@ -73,6 +73,11 @@ export type OneLinkDestination =
    * guest's claim code in deep_link_sub1 (claim-link alphabet, 10 chars).
    */
   | { kind: 'rsvp_guest'; code: string }
+  /**
+   * Issue #4912 — a city ad's link: the live city's slug in deep_link_sub1
+   * (`lagos`, `new-york-city`). Onboarding presets that city.
+   */
+  | { kind: 'city'; citySlug: string }
   | null;
 
 const OPAQUE_SHARE_ID_RE = /^[a-f0-9]{36}$/;
@@ -92,6 +97,17 @@ export const sanitizeReferralCode = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
   const normalized = value.trim();
   return REFERRAL_CODE_RE.test(normalized) ? normalized : null;
+};
+
+// Issue #4912 — a city ad link's slug: lower-case letters and digits in
+// hyphen-separated words, at most 64 characters. Upper case is folded; anything
+// else (spaces, accents, slashes, `%`, a leading or doubled hyphen) is refused.
+const CITY_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const sanitizeCitySlug = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const slug = value.trim().toLowerCase();
+  if (slug.length === 0 || slug.length > 64) return null;
+  return CITY_SLUG_RE.test(slug) ? slug : null;
 };
 
 export function resolveOneLinkDestination(data: Record<string, any>): OneLinkDestination {
@@ -208,6 +224,10 @@ export function resolveOneLinkDestination(data: Record<string, any>): OneLinkDes
         if (!CLAIM_CODE_RE.test(sub1)) return null;
         return { kind: 'claim', code: sub1.toUpperCase() };
 
+      case 'city': {
+        const citySlug = sanitizeCitySlug(sub1);
+        return citySlug ? { kind: 'city', citySlug } : null;
+      }
       case 'rsvp_guest': {
         // Issue #4508 — never a half-formed code.
         const code = sub1.toUpperCase();

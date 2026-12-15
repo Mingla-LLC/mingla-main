@@ -84,12 +84,16 @@ export function buildSequence(
     // happens. After the ticket reassurance screen the user continues through
     // the same discovery/setup journey and reaches the normal coach tour.
     if (step === 6 && !hasCollabContext) return []
+    // #4912 — a city already set (an ad link's city) hides the location step.
+    if (step === 3 && options.skipLocation === true) return []
     return STEP_SUBSTEPS[step]
   }
   if (mode === 'finish_setup') {
     if (step === 1) return ['gender_identity', 'details']
-    if (step === 3 && options.skipLocation === true) return []
   }
+  // finish_setup: the ticket's city (ORCH deferred seed). #4912: in every mode,
+  // an ad link's city. The caller latches the option only before step 3.
+  if (step === 3 && options.skipLocation === true) return []
   if (step === 6 && !hasCollabContext) return []
   return STEP_SUBSTEPS[step]
 }
