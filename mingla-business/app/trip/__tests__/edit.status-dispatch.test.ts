@@ -91,8 +91,10 @@ describe("ORCH-0876 — /trip/[id]/edit status-based dispatch", () => {
     // trip query hasn't resolved yet — that would crash on `trip.status`.
     // Issue #3801 — loading also covers "no read has finished since the route
     // opened", so an editor is never seeded from a stale cached revision.
-    expect(SRC).toContain('if (tripQuery.isLoading || !tripQuery.isFetchedAfterMount)');
-    expect(SRC).toContain('if (tripQuery.isError)');
-    expect(SRC).toContain('if (trip === null || trip === undefined)');
+    // #4764 — while Discard deletes the trip, the route holds the wizard
+    // (discard latch) instead of dropping to these shells under the dialog.
+    expect(SRC).toContain('if (!discardLatch.leaving && (tripQuery.isLoading || !tripQuery.isFetchedAfterMount))');
+    expect(SRC).toContain('if (!discardLatch.leaving && tripQuery.isError)');
+    expect(SRC).toContain('if (trip === null)');
   });
 });

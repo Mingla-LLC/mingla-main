@@ -1,4 +1,4 @@
-import { space } from "../../constants/designSystem";
+import { SHEET_FIT_CHROME_TOP, sheetFitHeight } from "../ui/sheetFitHeight";
 
 /**
  * #4579 retest P2-3 — the detail sheet is sized to its content, so Remove and
@@ -9,12 +9,12 @@ import { space } from "../../constants/designSystem";
  * opens at "full" (never clipped), and Sheet caps any height at 95% of the
  * screen, where the body scrolls.
  */
-export const MINGLA_TEAM_SHEET_CHROME_TOP = 24;
+export const MINGLA_TEAM_SHEET_CHROME_TOP = SHEET_FIT_CHROME_TOP;
+
+/** The team detail sheet uses the kit's content-fit sizing (#4764: one owner). */
 export function minglaTeamSheetSnap(
   contentHeight: number | null,
   bottomInset: number,
 ): number | "full" {
-  if (contentHeight === null || !Number.isFinite(contentHeight) || contentHeight <= 0) return "full";
-  const inset = Number.isFinite(bottomInset) && bottomInset > 0 ? bottomInset : 0;
-  return Math.ceil(MINGLA_TEAM_SHEET_CHROME_TOP + contentHeight + space[6] + inset);
+  return sheetFitHeight(contentHeight, bottomInset);
 }

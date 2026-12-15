@@ -235,9 +235,6 @@ const saveStateLabel = (
   return state.lastSavedAt !== null ? "Saved" : "Not saved yet";
 };
 
-const isLocalOnlyDraft = (draft: DraftEvent): boolean =>
-  draft.id.startsWith("d_") || draft.serverSlug === null;
-
 const discardErrorMessage = (error: unknown): string => {
   const message =
     error instanceof Error
@@ -903,7 +900,10 @@ export const EventCreatorWizard: React.FC<EventCreatorWizardProps> = ({
         clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
-      if (isLocalOnlyDraft(draft) || onDiscardServerDraft === undefined) {
+      // #4764 — when the route passes a discard handler it owns EVERY discard
+      // (local and server), so it can keep this wizard mounted until the exit
+      // (useDiscardLatch). Only a route without one deletes the local draft here.
+      if (onDiscardServerDraft === undefined) {
         deleteDraft(draft.id);
         return;
       }
