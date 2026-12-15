@@ -48,6 +48,7 @@ import { eventUnpublishFailureCopy } from "../../../src/utils/eventUnpublishFail
 import {
   deriveEventPhase,
   deriveLiveStatus,
+  withActiveDateFirst,
 } from "../../../src/utils/eventLifecycle";
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
 import { summarizeEventMoney } from "../../../src/utils/moneySummary";
@@ -970,7 +971,10 @@ export default function EventDetailScreen(): React.ReactElement {
   }
 
   const status = deriveScreenStatus(event);
-  const dateLine = formatDraftDateLine(event);
+  // issue #3281 — the header leads with the running or next date, like the
+  // Hub card; a repeating event showed its first, already-past date under
+  // "UPCOMING · NEXT DATE".
+  const dateLine = formatDraftDateLine(withActiveDateFirst(event));
 
   return (
     <View style={styles.host}>
