@@ -26,12 +26,15 @@ export const GroupChatModerationSheet: React.FC<GroupChatModerationSheetProps> =
   onToggleBroadcastOnly,
   onRemoveParticipant,
 }) => (
-  <Sheet visible={visible} onClose={onClose} snapPoint="half">
+  <Sheet visible={visible} onClose={onClose} snapPoint="full">
     <View style={styles.host}>
-      {/* #4894: the title, the Announcements toggle and the count stay pinned;
-          only the member list scrolls (the panel is a fixed height and clips). */}
-      <View style={styles.header} testID="group-chat-moderation-header">
-        <Text style={styles.title}>Guest chat settings</Text>
+      {/* #4894: only the title stays pinned. The toggle, the note and the
+          count scroll WITH the members: when they were pinned too, the "half"
+          sheet on an Android phone at its default text size left the list a
+          strip about half a row tall (shared-phone check, 15 Dec 2026). The
+          sheet opens tall so several members show at once. */}
+      <Text style={styles.title} testID="group-chat-moderation-header">Guest chat settings</Text>
+      <SheetScrollLayout testID="group-chat-moderation-members">
         <View style={styles.toggleRow}>
           <View style={styles.toggleCopy}>
             <Text style={styles.rowTitle}>Announcements only</Text>
@@ -47,8 +50,6 @@ export const GroupChatModerationSheet: React.FC<GroupChatModerationSheetProps> =
 
         <Text style={styles.rowSub}>Your posts notify every guest. A guest message notifies you only when it tags or replies to you.</Text>
         <Text style={styles.sectionLabel} testID="group-chat-moderation-count">All members · {participants.length}</Text>
-      </View>
-      <SheetScrollLayout testID="group-chat-moderation-members">
         {loading ? <ActivityIndicator color={color.text2} /> : null}
         {participants.map((participant) => (
           <View key={participant.user_id} style={styles.memberRow} testID={`group-chat-member-${participant.user_id}`}>
@@ -91,9 +92,6 @@ const styles = StyleSheet.create({
     gap: space[4],
     paddingHorizontal: space[6],
     paddingTop: space[6],
-  },
-  header: {
-    gap: space[4],
   },
   title: {
     fontSize: 18,
