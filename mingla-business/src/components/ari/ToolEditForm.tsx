@@ -1,19 +1,45 @@
 /**
  * ORCH-0821 — ToolEditForm
- * Inline form expansion for ToolProposalCard. Edits a subset of fields
- * for create_brand / create_event / update_event. MVP-light: only the
- * fields most users will commonly want to fix (name, title, location).
+ * Inline form expansion for ToolProposalCard.
+ *
+ * #4599 P9 — the event and RSVP editor (design section 2): name, a day and a
+ * start and end time on the event's own clock ("Lagos time"), the place, and
+ * who can find it in the event screens' words. The stored args are read into
+ * that model once and written back only on "Save changes" (ariEventEditModel).
+ * The form never shows "ISO", a UTC value, a value ending in Z or a zone id.
+ *
+ * Every edit form ends with the same footer: "Discard" brings back Ari's
+ * version, "Save changes" keeps the edits and closes the form. The card then
+ * confirms exactly what it shows.
  */
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { ariThread, color, space, type } from "../../constants/designSystem";
+import { ariThread, color, radius, space, type } from "../../constants/designSystem";
+import { DateField } from "../ui/DateField";
+import { TimeField } from "../ui/TimeField";
+import {
+  applyEventDraft,
+  ARI_VISIBILITY_ORDER,
+  ARI_VISIBILITY_WORDS,
+  type AriEventDraft,
+  eventZone,
+  eventZoneWords,
+  hasSingleDate,
+  isAriEventTool,
+  readEventDraft,
+} from "./ariEventEditModel";
+import { ariCardTokens, useAriTheme } from "./ariTheme";
 
 export interface ToolEditFormProps {
   toolName: string;
   args: Record<string, unknown>;
   onChange: (next: Record<string, unknown>) => void;
+  /** "Save changes": keep these args and close the form. */
+  onSave?: (next: Record<string, unknown>) => void;
+  /** "Discard": bring back Ari's version and close the form. */
+  onDiscard?: () => void;
 }
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
@@ -24,14 +50,182 @@ export function isToolProposalEditable(
 ): boolean {
   return toolName === "create_brand" ||
     toolName === "update_brand" ||
-    toolName === "create_event" ||
-    toolName === "update_event" ||
+    isAriEventTool(toolName) ||
     toolName === "manage_brand_hours" ||
     (toolName === "manage_brand_discovery_currency" &&
       args.action === "set_provisional_currency");
 }
 
-export const ToolEditForm: React.FC<ToolEditFormProps> = ({ toolName, args, onChange }) => {
+/** The one footer of every edit form: Discard on the left, Save changes on the right. */
+const EditFooter: React.FC<{ onDiscard?: () => void; onSave: () => void }> = ({
+  onDiscard,
+  onSave,
+}) => {
+  const theme = useAriTheme();
+  return (
+    <View style={styles.footer}>
+      <Pressable
+        onPress={onDiscard}
+        hitSlop={ariCardTokens.buttonHitSlop}
+        style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
+        accessibilityRole="button"
+        accessibilityLabel="Discard changes"
+        testID="ari-edit-discard"
+      >
+        <Text style={[styles.linkText, { color: theme.text2 }]} numberOfLines={1}>
+          Discard
+        </Text>
+      </Pressable>
+      <View style={styles.spacer} />
+      <Pressable
+        onPress={onSave}
+        hitSlop={ariCardTokens.buttonHitSlop}
+        style={({ pressed }) => [
+          styles.saveBtn,
+          { backgroundColor: theme.primaryFill },
+          pressed && styles.pressed,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel="Save changes"
+        testID="ari-edit-save"
+      >
+        <Text style={[styles.saveText, { color: theme.onPrimary }]} numberOfLines={1}>
+          Save changes
+        </Text>
+      </Pressable>
+    </View>
+  );
+};
+
+/** #4599 P9 — the event / RSVP editor. Holds the host's draft until Save. */
+const EventEditForm: React.FC<ToolEditFormProps> = ({ toolName, args, onSave, onDiscard }) => {
+  const theme = useAriTheme();
+  const initial = useMemo(() => readEventDraft(toolName, args), [toolName, args]);
+  const [draft, setDraft] = useState<AriEventDraft>(initial);
+  const set = (patch: Partial<AriEventDraft>): void => setDraft((prev) => ({ ...prev, ...patch }));
+  const zone = eventZone(args);
+  const fieldBox = { borderColor: theme.lineStrong, color: theme.text1 };
+  return (
+    <View style={styles.form} testID="ari-event-edit-form">
+      <Text style={[styles.edLabel, { color: theme.text2 }]}>Name</Text>
+      <TextInput
+        value={draft.title}
+        onChangeText={(title) => set({ title })}
+        placeholder="Event name"
+        placeholderTextColor={theme.text3}
+        style={[styles.box, fieldBox]}
+        accessibilityLabel="Event name"
+        testID="ari-edit-title"
+      />
+      {hasSingleDate(toolName, args) ? (
+        <>
+          <Text style={[styles.edLabel, { color: theme.text2 }]} numberOfLines={1}>
+            {`Date and time · ${eventZoneWords(args)}`}
+          </Text>
+          <View style={styles.whenRow}>
+            <View style={styles.whenDate}>
+              <DateField
+                label=""
+                value={draft.date}
+                onChangeValue={(date) => set({ date })}
+                accessibilityLabel="Event date"
+                placeholder="Choose a day"
+                timeZone={zone}
+                testID="ari-edit-date"
+              />
+            </View>
+            <View style={styles.whenTime}>
+              <TimeField
+                label=""
+                value={draft.start}
+                onChangeValue={(start) => set({ start })}
+                accessibilityLabel="Start time"
+                placeholder="Starts"
+                testID="ari-edit-start"
+              />
+            </View>
+            <View style={styles.whenTime}>
+              <TimeField
+                label=""
+                value={draft.end}
+                onChangeValue={(end) => set({ end })}
+                accessibilityLabel="End time"
+                placeholder="Ends"
+                testID="ari-edit-end"
+              />
+            </View>
+          </View>
+        </>
+      ) : null}
+      <Text style={[styles.edLabel, { color: theme.text2 }]}>Where</Text>
+      <TextInput
+        value={draft.place}
+        onChangeText={(place) => set({ place })}
+        placeholder="Venue or address"
+        placeholderTextColor={theme.text3}
+        style={[styles.box, fieldBox]}
+        accessibilityLabel="Where"
+        testID="ari-edit-place"
+      />
+      <Text style={[styles.edLabel, { color: theme.text2 }]}>Who can find it</Text>
+      <View
+        style={[styles.seg, { borderColor: theme.lineStrong }]}
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Who can find it"
+      >
+        {ARI_VISIBILITY_ORDER.map((value, index) => {
+          const on = draft.visibility === value;
+          return (
+            <Pressable
+              key={value}
+              onPress={() => set({ visibility: value })}
+              style={({ pressed }) => [
+                styles.segItem,
+                index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line },
+                on && { backgroundColor: theme.primaryFill },
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={ARI_VISIBILITY_WORDS[value]}
+              testID={`ari-edit-visibility-${value}`}
+            >
+              <Text
+                style={[
+                  styles.segText,
+                  { color: on ? theme.onPrimary : theme.text2 },
+                  on && styles.segTextOn,
+                ]}
+                numberOfLines={1}
+              >
+                {ARI_VISIBILITY_WORDS[value]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <EditFooter
+        onDiscard={onDiscard}
+        onSave={() => onSave?.(applyEventDraft(toolName, args, initial, draft))}
+      />
+    </View>
+  );
+};
+
+export const ToolEditForm: React.FC<ToolEditFormProps> = (props) => {
+  const { toolName, args, onChange, onSave, onDiscard } = props;
+  if (isAriEventTool(toolName)) return <EventEditForm {...props} />;
+  const footer = <EditFooter onDiscard={onDiscard} onSave={() => onSave?.(args)} />;
+  return <LegacyEditForm toolName={toolName} args={args} onChange={onChange} footer={footer} />;
+};
+
+/** The brand, hours and currency forms: they edit the args as the host types. */
+const LegacyEditForm: React.FC<{
+  toolName: string;
+  args: Record<string, unknown>;
+  onChange: (next: Record<string, unknown>) => void;
+  footer: React.ReactElement;
+}> = ({ toolName, args, onChange, footer }) => {
   const setField = (key: string, value: string): void => {
     onChange({ ...args, [key]: value });
   };
@@ -86,6 +280,7 @@ export const ToolEditForm: React.FC<ToolEditFormProps> = ({ toolName, args, onCh
           onChangeText={(v) => setField("contact_email", v)}
           accessibilityLabel="Edit brand contact email"
         />
+        {footer}
       </View>
     );
   }
@@ -98,9 +293,12 @@ export const ToolEditForm: React.FC<ToolEditFormProps> = ({ toolName, args, onCh
       : [];
     if (hours.length !== 7) {
       return (
-        <Text style={styles.note} accessibilityRole="alert">
-          This schedule is incomplete. Cancel it and ask Ari to prepare all seven days again.
-        </Text>
+        <View>
+          <Text style={styles.note} accessibilityRole="alert">
+            This schedule is incomplete. Cancel it and ask Ari to prepare all seven days again.
+          </Text>
+          {footer}
+        </View>
       );
     }
     return (
@@ -150,6 +348,7 @@ export const ToolEditForm: React.FC<ToolEditFormProps> = ({ toolName, args, onCh
               </View>
             );
           })}
+        {footer}
       </View>
     );
   }
@@ -168,49 +367,18 @@ export const ToolEditForm: React.FC<ToolEditFormProps> = ({ toolName, args, onCh
           accessibilityLabel="Edit discovery currency code"
         />
         <Text style={styles.note}>
-          Ari will keep the state version shown in this proposal so a stale change cannot overwrite newer settings.
+          Ari keeps the settings this change was based on, so it cannot overwrite a newer change.
         </Text>
-      </View>
-    );
-  }
-
-  if (toolName === "create_event" || toolName === "update_event") {
-    return (
-      <View style={styles.form}>
-        <Field
-          label="Title"
-          value={String(args.title ?? "")}
-          onChangeText={(v) => setField("title", v)}
-          accessibilityLabel="Edit event title"
-        />
-        <Field
-          label="When (ISO)"
-          value={String(args.start_at ?? "")}
-          onChangeText={(v) => setField("start_at", v)}
-          placeholder="2026-05-17T21:00:00Z"
-          accessibilityLabel="Edit event start time as ISO datetime"
-        />
-        <Field
-          label="Where"
-          value={String(args.location_text ?? "")}
-          onChangeText={(v) => setField("location_text", v)}
-          accessibilityLabel="Edit event location"
-        />
-        <Field
-          label="Description"
-          value={String(args.description ?? "")}
-          onChangeText={(v) => setField("description", v)}
-          multiline
-          accessibilityLabel="Edit event description"
-        />
+        {footer}
       </View>
     );
   }
 
   return (
-    <Text style={styles.note}>
-      No editable fields for this action.
-    </Text>
+    <View>
+      <Text style={styles.note}>No editable fields for this action.</Text>
+      {footer}
+    </View>
   );
 };
 
@@ -318,6 +486,68 @@ const styles = StyleSheet.create({
     fontSize: type.small.fontSize,
     color: color.text3,
   },
+  // #4599 P9 — the event editor (design section 2): labels 11 semibold,
+  // boxed fields radius 10 (radius.xs + 2 is not a token, so radius.xs),
+  // one-line choices, and the Discard / Save changes footer.
+  edLabel: {
+    marginTop: space[2],
+    marginBottom: space[1],
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "600",
+    letterSpacing: 0.2,
+  },
+  box: {
+    minHeight: 40,
+    borderWidth: 1,
+    borderRadius: radius.xs,
+    paddingHorizontal: 10,
+    paddingVertical: space[2],
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  whenRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  whenDate: { flexGrow: 1.4, flexBasis: 140, minWidth: 0 },
+  whenTime: { flexGrow: 1, flexBasis: 96, minWidth: 0 },
+  seg: {
+    borderWidth: 1,
+    borderRadius: radius.xs,
+    overflow: "hidden",
+  },
+  segItem: {
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  segText: { fontSize: 13, lineHeight: 17 },
+  segTextOn: { fontWeight: "600" },
+  footer: {
+    marginTop: space[3],
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+  },
+  spacer: { flex: 1 },
+  linkBtn: {
+    height: ariCardTokens.buttonHeight,
+    justifyContent: "center",
+    paddingHorizontal: space[1],
+  },
+  linkText: { fontSize: 13, fontWeight: "600" },
+  saveBtn: {
+    height: ariCardTokens.buttonHeight,
+    borderRadius: radius.full,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  saveText: { fontSize: 13, fontWeight: "700" },
+  pressed: { opacity: 0.85 },
 });
 
 export default ToolEditForm;

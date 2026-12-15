@@ -43,6 +43,7 @@ import {
   useSoftDeleteTrip,
   useCreateTripDraft,
 } from "../../../src/hooks/useTrips";
+import { heldDuringDiscard, useDiscardLatch, withDiscardLatch } from "../../../src/hooks/useDiscardLatch";
 import { TripCreatorWizard } from "../../../src/components/trip/TripCreatorWizard";
 import { TripStartGate } from "../../../src/components/trip/TripStartGate";
 import { isFeatureEnabled } from "../../../src/config/featureFlags";
@@ -182,6 +183,12 @@ export default function TripEditRoute(): React.ReactElement {
   // ORCH-0874 [Trip surfaces visual parity with Events]: wire useSoftDeleteTrip
   // for the wizard's create-mode-dirty discard ConfirmDialog (chrome X handler).
   const softDeleteMutation = useSoftDeleteTrip();
+  // #4764 — up while Discard deletes the trip: the wizard (and its closing
+  // Discard dialog) stays mounted against the last trip until its own exit,
+  // instead of the route swapping to "Loading trip…" / "Trip not found".
+  const discardLatch = useDiscardLatch();
+  const lastTripRef = useRef<NonNullable<typeof tripQuery.data> | null>(null);
+  if (tripQuery.data !== null && tripQuery.data !== undefined) lastTripRef.current = tripQuery.data;
 
   if (isClientOnlyId && builderV2 && currentBrand !== null && typeof eventId === "string") {
     return (
@@ -219,7 +226,7 @@ export default function TripEditRoute(): React.ReactElement {
     );
   }
 
-  if (tripQuery.isLoading || !tripQuery.isFetchedAfterMount) {
+  if (!discardLatch.leaving && (tripQuery.isLoading || !tripQuery.isFetchedAfterMount)) {
     return (
       <ScrollView
           style={styles.host}
@@ -231,7 +238,7 @@ export default function TripEditRoute(): React.ReactElement {
     );
   }
 
-  if (tripQuery.isError) {
+  if (!discardLatch.leaving && tripQuery.isError) {
     return (
       <ScrollView
           style={styles.host}
@@ -265,8 +272,8 @@ export default function TripEditRoute(): React.ReactElement {
     );
   }
 
-  const trip = tripQuery.data;
-  if (trip === null || trip === undefined) {
+  const trip = heldDuringDiscard(tripQuery.data ?? null, lastTripRef.current, discardLatch.leaving);
+  if (trip === null) {
     return (
       <ScrollView
           style={styles.host}
@@ -387,7 +394,7 @@ export default function TripEditRoute(): React.ReactElement {
       }}
       isCreateMode={isCreateMode}
       initialStep={initialStep}
-      onDiscardTrip={async () => {
+      onDiscardTrip={async () => withDiscardLatch(discardLatch, async () => {
         await softDeleteMutation.mutateAsync({
           eventId: trip.id,
           brandId: trip.brandId,
@@ -400,7 +407,7 @@ export default function TripEditRoute(): React.ReactElement {
             localId: trip.id,
           });
         }
-      }}
+      })}
       // issue #3237 — the trip dashboard confirms the publish and offers
       // Share + the public page (it used to open with no confirmation).
       onPublished={(published) => {

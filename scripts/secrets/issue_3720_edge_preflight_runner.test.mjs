@@ -79,8 +79,13 @@ test("#3720 wrapper stops after readiness and before materialization or deploy",
   );
   const stop = wrapper.indexOf('echo "PASS deploy: preflight-only; no edge mutation executed"');
   const materialize = wrapper.indexOf('--write-config "$config_file"');
-  const mutation = wrapper.indexOf('supabase functions deploy "$function_name"');
+  // #4599 — the deploy now runs through deploy_function (API, then a Docker
+  // bundle on the 5 MB source cap); both its CLI call and the loop's call of it
+  // still come after materialization.
+  const helperCall = wrapper.indexOf('supabase functions deploy "$name"');
+  const mutation = wrapper.indexOf('deploy_function "$function_name"');
   assert(readiness > 0 && stop > readiness);
   assert(materialize > stop, "config materialization must follow sealed-policy readiness");
+  assert(helperCall > materialize);
   assert(mutation > materialize);
 });

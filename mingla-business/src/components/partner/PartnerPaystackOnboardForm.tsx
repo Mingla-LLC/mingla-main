@@ -48,6 +48,7 @@ import {
 } from "../../constants/designSystem";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
+import { Material } from "../ui/Material";
 import { Input } from "../ui/Input";
 import { Spinner } from "../ui/Spinner";
 // ORCH-0892 library primitive (web stub → false; native → useKeyboardState).
@@ -370,7 +371,8 @@ export const PartnerPaystackOnboardForm: React.FC<Props> = ({
             accessibilityLabel="Close bank picker"
             onPress={() => setPickerOpen(false)}
           />
-          <View style={styles.sheet}>
+          {/* #4764: the shared sheet surface (visible on Android), keyboard tuning untouched. */}
+          <Material kind="sheet" style={styles.sheet}>
             <Text style={styles.sheetTitle}>Choose your bank</Text>
             <Input
               variant="search"
@@ -415,7 +417,7 @@ export const PartnerPaystackOnboardForm: React.FC<Props> = ({
                 ) : null}
               </ScrollView>
             )}
-          </View>
+          </Material>
         </View>
       </Modal>
     </GlassCard>
@@ -522,8 +524,9 @@ const styles = StyleSheet.create({
     padding: space[6],
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    // Opaque fill — satisfies ANDROID_GLASS_USES_OPAQUE_FALLBACK by construction.
-    backgroundColor: color.canvas,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    // #4764: the panel is `Material kind="sheet"` (solid on Android by construction).
   },
   sheetTitle: {
     ...type.row,

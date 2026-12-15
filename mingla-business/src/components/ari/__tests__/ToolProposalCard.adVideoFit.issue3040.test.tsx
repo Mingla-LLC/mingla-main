@@ -124,7 +124,7 @@ describe("#3040 AD-04 on Ari's ad proposal card", () => {
       .flat(Infinity)
       .filter((value): value is string => typeof value === "string")
       .join(" ");
-    expect(visibleText).toContain("Event copy");
+    // #4599 compact card: the copy follows the facts row, without a label.
     expect(visibleText).toContain(copy);
     const [eventCopy] = renderer.root.findAll(
       (node) => node.type === "Text" && node.props.children === copy,

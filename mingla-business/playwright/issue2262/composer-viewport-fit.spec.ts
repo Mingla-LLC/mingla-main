@@ -585,10 +585,30 @@ test.describe("#2262 — scheduling is reachable from the chip", () => {
     await page.waitForSelector(TIME_SLOT, { timeout: 5000 });
     await page.waitForTimeout(300); // the calendar's open transition
 
-    const firstSlot = (await page.evaluate((sel) => {
+    // #4882 opens the time list scrolled to the chosen time, so slots above it
+    // are scrolled out of the list while still inside the window, and on a
+    // short phone the list can sit below the fold. A user scrolls to a slot the
+    // list shows, so the test does too: the first slot inside the list's own
+    // visible box is scrolled into view, then held to the visible-AND-clickable bar.
+    await page.evaluate((sel) => {
+      const list = document.querySelector('[data-testid="composer-schedule-datetime-calendar-time-list"]');
+      const box = list?.getBoundingClientRect();
       for (const el of Array.from(document.querySelectorAll(sel))) {
         const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight) {
+        if (box === undefined || (r.height > 0 && r.top >= box.top && r.bottom <= box.bottom)) {
+          el.scrollIntoView({ block: "nearest" });
+          return;
+        }
+      }
+    }, TIME_SLOT);
+    await page.waitForTimeout(150);
+    const firstSlot = (await page.evaluate((sel) => {
+      const list = document.querySelector('[data-testid="composer-schedule-datetime-calendar-time-list"]');
+      const box = list === null ? null : list.getBoundingClientRect();
+      for (const el of Array.from(document.querySelectorAll(sel))) {
+        const r = el.getBoundingClientRect();
+        const inList = box === null || (r.top >= box.top && r.bottom <= box.bottom);
+        if (r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight && inList) {
           return el.getAttribute("data-testid");
         }
       }

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import {
 } from "../../services/brandGroupsService";
 import { color, radius, space } from "../../constants/designSystem";
 import { Button } from "../ui/Button";
+import { Sheet } from "../ui/Sheet";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { newUuid } from "../../lib/secureId";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
@@ -106,7 +106,7 @@ export function BrandGroupSignalModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Sheet visible={visible} onClose={onClose} snapPoint="full">
       <View style={styles.screen}>
         <View style={styles.header}>
           <View style={styles.headerCopy}>
@@ -145,7 +145,7 @@ export function BrandGroupSignalModal({
           {saving ? <ActivityIndicator color={color.text2} /> : null}
         </ScrollView>
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
@@ -164,8 +164,16 @@ function SignalField({ label, multiline = false, ...props }: React.ComponentProp
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.canvas },
-  header: { flexDirection: "row", alignItems: "center", gap: space[4], padding: space[6], paddingTop: space[7], borderBottomWidth: 1, borderBottomColor: color.line },
+  screen: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[4],
+    padding: space[6],
+    paddingTop: space[7],
+    borderBottomWidth: 1,
+    borderBottomColor: color.line,
+  },
   headerCopy: { flex: 1, gap: 3 },
   title: { color: color.text1, fontSize: 20, fontWeight: "800" },
   subtitle: { color: color.text2, fontSize: 12 },

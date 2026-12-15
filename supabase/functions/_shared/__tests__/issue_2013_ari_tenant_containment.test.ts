@@ -2,6 +2,7 @@
 import { assert, assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { BRAND_SETUP_READ_ONLY } from "../agentBrandSetupTools.ts";
 import { READ_ONLY_TOOL_NAMES } from "../agentTools.ts";
+import { ariFailureReplyReplays } from "../ariReadFailure.ts";
 import { ARI_10X_READ_ONLY } from "../agentAri10xTools.ts";
 import {
   AccessibleAgentBrand,
@@ -83,7 +84,12 @@ Deno.test("#2013 proposal-confirm rows share provenance and replay while v4 stay
   const executable = chatSource.slice(start, end)
     .replace("const contents: GeminiContentMessage[] = [];", "const contents = [];")
     .replaceAll(" as any", "") + "\nreturn contents;";
-  const serialize = new Function("history", executable) as (history: unknown[]) => unknown[];
+  // #4599 (P1): the boundary consults the shared replay predicate.
+  const serialize = ((history: unknown[]) =>
+    new Function("history", "ariFailureReplyReplays", executable)(
+      history,
+      ariFailureReplyReplays,
+    )) as (history: unknown[]) => unknown[];
   const replay = serialize([
     { role: "tool", prompt_version: "v4", tool_results: { tool_name: "create_event", result: { title: "legacy poison" } } },
     { role: "tool", prompt_version: "tenant-v1", tool_results: { tool_name: "create_event", result: { title: "Scoped launch" } } },
