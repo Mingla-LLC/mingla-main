@@ -17,7 +17,7 @@ import { savedCardKeys } from "../../hooks/queryKeys";
 import { CalendarEmbed } from "@mingla/calendar/CalendarField";
 import { CalendarActions, useCalendarActionsSlot } from "@mingla/calendar/actionsSlot";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { deviceTimeZone, LIGHT_INLINE_CALENDAR_CONFIG, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
+import { deviceTimeZone, futureDateTimeBounds, LIGHT_INLINE_CALENDAR_CONFIG, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
 import { ExpandedCardData } from "../../types/expandedCardTypes";
 // #1703 — relative, like the other card-identity imports in this tree: the CI
 // guards import it under plain `node --test` with no `npm install`.
@@ -499,6 +499,8 @@ export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React
   const actions = useCalendarActionsSlot();
   const insets = useSafeAreaInsets();
   const footerInset = useMemo(() => ({ paddingBottom: Math.max(insets.bottom, 16) }), [insets.bottom]);
+  // #4523: read the clock on every render so an open picker never offers a slot that has passed.
+  const pickBounds = futureDateTimeBounds(new Date(), 15);
   // #4832 rework 7: mounted the first time the picker opens (latched), not
   // with every card. Once mounted it stays mounted and only `visible` flips.
   return (
@@ -542,7 +544,9 @@ export function SchedulePickerSheet({ flow }: { flow: CardScheduleFlow }): React
             label={t('expanded_details:action_buttons.select_date')}
             value={{ date: toYmd(flow.selectedDate), time: toHm(flow.selectedTime) }}
             onChange={flow.handleCalendarChosen}
-            min={toYmd(new Date())}
+            // #4523: today offers only the times still ahead.
+            min={pickBounds.min}
+            minTime={pickBounds.minTime}
             timeStepMinutes={15}
             timeZone={deviceTimeZone()}
             labels={calendarLabels}
