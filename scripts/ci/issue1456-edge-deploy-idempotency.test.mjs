@@ -53,6 +53,35 @@ printf '%s|jwt_false=%s\n' "$*" "$false_count" >> "$ISSUE1456_CALLS"
 action="$2"
 name="$3"
 if [[ "$ISSUE1456_MODE" == serve-interrupt && "$action" == serve ]]; then exit 130; fi
+# #4599 / #4764 — transient failure: beta fails once, then deploys.
+if [[ "$action" == deploy && "$name" == beta && "$ISSUE1456_MODE" == flaky-once ]]; then
+  if [[ ! -f "$ISSUE1456_CALLS.beta-failed" ]]; then
+    touch "$ISSUE1456_CALLS.beta-failed"
+    printf '%s\n' 'Error: upload bundle timed out (flaky-once-4599)' >&2
+    exit 1
+  fi
+  printf 'completed %s %s\n' "$action" "$name"
+  exit 0
+fi
+# #4599 — over the 5 MB API source cap: --use-api answers 413; Docker bundling
+# (no --use-api) succeeds, or in size-cap-both-fail also fails.
+if [[ "$action" == deploy && "$name" == beta && ( "$ISSUE1456_MODE" == size-cap-docker-ok || "$ISSUE1456_MODE" == size-cap-both-fail ) ]]; then
+  if [[ "$*" == *--use-api* ]]; then
+    printf '%s\n' 'unexpected deploy status 413: {"message":"Function source code exceeds the maximum deployment size (5 MB). Reduce the size of your function and try again."}' >&2
+    exit 1
+  fi
+  if [[ "$ISSUE1456_MODE" == size-cap-both-fail ]]; then
+    printf '%s\n' 'Error: failed to bundle with docker (docker-bundle-4599)' >&2
+    exit 1
+  fi
+  printf 'completed %s %s (docker)\n' "$action" "$name"
+  exit 0
+fi
+# #4599 / #4764 — persistent failure: Supabase's own message must reach stderr.
+if [[ "$action" == deploy && "$name" == beta && "$ISSUE1456_MODE" == always-fail ]]; then
+  printf '%s\n' 'Error: Entrypoint path does not exist (always-fail-4599-real-error)' >&2
+  exit 1
+fi
 if [[ "$action" == deploy && "$name" == beta ]]; then
   if [[ "$ISSUE1456_MODE" == duplicate ]]; then
     printf '%s\n' 'unexpected deploy status 409: {"message":"deployment already exists"}' >&2
@@ -121,6 +150,7 @@ async function runDeploy(mode) {
       ISSUE1456_NODE_CALLS: current.nodeCallsPath,
       ISSUE1456_CONFIG: current.configPath,
       ISSUE1456_MODE: mode,
+      MINGLA_EDGE_DEPLOY_RETRY_DELAY_SECONDS: "0",
     },
   });
   return {
@@ -199,10 +229,67 @@ assert.equal(duplicate.restoredBake, originalBake);
 
 const conflict = await runDeploy("other-conflict");
 assert.notEqual(conflict.result.status, 0, "any different deployment failure must stay fatal");
-assert.equal(conflict.calls.length, 2, "a real failure must stop before the next function");
+// #4599 / #4764 — a failed function is retried once (alpha, beta, beta) and
+// then the run stops before the next function.
+assert.equal(conflict.calls.length, 3, "a real failure is retried once, then stops before the next function");
+assert.match(conflict.calls[1], /deploy beta/);
+assert.match(conflict.calls[2], /deploy beta/);
 assert.doesNotMatch(conflict.calls.join("\n"), /gamma/);
 assert.equal(conflict.restoredConfig, originalConfig);
 assert.equal(conflict.restoredBake, originalBake);
+
+// #4599 / #4764 — a transient failure deploys on the one retry and the run passes.
+const flaky = await runDeploy("flaky-once");
+assert.equal(flaky.result.status, 0, flaky.result.stderr);
+assert.deepEqual(
+  flaky.calls.map((call) => call.split(" ").slice(0, 3).join(" ")),
+  ["functions deploy alpha", "functions deploy beta", "functions deploy beta", "functions deploy gamma"],
+  "beta is retried once and gamma still deploys",
+);
+assert.match(flaky.result.stderr, /flaky-once-4599/, "the first failure's own output is printed");
+assert.match(flaky.result.stderr, /RETRY deploy: beta/);
+assert.match(flaky.result.stdout, /PASS deployed gamma/);
+assert.equal(flaky.restoredConfig, originalConfig);
+
+// #4599 / #4764 — a persistent failure prints Supabase's real message before FAIL.
+const alwaysFail = await runDeploy("always-fail");
+assert.notEqual(alwaysFail.result.status, 0);
+assert.equal(alwaysFail.calls.length, 3, "alpha, beta, beta retry; gamma never runs");
+assert.doesNotMatch(alwaysFail.calls.join("\n"), /gamma/);
+assert.match(alwaysFail.result.stderr, /always-fail-4599-real-error/, "Supabase's own error must reach the log");
+const realErrorAt = alwaysFail.result.stderr.lastIndexOf("always-fail-4599-real-error");
+const failAt = alwaysFail.result.stderr.indexOf("FAIL deploy: function deployment failed for beta");
+assert.ok(failAt > realErrorAt, "the real error is printed before the FAIL line");
+assert.equal(alwaysFail.restoredConfig, originalConfig);
+assert.equal(alwaysFail.restoredBake, originalBake);
+
+// #4599 — the API's 5 MB source cap (413) goes straight to a Docker bundle in
+// the same attempt (no 20 s retry spent on it); the run passes.
+const sizeCapDocker = await runDeploy("size-cap-docker-ok");
+assert.equal(sizeCapDocker.result.status, 0, sizeCapDocker.result.stderr);
+assert.equal(sizeCapDocker.calls.length, 4, "alpha, beta (API), beta (Docker), gamma");
+assert.match(sizeCapDocker.calls[1], /^functions deploy beta .*--use-api/);
+assert.match(sizeCapDocker.calls[2], /^functions deploy beta /);
+assert.doesNotMatch(sizeCapDocker.calls[2], /--use-api/, "the fallback bundles with Docker (no --use-api)");
+assert.match(sizeCapDocker.calls[2], /--project-ref gqnoajqerqhnvulmnyvv/);
+assert.match(sizeCapDocker.calls[3], /gamma .*--use-api/, "later functions still use the API");
+assert.match(sizeCapDocker.result.stderr, /NOTE deploy: beta over the API source cap; bundled with Docker/);
+assert.doesNotMatch(sizeCapDocker.result.stderr, /RETRY deploy/, "a 413 is not spent on the timed retry");
+assert.equal(sizeCapDocker.restoredConfig, originalConfig);
+
+// #4599 — both bundlers fail: the run fails and BOTH outputs reach stderr.
+const sizeCapBoth = await runDeploy("size-cap-both-fail");
+assert.notEqual(sizeCapBoth.result.status, 0);
+assert.doesNotMatch(sizeCapBoth.calls.join("\n"), /gamma/);
+assert.match(sizeCapBoth.result.stderr, /exceeds the maximum deployment size/);
+assert.match(sizeCapBoth.result.stderr, /docker-bundle-4599/);
+assert.ok(
+  sizeCapBoth.result.stderr.lastIndexOf("docker-bundle-4599") <
+    sizeCapBoth.result.stderr.indexOf("FAIL deploy: function deployment failed for beta"),
+  "both outputs are printed before the FAIL line",
+);
+assert.equal(sizeCapBoth.restoredConfig, originalConfig);
+assert.equal(sizeCapBoth.restoredBake, originalBake);
 
 const materializeFailure = await runDeploy("materialize-fail");
 assert.equal(materializeFailure.result.status, 73);
