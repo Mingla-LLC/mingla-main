@@ -211,6 +211,7 @@
     "assumptionWarning": "{{assumption}}. Please verify opening hours before scheduling.",
     "selectDate": "Select Date",
     "selectTime": "Select Time",
+    "noTimesLeftToday": "На сегодня времени не осталось. Выберите дату.",
     "cancel": "Отмена",
     "done": "Готово",
     "rightNow": "Right now",

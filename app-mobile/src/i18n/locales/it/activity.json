@@ -208,6 +208,7 @@
     "assumptionWarning": "{{assumption}}. Please verify opening hours before scheduling.",
     "selectDate": "Seleziona Data",
     "selectTime": "Seleziona Orario",
+    "noTimesLeftToday": "Oggi non ci sono più orari. Scegli una data.",
     "cancel": "Annulla",
     "done": "Fatto",
     "rightNow": "Right now",

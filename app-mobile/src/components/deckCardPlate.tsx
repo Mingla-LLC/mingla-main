@@ -863,7 +863,7 @@ export function DeckCardPlate({
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={shareLabel}
-          accessibilityState={shareBusy ? { disabled: true, busy: true } : undefined}
+          accessibilityState={{ disabled: shareBusy, busy: shareBusy }} // #4882: explicit, so Android clears busy
           disabled={shareBusy}
         >
           {shareBusy ? (
@@ -1007,7 +1007,7 @@ function PlanPlate({
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={shareLabel}
-          accessibilityState={shareBusy ? { disabled: true, busy: true } : undefined}
+          accessibilityState={{ disabled: shareBusy, busy: shareBusy }} // #4882: explicit, so Android clears busy
           disabled={shareBusy}
         >
           {shareBusy ? (

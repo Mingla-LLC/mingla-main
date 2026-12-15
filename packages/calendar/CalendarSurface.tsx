@@ -67,6 +67,8 @@ type SurfaceModeProps =
       /** When set, Clear commits "no value" through this and closes (an optional field). */
       onClear?: () => void;
       timeStepMinutes?: 5 | 15 | 30;
+      /** #4882: false when the host sheet already scrolls (see TimeList `scrolls`). */
+      timeListScrolls?: boolean;
       minTime?: WallTime;
       maxTime?: WallTime;
     };
@@ -407,8 +409,13 @@ export function CalendarSurface(props: CalendarSurfaceProps): React.ReactElement
         ? dateTimeDraft.date !== "" && timeOffered
         : false;
 
-  const glyph = (name: "chevron-left" | "chevron-right" | "clock", fallback: string): React.ReactNode =>
-    renderIcon !== undefined ? renderIcon(name, tokens.text, 18) : <Text style={styles.navGlyph}>{fallback}</Text>;
+  const glyph = (
+    name: "chevron-left" | "chevron-right" | "clock",
+    fallback: string,
+    color: string = tokens.text,
+    size = 18,
+  ): React.ReactNode =>
+    renderIcon !== undefined ? renderIcon(name, color, size) : <Text style={styles.navGlyph}>{fallback}</Text>;
 
   const button = (
     key: string,
@@ -622,12 +629,24 @@ export function CalendarSurface(props: CalendarSurfaceProps): React.ReactElement
 
       {props.mode === "datetime" ? (
         <View style={dateTimeSideBySide ? styles.dateTimeTimes : undefined}>
-          <Text style={styles.sectionLabel}>{labels.time_heading}</Text>
+          {/* #4882: the zone explains the times, so it sits on their heading row
+              (it used to hang right-aligned under the summary, a section away). */}
+          <View style={styles.timeHead}>
+            <Text style={styles.sectionLabel}>{labels.time_heading}</Text>
+            <View style={styles.tzInline}>
+              {glyph("clock", "", tokens.textMuted, 14)}
+              <Text style={styles.tzLine} numberOfLines={1} testID={`${testID}-tz`}>
+                {tzLabel}
+              </Text>
+            </View>
+          </View>
           <TimeList
             tall={dateTimeSideBySide}
+            columns={dateTimeSideBySide ? 2 : 4}
             value={dateTimeDraft.time}
             onChange={(time) => setDateTimeDraft((cur) => ({ ...cur, time }))}
             stepMinutes={props.timeStepMinutes ?? 15}
+            scrolls={props.timeListScrolls !== false}
             min={timeMin}
             max={timeMax}
             styles={styles}
@@ -641,8 +660,9 @@ export function CalendarSurface(props: CalendarSurfaceProps): React.ReactElement
         <Text accessibilityLiveRegion="polite" style={styles.readout} testID={`${testID}-readout`}>
           {readout}
         </Text>
-        {/* #4522 W-11 — a birth date has no time of day, so no zone is shown. */}
-        {props.mode === "dob" ? null : (
+        {/* #4522 W-11 — a birth date has no time of day, so no zone is shown.
+            #4882 — datetime shows its zone on the "Time" heading instead. */}
+        {props.mode === "dob" || props.mode === "datetime" ? null : (
           <View style={styles.footerButtons}>
             {glyph("clock", "")}
             <Text style={styles.tzLine} testID={`${testID}-tz`}>

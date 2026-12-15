@@ -205,6 +205,7 @@
     "assumptionWarning": "{{assumption}}. Verifieer de openingstijden voordat je inplant.",
     "selectDate": "Datum selecteren",
     "selectTime": "Tijd selecteren",
+    "noTimesLeftToday": "Vandaag zijn er geen tijden meer. Kies een datum.",
     "cancel": "Annuleren",
     "done": "Klaar",
     "rightNow": "Nu meteen",

@@ -208,6 +208,7 @@
     "assumptionWarning": "{{assumption}}. אמת את שעות הפתיחה לפני התזמון.",
     "selectDate": "בחר תאריך",
     "selectTime": "בחר שעה",
+    "noTimesLeftToday": "לא נשארו שעות להיום. בחר תאריך אחר.",
     "cancel": "ביטול",
     "done": "סיום",
     "rightNow": "עכשיו",

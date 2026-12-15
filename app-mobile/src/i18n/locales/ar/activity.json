@@ -217,6 +217,7 @@
     "assumptionWarning": "{{assumption}}. يرجى التحقق من ساعات العمل قبل الجدولة.",
     "selectDate": "اختر التاريخ",
     "selectTime": "اختر الوقت",
+    "noTimesLeftToday": "لم تتبقَّ أوقات اليوم. اختر تاريخًا بدلًا من ذلك.",
     "cancel": "إلغاء",
     "done": "تم",
     "rightNow": "الآن",

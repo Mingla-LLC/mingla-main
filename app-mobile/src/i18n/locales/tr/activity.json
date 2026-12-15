@@ -205,6 +205,7 @@
     "assumptionWarning": "{{assumption}}. Please verify opening hours before scheduling.",
     "selectDate": "Select Date",
     "selectTime": "Select Time",
+    "noTimesLeftToday": "Bugün için saat kalmadı. Bunun yerine bir tarih seç.",
     "cancel": "İptal",
     "done": "Tamam",
     "rightNow": "Right now",
