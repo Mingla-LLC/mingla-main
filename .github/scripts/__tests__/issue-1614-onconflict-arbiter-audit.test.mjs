@@ -250,9 +250,16 @@ test("discovers the post-#1614 runtime bootstrap and excludes comments/tests", (
   //       DISTINCT (refund_id, order_line_item_id, installment_id)` in
   //       20260612000000_tr4_refund_tiers_booking_deadline.sql.
   //
+  // #4892 SMS Blast reach, census +1 (119):
+  //   +1  `marketing_messages (campaign_id,recipient_phone)` — marketing-send/
+  //       index.ts records a non-E.164 phone as failed('invalid_recipient')
+  //       (defensive backstop) instead of dropping it from every count;
+  //       arbiter: `uq_mkt_msg_campaign_phone` in
+  //       20261203000000_orch_1270_sms_quiet_hours_defer.sql.
+  //
   // Every behavioural assertion below is untouched; only the census moves, and
   // the derivation comment above moves with it so the figure stays checkable.
-  assert.equal(sites.length, 118);
+  assert.equal(sites.length, 119);
   assert.equal(
     sites.some((site) =>
       site.table === "brand_follow_email_pending" &&

@@ -5,8 +5,8 @@
 // DIFFERENT ANGLE from the implementor's quiet-hours-tz.test.ts: that test
 // RE-IMPLEMENTS resolveRecipientTz/isWithinQuietHours with a HAND-PICKED 8-entry
 // area-code map, so it can pass even if the SHIPPED map in index.ts is wrong for
-// a real code. This test extracts the ACTUAL US_AREACODE_TZ map verbatim from the
-// deployed source and asserts against THAT, plus the boundary cases the
+// a real code. This test reads the ACTUAL shipped US_AREACODE_TZ map (#4892:
+// imported, no longer parsed out of add() calls) and asserts against THAT, plus the boundary cases the
 // implementor did not cover:
 //   - 8:30 AM Eastern is ALLOWED (just inside the window-open boundary);
 //   - exactly 9:00 PM (21:00) is BLOCKED (window is [8,21) — endHour exclusive);
@@ -22,31 +22,20 @@
 
 import { assert, assertEquals } from "jsr:@std/assert@1";
 
+import { US_AREACODE_TZ } from "../_shared/smsCountries.ts";
+
 const SRC = await Deno.readTextFile("supabase/functions/marketing-send/index.ts");
 // #4273 — the area-code map moved to _shared/smsCountries.ts beside every
 // country's window; marketing-send delegates to it.
 const SHARED = await Deno.readTextFile("supabase/functions/_shared/smsCountries.ts");
 
-// ── Extract the ACTUAL US_AREACODE_TZ map from the deployed source ───────────
-// The source builds it via add("<tz>", ["code", ...]) calls. Parse those.
-function extractShippedMap(src: string): Record<string, string> {
-  const start = src.indexOf("const US_AREACODE_TZ");
-  assert(start >= 0, "US_AREACODE_TZ must exist in the shipped source");
-  const end = src.indexOf("})();", start);
-  assert(end > start, "US_AREACODE_TZ IIFE must terminate");
-  const block = src.slice(start, end);
-  const map: Record<string, string> = {};
-  const addRe = /add\(\s*"([^"]+)"\s*,\s*\[([\s\S]*?)\]\s*\)/g;
-  let m: RegExpExecArray | null;
-  while ((m = addRe.exec(block)) !== null) {
-    const tz = m[1];
-    for (const codeMatch of m[2].matchAll(/"(\d{3})"/g)) {
-      map[codeMatch[1]] = tz;
-    }
-  }
-  return map;
-}
-const SHIPPED = extractShippedMap(SHARED);
+// ── The ACTUAL US_AREACODE_TZ map ──────────────────────────────────────────
+// #4892: the map is derived from NANPA (_shared/nanpAreaCodes.ts) and a code
+// can list several zones; this reads the shipped map itself (no add() calls
+// left to parse). For these single-zone cases the first zone is the zone.
+const SHIPPED: Record<string, string> = Object.fromEntries(
+  Object.entries(US_AREACODE_TZ).map(([code, zones]) => [code, zones[0]]),
+);
 const QUIET = { US: { startHour: 8, endHour: 21 }, NG: { startHour: 8, endHour: 20 } } as const;
 
 function resolveTz(phone: string, cc: string | null): string | null {

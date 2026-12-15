@@ -202,6 +202,7 @@
     "assumptionWarning": "{{assumption}}。スケジュール前に営業時間をご確認ください。",
     "selectDate": "日付を選択",
     "selectTime": "時間を選択",
+    "noTimesLeftToday": "今日はもう選べる時間がありません。日付を選んでください。",
     "cancel": "キャンセル",
     "done": "完了",
     "rightNow": "今すぐ",

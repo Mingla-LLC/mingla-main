@@ -516,8 +516,11 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
           // Team posts read as the brand (the team also sees who sent them);
           // guests by their own name.
           const fromBrand = message.sender_kind === "brand";
+          // #4894: a post by Mingla staff reads "As {brand}" only.
           const senderLabel = fromBrand
-            ? t("messages.sender_as_brand", { brand: brandName, who: mine ? t("messages.by_you") : message.author_name ?? t("messages.by_teammate") })
+            ? message.author_is_mingla_team === true
+              ? t("messages.sender_as_brand_only", { brand: brandName })
+              : t("messages.sender_as_brand", { brand: brandName, who: mine ? t("messages.by_you") : message.author_name ?? t("messages.by_teammate") })
             : mine
               ? null
               : message.sender_display_name_snapshot || t("messages.people_guest");
