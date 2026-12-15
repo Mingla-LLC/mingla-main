@@ -294,3 +294,58 @@ export async function getCampaignReport(
     recipients,
   };
 }
+
+/**
+ * #4892 — one recipient a method did not reach. Never a phone, email or id:
+ * the server returns a name and a reason code only for the brand's own people
+ * (`known`), nothing for anyone else (`wider`), and the reason without a name
+ * for a campaign sent before sealed targets existed (`unlinked`).
+ */
+export type NotDeliveredKind = "known" | "wider" | "unlinked";
+export type NotDeliveredChannel = "sms" | "email" | "push";
+
+export interface NotDeliveredRow {
+  displayName: string | null;
+  channel: NotDeliveredChannel;
+  status: string;
+  reasonCode: string | null;
+  kind: NotDeliveredKind;
+}
+
+const NOT_DELIVERED_KINDS: readonly NotDeliveredKind[] = ["known", "wider", "unlinked"];
+const NOT_DELIVERED_CHANNELS: readonly NotDeliveredChannel[] = ["sms", "email", "push"];
+
+function parseNotDeliveredRow(raw: unknown): NotDeliveredRow {
+  const row = (raw ?? {}) as Record<string, unknown>;
+  const kind = row.recipient_kind;
+  const channel = row.channel;
+  if (
+    typeof kind !== "string" || !(NOT_DELIVERED_KINDS as readonly string[]).includes(kind) ||
+    typeof channel !== "string" || !(NOT_DELIVERED_CHANNELS as readonly string[]).includes(channel)
+  ) {
+    throw new Error("campaign_not_delivered_shape_invalid");
+  }
+  const name = typeof row.display_name === "string" && row.display_name.trim().length > 0
+    ? row.display_name.trim()
+    : null;
+  const reason = typeof row.reason_code === "string" && row.reason_code.length > 0 ? row.reason_code : null;
+  return {
+    // Only the brand's own people are ever named, and followers never get a
+    // reason (I-4273-SKIPPED-LINE-GIVES-NO-REASON), whatever the server sent.
+    displayName: kind === "known" ? name : null,
+    channel: channel as NotDeliveredChannel,
+    status: typeof row.status === "string" ? row.status : "failed",
+    reasonCode: kind === "wider" ? null : reason,
+    kind: kind as NotDeliveredKind,
+  };
+}
+
+/** #4892 — who one method of a campaign did not reach (biz_campaign_not_delivered_v1). */
+export async function getCampaignNotDelivered(campaignId: string): Promise<NotDeliveredRow[]> {
+  assertUuid(campaignId, "getCampaignNotDelivered");
+  const { data, error } = await supabase.rpc("biz_campaign_not_delivered_v1", {
+    p_campaign_id: campaignId,
+  });
+  if (error) throw error;
+  return ((data ?? []) as unknown[]).map(parseNotDeliveredRow);
+}

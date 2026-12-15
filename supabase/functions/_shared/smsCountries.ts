@@ -13,9 +13,10 @@
 //             decide whether "Reply STOP" can work (replyable) or the message
 //             must carry an opt-out link instead.
 //
-// A country missing from this table is not textable for marketing: the caller
-// fails it closed (unknown_timezone), exactly as before. A guard test fails if
-// e164Country maps a country this table lacks.
+// A country missing from this table has no local time to hold a text to. A
+// guard test fails if e164Country maps a country this table lacks, and the
+// price/switch check refuses any country that cannot be texted before the
+// window is ever consulted.
 //
 // Sender facts: Twilio's per-country SMS guidelines
 // (https://www.twilio.com/en-us/guidelines/<iso2>/sms), read 2026-11-08.
@@ -38,6 +39,8 @@
 // Mingla Admin. The seed there mirrors `sender` and `registrationRequired`
 // below (a parity test reads the migration). The one marketing route rule is
 // smsMarketingRouteFromSwitches in smsCountrySwitches.ts.
+
+import { nanpZonesFor } from "./nanpAreaCodes.ts";
 
 export type SmsSender =
   | "toll_free"
@@ -179,380 +182,29 @@ export function smsCountryProfile(
 }
 
 /**
- * #4273 — Canadian area codes → zone(s). A code spanning zones lists each one
- * (807: Thunder Bay Eastern, Kenora Central; 867: the three territories).
+ * #4273 / #4892 — Canadian area codes → zone(s), derived from the one NANPA
+ * source (nanpAreaCodes.ts). A code spanning zones lists each one (807:
+ * Thunder Bay Eastern, Kenora Central; 867: the three territories; British
+ * Columbia: Pacific and, in the north-east, Mountain).
  */
 export const CA_AREACODE_TZ: Readonly<Record<string, readonly string[]>> =
-  (() => {
-    const m: Record<string, readonly string[]> = {};
-    const add = (zones: readonly string[], codes: string[]) => {
-      for (const c of codes) m[c] = zones;
-    };
-    add(["America/Vancouver"], ["236", "250", "257", "604", "672", "778"]);
-    add(["America/Edmonton"], ["368", "403", "587", "780", "825"]);
-    add(["America/Regina"], ["306", "474", "639"]);
-    add(["America/Winnipeg"], ["204", "431", "584"]);
-    add(["America/Toronto"], [
-      "226",
-      "249",
-      "289",
-      "343",
-      "365",
-      "382",
-      "416",
-      "437",
-      "519",
-      "548",
-      "613",
-      "647",
-      "683",
-      "705",
-      "742",
-      "753",
-      "905",
-      "942",
-      // Quebec runs on the same (Eastern) clock.
-      "263",
-      "354",
-      "367",
-      "418",
-      "438",
-      "450",
-      "468",
-      "514",
-      "579",
-      "581",
-      "819",
-      "873",
-    ]);
-    add(["America/Toronto", "America/Winnipeg"], ["807"]);
-    // #4273 tester: 428 is the New Brunswick overlay of 506 (Atlantic time).
-    add(["America/Halifax"], ["428", "506", "782", "902"]);
-    add(["America/St_Johns"], ["709", "879"]);
-    add([
-      "America/Whitehorse",
-      "America/Edmonton",
-      "America/Winnipeg",
-      "America/Toronto",
-    ], ["867"]);
-    return m;
-  })();
+  nanpZonesFor("CA");
 
-// META-ORCH-1161 go-live-prep (P3-1 carry-forward) — US NANP area-code → IANA
-// timezone. The prior quiet-hours logic anchored EVERY US number to
-// America/New_York, so a +1 West-Coast recipient was evaluated at Eastern time
-// and could be texted at 5 AM local (8 AM ET). FCC/TCPA quiet hours are
-// RECIPIENT-LOCAL (8 AM–9 PM), so we derive the actual zone from the area code.
-// Covers the 50 states + DC + PR/VI; an area code NOT in the map → unknown → the
-// caller conservatively DENIES (defer) rather than guess. Codes that straddle a
-// DST/standard quirk (AZ no-DST) get their correct IANA zone (Phoenix).
-export const US_AREACODE_TZ: Record<string, string> = (() => {
-  const m: Record<string, string> = {};
-  const add = (tz: string, codes: string[]) => {
-    for (const c of codes) m[c] = tz;
-  };
-  // Eastern.
-  add("America/New_York", [
-    "201",
-    "202",
-    "203",
-    "207",
-    "212",
-    "215",
-    "216",
-    "219",
-    "220",
-    "223",
-    "224",
-    "229",
-    "234",
-    "239",
-    "240",
-    "267",
-    "272",
-    "276",
-    "283",
-    "301",
-    "302",
-    "304",
-    "305",
-    "321",
-    "330",
-    "339",
-    "340",
-    "347",
-    "351",
-    "352",
-    "380",
-    "386",
-    "401",
-    "404",
-    "407",
-    "410",
-    "412",
-    "413",
-    "419",
-    "434",
-    "440",
-    "443",
-    "445",
-    "464",
-    "470",
-    "475",
-    "478",
-    "484",
-    "508",
-    "513",
-    "516",
-    "517",
-    "518",
-    "540",
-    "551",
-    "557",
-    "561",
-    "564",
-    "567",
-    "570",
-    "571",
-    "585",
-    "586",
-    "588",
-    "603",
-    "606",
-    "607",
-    "609",
-    "610",
-    "614",
-    "616",
-    "617",
-    "631",
-    "646",
-    "667",
-    "678",
-    "680",
-    "681",
-    "689",
-    "703",
-    "704",
-    "706",
-    "716",
-    "717",
-    "718",
-    "724",
-    "727",
-    "732",
-    "734",
-    "737",
-    "740",
-    "743",
-    "754",
-    "757",
-    "762",
-    "770",
-    "772",
-    "774",
-    "781",
-    "786",
-    "787",
-    "802",
-    "803",
-    "804",
-    "810",
-    "813",
-    "814",
-    "828",
-    "835",
-    "843",
-    "845",
-    "848",
-    "850",
-    "856",
-    "857",
-    "860",
-    "862",
-    "863",
-    "864",
-    "878",
-    "901",
-    "904",
-    "910",
-    "912",
-    "914",
-    "917",
-    "919",
-    "920",
-    "929",
-    "937",
-    "939",
-    "941",
-    "947",
-    "954",
-    "959",
-    "978",
-    "980",
-    "984",
-  ]);
-  // Central.
-  add("America/Chicago", [
-    "205",
-    "210",
-    "214",
-    "217",
-    "218",
-    "224",
-    "225",
-    "228",
-    "254",
-    "256",
-    "262",
-    "270",
-    "281",
-    "309",
-    "312",
-    "314",
-    "318",
-    "319",
-    "320",
-    "331",
-    "334",
-    "337",
-    "361",
-    "380",
-    "402",
-    "405",
-    "409",
-    "414",
-    "417",
-    "430",
-    "432",
-    "447",
-    "456",
-    "469",
-    "479",
-    "501",
-    "504",
-    "507",
-    "512",
-    "515",
-    "531",
-    "539",
-    "563",
-    "573",
-    "580",
-    "601",
-    "608",
-    "612",
-    "615",
-    "618",
-    "620",
-    "630",
-    "636",
-    "641",
-    "651",
-    "657",
-    "660",
-    "662",
-    "682",
-    "708",
-    "713",
-    "715",
-    "731",
-    "737",
-    "763",
-    "769",
-    "773",
-    "779",
-    "785",
-    "806",
-    "815",
-    "816",
-    "817",
-    "830",
-    "832",
-    "847",
-    "850",
-    "870",
-    "901",
-    "903",
-    "913",
-    "915",
-    "920",
-    "930",
-    "931",
-    "936",
-    "940",
-    "952",
-    "956",
-    "972",
-    "979",
-    "985",
-  ]);
-  // Mountain (DST-observing).
-  add("America/Denver", [
-    "303",
-    "307",
-    "308",
-    "385",
-    "406",
-    "435",
-    "505",
-    "575",
-    "719",
-    "720",
-    "970",
-    "984",
-  ]);
-  // Arizona (no DST — distinct zone).
-  add("America/Phoenix", ["480", "520", "602", "623", "928"]);
-  // Pacific.
-  add("America/Los_Angeles", [
-    "209",
-    "213",
-    "279",
-    "310",
-    "323",
-    "341",
-    "350",
-    "408",
-    "415",
-    "424",
-    "442",
-    "510",
-    "530",
-    "559",
-    "562",
-    "619",
-    "626",
-    "628",
-    "650",
-    "657",
-    "661",
-    "669",
-    "707",
-    "714",
-    "747",
-    "760",
-    "805",
-    "818",
-    "820",
-    "831",
-    "858",
-    "909",
-    "916",
-    "925",
-    "949",
-    "951",
-  ]);
-  // Alaska / Hawaii.
-  add("America/Anchorage", ["907"]);
-  add("Pacific/Honolulu", ["808"]);
-  return m;
-})();
+// META-ORCH-1161 / #4892 — US NANP area code → IANA zone(s). FCC/TCPA quiet
+// hours are RECIPIENT-LOCAL (8 AM–9 PM), so the zone comes from the area code,
+// never a fixed Eastern anchor. #4892: derived from NANPA (every in-service
+// code in the 50 states and DC; PR, VI, GU, MP and AS resolve to their own
+// country and are never texted as US). A code spanning zones lists each one;
+// Arizona is America/Phoenix (no DST). An area code missing here has no known
+// local time: marketing-send then sends at once (Seth, 14 Dec 2026).
+export const US_AREACODE_TZ: Readonly<Record<string, readonly string[]>> =
+  nanpZonesFor("US");
 
 /**
  * #4273 — the zones a recipient's number can be in, or null when Mingla
  * cannot establish its local time (an unmapped country, or a US/CA number
- * whose area code is not in the table). Null fails the text closed.
+ * whose area code is not in the table). #4892: marketing-send no longer
+ * fails a text for that; it sends it at once (no window to apply).
  */
 export function smsLocalZones(
   phone: string,
@@ -568,7 +220,7 @@ export function smsLocalZones(
     return CA_AREACODE_TZ[areaCode] ?? null;
   }
   const us = US_AREACODE_TZ[areaCode];
-  return us === undefined ? null : [us];
+  return us === undefined ? null : us;
 }
 
 function localClock(
