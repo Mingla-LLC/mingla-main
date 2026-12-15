@@ -13,6 +13,7 @@
 // BOOKING_NOTIFY_TO (default seth@usemingla.com) and BOOKING_TZ (default
 // America/New_York), all as growth-tools-book reads them.
 
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import {
   handleCalendarRegistrySync,

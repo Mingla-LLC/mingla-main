@@ -38,7 +38,17 @@ import { color, radius as radiusTokens, size, space, type } from "../../constant
 
 import { Button } from "./Button";
 import { Input } from "./Input";
-import { Modal } from "./Modal";
+import { Modal, UNMOUNT_DELAY_MS } from "./Modal";
+
+/**
+ * #4764 — how long to wait after closing a ConfirmDialog before leaving the
+ * screen that renders it. The dialog's native <Modal> stays mounted for its
+ * close animation (Modal's UNMOUNT_DELAY_MS); replacing the route inside that
+ * window tears it down mid-dismissal, which crashes Android Fabric
+ * ("addViewAt ... The specified child already has a parent"). 60ms margin, as
+ * in utils/deferAfterDismiss.
+ */
+export const CONFIRM_DIALOG_EXIT_SETTLE_MS = UNMOUNT_DELAY_MS + 60;
 
 export type ConfirmDialogVariant =
   | "simple"

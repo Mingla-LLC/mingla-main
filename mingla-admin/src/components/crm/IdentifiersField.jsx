@@ -10,7 +10,7 @@
 // { ok } or { message, existingId }: on a refusal nothing is added and the
 // server's sentence is shown under the input.
 import { useEffect, useId, useRef, useState } from "react";
-import { AtSign, Mail, Phone, X } from "lucide-react";
+import { AtSign, Mail, Phone, Plus, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { CONTROL_CLASS, LABEL_CLASS, Select } from "./fields";
 import {
@@ -27,7 +27,7 @@ import {
 
 const ICONS = { email: Mail, phone: Phone, handle: AtSign };
 
-export function IdentifiersField({ value, disabled = false, saving = false, onChange, onOpenRecord }) {
+export function IdentifiersField({ value, disabled = false, saving = false, onChange, onOpenRecord, compact = false }) {
   const id = useId();
   const inputRef = useRef(null);
   const [typed, setTyped] = useState("");
@@ -106,6 +106,122 @@ export function IdentifiersField({ value, disabled = false, saving = false, onCh
     await send(list.filter((i) => i !== item));
     inputRef.current?.focus();
   };
+
+  const problems = (
+    <>
+      {problem.message && !problem.shared && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-error-700)]">
+          <span className="min-w-0 break-words">{problem.message}</span>
+        </div>
+      )}
+      {problem.shared && (
+        <div
+          role="alert"
+          className="flex min-w-0 flex-col gap-2 rounded-lg border border-[var(--color-warning-500)] bg-[var(--color-warning-50)] p-2.5 text-sm text-[var(--color-warning-700)]"
+        >
+          <p className="min-w-0 break-words">
+            <b>
+              {sharedDetailHolder(problem.message)
+                ? `Looks like ${sharedDetailHolder(problem.message)} (same contact detail)`
+                : problem.message}
+            </b>
+            {sharedDetailHolder(problem.message) ? ". Nothing was saved." : ""}
+          </p>
+          {sharedDetailRule(problem.message) && (
+            <p className="min-w-0 break-words">
+              <b>{sharedDetailHolder(problem.message)}</b> is marked {sharedDetailRule(problem.message)}.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenRecord && (
+              <Button type="button" variant="secondary" size="sm" className="max-sm:h-11" onClick={() => onOpenRecord(problem.existingId)}>
+                Open it
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled || saving} onClick={addAnyway}>
+              Add anyway
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  // #4847 (Seth 11 Dec): on a host card the editor is one quiet card. Each
+  // detail is a small chip; one line adds the next, its icon showing what
+  // it will be saved as.
+  if (compact) {
+    const GuessIcon = typed.trim() ? ICONS[guess] || AtSign : Plus;
+    return (
+      <div data-identifiers-compact="" className="min-w-0 border-t border-[var(--gray-200)]">
+        {list.length > 0 && (
+          <ul className="flex min-w-0 flex-wrap gap-1.5 px-3 pt-2.5" aria-label="Handles, emails and phones on this record">
+            {list.map((item) => {
+              const Icon = ICONS[item.kind] || AtSign;
+              return (
+                <li key={`${item.kind}:${item.key || item.value}`} title={identLabel(item)}
+                  className="flex min-w-0 max-w-full items-center gap-1 rounded-full bg-[var(--gray-100)] py-0.5 pl-2.5 pr-0.5 text-[12.5px] text-[var(--color-text-primary)]">
+                  <Icon className="h-3 w-3 shrink-0 text-[var(--color-text-tertiary)]" aria-hidden="true" />
+                  <span className="sr-only">{identLabel(item)}:</span>
+                  <span className="min-w-0 truncate">{item.value}</span>
+                  <button type="button" disabled={locked} aria-label={`Remove ${identLabel(item).toLowerCase()} ${item.value}`} onClick={() => remove(item)}
+                    data-help="Remove this from the card."
+                    className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--color-text-tertiary)] hover:bg-[var(--gray-200)] hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-11 max-sm:w-11">
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="flex min-h-12 min-w-0 items-center gap-2.5 px-3">
+          <GuessIcon className={`h-4 w-4 shrink-0 ${typed.trim() ? "text-[var(--color-brand-700)]" : "text-[var(--color-text-tertiary)]"}`} aria-hidden="true" />
+          <label htmlFor={`${id}-input`} className="sr-only">Add an email, a phone number or a handle</label>
+          <input
+            id={`${id}-input`}
+            ref={inputRef}
+            type="text"
+            maxLength={200}
+            value={typed}
+            disabled={disabled || full}
+            placeholder={full ? `Full: at most ${MAX_IDENTIFIERS}` : "Add a phone, email or handle"}
+            aria-describedby={`${id}-help`}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              if (problem.message) setProblem({ message: "", existingId: "", shared: null });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add();
+              }
+            }}
+            className="h-11 min-w-0 flex-1 bg-transparent text-[13.5px] text-[var(--color-text-primary)] outline-none placeholder:text-[var(--color-text-tertiary)]"
+          />
+          {typed.trim() && (
+            <>
+              <button type="button" id={`${id}-help`} aria-expanded={choosing} onClick={() => setChoosing((c) => !c)}
+                data-help="Mingla guessed what this is from what you typed. Tap to pick another kind."
+                className="shrink-0 cursor-pointer rounded-full border border-[var(--gray-200)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--gray-50)] max-sm:min-h-11">
+                {IDENT_KINDS.find((k) => k.id === guess)?.label || "Handle"}
+              </button>
+              <Button type="button" size="sm" className="shrink-0 max-sm:h-11" loading={busy} disabled={disabled || full || saving} onClick={add}>Add</Button>
+            </>
+          )}
+        </div>
+        {choosing && typed.trim() && (
+          <div className="grid grid-cols-1 gap-2 px-3 pb-2.5 sm:grid-cols-2">
+            <Select aria-label="Kind" value={guess} options={IDENT_KINDS.map((k) => ({ value: k.id, label: k.label }))} onChange={(e) => setKind(e.target.value)} />
+            {guess === "handle" && (
+              <Select aria-label="Where the handle is from" value={platform || detectPlatform(typed)} placeholder="Not sure"
+                options={IDENT_PLATFORMS.map((p) => ({ value: p.id, label: p.label }))} onChange={(e) => setPlatform(e.target.value)} />
+            )}
+          </div>
+        )}
+        {(problem.message || problem.shared) && <div className="px-3 pb-2.5">{problems}</div>}
+      </div>
+    );
+  }
 
   return (
     <div className="min-w-0 sm:col-span-2">
@@ -206,41 +322,7 @@ export function IdentifiersField({ value, disabled = false, saving = false, onCh
           )}
         </div>
       )}
-      {problem.message && !problem.shared && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-error-700)]">
-          <span className="min-w-0 break-words">{problem.message}</span>
-        </div>
-      )}
-      {problem.shared && (
-        <div
-          role="alert"
-          className="flex min-w-0 flex-col gap-2 rounded-lg border border-[var(--color-warning-500)] bg-[var(--color-warning-50)] p-2.5 text-sm text-[var(--color-warning-700)]"
-        >
-          <p className="min-w-0 break-words">
-            <b>
-              {sharedDetailHolder(problem.message)
-                ? `Looks like ${sharedDetailHolder(problem.message)} (same contact detail)`
-                : problem.message}
-            </b>
-            {sharedDetailHolder(problem.message) ? ". Nothing was saved." : ""}
-          </p>
-          {sharedDetailRule(problem.message) && (
-            <p className="min-w-0 break-words">
-              <b>{sharedDetailHolder(problem.message)}</b> is marked {sharedDetailRule(problem.message)}.
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            {onOpenRecord && (
-              <Button type="button" variant="secondary" size="sm" className="max-sm:h-11" onClick={() => onOpenRecord(problem.existingId)}>
-                Open it
-              </Button>
-            )}
-            <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled || saving} onClick={addAnyway}>
-              Add anyway
-            </Button>
-          </div>
-        </div>
-      )}
+      {problems}
     </div>
   );
 }

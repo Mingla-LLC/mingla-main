@@ -17,7 +17,7 @@
  * tap) falls back to the classifier hints — today's behaviour — so a model
  * hiccup never blocks a turn.
  *
- * MINGLA-INVARIANT: I-ARI-INTENT-READ-FAILS-SOFT | issue #3355 | The turn's intent read is one strictly validated structured call bounded by ARI_INTENT_READ_TIMEOUT_MS; any failure, timeout, invalid shape, low confidence or injection flag yields the classifier-hint read, and the read never produces host-facing text or bypasses a deterministic safety reply. Enforced by supabase/functions/_shared/__tests__/issue_3355_wave_e_intent_read.implementor.test.ts and issue_3355_wave_e_safety.implementor.test.ts
+ * MINGLA-INVARIANT: I-ARI-INTENT-READ-FAILS-SOFT | issue #3355 | The turn's intent read is one validated structured call (field by field since #4599: a bad core voids it, any other bad field is dropped alone) bounded by ARI_INTENT_READ_TIMEOUT_MS; any failure, timeout, invalid shape, low confidence or injection flag yields the classifier-hint read, and the read never produces host-facing text or bypasses a deterministic safety reply. Enforced by supabase/functions/_shared/__tests__/issue_3355_wave_e_intent_read.implementor.test.ts and issue_3355_wave_e_safety.implementor.test.ts
  */
 
 import { markAriSignalDeadline } from "./ariModelDeadline.ts";
@@ -469,156 +469,253 @@ export function buildAriIntentReadRequest(input: AriIntentReadInput): {
   };
 }
 
-// ── Strict validation ───────────────────────────────────────────────────────
+// ── Validation, field by field (#4599 0c) ──────────────────────────────────
 
 export interface AriIntentParseContext {
   openFlow: AriOpenFlowView | null;
   toolNames: ReadonlySet<string>;
 }
 
+/**
+ * #4599 0c (I-ARI-INTENT-READ-FIELD-BY-FIELD): one field of the model's read
+ * that was dropped, and why. Field names and reason codes only: never the
+ * host's words or the model's values.
+ */
+export interface AriIntentFieldIssue {
+  field: string;
+  reason: string;
+}
+
+type StatedParse = { values: AriStatedValues; dropped: AriIntentFieldIssue[] };
+
 function parseStated(
   raw: unknown,
   nested = false,
-): AriStatedValues | null {
-  if (raw === undefined || raw === null) return {};
-  if (typeof raw !== "object" || Array.isArray(raw)) return null;
+  prefix = "stated_values",
+): StatedParse {
+  const dropped: AriIntentFieldIssue[] = [];
+  if (raw === undefined || raw === null) return { values: {}, dropped };
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { values: {}, dropped: [{ field: prefix, reason: "not_object" }] };
+  }
   const out: Record<string, unknown> = {};
+  const drop = (key: string, reason: string) =>
+    dropped.push({
+      field: `${prefix}.${
+        /^[a-z][a-z0-9_]{0,39}$/i.test(key) ? key : "(unknown)"
+      }`,
+      reason,
+    });
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (nested && !PER_CODE_KEYS.has(key)) return null;
+    if (nested && !PER_CODE_KEYS.has(key)) {
+      drop(key, "unknown_key");
+      continue;
+    }
     if (key === "per_code" && !nested) {
       // #3355 rework 2: each code's own values, each parsed the same way.
-      if (!Array.isArray(value) || value.length > MAX_PER_CODE) return null;
-      const items: AriCodeStatedValues[] = [];
-      for (const item of value) {
-        const parsed = parseStated(item, true);
-        if (!parsed || typeof parsed.code !== "string") return null;
-        items.push(parsed as AriCodeStatedValues);
+      if (!Array.isArray(value)) {
+        drop(key, "not_array");
+        continue;
       }
+      if (value.length > MAX_PER_CODE) drop(key, "too_many");
+      const items: AriCodeStatedValues[] = [];
+      value.slice(0, MAX_PER_CODE).forEach((item, index) => {
+        const parsed = parseStated(item, true, `${prefix}.per_code[${index}]`);
+        dropped.push(...parsed.dropped);
+        if (typeof parsed.values.code !== "string") {
+          dropped.push({
+            field: `${prefix}.per_code[${index}]`,
+            reason: "no_code",
+          });
+          return;
+        }
+        items.push(parsed.values as AriCodeStatedValues);
+      });
       if (items.length > 0) out.per_code = items;
       continue;
     }
     if (key === "applies_to" && !nested) {
       if (!value || typeof value !== "object" || Array.isArray(value)) {
-        return null;
+        drop(key, "not_object");
+        continue;
       }
       const applies = value as Record<string, unknown>;
       if (
-        Object.keys(applies).some((item) => !["kind", "name"].includes(item)) ||
         typeof applies.kind !== "string" ||
         !["ticket_type", "event", "listing_kind", "brand"].includes(
           applies.kind,
         ) || typeof applies.name !== "string"
-      ) return null;
+      ) {
+        drop(key, "invalid");
+        continue;
+      }
       const name = applies.name.replace(/\s+/g, " ").trim();
-      if (!name || name.length > MAX_STATED_TEXT) return null;
+      if (!name || name.length > MAX_STATED_TEXT) {
+        drop(key, name ? "too_long" : "empty");
+        continue;
+      }
       out.applies_to = { kind: applies.kind, name };
       continue;
     }
     if (STATED_STRING.has(key)) {
-      if (typeof value !== "string") return null;
+      if (typeof value !== "string") {
+        drop(key, "not_string");
+        continue;
+      }
       const text = value.replace(/\s+/g, " ").trim();
       if (!text) continue;
-      if (text.length > MAX_STATED_TEXT) return null;
+      if (text.length > MAX_STATED_TEXT) {
+        drop(key, "too_long");
+        continue;
+      }
       // #3355 Wave F (live eval): Flash sometimes writes a day as the host
       // did ("20th"). That one value is unusable, not the whole read: it is
       // dropped and the route stands (stated values are re-grounded in the
       // host's own words before any proposal uses them).
       if (STATED_DATE.has(key) && !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+        drop(key, "not_iso_date");
         continue;
       }
       out[key] = text;
     } else if (STATED_NUMBER.has(key)) {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-        return null;
+        drop(key, "not_number");
+        continue;
+      }
+      if (key === "percent_off" && (value <= 0 || value > 100)) {
+        drop(key, "out_of_range");
+        continue;
       }
       out[key] = value;
     } else if (STATED_INTEGER.has(key)) {
       if (
         typeof value !== "number" || !Number.isInteger(value) || value < 0
-      ) return null;
+      ) {
+        drop(key, "not_integer");
+        continue;
+      }
       out[key] = value;
     } else {
-      return null;
+      drop(key, "unknown_key");
     }
   }
-  if (
-    typeof out.percent_off === "number" &&
-    (out.percent_off <= 0 || out.percent_off > 100)
-  ) return null;
-  return out as AriStatedValues;
+  return { values: out as AriStatedValues, dropped };
+}
+
+const ARI_INTENT_READ_KEYS: ReadonlySet<string> = new Set([
+  "intent",
+  "target",
+  "confidence",
+  "difficulty",
+  "difficulty_reasons",
+  "stated_values",
+  "hedged_keys",
+  "flow_action",
+  "wants_action",
+  "requirements",
+  "amends_pending",
+]);
+
+/** The parsed read, and every field dropped on the way (names only). */
+export interface AriIntentParse {
+  read: AriIntentRead | null;
+  dropped: AriIntentFieldIssue[];
 }
 
 /**
- * The model's read, strictly: unknown keys, wrong types, an unregistered flow,
- * or a flow action with no setup to act on make the whole read invalid
- * (null), so the classifier hints route instead.
+ * #4599 0c (I-ARI-INTENT-READ-FIELD-BY-FIELD): the model's read, field by
+ * field. Only the core of the read voids it: not JSON, an unknown intent, a
+ * confidence outside 0..1, a flow with no registered setup, or an answer to
+ * a setup that is not live. Any other bad field (an extra key, a stated
+ * value that does not parse, a requirement over 120 characters, a flow
+ * action with no setup to act on) is dropped on its own and the rest of the
+ * read stands. `dropped` names each one, so the log says which field failed.
  */
-export function parseAriIntentRead(
+export function parseAriIntentReadDetailed(
   raw: unknown,
   ctx: AriIntentParseContext,
-): AriIntentRead | null {
+): AriIntentParse {
+  const dropped: AriIntentFieldIssue[] = [];
+  const voided = (field: string, reason: string): AriIntentParse => ({
+    read: null,
+    dropped: [...dropped, { field, reason }],
+  });
   let value = raw;
   if (typeof value === "string") {
     try {
       value = JSON.parse(value);
     } catch {
-      return null;
+      return voided("$", "not_json");
     }
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return voided("$", "not_object");
+  }
   const record = value as Record<string, unknown>;
-  const allowed = new Set([
-    "intent",
-    "target",
-    "confidence",
-    "difficulty",
-    "difficulty_reasons",
-    "stated_values",
-    "hedged_keys",
-    "flow_action",
-    "wants_action",
-    "requirements",
-    "amends_pending",
-  ]);
-  if (Object.keys(record).some((key) => !allowed.has(key))) return null;
+  const extra = Object.keys(record).filter((key) =>
+    !ARI_INTENT_READ_KEYS.has(key)
+  );
+  if (extra.length > 0) {
+    dropped.push({
+      field: "(extra keys)",
+      reason: `unknown_key:${extra.length}`,
+    });
+  }
   if (
     typeof record.intent !== "string" ||
     !(ARI_INTENT_KINDS as readonly string[]).includes(record.intent)
-  ) return null;
+  ) return voided("intent", "invalid");
   const intent = record.intent as AriIntentKind;
   if (
     typeof record.confidence !== "number" ||
     !Number.isFinite(record.confidence) || record.confidence < 0 ||
     record.confidence > 1
-  ) return null;
-  const difficulty = record.difficulty === undefined
-    ? "quick"
-    : record.difficulty === "quick" || record.difficulty === "considered" ||
-        record.difficulty === "deep"
-    ? record.difficulty
-    : null;
-  if (!difficulty) return null;
-  const difficultyReasons = record.difficulty_reasons === undefined
-    ? []
-    : Array.isArray(record.difficulty_reasons) &&
-        record.difficulty_reasons.length <= 7 &&
-        record.difficulty_reasons.every((reason) =>
-          typeof reason === "string" &&
-          (ARI_DIFFICULTY_REASONS as readonly string[]).includes(reason)
-        )
-    ? [...new Set(record.difficulty_reasons as AriDifficultyReason[])]
-    : null;
-  if (!difficultyReasons) return null;
+  ) return voided("confidence", "invalid");
+  let difficulty: AriIntentRead["difficulty"] = "quick";
+  if (record.difficulty !== undefined) {
+    if (
+      record.difficulty === "quick" || record.difficulty === "considered" ||
+      record.difficulty === "deep"
+    ) {
+      difficulty = record.difficulty;
+    } else {
+      dropped.push({ field: "difficulty", reason: "invalid" });
+    }
+  }
+  let difficultyReasons: AriDifficultyReason[] = [];
+  if (record.difficulty_reasons !== undefined) {
+    if (!Array.isArray(record.difficulty_reasons)) {
+      dropped.push({ field: "difficulty_reasons", reason: "not_array" });
+    } else {
+      const valid = record.difficulty_reasons.filter((
+        reason,
+      ): reason is AriDifficultyReason =>
+        typeof reason === "string" &&
+        (ARI_DIFFICULTY_REASONS as readonly string[]).includes(reason)
+      );
+      if (valid.length !== record.difficulty_reasons.length) {
+        dropped.push({ field: "difficulty_reasons", reason: "invalid_item" });
+      }
+      difficultyReasons = [...new Set(valid)];
+    }
+  }
   let target: string | null = null;
   if (record.target !== undefined && record.target !== null) {
-    if (typeof record.target !== "string") return null;
-    const trimmed = record.target.trim();
-    if (trimmed.length > MAX_TARGET) return null;
-    if (trimmed && !/^[a-z][a-z0-9_:-]*$/i.test(trimmed)) return null;
-    target = trimmed ? trimmed.toLowerCase() : null;
+    if (typeof record.target !== "string") {
+      dropped.push({ field: "target", reason: "not_string" });
+    } else {
+      const trimmed = record.target.trim();
+      if (trimmed.length > MAX_TARGET) {
+        dropped.push({ field: "target", reason: "too_long" });
+      } else if (trimmed && !/^[a-z][a-z0-9_:-]*$/i.test(trimmed)) {
+        dropped.push({ field: "target", reason: "not_a_name" });
+      } else {
+        target = trimmed ? trimmed.toLowerCase() : null;
+      }
+    }
   }
   const stated = parseStated(record.stated_values);
-  if (!stated) return null;
+  dropped.push(...stated.dropped);
   const validHedgedKeys = new Set([
     ...STATED_STRING,
     ...STATED_NUMBER,
@@ -626,54 +723,90 @@ export function parseAriIntentRead(
     "per_code",
     "applies_to",
   ]);
-  const hedgedKeys = record.hedged_keys === undefined
-    ? []
-    : Array.isArray(record.hedged_keys) && record.hedged_keys.every((key) =>
+  let hedgedKeys: string[] = [];
+  if (record.hedged_keys !== undefined) {
+    if (!Array.isArray(record.hedged_keys)) {
+      dropped.push({ field: "hedged_keys", reason: "not_array" });
+    } else {
+      const valid = record.hedged_keys.filter((key): key is string =>
         typeof key === "string" && validHedgedKeys.has(key)
-      )
-    ? [...new Set(record.hedged_keys as string[])]
-    : [];
+      );
+      if (valid.length !== record.hedged_keys.length) {
+        dropped.push({ field: "hedged_keys", reason: "invalid_item" });
+      }
+      hedgedKeys = [...new Set(valid)];
+    }
+  }
   let flowAction: AriFlowAction | undefined;
   if (record.flow_action !== undefined && record.flow_action !== null) {
     if (
       typeof record.flow_action !== "string" ||
       !(ARI_FLOW_ACTIONS as readonly string[]).includes(record.flow_action)
-    ) return null;
-    flowAction = record.flow_action as AriFlowAction;
+    ) {
+      dropped.push({ field: "flow_action", reason: "invalid" });
+    } else {
+      flowAction = record.flow_action as AriFlowAction;
+    }
   }
-  if (
-    record.wants_action !== undefined &&
-    typeof record.wants_action !== "boolean"
-  ) return null;
+  let wantsAction: boolean | undefined;
+  if (record.wants_action !== undefined) {
+    if (typeof record.wants_action === "boolean") {
+      wantsAction = record.wants_action;
+    } else {
+      dropped.push({ field: "wants_action", reason: "not_boolean" });
+    }
+  }
   if (
     record.amends_pending !== undefined &&
     typeof record.amends_pending !== "boolean"
-  ) return null;
+  ) {
+    dropped.push({ field: "amends_pending", reason: "not_boolean" });
+  }
   const requirements: AriIntentRequirement[] = [];
   if (record.requirements !== undefined) {
-    if (!Array.isArray(record.requirements) || record.requirements.length > 8) {
-      return null;
-    }
-    for (const item of record.requirements) {
-      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
-      const requirement = item as Record<string, unknown>;
-      if (
-        Object.keys(requirement).some((key) =>
-          !["key", "text", "kind"].includes(key)
-        ) || typeof requirement.key !== "string" ||
-        !/^[a-z][a-z0-9_]{0,39}$/i.test(requirement.key) ||
-        typeof requirement.text !== "string" ||
-        !requirement.text.trim() || requirement.text.length > 120 ||
-        typeof requirement.kind !== "string" ||
-        !(ARI_REQUIREMENT_KINDS as readonly string[]).includes(
-          requirement.kind,
-        )
-      ) return null;
-      if (hedgedKeys.includes(requirement.key)) continue;
-      requirements.push({
-        key: requirement.key.toLowerCase(),
-        text: requirement.text.replace(/\s+/g, " ").trim(),
-        kind: requirement.kind as AriRequirementKind,
+    if (!Array.isArray(record.requirements)) {
+      dropped.push({ field: "requirements", reason: "not_array" });
+    } else {
+      if (record.requirements.length > 8) {
+        dropped.push({ field: "requirements", reason: "too_many" });
+      }
+      record.requirements.slice(0, 8).forEach((item, index) => {
+        const field = `requirements[${index}]`;
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          dropped.push({ field, reason: "not_object" });
+          return;
+        }
+        const requirement = item as Record<string, unknown>;
+        const reason = Object.keys(requirement).some((key) =>
+            !["key", "text", "kind"].includes(key)
+          )
+          ? "unknown_key"
+          : typeof requirement.key !== "string" ||
+              !/^[a-z][a-z0-9_]{0,39}$/i.test(requirement.key)
+          ? "bad_key"
+          : typeof requirement.text !== "string" || !requirement.text.trim()
+          ? "no_text"
+          : requirement.text.length > 120
+          ? "too_long"
+          : typeof requirement.kind !== "string" ||
+              !(ARI_REQUIREMENT_KINDS as readonly string[]).includes(
+                requirement.kind,
+              )
+          ? "bad_kind"
+          : null;
+        if (reason) {
+          dropped.push({ field, reason });
+          return;
+        }
+        const key = requirement.key as string;
+        if (hedgedKeys.includes(key)) {
+          return;
+        }
+        requirements.push({
+          key: key.toLowerCase(),
+          text: (requirement.text as string).replace(/\s+/g, " ").trim(),
+          kind: requirement.kind as AriRequirementKind,
+        });
       });
     }
   }
@@ -682,7 +815,9 @@ export function parseAriIntentRead(
   // Targets: a flow must be a registered setup; a tool name the turn does not
   // know is dropped (the hints pick the toolset instead).
   if (intent === "flow") {
-    if (!target || !ARI_START_FLOW_KEYS.includes(target)) return null;
+    if (!target || !ARI_START_FLOW_KEYS.includes(target)) {
+      return voided("target", "flow_unregistered");
+    }
   }
   if (intent === "tool" && target && !ctx.toolNames.has(target)) target = null;
   if (
@@ -693,33 +828,49 @@ export function parseAriIntentRead(
 
   // Flow actions only act on a setup that exists, in the state it is in.
   if (intent === "flow_answer") {
-    if (!open || open.status !== "live") return null;
-    flowAction = flowAction ?? "answer";
+    if (!open || open.status !== "live") {
+      return voided("intent", "no_live_setup");
+    }
     target = open.flow_key;
   }
   if (flowAction) {
-    if (!open) return null;
-    if (flowAction === "resume" && open.status !== "parked") return null;
-    if (flowAction !== "resume" && open.status !== "live") return null;
+    const fits = open !== null &&
+      (flowAction === "resume"
+        ? open.status === "parked"
+        : open.status === "live");
+    if (!fits) {
+      dropped.push({ field: "flow_action", reason: "no_setup_in_that_state" });
+      flowAction = undefined;
+    }
   }
+  if (intent === "flow_answer") flowAction = flowAction ?? "answer";
   if (intent === "stop" && open?.status === "live" && !flowAction) {
     flowAction = "cancel";
   }
   return {
-    intent,
-    target,
-    confidence: record.confidence,
-    difficulty,
-    difficulty_reasons: difficultyReasons,
-    stated_values: stated,
-    ...(record.hedged_keys !== undefined ? { hedged_keys: hedgedKeys } : {}),
-    ...(flowAction ? { flow_action: flowAction } : {}),
-    wants_action: typeof record.wants_action === "boolean"
-      ? record.wants_action
-      : intent === "tool" || intent === "flow",
-    requirements,
-    amends_pending: record.amends_pending === true,
+    read: {
+      intent,
+      target,
+      confidence: record.confidence,
+      difficulty,
+      difficulty_reasons: difficultyReasons,
+      stated_values: stated.values,
+      ...(record.hedged_keys !== undefined ? { hedged_keys: hedgedKeys } : {}),
+      ...(flowAction ? { flow_action: flowAction } : {}),
+      wants_action: wantsAction ?? (intent === "tool" || intent === "flow"),
+      requirements,
+      amends_pending: record.amends_pending === true,
+    },
+    dropped,
   };
+}
+
+/** The model's read field by field (see parseAriIntentReadDetailed). */
+export function parseAriIntentRead(
+  raw: unknown,
+  ctx: AriIntentParseContext,
+): AriIntentRead | null {
+  return parseAriIntentReadDetailed(raw, ctx).read;
 }
 
 // ── Fallback: today's behaviour, from the hints ─────────────────────────────
@@ -811,6 +962,46 @@ export function ariIntentFromHints(
   return { ...base, intent: "chat", target: null, wants_action: false };
 }
 
+// ── When the hints already know the turn (#4599 P11) ───────────────────────
+
+const PLAIN_LIST_ASK =
+  /^(?:(?:please|pls|hey|hi|ari|ok(?:ay)?|so|and|can\s+you|could\s+you)[\s,!]+)*(?:list|show(?:\s+me)?|what(?:['’]s|\s+is|\s+are)|which\s+are|how\s+many)\s+(?:(?:all|of)\s+)*(?:my|our)\s+(?:(?:upcoming|past|live|active|current|draft|published|open)\s+)?(?:events?|brands?|discounts?|discount\s+codes?|promo\s+codes?|codes?|trips?|experiences?|venues?|stays?|rsvps?|campaigns?|blasts?)(?:\s+(?:please|for\s+now|right\s+now|this\s+week|this\s+month))?\s*[?.!]*$/i;
+const PLAIN_GREETING =
+  /^(?:hi|hello|hey|thanks|thank\s+you|thank\s+u|ok(?:ay)?|cool|great|nice|good\s+(?:morning|afternoon|evening))(?:\s+ari)?[\s!.]*$/i;
+
+/**
+ * #4599 P11 (I-ARI-INTENT-SKIPPED-WHEN-HINTS-CONFIDENT): the turn the keyword
+ * hints already route as well as the model read would: a plain list of the
+ * host's own things ("List my events") or a bare greeting, with no setup
+ * open or parked, no write in the words and no setup, request, readiness or
+ * Website hint. The intent call is then skipped instead of blocking the main
+ * call. Anything else (null) waits for the model read as before.
+ */
+export function ariHintsConfident(args: {
+  message: string;
+  hints: AriIntentHints;
+  openFlow: AriOpenFlowView | null;
+  /** hostAsksForWrite(message), from the caller. */
+  asksForWrite: boolean;
+}): "list" | "greeting" | null {
+  const text = args.message.replace(/\s+/g, " ").trim();
+  if (!text || text.length > 120 || args.openFlow || args.asksForWrite) {
+    return null;
+  }
+  const hints = args.hints;
+  if (
+    hints.offering || hints.contact_import || hints.website_setup ||
+    hints.website_lane || hints.readiness ||
+    // "request" alone is the generic verb ("list", "show"); a named request
+    // (discount, tiers, refund…) always waits for the model read.
+    (hints.request && hints.request !== "request") ||
+    hints.event_planner || hints.flow_text || hints.card_choice
+  ) return null;
+  if (PLAIN_GREETING.test(text)) return "greeting";
+  if (PLAIN_LIST_ASK.test(text)) return "list";
+  return null;
+}
+
 // ── The call ────────────────────────────────────────────────────────────────
 
 export type AriIntentFallbackReason =
@@ -819,19 +1010,30 @@ export type AriIntentFallbackReason =
   | "injection"
   // #3355 rework 8: the rollout switch is off for this brand.
   | "rollout_off"
+  // #4599 P11: the keyword hints already know the turn (a plain list of the
+  // host's own things, or a greeting), so the model read is not waited for.
+  | "hints_confident"
   | "timeout"
   | "error"
   | "invalid"
   | "low_confidence";
 
 export type AriIntentResult =
-  | { source: "model"; read: AriIntentRead; elapsedMs: number; modelCalls: 1 }
+  | {
+    source: "model";
+    read: AriIntentRead;
+    elapsedMs: number;
+    modelCalls: 1;
+    /** #4599 0c: fields of the model's read that were dropped (names only). */
+    dropped?: AriIntentFieldIssue[];
+  }
   | {
     source: "hints";
     read: AriIntentRead;
     reason: AriIntentFallbackReason;
     elapsedMs: number;
     modelCalls: 0 | 1;
+    dropped?: AriIntentFieldIssue[];
   };
 
 /** The provider call: returns the model's JSON (object or text). */
@@ -855,15 +1057,34 @@ export async function readAriIntent(args: {
   skip?:
     | Extract<
       AriIntentFallbackReason,
-      "structured_turn" | "no_brand" | "injection" | "rollout_off"
+      | "structured_turn"
+      | "no_brand"
+      | "injection"
+      | "rollout_off"
+      | "hints_confident"
     >
     | null;
+  /**
+   * #4599 P11: what ariHintsConfident said (with skip "hints_confident"):
+   * the read is then the plain one it names, a question or a greeting, that
+   * asks for no action.
+   */
+  confident?: "list" | "greeting" | null;
   timeoutMs?: number;
   now?: () => number;
 }): Promise<AriIntentResult> {
   const now = args.now ?? (() => Date.now());
   const started = now();
-  const hintsRead = ariIntentFromHints(args.input.hints, args.input.openFlow);
+  const fromHints = ariIntentFromHints(args.input.hints, args.input.openFlow);
+  const hintsRead: AriIntentRead =
+    args.skip === "hints_confident" && args.confident
+      ? {
+        ...fromHints,
+        intent: args.confident === "list" ? "question" : "chat",
+        target: null,
+        wants_action: false,
+      }
+      : fromHints;
   const fallback = (
     reason: AriIntentFallbackReason,
     modelCalls: 0 | 1,
@@ -901,13 +1122,27 @@ export async function readAriIntent(args: {
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
-  const read = parseAriIntentRead(raw, {
+  const parsed = parseAriIntentReadDetailed(raw, {
     openFlow: args.input.openFlow,
     toolNames: new Set(args.input.toolNames),
   });
-  if (!read) return fallback("invalid", 1);
+  const read = parsed.read;
+  if (parsed.dropped.length > 0) {
+    // #4599 0c: which field failed and why; never the host's words or the
+    // model's values.
+    console.warn(
+      "[ari-intent-read] fields dropped",
+      JSON.stringify({
+        fn: "ari-intent-read",
+        issue: "4599",
+        voided: read === null,
+        dropped: parsed.dropped.slice(0, 12),
+      }),
+    );
+  }
+  if (!read) return { ...fallback("invalid", 1), dropped: parsed.dropped };
   if (read.confidence < ARI_INTENT_MIN_CONFIDENCE) {
-    return fallback("low_confidence", 1);
+    return { ...fallback("low_confidence", 1), dropped: parsed.dropped };
   }
   const firm = read.flow_action === "cancel" &&
       read.confidence < ARI_INTENT_CANCEL_MIN_CONFIDENCE
@@ -921,6 +1156,7 @@ export async function readAriIntent(args: {
     read: firm,
     elapsedMs: Math.max(0, now() - started),
     modelCalls: 1,
+    ...(parsed.dropped.length > 0 ? { dropped: parsed.dropped } : {}),
   };
 }
 
@@ -1155,6 +1391,31 @@ export function routeAriTurn(args: {
     amendsPending: fromModel && read.amends_pending === true,
     label,
   };
+}
+
+/**
+ * #4599 P3 (I-ARI-CONTINUATION-ONE-WRITE): the write tools this turn names,
+ * best first, for the forced-write continuation: the route's target tool (or
+ * the registered tool a hint named), the setup's create tool, then the
+ * keyword hints' own request and offering. continuationWriteTarget takes the
+ * first one the turn can call.
+ */
+export function ariContinuationCandidates(args: {
+  route: Pick<AriTurnRoute, "targetTool" | "startFlowHint">;
+  hints: Pick<AriIntentHints, "request" | "offering">;
+  hintedToolName?: string | null;
+}): string[] {
+  const setupTool = (key: string | null | undefined) =>
+    key ? ARI_SETUP_CREATE_TOOLS[key] ?? null : null;
+  return [
+    args.route.targetTool,
+    args.hintedToolName ?? null,
+    setupTool(args.route.startFlowHint),
+    args.hints.request ?? null,
+    setupTool(args.hints.offering),
+  ].filter((name, index, all): name is string =>
+    typeof name === "string" && name.length > 0 && all.indexOf(name) === index
+  );
 }
 
 /** The loop model's labelled hint lines for this turn (data, not orders). */

@@ -153,7 +153,9 @@ describe("P-4 pickers are lists, the last person stays", () => {
       for (const m of src.matchAll(/<PeopleField[^>]*label="(Owners?|Watch(er|ing))"[^>]*>/g)) assert.doesNotMatch(m[0], /\bsingle\b/, `${f}: ${m[1]}`);
       assert.doesNotMatch(src, /label="Watcher"/, f);
     }
-    assert.match(read("components/crm/HostToDoSection.jsx"), /owners: \(owners \|\| \[\]\)\.slice\(0, 10\)/);
+    // [TEST-MOD #4847] Seth 11 Dec: quick add still starts with every card owner (up to 10), now via a local list that
+    // falls back to you when the card has no owner.
+    assert.match(read("components/crm/HostToDoSection.jsx"), /const o = \(owners \|\| \[\]\)\.slice\(0, 10\);\s*const own = o\.length \? o : \[me\]\.filter\(Boolean\);/);
   });
 });
 

@@ -303,7 +303,8 @@ test("#3802 WP-2: with the key from the exchange an agent connects, checks, adds
     }),
   );
   assert.equal(reply.results[0].status, "logged");
-  assert.equal(reply.results[0].moved_to, "replied");
+  // [TEST-MOD #4847] M12 (S24.1): a reply is logged and never moves the card.
+  assert.equal(reply.results[0].moved_to ?? null, null);
 
   const upsert = out(
     await call(key, "upsert_record", {

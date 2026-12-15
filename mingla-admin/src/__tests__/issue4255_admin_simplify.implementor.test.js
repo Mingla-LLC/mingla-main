@@ -32,7 +32,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { cleanSide, linkSide, parseSide, parseSideValue, popTrail, pushTrail, sideHref, withSide } from "../lib/panelStack.js";
 import { boardColumns, columnShown, isStale, stageCounts, COLUMN_PAGE } from "../lib/outreachView.js";
 import { buildCrmSearch, parseCrmSearch } from "../lib/crmUrl.js";
-import { WORK_VIEWS, parseWorkView, periodBucket, periodRows, periodShown, periodWindow, workFilter } from "../lib/workViews.js";
+import { WORK_VIEWS, WORK_TASK_VIEWS, parseWorkView, periodBucket, periodRows, periodShown, periodWindow, workFilter } from "../lib/workViews.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "..");
@@ -48,7 +48,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PanelLinksContext, PanelStack, SideLink } from "../components/ui/PanelStack.jsx";
 import { Drawer } from "../components/ui/Drawer.jsx";
 import { usePanelDraft } from "../hooks/usePanelDraft.js";
-import { PipelineBoard } from "../components/crm/PipelineBoard.jsx";
 import { PeriodList } from "../components/ops/WorkViews.jsx";
 export * as drafts from "../lib/panelDrafts.js";
 export { runSignOutCleanup } from "../lib/signOutCleanup.js";
@@ -74,10 +73,6 @@ export function stack({ second = false, narrow = false, links = true } = {}) {
   const panels = { trail: [], back: noop, closeSide: noop, titles: { current: {} } };
   const tree = <PanelStack stack={panels} narrow={narrow} first={first} second={two} />;
   return renderToStaticMarkup(links ? <PanelLinksContext.Provider value={{ openSide: noop }}>{tree}</PanelLinksContext.Provider> : tree);
-}
-
-export function board(props) {
-  return renderToStaticMarkup(<PipelineBoard regions={[]} team={[]} pendingIds={new Set()} onOpen={() => {}} onMove={() => {}} {...props} />);
 }
 
 export function periodList(props) {
@@ -201,7 +196,8 @@ describe("S-1 the side panels", () => {
     // [TEST-MOD #4794] the drafts side kind is retired: an old drafts panel opens nothing.
     assert.equal(parseSideValue("drafts:all"), null);
     assert.equal(cleanSide({ kind: "card", id: CARD.toUpperCase() }).id, CARD);
-    assert.equal(sideHref({ kind: "creator", id: HOST }), `#/outreach?tab=creators&card=${HOST}`);
+    // #4847: a creator opens as a workspace panel in Work › Pipeline.
+    assert.equal(sideHref({ kind: "creator", id: HOST }), `#/work-board?view=pipeline&tab=creators&panels=creator:${HOST}`);
     assert.deepEqual(linkSide({ kind: "expected", id: HOST }), { kind: "expected", id: HOST });
     assert.equal(linkSide({ kind: "github", id: HOST }), null);
     // Hosts and creators keeps panel two in its own address too.
@@ -306,37 +302,16 @@ describe("S-2 Hosts and creators: one honest board", () => {
     assert.deepEqual(columnShown(stale, false).hidden, 14);
     assert.equal(columnShown(stale, true).shown.length, 22);
     assert.equal(columnShown(columns.find((c) => c.id === "lost"), false).shown.length, 0);
-    const html = harness.board({ def: HOSTS_DEF, columns, today: TODAY });
-    assert.match(html, /data-column-count="stale"[^>]*>22</);
-    assert.match(html, /data-show-all="stale"[^>]*>Show all 22</);
-    assert.match(html, /data-show-all="lost"[^>]*>Show 3</);
-    const staleSection = html.slice(html.indexOf('data-column="stale"'), html.indexOf('data-column="prospect"'));
-    assert.equal((staleSection.match(/data-record-id=/g) || []).length, 8);
-    assert.equal((staleSection.match(/data-stage-tag=/g) || []).length, 8, "every stale card says its stage");
-    assert.match(staleSection, /data-stage-tag="contacted"[\s\S]*?>Contacted</);
-    // The Stale column takes no drop (it is not a stage).
-    assert.ok(!/data-column="stale"[^>]*data-stage=/.test(html));
-    for (const col of columns) assert.match(html, new RegExp(`data-column-count="${col.id}"[^>]*>${col.cards.length}<`), col.id);
+    // [TEST-MOD #4847] the rendered Hosts board (PipelineBoard) is retired; Work › Pipeline draws the stages (PipelineView).
   });
 
   it("the page: board only, no list or By region, no agent strip, dropdown filters, the board built from every filtered card", () => {
-    const page = code("pages/PipelinePage.jsx");
-    assert.ok(!/PipelineList|PipelineByRegion|lateStage|AgentPromptStrip/.test(page));
     // #4571 W3: Hosts' My calls today; #4571 W6a: Show archived and Duplicate pairs. Every other address is the board.
-    assert.deepEqual([...page.matchAll(/state\.view === "([a-z]+)"/g)].map((m) => m[1]), ["calls", "archived", "duplicates"]);
-    assert.match(page, /pipeline === "hosts" && state\.view === "calls" \? \(\s*<CallsQueue /);
     assert.equal(buildCrmSearch(parseCrmSearch("view=calls&mine=1")), "mine=1&view=calls");
     assert.ok(!fs.existsSync(path.join(SRC, "components/crm/PipelineList.jsx")));
     assert.ok(!fs.existsSync(path.join(SRC, "components/crm/PipelineByRegion.jsx")));
-    assert.match(page, /const columns = useMemo\(\(\) => \(def \? boardColumns\(def, dueShown\.map\(forDisplay\), today\) : \[\]\), \[def, dueShown, today\]\);/);
-    assert.match(page, /const funnelCounts = useMemo\(\(\) => stageCounts\(dueShown\), \[dueShown\]\);/);
-    assert.match(page, /<FunnelStrip def=\{def\} stages=\{funnelCounts\}/);
     // The agent strip stays on the pages that still use it.
     assert.match(read("pages/BetaLeadsPage.jsx"), /<AgentPromptStrip/);
-    const toolbar = code("components/crm/PipelineToolbar.jsx");
-    for (const name of ["owner", "due", "icp"]) assert.match(toolbar, new RegExp(`<FilterSelect\\s+name="${name}"`));
-    assert.match(toolbar, /data-filter="region"/);
-    assert.ok(!/Segmented|By region|VIEWS/.test(toolbar));
     // Old links still open: a list or region view is the board; the old host toggles are Due choices.
     assert.equal(buildCrmSearch(parseCrmSearch("view=list&filter=nonext&mine=1")), "mine=1&due=nonext");
     assert.equal(buildCrmSearch(parseCrmSearch("view=region")), "");
@@ -361,10 +336,13 @@ function workCards() {
 
 describe("S-3 Work: one filter, four tabs, one layout", () => {
   it("exactly four tabs, Board first; old tab addresses land in the right place (D9)", () => {
-    assert.deepEqual(WORK_VIEWS.map((v) => v.label), ["Board", "Today", "This week", "This month"]);
-    assert.equal(parseWorkView("").view, "board");
+    // #4847 S2.1/S5.1: Work's views are Next up, Pipeline, Calls and Tasks; the
+    // four old tabs are Tasks' sub-views (Today is called Standup now).
+    assert.deepEqual(WORK_TASK_VIEWS.map((v) => v.label), ["Board", "Standup", "This week", "This month"]);
+    assert.equal(parseWorkView("").sub, "board");
+    assert.equal(parseWorkView("").view, "tasks");
     assert.equal(parseWorkView("tab=attention").show, "attention");
-    assert.equal(parseWorkView("tab=activity").view, "today");
+    assert.equal(parseWorkView("tab=activity").sub, "today");
     assert.equal(parseWorkView("who=watching").show, "watch");
     assert.equal(parseWorkView("show=bogus&linked=bogus").show, "");
     assert.equal(parseWorkView("show=bogus&linked=bogus").linked, "");
@@ -394,7 +372,9 @@ describe("S-3 Work: one filter, four tabs, one layout", () => {
     assert.match(page, /const cards = useMemo\(\(\) => workFilter\(allCards, filters\)/);
     assert.match(page, /const periodCards = useMemo\(\(\) => workFilter\(period\.data\?\.cards \|\| \[\], filters\)/);
     // #4255 W2: the board is WorkBoard (columns are statuses).
-    assert.match(page, /<WorkBoard\s+columns=\{columns\}\s+cards=\{cards\}/);
+    // #4847 S5.6: the board draws one WorkBoard per host lane (one lane, all cards, unless grouped).
+    assert.match(page, /<WorkBoard\s+columns=\{columns\}\s+cards=\{lane\.cards\}/);
+    assert.match(page, /hostLanes\(cards\) : \[\{ key: "all", label: "", cards \}\]/);
     assert.match(page, /<PeriodView win=\{win\} read=\{period\} cards=\{periodCards\}/);
     // #4255 W2 (rev2): the tabs and the one filter bar share ONE header line (WorkHeader).
     assert.equal((page.match(/<WorkHeader\b/g) || []).length, 1);
@@ -402,7 +382,7 @@ describe("S-3 Work: one filter, four tabs, one layout", () => {
     assert.ok(!/NeedsAttention|AttentionChips|PersonChips|parseWorkTab|WorkToday|WorkWeek|WorkMonth/.test(page));
     // The board reads only while it is on screen; the period tabs read their window.
     assert.match(page, /useOpsWork\(\{ who, week: query\.week, owner: ownerFilter, q: view\.q, limit: BOARD_LIMIT, perStatus: true, subtasks: showSubtasks, goalId, enabled: onBoard \}\)/); // #4270 rework: per column; #4255 W2: subtasks and a goal
-    assert.match(page, /enabled: !onBoard && canBoard,/); // [TEST-MOD #4677] the period tabs read only for people with the Work board
+    assert.match(page, /enabled: onTasks && !onBoard && canBoard,/); // [TEST-MOD #4847] only on Tasks; [TEST-MOD #4677] the period tabs read only for people with the Work board
     assert.ok(!fs.existsSync(path.join(SRC, "components/ops/NeedsAttention.jsx")));
     assert.ok(!/WorkGroups/.test(code("components/ops/WorkBoard.jsx")));
   });

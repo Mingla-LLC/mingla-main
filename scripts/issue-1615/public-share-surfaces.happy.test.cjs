@@ -526,7 +526,9 @@ test("H33 proxy credential is standalone governed authority and excluded from ru
   // is unset; this cross-issue proof follows the governed 90-name manifest.
   // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st
   // governed name; this cross-issue proof follows the manifest.
-  assert.equal(manifest.rollout.expected_user_managed_count, 91);
+  // [TEST-MOD-APPROVED #4847] #4847 [secret count 92 approved by Seth, 11 Dec]: OUTREACH_CHANNEL_KEYS is the 92nd
+  // governed name; this cross-issue proof follows the manifest.
+  assert.equal(manifest.rollout.expected_user_managed_count, 92);
   assert.equal(record.class, "authentication_secret");
   assert.deepEqual(record.readers, ["supabase/functions/shared-card/index.ts"]);
   assert.equal(record.issue, 1615);

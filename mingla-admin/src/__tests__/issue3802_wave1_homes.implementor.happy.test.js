@@ -60,14 +60,12 @@ const SRC = path.resolve(path.dirname(__filename), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
 const stripComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
-const PAGE = read("pages/PipelinePage.jsx");
 const HOME = read("pages/RoleHomePage.jsx");
 const TEAM = read("pages/TeamDashboardPage.jsx");
 const BETA = read("pages/BetaLeadsPage.jsx");
 const ADMIN_PAGE = read("pages/AdminPage.jsx");
 const ACCEPT = read("components/InviteAcceptScreen.jsx");
 const DRAWER = read("components/crm/RecordPanel.jsx");
-const BOARD = read("components/crm/PipelineBoard.jsx");
 const TOAST = read("components/ui/Toast.jsx");
 const SERVICE = read("services/crmService.js");
 const HOOK = read("hooks/useCrmPipeline.js");
@@ -300,7 +298,7 @@ describe("#3802 M-5: who may open Home, the Team dashboard and Beta leads", () =
     assert.equal(areaForPage("a-page-added-tomorrow"), AREA.ADMIN_CONSOLE);
     assert.equal(canOpenPage(growth, "a-page-added-tomorrow"), false);
     // [TEST-MOD-APPROVED #3980] two new crm-area pages.
-    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "beta-leads", "content-calendar", "creators", "drafts", "guide", "home", "hosts", "work-board"]);
+    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "automations", "beta-leads", "content-calendar", "creators", "drafts", "grading", "guide", "home", "hosts", "work-board", "work-review", "work-settings"] /* [TEST-MOD #4847] + Grading, Automations, Work settings, Review (crm) */);
   });
   it("the Team dashboard is in the Team group for owner and admin only", () => {
     const ids = (a) => visibleNavGroups(NAV_GROUPS, a).flatMap((g) => g.items).map((i) => i.id);
@@ -489,7 +487,9 @@ describe("#3802 M-9: every move names the stage it saw", () => {
   it("the service always sends the expected stage, and the hook passes the stage on screen", () => {
     assert.match(SERVICE, /export function moveStage\(id, toStage, reason = null, expectedFrom = null\)/);
     assert.match(SERVICE, /p_expected_from: expectedFrom,/);
-    assert.equal((SERVICE.match(/rpc\("crm_record_move_stage"/g) || []).length, 1);
+    // [TEST-MOD #4847] P1: a second sender moves a card inside one pipeline (moveInPipeline); it sends the stage seen too.
+    assert.equal((SERVICE.match(/rpc\("crm_record_move_stage"/g) || []).length, 2);
+    assert.match(SERVICE, /p_id: recordId, p_to: to, p_reason: reason, p_expected_from: expectedFrom, p_pipeline: pipeline,/);
     assert.match(HOOK, /crm\.moveStage\(record\.id, toStage, reason, record\.stage\);/);
     assert.equal((HOOK.match(/crm\.moveStage\(/g) || []).length, 1);
   });
@@ -497,13 +497,6 @@ describe("#3802 M-9: every move names the stage it saw", () => {
     assert.match(MIGRATION, /p_id uuid, p_to text, p_reason text DEFAULT NULL, p_expected_from text DEFAULT NULL\) RETURNS jsonb/);
     assert.match(MIGRATION, /IF v_rec\.stage <> p_expected_from THEN\s*RAISE EXCEPTION '%', format\('stage_changed: /);
     assert.match(MIGRATION, /USING ERRCODE = '22023', DETAIL = v_rec\.stage;/);
-  });
-  it("a refused move reads the card again and says who moved it where, never a generic error", () => {
-    assert.match(PAGE, /if \(err\?\.token === "stage_changed"\) \{[\s\S]{0,420}await explainStale\(record, to, err\);\s*return false;\s*\}/);
-    const at = PAGE.indexOf('if (err?.token === "stage_changed")');
-    assert.ok(at > 0 && at < PAGE.indexOf("if (moveErrorSink.current && err?.token !== \"not_found\")"), "the stale answer must come before the Lost/Passed error sink");
-    assert.match(PAGE, /fresh = await pipe\.checkFresh\(shown\.id\);/);
-    assert.match(PAGE, /const verdict = freshnessVerdict\(def, shown, fresh\.record, to, fresh\.activity\);/);
   });
 });
 
@@ -534,13 +527,6 @@ describe("#3802 M-10: the five re-test items", () => {
     assert.match(TOAST, /toasts\.forEach\(\(t\) => removeToast\(t\.id\)\);/);
     assert.match(TOAST, /Dismiss all/);
   });
-  it("(d) a card that could not be saved gets a history entry of its own again", () => {
-    assert.match(
-      PAGE,
-      /if \(!live \|\| ok\) return;[\s\S]{0,700}window\.history\.pushState\(null, "", window\.location\.href\);\s*cardEntryPushed\.current = true;\s*setSearch\(buildCrmSearch\(\{ \.\.\.stateRef\.current, card: shownCard \}\), \{ replace: true \}\);/
-    );
-    assert.ok(!/\/\/ Not saved: the card stays, so the address names it again\.\s*cardEntryPushed\.current = false;/.test(PAGE));
-  });
   it("(e) the sentence is built from parts, so an empty one leaves no gap (see M-2)", () => {
     const model = read("lib/crmModel.js");
     assert.match(model, /function sentence\(\.\.\.parts\) \{\s*return `\$\{parts\.filter\(\(p\) => typeof p === "string" && p !== ""\)\.join\(" "\)\}\.`;/);
@@ -550,37 +536,6 @@ describe("#3802 M-10: the five re-test items", () => {
 });
 
 describe("#3802 M-11: the three smoke-test items", () => {
-  it("a card let go over a column that will not take it is answered in plain words", () => {
-    // #4571 W3: dnd-kit. A drop on any stage column asks for the move, even one
-    // that will refuse it, so letting go is never silent; the page answers.
-    assert.match(BOARD, /onDragStart=\{onDragStart\} onDragEnd=\{onDragEnd\} onDragCancel=\{\(\) => setDragged\(null\)\}/);
-    assert.match(BOARD, /if \(!record \|\| disabled \|\| !over \|\| over\.data\.current\?\.type !== "column"\) return;/);
-    assert.match(BOARD, /if \(stageId && stageId !== record\.stage\) onMove\(record, stageId\);/);
-    // The page answers that move with the reason and moves nothing.
-    assert.match(PAGE, /addToast\(\{ variant: "warning", title: BLOCK_TITLES\[block\.token\] \|\| "That move isn't possible", description: block\.message \}\);/);
-    assert.match(PAGE, /stage_sets_itself: "Live sets itself",/);
-  });
-  it("and that column still never looks like a place to drop", () => {
-    // #4571 W3: the refusing column is outlined as refused, never as a drop target.
-    assert.match(BOARD, /isOver: over && !refused, refused/);
-    assert.match(BOARD, /block\.token === "stage_sets_itself" \|\| block\.token === "stage_is_live"/);
-  });
-  it("a card panel is drawn outside the page's own box, so its first paint is full height", () => {
-    // Both card panels go through the one layer component, which draws at the
-    // top of the page (see the rework suite for the stacking order).
-    const LAYER = read("components/crm/CrmLayer.jsx");
-    assert.match(LAYER, /typeof document === "undefined" \? box : createPortal\(box, document\.body\)/);
-    // #4255: the card panels are the first of the two side panels, drawn by the
-    // PanelStack inside the same layer. #4571 gives that stack record-scoped
-    // links plus its approved size and over-panel treatment before the first
-    // panel itself.
-    assert.match(PAGE, /<PipelineOverlays\s+card=\{\s*<PanelLinksContext\.Provider value=\{recordLinks\}>\s*<PanelStack\s+stack=\{stack\}/);
-    assert.match(PAGE, /firstSize=\{ready && openId && state\.card !== NEW_CARD \? "record" : "default"\}/);
-    assert.match(PAGE, /over=\{stack\.side\?\.kind === "card" \|\| stack\.side\?\.kind === "thread"\}/);
-    assert.match(PAGE, /first=\{\s*ready && state\.card === NEW_CARD && !holding \? \(\s*<Drawer open/);
-    assert.match(PAGE, /\) : ready && openId \? \(\s*<Suspense[\s\S]*?<RecordPanel/);
-    assert.ok(!/createPortal/.test(PAGE), "the page draws an overlay outside the layer component");
-  });
   it("with a card open on a wide screen the toasts sit beside it; on a phone they stay above its footer", () => {
     assert.match(TOAST, /const SIDE_PANEL = `aside\$\{DIALOG_PANEL\}`;/);
     assert.match(TOAST, /const \{ beside: besidePanel, fill \} = useStackPlace\(toasts\.length > 0\);/);

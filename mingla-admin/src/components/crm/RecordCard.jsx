@@ -20,6 +20,7 @@ import {
 } from "../../lib/crmModel";
 import { cardProblems, cardStatus } from "../../lib/recordCardModel";
 import { pastDueWords } from "../../lib/outreachView";
+import { PersonName } from "./PersonName";
 
 const CHIP = "inline-flex min-h-7 max-w-full items-center gap-1 rounded-full border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-2 text-[11.5px] font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--gray-50)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]";
 const META = "inline-flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--color-text-tertiary)]";
@@ -254,7 +255,7 @@ export function RecordCard({
       <div className="grid min-w-0 grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-2">
         <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] border border-[var(--gray-200)] bg-[var(--gray-100)] text-[11px] font-bold text-[var(--color-text-secondary)]">{recordInitials(record.name)}</span>
         <div className="min-w-0">
-          <p className="line-clamp-2 break-words text-[13.5px] font-semibold leading-snug text-[var(--color-text-primary)]">{record.name}</p>
+          <p className="line-clamp-2 break-words text-[13.5px] font-semibold leading-snug text-[var(--color-text-primary)]"><PersonName row={record} businessClassName="font-normal text-[var(--color-text-tertiary)]" /></p>
           <p className="truncate text-xs text-[var(--color-text-tertiary)]" title={where}>{where}</p>
         </div>
         {problems.length > 0 ? (

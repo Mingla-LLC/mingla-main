@@ -28,7 +28,7 @@ import {
   markOfficialBrandGroupRead,
   openOfficialBrandGroupFile,
   prepareOfficialBrandGroupFiles,
-  finalizeOfficialBrandGroupFile,
+  finalizeOfficialBrandGroupFileDetail,
   removeBrandGroupReaction,
   sendOfficialBrandGroupMessage,
   setOfficialBrandGroupMuted,
@@ -78,6 +78,9 @@ import { assignHostToMe } from "../../lib/brandGroupHostAssign";
 import { BrandGroupThread } from "./BrandGroupThread";
 import { BrandGroupComposer } from "./BrandGroupComposer";
 import { BrandGroupRail } from "./BrandGroupRail";
+import { useChatLibrary } from "../../hooks/useChatLibrary";
+import { saveChatFileToAssets, storeThumbFor } from "../../services/hostLibraryService";
+import { groupWords } from "../../lib/hostLibraryModel";
 import { BrandGroupSidePanel } from "./BrandGroupSidePanel";
 import { subscribePageReturn } from "../../lib/pageReturn";
 import { ticketNumber } from "../../lib/ticketModel";
@@ -187,6 +190,8 @@ export function BrandGroupsPanel({ onCounts }) {
   const [ticketPrefill, setTicketPrefill] = useState(null);
   const fileInputRef = useRef(null);
   const [uploads, setUploads] = useState([]);
+  // #4847 B1 (M31): chat files are kept in the host library; staff see where each one sits.
+  const [libTick, setLibTick] = useState(0);
   const [filePreview, setFilePreview] = useState(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(null);
@@ -471,6 +476,21 @@ export function BrandGroupsPanel({ onCounts }) {
     history.begin();
     history.push(() => stack.openSide(next));
   }, [canHosts, canBrands, view.side, search, setSearch, stack]);
+  const chatLib = useChatLibrary(selectedId, canHosts, libTick);
+  const library = canHosts ? {
+    byFile: chatLib.byFile,
+    thumbs: chatLib.thumbs,
+    onOpenFile: (hostFileId) => openFresh({ kind: "file", id: hostFileId }),
+    onSave: async (hostFileId, sub) => {
+      try {
+        await saveChatFileToAssets(hostFileId, sub);
+        addToast({ variant: "success", title: `Kept in ${groupWords("brand_assets", sub)}` });
+        setLibTick((n) => n + 1);
+      } catch (cause) {
+        addToast({ variant: "error", title: "Couldn't keep it as a Brand asset", description: cause?.message });
+      }
+    },
+  } : null;
   // From a link inside the panel: stacks, with Back.
   // A drawer's callback can outlive the panel (RecordDrawer's "Open the card"
   // toast after Close): then this opens the panel afresh, tagged, so its Close
@@ -737,13 +757,18 @@ export function BrandGroupsPanel({ onCounts }) {
       } else {
         updateUpload(fileId, { state: "finalizing", error: "" });
       }
-      await finalizeOfficialBrandGroupFile(fileId);
+      const done = await finalizeOfficialBrandGroupFileDetail(fileId);
       updateUpload(fileId, { uploaded: true, progress: 1, state: "complete" });
+      // #4847 M31: a small stored thumbnail, made from the file in hand (no image transformations).
+      const mime = String(item.prepared.mimeType || "");
+      const kind = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "";
+      if (done.hostFileId && kind) await storeThumbFor(done.hostFileId, item.prepared.file, kind).catch(() => false);
+      setLibTick((n) => n + 1);
       if (selectedId) await loadThread(selectedId, { quiet: true });
     } catch (cause) {
       updateUpload(fileId, { state: "failed", error: cause?.message || "Couldn't share this file." });
     }
-  }, [loadThread, selectedId, updateUpload]);
+  }, [loadThread, selectedId, updateUpload, setLibTick]);
 
   async function chooseFiles(event) {
     const files = Array.from(event.target.files || []).slice(0, 10);
@@ -786,7 +811,7 @@ export function BrandGroupsPanel({ onCounts }) {
   const uploadsList = uploads.length ? (
     <div className="mb-2 space-y-2 rounded-xl border border-[var(--gray-200)] p-3">{uploads.map((item) => (
       <div key={item.prepared.fileId} className="flex items-center gap-3 text-xs">
-        <div className="min-w-0 flex-1"><strong className="block truncate text-[var(--color-text-primary)]">{item.prepared.name}</strong><span className={item.state === "failed" ? "text-[var(--color-error-700)]" : "text-[var(--color-text-tertiary)]"}>{item.state === "uploading" ? `${Math.round(item.progress * 100)}% uploaded` : item.state === "finalizing" ? "Saving to Drive…" : item.state === "complete" ? "Shared" : item.error || "Waiting"}</span><div className="mt-1 h-1 overflow-hidden rounded bg-[var(--gray-200)]"><div className="h-full bg-[var(--color-brand-500)]" style={{ width: `${Math.round(item.progress * 100)}%` }} /></div></div>
+        <div className="min-w-0 flex-1"><strong className="block truncate text-[var(--color-text-primary)]">{item.prepared.name}</strong><span className={item.state === "failed" ? "text-[var(--color-error-700)]" : "text-[var(--color-text-tertiary)]"}>{item.state === "uploading" ? `${Math.round(item.progress * 100)}% uploaded` : item.state === "finalizing" ? "Saving…" : item.state === "complete" ? "Shared" : item.error || "Waiting"}</span><div className="mt-1 h-1 overflow-hidden rounded bg-[var(--gray-200)]"><div className="h-full bg-[var(--color-brand-500)]" style={{ width: `${Math.round(item.progress * 100)}%` }} /></div></div>
         {item.state === "failed" ? <button type="button" className={`min-h-9 rounded px-2 font-semibold text-[var(--color-brand-700)] ${FOCUS}`} onClick={() => void transferUpload(item)}>Retry</button> : null}
       </div>
     ))}</div>
@@ -859,6 +884,7 @@ export function BrandGroupsPanel({ onCounts }) {
                 onSignal={openSignal}
                 onCopy={(message) => void copyText(message)}
                 onPreview={(message) => void preview(message)}
+                library={library}
                 onRetrySend={(item) => void retrySend(item)}
                 onDeleteSend={(item) => dropLocal(item.conversationId, item.localId)}
               />
@@ -914,6 +940,8 @@ export function BrandGroupsPanel({ onCounts }) {
               onChanged={() => { refreshPlan(); void planItems.reload(); }}
               onLinked={async () => { await loadInbox(); }}
               onPreview={preview}
+              libraryCards={canHosts ? chatLib.cards : null}
+              onOpenLibrary={(recordId) => openFresh({ kind: "library", id: recordId })}
               people={people.conversationId === selectedId ? people.rows : []}
               peopleError={people.conversationId === selectedId ? people.error : ""}
               onRetryPeople={() => setPeopleTick((n) => n + 1)}

@@ -11,7 +11,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -23,7 +22,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { color, radius, scrim, size, space, type } from "../../constants/designSystem";
+import { color, radius, size, space, type } from "../../constants/designSystem";
 import { useAuth } from "../../context/AuthContext";
 import { brandEnquiryKeys } from "../../hooks/useBrandEnquiries";
 import {
@@ -50,6 +49,7 @@ import { useBusinessMediaTranslation } from "../../i18n";
 import type { HostChatMessageFacts, HostChatRow } from "../hostChat/kit";
 import { enquiryChatKit } from "./enquiryChatKit";
 import { Button } from "../ui/Button";
+import { Modal } from "../ui/Modal";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { SafeScreen } from "../ui/SafeScreen";
@@ -425,25 +425,35 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
         testID="brand-enquiry-block-dialog"
       />
 
-      <Modal visible={reportOpen} transparent animationType="fade" onRequestClose={() => setReportOpen(false)}>
-        <View style={styles.modalScrim}>
-          <View style={styles.modalCard} accessibilityViewIsModal testID="brand-enquiry-report-sheet">
-            <Text style={styles.modalTitle}>Report this enquiry</Text>
-            <Text style={styles.contextSummary}>Mingla can read a conversation only while a report is open.</Text>
-            {BRAND_ENQUIRY_REPORT_REASONS.map((reason) => (
-              <Button
-                key={reason.key}
-                label={reason.label}
-                variant="secondary"
-                fullWidth
-                disabled={busy !== null}
-                loading={busy === "report"}
-                onPress={() => void report(reason.key)}
-                testID={`brand-enquiry-report-${reason.key}`}
-              />
-            ))}
-            <Button label="Cancel" variant="ghost" fullWidth onPress={() => setReportOpen(false)} disabled={busy === "report"} />
-          </View>
+      <Modal
+        visible={reportOpen}
+        onClose={() => setReportOpen(false)}
+        testID="brand-enquiry-report-sheet"
+      >
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>Report this enquiry</Text>
+          <Text style={styles.contextSummary}>
+            Mingla can read a conversation only while a report is open.
+          </Text>
+          {BRAND_ENQUIRY_REPORT_REASONS.map((reason) => (
+            <Button
+              key={reason.key}
+              label={reason.label}
+              variant="secondary"
+              fullWidth
+              disabled={busy !== null}
+              loading={busy === "report"}
+              onPress={() => void report(reason.key)}
+              testID={`brand-enquiry-report-${reason.key}`}
+            />
+          ))}
+          <Button
+            label="Cancel"
+            variant="ghost"
+            fullWidth
+            onPress={() => setReportOpen(false)}
+            disabled={busy === "report"}
+          />
         </View>
       </Modal>
 
@@ -494,8 +504,12 @@ const styles = StyleSheet.create({
   contactLine: { color: color.text2, fontSize: 13 },
   note: { padding: space[2], borderRadius: radius.md, backgroundColor: color.fill.tile },
   noteText: { color: color.text2, fontSize: 12 },
-  actionRow: { flexDirection: "row", flexWrap: "wrap", gap: space[2], paddingTop: space[4] },
-  modalScrim: { flex: 1, alignItems: "center", justifyContent: "center", padding: space[6], backgroundColor: scrim.modal },
-  modalCard: { width: "100%", maxWidth: 420, gap: space[2], padding: space[6], borderRadius: radius.lg, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.card },
+  actionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: space[2],
+    paddingTop: space[4],
+  },
+  modalCard: { width: "100%", gap: space[2] },
   modalTitle: { color: color.text1, fontSize: 17, fontWeight: "800" },
 });

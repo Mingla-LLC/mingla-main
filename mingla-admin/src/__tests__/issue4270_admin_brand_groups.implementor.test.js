@@ -420,15 +420,17 @@ describe("D rendered", () => {
   it("the rail: a tablist; Support without Hosts access sees Media and People only", () => {
     const html = harness.rail({ group, tab: "people", canHosts: true, people: [{ user_id: U2, display_name: "info", role: "brand_owner" }], staff: ["Seth"] });
     assert.match(html, /role="tablist" aria-label="Brand context"/);
-    assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([A-Za-z]+)</g)].map((m) => m[1]), ["Plan", "Host", "Media", "People"]);
+    // [TEST-MOD #4847 B1] the Media tab is called Uploads now (photos, videos and files, plus the host's library cards).
+    assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([A-Za-z]+)</g)].map((m) => m[1]), ["Plan", "Host", "Uploads", "People"]);
     assert.match(html, /role="tab" id="rail-tab-people" aria-selected="true" aria-controls="rail-panel-people"/);
     assert.match(html, /Brand team · 1/);
     assert.match(html, />info<\/span><span[^>]*>Owner</);
     assert.doesNotMatch(html, /@/, "no email on the People tab");
     assert.match(html, /Every Mingla Support teammate gets a push for each message unless they mute the group\./);
     const support = harness.rail({ group, tab: "plan", canHosts: false });
-    assert.deepEqual([...support.matchAll(/role="tab"[^>]*>([A-Za-z]+)</g)].map((m) => m[1]), ["Media", "People"]);
-    assert.match(support, /Photos, videos and files shared in this group/);
+    // [TEST-MOD #4847 B1] Media is Uploads; its heading reads "Uploads in this group".
+    assert.deepEqual([...support.matchAll(/role="tab"[^>]*>([A-Za-z]+)</g)].map((m) => m[1]), ["Uploads", "People"]);
+    assert.match(support, /Uploads in this group/);
   });
   it("no host card: create or link (Hosts access); one line without it", () => {
     const html = harness.empty({ brandName: "Lantern Room", brandId: U1, canHosts: true });
@@ -786,7 +788,10 @@ describe("R rework 1 (test report D-1 … D-14)", () => {
     const rd = code("components/crm/RecordPanel.jsx");
     const toast = rd.slice(rd.indexOf('label: "Open the card"'), rd.indexOf('label: "Open the card"') + 400);
     assert.match(toast, /if \(typeof onOpenSide === "function"\) onOpenSide\(pipeline === "creators" \? "creator" : "host", recordId\);\s*else window\.location\.hash/);
-    assert.match(rd, /<HostTeamSection record=\{record\} read=\{hostRead\} onOpenSide=\{onOpenSide\} \/>/);
+    // [TEST-MOD #4847 B1] Brand and team left the host card; its brand and team are Contacts and the Brands tabs, and
+    // both get the opener so a brand or a team card opens in the Brand group panel, not another page.
+    assert.match(rd, /<HostContacts record=\{record\}[^>]*onOpenSide=\{onOpenSide\}/);
+    assert.match(rd, /<HostBrandsOfferings record=\{record\}[^>]*onOpenSide=\{onOpenSide\}/);
     assert.match(code("components/ops/CardPersonPanels.jsx"), /<WordingCard card=\{wording\}[^\n]*onOpenSide=\{onOpenSide\} \/>/);
   });
 });

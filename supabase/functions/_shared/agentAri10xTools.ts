@@ -1725,6 +1725,36 @@ function namesPlace(words: string): boolean {
  * ("WAT", "8pm wat"), "<place> time" ("new york time", "London time") or a
  * clock time "in <place>" ("8pm in London"). "Show time is 8pm" names no zone.
  */
+/**
+ * #4599 P6: the IANA zone of a city the host named ("in Lagos" is
+ * Africa/Lagos), newest message first; null when none or several match.
+ */
+export function hostCityTimezone(texts: readonly string[]): string | null {
+  let zones: string[] = [];
+  try {
+    zones = Intl.supportedValuesOf("timeZone");
+  } catch {
+    return null;
+  }
+  for (let index = texts.length - 1; index >= 0; index -= 1) {
+    const text = ` ${
+      String(texts[index] ?? "").toLowerCase().replace(/[^a-z\s]/g, " ")
+        .replace(/\s+/g, " ")
+    } `;
+    const hits = zones.filter((zone) => {
+      if (!/^(?:Africa|America|Asia|Atlantic|Australia|Europe|Indian|Pacific)\//.test(zone)) {
+        return false;
+      }
+      const city = (zone.split("/").pop() ?? "").replace(/_/g, " ")
+        .toLowerCase();
+      return city.length >= 4 && text.includes(` ${city} `);
+    });
+    if (hits.length === 1) return hits[0];
+    if (hits.length > 1) return null;
+  }
+  return null;
+}
+
 export function hostNamedTimezone(texts: readonly string[]): boolean {
   return texts.some((raw) => {
     const text = String(raw ?? "");
@@ -1823,9 +1853,10 @@ export function hostNamedTimezone(texts: readonly string[]): boolean {
 
 /**
  * #3355 P6 (D-27): Ari never proposes an offering with an empty time zone.
- * A blank zone is filled from the brand's own time zone, then from its
- * country when that country has exactly one; otherwise Ari asks before any
- * card. Bound before the card so the confirmed payload is the one shown.
+ * A blank zone is filled from the city the host named, then from the brand's
+ * saved zone; otherwise Ari asks before any card (#4599 choice 5: never a
+ * country default). Bound before the card so the confirmed payload is the
+ * one shown.
  */
 export async function bindProposalTimezone(
   toolName: string,
@@ -1843,27 +1874,94 @@ export async function bindProposalTimezone(
     ? String(args.timezone).trim()
     : null;
   if (given && (!hostTexts || hostNamedTimezone(hostTexts))) return args;
+  // #4599 P6: "in Lagos" names Lagos time even when the model left it out.
+  const named = !given && hostTexts ? hostCityTimezone(hostTexts) : null;
+  if (named) return { ...args, timezone: named };
   if (!isUuid(args.brand_id)) return args;
   const { data } = await client.from("brands")
-    .select("default_timezone,country_code")
+    .select("default_timezone")
     .eq("id", args.brand_id).maybeSingle();
   // Not this caller's brand: authorization answers that, not a time zone ask.
   if (!data) return args;
   const brand = data as Record<string, unknown>;
+  // #4599 P6 / choice 5 (I-ARI-ZONE-HOST-NAMED-OR-SAVED): the zone counts
+  // only when the host named it or the brand has one saved. A model's zone
+  // the host never said is not kept, and a country default is not a guess
+  // Ari makes: the host is asked once and the answer is saved on the brand
+  // when the create is confirmed.
   const timezone = validIanaTimezone(brand.default_timezone)
     ? String(brand.default_timezone).trim()
-    : marketDefaultTimezone(brand.country_code);
-  // A model zone with no brand zone to compare: kept, never guessed over.
-  if (given) {
-    return timezone && timezone !== given ? { ...args, timezone } : args;
-  }
+    : null;
   if (!timezone) {
     throw new ToolError(
       "TIMEZONE_NEEDED",
       "Which time zone is this in? Tell me the city or time zone and I'll set it up.",
     );
   }
-  return { ...args, timezone };
+  return given === timezone ? args : { ...args, timezone };
+}
+
+/**
+ * #4599 choice 5 (I-ARI-ZONE-SAVED-ONCE): after a confirmed event or RSVP
+ * create for a brand with no saved zone, the zone the host named is saved
+ * on the brand (brands.default_timezone), only while it is still empty, so
+ * Ari never asks again. bindProposalTimezone only lets a zone through for
+ * such a brand when the host named it. Never throws: the create stands.
+ */
+export async function saveBrandTimezoneAfterCreate(
+  client: SupabaseClient,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<"saved" | "already_set" | "skipped" | "failed"> {
+  if (toolName !== "create_event" && toolName !== "create_rsvp") {
+    return "skipped";
+  }
+  if (!isUuid(args.brand_id) || !validIanaTimezone(args.timezone)) {
+    return "skipped";
+  }
+  try {
+    const { data, error } = await client.from("brands")
+      .update({ default_timezone: String(args.timezone).trim() })
+      .eq("id", args.brand_id)
+      .is("default_timezone", null)
+      .select("id");
+    if (error) return "failed";
+    return Array.isArray(data) && data.length > 0 ? "saved" : "already_set";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * #4599 P6 (I-ARI-ESSENTIALS-OWNER-CONFIRMED): an ad plan's page belongs to
+ * the brand the plan is for. The brand part of the destination is read by
+ * the server from brand_id (as the caller, RLS), never taken from the
+ * model's slug; a brand the caller cannot read, or one with no page yet,
+ * asks which page instead of building a plan that points nowhere.
+ */
+export async function bindAdPlanDestination(
+  toolName: string,
+  args: Record<string, unknown>,
+  client: SupabaseClient,
+): Promise<Record<string, unknown>> {
+  if (toolName !== "propose_ad_plan") return args;
+  const ask = (): never => {
+    throw new ToolError(
+      "CREATE_ESSENTIALS_NEEDED",
+      "Which page should the ad send people to?",
+    );
+  };
+  if (!isUuid(args.brand_id)) return ask();
+  const { data, error } = await client.from("brands").select("slug")
+    .eq("id", args.brand_id).maybeSingle();
+  const slug = !error && typeof (data as { slug?: unknown } | null)?.slug ===
+      "string"
+    ? String((data as { slug: string }).slug).trim()
+    : "";
+  if (!slug) return ask();
+  return args.dest_brand_slug === slug
+    ? args
+    : { ...args, dest_brand_slug: slug };
 }
 
 /**

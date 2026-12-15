@@ -25,15 +25,16 @@ function brandGroupHref(brandId) {
  * would leave the panel for the same group) is not shown. Without it the
  * links are as before.
  */
-export function HostTeamSection({ record, read, onOpenSide = null }) {
+export function HostTeamSection({ record, read, onOpenSide = null, moreBrands = 0 }) {
   const id = record?.id;
   const data = read?.data;
   const brand = data?.brand || null;
-  const owners = Array.isArray(data?.team?.owners) ? data.team.owners : [];
   const members = Array.isArray(data?.team?.brand_members) ? data.team.brand_members : [];
+  // Seth 11 Dec: with no brand there is nothing to show (On Mingla says how it links); owners are in the header.
+  if (!read?.loading && !(read?.error && !data) && !brand) return null;
   return (
     <section aria-labelledby={`host-team-${id}`} data-host-section="team" className="flex min-w-0 flex-col gap-2 border-t border-[var(--gray-200)] pt-3">
-      <h3 id={`host-team-${id}`} className="text-[14px] font-semibold text-[var(--color-text-primary)]">Brand and team</h3>
+      <h3 id={`host-team-${id}`} className="text-[14px] font-semibold text-[var(--color-text-primary)]">{moreBrands > 0 ? "Main brand" : "Brand"}</h3>
       {read?.loading ? (
         <div role="status" className="h-11 animate-pulse rounded-lg bg-[var(--gray-100)]"><span className="sr-only">Loading the brand and team…</span></div>
       ) : read?.error && !data ? (
@@ -62,11 +63,14 @@ export function HostTeamSection({ record, read, onOpenSide = null }) {
           ) : (
             <p className={`rounded-xl bg-[var(--gray-100)] px-3 py-2 text-[13px] text-[var(--color-text-primary)] ${WORDS}`}>No brand linked yet.</p>
           )}
+          {/* #4847 M27: a host can be on many brands; this block follows the main one and counts the rest. */}
+          {brand && moreBrands > 0 && (
+            <p data-host-more-brands="" data-help="A host can be on many Mingla brands. This shows the main brand, the one that decides Live. Open On Mingla at the top of the card to see them all."
+              className={`text-[12px] text-[var(--color-text-tertiary)] ${WORDS}`}>
+              Also on {moreBrands} more {moreBrands === 1 ? "brand" : "brands"}. See On Mingla at the top.
+            </p>
+          )}
           <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
-            <dt className="text-[var(--color-text-tertiary)]">Mingla owners</dt>
-            <dd className={`min-w-0 text-[var(--color-text-primary)] ${WORDS}`}>
-              {owners.length ? owners.map((o) => o.name).join(", ") : <span className="font-semibold text-[var(--color-error-700)]">No owner</span>}
-            </dd>
             {brand && (
               <>
                 <dt className="text-[var(--color-text-tertiary)]">Brand team</dt>

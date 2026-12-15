@@ -43,7 +43,10 @@ test('#4640 route aliases select stable profiles while future keys remain data',
   assert.match(read('components/site-blocks/sections/scheduler-block.tsx'), /schedulerKey="host-demo"/)
   const programs = read('app/schedule/ProgramCallPage.tsx')
   assert.match(programs, /audience === 'creator' \? 'creator-call' : 'local-call'/)
-  assert.match(read('app/schedule/ScheduleClient.tsx'), /scheduler_key: schedulerKey/)
+  // [TEST-MOD #4847] the page starts on the route's scheduler (slotKey) and a host's grade may
+  // move it to that grade's scheduler (S19.15); the route key is still the starting point.
+  assert.match(read('app/schedule/ScheduleClient.tsx'), /const \[slotKey, setSlotKey\] = useState\(schedulerKey\)/)
+  assert.match(read('app/schedule/ScheduleClient.tsx'), /scheduler_key: slotKey/)
 });
 
 test('#4640 a dedicated Host form page renders the approved photo column at the same height as the form', () => {

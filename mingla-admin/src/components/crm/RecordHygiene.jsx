@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { Archive, ArrowRight, GitMerge, Mail, RotateCcw } from "lucide-react";
 import { Button } from "../ui/Button";
+import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { useToast } from "../../context/ToastContext";
 import { CONTROL_CLASS } from "./fields";
 import {
@@ -61,13 +62,15 @@ export function RecordHygiene({ record, pipeline, disabled, onChanged, onRequest
   const reply = record.suggest_replied || null;
   const changed = () => { setTick((n) => n + 1); onChanged(); };
 
-  const openMerge = async () => {
+  // #4847 M27: a possible duplicate picked on the card's flag comes in as `preset` and is chosen already.
+  const openMerge = async (preset = null) => {
     setMode("merge");
-    setPick(null);
+    setPick(preset);
     setCands({ loading: true, error: null, rows: [] });
     try {
       const res = await duplicateCheck(pipeline, record.name, record.id);
       const rows = [res?.exact, ...(Array.isArray(res?.similar) ? res.similar : [])].filter((r) => r && !r.archived);
+      if (preset && !rows.some((r) => r.id === preset.id)) rows.unshift(preset);
       setCands({ loading: false, error: null, rows });
     } catch (error) {
       setCands({ loading: false, error, rows: [] });
@@ -127,7 +130,7 @@ export function RecordHygiene({ record, pipeline, disabled, onChanged, onRequest
   useEffect(() => {
     if (!requestTick || !request?.mode || archived) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the header menu asks once per tick
-    if (request.mode === "merge") openMerge();
+    if (request.mode === "merge") openMerge(request.pick || null);
     else if (request.mode === "archive") setMode("archive");
   }, [requestTick]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -162,7 +165,7 @@ export function RecordHygiene({ record, pipeline, disabled, onChanged, onRequest
       )}
       {!archived && mode === "" && !inMenu && (
         <div className="flex flex-wrap gap-1">
-          <Button variant="ghost" size="sm" className="min-h-11" icon={GitMerge} disabled={disabled} onClick={openMerge}>Merge a duplicate…</Button>
+          <Button variant="ghost" size="sm" className="min-h-11" icon={GitMerge} disabled={disabled} onClick={() => openMerge()}>Merge a duplicate…</Button>
           <Button variant="ghost" size="sm" className="min-h-11" icon={Archive} disabled={disabled} onClick={() => setMode("archive")}>Archive…</Button>
         </div>
       )}
@@ -188,7 +191,7 @@ export function RecordHygiene({ record, pipeline, disabled, onChanged, onRequest
           ) : cands.error ? (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--color-error-700)]">
               <span>Couldn’t look for duplicates. {loadErrorWords(cands.error)}</span>
-              <Button size="sm" variant="secondary" className="min-h-11" onClick={openMerge}>Try again</Button>
+              <Button size="sm" variant="secondary" className="min-h-11" onClick={() => openMerge(pick)}>Try again</Button>
             </div>
           ) : cands.rows.length === 0 ? (
             <p className="text-[13px] text-[var(--color-text-secondary)]">No card with a similar name. Open the duplicate pairs view on the board to see cards that share an email or phone.</p>
@@ -232,5 +235,55 @@ export function RecordHygiene({ record, pipeline, disabled, onChanged, onRequest
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * #4847 M27: Merge for a possible-duplicate pair outside a card (Work › Review › Duplicates). The person picks
+ * the card to keep; the same confirmation words and the same 7-day Undo (on the kept card) as the card's Merge.
+ */
+export function MergePairSheet({ pair, onClose, onMerged }) {
+  const { addToast } = useToast();
+  const [keep, setKeep] = useState("a");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!pair) return null;
+  const kept = keep === "a" ? pair.a : pair.b;
+  const drop = keep === "a" ? pair.b : pair.a;
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await mergeRecords(kept.id, drop.id, newRequestKey());
+      addToast({ variant: "success", title: `Merged ${drop.name} into ${kept.name}`, description: [mergeMovedWords(res?.moved), res?.stage_note, "Undo from the kept card for 7 days."].filter(Boolean).join(" ") });
+      onMerged?.(res);
+    } catch (err) {
+      setError(errorWords(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onClose={busy ? () => {} : onClose} title="Merge these two cards" size="sm">
+      <ModalBody>
+        <div className="flex flex-col gap-3 pb-2">
+          <div role="radiogroup" aria-label="The card to keep" className="flex flex-col gap-1">
+            <p className="text-[13px] font-semibold text-[var(--color-text-primary)]">Keep which card?</p>
+            {[["a", pair.a], ["b", pair.b]].map(([k, c]) => (
+              <button key={k} type="button" role="radio" aria-checked={keep === k} onClick={() => setKeep(k)}
+                className={`min-h-11 rounded-md border px-3 text-left text-[13px] ${keep === k ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)]" : "border-[var(--gray-200)] hover:bg-[var(--gray-50)]"}`}>
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <MergeConfirmLine pick={drop} />
+          {error && <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{error}</p>}
+        </div>
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="secondary" className="min-h-11" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button className="min-h-11" loading={busy} onClick={go}>Merge</Button>
+      </ModalFooter>
+    </Modal>
   );
 }

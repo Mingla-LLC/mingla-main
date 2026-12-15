@@ -53,6 +53,25 @@
 \set ON_ERROR_STOP on
 begin;
 
+-- TEST-MOD #4847 M28: the demo tasks are Work cards again (M6 had retired them), made
+-- by the migration's own builder, so the pre-#4847 builder this suite restored here
+-- is gone. legacy_actions stays: booking_lifecycle_start already queued the actions,
+-- so it only hands back the confirm card. People follow M28: the host card's owner,
+-- else whoever took the call, else Kunle; Seth watches only when nobody else does.
+create function pg_temp.legacy_actions(p_booking_key text) returns void
+language plpgsql as $fn$
+declare b public.book_call_leads; a uuid;
+begin
+  select * into b from public.book_call_leads where booking_key = p_booking_key;
+  insert into public.booking_work_actions (booking_id, automation_kind, due_at, call_at, idempotency_key) values
+    (b.id, 'booking_confirmation', now(), b.call_at, 'demo_booked:' || b.id),
+    (b.id, 'one_hour_confirmation', b.call_at - interval '1 hour', b.call_at, 'demo_hour:' || b.id)
+  on conflict (booking_id, automation_kind) do nothing;
+  select id into a from public.booking_work_actions where booking_id = b.id and automation_kind = 'booking_confirmation';
+  perform public.issue_4640_create_work_card(a);
+end;
+$fn$;
+
 alter table auth.users add column if not exists email_confirmed_at timestamptz;
 alter table auth.users add column if not exists banned_until timestamptz;
 
@@ -439,12 +458,14 @@ declare v text; j jsonb; v_b uuid; v_c uuid; v_h uuid; v_audit integer; v_rev in
 begin
   v_b := pg_temp.booking('pick', now()::timestamp + interval '3 days', 'booked', 'host-demo', 'Ada Pick');
   perform public.booking_lifecycle_start('slot:d4743-pick');
+  perform pg_temp.legacy_actions('slot:d4743-pick');   -- #4847: a card made before the change
   v_c := pg_temp.card_of(v_b, 'booking_confirmation');
   perform pg_temp.chk('CARDS', 'unassigned: Kunle owns and Seth watches the new card',
     pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c), 'kunle@usemingla.com|seth@usemingla.com');
+  -- TEST-MOD #4847 M28: Done when is plain words with no name in them.
   perform pg_temp.chk('CARDS', 'unassigned: Done means says it needs someone',
     (select done_means from public.ops_work_cards where id = v_c),
-    'Needs someone to take the call (Pick up in Admin, Calendar). Kunle has confirmed the booking and availability with the Host.');
+    'You reached them and they''re still coming. Nobody has taken this call yet — pick it up in Calendar.');
   -- Someone adds a watcher by hand; it must survive the pick-up.
   perform public.ops_people_set(v_c, array['kunle@usemingla.com'], array['seth@usemingla.com', v_kemi], 'system@usemingla.com', null);
 
@@ -473,11 +494,12 @@ begin
     (select count(*)::text || '/' || max(target_type) || '/' || max(target_id) || '/' || max(metadata->>'how') || '/' || coalesce(max(metadata->>'from'), 'null') || '/' || max(metadata->>'to')
        from public.admin_audit_log where action = 'demo.assign' and target_id = v_b::text),
     '1/book_call_lead/' || v_b || '/pick_up/null/' || v_tao);
-  perform pg_temp.chk('CARDS', 'the card follows: Tao owns, Kunle is off, Seth and the hand-added Kemi still watch',
-    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c), v_tao || '|' || v_kemi || ',seth@usemingla.com');
-  perform pg_temp.chk('CARDS', 'Done means names who takes the call',
+  -- TEST-MOD #4847 M28: Seth watches only when nobody else does; Kemi (added by hand) watches.
+  perform pg_temp.chk('CARDS', 'the card follows: Tao owns, Kunle is off, the hand-added Kemi still watches (Seth drops off)',
+    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c), v_tao || '|' || v_kemi);
+  perform pg_temp.chk('CARDS', 'Done means drops the pick-up line once someone takes the call',
     (select done_means from public.ops_work_cards where id = v_c),
-    public.ops_name(v_tao) || ' takes this call and has confirmed the booking and availability with the Host.');
+    'You reached them and they''re still coming.');
   perform pg_temp.chk('CARDS', 'the change is one people event on the card',
     (select count(*)::text from public.ops_work_events where card_id = v_c and action = 'people'), '1');
   perform pg_temp.chk('CARDS', 'the pick-up does not touch the reminders',
@@ -503,9 +525,9 @@ begin
   perform pg_temp.chk('CARDS', 'the one-hour card made after the pick-up is Tao''s, Seth watching',
     pg_temp.owners(pg_temp.card_of(v_b, 'one_hour_confirmation')) || '|' || pg_temp.watchers(pg_temp.card_of(v_b, 'one_hour_confirmation')),
     v_tao || '|seth@usemingla.com');
-  perform pg_temp.chk('CARDS', 'its Done means names Tao',
+  perform pg_temp.chk('CARDS', 'its Done means is the plain one (TEST-MOD #4847 M28)',
     (select done_means from public.ops_work_cards where id = pg_temp.card_of(v_b, 'one_hour_confirmation')),
-    public.ops_name(v_tao) || ' takes this call and has reconfirmed the Host is available for it.');
+    'You reached them and they''re still coming.');
 
   -- A move keeps the assignee and the owner.
   update public.book_call_leads set status = 'moved', call_at = call_at + interval '1 day' where id = v_b;
@@ -543,7 +565,7 @@ begin
   perform pg_temp.chk('HANDTO', 'Kemi lets it go: no one has it',
     ((v::jsonb->>'assigned_name') is null and (select assigned_to is null from public.book_call_leads where id = v_b))::text, 'true');
   perform pg_temp.chk('CARDS', 'let go: Kunle owns again, Seth watches, Done means needs someone',
-    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c) || '|' || (select (done_means like 'Needs someone%')::text from public.ops_work_cards where id = v_c),
+    pg_temp.owners(v_c) || '|' || pg_temp.watchers(v_c) || '|' || (select (done_means like '%Nobody has taken this call yet%')::text from public.ops_work_cards where id = v_c),  -- TEST-MOD #4847 M28
     'kunle@usemingla.com|seth@usemingla.com|true');
   -- The default watcher (seth@usemingla.com) takes it: the watcher falls back to Kunle.
   v := pg_temp.person('sethd', format('select public.admin_demo_pick_up(%L)::text', v_b));
@@ -585,6 +607,7 @@ declare v text; j jsonb; v_b uuid; v_c uuid; v_h uuid; v_hc uuid; v_before text;
 begin
   v_b := pg_temp.booking('done1', now()::timestamp + interval '5 days', 'booked', 'host-demo', 'Done Card');
   perform public.booking_lifecycle_start('slot:d4743-done1');
+  perform pg_temp.legacy_actions('slot:d4743-done1');   -- #4847: a card made before the change
   v_c := pg_temp.card_of(v_b, 'booking_confirmation');
   select id into v_h from public.booking_work_actions where booking_id = v_b and automation_kind = 'one_hour_confirmation';
   update public.booking_work_actions set due_at = now() - interval '1 minute' where id = v_h;
@@ -616,8 +639,10 @@ begin
   v := pg_temp.person('seth', format('select public.admin_demo_hand_to(%L, %L, %L)::text', v_b, 'Kemi', v_stamp));
   perform pg_temp.chk('STAMP', 'Hand to with that string and a display name: Kemi takes it',
     coalesce((select assigned_to from public.book_call_leads where id = v_b), v), v_kemi);
-  perform pg_temp.chk('CARDS', 'Kunle and Seth both owned the card: Kemi owns with Seth, Kunle watches',
-    pg_temp.owners(v_hc) || '|' || pg_temp.watchers(v_hc), v_kemi || ',seth@usemingla.com|kunle@usemingla.com');
+  -- TEST-MOD #4847 M28: Seth was the system watcher before Kunle and Seth were made owners by
+  -- hand, so Kemi owns with the hand-added Kunle, and Seth watches (nobody else does).
+  perform pg_temp.chk('CARDS', 'Kunle and Seth both owned the card: Kemi owns with Kunle, Seth watches',
+    pg_temp.owners(v_hc) || '|' || pg_temp.watchers(v_hc), v_kemi || ',kunle@usemingla.com|seth@usemingla.com');
   begin
     set constraints all immediate;
     perform pg_temp.chk('CARDS', 'the card-people rule holds with Kunle and Seth both owning', 'ok', 'ok');

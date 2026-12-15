@@ -13,7 +13,9 @@ import { BlogPostSettings } from "./BlogPostSettings";
 import { BlogPublishDialog } from "./BlogPublishDialog";
 import { BlogReadinessPanel } from "./BlogReadinessPanel";
 import { BlogSeoPanel } from "./BlogSeoPanel";
-import { Modal, ModalBody } from "../ui/Modal";
+import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
+import { LinkPopover } from "../email/LinkPopover";
+import { announceEdit, linkDestinationWords, readLink, writeBlogLink } from "../../lib/linkEditing";
 
 export function BlogEditor({ api, postId, onBack }) {
   const [permissions, setPermissions] = useState({ can_write: false, can_publish: false });
@@ -22,6 +24,10 @@ export function BlogEditor({ api, postId, onBack }) {
   const [saveState, setSaveState] = useState("saved"); const [dirty, setDirty] = useState(false); const [loading, setLoading] = useState(true); const [error, setError] = useState(null);
   const [coverPicker, setCoverPicker] = useState(false); const [publishOpen, setPublishOpen] = useState(false); const [publishing, setPublishing] = useState(false); const [checking, setChecking] = useState(false); const [serverFailures, setServerFailures] = useState([]);
   const [linkPicker, setLinkPicker] = useState(false);
+  // #4847 (Seth 13 Dec): "Edit hyperlink" for a link already in the words: { anchor, text, target, error }.
+  const [linkEdit, setLinkEdit] = useState(null); const blocksRef = useRef(null);
+  const editBlogLink = useCallback((anchor) => { const link = readLink(anchor); setLinkEdit({ anchor, text: link.text, target: link.target, error: "" }); }, []);
+  function saveBlogLink() { const problem = writeBlogLink(linkEdit.anchor, { text: linkEdit.text, target: linkEdit.target }); if (problem) { setLinkEdit((value)=>({ ...value, error: problem })); return; } announceEdit(linkEdit.anchor); setLinkEdit(null); }
   const [staleCopy, setStaleCopy] = useState(null);
   const [focusedBlockId, setFocusedBlockId] = useState(null);
   const [publishNotice,setPublishNotice]=useState(null);
@@ -96,12 +102,22 @@ export function BlogEditor({ api, postId, onBack }) {
         <textarea aria-label="Post title" value={draft.title} maxLength={140} onChange={(e)=>markDraft({title:e.target.value})} className="mt-8 min-h-24 w-full resize-none border-0 bg-transparent text-4xl font-black leading-tight outline-none" />
         <Textarea label="Summary" value={draft.summary||""} maxLength={300} className="min-h-20 font-sans text-base" onChange={(e)=>markDraft({summary:e.target.value})} />
         <div className="sticky top-20 z-[5] my-5 flex flex-wrap items-center gap-1 rounded-xl border border-[var(--gray-200)] bg-white p-2 shadow-sm"><Tool icon={Undo2} label="Undo" onClick={()=>dispatchRaw({type:"undo"})}/><Tool icon={Redo2} label="Redo" onClick={()=>dispatchRaw({type:"redo"})}/><select aria-label="Text block style" value="" disabled={!focusedBlockId} onChange={(event)=>{if(event.target.value)dispatch({type:"convert",blockId:focusedBlockId,target:event.target.value});event.target.value="";}} className="h-11 rounded-lg border border-[var(--gray-200)] bg-white px-2 text-sm disabled:opacity-40"><option value="">Paragraph ▾</option><option value="paragraph">Paragraph</option><option value="heading-2">H2</option><option value="heading-3">H3</option></select><Tool icon={Bold} label="Bold" onClick={()=>document.execCommand("bold")}/><Tool icon={Italic} label="Italic" onClick={()=>document.execCommand("italic")}/><Tool icon={Underline} label="Underline" onClick={()=>document.execCommand("underline")}/><Tool icon={Link2} label="Link" onClick={openLinkPicker}/><Tool icon={List} label="Bulleted list" disabled={!focusedBlockId} onClick={()=>dispatch({type:"convert",blockId:focusedBlockId,target:"bullet-list"})}/><Tool icon={ListOrdered} label="Numbered list" disabled={!focusedBlockId} onClick={()=>dispatch({type:"convert",blockId:focusedBlockId,target:"numbered-list"})}/><Tool icon={Quote} label="Quote" disabled={!focusedBlockId} onClick={()=>dispatch({type:"convert",blockId:focusedBlockId,target:"quote"})}/><Tool icon={MessageSquareText} label="Callout" disabled={!focusedBlockId} onClick={()=>dispatch({type:"convert",blockId:focusedBlockId,target:"callout"})}/></div>
-        <BlogBlockList api={api} blocks={blocks.present} dispatch={dispatch} onFocusBlock={setFocusedBlockId} />
+        <div ref={blocksRef}><BlogBlockList api={api} blocks={blocks.present} dispatch={dispatch} onFocusBlock={setFocusedBlockId} /></div>
+        <LinkPopover rootRef={blocksRef} onEdit={editBlogLink} disabled={linkPicker || !!linkEdit} />
       </main>
       <aside className="space-y-5 rounded-2xl border border-[var(--gray-200)] bg-white p-5 shadow-sm"><BlogPostSettings post={post} draft={draft} onChange={(patch)=>markPost(patch)} /><BlogPlacementPanel post={post} blocks={blocks.present} featuredNow={featuredNow} canPublish={permissions.can_publish} onChange={(patch)=>markPost(patch)} onFeaturedChange={changeFeatured} /><BlogSeoPanel post={post} draft={draft} media={media} onChange={markDraft} /><BlogReadinessPanel checks={checks} linkCheck={post.link_check} onCheckLinks={checkLinks} checking={checking} />{permissions.can_publish?<div className="space-y-2 border-t border-[var(--gray-200)] pt-5">{post.first_published_at?<Button variant="secondary" className="w-full" onClick={unpublish}>Unpublish</Button>:<Button variant="danger" className="w-full" onClick={remove}>Delete draft</Button>}</div>:null}</aside>
     </div>
     <BlogMediaPicker open={coverPicker} onClose={()=>setCoverPicker(false)} api={api} onPick={(item)=>{setMedia((value)=>({...value,[item.id]:item}));markDraft({cover_media_id:item.id,cover_alt:draft.cover_alt||item.alt});}} />
     <Modal open={linkPicker} onClose={()=>setLinkPicker(false)} title="Add a link" size="md"><ModalBody><BlogLinkPicker api={api} onPick={applyLink} /></ModalBody></Modal>
+    <Modal open={!!linkEdit} onClose={()=>setLinkEdit(null)} title="Edit hyperlink" size="md">
+      <ModalBody><div className="space-y-3">
+        <Input label="Text to display" value={linkEdit?.text||""} onChange={(event)=>setLinkEdit((value)=>({...value,text:event.target.value,error:""}))} />
+        <p data-blog-link-goes="" className="text-sm text-[var(--color-text-secondary)]">Goes to: <b className="font-semibold text-[var(--color-text-primary)]">{linkEdit?linkDestinationWords({target:linkEdit.target,href:linkEdit.target?.href}):""}</b>{linkEdit?.target?.kind==="url"?` · ${linkEdit.target.newTab?"opens in a new tab":"opens in the same tab"}`:""}</p>
+        {linkEdit?<BlogLinkPicker api={api} initial={linkEdit.target} onNewTab={(newTab)=>setLinkEdit((value)=>value.target?.kind==="url"?{...value,target:{...value.target,newTab}}:value)} onPick={(target)=>setLinkEdit((value)=>({...value,target,error:""}))} />:null}
+        {linkEdit?.error?<p role="alert" className="text-sm text-red-700">{linkEdit.error}</p>:null}
+      </div></ModalBody>
+      <ModalFooter><Button variant="secondary" onClick={()=>setLinkEdit(null)}>Cancel</Button><Button onClick={saveBlogLink}>Save link</Button></ModalFooter>
+    </Modal>
     {publishOpen?<BlogPublishDialog open onClose={()=>setPublishOpen(false)} checks={checks} featured={post.featured} initialPublishAt={post.publish_at} featuredNow={featuredNow} onPublish={publish} busy={publishing} serverFailures={serverFailures} />:null}
   </div>;
 }

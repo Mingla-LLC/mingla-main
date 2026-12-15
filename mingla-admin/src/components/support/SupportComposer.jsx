@@ -117,7 +117,7 @@ export function SupportComposer({ ticket, customerName, waitName = "", onSent, o
 
   return (
     <div
-      className={`border-t p-3 ${note ? "border-[#d4a72c] bg-[#fffbea]" : "border-[var(--gray-200)]"}`}
+      className={`border-t p-3 ${note ? "border-[var(--color-brand-400)] bg-[var(--color-warning-50)]" : "border-[var(--gray-200)]"}`}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
@@ -140,7 +140,7 @@ export function SupportComposer({ ticket, customerName, waitName = "", onSent, o
           aria-pressed={note}
           disabled={sending}
           onClick={() => setMode("note")}
-          className={`rounded-md px-3 py-1 text-xs font-semibold ${note ? "bg-[#d4a72c] text-white" : "text-[var(--color-text-secondary)]"}`}
+          className={`rounded-md px-3 py-1 text-xs font-semibold ${note ? "bg-[var(--color-brand-400)] text-white" : "text-[var(--color-text-secondary)]"}`}
         >
           Internal note
         </button>
@@ -159,7 +159,7 @@ export function SupportComposer({ ticket, customerName, waitName = "", onSent, o
         disabled={sending}
         aria-label={note ? "Internal note" : `Reply to ${customerName}`}
         placeholder={note ? "Internal note. Only staff will see this…" : replyPlaceholder(customerName)}
-        className={`${TEXTAREA_CLASS} ${note ? "border-dashed border-[#d4a72c] bg-[#fff8db]" : ""}`}
+        className={`${TEXTAREA_CLASS} ${note ? "border-dashed border-[var(--color-brand-400)] bg-[var(--color-brand-100)]" : ""}`}
       />
       {uploads.notice && <p role="status" className="mt-1 text-xs text-[var(--color-warning-700)]">{uploads.notice}</p>}
       <div className="mt-2"><UploadThumbnails uploads={uploads} disabled={sending} /></div>

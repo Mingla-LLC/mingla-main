@@ -40,7 +40,6 @@ import React, {
 // with no cover here: the F.9e block is deleted, and the #2262 gate's rule R4
 // forbids one in this file outright, marker or no marker.
 import {
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -57,13 +56,13 @@ import {
   type RichEditorFormatState,
   type RichEditorHandle,
 } from "./richEditor";
+import { Modal } from "../../ui/Modal";
 
 import {
   color,
   composerSheetMinHeight,
   materials,
   radius,
-  scrim,
   space,
   type,
 } from "../../../constants/designSystem";
@@ -732,93 +731,79 @@ export const ComposerV2Editor = forwardRef<ComposerV2EditorHandle, ComposerV2Edi
         {/* Cross-platform link prompt. Replaces iOS Alert.prompt (which
             doesn't exist on Android). Same UX on both platforms; URL is
             normalized with https:// prefix if no scheme present. */}
-        <Modal
-          visible={linkPromptVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={handleLinkPromptCancel}
-        >
-          <Pressable
-            style={styles.linkPromptBackdrop}
-            onPress={handleLinkPromptCancel}
-            accessibilityLabel="Dismiss link prompt"
-          >
-            {/* orch-strict-grep-allow pressable-no-label — tap-trap card: absorbs taps so they don't bubble to the backdrop dismiss handler. Not user-actionable; inner controls (TextInput, buttons) carry their own labels. */}
-            <Pressable style={styles.linkPromptCard} onPress={() => undefined}>
-              <Text style={styles.linkPromptTitle}>Insert link</Text>
-              <Text style={styles.linkPromptBody}>
-                Paste the URL, then write the words your reader will see.
-              </Text>
-              <TextInput
-                value={linkPromptValue}
-                onChangeText={setLinkPromptValue}
-                placeholder="https://example.com"
-                placeholderTextColor={color.text3}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                returnKeyType="done"
-                onSubmitEditing={handleLinkPromptSubmit}
-                autoFocus
-                style={styles.linkPromptInput}
-                accessibilityLabel="Link URL"
-                testID="composer-v2-link-prompt-input"
-              />
-              {/* #2518 — display text. Optional: blank falls back to the URL. */}
-              <TextInput
-                value={linkPromptText}
-                onChangeText={setLinkPromptText}
-                placeholder="Get your free ticket"
-                placeholderTextColor={color.text3}
-                autoCapitalize="sentences"
-                autoCorrect
-                returnKeyType="done"
-                onSubmitEditing={handleLinkPromptSubmit}
-                style={styles.linkPromptInput}
-                accessibilityLabel="Link text shown to the reader"
-                testID="composer-v2-link-prompt-text-input"
-              />
-              <View style={styles.linkPromptActions}>
-                <Pressable
-                  onPress={handleLinkPromptCancel}
-                  style={({ pressed }) => [
-                    styles.linkPromptButton,
-                    pressed ? styles.linkPromptButtonPressed : null,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel link insertion"
-                >
-                  <Text style={styles.linkPromptButtonLabel}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleLinkPromptSubmit}
-                  style={({ pressed }) => [
-                    styles.linkPromptButton,
-                    styles.linkPromptButtonPrimary,
-                    pressed ? styles.linkPromptButtonPressed : null,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Insert link"
-                  testID="composer-v2-link-prompt-submit"
-                >
-                  <Text
-                    style={[
-                      styles.linkPromptButtonLabel,
-                      styles.linkPromptButtonLabelPrimary,
-                    ]}
-                  >
-                    Insert
-                  </Text>
-                </Pressable>
-              </View>
+      <Modal visible={linkPromptVisible} onClose={handleLinkPromptCancel}>
+        <View style={styles.linkPromptCard}>
+          <Text style={styles.linkPromptTitle}>Insert link</Text>
+          <Text style={styles.linkPromptBody}>
+            Paste the URL, then write the words your reader will see.
+          </Text>
+          <TextInput
+            value={linkPromptValue}
+            onChangeText={setLinkPromptValue}
+            placeholder="https://example.com"
+            placeholderTextColor={color.text3}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            returnKeyType="done"
+            onSubmitEditing={handleLinkPromptSubmit}
+            autoFocus
+            style={styles.linkPromptInput}
+            accessibilityLabel="Link URL"
+            testID="composer-v2-link-prompt-input"
+          />
+          {/* #2518 — display text. Optional: blank falls back to the URL. */}
+          <TextInput
+            value={linkPromptText}
+            onChangeText={setLinkPromptText}
+            placeholder="Get your free ticket"
+            placeholderTextColor={color.text3}
+            autoCapitalize="sentences"
+            autoCorrect
+            returnKeyType="done"
+            onSubmitEditing={handleLinkPromptSubmit}
+            style={styles.linkPromptInput}
+            accessibilityLabel="Link text shown to the reader"
+            testID="composer-v2-link-prompt-text-input"
+          />
+          <View style={styles.linkPromptActions}>
+            <Pressable
+              onPress={handleLinkPromptCancel}
+              style={({ pressed }) => [
+                styles.linkPromptButton,
+                pressed ? styles.linkPromptButtonPressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel link insertion"
+            >
+              <Text style={styles.linkPromptButtonLabel}>Cancel</Text>
             </Pressable>
-          </Pressable>
-        </Modal>
-
-      </View>
-    );
-  },
-);
+            <Pressable
+              onPress={handleLinkPromptSubmit}
+              style={({ pressed }) => [
+                styles.linkPromptButton,
+                styles.linkPromptButtonPrimary,
+                pressed ? styles.linkPromptButtonPressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Insert link"
+              testID="composer-v2-link-prompt-submit"
+            >
+              <Text
+                style={[
+                  styles.linkPromptButtonLabel,
+                  styles.linkPromptButtonLabelPrimary,
+                ]}
+              >
+                Insert
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+});
 ComposerV2Editor.displayName = "ComposerV2Editor";
 
 const styles = StyleSheet.create({
@@ -958,21 +943,7 @@ const styles = StyleSheet.create({
   },
 
   // Link prompt modal — dark glass card centered over a dim backdrop.
-  linkPromptBackdrop: {
-    flex: 1,
-    backgroundColor: scrim.modal,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: space[6],
-  },
   linkPromptCard: {
-    width: "100%",
-    maxWidth: 420,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    backgroundColor: color.card,
-    padding: space[6],
     gap: space[2],
   },
   linkPromptTitle: {

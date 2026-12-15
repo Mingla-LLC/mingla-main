@@ -533,6 +533,11 @@ export function mapLegacyAriErrorCode(legacy: string): AriErrorCode {
     // Same envelope family every installed app knows; the owner sentence
     // reaches the thread through the stored failure reason.
     case "DOMAIN_REFUSED":
+    // #4599 P10 — a confirmed change the executor put back, or only partly
+    // applied. Recorded as failed; the server's own sentence reaches the
+    // thread through the stored failure reply.
+    case "ROLLED_BACK":
+    case "PARTLY_APPLIED":
     case "EDGE_FAILED":
     case "RPC_FAILED":
       // #1981 — Host/domain refusals arrive as EDGE_FAILED/RPC_FAILED; do not

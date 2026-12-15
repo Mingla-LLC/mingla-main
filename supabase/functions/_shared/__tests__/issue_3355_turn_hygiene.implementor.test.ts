@@ -46,6 +46,7 @@ import {
 } from "../ariOwnerCopy.ts";
 import {
   buildProposalPresentation,
+  PRESENTED_TOOLS,
   receiptTitle,
   withProposalPresentation,
 } from "../ariPresentation/registry.ts";
@@ -299,11 +300,24 @@ Deno.test("#3355 D-5 presentations for every write tool hide plumbing and never 
         `${name} leaked ${leak}: ${serialized}`,
       );
     }
+    // #4599 P5 (I-ARI-CARD-VALUES-FROM-FORMATTERS): a tool with its own
+    // presenter shows only its formatted rows; the generic rows keep nested
+    // values and read known codes as words. A code with no words is dropped,
+    // never shown raw or as spaced code ("door_only", "Door only").
+    if (!PRESENTED_TOOLS.has(name)) {
+      assert(
+        serialized.includes("hi@example.com"),
+        `${name} keeps nested values`,
+      );
+      assert(
+        serialized.includes("Anyone can find it"),
+        `${name} reads enums as words`,
+      );
+    }
     assert(
-      serialized.includes("hi@example.com"),
-      `${name} keeps nested values`,
+      !/door_only|Door only/.test(serialized),
+      `${name} shows a code with no words`,
     );
-    assert(serialized.includes("Door only"), `${name} reads enums as words`);
   }
 });
 

@@ -1,3 +1,4 @@
+// #4847 S36: the status dots read the palette tokens, not literal colours.
 // #2879 / #2947 — queue-health pure helpers (no fabricated green).
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +14,7 @@ import {
 
 describe("#2879 queueHealthStatus", () => {
   it("never paints green without a clean verdict that observed a queue window", () => {
-    assert.match(verdictDotClass({ verdict: "clean", queueWindowsObserved: 1 }), /22c55e/);
+    assert.match(verdictDotClass({ verdict: "clean", queueWindowsObserved: 1 }), /color-success-500/);
     assert.match(verdictDotClass({ verdict: "clean", queueWindowsObserved: 0 }), /gray-400/);
     assert.match(verdictDotClass(null), /gray-400/);
     assert.match(verdictDotClass({ verdict: "unknown" }), /gray-400/);

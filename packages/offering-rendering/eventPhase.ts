@@ -19,6 +19,13 @@
  *   no usable occurrence                 → "upcoming" (absence of data is
  *     never read as LIVE or ENDED)
  *
+ * issue #3281 — a cancelled occurrence never runs and is never "next": the
+ * rules above read only the live ones (a cancelled night that is happening now
+ * is not LIVE, and a cancelled next night does not drive the pill). When every
+ * occurrence is cancelled: "upcoming" with `noLiveDates` until the last of
+ * them would have ended (no active date, so no surface shows a cancelled
+ * night's time), then "ended". Never "happening_now".
+ *
  * Missing end time: the occurrence runs until the end of its local day in the
  * event's time zone (UTC when the zone is missing or unknown).
  *
@@ -51,6 +58,8 @@ export interface EventPhaseOccurrence {
   endAt?: string | null;
   /** Optional doors-open instant; LIVE starts here when present. */
   doorsOpenAt?: string | null;
+  /** issue #3281 — a cancelled date: it never runs and is never next. */
+  cancelled?: boolean;
 }
 
 export interface EventPhaseInput {
@@ -71,6 +80,11 @@ export interface EventPhaseDetail {
   activeStartMs: number | null;
   /** End of the running or next occurrence (resolved), epoch ms. */
   activeEndMs: number | null;
+  /**
+   * issue #3281 — every date is cancelled, so nothing will happen. Set only
+   * with phase "upcoming" (before the last cancelled date would have ended).
+   */
+  noLiveDates: boolean;
 }
 
 const parseMs = (value: string | null | undefined): number | null => {
@@ -160,6 +174,26 @@ const resolveWindow = (
   return { liveStartMs, endMs };
 };
 
+/**
+ * issue #3281 — the windows the phase reads: the live ones, or, when every
+ * date is cancelled, none (`allCancelledEndMs` is then when the last of them
+ * would have ended).
+ */
+const phaseWindows = (
+  input: Pick<EventPhaseInput, "occurrences" | "timezone">,
+): { live: ResolvedWindow[]; allCancelledEndMs: number | null } => {
+  const live: ResolvedWindow[] = [];
+  let cancelledEndMs: number | null = null;
+  for (const o of input.occurrences) {
+    const w = resolveWindow(o, input.timezone);
+    if (w === null) continue;
+    if (!o.cancelled) live.push(w);
+    else if (cancelledEndMs === null || w.endMs > cancelledEndMs) cancelledEndMs = w.endMs;
+  }
+  live.sort((a, b) => a.liveStartMs - b.liveStartMs);
+  return { live, allCancelledEndMs: live.length ? null : cancelledEndMs };
+};
+
 const detail = (
   phase: EventPhase,
   betweenDates = false,
@@ -169,6 +203,7 @@ const detail = (
   betweenDates,
   activeStartMs: window?.liveStartMs ?? null,
   activeEndMs: window?.endMs ?? null,
+  noLiveDates: false,
 });
 
 export const resolveEventPhaseDetail = (
@@ -182,10 +217,12 @@ export const resolveEventPhaseDetail = (
     return detail("ended");
   }
   const now = input.nowMs;
-  const windows = input.occurrences
-    .map((o) => resolveWindow(o, input.timezone))
-    .filter((w): w is ResolvedWindow => w !== null)
-    .sort((a, b) => a.liveStartMs - b.liveStartMs);
+  const { live: windows, allCancelledEndMs } = phaseWindows(input);
+  if (allCancelledEndMs !== null && Number.isFinite(now)) {
+    return now < allCancelledEndMs
+      ? { ...detail("upcoming"), noLiveDates: true }
+      : detail("ended");
+  }
   if (windows.length === 0 || !Number.isFinite(now)) return detail("upcoming");
 
   const running = windows.find((w) => w.liveStartMs <= now && now < w.endMs);
@@ -213,12 +250,15 @@ export const nextEventPhaseBoundaryDelayMs = (
   if (phase !== "upcoming" && phase !== "happening_now") return null;
   const now = input.nowMs;
   let nearest: number | null = null;
-  for (const o of input.occurrences) {
-    const w = resolveWindow(o, input.timezone);
-    if (w === null) continue;
-    for (const edge of [w.liveStartMs, w.endMs]) {
-      if (edge > now && (nearest === null || edge < nearest)) nearest = edge;
-    }
+  // issue #3281 — a cancelled date's edges change nothing; with every date
+  // cancelled the one edge left is when the last would have ended.
+  const { live, allCancelledEndMs } = phaseWindows(input);
+  const edges =
+    allCancelledEndMs !== null
+      ? [allCancelledEndMs]
+      : live.flatMap((w) => [w.liveStartMs, w.endMs]);
+  for (const edge of edges) {
+    if (edge > now && (nearest === null || edge < nearest)) nearest = edge;
   }
   return nearest === null
     ? null

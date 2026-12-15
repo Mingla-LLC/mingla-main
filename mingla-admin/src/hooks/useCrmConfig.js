@@ -30,6 +30,15 @@ export const crmKeys = {
 };
 
 let cache = { key: null, promise: null };
+// #4847 P9: every mounted reader, so a stage edit reaches the board, the
+// filters, Automations and Review at once (refreshStages below).
+const readers = new Set();
+
+/** #4847 P9: after a stage is added, renamed, moved or given a proof rule, every screen reads the stages again. */
+export function refreshStages() {
+  cache = { key: null, promise: null };
+  for (const again of readers) again();
+}
 
 function loadConfig(key) {
   if (cache.key !== key || !cache.promise) {
@@ -63,6 +72,12 @@ export function useCrmConfig() {
       live = false;
     };
   }, [key, attempt]);
+
+  useEffect(() => {
+    const again = () => setAttempt((n) => n + 1);
+    readers.add(again);
+    return () => { readers.delete(again); };
+  }, []);
 
   const retry = useCallback(() => {
     cache = { key: null, promise: null };

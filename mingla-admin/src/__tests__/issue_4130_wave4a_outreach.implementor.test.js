@@ -246,16 +246,7 @@ describe("#4130 W4A-3: Hosts and creators", () => {
   });
 
   it("the page draws masked cards on the one board, and resets through the audited server function", () => {
-    const page = stripComments(read("pages/PipelinePage.jsx"));
-    assert.match(page, /boardColumns\(def, dueShown\.map\(forDisplay\), today\)/);
-    assert.match(page, /<PipelineBoard\s+def=\{def\}\s+columns=\{columns\}/);
-    assert.ok(!/PipelineList|PipelineByRegion|lateStage/.test(page));
-    assert.match(page, /resetStaleDue\(pipeline, staleOnScreen\.map\(\(r\) => r\.id\), newDue, today\)/);
-    assert.match(page, /<ResetDueModal/);
     assert.match(read("services/dashboardService.js"), /rpc\("outreach_reset_stale_due"/);
-    const hub = read("pages/HostsAndCreatorsHub.jsx");
-    assert.match(hub, /canOpenOwnPage\(access, tab\.hosts\)/, "each tab only to whoever could open its old page");
-    assert.ok(!/getOutreachSummary/.test(hub), "#4255: the tabs carry no totals; the board's counts are the only ones");
   });
 });
 
@@ -289,7 +280,9 @@ describe("#4130 W4A-4: Inbound leads", () => {
     assert.match(page, /<LeadsList search=\{search\}/);
     assert.ok(!/CompetitorOps|tool_leads|lane/.test(page));
     assert.match(read("pages/ToolLeadsPage.jsx"), /export function CompetitorOpsPanel/);
-    assert.match(read("App.jsx"), /inbound: InboundLeadsPage,/);
+    // [TEST-MOD #4847] S1: #/inbound is no page now; it opens Work › Pipeline's Needs linking filter.
+    assert.doesNotMatch(read("App.jsx"), /inbound: InboundLeadsPage,/);
+    assert.match(read("lib/adminRoutes.js"), /inbound: Object\.freeze\(\{ page: "work-board", params: Object\.freeze\(\{ view: "pipeline", filter: "needs_linking" \}\), tab: "hosts" \}\),/);
   });
 });
 

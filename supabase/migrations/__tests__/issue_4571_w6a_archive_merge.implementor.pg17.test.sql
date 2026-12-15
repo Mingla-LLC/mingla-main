@@ -274,11 +274,11 @@ declare v text; j jsonb; v_before_keep integer; v_before_drop integer; v_moves_k
 begin
   perform pg_temp.host('mk', 'RSVP Lagos W6', 'prospect');
   perform pg_temp.host('md', 'RSVP Restaurant W6', 'prospect');
-  -- the duplicate: contacted, then replied (two stage moves), touches, a note.
-  perform pg_temp.move('tao', 'md', 'contacted');
-  perform pg_temp.move('tao', 'md', 'replied');
+  -- the duplicate: two calls, then Reaching out (#4847: the move needs its first
+  -- touch, and Replied is legacy, so one stage move), a note.
   perform pg_temp.call('tao', 'md', now() - interval '3 days');
   perform pg_temp.call('tao', 'md', now() - interval '2 days');
+  perform pg_temp.move('tao', 'md', 'contacted');
   perform pg_temp.note('md', 'They host jazz on Fridays.');
   perform pg_temp.call('tao', 'mk', now() - interval '1 day');
   perform pg_temp.ident('mk', 'email', 'hello@rsvp-w6.test');
@@ -291,6 +291,9 @@ begin
   insert into public.ops_work_files (kind, name, url, added_by, record_id)
   values ('link', 'Menu', 'https://example.test/menu', 'tao.w64571@test.local', pg_temp.id('md'));
   v_bk := pg_temp.booking('mb', 'Ada', 'ada@rsvp-w6.test', 'RSVP Restaurant');
+  -- [TEST-MOD #4847 M43] a booking linked to a card before Demo booked moves it there; this duplicate's demo was
+  -- cancelled, so it stays in Reaching out and the merge rules below are tested as before.
+  update public.book_call_leads set status = 'cancelled', status_changed_at = now() where id = v_bk;
   insert into public.crm_record_demos (booking_id, record_id, link_source, linked_by) values (v_bk, pg_temp.id('md'), 'picked', 'tao.w64571@test.local');
   v := pg_temp.add('mcard', 'W6 card for the duplicate', jsonb_build_array(jsonb_build_object('kind', 'host', 'id', pg_temp.id('md'))));
   perform pg_temp.lk('MERGE', 'a Work card links the duplicate', v, '%"added"%');
@@ -311,11 +314,11 @@ begin
     pg_temp.n_act('mk', array['touch','note']), (v_before_keep + v_before_drop + 1)::text);
   perform pg_temp.chk('MERGE', 'the keeper''s stage moves and created row are unchanged except the stage it took',
     (pg_temp.n_act('mk', array['stage_move','created'])::integer - v_moves_keep)::text, '1');
-  perform pg_temp.chk('MERGE', 'the duplicate keeps its two stage moves', pg_temp.n_act('md', array['stage_move','created']), '2');
+  perform pg_temp.chk('MERGE', 'the duplicate keeps its stage move', pg_temp.n_act('md', array['stage_move','created']), '1');  -- #4847: one move now
   perform pg_temp.chk('MERGE', 'moved touches keep the stage they were made in',
-    (select string_agg(a.stage_at, ',' order by a.occurred_at) from public.crm_activity a where a.record_id = pg_temp.id('mk') and a.kind = 'touch'), 'replied,replied,prospect');
-  perform pg_temp.chk('MERGE', 'the keeper took Replied (allowed)', pg_temp.stage('mk'), 'replied');
-  perform pg_temp.chk('MERGE', 'the answer names the stage taken', j->>'stage_to', 'replied');
+    (select string_agg(a.stage_at, ',' order by a.occurred_at) from public.crm_activity a where a.record_id = pg_temp.id('mk') and a.kind = 'touch'), 'prospect,prospect,prospect');
+  perform pg_temp.chk('MERGE', 'the keeper took Reaching out (allowed)', pg_temp.stage('mk'), 'contacted');
+  perform pg_temp.chk('MERGE', 'the answer names the stage taken', j->>'stage_to', 'contacted');
   perform pg_temp.chk('MERGE', 'the keeper has one email (no duplicate) and the phone',
     (select string_agg(kind, ',' order by kind) from public.crm_record_identifiers where record_id = pg_temp.id('mk')), 'email,phone');
   perform pg_temp.chk('MERGE', 'the duplicate email stays on the archived card',
@@ -373,7 +376,7 @@ begin
   perform pg_temp.chk('UNMERGE', 'the Work link went back',
     (select target_id = pg_temp.id('md') from public.ops_work_links where card_id = pg_temp.id('mcard') and kind = 'host')::text, 'true');
   perform pg_temp.chk('UNMERGE', 'the duplicate is back on the board', pg_temp.board_has('md'), 'true');
-  perform pg_temp.lk('UNMERGE', 'the stage the merge took stays, and the answer says so', (v::jsonb)->>'stage_note', '%stays in Replied%');
+  perform pg_temp.lk('UNMERGE', 'the stage the merge took stays, and the answer says so', (v::jsonb)->>'stage_note', '%stays in Reaching out%');
   v := pg_temp.person('seth', format('select public.crm_record_unmerge(%L::uuid)::text', (j->>'merge_id')::uuid));
   perform pg_temp.lk('UNMERGE', 'twice is refused', v, 'ERR:22023:already_undone:%');
 end;
@@ -387,12 +390,14 @@ begin
   perform pg_temp.host('gk', 'Golfview W6', 'contacted');
   perform pg_temp.host('gd', 'The Golfview Hotel W6', 'replied');
   alter table public.crm_records disable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records disable trigger crm_4847_stage_proof_guard; alter table public.crm_records disable trigger crm_4847_stage_valid;  -- #4847: the fixture writes a stage the new guards refuse
   update public.crm_records set stage = 'meeting', demo_rule_exempt_at = now() where id = pg_temp.id('gd');
   alter table public.crm_records enable trigger crm_4571_demo_stage_guard;
+  alter table public.crm_records enable trigger crm_4847_stage_proof_guard; alter table public.crm_records enable trigger crm_4847_stage_valid;
   v := pg_temp.person('seth', format('select public.crm_record_merge(%L::uuid, %L::uuid, %L)::text', pg_temp.id('gk'), pg_temp.id('gd'), pg_temp.rk()));
   perform pg_temp.lk('MERGE', 'merged without a demo', v, '{%');
   perform pg_temp.chk('MERGE', 'the keeper keeps its stage (no linked demo)', pg_temp.stage('gk'), 'contacted');
-  perform pg_temp.lk('MERGE', 'the answer says why', (v::jsonb)->>'stage_note', 'Kept Contacted: Demo booked needs%');
+  perform pg_temp.lk('MERGE', 'the answer says why', (v::jsonb)->>'stage_note', 'Kept Reaching out: Demo booked needs%');
 end;
 $t$;
 

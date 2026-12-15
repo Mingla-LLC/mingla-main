@@ -1,4 +1,5 @@
 // #3872 R3 C0 — authenticated, fail-closed TUS upload intent for creator media.
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import {
   serviceClient,

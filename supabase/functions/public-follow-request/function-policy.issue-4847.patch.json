@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4847",
+  "target": {
+    "kind": "function",
+    "name": "public-follow-request"
+  },
+  "basePolicySha256": "e70b933f0a3f1aa424b35cad181cd92bd859581086591db37bdd7ccefcd76420",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "MINGLA_SEND_ALLOWLIST",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "ff844530f546d8c5d379772394f05f65938eedff2c4a132e7da12f11dd81fc49",
+  "reason": "#4847 test send lock: the function reads the optional MINGLA_SEND_ALLOWLIST (unset in production, so nothing changes there); on a local or test copy it refuses any email or WhatsApp send to a recipient off the list. Not a secret; no new secret."
+}

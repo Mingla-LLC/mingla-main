@@ -231,7 +231,8 @@ const ticket = {
   currency: "USD",
   isFree: false,
   isUnlimited: false,
-  capacity: 56,
+  // issue #3281 (bundle 2) — the waitlist bar opens a SOLD-OUT tier's list.
+  capacity: 0,
   visibility: "visible",
   passwordProtected: false,
   password: null,
@@ -360,4 +361,25 @@ test("mounted RSVP page removes its open guest gate on a server-ended transition
   expect(tree.root.findAllByProps({ testID: "see-whos-going-gate" })).toHaveLength(0);
   expect(tree.root.findAllByProps({ testID: "open-rsvp-gate" })).toHaveLength(0);
   expect(tree.root.findAllByProps({ testID: "issue-1902-rsvp-acquisition-notice" }).length).toBeGreaterThan(0);
+});
+
+// issue #3281 (bundle 2) — the bar and the tier cards read the clock, so the
+// page also wakes when a tier's sale opens, not only at the event's end.
+test("the ticket page wakes at a tier's sale opening when it comes before the event end", async () => {
+  jest.spyOn(Date, "now").mockImplementation(() => 1_000);
+  jest.spyOn(AppState, "addEventListener").mockImplementation(
+    () => ({ remove: jest.fn() }) as never,
+  );
+  const timers = jest.spyOn(globalThis, "setTimeout");
+  const opening = {
+    ...liveEvent("event", "1970-01-01T00:00:05.000Z"),
+    tickets: [{ ...ticket, capacity: 56, saleStartAt: "1970-01-01T00:00:01.400Z" }],
+  };
+  let tree!: Renderer;
+  await act(async () => {
+    tree = TestRenderer.create(<PublicEventPage event={opening as never} brand={brand as never} />);
+  });
+  const delays = timers.mock.calls.map((call) => call[1]);
+  expect(delays).toContain(400);
+  expect(tree.root).toBeDefined();
 });

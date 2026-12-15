@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui/Button";
+import { Handshake, Instagram, MessageCircle, Phone, StickyNote } from "lucide-react";
 import { CONTROL_CLASS, Field, LABEL_CLASS, Segmented, Select, TEXTAREA_CLASS } from "./fields";
 import { newRequestKey } from "../../services/crmService";
 import { CALL_OUTCOMES, callOutcomeForKey, callSuggestionWords, isOutboundCall, logRuleWarning, parseCallLength, usablePhones } from "../../lib/crmModel";
@@ -10,6 +11,9 @@ const KINDS = [
   { value: "note", label: "Note" },
   { value: "touch", label: "Touch" },
 ];
+const AUTO_LOGGED = new Set(["whatsapp", "email"]);
+const TYPE_ORDER = ["__note", "phone", "instagram_dm", "tiktok_dm", "in_person"];
+const TYPE_ICONS = { __note: StickyNote, phone: Phone, instagram_dm: Instagram, tiktok_dm: MessageCircle, in_person: Handshake };
 const DIRECTIONS = [
   { value: "outbound", label: "I reached out" },
   { value: "inbound", label: "They replied" },
@@ -25,7 +29,7 @@ const DIRECTIONS = [
  * (for Wrong number) and, optionally, the Work card it belongs to. Each is
  * its own field; nothing is written into the note.
  */
-export function LogForm({ record, config, def = null, disabled = false, onSubmit, callTick = 0 }) {
+export function LogForm({ record, config, def = null, disabled = false, onSubmit, callTick = 0, onDone = null, notice = null }) {
   const [kind, setKind] = useState(callTick > 0 ? "touch" : "note");
   // #4255: the note being written is kept per card while panels change beside it.
   const [body, setBody, bodyDraft] = usePanelDraft(record?.id ? `record:${record.id}:log` : "", "");
@@ -112,6 +116,7 @@ export function LogForm({ record, config, def = null, disabled = false, onSubmit
       setWorkCard("");
       setSuggestion(callSuggestionWords(result.result, def));
       freshKey();
+      onDone?.();
     } else if (result?.message) {
       // What was typed stays in the form.
       setError(result.message);
@@ -152,96 +157,39 @@ export function LogForm({ record, config, def = null, disabled = false, onSubmit
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className={`${LABEL_CLASS} !mb-0`}>Log activity</span>
-        <Segmented
-          label="Kind of entry"
-          options={KINDS}
-          value={kind}
-          disabled={disabled || busy}
-          onChange={(k) => {
-            setKind(k);
-            setError("");
-            freshKey();
-          }}
-        />
+      {/* Seth 11 Dec: pick what happened. WhatsApp and email are not here: the WhatsApp inbox and the
+          Gmail sync log them on the card by themselves. Only what Mingla cannot see is logged by hand. */}
+      <div role="group" aria-label="What are you logging" className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+        {[{ id: "__note", label: "Note" }, ...(config.channels || []).filter((c) => !AUTO_LOGGED.has(c.id))]
+          .sort((a, b) => (TYPE_ORDER.indexOf(a.id) + 99) % 99 - (TYPE_ORDER.indexOf(b.id) + 99) % 99)
+          .map((c) => {
+          const on = c.id === "__note" ? kind === "note" : kind === "touch" && channel === c.id;
+          const Icon = TYPE_ICONS[c.id] || MessageCircle;
+          return (
+            <button key={c.id} type="button" aria-pressed={on} disabled={disabled || busy}
+              data-help={c.id === "__note" ? "A note for the team. It goes into History; @mention a teammate to tell them." : c.id === "phone" ? "A call made outside PressOne, for example from your own phone. Pick how it went; the outcome sets the next call." : `A ${c.label} conversation Mingla cannot see by itself. It counts toward this round of outreach.`}
+              onClick={() => { if (c.id === "__note") setKind("note"); else { setKind("touch"); setChannel(c.id); } setError(""); freshKey(); }}
+              className={`flex h-16 flex-col items-center justify-center gap-1 rounded-xl border text-[12px] font-semibold transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] ${on ? "border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-[var(--color-background-primary)]" : "border-[var(--gray-200)] text-[var(--color-text-secondary)] hover:border-[var(--gray-300)] hover:bg-[var(--gray-50)]"}`}>
+              <Icon aria-hidden="true" className="h-4 w-4" />
+              <span className="truncate px-1">{c.id === "phone" ? "Call" : c.label.replace(/ DM$/, "")}</span>
+            </button>
+          );
+        })}
       </div>
       {kind === "touch" && (
-        <div className="grid grid-cols-1 gap-3">
-          <Field label="Channel" htmlFor={`${id}-channel`}>
-            <Select
-              id={`${id}-channel`}
-              ref={channelRef}
-              value={channel}
-              disabled={disabled || busy}
-              placeholder="Pick one"
-              options={(config.channels || []).map((c) => ({ value: c.id, label: c.label }))}
-              onChange={change(setChannel)}
-            />
-          </Field>
-          <div>
-            <span className={LABEL_CLASS}>Direction</span>
-            <Segmented
-              label="Direction"
-              options={DIRECTIONS}
-              value={direction}
-              disabled={disabled || busy}
-              onChange={(d) => {
-                setDirection(d);
-                freshKey();
-              }}
-            />
-          </div>
+        <div role="radiogroup" aria-label="Who started it" className="inline-flex self-start rounded-full bg-[var(--gray-100)] p-0.5 text-[12.5px] font-semibold">
+          {[["outbound", channel === "phone" ? "I called" : "I messaged"], ["inbound", channel === "phone" ? "They called" : channel === "in_person" ? "They came to us" : "They messaged"]].map(([v, w]) => (
+            <button key={v} type="button" role="radio" aria-checked={direction === v} disabled={disabled || busy} onClick={() => { setDirection(v); freshKey(); }}
+              className={`h-7 rounded-full px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] max-sm:h-10 ${direction === v ? "bg-[var(--color-background-primary)] text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-tertiary)]"}`}>{w}</button>
+          ))}
         </div>
       )}
-      <div>
-        <label htmlFor={`${id}-body`} className={LABEL_CLASS}>
-          {kind === "note" ? "Note" : "What was said (optional)"}
-        </label>
-        <textarea
-          id={`${id}-body`}
-          ref={bodyRef}
-          rows={2}
-          value={body}
-          maxLength={4000}
-          disabled={disabled || busy}
-          onChange={change(setBody)}
-          placeholder="What happened?"
-          className={TEXTAREA_CLASS}
-        />
-        <DraftKeptNote kept={bodyDraft.kept} onDiscard={bodyDraft.clear} />
-      </div>
-      {kind === "touch" && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={isCall ? "PressOne link (optional)" : "Message link or id (optional)"} htmlFor={`${id}-ref`}>
-            <input
-              id={`${id}-ref`}
-              type="text"
-              value={messageRef}
-              maxLength={500}
-              disabled={disabled || busy}
-              onChange={change(setMessageRef)}
-              className={CONTROL_CLASS}
-            />
-          </Field>
-          {direction === "inbound" && (
-            <Field label="Reply was (optional)" htmlFor={`${id}-reply`}>
-              <Select
-                id={`${id}-reply`}
-                value={replyClass}
-                disabled={disabled || busy}
-                placeholder="Not sure yet"
-                options={(config.reply_classes || []).map((c) => ({ value: c.id, label: c.label }))}
-                onChange={change(setReplyClass)}
-              />
-            </Field>
-          )}
-        </div>
-      )}
+      {/* The contact rule only matters for a message we send. */}
+      {kind === "touch" && direction === "outbound" && channel !== "phone" && notice}
       {isCall && (
         <div className="flex flex-col gap-3" data-call-fields="">
           <div>
-            <span id={`${id}-outcome-label`} className={LABEL_CLASS}>Call outcome (keys 1 to 6)</span>
+            <span id={`${id}-outcome-label`} className="mb-1.5 block text-[12.5px] font-semibold text-[var(--color-text-secondary)]">How did it go?</span>
             <div ref={outcomesRef} role="group" aria-labelledby={`${id}-outcome-label`} onKeyDown={outcomeKeys} className="flex flex-wrap gap-1.5">
               {CALL_OUTCOMES.map((o) => (
                 <button
@@ -251,22 +199,12 @@ export function LogForm({ record, config, def = null, disabled = false, onSubmit
                   aria-keyshortcuts={o.key}
                   disabled={disabled || busy}
                   onClick={() => pickOutcome(o.value)}
-                  className={`min-h-11 rounded-lg border px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] disabled:opacity-60 ${outcome === o.value ? "border-[var(--color-brand-800)] bg-[var(--color-brand-800)] text-white" : "border-[var(--gray-300)] bg-[var(--color-background-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)]"}`}
+                  className={`h-9 rounded-full border px-3 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] disabled:opacity-60 max-sm:h-11 ${outcome === o.value ? "border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-[var(--color-background-primary)]" : "border-[var(--gray-300)] bg-[var(--color-background-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--gray-100)]"}`}
                 >
-                  <span className="mr-1 tabular-nums opacity-70">{o.key}</span>{o.label}
+                  {o.label}
                 </button>
               ))}
             </div>
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Length (optional, like 4:05)" htmlFor={`${id}-length`}>
-              <input id={`${id}-length`} type="text" inputMode="numeric" value={length} maxLength={8}
-                disabled={disabled || busy} onChange={change(setLength)} className={CONTROL_CLASS} />
-            </Field>
-            <Field label="Work card number (optional)" htmlFor={`${id}-card`}>
-              <input id={`${id}-card`} type="text" inputMode="numeric" value={workCard} maxLength={10}
-                disabled={disabled || busy} onChange={change(setWorkCard)} className={CONTROL_CLASS} />
-            </Field>
           </div>
           {outcome === "wrong_number" && (
             phones.length ? (
@@ -286,6 +224,23 @@ export function LogForm({ record, config, def = null, disabled = false, onSubmit
           )}
         </div>
       )}
+      <div>
+        <label htmlFor={`${id}-body`} className="sr-only">
+          {kind === "note" ? "Note" : "What was said (optional)"}
+        </label>
+        <textarea
+          id={`${id}-body`}
+          ref={bodyRef}
+          rows={2}
+          value={body}
+          maxLength={4000}
+          disabled={disabled || busy}
+          onChange={change(setBody)}
+          placeholder={kind === "note" ? "Add a note for the team… (@ mentions a teammate)" : isCall ? "What was said? (optional)" : "What did the message say? (optional)"}
+          className={TEXTAREA_CLASS}
+        />
+        <DraftKeptNote kept={bodyDraft.kept} onDiscard={bodyDraft.clear} />
+      </div>
       {suggestion && (
         <p role="status" data-call-suggestion="" className="rounded-lg bg-[var(--color-info-50)] p-2.5 text-xs text-[var(--color-info-700)]">
           {suggestion}
@@ -301,9 +256,10 @@ export function LogForm({ record, config, def = null, disabled = false, onSubmit
           {error}
         </p>
       )}
-      <div>
-        <Button type="submit" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled}>
-          Add to log
+      <div className="-mx-6 -mb-6 mt-1 flex items-center justify-end gap-2 border-t border-[var(--gray-200)] px-6 py-3">
+        {onDone && <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={onDone}>Cancel</Button>}
+        <Button type="submit" size="sm" className="max-sm:h-11" loading={busy} disabled={disabled || (kind === "note" && !body.trim())}>
+          {kind === "note" ? "Add note" : isCall ? "Log call" : "Log message"}
         </Button>
       </div>
     </form>

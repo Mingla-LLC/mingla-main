@@ -1341,6 +1341,8 @@ export interface SiteChangeSetResult {
    * owner's Undo removes it, as it is one group).
    */
   status: "applied" | "rolled_back" | "partly_applied";
+  /** #4599 P10: the same, in the shared executor-outcome words. */
+  outcome: "applied" | "not_applied" | "partial";
   total: number;
   applied: SiteChangeSetApplied[];
   /** The step that stopped the plan, in plain words; absent when all applied. */
@@ -1764,6 +1766,8 @@ export async function runSiteChangeSet(input: {
     return {
       group_id: groupId,
       status: rolledBack ? "rolled_back" : "partly_applied",
+      // #4599 P10: every executor result states what happened.
+      outcome: rolledBack ? "not_applied" : "partial",
       total,
       applied: rolledBack ? [] : applied,
       failed: { index, label, reason },
@@ -1801,6 +1805,7 @@ export async function runSiteChangeSet(input: {
   return {
     group_id: groupId,
     status: "applied",
+    outcome: "applied",
     total,
     applied,
     checks,

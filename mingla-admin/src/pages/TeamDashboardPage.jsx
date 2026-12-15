@@ -20,6 +20,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { AlertCard, SectionCard } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
+import { CallTargets } from "../components/work/CallTargets";
 import { Skeleton } from "../components/ui/Skeleton";
 import { LoadError } from "../components/ui/LoadError";
 import { useAuth } from "../context/AuthContext";
@@ -222,6 +223,8 @@ export function TeamDashboardPage() {
       />
 
       {!online && <AlertCard variant="warning">{OFFLINE_WORDS}</AlertCard>}
+      {/* #4847 S4.1: the weekly call target the Calls progress reads. */}
+      {canOpenPage(access, "work-board") && <CallTargets />}
 
       {pulse.error && !pulse.data ? (
         <LoadError title="Couldn’t load the team’s numbers" message={loadErrorWords(pulse.error)} onRetry={() => pulse.refetch()} />

@@ -344,6 +344,9 @@ declare v text;
 begin
   perform pg_temp.chk('STAGE', 'crm_record_log stores the stage the record was in',
     (select stage_at from public.crm_activity where id = pg_temp.id('call1')), 'contacted');
+  -- [TEST-MOD #4847] Reaching out needs a first touch (M2): the card was messaged first.
+  insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at, created_at)
+  values (pg_temp.id('pc'), 'touch', 'seth.w24571@test.local', 'whatsapp', 'outbound', now() - interval '1 day', now() - interval '1 day');
   v := pg_temp.person('seth', format('select public.crm_record_move_stage(%L::uuid, %L, null, %L)::text', pg_temp.id('pc'), 'contacted', 'prospect'));
   perform pg_temp.chk('STAGE', 'a stage move is written in the stage it left',
     (select string_agg(stage_at, ',') from public.crm_activity where record_id = pg_temp.id('pc') and kind = 'stage_move'), 'prospect');

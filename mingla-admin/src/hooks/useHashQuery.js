@@ -12,6 +12,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { hashPageId, hashSearch } from "../lib/crmUrl";
 import { hostedHash, hostedSearch } from "../lib/adminRoutes";
 import { HostedPageContext } from "../components/layout/hostedPageContext";
+import { carryPanels } from "../lib/workspacePanels";
 
 function readSearch(pageId, alias) {
   if (typeof window === "undefined") return "";
@@ -48,9 +49,11 @@ export function useHashQuery(pageId) {
   const setSearch = useCallback(
     (next, { replace = false } = {}) => {
       const value = typeof next === "string" ? next : "";
-      const hash = aliasPage
+      // #4847 S14.9: the workspace panels (`panels=`) stay open whatever the
+      // page does with its own query.
+      const hash = carryPanels(aliasPage
         ? hostedHash({ page: aliasPage, tab: aliasTab, hosts: pageId }, value)
-        : `#/${pageId}${value ? `?${value}` : ""}`;
+        : `#/${pageId}${value ? `?${value}` : ""}`, window.location.hash);
       if (window.location.hash === hash) return;
       if (replace) {
         window.history.replaceState(null, "", hash);

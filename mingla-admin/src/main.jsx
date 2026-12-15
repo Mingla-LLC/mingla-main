@@ -41,7 +41,7 @@ function AppCrashFallback({ error, reset }) {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        background: "var(--color-background-secondary, #faf8f6)",
+        background: "var(--color-background-secondary)",
         fontFamily: '"Geist Sans", system-ui, -apple-system, sans-serif',
         padding: 24,
       }}
@@ -52,7 +52,7 @@ function AppCrashFallback({ error, reset }) {
             width: 64,
             height: 64,
             borderRadius: "50%",
-            background: "#fef2f2",
+            background: "var(--color-error-50)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -61,10 +61,10 @@ function AppCrashFallback({ error, reset }) {
         >
           <span style={{ fontSize: 28 }}>!</span>
         </div>
-        <h1 style={{ fontSize: 20, fontWeight: 700, color: "#111827", margin: "0 0 8px" }}>
+        <h1 style={{ fontSize: 20, fontWeight: 700, color: "var(--gray-900)", margin: "0 0 8px" }}>
           {stale ? "Update available" : "Dashboard Crashed"}
         </h1>
-        <p style={{ fontSize: 14, color: "#6b7280", margin: "0 0 24px" }}>
+        <p style={{ fontSize: 14, color: "var(--gray-500)", margin: "0 0 24px" }}>
           {stale ? UPDATED_MESSAGE : error?.message || "An unexpected error crashed the application."}
         </p>
         <button
@@ -75,8 +75,8 @@ function AppCrashFallback({ error, reset }) {
             fontSize: 14,
             fontWeight: 600,
             borderRadius: 10,
-            background: "linear-gradient(135deg, #FF7043, #ea580c)",
-            color: "#fff",
+            background: "linear-gradient(135deg, var(--color-brand-400), var(--color-brand-600))",
+            color: "var(--a-white)",
             border: "none",
             cursor: "pointer",
           }}

@@ -69,12 +69,14 @@ export function PeriodList({ bucket, cards, expanded, onToggle, onOpenCard }) {
 export function PeriodBody({ win, cards, people, onOpenCard, truncated = false }) {
   const [open, setOpen] = useState({});
   const { totals, rows } = periodRows(cards, win, people);
+  // #4847 S18.6: the Standup adds "Due today or overdue".
+  const buckets = win?.view === "today" ? [...PERIOD_BUCKETS, { key: "due", label: "Due today or overdue" }] : PERIOD_BUCKETS;
   return (
     <SectionCard noPadding>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--gray-200)] px-4 py-2.5 text-[12.5px] text-[var(--color-text-secondary)]">
         <span>{win.note}</span>
         <span data-period-totals="" className="tabular-nums">
-          {PERIOD_BUCKETS.map((b, i) => <span key={b.key}>{i ? " · " : ""}{b.label} <b className="text-[var(--color-text-primary)]">{totals[b.key]}</b></span>)}
+          {buckets.map((b, i) => <span key={b.key}>{i ? " · " : ""}{b.label} <b className="text-[var(--color-text-primary)]">{totals[b.key]}</b></span>)}
         </span>
       </div>
       {rows.length === 0 ? (
@@ -82,12 +84,12 @@ export function PeriodBody({ win, cards, people, onOpenCard, truncated = false }
       ) : (
         <ul className="flex min-w-0 flex-col divide-y divide-[var(--gray-100)]">
           {rows.map((r) => (
-            <li key={r.email || "none"} data-period-person={r.email || "none"} className="grid min-w-0 grid-cols-1 gap-3 px-4 py-3 md:grid-cols-[160px_repeat(4,minmax(0,1fr))]">
+            <li key={r.email || "none"} data-period-person={r.email || "none"} className={`grid min-w-0 grid-cols-1 gap-3 px-4 py-3 ${buckets.length > 4 ? "md:grid-cols-[160px_repeat(5,minmax(0,1fr))]" : "md:grid-cols-[160px_repeat(4,minmax(0,1fr))]"}`}>
               <span className="flex min-w-0 items-center gap-2 text-[13.5px] font-semibold text-[var(--color-text-primary)]">
                 <span aria-hidden="true" className="inline-grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--gray-100)] text-[11px] font-bold text-[var(--color-text-secondary)]">{initials(r.name)}</span>
                 <span className={`min-w-0 ${WORDS}`}>{r.name}</span>
               </span>
-              {PERIOD_BUCKETS.map((b) => {
+              {buckets.map((b) => {
                 const key = `${r.email}|${b.key}`;
                 return (
                   <PeriodList key={b.key} bucket={b} cards={r[b.key]} expanded={!!open[key]} onToggle={() => setOpen((o) => ({ ...o, [key]: !o[key] }))} onOpenCard={onOpenCard} />

@@ -15,7 +15,7 @@
 -- T-5.5  SC-67  a booking stops the run (booked); no follow-up after it.
 -- A1-T-5d A1-SC-15, SC-68  the stage stop fires only with a CRM card, never without one; a stage step is
 --                      refused at save without the card (F-4).
--- T-5.6b SC-69  stops.unsub=false or replied=true is refused by the CHECK.
+-- T-5.6b SC-69  stops.unsub=false is refused by the CHECK (#4847 M6: replied=true is allowed, replies are a real stop).
 -- T-5.8  SC-71  a published flow that removes a scheduled step cancels it (step_removed); sent steps never resend.
 -- T-5.8b SC-72  a step inserted before the cursor is never sent to that run; one after it is.
 -- T-5.9  SC-73  paused: no claims; re-enabled: a send more than 72 h overdue is skipped/automation_paused.
@@ -106,9 +106,11 @@ BEGIN
   PERFORM pg_temp.a_assert(pg_temp.a_state($$INSERT INTO public.form_automations (form_id, draft, stops, updated_by)
       VALUES (gen_random_uuid(), '{}', '{"booked":true,"replied":false,"unsub":false,"stage":true}', gen_random_uuid())$$) LIKE '23514%',
     'T-5.6b SC-69 stops.unsub=false is refused by the CHECK');
+  -- #4847 M6 (S23.17): "they reply" became a real stop, so replied=true passes the CHECK;
+  -- this insert now fails only on its made-up form (23503), never on the stops rule.
   PERFORM pg_temp.a_assert(pg_temp.a_state($$INSERT INTO public.form_automations (form_id, draft, stops, updated_by)
-      VALUES (gen_random_uuid(), '{}', '{"booked":true,"replied":true,"unsub":true,"stage":true}', gen_random_uuid())$$) LIKE '23514%',
-    'T-5.6b SC-69 replied=true is refused by the CHECK');
+      VALUES (gen_random_uuid(), '{}', '{"booked":true,"replied":true,"unsub":true,"stage":true}', gen_random_uuid())$$) LIKE '23503%',
+    'T-5.6b SC-69 replied=true is allowed by the CHECK (#4847: replies are a real stop)');
 END
 $t$;
 ROLLBACK;
@@ -128,6 +130,11 @@ BEGIN
   PERFORM pg_temp.a_as(v_web);
   v := public.admin_form_create('Creators: join', 'creator', 'creators');
   v_form := (v->>'id')::uuid;
+  -- TEST-MOD #4847 U10 (Q20): new Creator forms make a card by default; this suite's form is the card-off case.
+  RESET ROLE;
+  UPDATE public.forms SET draft = jsonb_set(draft, '{routing}', '{"card":{"on":false}}'::jsonb) WHERE id = v_form;
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.a_as(v_web);
   PERFORM public.admin_form_mark_tested(v_form);
   PERFORM public.admin_form_publish(v_form, 1);
   v_flow := '{"v":1,"steps":[
@@ -353,7 +360,10 @@ BEGIN
   v_run := (v_sub->>'run_id')::uuid;
   PERFORM pg_temp.a_tick(v_run);
   -- staff move the card past its first stage
+  -- #4847: a fixture write past the proof guard (Reaching out needs a first touch).
+  ALTER TABLE public.crm_records DISABLE TRIGGER crm_4847_stage_proof_guard;
   UPDATE public.crm_records SET stage = 'contacted' WHERE id = (SELECT crm_record_id FROM public.form_submissions WHERE id = (v_sub->>'submission_id')::uuid);
+  ALTER TABLE public.crm_records ENABLE TRIGGER crm_4847_stage_proof_guard;
   INSERT INTO public.crm_activity (record_id, kind, actor_email, from_stage, to_stage, occurred_at, created_at)
   SELECT crm_record_id, 'stage_move', 'staff@mingla-fixture.org', 'prospect', 'contacted', now(), now() FROM public.form_submissions WHERE id = (v_sub->>'submission_id')::uuid;
   v_tick := pg_temp.a_tick(v_run);

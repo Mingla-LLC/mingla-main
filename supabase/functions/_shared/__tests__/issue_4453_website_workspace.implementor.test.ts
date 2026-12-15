@@ -893,6 +893,8 @@ Deno.test("#4453 executor happy path: steps in order, one group, a row per step,
   assertEquals(result, {
     group_id: WS_PENDING_ID,
     status: "applied",
+    // #4599 P10: the result states its outcome.
+    outcome: "applied",
     total: 3,
     applied: [
       {
@@ -965,6 +967,7 @@ Deno.test("#4453 executor: step k fails -> the whole group is undone, later step
   assertEquals(result, {
     group_id: WS_PENDING_ID,
     status: "rolled_back",
+    outcome: "not_applied",
     total: 3,
     applied: [],
     failed: {

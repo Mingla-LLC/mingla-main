@@ -116,7 +116,9 @@ Deno.test("#3980 P3: names, tabs, calendar targets, guide notices and staff draf
   // #4130: the Work views (Board, Today, This week, This month) still wrap at 375 px.
   // #4255: they are one row of tabs now, which scrolls sideways inside itself.
   // #4255 W2 (rev2): the tabs sit on the one-line Work header, which never wraps; under 640px only the active tab shows.
-  assertMatch(code("components/ops/WorkHeader.jsx"), /role="tablist" aria-label="Work views"/);
+  // [TEST-MOD #4847] S2: the four Work views are on the page's title line; Tasks' header holds its own sub-views.
+  assertMatch(code("pages/WorkBoardPage.jsx"), /<nav role="tablist" aria-label="Work views" className="flex min-w-0 shrink gap-1\.5 overflow-x-auto/);
+  assertMatch(code("components/ops/WorkHeader.jsx"), /role="tablist" aria-label="Tasks views"/);
   assertMatch(code("components/ops/WorkHeader.jsx"), /data-work-header="" data-fit=\{fit\} className="flex h-12 min-w-0 flex-1 flex-nowrap/);
   assertMatch(code("components/ui/Tabs.jsx"), /admin-control-scroll min-w-0 overflow-x-auto/);
   // P3-3: the narrow calendar's dot button is a 44 px target.

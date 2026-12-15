@@ -6,7 +6,7 @@
   "gateway_reason": "Service-role-only 5-minute Book a call calendar sync (#4339): pg_cron posts with the vault service_role_key and the bearer is compared to SUPABASE_SERVICE_ROLE_KEY in code.",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": [],
+    "optional_top_level": ["MINGLA_SEND_ALLOWLIST"],
     "required_bundle_fields": {
       "GOOGLE_CALENDAR_KEYS": [
         "calendar_client_id",

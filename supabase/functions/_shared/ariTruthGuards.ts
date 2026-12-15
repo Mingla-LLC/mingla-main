@@ -2657,6 +2657,67 @@ const UUID_ARG =
  * checked against the tool's own schema, in the brand's time zone (read with
  * the caller's login, so RLS decides). Nothing stated: unchanged, no read.
  */
+const PLACE_STOP_WORDS: ReadonlySet<string> = new Set([
+  "january", "february", "march", "april", "may", "june", "july", "august",
+  "september", "october", "november", "december", "jan", "feb", "mar", "apr",
+  "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "monday",
+  "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "today", "tonight", "tomorrow", "the", "a", "an", "my", "our", "your",
+  "this", "that", "next", "noon", "midnight", "am", "pm", "ari", "mingla",
+]);
+
+/**
+ * #4599 P9 (I-ARI-STATED-PLACE-KEPT): the place the host named for a new
+ * event or RSVP ("in Lagos", "at Harmattan Hall"), newest message first:
+ * one to five capitalised words after "in" or "at", never a month, day,
+ * time or zone abbreviation. Null when the host named no place.
+ */
+export function statedPlace(ownerMessages: readonly string[]): string | null {
+  const pattern =
+    /\b(?:in|at)\s+((?:the\s+)?[A-Z][\p{L}'’&.-]*(?:\s+(?:[A-Z][\p{L}'’&.-]*|of|on|de|la))*)/gu;
+  for (let index = ownerMessages.length - 1; index >= 0; index -= 1) {
+    const text = String(ownerMessages[index] ?? "");
+    for (const match of text.matchAll(pattern)) {
+      const words = match[1].trim().replace(/[.’']+$/, "").split(/\s+/)
+        .filter(Boolean);
+      // A trailing connector is not part of the name.
+      while (
+        words.length > 0 &&
+        /^(?:of|on|de|la)$/i.test(words[words.length - 1])
+      ) words.pop();
+      const kept = words.filter((word) => !/^the$/i.test(word));
+      if (kept.length === 0 || kept.length > 5) continue;
+      if (kept.some((word) => PLACE_STOP_WORDS.has(word.toLowerCase()))) {
+        continue;
+      }
+      // "in WAT", "at GMT": a zone abbreviation, not a place.
+      if (kept.length === 1 && /^[A-Z]{2,5}$/.test(kept[0])) continue;
+      return words.join(" ").slice(0, 200);
+    }
+  }
+  return null;
+}
+
+/** P9: a new event or RSVP keeps the place the host named as its location. */
+export function withStatedPlace(
+  toolName: string,
+  toolArgs: Record<string, unknown>,
+  ownerMessages: readonly string[],
+): Record<string, unknown> {
+  if (toolName !== "create_event" && toolName !== "create_rsvp") {
+    return toolArgs;
+  }
+  if (
+    typeof toolArgs.location_text === "string" &&
+    toolArgs.location_text.trim()
+  ) return toolArgs;
+  if (toolArgs.is_online === true || toolArgs.format === "online") {
+    return toolArgs;
+  }
+  const place = statedPlace(ownerMessages);
+  return place ? { ...toolArgs, location_text: place } : toolArgs;
+}
+
 export async function preserveStatedSlots(args: {
   toolName: string;
   toolArgs: Record<string, unknown>;
@@ -2671,6 +2732,11 @@ export async function preserveStatedSlots(args: {
   /** #3355 rework 8 (R8-12): fields Ari already asked about (see checkStatedSlots). */
   askedBefore?: ReadonlySet<string>;
 }): Promise<StatedSlotCheck> {
+  // #4599 P9: the place the host named reaches the card (and the editor).
+  args = {
+    ...args,
+    toolArgs: withStatedPlace(args.toolName, args.toolArgs, args.ownerMessages),
+  };
   const properties = (args.parameters as { properties?: unknown }).properties;
   const schemaKeys = new Set(
     properties && typeof properties === "object" ? Object.keys(properties) : [],

@@ -136,26 +136,22 @@ Deno.test("#3980 W2 the host card's On Mingla section: hosts only, its words, no
   // things with their state, Add their first|next|another event, Work on this host.
   // #4270 W2: no form to add a promised event (D9) and the work moved to To
   // do (HostToDoSection); the brand shows once, under Brand and team.
+  // [TEST-MOD #4847] the redesigned card: On Mingla is a header pill on the host card (hosts only) and the section
+  // itself now lives in the Brand group rail; its words are shorter. Tasks replaced the Work section's empty line.
   for (const words of [
     "On Mingla",
-    "From the brand, automatic",
-    "Not on Mingla yet",
-    "When they sign up with this email, phone or handle, Mingla links the brand by itself.",
-    "No events, experiences or trips coming up. Hosts create them in the Host app.",
+    "Signed up",
+    "Not signed up yet",
+    "Links itself when they sign up with this card's email, phone or handle.",
+    "Nothing coming up. Hosts add events in the Host app.",
     "Cancel this promised event",
   ]) assert(section.includes(words), words);
   for (const gone of ["Save. Steps and Calendar fill in by themselves", "Work on this host", "Brand linked"]) assert(!section.includes(gone), gone);
-  // #4571 W3: To do became the Work section (hosts and creators); an empty one says what to do.
-  // #4571 design v5: the empty Work section offers both ways in: add one, or link an existing one.
-  assert(read("components/crm/HostToDoSection.jsx").includes("yet. Add a work item, or link an existing one."), "Work says how to add one");
+  assert(read("components/crm/HostToDoSection.jsx").includes("Add the first task for this ${isCreator ? \"creator\" : \"host\"}"), "Tasks says how to add one");
   for (const banned of ["Drafts to send", "Draft, not sent", "@mention", "mention", "will get an email", "Getting started"]) {
     assert(!section.includes(banned), banned);
   }
   const drawer = read("components/crm/RecordPanel.jsx");
-  // [TEST-MOD-APPROVED #3980] synced Wave 3 (artifact hostCard()): On Mingla now opens the host card,
-  // above its fields, with Assign to me and Fill in; hosts only.
-  // #4270 W2: To do comes first, then On Mingla (hosts only).
-  // #4571 W3: Work (hosts and creators) comes first, then the hosts-only Plan and On Mingla.
-  assertMatch(drawer, /<HostToDoSection[\s\S]*?\{isHosts && \(\s*<>[\s\S]*?<OnMinglaSection key=\{`on-mingla-\$\{record\.id\}`\} record=\{record\}/);
-  assert(drawer.indexOf("<OnMinglaSection") < drawer.indexOf("<RecentTouchNotice"), "On Mingla comes before the touch notice");
+  assertMatch(drawer, /\{isHosts \? \(\s*<Popover label=\{onMinglaLabel\(/);
+  assert(drawer.includes("<HostToDoSection"), "the card keeps its tasks");
 });

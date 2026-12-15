@@ -3,10 +3,10 @@
 // panel body scrolls. Pure: no React.
 
 /** The jump links for one record, only for sections it shows. */
-export function jumpSections({ isHosts, hasAttention }) {
+export function jumpSections({ isHosts }) {
   return [
-    hasAttention && { key: "attention", label: "Needs attention" },
-    { key: "followup", label: "Follow-up" },
+    // #4847 S6.2: Overview first; History closes the card (S28.3).
+    { key: "overview", label: "Overview" },
     !isHosts && { key: "deal", label: "Deal" },
     { key: "contacts", label: isHosts ? "Contacts" : "Handle and reach" },
     { key: "work", label: "Work" },
@@ -16,7 +16,8 @@ export function jumpSections({ isHosts, hasAttention }) {
     isHosts && { key: "onmingla", label: "On Mingla" },
     isHosts && { key: "team", label: "Team" },
     { key: "details", label: "Details" },
-    { key: "activity", label: "Activity" },
+    // #4847 P9 (Seth 11 Dec): History replaces Activity; its composer (note or touch) sits at its top.
+    { key: "history", label: "History" },
   ].filter(Boolean);
 }
 

@@ -20,6 +20,7 @@ type JsonNode = { children?: (string | JsonNode)[] };
 type RenderNode = {
   props: Record<string, unknown>;
   type: unknown;
+  findAll: (predicate: (node: RenderNode) => boolean) => RenderNode[];
 };
 type Renderer = {
   toJSON: () => JsonNode | JsonNode[] | null;
@@ -305,7 +306,10 @@ describe("#4599 Ari event cards", () => {
     act(() => renderer.unmount());
   });
 
-  it("J2 the events card shows grouped rows, 8 then Show all, sold only when present, an outlined Hidden chip", () => {
+  // #4599 compact card (design section 6): a link-only row reads "Link only"
+  // with a link icon (never "Hidden"), sold reads "4/11 sold" with a bar,
+  // drafts say "No tickets yet", and no row has a chevron.
+  it("J2 the events card shows grouped rows, 8 then Show all, sold only when present, Link only for a hidden event", () => {
     const renderer = render(card([EVENT_LIST_BLOCK]));
     const text = allText(renderer.toJSON());
     expect(text).toContain("UPCOMING");
@@ -316,8 +320,14 @@ describe("#4599 Ari event cards", () => {
     expect(text).toContain("9 events · 3 upcoming · 3 drafts · 3 past");
     expect(rows(renderer)).toHaveLength(8);
     expect(text).not.toContain("Harmattan Nights vol. 1");
-    expect(text).toContain("Hidden");
-    expect(text).toContain("4 of 11 sold");
+    expect(text).not.toContain("Hidden");
+    expect(text).toContain("Link only");
+    expect(text).toContain("/11 sold");
+    expect(text).toContain("No tickets yet");
+    for (const row of rows(renderer)) {
+      expect(row.findAll((node) => node.props.name === "chevR")).toHaveLength(0);
+      expect(row.findAll((node) => node.props.testID === "ari-event-row-dot").length).toBeGreaterThan(0);
+    }
     expect(text).toContain("1 more date");
     // Drafts carry no sold count; the draft trip has no place either.
     const draftTrip = rows(renderer).find(

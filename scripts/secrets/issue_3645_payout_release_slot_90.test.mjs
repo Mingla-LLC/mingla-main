@@ -31,11 +31,12 @@ const exceptionWindowNow = Date.parse("2026-10-22T12:00:00Z");
 // parity, and the over-ceiling fixture adds two undeclared names to reach 92.
 
 // [TEST-MOD-APPROVED #4599] #4599 [secret count 91 approved by Seth]: ARI_MODEL_KEYS is the 91st governed name.
+// [TEST-MOD-APPROVED #4847] #4847 [secret count 92 approved by Seth, relayed by the conductor]: OUTREACH_CHANNEL_KEYS is the 92nd governed name; the exact-count assertions follow the governed manifest.
 test("#3645 happy: payout release RAK stays governed after the approved 91st name", () => {
   const names = manifest.secrets.map((record) => record.name);
-  assert.equal(names.length, 91);
-  assert.equal(new Set(names).size, 91);
-  assert.equal(manifest.rollout.expected_user_managed_count, 91);
+  assert.equal(names.length, 92);
+  assert.equal(new Set(names).size, 92);
+  assert.equal(manifest.rollout.expected_user_managed_count, 92);
   assert.ok(names.includes("GOOGLE_SEEDING_API_KEY"));
   assert.deepEqual(manifest.secrets.find((record) => record.name === NAME), {
     name: NAME,
@@ -63,8 +64,8 @@ test("#3645 happy: payout release RAK stays governed after the approved 91st nam
     liveAudit: true,
   });
   assert.equal(budget.ok, true);
-  assert.equal(budget.count, 91);
-  assert.equal(budget.freeSlots, 9);
+  assert.equal(budget.count, 92);
+  assert.equal(budget.freeSlots, 8);
 });
 
 test("#3645 adversarial: an undeclared or 92nd live name fails closed", () => {

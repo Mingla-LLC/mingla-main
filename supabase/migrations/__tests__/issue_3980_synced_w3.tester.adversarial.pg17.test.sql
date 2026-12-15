@@ -532,7 +532,7 @@ begin
 
   v_res := public.ops_reconcile();
   perform pg_temp.w3t_check('T-BRAND', 'an email with other letter case and spaces links the one card that has it',
-    (select string_agg(name || '/' || stage, ',') from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000001'), 'W3T Email Card/onboarded');
+    (select string_agg(name || '/' || stage, ',') from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000001'), 'W3T Email Card/contacted');  -- [TEST-MOD #4847] M17: the stage stays until demo Yes
   -- #3980 W3 rework 3 [TEST-MOD-APPROVED #3980]: this brand has no country on record (no address, payment
   -- country or launch city named Lagos here), so its national 0809 is never read in the card's +234 by
   -- itself; it is a card for a person to pick that names the card, and nothing links.
@@ -543,11 +543,15 @@ begin
         and l.target_id = '39870000-0000-4000-c200-000000000002')::text, 'none/1');
   perform pg_temp.w3t_check('T-BRAND', 'a card already linked to another brand is never re-linked',
     (select brand_id::text from public.crm_records where id = '39870000-0000-4000-c200-000000000003'), '39870000-0000-4000-b500-000000000098');
-  perform pg_temp.w3t_like('T-BRAND', 'and that brand gets a card for a person to pick, naming the linked card',
-    (select instructions from public.ops_work_cards where auto_key = 'brand_pick:39870000-0000-4000-b500-000000000003' and status <> 'done'),
-    '%share its email or phone: W3T Linked Card.%');
+  -- [TEST-MOD #4847] M27: a card can hold several brands, so that brand is added to the card as another brand
+  -- (its main brand is kept) and nobody is asked to pick.
+  perform pg_temp.w3t_check('T-BRAND', 'and that brand is added to the card as another brand, with no pick card',
+    (select count(*) from public.crm_record_links where record_id = '39870000-0000-4000-c200-000000000003' and kind = 'brand'
+       and brand_id = '39870000-0000-4000-b500-000000000003' and removed_at is null and not is_main)::text
+      || '/' || (select count(*) from public.ops_work_cards where auto_key = 'brand_pick:39870000-0000-4000-b500-000000000003' and status <> 'done')::text,
+    '1/0');
   perform pg_temp.w3t_check('T-BRAND', 'a partial email (same start, longer domain) matches nobody and gets its own card',
-    (select string_agg(name || '/' || stage, ',') from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000005'), 'W3T Partial Email/onboarded');
+    (select string_agg(name || '/' || stage, ',') from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000005'), 'W3T Partial Email/prospect');  -- [TEST-MOD #4847] M17
   perform pg_temp.w3t_check('T-BRAND', 'a name that differs only in case and spaces makes no second card',
     (select count(*) from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000006')::text || '/'
       || (select count(*) from public.crm_records where pipeline = 'hosts' and lower(btrim(name)) = 'w3t same name brand' and deleted_at is null)::text, '0/1');
@@ -561,7 +565,7 @@ begin
   perform pg_temp.w3t_check('T-BRAND', 'a brand with a public event gets its card in Live, with no owner',
     (select stage || '/' || (select count(*) from public.crm_record_owners o where o.record_id = c.id) from public.crm_records c where c.brand_id = '39870000-0000-4000-b500-000000000009'), 'live/0');
   perform pg_temp.w3t_check('T-BRAND', 'a brand with no event and no contact details gets its card in Onboarded',
-    (select name || '/' || stage from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000010'), 'W3T Quiet Brand/onboarded');
+    (select name || '/' || stage from public.crm_records where brand_id = '39870000-0000-4000-b500-000000000010'), 'W3T Quiet Brand/prospect');  -- [TEST-MOD #4847] M17
   perform pg_temp.w3t_check('T-BRAND', 'the brand made while brand cards were off is carded now (made after the start time)',
     (select count(*) from public.crm_records where brand_id = '39870000-0000-4000-b400-000000000099')::text, '1');
   for i in 1..3 loop v_res := public.ops_reconcile(); end loop;

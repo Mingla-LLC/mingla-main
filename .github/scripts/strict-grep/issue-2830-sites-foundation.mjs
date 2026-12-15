@@ -784,8 +784,9 @@ export function violations(files) {
     // #4276: count 91 approved by Seth Ogieva on 2026-11-07 in chat (GOOGLE_SEEDING_API_KEY).
     // #4334: Seth approved unsetting the retired map-vendor token on 2026-11-20 in chat; the declared set is exactly 90 under the unchanged 87/91 ceilings.
     // #4599: ARI_MODEL_KEYS is the 91st governed name; the declared set is exactly 91 under the 99-name ceiling.
-    manifest.rollout?.expected_user_managed_count !== 91 ||
-    manifest.secrets?.length !== 91 ||
+    // #4847: OUTREACH_CHANNEL_KEYS is the 92nd governed name (Seth approved, relayed by the #4847 conductor); the declared set is exactly 92 under the 99-name ceiling.
+    manifest.rollout?.expected_user_managed_count !== 92 ||
+    manifest.secrets?.length !== 92 ||
     // #1643: the slot-88 dated exception expired; capacity exceptions are retired.
     !Array.isArray(manifest.exceptions) ||
     manifest.exceptions.length !== 0 ||

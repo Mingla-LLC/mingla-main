@@ -2,7 +2,7 @@
 // come from lib/supportInboxModel.js rowLabels; this file only draws them.
 const TONE = Object.freeze({
   plain: "bg-[var(--gray-100)] text-[var(--gray-700)]",
-  staff: "bg-[#f3e8ff] text-[#6b21a8]",
+  staff: "bg-[var(--color-info-50)] text-[var(--gray-500)]",
   alert: "bg-[var(--color-error-50)] text-[var(--color-error-700)]",
   wait: "bg-[var(--color-warning-50)] text-[var(--color-warning-700)]",
   warn: "bg-[var(--color-warning-50)] text-[var(--color-warning-700)]",

@@ -50,7 +50,10 @@ const wallTime = (hhmm: string | null | undefined): string => {
  *
  *   single      → master start (doors) and master end (server value, else
  *                 smart-infer; null when the host set no end time)
- *   multi_date  → each entry's start/end in the event zone
+ *   multi_date  → each entry's start/end in the event zone; a cancelled
+ *                 entry carries `cancelled` (issue #3281: it never runs and is
+ *                 never next). Entries are never dropped, so index i here is
+ *                 index i of `multiDates`.
  *   recurring   → each expanded date with the event's doors/end times
  *
  * A missing end stays null on purpose: the phase function then keeps the
@@ -74,6 +77,7 @@ export const liveEventPhaseOccurrences = (
         m.endTime && m.endTime.length > 0
           ? computeEndsAtUtcWithSmartInfer(m.date, m.startTime, m.endTime, tz)
           : null,
+      cancelled: m.cancelled,
     }));
   }
   if (
@@ -147,7 +151,11 @@ export const withActiveDateFirst = (event: LiveEvent, nowMs: number = Date.now()
   const { activeStartMs } = deriveEventPhase(event, nowMs);
   if (activeStartMs === null || event.whenMode === "single") return event;
   const occurrences = liveEventPhaseOccurrences(event);
-  const i = occurrences.findIndex((o) => Date.parse(o.startAt ?? "") === activeStartMs);
+  // issue #3281 — the active date is a live one, never a cancelled date at
+  // the same time.
+  const i = occurrences.findIndex(
+    (o) => !o.cancelled && Date.parse(o.startAt ?? "") === activeStartMs,
+  );
   if (i <= 0) return event;
   if (event.whenMode === "multi_date") {
     const list = event.multiDates ?? [];
@@ -181,6 +189,11 @@ const toLifecycle = (detail: EventPhaseDetail): EventLifecycleStatus => {
     case "cancelled":
       return "cancelled";
     case "upcoming":
+      // issue #3281 (bundle 2) — every date cancelled: nothing is coming, so
+      // it is never "upcoming" (Hub tab, brand summary, guest invites). It
+      // buckets with an operator-cancelled event; the pills still say
+      // "DATES CANCELLED" from the phase's own flag.
+      return detail.noLiveDates ? "cancelled" : "upcoming";
     case "draft":
       return "upcoming";
     default: {

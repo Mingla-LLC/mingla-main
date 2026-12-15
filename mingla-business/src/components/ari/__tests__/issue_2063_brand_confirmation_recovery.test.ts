@@ -15,8 +15,10 @@ describe("#2063 shared Business brand confirmation recovery", () => {
     expect(card).toContain("setProposalError(outcome.error)");
     expect(card).toContain("Confirm again to retry safely.");
     expect(card).toContain('accessibilityRole="alert"');
+    // #4599 P9: Confirm sends the host's saved edits (changed), not "the
+    // form is open" (editing).
     expect(card).toContain(
-      "void confirmProposal(editing ? editedArgs : undefined)",
+      "void confirmProposal(changed ? editedArgs : undefined)",
     );
     expect(card).toContain("void confirmProposal({");
   });

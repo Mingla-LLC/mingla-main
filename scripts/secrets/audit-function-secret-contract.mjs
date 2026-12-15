@@ -46,6 +46,8 @@ export const FUNCTIONS_ROOT = resolve(REPO_ROOT, "supabase", "functions");
 // chat; the declared set is exactly 90 and the band stays empty.
 // #4599: ARI_MODEL_KEYS is the 91st governed name; the declared set is exactly
 // 91 under the 99-name ceiling and the band stays empty.
+// #4847: OUTREACH_CHANNEL_KEYS is the 92nd governed name; the declared set is exactly
+// 92 under the 99-name ceiling and the band stays empty.
 // #1643: Seth decided 2026-11-28 that any count below Supabase's hard limit of
 // 100 is fine; the budget audit applies one 99-name ceiling.
 export const ISSUE_2241_EXTRA_NAMES = Object.freeze([]);

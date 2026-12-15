@@ -27,15 +27,12 @@ describe("#1982 ToolProposalCard team confirm card", () => {
     }
   });
 
-  it("summarizes email/role/scope on team confirm cards", () => {
-    expect(source).toContain('toolName === "invite_brand_member"');
-    expect(source).toContain('toolName === "invite_scanner"');
-    expect(source).toContain('toolName === "revoke_brand_invitation"');
-    expect(source).toContain('{ label: "Email", value: args.email.trim() }');
-    expect(source).toContain(
-      '{ label: "Role", value: args.role.replace(/_/g, " ") }',
-    );
-    expect(source).toContain('{ label: "Scope", value: args.scope }');
+  // #4599 P5: the team card's rows come from the server's presentation
+  // (owner words); the client no longer prints the stored role or scope.
+  it("never prints the stored role or scope on team confirm cards", () => {
+    expect(source).not.toContain('{ label: "Role", value: args.role.replace(/_/g, " ") }');
+    expect(source).not.toContain('{ label: "Scope", value: args.scope }');
+    expect(source).toContain("readServerPresentation(args)?.fields ?? []");
   });
 
   it("does not put team invites in MONEY_CONFIRM_TOOLS (standard confirm)", () => {

@@ -69,6 +69,8 @@ export async function callEdgeFunction(payload, { retried = false } = {}) {
     // #4383: keep the server's code so the screen can say what it means.
     const error = new Error(result.error || `HTTP ${response.status}`);
     if (typeof result.code === "string") error.code = result.code;
+    // #4847 E6: the server's own sentence for the person, when it sends one.
+    if (typeof result.message === "string") error.words = result.message;
     error.status = response.status;
     throw error;
   }
@@ -87,4 +89,30 @@ export function getCampaignDetail(campaignId) {
 
 export function sendCampaignTest(campaignId) {
   return callEdgeFunction({ action: "send_test", campaignId });
+}
+
+/** #4847 E6: an email from a card, through Mingla and tracked on the card (admin-send-email card_send). */
+// #4847 M38: `signature` is an address the person may send from or "none" (null: the From's own); `replyTo` is the
+// email on the card being answered (the reply goes in its thread, with its subject).
+// #4847 M44: brandId is the brand this email is about (one of the person's brands; null: their main one).
+export function sendCardEmail({ recordId, pipeline = null, subject, document, from = null, sendKey = null, signature = null, replyTo = null, brandId = null }) {
+  return callEdgeFunction({ action: "card_send", record_id: recordId, pipeline, subject, document, from, send_key: sendKey, signature, reply_to: replyTo, brand_id: brandId });
+}
+
+/** #4847: exactly the email card_send would send (From, To, subject, body, Gmail signature), blanks marked, untracked. */
+export function previewCardEmail({ recordId, pipeline = null, subject, document, from = null, signature = null, replyTo = null, brandId = null }) {
+  return callEdgeFunction({ action: "card_preview", record_id: recordId, pipeline, subject, document, from, signature, reply_to: replyTo, brand_id: brandId });
+}
+
+/** #4847 M38: the signatures this person may put under an email (each shown, none or unavailable). */
+export function listCardSignatures() {
+  return callEdgeFunction({ action: "card_signatures" });
+}
+
+/**
+ * #4847 M39: one card email's real HTML, fetched from Gmail on demand (an email logged before its HTML was kept) and
+ * kept on the card. Staff only (the server checks the team); answers { html, html_state, files }.
+ */
+export function fetchCardEmailHtml(emailId) {
+  return callEdgeFunction({ action: "card_email_html", email_id: emailId });
 }

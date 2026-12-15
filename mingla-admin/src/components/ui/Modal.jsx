@@ -5,6 +5,7 @@ const SIZE_CLASSES = {
   sm: "max-w-[480px]",
   md: "max-w-[640px]",
   lg: "max-w-[800px]",
+  xl: "max-w-[1240px]",
 };
 
 const FOCUSABLE_SELECTOR =
@@ -93,7 +94,7 @@ export function Modal({ open, onClose, title, size = "md", destructive = false, 
         ].join(" ")}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--gray-200)] shrink-0">
-          <h2 className={`text-lg font-semibold ${destructive ? "text-[#b91c1c]" : "text-[var(--color-text-primary)]"}`}>
+          <h2 className={`text-lg font-semibold ${destructive ? "text-[var(--color-error-700)]" : "text-[var(--color-text-primary)]"}`}>
             {title}
           </h2>
           <button

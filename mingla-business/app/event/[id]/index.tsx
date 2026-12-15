@@ -1057,6 +1057,7 @@ export default function EventDetailScreen(): React.ReactElement {
                         status === "upcoming" &&
                         deriveEventPhase(event).betweenDates
                       }
+                      noLiveDates={deriveEventPhase(event).noLiveDates}
                     />
                   </View>
                   <Text style={styles.headerTitle} numberOfLines={2}>

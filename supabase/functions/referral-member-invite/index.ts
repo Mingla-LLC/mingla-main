@@ -1,4 +1,5 @@
 // Issue #3872 — invite up to 50 promoters with single-use, hashed-at-rest tokens.
+import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { escapeHtml } from "../_shared/email/escape.ts";
 import {

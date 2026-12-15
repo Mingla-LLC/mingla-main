@@ -37,11 +37,12 @@ Deno.test("#4764 W1.1 errorResponse logs code, status and a safe reason only", (
 
 Deno.test("#4764 W1.2 the finally guard records the refusal's real code", () => {
   const guard = between("if (executionOwned) {", "if (!failed) {");
+  // #4599 (P1): then a thrown error's real code, then the catch-all.
   assertStringIncludes(
     guard,
-    'errorCode: currentAriTurnRefusal()?.code ?? "TURN_ABORTED"',
+    "errorCode: currentAriTurnRefusal()?.code ?? turnThrownCode ??",
   );
-  assertStringIncludes(guard, 'replyErrorCode: "TURN_ABORTED"');
+  assertStringIncludes(guard, 'replyErrorCode: turnThrownCode ?? "TURN_ABORTED"');
   const fail = between(
     "async function failAttempt(",
     "const assistantMessageId",

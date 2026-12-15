@@ -199,7 +199,8 @@ describe("A access", () => {
   it("A-2 a tampered rail=host for Support without Hosts access falls back to Media, with no host card actions", () => {
     const host = { record_id: U2, name: "Ade", owners: [], plan: null };
     const html = h.rail({ group, tab: "host", canHosts: false, canBrands: true, host });
-    assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([A-Za-z]+)</g)].map((m) => m[1]), ["Media", "People"]);
+    // [TEST-MOD #4847 B1] the Media tab is labelled Uploads now; its id (rail-tab-media) and the fallback are unchanged.
+    assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([A-Za-z]+)</g)].map((m) => m[1]), ["Uploads", "People"]);
     assert.match(html, /id="rail-tab-media" aria-selected="true"/);
     for (const words of ["Create host card", "Link existing", "Open host card beside", "Assign to me", "Change stage", "Marketing plan"]) {
       assert.ok(!html.includes(words), `"${words}" shows without Hosts access`);
