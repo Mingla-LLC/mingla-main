@@ -143,6 +143,7 @@ export const NANP_AREA_CODES: readonly NanpAreaCode[] = [
   { code: "336", country: "US", zones: [ET] },
   { code: "337", country: "US", zones: [CT] },
   { code: "339", country: "US", zones: [ET] },
+  // orch-strict-grep-allow stripe-country-out-of-scope — US territory area code (time zone for texts, not a payout country)
   { code: "340", country: "VI", zones: [VIT] },
   { code: "341", country: "US", zones: [PT] },
   { code: "343", country: "CA", zones: [TOR] },
@@ -312,6 +313,7 @@ export const NANP_AREA_CODES: readonly NanpAreaCode[] = [
   { code: "662", country: "US", zones: [CT] },
   { code: "667", country: "US", zones: [ET] },
   { code: "669", country: "US", zones: [PT] },
+  // orch-strict-grep-allow stripe-country-out-of-scope — US territory area code (time zone for texts, not a payout country)
   { code: "670", country: "MP", zones: [MPT] },
   { code: "671", country: "GU", zones: [GUT] },
   { code: "672", country: "CA", zones: [EDM, VAN] },
@@ -321,6 +323,7 @@ export const NANP_AREA_CODES: readonly NanpAreaCode[] = [
   { code: "681", country: "US", zones: [ET] },
   { code: "682", country: "US", zones: [CT] },
   { code: "683", country: "CA", zones: [TOR] },
+  // orch-strict-grep-allow stripe-country-out-of-scope — US territory area code (time zone for texts, not a payout country)
   { code: "684", country: "AS", zones: [SAM] },
   { code: "686", country: "US", zones: [ET] },
   { code: "689", country: "US", zones: [ET] },
@@ -380,6 +383,7 @@ export const NANP_AREA_CODES: readonly NanpAreaCode[] = [
   { code: "782", country: "CA", zones: [HFX] },
   { code: "785", country: "US", zones: [CT, MT] },
   { code: "786", country: "US", zones: [ET] },
+  // orch-strict-grep-allow stripe-country-out-of-scope — US territory area code (time zone for texts, not a payout country)
   { code: "787", country: "PR", zones: [PRT] },
   { code: "801", country: "US", zones: [MT] },
   { code: "802", country: "US", zones: [ET] },
@@ -462,6 +466,7 @@ export const NANP_AREA_CODES: readonly NanpAreaCode[] = [
   { code: "936", country: "US", zones: [CT] },
   { code: "937", country: "US", zones: [ET] },
   { code: "938", country: "US", zones: [CT] },
+  // orch-strict-grep-allow stripe-country-out-of-scope — US territory area code (time zone for texts, not a payout country)
   { code: "939", country: "PR", zones: [PRT] },
   { code: "940", country: "US", zones: [CT] },
   { code: "941", country: "US", zones: [ET] },
