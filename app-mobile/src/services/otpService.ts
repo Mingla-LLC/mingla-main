@@ -3,16 +3,19 @@ import {
   extractFunctionErrorFields,
   readSendOtpFailure,
   type OtpDeliveryChannel,
+  type OtpRequestChannel,
   type SendOtpFailureCode,
 } from '../utils/edgeFunctionError'
 
 export type OtpChannel = OtpDeliveryChannel
+export type { OtpRequestChannel }
 export type { SendOtpFailureCode }
 
 export interface SendOtpResult {
   success: boolean
   error?: string
   status?: string
+  /** On success: the channel the code went on (#4569: the server's choice for 'default'). */
   channel?: OtpChannel
   /** Present on failure only. */
   code?: SendOtpFailureCode
@@ -32,12 +35,13 @@ const SEND_FAILED_TEXT = "Couldn't send code. Try again."
 /**
  * Send OTP to the given phone number via Twilio Verify (proxied through edge function).
  * #4561: a failure carries a `code`; a body without one maps to `send_failed`.
+ * #4569: `channel: 'default'` lets the server pick (WhatsApp for Nigeria once on).
  */
-export async function sendOtp(phone: string, channel?: OtpChannel): Promise<SendOtpResult> {
+export async function sendOtp(phone: string, channel?: OtpRequestChannel): Promise<SendOtpResult> {
   const { data, error } = await trackedInvoke('send-otp', {
     body: { phone, ...(channel && { channel }) },
   })
-  const requested: OtpChannel = channel ?? 'sms'
+  const requested: OtpRequestChannel = channel ?? 'sms'
 
   if (error) {
     const fields = await extractFunctionErrorFields(error, SEND_FAILED_TEXT)
