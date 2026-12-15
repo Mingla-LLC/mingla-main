@@ -2969,6 +2969,11 @@ function AppContent() {
           handleIncomingClaimCode(dest.code);
           return;
 
+        case 'city':
+          // #4912 — appsFlyerService already kept the city for onboarding to
+          // preset; there is nothing to open.
+          return;
+
         case 'rsvp_guest': {
           // #4508 1.16 — an RSVP guest link after install. Hold the code (it
           // survives sign-up and onboarding) and open the claim screen, which

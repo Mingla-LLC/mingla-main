@@ -164,5 +164,22 @@ export const useUserLocation = (
     }
   }, [query.data?.lat, query.data?.lng]);
 
+  // #4912 — the person's own (solo) location, as the live city it is in, is
+  // their PostHog `city` on every event: at sign-in, on every launch, after a
+  // Settings change and for people who onboarded before this. Loaded lazily
+  // so analytics never joins this hook's import graph; never throws.
+  useEffect(() => {
+    if (currentMode !== 'solo' || !query.data?.lat || !query.data?.lng) return;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const funnel = require('../services/explorerFunnelAnalytics') as {
+        noteCityFromPoint: (lat: unknown, lng: unknown) => Promise<string | null>;
+      };
+      void funnel.noteCityFromPoint(query.data.lat, query.data.lng);
+    } catch {
+      // Analytics never changes the deck's location.
+    }
+  }, [currentMode, query.data?.lat, query.data?.lng]);
+
   return query;
 };

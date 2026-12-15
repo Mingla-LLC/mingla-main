@@ -5,6 +5,7 @@ import {
   secureSetItem,
 } from "../lib/secureStoreSafe";
 import { supabase } from "../services/supabase";
+import { claimActivationSafely } from "../services/activationClaim";
 import { CHECKOUT_PAYMENT_MISMATCH_MESSAGE } from "./checkoutErrorMessages";
 import { extractFunctionError } from "../utils/edgeFunctionError";
 import type { TicketCheckoutReview } from "@mingla/offering-rendering/discountQuote";
@@ -461,6 +462,9 @@ export const captureNativePurchaseCompleted = (
     "purchase_completed",
     nativePurchaseAnalyticsProperties(input),
   );
+  // #4912 — a first ticket, paid or free (contract v2 answers provider
+  // "free"), can be the person's activation.
+  claimActivationSafely("ticket", { event_id: input.eventId });
   return true;
 };
 

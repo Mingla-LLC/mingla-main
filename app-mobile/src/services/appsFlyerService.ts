@@ -116,6 +116,21 @@ function asyncStorage(): AsyncStorageLike | null {
   }
 }
 
+// #4912 — the ad-funnel module (PostHog install source, link city). Loaded
+// lazily like the store above, so this service's import graph is unchanged.
+type FunnelLike = {
+  noteInstallConversion: (payload: Record<string, unknown>) => void
+  holdLinkCity: (slug: string, fromInstall: boolean) => Promise<void>
+}
+function funnel(): FunnelLike | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('./explorerFunnelAnalytics') as FunnelLike
+  } catch {
+    return null
+  }
+}
+
 /** #4238 W6-6 (I-4238-AF-RESPECTS-OPT-OUT-EXPLORER): the Account "share usage data" switch. */
 function isAnalyticsOptedOut(): boolean {
   try {
@@ -492,6 +507,8 @@ function registerInstallConversion(): void {
         if (res?.data && typeof res.data === 'object') {
           holdInstallConversion(res.data as Record<string, unknown>)
           flushInstallAttribution()
+          // #4912 — the install source on the PostHog person too.
+          funnel()?.noteInstallConversion(res.data as Record<string, unknown>)
         }
       } catch (e) {
         console.warn('[AppsFlyer] install conversion handler failed:', e)
@@ -641,6 +658,11 @@ function registerOneLinkDeepLink(): void {
         // #4764 — keep an invited guest's invite for that event's RSVP.
         if (dest.kind === 'entity' && dest.entity === 'event' && dest.inviteToken) {
           rememberPendingRsvpInvite(dest.brandSlug, dest.entitySlug, dest.inviteToken)
+        }
+        // #4912 — keep a city ad link's city for onboarding to preset. Only a
+        // deferred link (the one that brought the install) is the install's city.
+        if (dest.kind === 'city') {
+          void funnel()?.holdLinkCity(dest.citySlug, res.isDeferred === true)
         }
         if (_oneLinkSink) {
           _oneLinkSink(dest)

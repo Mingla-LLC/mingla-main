@@ -47,6 +47,13 @@ jest.mock("../../../store/appStore", () => ({
   }),
 }));
 jest.mock("../../../services/postHogService", () => ({ postHogService: { capture: () => undefined } }));
+// #4912 — a booking claims the person's activation from the sheet's one
+// success path (so the deck and the venue page both count).
+const mockClaimActivation = jest.fn();
+jest.mock("../../../services/activationClaim", () => ({
+  claimActivationSafely: (...args: unknown[]) => mockClaimActivation(...args),
+}));
+beforeEach(() => mockClaimActivation.mockClear());
 jest.mock("../../venueOffers/venueBookAnalytics", () => ({
   captureVenueCheckoutFinished: () => undefined,
   tableCheckoutOutcome: () => null,
@@ -232,6 +239,8 @@ describe("Explorer: pick tables and book (SC-3, SC-5, SC-17)", () => {
     expect(input.tableIds).toEqual(["t1", "t2"]);
     expect(input.spaceId).toBeNull();
     expect(input.partySize).toBe(4);
+    expect(mockClaimActivation).toHaveBeenCalledTimes(1);
+    expect(mockClaimActivation).toHaveBeenCalledWith("reservation", { brand_id: "b1", venue_id: "v1" });
   });
 });
 
@@ -257,12 +266,14 @@ describe("Explorer: the race at confirm never stops the booking (SC-6 / SC-24, a
     const t1 = tree.root.findAll((n) => n.props.testID === "venue-reserve-floor-list-row-t1" && n.props.accessibilityState !== undefined)[0];
     expect((t1?.props.accessibilityState as { checked: boolean }).checked).toBe(true);
     // The guest picks T3 and goes straight back to confirm.
+    expect(mockClaimActivation).not.toHaveBeenCalled();
     mockReserve.mockResolvedValueOnce({ outcome: "succeeded", reservationId: "r2" });
     await press(tree, "venue-reserve-floor-list-row-t3");
     await press(tree, "venue-reserve-table-continue");
     await pressLabel(tree, "Confirm reservation");
     expect(mockReserve).toHaveBeenCalledTimes(2);
     expect((mockReserve.mock.calls[1]?.[0] as { tableIds: string[] }).tableIds).toEqual(["t1", "t3"]);
+    expect(mockClaimActivation).toHaveBeenCalledTimes(1);
   });
 });
 

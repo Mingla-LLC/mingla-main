@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/services/__tests__/issue_4912_posthog_person_and_city.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4912-posthog-person-and-city",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

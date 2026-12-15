@@ -21,6 +21,20 @@ const toB64 = (text: string): string => {
  * globalThis.__AF4238_PENDING_RSVP_INVITES for a case that wants to look.
  */
 const DEFAULT_FAKES: Record<string, Record<string, unknown>> = {
+  // #4912 — the ad-funnel module appsFlyerService requires lazily.
+  "./explorerFunnelAnalytics": {
+    noteInstallConversion: (...args: unknown[]) => {
+      const g = globalThis as Record<string, unknown>;
+      const calls = (g.__AF4912_INSTALL_NOTES ??= []) as unknown[][];
+      calls.push(args);
+    },
+    holdLinkCity: (...args: unknown[]) => {
+      const g = globalThis as Record<string, unknown>;
+      const calls = (g.__AF4912_LINK_CITIES ??= []) as unknown[][];
+      calls.push(args);
+      return Promise.resolve();
+    },
+  },
   "./pendingRsvpInvite": {
     rememberPendingRsvpInvite: (...args: unknown[]) => {
       const g = globalThis as Record<string, unknown>;
