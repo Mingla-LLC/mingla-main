@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/__tests__/issue_4904_reminder_profiles.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4904-reminder-profiles",
+  "profile": "deno-2-unit"
+}

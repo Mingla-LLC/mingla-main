@@ -6,6 +6,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { loadProfilesById, type ProfilesReader } from "../_shared/loadProfilesById.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -135,16 +136,12 @@ serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
 
-    // ── Fetch all active pairings with both users' profiles ─────────────
+    // ── Fetch all active pairings, then both users' profiles ────────────
+    // #4904: pairings.user_*_id reference auth.users, not profiles, so an
+    // embed through those foreign keys fails (PGRST200). Load profiles by id.
     const { data: pairings, error: queryError } = await supabaseAdmin
       .from("pairings")
-      .select(`
-        id,
-        user_a_id,
-        user_b_id,
-        profile_a:profiles!pairings_user_a_id_fkey(id, display_name, first_name, birthday, timezone),
-        profile_b:profiles!pairings_user_b_id_fkey(id, display_name, first_name, birthday, timezone)
-      `);
+      .select("id, user_a_id, user_b_id");
 
     if (queryError) {
       console.error("[notify-birthday-reminder] Query error:", queryError);
@@ -155,13 +152,25 @@ serve(async (req) => {
       return jsonResponse({ success: true, processed: 0, sent: 0, errors: 0 });
     }
 
+    let profilesById: Map<string, Record<string, unknown>>;
+    try {
+      profilesById = await loadProfilesById(
+        supabaseAdmin as unknown as ProfilesReader,
+        pairings.flatMap((p) => [p.user_a_id, p.user_b_id]),
+        "id, display_name, first_name, birthday, timezone",
+      );
+    } catch (err) {
+      console.error("[notify-birthday-reminder] Profiles query error:", err);
+      return jsonResponse({ error: "Failed to query profiles" }, 500);
+    }
+
     let sent = 0;
     let errors = 0;
     let processed = 0;
 
     for (const pairing of pairings) {
-      const profileA = pairing.profile_a as any;
-      const profileB = pairing.profile_b as any;
+      const profileA = profilesById.get(pairing.user_a_id) as any;
+      const profileB = profilesById.get(pairing.user_b_id) as any;
 
       // Process both directions: A gets reminded about B's birthday, B about A's
       const directions = [
