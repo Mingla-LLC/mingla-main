@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4764-OTA-RESTART-WAITS-FOR-FOREGROUND | issue #4764 | A critical-update restart happens only after the app has been in front, uninterrupted, for FOREGROUND_SETTLE_MS; if it never settles, no attempt is recorded, nothing restarts and the person is let in.
+// Explorer mirror of the I-4764-OTA-RESTART-WAITS-FOR-FOREGROUND rule; declared in mingla-business/src/services/__tests__/otaReloadSettle.issue4764.test.ts.
 /**
  * #4764 — 15 Dec 2026, store Host on a Samsung A72: the person answered the
  * Android notification-permission dialog, the app returned to the front, the
