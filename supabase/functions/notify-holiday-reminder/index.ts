@@ -5,6 +5,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { loadProfilesById, type ProfilesReader } from "../_shared/loadProfilesById.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -73,8 +74,7 @@ serve(async (req) => {
         year,
         person_id,
         paired_user_id,
-        saved_people(display_name),
-        profiles!custom_holidays_user_id_fkey(timezone)
+        saved_people(display_name)
       `);
 
     if (queryError) {
@@ -86,13 +86,27 @@ serve(async (req) => {
       return jsonResponse({ success: true, processed: 0, sent: 0, errors: 0 });
     }
 
+    // #4904: custom_holidays.user_id references auth.users, not profiles, so
+    // an embed through that foreign key fails (PGRST200). Load timezones by id.
+    let profilesById: Map<string, Record<string, unknown>>;
+    try {
+      profilesById = await loadProfilesById(
+        supabaseAdmin as unknown as ProfilesReader,
+        allHolidays.map((h) => h.user_id),
+        "id, timezone",
+      );
+    } catch (err) {
+      console.error("[notify-holiday-reminder] Profiles query error:", err);
+      return jsonResponse({ error: "Failed to query profiles" }, 500);
+    }
+
     // ── Filter for tomorrow in each user's timezone ─────────────────────
     const now = new Date();
     let sent = 0;
     let errors = 0;
 
     for (const holiday of allHolidays) {
-      const userTz = (holiday.profiles as any)?.timezone || "America/New_York";
+      const userTz = (profilesById.get(holiday.user_id)?.timezone as string | undefined) || "America/New_York";
 
       // Compute "tomorrow" in the user's timezone
       let tomorrowMonth: number;

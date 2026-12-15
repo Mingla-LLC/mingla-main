@@ -204,6 +204,7 @@ import {
 } from "../_shared/agentTenantScope.ts";
 import {
   ariCardDecision,
+  ariShortListReply,
   ariLinkTargets,
   ariMoneyOneLine,
   ariReplyLinks,
@@ -1824,8 +1825,17 @@ async function commitTextTurnBase(
     );
   }
   const cardRendition = cardDecision?.keep ? offeredCard : undefined;
+  // #4599 (I-ARI-SHORT-LIST-IN-TEXT): a dropped short list is named in text.
+  const shortListText = !legacyText && cardDecision && !cardDecision.keep &&
+      cardDecision.reason === "short_or_unasked_list"
+    ? ariShortListReply({
+      ownerText: unguardedArgs.ownerMessage ?? "",
+      rendition: offeredCard,
+      text: codeStrip.text,
+    })
+    : null;
   const cardDedupe = legacyText || !cardRendition
-    ? { text: codeStrip.text, removed: 0 }
+    ? { text: shortListText ?? codeStrip.text, removed: 0 }
     : dropProseListShownOnCard(codeStrip.text, cardRendition);
   if (cardDedupe.removed > 0) {
     noteAriRuntimeQualitySignal("answer_shape_repaired");

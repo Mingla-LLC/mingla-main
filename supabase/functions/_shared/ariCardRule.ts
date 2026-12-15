@@ -150,6 +150,63 @@ export function ariCardDecision(args: {
 }
 
 /**
+ * #4599 (I-ARI-SHORT-LIST-IN-TEXT): when a short list's card is dropped
+ * (ariCardDecision "short_or_unasked_list") and the host asked to see the
+ * list, the reply itself names the rows as bullets. Live 12-15 (Harmattan
+ * Club, 5 events): "List my events" dropped its five-row card and the reply
+ * was only "You have 5 events: 2 upcoming, 2 drafts and 1 past." with no
+ * event named. Rows the reply already names are not repeated; returns null
+ * when nothing needs adding.
+ */
+export function ariShortListReply(args: {
+  ownerText: string;
+  rendition: unknown;
+  text: string;
+}): string | null {
+  const owner = args.ownerText ?? "";
+  if (!ASKS_TO_SEE.test(owner) || ASKS_COUNT_OR_YES_NO.test(owner)) {
+    return null;
+  }
+  const rendition = record(args.rendition);
+  if (!rendition) return null;
+  const lines: { title: string; line: string }[] = [];
+  for (const block of blocksOf(rendition)) {
+    if (block.type === "list" && Array.isArray(block.items)) {
+      for (const item of block.items) {
+        if (typeof item !== "string") continue;
+        const line = item.trim();
+        if (!line || /^and\s+\d[\d,]*\s+more$/i.test(line)) continue;
+        lines.push({ title: line.split(/ — | · /)[0].trim(), line });
+      }
+    } else if (block.type === "event_list" && Array.isArray(block.groups)) {
+      for (const group of block.groups) {
+        const rows = record(group)?.rows;
+        if (!Array.isArray(rows)) continue;
+        for (const value of rows) {
+          const row = record(value);
+          const title = typeof row?.title === "string" ? row.title.trim() : "";
+          if (!title) continue;
+          const parts = [title];
+          for (const key of ["when", "status_label"]) {
+            const part = row?.[key];
+            if (typeof part === "string" && part.trim()) parts.push(part.trim());
+          }
+          lines.push({ title, line: parts.join(" · ") });
+        }
+      }
+    }
+  }
+  const text = args.text ?? "";
+  const lower = text.toLowerCase();
+  const missing = lines.filter(({ title }) =>
+    title.length > 0 && !lower.includes(title.toLowerCase())
+  );
+  if (missing.length === 0) return null;
+  const bullets = missing.map(({ line }) => `- ${line}`).join("\n");
+  return text.trim() ? `${text.trimEnd()}\n\n${bullets}` : bullets;
+}
+
+/**
  * #4599: the Host screen an offering opens on — the same rule as the app's
  * routeForEventRow (mingla-business/src/utils/routeForEventRow.ts): a draft
  * event or trip resumes its editor, an RSVP and an experience have their own
