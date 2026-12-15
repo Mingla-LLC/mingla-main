@@ -47,6 +47,16 @@ export const UPDATE_DOWNLOAD_TIMEOUT_MS = 30_000;
 export const RECORD_IO_TIMEOUT_MS = 2_500;
 /** If reloadAsync resolves and the process is still alive after this, give up. */
 export const RELOAD_GRACE_MS = 10_000;
+/**
+ * #4764 — a critical restart only happens once the app has sat in front, without
+ * interruption, for this long. Restarting in the same instant the app returns
+ * from a system screen (the Android notification-permission dialog, 15 Dec 2026,
+ * Samsung A72) ran the new code but never drew it: a white screen until the
+ * person reopened the app.
+ */
+export const FOREGROUND_SETTLE_MS = 1_500;
+/** How long a critical restart waits for the app to settle in front this round. */
+export const FOREGROUND_SETTLE_TIMEOUT_MS = 20_000;
 
 /**
  * The server's absent-row default carries this exact timestamp
@@ -143,6 +153,15 @@ export type OtaGateDependencies = {
     clear: () => Promise<void>;
   };
   report: (event: string, detail?: OtaReportDetail) => void;
+  /**
+   * #4764: resolves true once the app has been in front, uninterrupted, for
+   * FOREGROUND_SETTLE_MS; false when it did not settle within the timeout.
+   * Build it with createForegroundSettleWaiter(AppState). A false answer defers
+   * the restart (no attempt is recorded) and lets the person in; the next
+   * foreground offers it again. Omitted (unit harnesses only): no wait.
+   */
+  waitForForegroundSettled?: (timeoutMs: number) => Promise<boolean>;
+  foregroundSettleTimeoutMs?: number;
   policyTimeoutMs?: number;
   checkTimeoutMs?: number;
   downloadTimeoutMs?: number;
@@ -300,6 +319,65 @@ function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<Timed<T>> 
       },
     );
   });
+}
+
+/** The slice of React Native's AppState the settle waiter needs (kept pure). */
+export type AppStateLike = {
+  currentState: string | null | undefined;
+  addEventListener: (
+    type: "change",
+    listener: (state: string) => void,
+  ) => { remove: () => void };
+};
+
+/**
+ * #4764 — answers "has the app been in front, uninterrupted, for settleMs?".
+ * Leaving the front (background, inactive, a system dialog) restarts the count;
+ * the answer is false if it never settles within timeoutMs. Never throws.
+ */
+export function createForegroundSettleWaiter(
+  appState: AppStateLike,
+  settleMs: number = FOREGROUND_SETTLE_MS,
+): (timeoutMs: number) => Promise<boolean> {
+  return (timeoutMs: number) =>
+    new Promise<boolean>((resolve) => {
+      let done = false;
+      let settleTimer: ReturnType<typeof setTimeout> | null = null;
+      let subscription: { remove: () => void } | null = null;
+      const finish = (value: boolean): void => {
+        if (done) return;
+        done = true;
+        if (settleTimer !== null) clearTimeout(settleTimer);
+        clearTimeout(deadline);
+        try {
+          subscription?.remove();
+        } catch {
+          // A failed unsubscribe must never hold the gate.
+        }
+        resolve(value);
+      };
+      const deadline = setTimeout(() => finish(false), timeoutMs);
+      const onState = (state: string | null | undefined): void => {
+        if (state === "active") {
+          if (settleTimer === null) {
+            settleTimer = setTimeout(() => finish(true), settleMs);
+          }
+          return;
+        }
+        if (settleTimer !== null) {
+          clearTimeout(settleTimer);
+          settleTimer = null;
+        }
+      };
+      try {
+        subscription = appState.addEventListener("change", onState);
+        onState(appState.currentState);
+      } catch {
+        // No AppState to watch: cannot prove the app is in front, so do not
+        // hold anyone — let the restart go ahead as before #4764.
+        finish(true);
+      }
+    });
 }
 
 export class OtaGateCoordinator {
@@ -572,6 +650,24 @@ export class OtaGateCoordinator {
       return this.publish(OPEN);
     }
     const attempts = priorAttempts + 1;
+
+    // #4764: restart only once the app has settled in front. A restart issued
+    // while the app is behind, or just returning from, a system screen ran the
+    // new code without ever drawing it. Not settled: no attempt is recorded,
+    // the person is let in, and the next foreground offers the update again.
+    const waitSettled = this.dependencies.waitForForegroundSettled;
+    if (waitSettled !== undefined) {
+      const settleTimeoutMs =
+        this.dependencies.foregroundSettleTimeoutMs ?? FOREGROUND_SETTLE_TIMEOUT_MS;
+      const settled = await withTimeout(waitSettled(settleTimeoutMs), settleTimeoutMs + 1_000);
+      if (!settled.ok || !settled.value) {
+        report(
+          "critical_update_deferred_not_foreground",
+          this.detail({ target_update_id: targetUpdateId, attempt: attempts }),
+        );
+        return this.publish(OPEN);
+      }
+    }
 
     // PERSIST BEFORE RELOAD. If the restart crashes or lands somewhere else,
     // this record is the only thing that remembers the attempt. A device that
