@@ -657,7 +657,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4888 brand sales stats: listed migration 20290117014888 after 20290116094847 in the #1857, #1931 and #2117 lanes, skipped it in the filtered pre-#1931 and pre-#2117 replays (its function body reads tickets.admits_count, which only the skipped #3281 R2 migration adds), and registered its pg17 suite and sidecar; re-sealed.
 // #4847 M47: merged origin/main 4f59de2849 (#4888 20290117014888 kept after M47 in the #1857, #1931 and #2117 lanes and both skip lists); re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4847 M48 (two WhatsApp lines): M48 (20290118104847) registered in the #1857, #1931 and #2117 inventories and the m48-whatsapp-lines suite in the #1931 and #2117 ones; M48 skipped in the filtered pre-#1931 and pre-#2117 replays (as M47 is); re-sealed.
-export const BOOTSTRAP_SHA256 = "b42a6fa142e3a8f7444384fe5a4a03a9e9824670dd611f35079b44683c183220";
+// #3281 cancelled nights server: 20290119003281 registered in the #1857, #1931 and #2117 inventories and its pg17 suite in the #1931 and #2117 ones; skipped in the filtered pre-#1931 and pre-#2117 replays (its drift guard pins bodies whose migrations those replays skip); re-sealed.
+export const BOOTSTRAP_SHA256 = "88b0c473622b23473fcb1e9ebdd00a60c78ec9edfdd4de24a852e0c4dcb74e69";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
