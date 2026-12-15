@@ -51,7 +51,7 @@ Deno.test("#4304 parseFirstRunHint accepts only the two stages and known intents
 });
 
 Deno.test("#4304 the prompt always carries the brand-first rules", () => {
-  assertEquals(PROMPT_VERSION, "v47"); // #4599 W3 active-brand authority
+  assertEquals(PROMPT_VERSION, "v48"); // #4599 v48 always-on answer shape
   const prompt = buildSystemPrompt(null, [], { injectStrictReminder: false });
   assertStringIncludes(
     prompt,

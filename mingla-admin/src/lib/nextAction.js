@@ -74,6 +74,14 @@ export function byDay(items, zone = "Africa/Lagos") {
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
+/** #4847 M47: Overdue, newest-overdue first; anything overdue more than `days` days folds into "Older (N)". */
+export function overdueSplit(items, now = Date.now(), days = 14) {
+  const cut = (typeof now === "number" ? now : Date.parse(now)) - days * 86_400_000;
+  const at = (it) => Date.parse(it?.due) || 0;
+  const sorted = [...(items || [])].sort((a, b) => at(b) - at(a));
+  return { recent: sorted.filter((it) => !it?.due || at(it) >= cut), older: sorted.filter((it) => it?.due && at(it) < cut) };
+}
+
 /** Team › Overdue (the stand-up): grouped by person, most overdue first, the oldest row first in each. */
 export function standupGroups(items) {
   const groups = new Map();

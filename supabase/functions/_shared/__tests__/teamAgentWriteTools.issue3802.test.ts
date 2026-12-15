@@ -860,6 +860,16 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "whatsapp_thread_link",
       "whatsapp_thread_read",
       "work_next_up",
+      // [TEST-MOD #4847 M47] people-only: link an email, phone search, confirm unchanged review cards, WhatsApp badge and inbox switch.
+      "crm_card_phone_search",
+      "crm_email_link",
+      "crm_review_confirm_unchanged",
+      "whatsapp_inbox_live_set",
+      "whatsapp_unread_count",
+      // [TEST-MOD #4847 M48] people-only: the WhatsApp lines in Health, a line's settings, and Send from.
+      "whatsapp_line_update",
+      "whatsapp_lines_list",
+      "whatsapp_thread_open",
     ].sort(),
   );
 });

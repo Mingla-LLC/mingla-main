@@ -4,7 +4,7 @@
  * group chats read as one product. Sent bubbles are the brand orange with dark
  * text; received bubbles are the dark #1D2026 surface with white text.
  */
-import { color, scrim } from "./designSystem";
+import { color } from "./designSystem";
 
 // #4420 Graphite Glass: every chat colour is a designSystem token.
 // #4420 D2 (approved design, "no orange fields"): your own bubble is the
@@ -25,7 +25,6 @@ export const brandGroupChat = {
   textSecondary: color.text2,
   textSoft: color.text3,
   textMuted: color.text4,
-  scrim: scrim.modal,
   mineBubble: color.card3,
   /** Ink text on accent/paper controls (Mingla team screens). Not for bubbles. */
   mineText: color.onAccent,

@@ -1,5 +1,5 @@
-// #4571 W4 — the Hosts board banner: "N booked demos are not linked to a host
-// card", from crm_demo_inbox_count (the same rule and limit as Demos to link,
+// #4571 W4 — the Hosts board banner: "N demo bookings aren't on a host card
+// yet" (#4847 M47 words; Review opens Demos to link itself), from crm_demo_inbox_count (the same rule and limit as Demos to link,
 // so the two numbers agree). Nothing shows when every demo is linked; a failed
 // check says so with Retry, never a silent zero.
 import { useCallback, useEffect, useState } from "react";
@@ -7,7 +7,7 @@ import { Flag } from "lucide-react";
 import { AlertCard } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { demoInboxCount } from "../../services/crmService";
-import { bannerWords } from "./demoLinkModel";
+import { DEMOS_TO_LINK_HREF, bannerWords } from "./demoLinkModel";
 import { useAuth } from "../../context/AuthContext";
 import { canOpenPage } from "../../lib/access";
 
@@ -52,7 +52,7 @@ export function DemosBanner({ compact = false }) {
       <p role="note" data-demos-banner={state.count} className="flex h-9 min-w-0 shrink items-center gap-2 rounded-lg border-l-[3px] border-[var(--a-acc)] bg-[var(--a-sched-bg)] pl-2.5 pr-1 text-[12.5px] text-[var(--a-sched-ink)]">
         <Flag aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <b title="They came in from the scheduler, and Mingla could not be sure which host they belong to." className="min-w-0 truncate">{words}</b>
-        <a href="#/inbound" className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md px-2 font-semibold underline">Review</a>
+        <a href={DEMOS_TO_LINK_HREF} className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md px-2 font-semibold underline">Review</a>
       </p>
     );
   }
@@ -63,7 +63,7 @@ export function DemosBanner({ compact = false }) {
         <b className="text-[14px]">{words}</b>
         <p className="text-[12.5px]">They came in from the scheduler, and Mingla could not be sure which host they belong to.</p>
       </div>
-      <a href="#/inbound" className="inline-flex min-h-11 items-center rounded-lg border border-current px-3 text-[13px] font-semibold hover:opacity-80">Review demo bookings</a>
+      <a href={DEMOS_TO_LINK_HREF} className="inline-flex min-h-11 items-center rounded-lg border border-current px-3 text-[13px] font-semibold hover:opacity-80">Review demo bookings</a>
       {canBooking && <a href="#/booking" data-booking-settings-link="" className="inline-flex min-h-11 items-center whitespace-nowrap text-[13px] font-semibold underline hover:opacity-80">Booking settings</a>}
     </div>
   );

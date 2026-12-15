@@ -47,7 +47,7 @@
 -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
 -- [TEST-MOD #4847 M29] crm_record_update's field writer (identifiers included) is crm_4847_record_update_fields;
 -- crm_record_update now only reads, checks and calls it, so it no longer writes identifiers itself.
-\set t3802b_w4check `sed -n '/^DO \$w4check\$/,/^\$w4check\$;/p' supabase/migrations/20271016003802_issue_3802_wave4_drafts.sql | sed -e "s/'crm_record_create_core,crm_record_update'/'crm_4847_record_update_fields,crm_identifier_set_followers,crm_record_create_core,crm_record_log,crm_record_merge,crm_record_unmerge'/" -e "/WHERE n.nspname = 'public' AND p.proname LIKE/ s/$/ AND p.proname <> 'team_agent_content_call' AND p.proname <> 'team_agent_product_truth_call'/" -e "s/'team_agent_call,team_agent_housekeeping'/'ops_agent_call,team_agent_call,team_agent_content_call,team_agent_housekeeping,team_agent_product_truth_call'/" -e "s/'admin_team_set_member,team_agent_call,team_agent_key_issue,team_agent_key_revoke,team_agent_resolve,team_agent_setup_redeem'/'admin_team_set_member,ops_agent_call,team_agent_call,team_agent_content_call,team_agent_key_issue,team_agent_key_revoke,team_agent_product_truth_call,team_agent_resolve,team_agent_setup_redeem'/" | sed -e "s/admin_team_role_areas('partner')/admin_team_role_areas('growth')/g" -e "s/prosrc !~ 'admin_team_role/prosrc !~ 'team_manage|admin_team_role/"`
+\set t3802b_w4check `sed -n '/^DO \$w4check\$/,/^\$w4check\$;/p' supabase/migrations/20271016003802_issue_3802_wave4_drafts.sql | sed -e "s/'crm_record_create_core,crm_record_update'/'crm_4847_record_update_fields,crm_identifier_set_followers,crm_record_create_core,crm_record_log,crm_record_merge,crm_record_unmerge,whatsapp_thread_link'/" -e "/WHERE n.nspname = 'public' AND p.proname LIKE/ s/$/ AND p.proname <> 'team_agent_content_call' AND p.proname <> 'team_agent_product_truth_call'/" -e "s/'team_agent_call,team_agent_housekeeping'/'ops_agent_call,team_agent_call,team_agent_content_call,team_agent_housekeeping,team_agent_product_truth_call'/" -e "s/'admin_team_set_member,team_agent_call,team_agent_key_issue,team_agent_key_revoke,team_agent_resolve,team_agent_setup_redeem'/'admin_team_set_member,ops_agent_call,team_agent_call,team_agent_content_call,team_agent_key_issue,team_agent_key_revoke,team_agent_product_truth_call,team_agent_resolve,team_agent_setup_redeem'/" | sed -e "s/admin_team_role_areas('partner')/admin_team_role_areas('growth')/g" -e "s/prosrc !~ 'admin_team_role/prosrc !~ 'team_manage|admin_team_role/"`
 \set t3802b_file `cat supabase/migrations/20270831003802_issue_3802_wave4_agent_write_setup.sql`
 
 -- ===========================================================================
@@ -144,7 +144,10 @@ insert into t3802b_4847 values
   ('crm_booking_move_undo'),('crm_engine_book_move'),('crm_round_email_after_call'),('crm_round_email_finish'),
   ('crm_round_email_flow_ok'),('crm_round_email_history'),('crm_round_email_live'),('crm_round_email_live_step'),
   ('crm_round_email_note'),('crm_round_email_on_call'),('crm_round_email_stop'),('crm_round_email_window'),
-  ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name');
+  ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name'),
+  -- [TEST-MOD #4847] M47 (audit fixes): five more, vetted by M47's suite and the XA-1 catalog check.
+  ('crm_card_phone_search'),('crm_4847_norm_subject'),('crm_email_link'),('crm_4847_thread_reply_to'),
+  ('crm_review_confirm_unchanged');
 update t3802b_src set sql = replace(sql, 'AND p.proname <> ''crm_team_pulse''',
   'AND p.proname <> ''crm_team_pulse'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t3802b_4847 x)') where k = 'check';
 -- [TEST-MOD #4847] P1 adds crm_record_move_stage(uuid,text,text,text,text,boolean) (a pipeline and the automation
@@ -409,10 +412,10 @@ begin
   -- adds the closed crm_record_sources_json helper.
   -- #4130: the separately guarded Team dashboard aggregate adds exactly one
   -- crm_ reader and does not broaden the agent write surface.
-  -- [TEST-MOD #4847] M25 to M44 add a net 100 more crm_ functions (named in issue_3802_normal_form_followup N-1).
-  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 366 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 256)',
+  -- [TEST-MOD #4847] M25 to M44 add a net 100 more crm_ functions, M47 five (named in issue_3802_normal_form_followup N-1).
+  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 371 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 261)',
     (select count(*) filter (where p.proname like 'team\_agent\_%')::text || '/' || count(*) filter (where p.proname like 'crm\_%')
-       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/366');
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/371');
   perform pg_temp.t3802b_check('B-1', 'no agent function takes a person from its caller',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'team\_agent\_%'

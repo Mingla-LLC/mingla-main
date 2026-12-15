@@ -22,7 +22,8 @@ const panel = read("components/work/EmailThreadPanel.jsx");
 describe("#4847 M46 one email thread in Messages", () => {
   it("O-1 a row on a card opens the card's thread view inline with its newest email", () => {
     assert.match(inbox, /import \{ EmailThreadPanel \} from "\.\.\/work\/EmailThreadPanel";/);
-    assert.match(inbox, /open\?\.open_id\s*\n\s*\? <EmailThreadPanel inline key=\{open\.thread\} emailId=\{open\.open_id\}/);
+    // M47: the open row follows the list (current), so its newest email stays fresh.
+    assert.match(inbox, /current\?\.open_id\s*\n\s*\? <EmailThreadPanel inline key=\{current\.thread\} emailId=\{current\.open_id\}/);
   });
   it("O-2 the inline view is the card's panel: Reply opens the card email composer as a reply in the thread", () => {
     assert.match(panel, /export function EmailThreadPanel\(\{ emailId, onClose, onOpenSide, inline = false \}\)/);
@@ -36,6 +37,6 @@ describe("#4847 M46 one email thread in Messages", () => {
     assert.match(panel, /aria-label="Back to email"[^>]*min-\[900px\]:hidden/);
   });
   it("O-4 an email not on a card keeps the read-only thread", () => {
-    assert.match(inbox, /: open \? <EmailThread key=\{open\.thread\} row=\{open\}/);
+    assert.match(inbox, /: current \? <EmailThread key=\{current\.thread\} row=\{current\}/);
   });
 });

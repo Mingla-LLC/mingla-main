@@ -40,7 +40,9 @@ describe("issue #3697 Wave 7c Host Ads surfaces", () => {
     expect(card).toContain("patch.adCreativeId");
     expect(card).toContain("Add ad video");
     expect(card).toContain('toolName === "approve_ad_plan"');
-    expect(card).toContain("editing || isAdPlanProposal ? editedArgs : args");
+    // #4599 P9: the launch card sends the picked ad video (editedArgs);
+    // other cards send the host's saved edits (effectiveArgs).
+    expect(card).toContain("isAdPlanProposal ? editedArgs : effectiveArgs");
     // [TEST-MOD-APPROVED #3040] ariAdCreativeService (recordHostAdVideo) is
     // deleted; nothing on the client calls admin-ad-creative-prepare either.
     expect(card).not.toContain('"admin-ad-creative-prepare"');

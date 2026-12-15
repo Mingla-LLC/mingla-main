@@ -11,6 +11,9 @@
 //   - the older email quoted under a reply folds behind "•••"; attachments are chips with name and size.
 //   Reply opens the card Email sheet as a reply in the same thread (the server sets "Re:", In-Reply-To, References and
 //   the Gmail thread). Opening the panel marks the thread read for this person. No raw ids.
+//   #4847 M47: the reply goes to whoever last wrote to us in the thread (reply_to; else the card's email), shown as
+//   "To …" beside Reply before anything is written; inline (Messages › Email) the thread refreshes every 10 seconds,
+//   a failed load has Retry, and the pane keeps the newest message in view as each email's frame finishes loading.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Paperclip, Reply } from "lucide-react";
 import { Drawer } from "../ui/Drawer";
@@ -112,7 +115,19 @@ function MessageLine({ m, onOpen }) {
 function InlineShell({ title, footer, onClose, children, scrollKey }) {
   // The newest message is at the bottom: open the pane there.
   const body = useRef(null);
-  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [scrollKey]);
+  const openedAt = useRef(0);
+  useEffect(() => { openedAt.current = Date.now(); if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [scrollKey]);
+  // An email's frame grows when it loads (load does not bubble, so listen in the capture phase): stay at the newest.
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return undefined;
+    const onLoad = (e) => {
+      if (e.target?.tagName !== "IFRAME" || Date.now() - openedAt.current > 8_000) return;
+      el.scrollTop = el.scrollHeight;
+    };
+    el.addEventListener("load", onLoad, true);
+    return () => el.removeEventListener("load", onLoad, true);
+  }, []);
   return (
     <section aria-label={title} data-email-thread-inline="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center gap-2 border-b border-[var(--a-line)] p-3">
@@ -132,12 +147,18 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide, inline = false 
   const [opened, setOpened] = useState(() => new Set());
   const [unfolded, setUnfolded] = useState(false);
   const [fetched, setFetched] = useState({});
-  const load = useCallback(() => {
+  const load = useCallback((quiet = false) => {
     crm.fetchCardEmailThread(emailId)
       .then((d) => { setData(d); setError(""); crm.markCardEmailThreadRead(emailId).then(() => window.dispatchEvent(new CustomEvent("mingla:email-threads-changed", { detail: { recordId: d?.record?.id } }))).catch(() => {}); })
-      .catch((e) => setError(errorWords(e)));
+      .catch((e) => { if (!quiet) setError(errorWords(e)); });
   }, [emailId]);
   useEffect(() => { load(); }, [load]);
+  // Inline (Messages › Email) the open thread refreshes every 10 seconds, like a WhatsApp chat.
+  useEffect(() => {
+    if (!inline) return undefined;
+    const id = setInterval(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") load(true); }, 10_000);
+    return () => clearInterval(id);
+  }, [inline, load]);
 
   // Still waiting for Gmail: loadingHtml, until the answer (or the reason) is in.
   const messages = (data?.messages || []).map((m) => (fetched[m.id] ? { ...m, ...fetched[m.id] } : m.html_fetch && !m.html ? { ...m, loadingHtml: true } : m));
@@ -145,6 +166,8 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide, inline = false 
   const last = messages[messages.length - 1] || null;
   const ours = [...messages].reverse().find((m) => m.direction === "outbound") || null;
   const record = data?.record || null;
+  // Where a reply goes: whoever last wrote to us in this thread, else the card's email.
+  const replyAddr = data?.reply_to || record?.email || null;
 
   // An open email logged before its HTML was kept: fetched from Gmail once (the server keeps it on the card).
   const asked = useRef(new Set());
@@ -167,12 +190,20 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide, inline = false 
         <div className="flex min-w-0 items-center justify-between gap-2">
           <button type="button" onClick={() => onOpenSide?.(record.pipeline === "creators" ? "creator" : "host", record.id)}
             className={`min-h-11 min-w-0 truncate rounded-lg px-1 text-left text-[13px] font-semibold underline ${FOCUS}`}>{record.name}</button>
-          {record.email
-            ? <Button data-email-thread-reply="" className="min-h-11 whitespace-nowrap" onClick={() => setReplying(true)}><Reply aria-hidden="true" className="mr-1.5 h-4 w-4" />Reply</Button>
+          {replyAddr
+            ? <span className="flex min-w-0 items-center gap-2">
+                <span data-email-reply-to="" className="min-w-0 truncate text-[12.5px] text-[var(--a-text2)]">To {replyAddr}</span>
+                <Button data-email-thread-reply="" className="min-h-11 whitespace-nowrap" onClick={() => setReplying(true)}><Reply aria-hidden="true" className="mr-1.5 h-4 w-4" />Reply</Button>
+              </span>
             : <span className="text-[12.5px] text-[var(--a-text2)]">No email on the card</span>}
         </div>
       ) : null}>
-      {error ? <p role="alert" className="text-[13px] text-[var(--color-error-700)]">{error}</p>
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--color-error-700)]">
+          <span className="min-w-0 flex-1">{error}</span>
+          <button type="button" data-email-thread-retry="" onClick={() => load()} className={`min-h-9 rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 font-semibold text-[var(--a-ink)] ${FOCUS}`}>Retry</button>
+        </div>
+      )
         : !data ? <p role="status" className="text-[13px] text-[var(--a-text2)]">Loading the thread…</p> : (
           <div data-email-thread="" className="flex min-w-0 flex-col gap-2 text-[14px]">
             <p className="text-[12.5px] text-[var(--a-text2)]">{messages.length} {messages.length === 1 ? "message" : "messages"} · {record?.name}</p>
@@ -195,8 +226,8 @@ export function EmailThreadPanel({ emailId, onClose, onOpenSide, inline = false 
             {messages.some((m) => attachmentChips(m).length > 0) && <p className="text-[12px] text-[var(--a-text2)]">Attachments stay in Gmail.</p>}
           </div>
         )}
-      {record?.email && last && (
-        <CardEmailSheet open={replying} recordId={record.id} pipeline={record.pipeline === "creators" ? "creators" : "hosts"} email={record.email} name={record.name}
+      {replyAddr && last && (
+        <CardEmailSheet open={replying} recordId={record.id} pipeline={record.pipeline === "creators" ? "creators" : "hosts"} email={replyAddr} name={record.name}
           replyTo={{ id: last.id, subject: last.subject || data.subject, from: ours?.mailbox || null }} onClose={() => setReplying(false)} onSent={() => setTimeout(load, 400)} />
       )}
     </Shell>

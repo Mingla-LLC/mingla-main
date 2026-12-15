@@ -47,6 +47,11 @@ interface AriTurnMeterOptions {
 }
 
 const ARI_TURN_PHASES = [
+  // #4599 P11: the steps before the turn's own work, metered too.
+  "auth",
+  "brief",
+  "rollouts",
+  "setup",
   "pre_model",
   "intent",
   "context",

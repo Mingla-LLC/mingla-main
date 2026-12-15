@@ -122,6 +122,7 @@ import {
 } from '../types/onboarding'
 import { categories } from '../constants/categories'
 import { COUNTRIES, getCountryByCode } from '../constants/countries'
+import { buildOnboardingPhoneE164 } from '../utils/onboardingPhoneE164'
 import {
   getDefaultLanguageCode,
   getLanguageByCode,
@@ -1468,8 +1469,8 @@ const OnboardingFlow = ({
   const buildE164 = useCallback(() => {
     const country = getCountryByCode(data.phoneCountryCode)
     const dialCode = country?.dialCode || '+1'
-    const digits = data.phoneNumber.replace(/\D/g, '')
-    return `${dialCode}${digits}`
+    // #4569: shared entry rules, so "0803…" on +234 becomes +234803….
+    return buildOnboardingPhoneE164(country?.code ?? null, dialCode, data.phoneNumber)
   }, [data.phoneCountryCode, data.phoneNumber])
 
   const isPhoneValid = useCallback(() => {

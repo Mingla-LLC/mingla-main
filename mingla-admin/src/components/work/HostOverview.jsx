@@ -30,6 +30,7 @@ import { CardEmailSheet } from "./CardEmailSheet";
 import { proofIntro } from "../../lib/personCardModel";
 import { emailRowWhat, emailsChipWords, historyEmailId, threadStateWords, withoutEmailTouchTwins } from "../../lib/emailThreadModel";
 import { sideHref } from "../../lib/panelStack";
+import { newMessageHash } from "../../lib/whatsappLines"; // #4847 M48: the card's WhatsApp opens Admin's New message
 
 const TOUCHES = [
   ["whatsapp", "outbound", "WhatsApp sent"],
@@ -590,7 +591,7 @@ export function HeaderContactIcons({ record, pipeline, onChanged }) {
         ? <a href={`tel:${digits}`} data-contact-icon="call" aria-label={`Call ${phone}`} data-help={`Call ${phone}. The number is also copied, to paste into PressOne.`} onClick={() => { navigator.clipboard?.writeText(phone).catch(() => {}); }} className={`${icon} bg-[var(--a-acc)] text-[var(--a-ink)] hover:opacity-90`}><Phone aria-hidden="true" className="h-4 w-4" /></a>
         : <span aria-disabled="true" data-contact-icon="call" aria-label="Call" data-help="No phone number on the card." className={off}><Phone aria-hidden="true" className="h-4 w-4" /></span>}
       {phone
-        ? <a href={`https://wa.me/${digits.replace("+", "")}`} target="_blank" rel="noreferrer" data-contact-icon="whatsapp" aria-label="WhatsApp" data-help={`Open a WhatsApp chat with ${phone} in a new tab.`} className={on}><MessageCircle aria-hidden="true" className="h-4 w-4" /></a>
+        ? <a href={newMessageHash(digits, record.id)} data-contact-icon="whatsapp" aria-label="WhatsApp" data-help={`Message ${phone} on WhatsApp from Admin: pick Mingla US or Mingla Nigeria.`} className={on}><MessageCircle aria-hidden="true" className="h-4 w-4" /></a>
         : <span aria-disabled="true" data-contact-icon="whatsapp" aria-label="WhatsApp" data-help="No phone number on the card." className={off}><MessageCircle aria-hidden="true" className="h-4 w-4" /></span>}
       {email
         ? <button type="button" data-contact-icon="email" data-card-email-open="" aria-label={`Email ${email}`} data-help={`Write to ${email}. It sends from your Gmail and is tracked on this card.`} onClick={() => setMail(email)} className={on}><Mail aria-hidden="true" className="h-4 w-4" /></button>

@@ -38,6 +38,8 @@ const mockFrom = jest.fn();
 jest.mock("../supabase", () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
+    // #4888 — brand totals come from the biz_brand_sales_stats RPC (empty here).
+    rpc: async () => ({ data: [], error: null }),
     // #1062 [biz-jest-residual-burndown] Wave 1 / B3c [TEST-MOD-APPROVED ORCH-1062] —
     // getBrands now precheck-reads supabase.auth.getSession() (META-ORCH-1232 H3 /
     // META-ORCH-1235) and THROWS if no session is attached, so the mock needs `auth`.

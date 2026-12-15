@@ -18,7 +18,7 @@ import { localWhen } from "../../lib/opsModel";
 import { errorWords } from "../../lib/crmModel";
 import { buildCrmHash } from "../../lib/crmUrl";
 import { demoCreateRecord, demoInbox, demoLink, demoNotAHost } from "../../services/crmService";
-import { inboxView, reasonWords } from "./demoLinkModel";
+import { inboxView, reasonWords, wantsDemosToLink } from "./demoLinkModel";
 
 const HOST_KIND = [{ value: "host", label: "Host" }];
 const BOX = "flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-4";
@@ -78,6 +78,12 @@ export function DemosToLink() {
   const [state, setState] = useState({ status: "loading", data: null, error: null });
   const [busy, setBusy] = useState("");
   const gen = useRef(0);
+  // #4847 M47: the board banner's Review opens this list itself (focus=demos-to-link).
+  const ready = state.status === "ready";
+  useEffect(() => {
+    if (!ready || typeof window === "undefined" || !wantsDemosToLink(window.location.hash)) return;
+    document.getElementById("demos-to-link")?.scrollIntoView({ block: "start" });
+  }, [ready]);
 
   const load = useCallback(async () => {
     const mine = ++gen.current;

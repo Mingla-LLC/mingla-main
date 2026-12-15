@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,12 +9,13 @@ import {
 } from "react-native";
 import { showAlert } from "../ui/showAlert";
 
-import { color, radius, scrim, space } from "../../constants/designSystem";
+import { color, radius, space } from "../../constants/designSystem";
 import {
   prepareBrandGroupFiles,
   type PreparedBrandGroupFile,
 } from "../../services/brandGroupFilesService";
 import { Icon } from "../ui/Icon";
+import { Sheet } from "../ui/Sheet";
 import { pickBrandGroupFiles } from "./brandGroupFilePicker";
 import {
   BrandGroupFilePermissionError,
@@ -88,29 +88,63 @@ export function BrandGroupFileUploadSheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => { if (!preparing) onClose(); }}>
-      <View style={[styles.overlay, Platform.OS === "web" ? styles.overlayCentered : styles.overlayBottom]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close file picker" style={StyleSheet.absoluteFill} onPress={() => { if (!preparing) onClose(); }} />
-        <View style={[styles.sheet, Platform.OS === "web" && styles.sheetWeb]}>
-          <View style={styles.header}>
-            <View style={styles.headerCopy}>
-              <Text style={styles.title}>{copy?.title ?? "Add files"}</Text>
-              <Text style={styles.subtitle}>{copy?.subtitle ?? "Up to 10 files, 100 MB each. Access follows this Brand group."}</Text>
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={copy?.close ?? "Close"} disabled={preparing} onPress={onClose} style={styles.closeButton}>
-              <Icon name="close" size={18} color={preparing ? color.text3 : color.text1} />
-            </Pressable>
+    <Sheet
+      visible={visible}
+      onClose={() => {
+        if (!preparing) onClose();
+      }}
+      dismissOnScrimTap={!preparing}
+      dismissDisabled={preparing}
+    >
+      <View style={styles.sheet}>
+        <View style={styles.header}>
+          <View style={styles.headerCopy}>
+            <Text style={styles.title}>{copy?.title ?? "Add files"}</Text>
+            <Text style={styles.subtitle}>
+              {copy?.subtitle ??
+                "Up to 10 files, 100 MB each. Access follows this Brand group."}
+            </Text>
           </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy?.close ?? "Close"}
+            disabled={preparing}
+            onPress={onClose}
+            style={styles.closeButton}
+          >
+            <Icon
+              name="close"
+              size={18}
+              color={preparing ? color.text3 : color.text1}
+            />
+          </Pressable>
+        </View>
 
-          <View style={styles.choices}>
-            {Platform.OS !== "web" ? <SourceButton icon="scan" label={copy?.camera ?? "Camera"} onPress={() => void choose("camera")} disabled={preparing} /> : null}
-            <SourceButton icon="grid" label={copy?.photos ?? "Photos & video"} onPress={() => void choose("photos")} disabled={preparing} />
-            <SourceButton icon="upload" label={copy?.files ?? "Browse files"} onPress={() => void choose("files")} disabled={preparing} />
-            {preparing ? <ActivityIndicator color={color.text2} /> : null}
-          </View>
+        <View style={styles.choices}>
+          {Platform.OS !== "web" ? (
+            <SourceButton
+              icon="scan"
+              label={copy?.camera ?? "Camera"}
+              onPress={() => void choose("camera")}
+              disabled={preparing}
+            />
+          ) : null}
+          <SourceButton
+            icon="grid"
+            label={copy?.photos ?? "Photos & video"}
+            onPress={() => void choose("photos")}
+            disabled={preparing}
+          />
+          <SourceButton
+            icon="upload"
+            label={copy?.files ?? "Browse files"}
+            onPress={() => void choose("files")}
+            disabled={preparing}
+          />
+          {preparing ? <ActivityIndicator color={color.text2} /> : null}
         </View>
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
@@ -125,11 +159,7 @@ function SourceButton({ icon, label, onPress, disabled }: { icon: "scan" | "grid
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: scrim.modal, padding: space[4] },
-  overlayBottom: { justifyContent: "flex-end" },
-  overlayCentered: { justifyContent: "center", alignItems: "center" },
-  sheet: { width: "100%", maxHeight: "82%", backgroundColor: color.canvas, borderRadius: radius.xl, borderWidth: 1, borderColor: color.lineStrong, padding: space[6], gap: space[6] },
-  sheetWeb: { maxWidth: 560 },
+  sheet: { gap: space[6] },
   header: { flexDirection: "row", alignItems: "flex-start", gap: space[4] },
   headerCopy: { flex: 1 },
   title: { color: color.text1, fontSize: 20, fontWeight: "800" },

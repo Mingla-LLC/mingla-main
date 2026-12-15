@@ -206,6 +206,8 @@ export interface ReplyTarget {
   thread_id?: string | null;
   message_id?: string | null;
   subject?: string | null;
+  /** #4847 M47: the last address that wrote to us in the thread (not a Mingla one); the reply goes there. */
+  reply_to?: string | null;
 }
 export interface ReplyPlan {
   subject: string;

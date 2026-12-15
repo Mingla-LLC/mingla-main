@@ -1,5 +1,7 @@
 // #4847 — WhatsApp through Twilio (Seth, 14 Dec 2026: the Mingla WhatsApp number runs on Twilio).
 //
+// #4847 M48: each WhatsApp line (whatsapp_lines) names its own provider and number, and whatsapp_send_check returns
+// them for the chat's line; ops_settings 'whatsapp' below is the fallback when a check names none.
 // ops_settings 'whatsapp'.provider picks the route: "twilio" sends and receives through Twilio's
 // Messages API with the account's existing TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN (no new secret);
 // anything else keeps Meta's Cloud API (OUTREACH_CHANNEL_KEYS). The number Twilio sends from is
@@ -95,6 +97,8 @@ export function mapTwilioInbound(f: Record<string, string>, now: Date = new Date
   return {
     wamid: sid,
     from,
+    // #4847 M48: the number it was sent to picks the line (Mingla US today).
+    to_e164: e164(f.To),
     name: f.ProfileName ? f.ProfileName.slice(0, 120) : null,
     kind,
     body: f.Body ? f.Body : (media ? null : "(empty message)"),
@@ -121,6 +125,8 @@ export interface TwilioSendInput {
   from: string;
   to: string;
   body?: string;
+  /** #4847 M48: a public link to a photo or file (Twilio fetches it). */
+  mediaUrl?: string;
   contentSid?: string;
   variables?: string[];
   statusCallback?: string | null;
@@ -147,6 +153,7 @@ export async function twilioSend(input: TwilioSendInput): Promise<TwilioSendResu
     }
   } else {
     form.set("Body", input.body ?? "");
+    if (input.mediaUrl) form.set("MediaUrl", input.mediaUrl);
   }
   if (input.statusCallback) form.set("StatusCallback", input.statusCallback);
   const res = await fetchWithTimeout(input.fetcher ?? fetch, `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(input.creds.sid)}/Messages.json`, {

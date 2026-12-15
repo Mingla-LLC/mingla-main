@@ -1583,6 +1583,14 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   whatsapp_thread_assign: { excluded: "giving a WhatsApp chat to a teammate is a person's decision (#4847 P8)" },
   whatsapp_thread_link: { excluded: "a person links a WhatsApp chat to a card (#4847 P8)" },
   whatsapp_thread_read: { excluded: "marking a chat read is a person's action (#4847 P8)" },
+  whatsapp_unread_count: { excluded: "the WhatsApp tab badge is a person's screen (#4847 M47)" },
+  whatsapp_inbox_live_set: { excluded: "only an owner or admin switches the WhatsApp inbox on or off, with a reason (#4847 M47)" },
+  whatsapp_lines_list: { excluded: "the WhatsApp lines in Health are a person's screen (#4847 M48)" },
+  whatsapp_line_update: { excluded: "only an owner or admin changes a WhatsApp line's name, owner or senders (#4847 M48)" },
+  whatsapp_thread_open: { excluded: "a person starts a WhatsApp chat and picks the line to send from; agents never send (#4847 M48)" },
+  crm_email_link: { excluded: "a person links an email with no card to a card in Messages (#4847 M47)" },
+  crm_card_phone_search: { excluded: "the phone search is the Link to a card picker on a person's screen (#4847 M47)" },
+  crm_review_confirm_unchanged: { excluded: "only a person confirms Needs review cards, with a reason (Q25) (#4847 M47)" },
   work_next_up: { excluded: "Next up is a person's screen; agents read cards through find_records and my_day (#4847 P4)" },
 };
 

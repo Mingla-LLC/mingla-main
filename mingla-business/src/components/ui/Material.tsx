@@ -51,6 +51,8 @@ export interface MaterialResolution {
   blur: MaterialRecipe["blur"];
   /** CSS backdrop-filter value, only when `mode === "webBlur"`. */
   backdropFilter: string | null;
+  /** Top highlight + edge frame. Android uses the recipe's `solidRim` when it has one. */
+  rim: MaterialRecipe["rim"];
 }
 
 /**
@@ -60,22 +62,22 @@ export interface MaterialResolution {
 export const resolveMaterial = (kind: MaterialKind, env: MaterialEnv): MaterialResolution => {
   const recipe: MaterialRecipe = materials[kind];
   if (env.platform === "android") {
-    return { mode: "solid", fill: recipe.solidFill, blur: null, backdropFilter: null };
+    return { mode: "solid", fill: recipe.solidFill, blur: null, backdropFilter: null, rim: recipe.solidRim ?? recipe.rim };
   }
   if (env.reduceTransparency) {
-    return { mode: "solid", fill: recipe.reducedFill, blur: null, backdropFilter: null };
+    return { mode: "solid", fill: recipe.reducedFill, blur: null, backdropFilter: null, rim: recipe.rim };
   }
   if (env.platform === "web") {
     if (!env.realBlur) {
-      return { mode: "solid", fill: recipe.solidFill, blur: null, backdropFilter: null };
+      return { mode: "solid", fill: recipe.solidFill, blur: null, backdropFilter: null, rim: recipe.rim };
     }
-    return { mode: "webBlur", fill: recipe.glassFill, blur: null, backdropFilter: recipe.webBackdrop };
+    return { mode: "webBlur", fill: recipe.glassFill, blur: null, backdropFilter: recipe.webBackdrop, rim: recipe.rim };
   }
   if (env.platform === "ios") {
-    return { mode: "blur", fill: recipe.glassFill, blur: recipe.blur, backdropFilter: null };
+    return { mode: "blur", fill: recipe.glassFill, blur: recipe.blur, backdropFilter: null, rim: recipe.rim };
   }
   // Any other host (windows, macos): never risk a see-through panel.
-  return { mode: "solid", fill: recipe.solidFill, blur: null, backdropFilter: null };
+  return { mode: "solid", fill: recipe.solidFill, blur: null, backdropFilter: null, rim: recipe.rim };
 };
 
 const REDUCED_TRANSPARENCY_QUERY = "(prefers-reduced-transparency: reduce)";
@@ -204,14 +206,14 @@ export const Material: React.FC<MaterialProps> = ({
       {resolved.mode === "blur" ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: resolved.fill }]} />
       ) : null}
-      {recipe.rim.top !== null ? (
-        <View pointerEvents="none" style={[styles.rimTop, { backgroundColor: recipe.rim.top }]} />
+      {resolved.rim.top !== null ? (
+        <View pointerEvents="none" style={[styles.rimTop, { backgroundColor: resolved.rim.top }]} />
       ) : null}
       <View
         pointerEvents="none"
         style={[
           StyleSheet.absoluteFill,
-          { borderRadius: radius, borderColor: recipe.rim.edge, borderWidth: recipe.rim.edgeWidth },
+          { borderRadius: radius, borderColor: resolved.rim.edge, borderWidth: resolved.rim.edgeWidth },
         ]}
       />
       {children}

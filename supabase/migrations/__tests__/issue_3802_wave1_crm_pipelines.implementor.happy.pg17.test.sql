@@ -135,6 +135,8 @@ insert into t4847_crm_fns values
   ('crm_4847_set_person_core'),('crm_person_review_confirm'),('crm_person_review_fix'),('crm_person_review_queue'),
   ('crm_record_set_person'),('crm_host_contacts'),('crm_4847_email_who'),('crm_4847_thread_key'),
   ('crm_card_email_reply_target'),('crm_card_email_thread'),('crm_card_email_thread_read'),
+  -- [TEST-MOD #4847 M47] phone search, email linking, the shared subject rule, reply-to and the review bulk confirm.
+  ('crm_card_phone_search'),('crm_4847_norm_subject'),('crm_email_link'),('crm_4847_thread_reply_to'),('crm_review_confirm_unchanged'),
   ('crm_card_email_threads'),('crm_card_email_html_source'),('crm_email_html_keep'),('crm_call_schedule_cfg'),
   ('crm_engine_at'),('crm_engine_card_close'),('crm_engine_card_people'),('crm_engine_card_title'),
   ('crm_engine_close_reason'),('crm_engine_demo'),('crm_engine_history'),('crm_engine_move'),('crm_engine_paid'),
@@ -1866,6 +1868,11 @@ begin
       'crm_host_contacts(uuid)',
       'crm_4847_email_who(crm_email_log)',
       'crm_4847_thread_key(crm_email_log)',
+      'crm_card_phone_search(text)',
+      'crm_4847_norm_subject(text)',
+      'crm_email_link(uuid,uuid)',
+      'crm_4847_thread_reply_to(uuid,text)',
+      'crm_review_confirm_unchanged(text,integer)',
       'crm_card_email_reply_target(uuid,uuid)',
       'crm_card_email_thread(uuid)',
       'crm_card_email_thread_read(uuid)',
@@ -2021,7 +2028,8 @@ begin
       -- #4571 W2: crm_record_log marks a wrong number bad.
       -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
       -- [TEST-MOD #4847 M29] crm_record_update's field writer is crm_4847_record_update_fields.
-      ('crm_record_identifiers', 'public.crm_4847_record_update_fields,public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge'),
+      -- [TEST-MOD #4847 M47] linking a WhatsApp chat to a card saves its number on the card.
+      ('crm_record_identifiers', 'public.crm_4847_record_update_fields,public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge,public.whatsapp_thread_link'),
       -- #4571 W4: a demo link or unlink writes a note on the card.
       -- [TEST-MOD #4238] the unfinished-forms sweep (service role, pg_cron) notes on a matching pipeline record
       -- that the person started a form and stopped (spec #4238 §6, approved by Seth 30 Nov 2026).

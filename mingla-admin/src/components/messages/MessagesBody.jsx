@@ -14,6 +14,8 @@ import { useActivity } from "../../hooks/useActivity";
 import { AlertCard } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { STALE_PAUSED_WORDS } from "../../lib/requestCeiling";
+import { useOpsPoll } from "../../hooks/useOpsWork";
+import * as crm from "../../services/crmService";
 
 // #4847 P9 (S13.2): the quick panel names the inboxes as the full page does, in the black-and-white style.
 const PANEL_WORDS = { notifications: "Alerts", chats: "Team", activity: "Mingla activity" };
@@ -22,11 +24,13 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 export function MessagesBody({ messages, tab, threadId, onChange }) {
   const base = useId();
   const activity = useActivity();  // #4398: Mingla activity, Admin-only unread
+  // #4847 M47: WhatsApp chats with unread messages (on a card or still needing linking).
+  const waUnread = useOpsPoll(() => crm.fetchWhatsAppUnread(), { key: "wa-unread", intervalMs: 60_000 });
   const counts = {
     activity: Number(activity.data?.unread?.mingla || 0),
     notifications: Math.max(0, (messages.count ?? 0) - Number(messages.badge?.chats || 0)),
     chats: Number(messages.badge?.chats || 0),
-    whatsapp: 0,
+    whatsapp: Number(waUnread.data?.threads || 0),
     email: 0,
     settings: 0,
   };

@@ -589,6 +589,10 @@ describe("#3802 P-8: source contracts", () => {
       "crm_person_review_confirm",
       "crm_person_review_fix",
       "crm_host_contacts",
+      // [TEST-MOD #4847] M47: link an email to a card, find cards by phone, confirm unchanged review cards.
+      "crm_email_link",
+      "crm_card_phone_search",
+      "crm_review_confirm_unchanged",
     ].sort());
     // Bulk add is for the agent connector (a later wave); the screen never calls it.
     assert.ok(!SERVICE.includes("crm_records_bulk_create"));

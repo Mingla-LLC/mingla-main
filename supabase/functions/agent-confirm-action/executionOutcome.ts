@@ -7,6 +7,8 @@
  */
 
 import { ToolError } from "../_shared/agentToolHelpers.ts";
+import type { AriFailureReply } from "../_shared/ariFailureCopy.ts";
+import { emitOwnerText } from "../_shared/ariOwnerEmit.ts";
 
 /**
  * Did this executor failure possibly commit? Only a receipt-backed write whose
@@ -149,4 +151,62 @@ export function requiresOperationReceipt(
 ): boolean {
   return receiptBacked &&
     !((result as { receipt_backed?: unknown } | null)?.receipt_backed === false);
+}
+
+/**
+ * #4599 P10 (I-ARI-LEDGER-MATCHES-OUTCOME): what a returned (not thrown)
+ * executor result says happened. An executor states it as
+ * `outcome: "applied" | "not_applied" | "partial"`; the site change-set's
+ * older `status: "rolled_back" | "partly_applied"` reads the same way. Any
+ * other result is applied, as before.
+ */
+export type ExecutionOutcome = "applied" | "not_applied" | "partial";
+
+export function executionOutcomeOf(result: unknown): ExecutionOutcome {
+  const row = result !== null && typeof result === "object" &&
+      !Array.isArray(result)
+    ? result as Record<string, unknown>
+    : null;
+  if (!row) return "applied";
+  if (
+    row.outcome === "applied" || row.outcome === "not_applied" ||
+    row.outcome === "partial"
+  ) return row.outcome;
+  if (row.status === "rolled_back") return "not_applied";
+  if (row.status === "partly_applied") return "partial";
+  return "applied";
+}
+
+/**
+ * The pending row's terminal record for an outcome that is not "applied".
+ * The pending status has no "partial" value (a new status needs a
+ * migration), so a partial result is recorded as failed with reason
+ * PARTLY_APPLIED, and a rolled-back one as failed with reason ROLLED_BACK.
+ * The reply is the server's own honest sentence for the result.
+ */
+export function unappliedTerminal(
+  outcome: Exclude<ExecutionOutcome, "applied">,
+  honestText: string | null,
+): { failureReason: string; failureReply: AriFailureReply } {
+  const partial = outcome === "partial";
+  const fallback = partial
+    ? "Part of this change was applied and part was not. Check it before you go on."
+    : "That change couldn't be applied, so nothing was changed.";
+  return {
+    failureReason: partial ? "PARTLY_APPLIED" : "ROLLED_BACK",
+    failureReply: {
+      text: emitOwnerText("failure", honestText ?? fallback, {
+        fallback,
+        surface: "failure_reply",
+      }),
+      structured: {
+        failure: {
+          v: 1,
+          class: "tool_failed",
+          retryable: !partial,
+          changed_anything: partial,
+        },
+      },
+    },
+  };
 }
