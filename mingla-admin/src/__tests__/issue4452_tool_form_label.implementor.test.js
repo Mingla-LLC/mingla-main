@@ -32,9 +32,10 @@ before(async () => {
   h = await buildHarness(`
 import { renderToStaticMarkup as r } from "react-dom/server";
 import * as M from "../../lib/formsModel.js";
-import { FormsTable } from "../../pages/FormsPage.jsx";
+import { FlowsTable } from "../../pages/FlowsPage.jsx";
 export { M };
-export const table = (p) => r(<FormsTable onEdit={() => {}} onDuplicate={() => {}} onArchive={() => {}} {...p} />);
+// #4847 S6: Forms is gone (FormsPage.jsx deleted); the list is Flows, and a tool form (moved or not) keeps its badge there.
+export const table = (p) => r(<FlowsTable onEdit={() => {}} onDuplicate={() => {}} onArchive={() => {}} {...p} />);
 `, {
     name: "issue4452-toolform",
     stubs: {

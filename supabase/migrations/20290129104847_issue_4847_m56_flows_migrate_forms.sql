@@ -1240,7 +1240,7 @@ BEGIN
       'id', f.id, 'key', f.key, 'name', f.name, 'kind', f.kind, 'status', f.status, 'audience', f.audience,
       'live_version', (SELECT v.version FROM public.form_versions v
                          WHERE v.id = CASE WHEN f.kind = 'flow' THEN public.flows_live_version(f.id) ELSE f.live_version_id END),
-      'use_flow', f.use_flow, 'moved', f.moved_at IS NOT NULL, 'in_use', public.flows_in_use(f.id),
+      'use_flow', f.use_flow, 'moved', f.moved_at IS NOT NULL, 'in_use', public.flows_in_use(f.id), 'template', f.template,
       'not_moved', (SELECT m.reasons FROM public.flows_form_moves m WHERE m.form_id = f.id AND m.outcome = 'left_as_form'),
       'made_of', CASE WHEN f.kind = 'flow' THEN
           (SELECT COALESCE(jsonb_agg(s.value->>'type' ORDER BY s.ord), '[]'::jsonb)
@@ -1264,7 +1264,8 @@ BEGIN
     'responses_7d', (SELECT count(*) FROM public.form_submissions s WHERE NOT s.is_test AND s.created_at >= now() - interval '7 days'),
     'no_card_7d', (SELECT count(*) FROM public.form_submissions s WHERE NOT s.is_test AND s.crm_record_id IS NULL
                     AND s.created_at >= now() - interval '7 days')) INTO v_kpis;
-  RETURN jsonb_build_object('rows', v_rows, 'kpis', v_kpis, 'can_edit', public.forms_can_edit(), 'switch', public.flows_switch_state());
+  RETURN jsonb_build_object('rows', v_rows, 'kpis', v_kpis, 'can_edit', public.forms_can_edit(), 'switch', public.flows_switch_state(),
+                            'is_admin', public.is_admin_user());   -- #4847 M56: the Google conversions card (it was on Forms)
 END;
 $fn$;
 

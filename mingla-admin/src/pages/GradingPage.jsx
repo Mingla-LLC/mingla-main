@@ -437,7 +437,7 @@ function GradeActions({ draft, setDraft, lists, name }) {
                 )}
                 {kind === "page" && (
                   <span className="flex gap-1.5">
-                    <input aria-label={`Page for grade ${g}`} value={a.dest.url || ""} placeholder="https://usemingla.com/start" onChange={(e) => setG(g, { ...a, dest: { kind, url: e.target.value.trim() } })} className={`${INPUT} min-w-0 flex-1`} />
+                    <input aria-label={`Page for grade ${g}`} value={a.dest.url || ""} placeholder="https://usemingla.com/host/get" onChange={(e) => setG(g, { ...a, dest: { kind, url: e.target.value.trim() } })} className={`${INPUT} min-w-0 flex-1`} />
                     {/^https:\/\//.test(a.dest.url || "") && <a href={a.dest.url} target="_blank" rel="noreferrer" className={LINE_BTN}>Check link</a>}
                   </span>
                 )}

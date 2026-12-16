@@ -28,9 +28,10 @@ import { FlowBuilder } from "../components/flows/FlowBuilder";
 import { ResponsesTab } from "../components/flows/ResponsesTab";
 import { GradingSection } from "./GradingPage";
 import { BookingCards } from "./BookingSettingsPage";
-import { STATUS_FILTERS, STATUS_PILL, archiveQuestion, ARCHIVED_TOAST, DUPLICATED_TOAST } from "../lib/formsModel";
+import { GoogleConversionsCard } from "../components/forms/GoogleConversionsCard";
+import { STATUS_FILTERS, STATUS_PILL, archiveQuestion, ARCHIVED_TOAST, DUPLICATED_TOAST, TOOL_FORM_BADGE, TOOL_FORM_HINT, isToolForm } from "../lib/formsModel";
 import {
-  AD_GOALS, AUDIENCES, FLOW_STARTS, FLOWS_TABS, flowsHash, flowsRoute, flowsTabsFor, madeOfWords, showsOnWords, startDefinition, slugify,
+  AD_GOALS, AUDIENCES, FLOW_STARTS, FLOWS_TABS, flowsHash, flowsRoute, flowsTabsFor, madeOfWords, notMovedWords, showsOnWords, startDefinition, slugify, switchWords,
 } from "../lib/flowsModel";
 import { archiveForm, duplicateForm, formsErrorWords, siteRefreshWarning } from "../services/formsService";
 import { createFlow, listFlows, saveFlowDraft } from "../services/flowsService";
@@ -131,7 +132,10 @@ export function FlowsTable({ rows, canEdit, onEdit, onDuplicate, onArchive }) {
               <tr key={f.id} data-flow-row={f.id} className="border-b border-[var(--a-line)] last:border-0">
                 <td className="px-4 py-3.5">
                   <button type="button" onClick={() => onEdit(f.id)} className="min-h-11 text-left font-semibold text-[var(--color-text-primary)] hover:underline">{f.name}</button>
-                  <div className="text-xs text-[var(--color-text-tertiary)]">{f.kind === "form" ? "A form, not a flow yet" : f.audience === "none" ? "No audience" : `${f.audience} flow`}</div>
+                  {isToolForm(f) ? <span className="mt-0.5 inline-flex" title={TOOL_FORM_HINT} data-tool-form-badge=""><Badge variant="info">{TOOL_FORM_BADGE}</Badge></span>
+                    : <div className="text-xs text-[var(--color-text-tertiary)]">{f.kind === "form" ? "A form, not a flow yet" : f.audience === "none" ? "No audience" : `${f.audience} flow`}</div>}
+                  {f.kind === "form" && notMovedWords(f.not_moved) && <div className="mt-0.5 max-w-[34ch] text-xs text-[var(--a-text2)]" data-not-moved="">{notMovedWords(f.not_moved)}</div>}
+                  {f.kind === "flow" && f.moved && !f.use_flow && <div className="mt-0.5 text-xs text-[var(--a-text2)]" data-shown-as-form="">Visitors see the form until it is switched over</div>}
                 </td>
                 <td className="px-4 py-3.5 text-[var(--a-text2)]">{madeOfWords(f.made_of)}</td>
                 <td className="px-4 py-3.5"><span className="flex flex-wrap items-center gap-1">{showsOnWords(f.shows_on)}{f.shows_on?.includes("own_page") && f.key && <CopyFormLink slug={f.key} />}</span></td>
@@ -164,8 +168,18 @@ function AllFlows({ read, onOpen, setCreating, canEdit, retry }) {
   const duplicate = async (f) => {
     try { await duplicateForm(f.id); addToast({ variant: "success", title: DUPLICATED_TOAST }); retry(); } catch (e) { addToast({ variant: "error", title: formsErrorWords(e) }); }
   };
+  const sw = switchWords(read.data?.switch);
   return (
     <div className="flex flex-col gap-6" data-flows-list="">
+      {sw && (
+        <section role="status" data-flows-switch={read.data.switch.on ? "on" : "off"} className="rounded-2xl border border-[var(--a-line)] bg-[var(--a-soft)] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2"><b className="text-[15px] font-semibold text-[var(--color-text-primary)]">{sw.title}</b><Badge variant={read.data.switch.on ? "live" : "draft"}>{read.data.switch.on ? "On" : "Off"}</Badge></div>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{sw.body}</p>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{sw.who}</p>
+          <p className="mt-1 text-xs text-[var(--a-text2)]">{sw.moved}</p>
+        </section>
+      )}
+      {read.data?.is_admin && <GoogleConversionsCard />}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {read.status === "loading" ? [0, 1, 2, 3].map((i) => <Skeleton key={i} height={128} rounded="16px" />) : (
           <>

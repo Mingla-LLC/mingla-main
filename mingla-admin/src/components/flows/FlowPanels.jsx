@@ -24,6 +24,7 @@ import { AutomationsTab } from "../forms/AutomationsTab";
 import { ReadOnlyHint } from "../forms/formsUi";
 import { useServerRead } from "../../hooks/useServerRead";
 import { kindsOf, normalizeStops } from "../../lib/flowModel";
+import { detailKeys } from "../../lib/flowsModel";
 import { formsErrorWords, getAutomation, getForm, getSchedulerProfiles } from "../../services/formsService";
 import { ResponsePanel } from "./ResponsePanel";
 
@@ -68,7 +69,7 @@ function FlowAutomations({ flowId, onClose }) {
     const draft = read.data?.f?.draft || {};
     const details = (draft.steps || []).find((s) => s.type === "details");
     const audience = read.data?.f?.form?.audience;
-    return { ...draft, audience, fields: (details?.fields || ["name", "whatsapp", "email"]).map((k) => ({ key: k, type: k === "email" ? "email" : "text", label: k })), routing: { card: { on: audience === "host" || audience === "creator", pipeline: audience === "creator" ? "creators" : "hosts" } } };
+    return { ...draft, audience, fields: (detailKeys(details?.fields).length ? detailKeys(details?.fields) : ["name", "whatsapp", "email"]).map((k) => ({ key: k, type: k === "email" ? "email" : "text", label: k })), routing: { card: { on: audience === "host" || audience === "creator", pipeline: audience === "creator" ? "creators" : "hosts" } } };
   }, [read.data]);
   if (read.status === "loading") return <Skeleton height={320} rounded="16px" />;
   if (read.status === "error") return <LoadError message={formsErrorWords(read.error)} onRetry={read.retry} />;
