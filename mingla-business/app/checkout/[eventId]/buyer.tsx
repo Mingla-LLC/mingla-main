@@ -107,6 +107,12 @@ import {
   useUnfinishedCheckoutSave,
   type UnfinishedFieldStatus,
 } from "../../../src/hooks/useUnfinishedCheckoutSave";
+// #4928 S2 — the welcome-back banner after a Finish booking link restored this cart.
+import {
+  forgetResumeWelcome,
+  readResumeWelcome,
+  resumeWelcomeCopy,
+} from "../../../src/services/unfinishedCheckoutService";
 import {
   CHECKOUT_MARKETING_NOTICE,
   PURCHASE_PRIVACY_URL,
@@ -347,6 +353,12 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     typeof params.ticketLink === "string" && params.ticketLink.length > 0
       ? params.ticketLink
       : null;
+  // #4928 S2 — set by the cart step when a Finish booking link restored this cart.
+  const [resumeWelcome] = useState(() => readResumeWelcome(eventId));
+  // Shown once: going back to the cart and returning shows the normal step.
+  useEffect(() => {
+    forgetResumeWelcome(eventId);
+  }, [eventId]);
 
   const publicEventQuery = usePublicEventById(eventId);
   const stripWide = useCheckoutWideLayout();
@@ -1145,6 +1157,18 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        {resumeWelcome !== null ? (
+          <View
+            style={styles.resumeWelcome}
+            testID="issue-4928-resume-welcome"
+            accessibilityLiveRegion="polite"
+          >
+            <Icon name="check" size={16} color={color.success} />
+            <Text style={styles.resumeWelcomeText}>
+              {resumeWelcomeCopy(resumeWelcome.firstName)}
+            </Text>
+          </View>
+        ) : null}
         {/* #4420 wave 2 (§4.1) — phone: the offering this step belongs to. */}
         <CheckoutOfferingStrip
           wide={stripWide}
@@ -1589,6 +1613,25 @@ const styles = checkoutStyles(() => StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     color: color.danger,
+  },
+  // #4928 S2 — "Back from a reminder" (design §1): the success wash with a check.
+  resumeWelcome: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space[2],
+    backgroundColor: color.successTint,
+    borderColor: color.success,
+    borderWidth: 1,
+    borderRadius: radiusTokens.md,
+    paddingHorizontal: space[3],
+    paddingVertical: space[2] + 2,
+    marginBottom: space[4],
+  },
+  resumeWelcomeText: {
+    flex: 1,
+    color: color.successText,
+    fontSize: 13,
+    lineHeight: 18,
   },
   // #4928 — "Saved" / "Not saved yet" beside a field label.
   savedTick: {
