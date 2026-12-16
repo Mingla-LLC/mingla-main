@@ -143,14 +143,13 @@ BEGIN
   UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'checkout_recovery';
   a_off := pg_temp.save('e1', 'reentry', '{"name":"Pat Payer","email":"t4928-payer@t4928-guest.com"}');
   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'checkout_recovery';
-  PERFORM pg_temp.ok(a_bought::text = a_off::text,
-    'X-B the already-bought answer is byte-identical to the write-nothing answer (' || a_bought::text || ')');
-  -- Observation (spec-sanctioned exception): a stranger's fresh valid email gets adStart.fire=true.
-  a_new := pg_temp.save('e1', 'stranger', '{"email":"t4928-stranger@t4928-guest.com"}');
-  RAISE NOTICE 'OBSERVE: X-B adStart.fire bought=% stranger=% (only differing key; spec 4.1 exception)',
-    a_bought->'adStart'->>'fire', a_new->'adStart'->>'fire';
-  PERFORM pg_temp.ok((a_bought - 'id' - 'adStart') = (a_new - 'id' - 'adStart'),
-    'X-B apart from id and adStart, the bought and new answers have the same shape and values');
+  -- Rework P2-1: adStart.fire now reads only this attempt's own history, so a first valid email
+  -- fires for everyone; the flag-off answer differs only in that (the switch is not personal).
+  PERFORM pg_temp.ok((a_bought - 'adStart')::text = (a_off - 'adStart')::text,
+    'X-B apart from adStart, the already-bought answer is byte-identical to the write-nothing answer (' || a_bought::text || ')');
+  a_new := pg_temp.save('e1', 'stranger', '{"name":"Pat Payer","email":"t4928-stranger@t4928-guest.com"}');
+  PERFORM pg_temp.ok((a_bought - 'id') = (a_new - 'id'),
+    'X-B the bought and new answers are byte-identical apart from id, adStart included (' || a_bought::text || ' / ' || a_new::text || ')');
   -- The sweep never books it, even when old.
   UPDATE public.unfinished_checkouts SET last_activity_at = now() - interval '2 hours' WHERE id = v_row.id;
   PERFORM public.unfinished_checkouts_sweep();

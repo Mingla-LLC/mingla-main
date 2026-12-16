@@ -6,8 +6,9 @@
 -- early Meta checkout start (S5) and Admin + Work cards (S6).
 --
 --   1. feature_flags.checkout_recovery, OFF at apply. Off = the save writes nothing.
---   2. Tables: unfinished_checkouts, unfinished_checkout_messages and the two reminder-settings
---      tables. RLS on, no policies, no anon / authenticated grants: service role only.
+--   2. Tables: unfinished_checkouts, unfinished_checkout_messages, the two reminder-settings
+--      tables and unfinished_checkout_attempts (per-attempt email-seen marker, no personal
+--      data). RLS on, no policies, no anon / authenticated grants: service role only.
 --   3. unfinished_checkout_save(p)          the one writer (edge unfinished-checkout, action save).
 --      unfinished_checkout_rate_ok(hash)    per-IP save bucket on the #3872 TC-25 limiter table.
 --      unfinished_checkout_link_session(..) ticket-checkout-create links the session it made.
@@ -33,7 +34,7 @@
 --     public.unfinished_checkout_close_paid(uuid), public.unfinished_checkout_save(jsonb),
 --     public.unfinished_checkout_rate_ok(text), public.unfinished_checkout_link_session(uuid, uuid, uuid),
 --     public.unfinished_checkout_resume(text), public.unfinished_checkout_paid_order_for(uuid);
---   DROP TABLE IF EXISTS public.unfinished_checkout_messages, public.unfinished_checkouts,
+--   DROP TABLE IF EXISTS public.unfinished_checkout_attempts, public.unfinished_checkout_messages, public.unfinished_checkouts,
 --     public.event_checkout_reminder_settings, public.brand_checkout_reminder_settings;
 --   DELETE FROM public.feature_flags WHERE flag_key = 'checkout_recovery';
 --   ALTER POLICY "Brand team reads ticket_checkout_sessions" ON public.ticket_checkout_sessions
@@ -161,15 +162,30 @@ CREATE TABLE public.unfinished_checkout_messages (
 CREATE INDEX ucm_due_idx ON public.unfinished_checkout_messages (due_at) WHERE state = 'scheduled';
 CREATE INDEX ucm_unfinished_idx ON public.unfinished_checkout_messages (unfinished_id);
 
+-- One row per cart attempt (event, client key). It holds only whether this attempt has carried a
+-- valid email, so adStart.fire is computed from this attempt's own history and never from whether
+-- the person has bought or holds another live record (I-4928-SAVE-UNIFORM). No personal data.
+CREATE TABLE public.unfinished_checkout_attempts (
+  event_id       uuid NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  unfinished_key uuid NOT NULL,
+  email_seen_at  timestamptz,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (event_id, unfinished_key)
+);
+CREATE INDEX unfinished_checkout_attempts_created_idx ON public.unfinished_checkout_attempts (created_at);
+
 ALTER TABLE public.unfinished_checkouts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.unfinished_checkout_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.brand_checkout_reminder_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_checkout_reminder_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.unfinished_checkout_attempts ENABLE ROW LEVEL SECURITY;
 -- No policies, no grants to anon/authenticated: every read and write goes through the functions below.
 REVOKE ALL ON public.unfinished_checkouts, public.unfinished_checkout_messages,
-  public.brand_checkout_reminder_settings, public.event_checkout_reminder_settings FROM PUBLIC, anon, authenticated;
+  public.brand_checkout_reminder_settings, public.event_checkout_reminder_settings,
+  public.unfinished_checkout_attempts FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.unfinished_checkouts, public.unfinished_checkout_messages,
-  public.brand_checkout_reminder_settings, public.event_checkout_reminder_settings TO service_role;
+  public.brand_checkout_reminder_settings, public.event_checkout_reminder_settings,
+  public.unfinished_checkout_attempts TO service_role;
 
 COMMENT ON TABLE public.unfinished_checkouts IS
   '#4928: a buyer who started an event checkout and has not paid. Service role only; hosts never read contact (I-4928-HOST-NO-CONTACT).';
@@ -299,7 +315,9 @@ END;
 $fn$;
 
 -- The one writer. The answer is identical for new, merged, already-bought, test, flag-off and
--- excluded saves (I-4928-SAVE-UNIFORM); only adStart.fire may differ.
+-- excluded saves (I-4928-SAVE-UNIFORM). adStart.fire reads only this attempt's own history
+-- (unfinished_checkout_attempts), so it is the same for fresh, merged and already-bought people.
+-- Test checkouts are never saved.
 CREATE OR REPLACE FUNCTION public.unfinished_checkout_save(p jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
@@ -313,7 +331,7 @@ DECLARE
   v_target public.unfinished_checkouts%ROWTYPE;
   v_row public.unfinished_checkouts%ROWTYPE;
   v_answer_id uuid;
-  v_had_email boolean := false;
+  v_seen boolean;
   v_fire boolean := false;
   v_test boolean;
   v_bought boolean;
@@ -390,7 +408,31 @@ BEGIN
   -- One writer per event at a time: merges by key or contact cannot race.
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('unfinished_checkout:' || v_event_id::text, 0));
 
+  SELECT * INTO v_by_key FROM public.unfinished_checkouts u
+   WHERE u.event_id = v_event_id AND u.unfinished_key = v_key FOR UPDATE;
+
+  -- adStart.fire: the first save of this attempt that carries a valid email, on the web. It reads
+  -- this attempt's own history only, never another record, an order or a staff list, so it is
+  -- the same for fresh, merged, already-bought and test people.
+  SELECT a.email_seen_at IS NOT NULL INTO v_seen FROM public.unfinished_checkout_attempts a
+   WHERE a.event_id = v_event_id AND a.unfinished_key = v_key FOR UPDATE;
+  v_fire := v_email IS NOT NULL AND v_surface = 'web' AND NOT COALESCE(v_seen, false);
+  INSERT INTO public.unfinished_checkout_attempts AS a (event_id, unfinished_key, email_seen_at)
+  VALUES (v_event_id, v_key, CASE WHEN v_email IS NOT NULL THEN now() END)
+  ON CONFLICT (event_id, unfinished_key)
+  DO UPDATE SET email_seen_at = COALESCE(a.email_seen_at, EXCLUDED.email_seen_at);
+
+  -- Test checkouts are never saved (same answer): this attempt's live record, if an earlier save
+  -- made one, is removed with its messages.
   v_test := COALESCE(public.inbound_lead_is_test(v_email, v_name), false);
+  IF v_test THEN
+    IF v_by_key.id IS NOT NULL AND v_by_key.status IN ('open','unfinished') THEN
+      DELETE FROM public.unfinished_checkouts WHERE id = v_by_key.id;
+    END IF;
+    RETURN jsonb_build_object('saved', true, 'id', v_answer_id, 'resumeHint', false,
+                              'adStart', jsonb_build_object('fire', v_fire));
+  END IF;
+
   v_bought := EXISTS (
     SELECT 1 FROM public.orders o
      WHERE o.event_id = v_event_id
@@ -401,13 +443,10 @@ BEGIN
          OR (v_email IS NOT NULL AND lower(btrim(o.buyer_email)) = v_email)
          OR (v_phone IS NOT NULL AND o.buyer_phone_e164 = v_phone)));
 
-  SELECT * INTO v_by_key FROM public.unfinished_checkouts u
-   WHERE u.event_id = v_event_id AND u.unfinished_key = v_key FOR UPDATE;
-
   IF v_by_key.id IS NOT NULL AND v_by_key.status NOT IN ('open','unfinished') THEN
     -- This attempt already paid or closed: nothing changes.
     RETURN jsonb_build_object('saved', true, 'id', v_answer_id, 'resumeHint', false,
-                              'adStart', jsonb_build_object('fire', false));
+                              'adStart', jsonb_build_object('fire', v_fire));
   END IF;
 
   IF v_bought THEN
@@ -428,7 +467,7 @@ BEGIN
        WHERE unfinished_id = v_by_key.id AND state = 'scheduled';
     END IF;
     RETURN jsonb_build_object('saved', true, 'id', v_answer_id, 'resumeHint', false,
-                              'adStart', jsonb_build_object('fire', false));
+                              'adStart', jsonb_build_object('fire', v_fire));
   END IF;
 
   -- The live record for this person (email, then phone, then account).
@@ -473,7 +512,6 @@ BEGIN
       CASE WHEN v_email IS NOT NULL OR v_phone IS NOT NULL THEN now() END)
     RETURNING * INTO v_row;
   ELSE
-    v_had_email := v_row.email IS NOT NULL;
     -- Never take an email or phone that another live record of this event holds.
     IF v_email IS NOT NULL AND EXISTS (SELECT 1 FROM public.unfinished_checkouts u
          WHERE u.event_id = v_event_id AND u.email = v_email AND u.status IN ('open','unfinished')
@@ -509,11 +547,6 @@ BEGIN
      WHERE u.id = v_row.id
      RETURNING * INTO v_row;
   END IF;
-
-  -- adStart.fire: this save first made the email valid, on a live, web, non-test record.
-  v_fire := v_row.email IS NOT NULL AND NOT v_had_email AND v_row.surface = 'web'
-            AND v_row.status IN ('open','unfinished') AND NOT v_row.is_test
-            AND v_row.ad_start_sent_at IS NULL;
 
   RETURN jsonb_build_object('saved', true, 'id', v_answer_id, 'resumeHint', false,
                             'adStart', jsonb_build_object('fire', v_fire));
@@ -679,6 +712,7 @@ BEGIN
        AND coalesce(x.unfinished_at, x.last_activity_at) < now() - interval '90 days'
     RETURNING 1)
   SELECT count(*) INTO v_deleted FROM gone;
+  DELETE FROM public.unfinished_checkout_attempts x WHERE x.created_at < now() - interval '90 days';
   WITH scrubbed AS (
     UPDATE public.unfinished_checkouts x
        SET name = NULL, email = NULL, phone_e164 = NULL, phone_country = NULL, cart = '{}'::jsonb,

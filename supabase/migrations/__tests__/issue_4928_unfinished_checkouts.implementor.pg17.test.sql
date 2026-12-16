@@ -37,6 +37,11 @@
 --   T-1   resume: a valid token returns the saved details once marked; expired / paid / unknown
 --         return expired
 --   M-1   at most one reminder_1 and one reminder_2 per record
+--   U-1   (rework P2-1) the same save sequence gives byte-identical answers, adStart included,
+--         for a fresh person, a person with a live record (merged), one who already bought and a
+--         test person; adStart.fire reads only this attempt's own history
+--   X-1   (rework P3-1) test checkouts are never saved: no row, and a row an earlier save of the
+--         attempt made is removed once the attempt is known to be a test
 --
 -- Fails on revert: without the migration every block fails (the tables and functions do not
 -- exist), and H-3 fails because the brand member reads the expired session's contact.
@@ -125,7 +130,8 @@ BEGIN
   PERFORM pg_temp.ok(to_regclass('public.unfinished_checkouts') IS NOT NULL
     AND to_regclass('public.unfinished_checkout_messages') IS NOT NULL
     AND to_regclass('public.brand_checkout_reminder_settings') IS NOT NULL
-    AND to_regclass('public.event_checkout_reminder_settings') IS NOT NULL, 'B-01 the four tables exist');
+    AND to_regclass('public.event_checkout_reminder_settings') IS NOT NULL
+    AND to_regclass('public.unfinished_checkout_attempts') IS NOT NULL, 'B-01 the five tables exist');
   PERFORM pg_temp.ok((SELECT is_enabled FROM public.feature_flags WHERE flag_key = 'checkout_recovery') = false,
     'B-01 checkout_recovery flag exists and is OFF');
   PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'unfinished-checkouts-sweep'
@@ -163,7 +169,8 @@ BEGIN
   PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM information_schema.role_table_grants
      WHERE table_schema = 'public'
        AND table_name IN ('unfinished_checkouts','unfinished_checkout_messages',
-                          'brand_checkout_reminder_settings','event_checkout_reminder_settings')
+                          'brand_checkout_reminder_settings','event_checkout_reminder_settings',
+                          'unfinished_checkout_attempts')
        AND grantee IN ('anon','authenticated','PUBLIC')), 'H-1 no anon/authenticated grants on the unfinished tables');
 END
 $h1$;
@@ -174,7 +181,8 @@ DO $h2$
 DECLARE t text; v_denied boolean;
 BEGIN
   FOREACH t IN ARRAY ARRAY['unfinished_checkouts','unfinished_checkout_messages',
-                           'brand_checkout_reminder_settings','event_checkout_reminder_settings'] LOOP
+                           'brand_checkout_reminder_settings','event_checkout_reminder_settings',
+                           'unfinished_checkout_attempts'] LOOP
     v_denied := false;
     BEGIN
       EXECUTE format('SELECT count(*) FROM public.%I', t);
@@ -267,10 +275,13 @@ BEGIN
   a := pg_temp.save('e1', 'k2', '{"email":"ada@i4928-guest.com","cart_total_minor":7500}');
   SELECT * INTO u FROM public.unfinished_checkouts WHERE event_id = pg_temp.u('e1');
   PERFORM pg_temp.ok(pg_temp.rows_for('e1') = 1 AND u.unfinished_key = pg_temp.u('k1') AND u.cart_total_minor = 7500
-    AND u.name = 'Ada L' AND NOT (a->'adStart'->>'fire')::boolean,
+    AND u.name = 'Ada L',
     'A-6 the same email folds the second attempt into the one record (updated, not a second row)');
+  PERFORM pg_temp.ok((a->'adStart'->>'fire')::boolean,
+    'A-6 adStart.fire is this attempt''s own first email, whether or not it merged (P2-1)');
   PERFORM pg_temp.ok((a->>'id')::uuid <> u.id, 'A-6 the merged answer never returns the other attempt''s record id');
-  PERFORM pg_temp.ok((a - 'id') = v_uniform, 'A-6 the merged answer is the uniform answer');
+  PERFORM pg_temp.ok((a - 'id' - 'adStart') = (v_uniform - 'adStart'),
+    'A-6 the merged answer is the uniform answer (adStart is checked across people in U-1)');
 
   -- K-2: excluded saves write nothing and answer the same.
   a := pg_temp.save('e2', 'kf', '{"email":"k2@i4928-guest.com","cart_total_minor":0}');
@@ -337,8 +348,9 @@ BEGIN
   a := pg_temp.save('e1', 'kbo2', '{"name":"Bo Buyer","email":"I4928-BUYER@i4928-guest.com"}');
   SELECT * INTO u FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('kbo2');
   PERFORM pg_temp.ok(u.status = 'closed' AND u.close_reason = 'already_bought' AND u.email IS NULL
-    AND u.name IS NULL AND NOT u.reminders_on AND (a - 'id') = v_uniform,
-    'B-3 a buyer who already paid and starts again is closed/already_bought, no contact, same answer');
+    AND u.name IS NULL AND NOT u.reminders_on AND (a - 'id' - 'adStart') = (v_uniform - 'adStart')
+    AND (a->'adStart'->>'fire')::boolean,
+    'B-3 a buyer who already paid and starts again is closed/already_bought, no contact, same answer (fire as any first email)');
   -- B-3 by phone only, from a signed-out tab.
   a := pg_temp.save('e1', 'kbo3', '{"phone_e164":"+12025550102"}');
   PERFORM pg_temp.ok((SELECT close_reason FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('kbo3')) = 'already_bought',
@@ -372,6 +384,60 @@ BEGIN
 END
 $b$;
 
+-- U-1 / X-1 (rework P2-1, P3-1) ---------------------------------------------------------------
+DO $u$
+DECLARE
+  p record; a jsonb; v_seq text; v_first text := NULL; v_rows integer;
+BEGIN
+  -- Ada holds a live record on e1 (A-6); Bo already bought on e1 (B-2); Fay is new; Demo is a test.
+  FOR p IN SELECT * FROM (VALUES
+      ('fresh',  'Fay Fresh',   'fay-fresh@i4928-guest.com'),
+      ('merged', 'Ada Lovelace','ada@i4928-guest.com'),
+      ('bought', 'Bo Buyer',    'i4928-buyer@i4928-guest.com'),
+      ('test',   'Demo Person', 'demo-person@i4928-guest.com')) v(tag, nm, em) LOOP
+    v_seq := '';
+    -- One attempt: name first, then the email, then the email again.
+    a := pg_temp.save('e1', 'u1-' || p.tag, jsonb_build_object('name', p.nm));
+    v_seq := v_seq || (a - 'id')::text;
+    a := pg_temp.save('e1', 'u1-' || p.tag, jsonb_build_object('name', p.nm, 'email', p.em));
+    v_seq := v_seq || (a - 'id')::text;
+    a := pg_temp.save('e1', 'u1-' || p.tag, jsonb_build_object('name', p.nm, 'email', p.em));
+    v_seq := v_seq || (a - 'id')::text;
+    -- A second attempt that starts with the email.
+    a := pg_temp.save('e1', 'u2-' || p.tag, jsonb_build_object('name', p.nm, 'email', p.em));
+    v_seq := v_seq || (a - 'id')::text;
+    IF v_first IS NULL THEN
+      v_first := v_seq;
+      PERFORM pg_temp.ok(v_seq = '{"saved": true, "adStart": {"fire": false}, "resumeHint": false}'
+        || '{"saved": true, "adStart": {"fire": true}, "resumeHint": false}'
+        || '{"saved": true, "adStart": {"fire": false}, "resumeHint": false}'
+        || '{"saved": true, "adStart": {"fire": true}, "resumeHint": false}',
+        'U-1 fresh: fire only on each attempt''s first valid email (' || v_seq || ')');
+    ELSE
+      PERFORM pg_temp.ok(v_seq = v_first,
+        'U-1 ' || p.tag || ': byte-identical answers to a fresh person, adStart included (' || v_seq || ')');
+    END IF;
+  END LOOP;
+  -- X-1: the test person left no row.
+  SELECT count(*) INTO v_rows FROM public.unfinished_checkouts
+   WHERE unfinished_key IN (pg_temp.u('u1-test'), pg_temp.u('u2-test')) OR email = 'demo-person@i4928-guest.com';
+  PERFORM pg_temp.ok(v_rows = 0, 'X-1 a test checkout stores no row');
+  -- X-1: an attempt that turns out to be a test loses the row its earlier save made.
+  PERFORM pg_temp.save('e1', 'x1', '{"name":"Rae Real"}');
+  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('x1')),
+    'X-1 setup: a real name starts a record');
+  a := pg_temp.save('e1', 'x1', '{"name":"Rae Test","email":"rae@i4928-guest.com"}');
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('x1'))
+    AND NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE email = 'rae@i4928-guest.com'),
+    'X-1 once the attempt is a test its record is removed and the email is not kept');
+  -- The attempts ledger holds no personal data.
+  PERFORM pg_temp.ok((SELECT array_agg(column_name::text ORDER BY column_name) FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'unfinished_checkout_attempts')
+     = ARRAY['created_at','email_seen_at','event_id','unfinished_key'],
+    'U-1 unfinished_checkout_attempts holds only the event, the attempt key and timestamps');
+END
+$u$;
+
 -- S-1 / S-2 / S-3 / M-1 -------------------------------------------------------------------------
 DO $s$
 DECLARE a jsonb; u public.unfinished_checkouts%ROWTYPE; v_old uuid; v_new uuid; v_test uuid; v_bad uuid;
@@ -379,7 +445,12 @@ DECLARE a jsonb; u public.unfinished_checkouts%ROWTYPE; v_old uuid; v_new uuid; 
 BEGIN
   PERFORM pg_temp.save('e3', 'ks1', '{"name":"Sam Sweep","email":"sam@i4928-guest.com"}');
   PERFORM pg_temp.save('e3', 'ks2', '{"name":"Nia New","email":"nia@i4928-guest.com"}');
-  PERFORM pg_temp.save('e3', 'ks3', '{"name":"Test Person","email":"tester@i4928-guest.com"}');
+  a := pg_temp.save('e3', 'ks3', '{"name":"Test Person","email":"tester@i4928-guest.com"}');
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('ks3')),
+    'S-1 a test person is never saved (P3-1)');
+  -- The sweep still closes a test row written before that rule (defence in depth).
+  PERFORM pg_temp.save('e3', 'ks3', '{"name":"Rae Real","email":"rae-legacy@i4928-guest.com"}');
+  UPDATE public.unfinished_checkouts SET is_test = true WHERE unfinished_key = pg_temp.u('ks3');
   PERFORM pg_temp.save('e3', 'ks4', '{"name":"Bad Row","email":"bad@i4928-guest.com"}');
   PERFORM pg_temp.save('e3', 'ks5', '{"name":"Mo Missed","email":"mo@i4928-guest.com"}');
   SELECT id INTO v_old FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('ks1');
@@ -387,7 +458,6 @@ BEGIN
   SELECT id INTO v_test FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('ks3');
   SELECT id INTO v_bad FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('ks4');
   SELECT id INTO v_miss FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('ks5');
-  PERFORM pg_temp.ok((SELECT is_test FROM public.unfinished_checkouts WHERE id = v_test), 'S-1 a test person is saved as a test');
   UPDATE public.unfinished_checkouts SET last_activity_at = now() - interval '31 minutes' WHERE id IN (v_old, v_test, v_bad);
   UPDATE public.unfinished_checkouts SET last_activity_at = now() - interval '10 minutes' WHERE id = v_new;
   -- S-3: Mo paid but the trigger never saw it (order written with triggers off).
