@@ -8,7 +8,10 @@ import {
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
 import { Icon } from "../ui/Icon";
 import { CalendarEmbed } from "@mingla/calendar/CalendarField";
-import { deviceTimeZone, DARK_INLINE_CALENDAR_CONFIG, DARK_TOKENS, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
+import { deviceTimeZone, DARK_INLINE_CALENDAR_CONFIG, DARK_TOKENS, firstOpenSlotToday, futureDateTimeBounds, useExplorerCalendarLabels } from "../calendar/explorerInlineCalendar";
+
+// #4523: moved beside the other picker helpers; re-exported for existing callers.
+export { firstOpenSlotToday };
 import { InlineTimeGrid } from "../calendar/InlineTimeGrid";
 import { toDayString } from "../../utils/programFormat";
 import DateOptionsGrid from "./DateOptionsGrid";
@@ -63,19 +66,6 @@ const noopDone = (): void => undefined;
 const pad2 = (n: number): string => String(n).padStart(2, "0");
 /** "HH:mm" for the shared picker's time value. */
 const toHm = (d: Date): string => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-
-/**
- * #4882: the first slot on the step that has not passed yet (18:41 → 19:00,
- * 18:30:00 → 18:30). Past midnight's last slot it returns "24:00", which is
- * after every slot, so "Today" then offers none.
- */
-export const firstOpenSlotToday = (now: Date, stepMinutes: number): string => {
-  let minutes = now.getHours() * 60 + now.getMinutes();
-  if (now.getSeconds() > 0 || now.getMilliseconds() > 0) minutes += 1;
-  const slot = Math.ceil(minutes / stepMinutes) * stepMinutes;
-  if (slot >= 24 * 60) return "24:00";
-  return `${pad2(Math.floor(slot / 60))}:${pad2(slot % 60)}`;
-};
 
 export default function ProposeDateTimeModal({
   visible,
@@ -454,6 +444,9 @@ export default function ProposeDateTimeModal({
     />
   );
 
+  // #4523: read the clock on every render so the open calendar never offers a slot that has passed.
+  const pickBounds = futureDateTimeBounds(new Date(), 30);
+
   return (
     <>
       <BaseBottomSheet
@@ -611,7 +604,9 @@ export default function ProposeDateTimeModal({
                         label={t('activity:proposeDateTimeModal.selectDate')}
                         value={{ date: toDayString(customDate), time: customTime ? toHm(customTime) : "" }}
                         onChange={handleCalendarDateTimePicked}
-                        min={toDayString(new Date())}
+                        // #4523: today offers only the times still ahead.
+                        min={pickBounds.min}
+                        minTime={pickBounds.minTime}
                         // #4882: this sheet scrolls as a whole; a nested time list would never get
                         // the drag on Android, so the times lie flat, half-hourly to stay short.
                         timeStepMinutes={30}

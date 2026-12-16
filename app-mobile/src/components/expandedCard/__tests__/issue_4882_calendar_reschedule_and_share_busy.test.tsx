@@ -243,4 +243,21 @@ describe("#4882: Schedule from a Calendar plan moves it; Share never stays busy"
     expect(share().props.accessibilityState).toEqual({ disabled: false, busy: false });
     TestRenderer.act(() => r.unmount());
   });
+
+  it("#4523: the schedule picker never offers a time that has passed today", () => {
+    jest.useFakeTimers({ now: new Date(2026, 11, 15, 13, 7, 0, 0), doNotFake: ["nextTick", "setImmediate"] });
+    try {
+      let root: import("react-test-renderer").ReactTestRenderer | null = null;
+      TestRenderer.act(() => { root = TestRenderer.create(React.createElement(CardShape, { onScheduleSuccess: () => undefined })); });
+      const r = root as unknown as import("react-test-renderer").ReactTestRenderer;
+      const schedule = r.root.find((n: Node) => n.props?.logId === "schedule" && typeof n.props?.onPress === "function");
+      TestRenderer.act(() => { schedule.props.onPress(); });
+      const props = mockCalendarProps as Record<string, any>;
+      expect(props.min).toBe("2026-12-15");
+      expect(props.minTime).toBe("13:15");
+      TestRenderer.act(() => r.unmount());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

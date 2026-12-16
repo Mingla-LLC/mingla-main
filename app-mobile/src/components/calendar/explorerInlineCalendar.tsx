@@ -97,3 +97,34 @@ export function deviceTimeZone(): string {
     return 'UTC';
   }
 }
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/**
+ * #4882: the first slot on the step that has not passed yet (18:41 → 19:00,
+ * 18:30:00 → 18:30). Past midnight's last slot it returns "24:00", which is
+ * after every slot, so "Today" then offers none.
+ */
+export const firstOpenSlotToday = (now: Date, stepMinutes: number): string => {
+  let minutes = now.getHours() * 60 + now.getMinutes();
+  if (now.getSeconds() > 0 || now.getMilliseconds() > 0) minutes += 1;
+  const slot = Math.ceil(minutes / stepMinutes) * stepMinutes;
+  if (slot >= 24 * 60) return '24:00';
+  return `${pad2(Math.floor(slot / 60))}:${pad2(slot % 60)}`;
+};
+
+/**
+ * #4523: bounds for a date-and-time picker that may not reach into the past
+ * (device clock, matching `deviceTimeZone()`). The first day is today, and on
+ * it only the slots still ahead are offered; once today's last slot has gone
+ * the first day is tomorrow, with every time open.
+ */
+export function futureDateTimeBounds(now: Date, stepMinutes: number): { min: string; minTime: string | undefined } {
+  const ymd = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const slot = firstOpenSlotToday(now, stepMinutes);
+  if (slot === '24:00') {
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    return { min: ymd(tomorrow), minTime: undefined };
+  }
+  return { min: ymd(now), minTime: slot };
+}
