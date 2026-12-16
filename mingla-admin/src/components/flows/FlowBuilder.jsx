@@ -60,13 +60,13 @@ function StepRail({ draft, selected, onSelect, onMove, onRemove, onAdd, canEdit,
   const [menu, setMenu] = useState(null);
   const steps = draft.steps || [];
   return (
-    <nav aria-label="Steps" data-step-rail="" className="grid content-start gap-2">
-      <ol className="grid gap-2">
+    <nav aria-label="Steps" data-step-rail="" className="grid min-w-0 content-start gap-2">
+      <ol className="grid min-w-0 gap-2">
         {steps.map((s, i) => {
           const bad = problemsByStep[s.id]?.length > 0;
           return (
-            <li key={s.id} className="grid gap-1">
-              <div className={`flex items-center gap-1 rounded-xl border-[1.5px] ${selected === s.id ? "border-[var(--a-text)] bg-[var(--a-soft)]" : "border-[var(--a-line)]"}`}>
+            <li key={s.id} className="grid min-w-0 gap-1">
+              <div className={`flex min-w-0 items-center gap-1 overflow-hidden rounded-xl border-[1.5px] ${selected === s.id ? "border-[var(--a-text)] bg-[var(--a-soft)]" : "border-[var(--a-line)]"}`}>
                 <button type="button" aria-current={selected === s.id ? "step" : undefined} data-rail-step={s.id} onClick={() => onSelect(s.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left">
                   <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--a-text)] text-[11px] font-bold text-[var(--a-panel)]">{i + 1}</span>
                   <span className="min-w-0"><span className="block truncate text-sm font-semibold text-[var(--color-text-primary)]">{stepLabel(s)}{bad && <span aria-label="Needs attention" className="ml-1.5 inline-block h-2 w-2 rounded-full bg-[var(--a-acc)]" />}</span>
@@ -239,8 +239,8 @@ export function FlowBuilder({ flowId, tab, onTab, onBack, initialStep = null }) 
 
       <div role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} className="min-w-0">
         {tab === "build" && (
-          <div className="grid min-w-0 gap-4 min-[900px]:grid-cols-[minmax(220px,260px)_minmax(0,1fr)] min-[1280px]:grid-cols-[260px_minmax(0,1fr)_320px]" data-flow-build="">
-            <div className="grid content-start gap-3">
+          <div className="grid min-w-0 gap-4 min-[900px]:grid-cols-[minmax(220px,280px)_minmax(0,1fr)] min-[1500px]:grid-cols-[280px_minmax(0,1fr)_320px]" data-flow-build="">
+            <div className="grid min-w-0 content-start gap-3">
               <StepRail draft={draft} selected={step?.id} onSelect={setSelected} canEdit={canEdit} problemsByStep={problemsByStep}
                 onMove={(id, by) => edit(moveStep(draft, id, by))}
                 onRemove={(id) => { edit(removeStep(draft, id)); setSelected(null); }}
@@ -256,7 +256,7 @@ export function FlowBuilder({ flowId, tab, onTab, onBack, initialStep = null }) 
                 onPatch={(patch) => edit(updateStep(draft, step.id, patch))}
                 onStep={(next) => edit({ ...draft, steps: draft.steps.map((x) => (x.id === step.id ? next : x)) })} />
             </div>
-            <div className="min-w-0 min-[900px]:col-span-2 min-[1280px]:col-span-1" data-live-preview=""><PhonePreview form={form} draft={draft} step={step} /></div>
+            <div className="min-w-0 min-[900px]:col-span-2 min-[1500px]:col-span-1" data-live-preview=""><PhonePreview form={form} draft={draft} step={step} /></div>
           </div>
         )}
         {tab === "design" && <DesignTab def={draft} edit={edit} canEdit={canEdit} form={form} />}
