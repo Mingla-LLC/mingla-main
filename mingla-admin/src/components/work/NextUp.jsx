@@ -9,7 +9,7 @@
 // A row that just closed by itself fades out with "Closed: call logged" for 4 seconds.
 // Team › Overdue is the stand-up view: grouped by person, most overdue first, with Talk through
 // (one row at a time, big) and the three real answers: Do it, Push to… (asks why), Hand to….
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mail, MessageCircle } from "lucide-react";
 import { useNextUp, announceNextUpChange } from "../../hooks/useNextUp";
 import { byDay, closedRows, dueWords, leadToldWords, overdueSplit, standupGroups, verbWords } from "../../lib/nextAction";
@@ -17,6 +17,8 @@ import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
 import { useToast } from "../../context/ToastContext";
 import * as crm from "../../services/crmService";
+import { leadsWaiting } from "../../services/flowsService";
+import { useServerRead } from "../../hooks/useServerRead";
 import { errorWords } from "../../lib/crmModel";
 import { Popover } from "../ops/Popover";
 import { Box, Chip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SourceChip } from "./WorkKit";
@@ -243,7 +245,16 @@ export function NextUpView({ me }) {
   const [schedule, setSchedule] = useState(null);
   const seen = useRef({});
   const [, setFadeTick] = useState(0);
-  const boxes = read.data?.boxes || read.data?.sections || [];
+  const allBoxes = read.data?.boxes || read.data?.sections || [];
+  // #4847 S4: "Leads waiting" is pinned above everything: A-lead and follow-up alerts on cards that came in through a flow, sorted by due.
+  const waiting = useServerRead(useCallback(() => leadsWaiting(scope === "team" ? "team" : "mine"), [scope]));
+  const waitingItems = waiting.data?.items || [];
+  // An alert shown in Leads waiting is not shown again below it.
+  const boxes = useMemo(() => {
+    const ids = new Set(waitingItems.map((w) => w.alert_id).filter(Boolean));
+    if (!ids.size) return allBoxes;
+    return allBoxes.map((b) => { const items = (b.items || []).filter((it) => !ids.has(it.alert_id)); return { ...b, items, count: Math.max(0, (b.count ?? items.length) - ((b.items || []).length - items.length)) }; });
+  }, [allBoxes, waitingItems]);
   const today = read.data?.today || "";
   const zone = read.data?.time_zone || "Africa/Lagos";
   const team = useMemo(() => (people.people || []).filter((p) => !p.invited && p.email !== me), [people.people, me]);
@@ -327,6 +338,13 @@ export function NextUpView({ me }) {
         <Standup items={overdueItems} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} onPush={setPushFor} onHand={setHandFor} />
       ) : (
         <div className="grid min-w-0 gap-4 min-[1200px]:grid-cols-2">
+          {waitingItems.length > 0 && (
+            <div className="min-[1200px]:col-span-2" data-leads-waiting="">
+              <Box id="next-leads-waiting" title="Leads waiting" count={waitingItems.length}>
+                {waitingItems.map((item, i) => <Row key={`${item.alert_id}:${i}`} item={item} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />)}
+              </Box>
+            </div>
+          )}
           {boxes.map((s) => (
             <Box key={s.key} id={`next-${s.key}`} title={s.key === "soon" ? "Coming up · next 5 working days" : s.title} count={s.count}>
               {s.key === "today" && fading.map((c) => (

@@ -105,7 +105,7 @@ function PhonePreview({ form, draft, step }) {
   const def = useMemo(() => previewDefFromFlow(draft, form.audience, form.name), [draft, form]);
   if (step?.type === "details") return <FormPreviewFrame form={{ id: form.id, key: form.key, name: form.name }} def={def} device="phone" />;
   return (
-    <div data-phone-mock={step?.type || ""} className="mx-auto w-full max-w-[300px] rounded-[32px] border-[8px] border-[#111110] bg-[var(--color-background-primary)] p-4" style={{ minHeight: 380 }}>
+    <div data-phone-mock={step?.type || ""} className="mx-auto w-full max-w-[300px] rounded-[32px] border-[8px] border-[var(--a-ink)] bg-[var(--color-background-primary)] p-4" style={{ minHeight: 380 }}>
       <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--a-text2)]">{stepLabel(step)}</p>
       {step?.type === "page" && (step.blocks || []).map((b, i) => (
         <p key={i} className={b.type === "heading" ? "mt-3 font-serif text-[22px] leading-tight" : b.type === "button" ? "mt-4 rounded-full bg-[var(--a-text)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--a-panel)]" : "mt-2 text-sm text-[var(--a-text2)]"}>

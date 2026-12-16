@@ -422,8 +422,8 @@ export function similarIcps(pipeline, text) {
 export function gradeCard(recordId, pipeline) {
   return call(() => supabase.rpc("grading_card_get", { p_record: recordId, p_pipeline: pipeline }));
 }
-export function saveAnswers(recordId, pipeline, answers) {
-  return call(() => supabase.rpc("grading_answers_save", { p_record: recordId, p_pipeline: pipeline, p_answers: answers, p_source: "panel", p_dates: null }));
+export function saveAnswers(recordId, pipeline, answers, source = "panel") {
+  return call(() => supabase.rpc("grading_answers_save", { p_record: recordId, p_pipeline: pipeline, p_answers: answers, p_source: source, p_dates: null }));
 }
 export function gradeByHand(recordId, pipeline, grade, reason) {
   return call(() => supabase.rpc("crm_record_set_grade_by_hand", { p_record: recordId, p_pipeline: pipeline, p_grade: grade, p_reason: reason }));

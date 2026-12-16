@@ -43,6 +43,7 @@ const SetupReviewPanel = lazy(() => import("../setup/SetupReviewPanel").then((m)
 // #4847 M38: one email thread on a card (id = any email in it).
 const EmailThreadPanel = lazy(() => import("../work/EmailThreadPanel").then((m) => ({ default: m.EmailThreadPanel })));
 // #4847 S4: the Flows side panels (host types, question sets, calendars, automations, one response).
+const CallGradePanel = lazy(() => import("../flows/CallGradePanel").then((m) => ({ default: m.CallGradePanel })));
 const FlowSidePanel = lazy(() => import("../flows/FlowPanels").then((m) => ({ default: m.FlowSidePanel })));
 const FilePreviewPanel = lazy(() => import("../library/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })));
 
@@ -334,6 +335,12 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
         </Suspense>
       );
     }
+    case "callgrade":
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Grade on a call"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <CallGradePanel key={side.id} recordId={side.id} onClose={onClose} />
+        </Suspense>
+      );
     case "flowpanel":
     case "qset":
     case "response":
