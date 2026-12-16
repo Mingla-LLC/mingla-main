@@ -244,9 +244,6 @@ export function parseSocial(
 }
 
 /** Characters that never belong in a one-line answer (they could break the invite text). */
-/** A script or file link is never kept, even as typed text (mirrors booking-social.ts). */
-const UNSAFE_SCHEME = /^(javascript|data|vbscript|file):/i;
-const ANSWER_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
 
 /** A web search for what was typed, kept within the 300-character link limit. */
 export function socialLookupUrl(
@@ -268,33 +265,46 @@ export function socialLookupUrl(
 }
 
 /**
- * #4238: the booker's main social as the booking accepts it. A link or handle
- * we can read becomes its profile link (parseSocial); anything else that is
- * not empty is kept as typed, with a search link, so a real lead is never
- * refused over how they wrote their page. Null only when empty, over-long,
- * multi-line, a script or file link, or on an unknown platform.
+ * #4847 S2: the booker's main social as the booking accepts it: a handle (@name) or a profile/website URL only
+ * (parseSocial). Free text is refused on the server (a host once typed a password here and it reached the
+ * calendar invite through a search link). Null when it is not a handle or a URL.
  */
 export function parseSocialAnswer(
   platformRaw: unknown,
   handleRaw: unknown,
 ): BookingSocial | null {
-  const read = parseSocial(platformRaw, handleRaw);
-  if (read !== null) return read;
-  const platform = parseSocialPlatform(platformRaw);
-  if (platform === null || typeof handleRaw !== "string") return null;
-  const value = handleRaw.trim();
-  if (
-    value === "" || value.length > MAX_SOCIAL_INPUT ||
-    ANSWER_CONTROL_CHARS.test(value) || UNSAFE_SCHEME.test(value)
-  ) {
-    return null;
-  }
-  return {
-    platform,
-    display: value,
-    url: socialLookupUrl(platform, value),
-    lookup: true,
-  };
+  return parseSocial(platformRaw, handleRaw);
+}
+
+/**
+ * #4847 S2: the calendar invite carries only the person's name, their business, the call link (the Google Meet on the
+ * invite) and the booking's place in Admin. No answer is ever copied into it as free text: names are single
+ * sanitized lines (the caller passes sanitizeLine output), and every other answer stays on the booking row.
+ */
+export function buildInviteDescription(input: {
+  name: string;
+  venue: string;
+  adminUrl: string;
+}): string {
+  return [
+    "Mingla call",
+    `Name: ${input.name}`,
+    input.venue ? `Business: ${input.venue}` : "",
+    "Join with the Google Meet link on this invite.",
+    `In Mingla Admin: ${input.adminUrl}`,
+  ].filter(Boolean).join("\n");
+}
+
+/** The booking's place in Admin: its flow or form response when it has one, else the pipeline's Demos. */
+export function adminBookingUrl(
+  audience: "host" | "creator" | "local",
+  formSubmissionId: string | null,
+): string {
+  const tab = audience === "creator" ? "creators" : audience === "local" ? "locals" : "hosts";
+  const base = `https://admin.usemingla.com/#/work-board?view=pipeline&tab=${tab}`;
+  return formSubmissionId && /^[0-9a-f-]{36}$/.test(formSubmissionId)
+    ? `${base}&response=${formSubmissionId}`
+    : `${base}&demos=1`;
 }
 
 export type WebsiteResult = { ok: true; url: string | null } | { ok: false };

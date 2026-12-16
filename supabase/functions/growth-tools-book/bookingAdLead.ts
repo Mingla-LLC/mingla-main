@@ -152,10 +152,11 @@ export async function recordBookingConversions(
     if (!formLink) {
       leadEventId = await recordLabelledLead(db, { label, subjectId: bookingId, ad: ad ?? OPTED_OUT_CONTEXT, source: "book_a_call", contact }, deps.fire);
     }
-    // #4847 S2: a flow booking's Schedule is credited to the response's own click (form:<response id>).
+    // #4847 S2 (Q4): a booking from a form or a flow credits its Schedule to that submission's own stored click
+    // (form:<submission id>); a direct booking keeps its own.
     const goalEventId = await recordCallBooked(db, {
       label, bookingId, source: "book_a_call", contact,
-      creditSubjectId: formLink?.flow ? `form:${formLink.id}` : null,
+      creditSubjectId: formLink ? `form:${formLink.id}` : null,
     }, deps.fire);
     await db.from("book_call_leads").update({ lead_event_id: leadEventId, goal_event_id: goalEventId }).eq("id", bookingId);
     // Stop rule "booked": the person's follow-ups end now.

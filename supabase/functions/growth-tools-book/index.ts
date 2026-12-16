@@ -69,7 +69,6 @@ import { resolveRuntimeString } from "../_shared/runtimeConfig.ts";
 // suites can assert on the rendered strings without touching Google or Resend.
 import {
   buildAttendees,
-  buildEventDescription,
   buildNotifyRecipients,
   originLabel,
   parseBookingGuests,
@@ -77,8 +76,9 @@ import {
 } from "./bookingDetails.ts";
 import {
   AUDIENCE_CALL_LABELS,
+  adminBookingUrl,
   type BookingContext,
-  buildBookingDescription,
+  buildInviteDescription,
   buildEventSummary,
   buildPrivateProperties,
   CREATOR_MAKES_LABELS,
@@ -1498,10 +1498,12 @@ async function handleBook(
         },
         body: JSON.stringify({
           summary: buildEventSummary(context, name, venue),
-          description: buildBookingDescription(
-            context,
-            buildEventDescription({ name, email, venue, reportUrl, source }),
-          ),
+          // #4847 S2: only name, business, the call link and the Admin link (never an answer as free text).
+          description: buildInviteDescription({
+            name,
+            venue,
+            adminUrl: adminBookingUrl(context.audience, extras.formSubmissionId ?? null),
+          }),
           extendedProperties: {
             private: {
               ...buildPrivateProperties(context, source),

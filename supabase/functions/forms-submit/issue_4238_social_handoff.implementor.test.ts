@@ -48,17 +48,14 @@ const handoff = (online: unknown) =>
     online,
   }, WHO);
 
-Deno.test("#4238 a typed answer goes to the booking page as typed and the booking accepts it", () => {
+// #4847 S2: the booking page still receives what was typed, but the booking refuses free text (a handle or a URL
+// only), so it can never reach the calendar invite. The page asks again for the social.
+Deno.test("#4238 a typed answer goes to the booking page as typed; the booking refuses free text (#4847)", () => {
   const p = handoff({ platform: "instagram", text: "Sirocco Lagos" });
   assertEquals(p.social_platform, "instagram");
   assertEquals(p.social_handle, "Sirocco Lagos");
   assertEquals(p.website, undefined);
-  const ctx = parseBookingContext(p);
-  assertEquals(ctx.ok, true);
-  if (ctx.ok) {
-    assertEquals(ctx.context.social.display, "Sirocco Lagos");
-    assertEquals(ctx.context.social.lookup, true);
-  }
+  assertEquals(parseBookingContext(p), { ok: false, field: "social" });
 });
 
 Deno.test("#4238 a website answer still fills the website and books", () => {
@@ -71,9 +68,6 @@ Deno.test("#4238 a website answer still fills the website and books", () => {
 Deno.test("#4238 a typed website answer is not passed on as the website", () => {
   const p = handoff({ platform: "website", text: "Sirocco Lagos" });
   assertEquals(p.website, undefined);
-  const ctx = parseBookingContext(p);
-  assertEquals(ctx.ok, true);
-  if (ctx.ok && ctx.context.audience === "host") {
-    assertEquals(ctx.context.website, null);
-  }
+  // #4847 S2: and the typed text is refused as a social too (a handle or a URL only).
+  assertEquals(parseBookingContext(p), { ok: false, field: "social" });
 });
