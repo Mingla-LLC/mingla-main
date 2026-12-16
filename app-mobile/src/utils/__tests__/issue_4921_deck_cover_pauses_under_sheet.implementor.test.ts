@@ -10,6 +10,8 @@
 // import useIsFocused from anywhere but @react-navigation/native (two copies
 // would disagree) -> the import gate fails.
 //
+// MINGLA-INVARIANT: I-4921-DECK-COVER-PAUSES-UNDER-SHEET | issue #4921 | the deck card cover video plays only when it is the top card, the deck has focus and no expanded sheet covers it
+//
 // Run: deno test --allow-read --no-check app-mobile/src/utils/__tests__/issue_4921_deck_cover_pauses_under_sheet.implementor.test.ts
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 
