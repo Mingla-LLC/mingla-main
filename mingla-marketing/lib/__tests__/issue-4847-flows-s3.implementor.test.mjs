@@ -208,6 +208,7 @@ function mountFlow(replies, { form = FORM, placement = 'form_page', search = '' 
       ...TOOL_STUBS,
       '@/lib/flows/browser': `module.exports = {
         postFlow: async (i) => { globalThis.__posts.push(i); if (i.op === 'save') return { ok: true }; const r = globalThis.__replies.shift(); return r ?? { ok: false, kind: 'server' } },
+        postNotYou: async () => true,
         fetchPrefill: async () => globalThis.__prefill ?? null }`,
       '@/lib/marketing-pixels': 'module.exports = { fireMarketingLead(l, id) { globalThis.__leads.push([l, id]) } }',
       '@/lib/growth-tools-transport': 'module.exports = { postGrowthTools: async () => null }',

@@ -138,11 +138,7 @@ describe("#4238 U-A4 the route and the tab count", () => {
     assert.deepEqual(h.M.formsRoute("#/forms?tab=unfinished"), { id: null, tab: "unfinished" });
     assert.deepEqual(h.M.formsRoute("#/forms?tab=bogus"), { id: null, tab: null });
   });
-  it("FormsPage reads the sessions once and shows the count on the tab", () => {
-    const src = readSrc("pages/FormsPage.jsx");
-    assert.match(src, /const loadSessions = useCallback\(\(\) => listFormSessions\(\), \[\]\);/);
-    assert.match(src, /\{ id: "unfinished", label: <span[^\n]*Unfinished\{unfinishedCount > 0/);
-    assert.match(src, /<UnfinishedTab sessions=\{sessions\}/);
+  it("the sessions service calls stay (the Forms page itself is gone, #4847 S6: Unfinished lives in Flows › Responses)", () => {
     const svc = readSrc("services/formsService.js");
     assert.match(svc, /rpc\("admin_form_sessions", \{ p_form_id: formId, p_status: status \}\)/);
     assert.match(svc, /rpc\("admin_form_session_get", \{ p_id: id \}\)/);

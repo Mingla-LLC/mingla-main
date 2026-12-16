@@ -31,6 +31,9 @@
 -- crm_4847_answers_save_core (Q1), the first-C park (Q2), the step title (Q5), the social identifier (SOC).
 BEGIN;
 SET LOCAL client_min_messages = warning;
+-- #4847 S6 (M56): flows run only while Flows is switched on; this suite tests the flow runtime, so it switches it on
+-- inside its own transaction (rolled back). On a chain without M56 the row does not exist and nothing changes.
+UPDATE public.ops_settings SET value = '{"on": true}'::jsonb WHERE key = 'flows_runtime_on';
 
 CREATE TEMP TABLE m52_results (seq serial, label text, ok boolean, detail text);
 GRANT ALL ON m52_results TO PUBLIC;

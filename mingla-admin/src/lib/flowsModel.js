@@ -251,7 +251,7 @@ export function stepLabel(step) {
 /** One line for the rail: what the step does now. */
 export function stepSummary(step, ctx = {}) {
   switch (step?.type) {
-    case "details": return `${(step.fields || []).length} fields${step.contact_first ? ", contact first" : ""}`;
+    case "details": return movedFormFields(step) ? `${movedFormFields(step).length} fields, the form's own` : `${detailKeys(step.fields).length} fields${step.contact_first ? ", contact first" : ""}`;
     case "questions": return step.question_set_id ? (ctx.questionSets?.find((q) => q.id === step.question_set_id)?.name || "A question set") : "Pick a question set";
     case "route": return `${Math.max(0, (step.paths || []).length - 1)} paths and Otherwise`;
     case "booking": return step.calendar_key ? (ctx.calendars?.find((c) => c.key === step.calendar_key)?.name || step.calendar_key) : "Pick a calendar";
@@ -510,10 +510,52 @@ const DETAIL_FIELD = Object.freeze({
   social: { key: "social", type: "social", label: "Instagram or TikTok", required: false },
 });
 
+/**
+ * #4847 S6: About you's field keys, whichever way the step holds them: the builder's keys ("email"), or the website's
+ * objects ({ key: "email", required }) that the public page reads (flows made by the S6 move use these).
+ */
+export function detailKeys(fields) {
+  return (Array.isArray(fields) ? fields : []).map((f) => (typeof f === "string" ? f : f && typeof f.key === "string" ? f.key : null)).filter(Boolean);
+}
+
+/** #4847 S6: a form moved to Flows asks its own fields on About you (form_fields), as the form did. */
+export function movedFormFields(step) {
+  return step?.type === "details" && Array.isArray(step.form_fields) && step.form_fields.length > 0 ? step.form_fields : null;
+}
+
+/** #4847 S6: what the Flows switch row says. Nothing in Admin turns it on. */
+export function switchWords(sw) {
+  if (!sw) return null;
+  return {
+    title: sw.on ? "Flows switch: on" : "Flows switch: off",
+    body: sw.on
+      ? "Flows that use their flow are shown to visitors. Forms moved here show as their flow only once each is switched over."
+      : "Visitors see every page and form exactly as before. Flows show only after Seth's go.",
+    who: sw.who || "Only Seth turns Flows on, after his walkthrough.",
+    moved: `${sw.moved ?? 0} forms moved here, ${sw.made ?? 0} new flows made${(sw.left || []).length ? `, ${(sw.left || []).length} left as forms` : ""}.`,
+  };
+}
+
+/** #4847 S6: why a form was not moved, in words. */
+export const NOT_MOVED_WORDS = Object.freeze({
+  grades_inside_the_form: "it grades inside the form",
+  email_not_required: "its email is optional",
+  owner_rotation_of_named_people: "new cards rotate between named people",
+  owner_several_people: "new cards go to several people",
+  locals_card_has_no_pipeline: "it makes Locals cards",
+  link_not_https: "its link is not https",
+  no_fields: "it has no fields",
+});
+export function notMovedWords(reasons) {
+  const list = (Array.isArray(reasons) ? reasons : []).map((r) => NOT_MOVED_WORDS[r] || (String(r).startsWith("flow_check:") ? "a flow check failed" : "it could not move"));
+  return list.length ? `Not moved: ${[...new Set(list)].join(", ")}. It runs as today.` : null;
+}
+
 /** The About you step as the real marketing field kit takes it (see lib/formsPreview.js previewForm). */
 export function previewDefFromFlow(draft, audience, name = "") {
   const details = (draft?.steps || []).find((s) => s.type === "details");
-  const fields = (details?.fields || []).map((k) => DETAIL_FIELD[k]).filter(Boolean);
+  const moved = movedFormFields(details);
+  const fields = moved || detailKeys(details?.fields).map((k) => DETAIL_FIELD[k === "business" ? "brand" : k]).filter(Boolean);
   return { audience: ["host", "creator", "local"].includes(audience) ? audience : "creator", fields, design: draft?.design || {}, own_page: { on: false, slug: null }, name };
 }
 

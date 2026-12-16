@@ -11,7 +11,7 @@ import { Button } from "../ui/Button";
 import { Input, Select } from "../ui/Input";
 import { LimitedText, Panel, ToggleRow } from "../forms/formsUi";
 import {
-  CONDITION_KINDS, HANDOFF_TARGETS, ROUTE_ACTIONS, addAction, addPath, movePath, patchPath, removePath, routePaths, stepLabel,
+  detailKeys, movedFormFields, CONDITION_KINDS, HANDOFF_TARGETS, ROUTE_ACTIONS, addAction, addPath, movePath, patchPath, removePath, routePaths, stepLabel,
 } from "../../lib/flowsModel";
 
 const FIELD_CHOICES = [
@@ -33,8 +33,32 @@ function Locked({ children }) {
 }
 
 export function DetailsEditor({ step, onPatch, canEdit, audience }) {
-  const fields = step.fields || [];
-  const toggle = (key) => onPatch({ fields: fields.includes(key) ? fields.filter((k) => k !== key) : [...fields, key] });
+  const moved = movedFormFields(step);
+  const objects = (step.fields || []).some((f) => f && typeof f === "object");
+  const fields = detailKeys(step.fields);
+  // #4847 S6: a step that holds the website's objects keeps that shape (and each field's "required").
+  const toggle = (key) => {
+    const next = fields.includes(key) ? fields.filter((k) => k !== key) : [...fields, key];
+    onPatch({ fields: objects ? next.map((k) => (step.fields || []).find((f) => f && f.key === k) || { key: k, required: true }) : next });
+  };
+  if (moved) {
+    return (
+      <div className="grid gap-4" data-step-editor="details" data-moved-form-fields="">
+        <Panel title="About you: the form's own fields">
+          <p className="mb-3 text-sm text-[var(--color-text-secondary)]">This flow was a form. It asks the same fields, in the same order and words, so nothing changes for visitors.</p>
+          <ol className="grid gap-1 text-sm">
+            {moved.map((f, i) => (
+              <li key={f.key} className="flex min-h-9 flex-wrap items-center gap-2 border-b border-[var(--a-line)] py-1 last:border-0">
+                <span className="tabular-nums text-[var(--a-text2)]">{i + 1}.</span>
+                <span className="min-w-0 break-words font-medium">{f.label}</span>
+                <span className="text-xs text-[var(--a-text2)]">{f.required ? "Required" : "Optional"}</span>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      </div>
+    );
+  }
   return (
     <div className="grid gap-4" data-step-editor="details">
       <Panel title="About you">

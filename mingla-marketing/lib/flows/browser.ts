@@ -56,3 +56,20 @@ export async function fetchPrefill(formId: string, rawToken: string | null): Pro
     return null
   }
 }
+
+/** #4847 S4b/S6: "Not you?" tells the server, which revokes the link so no answer is joined to that card. */
+export async function postNotYou(formId: string, rawToken: string | null): Promise<boolean> {
+  const token = cleanToken(rawToken)
+  if (!token) return false
+  try {
+    const res = await fetch(`${FUNCTIONS_URL}/forms-submit`, {
+      method: 'POST',
+      headers: HEADERS,
+      body: JSON.stringify({ action: 'flow', op: 'not_you', form_id: formId, token }),
+      signal: AbortSignal.timeout(8_000),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}

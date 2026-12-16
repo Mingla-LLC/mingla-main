@@ -7,7 +7,8 @@
 // the server (forms-submit action "flow") and the page shows whatever next step comes back. It
 // never sees, computes or shows a score or grade (I-4847-FLOW-NO-SCORE-TO-VISITOR).
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FieldShell, PhoneField, TextField, type FieldProps } from '@/components/forms/form-renderer'
+import { FieldShell, FormRenderer, PhoneField, TextField, type FieldProps, type FlowStepContact, type RendererForm } from '@/components/forms/form-renderer'
+import { SuccessScreen } from '@/components/forms/success-screen'
 import { CardChoices } from '@/components/forms/qualifier-block'
 import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
 import { formEvent } from '@/components/forms/form-events'
@@ -20,11 +21,11 @@ import { detectClientPlatform } from '@/lib/device-platform'
 import { readLandingCampaign } from '@/lib/landing-campaign'
 import { isMarketingAdsOn } from '@/components/marketing/marketing-capture'
 import { fireMarketingLead } from '@/lib/marketing-pixels'
-import { fetchPrefill, postFlow } from '@/lib/flows/browser'
+import { fetchPrefill, postFlow, postNotYou } from '@/lib/flows/browser'
 import { FLOW_FAILURE_COPY, type FlowOutcome } from '@/lib/flows/client'
 import { flowHandoff } from '@/lib/flows/handoff'
 import {
-  buttonTarget, entryFor, entryKindFor, fillPlaceholders, firstNameOf, firstStep, flowOf, stepById,
+  buttonTarget, entryFor, entryKindFor, fillPlaceholders, firstNameOf, firstStep, flowOf, movedFormStep, stepById, withoutPersonalParams,
   type BookingStep, type DetailsStep, type FlowBlock, type FlowChoice, type FlowDefinition, type FlowEntry,
   type FlowFormLike, type HandoffStep, type HandoffTarget, type PageStep, type Placement, type PlaceholderValues, type QuestionsStep,
 } from '@/lib/flows/model'
@@ -335,16 +336,23 @@ function PageBlocks(props: { flow: FlowDefinition; blocks: FlowBlock[]; vals: Pl
 // Booking: the existing scheduler with the details carried.
 // ---------------------------------------------------------------------------
 const BOOKING_ICPS = ['events', 'trips', 'experiences', 'restaurants', 'hotels', 'art', 'play', 'other']
-function platformOf(url: string): string {
-  const h = (() => { try { return new URL(url).hostname } catch { return '' } })()
-  return /tiktok/.test(h) ? 'tiktok' : /youtu/.test(h) ? 'youtube' : /instagram/.test(h) ? 'instagram' : 'instagram'
-}
 
-export interface CarriedDetails { name: string; email: string; phone: string; business: string; icp: string; social: string; answers: Record<string, string> }
+export interface CarriedDetails { name: string; email: string; phone: string; business: string; icp: string; social: string; answers: Record<string, string>; booksAs?: string }
+
+/**
+ * #4847 S6 (S4b hand-over): the booking host type a flow books as: what they said they run, else the step's own Books as
+ * (a moved form), else the graded question set's Books as; empty lets the server fill it from the card.
+ */
+export function bookingIcpFor(c: CarriedDetails, step: { books_as?: string }): string {
+  if (BOOKING_ICPS.includes(c.icp)) return c.icp
+  if (step.books_as && BOOKING_ICPS.includes(step.books_as)) return step.books_as
+  if (c.booksAs && BOOKING_ICPS.includes(c.booksAs)) return c.booksAs
+  return ''
+}
 
 function BookingView(props: { step: BookingStep; form: FlowFormLike; responseId: string | null; carried: CarriedDetails; onBooked: (key: string) => void }) {
   const c = props.carried
-  const soc = c.social ? readSocial(c.social) : null
+  const icp = bookingIcpFor(c, props.step)
   return (
     <div className="fl-booking" data-flow-step="booking">
       <Suspense fallback={<div className="fk-scheduler-loading" role="status"><span className="spin" aria-hidden="true" /><h2>Loading times…</h2></div>}>
@@ -352,10 +360,10 @@ function BookingView(props: { step: BookingStep; form: FlowFormLike; responseId:
           embedded
           schedulerKey={props.step.calendar_key}
           formSubmissionId={props.responseId ?? undefined}
-          carried={{ name: c.name, email: c.email, phone: c.phone, business: c.business, icp: BOOKING_ICPS.includes(c.icp) ? c.icp : '', social_platform: soc && soc.ok ? platformOf(soc.value) : 'instagram', social_handle: soc && soc.ok ? soc.value.replace(/^@/, '') : '', answers: c.answers }}
+          carried={{ name: c.name, email: c.email, phone: c.phone, business: c.business, icp, social_platform: 'instagram', social_handle: '', answers: c.answers }}
           skipQualify
           bookingFor
-          businessIcp={BOOKING_ICPS.includes(c.icp) ? c.icp : undefined}
+          businessIcp={icp || undefined}
           onBooked={(b: { start: string }) => props.onBooked(`${props.step.calendar_key}:${b.start}`)}
         />
       </Suspense>
@@ -377,6 +385,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   const [card, setCard] = useState<PrefillCard | null>(null)
   const [vals, setVals] = useState<PlaceholderValues>({})
   const [booked, setBooked] = useState(false)
+  const [fromForm, setFromForm] = useState(false)
   const [carried, setCarried] = useState<CarriedDetails>({ name: '', email: '', phone: '', business: '', icp: '', social: '', answers: {} })
   const key = useRef('')
   const token = useRef<string | null>(null)
@@ -394,6 +403,11 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   useEffect(() => {
     if (!flow) return
     const params = new URLSearchParams(window.location.search)
+    // REVIEW S3 decision 5: typed personal data never rides in the address (attribution stays).
+    const cleaned = withoutPersonalParams(window.location.search)
+    if (cleaned !== null && !preview) {
+      try { window.history.replaceState(window.history.state, '', `${window.location.pathname}${cleaned}${window.location.hash}`) } catch { /* history off */ }
+    }
     ep.current = entryId ?? (params.get('ep') && /^[a-z][a-z0-9_]{0,39}$/.test(params.get('ep') as string) ? params.get('ep') : null)
     token.current = cleanToken(params.get('t') ?? params.get('token'))
     const adClick = readLandingCampaign(isMarketingAdsOn()).clickId !== null
@@ -416,7 +430,8 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   useEffect(() => { onFacts?.({ ...vals, prefill: card }) }, [vals, card, onFacts])
 
   useEffect(() => {
-    if (!flow || viewed.current) return
+    // A moved form's own renderer sends form_viewed, as it always did (never twice).
+    if (!flow || viewed.current || movedFormStep(firstStep(flow))) return
     const el = rootRef.current
     if (!el || typeof IntersectionObserver === 'undefined') return
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -429,12 +444,12 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     return () => { io.disconnect(); if (timer) clearTimeout(timer) }
   }, [flow, ctx])
 
-  const post = useCallback(async (s: Step, extra: { op?: 'step' | 'save'; contact?: Parameters<typeof postFlow>[0]['contact']; answers?: Answers; stepAction?: 'next' | 'handoff'; bookingKey?: string }): Promise<FlowOutcome> => {
+  const post = useCallback(async (s: Step, extra: { op?: 'step' | 'save'; contact?: Parameters<typeof postFlow>[0]['contact']; answers?: Answers; stepAction?: 'next' | 'handoff'; bookingKey?: string; consent?: boolean; consentText?: string }): Promise<FlowOutcome> => {
     return postFlow({
       op: extra.op ?? 'step', formId: form.id, responseKey: key.current, stepId: s.id, stepKind: s.type, contact: extra.contact,
       answers: extra.answers, priorAnswers: prior.current, path: path.current, entryPoint: kind.current, entryPointId: entry.current?.id ?? ep.current,
       token: token.current, openedAt: openedAt.current, honeypot: honeypot.current?.value ?? '', bookingKey: extra.bookingKey ?? null,
-      stepAction: extra.stepAction ?? null, isTest: false,
+      stepAction: extra.stepAction ?? null, isTest: false, consent: extra.consent, consentText: extra.consentText,
     })
   }, [form.id])
 
@@ -521,16 +536,60 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     }
   }
 
+  /** #4847 S6: a moved form's About you: its own fields; the flow takes the answers and sends the one Lead. */
+  const submitFormStep = async (answers: Answers, c: FlowStepContact): Promise<string | null> => {
+    if (sending) return FLOW_FAILURE_COPY.server
+    const text = (k: string) => (typeof answers[k] === 'string' ? (answers[k] as string).trim() : '')
+    setCarried((x) => ({ ...x, name: c.name ?? x.name, email: c.email, phone: c.phone_e164 ?? x.phone, business: text('business') || text('venue') || text('brand') || x.business }))
+    setVals((x) => ({ ...x, first_name: c.first_name ?? x.first_name ?? null, business: text('business') || text('venue') || x.business || null }))
+    setFailure(null)
+    setSending(true)
+    const o = await post(step, { contact: { name: c.name, email: c.email, phone_e164: c.phone_e164, phone_country: c.phone_country }, answers, consent: c.consent, consentText: c.consent_text })
+    setSending(false)
+    if (!o.ok) return FLOW_FAILURE_COPY[o.kind]
+    if (!land(step, o)) return FLOW_FAILURE_COPY.server
+    setFromForm(true)
+    fireFlowLeadOnce(o.responseId, o.leadEventId, form.audience, {
+      fire: (l, id) => fireMarketingLead(l, id),
+      store: { get: (k) => { try { return window.sessionStorage.getItem(k) } catch { return null } }, set: (k, val) => window.sessionStorage.setItem(k, val) },
+    })
+    return null
+  }
+
   const submitQuestions = async (answers: Answers) => {
     prior.current = { ...prior.current, [step.id]: answers }
-    setCarried((c) => ({ ...c, icp: typeof answers.icp === 'string' ? answers.icp : c.icp, answers: Object.fromEntries(Object.entries(answers).filter(([, v]) => typeof v === 'string')) as Record<string, string> }))
+    const qs = step as QuestionsStep
+    setCarried((c) => ({ ...c, icp: typeof answers.icp === 'string' ? answers.icp : c.icp, booksAs: qs.mode === 'graded' && qs.books_as ? qs.books_as : c.booksAs, answers: Object.fromEntries(Object.entries(answers).filter(([, v]) => typeof v === 'string')) as Record<string, string> }))
     await advance(step, { answers })
   }
 
-  const notYou = () => { token.current = null; setCard(null); setVals((v) => ({ ...v, first_name: null, business: null })); formEvent('next_step', ctx, { choice: 'not_you' }) }
+  const notYou = () => { if (!preview) void postNotYou(form.id, token.current); token.current = null; setCard(null); setVals((v) => ({ ...v, first_name: null, business: null })); formEvent('next_step', ctx, { choice: 'not_you' }) }
 
   let body: React.ReactNode = null
-  if (step.type === 'details') {
+  const moved = movedFormStep(step)
+  if (moved) {
+    const nextType = stepById(flow, moved.next ?? null)?.type
+    const rf: RendererForm = {
+      id: form.id, key: form.key, version: form.version, audience: form.audience, fields: moved.form_fields as unknown as RendererForm['fields'],
+      design: flow.design, slug: typeof form.slug === 'string' ? form.slug : null, preview,
+      capture: moved.save_as_they_type ? { unfinished: true } : undefined,
+    }
+    body = (
+      <div data-flow-step="details" data-moved-form="">
+        <FormRenderer form={rf} placement={placement} spotKey={spotKey} blockId={blockId}
+          sendLabel={placement === 'form_page' ? (nextType === 'booking' ? 'Send and pick a time' : 'Send application') : (design.send || 'Send')}
+          onDone={() => { if (preview) { const n = previewNext(step); setFromForm(true); if (n) setStepId(n); else setEnded(true) } }}
+          onSubmitAnswers={preview ? undefined : submitFormStep}
+          onSaveContact={preview ? undefined : async (c) => {
+            const o = await postFlow({ op: 'save', formId: form.id, responseKey: key.current, stepId: step.id, stepKind: 'details', contact: { name: c.name, email: c.email, phone_e164: c.phone_e164, phone_country: c.phone_country }, entryPoint: kind.current, entryPointId: entry.current?.id ?? null, token: token.current, openedAt: openedAt.current, honeypot: '', path: path.current, answers: {} })
+            return o.ok
+          }} />
+      </div>
+    )
+  } else if (step.type === 'page' && fromForm && (step as PageStep).blocks?.length === 0) {
+    // A moved form's thank-you ending: the form's own success screen, as before.
+    body = <div data-flow-step="page" data-ending=""><SuccessScreen audience={form.audience} firstName={vals.first_name ?? null} submissionId={responseId ?? ''} booking={null} /></div>
+  } else if (step.type === 'details') {
     body = (
       <DetailsView step={step} form={form} card={card} vals={vals} sending={sending} failure={failure} honeypot={honeypot} entryLabel={kind.current} send={design.send || 'Continue'}
         onNotYou={notYou} onSubmit={(v) => void submitDetails(v)} onStarted={(k) => formEvent('form_started', ctx, { first_field: k })} onError={(n) => formEvent('form_error', ctx, { fields: '', count: n, source: 'client' })}

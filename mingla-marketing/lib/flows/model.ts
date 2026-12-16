@@ -34,12 +34,21 @@ export interface FlowBlock {
 }
 
 interface Base { id: string; next?: string | null; title?: string; lead?: string }
-export interface DetailsStep extends Base { type: 'details'; fields?: FlowDetailsField[]; send?: string }
+export interface DetailsStep extends Base {
+  type: 'details'
+  fields?: FlowDetailsField[]
+  send?: string
+  /** #4847 S6: a form moved to Flows asks its own fields here (same order, words and rules as the form). */
+  form_fields?: Array<Record<string, unknown> & { key: string; type: string; label: string; required: boolean }>
+  save_as_they_type?: boolean
+}
 export interface QuestionsStep extends Base {
   type: 'questions'
   mode: 'graded' | 'plain'
   question_set_id?: string
   question_set_version?: string | number
+  /** #4847 S4b: the scheduler host type this question set's host type books as. */
+  books_as?: string
   /** Graded and asking "What do you run?" first, or fixed to one host type. */
   choices?: FlowChoice[]
   /** Graded with one host type, or plain: the questions themselves. */
@@ -52,6 +61,8 @@ export interface BookingStep extends Base {
   /** The booked page's "watch before the call" video and the button after it. */
   watch?: { src: string; poster?: string; caption?: string }
   setup_label?: string
+  /** #4847 S6: a moved form's booking host type (its booking_defaults.icp). */
+  books_as?: string
 }
 export interface PageStep extends Base { type: 'page'; blocks?: FlowBlock[] }
 export interface HandoffStep extends Base { type: 'handoff'; target: HandoffTarget; label?: string; link?: string }
@@ -193,4 +204,31 @@ export function buttonTarget(flow: FlowDefinition, block: FlowBlock): { kind: 'n
   if (block.to.handoff && (HANDOFF_TARGETS as readonly string[]).includes(block.to.handoff)) return { kind: 'handoff', target: block.to.handoff }
   if (block.to.link && /^https:\/\/[^\s]{3,}$/.test(block.to.link) && block.to.link.length <= 500) return { kind: 'link', href: block.to.link }
   return null
+}
+
+/** #4847 S6: a flow that is a form moved to Flows: its About you asks the form's own fields. */
+export function movedFormStep(step: FlowStep | null | undefined): DetailsStep | null {
+  return step && step.type === 'details' && Array.isArray(step.form_fields) && step.form_fields.length > 0 ? step : null
+}
+
+export function isMovedForm(flow: FlowDefinition | null): boolean {
+  return flow !== null && movedFormStep(firstStep(flow)) !== null
+}
+
+/**
+ * #4847 S6 (REVIEW S3 decision 5): typed personal data never rides in a flow page's address. Attribution stays (utm,
+ * click ids, ep, the link token); name, email, phone, business and the like are dropped. Returns the cleaned search
+ * string, or null when nothing had to go.
+ */
+export const PERSONAL_PARAMS = ['name', 'first_name', 'last_name', 'email', 'phone', 'whatsapp', 'venue', 'business', 'website', 'social', 'handle'] as const
+
+export function withoutPersonalParams(search: string): string | null {
+  const p = new URLSearchParams(search)
+  let changed = false
+  for (const k of [...p.keys()]) {
+    if ((PERSONAL_PARAMS as readonly string[]).includes(k.toLowerCase())) { p.delete(k); changed = true }
+  }
+  if (!changed) return null
+  const out = p.toString()
+  return out ? `?${out}` : ''
 }

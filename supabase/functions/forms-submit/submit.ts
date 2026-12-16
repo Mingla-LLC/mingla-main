@@ -1010,6 +1010,15 @@ async function handleSave(
 }
 
 // ---------------------------------------------------------------------------
+/**
+ * #4847 S6: how a form row is answered. A form is a form. A flow is answered step by step (action "flow"), except a
+ * form moved to Flows whose flow is not in use yet: it is still the form (flows_submit_mode 'form'), exactly as before.
+ */
+export function servedKind(kind: unknown, mode: unknown): "form" | "flow" {
+  if (kind !== "flow") return "form";
+  return mode === "form" ? "form" : "flow";
+}
+
 // #4847 S2: flows. One step at a time; Route, the card, the grade, the ending and
 // the hand-off token are all decided on the server (flows_step). The visitor gets
 // the next step and never a grade or a score (I-4847-FLOW-NO-SCORE-TO-VISITOR).

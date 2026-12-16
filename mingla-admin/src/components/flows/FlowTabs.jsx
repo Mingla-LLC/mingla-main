@@ -282,7 +282,8 @@ export function HistoryTab({ form, draft, rev, canEdit, reload, onRestored }) {
                 <p className="break-words text-[var(--color-text-secondary)]">“{v.reason || "No reason kept"}”</p>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" icon={History} onClick={() => setCompare(compare?.id === v.id ? null : v)}>{compare?.id === v.id ? "Hide changes" : "Compare with the draft"}</Button>
-                  <Button size="sm" variant="secondary" icon={RotateCcw} disabled={!canEdit} onClick={() => setRestoring(v)}>Restore as draft</Button>
+                  {v.is_flow === false ? <span className="text-xs text-[var(--a-text2)]" data-form-version="">The form as it was before the move. It stays live for visitors until this flow is switched over.</span>
+                    : <Button size="sm" variant="secondary" icon={RotateCcw} disabled={!canEdit} onClick={() => setRestoring(v)}>Restore as draft</Button>}
                 </div>
                 {compare?.id === v.id && (
                   <ul className="mt-1 grid gap-1 rounded-xl bg-[var(--a-soft)] px-3 py-2" data-compare="">
