@@ -191,10 +191,12 @@ export async function handleRecordingFetch(
       if (!link.ok) throw new Error(`download-url ${link.status}`);
       const info = await link.json() as {
         url?: string;
+        downloadUrl?: string;
         download_url?: string;
         data?: { url?: string };
       };
-      const url = info.url ?? info.download_url ?? info.data?.url;
+      const url = info.downloadUrl ?? info.url ?? info.download_url ??
+        info.data?.url;
       if (!url) throw new Error("no download url");
       const file = await fetchWithTimeout(fetcher, url, {}, 60_000);
       if (!file.ok) throw new Error(`download ${file.status}`);

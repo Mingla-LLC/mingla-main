@@ -18,12 +18,13 @@
 //     a whole batch can be put back (admins, typed count), and WhatsApp chat exports are
 //     imported here (U8: the import sits in the Review queue's tools).
 import { CalendarInput } from "@mingla/calendar-web";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Button } from "../components/ui/Button";
 import { useHashQuery } from "../hooks/useHashQuery";
 import { useOpsPoll } from "../hooks/useOpsWork";
-import { useWorkspacePanels } from "../hooks/useWorkspacePanels";
+import { useWorkspacePanels, workspace } from "../hooks/useWorkspacePanels";
+import { reviewQueue } from "../lib/reviewQueueNav";
 import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
@@ -98,6 +99,28 @@ function Queue({ query, go }) {
     return () => window.removeEventListener("crm:review-changed", on);
   }, []);
   const openCard = (r) => { go({ card: r.record_id, pipe: r.pipeline }); ws.open({ kind: r.pipeline === "creators" ? "creator" : "host", id: r.record_id }); };
+  // Seth 16 Dec: the card panel steps through this list (Previous / Next, and the next card after Confirm) without
+  // closing. The list is published in its order; a step shows the new card in place of the one being reviewed.
+  const listKey = `${batch}|${show}|${evidence}|${page}`;
+  const openFirstFrom = useRef(null);
+  const openInPlace = (r, fromId) => {
+    go({ card: r.id, pipe: r.pipeline });
+    const at = workspace.state.panels.findIndex((p) => p.id === fromId);
+    workspace.replace(at, { kind: r.pipeline === "creators" ? "creator" : "host", id: r.id });
+  };
+  useEffect(() => {
+    if (!q) return;
+    reviewQueue.publish({
+      key: listKey, rows, page, pages, label: (SHOW.find(([k]) => k === show) || SHOW[0])[1], open: openInPlace,
+      nextPage: page + 1 < pages ? (fromId) => { openFirstFrom.current = fromId; go({ page: String(page + 1) }); } : null,
+    });
+    if (openFirstFrom.current) {
+      const first = reviewQueue.state.rows.find((r) => !r.reviewed);
+      if (first) openInPlace(first, openFirstFrom.current);
+      openFirstFrom.current = null;
+    }
+  }, [q, listKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => reviewQueue.clear(), []);
   const runBulk = async (reason) => {
     try {
       const pipe = noEvidence[0]?.pipeline || "hosts";

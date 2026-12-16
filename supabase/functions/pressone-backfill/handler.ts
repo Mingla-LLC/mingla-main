@@ -2,8 +2,8 @@
 // Health (S29.10). Pulls PressOne's call sessions page by page and runs each through the same
 // ingest as the webhook (via='backfill'); recordings then follow E2 and E3. It resumes from
 // ops_settings.pressone.backfill_cursor and never spends more than the daily budget (300 of
-// PressOne's 500 requests a day). The list endpoint's paging and field names are UNVERIFIED until
-// the capture; mapPressOne is the one mapping for both paths.
+// PressOne's 500 requests a day). Paging checked against the live API on 16 Dec 2026: sessions by
+// nextCursor/hasMore, then recordings by offset. mapPressOne is the one mapping for both paths.
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
 import { mapPressOne } from "../pressone-events/handler.ts";
@@ -21,6 +21,8 @@ export interface BackfillSettings {
   daily_budget?: number;
   backfill_used?: { day: string; n: number } | null;
   backfill_done_at?: string | null;
+  sessions_done_at?: string | null;
+  recordings_offset?: number;
 }
 
 export interface BackfillDeps {
@@ -91,7 +93,9 @@ export async function handleBackfill(
     calls = 0,
     finished = false,
     error: string | null = null;
-  while (requests < pages) {
+  // Phase 1: call sessions, newest first, by cursor (PressOne: items, hasMore, nextCursor).
+  let sessionsDone = Boolean(s.sessions_done_at);
+  while (!sessionsDone && requests < pages) {
     const q = new URLSearchParams({
       accountId: s.account_id,
       from: since,
@@ -111,14 +115,16 @@ export async function handleBackfill(
     const page = await res.json() as {
       data?: unknown[];
       items?: unknown[];
+      hasMore?: boolean;
+      nextCursor?: string | null;
       next_cursor?: string | null;
       cursor?: { next?: string | null };
     };
-    const rows = page.data ?? page.items ?? [];
+    const rows = page.items ?? page.data ?? [];
     for (const row of rows) {
       const r = (row ?? {}) as Record<string, unknown>;
-      const missed = /miss|no.?answer/i.test(String(r.status ?? "")) ||
-        Number(r.duration ?? 0) === 0;
+      const missed = r.isMissedCall === true ||
+        /miss|no.?answer/i.test(String(r.status ?? ""));
       const m = mapPressOne({
         event: missed ? "call.missed" : "call.completed",
         data: r,
@@ -131,17 +137,61 @@ export async function handleBackfill(
       });
       if (!out.error) calls++;
     }
-    cursor = page.next_cursor ?? page.cursor?.next ?? null;
-    if (!cursor) {
-      finished = true;
+    cursor = page.nextCursor ?? page.next_cursor ?? page.cursor?.next ?? null;
+    if (!cursor || page.hasMore === false) {
+      sessionsDone = true;
+      cursor = null;
+    }
+  }
+
+  // Phase 2: recordings (PressOne: items by offset; each names its callSessionId). A session does
+  // not name its recording, so this pass marks each back-filled call's recording as pending.
+  let offset = s.recordings_offset ?? 0, recordings = 0;
+  let recordingsDone = false;
+  while (sessionsDone && !error && requests < pages) {
+    const q = new URLSearchParams({
+      accountId: s.account_id,
+      limit: "100",
+      offset: String(offset),
+    });
+    requests++;
+    const res = await fetchWithTimeout(
+      fetcher,
+      `${PRESSONE_API}/call-recordings?${q}`,
+      { headers: { authorization: `Bearer ${key}` } },
+    );
+    if (!res.ok) {
+      error = `PressOne ${res.status}`;
+      break;
+    }
+    const page = await res.json() as { items?: unknown[]; data?: unknown[] };
+    const rows = page.items ?? page.data ?? [];
+    for (const row of rows) {
+      const m = mapPressOne({ event: "recording.ready", data: row });
+      if (!m.recording?.call_id || !m.recording.recording_ref) continue;
+      const out = await deps.rpc("crm_call_recording_ready", {
+        p_provider: "pressone",
+        p_call_id: m.recording.call_id,
+        p_recording_ref: m.recording.recording_ref,
+      });
+      if (!out.error) recordings++;
+    }
+    offset += rows.length;
+    if (rows.length < 100) {
+      recordingsDone = true;
       break;
     }
   }
+  finished = sessionsDone && recordingsDone;
   await deps.rpc("outreach_setting_patch", {
     p_key: "pressone",
     p_patch: {
       backfill_cursor: cursor,
       backfill_used: { day, n: used + requests },
+      recordings_offset: offset,
+      ...(sessionsDone && !s.sessions_done_at
+        ? { sessions_done_at: now.toISOString() }
+        : {}),
       ...(finished ? { backfill_done_at: now.toISOString() } : {}),
     },
   });
@@ -151,8 +201,9 @@ export async function handleBackfill(
       code: "pressone_error",
       message: `${error}. Saved where it got to; run it again later.`,
       calls,
+      recordings,
       requests,
     });
   }
-  return json(200, { ok: true, calls, requests, finished });
+  return json(200, { ok: true, calls, recordings, requests, finished });
 }
