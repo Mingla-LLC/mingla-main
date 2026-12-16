@@ -112,7 +112,22 @@ const VALID_ANSWER = {
 
 let routeParams: Record<string, string> = { eventId: EVENT_ID };
 let tickets: unknown[] = [PAID_TIER];
-const router = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => false) };
+// The router keeps its own copy of the params (expo-router writes it back to the URL), so a token
+// is gone only when the router's params lose it: setParams with undefined drops a key.
+const router = {
+  push: jest.fn(),
+  replace: jest.fn(),
+  back: jest.fn(),
+  canGoBack: jest.fn(() => false),
+  setParams: jest.fn((next: Record<string, string | undefined>) => {
+    const merged: Record<string, string> = { ...routeParams };
+    for (const [key, value] of Object.entries(next)) {
+      if (value === undefined) delete merged[key];
+      else merged[key] = value;
+    }
+    routeParams = merged;
+  }),
+};
 const invoke = jest.fn();
 let waitlistProps: Record<string, unknown> | null = null;
 
@@ -273,6 +288,7 @@ beforeEach(() => {
   invoke.mockReset();
   router.replace.mockClear();
   router.push.mockClear();
+  router.setParams.mockClear();
   replaceState.mockClear();
   waitlistProps = null;
   cartSnapshot = null;
@@ -335,6 +351,9 @@ describe("#4928 S2 — Finish booking on the cart step", () => {
     expect(router.replace).not.toHaveBeenCalled();
     expect(readResumeWelcome(EVENT_ID)).toBeNull();
     expect(tree.root.findAllByProps({ testID: "issue-4928-resume-sold-out" })).toHaveLength(0);
+    // The token leaves the router's params too, not only the browser history.
+    expect(routeParams.resume).toBeUndefined();
+    expect(routeParams.code).toBeUndefined();
     // The normal cart is on screen.
     expect(tree.root.findAllByProps({ testID: "issue-2338-cart-date-line" }).length).toBeGreaterThan(0);
     await act(async () => tree.unmount());
@@ -390,6 +409,29 @@ describe("#4928 S2 — Finish booking on the cart step", () => {
       }),
     );
     expect((waitlistProps as { ticket: { id: string } }).ticket.id).toBe(TICKET_ID);
+    await act(async () => tree.unmount());
+  });
+
+  // #4928 S2 rework (tester verdict 7788562772, P2-1): on the sold-out -> waitlist path the router
+  // put `?resume=<working token>` back after history.replaceState removed it.
+  // FAILS-ON-REVERT: drop the router.setParams strip in index.tsx and `resume` stays in the
+  // router's params (the address bar) on this path.
+  test("D2 sold out: the working token is gone from the router's params after the outcome", async () => {
+    tickets = [{ ...PAID_TIER, capacity: 0 }];
+    invoke.mockResolvedValue({ data: VALID_ANSWER, error: null });
+    const tree = await mountCart();
+    expect(tree.root.findAllByProps({ testID: "issue-4928-resume-sold-out" }).length).toBeGreaterThan(0);
+    expect(routeParams).toEqual({ eventId: EVENT_ID });
+    expect(router.setParams).toHaveBeenLastCalledWith({ resume: undefined, code: undefined });
+    // Opening the waitlist sheet (a re-render) does not bring it back.
+    const join = tree.root.findAllByProps({ testID: "btn-Join the waitlist" })[0];
+    await act(async () => {
+      (join.props.onPress as () => void)();
+    });
+    await flush();
+    expect(routeParams.resume).toBeUndefined();
+    // The server was still asked with the token read on arrival.
+    expect((resumeCalls()[0] as unknown[])[1]).toEqual({ body: { action: "resume", token: TOKEN } });
     await act(async () => tree.unmount());
   });
 });

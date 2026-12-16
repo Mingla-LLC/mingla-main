@@ -475,11 +475,18 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
   const resumeService = useRef<Awaited<ReturnType<typeof loadUnfinishedCheckoutService>> | null>(
     null,
   );
-  useEffect(() => {
-    if (resumeToken === null) return;
+  // The token leaves the address bar through the router: expo-router keeps its own copy of the
+  // params and writes it back to the URL on its next update, so history.replaceState alone is
+  // undone (tester verdict 7788562772, P2-1). Run on arrival and again on every resume outcome.
+  const stripResumeParams = useCallback((): void => {
+    router.setParams({ resume: undefined, code: undefined } as never);
     if (Platform.OS === "web" && typeof window !== "undefined") {
       window.history.replaceState(window.history.state, "", window.location.pathname);
     }
+  }, [router]);
+  useEffect(() => {
+    if (resumeToken === null) return;
+    stripResumeParams();
     let cancelled = false;
     loadUnfinishedCheckoutService()
       .then((service) => {
@@ -505,6 +512,8 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     if (publicEventQuery.isLoading || publicEventQuery.isFetching) return;
     const ev = publicEventQuery.data?.event ?? null;
     const service = resumeService.current;
+    // Every outcome (restored, sold out, expired, tampered, another event's link) leaves no token.
+    stripResumeParams();
     if (ev === null || eventId === null || service === null) {
       setResumeApplied(true);
       return;
@@ -565,6 +574,7 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     setEventDateId,
     setEventDateIds,
     setLineQuantity,
+    stripResumeParams,
   ]);
 
   // META-ORCH-1187 LEG 2 — fire `web_checkout_started` once the buyer lands on

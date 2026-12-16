@@ -71,14 +71,7 @@ jest.mock("../../ui/Toast", () => {
       props.visible ? <Text testID="toast">{props.message}</Text> : null,
   };
 });
-jest.mock("../../ui/Switch", () => {
-  const { Pressable } = require("react-native");
-  return {
-    Switch: (props: { value: boolean; onValueChange: (v: boolean) => void; testID?: string }) => (
-      <Pressable testID={props.testID} accessibilityState={{ checked: props.value }} onPress={() => props.onValueChange(!props.value)} />
-    ),
-  };
-});
+// The real kit Switch renders (S2 rework P3-b): its track colour is asserted per scheme below.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StyleSheet } from "react-native";
@@ -175,6 +168,24 @@ describe("#4928 S2 — Checkout reminders settings", () => {
     );
     expect(StyleSheet.flatten(titles[0].props.style as never)).toEqual(expect.objectContaining({ color: theme.text1 }));
     expect(rpc).toHaveBeenCalledWith("biz_checkout_reminder_settings_get", { p_brand_id: BRAND_ID, p_event_id: EVENT_ID });
+  });
+
+  // #4928 S2 rework (tester verdict 7788562772, P3-b): in light mode the kit Switch's paper "on"
+  // track vanished on the white card. It now takes the Host scheme and paints the on track with the
+  // theme's primary fill (light: paperUi ink; dark: paper, unchanged).
+  // FAILS-ON-REVERT: drop `scheme={theme.scheme}` from CheckoutRemindersSettings and the light
+  // case reads the dark paper track.
+  test.each(THEMES)("P3-b %s theme: the switch's on track is the theme's primary fill", async (name, theme) => {
+    scheme = name;
+    rpc.mockResolvedValue({ data: answer({}), error: null });
+    const t = await mount({ mode: "event" });
+    const track = t.root.findAll(
+      (n) => n.props.testID === "checkout-reminders-switch" && typeof n.type === "string",
+    )[0];
+    expect(track).toBeDefined();
+    const bg = (StyleSheet.flatten(track.props.style as never) as { backgroundColor?: string }).backgroundColor;
+    expect(bg).toBe(theme.primaryFill);
+    expect(bg).not.toBe(theme.field);
   });
 
   test("E5-b save round-trip: 48 hours is sent and the stored answer shows", async () => {

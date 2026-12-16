@@ -235,6 +235,7 @@ export const CheckoutRemindersSettings: React.FC<CheckoutRemindersSettingsProps>
               disabled={save.isPending}
               accessibilityLabel="Remind people who don't finish"
               testID="checkout-reminders-switch"
+              scheme={theme.scheme}
             />
           </View>
           {current.enabled ? (
