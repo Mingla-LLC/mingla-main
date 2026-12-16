@@ -523,14 +523,17 @@ const EventCoverNativeVideo: React.FC<{
     controller.setShouldPlay(shouldPlay);
   }, [controller, shouldPlay]);
 
+  // issue #4921 P0-1 — ONE owner of looping. `player.loop` (set above) makes
+  // expo-video loop natively: iOS seeks to 0 and plays inside onPlayedToEnd,
+  // Android repeats through ExoPlayer REPEAT_MODE_ONE. This listener must NOT
+  // seek or replay: a JS replay() was a second seek to 0 in the same tick, iOS
+  // dropped one as stale, and the picture froze ~1 s into every later loop.
+  // The controller only re-pauses a cover that is no longer meant to play.
   useEffect(() => {
+    if (controller === null) return;
     const playToEndSub = player.addListener("playToEnd", () => {
       if (isVideoPlayerReleasedForReload(player)) return;
-      if (!loop || !shouldPlay) return;
-      callNativeVideoPlayer(() => {
-        player.replay();
-        player.play();
-      });
+      controller.handlePlayedToEnd();
     });
     const appStateSub = AppState.addEventListener("change", (state) => {
       if (isVideoPlayerReleasedForReload(player)) return;
@@ -546,7 +549,7 @@ const EventCoverNativeVideo: React.FC<{
       playToEndSub.remove();
       appStateSub.remove();
     };
-  }, [loop, player, shouldPlay]);
+  }, [controller, player, shouldPlay]);
 
   // ORCH-1209 — POSTER: render the still BEHIND the VideoView so there is an
   // instant frame before the first decoded video frame AND while paused

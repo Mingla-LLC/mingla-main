@@ -104,7 +104,9 @@ Deno.test("adversarial: a slow replaceAsync that resolves after a pause does not
 
 Deno.test("source gate: AppState active and playToEnd are guarded by shouldPlay", () => {
   const src = strip(read("../EventCoverMedia.tsx"));
-  assert(/if \(!loop \|\| !shouldPlay\) return;/.test(src), "playToEnd needs shouldPlay");
+  // #4921 P0-1: playToEnd no longer replays (the native loop owns the seek); it
+  // hands over to the controller, which only re-pauses a cover that must be still.
+  assert(/controller\.handlePlayedToEnd\(\)/.test(src), "playToEnd goes to the controller");
   assert(/if \(state === "active" && shouldPlay\)/.test(src), "AppState active needs shouldPlay");
   assert(/controller\.setShouldPlay\(shouldPlay\)/.test(src));
 });

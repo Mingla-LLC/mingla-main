@@ -99,7 +99,14 @@ describe("EventCoverMedia presentation", () => {
     // AppState / audio-pill assertions below and the ORCH-1124 audio-pill suite.
     expect(source).toContain("AppState.addEventListener");
     expect(source).toContain('player.addListener("playToEnd"');
-    expect(source).toContain('payload.status === "readyToPlay" && shouldPlay');
+    // #4921 [TEST-MOD-APPROVED #4921]: the native play / pause / retry decisions
+    // moved into the import-free controller (coverVideoPlayback.ts). readyToPlay
+    // still plays only while the cover should play; the guard now lives there.
+    expect(source).toContain('payload.status === "readyToPlay"');
+    expect(source).toContain("controller.handleReadyToPlay()");
+    expect(repoFile("../packages/offering-rendering/coverVideoPlayback.ts")).toContain(
+      "if (!usable() || !shouldPlay || timer !== null) return;",
+    );
     expect(source).toContain('Platform.OS === "web" && autoplay ? true : muted');
     expect(source).toContain("showAudioControl");
     expect(source).toContain("audioControlPosition");
@@ -143,19 +150,30 @@ describe("EventCoverMedia presentation", () => {
     // ORCH-1167-R8 imperative-DOM video refactor renamed away. Kept the
     // component-level playbackActive gating pins that still hold.
     const source = repoFile("../packages/offering-rendering/EventCoverMedia.tsx");
+    // #4921 [TEST-MOD-APPROVED #4921]: the native play / pause / retry decisions
+    // moved into the import-free controller; the disposed-player guard moved with
+    // them. The same gates are pinned where they now live.
+    const controllerSource = repoFile(
+      "../packages/offering-rendering/coverVideoPlayback.ts",
+    );
 
     expect(source).toContain("playbackActive?: boolean");
     expect(source).toContain("playbackActive = true");
     expect(source).toContain("const shouldPlay = autoplay && playbackActive");
-    expect(source).toContain("isDisposedNativeVideoPlayerError");
+    expect(controllerSource).toContain("isDisposedNativeVideoPlayerError");
     expect(source).toContain("callNativeVideoPlayer");
-    expect(source).toContain("NativeSharedObjectNotFoundException");
-    expect(source).toContain('payload.status === "readyToPlay" && shouldPlay');
-    expect(source).toContain("if (shouldPlay) {");
+    expect(controllerSource).toContain("NativeSharedObjectNotFoundException");
+    expect(source).toContain("controller.setShouldPlay(shouldPlay)");
+    expect(controllerSource).toContain("if (!usable() || !shouldPlay || timer !== null) return;");
+    expect(controllerSource).toContain("if (sourced) callNativeVideoPlayer(() => player.pause());");
     expect(source).toContain("callNativeVideoPlayer(() => player.pause())");
     expect(source).toContain('state === "active" && shouldPlay');
     expect(source).toContain('state === "inactive" || state === "background"');
-    expect(source).toContain("if (!loop || !shouldPlay) return");
+    // #4921 P0-1: the native loop is the ONE seek owner. playToEnd never replays;
+    // the controller only re-pauses a cover that should be still.
+    expect(source).toContain("controller.handlePlayedToEnd()");
+    expect(source).not.toContain("player.replay()");
+    expect(controllerSource).toContain("if (!shouldPlay) callNativeVideoPlayer(() => player.pause());");
     expect(source).toContain("playbackActive={playbackActive}");
   });
 

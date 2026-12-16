@@ -16,6 +16,12 @@
 //  - A released player or an unmounted component never retries.
 //  - `onPlayingChange(false)` fires on a failure, during the retry wait, on a
 //    final failure and on dispose; `true` only passes through while healthy.
+//  - ONE owner of looping (issue #4921 P0-1): with `loop` true, expo-video's
+//    native loop is the only seek back to 0 (iOS VideoPlayer.onPlayedToEnd seeks
+//    and plays; Android ExoPlayer REPEAT_MODE_ONE repeats). `playToEnd` here never
+//    seeks or replays. A second seek in the same tick left iOS AVPlayer with a
+//    stale seek ("NOT posting SeekDidComplete for stale seekID") and the picture
+//    froze about 1 s into every later loop while the clock ran on.
 
 import {
   COVER_VIDEO_RETRY_DELAY_MS,
@@ -69,6 +75,11 @@ export interface CoverVideoController {
   handleStatusError(): void;
   /** expo-video `playingChange` payload.isPlaying. */
   handlePlayingChange(isPlaying: boolean): void;
+  /**
+   * expo-video `playToEnd`. Never seeks and never replays: the native loop owns
+   * the restart. If the cover is no longer meant to play, it holds the frame.
+   */
+  handlePlayedToEnd(): void;
   /** Unmount (or a new url): stop the timer, report not playing, ignore later calls. */
   dispose(): void;
 }
@@ -180,6 +191,12 @@ export function createCoverVideoController(
       if (!mounted) return;
       if (isPlaying && (timer !== null || attemptFailed || finalFailed)) return;
       reportPlaying(isPlaying);
+    },
+    handlePlayedToEnd(): void {
+      if (!usable() || !sourced) return;
+      // The native loop already sought to 0 and played. A cover that should be
+      // still (a deck card under a sheet, a page swiped away) stays paused.
+      if (!shouldPlay) callNativeVideoPlayer(() => player.pause());
     },
     dispose(): void {
       if (!mounted) return;
