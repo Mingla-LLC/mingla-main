@@ -62,6 +62,11 @@ export interface UnfinishedSaveController {
   blur: (field: UnfinishedField) => void;
   /** The network came back: retry anything not saved. */
   online: () => void;
+  /**
+   * Fields typed before saving became active (the switch read was still in flight): take them
+   * all and save once now. Null fields are not sent.
+   */
+  prime: (initial: UnfinishedFieldValues) => void;
   dispose: () => void;
 }
 
@@ -173,6 +178,11 @@ export const createUnfinishedSaveController = (
       if (values[field] === null) return;
       flush();
     },
+    prime: (initial) => {
+      if (disposed) return;
+      for (const field of FIELDS) values[field] = initial[field];
+      flush();
+    },
     online: () => {
       if (retryTimer !== null) {
         timers.clear(retryTimer);
@@ -229,6 +239,9 @@ export const useUnfinishedCheckoutSave = (
   }, [args.eligible]);
 
   const controllerRef = useRef<UnfinishedSaveController | null>(null);
+  // The latest valid value of each field, kept even before saving is active, so what the buyer
+  // typed while the switch read was in flight is saved once it resolves on.
+  const latestRef = useRef<UnfinishedFieldValues>({ name: null, email: null, phone: null });
   useEffect(() => {
     if (!active) return;
     const controller = createUnfinishedSaveController(async (values) => {
@@ -257,6 +270,7 @@ export const useUnfinishedCheckoutSave = (
       });
     }, setStatuses);
     controllerRef.current = controller;
+    controller.prime({ ...latestRef.current });
     const target = globalThis as unknown as {
       addEventListener?: (name: string, fn: () => void) => void;
       removeEventListener?: (name: string, fn: () => void) => void;
@@ -271,6 +285,7 @@ export const useUnfinishedCheckoutSave = (
   }, [active, args.unfinishedKey]);
 
   const change = useCallback((field: UnfinishedField, value: string | null): void => {
+    latestRef.current = { ...latestRef.current, [field]: value };
     controllerRef.current?.change(field, value);
   }, []);
   const blur = useCallback((field: UnfinishedField): void => {
