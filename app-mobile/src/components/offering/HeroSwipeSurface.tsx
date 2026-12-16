@@ -68,12 +68,13 @@ import { useReduceMotionPreference } from '@mingla/offering-rendering/useReduceM
 // silently losing the coordination. Outside a sheet the context is null and the
 // swipe simply has nothing to coordinate with.
 // [TRANSITIONAL] #4921 — deep import of a gorhom INTERNAL module, verified against
-// @gorhom/bottom-sheet 5.2.8 only. Risk: a gorhom upgrade can move or rename
+// @gorhom/bottom-sheet 5.2.8. Risk: a gorhom upgrade can move or rename
 // src/contexts/gesture.ts or BottomSheetDraggableContext (the bundle then fails to
 // resolve) or change the content gesture it holds. Exit condition: replace it with
 // a public hook (or a `waitFor` / `simultaneousHandlers` prop forwarded through
-// BaseBottomSheet) once gorhom exports the draggable gesture; until then
-// issue_4921_hero_swipe_gesture_handler fails on any gorhom version change.
+// BaseBottomSheet) once gorhom exports the draggable gesture. Until then
+// issue_4921_gorhom_draggable_context.implementor.test.mjs fails if this module or
+// its BottomSheetDraggableContext moves or stops being a React context.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const gorhomGestureContexts: { BottomSheetDraggableContext?: React.Context<unknown> } = require('@gorhom/bottom-sheet/src/contexts/gesture');
 const NO_SHEET_CONTEXT = React.createContext<unknown>(null);
