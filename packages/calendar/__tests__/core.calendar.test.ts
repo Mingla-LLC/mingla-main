@@ -9,7 +9,7 @@ import {
   weekdayOf,
 } from "../core/calendarDate";
 import { reduceKeyboard } from "../core/keyboard";
-import { formatRangeLong, formatRangeShort, formatTimezoneLabel, lengthLabel, DEFAULT_CALENDAR_LABELS } from "../core/labels";
+import { formatRangeLong, formatRangeShort, formatTimezoneLabel, lengthLabel, DEFAULT_CALENDAR_LABELS, zoneOffsetMinutes } from "../core/labels";
 import { isDisabled, monthMatrix } from "../core/monthGrid";
 import { clampToBounds, isRangeComplete, nextRange, nights } from "../core/rangeRules";
 import { timeSlots } from "../TimeList";
@@ -152,6 +152,38 @@ describe("labels", () => {
     const summer = formatTimezoneLabel("Europe/London", "2027-07-15", "en-GB");
     expect(winter).toContain("UTC+0");
     expect(summer).toContain("UTC+1");
+  });
+
+  it("derives the offset from the wall clock (New York -5 / -4, Kolkata +5:30)", () => {
+    expect(zoneOffsetMinutes("America/New_York", new Date("2026-12-15T17:00:00Z"))).toBe(-300);
+    expect(zoneOffsetMinutes("America/New_York", new Date("2026-07-15T17:00:00Z"))).toBe(-240);
+    expect(zoneOffsetMinutes("Asia/Kolkata", new Date("2026-12-15T17:00:00Z"))).toBe(330);
+    expect(formatTimezoneLabel("Asia/Kolkata", "2026-12-15", "en-GB")).toMatch(/UTC\+5:30\)$/);
+  });
+
+  // #4523: Hermes on iOS splits "GMT-5" on punctuation, so the timeZoneName part
+  // read a bare "GMT" and New York printed "UTC+0" (iOS live check, 15 Dec 2026).
+  it("New York reads UTC-5 even when the runtime splits the zone name like Hermes on iOS", () => {
+    const Real = Intl.DateTimeFormat;
+    const spy = jest.spyOn(Intl, "DateTimeFormat").mockImplementation(((locale?: string | string[], options?: Intl.DateTimeFormatOptions) => {
+      const real = new Real(locale, options);
+      if (options?.timeZoneName === undefined) return real;
+      return {
+        ...real,
+        resolvedOptions: () => real.resolvedOptions(),
+        format: (d?: Date | number) => real.format(d),
+        formatToParts: () => [
+          { type: "timeZoneName", value: "GMT" },
+          { type: "literal", value: "-" },
+          { type: "year", value: "5" },
+        ],
+      } as unknown as Intl.DateTimeFormat;
+    }) as unknown as typeof Intl.DateTimeFormat);
+    try {
+      expect(formatTimezoneLabel("America/New_York", "2026-12-15", "en-GB")).toBe("New York time (UTC-5)");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

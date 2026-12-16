@@ -64,6 +64,7 @@ jest.mock("react-i18next", () => {
 
 const ProposeDateTimeModal = require("../ProposeDateTimeModal").default as typeof import("../ProposeDateTimeModal").default;
 const { firstOpenSlotToday } = require("../ProposeDateTimeModal") as typeof import("../ProposeDateTimeModal");
+const { futureDateTimeBounds } = require("../../calendar/explorerInlineCalendar") as typeof import("../../calendar/explorerInlineCalendar");
 const { Text, TouchableOpacity } = require("react-native");
 
 const card = { id: "frankies", title: "Frankie's of Raleigh", openingHours: null };
@@ -178,4 +179,26 @@ test("no OS DateTimePicker is left in the sheet", () => {
   const src = fs.readFileSync(path.join(__dirname, "../ProposeDateTimeModal.tsx"), "utf8");
   expect(src).not.toMatch(/<DateTimePicker\b/);
   expect(src).not.toMatch(/@react-native-community\/datetimepicker/);
+});
+
+// #4523: Pick a Date with today selected offered 00:00 at 1:10 PM (iOS live check, 15 Dec 2026).
+test("Pick a Date on today offers only the times still ahead", () => {
+  at(13, 10);
+  const root = mount();
+  press(root, "Pick a Date");
+  expect(mockCalendarProps?.min).toBe("2026-12-14");
+  expect(mockCalendarProps?.minTime).toBe("13:30");
+});
+
+test("after today's last slot, Pick a Date starts tomorrow with every time open", () => {
+  at(23, 45);
+  const root = mount();
+  press(root, "Pick a Date");
+  expect(mockCalendarProps?.min).toBe("2026-12-15");
+  expect(mockCalendarProps?.minTime).toBeUndefined();
+});
+
+test("futureDateTimeBounds rolls over month and year ends", () => {
+  expect(futureDateTimeBounds(new Date(2026, 11, 31, 23, 59), 15)).toEqual({ min: "2027-01-01", minTime: undefined });
+  expect(futureDateTimeBounds(new Date(2026, 11, 31, 9, 0, 0), 15)).toEqual({ min: "2026-12-31", minTime: "09:00" });
 });

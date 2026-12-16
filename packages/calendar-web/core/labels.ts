@@ -168,29 +168,70 @@ export function formatTimezoneLabel(timeZone: string, onDate: CalendarDate, loca
   const city = timeZone.split("/").pop()?.replace(/_/g, " ") ?? timeZone;
   try {
     const instant = new Date(utcDate(onDate).getTime() + 12 * 3_600_000);
-    const part = (style: "short" | "longOffset"): string | undefined =>
-      new Intl.DateTimeFormat(locale ?? "en-GB", { timeZone, timeZoneName: style })
-        .formatToParts(instant)
-        .find((p) => p.type === "timeZoneName")?.value;
-    const abbreviation = part("short");
-    const offsetRaw = part("longOffset");
-    if (abbreviation === undefined) return `${city} time`;
-    const offset = formatOffset(offsetRaw);
+    // #4523: the offset is DERIVED from the zone's wall clock, never read from
+    // a `timeZoneName` part. Hermes on iOS splits "GMT-5" on punctuation, so
+    // that part reads a bare "GMT" for every zone and New York printed "UTC+0".
+    const minutes = zoneOffsetMinutes(timeZone, instant);
+    if (minutes === null) return `${city} time`;
+    const offset = formatOffsetMinutes(minutes);
+    const abbreviation = new Intl.DateTimeFormat(locale ?? "en-GB", { timeZone, timeZoneName: "short" })
+      .formatToParts(instant)
+      .find((p) => p.type === "timeZoneName")?.value;
     // ICU has no abbreviation for many zones and answers "GMT+1": that adds
     // nothing next to "UTC+1", so only a real abbreviation (WAT, BST) is shown.
-    if (/^(GMT|UTC)/.test(abbreviation)) return offset === null ? `${city} time` : `${city} time (${offset})`;
-    return offset === null ? `${city} time (${abbreviation})` : `${city} time (${abbreviation}, ${offset})`;
+    const real = abbreviation !== undefined && /^[A-Z]{2,5}$/.test(abbreviation) && !/^(GMT|UTC)$/.test(abbreviation);
+    return real ? `${city} time (${abbreviation}, ${offset})` : `${city} time (${offset})`;
   } catch {
     // Intl timeZone data unavailable in this runtime: name the zone plainly.
     return timeZone;
   }
 }
 
-function formatOffset(raw: string | undefined): string | null {
-  if (raw === undefined) return null;
-  if (raw === "GMT") return "UTC+0";
-  const match = /^GMT([+-])(\d{1,2})(?::(\d{2}))?$/.exec(raw);
-  if (match === null) return null;
-  const hours = String(Number(match[2]));
-  return match[3] === undefined || match[3] === "00" ? `UTC${match[1]}${hours}` : `UTC${match[1]}${hours}:${match[3]}`;
+/**
+ * Minutes `timeZone` is ahead of UTC at `instant` (New York in winter -300,
+ * Kolkata 330), from the zone's numeric wall clock, which every engine types
+ * correctly. Null when the runtime cannot read it.
+ */
+export function zoneOffsetMinutes(timeZone: string, instant: Date): number | null {
+  const at = new Date(Math.floor(instant.getTime() / 60_000) * 60_000);
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const plausible = (f: number[]): boolean => f.length === 5 && f.every((n) => Number.isInteger(n));
+  let fields: number[] = [];
+  try {
+    const parts = formatter.formatToParts(at);
+    const read = (type: string): number => {
+      const value = parts.find((p) => p.type === type)?.value;
+      return value !== undefined && /^\d+$/.test(value) ? Number(value) : Number.NaN;
+    };
+    fields = [read("year"), read("month"), read("day"), read("hour"), read("minute")];
+  } catch {
+    fields = [];
+  }
+  if (!plausible(fields)) {
+    // A runtime without usable parts: en-US numeric is always M/D/Y, H:M.
+    const digits = formatter.format(at).match(/\d+/g);
+    if (digits === null || digits.length !== 5) return null;
+    const [month, day, year, hour, minute] = digits.map(Number);
+    fields = [year, month, day, hour, minute];
+  }
+  const [year, month, day, hour, minute] = fields;
+  const wallAsUtc = Date.UTC(year, month - 1, day, hour % 24, minute);
+  const minutes = Math.round((wallAsUtc - at.getTime()) / 60_000);
+  return Number.isFinite(minutes) && Math.abs(minutes) <= 18 * 60 ? minutes + 0 : null;
+}
+
+function formatOffsetMinutes(minutes: number): string {
+  const sign = minutes < 0 ? "-" : "+";
+  const abs = Math.abs(minutes);
+  const hours = Math.floor(abs / 60);
+  const rest = abs % 60;
+  return rest === 0 ? `UTC${sign}${hours}` : `UTC${sign}${hours}:${String(rest).padStart(2, "0")}`;
 }
