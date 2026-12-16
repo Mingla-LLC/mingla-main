@@ -165,7 +165,7 @@ BEGIN
   END IF;
   IF r.came_back THEN v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Came back')); END IF;
   RETURN jsonb_build_object(
-    'response_id', r.response_id, 'response_kind', r.response_kind, 'form_id', r.form_id, 'flow_name', v_name,
+    'response_id', r.response_id, 'response_kind', r.response_kind, 'session_id', r.session_id, 'form_id', r.form_id, 'flow_name', v_name,
     'state', r.state, 'came_back', r.came_back, 'name', r.name, 'email', r.email, 'phone_e164', r.phone_e164,
     'lead_label', r.lead_label, 'grade', v_grade, 'answers', COALESCE(r.answers, '{}'::jsonb), 'path', COALESCE(r.path, '[]'::jsonb),
     'step_reached', r.step_reached, 'ending', r.ending, 'booking_key', r.booking_key, 'entry_point', r.entry_point,

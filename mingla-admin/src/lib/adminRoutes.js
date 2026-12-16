@@ -13,6 +13,7 @@
 //     tab shows; who may see a tab is that old page's access (lib/access.js).
 
 import { hashPageId, hashSearch } from "./crmUrl.js";
+import { bookingRedirectHash, formsRedirectHash, gradingRedirectHash, workLinkRedirectHash } from "./flowsModel.js";
 import { COMMUNICATIONS_TAB_PAGES, RETIRED_TAB_REDIRECTS, consoleRedirectFallback, consoleRedirectHash, roadmapRedirectHash, supportPageRedirectHash } from "./supportCommunityTabs.js";
 
 /** The query value a hub uses to say which tab is open. */
@@ -78,6 +79,12 @@ const SPLIT_PAGE_REDIRECTS = Object.freeze({
   // Work, People and roles is in Team and roles. (Its Email, Blog and Links
   // tabs still go to their screens: TAB_PAGE_REDIRECTS runs first.)
   support: supportPageRedirectHash,
+  // #4847 S4: Forms became Flows; Grading's tabs are Flows tabs (Host types,
+  // Question sets, Results, Responses); Booking is Flows › Calendars. The
+  // address is rewritten in place (lib/flowsModel.js), ids and other values kept.
+  forms: formsRedirectHash,
+  grading: gradingRedirectHash,
+  booking: bookingRedirectHash,
 });
 
 function splitRedirectFor(pageId) {
@@ -149,6 +156,9 @@ function tabRedirect(hash) {
  * way to the new one, since it named a tab of a page that no longer exists.
  */
 export function redirectHash(hash) {
+  // #4847 S4: a booking invite's link to a response or to Demos to link.
+  const invite = workLinkRedirectHash(hash);
+  if (invite) return invite;
   const moved = tabRedirect(hash);
   if (moved) return moved;
   const split = splitRedirectFor(hashPageId(hash));

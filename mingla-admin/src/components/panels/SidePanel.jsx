@@ -42,6 +42,8 @@ const HostLibraryPanel = lazy(() => import("../library/HostLibraryPanel").then((
 const SetupReviewPanel = lazy(() => import("../setup/SetupReviewPanel").then((m) => ({ default: m.SetupReviewPanel })));
 // #4847 M38: one email thread on a card (id = any email in it).
 const EmailThreadPanel = lazy(() => import("../work/EmailThreadPanel").then((m) => ({ default: m.EmailThreadPanel })));
+// #4847 S4: the Flows side panels (host types, question sets, calendars, automations, one response).
+const FlowSidePanel = lazy(() => import("../flows/FlowPanels").then((m) => ({ default: m.FlowSidePanel })));
 const FilePreviewPanel = lazy(() => import("../library/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })));
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
@@ -332,6 +334,15 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
         </Suspense>
       );
     }
+    case "flowpanel":
+    case "qset":
+    case "response":
+    case "flowauto":
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Flows"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <FlowSidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onOpenSide={onOpenSide} />
+        </Suspense>
+      );
     // #4255 W3: a work card's thread, beside the card.
     case "thread":
       return <CardThread key={side.id} cardId={side.id} onClose={onClose} onCardChanged={() => onChanged?.("card")} />;
