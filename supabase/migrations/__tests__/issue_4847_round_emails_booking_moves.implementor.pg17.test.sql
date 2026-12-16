@@ -150,8 +150,12 @@ end;
 $fn$;
 create function pg_temp.stage(p_k text) returns text language sql as $fn$ select stage from public.crm_records where id = pg_temp.id(p_k) $fn$;
 -- A working moment (next Wednesday 10:00 in Lagos) and a weekend one, for the runner's claim.
+-- The next Wednesday 10:00 Lagos that is still to come: on a Wednesday after 10:00 it is next week's, so every
+-- "due a minute ago" set below is due at the claim, whatever day the suite runs.
 create function pg_temp.wed10() returns timestamptz language sql as $fn$
-  select public.crm_engine_at(d + ((3 - extract(isodow from d)::integer + 7) % 7), time '10:00', 'Africa/Lagos') from (select (now() at time zone 'Africa/Lagos')::date d) x
+  select case when w > now() then w else w + interval '7 days' end from (
+    select public.crm_engine_at(d + ((3 - extract(isodow from d)::integer + 7) % 7), time '10:00', 'Africa/Lagos') w
+      from (select (now() at time zone 'Africa/Lagos')::date d) x) y
 $fn$;
 create function pg_temp.sat10() returns timestamptz language sql as $fn$ select pg_temp.wed10() + interval '3 days' $fn$;
 create function pg_temp.claim(p_now timestamptz) returns jsonb language sql as $fn$ select public.crm_round_emails_claim(50, p_now) $fn$;
