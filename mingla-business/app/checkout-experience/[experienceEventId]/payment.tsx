@@ -60,6 +60,10 @@ import { mixpanelService } from "../../../src/services/mixpanelService";
 import { postHogService } from "../../../src/services/postHogService";
 import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckoutPaymentBoundary";
 
+import {
+  quoteTotalText,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
 import { Button } from "../../../src/components/ui/Button";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Toast } from "../../../src/components/ui/Toast";
@@ -124,6 +128,12 @@ const FORM_REFUSAL = /^(form_answers_required|form_answers_invalid|form_changed)
 const formRefusalOf = (code: unknown): string | null =>
   typeof code === "string" && FORM_REFUSAL.test(code) ? code : null;
 const BRAND_FORM_SERVER_FAILURE = /^brand_form_(check|stash)_failed$/;
+
+// issue #4934 — the price-check failure notice loads on demand, never in the
+// shared boot chunk; it renders nothing unless a check failed.
+const QuoteFailureNotice = React.lazy(
+  () => import("../../../src/components/checkout/QuoteFailureNotice"),
+);
 
 export default function CheckoutExperiencePaymentScreen(): React.ReactElement {
   return (
@@ -677,9 +687,13 @@ function CheckoutExperiencePaymentScreenContent({
     ],
   );
 
+  // issue #4934 — the last good total while a refresh runs; "—" on a failure.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
   const displayAllIn =
     quote === null
-      ? "Updating…"
+      ? quoteTotalText(quoteStatus, heldQuote, "Updating…", (held) =>
+          formatQuoteMoney(held.buyerTotalCents, held.currency),
+        )
       : formatQuoteMoney(quote.buyerTotalCents, quote.currency);
 
   // Defensive shell while guards redirect.
@@ -820,6 +834,9 @@ function CheckoutExperiencePaymentScreenContent({
           { paddingBottom: insets.bottom + space[4] },
         ]}
       >
+        <React.Suspense fallback={null}>
+          <QuoteFailureNotice />
+        </React.Suspense>
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalValue}>{displayAllIn}</Text>

@@ -42,3 +42,38 @@ export function useSteadyQuote(
     refreshing: status === "loading" && held.current !== null,
   };
 }
+
+/** issue #4934 — only while a price check runs and nothing priced is held. */
+export const QUOTE_UPDATING_LABEL = "Updating…";
+
+/**
+ * issue #4934 — the bottom-bar total on every buyer screen: today's text when
+ * the quote is ready, "—" when the check failed (never a zero, never
+ * "Updating…"), the last good total while a refresh runs, and "Updating…" only
+ * while the first check runs. Lives here, not in the failure notice, because
+ * this module is already shared by the screens (the notice loads on demand).
+ */
+export const quoteTotalText = (
+  status: SteadyQuoteStatus,
+  held: SteadyQuote,
+  readyText: string,
+  formatHeld: (quote: TicketQuote) => string,
+): string =>
+  status === "ready"
+    ? readyText
+    : status === "error"
+      ? "—"
+      : held.quote !== null
+        ? formatHeld(held.quote)
+        : QUOTE_UPDATING_LABEL;
+
+/** issue #4934 — the screen-reader label for that total while not ready. */
+export const quoteTotalA11yLabel = (
+  status: SteadyQuoteStatus,
+  held: SteadyQuote,
+): string | undefined =>
+  status === "error"
+    ? "Price check failed"
+    : status !== "ready" && held.quote !== null
+      ? "Total, updating"
+      : undefined;

@@ -73,6 +73,10 @@ import { mixpanelService } from "../../../src/services/mixpanelService";
 import { postHogService } from "../../../src/services/postHogService";
 import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckoutPaymentBoundary";
 
+import {
+  quoteTotalText,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
 import { Button } from "../../../src/components/ui/Button";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Toast } from "../../../src/components/ui/Toast";
@@ -139,6 +143,12 @@ const TicketProviderMinimumNotice = React.lazy(() =>
   import("../../../src/components/checkout/TicketProviderMinimumNotice").then(
     (module) => ({ default: module.TicketProviderMinimumNotice }),
   ),
+);
+
+// issue #4934 — the price-check failure notice loads on demand, never in the
+// shared boot chunk; it renders nothing unless a check failed.
+const QuoteFailureNotice = React.lazy(
+  () => import("../../../src/components/checkout/QuoteFailureNotice"),
 );
 
 export default function CheckoutTripPaymentScreen(): React.ReactElement {
@@ -899,9 +909,13 @@ function CheckoutTripPaymentScreenContent({
     ],
   );
 
+  // issue #4934 — the last good total while a refresh runs; "—" on a failure.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
   const displayAllIn =
     quote === null
-      ? "Updating…"
+      ? quoteTotalText(quoteStatus, heldQuote, "Updating…", (held) =>
+          formatQuoteMoney(held.buyerTotalCents, held.currency),
+        )
       : formatQuoteMoney(quote.buyerTotalCents, quote.currency);
 
   // ORCH-1178 — the cart step ALWAYS shows now, so the "Review & pay" step is
@@ -1255,6 +1269,9 @@ function CheckoutTripPaymentScreenContent({
         }}
       >
         <View style={styles.bottomBarTint} pointerEvents="none" />
+        <React.Suspense fallback={null}>
+          <QuoteFailureNotice />
+        </React.Suspense>
         {/* ORCH-0882 — pre-Stripe disclosure banner. Renders directly
             above the Pay button when cart has plan-active lines. Stripe's
             hosted checkout only displays the deposit amount, so this is

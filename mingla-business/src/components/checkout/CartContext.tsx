@@ -269,20 +269,12 @@ export interface CartState {
   quoteFailure: QuoteFailureKind | null;
   /** issue #4934 — bumped by `retryQuote`; the quote controller re-runs on it. */
   quoteRetryNonce: number;
-  /** issue #4934 — true from a Try again tap until that check settles. */
-  quoteRetrying: boolean;
   /**
    * issue #4934 — the email and phone the price check sends. Committed on the
    * field's blur and on Continue, never per keystroke, so typing does not
    * re-check the price on every pause.
    */
   quoteContact: QuoteContact;
-  /**
-   * issue #4934 — a code the server answered as unknown. Only an unknown code
-   * counts against the code-try limit; committing the contact drops it, so
-   * editing contact details never adds a failed try.
-   */
-  unknownDiscountCode: string | null;
   /** A create-time 409 that must be explicitly accepted before another create. */
   checkoutReview: TicketCheckoutReview | null;
   /** Populated by Cycle 8b after stub Stripe / free-skip path. */
@@ -413,9 +405,7 @@ const INITIAL_STATE: CartState = {
   quoteErrorCode: null,
   quoteFailure: null,
   quoteRetryNonce: 0,
-  quoteRetrying: false,
   quoteContact: { email: "", phone: "" },
-  unknownDiscountCode: null,
   checkoutReview: null,
   result: null,
   intakeFormData: {},
@@ -550,54 +540,34 @@ const reducer = (state: CartState, action: CartAction): CartState => {
         quoteStatus: state.lines.length > 0 ? "loading" : "idle",
         checkoutReview: null,
       };
-    case "SET_QUOTE_STATE": {
-      const outcome = action.quote?.codeOutcome;
+    case "SET_QUOTE_STATE":
       return {
         ...state,
         quote: action.quote,
         quoteStatus: action.status,
         quoteErrorCode: action.errorCode,
         quoteFailure: action.status === "error" ? action.failure : null,
-        quoteRetrying: action.status === "loading" ? state.quoteRetrying : false,
-        // issue #4934 — remember a code the server called unknown.
-        unknownDiscountCode:
-          action.quote === null
-            ? state.unknownDiscountCode
-            : outcome?.status === "rejected" && outcome.reason === "not_found"
-              ? state.discountCode
-              : null,
       };
-    }
     case "RETRY_QUOTE":
       // issue #4934 — only a failed check can be retried; a second tap while
       // the first retry runs changes nothing (one request per tap burst).
-      if (state.quoteStatus !== "error") return state;
-      return {
-        ...state,
-        quoteStatus: "loading",
-        quoteFailure: null,
-        quoteErrorCode: null,
-        quoteRetrying: true,
-        quoteRetryNonce: state.quoteRetryNonce + 1,
-      };
-    case "COMMIT_QUOTE_CONTACT": {
-      const dropCode =
-        state.discountCode !== null &&
-        state.discountCode === state.unknownDiscountCode;
-      const sameContact =
-        state.quoteContact.email === state.buyer.email &&
-        state.quoteContact.phone === state.buyer.phone;
-      if (sameContact && !dropCode) return state;
-      return {
-        ...state,
-        quoteContact: sameContact
-          ? state.quoteContact
-          : { email: state.buyer.email, phone: state.buyer.phone },
-        ...(dropCode
-          ? { discountCode: null, unknownDiscountCode: null, checkoutReview: null }
-          : {}),
-      };
-    }
+      return state.quoteStatus !== "error"
+        ? state
+        : {
+            ...state,
+            quoteStatus: "loading",
+            quoteFailure: null,
+            quoteErrorCode: null,
+            quoteRetryNonce: state.quoteRetryNonce + 1,
+          };
+    case "COMMIT_QUOTE_CONTACT":
+      return state.quoteContact.email === state.buyer.email &&
+        state.quoteContact.phone === state.buyer.phone
+        ? state
+        : {
+            ...state,
+            quoteContact: { email: state.buyer.email, phone: state.buyer.phone },
+          };
     case "SET_CHECKOUT_REVIEW":
       return { ...state, checkoutReview: action.review };
     case "RECORD_RESULT":
@@ -703,7 +673,7 @@ export interface CartContextValue extends CartState {
   retryQuote: () => void;
   /**
    * issue #4934 — let the price check send the buyer's current email and phone
-   * (field blur, Continue). Also drops a code the server called unknown.
+   * (field blur, Continue).
    */
   commitQuoteContact: () => void;
   setCheckoutReview: (review: TicketCheckoutReview | null) => void;
@@ -773,8 +743,6 @@ interface CartProviderProps {
 
 export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
-  const stateRef = useRef(state);
-  stateRef.current = state;
   const checkoutAttemptTrackerRef = useRef(createCheckoutAttemptTracker());
   const intakeUploadSessionRef = useRef(createCheckoutAttemptId());
 
@@ -846,16 +814,8 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
   }, []);
 
   const commitQuoteContact = useCallback((): void => {
-    const current = stateRef.current;
-    if (
-      current.discountCode !== null &&
-      current.discountCode === current.unknownDiscountCode
-    ) {
-      // Same as removing a code by hand: a new attempt.
-      resetCheckoutAttempt();
-    }
     dispatch({ type: "COMMIT_QUOTE_CONTACT" });
-  }, [resetCheckoutAttempt]);
+  }, []);
 
   const setCheckoutReview = useCallback(
     (review: TicketCheckoutReview | null): void => {

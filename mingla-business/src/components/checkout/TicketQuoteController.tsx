@@ -105,6 +105,31 @@ export const TicketQuoteController: React.FC<TicketQuoteControllerProps> = ({
   const { query, isDebouncing } = useTicketQuote(input);
   const reportedErrorAt = useRef(0);
 
+  // issue #4934 — a code the server answered as unknown. Only an unknown code
+  // counts against the code-try limit, so when the buyer commits a new email
+  // or phone the code is dropped BEFORE the re-check settles (the debounce
+  // restarts on the code-less key): editing contact details never adds a
+  // failed code try. The tickets step is untouched: it never commits contact.
+  const unknownCode = useRef<string | null>(null);
+  const outcome = query.data?.codeOutcome;
+  if (query.data !== undefined && !isDebouncing && !query.isFetching) {
+    unknownCode.current =
+      outcome?.status === "rejected" && outcome.reason === "not_found"
+        ? cart.discountCode
+        : null;
+  }
+  const committedContact = cart.quoteContact;
+  const lastContact = useRef(committedContact);
+  const { discountCode, setDiscountCode } = cart;
+  useEffect(() => {
+    if (lastContact.current === committedContact) return;
+    lastContact.current = committedContact;
+    if (discountCode !== null && discountCode === unknownCode.current) {
+      unknownCode.current = null;
+      setDiscountCode(null);
+    }
+  }, [committedContact, discountCode, setDiscountCode]);
+
   // issue #4934 — Try again: one refetch per tap burst. `cancelRefetch: false`
   // joins a request already in flight instead of starting a second one.
   const { refetch } = query;

@@ -27,6 +27,11 @@ import { checkoutStyles, color } from "../../../src/components/checkout/checkout
 import { usePublicExperienceById } from "../../../src/hooks/usePublicExperience";
 import { formatCurrency } from "../../../src/utils/currency";
 import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+import {
   experienceBuyerVenueLine,
   formatExperienceDateSubline,
 } from "../../../src/utils/experienceDateSubline";
@@ -129,6 +134,12 @@ const allDatesPast = (isos: string[], nowMs: number = Date.now()): boolean => {
   return valid.every((ms) => ms < nowMs);
 };
 
+// issue #4934 — the price-check failure notice loads on demand, never in the
+// shared boot chunk; it renders nothing unless a check failed.
+const QuoteFailureNotice = React.lazy(
+  () => import("../../../src/components/checkout/QuoteFailureNotice"),
+);
+
 export default function CheckoutExperienceTicketScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
   // issue #4420 audit — the sticky bar's real height pads the scroll.
@@ -198,6 +209,7 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
   const {
     lines,
     eventDateIds,
+    quote,
     quoteStatus,
     setLineQuantity,
     setEventDateId,
@@ -206,6 +218,8 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     setPartySize,
   } = useCart();
   const totals = useCartQuoteTotals();
+  // issue #4934 — the last good total stays on screen while a refresh runs.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
 
   // META-ORCH-1187 P2 — fire `web_checkout_started` once the buyer lands on the
   // experience cart and the experience event id resolves (begin of the web
@@ -587,18 +601,29 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
               </Text>
             </View>
           ) : null}
+          {/* issue #4934 — a failed price check says so, with Try again. */}
+          <React.Suspense fallback={null}>
+            <QuoteFailureNotice />
+          </React.Suspense>
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>Total</Text>
-            <Text style={styles.subtotalValue}>
+            <Text
+              style={styles.subtotalValue}
+              accessibilityLabel={
+                totals.isEmpty ? undefined : quoteTotalA11yLabel(quoteStatus, heldQuote)
+              }
+            >
               {totals.isEmpty
                 ? "—"
-                : totals.isPending
-                  ? "Updating…"
-                  : totals.isUnavailable
-                    ? "—"
-                    : totals.isFree
-                      ? "Free"
-                      : headlineAllIn}
+                : quoteTotalText(
+                    quoteStatus,
+                    heldQuote,
+                    totals.isFree ? "Free" : headlineAllIn,
+                    (held) =>
+                      held.buyerTotalCents === 0
+                        ? "Free"
+                        : formatCurrency(held.buyerTotalCents, held.currency, true),
+                  )}
             </Text>
           </View>
           <Button
@@ -611,7 +636,9 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
             accessibilityLabel={
               totals.isEmpty
                 ? "Add your spot above"
-                : quoteStatus !== "ready"
+                : quoteStatus === "error"
+                  ? "Price check failed"
+                  : quoteStatus !== "ready"
                   ? "Waiting for your latest total"
                   : totals.isFree
                     ? "Reserve free spot"

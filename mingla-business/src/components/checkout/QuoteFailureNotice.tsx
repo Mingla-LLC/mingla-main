@@ -17,30 +17,18 @@
  * (Enforced by app/checkout/[eventId]/__tests__/issue_4934_*.test.tsx and
  * src/components/checkout/__tests__/issue_4934_*.test.tsx.)
  */
-import React, { useRef } from "react";
-import {
-  StyleSheet,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
-import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
+import React, { useEffect, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 
 import { space } from "../../constants/designSystem";
 import type { QuoteFailureKind } from "../../services/ticketQuoteService";
 import { Button } from "../ui/Button";
-import { useCart, type TicketQuoteStatus } from "./CartContext";
+import { useCart } from "./CartContext";
 import { checkoutStyles, color } from "./checkoutTheme";
-import type { SteadyQuote } from "./useSteadyQuote";
 
 export const QUOTE_FAILED_COPY = "Couldn't check the price.";
 export const QUOTE_RATE_LIMITED_COPY = "Too many code tries. Wait a few minutes.";
 export const QUOTE_RETRY_LABEL = "Try again";
-/** Only while a price check is actually running and nothing priced is held. */
-export const QUOTE_UPDATING_LABEL = "Updating…";
-/** A failed check: never a zero, never "Updating…". */
-export const QUOTE_FAILED_TOTAL = "—";
 
 export const QUOTE_FAILURE_NOTICE_TEST_ID = "issue-4934-quote-failure";
 
@@ -68,55 +56,29 @@ export const quoteFailureCopy = (
 };
 
 /**
- * The bottom-bar total for every buyer screen: today's text when the quote is
- * ready, "—" when it failed, the last good total while a refresh runs, and
- * "Updating…" only while the first check runs.
+ * Screens load this on demand (`React.lazy`), so it never adds to the shared
+ * boot chunk, and render it unconditionally: it shows nothing unless the last
+ * price check failed or the buyer's Try again is still running.
  */
-export const quoteTotalText = (
-  status: TicketQuoteStatus,
-  held: SteadyQuote,
-  readyText: string,
-  formatHeld: (quote: TicketQuote) => string,
-): string => {
-  if (status === "ready") return readyText;
-  if (status === "error") return QUOTE_FAILED_TOTAL;
-  return held.quote !== null ? formatHeld(held.quote) : QUOTE_UPDATING_LABEL;
-};
-
-/** The screen-reader label for the bottom-bar total while it is not ready. */
-export const quoteTotalA11yLabel = (
-  status: TicketQuoteStatus,
-  held: SteadyQuote,
-): string | undefined =>
-  status === "error"
-    ? "Price check failed"
-    : status !== "ready" && held.quote !== null
-      ? "Total, updating"
-      : undefined;
-
-export interface QuoteFailureNoticeProps {
-  style?: StyleProp<ViewStyle>;
-}
-
-export const QuoteFailureNotice: React.FC<QuoteFailureNoticeProps> = ({
-  style,
-}) => {
-  const { quoteStatus, quoteFailure, quoteErrorCode, quoteRetrying, retryQuote } =
-    useCart();
-  // The copy stays put while the retry it started runs (the cart clears the
-  // failure kind as soon as the status leaves "error").
-  const lastKind = useRef<QuoteFailureKind | null>(null);
+export default function QuoteFailureNotice(): React.ReactElement | null {
+  const { quoteStatus, quoteFailure, quoteErrorCode, retryQuote } = useCart();
+  // The failure being retried: its copy stays on screen, with a spinner on
+  // Try again, until the retry settles (the cart is "loading" meanwhile).
+  const [retrying, setRetrying] = useState<QuoteFailureKind | null>(null);
+  useEffect(() => {
+    if (quoteStatus !== "loading") setRetrying(null);
+  }, [quoteStatus]);
   const failed = quoteStatus === "error";
-  if (failed) lastKind.current = quoteFailure;
-  const kind = failed ? quoteFailure : lastKind.current;
-  const extras =
-    kind === "extras" || (failed && EXTRAS_TOKEN.test(quoteErrorCode ?? ""));
-  const retrying = quoteRetrying && quoteStatus === "loading";
-  if ((!failed && !retrying) || extras) return null;
+  const kind = failed ? quoteFailure : retrying;
+  if (!failed && retrying === null) return null;
+  if (kind === "extras" || (failed && EXTRAS_TOKEN.test(quoteErrorCode ?? ""))) {
+    return null;
+  }
   const copy = quoteFailureCopy(kind);
   if (copy === null) return null;
+  const busy = !failed;
   return (
-    <View style={[styles.wrap, style]} testID={QUOTE_FAILURE_NOTICE_TEST_ID}>
+    <View style={styles.wrap} testID={QUOTE_FAILURE_NOTICE_TEST_ID}>
       <Text
         style={styles.copy}
         accessibilityRole="alert"
@@ -126,17 +88,20 @@ export const QuoteFailureNotice: React.FC<QuoteFailureNoticeProps> = ({
       </Text>
       <Button
         label={QUOTE_RETRY_LABEL}
-        onPress={retryQuote}
+        onPress={(): void => {
+          setRetrying(quoteFailure ?? "network");
+          retryQuote();
+        }}
         variant="secondary"
         size="md"
-        loading={retrying}
-        disabled={retrying}
+        loading={busy}
+        disabled={busy}
         accessibilityLabel={QUOTE_RETRY_LABEL}
         testID="issue-4934-quote-retry"
       />
     </View>
   );
-};
+}
 
 const styles = checkoutStyles(() =>
   StyleSheet.create({

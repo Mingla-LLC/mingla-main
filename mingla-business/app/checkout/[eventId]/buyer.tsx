@@ -122,12 +122,11 @@ import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Icon } from "../../../src/components/ui/Icon";
 import { Input } from "../../../src/components/ui/Input";
 import { FieldErrorLine } from "../../../src/components/checkout/FieldErrorLine";
-import { useSteadyQuote } from "../../../src/components/checkout/useSteadyQuote";
 import {
-  QuoteFailureNotice,
   quoteTotalA11yLabel,
   quoteTotalText,
-} from "../../../src/components/checkout/QuoteFailureNotice";
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
 import { useRevealedFieldErrors } from "../../../src/hooks/useRevealedFieldErrors";
 
 import {
@@ -293,6 +292,12 @@ const validate = (
     isValid: nameValid && emailValid && phoneValid,
   };
 };
+
+// issue #4934 — the price-check failure notice loads on demand, never in the
+// shared boot chunk; it renders nothing unless a check failed.
+const QuoteFailureNotice = React.lazy(
+  () => import("../../../src/components/checkout/QuoteFailureNotice"),
+);
 
 export default function CheckoutBuyerScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
@@ -1329,7 +1334,9 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           keyboardVisible ? styles.bottomBarHidden : null,
         ]}
       >
-        <QuoteFailureNotice />
+        <React.Suspense fallback={null}>
+          <QuoteFailureNotice />
+        </React.Suspense>
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>
             {BUYER_CLAIM_COPY.confirmTotalLabel}
