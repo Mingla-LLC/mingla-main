@@ -669,7 +669,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M51 Flows foundation: migration 20290124104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed.
 // #4847 M52 Flows server rules: migration 20290125104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed.
-export const BOOTSTRAP_SHA256 = "e4df1025525f45cc6782a05b0fa41d2adc33dd6d92bb30d16a1c8bec5c993477";
+// #4847 M53 Flows admin reads: migration 20290126104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M52; re-sealed.
+export const BOOTSTRAP_SHA256 = "bb7ca5beac032933b3b89c0ef3c7e429d8aa9b5027af9ee87b66de313cd0a126";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
