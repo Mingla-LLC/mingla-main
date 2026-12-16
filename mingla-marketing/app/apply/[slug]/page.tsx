@@ -45,11 +45,13 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}`)
   const form = r.form
   const own = (form.own_page ?? {}) as { h?: string; em?: string; lead?: string; bg?: string }
-  const design = designOf(isFlowForm(form as unknown as FlowFormLike) ? ((form as unknown as { flow?: { design?: unknown } }).flow?.design ?? form.design) : form.design)
+  const design = designOf(form.design)
+  // #4847 S3: a flow keeps its hero in the flow's own design.
+  const flowDesign = isFlowForm(form as unknown as FlowFormLike) ? designOf((form as unknown as { flow?: { design?: unknown } }).flow?.design) : null
   // #4238: a video hero (Forms builder › Design › Hero) covers the photo card in the same box. For
   // everyone, the photo is not loaded at all; in a half-and-half test it stays under the video for
   // the half that gets no video.
-  const media = videoHeroOn(design.hero) ? videoHeroMedia(design.hero, libraryRoot()) : null
+  const media = videoHeroOn((flowDesign ?? design).hero) ? videoHeroMedia((flowDesign ?? design).hero, libraryRoot()) : null
   if (media && design.hero.show_to === 'all') design.photo_url = null
   const bg = BG[own.bg ?? 'night'] ?? BG.night
   const dark = (own.bg ?? 'night') !== 'paper'
