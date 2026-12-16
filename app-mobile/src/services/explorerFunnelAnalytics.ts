@@ -12,6 +12,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from './supabase'
 import { postHogService } from './postHogService'
+import { useAppStore } from '../store/appStore'
 import { explorerAnalyticsOptedOut } from './analyticsOptOut'
 import { checkLaunchCity } from '../hooks/useLaunchCityGate'
 import {
@@ -112,7 +113,10 @@ function noteLinkCityMiss(slug: string, reason: LinkCityMiss): void {
  * with usable coordinates. Null when none or more than one match, or the read
  * fails; each miss sends `link_city_unmatched` with the slug and the reason.
  */
-export async function fetchLinkCity(slug: string): Promise<LiveCity | null> {
+export async function fetchLinkCity(
+  slug: string,
+  stillOwner: () => boolean = () => true,
+): Promise<LiveCity | null> {
   let miss: LinkCityMiss = 'read_failed'
   try {
     const { data, error } = await supabase
@@ -136,7 +140,8 @@ export async function fetchLinkCity(slug: string): Promise<LiveCity | null> {
   } catch {
     miss = 'read_failed'
   }
-  noteLinkCityMiss(slug, miss)
+  // Not for someone who signed in while the lookup ran.
+  if (stillOwner()) noteLinkCityMiss(slug, miss)
   return null
 }
 
@@ -230,9 +235,14 @@ const claimsInFlight = new Set<string>()
  * session at most; an error (offline, the function not deployed yet) leaves
  * the next action to try again.
  */
-/** The person who acted and the analytics session, taken when they act. */
-export function activationSession(userId: string): ActivationSession {
-  return { userId, generation: postHogService.sessionGeneration() }
+/**
+ * The person who acted (given, or whoever is signed in) and the analytics
+ * session, taken when they act. Null when nobody is signed in.
+ */
+export function activationSession(userId?: string | null): ActivationSession | null {
+  const id = userId ?? useAppStore.getState().user?.id ?? null
+  if (typeof id !== 'string' || id.length === 0) return null
+  return { userId: id, generation: postHogService.sessionGeneration() }
 }
 
 export function claimActivation(
@@ -273,6 +283,9 @@ export function claimActivation(
       // action). If not, nothing is sent: the server keeps the claim.
       if (postHogService.sessionGeneration() !== generation) return
       const { data: now } = await supabase.auth.getSession()
+      // Again after this read: a sign-out clears analytics before Supabase
+      // signs out, so the read can still name the person who just left.
+      if (postHogService.sessionGeneration() !== generation) return
       if (now?.session?.user?.id !== userId) return
       const days = typeof result.days_since_install === 'number' ? result.days_since_install : null
       const claimedAt = new Date()

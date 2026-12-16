@@ -1092,7 +1092,7 @@ const OnboardingFlow = ({
     void runLinkCitySeed({
       readHeldSlug: async () => (await readLinkCity())?.slug ?? null,
       markAttempted: () => { linkCitySeedAttemptedRef.current = true },
-      fetchCity: fetchLinkCity,
+      fetchCity: (slug) => fetchLinkCity(slug, stillOwner),
       currentStep: () => navStepRef.current,
       writeCity: async (city) => {
         await PreferencesService.updateUserPreferences(userId, buildLaunchCityOverride(city))

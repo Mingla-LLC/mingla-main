@@ -168,6 +168,7 @@ import {
 import { useNativeCheckoutRecovery } from "../../payments/useNativeCheckoutRecovery";
 import { resolveNativeCheckoutLanding } from "../../payments/nativeCheckoutLanding";
 import { captureNativePurchaseCompleted } from "../../payments/nativeCheckoutRecovery";
+import { activationSessionNow } from "../../services/activationClaim";
 import { resolveExplorerCheckoutContact } from "../../payments/explorerCheckoutContact.mjs";
 import { toastManager } from "../../components/ui/Toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -911,6 +912,8 @@ export default function ConsumerTripDetailScreen({
       // failure so the recovery affordance lands where the buyer was buying).
       // Every early return is `canceled`, which all callers treat as silent.
       if (checkoutInFlight) return { outcome: "canceled" };
+      // #4912 — who is buying, taken before checkout (see claimActivation).
+      const claimSession = activationSessionNow();
       if (detail === null) return { outcome: "canceled" };
       if (user === null) {
         toastManager.show("Please sign in to get tickets.", "warning");
@@ -970,6 +973,7 @@ export default function ConsumerTripDetailScreen({
             currency: detail.currency ?? undefined,
             provider: result.provider,
             recovered: false,
+            claimSession,
           });
         }
         void Haptics.notificationAsync(

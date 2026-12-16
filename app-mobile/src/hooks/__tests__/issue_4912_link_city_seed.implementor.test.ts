@@ -224,7 +224,7 @@ Deno.test("W-1 OnboardingFlow feeds the seed the real state and effects", async 
   need(effect, "ticketSeedWins: onboardingMode === 'finish_setup' && deferredLocationSeed !== null,", "gate: a ticket's city wins");
   need(effect, "readHeldSlug: async () => (await readLinkCity())?.slug ?? null,", "reads the held city");
   need(effect, "markAttempted: () => { linkCitySeedAttemptedRef.current = true },", "marks the attempt");
-  need(effect, "fetchCity: fetchLinkCity,", "looks the city up");
+  need(effect, "fetchCity: (slug) => fetchLinkCity(slug, stillOwner),", "looks the city up");
   need(effect, "currentStep: () => navStepRef.current,", "reads the live step");
   need(effect, "await PreferencesService.updateUserPreferences(userId, buildLaunchCityOverride(city))", "writes the city like the picker");
   need(effect, "coordinates: { lat: city.center_lat, lng: city.center_lng },", "keeps the city's point for the Step-4 save");

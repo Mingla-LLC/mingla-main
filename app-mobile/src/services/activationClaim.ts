@@ -19,7 +19,7 @@ export type ActivationSession = { userId: string; generation: number }
 
 type Funnel = {
   claimActivation: (kind: ActivationKind, context: ActivationContext, session?: ActivationSession) => void
-  activationSession: (userId: string) => ActivationSession
+  activationSession: (userId?: string | null) => ActivationSession | null
 }
 
 function funnel(): Funnel {
@@ -28,13 +28,14 @@ function funnel(): Funnel {
 }
 
 /**
- * Take this before awaiting the server when the claim depends on its answer:
- * a sign-out or switch during the wait then claims nothing for the next
- * person. Null if it cannot be taken (the claim then checks at call time).
+ * Take this when the person acts, before awaiting the server, and pass it to
+ * the claim: a sign-out or switch during the wait then claims nothing for the
+ * next person. `userId` is the person acting (default: whoever is signed in).
+ * Null if it cannot be taken (the claim then checks at call time).
  */
-export function activationSessionNow(userId: string): ActivationSession | null {
+export function activationSessionNow(userId?: string | null): ActivationSession | null {
   try {
-    return funnel().activationSession(userId)
+    return funnel().activationSession(userId) ?? null
   } catch {
     return null
   }

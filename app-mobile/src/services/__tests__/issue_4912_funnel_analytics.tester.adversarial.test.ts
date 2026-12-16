@@ -79,6 +79,7 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
         }),
       },
     },
+    "../store/appStore": { useAppStore: { getState: () => ({ user: world.userId ? { id: world.userId } : null }) } },
     "./postHogService": {
       postHogService: {
         setPersonProperties: (...a: unknown[]) => posthog.props.push(a),
@@ -702,4 +703,37 @@ Deno.test("A-1e a claim bound to the session its person acted in: nothing for a 
   await settle();
   assertEquals(same.world.rpcCalls.length, 1);
   assertEquals(same.world.posthog.events.filter((e) => e[0] === "activated").length, 1);
+});
+
+Deno.test("L-9 a city link that matches nothing is reported only while the same person is signed in", async () => {
+  const { world, funnel } = await loadFunnel();
+  world.cities = { data: [], error: null };
+  assertEquals(await funnel.fetchLinkCity("paris", () => false), null);
+  assertEquals(world.posthog.events, [], "someone else signed in during the lookup");
+  assertEquals(await funnel.fetchLinkCity("paris", () => true), null);
+  assertEquals(world.posthog.events, [["link_city_unmatched", { link_slug: "paris", reason: "no_match" }]]);
+});
+
+Deno.test("A-1f a sign-out during the last session read sends nothing (cleanup runs before Supabase signs out)", async () => {
+  const { world, funnel } = await loadFunnel();
+  let reads = 0;
+  world.onGetSession = () => {
+    reads += 1;
+    if (reads === 2) world.sessionGeneration += 1; // the read still names u-1
+  };
+  funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(reads, 2);
+  assertEquals(world.rpcCalls.length, 1, "the server claimed");
+  assertEquals(world.posthog.events, [], "but nothing is sent for the person who left");
+});
+
+Deno.test("A-1g the session is taken for the person given, else whoever is signed in, else none", async () => {
+  const { world, funnel } = await loadFunnel();
+  world.sessionGeneration = 3;
+  assertEquals(funnel.activationSession("u-9"), { userId: "u-9", generation: 3 });
+  assertEquals(funnel.activationSession(), { userId: "u-1", generation: 3 });
+  world.userId = null;
+  assertEquals(funnel.activationSession(), null);
+  assertEquals(funnel.activationSession(""), null);
 });

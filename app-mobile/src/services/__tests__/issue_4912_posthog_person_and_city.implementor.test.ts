@@ -250,6 +250,7 @@ Deno.test("C-10 with the real funnel: a city answer in flight at sign-out never 
     "@react-native-async-storage/async-storage": { default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} } },
     "./supabase": { supabase: {} },
     "./postHogService": { postHogService: svc },
+    "../store/appStore": { useAppStore: { getState: () => ({ user: null }) } },
     "../hooks/useLaunchCityGate": { checkLaunchCity: async () => next ?? (await pending) },
     "./analyticsOptOut": { explorerAnalyticsOptedOut: () => false },
     "./explorerFunnelLogic": logic,
