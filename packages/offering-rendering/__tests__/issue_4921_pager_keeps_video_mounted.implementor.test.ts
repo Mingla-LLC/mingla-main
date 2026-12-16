@@ -93,7 +93,7 @@ Deno.test("sheet gate: the swipe is on the spacer in front of the sheet, and the
     assert(/onTap=\{handleHeroTap\}/.test(src), `${rel}: a cover photo opens the viewer`);
   }
   const surface = code(read("../../../app-mobile/src/components/offering/HeroSwipeSurface.tsx"));
-  assert(/heroSwipeIntent/.test(surface), "claim thresholds 16 / 10 live in heroSwipeIntent");
+  assert(/HERO_CLAIM_DX/.test(surface) && /HERO_DECLINE_DY/.test(surface), "claim thresholds 16 / 10 come from the heroSwipeIntent constants");
   assert(/accessibilityRole="adjustable"/.test(surface));
   assert(/accessibilityActions=\{\[\{ name: 'increment' \}, \{ name: 'decrement' \}\]\}/.test(surface));
   assert(/accessibilityValue=\{\{ text: `\$\{index \+ 1\} of \$\{count\}` \}\}/.test(surface));

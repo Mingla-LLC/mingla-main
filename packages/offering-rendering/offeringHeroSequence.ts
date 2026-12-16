@@ -186,7 +186,9 @@ export const HERO_EDGE_RESISTANCE = 0.3;
 /**
  * Who owns a drag that started on the cover. "claim": clearly sideways, the cover
  * follows the finger. "decline": it went vertical first, so the gorhom sheet keeps
- * it for good. "wait": too small to tell yet.
+ * it for good. "wait": too small to tell yet. Explorer's HeroSwipeSurface applies
+ * this rule natively through gesture-handler (activeOffsetX ±HERO_CLAIM_DX,
+ * failOffsetY ±HERO_DECLINE_DY), so the sheet's own native Pan can be told to wait.
  */
 export function heroSwipeIntent(input: { dx: number; dy: number }): "claim" | "decline" | "wait" {
   const adx = Math.abs(input.dx);

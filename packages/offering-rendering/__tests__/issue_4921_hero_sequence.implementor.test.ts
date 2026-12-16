@@ -218,18 +218,22 @@ Deno.test("the cover follows the finger 1:1, and 0.3x at the first and last page
   assertEquals(heroDragOffset({ dx: 100, index: 4, count: 5 }), 100);
 });
 
-Deno.test("source gate: the surface claims through heroSwipeIntent, settles in 320 ms, and honours reduce motion", () => {
+Deno.test("source gate: the surface is a gesture-handler Pan with the claim rule, settles in 320 ms, and honours reduce motion", () => {
+  // #4921 SC-22: rebuilt on react-native-gesture-handler (a PanResponder lost
+  // every swipe to the gorhom sheet's native Pan). The claim rule is the same
+  // numbers heroSwipeIntent uses: 16 pt sideways activates, 10 pt up or down fails.
   const src = code(read("../../../app-mobile/src/components/offering/HeroSwipeSurface.tsx"));
-  assert(/PanResponder\.create/.test(src) && /heroSwipeIntent\(\{ dx: g\.dx, dy: g\.dy \}\)/.test(src));
-  assert(/onStartShouldSetPanResponder: \(\) => false/.test(src), "never claims at touch start");
-  assert(/phase\.current = 'declined'/.test(src), "a vertical start is declined for the whole touch");
-  assert(/onPanResponderTerminationRequest: \(\) => false/.test(src));
-  assert(/dragX\.setValue\(heroDragOffset\(/.test(src), "live follow with edge resistance");
+  assert(!/PanResponder/.test(src), "no JS responder left");
+  assert(/Gesture\.Pan\(\)/.test(src));
+  assert(/\.activeOffsetX\(\[-HERO_CLAIM_DX, HERO_CLAIM_DX\]\)/.test(src), "16 pt sideways activates");
+  assert(/\.failOffsetY\(\[-HERO_DECLINE_DY, HERO_DECLINE_DY\]\)/.test(src), "10 pt vertical hands the touch to the sheet");
+  assert(/\.runOnJS\(true\)/.test(src), "callbacks on the JS thread: no worklet can throw on the UI thread");
+  assert(/dragX\.setValue\(heroDragOffset\(\{ dx: event\.translationX, index, count \}\)\)/.test(src), "live follow with edge resistance");
   assert(/SETTLE_MS = 320/.test(src) && /Easing\.bezier\(0\.33, 1, 0\.68, 1\)/.test(src));
   assert(/useNativeDriver: true/.test(src));
-  assert(/if \(live\.current\.reduceMotion\) \{\s*\n\s*dragX\.setValue\(value\);/.test(src), "reduce motion: instant settle");
+  assert(/if \(reduceMotion\) \{\s*\n\s*dragX\.setValue\(value\);/.test(src), "reduce motion: instant settle");
   assert(/settleTo\(0\); \/\/ under the threshold, or at an end: snap back/.test(src));
-  assert(/settleTo\(direction === 1 \? -w : w, \(\) => change\(next\)\)/.test(src));
+  assert(/settleTo\(direction === 1 \? -width : width, \(\) => onIndexChange\(next\)\)/.test(src));
   const pager = code(read("../CoverGalleryPager.tsx"));
   assert(/dragX\?: Animated\.Value/.test(pager) && /drag\.setValue\(0\)/.test(pager), "the pager draws the drag and resets it on commit");
 });

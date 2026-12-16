@@ -1,29 +1,47 @@
-// HeroSwipeSurface — issue #4921 (delta 2).
+// HeroSwipeSurface — issue #4921 (delta 2; rebuilt for the SC-22 gate).
 //
 // The cover of an Explorer sheet (event, experience, trip) never responded to a
 // swipe: the pinned cover sits BEHIND the full-screen gorhom scroll, so a gesture
 // on it is swallowed. This surface lives on the cover SPACER inside the sheet's
 // scroll content (the layer on top, where row taps already work), so it does
-// receive the touch. A sideways drag turns a page; a vertical drag still moves the
-// sheet (the pan fails after 10 pt up or down, and starts only past 16 pt sideways).
+// receive the touch.
 //
-// The cover FOLLOWS THE FINGER live (React Native core Animated, no new dependency):
-// the touch is claimed only when clearly sideways (16 pt across with under 10 pt
-// up or down, heroSwipeIntent), and a vertical drag stays with the sheet. At the
-// first and last page the finger moves the cover 0.3x (edge resistance).
-// On release, a drag of more than 0.2 x the width, or faster than 500 pt/s, moves
-// the index by one, clamped at both ends (no wrap). One tap reports `onTap` (the
-// screen opens the photo full screen on a photo page, and ignores it on the video).
+// WHY gesture-handler, not PanResponder (SC-22 root cause). The gorhom sheet moves
+// through a react-native-gesture-handler Pan on its content (no activation
+// offsets, so it activates after a few points of ANY movement) and an RNGH Native
+// gesture on its scroll view. A PanResponder is a JS responder: it only sees the
+// move after the native recognizers, it wanted 16 pt sideways, and by then the
+// sheet's native Pan had activated and gesture-handler's root recognizer cancelled
+// the JS touch. `onPanResponderTerminationRequest: () => false` cannot refuse a
+// native cancel, so the cover never paged on iOS (8+ idb and Maestro swipes),
+// while the photo viewer's native paging ScrollView did.
+//
+// THE FIX: the swipe is an RNGH Pan in the same gesture system as the sheet, and it
+// is COORDINATED with the sheet: it `blocksExternalGesture` the sheet's content
+// Pan, so for a touch that starts on the cover the sheet waits until this swipe
+// fails. The swipe activates after 16 pt sideways and fails after 10 pt up or down
+// (HERO_CLAIM_DX / HERO_DECLINE_DY, the same rule as heroSwipeIntent), so a
+// vertical drag fails it at once and the sheet moves as before (SC-23).
+//
+// The cover FOLLOWS THE FINGER live: the pager (shared package, React Native core
+// Animated; I-MOR-0827 keeps reanimated out of the package) draws `dragX`. The
+// callbacks run on the JS thread (`.runOnJS(true)`), so nothing here is a worklet
+// and no JS call can throw on the UI thread (the P0-2 crash class). At the first
+// and last page the finger moves the cover 0.3x (edge resistance,
+// heroDragOffset). On release, a drag of more than 0.2 x the width, or faster than
+// 500 pt/s, moves the index by one, clamped at both ends (no wrap), with a 320 ms
+// ease-out settle; under that it snaps back the same way. Reduce motion settles
+// instantly. One tap reports `onTap` (the screen opens the photo full screen on a
+// photo page, and ignores it on the video). Page 0 (the video) stays mounted under
+// the other pages: that is the pager's contract, unchanged here.
 //
 // Accessibility: role "adjustable" with increment and decrement actions and the
-// value "<n> of <total>". Reduce motion is the pager's concern (its page change is
-// instant); nothing here animates.
+// value "<n> of <total>".
 
 import React from 'react';
 import {
   Animated,
   Easing,
-  PanResponder,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -31,19 +49,38 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS } from 'react-native-reanimated';
+import { Gesture, GestureDetector, type GestureType } from 'react-native-gesture-handler';
 import {
+  HERO_CLAIM_DX,
+  HERO_DECLINE_DY,
   heroDragOffset,
   heroSwipeDirection,
-  heroSwipeIntent,
   nextHeroIndex,
 } from '@mingla/offering-rendering/offeringHeroSequence';
 import { useReduceMotionPreference } from '@mingla/offering-rendering/useReduceMotionPreference';
 
+// The gorhom sheet's content Pan, read exactly as gorhom's own scrollables read it
+// (BottomSheetScrollView makes its Native gesture simultaneous with it through
+// this context). gorhom does not export the context from its index, so it is read
+// from the source module that index already loads: Metro resolves gorhom through
+// its "react-native" field (src/index.ts), so this is the same module and the same
+// context. If a gorhom upgrade moves the file, the bundle fails loudly instead of
+// silently losing the coordination. Outside a sheet the context is null and the
+// swipe simply has nothing to coordinate with.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const gorhomGestureContexts: { BottomSheetDraggableContext?: React.Context<unknown> } = require('@gorhom/bottom-sheet/src/contexts/gesture');
+const NO_SHEET_CONTEXT = React.createContext<unknown>(null);
+const SheetDraggableContext: React.Context<unknown> =
+  gorhomGestureContexts.BottomSheetDraggableContext ?? NO_SHEET_CONTEXT;
+
+const isGesture = (value: unknown): value is GestureType =>
+  typeof value === 'object' && value !== null && 'handlerTag' in value && 'config' in value;
+
 // The page change settles in 320 ms, ease-out, from where the finger let go.
 const SETTLE_MS = 320;
 const SETTLE_EASING = Easing.bezier(0.33, 1, 0.68, 1);
+// A tap fails once the finger travels past this (points).
+const TAP_MAX_DISTANCE = 10;
 
 export interface HeroSwipeSurfaceProps {
   /** How many items the hero sequence holds. */
@@ -78,21 +115,15 @@ export function HeroSwipeSurface({
 }: HeroSwipeSurfaceProps): React.ReactElement {
   const { width } = useWindowDimensions();
   const reduceMotion = useReduceMotionPreference();
+  const sheetDraggable = React.useContext(SheetDraggableContext);
 
   const step = (direction: 1 | -1): void => {
     const next = nextHeroIndex(index, count, direction);
     if (next !== index) onIndexChange(next);
   };
 
-  // Latest values for the responder, which is created once per mount.
-  const live = React.useRef({ index, count, width, reduceMotion, onIndexChange });
-  live.current = { index, count, width, reduceMotion, onIndexChange };
-  // 'claimed' once the cover owns the drag; 'declined' once it went vertical (the
-  // sheet keeps it for the rest of the touch).
-  const phase = React.useRef<'wait' | 'claimed' | 'declined'>('wait');
-
   const settleTo = (value: number, then?: () => void): void => {
-    if (live.current.reduceMotion) {
+    if (reduceMotion) {
       dragX.setValue(value);
       then?.();
       return;
@@ -107,68 +138,55 @@ export function HeroSwipeSurface({
     });
   };
 
-  const responder = React.useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_event, g) => {
-          if (phase.current === 'declined') return false;
-          const intent = heroSwipeIntent({ dx: g.dx, dy: g.dy });
-          if (intent === 'decline') {
-            phase.current = 'declined';
-            return false;
-          }
-          return intent === 'claim';
-        },
-        onPanResponderGrant: () => {
-          phase.current = 'claimed';
-          dragX.stopAnimation();
-        },
-        onPanResponderMove: (_event, g) => {
-          const { index: i, count: n } = live.current;
-          dragX.setValue(heroDragOffset({ dx: g.dx, index: i, count: n }));
-        },
-        // Once the cover has the drag, the sheet may not take it back.
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderRelease: (_event, g) => {
-          const { index: i, count: n, width: w, onIndexChange: change } = live.current;
-          phase.current = 'wait';
-          const direction = heroSwipeDirection({
-            translationX: g.dx,
-            velocityX: g.vx * 1000,
-            width: w,
-          });
-          const next = direction === 0 ? i : nextHeroIndex(i, n, direction);
-          if (direction === 0 || next === i) {
-            settleTo(0); // under the threshold, or at an end: snap back
-            return;
-          }
-          settleTo(direction === 1 ? -w : w, () => change(next));
-        },
-        onPanResponderTerminate: () => {
-          phase.current = 'wait';
-          settleTo(0);
-        },
-      }),
-    // the responder reads everything live; only the animated value is a dependency
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dragX],
-  );
+  // Rebuilt each render so the callbacks read the current index and count;
+  // gesture-handler updates the attached handler in place.
+  let pan = Gesture.Pan()
+    .runOnJS(true)
+    .activeOffsetX([-HERO_CLAIM_DX, HERO_CLAIM_DX])
+    .failOffsetY([-HERO_DECLINE_DY, HERO_DECLINE_DY])
+    .onStart(() => {
+      dragX.stopAnimation();
+    })
+    .onUpdate((event) => {
+      dragX.setValue(heroDragOffset({ dx: event.translationX, index, count }));
+    })
+    .onEnd((event, success) => {
+      if (!success) {
+        settleTo(0); // cancelled: snap back
+        return;
+      }
+      const direction = heroSwipeDirection({
+        translationX: event.translationX,
+        velocityX: event.velocityX,
+        width,
+      });
+      const next = direction === 0 ? index : nextHeroIndex(index, count, direction);
+      if (direction === 0 || next === index) {
+        settleTo(0); // under the threshold, or at an end: snap back
+        return;
+      }
+      settleTo(direction === 1 ? -width : width, () => onIndexChange(next));
+    });
+  // The sheet's content Pan waits for this swipe to fail before it may move the
+  // sheet (the swipe fails after 10 pt up or down, so a vertical drag still moves it).
+  if (isGesture(sheetDraggable)) pan = pan.blocksExternalGesture(sheetDraggable);
 
-  // A tap stays on gesture-handler (it fails once the finger travels past 10 pt).
   const tap = Gesture.Tap()
-    .maxDistance(10)
+    .runOnJS(true)
+    .maxDistance(TAP_MAX_DISTANCE)
     .onEnd((_event, success) => {
-      if (success && onTap !== undefined) runOnJS(onTap)();
+      if (success) onTap?.();
     });
 
+  const gesture = Gesture.Race(pan, tap);
+
   return (
-    <GestureDetector gesture={tap}>
+    <GestureDetector gesture={gesture}>
       <View
-        {...responder.panHandlers}
         style={[styles.surface, style]}
         onLayout={onLayout}
         testID={testID}
+        collapsable={false}
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={accessibilityLabel}
