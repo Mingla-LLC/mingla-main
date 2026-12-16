@@ -1,0 +1,29 @@
+/* #4847 S3 - the Flow renderer. It sits on the Forms kit (components/forms/forms.css: .fk-*), so fonts,
+   the brand button, field looks and focus rings are the kit's. Added here: the step chrome, the
+   3-across answer chips, page blocks. 8-point grid; every button is ONE line (ellipsis, never wraps). */
+:is([data-landing], :root) .fl-root { display: block; min-width: 0; }
+:is([data-landing], :root) .fl-form, :is([data-landing], :root) .fl-page, :is([data-landing], :root) .fl-booking { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+:is([data-landing], :root) .fl-eyebrow { margin: 0; font-family: var(--font-landing-mono, ui-monospace, monospace); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: #66625a; }
+:is([data-landing], :root) .fl-h { margin: 0; font-family: var(--font-landing-serif, 'Instrument Serif', Georgia, serif); font-weight: 400; font-size: clamp(28px, 7vw, 40px); line-height: 1.1; color: #111110; overflow-wrap: anywhere; }
+:is([data-landing], :root) .fl-h em { font-style: italic; }
+:is([data-landing], :root) .fl-lead { margin: 0; font-size: 16px; line-height: 1.5; color: #3e3b36; overflow-wrap: anywhere; }
+:is([data-landing], :root) .fl-from { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+:is([data-landing], :root) .fl-chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px; background: #e3f0e4; color: #2f6b3a; font-size: 14px; font-weight: 600; }
+:is([data-landing], :root) .fl-opts .fk-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+:is([data-landing], :root) .fl-opts .fk-cards button { min-height: 56px; padding: 8px; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+:is([data-landing], :root) .fl-q { display: flex; flex-direction: column; gap: 8px; }
+:is([data-landing], :root) .fl-btn { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; box-sizing: border-box; }
+:is([data-landing], :root) .fl-btn[href] { padding-left: 24px; padding-right: 24px; }
+:is([data-landing], :root) .fl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 16px; line-height: 1.45; color: #111110; }
+:is([data-landing], :root) .fl-list li span { color: #eb7825; font-weight: 700; margin-right: 4px; }
+:is([data-landing], :root) .fl-blocks { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; min-width: 0; }
+:is([data-landing], :root) .fl-blocks > .fl-btn { align-self: stretch; }
+:is([data-landing], :root) .fl-video { margin: 0; width: 100%; }
+:is([data-landing], :root) .fl-video video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #111110; border-radius: 16px; object-fit: cover; }
+:is([data-landing], :root) .fl-video figcaption { margin-top: 8px; font-size: 13px; color: #66625a; overflow-wrap: anywhere; }
+:is([data-landing], :root) .fl-booked-extras { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+:is([data-landing], :root) .fl-back { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; }
+:is([data-landing], :root) .fl-nowrap { white-space: nowrap; }
+:is([data-landing], :root) .embedded-booking-for { display: flex; flex-direction: column; gap: 4px; }
+:is([data-landing], :root) .embedded-booking-for p { margin: 0; overflow-wrap: anywhere; }
+:is([data-landing], :root) .fl-own-wrap { display: contents; }

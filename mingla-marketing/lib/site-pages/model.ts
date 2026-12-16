@@ -66,6 +66,9 @@ export interface PublicForm {
     icp?: 'events' | 'trips' | 'experiences' | 'restaurants' | 'hotels' | 'art' | 'play' | 'other'
   }
   preview?: boolean
+  /** #4847 S3: a flow's published steps (flow/1), with a graded step's wording and answer labels, never points or a grade. */
+  kind?: 'form' | 'flow'
+  flow?: unknown
 }
 
 export interface SiteContent {

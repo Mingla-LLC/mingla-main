@@ -14,6 +14,8 @@ export interface EmbeddedSummaryData {
   business: string
   choice?: string | null
   canEdit: boolean
+  /** #4847 S3: a flow's booking reads "Booking for <name>" with Change. */
+  bookingFor?: boolean
   onEdit?: () => void
 }
 
@@ -27,6 +29,18 @@ export type EmbeddedScheduleStateProps =
   | { kind: 'done'; icon: ReactNode; firstName: string; when: string; durationMinutes: number; email: string; phone: string; guestLine?: string | null; headingRef: React.RefObject<HTMLHeadingElement | null>; audience?: 'host' | 'creator' | 'local'; formIcp?: string; handoffIcp?: string }
 
 function Summary({ summary }: { summary: EmbeddedSummaryData }) {
+  if (summary.bookingFor) {
+    return (
+      <div className="embedded-summary embedded-booking-for" data-booking-for="">
+        <p>Booking for <b>{summary.name}</b></p>
+        <p className="muted">{summary.business}</p>
+        <p className="muted">{summary.email}</p>
+        <p className="muted fl-nowrap">{summary.phone}</p>
+        {summary.canEdit ? <button className="fk-link" type="button" onClick={summary.onEdit}>Change</button> : null}
+        {summary.choice ? <p className="embedded-choice">{summary.choice}</p> : null}
+      </div>
+    )
+  }
   return (
     <div className="embedded-summary">
       <dl>

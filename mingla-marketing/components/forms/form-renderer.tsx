@@ -92,7 +92,7 @@ function fieldError(def: FormDefinition, answers: Answers, key: string): { code:
   return { code: e.code, message: errorMessage(type, e.code, fix ? fix.slice(fix.lastIndexOf('@') + 1) : undefined), fix }
 }
 
-interface FieldProps {
+export interface FieldProps {
   field: FormField
   def: FormDefinition
   answers: React.MutableRefObject<Answers>
@@ -103,7 +103,7 @@ interface FieldProps {
   saved?: boolean
 }
 
-function FieldShell({ field, error, children, id, saved = false }: { field: FormField; error: string | null; children: React.ReactNode; id: string; saved?: boolean }) {
+export function FieldShell({ field, error, children, id, saved = false }: { field: FormField; error: string | null; children: React.ReactNode; id: string; saved?: boolean }) {
   return (
     <div className={`fk-field${error ? ' fk-bad' : ''}`} data-field={field.key}>
       {field.type !== 'consent' ? (
@@ -136,7 +136,7 @@ function useFieldError(props: FieldProps) {
   return { err, touch: () => setTouched(true), refresh: () => bump((n) => n + 1) }
 }
 
-function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'long' }) {
+export function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'long' }) {
   const { field } = props
   const id = `fk-${field.key}`
   const [value, setValue] = useState(() => String(props.answers.current[field.key] ?? ''))
@@ -184,7 +184,7 @@ function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'lon
   )
 }
 
-function PhoneField(props: FieldProps) {
+export function PhoneField(props: FieldProps) {
   const { field } = props
   const id = `fk-${field.key}`
   const initial = props.answers.current[field.key] as { country?: string; number?: string } | undefined

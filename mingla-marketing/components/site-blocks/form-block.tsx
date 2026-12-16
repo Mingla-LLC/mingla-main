@@ -7,6 +7,8 @@ import { FormRenderer, type RendererForm } from '@/components/forms/form-rendere
 import { SuccessScreen } from '@/components/forms/success-screen'
 import type { Block, PublicForm } from '@/lib/site-pages/model'
 import type { BookingBasics } from '@/lib/forms/booking'
+import { FlowRenderer } from '@/components/flows/flow-renderer'
+import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
 import { virtualPageView } from '@/components/forms/virtual-page'
 import './site-blocks.css'
 
@@ -19,7 +21,9 @@ export function FormBlock({ form, block }: { form: PublicForm; block: Block; pag
         {block.sub ? <p>{block.sub}</p> : null}
       </div>
       <div className="sb-form-card">
-        {done ? (
+        {isFlowForm(form as unknown as FlowFormLike) ? (
+          <FlowRenderer form={form as unknown as FlowFormLike} placement="inline" spotKey={block.spot} blockId={block.id} />
+        ) : done ? (
           <SuccessScreen audience={form.audience} firstName={done.first} submissionId={done.id} preview={form.preview} booking={done.booking ?? null}
             onBooked={() => virtualPageView(`/apply/${form.slug ?? form.key}/booked`)} />
         ) : (

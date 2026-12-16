@@ -14,6 +14,16 @@ import { Spot } from '@/components/site-blocks/spot'
 import { SchedulerBlock } from '@/components/site-blocks/sections/scheduler-block'
 import { publicNoindexMetadata } from '@/lib/search/metadata'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
+import { siteContent } from '@/lib/site-pages/content'
+import { FlowOwnPage } from '@/app/apply/[slug]/flow-page'
+import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
+
+/**
+ * #4847 S3: the flow switch. While a LIVE flow with this key exists, /schedule renders it ("Book a
+ * call (website)": About you, questions, Route on the server, the scheduler for grade A, a real page
+ * for B and C). Until S6 moves the data there is none, and the page below is exactly what it was.
+ */
+export const SCHEDULE_FLOW_KEY = 'book-a-call-website'
 
 export const metadata = publicNoindexMetadata('/schedule', {
   title: 'Book a call with Mingla',
@@ -22,7 +32,19 @@ export const metadata = publicNoindexMetadata('/schedule', {
 
 export const dynamic = 'force-dynamic'
 
-export default function SchedulePage() {
+export default async function SchedulePage() {
+  const content = await siteContent()
+  const flowForm = Object.values(content.forms).find((f) => f.key === SCHEDULE_FLOW_KEY && isFlowForm(f as unknown as FlowFormLike))
+  if (flowForm) {
+    return (
+      <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
+        <SitePage surface="host">
+          <FlowOwnPage form={flowForm as unknown as FlowFormLike} media={null} terms={{ href: '/organiser-terms', label: 'Organiser terms' }} />
+          <Spot page="schedule" id="before-footer" />
+        </SitePage>
+      </div>
+    )
+  }
   return (
     <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
       <SitePage surface="host">

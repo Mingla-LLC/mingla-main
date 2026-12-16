@@ -153,6 +153,14 @@ export interface ScheduleClientProps {
   onBooked?: (booking: Confirmed) => void
   /** #4238: the form's business ICP (site_public_form after_submit.icp) for the booked nudge. */
   businessIcp?: string
+  /** #4847 S3: a flow's Booking step carries the details already given (never re-asked). Answers ride with the booking as qualify answers. */
+  carried?: { name?: string; email?: string; phone?: string; business?: string; icp?: string; social_platform?: string; social_handle?: string; answers?: Record<string, string> }
+  /** #4847 S3: the flow already asked its questions; the scheduler's own question step is skipped. */
+  skipQualify?: boolean
+  /** #4847 S3: open on the details form (the person pressed Change before). */
+  startEditing?: boolean
+  /** #4847 S3: show the summary as "Booking for <name>" with Change. */
+  bookingFor?: boolean
   /** @internal #4640 presentation adapter; the canonical scheduler still owns all behaviour. */
   embeddedState?: ComponentType<EmbeddedScheduleStateProps>
 }
@@ -169,6 +177,10 @@ export function ScheduleClient({
   onBooked,
   embeddedState,
   businessIcp,
+  carried,
+  skipQualify = false,
+  startEditing = false,
+  bookingFor = false,
 }: ScheduleClientProps = {}) {
   const EmbeddedState = embeddedState as ComponentType<EmbeddedScheduleStateProps>
   const params = useSearchParams()
@@ -189,11 +201,11 @@ export function ScheduleClient({
   const [phase, setPhase] = useState<Phase>('loading')
   // #4847 S19.14 to S19.17: a host answers the questions first; the answer says which
   // scheduler to show (their grade's) or, for C, the walkthrough. Never a grade.
-  const [qualify, setQualify] = useState<'asking' | 'walkthrough' | 'done'>(isHost && !scheduleFor ? 'asking' : 'done')
+  const [qualify, setQualify] = useState<'asking' | 'walkthrough' | 'done'>(isHost && !scheduleFor && !skipQualify ? 'asking' : 'done')
   const [slotKey, setSlotKey] = useState(schedulerKey)
   const [walkthroughUrl, setWalkthroughUrl] = useState('')
   const [talkKey, setTalkKey] = useState('')
-  const [qualifyAnswers, setQualifyAnswers] = useState<Record<string, string>>({})
+  const [qualifyAnswers, setQualifyAnswers] = useState<Record<string, string>>(carried?.answers ?? {})
   const [slots, setSlots] = useState<BookingSlot[]>([])
   const [durationMinutes, setDurationMinutes] = useState(20)
   // #4820: the window's end (null from an older function) and the shown month.
@@ -203,12 +215,12 @@ export function ScheduleClient({
   const selectedRef = useRef<string | null>(null)
   selectedRef.current = selectedDayKey
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null)
-  const [name, setName] = useState(params.get('name') ?? '')
-  const [email, setEmail] = useState(params.get('email') ?? '')
-  const [icp, setIcp] = useState<string>(presetIcp)
-  const [socialPlatform, setSocialPlatform] = useState<string>('instagram')
-  const [socialHandle, setSocialHandle] = useState('')
-  const [venue, setVenue] = useState((params.get('venue') ?? '').slice(0, 120))
+  const [name, setName] = useState(carried?.name ?? params.get('name') ?? '')
+  const [email, setEmail] = useState(carried?.email ?? params.get('email') ?? '')
+  const [icp, setIcp] = useState<string>(carried?.icp || presetIcp)
+  const [socialPlatform, setSocialPlatform] = useState<string>(carried?.social_platform || 'instagram')
+  const [socialHandle, setSocialHandle] = useState(carried?.social_handle ?? '')
+  const [venue, setVenue] = useState((carried?.business ?? params.get('venue') ?? '').slice(0, 120))
   const [website, setWebsite] = useState('')
   const [city, setCity] = useState(cityFallback ? SOMEWHERE_ELSE : '')
   const [cityOther, setCityOther] = useState('')
@@ -217,7 +229,7 @@ export function ScheduleClient({
   const [firstPlace, setFirstPlace] = useState('')
   // #4452 §4.6 / #4640: a phone required for every call, plus the optional,
   // unticked consent box (Q-A1-2).
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState(carried?.phone ?? '')
   const [phoneTouched, setPhoneTouched] = useState(false)
   const [phoneServer, setPhoneServer] = useState(false)
   const [consent, setConsent] = useState(false)
@@ -231,7 +243,9 @@ export function ScheduleClient({
   const [serverField, setServerField] = useState<Field | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null)
-  const [editingDetails, setEditingDetails] = useState(embedded && !initialHandoffToken)
+  // #4847 S3: a flow carries the details it already has; only a missing required one opens the form.
+  const carriedComplete = Boolean(carried?.name && carried.email && carried.phone && (!isHost || (carried.icp && carried.social_handle)))
+  const [editingDetails, setEditingDetails] = useState(embedded && !initialHandoffToken && (!carried || !carriedComplete || startEditing))
   const [securityCheck, setSecurityCheck] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const securityRef = useRef<HTMLDivElement>(null)
@@ -651,6 +665,7 @@ export function ScheduleClient({
     business: `${venue || 'Your business'}${hostTypeLabel ? ` · ${hostTypeLabel}` : ''}`,
     choice: includeSlot && selectedSlot ? `${compactDayFmt.format(new Date(selectedSlot))} · ${timeFmt.format(new Date(selectedSlot))}` : null,
     canEdit,
+    bookingFor,
     onEdit: canEdit ? () => { setSecurityCheck(false); setEditingDetails(true) } : undefined,
   })
   const embeddedSummary = (canEdit: boolean, includeSlot = false) => <EmbeddedState kind="summary" summary={embeddedSummaryData(canEdit, includeSlot)} />

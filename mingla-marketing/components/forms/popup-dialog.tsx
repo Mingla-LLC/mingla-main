@@ -9,6 +9,8 @@ import type { RefObject } from 'react'
 import { FormRenderer, type RendererForm } from './form-renderer'
 import { SuccessScreen } from './success-screen'
 import { FormLook } from './form-look'
+import { FlowRenderer } from '@/components/flows/flow-renderer'
+import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
 import { designOf } from '@/lib/forms/design'
 import type { SubmitOutcome } from '@/lib/forms/submit'
 import type { BookingBasics } from '@/lib/forms/booking'
@@ -61,7 +63,9 @@ export function PopupDialog({ dialogRef, style, form, block, confirmClose, onKee
             </div>
           ) : null}
           <div className="pu-body">
-            {done ? (
+            {isFlowForm(form as unknown as FlowFormLike) ? (
+              <FlowRenderer form={form as unknown as FlowFormLike} placement="popup" blockId={block.id} spotKey="popup" />
+            ) : done ? (
               <SuccessScreen audience={form.audience} firstName={done.first} submissionId={done.id} preview={form.preview} onClose={() => onClose('done')} booking={done.booking ?? null} onBooked={onBooked} />
             ) : (
               <FormRenderer form={form} placement="popup" blockId={block.id} sendLabel={design.send} onDirty={onDirty} onDone={onDone} />

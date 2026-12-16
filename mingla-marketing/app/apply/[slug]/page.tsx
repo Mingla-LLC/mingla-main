@@ -8,6 +8,8 @@ import { resolveApplySlug as resolve } from './resolve'
 import { SitePage } from '@/components/site/site-page'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
 import { ApplyClient } from './apply-client'
+import { FlowOwnPage } from './flow-page'
+import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
 import { CallAudienceProvider } from '@/components/site/call-audience'
 import { FormLook } from '@/components/forms/form-look'
 import { designOf } from '@/lib/forms/design'
@@ -43,7 +45,7 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}`)
   const form = r.form
   const own = (form.own_page ?? {}) as { h?: string; em?: string; lead?: string; bg?: string }
-  const design = designOf(form.design)
+  const design = designOf(isFlowForm(form as unknown as FlowFormLike) ? ((form as unknown as { flow?: { design?: unknown } }).flow?.design ?? form.design) : form.design)
   // #4238: a video hero (Forms builder › Design › Hero) covers the photo card in the same box. For
   // everyone, the photo is not loaded at all; in a half-and-half test it stays under the video for
   // the half that gets no video.
@@ -52,6 +54,18 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   const bg = BG[own.bg ?? 'night'] ?? BG.night
   const dark = (own.bg ?? 'night') !== 'paper'
   const terms = TERMS[form.audience]
+  // #4847 S3: a flow (forms.kind = 'flow') is rendered by the flow renderer, step by step.
+  if (isFlowForm(form as unknown as FlowFormLike)) {
+    return (
+      <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
+        <CallAudienceProvider audience={form.audience}>
+          <SitePage surface={form.audience === 'host' ? 'host' : 'explorer'}>
+            <FlowOwnPage form={form as unknown as FlowFormLike} media={media} terms={terms} />
+          </SitePage>
+        </CallAudienceProvider>
+      </div>
+    )
+  }
   return (
     <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
       <CallAudienceProvider audience={form.audience}>
