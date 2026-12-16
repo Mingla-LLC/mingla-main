@@ -93,22 +93,10 @@ jest.mock("../../../src/components/trip/EditPublishedTripScreen", () => ({
       testID: "canonical-trip-editor-visible",
     }),
 }));
-// #4522 — the 4-step builder (tripBuilderV2, default on) names the trip in a
-// start gate before the server draft exists; the eight-step fallback (flag off)
-// still creates the draft as soon as the route mounts. Both paths are pinned.
-let mockBuilderV2 = false;
-let mockStartGateProps: { onStart: (title: string) => Promise<void> } | null = null;
-jest.mock("../../../src/config/featureFlags", () => ({
-  isFeatureEnabled: (key: string) => (key === "tripBuilderV2" ? mockBuilderV2 : false),
-}));
-jest.mock("../../../src/components/trip/TripStartGate", () => ({
-  TripStartGate: (props: { onStart: (title: string) => Promise<void> }) => {
-    mockStartGateProps = props;
-    return React.createElement("TripStartGate", { testID: "trip-start-gate" });
-  },
-}));
+// #4764 — Create trip opens straight into the builder: the route creates the
+// draft as soon as it mounts (there is no "Name your trip" card any more).
 jest.mock("../../../src/components/ui/Button", () => ({
-  Button: () => React.createElement("Button"),
+  Button: (props: Record<string, unknown>) => React.createElement("Button", props),
 }));
 jest.mock("../../../src/services/tripsService", () => ({
   TRIP_DRAFT_PLACEHOLDER_TITLE: "Untitled trip",
@@ -120,64 +108,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRouteId = "d_local-trip";
   mockResolveCreate = null;
-  mockBuilderV2 = false;
-  mockStartGateProps = null;
 });
 
-test("4-step builder: the start gate records zero opens and creates nothing until Start, then the visible server editor records exactly one", async () => {
-  mockBuilderV2 = true;
-  let tree: any;
-  await act(async () => {
-    tree = TestRenderer.create(<TripEditRoute />);
-    await Promise.resolve();
-  });
-
-  expect(tree.root.findByProps({ testID: "trip-start-gate" })).toBeDefined();
-  expect(mockCreateTripDraft).not.toHaveBeenCalled();
-  expect(mockOpen).not.toHaveBeenCalled();
-
-  let started: Promise<void> | null = null;
-  await act(async () => {
-    started = mockStartGateProps!.onStart("Lagos weekend");
-    await Promise.resolve();
-  });
-  // #4523 S-9 — the draft is also given the brand's (else the device's) zone.
-  expect(mockCreateTripDraft).toHaveBeenCalledWith({
-    brandId: "brand-a",
-    initialTitle: "Lagos weekend",
-    timezone: expect.any(String),
-  });
-  expect(mockOpen).not.toHaveBeenCalled();
-
-  await act(async () => {
-    mockResolveCreate?.({ id: mockServerId });
-    await started;
-  });
-  expect(mockPromote).toHaveBeenCalledWith({
-    userId: "user-a",
-    brandId: "brand-a",
-    entityType: "trip",
-    localId: "d_local-trip",
-    serverId: mockServerId,
-  });
-  expect(mockReplace).toHaveBeenCalledWith(`/trip/${mockServerId}/edit`);
-  expect(mockOpen).not.toHaveBeenCalled();
-
-  mockRouteId = mockServerId;
-  await act(async () => {
-    tree.update(<TripEditRoute />);
-    await Promise.resolve();
-  });
-
-  expect(
-    tree.root.findByProps({ testID: "canonical-trip-editor-visible" }),
-  ).toBeDefined();
-  expect(mockOpen).toHaveBeenCalledTimes(1);
-  expect(mockOpen).toHaveBeenCalledWith(mockServerId);
-  tree.unmount();
-});
-
-test("eight-step fallback (tripBuilderV2 off): local placeholder records zero opens, then visible server editor records exactly one", async () => {
+test("new trip: the local placeholder records zero opens and creates the draft on mount, then the visible server editor records exactly one", async () => {
   let tree: any;
   await act(async () => {
     tree = TestRenderer.create(<TripEditRoute />);
@@ -214,5 +147,30 @@ test("eight-step fallback (tripBuilderV2 off): local placeholder records zero op
   ).toBeDefined();
   expect(mockOpen).toHaveBeenCalledTimes(1);
   expect(mockOpen).toHaveBeenCalledWith(mockServerId);
+  tree.unmount();
+});
+
+// #4764 — the create step moved from the "Name your trip" card into this route,
+// and so did its honest failure: the host sees why and can try again.
+// FAILS-ON-REVERT: swallow the startDraft rejection (`.catch(() => {...})`
+// without setStartFailed) and the host waits on "Setting up your trip…".
+test("a failed create says so and Try again creates the draft again", async () => {
+  mockCreateTripDraft.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+  let tree: any;
+  await act(async () => {
+    tree = TestRenderer.create(<TripEditRoute />);
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+  });
+
+  expect(JSON.stringify(tree.toJSON())).toContain("We couldn't start this trip.");
+  const retry = tree.root.findByProps({ testID: "trip-start-retry" });
+  expect(mockCreateTripDraft).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    retry.props.onPress();
+    await Promise.resolve();
+  });
+  expect(mockCreateTripDraft).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(tree.toJSON())).toContain("Setting up your trip…");
   tree.unmount();
 });

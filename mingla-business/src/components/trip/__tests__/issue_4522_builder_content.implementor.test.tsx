@@ -572,7 +572,7 @@ describe("wiring", () => {
   test("no orange on the builder's new surfaces (accent is for Create and progress)", () => {
     for (const f of [
       "TripBuilderChip.tsx", "TripInclusionChips.tsx", "TripRefundPolicySection.tsx", "TripEarningsCard.tsx", "TripEarningsCardBody.tsx",
-      "TripQuestionLibrary.tsx", "TripBuilderPreview.tsx", "TripBuilderV2Parts.tsx", "TripStartGate.tsx",
+      "TripQuestionLibrary.tsx", "TripBuilderPreview.tsx", "TripBuilderV2Parts.tsx",
     ]) {
       expect(read(f)).not.toMatch(/color\.accent/);
     }

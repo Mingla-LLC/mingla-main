@@ -9,10 +9,9 @@
  * Universal trip-create route per I-BRAND-UNIVERSAL-AUTHORING
  * (META-ORCH-0972).
  *
- * DISC-0893: with the 4-step builder (`tripBuilderV2`) `/trip/[id]/edit` does not
- * create the server draft on mount either: it asks the host to name the trip
- * first (TripStartGate) and creates the draft from that title. The 8-step wizard
- * (flag off) still creates it on mount.
+ * #4764: `/trip/[id]/edit` creates the server draft on mount for both the
+ * 4-step builder and the 8-step wizard, and opens straight into it (no
+ * name-first card). Leaving without an edit deletes that draft (pristine check).
  *
  * Supersedes the Tr2 (ORCH-0859) eager `useCreateTripDraft.mutateAsync`
  * call on this route. The mutation hook still exists and is now called

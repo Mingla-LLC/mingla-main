@@ -409,25 +409,26 @@ describe("wizard wiring", () => {
 });
 
 describe("DISC-0893 and the dated example", () => {
-  test("the route does not create a server draft on mount when the builder is on", () => {
+  // #4764 — Create trip opens straight into the builder, like Create event:
+  // no "Name your trip" card; the draft is created on mount for both paths.
+  test("the route creates the draft on mount and shows no name-first card", () => {
     const route = readRoot("app/trip/[id]/edit.tsx");
-    expect(route).toContain('const builderV2 = isFeatureEnabled("tripBuilderV2");');
-    expect(route).toContain("if (builderV2) return;");
-    expect(route).toContain("<TripStartGate");
-    expect(route).toContain("startDraft(eventId, title)");
+    expect(route).not.toContain("TripStartGate");
+    expect(route).not.toContain("if (builderV2) return;");
+    expect(route).toContain("void startDraft(eventId)");
   });
 
   test("create.tsx no longer carries the narrowed-scope note", () => {
     const create = readRoot("app/trip/create.tsx");
     expect(create).not.toContain("Narrowed-scope note");
-    expect(create).toContain("DISC-0893");
+    expect(create).toContain("#4764");
   });
 
-  test("the start gate says a failed create, and offers a retry", () => {
-    const gate = read("TripStartGate.tsx");
-    expect(gate).toContain("TRIP_START_FAILED_MESSAGE");
-    expect(gate).toContain('failed ? "Try again"');
-    expect(gate).not.toMatch(/catch\s*\(\s*\)?\s*\{\s*\}/);
+  test("a failed create is said on screen, with a retry", () => {
+    const route = readRoot("app/trip/[id]/edit.tsx");
+    expect(route).toContain("TRIP_START_FAILED_MESSAGE");
+    expect(route).toContain("setStartFailed(true)");
+    expect(route).toContain('testID="trip-start-retry"');
   });
 
   test("the dated 'March 2026' title example is gone", () => {
