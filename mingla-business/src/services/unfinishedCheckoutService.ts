@@ -338,3 +338,124 @@ export const resumeWelcomeCopy = (firstName: string | null): string =>
 
 export const resumeSoldOutCopy = (eventName: string): string =>
   `${eventName} is sold out. Join the waitlist and we'll tell you if seats open up.`;
+
+// ---- #4928 S2 — the host's Checkout reminders settings ------------------------------------------
+
+export const FIRST_REMINDER_MINUTES = [60, 120, 240] as const;
+export const SECOND_REMINDER_MINUTES = [720, 1440, 2880] as const;
+export type FirstReminderMinutes = (typeof FIRST_REMINDER_MINUTES)[number];
+export type SecondReminderMinutes = (typeof SECOND_REMINDER_MINUTES)[number];
+
+export interface ReminderTimings {
+  enabled: boolean;
+  firstAfterMin: FirstReminderMinutes;
+  secondAfterMin: SecondReminderMinutes;
+}
+
+export interface EventReminderSettings extends ReminderTimings {
+  /** The brand's own live code put in the second reminder; null = None. */
+  reminder2DiscountId: string | null;
+  /** No event row yet: the event follows the brand default. */
+  followsBrand: boolean;
+}
+
+export interface ReminderCode {
+  id: string;
+  code: string;
+  valueBps: number | null;
+  valueMinor: number | null;
+  currency: string | null;
+}
+
+export interface CheckoutReminderSettings {
+  brand: ReminderTimings;
+  event: EventReminderSettings | null;
+  codes: ReminderCode[];
+}
+
+const firstOf = (value: unknown): FirstReminderMinutes =>
+  (FIRST_REMINDER_MINUTES as readonly number[]).includes(Number(value))
+    ? (Number(value) as FirstReminderMinutes)
+    : 60;
+const secondOf = (value: unknown): SecondReminderMinutes =>
+  (SECOND_REMINDER_MINUTES as readonly number[]).includes(Number(value))
+    ? (Number(value) as SecondReminderMinutes)
+    : 1440;
+const numberOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+/** Reads the settings answer. Exported for tests. */
+export const parseReminderSettings = (data: unknown): CheckoutReminderSettings => {
+  const root = (data ?? {}) as Record<string, unknown>;
+  const brand = (root.brand ?? {}) as Record<string, unknown>;
+  const event = root.event !== null && typeof root.event === "object"
+    ? (root.event as Record<string, unknown>)
+    : null;
+  const codes = Array.isArray(root.codes) ? root.codes : [];
+  return {
+    brand: {
+      enabled: brand.enabled !== false,
+      firstAfterMin: firstOf(brand.firstAfterMin),
+      secondAfterMin: secondOf(brand.secondAfterMin),
+    },
+    event:
+      event === null
+        ? null
+        : {
+            enabled: event.enabled !== false,
+            firstAfterMin: firstOf(event.firstAfterMin),
+            secondAfterMin: secondOf(event.secondAfterMin),
+            reminder2DiscountId:
+              typeof event.reminder2DiscountId === "string" ? event.reminder2DiscountId : null,
+            followsBrand: event.followsBrand === true,
+          },
+    codes: codes
+      .filter((c): c is Record<string, unknown> => c !== null && typeof c === "object")
+      .filter((c) => typeof c.id === "string" && typeof c.code === "string")
+      .map((c) => ({
+        id: c.id as string,
+        code: c.code as string,
+        valueBps: numberOrNull(c.valueBps),
+        valueMinor: numberOrNull(c.valueMinor),
+        currency: typeof c.currency === "string" ? c.currency : null,
+      })),
+  };
+};
+
+/** The brand default (eventId null) or one event's settings, with the brand's live codes. Throws on error. */
+export const getReminderSettings = async (
+  brandId: string,
+  eventId: string | null,
+): Promise<CheckoutReminderSettings> => {
+  const { data, error } = await supabase.rpc("biz_checkout_reminder_settings_get", {
+    p_brand_id: brandId,
+    p_event_id: eventId,
+  });
+  if (error !== null) throw new Error(error.message || "reminder_settings_read_failed");
+  return parseReminderSettings(data);
+};
+
+export interface SetReminderSettingsInput extends ReminderTimings {
+  brandId: string;
+  /** null writes the brand default (brand admins); an id writes that event (event managers). */
+  eventId: string | null;
+  reminder2DiscountId: string | null;
+}
+
+/** Saves and answers with the settings as stored. Throws on error. */
+export const setReminderSettings = async (
+  input: SetReminderSettingsInput,
+): Promise<CheckoutReminderSettings> => {
+  const { data, error } = await supabase.rpc("biz_checkout_reminder_settings_set", {
+    p: {
+      brandId: input.brandId,
+      ...(input.eventId !== null ? { eventId: input.eventId } : {}),
+      enabled: input.enabled,
+      firstAfterMin: input.firstAfterMin,
+      secondAfterMin: input.secondAfterMin,
+      ...(input.eventId !== null ? { reminder2DiscountId: input.reminder2DiscountId } : {}),
+    },
+  });
+  if (error !== null) throw new Error(error.message || "reminder_settings_save_failed");
+  return parseReminderSettings(data);
+};
