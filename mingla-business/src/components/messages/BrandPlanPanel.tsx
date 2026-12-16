@@ -423,7 +423,7 @@ const styles = StyleSheet.create({
   chipDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.text3 },
   dotOk: { backgroundColor: color.success },
   dotWip: { backgroundColor: color.warning },
-  dotSch: { backgroundColor: color.info },
+  dotSch: { backgroundColor: color.text2 },
   dotOnToday: { backgroundColor: color.ink },
   rowPast: { opacity: 0.75 },
   rowPills: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 2 },

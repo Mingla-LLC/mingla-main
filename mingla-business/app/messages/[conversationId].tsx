@@ -1738,7 +1738,7 @@ const styles = StyleSheet.create({
   switcherTextGuestsOn: { color: color.infoText },
   switcherBadge: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
   switcherBadgeText: { color: color.ink, fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  switcherBadgeGuests: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: color.info },
+  switcherBadgeGuests: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.status },
   switcherBadgeGuestsText: { color: color.textStrong, fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
   teamAudience: { flexDirection: "row", alignItems: "center", gap: space[2] },
   teamAudienceChip: { flexShrink: 1, minHeight: 26, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: radius.full, backgroundColor: color.fill.tile },

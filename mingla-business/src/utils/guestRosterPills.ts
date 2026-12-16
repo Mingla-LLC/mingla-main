@@ -9,8 +9,8 @@ import { PAYMENT_METHOD_PILLS } from "./paymentMethodLabels";
 
 /**
  * issue #3281 — the legacy guests screen's check-in pill, from the server's
- * own counts: "NOT CHECKED IN", "2 OF 3 CHECKED IN", "ALL CHECKED IN", and
- * "CHECKED IN" for a door sale (checked in when it is sold). null when the row
+ * own counts: "Not checked in", "2 of 3 checked in", "All checked in", and
+ * "Checked in" for a door sale (checked in when it is sold). null when the row
  * holds no live ticket (an RSVP, a refund), as on the legacy screen.
  */
 export const rosterCheckInPill = (
@@ -19,13 +19,13 @@ export const rosterCheckInPill = (
   const live = row.party.activeTickets;
   const checked = Math.min(row.party.checkedIn, live);
   if (live <= 0) return null;
-  if (checked === 0) return { label: "NOT CHECKED IN", variant: "draft" };
-  if (checked < live) return { label: `${checked} OF ${live} CHECKED IN`, variant: "accent" };
+  if (checked === 0) return { label: "Not checked in", variant: "draft" };
+  if (checked < live) return { label: `${checked} of ${live} checked in`, variant: "accent" };
   const doorOnly = row.rosterKey.startsWith("order:") && (row.paymentMethods ?? []).length > 0;
-  return { label: doorOnly ? "CHECKED IN" : "ALL CHECKED IN", variant: "info" };
+  return { label: doorOnly ? "Checked in" : "All checked in", variant: "info" };
 };
 
-/** issue #3281 — the door payment pill ("CASH", "TAP", …); null when online only. */
+/** issue #3281 — the door payment pill ("Cash", "Tap", …); null when online only. */
 export const rosterPaymentPill = (row: Pick<GuestRosterRow, "paymentMethods">): string | null => {
   const labels = (row.paymentMethods ?? [])
     .map((method) => PAYMENT_METHOD_PILLS[method])
@@ -120,3 +120,38 @@ export const removeGuestDone = (name: string): string => `${name} was removed fr
 /** #4764 — Invite guests is disabled once the event is over (or cancelled). */
 export const inviteGuestsDisabledFor = (status: string | null): boolean =>
   status === "past" || status === "cancelled";
+
+/** #4931 D2: the dot colour a roster row's status line shows. Exhaustive: a new status is a compile error. */
+export type RosterStatusDot = "success" | "warning" | "errorText" | "text3";
+
+export const rosterStatusDot = (status: GuestRosterPrimaryStatus): RosterStatusDot => {
+  switch (status) {
+    case "bought_ticket":
+    case "going":
+    case "existing_rsvp":
+    case "existing_buyer":
+      return "success";
+    case "awaiting_approval":
+    case "waitlisted":
+    case "maybe":
+    case "sending":
+    case "not_responded":
+    case "not_sent":
+    case "unlinked_guest":
+      return "warning";
+    case "invite_failed":
+    case "denied":
+    case "refunded":
+    case "cancelled":
+      return "errorText";
+    case "declined":
+    case "transferred":
+    case "removed":
+    case "suppressed_or_skipped":
+      return "text3";
+    default: {
+      const unreachable: never = status;
+      return unreachable;
+    }
+  }
+};
