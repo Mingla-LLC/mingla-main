@@ -48,14 +48,14 @@
       "seeded_from": "live digest of the value set 2026-10-24; field_names are the fields the current function contract requires (not value-verified; the next governed set replaces this record)"
     },
     "OUTREACH_CHANNEL_KEYS": {
-      "sha256": "45ac3f03378bf381f4e700688d3fd28dab7ca6bbbfe5d5d2697ae2bf7873f2a9",
+      "sha256": "44831cc4a69ade94000372e2846d328f4abb2fb02aace39cd954939e65771e97",
       "field_names": [
         "pressone_api_key",
         "pressone_webhook_secret",
         "whatsapp_app_secret",
         "whatsapp_system_user_token"
       ],
-      "recorded_at": "2026-12-16T05:34:00.000Z"
+      "recorded_at": "2026-12-16T14:49:40.000Z"
     }
   }
 }
