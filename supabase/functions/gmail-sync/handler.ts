@@ -158,7 +158,26 @@ export function parseGmail(m: GmailMessage): Record<string, unknown> {
     html_state: kept.state,
     attachments: parts.attachments,
     from_name: displayName(headers.get("from")),
+    auto: autoReplyHeaders(headers),
   };
+}
+
+/**
+ * #4847 M55: the headers that mark an automatic reply (out of office, ticket, meeting recap). The ingest marks the
+ * email auto_reply from them (and from the touch rules' sender list), so it never counts as a host's reply.
+ */
+export function autoReplyHeaders(headers: Map<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, key] of [
+    ["auto-submitted", "auto_submitted"],
+    ["x-autoreply", "x_autoreply"],
+    ["x-autorespond", "x_autorespond"],
+    ["precedence", "precedence"],
+  ] as const) {
+    const v = headers.get(name);
+    if (v && v.trim()) out[key] = v.trim().slice(0, 100);
+  }
+  return out;
 }
 
 export interface GmailDeps {
