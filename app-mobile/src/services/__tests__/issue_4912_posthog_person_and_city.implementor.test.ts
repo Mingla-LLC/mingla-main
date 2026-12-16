@@ -515,3 +515,13 @@ Deno.test("P-15 someone signed in before the client started is identified when i
   reset.makeReady();
   assertEquals(reset.calls.filter((c) => c[0] === "identify"), []);
 });
+
+Deno.test("P-16 a claim queued after the client started and identified, but before the SDK loaded, still goes out once loaded", async () => {
+  const { svc, calls, makeReady, client } = await load();
+  const sdk = loadingClient(client, calls, "user-A");
+  makeReady();
+  svc.identify("user-A"); // deferred by the SDK; nothing was held yet
+  svc.captureWhenReady("activated", { activation_kind: "ticket" }, { distinctId: "user-A" });
+  await sdk.load();
+  assertEquals(calls.filter((c) => c[0] === "capture").length, 1);
+});

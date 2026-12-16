@@ -372,6 +372,9 @@ class PostHogService {
     if (this.initialized && this.client === null) return; // no client on this build
     this.pendingEvents.push(entry);
     if (this.pendingEvents.length > 5) this.pendingEvents.shift();
+    // The client exists but has not loaded (or identified) its person yet:
+    // look again once it has.
+    this.flushPendingEventsWhenLoaded();
   }
 
   private isSendableNow(entry: PendingEvent): boolean {

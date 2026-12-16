@@ -216,7 +216,7 @@ export async function noteCityFromPoint(lat: unknown, lng: unknown): Promise<str
 
 // ── Activation ─────────────────────────────────────────────────────────────
 
-import type { ActivationContext, ActivationKind } from './activationClaim'
+import type { ActivationContext, ActivationKind, ActivationSession } from './activationClaim'
 export type { ActivationContext, ActivationKind }
 
 // A person the server has answered for this session needs no second call.
@@ -230,11 +230,22 @@ const claimsInFlight = new Set<string>()
  * session at most; an error (offline, the function not deployed yet) leaves
  * the next action to try again.
  */
-export function claimActivation(kind: ActivationKind, context: ActivationContext = {}): void {
+/** The person who acted and the analytics session, taken when they act. */
+export function activationSession(userId: string): ActivationSession {
+  return { userId, generation: postHogService.sessionGeneration() }
+}
+
+export function claimActivation(
+  kind: ActivationKind,
+  context: ActivationContext = {},
+  session?: ActivationSession,
+): void {
   if (explorerAnalyticsOptedOut()) return
   // The person who acted: a sign-out or account switch before the server
   // answers means the answer is no longer this phone's person's to send.
-  const generation = postHogService.sessionGeneration()
+  // A caller that awaited its own server call first passes the session it
+  // took when the person acted.
+  const generation = session?.generation ?? postHogService.sessionGeneration()
   void (async () => {
     let userId: string | null = null
     try {
@@ -244,6 +255,10 @@ export function claimActivation(kind: ActivationKind, context: ActivationContext
       // previous person's, so it must not use up whoever is signed in now.
       if (postHogService.sessionGeneration() !== generation) return
       userId = auth?.session?.user?.id ?? null
+      if (session !== undefined && userId !== session.userId) {
+        userId = null
+        return
+      }
       if (!userId || settledUsers.has(userId) || claimsInFlight.has(userId)) {
         userId = null
         return

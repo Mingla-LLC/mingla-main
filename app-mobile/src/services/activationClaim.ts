@@ -14,13 +14,40 @@ export type ActivationContext = {
   venue_id?: string | null
 }
 
-export function claimActivationSafely(kind: ActivationKind, context: ActivationContext = {}): void {
+/** Who acted, and in which analytics session (taken when they acted). */
+export type ActivationSession = { userId: string; generation: number }
+
+type Funnel = {
+  claimActivation: (kind: ActivationKind, context: ActivationContext, session?: ActivationSession) => void
+  activationSession: (userId: string) => ActivationSession
+}
+
+function funnel(): Funnel {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('./explorerFunnelAnalytics') as Funnel
+}
+
+/**
+ * Take this before awaiting the server when the claim depends on its answer:
+ * a sign-out or switch during the wait then claims nothing for the next
+ * person. Null if it cannot be taken (the claim then checks at call time).
+ */
+export function activationSessionNow(userId: string): ActivationSession | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const funnel = require('./explorerFunnelAnalytics') as {
-      claimActivation: (kind: ActivationKind, context: ActivationContext) => void
-    }
-    funnel.claimActivation(kind, context)
+    return funnel().activationSession(userId)
+  } catch {
+    return null
+  }
+}
+
+export function claimActivationSafely(
+  kind: ActivationKind,
+  context: ActivationContext = {},
+  session: ActivationSession | null = null,
+): void {
+  try {
+    if (session === null) funnel().claimActivation(kind, context)
+    else funnel().claimActivation(kind, context, session)
   } catch {
     // Analytics never changes what the person just did.
   }

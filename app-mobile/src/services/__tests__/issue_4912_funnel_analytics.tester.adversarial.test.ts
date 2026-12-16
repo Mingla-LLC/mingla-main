@@ -680,3 +680,26 @@ Deno.test("PR-B11 a joined lookup that is no longer the newest point registers n
   const regs = world.posthog.events.filter((e) => e[0] === "registerCity").map((e) => e[1]);
   assertEquals(regs, ["London"], "the stale joined answer never overwrites the newest city");
 });
+
+Deno.test("A-1e a claim bound to the session its person acted in: nothing for a later session or another person", async () => {
+  // A sign-out came while the caller awaited its own server call.
+  const stale = await loadFunnel();
+  const taken = stale.funnel.activationSession("u-1");
+  stale.world.sessionGeneration += 1;
+  stale.funnel.claimActivation("save", { card_id: "c1" }, taken);
+  await settle();
+  assertEquals(stale.world.rpcCalls.length, 0);
+  // Another person is signed in, in the same session (no cleanup seen yet).
+  const other = await loadFunnel();
+  const forA = other.funnel.activationSession("u-1");
+  other.world.userId = "u-2";
+  other.funnel.claimActivation("save", { card_id: "c1" }, forA);
+  await settle();
+  assertEquals(other.world.rpcCalls.length, 0);
+  // Still the same person and session: claimed and sent.
+  const same = await loadFunnel();
+  same.funnel.claimActivation("save", { card_id: "c1" }, same.funnel.activationSession("u-1"));
+  await settle();
+  assertEquals(same.world.rpcCalls.length, 1);
+  assertEquals(same.world.posthog.events.filter((e) => e[0] === "activated").length, 1);
+});

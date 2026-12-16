@@ -165,24 +165,38 @@ Deno.test("W-4 the event screen: a paid inline ticket claims, and only a 'going'
 
 async function loadCollab(answer: Record<string, unknown>) {
   const claims: unknown[][] = [];
+  const order: string[] = [];
   const mod = await loadWithFakes("src/components/helpers/collabSaveCard.ts", {
-    "../../services/boardCardService": { BoardCardService: { recordSwipeAndCheckMatch: async () => answer } },
+    "../../services/boardCardService": {
+      BoardCardService: {
+        recordSwipeAndCheckMatch: async () => {
+          order.push("board");
+          return answer;
+        },
+      },
+    },
     "../../services/boardNotificationService": { notifyMatch: () => {} },
     "../../services/mixpanelService": { mixpanelService: { track: () => {} } },
-    "../../services/activationClaim": { claimActivationSafely: (...a: unknown[]) => claims.push(a) },
+    "../../services/activationClaim": {
+      claimActivationSafely: (...a: unknown[]) => claims.push(a),
+      activationSessionNow: (userId: string) => {
+        order.push("session");
+        return { userId, generation: 7 };
+      },
+    },
     "../ui/Toast": { toastManager: { show: () => {} } },
     "../../utils/priceTiers": { canonicalDiscoveryPriceFields: () => ({}) },
     "../../utils/isBrandExperiencePayload": { isBrandExperiencePayload: () => false },
     "../../types/recommendation": {},
   });
   const run = () => mod.collabSaveCard({ card: { id: "card-1", title: "Jazz" }, sessionId: "s-1", userId: "u-1", t: (k: string) => k });
-  return { run, claims };
+  return { run, claims, order };
 }
 
 Deno.test("V-4 a collaborative save that the board confirms claims 'save' with the card's own id (as a solo save does)", async () => {
   const { run, claims } = await loadCollab({ matched: true, savedCardId: "sc-9", matchedUserIds: ["u-1", "u-2"], cardTitle: "Jazz" });
   await run();
-  assertEquals(claims, [["save", { card_id: "card-1" }]], "the card's id, never the board's saved-row id");
+  assertEquals(claims, [["save", { card_id: "card-1" }, { userId: "u-1", generation: 7 }]], "the card's id, never the board's saved-row id");
 });
 
 Deno.test("V-5 a like still waiting for others, or a failed one, claims nothing", async () => {
@@ -197,8 +211,38 @@ Deno.test("V-5 a like still waiting for others, or a failed one, claims nothing"
   }
 });
 
+Deno.test("V-7 the saver and session are taken before the board answers, and the claim is bound to them", async () => {
+  const { run, claims, order } = await loadCollab({ matched: true, savedCardId: "sc-9", matchedUserIds: ["u-1", "u-2"], cardTitle: "Jazz" });
+  await run();
+  assertEquals(order, ["session", "board"]);
+  assertEquals(claims[0][2], { userId: "u-1", generation: 7 });
+});
+
+Deno.test("E-2 the session is taken through the analytics module, and is null if it cannot be", async () => {
+  const seen: unknown[][] = [];
+  const ok = await loadWithFakes("src/services/activationClaim.ts", {
+    "./explorerFunnelAnalytics": {
+      claimActivation: (...a: unknown[]) => seen.push(a),
+      activationSession: (userId: string) => ({ userId, generation: 3 }),
+    },
+  });
+  const session = ok.activationSessionNow("u-1");
+  assertEquals(session, { userId: "u-1", generation: 3 });
+  ok.claimActivationSafely("save", { card_id: "c" }, session);
+  ok.claimActivationSafely("save", { card_id: "c" }, null);
+  assertEquals(seen, [["save", { card_id: "c" }, { userId: "u-1", generation: 3 }], ["save", { card_id: "c" }]]);
+  const broken = await loadWithFakes("src/services/activationClaim.ts", {
+    "./explorerFunnelAnalytics": {
+      activationSession: () => {
+        throw new Error("boom");
+      },
+    },
+  });
+  assertEquals(broken.activationSessionNow("u-1"), null);
+});
+
 Deno.test("V-6 collabSaveCard reaches the claim through the lazy entry, never the analytics module", async () => {
   const src = await Deno.readTextFile(new URL("../../components/helpers/collabSaveCard.ts", import.meta.url));
-  if (!src.includes('import { claimActivationSafely } from "../../services/activationClaim";')) throw new Error("uses the lazy entry");
+  if (!src.includes('import { activationSessionNow, claimActivationSafely } from "../../services/activationClaim";')) throw new Error("uses the lazy entry");
   if (src.includes("explorerFunnelAnalytics")) throw new Error("must not import the analytics module");
 });
