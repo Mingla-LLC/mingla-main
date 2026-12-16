@@ -18225,6 +18225,7 @@
         "supabase/migrations/20290120004569_issue_4569_otp_default_channel.sql",
         "supabase/migrations/20290121004880_issue_4880_venue_revenue_food_sales.sql",
         "supabase/migrations/20290122004912_issue_4912_explorer_activation.sql",
+        "supabase/migrations/20290123014847_issue_4847_m50_pressone_contacts.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20391,6 +20392,7 @@
         "supabase/migrations/20290120004569_issue_4569_otp_default_channel.sql",
         "supabase/migrations/20290121004880_issue_4880_venue_revenue_food_sales.sql",
         "supabase/migrations/20290122004912_issue_4912_explorer_activation.sql",
+        "supabase/migrations/20290123014847_issue_4847_m50_pressone_contacts.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -22719,6 +22721,8 @@
         "supabase/migrations/__tests__/issue_4847_p9_stage_proof_inbox.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_person_cards.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_person_cards.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4847_pressone_contacts.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4847_pressone_contacts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_review.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_review.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_review_brand_evidence.implementor.pg17.test.sql",
@@ -26891,6 +26895,7 @@
         "supabase/migrations/20290120004569_issue_4569_otp_default_channel.sql",
         "supabase/migrations/20290121004880_issue_4880_venue_revenue_food_sales.sql",
         "supabase/migrations/20290122004912_issue_4912_explorer_activation.sql",
+        "supabase/migrations/20290123014847_issue_4847_m50_pressone_contacts.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -29219,6 +29224,8 @@
         "supabase/migrations/__tests__/issue_4847_p9_stage_proof_inbox.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_person_cards.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_person_cards.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4847_pressone_contacts.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4847_pressone_contacts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_review.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_review.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_review_brand_evidence.implementor.pg17.test.sql",
@@ -56565,5 +56572,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "bcf214cbc7531a9b45b27bd42c1ef5086b617a7b813f405b5848a2c6c295bae4"
+  "phase3eContractSha256": "5d736223d7a1717f57c60a380ebf8133865f598fe03d0aea116deae5fda9c34d"
 }

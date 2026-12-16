@@ -40,6 +40,18 @@ export function callLine(call) {
   return `${dir} ${how} · ${call.answered ? len : "not answered"}${call.who ? ` · ${call.who}` : ""}`;
 }
 
+/** #4847 M50: the name a new card from a Needs linking call gets: PressOne's saved name, else the number. */
+export function newCardNameForCall(call) {
+  const saved = String(call?.saved_name || "").trim();
+  return saved || `Call ${call?.number || "from an unknown number"}`;
+}
+
+/** #4847 M50: every unlinked call with this number (so one new card takes them all). */
+export function sameNumberCalls(calls, number) {
+  if (!number) return [];
+  return (Array.isArray(calls) ? calls : []).filter((c) => c && c.number === number && !c.record_id);
+}
+
 export const OUTCOME_WORDS = Object.freeze({
   demo_booked: "Demo booked", spoke_follow_up: "Spoke, follow up", call_back: "Call back",
   no_answer: "No answer", not_interested: "Not interested", wrong_number: "Wrong number",
