@@ -164,18 +164,64 @@ export const formatEventDateLine = (fields: ConsumerEventTimeFields): string => 
 };
 
 /**
- * issue #3281 — the page's primary date line. When the host cancelled the
- * master date and another date is still on, the line names the first date
- * still on (a cancelled date never leads the page while tickets are on sale).
- * Otherwise it is the master line, unchanged.
+ * issue #3281 — the running or next date still on, by the shared phase rule
+ * (`resolveEventPhaseDetail` in packages/offering-rendering/eventPhase.ts,
+ * which Host's `withActiveDateFirst` uses). Kept local so this file stays pure
+ * Intl and Deno-runnable; a parity test pins the two. A cancelled date never
+ * runs and is never next. A date runs from its start up to its end, or to the
+ * end of its local day when it has no end. Dates never overlap, so the
+ * earliest date not yet over is the running one, else the next one.
+ */
+const runningOrNextOccurrence = (
+  occurrences: readonly ConsumerOccurrenceDateLike[],
+  timezone: string,
+  nowMs: number,
+): ConsumerOccurrenceDateLike | undefined => {
+  if (!Number.isFinite(nowMs)) return undefined;
+  const tz = timezone && timezone.length > 0 ? timezone : "UTC";
+  const nowIso = new Date(nowMs).toISOString();
+  const notOver = (o: ConsumerOccurrenceDateLike): boolean => {
+    const startMs = Date.parse(o.startAt);
+    if (startMs > nowMs) return true;
+    const endMs = isValidIso(o.endAt) ? Date.parse(o.endAt) : NaN;
+    if (Number.isFinite(endMs) && endMs > startMs) return nowMs < endMs;
+    try {
+      return calendarDayInTz(o.startAt, tz) === calendarDayInTz(nowIso, tz);
+    } catch {
+      return calendarDayInTz(o.startAt, "UTC") === calendarDayInTz(nowIso, "UTC");
+    }
+  };
+  return occurrences
+    .filter((o) => o.cancelled !== true && isValidIso(o.startAt))
+    .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))
+    .find(notOver);
+};
+
+/**
+ * issue #3281 — the page's primary date line. It names the running or next
+ * date that is still on (`runningOrNextOccurrence`, Host's rule): a
+ * repeating or multi-date event whose first night is over leads with tonight
+ * or the next night, not the series' first, past night. A cancelled date never leads while another is still on.
+ * When no date is running or still to come (all over, all cancelled, or no
+ * usable dates), the line falls back to the master, or to the first date
+ * still on when the master was cancelled.
  */
 export const formatPrimaryDateLine = (
   fields: ConsumerEventTimeFields,
   occurrences: readonly ConsumerOccurrenceDateLike[],
+  nowMs: number = Date.now(),
 ): string => {
   const masterMs = isValidIso(fields.masterDateUtc)
     ? Date.parse(fields.masterDateUtc)
     : NaN;
+  const active = runningOrNextOccurrence(occurrences, fields.timezone, nowMs);
+  if (active !== undefined && Date.parse(active.startAt) !== masterMs) {
+    return formatEventDateLine({
+      masterDateUtc: active.startAt,
+      masterEndAtUtc: active.endAt ?? null,
+      timezone: fields.timezone,
+    });
+  }
   const masterCancelled = occurrences.some(
     (o) => o.cancelled === true && Date.parse(o.startAt) === masterMs,
   );

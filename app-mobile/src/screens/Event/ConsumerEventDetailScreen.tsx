@@ -2149,10 +2149,11 @@ export default function ConsumerEventDetailScreen({
   // map URL is privacy-gated: exact pin when the street is public, else null on the
   // warm path (no city centroid on the deck seed) → text venue card (rule 9).
   const seededPublicEvent = cardToPublicEvent(seed, tickets);
-  // issue #3281 — a cancelled master date never leads the page while another
-  // date is still on; the line names the first date still on instead.
+  // issue #3281 — the line names the running or next date still on: a
+  // cancelled master never leads while another date is on, and a repeating
+  // event whose first night is over leads with tonight or the next night.
   const primaryDateLine =
-    validOccurrences.length > 1
+    validOccurrences.length > 0
       ? formatPrimaryDateLine(
           {
             masterDateUtc: seed.masterDateUtc,

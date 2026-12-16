@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/utils/__tests__/issue_3281_explorer_next_date.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-3281-explorer-next-date",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}
