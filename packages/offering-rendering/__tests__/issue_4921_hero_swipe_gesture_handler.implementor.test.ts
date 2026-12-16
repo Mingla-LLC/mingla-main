@@ -80,7 +80,22 @@ Deno.test("callbacks run on the JS thread (no worklet that could throw on the UI
   assert(/\.onStart\(\(\) => \{\s*dragX\.stopAnimation\(\);/.test(src), "a new swipe catches a settling page");
 });
 
-// Canary for gorhom upgrades: only when app-mobile's node_modules is installed.
+// Pre-PR guard (always runs, no node_modules needed): the deep require is verified
+// against gorhom 5.2.8 only. Any version change fails HERE, loudly, until someone
+// re-checks src/contexts/gesture.ts and BottomSheetDraggableContext and updates this.
+Deno.test("the gorhom deep require is pinned to the verified version and marked TRANSITIONAL", () => {
+  const VERIFIED = "5.2.8";
+  const pkg = JSON.parse(read("../../../app-mobile/package.json"));
+  assertEquals(pkg.dependencies["@gorhom/bottom-sheet"], VERIFIED, "re-verify the deep require, then update VERIFIED");
+  const lock = JSON.parse(read("../../../app-mobile/package-lock.json"));
+  assertEquals(lock.packages["node_modules/@gorhom/bottom-sheet"].version, VERIFIED, "lockfile resolves another gorhom");
+  const src = read(SURFACE);
+  assert(/\[TRANSITIONAL\] #4921/.test(src), "the deep import carries its exit condition");
+  assert(/@gorhom\/bottom-sheet 5\.2\.8/.test(src));
+});
+
+// Canary for gorhom upgrades: when app-mobile's node_modules is installed, the
+// module path and the export must exist (the bundle would fail to resolve otherwise).
 Deno.test({
   name: "gorhom still exposes the draggable context there, and its scrollables use the same one",
   ignore: !exists(`${GORHOM}contexts/gesture.ts`),

@@ -230,7 +230,8 @@ Deno.test("source gate: the surface is a gesture-handler Pan with the claim rule
   assert(/\.runOnJS\(true\)/.test(src), "callbacks on the JS thread: no worklet can throw on the UI thread");
   assert(/dragX\.setValue\(heroDragOffset\(\{ dx: event\.translationX, index, count \}\)\)/.test(src), "live follow with edge resistance");
   assert(/SETTLE_MS = 320/.test(src) && /Easing\.bezier\(0\.33, 1, 0\.68, 1\)/.test(src));
-  assert(/useNativeDriver: true/.test(src));
+  // #4921 P1-1: the settle is JS-driven (a native-settled value reset from JS left iOS drawing a stale cover).
+  assert(/useNativeDriver: false/.test(src) && !/useNativeDriver: true/.test(src));
   assert(/if \(reduceMotion\) \{\s*\n\s*dragX\.setValue\(value\);/.test(src), "reduce motion: instant settle");
   assert(/settleTo\(0\); \/\/ under the threshold, or at an end: snap back/.test(src));
   assert(/settleTo\(direction === 1 \? -width : width, \(\) => onIndexChange\(next\)\)/.test(src));

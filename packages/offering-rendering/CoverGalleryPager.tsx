@@ -42,6 +42,7 @@ import {
   buildHeroMediaAccessibleLabel,
   HeroMediaChangeAnnouncer,
 } from "./heroMediaAccessibility";
+import { heroCoverPageShift } from "./offeringHeroSequence";
 import { type EventCoverMediaType, type OfferingGalleryImage } from "./types";
 
 type PagerItem = OfferingGalleryImage & { stopIndex?: number };
@@ -100,7 +101,7 @@ export const CoverGalleryPager: React.FC<CoverGalleryPagerProps> = ({
   const fallbackDrag = React.useRef(new Animated.Value(0)).current;
   const drag = dragX ?? fallbackDrag;
   // Which side the finger is leaning (-1 = left, so the NEXT page rides in). Only a
-  // sign change is state; the motion itself never leaves the native driver.
+  // sign change is state; the motion itself is the animated value.
   const [lean, setLean] = React.useState<-1 | 0 | 1>(0);
   React.useEffect(() => {
     const id = drag.addListener(({ value }) => {
@@ -109,11 +110,28 @@ export const CoverGalleryPager: React.FC<CoverGalleryPagerProps> = ({
     });
     return () => drag.removeListener(id);
   }, [drag]);
-  // A new page is committed: the drag is spent, the new page is at rest.
+  // #4921 P1-1 — page 0 (the cover, often a video) is drawn through ONE stable
+  // node for the pager's whole life: drag + coverShift. It never swaps transform
+  // nodes. Swapping the transform of a mounted view from one Animated node to
+  // another (behindLeft -> drag) while the drag had just settled on the native
+  // driver left iOS drawing page 0 at a stale off-screen translate: the swipe back
+  // to the video showed a black cover while the player played underneath (Android
+  // re-applied the value and was fine). With one node, the sum is continuous
+  // across a commit (a swipe back ends at drag +width, shift -width = 0).
+  const coverShift = React.useRef(
+    new Animated.Value(heroCoverPageShift(clamped, windowWidth)),
+  ).current;
+  const coverTranslate = React.useMemo(
+    () => Animated.add(drag, coverShift),
+    [drag, coverShift],
+  );
+  // A new page is committed (swipe or row tap, either direction): the drag is
+  // spent and the new page is at rest at translateX 0.
   React.useLayoutEffect(() => {
     drag.setValue(0);
+    coverShift.setValue(heroCoverPageShift(clamped, windowWidth));
     setLean(0);
-  }, [clamped, drag]);
+  }, [clamped, drag, coverShift, windowWidth]);
 
   const behindLeft = React.useMemo(
     () => Animated.add(drag, new Animated.Value(-windowWidth)),
@@ -129,15 +147,13 @@ export const CoverGalleryPager: React.FC<CoverGalleryPagerProps> = ({
       ? gallery[neighbourIndex - 1]
       : undefined;
   // Page 0 moves with the finger when it is the shown page, and slides in from the
-  // left when it is the page being revealed from page 1.
-  const baseTranslate =
-    clamped === 0 ? drag : clamped === 1 && lean === 1 ? behindLeft : 0;
+  // left when it is the page being revealed from page 1 (coverTranslate above).
 
   return (
     <View style={styles.pager} testID={testID}>
       {/* #4921: page 0 (the cover, a video or a picture) is ALWAYS mounted. */}
       <Animated.View
-        style={[styles.page, { transform: [{ translateX: baseTranslate }] }]}
+        style={[styles.page, { transform: [{ translateX: coverTranslate }] }]}
         testID={testID !== undefined ? `${testID}-page-cover` : undefined}
       >
         {coverNode}

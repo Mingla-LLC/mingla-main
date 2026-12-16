@@ -205,3 +205,15 @@ export function heroDragOffset(input: { dx: number; index: number; count: number
   const atEnd = index >= count - 1 && dx < 0;
   return atStart || atEnd ? dx * HERO_EDGE_RESISTANCE : dx;
 }
+
+/**
+ * issue #4921 P1-1 — where page 0 (the cover, often a video) rests for the
+ * committed index: on screen at 0 when it is the shown page, otherwise one width
+ * to the left, behind the shown page, ready to ride in on a swipe back. The pager
+ * draws page 0 at `drag + heroCoverPageShift(index, width)` through ONE stable
+ * node, so the sum is continuous across a page commit: a swipe back from page 1
+ * ends with drag = +width and shift = -width (0), and the commit resets both to 0.
+ */
+export function heroCoverPageShift(index: number, width: number): number {
+  return index <= 0 ? 0 : -width;
+}

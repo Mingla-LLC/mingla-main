@@ -67,6 +67,13 @@ import { useReduceMotionPreference } from '@mingla/offering-rendering/useReduceM
 // context. If a gorhom upgrade moves the file, the bundle fails loudly instead of
 // silently losing the coordination. Outside a sheet the context is null and the
 // swipe simply has nothing to coordinate with.
+// [TRANSITIONAL] #4921 — deep import of a gorhom INTERNAL module, verified against
+// @gorhom/bottom-sheet 5.2.8 only. Risk: a gorhom upgrade can move or rename
+// src/contexts/gesture.ts or BottomSheetDraggableContext (the bundle then fails to
+// resolve) or change the content gesture it holds. Exit condition: replace it with
+// a public hook (or a `waitFor` / `simultaneousHandlers` prop forwarded through
+// BaseBottomSheet) once gorhom exports the draggable gesture; until then
+// issue_4921_hero_swipe_gesture_handler fails on any gorhom version change.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const gorhomGestureContexts: { BottomSheetDraggableContext?: React.Context<unknown> } = require('@gorhom/bottom-sheet/src/contexts/gesture');
 const NO_SHEET_CONTEXT = React.createContext<unknown>(null);
@@ -128,11 +135,18 @@ export function HeroSwipeSurface({
       then?.();
       return;
     }
+    // #4921 P1-1: JS driver, on purpose. The pager resets this value from JS when
+    // the page is committed; a value that had just settled on the native driver
+    // left iOS drawing the cover at a stale off-screen translate (black cover on
+    // the swipe back to the video). The finger-follow already runs from JS, and
+    // this keeps the JS value the one truth every commit draws.
     Animated.timing(dragX, {
       toValue: value,
       duration: SETTLE_MS,
       easing: SETTLE_EASING,
-      useNativeDriver: true,
+      useNativeDriver: false,
+      // A 320 ms settle must not hold InteractionManager work back (ORCH-1303).
+      isInteraction: false,
     }).start(({ finished }) => {
       if (finished) then?.();
     });
