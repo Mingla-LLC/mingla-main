@@ -87,6 +87,7 @@ function req(body: unknown, headers: Record<string, string> = {}): Request {
       "content-type": "application/json",
       "user-agent": UA,
       "x-forwarded-for": "203.0.113.9, 10.0.0.1",
+      "cf-connecting-ip": "81.2.69.160",
       ...headers,
     },
     body: JSON.stringify(body),
@@ -121,9 +122,10 @@ Deno.test("save: forwards a server-priced cart and the typed contact; answer is 
   });
   assertEquals(p.bot, false);
   assertEquals(p.ticket_link, false);
-  assertEquals(d.calls.rate, ["h:203.0.113.9"]);
+  assertEquals(d.calls.rate, ["h:81.2.69.160"]);
   // Never stored: raw IP or user agent.
   assertEquals(JSON.stringify(p).includes("203.0.113.9"), false);
+  assertEquals(JSON.stringify(p).includes("81.2.69.160"), false);
   assertEquals(JSON.stringify(p).includes("iPhone"), false);
 });
 
@@ -263,4 +265,89 @@ Deno.test("enabled: reports the Mingla-wide switch; a read failure reads as off"
   assertEquals(await (await handleUnfinishedCheckout(req({ action: "enabled" }), deps({ enabled: true }).deps)).json(), { enabled: true });
   assertEquals(await (await handleUnfinishedCheckout(req({ action: "enabled" }), deps().deps)).json(), { enabled: false });
   assertEquals(await (await handleUnfinishedCheckout(req({ action: "enabled" }), deps({ enabled: new Error("db") }).deps)).json(), { enabled: false });
+});
+
+// #4928 S1 rework (tester P1-1). FAILS-ON-REVERT: restore the okhttp term in BOT_UA_RE, or drop
+// the signed-in native exemption, and the Android save is sent as bot=true (nothing written).
+Deno.test("save: a signed-in Explorer save is never a bot on its user agent (Android okhttp, iOS CFNetwork, Expo)", async () => {
+  for (
+    const ua of [
+      "okhttp/4.12.0",
+      "Mingla/131 CFNetwork/1568.100.1 Darwin/24.0.0",
+      "Expo/2.32.17 CFNetwork/1568.100.1 Darwin/24.0.0",
+    ]
+  ) {
+    const d = deps({ user: USER });
+    const res = await handleUnfinishedCheckout(
+      req({ ...base, surface: "native", step: "payment" }, { "user-agent": ua }),
+      d.deps,
+    );
+    assertEquals(res.status, 200, ua);
+    assertEquals(d.calls.saves[0].bot, false, ua);
+    assertEquals(d.calls.priced.length, 1, ua);
+    assertEquals(d.calls.saves[0].email, "account@guest.ng", ua);
+  }
+  // A signed-in Explorer save with a crawler-looking agent is still saved (valid user token).
+  const signedIn = deps({ user: USER });
+  await handleUnfinishedCheckout(
+    req({ ...base, surface: "native" }, { "user-agent": "Googlebot/2.1" }),
+    signedIn.deps,
+  );
+  assertEquals(signedIn.calls.saves[0].bot, false);
+  // Without a valid user token the user-agent rule still applies.
+  const signedOut = deps();
+  await handleUnfinishedCheckout(
+    req({ ...base, surface: "native" }, { "user-agent": "Googlebot/2.1" }),
+    signedOut.deps,
+  );
+  assertEquals(signedOut.calls.saves[0].bot, true);
+  assertEquals(isBotUserAgent("okhttp/4.12.0"), false);
+  assertEquals(isBotUserAgent("Mingla/131 CFNetwork/1568.100.1 Darwin/24.0.0"), false);
+});
+
+// #4928 S1 rework (tester P1-2, repro R-2). FAILS-ON-REVERT: key the bucket on the first
+// x-forwarded-for hop again and the 300 saves land in 300 buckets with 0 refused.
+Deno.test("save: the per-IP limit keys on the platform address; a changing forwarded header does not reset it", async () => {
+  const hashes: string[] = [];
+  let saved = 0;
+  let limited = 0;
+  for (let i = 0; i < 300; i++) {
+    const d: UnfinishedDeps = {
+      ...deps().deps,
+      rateOk: (hash) => {
+        hashes.push(hash);
+        return Promise.resolve(hashes.filter((h) => h === hash).length <= 120);
+      },
+      save: () => {
+        saved++;
+        return Promise.resolve(UNIFORM);
+      },
+    };
+    const res = await handleUnfinishedCheckout(
+      req({ ...base, email: "a@b.ng" }, {
+        "x-forwarded-for": `10.9.${i >> 8}.${i & 255}, 81.2.69.160`,
+        "cf-connecting-ip": "81.2.69.160",
+      }),
+      d,
+    );
+    if (res.status === 429) limited++;
+  }
+  assertEquals(new Set(hashes).size, 1);
+  assertEquals([saved, limited], [120, 180]);
+});
+
+Deno.test("save: with no platform address every caller shares one bucket, logged once", async () => {
+  const logs: string[] = [];
+  const d = deps();
+  const withLog: UnfinishedDeps = { ...d.deps, log: (line) => logs.push(line) };
+  const bare = (xff: string) =>
+    new Request("https://x/functions/v1/unfinished-checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": UA, "x-forwarded-for": xff },
+      body: JSON.stringify({ ...base, email: "a@b.ng" }),
+    });
+  await handleUnfinishedCheckout(bare("8.8.8.8"), withLog);
+  await handleUnfinishedCheckout(bare("1.1.1.1"), withLog);
+  assertEquals(d.calls.rate, ["h:unknown", "h:unknown"]);
+  assertEquals(logs.filter((l) => l.includes("ip_unknown")).length, 1);
 });

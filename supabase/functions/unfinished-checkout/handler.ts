@@ -13,12 +13,23 @@
 //   - a signed-in native buyer's contact comes from their account, never from the request;
 //   - bots and private ticket links are passed to the save as flags, so the save itself answers
 //     the uniform answer and writes nothing (I-4928-SAVE-UNIFORM);
-//   - per-IP save bucket (429 after the limit); the raw IP and user agent are never stored.
+//   - per-IP save bucket (429 after the limit), keyed on the platform-set address
+//     (_shared/platformClientIp.ts), never a caller-supplied header; the raw IP and user agent
+//     are never stored;
+//   - a signed-in Explorer (native) save with a valid user token is never treated as a bot on
+//     its user agent alone: the app's HTTP stack sends a library user agent.
+
+import {
+  platformClientIp,
+  UNKNOWN_CLIENT_IP,
+} from "../_shared/platformClientIp.ts";
 
 export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Crawlers, link unfurlers and scripted clients. The app's own HTTP stacks (Android okhttp,
+// iOS CFNetwork / Darwin, Expo) are not here: they are real buyers.
 const BOT_UA_RE =
-  /bot\b|bot\/|crawl|spider|slurp|headless|lighthouse|facebookexternalhit|embedly|preview|curl\/|wget\/|python-requests|httpclient|okhttp\/[0-9.]+$/i;
+  /bot\b|bot\/|crawl|spider|slurp|headless|lighthouse|facebookexternalhit|embedly|preview|curl\/|wget\/|python-requests|httpclient/i;
 const MAX_LINES = 20;
 const MAX_QTY = 50;
 const MAX_DATES = 62;
@@ -70,15 +81,7 @@ export function isBotUserAgent(ua: string | null): boolean {
   return BOT_UA_RE.test(ua);
 }
 
-export function clientIp(req: Request): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0].trim();
-    if (first) return first;
-  }
-  return req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ??
-    "unknown";
-}
+let unknownIpLogged = false;
 
 function str(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
@@ -156,7 +159,14 @@ async function handleSave(
     return json({ error: "validation" }, 400);
   }
 
-  const ipHash = await deps.hashIp(clientIp(req));
+  // With no platform address every caller shares one "unknown" bucket (logged once per
+  // instance), so a platform header change cannot lift the limit.
+  const ip = platformClientIp(req);
+  if (ip === UNKNOWN_CLIENT_IP && !unknownIpLogged) {
+    unknownIpLogged = true;
+    deps.log("[unfinished-checkout] ip_unknown");
+  }
+  const ipHash = await deps.hashIp(ip);
   try {
     if (!(await deps.rateOk(ipHash))) {
       return json({ error: "rate_limited" }, 429);
@@ -166,9 +176,12 @@ async function handleSave(
     deps.log("[unfinished-checkout] limiter failed open");
   }
 
-  const bot = isBotUserAgent(req.headers.get("user-agent"));
   const ticketLink = body.ticketLink === true;
   const userId = await deps.userIdFromRequest(req);
+  // A signed-in Explorer save (valid user token) is never a bot on its user agent alone.
+  const bot = surface === "native" && userId !== null
+    ? false
+    : isBotUserAgent(req.headers.get("user-agent"));
 
   // Contact: a signed-in native buyer's comes from the account; the request's is ignored.
   let name = str(body.name, 80);
