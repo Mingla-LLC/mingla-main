@@ -1,5 +1,6 @@
 // #4847 E2 call-recording-fetch — see handler.ts. verify_jwt = true: the scheduled caller (service
 // role) fetches; a signed-in person may only ask for Play, which the database checks as them.
+import { audioMimeType } from "../_shared/audioMime.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { isAuthorizedCronCaller } from "../_shared/cronCallerAuth.ts";
@@ -42,7 +43,7 @@ export async function handler(req: Request): Promise<Response> {
         const { error } = await service.storage.from("call-recordings").upload(
           path,
           bytes,
-          { contentType: "audio/mpeg", upsert: false },
+          { contentType: audioMimeType(bytes), upsert: false },
         );
         return { error: error ? error.message : null };
       },

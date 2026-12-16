@@ -18,7 +18,7 @@ import { errorWords } from "../../lib/crmModel";
 import { parseFilters, withFilters } from "../../lib/workFilters";
 import { Box, Chip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SourceChip } from "./WorkKit";
 import { CardPicker } from "../messages/CardPicker";
-import { callLine } from "../../lib/channelsModel";
+import { callLine, newCardNameForCall, sameNumberCalls } from "../../lib/channelsModel";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { FilterBar } from "./FilterBar";
 import { TranscriptToggle } from "./CallRow";
@@ -192,18 +192,40 @@ export function CallsView({ me }) {
 }
 
 // #4847 S29.8: calls to or from a number that is on no card, to link to one (or make one with + New).
+// M50: the name the team saved in PressOne shows beside the number, and New card makes a host card
+// with that name and number, then puts every unlinked call with that number on it.
 function UnlinkedCalls() {
   const { addToast } = useToast();
   const read = useOpsPoll(() => crm.fetchUnlinkedCalls(50), { key: "calls-unlinked", intervalMs: 120_000 });
   const [pick, setPick] = useState(null);
+  const [making, setMaking] = useState(null);
   const items = Array.isArray(read.data?.items) ? read.data.items : [];
+  const makeCard = async (c) => {
+    setMaking(c.id);
+    try {
+      const res = await crm.createRecord("hosts", { name: newCardNameForCall(c), identifiers: [{ kind: "phone", value: c.number }] }, crm.newRequestKey());
+      const rec = res?.status === "duplicate" ? res.existing : res?.record;
+      if (!rec?.id) throw new Error("The server did not return the card.");
+      const all = await crm.fetchUnlinkedCalls(200);
+      const same = sameNumberCalls(all?.items, c.number);
+      for (const x of same) await crm.linkCall(x.id, rec.id);
+      read.refetch({ quiet: true });
+      addToast({ variant: res?.status === "duplicate" ? "info" : "success",
+        title: res?.status === "duplicate" ? `Already on ${rec.name}: ${same.length} call${same.length === 1 ? "" : "s"} linked` : `Card made: ${rec.name}`,
+        description: res?.status === "duplicate" ? undefined : `${same.length} call${same.length === 1 ? "" : "s"} on it. Grade it to start the calls.` });
+    } catch (e) {
+      addToast({ variant: "error", title: "No card made", description: errorWords(e) });
+    } finally { setMaking(null); }
+  };
   if (read.loading || read.error || items.length === 0) return null;
   return (
     <Box title="Needs linking" count={read.data?.count ?? items.length}>
       {items.map((c) => (
         <div key={c.id} data-unlinked-call={c.id} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
-          <span className="min-w-0 flex-1 break-words"><b>{c.number || "Unknown number"}</b> · {callLine(c)}{c.summary ? ` · ${c.summary}` : ""}</span>
+          <span className="min-w-0 flex-1 break-words">{c.saved_name && <b data-saved-name="">{c.saved_name} · </b>}<b>{c.number || "Unknown number"}</b> · {callLine(c)}{c.summary ? ` · ${c.summary}` : ""}</span>
           <button type="button" onClick={() => setPick(c)} className={`min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 font-semibold ${FOCUS}`}>Link to a card</button>
+          {c.number && <button type="button" data-call-new-card="" disabled={!!making} onClick={() => makeCard(c)}
+            className={`min-h-11 whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 font-semibold disabled:opacity-50 ${FOCUS}`}>{making === c.id ? "Making…" : "New card"}</button>}
           {c.has_transcript && c.can_hear && <div className="basis-full"><TranscriptToggle callId={c.id} /></div>}
         </div>
       ))}

@@ -3,10 +3,12 @@
   "kind": "edge-function-policy",
   "name": "pressone-backfill",
   "verify_jwt": true,
-  "gateway_reason": "Run by hand from Admin; the database checks the caller is an admin before PressOne is read (#4847 E4).",
+  "gateway_reason": "Run by hand from Admin; the database checks the caller is an admin before PressOne is read (#4847 E4). The hourly contacts sync (M50) comes from the scheduled caller, checked by isAuthorizedCronCaller.",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": [],
+    "optional_top_level": [
+      "CRON_SECRET"
+    ],
     "required_bundle_fields": {
       "OUTREACH_CHANNEL_KEYS": [
         "pressone_api_key"
