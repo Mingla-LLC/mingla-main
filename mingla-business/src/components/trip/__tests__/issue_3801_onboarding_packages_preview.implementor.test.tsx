@@ -74,6 +74,8 @@ const BOUNDARY: Record<string, () => unknown> = {
     jest.requireActual("@mingla/offering-rendering/useOfferingImageUri"),
   EventCoverMedia: () => ({ EventCoverMedia: nothing }),
   Icon: () => ({ Icon: nothing }),
+  // [TEST-MOD-APPROVED #4921] Harness registration only: the full-screen day photo viewer (closed here).
+  OfferingPhotoViewer: () => ({ OfferingPhotoViewer: nothing }),
   CollapsibleDescription: () => ({ CollapsibleDescription: leaf("CollapsibleDescription") }),
   // [TEST-MOD-APPROVED #3281] Harness registration only: the public add-ons slot (null = switch off).
   publicAddOnsSlot: () => ({ publicAddOnsSlot: null }),
