@@ -150,8 +150,12 @@ end;
 $fn$;
 create function pg_temp.stage(p_k text) returns text language sql as $fn$ select stage from public.crm_records where id = pg_temp.id(p_k) $fn$;
 -- A working moment (next Wednesday 10:00 in Lagos) and a weekend one, for the runner's claim.
+-- The next Wednesday 10:00 Lagos that is still to come: on a Wednesday after 10:00 it is next week's, so every
+-- "due a minute ago" set below is due at the claim, whatever day the suite runs.
 create function pg_temp.wed10() returns timestamptz language sql as $fn$
-  select public.crm_engine_at(d + ((3 - extract(isodow from d)::integer + 7) % 7), time '10:00', 'Africa/Lagos') from (select (now() at time zone 'Africa/Lagos')::date d) x
+  select case when w > now() then w else w + interval '7 days' end from (
+    select public.crm_engine_at(d + ((3 - extract(isodow from d)::integer + 7) % 7), time '10:00', 'Africa/Lagos') w
+      from (select (now() at time zone 'Africa/Lagos')::date d) x) y
 $fn$;
 create function pg_temp.sat10() returns timestamptz language sql as $fn$ select pg_temp.wed10() + interval '3 days' $fn$;
 create function pg_temp.claim(p_now timestamptz) returns jsonb language sql as $fn$ select public.crm_round_emails_claim(50, p_now) $fn$;
@@ -248,7 +252,7 @@ begin
   r := pg_temp.re('s1');
   perform pg_temp.chk('SEND', 'it waits for Monday 09:00 in the card''s zone', r.wait_reason || '|' || to_char(r.next_try_at at time zone 'Africa/Lagos', 'ID HH24:MI'), 'hours|1 09:00');
   -- In working hours it is claimed, with everything the runner needs.
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where id = r.id;
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where id = r.id;
   j := pg_temp.claim(pg_temp.wed10());
   select x into v_job from jsonb_array_elements(j->'jobs') x where (x->>'record_id')::uuid = pg_temp.id('s1');
   perform pg_temp.chk('SEND', 'claimed on a Wednesday at 10:00', (v_job is not null)::text, 'true');
@@ -324,7 +328,7 @@ begin
   perform pg_temp.card('bkd', 'M43 Harmattan Booked', 'contacted', 'bayo');
   perform pg_temp.no_answer('bkd');
   insert into public.crm_record_demos (booking_id, record_id, link_source, linked_by) values (pg_temp.booking('bkd', now() + interval '2 days'), pg_temp.id('bkd'), 'picked', 'bayo.m43@usemingla.com');
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where record_id in (pg_temp.id('rep'), pg_temp.id('park'), pg_temp.id('bkd'));
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where record_id in (pg_temp.id('rep'), pg_temp.id('park'), pg_temp.id('bkd'));
   j := pg_temp.claim(pg_temp.wed10());
   perform pg_temp.chk('STOPS', 'replied since: skipped when it would go', (pg_temp.re('rep')).reason, 'replied');
   perform pg_temp.chk('STOPS', 'parked since: skipped', (pg_temp.re('park')).reason, 'parked');
@@ -336,7 +340,7 @@ begin
   for i in 1..6 loop perform pg_temp.no_answer('six'); end loop;
   perform pg_temp.chk('STOPS', 'after six rounds the card is parked', (select (parked_until is not null)::text || '|' || park_rounds from public.crm_record_pipelines where record_id = pg_temp.id('six') and pipeline = 'hosts'), 'true|1');
   perform pg_temp.chk('STOPS', 'round 6 is queued and marked as the end of the schedule', (pg_temp.re('six', 6)).status || '|' || (pg_temp.re('six', 6)).ends_schedule::text, 'queued|true');
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where record_id = pg_temp.id('six') and round = 6;
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where record_id = pg_temp.id('six') and round = 6;
   j := pg_temp.claim(pg_temp.wed10());
   perform pg_temp.chk('STOPS', 'its own park does not stop the last note', pg_temp.jobs_for(j, 'six')::text || '|' || (pg_temp.re('six', 6)).status, '1|sending');
   update public.crm_record_pipelines set parked_until = null, parked_reason = null where record_id = pg_temp.id('six') and pipeline = 'hosts';  -- back from park
@@ -346,7 +350,7 @@ begin
   -- The schedule off, the automation off, the runner off.
   perform pg_temp.card('off', 'M43 Harmattan Off', 'contacted', 'bayo');
   perform pg_temp.no_answer('off');
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where record_id = pg_temp.id('off');
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where record_id = pg_temp.id('off');
   update public.ops_settings set value = value || '{"on": false}'::jsonb where key = 'call_schedule';
   perform pg_temp.claim(pg_temp.wed10());
   perform pg_temp.chk('STOPS', 'the call schedule off: a waiting email does not go', (pg_temp.re('off')).reason, 'schedule_off');
@@ -355,7 +359,7 @@ begin
   update public.ops_settings set value = value || '{"on": true}'::jsonb where key = 'call_schedule';
   perform pg_temp.card('aoff', 'M43 Lantern Automation off', 'contacted', 'bayo');
   perform pg_temp.no_answer('aoff');
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where record_id = pg_temp.id('aoff');
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where record_id = pg_temp.id('aoff');
   perform pg_temp.chk('STOPS', 'switching the follow-up emails off needs a reason and works',
     pg_temp.as_('seth', format('select public.automation_set_on(%L, false, %L)::text', (select id from public.automations where trigger->>'kind' = 'call_round'), 'Pausing the emails'))::jsonb->>'status', 'off');
   perform pg_temp.claim(pg_temp.wed10());
@@ -383,7 +387,7 @@ begin
     perform pg_temp.card('cap' || i, 'M43 Harmattan Cap ' || i, 'contacted', 'bayo');
     perform pg_temp.no_answer('cap' || i);
   end loop;
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where status = 'queued';
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where status = 'queued';
   j := pg_temp.claim(pg_temp.wed10());
   select count(*) into v_n from jsonb_array_elements(j->'jobs') x where x->>'sender' = 'bayo.m43@usemingla.com';
   perform pg_temp.chk('CAP', 'at most 5 a day from one sender', v_n::text, '5');
@@ -401,14 +405,14 @@ begin
   delete from public.crm_round_emails where status = 'sending';   -- the CAP claims are done with
   perform pg_temp.card('held', 'M43 Lantern Held', 'contacted', 'bayo');
   perform pg_temp.no_answer('held');
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where record_id = pg_temp.id('held');
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where record_id = pg_temp.id('held');
   j := pg_temp.claim(pg_temp.wed10());
   r := pg_temp.re('held');
   perform public.crm_round_email_finish(r.id, 'held', 'a blank on the card: first name');
   perform pg_temp.chk('HELD', 'a blank holds it', (pg_temp.re('held')).status || '|' || (pg_temp.re('held')).reason, 'held|a blank on the card: first name');
   perform pg_temp.chk('HELD', 'History says so once', pg_temp.hist('held', 'Round 1 email held: a blank on the card: first name.%'), '1');
   perform pg_temp.chk('HELD', 'the task says it is held', pg_temp.task_reason('held', 'call_round:0:1'), 'Closed by: call logged (no answer) by Bayo · email held: a blank on the card: first name');
-  update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where id = r.id;
+  update public.crm_round_emails set next_try_at = now() - interval '1 minute' where id = r.id;
   j := pg_temp.claim(pg_temp.wed10());
   perform pg_temp.chk('HELD', 'it is tried again on a later run', pg_temp.jobs_for(j, 'held')::text, '1');
   perform public.crm_round_email_finish(r.id, 'held', 'a blank on the card: first name');
@@ -418,7 +422,7 @@ begin
   perform pg_temp.no_answer('retry');
   r := pg_temp.re('retry');
   for i in 1..3 loop
-    update public.crm_round_emails set next_try_at = pg_temp.wed10() - interval '1 minute' where id = r.id;
+    update public.crm_round_emails set next_try_at = now() - interval '1 minute' where id = r.id;
     j := pg_temp.claim(pg_temp.wed10());
     perform public.crm_round_email_finish(r.id, 'retry', 'Gmail didn''t take it');
     if i < 3 then
