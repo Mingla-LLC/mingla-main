@@ -731,14 +731,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         </View>
       ) : null}
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[styles.content, isWideDesktop && styles.contentDesktop, { paddingBottom: insets.bottom + 80 }]}
-        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor={color.accent} />}
-        keyboardShouldPersistTaps="handled"
-      >
-        {searchOpen ? (
-          <View style={styles.searchWrap}>
+      {searchOpen ? (
+        <View style={[styles.searchWrap, styles.searchOuter]}>
             <View style={styles.searchRow}>
               <View style={styles.searchField}>
                 <Input value={search} onChangeText={setSearch} placeholder={showBookedStarts === true ? "Name, contact, order, or booked time (7:30 pm, Dec 10)" : "Name, permitted contact, or order reference"} variant="text" />
@@ -746,7 +740,15 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
               <Button variant="ghost" size="sm" label="Cancel" onPress={() => { setSearch(""); setSearchOpen(false); }} testID="guest-roster-search-cancel" />
             </View>
           </View>
-        ) : (
+      ) : null}
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.content, isWideDesktop && styles.contentDesktop, { paddingBottom: insets.bottom + 80 }]}
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor={color.accent} />}
+        keyboardShouldPersistTaps="handled"
+      >
+        {!searchOpen ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} testID="guest-roster-chips">
             {CHIP_FILTERS.map((chip) => (
               <CountChip key={chip.key} label={chip.label} selected={filter === chip.key}
@@ -754,7 +756,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
                 onPress={() => setFilter(chip.key)} />
             ))}
           </ScrollView>
-        )}
+        ) : null}
 
         {topSlot ?? null}
 
@@ -902,6 +904,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
 const styles = StyleSheet.create({
   host: { flex: 1 },
   searchWrap: { paddingBottom: space[1] },
+  searchOuter: { paddingHorizontal: space[4] },
   searchRow: { flexDirection: "row", alignItems: "center", gap: space[2] },
   searchField: { flex: 1, minWidth: 0 },
   chipRow: { gap: space[2], paddingVertical: space[1] },

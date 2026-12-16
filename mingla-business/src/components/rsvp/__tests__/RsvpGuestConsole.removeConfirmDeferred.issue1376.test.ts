@@ -97,9 +97,10 @@ describe("#1376 Bug 1 — remove-confirm is close-then-DEFERRED past sheet dismi
     expect(block).toMatch(/selectedGuestRef\.current === null/);
   });
 
-  test("the row-level Remove path stays IMMEDIATE (no sheet open there — not deferred)", () => {
-    // The Going-row Remove opener still sets the confirm target synchronously;
-    // only the sheet path's timing was changed.
-    expect(consoleCode).toMatch(/onPress=\{\(\) => setRemoveTarget\(g\)\}/);
+  test("#4931: there is no row-level Remove; the only opener is the deferred sheet path", () => {
+    // The Going-row Remove button was deleted (#4931 SC-7): Remove lives in the guest sheet only,
+    // so setRemoveTarget(g) is reached solely through handleSheetRemove's deferAfterDismiss.
+    expect(consoleCode).not.toMatch(/onPress=\{\(\) => setRemoveTarget\(g\)\}/);
+    expect(consoleCode).toMatch(/deferAfterDismiss\(\(\) => \{[\s\S]*?setRemoveTarget\(g\)/);
   });
 });

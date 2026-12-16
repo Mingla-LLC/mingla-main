@@ -232,7 +232,7 @@ describe("invitee row actions (#4764)", () => {
     const onResend = jest.fn();
     const root = render(<InviteeActions row={row({})} disabled={false} pending={false} onResend={onResend}
       onRemove={jest.fn()} onTextFromMyPhone={jest.fn()} onCancel={jest.fn()} />);
-    expect(labels(root)).toEqual(["Resend by text", "Send by email", "Remove from guest list", "Cancel"]);
+    expect(labels(root)).toEqual(["Resend by text", "Send by email", "Cancel", "Remove from guest list"]);
     expect(texts(root)).toContain("Text from my phone");
     act(() => { (root.findAll((n) => n.props.label === "Resend by text")[0].props.onPress as () => void)(); });
     expect(onResend).toHaveBeenCalledWith("retry_delivery", ["sms"]);
@@ -246,7 +246,7 @@ describe("invitee row actions (#4764)", () => {
     const onResend = jest.fn();
     const root = render(<InviteeActions row={row({ contactLabel: "ada@example.com", primaryStatus: "not_responded", canRemind: true, canRetry: false })}
       disabled={false} pending={false} onResend={onResend} onRemove={jest.fn()} onCancel={jest.fn()} />);
-    expect(labels(root)).toEqual(["Resend", "Remove from guest list", "Cancel"]);
+    expect(labels(root)).toEqual(["Resend", "Cancel", "Remove from guest list"]);
     act(() => { (root.findAll((n) => n.props.label === "Resend")[0].props.onPress as () => void)(); });
     expect(onResend).toHaveBeenCalledWith("reminder");
   });

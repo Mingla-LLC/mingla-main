@@ -135,6 +135,9 @@ jest.mock("../../../services/supabase", () => ({
   supabase: { auth: { getUser: async () => ({ data: { user: { id: "me" } } }) } },
 }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: () => {}, push: () => {} }) }));
+// #4931: the panel now imports the shared Segmented (Pill) and the message-options Sheet.
+jest.mock("../../ui/Pill", () => ({ Segmented: () => null }));
+jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
 jest.mock("../../ui/Button", () => ({
   Button: (props: { label?: string }) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -370,7 +373,7 @@ describe("#2649 group chat T-8 — short content pins to the bottom", () => {
 
 // ═════════════ virtualisation risk — binding TEST scope per REVIEW ══════════
 describe("#2649 group chat — what virtualisation changed underneath the rows", () => {
-  it("renders an image row's full content through renderItem: image, caption, meta and delete", async () => {
+  it("renders an image row's full content through renderItem: image, caption and meta (no bin)", async () => {
     // The `.map()` body became a `renderItem` closure. Rows carrying images are
     // the ones the orchestrator flagged, because they now mount and measure
     // lazily. Assert the whole row survived the move, not just that it renders.
@@ -385,11 +388,11 @@ describe("#2649 group chat — what virtualisation changed underneath the rows",
       "https://cdn.example.test/img1.jpg",
     );
     expect(image?.props.accessibilityLabel).toBe("img1.jpg");
-    // Caption and the per-row delete affordance travel with it.
+    // Caption travels with it. #4931: the bubble no longer draws a bin; delete is in the long-press sheet.
     expect(collectText(cell).join(" ")).toContain("look at this");
     expect(
       collect(cell, "IconStub").some((i) => i.props.name === "trash"),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("renders an image row that has no caption without emitting an empty text node", async () => {

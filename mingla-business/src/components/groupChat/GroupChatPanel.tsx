@@ -43,7 +43,7 @@ import { liftedBottomSpacer } from "../../wrappers/keyboardClearance";
 import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
 import { useRouter } from "expo-router";
 
-import { color, materials, radius, size, space } from "../../constants/designSystem";
+import { color, materials, radius, space } from "../../constants/designSystem";
 import { supabase } from "../../services/supabase";
 import { markBrandGuestChatRead, postPlannerMessage } from "../../services/groupChatService";
 import { useEventGroupChat } from "../../hooks/useEventGroupChat";
@@ -62,11 +62,8 @@ import {
   guestAudienceLine,
   guestConfirmCopy,
   guestModeConfirmCopy,
-  guestModeLine,
   guestSendA11y,
-  guestSendLabel,
   guestWho,
-  compactGuestsChrome,
 } from "../../utils/brandGuestAudience";
 import type { BrandThreadSendTarget } from "../../utils/brandThreadSend";
 import type { HostChatKit } from "../hostChat/hostChatKitType";

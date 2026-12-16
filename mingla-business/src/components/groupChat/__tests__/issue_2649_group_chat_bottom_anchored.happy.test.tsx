@@ -140,6 +140,9 @@ jest.mock("../../../services/supabase", () => ({
   supabase: { auth: { getUser: async () => ({ data: { user: { id: "me" } } }) } },
 }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: () => {}, push: () => {} }) }));
+// #4931: the panel now imports the shared Segmented (Pill) and the message-options Sheet.
+jest.mock("../../ui/Pill", () => ({ Segmented: () => null }));
+jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
 jest.mock("../../ui/Button", () => ({
   Button: (props: { label?: string }) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports

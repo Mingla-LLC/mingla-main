@@ -66,6 +66,9 @@ jest.mock("../../../services/supabase", () => ({
 }));
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: () => {}, push: mockPush }) }));
+// #4931: the panel now imports the shared Segmented (Pill) and the message-options Sheet.
+jest.mock("../../ui/Pill", () => ({ Segmented: () => null }));
+jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
 jest.mock("../../ui/Button", () => ({ Button: () => null }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 jest.mock("../../ui/SafeScreen", () => ({
