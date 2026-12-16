@@ -83,6 +83,7 @@ import { Segmented } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { SafeScreen } from "../ui/SafeScreen";
 import { GroupChatModerationSheet } from "./GroupChatModerationSheet";
+import { useGuestChatMute } from "../../hooks/useGuestChatMute";
 import { GroupChatMessageMedia } from "./GroupChatMessageMedia";
 import { groupChatMediaKind } from "../../utils/groupChatMedia";
 import { useBusinessMediaTranslation } from "../../i18n";
@@ -291,6 +292,8 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
 
   // Typing shows in Open chat only, and the Host only listens (never sends).
   const typingIds = useGuestChatTyping(conversationId, !broadcastOnly, currentUserId);
+  // #4931 N1: this team member's own mute for the chat (Chat settings).
+  const mute = useGuestChatMute(conversationId);
   const typingLine = guestTypingLine(
     typingIds
       .map((id) => moderation.participants.find((p) => p.user_id === id && !p.is_team)?.display_name?.trim().split(/\s+/)[0] ?? null)
@@ -801,6 +804,10 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
       loading={moderation.loading}
       onToggleBroadcastOnly={handleToggleBroadcast}
       onRemoveParticipant={handleRemoveParticipant}
+      notificationsMuted={mute.muted}
+      notificationsMuteSaving={mute.saving}
+      notificationsMuteError={mute.error}
+      onToggleNotificationsMuted={(value) => void mute.setMuted(value)}
     />
   );
 

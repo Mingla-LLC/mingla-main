@@ -270,6 +270,48 @@ export async function markBrandGuestChatRead(
   return { error: null };
 }
 
+/**
+ * #4931 N1: whether the signed-in team member muted this Guest chat (their own
+ * conversation_participants row, the same flag Explorer writes). Throws on a
+ * failed read so the switch shows an error, never a made-up "on".
+ */
+export async function fetchMyGuestChatMuted(conversationId: string): Promise<boolean> {
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth.user?.id ?? null;
+  if (userId === null) throw new Error("Not signed in");
+  const { data, error } = await supabase
+    .from("conversation_participants")
+    .select("notifications_muted")
+    .eq("conversation_id", conversationId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("You are not in this chat");
+  return data.notifications_muted === true;
+}
+
+/**
+ * #4931 N1: mute or unmute this Guest chat for the signed-in team member only.
+ * A tag or a reply to their own post still notifies them (O1, server side).
+ */
+export async function setMyGuestChatMuted(
+  conversationId: string,
+  muted: boolean,
+): Promise<{ error: string | null }> {
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth.user?.id ?? null;
+  if (userId === null) return { error: "Not signed in" };
+  const { data, error } = await supabase
+    .from("conversation_participants")
+    .update({ notifications_muted: muted })
+    .eq("conversation_id", conversationId)
+    .eq("user_id", userId)
+    .select("id");
+  if (error) return { error: error.message };
+  if (!data || data.length === 0) return { error: "Could not change notifications for this chat" };
+  return { error: null };
+}
+
 export async function setBroadcastOnly(
   conversationId: string,
   isBroadcastOnly: boolean,

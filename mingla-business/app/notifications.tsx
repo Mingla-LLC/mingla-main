@@ -24,6 +24,7 @@ import { Button } from "../src/components/ui/Button";
 import { IconChrome } from "../src/components/ui/IconChrome";
 import { ConfirmDialog } from "../src/components/ui/ConfirmDialog";
 import { BusinessNotificationsScreen } from "../src/components/notifications/BusinessNotificationsScreen";
+import { PushOffBanner } from "../src/components/notifications/PushOffBanner";
 import { useBusinessNotificationsInbox } from "../src/hooks/useBusinessNotifications";
 import { useAuth } from "../src/context/AuthContext";
 import { useCurrentBrand } from "../src/hooks/useCurrentBrand";
@@ -169,6 +170,9 @@ export default function NotificationsRoute(): React.ReactElement {
           </View>
         ) : null}
       </View>
+
+      {/* #4931 §5.7 — "Notifications are off" with its fix. */}
+      <PushOffBanner testID="notifications-push-off-banner" />
 
       <BusinessNotificationsScreen
         userId={userId}
