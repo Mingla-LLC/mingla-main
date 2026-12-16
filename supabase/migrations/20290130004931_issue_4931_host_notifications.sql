@@ -324,11 +324,16 @@ CREATE OR REPLACE FUNCTION public.issue_4931_orders_missing_host_notice(
   p_limit integer DEFAULT 25
 )
 RETURNS TABLE (order_id uuid)
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
+BEGIN
+  -- plpgsql, not sql: the body is checked when it runs, so the filtered
+  -- pre-#1931 replay lane (which skips the migration adding
+  -- orders.door_payment_method) can still create it.
+  RETURN QUERY
   SELECT o.id
     FROM public.orders o
     JOIN public.events e ON e.id = o.event_id
@@ -350,6 +355,7 @@ AS $function$
         WHERE n.related_id = o.id::text AND n.type = 'business.order_paid')
    ORDER BY o.created_at
    LIMIT LEAST(GREATEST(COALESCE(p_limit, 25), 0), 100);
+END;
 $function$;
 REVOKE ALL ON FUNCTION public.issue_4931_orders_missing_host_notice(timestamptz, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4931_orders_missing_host_notice(timestamptz, integer) TO service_role;
