@@ -8,7 +8,7 @@
 /** The one button on a row or the Next line: the action's own verb. */
 export const VERB_WORDS = Object.freeze({
   call: "Call", grade: "Grade", reply: "Reply", whatsapp: "Reply", send_setup: "Send setup", set_outcome: "Log the demo",
-  confirm_demo: "Confirm", review_setup: "Review", pick_up: "Pick up", ask_again: "Ask again", unpark: "Unpark",
+  confirm_demo: "Confirm", review_setup: "Review", suggest_lost: "Mark Lost?", pick_up: "Pick up", ask_again: "Ask again", unpark: "Unpark",
   follow_up: "Open", open: "Open", pick_icp: "Pick ICP",
 });
 export function verbWords(verb) {
