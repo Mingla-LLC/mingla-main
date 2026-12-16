@@ -74,6 +74,8 @@ const TRACK_EVENTS = new Set([
 export interface LiveForm {
   id: string;
   key: string;
+  /** #4847 M51: a flow is a form whose versions hold steps (forms-submit action "flow"). */
+  kind?: "form" | "flow";
   audience: "host" | "creator" | "local";
   status: "draft" | "live" | "archived";
   template: string | null;
@@ -107,6 +109,12 @@ export interface SubmitDb {
     schedulerKey: string,
     payload: Record<string, unknown>,
   ): Promise<string | null>;
+  /** #4847 S2: one flow step on the server (flows_step): Route, card, grade, ending, hand-off token. */
+  flowStep?(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** #4847 S2: save a flow's contact as they type (flows_session_save). */
+  flowSave?(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** #4847 S2: queue HostQualifiedLead for a grade made before the Lead stored its ad context. */
+  queueQualified?(submissionId: string): Promise<void>;
   /** The SupabaseClient recordLabelledLead writes through (ad_match_contexts, ad_conversions). */
   // deno-lint-ignore no-explicit-any
   adClient: any;
@@ -510,7 +518,7 @@ async function handlePost(
 
   if (
     body.action !== "track" && body.action !== "submit" &&
-    body.action !== "save"
+    body.action !== "save" && body.action !== "flow"
   ) {
     return json({ error: "validation" }, 400, cors);
   }
@@ -535,6 +543,14 @@ async function handlePost(
       return json({ error: "rate_limited" }, 429, cors);
     }
     return await handleSave(req, body, deps, cors, log);
+  }
+  if (body.action === "flow") {
+    const flowIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      "unknown";
+    if (saveLimited(await hashIp(flowIp), now())) {
+      return json({ error: "rate_limited" }, 429, cors);
+    }
+    return await handleFlow(req, body, deps, cors, log);
   }
 
   const formId = typeof body.form_id === "string" && UUID_RE.test(body.form_id)
@@ -590,6 +606,11 @@ async function handlePost(
   if (!form || form.status !== "live" || !form.definition) {
     await deps.db.recordAttempt(ipHash, formId, "rejected");
     return json({ error: "form_closed" }, 410, cors);
+  }
+  // #4847 S2: a flow is answered step by step (action "flow"), never as one form.
+  if (form.kind === "flow") {
+    await deps.db.recordAttempt(ipHash, formId, "rejected");
+    return json({ error: "use_flow" }, 409, cors);
   }
 
   // 7. Validation with the shared contract (the page's own rules and messages).
@@ -952,4 +973,202 @@ async function handleSave(
     log(`[forms-submit] save_failed form=${formId}`);
     return json({ error: "server" }, 500, cors);
   }
+}
+
+// ---------------------------------------------------------------------------
+// #4847 S2: flows. One step at a time; Route, the card, the grade, the ending and
+// the hand-off token are all decided on the server (flows_step). The visitor gets
+// the next step and never a grade or a score (I-4847-FLOW-NO-SCORE-TO-VISITOR).
+// One Lead per response (gap 16), when About you is finished, keyed on the
+// response (subject form:<response id>); a later step never sends another.
+// ---------------------------------------------------------------------------
+const STEP_ID_RE = /^[a-z][a-z0-9_]{0,39}$/;
+const ENTRY_POINTS = new Set([
+  "own_page", "website_block", "popup", "outreach_link", "ad", "qr",
+  "tool_report", "host_app", "call", "agent",
+]);
+const FLOW_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** The only fields a flow step answer may carry back to the visitor. */
+export function flowClientAnswer(
+  res: Record<string, unknown>,
+  leadEventId: string | null,
+): Record<string, unknown> {
+  const next = res.next_step && typeof res.next_step === "object"
+    ? res.next_step as Record<string, unknown>
+    : null;
+  const out: Record<string, unknown> = {
+    ok: true,
+    response_id: typeof res.response_id === "string" ? res.response_id : null,
+    next_step: next && typeof next.id === "string" && STEP_ID_RE.test(next.id)
+      ? { id: next.id, type: typeof next.type === "string" ? next.type : null }
+      : null,
+    ending: typeof res.ending === "string" && STEP_ID_RE.test(res.ending)
+      ? res.ending
+      : null,
+    lead_event_id: leadEventId,
+  };
+  if (typeof res.handoff_token === "string" && FLOW_TOKEN_RE.test(res.handoff_token)) {
+    out.handoff_token = res.handoff_token;
+  }
+  return out;
+}
+
+function flowSqlStatus(code: string): { status: number; error: string } {
+  switch (code) {
+    case "flow_closed":
+      return { status: 410, error: "form_closed" };
+    case "flow_paused":
+      return { status: 410, error: "flow_paused" };
+    case "flow_changed":
+      return { status: 409, error: "form_changed" };
+    case "validation":
+      return { status: 400, error: "validation" };
+    default:
+      return { status: 500, error: "server" };
+  }
+}
+
+async function handleFlow(
+  req: Request,
+  body: Record<string, unknown>,
+  deps: SubmitDeps,
+  cors: Record<string, string>,
+  log: (line: string) => void,
+): Promise<Response> {
+  const formId = typeof body.form_id === "string" && UUID_RE.test(body.form_id)
+    ? body.form_id
+    : null;
+  const key = typeof body.response_key === "string" &&
+      UUID4_RE.test(body.response_key)
+    ? body.response_key
+    : null;
+  const stepId = typeof body.step_id === "string" && STEP_ID_RE.test(body.step_id)
+    ? body.step_id
+    : null;
+  const op = body.op === "save" ? "save" : "step";
+  if (!formId || !key || !stepId) return json({ error: "validation" }, 400, cors);
+  const contactRaw = body.contact && typeof body.contact === "object" &&
+      !Array.isArray(body.contact)
+    ? body.contact as Record<string, unknown>
+    : {};
+  const contact = {
+    name: bounded(contactRaw.name, 80),
+    email: bounded(contactRaw.email, 254),
+    phone_e164: bounded(contactRaw.phone_e164, 16),
+    phone_country: bounded(contactRaw.phone_country, 2),
+  };
+  const entry = typeof body.entry_point === "string" && ENTRY_POINTS.has(body.entry_point)
+    ? body.entry_point
+    : null;
+  const pageUrl = boundedPageUrl(body.page_url);
+  const pagePath = pageUrl ? new URL(pageUrl).pathname.slice(0, 300) : "/";
+  const utm = utmOf(body.utm);
+
+  if (op === "save") {
+    if (!deps.db.flowSave) return json({ error: "server" }, 500, cors);
+    try {
+      await deps.db.flowSave({
+        form_id: formId, response_key: key, step_id: stepId, contact,
+        entry_point: entry, page_path: pagePath, utm,
+        is_test: body.is_test === true,
+      });
+      return json({ ok: true }, 200, cors);
+    } catch (err) {
+      const m = flowSqlStatus(sqlCode(err));
+      return json({ error: m.error }, m.status, cors);
+    }
+  }
+  if (!deps.db.flowStep) return json({ error: "server" }, 500, cors);
+
+  // About you makes a lead: the same bot checks as a form submit (honeypot, a too-fast fill).
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ipHash = await hashIp(ip);
+  const isDetails = body.step_kind === "details" || contact.email !== null;
+  if (isDetails) {
+    const tOpen = body.t_open_ms;
+    const honey = typeof body.hp === "string" ? body.hp : "";
+    if (honey !== "" || typeof tOpen !== "number" || !Number.isFinite(tOpen) || tOpen < MIN_FILL_MS) {
+      await deps.db.recordAttempt(ipHash, formId, "bot");
+      log(`[forms-submit] flow_bot form=${formId}`);
+      return json({ ok: true, response_id: null, next_step: null, ending: null, lead_event_id: null }, 200, cors);
+    }
+    const counts = await deps.db.countAttempts(ipHash, formId);
+    if (counts.form10m >= PER_FORM_10MIN || counts.ip24h >= PER_IP_24H) {
+      await deps.db.recordAttempt(ipHash, formId, "rate_limited");
+      return json({ error: "rate_limited" }, 429, cors);
+    }
+  }
+  const answers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
+    ? body.answers as Record<string, unknown>
+    : {};
+  const prior = body.prior_answers && typeof body.prior_answers === "object" && !Array.isArray(body.prior_answers)
+    ? body.prior_answers as Record<string, unknown>
+    : {};
+  if (answersBytes(answers) + answersBytes(prior) > 16384) return json({ error: "validation" }, 400, cors);
+  const adRaw = body.ad && typeof body.ad === "object" && !Array.isArray(body.ad)
+    ? body.ad as Record<string, unknown>
+    : null;
+  const adsAllowed = !(adRaw?.tracking_opt_out === true) && adRaw !== null;
+  const ad: HostAdContext | null = adRaw ? parseHostAdContext(adRaw, req) : null;
+  let referrerHost: string | null = null;
+  try {
+    referrerHost = typeof body.referrer === "string" ? new URL(body.referrer).hostname.slice(0, 253) : null;
+  } catch {
+    referrerHost = null;
+  }
+  const zone = validZone(body.time_zone);
+  let res: Record<string, unknown>;
+  try {
+    res = await deps.db.flowStep({
+      form_id: formId, response_key: key, step_id: stepId, answers, prior_answers: prior,
+      contact, consent: body.consent === true,
+      consent_text: bounded(body.consent_text, 300),
+      entry_point: entry, entry_point_id: bounded(body.entry_point_id, 40),
+      page_path: pagePath, utm,
+      click_source: adsAllowed ? clickSourceOf(adRaw, utm) : null,
+      click_id: adsAllowed ? ad?.clickId ?? null : null,
+      ad_set: bounded(utm.content ?? null, 150),
+      referrer_host: referrerHost, ads_allowed: adsAllowed,
+      token: typeof body.token === "string" && FLOW_TOKEN_RE.test(body.token) ? body.token : null,
+      is_test: body.is_test === true,
+      time_zone: zone, time_zone_source: zone ? "browser" : "fallback_utc",
+      booking_key: bounded(body.booking_key, 120),
+      path: Array.isArray(body.path) ? body.path.filter((s) => typeof s === "string" && STEP_ID_RE.test(s)).slice(0, 39) : [],
+      action: body.step_action === "handoff" || body.step_action === "next" ? body.step_action : null,
+    });
+  } catch (err) {
+    const m = flowSqlStatus(sqlCode(err));
+    if (m.status === 500) log(`[forms-submit] flow_server_error form=${formId}`);
+    return json({ error: m.error }, m.status, cors);
+  }
+  const responseId = typeof res.response_id === "string" ? res.response_id : null;
+  if (isDetails && responseId) await deps.db.recordAttempt(ipHash, formId, "accepted");
+
+  // One Lead per response, when About you is finished (gap 16).
+  let leadEventId: string | null = null;
+  if (res.lead_send === true && responseId && contact.email) {
+    const label = res.lead_label === "creator" || res.lead_label === "local" ? res.lead_label : "host";
+    leadEventId = await recordLabelledLead(deps.db.adClient, {
+      label,
+      subjectId: `form:${responseId}`,
+      ad,
+      source: typeof res.form_key === "string" ? res.form_key : "flow",
+      contact: { email: contact.email.toLowerCase(), name: contact.name },
+    }, deps.fire ?? {});
+    if (leadEventId) await deps.db.setLeadEvent(responseId, leadEventId);
+    // A grade made in this same step (About you after the questions) still feeds HostQualifiedLead.
+    if (deps.db.queueQualified) {
+      await deps.db.queueQualified(responseId).catch(() =>
+        log(`[forms-submit] qualified_queue_failed sub=${responseId}`)
+      );
+    }
+  }
+  if (typeof res.run_id === "string" && deps.kickSender) {
+    const kick = deps.kickSender(res.run_id).catch(() => log(`[forms-submit] sender_kick_failed sub=${responseId}`));
+    if (deps.waitUntil) deps.waitUntil(kick);
+    else await kick;
+  }
+  log(`[forms-submit] flow_step form=${formId} sub=${responseId ?? "anon"} step=${stepId}`);
+  return json(flowClientAnswer(res, leadEventId), 200, cors);
 }

@@ -90,6 +90,8 @@ import {
 export interface FormLink {
   id: string;
   label: "host" | "creator" | "local";
+  /** #4847 S2: the booking is a step of a flow response (its Lead was sent at About you, keyed on the response). */
+  flow?: boolean;
 }
 
 function serviceDb(config: { supabaseUrl: string | undefined; serviceKey: string | undefined }, given?: Db): Db | null {
@@ -111,12 +113,19 @@ export async function resolveFormLink(
     const db = serviceDb(config, deps.db);
     if (!db) return null;
     const { data, error } = await db.from("form_submissions")
-      .select("id,email,lead_label,created_at,is_test").eq("id", submissionId).maybeSingle();
+      .select("id,email,lead_label,created_at,is_test,form_id").eq("id", submissionId).maybeSingle();
     if (error || !data) return null;
+    // #4847 S2: a flow response's booking step may change the email ("Booking for… Change"); it is still that
+    // response, so it never sends a second Lead (gap 16).
+    let flow = false;
+    if (typeof data.form_id === "string") {
+      const { data: f } = await db.from("forms").select("kind").eq("id", data.form_id).maybeSingle();
+      flow = f?.kind === "flow";
+    }
     const sameEmail = String(data.email ?? "").toLowerCase() === email.trim().toLowerCase();
     const fresh = Date.parse(String(data.created_at)) >= nowMs - 7 * 24 * 3_600_000;
-    if (!sameEmail || !fresh || data.is_test === true) return null;
-    return { id: String(data.id), label: data.lead_label as FormLink["label"] };
+    if ((!sameEmail && !flow) || !fresh || data.is_test === true) return null;
+    return { id: String(data.id), label: data.lead_label as FormLink["label"], ...(flow ? { flow: true } : {}) };
   } catch {
     return null;
   }
@@ -143,7 +152,11 @@ export async function recordBookingConversions(
     if (!formLink) {
       leadEventId = await recordLabelledLead(db, { label, subjectId: bookingId, ad: ad ?? OPTED_OUT_CONTEXT, source: "book_a_call", contact }, deps.fire);
     }
-    const goalEventId = await recordCallBooked(db, { label, bookingId, source: "book_a_call", contact }, deps.fire);
+    // #4847 S2: a flow booking's Schedule is credited to the response's own click (form:<response id>).
+    const goalEventId = await recordCallBooked(db, {
+      label, bookingId, source: "book_a_call", contact,
+      creditSubjectId: formLink?.flow ? `form:${formLink.id}` : null,
+    }, deps.fire);
     await db.from("book_call_leads").update({ lead_event_id: leadEventId, goal_event_id: goalEventId }).eq("id", bookingId);
     // Stop rule "booked": the person's follow-ups end now.
     await db.rpc("forms_booking_stops_runs", { p_email: String(data.email ?? ""), p_submission_id: formLink?.id ?? null });

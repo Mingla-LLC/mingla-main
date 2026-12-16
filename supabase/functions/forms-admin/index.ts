@@ -31,7 +31,7 @@ export async function handler(req: Request): Promise<Response> {
     canEdit: async () => (await user().rpc("forms_can_edit")).data === true,
     callerEmail: async () => (await user().auth.getUser()).data.user?.email?.toLowerCase() ?? null,
     loadForm: async (formId) => {
-      const { data: f } = await service().from("forms").select("id,key,name,audience,draft,live_version_id").eq("id", formId).maybeSingle();
+      const { data: f } = await service().from("forms").select("id,key,kind,name,audience,draft,live_version_id").eq("id", formId).maybeSingle();
       if (!f) return null;
       // #4847 M6: form automations live in automations (one row per form at most).
       const { data: a } = await service().from("automations").select("draft,live_version").eq("form_id", formId).maybeSingle();

@@ -27,7 +27,7 @@ export function restSubmitDb(supabase: Client): SubmitDb {
     adClient: supabase,
     async loadForm(formId: string): Promise<LiveForm | null> {
       const { data, error } = await supabase.from("forms")
-        .select("id,key,audience,status,template,live_version_id").eq(
+        .select("id,key,kind,audience,status,template,live_version_id").eq(
           "id",
           formId,
         ).maybeSingle();
@@ -46,6 +46,7 @@ export function restSubmitDb(supabase: Client): SubmitDb {
       return {
         id: data.id,
         key: data.key,
+        kind: data.kind === "flow" ? "flow" : "form",
         audience: data.audience,
         status: data.status,
         template: data.template,
@@ -106,6 +107,21 @@ export function restSubmitDb(supabase: Client): SubmitDb {
           `[forms-submit] lead_event_write_failed sub=${submissionId}`,
         );
       }
+    },
+    // #4847 S2: flows (flows_step / flows_session_save / flows_qualified_lead_queue, service role).
+    async flowStep(payload: Record<string, unknown>) {
+      const { data, error } = await supabase.rpc("flows_step", { p: payload });
+      if (error) throw new Error(String(error.message ?? "flow_failed"));
+      return (data ?? {}) as Record<string, unknown>;
+    },
+    async flowSave(payload: Record<string, unknown>) {
+      const { data, error } = await supabase.rpc("flows_session_save", { p: payload });
+      if (error) throw new Error(String(error.message ?? "flow_save_failed"));
+      return (data ?? {}) as Record<string, unknown>;
+    },
+    async queueQualified(submissionId: string) {
+      const { error } = await supabase.rpc("flows_qualified_lead_queue", { p_submission: submissionId });
+      if (error) throw new Error("qualified_queue_failed");
     },
     async saveSession(payload: Record<string, unknown>) {
       const { data, error } = await supabase.rpc("forms_session_save", {
