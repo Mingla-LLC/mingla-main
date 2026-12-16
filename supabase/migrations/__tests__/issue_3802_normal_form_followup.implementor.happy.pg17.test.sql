@@ -308,8 +308,8 @@ begin
     'crm_4847_norm_subject(text)', 'crm_4847_thread_reply_to(uuid,text)'
     ]::text[]) x));
   -- [TEST-MOD #4847] M1 to M23 add 156, M25 to M44 a net 100 more, M47 five (named above).
-  perform pg_temp.t3802c_check('N-1', 'and that is 371 crm_ functions (#4847 adds 261, TEST-MOD)',
-    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '371');
+  perform pg_temp.t3802c_check('N-1', 'and that is 372 crm_ functions (#4847 adds 262 with M50, TEST-MOD)',
+    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '372');
   perform pg_temp.t3802c_check('N-1', 'is_admin_user() has the source it had before Wave 4',
     (select md5(prosrc) from pg_proc where oid = 'public.is_admin_user()'::regprocedure), 'dc5465a20a4246c6921be0469e261a8b');
 end;
