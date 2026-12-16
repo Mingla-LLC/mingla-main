@@ -1103,11 +1103,11 @@ const GuestRowCard: React.FC<GuestRowCardProps> = ({
         <Pill variant="accent">{`${checkedCount} OF ${totalLiveQty} CHECKED IN`}</Pill>
       );
     } else {
-      checkInPillNode = <Pill variant="info">ALL CHECKED IN</Pill>;
+      checkInPillNode = <Pill variant="info">All checked in</Pill>;
     }
   } else {
     // Door — always CHECKED IN (auto-check-in at sale; refund doesn't void).
-    checkInPillNode = <Pill variant="info">CHECKED IN</Pill>;
+    checkInPillNode = <Pill variant="info">Checked in</Pill>;
   }
 
   let kindPillNode: React.ReactElement;

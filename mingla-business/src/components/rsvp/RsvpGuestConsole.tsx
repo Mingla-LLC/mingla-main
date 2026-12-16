@@ -43,7 +43,9 @@ import {
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
-import { IconChrome } from "../ui/IconChrome";
+import { Input } from "../ui/Input";
+import { ScreenHeader } from "../ui/ScreenHeader";
+import { useRosterAnswers } from "../../hooks/useBrandForms";
 import { Toast } from "../ui/Toast";
 import { readRpcFailureMessage, rsvpRpcFailureCopy } from "../../services/rsvpRpcFailure";
 import {
@@ -66,9 +68,6 @@ import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
 import { useEventRsvpContributionRefunds } from "../../hooks/useRsvpContributionRefunds";
 import { requestRsvpContributionRefund } from "../../services/sourceRefundService";
 
-const GuestAnswersChip = React.lazy(() =>
-  import("../forms/formsOwner").then((module) => ({ default: module.GuestAnswersChip })),
-);
 const GuestAnswersPanel = React.lazy(() =>
   import("../forms/formsOwner").then((module) => ({ default: module.GuestAnswersPanel })),
 );
@@ -206,6 +205,23 @@ const checkinLine = (guest: RsvpGuest): string | null => {
   });
 };
 
+/** #4931: the trailing "c/of" count (people checked in over people coming); `successText` when everyone is in. */
+const CheckCountPill: React.FC<{ guest: RsvpGuest }> = ({ guest }) => {
+  const of = 1 + guest.plusCount;
+  const checked = Math.min(of, (guest.checkedInAt ? 1 : 0) + guest.plusCheckedInCount);
+  const done = checked >= of;
+  return (
+    <View
+      style={styles.countPill}
+      accessible
+      accessibilityLabel={`${checked} of ${of} checked in`}
+      testID={`rsvp-check-count-${guest.id}`}
+    >
+      <Text style={[styles.countPillText, done && styles.countPillTextDone]} numberOfLines={1}>{`${checked}/${of}`}</Text>
+    </View>
+  );
+};
+
 export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   eventId,
   eventTitle,
@@ -218,6 +234,11 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   const contributionRefunds = useEventRsvpContributionRefunds(eventId);
   const [refundPendingId, setRefundPendingId] = useState<string | null>(null);
   const [checkinFilter, setCheckinFilter] = useState<"all" | "not_checked_in" | "checked_in">("all");
+  // #4931: header search over name, email and phone.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  // #4931: answered / not answered per guest, from the live form's answers (null: no live form, so no dot).
+  const rosterAnswers = useRosterAnswers(eventId).data ?? null;
 
   const [toast, setToast] = useState<{ visible: boolean; message: string }>({
     visible: false,
@@ -247,22 +268,33 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   }, [selectedGuest]);
 
   const guests = useMemo<RsvpGuest[]>(() => data ?? [], [data]);
-  const pending = useMemo(() => guests.filter((g) => g.approvalStatus === "pending"), [guests]);
-  const going = useMemo(() => guests.filter(isConfirmed), [guests]);
+  const needle = search.trim().toLowerCase();
+  const matchesSearch = useCallback((g: RsvpGuest): boolean =>
+    needle.length === 0 ||
+    g.displayName.toLowerCase().includes(needle) ||
+    (g.email ?? "").toLowerCase().includes(needle) ||
+    (g.phone ?? "").toLowerCase().includes(needle), [needle]);
+  const pending = useMemo(() => guests.filter((g) => g.approvalStatus === "pending" && matchesSearch(g)), [guests, matchesSearch]);
+  const going = useMemo(() => guests.filter((g) => isConfirmed(g) && matchesSearch(g)), [guests, matchesSearch]);
+  const goingAll = useMemo(() => guests.filter(isConfirmed), [guests]);
+  const checkedInTotal = useMemo(
+    () => goingAll.reduce((sum, g) => sum + (g.checkedInAt ? 1 : 0) + g.plusCheckedInCount, 0),
+    [goingAll],
+  );
   const visibleGoing = useMemo(() => going.filter((guest) => {
     if (checkinFilter === "all") return true;
     const checked = (guest.checkedInAt ? 1 : 0) + guest.plusCheckedInCount;
     return checkinFilter === "checked_in" ? checked > 0 : checked === 0;
   }), [checkinFilter, going]);
   const waitlisted = useMemo(
-    () => guests.filter((g) => g.rsvpStatus === "waitlisted"),
-    [guests],
+    () => guests.filter((g) => g.rsvpStatus === "waitlisted" && matchesSearch(g)),
+    [guests, matchesSearch],
   );
   // ORCH-1150 R2 D-10: read-only "Maybe" group — non-binding, cap-neutral guests
   // (auto-approved). No approve/deny actions; the host just sees who might come.
   const maybe = useMemo(
-    () => guests.filter((g) => g.rsvpStatus === "maybe"),
-    [guests],
+    () => guests.filter((g) => g.rsvpStatus === "maybe" && matchesSearch(g)),
+    [guests, matchesSearch],
   );
   const contributionByRsvp = useMemo(
     () =>
@@ -496,21 +528,16 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               {g.plusCount > 0 ? <Text style={styles.plusChip}>  +{g.plusCount}</Text> : null}
             </Text>
             <View style={styles.metaRow}>
-              <React.Suspense fallback={null}>
-                <GuestAnswersChip eventId={eventId} rsvpId={g.id} orderIds={[]} />
-              </React.Suspense>
-              <SourceBadge source={g.source} />
-              {g.email !== null || g.phone !== null ? (
-                <Text style={styles.guestContact} numberOfLines={1} ellipsizeMode="tail">
-                  {g.email ?? g.phone}
-                </Text>
+              {rosterAnswers !== null ? (
+                <View style={[styles.answerDot, { backgroundColor: rosterAnswers.byRsvp.has(g.id) ? color.success : color.warning }]} testID={`rsvp-answer-dot-${g.id}`} />
               ) : null}
-            </View>
-            {checkinLine(g) ? (
-              <Text style={styles.checkinTruth} numberOfLines={1}>
-                {checkinLine(g)}
+              <Text style={styles.guestContact} numberOfLines={1} ellipsizeMode="tail">
+                {[
+                  rosterAnswers !== null ? (rosterAnswers.byRsvp.has(g.id) ? "Answered" : "Not answered") : null,
+                  g.source === "app" ? "On Mingla" : "Web RSVP",
+                ].filter((part): part is string => part !== null).join(" · ")}
               </Text>
-            ) : null}
+            </View>
           </View>
         </Pressable>
         <View style={styles.refundTrailing}>
@@ -527,13 +554,24 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   );
 
   const renderHeader = (): React.ReactElement => (
-    <View style={styles.chromeRow}>
-      <IconChrome icon="chevL" size={36} onPress={() => router.back()} accessibilityLabel="Back" />
-      <Text style={styles.chromeTitle} numberOfLines={1}>
-        {eventTitle && eventTitle.length > 0 ? eventTitle : "Guests"}
-      </Text>
-      <View style={styles.chromeSpacer} />
-    </View>
+    <>
+      <ScreenHeader
+        testID="rsvp-console-header"
+        leading="back"
+        onLeadingPress={() => router.back()}
+        title="Guests"
+        subtitle={isLoading || isError ? undefined : `${goingAll.length} going · ${checkedInTotal} checked in`}
+        actions={[{ icon: "search", label: "Search guests", onPress: () => setSearchOpen((v) => !v), testID: "rsvp-console-search" }]}
+      />
+      {searchOpen ? (
+        <View style={styles.searchRow}>
+          <View style={styles.searchField}>
+            <Input value={search} onChangeText={setSearch} placeholder="Name, email or phone" variant="text" />
+          </View>
+          <Button variant="ghost" size="sm" label="Cancel" onPress={() => { setSearch(""); setSearchOpen(false); }} testID="rsvp-console-search-cancel" />
+        </View>
+      ) : null}
+    </>
   );
 
   // ---- States ----
@@ -613,24 +651,22 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               renderRow(
                 g,
                 <View style={styles.actionCol}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Approve ${g.displayName}`}
+                  <Button
+                    label="Approve"
+                    variant="primary"
+                    size="sm"
                     onPress={() => handleApprove(g)}
-                    style={[styles.smallBtn, styles.approveBtn]}
+                    accessibilityLabel={`Approve ${g.displayName}`}
                     testID={`rsvp-approve-${g.id}`}
-                  >
-                    <Text style={styles.approveBtnText}>Approve</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Deny ${g.displayName}`}
+                  />
+                  <Button
+                    label="Deny"
+                    variant="ghost"
+                    size="sm"
                     onPress={() => handleDeny(g)}
-                    style={[styles.smallBtn, styles.ghostBtn]}
+                    accessibilityLabel={`Deny ${g.displayName}`}
                     testID={`rsvp-deny-${g.id}`}
-                  >
-                    <Text style={styles.ghostBtnText}>Deny</Text>
-                  </Pressable>
+                  />
                 </View>,
               ),
             )}
@@ -642,21 +678,13 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           <Text style={styles.sectionTitle}>Going ({going.length})</Text>
           {visibleGoing.length === 0 ? (
             <Text style={styles.emptySub}>
-              {going.length === 0 ? "No one's confirmed yet." : "No guests match this check-in filter."}
+              {goingAll.length === 0 ? "No one's confirmed yet." : "No guests match this filter."}
             </Text>
           ) : (
             visibleGoing.map((g) =>
               renderRow(
                 g,
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${g.displayName}`}
-                  onPress={() => setRemoveTarget(g)}
-                  style={[styles.smallBtn, styles.removeBtn]}
-                  testID={`rsvp-remove-${g.id}`}
-                >
-                  <Text style={styles.removeBtnText}>Remove</Text>
-                </Pressable>,
+                <CheckCountPill guest={g} />,
               ),
             )
           )}
@@ -743,10 +771,10 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         visible={removeTarget !== null}
         onClose={() => setRemoveTarget(null)}
         onConfirm={handleConfirmRemove}
-        title={removeTarget !== null ? `Remove ${removeTarget.displayName}?` : "Remove guest?"}
-        description="They'll be moved out of this event and notified. If you have a waitlist, the next person is moved in automatically."
+        title={removeTarget !== null ? `Remove ${removeTarget.displayName.trim().split(/\s+/)[0]}?` : "Remove guest?"}
+        description="They lose their spot and get a message saying so. You can add them back later."
         confirmLabel="Remove"
-        cancelLabel="Cancel"
+        cancelLabel="Keep"
         confirmLoading={setStatus.isPending}
         confirmDisabled={setStatus.isPending}
         destructive
@@ -779,7 +807,12 @@ const styles = StyleSheet.create({
     fontWeight: type.h1.fontWeight,
     color: color.text1,
   },
-  chromeSpacer: { width: 36 },
+  searchRow: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingBottom: space[1] },
+  searchField: { flex: 1, minWidth: 0 },
+  answerDot: { width: 8, height: 8, borderRadius: 4 },
+  countPill: { height: 24, minWidth: 40, paddingHorizontal: 10, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.status },
+  countPillText: { fontSize: 13, fontWeight: "600", color: color.text2, fontVariant: ["tabular-nums"] },
+  countPillTextDone: { color: color.successText },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[4] },
   body: { paddingHorizontal: space[4], paddingTop: space[4], gap: space[6] },
   checkinFilters: { flexDirection: "row", flexWrap: "wrap", gap: space[1] },
@@ -829,6 +862,7 @@ const styles = StyleSheet.create({
     gap: space[1],
     paddingRight: space[3],
     paddingVertical: space[2],
+    flexShrink: 0,
   },
   // ORCH-1334 — the tappable body is its OWN press target (Constitution #1: the
   // trailing action cluster is a sibling, never swallowed by the body press).
@@ -838,10 +872,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     minWidth: 0,
     gap: space[2],
-    paddingVertical: space[2] + 2,
-    paddingLeft: space[4],
+    paddingVertical: 10,
+    paddingLeft: space[3],
     paddingRight: space[1],
-    minHeight: 44,
+    minHeight: 64,
   },
   avatarBase: {
     marginRight: space[2],
@@ -860,7 +894,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   guestContact: {
-    flex: 1,
+    flexShrink: 1,
     minWidth: 0,
     fontSize: type.caption.fontSize,
     color: color.text3,
@@ -884,7 +918,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     letterSpacing: type.label.letterSpacing,
   },
-  actionCol: { flexDirection: "row", alignItems: "center", gap: space[1], paddingRight: space[4] },
+  actionCol: { flexDirection: "row", alignItems: "center", gap: space[1], flexShrink: 0 },
   statusIconWrap: { paddingRight: space[4], paddingLeft: space[1] },
   smallBtn: {
     paddingHorizontal: space[2],

@@ -699,10 +699,10 @@ export default function GuestDetailRoute(): React.ReactElement {
               ) : orderCheckedCount < totalLiveQty ? (
                 <Pill variant="accent">{`${orderCheckedCount} OF ${totalLiveQty} CHECKED IN`}</Pill>
               ) : (
-                <Pill variant="info">ALL CHECKED IN</Pill>
+                <Pill variant="info">All checked in</Pill>
               )
             ) : isDoor ? (
-              <Pill variant="info">CHECKED IN</Pill>
+              <Pill variant="info">Checked in</Pill>
             ) : null}
           </View>
           {isGuestList ? (
@@ -758,11 +758,11 @@ export default function GuestDetailRoute(): React.ReactElement {
                         {t.usedAt !== null ? `CHECKED IN ${formatClock(t.usedAt)}` : "CHECKED IN"}
                       </Pill>
                     ) : t.state === "cancelled" ? (
-                      <Pill variant="draft">CANCELLED</Pill>
+                      <Pill variant="draft">Cancelled</Pill>
                     ) : t.state === "refunded" ? (
-                      <Pill variant="warn">REFUNDED</Pill>
+                      <Pill variant="warn">Refunded</Pill>
                     ) : t.state === "transferred" ? (
-                      <Pill variant="draft">TRANSFERRED</Pill>
+                      <Pill variant="draft">Transferred</Pill>
                     ) : (
                       <View style={styles.perTicketPillNone}>
                         <Text style={styles.perTicketPillNoneText}>
@@ -812,9 +812,9 @@ export default function GuestDetailRoute(): React.ReactElement {
                         </Text>
                       </View>
                       {seatRefundApplied ? (
-                        <Pill variant="warn">REFUNDED</Pill>
+                        <Pill variant="warn">Refunded</Pill>
                       ) : (
-                        <Pill variant="info">CHECKED IN</Pill>
+                        <Pill variant="info">Checked in</Pill>
                       )}
                     </View>
                   </View>

@@ -50,6 +50,8 @@ import { useEventGroupChat } from "../../hooks/useEventGroupChat";
 import { useEventGroupChatModeration } from "../../hooks/useEventGroupChatModeration";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { Segmented } from "../ui/Pill";
+import { Sheet } from "../ui/Sheet";
 import { SafeScreen } from "../ui/SafeScreen";
 import { GroupChatModerationSheet } from "./GroupChatModerationSheet";
 import { GroupChatMessageMedia } from "./GroupChatMessageMedia";
@@ -156,6 +158,8 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   const [sending, setSending] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
   const [moderationOpen, setModerationOpen] = useState(false);
+  // #4931: delete lives in a per-message sheet (long press), not a bin in the list.
+  const [messageSheet, setMessageSheet] = useState<(typeof chat.messages)[number] | null>(null);
   // #4420: Jump to latest (the inverted list's newest end is offset 0).
   const listRef = useRef<FlatList<(typeof chat.messages)[number]>>(null);
   const [farFromLatest, setFarFromLatest] = useState(false);
@@ -329,54 +333,36 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   const sendDisabled = composer.trim().length === 0 || sending || conversationId === null;
   const audience = guestAudienceLine(t, guestCount, brandName, broadcastOnly);
 
-  // #4420 I2: keyboard up on a phone → the long band and the explainer go.
-  const compactChrome = compactGuestsChrome(keyboardHeight);
-  // #4420: the Guests band and the Broadcast / Open chat switch (SC-14).
+  // #4931 D8 chrome: no band and no audience chips. A 38pt Broadcast / Open chat switch, one hint line
+  // under it, and the members and settings behind a "..." button (SC-14 keeps the confirm).
   const guestsBand = chat.conversation !== null ? (
-    <>
-      {compactChrome ? null : (
-      <View style={styles.band} accessibilityRole="text" testID="brand-guests-band">
-        <Icon name="megaphone" size={16} color={color.infoText} />
-        <Text style={styles.bandText}>
-          {guestCount === 0
-            ? t("messages.band_none", { brand: brandName })
-            : t("messages.band", { who: guestWho(t, guestCount), brand: brandName })}
-        </Text>
-      </View>
-      )}
-      <View style={styles.modeBar}>
-        <View accessibilityRole="radiogroup" accessibilityLabel={t("messages.mode_a11y")} style={styles.modeSeg}>
-          {([true, false] as const).map((value) => {
-            const on = broadcastOnly === value;
-            return (
-              <Pressable
-                key={value ? "broadcast" : "open"}
-                accessibilityRole="radio"
-                accessibilityLabel={value ? t("messages.mode_broadcast") : t("messages.mode_open")}
-                accessibilityState={{ checked: on, disabled: modeBusy, busy: modeBusy && !on }}
-                disabled={modeBusy}
-                onPress={() => handleToggleBroadcast(value)}
-                style={[styles.modeOption, on && styles.modeOptionOn]}
-                testID={value ? "brand-guests-mode-broadcast" : "brand-guests-mode-open"}
-              >
-                <Icon name={value ? "megaphone" : "users"} size={14} color={on ? color.textStrong : color.infoText} />
-                <Text style={[styles.modeText, on && styles.modeTextOn]}>{value ? t("messages.mode_broadcast") : t("messages.mode_open")}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        {compactChrome ? null : <Text style={styles.modeLine}>{guestModeLine(t, broadcastOnly, brandName)}</Text>}
+    <View style={styles.modeBar} testID="brand-guests-modebar">
+      <View style={styles.modeRow}>
+        <Segmented
+          style={styles.modeSeg}
+          accessibilityLabel={t("messages.mode_a11y")}
+          value={broadcastOnly ? "broadcast" : "open"}
+          onChange={(key) => handleToggleBroadcast(key === "broadcast")}
+          options={[
+            { key: "broadcast", label: t("messages.mode_broadcast"), disabled: modeBusy, testID: "brand-guests-mode-broadcast" },
+            { key: "open", label: t("messages.mode_open"), disabled: modeBusy, testID: "brand-guests-mode-open" },
+          ]}
+        />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("messages.manage_a11y")}
           onPress={() => setModerationOpen(true)}
           style={styles.modeManage}
+          hitSlop={4}
           testID="brand-guests-manage"
         >
-          <Icon name="users" size={16} color={color.text1} />
+          <Icon name="moreH" size={18} color={color.text1} />
         </Pressable>
       </View>
-    </>
+      <Text style={styles.modeLine} numberOfLines={1} testID="brand-guests-hint">
+        {broadcastOnly ? "Only you post. Guests read." : "Guests can reply. Everyone sees replies."}
+      </Text>
+    </View>
   ) : null;
 
   const jumpButton = farFromLatest ? (
@@ -421,20 +407,13 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
           ]}
           testID="brand-guests-composer"
         >
-          {/* #4420: the composer names its audience (SC-3). */}
-          <View style={styles.audienceRow}>
-            <View style={styles.audienceChip} testID="brand-guests-audience">
-              <Icon name="megaphone" size={14} color={color.textStrong} />
-              <Text style={styles.audienceText} numberOfLines={1}>{audience}</Text>
-            </View>
-          </View>
           <View style={styles.composerRow}>
-            {/* #4459: Guest chats are text only in v1 (no attach button). */}
+            {/* #4931: the + (media) button is wave 2; nothing is drawn for it until it works. */}
             <View style={styles.field}>
               <TextInput
                 value={composer}
                 onChangeText={setComposer}
-                placeholder={broadcastOnly ? t("messages.placeholder_broadcast", { brand: brandName }) : t("messages.placeholder_open", { brand: brandName })}
+                placeholder={broadcastOnly ? (guestCount === null ? "Message guests" : `Message ${guestCount} ${guestCount === 1 ? "guest" : "guests"}`) : "Message everyone"}
                 placeholderTextColor={color.text3}
                 style={styles.input}
                 multiline
@@ -452,12 +431,9 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
               testID="brand-guests-send"
             >
               {sending ? (
-                <ActivityIndicator size="small" color={color.textStrong} />
+                <ActivityIndicator size="small" color={color.canvas} />
               ) : (
-                <>
-                  <Icon name="megaphone" size={16} color={color.textStrong} />
-                  <Text style={styles.sendText}>{guestSendLabel(t, broadcastOnly)}</Text>
-                </>
+                <Icon name="send" size={18} color={color.canvas} />
               )}
             </Pressable>
           </View>
@@ -503,7 +479,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         ) : null}
         ListEmptyComponent={guestCount === 0 ? (
           <View style={styles.emptyGuests} testID="brand-guests-empty">
-            <View style={styles.emptyIcon}><Icon name="megaphone" size={26} color={color.infoText} /></View>
+            <View style={styles.emptyIcon}><Icon name="megaphone" size={26} color={color.text2} /></View>
             <Text style={styles.emptyTitle}>{t("messages.empty_title")}</Text>
             <Text style={styles.emptyText}>{t("messages.empty_body")}</Text>
           </View>
@@ -529,7 +505,14 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
           const hasImage = groupChatMediaKind(message) !== "none";
           const hasCaption = message.content.length > 0;
           return (
-            <View
+            <Pressable
+              onLongPress={() => setMessageSheet(message)}
+              delayLongPress={350}
+              accessibilityRole="button"
+              accessibilityLabel={`Message from ${fromBrand ? brandName : message.sender_display_name_snapshot || "a guest"}. Press and hold for options.`}
+              accessibilityActions={[{ name: "longpress", label: "Message options" }]}
+              onAccessibilityAction={() => setMessageSheet(message)}
+              testID={`brand-guests-message-${message.id}`}
               style={[
                 styles.messageRow,
                 mine || fromBrand ? styles.messageRowMine : styles.messageRowOther,
@@ -563,15 +546,8 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
                 <Text style={styles.messageMeta}>
                   {kit.chatTimeLabel(message.created_at, new Date(), language)}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Delete message"
-                  onPress={() => void handleDeleteMessage(message.id)}
-                >
-                  <Icon name="trash" size={13} color={mine ? color.textStrong : color.text3} />
-                </Pressable>
               </View>
-            </View>
+            </Pressable>
           );
         }}
       />
@@ -606,6 +582,46 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     />
   );
 
+  const sheetFromBrand = messageSheet !== null && messageSheet.sender_kind === "brand";
+  const sheetGuestId = messageSheet !== null && !sheetFromBrand ? messageSheet.sender_id ?? null : null;
+  const sheetGuestName = messageSheet?.sender_display_name_snapshot?.trim().split(/\s+/)[0] || "guest";
+  const messageOptionsSheet = (
+    <Sheet visible={messageSheet !== null} onClose={() => setMessageSheet(null)} snapPoint="half" testID="brand-guests-message-sheet">
+      <View style={styles.sheetBody}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={sheetFromBrand ? "Unsend" : "Delete for everyone"}
+          style={styles.sheetRow}
+          testID="brand-guests-message-delete"
+          onPress={() => {
+            const id = messageSheet?.id;
+            setMessageSheet(null);
+            if (id !== undefined) void handleDeleteMessage(id);
+          }}
+        >
+          <Icon name="trash" size={20} color={color.errorText} />
+          <Text style={[styles.sheetRowText, styles.sheetRowDanger]}>{sheetFromBrand ? "Unsend" : "Delete for everyone"}</Text>
+        </Pressable>
+        {sheetGuestId !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${sheetGuestName} from chat`}
+            style={styles.sheetRow}
+            testID="brand-guests-message-remove-guest"
+            onPress={() => {
+              const id = sheetGuestId;
+              setMessageSheet(null);
+              handleRemoveParticipant(id);
+            }}
+          >
+            <Icon name="users" size={20} color={color.errorText} />
+            <Text style={[styles.sheetRowText, styles.sheetRowDanger]} numberOfLines={1}>{`Remove ${sheetGuestName} from chat`}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </Sheet>
+  );
+
   // #4420: inside the brand's thread the thread owns the header and switcher.
   if (thread) {
     return (
@@ -613,6 +629,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         {guestsBand}
         {body}
         {moderationSheet}
+        {messageOptionsSheet}
       </View>
     );
   }
@@ -632,10 +649,10 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         )}
         <View style={styles.headerCopy}>
           <Text style={styles.title} numberOfLines={1}>
-            {chat.conversation?.event_name ?? "Group chat"}
+            Guest chat
           </Text>
           <Text style={styles.subtitle} numberOfLines={1}>
-            {postingAs ? `Posting as ${postingAs}` : "Read, reply, and moderate your guests"}
+            {`${brandName} · ${guestCount === null ? "guests" : `${guestCount} ${guestCount === 1 ? "guest" : "guests"}`}`}
           </Text>
         </View>
         <Pressable
@@ -659,6 +676,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
       {guestsBand}
       {body}
       {moderationSheet}
+      {messageOptionsSheet}
     </SafeScreen>
   );
 };
@@ -735,37 +753,32 @@ const styles = StyleSheet.create({
   peopleSub: { marginTop: 2, color: color.text3, fontSize: 13 },
   peopleList: { paddingHorizontal: space[4], paddingBottom: space[6] },
   peopleRow: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.line },
-  peopleAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: color.solidTint.info },
-  peopleAvatarText: { color: color.infoText, fontSize: 14, fontWeight: "700" },
+  peopleAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.status },
+  peopleAvatarText: { color: color.text2, fontSize: 14, fontWeight: "700" },
   peopleName: { color: color.text1, fontSize: 15, fontWeight: "600" },
-  peopleMeta: { marginTop: 2, color: color.infoText, fontSize: 13 },
+  peopleMeta: { marginTop: 2, color: color.text2, fontSize: 13 },
   jumpWrap: { position: "relative", height: 0, zIndex: 4 },
   jump: { position: "absolute", right: space[4], bottom: space[2], minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: radius.full, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.card2 },
   jumpText: { color: color.text1, fontSize: 14, fontWeight: "600" },
-  // #4420 Guests treatment (info blue): band, mode bar, composer, send.
-  band: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: space[4], paddingVertical: 9, backgroundColor: color.infoTint, borderBottomWidth: 1, borderBottomColor: color.guestLine },
-  bandText: { flex: 1, color: color.infoText, fontSize: 13, lineHeight: 18 },
-  modeBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], backgroundColor: color.infoTint, borderBottomWidth: 1, borderBottomColor: color.guestLine },
-  modeSeg: { flexDirection: "row", gap: 2, padding: 3, borderRadius: radius.full, borderWidth: 1, borderColor: color.guestLine, backgroundColor: color.fill.inset },
-  modeOption: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: radius.full },
-  modeOptionOn: { backgroundColor: color.info },
-  modeText: { color: color.infoText, fontSize: 13, fontWeight: "600" },
-  modeTextOn: { color: color.textStrong },
-  modeLine: { flex: 1, minWidth: 160, color: color.text1, fontSize: 13, lineHeight: 18 },
-  modeManage: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.guestLine },
+  // #4931: graphite and paper, no blue. Mode bar: switch + one hint line.
+  modeBar: { gap: 6, paddingHorizontal: space[4], paddingVertical: space[2], borderBottomWidth: 1, borderBottomColor: color.line },
+  modeRow: { flexDirection: "row", alignItems: "center", gap: space[2] },
+  modeSeg: { flex: 1, minWidth: 0, height: 38 },
+  modeLine: { color: color.text3, fontSize: 13, lineHeight: 18 },
+  modeManage: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.inset, borderWidth: 1, borderColor: color.line },
+  sheetBody: { paddingHorizontal: space[2], paddingBottom: space[4] },
+  sheetRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: space[3], paddingHorizontal: space[3] },
+  sheetRowText: { flexShrink: 1, fontSize: 16, color: color.text1 },
+  sheetRowDanger: { color: color.errorText },
   messagesGuests: { backgroundColor: color.canvas },
   repliesOff: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, marginTop: space[4], paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full, backgroundColor: color.fill.tile },
   repliesOffText: { color: color.text3, fontSize: 13 },
   emptyGuests: { alignItems: "center", gap: space[2], paddingHorizontal: space[6], paddingVertical: space[7] },
-  emptyIcon: { width: 64, height: 64, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.guestLine, backgroundColor: color.infoTint },
+  emptyIcon: { width: 64, height: 64, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.status },
   emptyTitle: { color: color.text1, fontSize: 17, fontWeight: "600" },
   emptyText: { color: color.text2, fontSize: 14, lineHeight: 20, textAlign: "center", maxWidth: 380 },
-  messageRowBrand: { backgroundColor: color.guestTint2, borderColor: color.guestLine },
-  audienceRow: { flexDirection: "row", alignItems: "center", gap: space[2] },
-  audienceChip: { flexShrink: 1, minHeight: 26, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: radius.full, backgroundColor: color.info },
-  audienceText: { flexShrink: 1, color: color.textStrong, fontSize: 13, fontWeight: "600" },
+  messageRowBrand: { backgroundColor: color.card3, borderColor: color.lineStrong },
   composerRow: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
-  sendText: { color: color.textStrong, fontSize: 15, fontWeight: "600" },
   teamUnavailable: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], borderBottomWidth: 1, borderBottomColor: color.line },
   teamUnavailablePill: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: radius.full, borderWidth: 1, borderColor: color.line, opacity: 0.6 },
   teamUnavailablePillText: { color: color.text4, fontSize: 13, fontWeight: "600" },
@@ -871,47 +884,44 @@ const styles = StyleSheet.create({
     color: color.text3,
   },
   composer: {
-    // #4420: the Guests composer is loud: a blue wash and a 2px info edge on
-    // top. Bottom inset + breathing room is applied inline (see the JSX).
+    // #4931: graphite composer (no blue wash or edge). Bottom inset + breathing room is applied inline.
     gap: space[2],
     paddingHorizontal: space[4],
     paddingTop: space[2],
-    borderTopWidth: 2,
-    borderTopColor: color.info,
-    backgroundColor: color.guestWash,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line,
+    backgroundColor: color.canvas,
   },
   field: {
     flex: 1,
     flexDirection: "row",
     alignItems: "flex-end",
-    minHeight: size.btn.phone,
+    minHeight: 42,
     paddingLeft: space[1],
-    borderRadius: radius.xl,
+    borderRadius: 21,
     borderWidth: 1,
-    borderColor: color.guestLine,
+    borderColor: color.lineStrong,
     backgroundColor: materials.sheet.solidFill,
   },
   send: {
-    minWidth: size.btn.phone,
-    height: size.btn.phone,
-    flexDirection: "row",
-    gap: 6,
-    paddingHorizontal: space[4],
-    borderRadius: radius.full,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: color.info,
+    backgroundColor: color.textStrong,
   },
   sendIdle: {
     opacity: 0.4,
   },
   input: {
     flex: 1,
-    minHeight: size.btn.phone,
+    minHeight: 42,
     maxHeight: 120,
-    paddingHorizontal: space[2],
-    paddingTop: 14,
-    paddingBottom: 14,
+    paddingHorizontal: space[3],
+    paddingTop: 10,
+    paddingBottom: 10,
+    fontSize: 16,
     color: color.text1,
   },
 });

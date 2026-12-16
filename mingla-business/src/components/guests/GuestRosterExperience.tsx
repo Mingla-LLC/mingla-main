@@ -35,10 +35,9 @@ import {
 } from "../../services/rsvpRpcFailure";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
-import { GlassCard } from "../ui/GlassCard";
-import { IconChrome } from "../ui/IconChrome";
 import { Input } from "../ui/Input";
 import { Pill, type PillVariant } from "../ui/Pill";
+import { ScreenHeader, type ScreenHeaderMenuItem } from "../ui/ScreenHeader";
 import { useEventFreeTickets, useEventGuestCapacity } from "../../hooks/useEventFreeTickets";
 import { guestFreeTagForOrders, guestsCapacityFooter } from "../../services/eventFreeTicketsDisplay";
 import { Sheet } from "../ui/Sheet";
@@ -56,6 +55,7 @@ import {
   rosterInvitationLabel,
   rosterPaymentPill,
   rosterPhoneContact,
+  rosterStatusDot,
   rosterStatusLabel,
   visibleRosterRows,
 } from "../../utils/guestRosterPills";
@@ -74,6 +74,16 @@ const loadInvitesKit = loadInvitePeopleStep;
 const LazyConfirmDialog = React.lazy(() =>
   import("../ui/ConfirmDialog").then((m) => ({ default: m.ConfirmDialog })),
 );
+
+// #4931 D2: the one chip row. A count shows only once the summary has loaded; "Checked in"
+// is uncounted until the roster summary carries it (G5, wave 2).
+const CHIP_FILTERS: ReadonlyArray<{ key: GuestRosterFilter; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "confirmed", label: "Confirmed" },
+  { key: "no_response", label: "Not responded" },
+  { key: "needs_attention", label: "Needs attention" },
+  { key: "checked_in", label: "Checked in" },
+];
 
 const FILTERS: ReadonlyArray<{ key: GuestRosterFilter; label: string }> = [
   { key: "all", label: "All guests" },
@@ -128,27 +138,22 @@ const relativeTime = (iso: string): string => {
   return `${Math.floor(hours / 24)}d ago`;
 };
 
-const SummaryCard: React.FC<{
+const CountChip: React.FC<{
   label: string;
-  count: number;
+  count: number | null;
   selected: boolean;
   onPress: () => void;
 }> = ({ label, count, selected, onPress }) => (
   <Pressable
     accessibilityRole="button"
     accessibilityState={{ selected }}
-    accessibilityLabel={`${label}, ${count}`}
+    accessibilityLabel={count === null ? label : `${label}, ${count}`}
     onPress={onPress}
-    style={({ pressed }) => [styles.summaryPressable, pressed && styles.pressed]}
+    testID={`guest-roster-chip-${label}`}
+    style={({ pressed }) => [styles.chip, selected && styles.chipOn, count === 0 && !selected && styles.chipZero, pressed && styles.pressed]}
   >
-    <GlassCard
-      padding={space[4]}
-      style={[styles.summaryCard, selected && styles.summaryCardSelected]}
-      contentStyle={styles.summaryContent}
-    >
-      <Text style={styles.summaryCount}>{count}</Text>
-      <Text style={styles.summaryLabel}>{label}</Text>
-    </GlassCard>
+    <Text style={[styles.chipLabel, selected && styles.chipLabelOn]} numberOfLines={1}>{label}</Text>
+    {count !== null ? <Text style={[styles.chipCount, selected && styles.chipCountOn]}>{count}</Text> : null}
   </Pressable>
 );
 
@@ -194,11 +199,42 @@ const GuestFormRequestRow = React.lazy(() =>
   import("../forms/formsOwner").then((m) => ({ default: m.GuestFormRequestRow })),
 );
 
-const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null }> = ({ row, eventId, onPress, selectionMode, selected, timeZone, freeTag }) => {
+const DOT_COLOR: Record<ReturnType<typeof rosterStatusDot>, string> = {
+  success: color.success,
+  warning: color.warning,
+  errorText: color.errorText,
+  text3: color.text3,
+};
+
+/** #4931 D6: the check-in mark. A status mark for now: see the [TRANSITIONAL] note on RosterRow. */
+const CheckInCircle: React.FC<{ row: GuestRosterRow }> = ({ row }) => {
+  if (row.party.activeTickets <= 0 && row.rsvpId === null) return null;
+  const total = Math.max(row.party.activeTickets, row.party.size);
+  const done = total > 0 && row.party.checkedIn >= total;
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={done ? "Checked in" : "Not checked in"}
+      testID={`roster-check-in-${row.rosterKey}`}
+      style={[styles.checkCircle, done && styles.checkCircleOn]}
+    >
+      {done ? <Text style={styles.checkTick}>✓</Text> : null}
+    </View>
+  );
+};
+
+/**
+ * [TRANSITIONAL] #4931 wave 2: the circle is display-only here. Ticket holders get by-hand check-in
+ * and undo from the wave 2 RPCs; an RSVP guest's by-hand check-in (host_check_in_rsvp_guest) takes a
+ * plus-one guest id that a roster row does not carry, so it stays in the RSVP guest sheet. Exit: wave 2.
+ */
+const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null }> = ({ row, onPress, selectionMode, selected, timeZone, freeTag }) => {
   const bookedLine = rosterBookedLine(row, timeZone);
   const invitationLabel = rosterInvitationLabel(row.invitationStatus);
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
-  const checkedText = row.party.checkedIn > 0 ? ` · ${row.party.checkedIn} checked in` : "";
+  const sourceText = bookedLine ?? (row.viaLinkLabel ? `via ${row.viaLinkLabel}` : null);
+  const metaParts = [rosterPrimaryLabel(row), sourceText, partyText].filter((part): part is string => part !== null);
   const paymentPill = rosterPaymentPill(row);
   const checkInPill = rosterCheckInPill(row);
   return (
@@ -207,40 +243,23 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
       accessibilityState={{ selected: selectionMode ? selected : undefined, disabled: selectionMode && !row.canRemind && !row.canRetry }}
       accessibilityLabel={`${row.displayName}, ${rosterPrimaryLabel(row)}${invitationLabel !== null ? `, ${invitationLabel}` : ""}${bookedLine !== null ? `, ${bookedLine}` : ""}${freeTag !== null ? `, ${freeTag}` : ""}${paymentPill !== null ? `, ${paymentPill}` : ""}${checkInPill !== null ? `, ${checkInPill.label.toLowerCase()}` : ""}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.rowPressable, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <GlassCard padding={0} style={styles.rowCard} contentStyle={styles.rowContent}>
-        {selectionMode ? <Text style={styles.selectionMark} accessibilityElementsHidden>{selected ? "●" : "○"}</Text> : null}
-        <Avatar row={row} />
-        <View style={styles.rowMain}>
-          <View style={styles.rowTitleLine}>
-            <Text style={styles.rowName} numberOfLines={1}>{row.displayName}</Text>
-            <Text style={styles.rowTime}>{relativeTime(row.latestActivityAt)}</Text>
-          </View>
-          {row.contactLabel !== null ? <Text style={styles.rowContact} numberOfLines={1}>{row.contactLabel}</Text> : null}
-          <View style={styles.pillLine}>
-            <Pill variant={statusVariant(row.primaryStatus)}>{rosterPrimaryLabel(row)}</Pill>
-            <React.Suspense fallback={null}>
-              <GuestAnswersChip eventId={eventId} rsvpId={row.rsvpId} orderIds={row.orderIds} />
-            </React.Suspense>
-            {invitationLabel !== null && row.primaryStatus !== "not_sent" && row.primaryStatus !== "sending" && row.primaryStatus !== "invite_failed" ? (
-              <Pill variant={row.invitationStatus === "invited" ? "info" : "draft"}>{invitationLabel}</Pill>
-            ) : null}
-            {/* #4830 — the offer's free tickets, from the server. */}
-            {freeTag !== null ? <Pill variant="muted" testID={`roster-free-tag-${row.rosterKey}`}>{freeTag}</Pill> : null}
-            {/* issue #3281 — the legacy screen's payment and check-in pills. */}
-            {paymentPill !== null ? <Pill variant="info" testID={`roster-payment-${row.rosterKey}`}>{paymentPill}</Pill> : null}
-            {checkInPill !== null ? <Pill variant={checkInPill.variant} testID={`roster-check-in-${row.rosterKey}`}>{checkInPill.label}</Pill> : null}
-          </View>
-          <Text style={styles.rowMeta}>
-            {partyText}{checkedText}{row.cameWithName ? ` · came with ${row.cameWithName}` : ""}{row.viaLinkLabel ? ` · via ${row.viaLinkLabel}` : ""}
-          </Text>
-          {bookedLine !== null ? (
-            <Text style={styles.rowMeta} testID="guest-roster-booked-start">{bookedLine}</Text>
-          ) : null}
+      {selectionMode ? <Text style={styles.selectionMark} accessibilityElementsHidden>{selected ? "●" : "○"}</Text> : null}
+      <Avatar row={row} />
+      <View style={styles.rowMain}>
+        <View style={styles.rowTitleLine}>
+          <Text style={styles.rowName} numberOfLines={1} ellipsizeMode="tail">{row.displayName}</Text>
+          <Text style={styles.rowTime} numberOfLines={1}>{relativeTime(row.latestActivityAt)}</Text>
         </View>
-        <Text style={styles.chevron} accessibilityElementsHidden>›</Text>
-      </GlassCard>
+        <View style={styles.metaLine}>
+          <View style={[styles.statusDot, { backgroundColor: DOT_COLOR[rosterStatusDot(row.primaryStatus)] }]} />
+          <Text style={styles.rowMeta} numberOfLines={1} ellipsizeMode="tail" testID={bookedLine !== null ? "guest-roster-booked-start" : undefined}>
+            {metaParts.join(" · ")}
+          </Text>
+        </View>
+      </View>
+      {selectionMode ? null : <CheckInCircle row={row} />}
     </Pressable>
   );
 };
@@ -278,12 +297,20 @@ export const InviteeActions: React.FC<{
           <Text style={styles.inviteLinkText}>Text from my phone</Text>
         </Pressable>
       ) : null}
-      <Button variant="ghost" label="Remove from guest list" disabled={busy} onPress={onRemove} />
       <Button variant="ghost" label="Cancel" onPress={onCancel} />
+      {/* #4931 D3: Remove is the last thing in the sheet, as danger text. */}
+      <Button variant="destructiveOutline" label="Remove from guest list" disabled={busy} onPress={onRemove} testID="guest-roster-remove" />
       {disabled ? <Text style={styles.detailMuted}>Refresh the guest list before taking action.</Text> : null}
     </View>
   );
 };
+
+const Fact: React.FC<{ label: string; value: string; testID?: string }> = ({ label, value, testID }) => (
+  <View style={styles.factRow}>
+    <Text style={styles.factLabel} numberOfLines={1}>{label}</Text>
+    <Text style={styles.factValue} numberOfLines={2} testID={testID}>{value}</Text>
+  </View>
+);
 
 const GuestDetailSheet: React.FC<{
   row: GuestRosterRow | null;
@@ -296,30 +323,49 @@ const GuestDetailSheet: React.FC<{
   onPreviewAction: (action: "reminder" | "retry_delivery", channels?: ("email" | "sms" | "push")[]) => void;
   onApproval: (decision: "approve" | "deny") => void;
   timeZone: string | null;
+  freeTag: string | null;
   onRemove: () => void;
   onTextFromMyPhone?: (phone: string) => void;
-}> = ({ row, eventId, onClose, onOpenOrder, onOpenGuestListOrder, actionsDisabled, actionPending, onPreviewAction, onApproval, timeZone, onRemove, onTextFromMyPhone }) => (
+}> = ({ row, eventId, freeTag, onClose, onOpenOrder, onOpenGuestListOrder, actionsDisabled, actionPending, onPreviewAction, onApproval, timeZone, onRemove, onTextFromMyPhone }) => (
   <Sheet visible={row !== null} onClose={onClose} snapPoint="full">
     {row !== null ? (
       <ScrollView contentContainerStyle={styles.detailContent}>
         <View style={styles.detailHero}>
           <Avatar row={row} />
           <View style={styles.detailIdentity}>
-            <Text style={styles.detailName}>{row.displayName}</Text>
-            {row.contactLabel !== null ? <Text style={styles.detailContact}>{row.contactLabel}</Text> : null}
+            <Text style={styles.detailName} numberOfLines={2}>{row.displayName}</Text>
+            <View style={styles.metaLine}>
+              <View style={[styles.statusDot, { backgroundColor: DOT_COLOR[rosterStatusDot(row.primaryStatus)] }]} />
+              <Text style={styles.detailContact} numberOfLines={1}>{rosterPrimaryLabel(row)}</Text>
+            </View>
           </View>
         </View>
-        <View style={styles.detailPills}>
-          <Pill variant={statusVariant(row.primaryStatus)}>{rosterPrimaryLabel(row)}</Pill>
-          {rosterInvitationLabel(row.invitationStatus) !== null ? (
-            <Pill variant={row.invitationStatus === "invited" ? "info" : "draft"}>
-              {rosterInvitationLabel(row.invitationStatus)}
-            </Pill>
+        <View style={styles.factsCard} testID="guest-roster-facts">
+          <Fact label="Party" value={`${row.party.size} ${row.party.size === 1 ? "person" : "people"}`} />
+          {row.party.activeTickets > 0 ? (
+            <Fact label="Checked in" value={`${Math.min(row.party.checkedIn, row.party.activeTickets)} of ${row.party.activeTickets}`} />
           ) : null}
+          {rosterBookedLine(row, timeZone) !== null ? (
+            <Fact label="Booked" value={rosterBookedLine(row, timeZone) ?? ""} testID="guest-roster-detail-booked-start" />
+          ) : null}
+          {row.viaLinkLabel ? <Fact label="How they're coming" value={`Via ${row.viaLinkLabel}`} /> : null}
+          {row.contactLabel !== null ? <Fact label="Contact" value={row.contactLabel} /> : null}
+          <View style={styles.detailPills}>
+            {rosterInvitationLabel(row.invitationStatus) !== null ? (
+              <Pill variant={row.invitationStatus === "invited" ? "info" : "draft"}>
+                {rosterInvitationLabel(row.invitationStatus)}
+              </Pill>
+            ) : null}
+            {/* #4830 — the offer's free tickets, from the server. */}
+            {freeTag !== null ? <Pill variant="muted" testID={`roster-free-tag-${row.rosterKey}`}>{freeTag}</Pill> : null}
+            {/* issue #3281 — the legacy screen's payment and check-in pills. */}
+            {rosterPaymentPill(row) !== null ? <Pill variant="info" testID={`roster-payment-${row.rosterKey}`}>{rosterPaymentPill(row)}</Pill> : null}
+            {rosterCheckInPill(row) !== null ? <Pill variant={rosterCheckInPill(row)?.variant ?? "draft"} testID={`roster-check-in-pill-${row.rosterKey}`}>{rosterCheckInPill(row)?.label}</Pill> : null}
+            <React.Suspense fallback={null}>
+              <GuestAnswersChip eventId={eventId} rsvpId={row.rsvpId} orderIds={row.orderIds} />
+            </React.Suspense>
+          </View>
         </View>
-        {rosterBookedLine(row, timeZone) !== null ? (
-          <Text style={styles.truthNote} testID="guest-roster-detail-booked-start">{rosterBookedLine(row, timeZone)}</Text>
-        ) : null}
         <React.Suspense fallback={null}>
           <GuestAnswersPanel eventId={eventId} rsvpId={row.rsvpId} orderIds={row.orderIds} />
         </React.Suspense>
@@ -531,12 +577,21 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     if (selectedKeys.size === 0) setBulkAction(null);
   }, [selectedKeys]);
 
-  const cards = useMemo(() => [
-    { key: "all" as const, label: `All ${headcount.plural}`, count: summary?.all ?? 0 },
-    { key: "no_response" as const, label: "Not responded", count: summary?.notResponded ?? 0 },
-    { key: "confirmed" as const, label: "Confirmed", count: summary?.confirmed ?? 0 },
-    { key: "needs_attention" as const, label: "Needs attention", count: summary?.needsAttention ?? 0 },
-  ], [summary, headcount.plural]);
+  // #4931 D1: everything but search lives behind the header's menu; an item without its flag or handler is omitted.
+  const menuItems = useMemo<ScreenHeaderMenuItem[]>(() => {
+    const items: ScreenHeaderMenuItem[] = [];
+    if (data?.canBulkActions === true) {
+      items.push({ key: "select", label: selectionMode ? "Finish selecting" : "Select guests", icon: "check", onPress: () => { setSelectionMode((value) => !value); setSelectedKeys(new Set()); setBulkAction(null); } });
+    }
+    items.push({ key: "filter", label: "Filter and sort", icon: "filter", onPress: () => setFiltersOpen(true) });
+    if (data?.canExport === true && !query.isStaleTruth) {
+      items.push({ key: "export", label: "Export guest list", icon: "download", onPress: () => onExport({ filter, search: debouncedSearch, sort: effectiveSort, dayId: effectiveDay }) });
+    }
+    if (onAddGuests !== undefined) items.push({ key: "add", label: "Add a guest", icon: "plus", onPress: onAddGuests });
+    if (onOpenPrivateLinks !== undefined) items.push({ key: "links", label: "Private links", icon: "link", onPress: onOpenPrivateLinks });
+    if (onInviteGuests !== undefined && isWeb) items.push({ key: "invite", label: "Invite guests", icon: "plus", onPress: onInviteGuests, testID: "guest-roster-invite-guests" });
+    return items;
+  }, [data?.canBulkActions, data?.canExport, debouncedSearch, effectiveDay, effectiveSort, filter, isWeb, onAddGuests, onExport, onInviteGuests, onOpenPrivateLinks, query.isStaleTruth, selectionMode]);
 
   const refresh = useCallback(() => { query.refreshFromFirstPage(); }, [query]);
   // issue #3281 — load more survives a roster change (stale cursor) on its own.
@@ -651,44 +706,20 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
 
   return (
     <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]}>
-      <View style={styles.chromeRow}>
-        <IconChrome icon="close" size={36} onPress={onBack} accessibilityLabel="Back" />
-        <View style={styles.chromeTitleWrap}>
-          <Text style={styles.chromeTitle}>{headcount.title}</Text>
-          <Text style={styles.liveLabel}>{query.isFetching ? "Refreshing…" : "Live guest status"}</Text>
-        </View>
-        <View style={styles.chromeRight}>
-          {data?.canBulkActions === true ? <Pressable accessibilityRole="button" accessibilityLabel={selectionMode ? "Finish selecting guests" : "Select guests"}
-            onPress={() => { setSelectionMode((value) => !value); setSelectedKeys(new Set()); setBulkAction(null); }} style={styles.selectControl}>
-            <Text style={styles.selectControlText}>{selectionMode ? "Done" : "Select"}</Text>
-          </Pressable> : null}
-          <IconChrome icon="search" size={36} onPress={() => setSearchOpen((value) => !value)} accessibilityLabel={`Search ${headcount.plural}`} />
-          <IconChrome icon="filter" size={36} onPress={() => setFiltersOpen(true)} accessibilityLabel={`Filter and sort ${headcount.plural}`} />
-          {data?.canExport === true && !query.isStaleTruth ? (
-            <IconChrome icon="download" size={36} onPress={() => onExport({ filter, search: debouncedSearch, sort: effectiveSort, dayId: effectiveDay })} accessibilityLabel="Export current guest roster" />
-          ) : null}
-          {onInviteGuests !== undefined && isWeb ? (
-            <Button variant="primary" size="sm" label="Invite guests" disabled={inviteGuestsDisabled}
-              onPress={onInviteGuests} testID="guest-roster-invite-guests" />
-          ) : null}
-          {onAddGuests !== undefined ? (
-            <IconChrome icon="plus" size={36} onPress={onAddGuests} accessibilityLabel="Add to guest list" />
-          ) : null}
-          {onOpenPrivateLinks !== undefined ? (
-            <IconChrome icon="link" size={36} onPress={onOpenPrivateLinks} accessibilityLabel="Private links" />
-          ) : null}
-        </View>
-      </View>
+      <ScreenHeader
+        testID="guest-roster-header"
+        leading="close"
+        onLeadingPress={onBack}
+        title={headcount.title}
+        subtitle={query.isFetching ? "Refreshing…" : summary !== undefined ? `${summary.all} ${headcountForCount(summary.all)}` : undefined}
+        live
+        actions={[{ icon: "search", label: `Search ${headcount.plural}`, onPress: () => setSearchOpen((value) => !value), testID: "guest-roster-search" }]}
+        menu={menuItems}
+      />
 
       <React.Suspense fallback={null}>
         <GuestFormRequestRow eventId={eventId} />
       </React.Suspense>
-
-      {searchOpen ? (
-        <View style={styles.searchWrap}>
-          <Input value={search} onChangeText={setSearch} placeholder={showBookedStarts === true ? "Name, contact, order, or booked time (7:30 pm, Dec 10)" : "Name, permitted contact, or order reference"} variant="text" />
-        </View>
-      ) : null}
 
       {data !== undefined && (query.isStaleTruth || query.isOffline || query.isRefetchError) ? (
         <View style={styles.freshnessBanner} accessibilityRole="alert">
@@ -706,11 +737,24 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor={color.accent} />}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={[styles.summaryGrid, isWideDesktop && styles.summaryGridDesktop]}>
-          {cards.map((card) => (
-            <SummaryCard key={card.key} label={card.label} count={card.count} selected={filter === card.key} onPress={() => setFilter(card.key)} />
-          ))}
-        </View>
+        {searchOpen ? (
+          <View style={styles.searchWrap}>
+            <View style={styles.searchRow}>
+              <View style={styles.searchField}>
+                <Input value={search} onChangeText={setSearch} placeholder={showBookedStarts === true ? "Name, contact, order, or booked time (7:30 pm, Dec 10)" : "Name, permitted contact, or order reference"} variant="text" />
+              </View>
+              <Button variant="ghost" size="sm" label="Cancel" onPress={() => { setSearch(""); setSearchOpen(false); }} testID="guest-roster-search-cancel" />
+            </View>
+          </View>
+        ) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} testID="guest-roster-chips">
+            {CHIP_FILTERS.map((chip) => (
+              <CountChip key={chip.key} label={chip.label} selected={filter === chip.key}
+                count={summary === undefined ? null : chip.key === "all" ? summary.all : chip.key === "confirmed" ? summary.confirmed : chip.key === "no_response" ? summary.notResponded : chip.key === "needs_attention" ? summary.needsAttention : null}
+                onPress={() => setFilter(chip.key)} />
+            ))}
+          </ScrollView>
+        )}
 
         {topSlot ?? null}
 
@@ -769,8 +813,10 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           </View>
         ) : (
           <View style={[styles.list, isWideDesktop && styles.listDesktop]}>
-            {rows.map((row) => <RosterRow key={row.rosterKey} row={row} eventId={eventId} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
-              onPress={() => { if (selectionMode) toggleSelected(row); else setSelected(row); }} />)}
+            <View style={styles.listCard}>
+            {rows.map((row, index) => <React.Fragment key={row.rosterKey}>{index > 0 ? <View style={styles.separator} /> : null}<RosterRow row={row} eventId={eventId} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
+              onPress={() => { if (selectionMode) toggleSelected(row); else setSelected(row); }} /></React.Fragment>)}
+            </View>
             {query.isFetchNextPageError ? (
               <View style={styles.loadMoreState} accessibilityRole="alert">
                 <Text style={styles.detailMuted}>Couldn’t load more guests.</Text>
@@ -810,7 +856,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         </View>
       </Sheet>
 
-      <GuestDetailSheet row={selected} eventId={eventId} timeZone={timeZone ?? null} onClose={() => { setSelected(null); setActionPreview(null); setActionMessage(null); }} onOpenOrder={onOpenOrder}
+      <GuestDetailSheet row={selected} eventId={eventId} timeZone={timeZone ?? null} freeTag={selected === null ? null : guestFreeTagForOrders(freeTickets.data, selected.orderIds)} onClose={() => { setSelected(null); setActionPreview(null); setActionMessage(null); }} onOpenOrder={onOpenOrder}
         onOpenGuestListOrder={onOpenGuestListOrder ?? onOpenOrder}
         actionsDisabled={query.isStaleTruth || query.isOffline} actionPending={actionPending}
         onPreviewAction={(action, channels) => { void previewAction(action, undefined, channels); }} onApproval={(decision) => { void setApproval(decision); }}
@@ -855,46 +901,48 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
 
 const styles = StyleSheet.create({
   host: { flex: 1 },
-  chromeRow: { minHeight: 64, paddingHorizontal: space[4], flexDirection: "row", alignItems: "center", gap: space[2] },
-  chromeTitleWrap: { flex: 1 },
-  chromeTitle: { color: color.text1, fontSize: 24, lineHeight: 29, fontWeight: "800" },
-  liveLabel: { color: color.text3, fontSize: 12, marginTop: 1 },
-  chromeRight: { flexDirection: "row", gap: space[1] },
-  selectControl: { minHeight: 44, minWidth: 54, alignItems: "center", justifyContent: "center", paddingHorizontal: space[1] },
-  selectControlText: { color: color.accent, fontSize: 13, fontWeight: "800" },
-  searchWrap: { paddingHorizontal: space[4], paddingBottom: space[2] },
+  searchWrap: { paddingBottom: space[1] },
+  searchRow: { flexDirection: "row", alignItems: "center", gap: space[2] },
+  searchField: { flex: 1, minWidth: 0 },
+  chipRow: { gap: space[2], paddingVertical: space[1] },
+  chip: { minHeight: 34, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, borderRadius: radiusTokens.full, backgroundColor: color.fill.inset },
+  chipOn: { backgroundColor: color.textStrong },
+  chipZero: { opacity: 0.6 },
+  chipLabel: { color: color.text1, fontSize: 14, fontWeight: "500" },
+  chipLabelOn: { color: color.canvas },
+  chipCount: { color: color.text3, fontSize: 14, fontWeight: "500", fontVariant: ["tabular-nums"] },
+  chipCountOn: { color: color.canvas },
+  listCard: { borderRadius: 18, backgroundColor: color.fill.tile, overflow: "hidden" },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: color.line, marginLeft: 66 },
+  row: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 10, paddingRight: 12, paddingBottom: 10, paddingLeft: 14 },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  metaLine: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
+  checkCircle: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: color.lineStrong, alignItems: "center", justifyContent: "center" },
+  checkCircleOn: { backgroundColor: color.success, borderColor: color.success },
+  checkTick: { color: color.textStrong, fontSize: 16, fontWeight: "800", lineHeight: 18 },
+  factsCard: { borderRadius: 18, backgroundColor: color.fill.tile, padding: space[4], gap: space[3] },
+  factRow: { flexDirection: "row", justifyContent: "space-between", gap: space[3] },
+  factLabel: { color: color.text2, fontSize: 14, flexShrink: 0 },
+  factValue: { color: color.text1, fontSize: 14, fontWeight: "600", flex: 1, textAlign: "right", minWidth: 0 },
+  selectionMark: { color: color.textStrong, fontSize: 22, width: 24, textAlign: "center" },
   freshnessBanner: { marginHorizontal: space[4], marginBottom: space[2], padding: space[4], borderRadius: radiusTokens.md, borderWidth: StyleSheet.hairlineWidth, borderColor: color.warning, backgroundColor: color.warningTint, gap: space[1] },
   freshnessTitle: { color: color.text1, fontSize: 14, fontWeight: "800" },
   freshnessBody: { color: color.text2, fontSize: 13, lineHeight: 18 },
   scroll: { flex: 1 },
   content: { paddingHorizontal: space[4], gap: space[4] },
   contentDesktop: { width: "100%", maxWidth: 1180, alignSelf: "center", paddingHorizontal: space[7] },
-  summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  summaryGridDesktop: { flexWrap: "nowrap" },
-  summaryPressable: { minWidth: 150, flexGrow: 1, flexBasis: "46%" },
-  summaryCard: { height: 92 },
-  summaryCardSelected: { borderColor: color.accent, borderWidth: 1 },
-  summaryContent: { gap: space[1] },
-  summaryCount: { color: color.text1, fontSize: 27, lineHeight: 31, fontWeight: "800" },
-  summaryLabel: { color: color.text2, fontSize: 13, fontWeight: "700" },
   list: { gap: space[2] },
   listDesktop: { gap: space[2] },
   loadMoreState: { alignItems: "center", gap: space[2], paddingVertical: space[4] },
-  rowPressable: { width: "100%" },
-  rowCard: { minHeight: 104 },
-  rowContent: { padding: space[4], flexDirection: "row", alignItems: "center", gap: space[4] },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: color.fill.inset },
-  avatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: color.accentLine, borderWidth: StyleSheet.hairlineWidth, borderColor: color.accentLine, alignItems: "center", justifyContent: "center" },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.fill.inset },
+  avatarFallback: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.accentLine, borderWidth: StyleSheet.hairlineWidth, borderColor: color.accentLine, alignItems: "center", justifyContent: "center" },
   avatarText: { color: color.text1, fontSize: 15, fontWeight: "800" },
-  selectionMark: { color: color.accent, fontSize: 22, width: 24, textAlign: "center" },
-  rowMain: { flex: 1, minWidth: 0, gap: 5 },
-  rowTitleLine: { flexDirection: "row", alignItems: "center", gap: space[2] },
-  rowName: { color: color.text1, fontSize: 16, lineHeight: 21, fontWeight: "800", flex: 1 },
-  rowTime: { color: color.text3, fontSize: 11 },
+  rowMain: { flex: 1, minWidth: 0, gap: 3 },
+  rowTitleLine: { flexDirection: "row", alignItems: "center", gap: space[2], minWidth: 0 },
+  rowName: { color: color.text1, fontSize: 15, lineHeight: 20, fontWeight: "600", flex: 1, minWidth: 0 },
+  rowTime: { color: color.text3, fontSize: 12, flexShrink: 0 },
   rowContact: { color: color.text2, fontSize: 13 },
-  pillLine: { flexDirection: "row", flexWrap: "wrap", gap: space[1] },
-  rowMeta: { color: color.text3, fontSize: 12 },
-  chevron: { color: color.text3, fontSize: 28, marginLeft: space[1] },
+  rowMeta: { color: color.text2, fontSize: 13, flexShrink: 1, minWidth: 0 },
   pressed: { opacity: 0.72 },
   stateCard: { minHeight: 250, alignItems: "center", justifyContent: "center", padding: space[7] },
   stateTitle: { color: color.text1, fontSize: 17, fontWeight: "800", textAlign: "center" },
@@ -908,7 +956,7 @@ const styles = StyleSheet.create({
   detailContent: { padding: space[6], paddingBottom: 80, gap: space[4] },
   detailHero: { flexDirection: "row", alignItems: "center", gap: space[4] },
   detailIdentity: { flex: 1, gap: 3 },
-  detailName: { color: color.text1, fontSize: 24, lineHeight: 29, fontWeight: "800" },
+  detailName: { color: color.text1, fontSize: 17, lineHeight: 22, fontWeight: "600" },
   detailContact: { color: color.text2, fontSize: 14 },
   detailPills: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   truthNote: { color: color.text2, fontSize: 13, lineHeight: 19, padding: space[4], borderRadius: radiusTokens.md, backgroundColor: color.infoTint },
