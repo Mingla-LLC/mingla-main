@@ -54,3 +54,10 @@ export const createBinaryUploadTask = async (
     throw new Error("Native binary upload tasks are unavailable on web.");
   },
 });
+
+// issue #4921 — web never had an expo-video disk cache, and the web
+// startLegacyVideoCacheCleanup is a no-op that never calls this. Kept so the
+// platform-split module shape matches platformFileSystem.native.ts.
+export const deleteLegacyExpoVideoCacheAsync = async (): Promise<void> => {
+  throw new Error("The expo-video disk cache does not exist on web.");
+};

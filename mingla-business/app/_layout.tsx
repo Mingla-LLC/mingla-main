@@ -46,6 +46,7 @@ import * as Sentry from "../src/diagnostics/sentry";
 import { setCoverVideoFailureReporter } from "@mingla/offering-rendering/coverVideoFailureReport";
 import { startLegacyVideoCacheCleanup } from "@mingla/offering-rendering/legacyVideoCacheCleanup";
 import { reportNonFatal } from "../src/diagnostics/reportNonFatal";
+import { deleteLegacyExpoVideoCacheAsync } from "../src/utils/platformFileSystem";
 import * as SplashScreen from "expo-splash-screen";
 
 import { AuthProvider, useAuth } from "../src/context/AuthContext";
@@ -221,18 +222,8 @@ setCoverVideoFailureReporter((fields) => {
 // one clear this is a size check and a skip. A no-op on web.
 startLegacyVideoCacheCleanup({
   app: "host",
-  deleteIosCacheDirectory: () => {
-    // Loaded on use: only iOS ever calls this, so the web bundle never pulls it.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const FileSystem = require("expo-file-system/legacy") as typeof import("expo-file-system/legacy");
-    const cacheDirectory = FileSystem.cacheDirectory;
-    if (cacheDirectory === null) {
-      return Promise.reject(new Error("no cache directory"));
-    }
-    return FileSystem.deleteAsync(`${cacheDirectory}expo-video-cache`, {
-      idempotent: true,
-    });
-  },
+  // Behind the platform split: expo-file-system never reaches the web bundle.
+  deleteIosCacheDirectory: deleteLegacyExpoVideoCacheAsync,
   report: (error, context) => reportNonFatal("legacy-video-cache", error, context),
 });
 

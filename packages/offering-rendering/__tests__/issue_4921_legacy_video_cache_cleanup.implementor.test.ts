@@ -175,7 +175,17 @@ Deno.test("source gate: both _layout files start the cleanup at module scope, af
     assert(/\nstartLegacyVideoCacheCleanup\(\{/.test(src), `${rel}: top-level statement`);
     assert(callAt < src.indexOf("function RootLayout"), `${rel}: before any component`);
     assert(src.includes(`app: "${app}"`));
-    assert(/deleteAsync\(`\$\{cacheDirectory\}expo-video-cache`,\s*\{\s*idempotent: true,?\s*\}\)/.test(src), `${rel}: iOS folder delete`);
+    // [TEST-MOD #4921] Host keeps the iOS folder delete behind its platform
+    // split (src/utils/platformFileSystem.native.ts) so expo-file-system never
+    // reaches the eager web chunk; _layout hands that function over by name.
+    const deleterSrc = app === "host"
+      ? strip(read("../../../mingla-business/src/utils/platformFileSystem.native.ts"))
+      : src;
+    if (app === "host") {
+      assert(/deleteIosCacheDirectory: deleteLegacyExpoVideoCacheAsync,/.test(src), `${rel}: hands over the native deleter`);
+      assert(!/expo-file-system/.test(src), `${rel}: no expo-file-system in the web boot path`);
+    }
+    assert(/deleteAsync\(`\$\{cacheDirectory\}expo-video-cache`,\s*\{\s*idempotent: true,?\s*\}\)/.test(deleterSrc), `${rel}: iOS folder delete`);
     assert(/reportNonFatal\("legacy-video-cache", error, context\)/.test(src));
   }
 });

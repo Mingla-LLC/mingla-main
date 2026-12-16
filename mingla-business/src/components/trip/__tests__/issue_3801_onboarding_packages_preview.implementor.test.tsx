@@ -75,7 +75,7 @@ const BOUNDARY: Record<string, () => unknown> = {
   EventCoverMedia: () => ({ EventCoverMedia: nothing }),
   Icon: () => ({ Icon: nothing }),
   // [TEST-MOD-APPROVED #4921] Harness registration only: the full-screen day photo viewer (closed here).
-  OfferingPhotoViewer: () => ({ OfferingPhotoViewer: nothing }),
+  LazyOfferingPhotoViewer: () => ({ OfferingPhotoViewer: nothing }),
   CollapsibleDescription: () => ({ CollapsibleDescription: leaf("CollapsibleDescription") }),
   // [TEST-MOD-APPROVED #3281] Harness registration only: the public add-ons slot (null = switch off).
   publicAddOnsSlot: () => ({ publicAddOnsSlot: null }),

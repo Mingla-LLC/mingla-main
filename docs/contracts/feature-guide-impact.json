@@ -7768,7 +7768,11 @@
     {
       "capability_key": "experiences-create",
       "paths": [
-        "mingla-business/src/components/media/OfferingPhotoViewer.tsx"
+        "mingla-business/src/components/media/LazyOfferingPhotoViewer.tsx",
+        "mingla-business/src/components/media/LazyOfferingPhotoViewer.web.tsx",
+        "mingla-business/src/components/media/OfferingPhotoViewer.tsx",
+        "mingla-business/src/utils/platformFileSystem.native.ts",
+        "mingla-business/src/utils/platformFileSystem.ts"
       ]
     }
   ]

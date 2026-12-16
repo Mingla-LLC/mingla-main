@@ -84,7 +84,7 @@ import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
 import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 // issue #4921 (delta 2): a day photo opens full screen (Host preview + buyer web).
-import { OfferingPhotoViewer } from "../media/OfferingPhotoViewer";
+import { OfferingPhotoViewer } from "../media/LazyOfferingPhotoViewer";
 import { Icon } from "../ui/Icon";
 import { CollapsibleDescription } from "../offering/CollapsibleDescription";
 import type {
