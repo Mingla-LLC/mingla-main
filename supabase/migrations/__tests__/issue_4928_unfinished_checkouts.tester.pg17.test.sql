@@ -17,6 +17,15 @@
 --         91-day paid row to its order link
 --   X-H   resume: the raw token is never stored (only its sha256); a one-character tamper returns
 --         expired with no event id and does not mark came_back_at; expired returns expired
+--   X-I   (retest, P2-1) unfinished_checkout_attempts holds no personal data, has RLS on, no policy,
+--         no anon/authenticated/scanner grant and no authenticated function reads it; a 7-save
+--         sequence (phone only, too-short name, invalid email, first valid web email, second email,
+--         payment step, repeat) gives byte-identical answers apart from id for fresh, merged,
+--         already-bought and test people
+--   X-J   (retest, P3-1) a test person (internal email, or a test name) and a host preview (brand
+--         owner, draft event) leave zero rows in unfinished_checkouts and unfinished_checkout_messages;
+--         a record started with a real name is removed once the attempt turns out to be a test, and
+--         the sweep books nothing for it
 \set ON_ERROR_STOP on
 
 CREATE FUNCTION pg_temp.ok(p_ok boolean, p_msg text) RETURNS void LANGUAGE plpgsql AS $$
@@ -339,5 +348,103 @@ BEGIN
   PERFORM pg_temp.ok((a->>'expired')::boolean AND a->'email' IS NULL, 'X-H an expired token returns expired and no contact');
 END
 $xh$;
+
+-- X-I: the attempts table and a fresh answer sequence (retest P2-1) -------------------------------
+DO $xi$
+DECLARE v_cols text; v_persona text; v_ans jsonb; v_seq text; v_ref text; v_role text; v_priv text;
+  v_steps jsonb[] := ARRAY[
+    '{"phone_e164":"+120255504##"}', '{"name":"K"}', '{"email":"not-an-email@"}',
+    '{"email":"@@"}', '{"email":"x-@@"}', '{"email":"@@","step":"payment"}', '{"email":"@@"}']::jsonb[];
+  v_step jsonb;
+BEGIN
+  SELECT string_agg(attname, ',' ORDER BY attnum) INTO v_cols FROM pg_attribute
+   WHERE attrelid = 'public.unfinished_checkout_attempts'::regclass AND attnum > 0 AND NOT attisdropped;
+  PERFORM pg_temp.ok(v_cols = 'event_id,unfinished_key,email_seen_at,created_at',
+    'X-I attempts columns are only event, key and two timestamps (no contact, IP or user): ' || v_cols);
+  PERFORM pg_temp.ok((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.unfinished_checkout_attempts'::regclass)
+    AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'unfinished_checkout_attempts'),
+    'X-I attempts has RLS on and no policy');
+  FOREACH v_role IN ARRAY ARRAY['anon','authenticated'] LOOP
+    FOREACH v_priv IN ARRAY ARRAY['SELECT','INSERT','UPDATE','DELETE'] LOOP
+      PERFORM pg_temp.ok(NOT has_table_privilege(v_role, 'public.unfinished_checkout_attempts', v_priv),
+        'X-I ' || v_role || ' has no ' || v_priv || ' on attempts');
+    END LOOP;
+  END LOOP;
+  PERFORM pg_temp.ok(NOT EXISTS (
+      SELECT 1 FROM pg_proc pr JOIN pg_namespace n ON n.oid = pr.pronamespace
+       WHERE n.nspname = 'public' AND pr.prosrc ILIKE '%unfinished_checkout_attempts%'
+         AND (has_function_privilege('authenticated', pr.oid, 'EXECUTE') OR has_function_privilege('anon', pr.oid, 'EXECUTE'))),
+    'X-I no anon- or authenticated-executable function reads or writes attempts');
+  -- Personas on e2: merged (a live record by another key holds the email), bought (paid order on e2),
+  -- test (internal-rule-free test name is not used: an admin_users email), fresh.
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.orders(id, event_id, buyer_name, buyer_email, buyer_phone_e164, total_cents, currency, payment_method,
+    payment_status, source, is_door_sale, confirmed_at)
+  VALUES (pg_temp.u('o_xi'), pg_temp.u('e2'), 'Bo Bought', 'xi-bought@t4928-guest.com', '+12025550499', 2500, 'USD', 'online_card',
+          'paid', 'online_checkout', false, now());
+  PERFORM set_config('session_replication_role', 'origin', true);
+  INSERT INTO public.admin_users(email) VALUES ('xi-test@t4928-guest.com') ON CONFLICT DO NOTHING;
+  PERFORM pg_temp.save('e2', 'xi-merged-seed', '{"name":"Mo Merged","email":"xi-merged@t4928-guest.com"}');
+  FOREACH v_persona IN ARRAY ARRAY['fresh','merged','bought','test'] LOOP
+    v_seq := '';
+    FOREACH v_step IN ARRAY v_steps LOOP
+      v_step := replace(replace(v_step::text, '@@', 'xi-' || v_persona || '@t4928-guest.com'), '##',
+        (array_position(ARRAY['fresh','merged','bought','test'], v_persona) + 10)::text)::jsonb;
+      v_ans := pg_temp.save('e2', 'xi-' || v_persona, jsonb_build_object('name', 'Kemi Kay') || v_step);
+      v_seq := v_seq || (v_ans - 'id')::text || ';';
+    END LOOP;
+    IF v_ref IS NULL THEN v_ref := v_seq; RAISE NOTICE 'X-I fresh sequence: %', v_seq; END IF;
+    PERFORM pg_temp.ok(v_seq = v_ref, 'X-I ' || v_persona || ' answers are byte-identical to fresh across 7 saves');
+    -- The same person on a native attempt (its own key): never fires, same answer for all.
+    v_ans := pg_temp.save('e2', 'xi-n-' || v_persona, jsonb_build_object('surface', 'native', 'name', 'Kemi Kay', 'email', 'xi-' || v_persona || '@t4928-guest.com'));
+    PERFORM pg_temp.ok((v_ans - 'id') = '{"saved": true, "adStart": {"fire": false}, "resumeHint": false}'::jsonb,
+      'X-I ' || v_persona || ' native attempt answer is the fixed no-fire answer');
+  END LOOP;
+  PERFORM pg_temp.ok(v_ref LIKE '%"fire": true%' AND (length(v_ref) - length(replace(v_ref, '"fire": true', ''))) / length('"fire": true') = 1,
+    'X-I fire is true exactly once per attempt (first valid web email), never on native or invalid');
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('xi-test')) = 0
+    AND (SELECT status || '/' || close_reason FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('xi-bought')) = 'closed/already_bought',
+    'X-I underneath, test stored nothing and bought is closed/already_bought');
+END
+$xi$;
+
+-- X-J: test and preview checkouts leave nothing (retest P3-1) ---------------------------------------
+DO $xj$
+DECLARE v_before bigint; v_id uuid;
+BEGIN
+  -- A test name on the first save.
+  PERFORM pg_temp.save('e1', 'xj-a', '{"name":"Demo Buyer","email":"xj-a@t4928-guest.com","phone_e164":"+12025550501"}');
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('xj-a')),
+    'X-J a test name stores no record');
+  -- A real-looking first save, then an internal (admin) email on the same attempt.
+  INSERT INTO public.admin_users(email) VALUES ('xj-staff@t4928-guest.com') ON CONFLICT DO NOTHING;
+  PERFORM pg_temp.save('e1', 'xj-b', '{"name":"Rita Real","phone_e164":"+12025550502"}');
+  SELECT id INTO v_id FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('xj-b');
+  PERFORM pg_temp.ok(v_id IS NOT NULL, 'X-J a real-looking first save starts a record');
+  UPDATE public.unfinished_checkouts SET last_activity_at = now() - interval '2 hours' WHERE id = v_id;
+  PERFORM public.unfinished_checkouts_sweep();
+  PERFORM pg_temp.save('e1', 'xj-b', '{"name":"Rita Real","phone_e164":"+12025550502","email":"XJ-Staff@t4928-guest.com"}');
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE id = v_id)
+    AND NOT EXISTS (SELECT 1 FROM public.unfinished_checkout_messages WHERE unfinished_id = v_id),
+    'X-J once the attempt shows a staff email, its record and any booked reminders are gone');
+  PERFORM public.unfinished_checkouts_sweep();
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('xj-b')),
+    'X-J the sweep does not bring it back');
+  -- Host preview: the brand owner, signed in, on a live event; and anyone on a draft event.
+  SELECT count(*) INTO v_before FROM public.unfinished_checkout_attempts;
+  PERFORM pg_temp.save('e1', 'xj-owner', jsonb_build_object('buyer_user_id', pg_temp.u('owner'), 'name', 'Owner Host', 'email', 'xj-owner@t4928-guest.com'));
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency)
+  VALUES (pg_temp.u('e3'), pg_temp.u('brand'), 'T three draft', 't4928-e3', 'event', 'draft', 'public', 'UTC', 'USD');
+  PERFORM set_config('session_replication_role', 'origin', true);
+  PERFORM pg_temp.save('e3', 'xj-draft', '{"name":"Pia Preview","email":"xj-draft@t4928-guest.com"}');
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE unfinished_key IN (pg_temp.u('xj-owner'), pg_temp.u('xj-draft'))),
+    'X-J host preview (owner) and draft-event checkouts store no record');
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.unfinished_checkout_attempts) = v_before,
+    'X-J host preview and draft-event checkouts write no attempts row either');
+  RAISE NOTICE 'OBSERVE X-J attempts rows for the two test attempts (no personal data, kept for the uniform answer): %',
+    (SELECT count(*) FROM public.unfinished_checkout_attempts WHERE unfinished_key IN (pg_temp.u('xj-a'), pg_temp.u('xj-b'))) ;
+END
+$xj$;
 
 ROLLBACK;
