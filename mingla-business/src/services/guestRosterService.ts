@@ -167,3 +167,70 @@ export async function setGuestRosterRsvpApproval(input: {
   }
   return asObject(data);
 }
+
+// ── #4931 G1 / D6: by-hand check-in from the guest list, and undo ───────────
+
+export type RosterCheckInResult =
+  | "success"
+  | "duplicate"
+  | "not_yet_open"
+  | "event_ended"
+  | "revoked"
+  | "not_eligible"
+  | "scan_needed";
+
+export interface RosterCheckInOutcome {
+  result: RosterCheckInResult;
+  /** The id the Undo toast sends back (success only). */
+  checkInId: string | null;
+  admitted: number;
+}
+
+const CHECK_IN_RESULTS: readonly RosterCheckInResult[] = [
+  "success", "duplicate", "not_yet_open", "event_ended", "revoked", "not_eligible", "scan_needed",
+];
+
+/** Checks in everyone on one guest-list row who can come in now. Throws on a refused or failed call. */
+export async function checkInRosterRow(eventId: string, rosterKey: string): Promise<RosterCheckInOutcome> {
+  const { data, error } = await supabase.rpc("issue_4931_roster_check_in", {
+    p_event_id: eventId,
+    p_roster_key: rosterKey,
+  });
+  if (error) throw new Error(error.message || "check_in_failed");
+  const row = (data ?? {}) as { result?: unknown; checkInId?: unknown; admitted?: unknown };
+  const result = CHECK_IN_RESULTS.find((r) => r === row.result);
+  if (result === undefined) throw new Error("check_in_failed");
+  return {
+    result,
+    checkInId: typeof row.checkInId === "string" ? row.checkInId : null,
+    admitted: typeof row.admitted === "number" ? row.admitted : 0,
+  };
+}
+
+/** Undoes one by-hand check-in (event manager and up, within 10 minutes). Throws on failure. */
+export async function undoRosterCheckIn(checkInId: string): Promise<void> {
+  const { error } = await supabase.rpc("issue_4931_undo_roster_check_in", { p_check_in_id: checkInId });
+  if (error) throw new Error(error.message || "undo_failed");
+}
+
+/** Plain words for a check-in that let nobody in. */
+export function rosterCheckInRefusalCopy(result: Exclude<RosterCheckInResult, "success">): string {
+  switch (result) {
+    case "duplicate":
+      return "Already checked in.";
+    case "not_yet_open":
+      return "Check-in isn't open yet for this event.";
+    case "event_ended":
+      return "This event has ended.";
+    case "revoked":
+      return "This event was cancelled.";
+    case "not_eligible":
+      return "Nobody on this booking can be checked in.";
+    case "scan_needed":
+      return "This pass is for set days. Scan it at the door.";
+    default: {
+      const never: never = result;
+      return never;
+    }
+  }
+}

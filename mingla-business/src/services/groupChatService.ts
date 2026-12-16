@@ -56,6 +56,8 @@ export interface EventGroupMessage {
   author_is_mingla_team?: boolean;
   reply_to_id: string | null;
   related_message_ids: string[];
+  /** #4931 D8: members named with @ in this message. */
+  mentions?: Array<{ userId?: string; name?: string }> | null;
 }
 
 export interface EventGroupParticipant {
@@ -117,9 +119,17 @@ export async function getBrandGuestChat(brandId: string): Promise<{
   };
 }
 
+export interface GuestChatSendOptions {
+  /** #4931 D8: the message this one quotes (same chat). */
+  replyToId?: string | null;
+  /** #4931 D8: members named with @ (the server keeps current members only). */
+  mentions?: Array<{ userId: string; name: string }>;
+}
+
 export async function postPlannerMessage(
   conversationId: string,
   content: string,
+  options: GuestChatSendOptions = {},
 ): Promise<{ messageId: string | null; error: string | null }> {
   const { data: auth } = await supabase.auth.getUser();
   const userId = auth.user?.id ?? null;
@@ -133,6 +143,8 @@ export async function postPlannerMessage(
   const { data, error } = await supabase.rpc("issue_4459_send_brand_guest_message", {
     p_conversation_id: conversationId,
     p_content: trimmed,
+    p_reply_to_id: options.replyToId ?? null,
+    p_mentions: (options.mentions ?? []).slice(0, 10).map((m) => ({ userId: m.userId, name: m.name })),
   });
   if (error) return { messageId: null, error: brandGuestErrorCopy(error) };
   const messageId = (data as { id?: string } | null)?.id ?? null;
@@ -165,7 +177,7 @@ export async function listMessages(
   const { data, error } = await supabase
     .from("messages")
     .select(
-      "id, sender_id, content, created_at, marketing_campaign_id, message_type, file_url, file_name, file_size, sender_display_name_snapshot, sender_role_snapshot, sender_kind, reply_to_id, related_message_ids, view_once",
+      "id, sender_id, content, created_at, marketing_campaign_id, message_type, file_url, file_name, file_size, sender_display_name_snapshot, sender_role_snapshot, sender_kind, reply_to_id, related_message_ids, view_once, mentions",
     )
     .eq("conversation_id", conversationId)
     .is("deleted_at", null)
@@ -299,4 +311,68 @@ export async function deleteMessage(
   // #4459: the #4456 unsend path; guests see "Message removed by <Brand>".
   const { error } = await supabase.rpc("unsend_messages", { p_message_ids: [messageId] });
   return { error: error ? brandGuestErrorCopy(error) : null };
+}
+
+// ── #4931 D8 / G2: reactions and Seen by in the Guest chat ──────────────────
+
+export interface GuestChatReaction {
+  emoji: string;
+  count: number;
+  /** The brand has reacted with this emoji (a team member's tap toggles it). */
+  brand: boolean;
+}
+
+/**
+ * Reactions on a page of Guest chat messages: guests' own rows
+ * (direct_message_reactions) plus the brand's (brand_guest_brand_reactions,
+ * which names no person). Throws on a read failure; the caller shows the
+ * messages without pills and logs.
+ */
+export async function listGuestChatReactions(messageIds: string[]): Promise<Map<string, GuestChatReaction[]>> {
+  const byMessage = new Map<string, GuestChatReaction[]>();
+  if (messageIds.length === 0) return byMessage;
+  const [guests, brand] = await Promise.all([
+    supabase.from("direct_message_reactions").select("message_id, emoji").in("message_id", messageIds),
+    supabase.from("brand_guest_brand_reactions").select("message_id, emoji").in("message_id", messageIds),
+  ]);
+  if (guests.error) throw new Error(guests.error.message);
+  if (brand.error) throw new Error(brand.error.message);
+  const add = (messageId: string, emoji: string, isBrand: boolean): void => {
+    const list = byMessage.get(messageId) ?? [];
+    const found = list.find((r) => r.emoji === emoji);
+    if (found) {
+      found.count += 1;
+      found.brand = found.brand || isBrand;
+    } else {
+      list.push({ emoji, count: 1, brand: isBrand });
+    }
+    byMessage.set(messageId, list);
+  };
+  for (const row of (guests.data ?? []) as Array<{ message_id: string; emoji: string }>) add(row.message_id, row.emoji, false);
+  for (const row of (brand.data ?? []) as Array<{ message_id: string; emoji: string }>) add(row.message_id, row.emoji, true);
+  return byMessage;
+}
+
+/** G2: the team reacts as the brand (toggle). Never writes a reaction under a person. */
+export async function toggleBrandGuestReaction(messageId: string, emoji: string): Promise<{ reacted: boolean | null; error: string | null }> {
+  const { data, error } = await supabase.rpc("issue_4931_toggle_brand_guest_reaction", {
+    p_message_id: messageId,
+    p_emoji: emoji,
+  });
+  if (error) return { reacted: null, error: brandGuestErrorCopy(error) };
+  return { reacted: (data as { reacted?: boolean } | null)?.reacted === true, error: null };
+}
+
+/**
+ * "Seen by n": guests (not the team) who marked a brand post read. Returns
+ * null when the reads cannot be loaded, so nothing is shown rather than a
+ * wrong number.
+ */
+export async function countGuestReaders(messageId: string, teamUserIds: ReadonlySet<string>): Promise<number | null> {
+  const { data, error } = await supabase.from("message_reads").select("user_id").eq("message_id", messageId);
+  if (error) {
+    console.warn("[groupChatService] Seen by read failed", error);
+    return null;
+  }
+  return ((data ?? []) as Array<{ user_id: string }>).filter((r) => !teamUserIds.has(r.user_id)).length;
 }

@@ -42,10 +42,39 @@ import { liftedBottomSpacer } from "../../wrappers/keyboardClearance";
 // rather than an animation late.
 import { useKeyboardHeight } from "../../wrappers/useKeyboardHeight";
 import { useRouter } from "expo-router";
+import { copyAddressText as copyTextToClipboard } from "../../utils/copyAddressText";
 
 import { color, materials, radius, space } from "../../constants/designSystem";
 import { supabase } from "../../services/supabase";
-import { markBrandGuestChatRead, postPlannerMessage } from "../../services/groupChatService";
+import {
+  countGuestReaders,
+  listGuestChatReactions,
+  markBrandGuestChatRead,
+  postPlannerMessage,
+  toggleBrandGuestReaction,
+  type GuestChatReaction,
+} from "../../services/groupChatService";
+import {
+  GuestChatMediaError,
+  giphyGifAsPickedFile,
+  guestChatMediaErrorCopy,
+  guestChatMediaKind,
+  sendGuestChatMedia,
+} from "../../services/groupChatMediaService";
+import type { BrandGroupPickedFile } from "../../services/brandGroupFilesService";
+import { pickBrandGroupFiles } from "../messages/brandGroupFilePicker";
+import { BrandGroupFilePermissionError } from "../messages/brandGroupFilePickerShared";
+import { shrinkBrandGroupPickedFile } from "../messages/brandGroupImageShrink";
+import { BrandGroupBubbleGestures } from "../messages/BrandGroupBubbleGestures";
+import { BRAND_GROUP_REACTION_EMOJI } from "../../utils/brandGroupThreadModel";
+import { guestTypingLine, useGuestChatTyping } from "../../hooks/useGuestChatTyping";
+import { GuestChatGifSheet } from "./GuestChatGifSheet";
+import {
+  activeMentionQuery,
+  insertMention,
+  mentionsStillInText,
+  type GuestMention,
+} from "./guestChatComposerModel";
 import { useEventGroupChat } from "../../hooks/useEventGroupChat";
 import { useEventGroupChatModeration } from "../../hooks/useEventGroupChatModeration";
 import { Button } from "../ui/Button";
@@ -157,6 +186,15 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   const [moderationOpen, setModerationOpen] = useState(false);
   // #4931: delete lives in a per-message sheet (long press), not a bin in the list.
   const [messageSheet, setMessageSheet] = useState<(typeof chat.messages)[number] | null>(null);
+  // #4931 D8: reply, reactions (as the brand), mentions; D7: + attach.
+  const [replyTo, setReplyTo] = useState<(typeof chat.messages)[number] | null>(null);
+  const [reactions, setReactions] = useState<Map<string, GuestChatReaction[]>>(new Map());
+  const [reactionsNonce, setReactionsNonce] = useState(0);
+  const [mentions, setMentions] = useState<GuestMention[]>([]);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [gifOpen, setGifOpen] = useState(false);
+  const [mediaSending, setMediaSending] = useState(0);
+  const [seenBy, setSeenBy] = useState<number | null>(null);
   // #4420: Jump to latest (the inverted list's newest end is offset 0).
   const listRef = useRef<FlatList<(typeof chat.messages)[number]>>(null);
   const [farFromLatest, setFarFromLatest] = useState(false);
@@ -215,6 +253,117 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     };
   }, [conversationId, newestMessageId, onRead]);
 
+  // #4931 D8 / G2: guests' reactions plus the brand's. A failed read only
+  // hides the pills until the next one, so it is logged.
+  const messageIdsKey = sortedMessages.map((m) => m.id).join(",");
+  useEffect(() => {
+    if (messageIdsKey.length === 0) return undefined;
+    let active = true;
+    listGuestChatReactions(messageIdsKey.split(","))
+      .then((next) => {
+        if (active) setReactions(next);
+      })
+      .catch((err: unknown) => console.warn("[GroupChatPanel] reactions read failed", err));
+    return () => {
+      active = false;
+    };
+  }, [messageIdsKey, reactionsNonce]);
+
+  const teamIds = useMemo(
+    () => new Set((moderation.participants ?? []).filter((p) => p.is_team).map((p) => p.user_id)),
+    [moderation.participants],
+  );
+  // "Seen by n" under the brand's latest post: guests who read it.
+  const latestBrandPostId = [...sortedMessages].reverse().find((m) => m.sender_kind === "brand")?.id ?? null;
+  useEffect(() => {
+    if (latestBrandPostId === null || moderation.loaded !== true) {
+      setSeenBy(null);
+      return undefined;
+    }
+    let active = true;
+    void countGuestReaders(latestBrandPostId, teamIds).then((n) => {
+      if (active) setSeenBy(n);
+    });
+    return () => {
+      active = false;
+    };
+  }, [latestBrandPostId, teamIds, moderation.loaded]);
+
+  // Typing shows in Open chat only, and the Host only listens (never sends).
+  const typingIds = useGuestChatTyping(conversationId, !broadcastOnly, currentUserId);
+  const typingLine = guestTypingLine(
+    typingIds
+      .map((id) => moderation.participants.find((p) => p.user_id === id && !p.is_team)?.display_name?.trim().split(/\s+/)[0] ?? null)
+      .filter((name): name is string => Boolean(name)),
+  );
+
+  const reactAsBrand = async (messageId: string, emoji: string): Promise<void> => {
+    const result = await toggleBrandGuestReaction(messageId, emoji);
+    if (result.error) {
+      showAlert("Couldn't react", result.error);
+      return;
+    }
+    setReactionsNonce((n) => n + 1);
+  };
+
+  const copyText = async (text: string): Promise<void> => {
+    try {
+      await copyTextToClipboard(text);
+    } catch (err) {
+      showAlert("Couldn't copy", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." }));
+    }
+  };
+
+  const mentionQuery = activeMentionQuery(composer);
+  const mentionMatches = mentionQuery === null
+    ? []
+    : (moderation.participants ?? [])
+      .filter((p) => p.user_id !== currentUserId && (p.display_name ?? "").toLowerCase().includes(mentionQuery.toLowerCase()))
+      .slice(0, 5);
+  const pickMention = (userId: string, name: string): void => {
+    setComposer(insertMention(composer, name));
+    setMentions((prev) => (prev.some((m) => m.userId === userId) ? prev : [...prev, { userId, name }]));
+  };
+
+  // D7: photos (shrunk first), videos and GIFs, one at a time, as the brand.
+  const sendMediaFiles = async (files: BrandGroupPickedFile[]): Promise<void> => {
+    if (conversationId === null) return;
+    const accepted = files.filter((file) => guestChatMediaKind(file.mimeType) !== null);
+    if (accepted.length < files.length) showAlert("Some files weren't added", guestChatMediaErrorCopy("unsupported_type"));
+    for (const file of accepted) {
+      setMediaSending((n) => n + 1);
+      try {
+        const ready = guestChatMediaKind(file.mimeType) === "image" && file.mimeType !== "image/gif"
+          ? await shrinkBrandGroupPickedFile(file)
+          : file;
+        await sendGuestChatMedia({ conversationId, file: ready, replyToId: replyTo?.id ?? null });
+        setReplyTo(null);
+      } catch (err) {
+        showAlert(
+          "Couldn't send that",
+          err instanceof GuestChatMediaError ? guestChatMediaErrorCopy(err.code) : describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." }),
+        );
+      } finally {
+        setMediaSending((n) => n - 1);
+      }
+    }
+    await chat.refresh();
+  };
+
+  const pickFrom = async (source: "photos" | "camera"): Promise<void> => {
+    setAttachOpen(false);
+    try {
+      const picked = await pickBrandGroupFiles(source, 10, {});
+      if (picked.length > 0) await sendMediaFiles(picked);
+    } catch (err) {
+      if (err instanceof BrandGroupFilePermissionError) {
+        showAlert(err.source === "camera" ? "Camera access is off" : "Photo access is off", "Allow access in device settings, then try again.", undefined, { kind: "warn" });
+        return;
+      }
+      showAlert("Couldn't open that", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." }));
+    }
+  };
+
   // #4420: the send goes to the Guest chat that was showing when Send was
   // pressed (captured once), never to the Team chat.
   const sendNow = async (target: BrandThreadSendTarget, content: string): Promise<void> => {
@@ -222,11 +371,16 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     try {
       const result = await threadSupport().dispatchBrandThreadSend(target, content, {
         team: () => Promise.reject(new Error("The Guests composer never sends to the Team chat.")),
-        guests: (id, text) => postPlannerMessage(id, text),
+        guests: (id, text) => postPlannerMessage(id, text, {
+          replyToId: replyTo?.id ?? null,
+          mentions: mentionsStillInText(mentions, text),
+        }),
       });
       if (result.error) throw new Error(result.error);
       if (thread) thread.onSent(target, content);
       else setLocalDraft((current) => (current.trim() === content ? "" : current));
+      setReplyTo(null);
+      setMentions([]);
       await chat.refresh();
     } catch (err) {
       showAlert("Message failed", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." }));
@@ -404,8 +558,50 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
           ]}
           testID="brand-guests-composer"
         >
+          {typingLine !== null ? (
+            <Text style={styles.typingLine} numberOfLines={1} testID="brand-guests-typing">{typingLine}</Text>
+          ) : null}
+          {replyTo !== null ? (
+            <View style={styles.replyBar} testID="brand-guests-reply-bar">
+              <View style={styles.replyBarCopy}>
+                <Text style={styles.replyBarTitle} numberOfLines={1}>
+                  {`Replying to ${replyTo.sender_kind === "brand" ? brandName : replyTo.sender_display_name_snapshot || "a guest"}`}
+                </Text>
+                <Text style={styles.replyBarText} numberOfLines={1}>{replyTo.content || (groupChatMediaKind(replyTo) !== "none" ? "Photo or video" : "")}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyTo(null)} style={styles.replyBarClose} hitSlop={8} testID="brand-guests-reply-cancel">
+                <Icon name="close" size={16} color={color.text2} />
+              </Pressable>
+            </View>
+          ) : null}
+          {mentionMatches.length > 0 ? (
+            <View style={styles.mentionList} testID="brand-guests-mention-list">
+              {mentionMatches.map((member) => (
+                <Pressable
+                  key={member.user_id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Mention ${member.display_name}`}
+                  onPress={() => pickMention(member.user_id, member.display_name)}
+                  style={styles.mentionRow}
+                  testID={`brand-guests-mention-${member.user_id}`}
+                >
+                  <Text style={styles.mentionName} numberOfLines={1}>{member.display_name}</Text>
+                  <Text style={styles.mentionMeta}>{member.is_team ? "Team" : "Guest"}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           <View style={styles.composerRow}>
-            {/* #4931: the + (media) button is wave 2; nothing is drawn for it until it works. */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add a photo, video or GIF"
+              onPress={() => setAttachOpen(true)}
+              disabled={conversationId === null}
+              style={styles.attach}
+              testID="brand-guests-attach"
+            >
+              {mediaSending > 0 ? <ActivityIndicator size="small" color={color.text1} /> : <Icon name="plus" size={20} color={color.text1} />}
+            </Pressable>
             <View style={styles.field}>
               <TextInput
                 value={composer}
@@ -501,7 +697,10 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
           // paths (signed in GroupChatMessageMedia); view once is never shown.
           const hasImage = groupChatMediaKind(message) !== "none";
           const hasCaption = message.content.length > 0;
+          const quoted = message.reply_to_id ? sortedMessages.find((m) => m.id === message.reply_to_id) ?? null : null;
+          const pills = reactions.get(message.id) ?? [];
           return (
+            <BrandGroupBubbleGestures onReply={() => setReplyTo(message)} onDoubleTap={() => void reactAsBrand(message.id, "❤️")}>
             <Pressable
               onLongPress={() => setMessageSheet(message)}
               delayLongPress={350}
@@ -519,6 +718,13 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
             >
               {senderLabel ? (
                 <Text style={styles.senderLabel} numberOfLines={1}>{senderLabel}</Text>
+              ) : null}
+              {message.reply_to_id ? (
+                <View style={styles.quote} testID={`brand-guests-quote-${message.id}`}>
+                  <Text style={styles.quoteText} numberOfLines={2}>
+                    {quoted === null ? "Earlier message" : `${quoted.sender_kind === "brand" ? brandName : quoted.sender_display_name_snapshot || "Guest"}: ${quoted.content || "Photo or video"}`}
+                  </Text>
+                </View>
               ) : null}
               {hasImage ? <GroupChatMessageMedia message={message} mine={mine} /> : null}
               {hasCaption ? (
@@ -539,12 +745,31 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
                   />
                 )
               ) : null}
+              {pills.length > 0 ? (
+                <View style={styles.pills} testID={`brand-guests-reactions-${message.id}`}>
+                  {pills.map((pill) => (
+                    <Pressable
+                      key={pill.emoji}
+                      accessibilityRole="button"
+                      accessibilityLabel={pill.brand ? `Remove the brand's ${pill.emoji}` : `React with ${pill.emoji} as the brand`}
+                      onPress={() => void reactAsBrand(message.id, pill.emoji)}
+                      style={[styles.pill, pill.brand && styles.pillBrand]}
+                    >
+                      <Text style={styles.pillText}>{`${pill.emoji} ${pill.count}`}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
               <View style={styles.messageMetaRow}>
                 <Text style={styles.messageMeta}>
                   {kit.chatTimeLabel(message.created_at, new Date(), language)}
                 </Text>
+                {message.id === latestBrandPostId && seenBy !== null && seenBy > 0 ? (
+                  <Text style={styles.messageMeta} testID="brand-guests-seen-by">{`Seen by ${seenBy}`}</Text>
+                ) : null}
               </View>
             </Pressable>
+            </BrandGroupBubbleGestures>
           );
         }}
       />
@@ -585,6 +810,58 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   const messageOptionsSheet = (
     <Sheet visible={messageSheet !== null} onClose={() => setMessageSheet(null)} snapPoint="half" testID="brand-guests-message-sheet">
       <View style={styles.sheetBody}>
+        <View style={styles.reactRow} accessibilityLabel={`React as ${brandName}`}>
+          {BRAND_GROUP_REACTION_EMOJI.map((emoji) => {
+            const active = messageSheet !== null && (reactions.get(messageSheet.id) ?? []).some((r) => r.emoji === emoji && r.brand);
+            return (
+              <Pressable
+                key={emoji}
+                accessibilityRole="button"
+                accessibilityLabel={active ? `Remove ${emoji}` : `React with ${emoji}`}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  const id = messageSheet?.id;
+                  setMessageSheet(null);
+                  if (id !== undefined) void reactAsBrand(id, emoji);
+                }}
+                style={[styles.reactEmoji, active && styles.reactEmojiActive]}
+                testID={`brand-guests-react-${emoji}`}
+              >
+                <Text style={styles.reactEmojiText}>{emoji}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Reply"
+          style={styles.sheetRow}
+          testID="brand-guests-message-reply"
+          onPress={() => {
+            const target = messageSheet;
+            setMessageSheet(null);
+            if (target !== null) setReplyTo(target);
+          }}
+        >
+          <Icon name="reply" size={20} color={color.text1} />
+          <Text style={styles.sheetRowText}>Reply</Text>
+        </Pressable>
+        {messageSheet !== null && messageSheet.content.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Copy text"
+            style={styles.sheetRow}
+            testID="brand-guests-message-copy"
+            onPress={() => {
+              const text = messageSheet.content;
+              setMessageSheet(null);
+              void copyText(text);
+            }}
+          >
+            <Icon name="copy" size={20} color={color.text1} />
+            <Text style={styles.sheetRowText}>Copy</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={sheetFromBrand ? "Unsend" : "Delete for everyone"}
@@ -619,6 +896,48 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     </Sheet>
   );
 
+  const attachSheet = (
+    <>
+      <Sheet visible={attachOpen} onClose={() => setAttachOpen(false)} snapPoint="half" testID="brand-guests-attach-sheet">
+        <View style={styles.sheetBody}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Photos and videos" style={styles.sheetRow} onPress={() => void pickFrom("photos")} testID="brand-guests-attach-photos">
+            <Icon name="grid" size={20} color={color.text1} />
+            <Text style={styles.sheetRowText}>Photos</Text>
+          </Pressable>
+          {Platform.OS !== "web" ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Camera" style={styles.sheetRow} onPress={() => void pickFrom("camera")} testID="brand-guests-attach-camera">
+              <Icon name="scan" size={20} color={color.text1} />
+              <Text style={styles.sheetRowText}>Camera</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="GIF"
+            style={styles.sheetRow}
+            onPress={() => {
+              setAttachOpen(false);
+              setGifOpen(true);
+            }}
+            testID="brand-guests-attach-gif"
+          >
+            <Icon name="sparkle" size={20} color={color.text1} />
+            <Text style={styles.sheetRowText}>GIF</Text>
+          </Pressable>
+        </View>
+      </Sheet>
+      <GuestChatGifSheet
+        visible={gifOpen}
+        onClose={() => setGifOpen(false)}
+        onPick={(gif) => {
+          setGifOpen(false);
+          void giphyGifAsPickedFile(gif.mediaUrl, gif.id)
+            .then((file) => sendMediaFiles([file]))
+            .catch((err: unknown) => showAlert("Couldn't send that GIF", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." })));
+        }}
+      />
+    </>
+  );
+
   // #4420: inside the brand's thread the thread owns the header and switcher.
   if (thread) {
     return (
@@ -627,6 +946,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         {body}
         {moderationSheet}
         {messageOptionsSheet}
+        {attachSheet}
       </View>
     );
   }
@@ -674,6 +994,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
       {body}
       {moderationSheet}
       {messageOptionsSheet}
+      {attachSheet}
     </SafeScreen>
   );
 };
@@ -776,6 +1097,27 @@ const styles = StyleSheet.create({
   emptyText: { color: color.text2, fontSize: 14, lineHeight: 20, textAlign: "center", maxWidth: 380 },
   messageRowBrand: { backgroundColor: color.card3, borderColor: color.lineStrong },
   composerRow: { flexDirection: "row", alignItems: "flex-end", gap: space[2] },
+  attach: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: color.fill.inset, borderWidth: 1, borderColor: color.line },
+  replyBar: { flexDirection: "row", alignItems: "center", gap: space[2], paddingVertical: 6, paddingHorizontal: space[3], borderRadius: radius.md, backgroundColor: color.fill.inset },
+  replyBarCopy: { flex: 1, minWidth: 0 },
+  replyBarTitle: { color: color.text2, fontSize: 12, fontWeight: "600" },
+  replyBarText: { color: color.text3, fontSize: 13 },
+  replyBarClose: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  mentionList: { borderRadius: radius.md, borderWidth: 1, borderColor: color.line, backgroundColor: color.card2, overflow: "hidden" },
+  mentionRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[3] },
+  mentionName: { flex: 1, minWidth: 0, color: color.text1, fontSize: 15 },
+  mentionMeta: { color: color.text3, fontSize: 12 },
+  typingLine: { color: color.text3, fontSize: 12 },
+  quote: { marginBottom: 6, paddingLeft: 8, borderLeftWidth: 2, borderLeftColor: color.lineStrong },
+  quoteText: { color: color.text3, fontSize: 12, lineHeight: 16 },
+  pills: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 6 },
+  pill: { minHeight: 26, paddingHorizontal: 8, borderRadius: radius.full, justifyContent: "center", borderWidth: 1, borderColor: color.line, backgroundColor: color.fill.inset },
+  pillBrand: { borderColor: color.lineStrong, backgroundColor: color.fill.status },
+  pillText: { color: color.text1, fontSize: 12 },
+  reactRow: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space[2], paddingVertical: space[2] },
+  reactEmoji: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  reactEmojiActive: { backgroundColor: color.fill.status },
+  reactEmojiText: { fontSize: 24 },
   teamUnavailable: { flexDirection: "row", alignItems: "center", gap: space[2], paddingHorizontal: space[4], paddingVertical: space[2], borderBottomWidth: 1, borderBottomColor: color.line },
   teamUnavailablePill: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: radius.full, borderWidth: 1, borderColor: color.line, opacity: 0.6 },
   teamUnavailablePillText: { color: color.text4, fontSize: 13, fontWeight: "600" },

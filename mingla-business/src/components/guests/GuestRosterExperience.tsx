@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   Platform,
   Pressable,
@@ -24,8 +25,11 @@ import type {
   GuestRosterSort,
 } from "../../types/guestRoster";
 import {
+  checkInRosterRow,
   createGuestRosterRequestId,
   executeGuestRosterAction,
+  rosterCheckInRefusalCopy,
+  undoRosterCheckIn,
   previewGuestRosterAction,
   setGuestRosterRsvpApproval,
 } from "../../services/guestRosterService";
@@ -76,7 +80,7 @@ const LazyConfirmDialog = React.lazy(() =>
 );
 
 // #4931 D2: the one chip row. A count shows only once the summary has loaded; "Checked in"
-// is uncounted until the roster summary carries it (G5, wave 2).
+// counts from summary.checkedIn (G5) and stays uncounted on a server without it.
 const CHIP_FILTERS: ReadonlyArray<{ key: GuestRosterFilter; label: string }> = [
   { key: "all", label: "All" },
   { key: "confirmed", label: "Confirmed" },
@@ -206,30 +210,45 @@ const DOT_COLOR: Record<ReturnType<typeof rosterStatusDot>, string> = {
   text3: color.text3,
 };
 
-/** #4931 D6: the check-in mark. A status mark for now: see the [TRANSITIONAL] note on RosterRow. */
-const CheckInCircle: React.FC<{ row: GuestRosterRow }> = ({ row }) => {
+/**
+ * #4931 D6 / G1: the check-in circle. Tapping it checks in everyone on the row who can come in now
+ * (tickets and RSVP party, issue_4931_roster_check_in) and offers Undo for 5 s. A full row is a
+ * status mark (no button).
+ */
+const CheckInCircle: React.FC<{ row: GuestRosterRow; busy: boolean; onCheckIn?: (row: GuestRosterRow) => void }> = ({ row, busy, onCheckIn }) => {
   if (row.party.activeTickets <= 0 && row.rsvpId === null) return null;
   const total = Math.max(row.party.activeTickets, row.party.size);
   const done = total > 0 && row.party.checkedIn >= total;
+  if (done || onCheckIn === undefined) {
+    return (
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={done ? "Checked in" : "Not checked in"}
+        testID={`roster-check-in-${row.rosterKey}`}
+        style={[styles.checkCircle, done && styles.checkCircleOn]}
+      >
+        {done ? <Text style={styles.checkTick}>✓</Text> : null}
+      </View>
+    );
+  }
   return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={done ? "Checked in" : "Not checked in"}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Check in ${row.displayName}`}
+      accessibilityState={{ busy, disabled: busy }}
+      disabled={busy}
+      onPress={() => onCheckIn(row)}
+      hitSlop={7}
       testID={`roster-check-in-${row.rosterKey}`}
-      style={[styles.checkCircle, done && styles.checkCircleOn]}
+      style={styles.checkCircle}
     >
-      {done ? <Text style={styles.checkTick}>✓</Text> : null}
-    </View>
+      {busy ? <ActivityIndicator size="small" color={color.text2} /> : null}
+    </Pressable>
   );
 };
 
-/**
- * [TRANSITIONAL] #4931 wave 2: the circle is display-only here. Ticket holders get by-hand check-in
- * and undo from the wave 2 RPCs; an RSVP guest's by-hand check-in (host_check_in_rsvp_guest) takes a
- * plus-one guest id that a roster row does not carry, so it stays in the RSVP guest sheet. Exit: wave 2.
- */
-const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null }> = ({ row, onPress, selectionMode, selected, timeZone, freeTag }) => {
+const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null; checkInBusy?: boolean; onCheckIn?: (row: GuestRosterRow) => void }> = ({ row, onPress, selectionMode, selected, timeZone, freeTag, checkInBusy = false, onCheckIn }) => {
   const bookedLine = rosterBookedLine(row, timeZone);
   const invitationLabel = rosterInvitationLabel(row.invitationStatus);
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
@@ -259,7 +278,7 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
           </Text>
         </View>
       </View>
-      {selectionMode ? null : <CheckInCircle row={row} />}
+      {selectionMode ? null : <CheckInCircle row={row} busy={checkInBusy} onCheckIn={onCheckIn} />}
     </Pressable>
   );
 };
@@ -671,6 +690,47 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     }
   }, [eventId, query, removeTarget, showToast]);
 
+  // #4931 D6 / G1: tap the circle to check the row in; Undo for 5 s. A failure leaves the circle as it was.
+  const [checkInKey, setCheckInKey] = useState<string | null>(null);
+  const handleCheckIn = useCallback(async (row: GuestRosterRow) => {
+    if (checkInKey !== null) return;
+    setCheckInKey(row.rosterKey);
+    try {
+      const outcome = await checkInRosterRow(eventId, row.rosterKey);
+      if (outcome.result !== "success") {
+        showToast("info", rosterCheckInRefusalCopy(outcome.result));
+        return;
+      }
+      const checkInId = outcome.checkInId;
+      const id = nextToastEntryId();
+      useToastStore.getState().upsert({
+        id,
+        kind: "success",
+        message: `${row.displayName} checked in`,
+        autoDismissMs: 5000,
+        onDismiss: () => useToastStore.getState().remove(id),
+        testID: "roster-check-in-toast",
+        ...(checkInId === null ? {} : {
+          action: {
+            label: "Undo",
+            onPress: () => {
+              useToastStore.getState().remove(id);
+              void undoRosterCheckIn(checkInId)
+                .then(() => query.refreshFromFirstPage())
+                .catch(() => showToast("info", "Couldn't undo. Try again from the guest's details."));
+            },
+          },
+        }),
+      });
+    } catch {
+      const id = nextToastEntryId();
+      useToastStore.getState().upsert({ id, kind: "error", message: "Couldn't check in. Try again.", onDismiss: () => useToastStore.getState().remove(id) });
+    } finally {
+      setCheckInKey(null);
+      query.refreshFromFirstPage();
+    }
+  }, [checkInKey, eventId, query, showToast]);
+
   const closePreview = useCallback(() => {
     executeRequest.current = null;
     setActionPreview(null);
@@ -752,7 +812,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} testID="guest-roster-chips">
             {CHIP_FILTERS.map((chip) => (
               <CountChip key={chip.key} label={chip.label} selected={filter === chip.key}
-                count={summary === undefined ? null : chip.key === "all" ? summary.all : chip.key === "confirmed" ? summary.confirmed : chip.key === "no_response" ? summary.notResponded : chip.key === "needs_attention" ? summary.needsAttention : null}
+                count={summary === undefined ? null : chip.key === "all" ? summary.all : chip.key === "confirmed" ? summary.confirmed : chip.key === "no_response" ? summary.notResponded : chip.key === "needs_attention" ? summary.needsAttention : chip.key === "checked_in" ? summary.checkedIn ?? null : null}
                 onPress={() => setFilter(chip.key)} />
             ))}
           </ScrollView>
@@ -816,7 +876,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         ) : (
           <View style={[styles.list, isWideDesktop && styles.listDesktop]}>
             <View style={styles.listCard}>
-            {rows.map((row, index) => <React.Fragment key={row.rosterKey}>{index > 0 ? <View style={styles.separator} /> : null}<RosterRow row={row} eventId={eventId} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
+            {rows.map((row, index) => <React.Fragment key={row.rosterKey}>{index > 0 ? <View style={styles.separator} /> : null}<RosterRow row={row} eventId={eventId} checkInBusy={checkInKey === row.rosterKey} onCheckIn={(target) => void handleCheckIn(target)} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
               onPress={() => { if (selectionMode) toggleSelected(row); else setSelected(row); }} /></React.Fragment>)}
             </View>
             {query.isFetchNextPageError ? (
