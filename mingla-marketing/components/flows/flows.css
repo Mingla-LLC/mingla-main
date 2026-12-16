@@ -27,3 +27,4 @@
 :is([data-landing], :root) .embedded-booking-for { display: flex; flex-direction: column; gap: 4px; }
 :is([data-landing], :root) .embedded-booking-for p { margin: 0; overflow-wrap: anywhere; }
 :is([data-landing], :root) .fl-own-wrap { display: contents; }
+:is([data-landing], :root) .pu-close { white-space: nowrap; flex: none; }
