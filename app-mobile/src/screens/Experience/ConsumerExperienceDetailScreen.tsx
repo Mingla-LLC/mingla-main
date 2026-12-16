@@ -334,6 +334,8 @@ export default function ConsumerExperienceDetailScreen({
   // issue #868 [cover-gallery], M.1b — single owner of the shown hero item (shared
   // by the cover pager + the row). Before the early-returns to preserve hook order.
   const [coverIndex, setCoverIndex] = useState<number>(0);
+  // issue #4921: the live finger drag of the cover swipe (written by HeroSwipeSurface, drawn by the pager).
+  const coverDragX = useRef(new Animated.Value(0)).current;
   // issue #4921: the full-screen photo viewer (null = closed). While it is open the
   // cover video is paused.
   const [photoViewer, setPhotoViewer] = useState<PhotoViewerRequest | null>(null);
@@ -1582,6 +1584,7 @@ export default function ConsumerExperienceDetailScreen({
               gallery={heroGallery}
               activeIndex={coverIndex}
               onActiveIndexChange={setCoverIndex}
+              dragX={coverDragX}
               heroAccessibilitySubject={heroSubject}
               coverMediaAlt={heroCoverAlt}
               coverMediaType={coverMediaType}
@@ -1616,6 +1619,7 @@ export default function ConsumerExperienceDetailScreen({
               count={heroSequence.length}
               index={coverIndex}
               onIndexChange={setCoverIndex}
+              dragX={coverDragX}
               onTap={handleHeroTap}
               accessibilityLabel={`${seed.title} photos`}
               style={styles.coverSpacer}

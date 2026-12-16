@@ -57,7 +57,7 @@ Deno.test("happy: index 0 -> 2 -> 0 keeps one player and one replaceAsync, pause
 Deno.test("pager gate: page 0 is always rendered; a non-zero page draws on top", () => {
   const src = code(read("../CoverGalleryPager.tsx"));
   // the cover node sits in the always-rendered base page, not in a conditional branch
-  assert(/<View\s*\n\s*style=\{styles\.page\}[\s\S]{0,160}\{coverNode\}\s*\n\s*<\/View>/.test(src));
+  assert(/<Animated\.View\s*\n\s*style=\{\[styles\.page[\s\S]{0,260}\{coverNode\}\s*\n\s*<\/Animated\.View>/.test(src));
   assert(!/item === undefined \? \(\s*\n\s*<View[^>]*>\s*\n\s*\{coverNode\}/.test(src));
   assert(/\{item === undefined \? null : \(/.test(src));
   assert(/pageOnTop:\s*\{\s*\n\s*\.\.\.StyleSheet\.absoluteFillObject/.test(src), "the photo page is absolute-fill on top");
@@ -87,12 +87,13 @@ Deno.test("sheet gate: the swipe is on the spacer in front of the sheet, and the
   ]) {
     const src = code(read(rel));
     assert(/<HeroSwipeSurface\s*\n\s*count=\{heroSequence\.length\}/.test(src), rel);
+    assert(/dragX=\{coverDragX\}/.test(src), `${rel}: the live drag reaches the pager`);
     assert(/style=\{styles\.coverSpacer\}\s*\n\s*onLayout=\{handleMotionSpacerLayout\}\s*\n\s*testID="issue-4921-hero-swipe"/.test(src), `${rel}: the surface IS the spacer`);
     assert(!/pointerEvents=\{galleryActive \? "none" : undefined\}/.test(src), `${rel}: the old pointerEvents none spacer is gone`);
     assert(/onTap=\{handleHeroTap\}/.test(src), `${rel}: a cover photo opens the viewer`);
   }
   const surface = code(read("../../../app-mobile/src/components/offering/HeroSwipeSurface.tsx"));
-  assert(/activeOffsetX\(\[-16, 16\]\)/.test(surface) && /failOffsetY\(\[-10, 10\]\)/.test(surface));
+  assert(/heroSwipeIntent/.test(surface), "claim thresholds 16 / 10 live in heroSwipeIntent");
   assert(/accessibilityRole="adjustable"/.test(surface));
   assert(/accessibilityActions=\{\[\{ name: 'increment' \}, \{ name: 'decrement' \}\]\}/.test(surface));
   assert(/accessibilityValue=\{\{ text: `\$\{index \+ 1\} of \$\{count\}` \}\}/.test(surface));

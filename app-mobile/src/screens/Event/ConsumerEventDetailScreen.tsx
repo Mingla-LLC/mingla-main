@@ -568,6 +568,8 @@ export default function ConsumerEventDetailScreen({
   // (0 = cover, i = gallery[i-1]) shared by the cover pager + the row. Placed with
   // the other hooks (before the loading early-returns) to preserve hook order.
   const [coverIndex, setCoverIndex] = useState<number>(0);
+  // issue #4921: the live finger drag of the cover swipe (written by HeroSwipeSurface, drawn by the pager).
+  const coverDragX = useRef(new Animated.Value(0)).current;
   // issue #4921: the full-screen photo viewer (null = closed). While it is open the
   // cover video is paused.
   const [photoViewer, setPhotoViewer] = useState<PhotoViewerRequest | null>(null);
@@ -2440,6 +2442,7 @@ export default function ConsumerEventDetailScreen({
               gallery={heroGallery}
               activeIndex={coverIndex}
               onActiveIndexChange={setCoverIndex}
+              dragX={coverDragX}
               heroAccessibilitySubject={fnd.title}
               coverMediaAlt={heroCoverAlt}
               coverMediaType={fnd.coverMediaType}
@@ -2482,6 +2485,7 @@ export default function ConsumerEventDetailScreen({
               count={heroSequence.length}
               index={coverIndex}
               onIndexChange={setCoverIndex}
+              dragX={coverDragX}
               onTap={handleHeroTap}
               accessibilityLabel={`${fnd.title} photos`}
               style={styles.coverSpacer}

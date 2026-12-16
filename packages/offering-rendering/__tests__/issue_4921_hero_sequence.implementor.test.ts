@@ -17,7 +17,9 @@ import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.t
 import {
   buildOfferingHeroSequence,
   heroGalleryItems,
+  heroDragOffset,
   heroSwipeDirection,
+  heroSwipeIntent,
   HERO_SEQUENCE_CAP,
   nextHeroIndex,
 } from "../offeringHeroSequence.ts";
@@ -194,4 +196,40 @@ Deno.test("source gate: the row shows from 2 items and scrolls itself to the act
   assert(/if \(gallery\.length < 1\) return null;/.test(row), "hidden for a single item");
   assert(/scrollRef\.current\?\.scrollTo\(\{ x, y: 0, animated: !reduceMotion \}\)/.test(row));
   assert(/\[activeIndex, reduceMotion, variant\]/.test(row));
+});
+
+Deno.test("claim / decline: only a clearly sideways drag is claimed; a vertical drag stays with the sheet", () => {
+  assertEquals(heroSwipeIntent({ dx: 16, dy: 0 }), "claim");
+  assertEquals(heroSwipeIntent({ dx: -30, dy: 8 }), "claim");
+  assertEquals(heroSwipeIntent({ dx: -30, dy: 10 }), "claim", "10 pt up or down is still sideways intent");
+  assertEquals(heroSwipeIntent({ dx: 15, dy: 0 }), "wait", "under 16 pt sideways never pages");
+  assertEquals(heroSwipeIntent({ dx: 3, dy: 11 }), "decline", "vertical first goes to the sheet");
+  assertEquals(heroSwipeIntent({ dx: 0, dy: -40 }), "decline");
+  assertEquals(heroSwipeIntent({ dx: 40, dy: 25 }), "decline", "a diagonal is not claimed");
+  assertEquals(heroSwipeIntent({ dx: 2, dy: 2 }), "wait");
+});
+
+Deno.test("the cover follows the finger 1:1, and 0.3x at the first and last page (edge resistance)", () => {
+  assertEquals(heroDragOffset({ dx: -100, index: 1, count: 5 }), -100);
+  assertEquals(heroDragOffset({ dx: 100, index: 1, count: 5 }), 100);
+  assertEquals(heroDragOffset({ dx: 100, index: 0, count: 5 }), 30, "no previous page");
+  assertEquals(heroDragOffset({ dx: -100, index: 0, count: 5 }), -100, "page 0 has a next page");
+  assertEquals(heroDragOffset({ dx: -100, index: 4, count: 5 }), -30, "no next page");
+  assertEquals(heroDragOffset({ dx: 100, index: 4, count: 5 }), 100);
+});
+
+Deno.test("source gate: the surface claims through heroSwipeIntent, settles in 320 ms, and honours reduce motion", () => {
+  const src = code(read("../../../app-mobile/src/components/offering/HeroSwipeSurface.tsx"));
+  assert(/PanResponder\.create/.test(src) && /heroSwipeIntent\(\{ dx: g\.dx, dy: g\.dy \}\)/.test(src));
+  assert(/onStartShouldSetPanResponder: \(\) => false/.test(src), "never claims at touch start");
+  assert(/phase\.current = 'declined'/.test(src), "a vertical start is declined for the whole touch");
+  assert(/onPanResponderTerminationRequest: \(\) => false/.test(src));
+  assert(/dragX\.setValue\(heroDragOffset\(/.test(src), "live follow with edge resistance");
+  assert(/SETTLE_MS = 320/.test(src) && /Easing\.bezier\(0\.33, 1, 0\.68, 1\)/.test(src));
+  assert(/useNativeDriver: true/.test(src));
+  assert(/if \(live\.current\.reduceMotion\) \{\s*\n\s*dragX\.setValue\(value\);/.test(src), "reduce motion: instant settle");
+  assert(/settleTo\(0\); \/\/ under the threshold, or at an end: snap back/.test(src));
+  assert(/settleTo\(direction === 1 \? -w : w, \(\) => change\(next\)\)/.test(src));
+  const pager = code(read("../CoverGalleryPager.tsx"));
+  assert(/dragX\?: Animated\.Value/.test(pager) && /drag\.setValue\(0\)/.test(pager), "the pager draws the drag and resets it on commit");
 });

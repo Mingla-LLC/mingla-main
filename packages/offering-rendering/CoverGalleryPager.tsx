@@ -32,7 +32,6 @@
 import React from "react";
 import {
   Animated,
-  Easing,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -44,16 +43,13 @@ import {
   HeroMediaChangeAnnouncer,
 } from "./heroMediaAccessibility";
 import { type EventCoverMediaType, type OfferingGalleryImage } from "./types";
-import { useReduceMotionPreference } from "./useReduceMotionPreference";
 
 type PagerItem = OfferingGalleryImage & { stopIndex?: number };
 
-// A page change settles in 320 ms, ease-out, from the side the guest swiped
-// towards. Reduce motion: the change is instant. Returning to page 0 is instant
-// too (the video was never unmounted, so nothing needs to arrive).
-const PAGE_SETTLE_MS = 320;
-const PAGE_SETTLE_EASING = Easing.bezier(0.33, 1, 0.68, 1);
-
+// #4921: the cover follows the finger. The surface that owns the gesture
+// (HeroSwipeSurface) writes the live drag into `dragX` (React Native core Animated,
+// no new dependency) and animates the settle; this pager only DRAWS: the current
+// page moves with the finger and the neighbour page rides in beside it.
 export interface CoverGalleryPagerProps {
   /** sequence index 0 — the screen's EXISTING <EventCoverMedia> (unchanged, video-capable). */
   coverNode: React.ReactNode;
@@ -65,6 +61,8 @@ export interface CoverGalleryPagerProps {
   heroAccessibilitySubject?: string | null;
   coverMediaAlt?: string | null;
   coverMediaType?: EventCoverMediaType | null;
+  /** Live horizontal drag in points (negative = finger moving left). Owned by the swipe surface. */
+  dragX?: Animated.Value;
   testID?: string;
 }
 
@@ -78,6 +76,7 @@ export const CoverGalleryPager: React.FC<CoverGalleryPagerProps> = ({
   heroAccessibilitySubject = null,
   coverMediaAlt = null,
   coverMediaType = null,
+  dragX,
   testID,
 }) => {
   const lastIndex = gallery.length; // sequence indices are 0..gallery.length
@@ -97,66 +96,78 @@ export const CoverGalleryPager: React.FC<CoverGalleryPagerProps> = ({
         : null,
   });
 
-  const reduceMotion = useReduceMotionPreference();
   const { width: windowWidth } = useWindowDimensions();
-  const slide = React.useRef(new Animated.Value(0)).current;
-  const previousIndexRef = React.useRef(clamped);
-  const previousItemRef = React.useRef<PagerItem | undefined>(item);
-  // The page that was showing, kept underneath while the new one slides in, so
-  // the paused video never shows through mid-slide.
-  const [under, setUnder] = React.useState<PagerItem | null>(null);
-
+  const fallbackDrag = React.useRef(new Animated.Value(0)).current;
+  const drag = dragX ?? fallbackDrag;
+  // Which side the finger is leaning (-1 = left, so the NEXT page rides in). Only a
+  // sign change is state; the motion itself never leaves the native driver.
+  const [lean, setLean] = React.useState<-1 | 0 | 1>(0);
+  React.useEffect(() => {
+    const id = drag.addListener(({ value }) => {
+      const next = value < 0 ? -1 : value > 0 ? 1 : 0;
+      setLean((current) => (current === next ? current : next));
+    });
+    return () => drag.removeListener(id);
+  }, [drag]);
+  // A new page is committed: the drag is spent, the new page is at rest.
   React.useLayoutEffect(() => {
-    const previous = previousIndexRef.current;
-    const previousItem = previousItemRef.current;
-    previousIndexRef.current = clamped;
-    previousItemRef.current = item;
-    if (previous === clamped || clamped === 0 || reduceMotion) {
-      slide.setValue(0);
-      setUnder(null);
-      return;
-    }
-    setUnder(previousItem ?? null);
-    slide.setValue(clamped > previous ? windowWidth : -windowWidth);
-    Animated.timing(slide, {
-      toValue: 0,
-      duration: PAGE_SETTLE_MS,
-      easing: PAGE_SETTLE_EASING,
-      useNativeDriver: true,
-    }).start(() => setUnder(null));
-    // item is derived from clamped + gallery; clamped is the trigger
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clamped]);
+    drag.setValue(0);
+    setLean(0);
+  }, [clamped, drag]);
+
+  const behindLeft = React.useMemo(
+    () => Animated.add(drag, new Animated.Value(-windowWidth)),
+    [drag, windowWidth],
+  );
+  const beside = React.useMemo(
+    () => Animated.add(drag, new Animated.Value(windowWidth)),
+    [drag, windowWidth],
+  );
+  const neighbourIndex = lean === -1 ? clamped + 1 : lean === 1 ? clamped - 1 : -1;
+  const neighbour: PagerItem | undefined =
+    neighbourIndex >= 1 && neighbourIndex <= gallery.length
+      ? gallery[neighbourIndex - 1]
+      : undefined;
+  // Page 0 moves with the finger when it is the shown page, and slides in from the
+  // left when it is the page being revealed from page 1.
+  const baseTranslate =
+    clamped === 0 ? drag : clamped === 1 && lean === 1 ? behindLeft : 0;
 
   return (
     <View style={styles.pager} testID={testID}>
       {/* #4921: page 0 (the cover, a video or a picture) is ALWAYS mounted. */}
-      <View
-        style={styles.page}
+      <Animated.View
+        style={[styles.page, { transform: [{ translateX: baseTranslate }] }]}
         testID={testID !== undefined ? `${testID}-page-cover` : undefined}
       >
         {coverNode}
-      </View>
-      {under === null ? null : (
-        <View style={styles.pageOnTop} pointerEvents="none">
-          <EventCoverMedia
-            mediaUrl={under.url}
-            mediaType={under.type ?? "image"}
-            height="100%"
-            width="100%"
-          />
-        </View>
-      )}
+      </Animated.View>
       {/* A non-zero page is drawn on top of it, never instead of it. */}
       {item === undefined ? null : (
         <Animated.View
-          style={[styles.pageOnTop, { transform: [{ translateX: slide }] }]}
+          style={[styles.pageOnTop, { transform: [{ translateX: drag }] }]}
           testID={testID !== undefined ? `${testID}-page-${clamped}` : undefined}
         >
           <EventCoverMedia
             mediaUrl={item.url}
             mediaType={item.type ?? "image"}
             accessibleLabel={accessibleLabel}
+            height="100%"
+            width="100%"
+          />
+        </Animated.View>
+      )}
+      {neighbour === undefined ? null : (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.pageOnTop,
+            { transform: [{ translateX: lean === -1 ? beside : behindLeft }] },
+          ]}
+        >
+          <EventCoverMedia
+            mediaUrl={neighbour.url}
+            mediaType={neighbour.type ?? "image"}
             height="100%"
             width="100%"
           />

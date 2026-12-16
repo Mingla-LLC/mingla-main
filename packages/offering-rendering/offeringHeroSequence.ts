@@ -175,3 +175,31 @@ export function heroGalleryItems(sequence: ReadonlyArray<HeroItem>): HeroGallery
   }
   return out;
 }
+
+/** Sideways travel (points) before the cover claims a swipe. */
+export const HERO_CLAIM_DX = 16;
+/** Vertical travel (points) that hands the touch to the sheet instead. */
+export const HERO_DECLINE_DY = 10;
+/** The finger moves the edge page this fraction of the drag (resistance, no neighbour). */
+export const HERO_EDGE_RESISTANCE = 0.3;
+
+/**
+ * Who owns a drag that started on the cover. "claim": clearly sideways, the cover
+ * follows the finger. "decline": it went vertical first, so the gorhom sheet keeps
+ * it for good. "wait": too small to tell yet.
+ */
+export function heroSwipeIntent(input: { dx: number; dy: number }): "claim" | "decline" | "wait" {
+  const adx = Math.abs(input.dx);
+  const ady = Math.abs(input.dy);
+  if (adx >= HERO_CLAIM_DX && ady <= HERO_DECLINE_DY) return "claim";
+  if (ady > HERO_DECLINE_DY) return "decline";
+  return "wait";
+}
+
+/** The drag the cover shows: 1:1 with a neighbour, 0.3x at the first / last page. */
+export function heroDragOffset(input: { dx: number; index: number; count: number }): number {
+  const { dx, index, count } = input;
+  const atStart = index <= 0 && dx > 0;
+  const atEnd = index >= count - 1 && dx < 0;
+  return atStart || atEnd ? dx * HERO_EDGE_RESISTANCE : dx;
+}
