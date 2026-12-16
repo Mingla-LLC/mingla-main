@@ -669,7 +669,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4928 S1 unfinished checkouts: migration 20290124004928 and its pg17 suite registered after #4847 M50 / #4912 in the #1857, #1931 and #2117 inventories; skipped on the #1931 lane (references brand_discounts); re-sealed.
 // #4928 S1 rework: the tester's pg17 suite (issue_4928_unfinished_checkouts.tester.pg17.test.sql) registered beside the implementor suite in the #1857 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "861bacad50a33bccf1be7b7e9374f3510369a71f819cbffaef549f4d963e2dbc";
+// #4928 S2 reminders: the S2 pg17 suite (issue_4928_unfinished_reminders.implementor.pg17.test.sql) registered beside the S1 suites in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "54bd77b53ee8f042f3b149959db705050764ba329d4d966ea9ff81a7e0d92b46";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
