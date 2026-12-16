@@ -50,6 +50,12 @@ export const issueCardLink = (formId, recordId, channel, reason, submissionId = 
 export const revokeCardLink = (tokenId, reason) => rpc("flow_token_revoke", { p_token_id: tokenId, p_reason: reason });
 export const cardLinks = (recordId) => rpc("flows_card_tokens", { p_record: recordId });
 
+// ── #4847 S10: the flow each free tool offers after its report ───────────────
+/** { can_edit, tools: [{ tool, tool_name, form_id, flow_name, flow_key, flow_status, updated_by, updated_at }] } */
+export const toolFollowOns = () => rpc("tool_follow_ons_get");
+/** Offer this flow after the tool's report (formId), or stop offering one (null). Always with a reason. */
+export const setToolFollowOn = (tool, formId, reason) => rpc("tool_follow_on_set", { p_tool: tool, p_form_id: formId, p_reason: reason });
+
 // ── Next up ─────────────────────────────────────────────────────────────────
 /** { count, items } */
 export const leadsWaiting = (scope = "mine") => rpc("flows_leads_waiting", { p_scope: scope });

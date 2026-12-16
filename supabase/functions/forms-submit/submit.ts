@@ -119,6 +119,8 @@ export interface SubmitDb {
   flowSave?(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** #4847 S2: queue HostQualifiedLead for a grade made before the Lead stored its ad context. */
   queueQualified?(submissionId: string): Promise<void>;
+  /** #4847 S10: false when this follow-on response's person already sent a tool report Lead in the last 24 hours. */
+  toolLeadOk?(submissionId: string): Promise<boolean>;
   /** The SupabaseClient recordLabelledLead writes through (ad_match_contexts, ad_conversions). */
   // deno-lint-ignore no-explicit-any
   adClient: any;
@@ -1110,6 +1112,27 @@ function flowSqlStatus(code: string): { status: number; error: string } {
   }
 }
 
+/**
+ * #4847 S10: may this tool follow-on response send its Lead? The server rule (tool_follow_on_lead_ok) is false when
+ * the same person (email or card) had a tool report Lead stored in the last 24 hours. A failed check sends the Lead,
+ * as before S10 (one Lead per response still holds).
+ */
+export async function toolFollowOnLeadOk(
+  deps: SubmitDeps,
+  responseId: string,
+  log: (line: string) => void,
+): Promise<boolean> {
+  if (!deps.db.toolLeadOk) return true;
+  try {
+    const ok = await deps.db.toolLeadOk(responseId);
+    if (!ok) log(`[forms-submit] tool_follow_on_lead_skipped sub=${responseId}`);
+    return ok;
+  } catch {
+    log(`[forms-submit] tool_follow_on_check_failed sub=${responseId}`);
+    return true;
+  }
+}
+
 async function handleFlow(
   req: Request,
   body: Record<string, unknown>,
@@ -1228,7 +1251,11 @@ async function handleFlow(
 
   // One Lead per response, when About you is finished (gap 16).
   let leadEventId: string | null = null;
-  if (res.lead_send === true && responseId && contact.email) {
+  // #4847 S10: a follow-on from a tool report sends no second Lead for the same person within 24 hours.
+  const leadAfterTool = res.lead_send === true && responseId && contact.email && (entry === "tool_report" || entry === "outreach_link")
+    ? await toolFollowOnLeadOk(deps, responseId, log)
+    : true;
+  if (res.lead_send === true && responseId && contact.email && leadAfterTool) {
     const label = res.lead_label === "creator" || res.lead_label === "local" ? res.lead_label : "host";
     leadEventId = await recordLabelledLead(deps.db.adClient, {
       label,

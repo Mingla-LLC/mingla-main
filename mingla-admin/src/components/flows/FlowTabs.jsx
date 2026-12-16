@@ -18,6 +18,7 @@ import { FormPreviewFrame } from "../forms/FormPreviewFrame";
 import { CopyFormLink } from "../forms/OwnPageTab";
 import { ReasonSheet } from "../work/WorkKit";
 import { CardPicker } from "../messages/CardPicker";
+import { ToolFollowOnPicker } from "./ToolFollowOnPicker";
 import {
   LINK_CHANNELS, RESPONSE_STATE_WORDS, adEventsFor, compareDefinitions, describeProblems, entryWord, hasEntry, outreachUrl, ownPageSlug,
   previewDefFromFlow, setOwnPageSlug, slugify, toggleEntry,
@@ -105,6 +106,7 @@ export function WhereShowsTab({ form, draft, edit, canEdit, canIssue }) {
           {[["ad", "Meta ad"], ["qr", "QR code"], ["tool_report", "Tool report follow-on"], ["host_app", "Inside Mingla Host"]].map(([kind, label]) => (
             <label key={kind} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={hasEntry(draft, kind)} disabled={!canEdit} onChange={(e) => edit(toggleEntry(draft, kind, e.target.checked))} />{label}</label>
           ))}
+          {hasEntry(draft, "tool_report") && <ToolFollowOnPicker form={form} canEdit={canEdit} />}
         </div>
       </Panel>
       <WebsiteWhere form={form} />

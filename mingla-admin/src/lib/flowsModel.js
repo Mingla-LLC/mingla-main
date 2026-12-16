@@ -694,3 +694,20 @@ export function firstSaleRows(rows) {
     rate: Number(r.responses) > 0 ? Math.round((Number(r.first_sale) / Number(r.responses)) * 100) : null,
   }));
 }
+
+// ── #4847 S10: Follow-on from a tool (Where it shows) ───────────────────────
+/** One row per free tool: whether this flow is the one it offers, or which other flow is. */
+export function toolFollowOnRows(data, formId) {
+  const tools = Array.isArray(data?.tools) ? data.tools : [];
+  return tools.map((t) => {
+    const mine = !!formId && t.form_id === formId;
+    const other = !mine && t.form_id ? (t.flow_name || "another flow") : null;
+    return {
+      tool: t.tool,
+      name: t.tool_name || t.tool,
+      mine,
+      other,
+      words: mine ? "Offered after this tool's report" : other ? `Now offers “${other}”` : "Offers no flow",
+    };
+  });
+}

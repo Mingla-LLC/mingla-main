@@ -379,6 +379,13 @@ export function fetchCallSchedule() {
 export function setCallSchedule(patch, reason = null) {
   return call(() => supabase.rpc("crm_call_schedule_set", { p_patch: patch, p_reason: reason }));
 }
+// #4847 S10: Work › Settings: the "Review tool lead" task for new free-tool cards (off by default; owner or admin, with a reason).
+export function fetchToolCardsSettings() {
+  return call(() => supabase.rpc("tool_cards_settings_get"));
+}
+export function setToolCardsNextAction(on, reason) {
+  return call(() => supabase.rpc("tool_cards_settings_set", { p_on: on, p_reason: reason }));
+}
 export function fetchConversion(days) {
   return call(() => supabase.rpc("crm_conversion", { p_days: days }));
 }

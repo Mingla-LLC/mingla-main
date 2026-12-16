@@ -142,6 +142,12 @@ export function restSubmitDb(supabase: Client): SubmitDb {
       const { error } = await supabase.rpc("flows_qualified_lead_queue", { p_submission: submissionId });
       if (error) throw new Error("qualified_queue_failed");
     },
+    // #4847 S10: a tool follow-on sends no second Lead in a day (tool_follow_on_lead_ok, service role).
+    async toolLeadOk(submissionId: string) {
+      const { data, error } = await supabase.rpc("tool_follow_on_lead_ok", { p_submission: submissionId });
+      if (error) throw new Error("tool_lead_check_failed");
+      return data !== false;
+    },
     async saveSession(payload: Record<string, unknown>) {
       const { data, error } = await supabase.rpc("forms_session_save", {
         p: payload,

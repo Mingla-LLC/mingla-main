@@ -32,6 +32,7 @@ import { refreshStages } from "../hooks/useCrmConfig";
 import { EmailSendersSection } from "../components/work/EmailSendersSection";
 import { SetupPacksSection } from "../components/setup/SetupPacksSection";
 import { CallScheduleSection } from "../components/work/CallScheduleSection";
+import { ToolCardsSetting } from "../components/work/ToolCardsSetting";
 
 const TABS = [["stages", "Stages"], ["rotation", "Lead rotation"], ["calls", "Call schedule"], ["senders", "Email senders"], ["setup", "Setup packs"]];
 const PIPES = [["hosts", "Hosts"], ["creators", "Creators"], ["locals", "Locals"]];
@@ -195,7 +196,7 @@ export function WorkSettingsPage() {
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader title="Work settings" description="Stages, the lead rotation, the call schedule, the email senders and the setup packs. Every change is kept." back={{ label: "Back to Work", onClick: () => { window.location.hash = carryPanels("#/work-board", window.location.hash); } }} />
       <TabRow tabs={TABS} value={tab} onChange={(t) => setSearch(t === "stages" ? "" : `tab=${t}`, { replace: true })} label="Settings" />
-      {tab === "stages" ? <StagesTab /> : tab === "rotation" ? <RotationTab /> : tab === "calls" ? <CallScheduleSection /> : tab === "setup" ? <SetupPacksSection /> : <EmailSendersSection />}
+      {tab === "stages" ? <StagesTab /> : tab === "rotation" ? <RotationTab /> : tab === "calls" ? <div className="flex min-w-0 flex-col gap-4"><CallScheduleSection /><ToolCardsSetting /></div> : tab === "setup" ? <SetupPacksSection /> : <EmailSendersSection />}
       <p className="text-[13px] text-[var(--a-text2)]">ICPs are edited in <a className="font-semibold underline" href="#/grading">Grading</a>.</p>
     </div>
   );

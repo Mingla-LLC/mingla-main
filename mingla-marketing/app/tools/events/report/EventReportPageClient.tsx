@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import { fetchEventReport, type EventReport } from '@/lib/growth-tools-submit'
 import { EventReportView } from '../EventReportView'
 import { ReportLinkInvalid, ReportLoading } from '../../_template/ReportShell'
+import { ToolFollowOn } from '../../_template/ToolFollowOn'
 
 type State =
   | { phase: 'loading' }
@@ -38,5 +39,11 @@ export function EventReportPageClient() {
     return <ReportLinkInvalid tool="events" back="Back to the predictor" body="Report links are private and can expire. Run the predictor again to get a fresh report emailed to you." />
   }
 
-  return <EventReportView report={state.report} runId={state.runId} />
+  return (
+    <>
+      <EventReportView report={state.report} runId={state.runId} />
+      {/* #4847 S10: the tool's follow-on flow, when one is offered. */}
+      <ToolFollowOn tool="events" runId={state.runId} token={token} />
+    </>
+  )
 }
