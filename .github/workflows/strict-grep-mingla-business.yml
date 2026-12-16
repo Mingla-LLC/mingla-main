@@ -928,6 +928,12 @@ jobs:
         run: >-
           npx jest --runInBand
           src/components/checkoutReminders/__tests__/issue_4928_checkout_reminders_settings.implementor.test.tsx
+      - name: "Issue #4928: Checkout reminders entry rows (event edit and brand edit)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/components/event/__tests__/issue_4928_checkout_reminders_row.implementor.test.tsx
+          src/components/brand/__tests__/issue_4928_checkout_reminders_row.implementor.test.tsx
       - name: "Issue #1384: Business authoring and buyer rendering suite"
         working-directory: mingla-business
         run: |

@@ -103,6 +103,8 @@ jest.mock("../LazyCreatorStep5Tickets", () => ({ CreatorStep5Tickets: (): null =
 jest.mock("../EditAfterPublishBanner", () => ({ EditAfterPublishBanner: (): null => null }));
 // [TEST-MOD #4514] the lazy "Guest questions" row is not under test here.
 jest.mock("../../forms/formsOwner", () => ({ GuestQuestionsRow: (): null => null }));
+// [TEST-MOD #4928] the lazy "Checkout reminders" row is not under test here.
+jest.mock("../../checkoutReminders/CheckoutRemindersEntryRow", () => ({ __esModule: true, default: (): null => null }));
 jest.mock("../EventTicketCheckoutAccessCard", () => ({
   EventTicketCheckoutAccessCard: (): null => null,
 }));

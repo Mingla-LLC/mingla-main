@@ -163,6 +163,11 @@ const GuestQuestionsRow = React.lazy(() =>
   import("../forms/formsOwner").then((m) => ({ default: m.GuestQuestionsRow })),
 );
 
+// #4928 S2 — the "Checkout reminders" entry row (event), on demand like the row above.
+const CheckoutRemindersEntryRow = React.lazy(
+  () => import("../checkoutReminders/CheckoutRemindersEntryRow"),
+);
+
 /**
  * #4514 — where the "Guest questions" row sits: right after "Tickets" on a
  * ticketed event (before Settings) and right after "RSVP" on an RSVP, the last
@@ -224,6 +229,7 @@ import type { NewTicketPreset } from "../../utils/ticketLinkEligibility";
 import {
   SECTIONS,
   sectionsForMode,
+  checkoutRemindersAfterSection,
   type SectionConfig,
   type SectionKey,
 } from "./editPublishedSections";
@@ -2286,6 +2292,18 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
                   brandId={brandId}
                   kind={rsvpMode ? "rsvp" : "event"}
                   testID="edit-guest-questions-row"
+                />
+              </React.Suspense>
+            ) : null}
+            {sec.key === checkoutRemindersAfterSection(rsvpMode) &&
+            brandId !== null &&
+            liveEvent.serverEventId !== null ? (
+              <React.Suspense fallback={null}>
+                <CheckoutRemindersEntryRow
+                  brandId={brandId}
+                  eventId={liveEvent.serverEventId}
+                  eventRouteId={liveEvent.id}
+                  testID="edit-checkout-reminders-row"
                 />
               </React.Suspense>
             ) : null}

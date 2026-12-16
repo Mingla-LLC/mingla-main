@@ -120,6 +120,11 @@ interface ToastState {
   message: string;
 }
 
+// #4928 S2 — Checkout reminders entry row, on demand.
+const LazyCheckoutRemindersEntryRow = React.lazy(
+  () => import("../checkoutReminders/CheckoutRemindersEntryRow"),
+);
+
 /**
  * ORCH-1256 — the closed set of `?section=` deep-link targets on the brand
  * edit page (one per to-do-row destination). Each value maps to exactly one
@@ -1024,6 +1029,18 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
             <Text style={styles.kindHint}>
               Used for your events&apos; times and when discounts start and end.
             </Text>
+          </View>
+
+          {/* #4928 S2 — the brand default for Checkout reminders (opens ?section=checkout-reminders). */}
+          <Text style={styles.sectionLabel}>CHECKOUT REMINDERS</Text>
+          <View style={styles.fieldsCol}>
+            <React.Suspense fallback={null}>
+              <LazyCheckoutRemindersEntryRow
+                brandId={brand.id}
+                eventId={null}
+                testID="brand-checkout-reminders-row"
+              />
+            </React.Suspense>
           </View>
 
           {/* SECTION C — Contact */}
