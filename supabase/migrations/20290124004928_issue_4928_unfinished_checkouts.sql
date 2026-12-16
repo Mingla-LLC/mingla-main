@@ -817,7 +817,7 @@ DECLARE
   v_sold_out boolean := false;
   v_lines jsonb;
   v_dates uuid[];
-  v_disc_row record;
+  v_disc_row jsonb;
 BEGIN
   SELECT * INTO m FROM public.unfinished_checkout_messages WHERE id = p_message_id;
   IF NOT FOUND THEN RETURN jsonb_build_object('messageId', p_message_id, 'missing', true); END IF;
@@ -871,7 +871,8 @@ BEGIN
    WHERE x.unfinished_id = u.id AND x.kind = 'reminder_2';
 
   IF m.kind = 'reminder_2' AND v_disc IS NOT NULL THEN
-    SELECT d.id, d.code, d.value_type, d.value_bps, d.value_minor, d.currency INTO v_disc_row
+    SELECT jsonb_build_object('id', d.id, 'code', d.code, 'valueType', d.value_type,
+             'valueBps', d.value_bps, 'valueMinor', d.value_minor, 'currency', d.currency) INTO v_disc_row
       FROM public.brand_discounts d
      WHERE d.id = v_disc AND d.brand_id = u.brand_id AND d.kind = 'code' AND d.status = 'active'
        AND d.deleted_at IS NULL AND d.code IS NOT NULL AND (d.ends_at IS NULL OR d.ends_at > now());
@@ -908,10 +909,7 @@ BEGIN
           AND x.sent_at > now() - interval '7 days'),
     'reminder2DueAt', v_r2_due,
     'brandName', v_brand.name, 'brandSlug', v_brand.slug, 'brandContactEmail', v_brand.contact_email,
-    'discount', CASE WHEN v_disc_row.id IS NULL THEN NULL ELSE jsonb_build_object(
-       'id', v_disc_row.id, 'code', v_disc_row.code, 'valueType', v_disc_row.value_type,
-       'valueBps', v_disc_row.value_bps, 'valueMinor', v_disc_row.value_minor,
-       'currency', v_disc_row.currency) END,
+    'discount', v_disc_row,
     'ticketNames', COALESCE((SELECT jsonb_object_agg(tt.id::text, tt.name) FROM public.ticket_types tt
         WHERE tt.event_id = u.event_id), '{}'::jsonb));
 END;
