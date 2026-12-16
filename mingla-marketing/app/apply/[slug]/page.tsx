@@ -9,7 +9,8 @@ import { SitePage } from '@/components/site/site-page'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
 import { ApplyClient } from './apply-client'
 import { FlowOwnPage } from './flow-page'
-import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
+import { flowOf, isFlowForm, isMovedForm, type FlowFormLike } from '@/lib/flows/model'
+import { MovedFormClient } from './moved-form-client'
 import { CallAudienceProvider } from '@/components/site/call-audience'
 import { FormLook } from '@/components/forms/form-look'
 import { designOf } from '@/lib/forms/design'
@@ -57,7 +58,9 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   const dark = (own.bg ?? 'night') !== 'paper'
   const terms = TERMS[form.audience]
   // #4847 S3: a flow (forms.kind = 'flow') is rendered by the flow renderer, step by step.
-  if (isFlowForm(form as unknown as FlowFormLike)) {
+  // #4847 S6: a form moved to Flows keeps its own page exactly (below); only its card is answered as a flow.
+  const moved = isMovedForm(flowOf(form as unknown as FlowFormLike))
+  if (isFlowForm(form as unknown as FlowFormLike) && !moved) {
     return (
       <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
         <CallAudienceProvider audience={form.audience}>
@@ -87,7 +90,7 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
                 </h1>
                 {own.lead ? <p className="ap-lead">{own.lead}</p> : null}
               </div>
-              <ApplyClient form={form} slug={slug} />
+              {moved ? <MovedFormClient form={form as unknown as FlowFormLike} /> : <ApplyClient form={form} slug={slug} />}
               <p className="fk-legal">
                 By sending this you agree to the <a href={terms.href}>{terms.label}</a> and <a href="/privacy-policy">Privacy policy</a>.
               </p>

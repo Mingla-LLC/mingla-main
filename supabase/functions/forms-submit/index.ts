@@ -14,6 +14,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   handleFormsRequest,
+  servedKind,
   type LiveForm,
   PER_FORM_10MIN,
   type SubmitDb,
@@ -43,10 +44,17 @@ export function restSubmitDb(supabase: Client): SubmitDb {
         version = v?.version ?? null;
         definition = v?.definition ?? null;
       }
+      // #4847 S6: a form moved to Flows is answered as the form until its flow is in use (flows_submit_mode).
+      let mode: unknown = "form";
+      if (data.kind === "flow") {
+        const { data: m, error: me } = await supabase.rpc("flows_submit_mode", { p_form_id: data.id });
+        if (me) throw new Error("mode_read_failed");
+        mode = m;
+      }
       return {
         id: data.id,
         key: data.key,
-        kind: data.kind === "flow" ? "flow" : "form",
+        kind: servedKind(data.kind, mode),
         audience: data.audience,
         status: data.status,
         template: data.template,

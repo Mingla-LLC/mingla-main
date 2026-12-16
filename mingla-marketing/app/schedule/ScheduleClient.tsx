@@ -244,7 +244,10 @@ export function ScheduleClient({
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null)
   // #4847 S3: a flow carries the details it already has; only a missing required one opens the form.
-  const carriedComplete = Boolean(carried?.name && carried.email && carried.phone && (!isHost || (carried.icp && carried.social_handle)))
+  // #4847 S6: a flow's booking (bookingFor, with its response) carries name, email, phone and business; the host type
+  // may be left for the server to fill from the card's Books as, and the social is optional there.
+  const flowBooking = bookingFor && Boolean(formSubmissionId)
+  const carriedComplete = Boolean(carried?.name && carried.email && carried.phone && (!isHost || (flowBooking ? carried.business : (carried.icp && carried.social_handle))))
   const [editingDetails, setEditingDetails] = useState(embedded && !initialHandoffToken && (!carried || !carriedComplete || startEditing))
   const [securityCheck, setSecurityCheck] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
@@ -346,7 +349,7 @@ export function ScheduleClient({
   // typed when no live city could be read ("Somewhere else" when blank).
   const bookedCity = cityFallback ? cityOther.trim() || SOMEWHERE_ELSE : city
   const errors: Partial<Record<Field, string>> = isHost
-    ? bookingErrors({ name, email, icp, socialPlatform, socialHandle, venue, website })
+    ? flowBookingErrors(bookingErrors({ name, email, icp, socialPlatform, socialHandle, venue, website }), flowBooking, icp, socialHandle)
     : programBookingErrors({ audience, name, email, city: bookedCity, socialPlatform, socialHandle, makes, workUrl, firstPlace })
   const phoneOk = /^\s*\+/.test(phone) && /^[1-9]\d{6,14}$/.test(phone.replace(/\D/g, ''))
   const phoneMessage = (phoneTouched || phoneServer) && !phoneOk ? 'That number looks short. Start with your country code, like +234.' : undefined
@@ -424,6 +427,7 @@ export function ScheduleClient({
       ...(guestPayload(guests) ? { guest_emails: guestPayload(guests) } : {}),
       ...(isHost
         ? {
+            // #4847 S6: a flow booking may send an empty host type and social (the server fills the host type from Books as).
             icp,
             social_platform: socialPlatform,
             social_handle: socialHandle.trim(),
@@ -1204,4 +1208,16 @@ export function ScheduleClient({
       </div>
     </section>
   )
+}
+
+/**
+ * #4847 S6: a flow's own booking (S4b) needs no host type (the server fills it from the card's Books as) and no social;
+ * when either is given it is still checked. Every other booking keeps every rule.
+ */
+export function flowBookingErrors<K extends string>(errors: Partial<Record<K, string>>, flowBooking: boolean, icp: string, socialHandle: string): Partial<Record<K, string>> {
+  if (!flowBooking) return errors
+  const out = { ...errors } as Record<string, string>
+  if (!icp) delete out.icp
+  if (!socialHandle.trim()) delete out.social
+  return out as Partial<Record<K, string>>
 }

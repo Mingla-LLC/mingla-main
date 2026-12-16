@@ -481,9 +481,20 @@ export interface FormRendererProps {
   sendLabel?: string
   onDone?: (outcome: Extract<SubmitOutcome, { ok: true }>, firstName: string | null, booking?: BookingBasics | null) => void
   onDirty?: (dirty: boolean) => void
+  /**
+   * #4847 S6: a form moved to Flows, answered as a flow's About you step. The same fields, words, order, design and
+   * checks; the answers go to the flow (forms-submit action "flow") instead of the form path. Returns null when the
+   * flow took them, or the words to show when it did not.
+   */
+  onSubmitAnswers?: (answers: Answers, contact: FlowStepContact) => Promise<string | null>
+  /** #4847 S6: "save as they type" for a moved form, through the flow (op "save"). */
+  onSaveContact?: (contact: FlowStepContact) => Promise<boolean>
 }
 
-export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'Send', onDone, onDirty }: FormRendererProps) {
+/** #4847 S6: the contact a moved form's answers carry, read with the form's own rules. */
+export interface FlowStepContact { name: string | null; email: string; phone_e164: string | null; phone_country: string | null; first_name: string | null; consent?: boolean; consent_text?: string }
+
+export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'Send', onDone, onDirty, onSubmitAnswers, onSaveContact }: FormRendererProps) {
   const def = useMemo<FormDefinition>(() => ({
     v: 1, audience: form.audience, fields: form.fields, ads: { lead_on: true, goal: 'none' }, routing: { card: { on: false } }, after_submit: form.after_submit,
   }), [form])
@@ -555,6 +566,16 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       send: () => {
         if ((honeypot.current?.value ?? '') !== '') return
         if (isPrivateFormPage(window.location.pathname, window.location.search)) return
+        if (onSaveContact) {
+          // #4847 S6: a moved form saves its contact through the flow; the same ticks for what was kept.
+          const r = validateAnswers(def, answers.current, localToday())
+          const email = typeof r.email === 'string' ? r.email : ''
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !r.phone_e164) return
+          const keys = form.fields.filter((f) => (f.type === 'email' && email) || (f.type === 'phone' && r.phone_e164) || (f.type === 'name' && r.name)).map((f) => f.key)
+          void onSaveContact({ name: r.name ?? null, email, phone_e164: r.phone_e164 ?? null, phone_country: r.phone_country ?? null, first_name: r.first_name ?? null })
+            .then((ok) => { if (live && ok) setSavedKeys((prev) => (keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys]))) })
+          return
+        }
         const sent = unfinishedAnswers(form.fields, answers.current)
         let zone: string | undefined
         try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { zone = undefined }
@@ -573,7 +594,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     })
     saver.current = s
     return () => { live = false; s.cancel(); if (saver.current === s) saver.current = null }
-  }, [saveOn, form, placement, contactKeys])
+  }, [saveOn, form, placement, contactKeys, onSaveContact, def])
 
   useEffect(() => {
     // #4238: on a form's own page the key is shared with the video hero (lib/forms/page-visit.ts).
@@ -657,6 +678,21 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     setFailure(null)
     const visible: Answers = {}
     for (const f of form.fields) if (isVisible(f, form.fields, answers.current) && f.key in answers.current) visible[f.key] = answers.current[f.key]
+    if (onSubmitAnswers) {
+      // #4847 S6: the flow takes the answers (its server decides the next step and sends the one Lead).
+      const problem = await onSubmitAnswers(visible, { name: res.name ?? null, email: typeof res.email === 'string' ? res.email : '', phone_e164: res.phone_e164 ?? null, phone_country: res.phone_country ?? null, first_name: res.first_name ?? null,
+        consent: res.consent === true, consent_text: form.fields.find((f) => f.type === 'consent')?.label })
+      if (problem === null) {
+        saver.current?.cancel()
+        clearDraft(form.id)
+        formEvent('form_submitted', ctx, { deduped: false })
+        setState('done')
+        return
+      }
+      setState('idle')
+      setFailure(problem)
+      return
+    }
     const outcome = await postForm(submitBody({
       idempotencyKey: idem.current, formId: form.id, version: form.version, answers: visible, placement,
       spotKey, blockId, openedAt: openedAt.current, honeypot: honeypot.current?.value ?? '',
