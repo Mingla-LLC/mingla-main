@@ -114,6 +114,17 @@ export function restSubmitDb(supabase: Client): SubmitDb {
       if (error) throw new Error(String(error.message ?? "flow_failed"));
       return (data ?? {}) as Record<string, unknown>;
     },
+    // #4847 S4b: masked prefill and "Not you?" (flows_public_preview / flows_public_not_you, service role).
+    async flowPreview(formId: string, token: string) {
+      const { data, error } = await supabase.rpc("flows_public_preview", { p_form_id: formId, p_token: token });
+      if (error) throw new Error("flow_preview_failed");
+      return data && typeof data === "object" ? data as Record<string, unknown> : null;
+    },
+    async flowNotYou(formId: string, token: string) {
+      const { data, error } = await supabase.rpc("flows_public_not_you", { p_form_id: formId, p_token: token });
+      if (error) throw new Error("flow_not_you_failed");
+      return data === true;
+    },
     async flowSave(payload: Record<string, unknown>) {
       const { data, error } = await supabase.rpc("flows_session_save", { p: payload });
       if (error) throw new Error(String(error.message ?? "flow_save_failed"));

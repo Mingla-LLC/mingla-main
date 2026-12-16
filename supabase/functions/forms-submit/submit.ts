@@ -111,6 +111,10 @@ export interface SubmitDb {
   ): Promise<string | null>;
   /** #4847 S2: one flow step on the server (flows_step): Route, card, grade, ending, hand-off token. */
   flowStep?(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** #4847 S4b: the masked details a link token may show on this flow (flows_public_preview); null for nothing. */
+  flowPreview?(formId: string, token: string): Promise<Record<string, unknown> | null>;
+  /** #4847 S4b: "Not you?" revokes the link token (flows_public_not_you), so no response is linked to its card. */
+  flowNotYou?(formId: string, token: string): Promise<boolean>;
   /** #4847 S2: save a flow's contact as they type (flows_session_save). */
   flowSave?(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** #4847 S2: queue HostQualifiedLead for a grade made before the Lead stored its ad context. */
@@ -194,6 +198,30 @@ export function trackLimited(ipHash: string, nowMs: number): boolean {
 export function resetTrackLimiter(): void {
   trackBuckets.clear();
   saveBuckets.clear();
+  previewBuckets.clear();
+}
+
+/**
+ * #4847 S4b: masked-prefill lookups and "Not you?" per salted IP hash, per instance. A page asks once per
+ * load; 10 a minute is far above one visitor and stops anyone walking tokens (each is 43 random characters).
+ */
+export const PREVIEW_PER_IP_MINUTE = 10;
+const previewBuckets = new Map<string, number[]>();
+
+export function previewLimited(ipHash: string, nowMs: number): boolean {
+  const hits = (previewBuckets.get(ipHash) ?? []).filter((t) => t > nowMs - TRACK_WINDOW_MS);
+  if (hits.length >= PREVIEW_PER_IP_MINUTE) {
+    previewBuckets.set(ipHash, hits);
+    return true;
+  }
+  hits.push(nowMs);
+  previewBuckets.set(ipHash, hits);
+  if (previewBuckets.size > 10_000) {
+    for (const [k, v] of previewBuckets) {
+      if (!v.some((t) => t > nowMs - TRACK_WINDOW_MS)) previewBuckets.delete(k);
+    }
+  }
+  return false;
 }
 
 /**
@@ -547,7 +575,13 @@ async function handlePost(
   if (body.action === "flow") {
     const flowIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       "unknown";
-    if (saveLimited(await hashIp(flowIp), now())) {
+    const flowHash = await hashIp(flowIp);
+    // #4847 S4b: the masked prefill and "Not you?" have their own, tighter limit.
+    if (body.op === "preview" || body.op === "not_you") {
+      if (previewLimited(flowHash, now())) return json({ error: "rate_limited" }, 429, cors);
+      return await handleFlowToken(body, deps, cors, log);
+    }
+    if (saveLimited(flowHash, now())) {
       return json({ error: "rate_limited" }, 429, cors);
     }
     return await handleFlow(req, body, deps, cors, log);
@@ -1012,6 +1046,44 @@ export function flowClientAnswer(
     out.handoff_token = res.handoff_token;
   }
   return out;
+}
+
+/** Only these masked fields ever leave the server for a link token (never a raw value, the card or the token's state). */
+export function flowPreviewAnswer(raw: Record<string, unknown> | null): Record<string, unknown> {
+  if (!raw || (raw.kind !== "outreach" && raw.kind !== "handoff")) return { preview: null };
+  const m = raw.masked && typeof raw.masked === "object" && !Array.isArray(raw.masked)
+    ? raw.masked as Record<string, unknown>
+    : {};
+  const masked: Record<string, string> = {};
+  for (const k of ["name", "phone", "email"]) {
+    const v = m[k];
+    if (typeof v === "string" && v.trim() !== "") masked[k] = v.slice(0, 80);
+  }
+  return Object.keys(masked).length ? { preview: { kind: raw.kind, masked } } : { preview: null };
+}
+
+async function handleFlowToken(
+  body: Record<string, unknown>,
+  deps: SubmitDeps,
+  cors: Record<string, string>,
+  log: (line: string) => void,
+): Promise<Response> {
+  const formId = typeof body.form_id === "string" && UUID_RE.test(body.form_id) ? body.form_id : null;
+  const token = typeof body.token === "string" && FLOW_TOKEN_RE.test(body.token) ? body.token : null;
+  if (!formId || !token) return json({ error: "validation" }, 400, cors);
+  try {
+    if (body.op === "not_you") {
+      if (!deps.db.flowNotYou) return json({ error: "server" }, 500, cors);
+      await deps.db.flowNotYou(formId, token);
+      // The same answer whether or not the token existed, so nobody learns which tokens are real.
+      return json({ ok: true }, 200, cors);
+    }
+    if (!deps.db.flowPreview) return json({ error: "server" }, 500, cors);
+    return json(flowPreviewAnswer(await deps.db.flowPreview(formId, token)), 200, cors);
+  } catch {
+    log(`[forms-submit] flow_token_failed form=${formId} op=${String(body.op)}`);
+    return json({ error: "server" }, 500, cors);
+  }
 }
 
 function flowSqlStatus(code: string): { status: number; error: string } {
