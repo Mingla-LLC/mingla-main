@@ -34,6 +34,7 @@ function deps(
     rateOk?: boolean | Error;
     price?: { totalMinor: number; currency: string } | Error;
     answer?: Record<string, unknown> | Error;
+    enabled?: boolean | Error;
   } = {},
 ): { deps: UnfinishedDeps; calls: Calls } {
   const calls: Calls = { saves: [], priced: [], rate: [], contact: [] };
@@ -70,6 +71,10 @@ function deps(
       },
       resume: (token) =>
         Promise.resolve({ expired: false, eventId: EVENT, token }),
+      enabled: () =>
+        opts.enabled instanceof Error
+          ? Promise.reject(opts.enabled)
+          : Promise.resolve(opts.enabled ?? false),
       log: () => {},
     },
   };
@@ -252,4 +257,10 @@ Deno.test("helpers: bot user agents and cart parsing", () => {
     lines: [{ ticketTypeId: TT, quantity: 1 }],
     eventDateIds: [],
   });
+});
+
+Deno.test("enabled: reports the Mingla-wide switch; a read failure reads as off", async () => {
+  assertEquals(await (await handleUnfinishedCheckout(req({ action: "enabled" }), deps({ enabled: true }).deps)).json(), { enabled: true });
+  assertEquals(await (await handleUnfinishedCheckout(req({ action: "enabled" }), deps().deps)).json(), { enabled: false });
+  assertEquals(await (await handleUnfinishedCheckout(req({ action: "enabled" }), deps({ enabled: new Error("db") }).deps)).json(), { enabled: false });
 });

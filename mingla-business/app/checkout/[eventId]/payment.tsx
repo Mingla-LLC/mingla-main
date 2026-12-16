@@ -246,6 +246,7 @@ function CheckoutPaymentScreenContent({
     eventDateIds,
     checkoutAttemptIdFor,
     resetCheckoutAttempt,
+    unfinishedKey,
   } = useCart();
   const totals = useCartQuoteTotals();
   // #3645 — the quote held NOW is under the provider's minimum: the sentence
@@ -648,6 +649,9 @@ function CheckoutPaymentScreenContent({
             // request. The server derives the payout anchor and applies the
             // event's pricing mode; the client never nominates either.
             ...(eventDateIds.length > 0 ? { eventDateIds } : {}),
+            // #4928 — links this session to the buyer's unfinished checkout. A private ticket
+            // link never saves, so it never links either.
+            ...(ticketLinkToken === null ? { unfinishedKey } : {}),
             ...queueOptIn,
           });
           if (checkout.kind === "queued") {
@@ -982,6 +986,7 @@ function CheckoutPaymentScreenContent({
       discountCode,
       checkoutAttemptIdFor,
       resetCheckoutAttempt,
+      unfinishedKey,
       brand?.id,
       event,
       eventId,

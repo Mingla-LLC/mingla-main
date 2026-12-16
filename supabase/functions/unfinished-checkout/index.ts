@@ -102,6 +102,12 @@ serve(async (req: Request): Promise<Response> => {
       if (error) throw new Error("resume_failed");
       return (data ?? { expired: true, eventId: null }) as Record<string, unknown>;
     },
+    async enabled(): Promise<boolean> {
+      const { data, error } = await supabase.from("feature_flags").select("is_enabled")
+        .eq("flag_key", "checkout_recovery").maybeSingle();
+      if (error) throw new Error("flag_read_failed");
+      return data?.is_enabled === true;
+    },
     log: (message: string) => console.warn(message),
   });
 });

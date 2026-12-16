@@ -45,6 +45,12 @@ export interface TicketCheckoutCreateInput {
   /** issue #3827 — bearer proof for hidden private-ticket tiers. */
   ticketLinkToken?: string;
   /**
+   * #4928 — the cart attempt's unfinished-checkout key. The server links the new session to the
+   * buyer's unfinished record (payment step). Omitted when absent so every other request stays
+   * byte-identical.
+   */
+  unfinishedKey?: string;
+  /**
    * issue #2150 — the buyer status token from THIS guest's earlier submit for
    * this event, when the browser still holds one.
    *
@@ -1019,6 +1025,10 @@ export const createTicketCheckout = async (
       // the request stays byte-identical for non-ad traffic. The edge fn persists
       // it on ticket_checkout_sessions.attribution_click_id (WP-B threading).
       ...(clickId !== null ? { attribution_click_id: clickId } : {}),
+      // #4928 — forwarded only when present (paid web checkout without a private link).
+      ...(typeof input.unfinishedKey === "string" && input.unfinishedKey.length > 0
+        ? { unfinishedKey: input.unfinishedKey }
+        : {}),
       ...(matchData.fbp !== null ? { fbp: matchData.fbp } : {}),
       ...(matchData.fbc !== null ? { fbc: matchData.fbc } : {}),
       ...(matchData.scid !== null ? { scid: matchData.scid } : {}),

@@ -4,6 +4,9 @@
 // POST {action:"save", ...}   saves a buyer's cart and details as they type (web Your details) or
 //                             when a signed-in Explorer buyer reaches the ticket cart's pay step.
 // POST {action:"resume", token} the Finish booking link (tokens are minted by the reminder, S2).
+// POST {action:"enabled"}     whether the Mingla-wide checkout_recovery switch is on, so the
+//                             page shows no "Saved" ticks while nothing is being saved. It says
+//                             nothing about any person, so the save answer stays uniform.
 //
 // Rules (spec §4.2):
 //   - the cart is priced by the server (the checkout quote RPC), never by the client;
@@ -45,6 +48,7 @@ export interface UnfinishedDeps {
   accountContact(userId: string): Promise<AccountContact>;
   save(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
   resume(token: string): Promise<Record<string, unknown>>;
+  enabled(): Promise<boolean>;
   log(message: string): void;
 }
 
@@ -289,5 +293,13 @@ export async function handleUnfinishedCheckout(
   }
   if (body.action === "save") return await handleSave(req, body, deps);
   if (body.action === "resume") return await handleResume(body, deps);
+  if (body.action === "enabled") {
+    try {
+      return json({ enabled: (await deps.enabled()) === true });
+    } catch {
+      deps.log("[unfinished-checkout] enabled_read_failed");
+      return json({ enabled: false });
+    }
+  }
   return json({ error: "validation" }, 400);
 }

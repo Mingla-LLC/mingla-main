@@ -32,6 +32,7 @@ import React, {
   useState,
 } from "react";
 import {
+  Animated,
   Linking,
   Platform,
   Pressable,
@@ -102,6 +103,10 @@ import {
 // META-ORCH-1161 Sub-A.2 — bundled-mandatory consent (DEC-186): shared writer +
 // verbatim disclosure copy + the §2 T&C sheet.
 import { recordConsent } from "../../../src/services/consentService";
+import {
+  useUnfinishedCheckoutSave,
+  type UnfinishedFieldStatus,
+} from "../../../src/hooks/useUnfinishedCheckoutSave";
 import {
   CHECKOUT_MARKETING_NOTICE,
   PURCHASE_PRIVACY_URL,
@@ -288,6 +293,46 @@ const validate = (
   };
 };
 
+/**
+ * #4928 — the "Saved" mark beside a field label once its value is saved for this checkout, or
+ * "Not saved yet" when a save failed (it retries in the background). Always a word, never colour
+ * only; a screen reader hears "{Field} saved" politely, once per field.
+ */
+const SavedTick = ({
+  status,
+  field,
+  testID,
+}: {
+  status: UnfinishedFieldStatus;
+  field: string;
+  testID: string;
+}): React.ReactElement | null => {
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (status === "idle") {
+      opacity.setValue(0);
+      return;
+    }
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: 200,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [opacity, status]);
+  if (status === "idle") return null;
+  const saved = status === "saved";
+  return (
+    <Animated.Text
+      style={[styles.savedTick, saved ? null : styles.savedTickPending, { opacity }]}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={saved ? `${field} saved` : `${field} not saved yet`}
+      testID={testID}
+    >
+      {saved ? "\u2713 Saved" : "Not saved yet"}
+    </Animated.Text>
+  );
+};
+
 export default function CheckoutBuyerScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -346,6 +391,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     eventDateId,
     eventDateIds,
     checkoutAttemptIdFor,
+    unfinishedKey,
   } = useCart();
   const totals = useCartQuoteTotals();
   const summaryQuote = useSteadyQuote(quote, quoteStatus);
@@ -431,6 +477,41 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     splitExistingPhone(buyer.phone, resolveInitialCountry(buyer.phone, phoneStartCountryForCurrency(totals.currency))),
   );
 
+  // #4928 — save as they type (web, paid carts, no private ticket link, Mingla switch on).
+  // Only a valid value is ever handed over; the record starts on the first saved field.
+  const unfinished = useUnfinishedCheckoutSave({
+    eligible:
+      Platform.OS === "web" &&
+      ticketLinkToken === null &&
+      !totals.isEmpty &&
+      !totals.isPending &&
+      !totals.isUnavailable &&
+      !totals.isFree,
+    eventId,
+    unfinishedKey,
+    eventDateId,
+    eventDateIds,
+    lines,
+    phoneCountry,
+  });
+  const unfinishedChange = unfinished.change;
+  const handleNameChange = useCallback(
+    (next: string): void => {
+      setBuyer({ name: next });
+      const trimmed = next.trim();
+      unfinishedChange("name", trimmed.length >= NAME_MIN_CHARS ? trimmed : null);
+    },
+    [setBuyer, unfinishedChange],
+  );
+  const handleEmailChange = useCallback(
+    (next: string): void => {
+      setBuyer({ email: next });
+      const trimmed = next.trim();
+      unfinishedChange("email", EMAIL_REGEX.test(trimmed) ? trimmed : null);
+    },
+    [setBuyer, unfinishedChange],
+  );
+
   const handlePhoneLocalChange = useCallback(
     (next: string): void => {
       setPhoneLocal(next);
@@ -438,8 +519,12 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       const dialCode = country?.dialCode ?? "+44";
       const composed = composeE164(dialCode, next);
       setBuyer({ phone: composed ?? "" });
+      unfinishedChange(
+        "phone",
+        composed !== null && isValidE164(composed) ? composed : null,
+      );
     },
-    [phoneCountry, setBuyer],
+    [phoneCountry, setBuyer, unfinishedChange],
   );
 
   const handlePhoneCountryChange = useCallback(
@@ -449,8 +534,12 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       const dialCode = country?.dialCode ?? "+44";
       const composed = composeE164(dialCode, phoneLocal);
       setBuyer({ phone: composed ?? "" });
+      unfinishedChange(
+        "phone",
+        composed !== null && isValidE164(composed) ? composed : null,
+      );
     },
-    [phoneLocal, setBuyer],
+    [phoneLocal, setBuyer, unfinishedChange],
   );
 
   // ----- Keyboard visibility (ORCH-1252) ---------------------------
@@ -1122,14 +1211,22 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           <View style={styles.fieldLabelRow}>
             <Text style={styles.fieldLabel}>Full name</Text>
             <Text style={styles.required}>*</Text>
+            <SavedTick
+              status={unfinished.statuses.name}
+              field="Full name"
+              testID="checkout-buyer-name-saved"
+            />
           </View>
           <Input
             value={buyer.name}
-            onChangeText={(next) => setBuyer({ name: next })}
+            onChangeText={handleNameChange}
             variant="text"
             placeholder="Full name"
             accessibilityLabel="Full name, required"
-            onBlur={() => blurField("name")}
+            onBlur={() => {
+              blurField("name");
+              unfinished.blur("name");
+            }}
           />
           <FieldErrorLine
             message={visibleErrors.name}
@@ -1143,14 +1240,22 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           <View style={styles.fieldLabelRow}>
             <Text style={styles.fieldLabel}>Email</Text>
             <Text style={styles.required}>*</Text>
+            <SavedTick
+              status={unfinished.statuses.email}
+              field="Email"
+              testID="checkout-buyer-email-saved"
+            />
           </View>
           <Input
             value={buyer.email}
-            onChangeText={(next) => setBuyer({ email: next })}
+            onChangeText={handleEmailChange}
             variant="email"
             placeholder="Email"
             accessibilityLabel="Email address, required"
-            onBlur={() => blurField("email")}
+            onBlur={() => {
+              blurField("email");
+              unfinished.blur("email");
+            }}
           />
           <FieldErrorLine
             message={visibleErrors.email}
@@ -1164,13 +1269,21 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           <View style={styles.fieldLabelRow}>
             <Text style={styles.fieldLabel}>Mobile number</Text>
             <Text style={styles.required}>*</Text>
+            <SavedTick
+              status={unfinished.statuses.phone}
+              field="Mobile number"
+              testID="checkout-buyer-phone-saved"
+            />
           </View>
           <PhoneInput
             value={phoneLocal}
             countryCode={phoneCountry}
             onChangePhone={handlePhoneLocalChange}
             onChangeCountry={handlePhoneCountryChange}
-            onBlur={() => blurField("phone")}
+            onBlur={() => {
+              blurField("phone");
+              unfinished.blur("phone");
+            }}
             reserveErrorSpace
             error={visibleErrors.phone}
             disabled={false}
@@ -1476,6 +1589,16 @@ const styles = checkoutStyles(() => StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     color: color.danger,
+  },
+  // #4928 — "Saved" / "Not saved yet" beside a field label.
+  savedTick: {
+    marginLeft: "auto",
+    fontSize: 12,
+    fontWeight: "500",
+    color: color.text2,
+  },
+  savedTickPending: {
+    fontWeight: "400",
   },
   errorText: {
     marginTop: 6,

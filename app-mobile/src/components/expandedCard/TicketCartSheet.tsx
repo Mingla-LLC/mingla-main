@@ -93,6 +93,7 @@ import type {
   NativeCheckoutOutcome,
   NativeCheckoutPhase,
 } from "../../payments/nativeCheckoutFlow";
+import { startUnfinished } from "../../services/unfinishedCheckoutService";
 import {
   PURCHASE_TERMS_DISCLOSURE_TEXT,
   PURCHASE_TERMS_DISCLOSURE_VERSION,
@@ -919,6 +920,33 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
   const quoteIsLoading =
     quoteLines.length > 0 && (quoteIsDebouncing || quoteQuery.isFetching);
   const quoteIsReady = quote !== null && !quoteIsLoading && !quoteQuery.isError;
+
+  // #4928 — a signed-in buyer whose paid cart reaches the pay step starts an unfinished-checkout
+  // record (contact is resolved on the server from the account). Once per sheet opening; the
+  // server writes nothing while Mingla's switch is off, for free carts, or for brand members.
+  const unfinishedStartedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!visible) {
+      unfinishedStartedRef.current = false;
+      return;
+    }
+    if (
+      unfinishedStartedRef.current ||
+      !signedInBuyer ||
+      !quoteIsReady ||
+      quote === null ||
+      quote.buyerTotalCents <= 0 ||
+      quoteLines.length === 0
+    ) {
+      return;
+    }
+    unfinishedStartedRef.current = true;
+    void startUnfinished({
+      eventId,
+      eventDateIds: quoteEventDateIds,
+      lines: quoteLines,
+    });
+  }, [visible, signedInBuyer, quoteIsReady, quote, quoteLines, quoteEventDateIds, eventId]);
   // #4830 — light haptic when the server adds free tickets; warning when the
   // quote comes back blocked. Reads the server's numbers only.
   const serverFreeCount = quoteFreeLines(quote).reduce(

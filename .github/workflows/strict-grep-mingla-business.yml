@@ -912,6 +912,11 @@ jobs:
           npx jest --runInBand
           src/utils/__tests__/issue_1919_provider_neutral_paid_readiness.test.ts
           src/utils/__tests__/issue_1919_provider_neutral_paid_readiness.tester_adversarial.test.ts
+      - name: "Issue #4928: buyer checkout saves Your details as they type"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/hooks/__tests__/issue_4928_unfinished_save.implementor.test.ts
       - name: "Issue #1384: Business authoring and buyer rendering suite"
         working-directory: mingla-business
         run: |
@@ -1103,6 +1108,7 @@ jobs:
             src/payments/__tests__/issue_3859_paystack_recovery_terminal_truth.implementor.happy.test.ts \
             src/payments/__tests__/issue_3859_checkout_v2_client.implementor.happy.test.ts \
             src/payments/__tests__/issue_3859_native_checkout_terminal_flow.implementor.happy.test.ts \
+            src/payments/__tests__/issue_4928_unfinished_start.implementor.test.ts \
             src/payments/__tests__/*.tester_adversarial.test.ts \
             src/components/expandedCard/__tests__/issue_2265_*.test.ts \
             | sort -u)
