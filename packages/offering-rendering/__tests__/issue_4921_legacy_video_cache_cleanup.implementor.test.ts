@@ -153,6 +153,11 @@ Deno.test("the web file is a no-op that imports nothing (no expo-video in a web 
   assert(!/expo-video/.test(web));
   const native = strip(read("../legacyVideoCacheCleanup.native.ts"));
   assert(/clearVideoCacheAsync/.test(native) && /getCurrentVideoCacheSize/.test(native));
+  // F-1 (I-MOR-0827): AsyncStorage is never a module-scope import of the package;
+  // it is loaded lazily on the failure path, like themeMotionPauseStore.ts.
+  assert(!/^\s*import\s[^;]*["']@react-native-async-storage\/async-storage["']/m.test(native), "no top-level AsyncStorage import");
+  assert(/await import\("@react-native-async-storage\/async-storage"\)/.test(native), "loaded lazily");
+  assert(/storage: lazyStorage,/.test(native));
   const core = strip(read("../legacyVideoCacheCleanupCore.ts"));
   assert(!/\bimport\b/.test(core), "the core is import-free");
 });

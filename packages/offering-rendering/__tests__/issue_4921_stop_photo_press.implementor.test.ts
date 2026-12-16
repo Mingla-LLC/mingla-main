@@ -26,7 +26,9 @@ Deno.test("CountAwareGallery: an image tile is pressable only with onImagePress,
   assert(/onImagePress\?: \(imageIndex: number\) => void;/.test(src));
   const press = src.slice(src.indexOf("if (onImagePress !== undefined) {"), src.indexOf("return (\n      <OfferingRoutedImage\n        key={`item-${index}`}"));
   assert(press.length > 100, "the press branch exists");
-  assert(/accessibilityRole="imagebutton"/.test(press));
+  // F-2: web gets role "button" (React Native Web drops "imagebutton"); native keeps "imagebutton".
+  assert(/accessibilityRole=\{PRESSABLE_IMAGE_TILE_ROLE\}/.test(press));
+  assert(/const PRESSABLE_IMAGE_TILE_ROLE = Platform\.select<AccessibilityRole>\(\{\s*web: "button",\s*default: "imagebutton",\s*\}\);/.test(src));
   assert(/`\$\{accessibilityLabelPrefix\} \$\{index \+ 1\}, image, opens full screen`/.test(press));
   assert(/\.filter\(\(m\) => m\.type === "image"\)\.length/.test(press.replace(/\s+/g, " ")), "index counts images only");
   assert(/onPress=\{\(\) => onImagePress\(imageIndex\)\}/.test(press));

@@ -6,8 +6,12 @@
 // Call it once at module scope of each app's app/_layout.tsx, right after
 // Sentry.init: no VideoPlayer exists yet, which Android requires for a clear.
 // Fire and forget: it returns void, never throws and is never awaited.
-
-import AsyncStorage from "@react-native-async-storage/async-storage";
+//
+// AsyncStorage is loaded lazily (`await import`), like the package's other
+// AsyncStorage users (themeMotionPauseStore.ts, googleFontLoader.ts): a
+// module-scope import breaks I-MOR-0827 package isolation and throws in hosts
+// without the native module. It is only needed on the rare failure path (the
+// report-once key), so nothing is loaded on a normal launch.
 import { Platform } from "react-native";
 import { clearVideoCacheAsync, getCurrentVideoCacheSize } from "expo-video";
 
@@ -29,6 +33,22 @@ export interface StartLegacyVideoCacheCleanupInput {
   report: (error: unknown, context: Record<string, string>) => void;
 }
 
+type AsyncStorageLike = {
+  getItem: (key: string) => Promise<string | null>;
+  setItem: (key: string, value: string) => Promise<void>;
+};
+
+const loadStorage = async (): Promise<AsyncStorageLike> => {
+  // A failed load rejects getItem, and the core then reports anyway.
+  const mod = await import("@react-native-async-storage/async-storage");
+  return mod.default;
+};
+
+const lazyStorage: AsyncStorageLike = {
+  getItem: async (key) => (await loadStorage()).getItem(key),
+  setItem: async (key, value) => (await loadStorage()).setItem(key, value),
+};
+
 export function startLegacyVideoCacheCleanup(
   input: StartLegacyVideoCacheCleanupInput,
 ): void {
@@ -40,7 +60,7 @@ export function startLegacyVideoCacheCleanup(
       clearNativeCache: clearVideoCacheAsync,
       deleteIosCacheDirectory: input.deleteIosCacheDirectory,
       report: input.report,
-      storage: AsyncStorage,
+      storage: lazyStorage,
       log:
         typeof __DEV__ !== "undefined" && __DEV__
           ? (line) => console.info(line)

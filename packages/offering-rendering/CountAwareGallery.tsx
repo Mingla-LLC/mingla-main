@@ -19,6 +19,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type AccessibilityRole,
   type DimensionValue,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -29,6 +30,14 @@ import { OfferingRoutedImage } from "./useOfferingImageUri";
 import { type ThemePalette } from "./themePalette";
 
 import { pickGalleryLayout } from "./galleryLayout";
+
+// issue #4921 F-2 — React Native Web does not map "imagebutton" to a role, so a
+// pressable photo tile was a role-less <div> to screen readers on buyer web. Web
+// gets "button"; native keeps "imagebutton".
+const PRESSABLE_IMAGE_TILE_ROLE = Platform.select<AccessibilityRole>({
+  web: "button",
+  default: "imagebutton",
+});
 
 export interface CountAwareGalleryItem {
   url: string;
@@ -137,7 +146,7 @@ export const CountAwareGallery: React.FC<CountAwareGalleryProps> = ({
         <Pressable
           key={`item-${index}`}
           onPress={() => onImagePress(imageIndex)}
-          accessibilityRole="imagebutton"
+          accessibilityRole={PRESSABLE_IMAGE_TILE_ROLE}
           accessibilityLabel={`${accessibilityLabelPrefix} ${index + 1}, image, opens full screen`}
           style={({ pressed }) => [tileBase, pressed && styles.tilePressed]}
         >
