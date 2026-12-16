@@ -10,7 +10,6 @@
 -- ROLLBACK (manual): select cron.unschedule('issue_4847_recording_retry'); select cron.unschedule('issue_4847_call_ai');
 
 DO $cron$
-DECLARE v_job bigint; v_name text; v_fn text; v_when text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'cron') THEN RETURN; END IF;
   IF to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') IS NULL THEN
@@ -21,17 +20,21 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'service_role_key') THEN
     RAISE NOTICE '#4847 M49: runtime vault rows unavailable; call jobs not scheduled'; RETURN;
   END IF;
-  FOR v_name, v_fn, v_when IN
-    VALUES ('issue_4847_recording_retry', 'call-recording-fetch', '*/5 * * * *'),
-           ('issue_4847_call_ai', 'call-transcribe', '2-59/5 * * * *')
-  LOOP
-    SELECT jobid INTO v_job FROM cron.job WHERE jobname = v_name;
-    IF v_job IS NOT NULL THEN PERFORM cron.unschedule(v_job); END IF;
-    PERFORM cron.schedule(v_name, v_when, format($job$SELECT net.http_post(
-    url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'supabase_url' LIMIT 1) || '/functions/v1/%s',
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4847_recording_retry') THEN
+    PERFORM cron.unschedule('issue_4847_recording_retry');
+  END IF;
+  PERFORM cron.schedule('issue_4847_recording_retry', '*/5 * * * *', $job$SELECT net.http_post(
+    url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'supabase_url' LIMIT 1) || '/functions/v1/call-recording-fetch',
     headers := jsonb_build_object('content-type', 'application/json', 'authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'service_role_key' LIMIT 1)),
     body := '{}'::jsonb,
-    timeout_milliseconds := 55000)$job$, v_fn));
-  END LOOP;
+    timeout_milliseconds := 55000)$job$);
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4847_call_ai') THEN
+    PERFORM cron.unschedule('issue_4847_call_ai');
+  END IF;
+  PERFORM cron.schedule('issue_4847_call_ai', '2-59/5 * * * *', $job$SELECT net.http_post(
+    url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'supabase_url' LIMIT 1) || '/functions/v1/call-transcribe',
+    headers := jsonb_build_object('content-type', 'application/json', 'authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'service_role_key' LIMIT 1)),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 55000)$job$);
 END
 $cron$;
