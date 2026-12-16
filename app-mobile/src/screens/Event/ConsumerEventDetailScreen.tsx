@@ -185,7 +185,9 @@ import {
 // #2230 suites partially mock the package barrel.
 import { UNKNOWN_REFUND_POLICY_STATE } from "@mingla/offering-rendering/offeringRefundPolicy";
 import { useTripIntakeSchemas } from "../../hooks/useTripIntakeSchemas";
-import { useEventTheme } from "../../hooks/useEventTheme";
+import { themeFromSeedCard, useEventTheme } from "../../hooks/useEventTheme";
+import { useCoverPlaying } from "../../hooks/useCoverPlaying";
+import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 import {
   mapConsumerEventToFoundation,
   type ConsumerEventFoundationModel,
@@ -560,6 +562,8 @@ export default function ConsumerEventDetailScreen({
   // the other hooks (before the loading early-returns) to preserve hook order.
   const [coverIndex, setCoverIndex] = useState<number>(0);
   const [muted, setMuted] = useState<boolean>(true);
+  // #4921: the sound circle shows only while the cover video is really playing.
+  const [coverPlaying, handleCoverPlayingChange] = useCoverPlaying();
 
   // ORCH-1341 — "Who's going" guest-list sheet visibility. Both branches share
   // the ONE sheet mount below; the momentum cluster/link opens it.
@@ -1017,7 +1021,7 @@ export default function ConsumerEventDetailScreen({
   const theme =
     canonical?.brand?.theme !== undefined
       ? resolveTheme(canonical.brand.theme, canonical.event.themeOverrides ?? null)
-      : (themeQuery.data ?? resolveTheme(null, null));
+      : (themeQuery.data ?? themeFromSeedCard(seed) ?? resolveTheme(null, null));
   const palette = useMemo(() => createThemePalette(theme), [theme]);
   const rsvpPhoneTheme = useMemo<PhoneInputTheme>(() => ({
     backgroundPrimary: palette.page,
@@ -2086,7 +2090,7 @@ export default function ConsumerEventDetailScreen({
     tickets,
     palette,
   );
-  const showMute = fnd.coverMediaType === "video";
+  const showMute = fnd.coverMediaType === "video" && coverPlaying;
   // issue #868 [cover-gallery], M.1b — the ADDITIONAL image/GIF items (plain const,
   // not a hook, since fnd resolves AFTER the loading early-returns). Empty ⇒ the
   // single cover renders byte-identically (no pager, no row).
@@ -2118,12 +2122,17 @@ export default function ConsumerEventDetailScreen({
   };
   // The screen's EXISTING cover node — UNCHANGED (video-capable). Reused as page 0
   // of the pager in gallery mode, or rendered alone when the gallery is empty.
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(seed.eventId, seed.title);
   const coverMediaNode = (
     <EventCoverMedia
       accessibleLabel={primaryHeroAccessibleLabel}
       mediaUrl={fnd.coverMediaUrl}
       mediaType={fnd.coverMediaType}
-      hue={fnd.coverHue}
+      hue={coverPlaceholder.hue}
+      label={coverPlaceholder.label}
+      reportSurface="explorer_event_sheet"
+      onPlayingChange={handleCoverPlayingChange}
       autoplay={true}
       playbackActive={true}
       muted={muted}

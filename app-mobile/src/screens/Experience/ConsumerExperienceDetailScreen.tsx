@@ -127,6 +127,7 @@ import { usePublicEventTickets } from "../../hooks/usePublicEventTickets";
 import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
 import { useFollowerCountLabels } from "../../hooks/useFollowerCountLabels";
 import { useEventTheme } from "../../hooks/useEventTheme";
+import { useCoverPlaying } from "../../hooks/useCoverPlaying";
 import { circleKeys, purchaseKeys, socialProofKeys } from "../../hooks/queryKeys";
 // ORCH-1339 — cross-entity social proof (pg_public_social_proof, ORCH-1338).
 import { fetchSocialProof } from "../../services/socialProofService";
@@ -153,7 +154,7 @@ import { experienceBarKicker } from "./experienceBarKicker";
 import { shareContent } from "../../services/contentShareAdapter";
 import { useRecommendationsOptional } from "../../contexts/RecommendationsContext";
 import { glass } from "../../constants/designSystem";
-import { hueFromId } from "../../utils/hueFromId";
+import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 import {
   applyFreshExperienceOptions,
   ticketsWithPageAddOns,
@@ -320,6 +321,8 @@ export default function ConsumerExperienceDetailScreen({
   const terminalSuccessCloseRef = useRef<(() => void) | null>(null);
   const [sentTicket, setSentTicket] = useState<{ buyerFirstName: string | null; orderId?: string } | null>(null);
   const [muted, setMuted] = useState<boolean>(true);
+  // #4921: the sound circle shows only while the cover video is really playing.
+  const [coverPlaying, handleCoverPlayingChange] = useCoverPlaying();
   // issue #868 [cover-gallery], M.1b — single owner of the shown hero item (shared
   // by the cover pager + the row). Before the early-returns to preserve hook order.
   const [coverIndex, setCoverIndex] = useState<number>(0);
@@ -1201,7 +1204,7 @@ export default function ConsumerExperienceDetailScreen({
     seed.coverMediaType === "gif"
       ? seed.coverMediaType
       : null;
-  const showMute = coverMediaType === "video";
+  const showMute = coverMediaType === "video" && coverPlaying;
   // issue #868 [cover-gallery], M.1b — the ADDITIONAL image/GIF items come from the
   // by-slug detail RPC (freshDetail); the deck seed is thumbnail-only. Plain const
   // (seed non-null past the guard). Empty ⇒ single cover, byte-identical.
@@ -1231,12 +1234,17 @@ export default function ConsumerExperienceDetailScreen({
   const selectCoverIndex = (index: number): void => {
     setCoverIndex(index);
   };
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(seed.eventId, seed.title);
   const coverMediaNode = (
     <EventCoverMedia
       accessibleLabel={primaryHeroAccessibleLabel}
       mediaUrl={seed.coverMediaUrl}
       mediaType={coverMediaType}
-      hue={seed.coverHue}
+      hue={coverPlaceholder.hue}
+      label={coverPlaceholder.label}
+      reportSurface="explorer_experience_sheet"
+      onPlayingChange={handleCoverPlayingChange}
       autoplay
       playbackActive
       muted={muted}

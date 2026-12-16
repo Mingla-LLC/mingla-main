@@ -191,6 +191,9 @@ Deno.test("I-4921-NO-VIDEO-DISK-CACHE-WHILE-CLEANUP: no useCaching:true anywhere
     walk(new URL(root, import.meta.url), files);
   }
   assert(files.length > 100, "the scan really walked the trees");
-  const offenders = files.filter((f) => /useCaching\s*:\s*true/.test(strip(Deno.readTextFileSync(f))));
+  // Line-based comment removal: a `/*` inside a line comment must not hide code.
+  const code = (text: string): string =>
+    text.split("\n").filter((line) => !/^\s*(\/\/|\{\/\*|\*|\/\*)/.test(line)).join("\n");
+  const offenders = files.filter((f) => /useCaching\s*:\s*true/.test(code(Deno.readTextFileSync(f))));
   assertEquals(offenders, []);
 });

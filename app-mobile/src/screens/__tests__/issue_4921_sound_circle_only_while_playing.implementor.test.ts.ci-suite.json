@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/screens/__tests__/issue_4921_sound_circle_only_while_playing.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4921-sound-circle-only-while-playing",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

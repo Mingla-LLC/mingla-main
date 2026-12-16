@@ -152,6 +152,7 @@ import TicketCartSheet, {
 import { NativeCheckoutSentSheet } from "../../components/purchases/NativeCheckoutSentSheet";
 import { usePublicEventTickets } from "../../hooks/usePublicEventTickets";
 import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
+import { useCoverPlaying } from "../../hooks/useCoverPlaying";
 import { useFollowerCountLabels } from "../../hooks/useFollowerCountLabels";
 import { useTripIntakeSchemas } from "../../hooks/useTripIntakeSchemas";
 import { circleKeys, purchaseKeys, socialProofKeys } from "../../hooks/queryKeys";
@@ -173,7 +174,7 @@ import { toastManager } from "../../components/ui/Toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { glass } from "../../constants/designSystem";
-import { hueFromId } from "../../utils/hueFromId";
+import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 import {
   useConsumerTripDetail,
   type ConsumerTripDetail,
@@ -529,6 +530,8 @@ export default function ConsumerTripDetailScreen({
   // ORCH-1138 Leg 1C — cover-video sound state (only shown when the cover is a
   // video). Default muted (the immersive auto-play default).
   const [muted, setMuted] = useState<boolean>(true);
+  // #4921: the sound circle shows only while the cover video is really playing.
+  const [coverPlaying, handleCoverPlayingChange] = useCoverPlaying();
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
 
   // ORCH-1341 — "Who's going" guest-list sheet visibility (declared before the
@@ -1174,12 +1177,17 @@ export default function ConsumerTripDetailScreen({
   const selectCoverIndex = (index: number): void => {
     setCoverIndex(index);
   };
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(detail.tripId, detail.title);
   const coverMediaNode = (
     <EventCoverMedia
       accessibleLabel={primaryHeroAccessibleLabel}
       mediaUrl={detail.coverMediaUrl}
       mediaType={detail.coverMediaType}
-      hue={hueFromId(detail.tripId)}
+      hue={coverPlaceholder.hue}
+      label={coverPlaceholder.label}
+      reportSurface="explorer_trip_sheet"
+      onPlayingChange={handleCoverPlayingChange}
       autoplay
       playbackActive
       muted={muted}
@@ -1269,7 +1277,7 @@ export default function ConsumerTripDetailScreen({
     />
   ) : null;
 
-  const showMute = detail.coverMediaType === "video";
+  const showMute = detail.coverMediaType === "video" && coverPlaying;
   return renderSheetGroup(
     <>
       <BaseBottomSheet

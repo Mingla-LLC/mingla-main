@@ -39,6 +39,7 @@ import * as Haptics from "expo-haptics";
 // the Android robustness the bare ExpoImage lacked). Same component the event
 // hero uses; renders its own hue-band fallback (EventCover) on missing/failed media.
 import { EventCoverMedia } from "@mingla/offering-rendering";
+import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 // META-ORCH-0991 Bug 3a (intermittent card tap): the card lives inside the
 // Discover screen-level RN <ScrollView>. A plain <Pressable onPress> is cancelled
 // the instant the parent scroll claims the touch — a tap with a few px of finger
@@ -121,6 +122,8 @@ const BusinessEventCardImpl: React.FC<BusinessEventCardProps> = ({
   // a real city and must keep rendering them. Same one-conjunct trap the server-side
   // carve-out carries (see the migration header + I-2333-ONLINE-ONLY-CARVE-OUT-IS-FORMAT-SCOPED).
   const isOnlineEvent = data.format === "online";
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(data.eventId, data.title);
 
   const venueLine =
     data.venueName ?? data.city ?? "";
@@ -161,7 +164,7 @@ const BusinessEventCardImpl: React.FC<BusinessEventCardProps> = ({
           behavior AND lets every card open on tap. */}
       <View style={styles.heroFill} pointerEvents="none">
         <EventCoverMedia
-          hue={data.coverHue}
+          hue={coverPlaceholder.hue}
           mediaUrl={data.coverMediaUrl}
           mediaType={data.coverMediaType}
           radius={CARD_RADIUS}
@@ -176,7 +179,7 @@ const BusinessEventCardImpl: React.FC<BusinessEventCardProps> = ({
           // disabled for the grid") finally true.
           autoplay={false}
           playbackActive={false}
-          label={data.title}
+          label={coverPlaceholder.label}
           style={StyleSheet.absoluteFill}
         />
       </View>
