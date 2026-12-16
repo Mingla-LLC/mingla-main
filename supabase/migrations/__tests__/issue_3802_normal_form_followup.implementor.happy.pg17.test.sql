@@ -231,7 +231,7 @@ begin
     'crm_4847_upload_items()', 'crm_4847_upload_mark(text,text,jsonb)', 'crm_4847_upload_token(text,boolean)',
     'crm_4847_upload_view(crm_upload_tokens)', 'crm_alert_clear(uuid,text)', 'crm_board_list(text)',
     'crm_call_ai_context(uuid)', 'crm_call_ai_result(uuid,text,text,text,jsonb,text)',
-    'crm_call_ingest(text,jsonb,text)', 'crm_call_link(uuid,uuid)', 'crm_call_recording_access(uuid)',
+    'crm_call_ingest(text,jsonb,text)', 'crm_pressone_contacts_sync(jsonb)', 'crm_call_link(uuid,uuid)', 'crm_call_recording_access(uuid)',
     'crm_call_recording_ready(text,text,text)', 'crm_call_recording_set(uuid,text,text,bigint,text)',
     'crm_call_transcript(uuid)', 'crm_call_undo(uuid,text)', 'crm_calls_ai_due(integer)',
     'crm_calls_list(text,text,text)', 'crm_calls_recordings_due(integer)', 'crm_calls_unlinked(integer)',
