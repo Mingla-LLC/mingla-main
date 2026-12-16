@@ -146,7 +146,7 @@ begin
   -- a new or dropped function shows by name. It is the same inventory as
   -- issue_3802_wave1_crm_pipelines W1-12 (c_client || c_internal ||
   -- c_later_readers): 53 before #4571, then W3 seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two.
-  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 261: 371)',
+  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 262 with M50: 372)',
     (select string_agg(p.oid::regprocedure::text, ' ' order by p.oid::regprocedure::text)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'),
     (select string_agg(x, ' ' order by x) from unnest(array[
