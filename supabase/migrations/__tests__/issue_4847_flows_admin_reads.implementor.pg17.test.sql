@@ -55,8 +55,8 @@ BEGIN
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
   VALUES (v_flow, 1, v_def, repeat('c', 64), v_web, 'M53 test') RETURNING id INTO v_ver;
   UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
-  INSERT INTO public.forms (key, name, audience, kind, draft, status, created_by, updated_by)
-  VALUES ('m53-old', 'M53 Archived flow', 'host', 'flow', v_def, 'archived', v_web, v_web) RETURNING id INTO v_old;
+  INSERT INTO public.forms (key, name, audience, kind, draft, status, archived_at, new_card_owner_rule, created_by, updated_by)
+  VALUES ('m53-old', 'M53 Archived flow', 'host', 'flow', v_def, 'archived', now(), 'up_for_grabs', v_web, v_web) RETURNING id INTO v_old;
 
   -- Two finished submissions (one with a grade and a card-less one, one test) and one unfinished session.
   INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed, entry_point, step_reached, flow_grade, utm_source)
