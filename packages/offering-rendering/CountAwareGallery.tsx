@@ -40,6 +40,13 @@ export interface CountAwareGalleryProps {
   palette: ThemePalette;
   variant?: "phone" | "desktop";
   accessibilityLabelPrefix?: string;
+  /**
+   * issue #4921 — opens a photo full screen. When set, each IMAGE tile is a
+   * Pressable (role imagebutton, "<prefix> <i>, image, opens full screen") that
+   * reports its index among the IMAGES only. Absent ⇒ every tile renders exactly
+   * as before. Video tiles are unchanged (they play and pause).
+   */
+  onImagePress?: (imageIndex: number) => void;
   testID?: string;
 }
 
@@ -67,6 +74,7 @@ export const CountAwareGallery: React.FC<CountAwareGalleryProps> = ({
   palette,
   variant = "phone",
   accessibilityLabelPrefix = "Media",
+  onImagePress,
   testID,
 }) => {
   // One-playing guard: the first video tile plays by default; tapping any video
@@ -117,6 +125,28 @@ export const CountAwareGallery: React.FC<CountAwareGalleryProps> = ({
             width="100%"
           />
           {!isActive ? <PlayBadge /> : null}
+        </Pressable>
+      );
+    }
+    if (onImagePress !== undefined) {
+      // issue #4921 — the picture opens full screen. imageIndex counts images only.
+      const imageIndex = items
+        .slice(0, index)
+        .filter((m) => m.type === "image").length;
+      return (
+        <Pressable
+          key={`item-${index}`}
+          onPress={() => onImagePress(imageIndex)}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={`${accessibilityLabelPrefix} ${index + 1}, image, opens full screen`}
+          style={({ pressed }) => [tileBase, pressed && styles.tilePressed]}
+        >
+          <OfferingRoutedImage
+            source={{ uri: item.url }}
+            style={styles.tileImage}
+            resizeMode="cover"
+            accessible={false}
+          />
         </Pressable>
       );
     }
@@ -182,6 +212,13 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     overflow: "hidden",
+  },
+  tilePressed: {
+    opacity: 0.85,
+  },
+  tileImage: {
+    width: "100%",
+    height: "100%",
   },
   splitRow: {
     flexDirection: "row",

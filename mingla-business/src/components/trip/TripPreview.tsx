@@ -66,6 +66,8 @@ import {
   ParallaxCoverShell,
   useResponsiveLayout,
   TripOfferingBody,
+  dayPhotoViewerRequest,
+  type PhotoViewerRequest,
   FollowerCountLine,
   TripOfferingPaymentChoice,
   normalizeCityCountry,
@@ -81,6 +83,8 @@ import {
 import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
 import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
+// issue #4921 (delta 2): a day photo opens full screen (Host preview + buyer web).
+import { OfferingPhotoViewer } from "../media/OfferingPhotoViewer";
 import { Icon } from "../ui/Icon";
 import { CollapsibleDescription } from "../offering/CollapsibleDescription";
 import type {
@@ -445,6 +449,8 @@ const FoundationTripPreview: React.FC<{
   testID,
 }) => {
   const { isDesktop } = useResponsiveLayout();
+  // issue #4921 — the full-screen photo viewer (null = closed).
+  const [photoViewer, setPhotoViewer] = React.useState<PhotoViewerRequest | null>(null);
   const surface = offeringSurfaceStyles(palette);
   // ORCH-1138 Leg-1 (native-parity fix #2) — the BOLD (700-weight) loaded family.
   const boldFamily = boldFontFamily(theme);
@@ -538,7 +544,22 @@ const FoundationTripPreview: React.FC<{
     presenter: brand.name.trim().length > 0 ? { name: brand.name, photo: null } : null,
   };
 
+  // issue #4921 — the day photos follow the cover and the gallery in the hero row
+  // (the one owner is offeringHeroSequence.ts), the same order as Explorer.
+  const heroStopMedia = data.days.map((day, dayIndex) => ({
+    stopIndex: dayIndex,
+    order: day.ordinal,
+    media: day.media,
+  }));
+  const handleDayImagePress = (dayIndex: number, imageIndex: number): void => {
+    const day = data.days[dayIndex];
+    if (day === undefined) return;
+    const request = dayPhotoViewerRequest(day, imageIndex);
+    if (request !== null) setPhotoViewer(request);
+  };
+
   return (
+    <>
     <ParallaxCoverShell
       // issue #4420 — the Seth-approved premium public-page frame.
       frame="premium"
@@ -549,6 +570,7 @@ const FoundationTripPreview: React.FC<{
       coverMediaType={coverType}
       // issue #868 [cover-gallery] — ADDITIONAL image/GIF gallery items.
       galleryImages={trip.coverGallery}
+      heroStopMedia={heroStopMedia}
       heroAccessibilitySubject={trip.title}
       coverMediaAlt={trip.coverMediaAlt}
       entranceAnimationKey={`trip:${trip.id}`}
@@ -582,6 +604,7 @@ const FoundationTripPreview: React.FC<{
         presentedByFollowerCount={presentedByFollowerCount}
         presentedByFollowerCountLoading={presentedByFollowerCountLoading}
         variant={isDesktop ? "desktop" : "phone"}
+        onDayImagePress={handleDayImagePress}
         paymentPlanChoice={paymentPlanChoice}
         onPaymentPlanChoiceChange={onPaymentPlanChoiceChange}
         quantities={quantities}
@@ -597,6 +620,8 @@ const FoundationTripPreview: React.FC<{
         testID="meta-orch-1174-trip-body"
       />
     </ParallaxCoverShell>
+    <OfferingPhotoViewer request={photoViewer} onClose={() => setPhotoViewer(null)} />
+    </>
   );
 };
 

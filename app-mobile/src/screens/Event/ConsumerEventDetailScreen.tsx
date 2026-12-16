@@ -75,13 +75,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   boldFontFamily,
   buildHeroMediaAccessibleLabel,
+  buildOfferingHeroSequence,
   computeOfferingVariant,
   CoverGalleryPager,
   CoverGalleryRow,
   createThemePalette,
   EventCoverMedia,
+  heroGalleryItems,
+  heroPhotoViewerRequest,
   resolveTheme,
   ThemeEntranceAnimation,
+  type PhotoViewerRequest,
   type PublicEventProps,
   type PublicTicketProps,
 } from "@mingla/offering-rendering";
@@ -187,6 +191,9 @@ import { UNKNOWN_REFUND_POLICY_STATE } from "@mingla/offering-rendering/offering
 import { useTripIntakeSchemas } from "../../hooks/useTripIntakeSchemas";
 import { themeFromSeedCard, useEventTheme } from "../../hooks/useEventTheme";
 import { useCoverPlaying } from "../../hooks/useCoverPlaying";
+// issue #4921 (delta 2): the cover swipes through all media; a cover photo opens full screen.
+import { HeroSwipeSurface } from "../../components/offering/HeroSwipeSurface";
+import { ImageLightbox } from "../../components/ImageLightbox";
 import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 import {
   mapConsumerEventToFoundation,
@@ -561,6 +568,9 @@ export default function ConsumerEventDetailScreen({
   // (0 = cover, i = gallery[i-1]) shared by the cover pager + the row. Placed with
   // the other hooks (before the loading early-returns) to preserve hook order.
   const [coverIndex, setCoverIndex] = useState<number>(0);
+  // issue #4921: the full-screen photo viewer (null = closed). While it is open the
+  // cover video is paused.
+  const [photoViewer, setPhotoViewer] = useState<PhotoViewerRequest | null>(null);
   const [muted, setMuted] = useState<boolean>(true);
   // #4921: the sound circle shows only while the cover video is really playing.
   const [coverPlaying, handleCoverPlayingChange] = useCoverPlaying();
@@ -2097,7 +2107,6 @@ export default function ConsumerEventDetailScreen({
   const coverGallery = (fnd.coverGallery ?? []).filter(
     (g) => typeof g?.url === "string" && g.url.length > 0,
   );
-  const galleryActive = coverGallery.length >= 1;
   // issue #3321 — the foundation model has `title`, not `name`, and no alt.
   // #2774 read `fnd.name` / `fnd.coverMediaAlt`, which are always undefined, so
   // the hero never got a name. Only the cold-route canonical read carries an
@@ -2108,11 +2117,19 @@ export default function ConsumerEventDetailScreen({
     canonical !== null && canonical.event.coverMediaUrl === fnd.coverMediaUrl
       ? (canonical.event.coverMediaAlt ?? null)
       : null;
+  // issue #4921 — ONE hero sequence (I-4921-ONE-HERO-SEQUENCE). An event has no
+  // stops, so it is the cover plus the gallery. The row shows from 2 items.
+  const heroSequence = buildOfferingHeroSequence({
+    cover: { url: fnd.coverMediaUrl, type: fnd.coverMediaType, alt: heroCoverAlt },
+    gallery: coverGallery,
+  });
+  const heroGallery = heroGalleryItems(heroSequence);
+  const galleryActive = heroGallery.length >= 1;
   const primaryHeroAccessibleLabel = buildHeroMediaAccessibleLabel({
     subject: fnd.title,
     mediaType: fnd.coverMediaType,
     position: 1,
-    total: coverGallery.length + 1,
+    total: heroSequence.length,
     description: heroCoverAlt,
   });
   // issue #868 Pass 3 — the pager OWNS scrolling (it drives scrollTo from
@@ -2134,7 +2151,9 @@ export default function ConsumerEventDetailScreen({
       reportSurface="explorer_event_sheet"
       onPlayingChange={handleCoverPlayingChange}
       autoplay={true}
-      playbackActive={true}
+      // #4921: the video plays only on page 0 and while no viewer is open; it
+      // PAUSES otherwise (the pager keeps it mounted) and resumes from the same frame.
+      playbackActive={coverIndex === 0 && photoViewer === null}
       muted={muted}
       loop={true}
       height="100%"
@@ -2144,13 +2163,19 @@ export default function ConsumerEventDetailScreen({
   const galleryRow = galleryActive ? (
     <CoverGalleryRow
       cover={{ url: fnd.coverMediaUrl, type: fnd.coverMediaType }}
-      gallery={coverGallery}
+      gallery={heroGallery}
       activeIndex={coverIndex}
       onSelect={selectCoverIndex}
       palette={palette}
       variant="phone"
     />
   ) : null;
+  // A tap on a photo page of the cover opens the viewer over the hero's pictures;
+  // a tap on the video page does nothing.
+  const handleHeroTap = (): void => {
+    const request = heroPhotoViewerRequest(heroSequence, coverIndex);
+    if (request !== null) setPhotoViewer(request);
+  };
 
   // ORCH-1167 [event-page-canonical] — the standard-event PublicEventProps for the
   // shared EventOfferingBody (warm path from the deck seed). RSVP rows do NOT use
@@ -2407,12 +2432,12 @@ export default function ConsumerEventDetailScreen({
             ORCH-1167-R4 video-cover autoplay+loop is preserved via coverMediaNode. */}
         <View
           style={styles.nativeCover}
-          pointerEvents={galleryActive ? "auto" : "none"}
+          pointerEvents="none"
         >
           {galleryActive ? (
             <CoverGalleryPager
               coverNode={coverMediaNode}
-              gallery={coverGallery}
+              gallery={heroGallery}
               activeIndex={coverIndex}
               onActiveIndexChange={setCoverIndex}
               heroAccessibilitySubject={fnd.title}
@@ -2448,14 +2473,27 @@ export default function ConsumerEventDetailScreen({
           onContentSizeChange={handleContentSize}
           testID="orch-1138-consumer-event-scroll"
         >
-          {/* issue #868 — spacer is pointerEvents:"none" in gallery mode so a
-              horizontal swipe over the cover region reaches the pinned pager
-              behind the body; default otherwise (byte-identical). */}
-          <View
-            style={styles.coverSpacer}
-            pointerEvents={galleryActive ? "none" : undefined}
-            onLayout={handleMotionSpacerLayout}
-          />
+          {/* issue #4921 — the swipe lives HERE, on the spacer inside the scroll
+              content (the layer on top of the sheet, where row taps already work).
+              The pinned cover behind it cannot receive a gesture. A vertical drag
+              still moves the sheet. */}
+          {galleryActive ? (
+            <HeroSwipeSurface
+              count={heroSequence.length}
+              index={coverIndex}
+              onIndexChange={setCoverIndex}
+              onTap={handleHeroTap}
+              accessibilityLabel={`${fnd.title} photos`}
+              style={styles.coverSpacer}
+              onLayout={handleMotionSpacerLayout}
+              testID="issue-4921-hero-swipe"
+            />
+          ) : (
+            <View
+              style={styles.coverSpacer}
+              onLayout={handleMotionSpacerLayout}
+            />
+          )}
           <View
             style={[
               styles.nativeBody,
@@ -2701,6 +2739,16 @@ export default function ConsumerEventDetailScreen({
           </View>
         ) : null}
       </BaseBottomSheet>
+
+      {/* issue #4921 — a cover photo opens full screen. Closing it resumes the cover
+          video from the same frame. */}
+      <ImageLightbox
+        visible={photoViewer !== null}
+        images={photoViewer?.images ?? []}
+        initialIndex={photoViewer?.index ?? 0}
+        title={photoViewer?.title ?? null}
+        onClose={() => setPhotoViewer(null)}
+      />
 
       {guestPassRow !== null ? (
         <RsvpPassSheet

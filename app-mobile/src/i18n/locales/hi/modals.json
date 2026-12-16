@@ -41,7 +41,8 @@
     "go_forward": "आगे जाएँ"
   },
   "image_lightbox": {
-    "close_label": "इमेज व्यूअर बंद करें"
+    "close_label": "इमेज व्यूअर बंद करें",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "बोर्ड में जोड़ें",

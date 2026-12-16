@@ -1,0 +1,177 @@
+// issue #4921 (delta 2) — ONE hero sequence: cover, then gallery, then stop (or
+// trip-day) photos. The Explorer sheets, ParallaxCoverShell (buyer web /e/ /exp/
+// /t/ and Host's preview) all ask here, so every surface shows the same order.
+//
+// Import-free (I-MOR-0827-PACKAGE-ISOLATION): structural types only, so it is
+// provable without a renderer.
+//
+// I-4921-ONE-HERO-SEQUENCE: nothing else builds [cover, ...gallery] itself.
+//
+// Order:
+//  1. the cover — always index 0, any type, kept even when its url is null so the
+//     placeholder shows;
+//  2. the gallery, in stored order;
+//  3. stop IMAGES in stopOrder then array order (an experience), or day IMAGES in
+//     day order (a trip). Stop and day VIDEOS are not in the hero: they keep their
+//     own tile, so only one video plays at a time.
+// Duplicates: the trimmed exact url, first occurrence wins. Empty or non-string
+// urls are dropped. Cap: 20 items; anything beyond still shows in the itinerary.
+
+export const HERO_SEQUENCE_CAP = 20;
+
+export type HeroItemType = "image" | "video" | "gif";
+export type HeroItemSource = "cover" | "gallery" | "stop";
+
+export interface HeroItem {
+  /** null only for the cover (kept so the placeholder shows). */
+  url: string | null;
+  type: HeroItemType;
+  source: HeroItemSource;
+  /** The stop (or trip day) this photo belongs to: its index in the list the guest sees. */
+  stopIndex?: number;
+  alt?: string | null;
+}
+
+export interface HeroCoverInput {
+  url: string | null | undefined;
+  type: HeroItemType | null | undefined;
+  alt?: string | null;
+}
+
+export interface HeroGalleryInput {
+  url: unknown;
+  type?: "image" | "gif" | null;
+  alt?: string | null;
+}
+
+/** One stop (or one trip day): its position, its order key and its media. */
+export interface HeroStopMediaGroup {
+  /** Index in the stops (or days) list the guest sees. */
+  stopIndex: number;
+  /** stopOrder (experience) or ordinal (trip day); null/absent keeps list order. */
+  order?: number | null;
+  media: ReadonlyArray<{ url: unknown; type: string; alt?: string | null }>;
+}
+
+export interface BuildOfferingHeroSequenceInput {
+  cover: HeroCoverInput;
+  gallery?: ReadonlyArray<HeroGalleryInput> | null;
+  stopMedia?: ReadonlyArray<HeroStopMediaGroup> | null;
+}
+
+const cleanUrl = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
+export function buildOfferingHeroSequence(
+  input: BuildOfferingHeroSequenceInput,
+): HeroItem[] {
+  const out: HeroItem[] = [];
+  const seen = new Set<string>();
+
+  const coverUrl = cleanUrl(input.cover.url);
+  out.push({
+    url: coverUrl,
+    type: input.cover.type ?? "image",
+    source: "cover",
+    alt: input.cover.alt ?? null,
+  });
+  if (coverUrl !== null) seen.add(coverUrl);
+
+  const push = (item: HeroItem): void => {
+    if (out.length >= HERO_SEQUENCE_CAP) return;
+    const url = cleanUrl(item.url);
+    if (url === null || seen.has(url)) return;
+    seen.add(url);
+    out.push({ ...item, url });
+  };
+
+  for (const g of input.gallery ?? []) {
+    push({
+      url: cleanUrl(g?.url),
+      type: g?.type === "gif" ? "gif" : "image",
+      source: "gallery",
+      alt: g?.alt ?? null,
+    });
+  }
+
+  const groups = (input.stopMedia ?? [])
+    .map((group, position) => ({ group, position }))
+    .sort((a, b) => {
+      const ao = typeof a.group.order === "number" ? a.group.order : Number.POSITIVE_INFINITY;
+      const bo = typeof b.group.order === "number" ? b.group.order : Number.POSITIVE_INFINITY;
+      if (ao !== bo) return ao < bo ? -1 : 1;
+      return a.position - b.position;
+    });
+  for (const { group } of groups) {
+    for (const m of group.media) {
+      if (m?.type !== "image") continue; // stop and day videos keep their own tile
+      push({
+        url: cleanUrl(m.url),
+        type: "image",
+        source: "stop",
+        stopIndex: group.stopIndex,
+        alt: m.alt ?? null,
+      });
+    }
+  }
+  return out;
+}
+
+/** The swipe step: ±1, clamped at both ends (no wrap). */
+export function nextHeroIndex(
+  index: number,
+  count: number,
+  direction: 1 | -1,
+): number {
+  if (!(count > 0)) return 0;
+  const last = count - 1;
+  const from = index < 0 ? 0 : index > last ? last : index;
+  const next = from + direction;
+  return next < 0 ? 0 : next > last ? last : next;
+}
+
+/** A release past 0.2 x width, or faster than 500 pt/s, turns a page. */
+export const HERO_SWIPE_DISTANCE_FRACTION = 0.2;
+export const HERO_SWIPE_VELOCITY = 500;
+
+export function heroSwipeDirection(input: {
+  translationX: number;
+  velocityX: number;
+  width: number;
+}): 1 | -1 | 0 {
+  const { translationX, velocityX, width } = input;
+  const far = Math.abs(translationX) > HERO_SWIPE_DISTANCE_FRACTION * width;
+  const fast = Math.abs(velocityX) > HERO_SWIPE_VELOCITY;
+  if (!far && !fast) return 0;
+  // a drag left (negative) shows the NEXT page; the sign comes from the stronger signal
+  const signal = far ? translationX : velocityX;
+  return signal < 0 ? 1 : -1;
+}
+
+/** The shape the pager and the row take for sequence indices 1..N. */
+export interface HeroGalleryItem {
+  url: string;
+  type: "image" | "gif";
+  alt: string | null;
+  /** Set for a stop (or trip-day) photo: which one it came from. */
+  stopIndex?: number;
+}
+
+/** Sequence indices 1..N as pager / row items (the cover, index 0, is the screen's own node). */
+export function heroGalleryItems(sequence: ReadonlyArray<HeroItem>): HeroGalleryItem[] {
+  const out: HeroGalleryItem[] = [];
+  for (let i = 1; i < sequence.length; i++) {
+    const item = sequence[i];
+    if (item.url === null || item.type === "video") continue;
+    out.push({
+      url: item.url,
+      type: item.type === "gif" ? "gif" : "image",
+      alt: item.alt ?? null,
+      ...(item.stopIndex !== undefined ? { stopIndex: item.stopIndex } : null),
+    });
+  }
+  return out;
+}

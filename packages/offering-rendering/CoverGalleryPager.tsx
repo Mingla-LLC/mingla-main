@@ -1,32 +1,42 @@
-// CoverGalleryPager — issue #868 [cover-gallery], Section M.1a (+ Pass 4 fixes).
+// CoverGalleryPager — issue #868 [cover-gallery], Section M.1a (+ Pass 4 fixes),
+// issue #4921 (the video page stays mounted).
 //
 // The pinned cover for the consumer detail screens (which hand-roll their own
 // pinned cover behind a gorhom BottomSheetScrollView instead of mounting
-// ParallaxCoverShell). It shows the hero sequence [cover] ++ gallery, controlled
-// by a single `activeIndex` owned by the screen (shared with CoverGalleryRow).
+// ParallaxCoverShell). It shows the hero sequence (the one owner is
+// offeringHeroSequence.ts: cover, then gallery, then stop or day photos),
+// controlled by a single `activeIndex` owned by the screen (shared with
+// CoverGalleryRow and the HeroSwipeSurface).
 //
-// Pass 4 — DETERMINISTIC single-item render (fixes "the cover never pages"). A
-// horizontal paging ScrollView pinned BEHIND the vertical gorhom sheet could not
-// lay out / scroll its pages (the sheet owns the scroll surface), so the shown
-// image was stuck on page 0 even though the row's tick moved. We now render ONLY
-// `sequence[activeIndex]` directly: index 0 = the screen's EXISTING
-// <EventCoverMedia> `coverNode` (video-capable, byte-identical); i = gallery[i-1]
-// via EventCoverMedia. Changing activeIndex re-renders the new image,
-// DETERMINISTICALLY.
+// Pass 4 — DETERMINISTIC render (fixes "the cover never pages"). A horizontal
+// paging ScrollView pinned BEHIND the vertical gorhom sheet could not lay out /
+// scroll its pages (the sheet owns the scroll surface). We render the shown item
+// from `activeIndex` directly: index 0 = the screen's EXISTING <EventCoverMedia>
+// `coverNode` (video-capable); i = gallery[i-1] via EventCoverMedia.
+//
+// #4921 — page 0 is ALWAYS mounted. A non-zero page is drawn ON TOP of it
+// (absolute fill), never instead of it, so the cover video keeps its player: the
+// screen passes `playbackActive={coverIndex === 0 && !viewerOpen}`, the video
+// pauses off page 0 and carries on from the same frame when the guest returns —
+// no second download, no restart, no still-picture flash (I-4921-HERO-VIDEO-
+// PAUSES-NOT-UNMOUNTS).
 //
 // Pass 4 — ON-DEVICE FINDING (Samsung, FIFA event): NO control ON the pinned
-// cover is reachable — a horizontal swipe AND on-cover chevron taps are all
-// swallowed by the gorhom sheet's scroll responder (verified: 3 chevron taps did
-// nothing while a row-card tap flipped the cover). Only the CoverGalleryRow (which
-// lives in the body, ON TOP of the sheet) receives taps, so the ROW-CARDS are the
-// paging control: tapping a card sets activeIndex → this pager re-renders that
-// item. No dead on-cover chevrons are drawn (they would mislead).
+// cover is reachable. The swipe (#4921) therefore lives on the cover SPACER, in
+// front of the sheet content (HeroSwipeSurface), and the row-cards tap too. No
+// dead on-cover chevrons are drawn.
 //
 // Pure: react-native + @mingla/offering-rendering only (I-MOR-0827). Reuses the
 // EXISTING EventCoverMedia; adds NO new presentation resolver.
 
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import {
+  Animated,
+  Easing,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 
 import { EventCoverMedia } from "./EventCoverMedia";
 import {
@@ -34,12 +44,21 @@ import {
   HeroMediaChangeAnnouncer,
 } from "./heroMediaAccessibility";
 import { type EventCoverMediaType, type OfferingGalleryImage } from "./types";
+import { useReduceMotionPreference } from "./useReduceMotionPreference";
+
+type PagerItem = OfferingGalleryImage & { stopIndex?: number };
+
+// A page change settles in 320 ms, ease-out, from the side the guest swiped
+// towards. Reduce motion: the change is instant. Returning to page 0 is instant
+// too (the video was never unmounted, so nothing needs to arrive).
+const PAGE_SETTLE_MS = 320;
+const PAGE_SETTLE_EASING = Easing.bezier(0.33, 1, 0.68, 1);
 
 export interface CoverGalleryPagerProps {
   /** sequence index 0 — the screen's EXISTING <EventCoverMedia> (unchanged, video-capable). */
   coverNode: React.ReactNode;
   /** sequence indices 1..N — image/GIF gallery items. */
-  gallery: OfferingGalleryImage[];
+  gallery: Array<OfferingGalleryImage & { stopIndex?: number }>;
   /** shown item: 0 = cover, i = gallery[i-1]. Owned by the screen (driven by the row). */
   activeIndex: number;
   onActiveIndexChange: (index: number) => void;
@@ -72,23 +91,66 @@ export const CoverGalleryPager: React.FC<CoverGalleryPagerProps> = ({
     position: clamped + 1,
     total: gallery.length + 1,
     description: clamped === 0 ? coverMediaAlt : item?.alt,
+    stopNumber:
+      item !== undefined && typeof item.stopIndex === "number"
+        ? item.stopIndex + 1
+        : null,
   });
+
+  const reduceMotion = useReduceMotionPreference();
+  const { width: windowWidth } = useWindowDimensions();
+  const slide = React.useRef(new Animated.Value(0)).current;
+  const previousIndexRef = React.useRef(clamped);
+  const previousItemRef = React.useRef<PagerItem | undefined>(item);
+  // The page that was showing, kept underneath while the new one slides in, so
+  // the paused video never shows through mid-slide.
+  const [under, setUnder] = React.useState<PagerItem | null>(null);
+
+  React.useLayoutEffect(() => {
+    const previous = previousIndexRef.current;
+    const previousItem = previousItemRef.current;
+    previousIndexRef.current = clamped;
+    previousItemRef.current = item;
+    if (previous === clamped || clamped === 0 || reduceMotion) {
+      slide.setValue(0);
+      setUnder(null);
+      return;
+    }
+    setUnder(previousItem ?? null);
+    slide.setValue(clamped > previous ? windowWidth : -windowWidth);
+    Animated.timing(slide, {
+      toValue: 0,
+      duration: PAGE_SETTLE_MS,
+      easing: PAGE_SETTLE_EASING,
+      useNativeDriver: true,
+    }).start(() => setUnder(null));
+    // item is derived from clamped + gallery; clamped is the trigger
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clamped]);
 
   return (
     <View style={styles.pager} testID={testID}>
-      {/* DETERMINISTIC: render ONLY sequence[activeIndex]. Changing activeIndex
-          (via the row-card tap) re-renders the new image — no ScrollView to fight
-          the vertical sheet. */}
-      {item === undefined ? (
-        <View
-          style={styles.page}
-          testID={testID !== undefined ? `${testID}-page-cover` : undefined}
-        >
-          {coverNode}
+      {/* #4921: page 0 (the cover, a video or a picture) is ALWAYS mounted. */}
+      <View
+        style={styles.page}
+        testID={testID !== undefined ? `${testID}-page-cover` : undefined}
+      >
+        {coverNode}
+      </View>
+      {under === null ? null : (
+        <View style={styles.pageOnTop} pointerEvents="none">
+          <EventCoverMedia
+            mediaUrl={under.url}
+            mediaType={under.type ?? "image"}
+            height="100%"
+            width="100%"
+          />
         </View>
-      ) : (
-        <View
-          style={styles.page}
+      )}
+      {/* A non-zero page is drawn on top of it, never instead of it. */}
+      {item === undefined ? null : (
+        <Animated.View
+          style={[styles.pageOnTop, { transform: [{ translateX: slide }] }]}
           testID={testID !== undefined ? `${testID}-page-${clamped}` : undefined}
         >
           <EventCoverMedia
@@ -98,7 +160,7 @@ export const CoverGalleryPager: React.FC<CoverGalleryPagerProps> = ({
             height="100%"
             width="100%"
           />
-        </View>
+        </Animated.View>
       )}
       <HeroMediaChangeAnnouncer
         activeIndex={clamped}
@@ -117,6 +179,11 @@ const styles = StyleSheet.create({
   page: {
     width: "100%",
     height: "100%",
+  },
+  // Opaque, so the paused video under it never shows through a loading photo.
+  pageOnTop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "#000000",
   },
 });
 

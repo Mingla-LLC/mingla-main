@@ -56,6 +56,8 @@ import {
   ParallaxCoverShell,
   ExperienceOfferingBody,
   experiencePriceLabel,
+  stopPhotoViewerRequest,
+  type PhotoViewerRequest,
   useResponsiveLayout,
   type SocialProofSummary,
 } from "@mingla/offering-rendering";
@@ -63,6 +65,8 @@ import {
 import { publicAddOnsSlot } from "../addOns/publicAddOnsSlot";
 import type { OfferingAddOnsSlot } from "@mingla/offering-rendering/OfferingAddOnsBlock";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
+// issue #4921 (delta 2): a stop photo opens full screen (Host preview + buyer web).
+import { OfferingPhotoViewer } from "../media/OfferingPhotoViewer";
 import { Icon } from "../ui/Icon";
 import { CollapsibleDescription } from "../offering/CollapsibleDescription";
 import { formatExperienceDateSubline } from "../../utils/experienceDateSubline";
@@ -349,6 +353,8 @@ const FoundationExperiencePreview: React.FC<{
   testID,
 }) => {
   const { isDesktop } = useResponsiveLayout();
+  // issue #4921 — the full-screen photo viewer (null = closed).
+  const [photoViewer, setPhotoViewer] = React.useState<PhotoViewerRequest | null>(null);
   const surface = offeringSurfaceStyles(palette);
   const boldFamily = boldFontFamily(theme);
   const boldFace = themeFontFace(boldFamily);
@@ -423,7 +429,22 @@ const FoundationExperiencePreview: React.FC<{
     presenter: brand.name.trim().length > 0 ? { name: brand.name, photo: null } : null,
   };
 
+  // issue #4921 — the stop photos follow the cover and the gallery in the hero row
+  // (the one owner is offeringHeroSequence.ts), the same order as Explorer.
+  const heroStopMedia = data.stops.map((stop, stopIndex) => ({
+    stopIndex,
+    order: stop.stopOrder,
+    media: stop.media,
+  }));
+  const handleStopImagePress = (stopIndex: number, imageIndex: number): void => {
+    const stop = data.stops[stopIndex];
+    if (stop === undefined) return;
+    const request = stopPhotoViewerRequest(stop, stopIndex, imageIndex);
+    if (request !== null) setPhotoViewer(request);
+  };
+
   return (
+    <>
     <ParallaxCoverShell
       // issue #4420 — the Seth-approved premium public-page frame.
       frame="premium"
@@ -434,6 +455,7 @@ const FoundationExperiencePreview: React.FC<{
       coverMediaType={coverType}
       // issue #868 [cover-gallery] — ADDITIONAL image/GIF gallery items.
       galleryImages={experience.coverGallery}
+      heroStopMedia={heroStopMedia}
       heroAccessibilitySubject={experience.title}
       coverMediaAlt={experience.coverMediaAlt}
       entranceAnimationKey={`experience:${experience.id}`}
@@ -467,6 +489,7 @@ const FoundationExperiencePreview: React.FC<{
         presentedByFollowerCountLoading={presentedByFollowerCountLoading}
         variant={isDesktop ? "desktop" : "phone"}
         formatStopTime={(iso: string | null) => formatStopTime(iso)}
+        onStopImagePress={handleStopImagePress}
         availabilityBlock={availabilityBlock}
         stateBanner={stateBanner}
         dockedReserve={!isDesktop ? dockedReserve : undefined}
@@ -479,6 +502,8 @@ const FoundationExperiencePreview: React.FC<{
         testID="orch-1183-experience-body"
       />
     </ParallaxCoverShell>
+    <OfferingPhotoViewer request={photoViewer} onClose={() => setPhotoViewer(null)} />
+    </>
   );
 };
 

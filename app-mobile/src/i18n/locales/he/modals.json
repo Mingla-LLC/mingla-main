@@ -41,7 +41,8 @@
     "go_forward": "קדימה"
   },
   "image_lightbox": {
-    "close_label": "סגור תצוגת תמונה"
+    "close_label": "סגור תצוגת תמונה",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "הוסף ללוח",

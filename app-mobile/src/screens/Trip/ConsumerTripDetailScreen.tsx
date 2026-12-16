@@ -75,9 +75,13 @@ import {
   boldFontFamily,
   CoverGalleryPager,
   buildHeroMediaAccessibleLabel,
+  buildOfferingHeroSequence,
   CoverGalleryRow,
   createThemePalette,
+  dayPhotoViewerRequest,
   EventCoverMedia,
+  heroGalleryItems,
+  heroPhotoViewerRequest,
   resolveTheme,
   ThemeEntranceAnimation,
   TripOfferingBody,
@@ -88,6 +92,7 @@ import {
   // cart-level "Due today" reads — never recomputes fees.
   tripTierDepositTodayCents,
   formatTripTierInstallmentNote,
+  type PhotoViewerRequest,
   type TripOfferingData,
   type TripPaymentPlanChoice,
   type TripReserveLine,
@@ -153,6 +158,9 @@ import { NativeCheckoutSentSheet } from "../../components/purchases/NativeChecko
 import { usePublicEventTickets } from "../../hooks/usePublicEventTickets";
 import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
 import { useCoverPlaying } from "../../hooks/useCoverPlaying";
+// issue #4921 (delta 2): the cover swipes through all media; day photos open full screen.
+import { HeroSwipeSurface } from "../../components/offering/HeroSwipeSurface";
+import { ImageLightbox } from "../../components/ImageLightbox";
 import { useFollowerCountLabels } from "../../hooks/useFollowerCountLabels";
 import { useTripIntakeSchemas } from "../../hooks/useTripIntakeSchemas";
 import { circleKeys, purchaseKeys, socialProofKeys } from "../../hooks/queryKeys";
@@ -473,6 +481,9 @@ export default function ConsumerTripDetailScreen({
   // issue #868 [cover-gallery], M.1b — single owner of the shown hero item (shared
   // by the cover pager + the row). Before the early-returns to preserve hook order.
   const [coverIndex, setCoverIndex] = useState<number>(0);
+  // issue #4921: the full-screen photo viewer (null = closed). While it is open the
+  // cover video is paused.
+  const [photoViewer, setPhotoViewer] = useState<PhotoViewerRequest | null>(null);
   useEffect(() => {
     let mounted = true;
     void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
@@ -1165,12 +1176,24 @@ export default function ConsumerTripDetailScreen({
   const coverGallery = (detail.coverGallery ?? []).filter(
     (g) => typeof g?.url === "string" && g.url.length > 0,
   );
-  const galleryActive = coverGallery.length >= 1;
+  // issue #4921 — ONE hero sequence (I-4921-ONE-HERO-SEQUENCE): the cover, then
+  // the gallery, then the day photos in day order. The row shows from 2 items.
+  const heroSequence = buildOfferingHeroSequence({
+    cover: { url: detail.coverMediaUrl, type: detail.coverMediaType, alt: detail.coverMediaAlt },
+    gallery: coverGallery,
+    stopMedia: offeringData.days.map((day, dayIndex) => ({
+      stopIndex: dayIndex,
+      order: day.ordinal,
+      media: day.media,
+    })),
+  });
+  const heroGallery = heroGalleryItems(heroSequence);
+  const galleryActive = heroGallery.length >= 1;
   const primaryHeroAccessibleLabel = buildHeroMediaAccessibleLabel({
     subject: detail.title,
     mediaType: detail.coverMediaType,
     position: 1,
-    total: coverGallery.length + 1,
+    total: heroSequence.length,
     description: detail.coverMediaAlt,
   });
   // issue #868 Pass 3 — the pager OWNS scrolling (settle-guard, BUG 1).
@@ -1189,7 +1212,9 @@ export default function ConsumerTripDetailScreen({
       reportSurface="explorer_trip_sheet"
       onPlayingChange={handleCoverPlayingChange}
       autoplay
-      playbackActive
+      // #4921: the video plays only on page 0 and while no viewer is open; it
+      // PAUSES otherwise (the pager keeps it mounted) and resumes from the same frame.
+      playbackActive={coverIndex === 0 && photoViewer === null}
       muted={muted}
       loop
       height="100%"
@@ -1199,13 +1224,25 @@ export default function ConsumerTripDetailScreen({
   const galleryRow = galleryActive ? (
     <CoverGalleryRow
       cover={{ url: detail.coverMediaUrl, type: detail.coverMediaType }}
-      gallery={coverGallery}
+      gallery={heroGallery}
       activeIndex={coverIndex}
       onSelect={selectCoverIndex}
       palette={palette}
       variant="phone"
     />
   ) : null;
+  // A tap on a photo page of the cover opens the viewer over the hero's pictures;
+  // a tap on the video page does nothing.
+  const handleHeroTap = (): void => {
+    const request = heroPhotoViewerRequest(heroSequence, coverIndex);
+    if (request !== null) setPhotoViewer(request);
+  };
+  const handleDayImagePress = (dayIndex: number, imageIndex: number): void => {
+    const day = offeringData.days[dayIndex];
+    if (day === undefined) return;
+    const request = dayPhotoViewerRequest(day, imageIndex);
+    if (request !== null) setPhotoViewer(request);
+  };
 
   // META-ORCH-1174 — the shared body data + brand contract (one build), and the
   // bar/box buy-state (offeringState, computed above the early returns). The §10
@@ -1298,12 +1335,12 @@ export default function ConsumerTripDetailScreen({
             pointerEvents:"auto". Empty ⇒ single cover, byte-identical. */}
         <View
           style={styles.nativeCover}
-          pointerEvents={galleryActive ? "auto" : "none"}
+          pointerEvents="none"
         >
           {galleryActive ? (
             <CoverGalleryPager
               coverNode={coverMediaNode}
-              gallery={coverGallery}
+              gallery={heroGallery}
               activeIndex={coverIndex}
               onActiveIndexChange={setCoverIndex}
               heroAccessibilitySubject={detail.title}
@@ -1336,14 +1373,27 @@ export default function ConsumerTripDetailScreen({
           onContentSizeChange={handleContentSize}
           testID="orch-1138-consumer-trip-scroll"
         >
-          {/* spacer holding the pinned-cover height (4:5). issue #868 —
-              pointerEvents:"none" in gallery mode so a swipe over the cover reaches
-              the pinned pager behind the body; default otherwise (byte-identical). */}
-          <View
-            style={styles.coverSpacer}
-            pointerEvents={galleryActive ? "none" : undefined}
-            onLayout={handleMotionSpacerLayout}
-          />
+          {/* spacer holding the pinned-cover height (4:5). issue #4921 — the swipe
+              lives HERE, in the scroll content (the layer on top of the sheet); the
+              pinned cover behind it cannot receive a gesture. A vertical drag still
+              moves the sheet. */}
+          {galleryActive ? (
+            <HeroSwipeSurface
+              count={heroSequence.length}
+              index={coverIndex}
+              onIndexChange={setCoverIndex}
+              onTap={handleHeroTap}
+              accessibilityLabel={`${detail.title} photos`}
+              style={styles.coverSpacer}
+              onLayout={handleMotionSpacerLayout}
+              testID="issue-4921-hero-swipe"
+            />
+          ) : (
+            <View
+              style={styles.coverSpacer}
+              onLayout={handleMotionSpacerLayout}
+            />
+          )}
           <View
             style={[
               styles.nativeBody,
@@ -1359,6 +1409,7 @@ export default function ConsumerTripDetailScreen({
                 as dockedReserve so it renders as the LAST body child (flush, no
                 void). The §10 box + this docked bar read the SAME offeringState. */}
             <TripOfferingBody
+              onDayImagePress={handleDayImagePress}
               addOns={tripAddOnsSlot}
               data={offeringData}
               brand={offeringBrand}
@@ -1454,6 +1505,16 @@ export default function ConsumerTripDetailScreen({
             NOT stickyFooter (would re-freeze the gorhom scroll). */}
         {floatingReserve}
       </BaseBottomSheet>
+
+      {/* issue #4921 — a day photo (or a cover photo) opens full screen. Closing it
+          resumes the cover video from the same frame. */}
+      <ImageLightbox
+        visible={photoViewer !== null}
+        images={photoViewer?.images ?? []}
+        initialIndex={photoViewer?.index ?? 0}
+        title={photoViewer?.title ?? null}
+        onClose={() => setPhotoViewer(null)}
+      />
 
       {/* ORCH-1138: Reserve opens the cart DIRECTLY. Do NOT route trips through
           ExpandedBusinessEventSheet — that showed buyers a duplicate detail page

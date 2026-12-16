@@ -1512,10 +1512,12 @@ test('S-10 the lightbox mounts a window around the current page, not every page'
 
   // Vacuity: the pages must still be full-width, or the window would silently
   // break the paging offsets rather than the decode count.
+  // issue #4921: the page width is the live window width (useWindowDimensions), so
+  // pages resize on rotation and fold; the container is still a fixed full-width page.
   assert.match(
     lightbox,
-    /imageContainer:\s*\{\s*width:\s*SCREEN_WIDTH/,
-    'S-10 (vacuity): the page container is no longer a fixed SCREEN_WIDTH, so an unmounted page would '
+    /<View key=\{`\$\{uri\}-\$\{index\}`\} style=\{\[styles\.imageContainer, \{ width, height \}\]\}>/,
+    'S-10 (vacuity): the page container is no longer a fixed full window width, so an unmounted page would '
     + 'collapse and every scroll offset — including `initialIndex` — would land on the wrong photo.',
   );
 });

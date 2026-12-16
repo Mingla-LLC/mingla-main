@@ -52,6 +52,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   boldFontFamily,
+  buildOfferingHeroSequence,
   computeOfferingVariant,
   CoverGalleryPager,
   buildHeroMediaAccessibleLabel,
@@ -59,13 +60,17 @@ import {
   createThemePalette,
   EventCoverMedia,
   ExperienceOfferingBody,
+  heroGalleryItems,
+  heroPhotoViewerRequest,
   isOpenDailyExperience,
   offeringSurfaceStyles,
   resolveOfferingCta,
   resolveTheme,
+  stopPhotoViewerRequest,
   ThemeEntranceAnimation,
   TripReserveBar,
   type CtaState,
+  type PhotoViewerRequest,
   type PublicEventProps,
   type PublicTicketProps,
 } from "@mingla/offering-rendering";
@@ -128,6 +133,9 @@ import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
 import { useFollowerCountLabels } from "../../hooks/useFollowerCountLabels";
 import { useEventTheme } from "../../hooks/useEventTheme";
 import { useCoverPlaying } from "../../hooks/useCoverPlaying";
+// issue #4921 (delta 2): the cover swipes through all media; stop photos open full screen.
+import { HeroSwipeSurface } from "../../components/offering/HeroSwipeSurface";
+import { ImageLightbox } from "../../components/ImageLightbox";
 import { circleKeys, purchaseKeys, socialProofKeys } from "../../hooks/queryKeys";
 // ORCH-1339 — cross-entity social proof (pg_public_social_proof, ORCH-1338).
 import { fetchSocialProof } from "../../services/socialProofService";
@@ -326,6 +334,9 @@ export default function ConsumerExperienceDetailScreen({
   // issue #868 [cover-gallery], M.1b — single owner of the shown hero item (shared
   // by the cover pager + the row). Before the early-returns to preserve hook order.
   const [coverIndex, setCoverIndex] = useState<number>(0);
+  // issue #4921: the full-screen photo viewer (null = closed). While it is open the
+  // cover video is paused.
+  const [photoViewer, setPhotoViewer] = useState<PhotoViewerRequest | null>(null);
 
   // ORCH-1341 — "Who's going" guest-list sheet visibility (declared before the
   // loading/error early returns per the Rules of Hooks).
@@ -1205,64 +1216,6 @@ export default function ConsumerExperienceDetailScreen({
       ? seed.coverMediaType
       : null;
   const showMute = coverMediaType === "video" && coverPlaying;
-  // issue #868 [cover-gallery], M.1b — the ADDITIONAL image/GIF items come from the
-  // by-slug detail RPC (freshDetail); the deck seed is thumbnail-only. Plain const
-  // (seed non-null past the guard). Empty ⇒ single cover, byte-identical.
-  const coverGallery = (freshDetail?.coverGallery ?? []).filter(
-    (g) => typeof g?.url === "string" && g.url.length > 0,
-  );
-  const galleryActive = coverGallery.length >= 1;
-  // issue #3321 — name the hero from what this screen actually renders. #2774
-  // read an undeclared `detail` here (copied from the trip screen), which threw
-  // on every open. The heading, the sheet name and <EventCoverMedia> all come
-  // from the SEED, so the subject and the media type do too. Only the by-slug
-  // detail carries an alt, and it describes ITS cover: use it only while that
-  // cover is the one on screen, never as a description of a different picture.
-  const heroSubject = seed.title;
-  const heroCoverAlt =
-    freshDetail !== null && freshDetail.coverMediaUrl === seed.coverMediaUrl
-      ? freshDetail.coverMediaAlt
-      : null;
-  const primaryHeroAccessibleLabel = buildHeroMediaAccessibleLabel({
-    subject: heroSubject,
-    mediaType: coverMediaType,
-    position: 1,
-    total: coverGallery.length + 1,
-    description: heroCoverAlt,
-  });
-  // issue #868 Pass 3 — the pager OWNS scrolling (settle-guard, BUG 1).
-  const selectCoverIndex = (index: number): void => {
-    setCoverIndex(index);
-  };
-  // #4921: one placeholder owner — hue from the id, label = the title.
-  const coverPlaceholder = offeringCoverPlaceholder(seed.eventId, seed.title);
-  const coverMediaNode = (
-    <EventCoverMedia
-      accessibleLabel={primaryHeroAccessibleLabel}
-      mediaUrl={seed.coverMediaUrl}
-      mediaType={coverMediaType}
-      hue={coverPlaceholder.hue}
-      label={coverPlaceholder.label}
-      reportSurface="explorer_experience_sheet"
-      onPlayingChange={handleCoverPlayingChange}
-      autoplay
-      playbackActive
-      muted={muted}
-      loop
-      height="100%"
-      width="100%"
-    />
-  );
-  const galleryRow = galleryActive ? (
-    <CoverGalleryRow
-      cover={{ url: seed.coverMediaUrl, type: coverMediaType }}
-      gallery={coverGallery}
-      activeIndex={coverIndex}
-      onSelect={selectCoverIndex}
-      palette={palette}
-      variant="phone"
-    />
-  ) : null;
 
   // ORCH-1183 — build the SHARED ExperienceOfferingBody contract from the deck/venue
   // SEED (the existing discover→experience open). The ONE ticket's server all-in
@@ -1406,6 +1359,89 @@ export default function ConsumerExperienceDetailScreen({
       : undefined;
   const pickerStart = pickerStartFromPage(pageCountsForParty, reservePickerOptions ?? []);
   pagePartyRef.current = { counts: pageCountsForParty, start: pickerStart };
+  // issue #868 [cover-gallery], M.1b — the ADDITIONAL image/GIF items come from the
+  // by-slug detail RPC (freshDetail); the deck seed is thumbnail-only.
+  const coverGallery = (freshDetail?.coverGallery ?? []).filter(
+    (g) => typeof g?.url === "string" && g.url.length > 0,
+  );
+  // issue #3321 — name the hero from what this screen actually renders. #2774
+  // read an undeclared `detail` here (copied from the trip screen), which threw
+  // on every open. The heading, the sheet name and <EventCoverMedia> all come
+  // from the SEED, so the subject and the media type do too. Only the by-slug
+  // detail carries an alt, and it describes ITS cover: use it only while that
+  // cover is the one on screen, never as a description of a different picture.
+  const heroSubject = seed.title;
+  const heroCoverAlt =
+    freshDetail !== null && freshDetail.coverMediaUrl === seed.coverMediaUrl
+      ? freshDetail.coverMediaAlt
+      : null;
+  // issue #4921 — ONE hero sequence: the cover, then the gallery, then the stop
+  // photos in stop order (I-4921-ONE-HERO-SEQUENCE). The row shows from 2 items.
+  const heroSequence = buildOfferingHeroSequence({
+    cover: { url: seed.coverMediaUrl, type: coverMediaType, alt: heroCoverAlt },
+    gallery: coverGallery,
+    stopMedia: offeringData.stops.map((stop, stopIndex) => ({
+      stopIndex,
+      order: stop.stopOrder,
+      media: stop.media,
+    })),
+  });
+  const heroGallery = heroGalleryItems(heroSequence);
+  const galleryActive = heroGallery.length >= 1;
+  const primaryHeroAccessibleLabel = buildHeroMediaAccessibleLabel({
+    subject: heroSubject,
+    mediaType: coverMediaType,
+    position: 1,
+    total: heroSequence.length,
+    description: heroCoverAlt,
+  });
+  // issue #868 Pass 3 — the pager OWNS scrolling (settle-guard, BUG 1).
+  const selectCoverIndex = (index: number): void => {
+    setCoverIndex(index);
+  };
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(seed.eventId, seed.title);
+  const coverMediaNode = (
+    <EventCoverMedia
+      accessibleLabel={primaryHeroAccessibleLabel}
+      mediaUrl={seed.coverMediaUrl}
+      mediaType={coverMediaType}
+      hue={coverPlaceholder.hue}
+      label={coverPlaceholder.label}
+      reportSurface="explorer_experience_sheet"
+      onPlayingChange={handleCoverPlayingChange}
+      autoplay
+      // #4921: the video plays only on page 0 and while no viewer is open; it
+      // PAUSES otherwise (the pager keeps it mounted) and resumes from the same frame.
+      playbackActive={coverIndex === 0 && photoViewer === null}
+      muted={muted}
+      loop
+      height="100%"
+      width="100%"
+    />
+  );
+  const galleryRow = galleryActive ? (
+    <CoverGalleryRow
+      cover={{ url: seed.coverMediaUrl, type: coverMediaType }}
+      gallery={heroGallery}
+      activeIndex={coverIndex}
+      onSelect={selectCoverIndex}
+      palette={palette}
+      variant="phone"
+    />
+  ) : null;
+  // A tap on a photo page of the cover opens the same viewer over the hero's
+  // pictures; a tap on the video page does nothing.
+  const handleHeroTap = (): void => {
+    const request = heroPhotoViewerRequest(heroSequence, coverIndex);
+    if (request !== null) setPhotoViewer(request);
+  };
+  const handleStopImagePress = (stopIndex: number, imageIndex: number): void => {
+    const stop = offeringData.stops[stopIndex];
+    if (stop === undefined) return;
+    const request = stopPhotoViewerRequest(stop, stopIndex, imageIndex);
+    if (request !== null) setPhotoViewer(request);
+  };
   const offeringBrand = buildExperienceOfferingBrandFromSeed(seed);
   // #4111 Wave D (D6) — Follow + Message; Message opens the sheet with this
   // experience picked.
@@ -1538,12 +1574,12 @@ export default function ConsumerExperienceDetailScreen({
             Empty ⇒ single cover, byte-identical. */}
         <View
           style={styles.nativeCover}
-          pointerEvents={galleryActive ? "auto" : "none"}
+          pointerEvents="none"
         >
           {galleryActive ? (
             <CoverGalleryPager
               coverNode={coverMediaNode}
-              gallery={coverGallery}
+              gallery={heroGallery}
               activeIndex={coverIndex}
               onActiveIndexChange={setCoverIndex}
               heroAccessibilitySubject={heroSubject}
@@ -1570,13 +1606,28 @@ export default function ConsumerExperienceDetailScreen({
           onContentSizeChange={handleContentSize}
           testID="orch-1138-consumer-experience-scroll"
         >
-          {/* issue #868 — spacer pointerEvents:"none" in gallery mode so a swipe
-              over the cover reaches the pinned pager; default otherwise. */}
-          <View
-            style={styles.coverSpacer}
-            pointerEvents={galleryActive ? "none" : undefined}
-            onLayout={handleMotionSpacerLayout}
-          />
+          {/* issue #4921 — the swipe lives HERE, on the spacer inside the scroll
+              content (the layer on top of the sheet, where row taps already work).
+              The pinned cover behind it cannot receive a gesture (the sheet's
+              scroll content sits in front of it). A vertical drag still moves the
+              sheet. */}
+          {galleryActive ? (
+            <HeroSwipeSurface
+              count={heroSequence.length}
+              index={coverIndex}
+              onIndexChange={setCoverIndex}
+              onTap={handleHeroTap}
+              accessibilityLabel={`${seed.title} photos`}
+              style={styles.coverSpacer}
+              onLayout={handleMotionSpacerLayout}
+              testID="issue-4921-hero-swipe"
+            />
+          ) : (
+            <View
+              style={styles.coverSpacer}
+              onLayout={handleMotionSpacerLayout}
+            />
+          )}
           <View
             style={[
               styles.nativeBody,
@@ -1592,6 +1643,7 @@ export default function ConsumerExperienceDetailScreen({
                 about/itinerary[shared StopSpine — per-stop VIDEO preserved]/map/
                 price). The DOCKED reserve bar rides as the LAST body child. */}
             <ExperienceOfferingBody
+              onStopImagePress={handleStopImagePress}
               addOns={experienceAddOnsSlot}
               pickOnPage
               data={offeringData}
@@ -1676,6 +1728,16 @@ export default function ConsumerExperienceDetailScreen({
         {/* (4) FLOATING reserve PILL — shown while the docked CTA is off-screen */}
         {floatingReserve}
       </BaseBottomSheet>
+
+      {/* issue #4921 — a stop photo (or a cover photo) opens full screen. Closing it
+          resumes the cover video from the same frame. */}
+      <ImageLightbox
+        visible={photoViewer !== null}
+        images={photoViewer?.images ?? []}
+        initialIndex={photoViewer?.index ?? 0}
+        title={photoViewer?.title ?? null}
+        onClose={() => setPhotoViewer(null)}
+      />
 
       {/* ORCH-1072 occurrence picker (DISCRETE recurring/multi) — selection only;
           sibling root in the same fragment
