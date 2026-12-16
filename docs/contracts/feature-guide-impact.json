@@ -2953,6 +2953,7 @@
       "paths": [
         "app-mobile/app/_layout.tsx",
         "app-mobile/src/components/SwipeableCards.tsx",
+        "app-mobile/src/components/helpers/collabSaveCard.ts",
         "app-mobile/src/config/queryClient.ts",
         "app-mobile/src/hooks/useDeckCards.ts",
         "app-mobile/src/hooks/useUserLocation.ts",

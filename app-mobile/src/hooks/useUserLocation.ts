@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { UserPreferences } from '../types/preferences'; // ORCH-0640 ch09: retargeted from deleted experiencesService
 import { enhancedLocationService } from '../services/enhancedLocationService';
 import { geocodingService } from '../services/geocodingService';
+import { useAppStore } from '../store/appStore';
 
 export interface LocationData {
   lat: number;
@@ -168,7 +169,10 @@ export const useUserLocation = (
   // their PostHog `city` on every event: at sign-in, on every launch, after a
   // Settings change and for people who onboarded before this. Loaded lazily
   // so analytics never joins this hook's import graph; never throws.
+  // Analytics turned back on: the same point is noted again.
+  const analyticsOptOut = useAppStore((state) => state.analyticsOptOut === true);
   useEffect(() => {
+    if (analyticsOptOut) return;
     if (currentMode !== 'solo' || !query.data?.lat || !query.data?.lng) return;
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -179,7 +183,7 @@ export const useUserLocation = (
     } catch {
       // Analytics never changes the deck's location.
     }
-  }, [currentMode, query.data?.lat, query.data?.lng]);
+  }, [analyticsOptOut, currentMode, query.data?.lat, query.data?.lng]);
 
   return query;
 };

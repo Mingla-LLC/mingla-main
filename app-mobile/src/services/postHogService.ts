@@ -55,6 +55,15 @@ import {
  * sites pass primitives.
  */
 type AnalyticsProps = Record<string, string | number | boolean | null | undefined>;
+type PendingCaptureOptions = {
+  uuid?: string;
+  timestamp?: Date;
+  /** Sent only as this person (PostHog distinct id). */
+  distinctId?: string;
+  /** Person properties set once, inside the event. */
+  setOnce?: JsonProps;
+};
+type PendingEvent = { event: string; properties: JsonProps; options: PendingCaptureOptions };
 type JsonProps = Record<string, string | number | boolean | null>;
 
 /** Drop undefined values so the result matches PostHog's JSON property type. */
@@ -110,7 +119,17 @@ class PostHogService {
   private pendingPersonProperties: Array<{ set: JsonProps; setOnce: JsonProps }> = [];
   // #4912 — the city registered this session, re-applied after identify.
   private city: string | null = null;
-  private cityGenerationValue = 0;
+  // #4912 — changes on every sign-out or account switch (forgetCity).
+  private sessionGenerationValue = 0;
+  // #4912 — a forgetCity that came before the client existed: the SDK keeps
+  // registered properties on the device, so the client drops the city then.
+  private cityClearPending = false;
+  // #4912 — the person signed in before the client existed (iOS waits for the
+  // ATT answer): identified when it starts. A sign-out forgets it.
+  private pendingIdentify: { userId: string; properties?: AnalyticsProps } | null = null;
+  // #4912 — events that must not be lost while the client starts (only
+  // `activated`). Dropped on opt-out and on sign-out.
+  private pendingEvents: PendingEvent[] = [];
   private readonly screenTracker = createScreenTracker({
     getClient: () => (this.isReady() ? this.client : null),
     isOptedOut: () => useAppStore.getState().analyticsOptOut === true,
@@ -220,20 +239,46 @@ class PostHogService {
     if (useAppStore.getState().analyticsOptOut) {
       client.optOut();
     }
-    // #4912 — what arrived before the client existed.
+    // #4912 — what arrived before the client existed: a sign-out's city
+    // clear first, then the city, the queued person properties and events.
+    if (this.cityClearPending) {
+      this.cityClearPending = false;
+      if (this.city === null) this.unregisterCity();
+    }
+    // The person signed in meanwhile, before their city and properties.
+    const identifyNow = this.pendingIdentify;
+    this.pendingIdentify = null;
+    if (identifyNow !== null) {
+      try {
+        client.identify(identifyNow.userId, clean(identifyNow.properties));
+        registerAppSuperProperty(client);
+      } catch (e) {
+        console.warn("[postHog] identify failed:", e);
+      }
+    }
     if (this.city !== null && !useAppStore.getState().analyticsOptOut) this.applyCity(this.city);
     this.flushPendingPersonProperties();
+    this.flushPendingEvents();
+    this.flushPendingEventsWhenLoaded();
   }
 
   /** Bind the Supabase user.id as the distinct_id (SC-7). */
   identify(userId: string, properties?: AnalyticsProps): void {
-    if (!this.isReady() || this.client === null) return;
+    if (!this.isReady() || this.client === null) {
+      // #4912 — not started yet: identify them when it starts (not on a build
+      // with no client).
+      if (!this.initialized) this.pendingIdentify = { userId, properties };
+      return;
+    }
     try {
       this.client.identify(userId, clean(properties));
       // #4226 — identify can reset registered properties on some SDK paths.
       registerAppSuperProperty(this.client);
-      // #4912 — the city too, when this session knows it.
+      // #4912 — the city too, when this session knows it; then what was held
+      // for this person.
       if (this.city !== null) this.applyCity(this.city);
+      this.flushPendingEvents();
+      this.flushPendingEventsWhenLoaded();
     } catch (e) {
       console.warn("[postHog] identify failed:", e);
     }
@@ -304,6 +349,88 @@ class PostHogService {
       this.client.capture(event, clean(properties));
     } catch {
       // Non-fatal — analytics never breaks the UI.
+    }
+  }
+
+  /**
+   * #4912 — capture an event that must survive the client's start (iOS waits
+   * for the ATT answer before PostHog starts): sent now when it can be, else
+   * held (at most 5) and sent once the client exists and is identified as
+   * `distinctId` (when given), so it is only ever sent as the person it is
+   * about. Nothing is sent or kept while analytics is off, and on a build with
+   * no client (web, no key). A sign-out drops what is held. `uuid` and
+   * `timestamp` keep the event's own id and time when it is sent late;
+   * `setOnce` rides in the event as `$set_once` (on the same person).
+   */
+  captureWhenReady(event: string, properties: AnalyticsProps, options: PendingCaptureOptions = {}): void {
+    if (useAppStore.getState().analyticsOptOut === true) return;
+    const entry = { event, properties: clean(properties) ?? {}, options };
+    if (this.isReady() && this.client !== null && this.isSendableNow(entry)) {
+      this.sendEvent(entry);
+      return;
+    }
+    if (this.initialized && this.client === null) return; // no client on this build
+    this.pendingEvents.push(entry);
+    if (this.pendingEvents.length > 5) this.pendingEvents.shift();
+  }
+
+  private isSendableNow(entry: PendingEvent): boolean {
+    if (entry.options.distinctId === undefined) return true;
+    try {
+      return this.client?.getDistinctId() === entry.options.distinctId;
+    } catch {
+      return false;
+    }
+  }
+
+  private sendEvent(entry: PendingEvent): void {
+    if (this.client === null) return;
+    const { uuid, timestamp, setOnce } = entry.options;
+    try {
+      this.client.capture(
+        entry.event,
+        setOnce !== undefined ? { ...entry.properties, $set_once: setOnce } : entry.properties,
+        {
+          ...(uuid !== undefined ? { uuid } : {}),
+          ...(timestamp !== undefined ? { timestamp } : {}),
+        },
+      );
+    } catch {
+      // Non-fatal — analytics never breaks the UI.
+    }
+  }
+
+  /**
+   * The SDK loads its saved state after it is created: until then it knows no
+   * distinct id and defers identify. So look again once it has loaded (and
+   * run what it deferred). Never throws.
+   */
+  private flushPendingEventsWhenLoaded(): void {
+    const client = this.client;
+    if (client === null || this.pendingEvents.length === 0) return;
+    try {
+      void Promise.resolve(client.ready?.())
+        .then(() => {
+          if (this.client === client) this.flushPendingEvents();
+        })
+        .catch(() => {});
+    } catch {
+      // Non-fatal — analytics never breaks the UI.
+    }
+  }
+
+  /** Send what is held and can go now (after the client starts or identifies). */
+  private flushPendingEvents(): void {
+    if (this.pendingEvents.length === 0 || !this.isReady()) return;
+    if (useAppStore.getState().analyticsOptOut === true) {
+      this.pendingEvents = [];
+      return;
+    }
+    const held = this.pendingEvents;
+    this.pendingEvents = [];
+    for (const entry of held) {
+      if (this.isSendableNow(entry)) this.sendEvent(entry);
+      else this.pendingEvents.push(entry);
     }
   }
 
@@ -386,10 +513,22 @@ class PostHogService {
    */
   forgetCity(): void {
     this.city = null;
-    this.cityGenerationValue += 1;
+    this.sessionGenerationValue += 1;
     this.pendingPersonProperties = this.pendingPersonProperties.filter(
       (entry) => !("city" in entry.set),
     );
+    // Held events, and a sign-in waiting for the client, were the person's
+    // who just left.
+    this.pendingEvents = [];
+    this.pendingIdentify = null;
+    if (this.client === null) {
+      this.cityClearPending = true;
+      return;
+    }
+    this.unregisterCity();
+  }
+
+  private unregisterCity(): void {
     if (this.client === null) return;
     try {
       const pending: unknown = this.client.unregister("city");
@@ -407,11 +546,12 @@ class PostHogService {
   }
 
   /**
-   * #4912 — changes on every forgetCity (sign-out, account switch). A city
-   * lookup started before it must not register its answer after it.
+   * #4912 — changes on every forgetCity (sign-out, account switch). Work
+   * started before it (a city lookup, an activation claim, an onboarding
+   * seed) must not send its answer after it: the person has changed.
    */
-  cityGeneration(): number {
-    return this.cityGenerationValue;
+  sessionGeneration(): number {
+    return this.sessionGenerationValue;
   }
 
   /** Clear identity on signout (SC-7 / Constitution #6). */
@@ -419,6 +559,8 @@ class PostHogService {
     // #4912 — the next person starts with no city and no queued properties.
     this.city = null;
     this.pendingPersonProperties = [];
+    this.pendingEvents = [];
+    this.pendingIdentify = null;
     this.screenTracker.reset();
     if (!this.isReady() || this.client === null) return;
     try {
@@ -432,6 +574,8 @@ class PostHogService {
 
   /** Opt out of capturing (Settings "Analytics" toggle OFF — §4.F(b), T-19). */
   optOut(): void {
+    // #4912 — nothing held is sent once analytics is off.
+    this.pendingEvents = [];
     if (this.client === null) return;
     try {
       this.client.optOut();

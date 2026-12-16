@@ -132,3 +132,13 @@ Deno.test("K-4 an account switch (no integrations clean-up) forgets the PostHog 
   });
   assertEquals(sw.posthog, ["forgetCity"]);
 });
+Deno.test("PR-K1 forgetCity runs before the clean-up's first await (the analytics session ends at once)", async () => {
+  const out = await loadLiveCleanup();
+  const pending = out.mod.performPrivateAuthCleanup({ reason: "sign-out", currentUserId: null });
+  assertEquals(out.posthog, ["forgetCity"], "synchronously, before any await");
+  await pending;
+  const sw = await loadLiveCleanup();
+  const p2 = sw.mod.performPrivateAuthCleanup({ reason: "auth-user-switch", previousUserId: "a", currentUserId: "b", includeIntegrations: false });
+  assertEquals(sw.posthog, ["forgetCity"], "account switch too");
+  await p2;
+});

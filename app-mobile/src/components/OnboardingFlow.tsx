@@ -102,7 +102,8 @@ import { OnboardingConsentStep } from './onboarding/OnboardingConsentStep'
 import { TicketsFoundStep } from './onboarding/TicketsFoundStep'
 import { LaunchCityPicker } from './onboarding/LaunchCityPicker'
 import { buildLaunchCityOverride, checkLaunchCity, type LaunchCityWithBbox } from '../hooks/useLaunchCityGate'
-import { identityLocale, linkCityLocale, runLinkCitySeed, shouldTryLinkCitySeed, type LinkCityLocale } from '../hooks/linkCitySeed'
+import { completesStep } from '../hooks/onboardingSequenceLogic'
+import { identityLocale, linkCityLocale, noteTicketCity, restoredLinkCitySeed, runLinkCitySeed, sessionOwnerCheck, shouldTryLinkCitySeed, type LinkCityLocale } from '../hooks/linkCitySeed'
 import { Checkbox } from './ui/checkbox'
 import InAppBrowserModal from './InAppBrowserModal'
 import { LEGAL_URLS } from '../constants/urls'
@@ -751,6 +752,13 @@ interface OnboardingFlowProps {
 }
 
 
+// #4912 — who is signed in, and the analytics session, right now (for work
+// that must stop if the person signs out or switches account meanwhile).
+const sessionNow = {
+  userId: () => useAppStore.getState().user?.id,
+  generation: () => postHogService.sessionGeneration(),
+}
+
 const OnboardingFlow = ({
   onComplete,
   initialStep,
@@ -810,11 +818,13 @@ const OnboardingFlow = ({
   const [deferredLocationSeeded, setDeferredLocationSeeded] = useState(false)
   const deferredLocationSeedAttemptedRef = useRef(false)
   // #4912 — an ad link's city, set before the location step (latched: it never
-  // flips while the person is on that step).
-  const [linkCitySeeded, setLinkCitySeeded] = useState(false)
+  // flips while the person is on that step). Reopened onboarding restores it
+  // from the saved onboarding data.
+  const restoredLinkSeed = restoredLinkCitySeed(initialData.linkCitySeed, { userId: user?.id, cityName: initialData.cityName })
+  const [linkCitySeeded, setLinkCitySeeded] = useState(restoredLinkSeed?.latched === true)
   // Set once a held city was found (a link that arrives later is still read
   // at the next step change); in flight blocks overlapping reads.
-  const linkCitySeedAttemptedRef = useRef(false)
+  const linkCitySeedAttemptedRef = useRef(restoredLinkSeed !== null)
   const linkCitySeedInFlightRef = useRef(false)
 
   useEffect(() => {
@@ -826,12 +836,17 @@ const OnboardingFlow = ({
     ) return
     deferredLocationSeedAttemptedRef.current = true
     const seed = deferredLocationSeed
+    // #4912 — the person this seed is for, for its analytics below.
+    const seedStillOwner = sessionOwnerCheck(user.id, sessionNow)
     void PreferencesService.updateUserPreferences(user.id, {
       use_gps_location: false,
       custom_location: seed.city,
       custom_lat: seed.lat,
       custom_lng: seed.lng,
     }).then(() => {
+      // #4912 — a sign-out or switch while the write ran: this screen is no
+      // longer the seed's person's to change.
+      if (!seedStillOwner()) return
       setData((previous) => ({
         ...previous,
         useGpsLocation: false,
@@ -852,13 +867,11 @@ const OnboardingFlow = ({
       setDeferredLocationSeeded(true)
       // #4912 — the ticket's venue point -> the live city it is in (never the
       // venue's own place text).
-      // A venue in no live city sends no `city` (a null would override the
-      // super property on this event).
-      void noteCityFromPoint(seed.lat, seed.lng).then((city) => {
-        postHogService.capture('onboarding_city_set', {
-          ...(city !== null ? { city } : {}),
-          city_source: 'ticket',
-        })
+      // Nothing is sent once the person has signed out or switched account.
+      void noteTicketCity({
+        lookup: () => noteCityFromPoint(seed.lat, seed.lng),
+        stillOwner: seedStillOwner,
+        capture: (properties) => postHogService.capture('onboarding_city_set', properties),
       })
     }).catch((error) => {
       logger.onboarding('deferred location seed failed; keeping location step', {
@@ -1002,6 +1015,9 @@ const OnboardingFlow = ({
   // ── Analytics: track each onboarding sub-step transition ──
   const prevSubStepRef = useRef(navState.subStep)
   const prevStepRef = useRef(navState.step)
+  // #4912 — the highest step reported completed to PostHog. Steps before the
+  // one onboarding opens at were completed earlier (a resume or a reopen).
+  const highestCompletedStepRef = useRef(navState.step - 1)
   useEffect(() => {
     if (navState.step !== prevStepRef.current) {
       // The user moved to a new step — the PREVIOUS step is completed
@@ -1014,12 +1030,17 @@ const OnboardingFlow = ({
         substep: prevSubStepRef.current,
       })
       mixpanelService.trackOnboardingStepViewed(navState.step)
-      // #4912 — the same funnel in PostHog (city rides along as a super property).
-      postHogService.capture('onboarding_step_completed', {
-        step: prevStepRef.current,
-        substep: prevSubStepRef.current,
-        mode: onboardingMode,
-      })
+      // #4912 — the same funnel in PostHog (city rides along as a super
+      // property). Back completes nothing, and Back then Forward again does
+      // not complete a step twice.
+      if (completesStep(prevStepRef.current, navState.step, highestCompletedStepRef.current)) {
+        highestCompletedStepRef.current = prevStepRef.current
+        postHogService.capture('onboarding_step_completed', {
+          step: prevStepRef.current,
+          substep: prevSubStepRef.current,
+          mode: onboardingMode,
+        })
+      }
       postHogService.capture('onboarding_step_viewed', {
         step: navState.step,
         substep: navState.subStep,
@@ -1055,7 +1076,7 @@ const OnboardingFlow = ({
   // The held city is cleared when onboarding completes, not here.
   const navStepRef = useRef(navState.step)
   navStepRef.current = navState.step
-  const linkCityLocaleRef = useRef<LinkCityLocale | null>(null)
+  const linkCityLocaleRef = useRef<LinkCityLocale | null>(restoredLinkSeed?.locale ?? null)
   useEffect(() => {
     if (!shouldTryLinkCitySeed({
       userId: user?.id,
@@ -1067,6 +1088,7 @@ const OnboardingFlow = ({
     })) return
     linkCitySeedInFlightRef.current = true
     const userId = user!.id
+    const stillOwner = sessionOwnerCheck(userId, sessionNow)
     void runLinkCitySeed({
       readHeldSlug: async () => (await readLinkCity())?.slug ?? null,
       markAttempted: () => { linkCitySeedAttemptedRef.current = true },
@@ -1078,20 +1100,22 @@ const OnboardingFlow = ({
       applyCity: (city) => {
         queryClient.invalidateQueries({ queryKey: ['userPreferences', userId] })
         queryClient.invalidateQueries({ queryKey: ['userLocation', userId] })
+        // Skipping the location step skips its locale detection: take currency
+        // and units from the city's country instead. The details step saves its
+        // own locale later, so it reads this ref and keeps the city's. An
+        // unknown country gives no locale (the phone country's stays).
+        const locale = linkCityLocale(detectLocaleFromCountryName(city.country))
         // The Step-4 save reads these (resolveOnboardingLocationOverride), so the
-        // link city survives it.
+        // link city survives it. The seed itself is saved with the onboarding
+        // data, so reopening onboarding keeps it.
         setData((previous) => ({
           ...previous,
           useGpsLocation: false,
           cityName: city.name,
           manualLocation: city.name,
           coordinates: { lat: city.center_lat, lng: city.center_lng },
+          linkCitySeed: { userId, city: city.name, locale, latched: false },
         }))
-        // Skipping the location step skips its locale detection: take currency
-        // and units from the city's country instead. The details step saves its
-        // own locale later, so it reads this ref and keeps the city's. An
-        // unknown country gives no locale (the phone country's stays).
-        const locale = linkCityLocale(detectLocaleFromCountryName(city.country))
         if (locale !== null) {
           linkCityLocaleRef.current = locale
           PreferencesService.updateUserProfile(userId, locale).catch((err) => {
@@ -1109,7 +1133,13 @@ const OnboardingFlow = ({
           city_source: 'link',
         })
       },
-      latch: () => setLinkCitySeeded(true),
+      latch: () => {
+        setLinkCitySeeded(true)
+        setData((previous) => previous.linkCitySeed
+          ? { ...previous, linkCitySeed: { ...previous.linkCitySeed, latched: true } }
+          : previous)
+      },
+      stillOwner,
       log: (message, extra) => logger.onboarding(message, extra),
     }).catch(() => {
       // Never blocks onboarding.

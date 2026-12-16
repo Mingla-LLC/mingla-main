@@ -1,6 +1,7 @@
 import { BoardCardService } from "../../services/boardCardService";
 import { notifyMatch } from "../../services/boardNotificationService";
 import { mixpanelService } from "../../services/mixpanelService";
+import { claimActivationSafely } from "../../services/activationClaim";
 import { toastManager } from "../ui/Toast";
 import type { Recommendation } from "../../types/recommendation";
 import { canonicalDiscoveryPriceFields } from "../../utils/priceTiers";
@@ -275,6 +276,11 @@ export async function collabSaveCard({
     } catch (toastErr) {
       console.warn("[collabSaveCard] toast show failed (match):", toastErr);
     }
+
+    // #4912 — the board card is saved: a first save can be the person's
+    // activation (a like still waiting for others is not a save yet).
+    // The card's own id, as a solo save sends (not the board's saved-row id).
+    claimActivationSafely("save", { card_id: card.id });
 
     try {
       mixpanelService.track("Collab Match Promotion Success", {
