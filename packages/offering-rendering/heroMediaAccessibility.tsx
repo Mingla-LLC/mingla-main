@@ -43,7 +43,8 @@ export const buildHeroMediaAccessibleLabel = ({
     typeof stopNumber === "number" && stopNumber >= 1
       ? `, photo from stop ${stopNumber}`
       : "";
-  const base = `${kind} ${position} of ${total} for ${normalizedSubject}${fromStop}`;
+  const fallback = `${kind} ${position} of ${total} for ${normalizedSubject}`;
+  const base = `${fallback}${fromStop}`;
   const normalizedDescription = normalizeHeroMediaText(description);
   return normalizedDescription === null ? base : `${base}: ${normalizedDescription}`;
 };
