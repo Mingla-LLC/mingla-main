@@ -917,6 +917,7 @@ jobs:
         run: >-
           npx jest --runInBand
           src/hooks/__tests__/issue_4928_unfinished_save.implementor.test.ts
+          src/hooks/__tests__/issue_4928_unfinished_enable_race.implementor.test.tsx
       - name: "Issue #1384: Business authoring and buyer rendering suite"
         working-directory: mingla-business
         run: |
