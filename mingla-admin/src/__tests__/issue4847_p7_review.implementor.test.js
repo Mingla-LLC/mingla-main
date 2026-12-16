@@ -59,7 +59,8 @@ describe("#4847 P7 Work › Review", () => {
     assert.match(page, /ws\.open\(\{ kind: r\.pipeline === "creators" \? "creator" : "host", id: r\.record_id \}\)/);
     assert.match(page, /addEventListener\("crm:review-changed"/);
     assert.match(read("components/crm/RecordPanel.jsx"), /<CardReview key=\{`review:\$\{record\.id\}:\$\{pipeline\}`\} recordId=\{record\.id\} pipeline=\{pipeline\} embedded/);
-    assert.match(s, /if \(!c \|\| !c\.review_state\) return null;/, "a card never in review shows nothing");
+    assert.match(s, /if \(!c \|\| c\.review_state !== "needs_review"\) return null;/,
+      "Seth 16 Dec: only a card waiting for review shows the box; once reviewed the card goes back to normal (Undo is in History)");
     assert.match(s, /dispatchEvent\(new CustomEvent\("crm:review-changed"\)\)/);
     assert.match(s, /aria-expanded=\{open === e\.id\}/);
     assert.match(s, /data-review-suggestion=""/);

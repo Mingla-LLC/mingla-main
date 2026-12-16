@@ -124,9 +124,10 @@ export function CardReview({ recordId, pipeline, onDone, onClose, phone = false,
       </div>
     );
   // Seth 13 Dec: on the host card itself (opened from Work › Review), the review sits at the top of the card.
-  // A card that was never in review shows nothing; a reviewed one keeps its result and Undo while open.
+  // Seth 16 Dec: once reviewed, the card goes back to normal: the box goes away, and the review's Undo lives in
+  // the card's History (and on the toast for 10 seconds). Only a card still waiting for review shows the box.
   if (embedded) {
-    if (!c || !c.review_state) return null;
+    if (!c || c.review_state !== "needs_review") return null;
     return (
       <section aria-label="Review this card" data-card-review={c.review_state} className="min-w-0 overflow-hidden rounded-xl border-[1.5px] border-[var(--a-ink)] bg-[var(--a-panel)]">
         <div className="flex min-h-10 items-center gap-2 bg-[var(--a-ink)] px-3 text-[13px] font-semibold text-[var(--a-panel)]">
