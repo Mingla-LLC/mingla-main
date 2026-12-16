@@ -15,6 +15,9 @@
 -- FAILS-ON-REVERT: on the chain without M54 the suite fails at once (flows_staff_book_prepare missing).
 BEGIN;
 SET LOCAL client_min_messages = warning;
+-- #4847 S6 (M56): flows run only while Flows is switched on; this suite tests the flow runtime, so it switches it on
+-- inside its own transaction (rolled back). On a chain without M56 the row does not exist and nothing changes.
+UPDATE public.ops_settings SET value = '{"on": true}'::jsonb WHERE key = 'flows_runtime_on';
 
 CREATE TEMP TABLE m54_results (seq serial, label text, ok boolean, detail text);
 GRANT ALL ON m54_results TO PUBLIC;
