@@ -7,6 +7,7 @@ import {
 } from "./installments/overpaymentRefunds.ts";
 import { installmentOpsAlert } from "./installments/installmentOpsAlert.ts";
 import type { OrderRefundWebhookOutcome } from "./orderRefundWebhookOutcome.ts";
+import { fireRefundProcessedNotification } from "./businessNotifyTriggers.ts";
 
 function text(value: unknown): string {
   return typeof value === "string"
@@ -34,6 +35,9 @@ export async function handlePaystackRefundEvent(
     | "refund.processed"
     | "refund.failed",
   data: Record<string, unknown>,
+  deps: { notifyRefund: typeof fireRefundProcessedNotification } = {
+    notifyRefund: fireRefundProcessedNotification,
+  },
 ): Promise<OrderRefundWebhookOutcome | void> {
   const providerRefundId = text(data.id);
   let merchantNote = text(data.merchant_note);
@@ -262,5 +266,18 @@ export async function handlePaystackRefundEvent(
   });
   if (error) {
     throw new Error(`record_paystack_refund_outcome_failed: ${error.message}`);
+  }
+  // #4931 F-3: a processed Paystack refund on an order tells the brand's owner
+  // and finance, as a Stripe refund does. Keyed on the provider refund id, so a
+  // replayed event adds no row. Never throws.
+  if (sourceType === "order" && eventName === "refund.processed") {
+    await deps.notifyRefund(supabase as never, {
+      brandId: null,
+      brandFromOrder: true,
+      orderId: sourceId,
+      refundId: `paystack:${providerRefundId || localRefundId || merchantNote}`,
+      amountCents: Math.max(0, Math.trunc(amountCents)),
+      currency: text(data.currency) || null,
+    });
   }
 }

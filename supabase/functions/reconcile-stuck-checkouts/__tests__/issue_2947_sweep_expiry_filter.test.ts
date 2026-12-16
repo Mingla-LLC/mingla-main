@@ -556,10 +556,12 @@ Deno.test("#2947 T-3 - a webhook-lost payment past expiry is still finalized, ne
   assertEquals(h.rows[0].status, "processing_payment");
   // Capture-before-finalize is intact and the finalize RPC actually ran.
   // Free arm runs first (no-op here) then the paid-path RPCs.
+  // [TEST-MOD #4931] every run ends with the host-notice backstop read (F-9).
   assertEquals(h.rec.rpcCalls, [
     "issue_2947_expire_no_ref_holds",
     "issue_2079_verify_ticket_paid_identity",
     "biz_ticket_checkout_finalize",
+    "issue_4931_orders_missing_host_notice",
   ]);
 });
 
@@ -678,7 +680,11 @@ Deno.test("#2947 T-5 - the live pre-queue population behaves exactly as it did a
   assertEquals(h.rec.stripeRetrieves, []);
   assertEquals(h.rec.expiredIds, []);
   // Slice 4 free arm always probes; with zero NO_REF candidates it is a no-op.
-  assertEquals(h.rec.rpcCalls, ["issue_2947_expire_no_ref_holds"]);
+  // [TEST-MOD #4931] every run ends with the host-notice backstop read (F-9).
+  assertEquals(h.rec.rpcCalls, [
+    "issue_2947_expire_no_ref_holds",
+    "issue_4931_orders_missing_host_notice",
+  ]);
   assertEquals(summary, {
     reconciled: 0,
     expired: 0,
