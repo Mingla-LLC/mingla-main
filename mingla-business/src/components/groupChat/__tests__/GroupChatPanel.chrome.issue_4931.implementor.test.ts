@@ -40,7 +40,11 @@ describe("GroupChatPanel chrome (#4931)", () => {
     expect(src).toMatch(/Unsend/);
   });
 
-  test("wave 2 stays out: no reply, reaction or media code yet", () => {
-    expect(src).not.toMatch(/BrandGroupBubbleGestures|BrandGroupMessageMenu|BrandGroupFileUploadSheet/);
+  // [TEST-MOD #4931 wave 2] reply, reactions and media now ship, built on the Team chat parts;
+  // "Message privately" stays out (G3).
+  test("wave 2: Team chat gestures, a + attach button, and no Message privately", () => {
+    expect(src).toMatch(/<BrandGroupBubbleGestures onReply=/);
+    expect(src).toContain('testID="brand-guests-attach"');
+    expect(src).not.toMatch(/Message privately/);
   });
 });

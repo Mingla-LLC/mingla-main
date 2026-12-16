@@ -131,6 +131,12 @@ jest.mock("../../../hooks/useEventGroupChatModeration", () => ({
     deleteMessage: async () => ({ error: null }),
   }),
 }));
+// #4931 wave 2: the panel listens for guests typing (a realtime channel) and wraps
+// each bubble in the Team chat gestures; neither is under test here.
+jest.mock("../../../hooks/useGuestChatTyping", () => ({ useGuestChatTyping: () => [], guestTypingLine: () => null }));
+jest.mock("../../messages/BrandGroupBubbleGestures", () => ({
+  BrandGroupBubbleGestures: ({ children }: { children: unknown }) => children,
+}));
 jest.mock("../../../services/supabase", () => ({
   supabase: { auth: { getUser: async () => ({ data: { user: { id: "me" } } }) } },
 }));
