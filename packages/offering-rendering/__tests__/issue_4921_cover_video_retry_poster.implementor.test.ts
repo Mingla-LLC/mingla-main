@@ -8,7 +8,7 @@
 // The React wiring (EventCoverMedia) is pinned as a source contract, the house
 // style for this expo-video-heavy component.
 //
-// {"invariant":"I-4921-COVER-VIDEO-NO-DISK-CACHE","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-COVER-VIDEO-NO-DISK-CACHE | issue #4921 | the native cover video source streams and never asks expo-video for the disk cache
 //
 // FAILS-ON-REVERT:
 //  - useCaching back to true                     -> "no disk cache" fails;

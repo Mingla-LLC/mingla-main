@@ -18,8 +18,8 @@
 // (absolute fill), never instead of it, so the cover video keeps its player: the
 // screen passes `playbackActive={coverIndex === 0 && !viewerOpen}`, the video
 // pauses off page 0 and carries on from the same frame when the guest returns —
-// no second download, no restart, no still-picture flash (I-4921-HERO-VIDEO-
-// PAUSES-NOT-UNMOUNTS).
+// no second download, no restart, no still-picture flash
+// (I-4921-HERO-VIDEO-PAUSES-NOT-UNMOUNTS).
 //
 // Pass 4 — ON-DEVICE FINDING (Samsung, FIFA event): NO control ON the pinned
 // cover is reachable. The swipe (#4921) therefore lives on the cover SPACER, in

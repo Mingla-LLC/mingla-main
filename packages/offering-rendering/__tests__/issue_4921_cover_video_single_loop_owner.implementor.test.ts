@@ -12,7 +12,7 @@
 // ExoPlayer REPEAT_MODE_ONE, so the JS replay was never needed there either).
 // It only re-pauses a cover that is no longer meant to play.
 //
-// {"invariant":"I-4921-COVER-VIDEO-ONE-LOOP-OWNER","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-COVER-VIDEO-ONE-LOOP-OWNER | issue #4921 | only the native player loop restarts a cover video; no JS listener seeks or replays it at the end
 //
 // FAILS-ON-REVERT: put `player.replay()` (or a currentTime / seekBy write) back in
 // EventCoverMedia's playToEnd listener -> "exactly one seek owner" fails; make

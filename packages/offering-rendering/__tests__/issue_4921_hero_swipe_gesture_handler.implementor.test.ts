@@ -13,7 +13,7 @@
 // the one BottomSheetScrollView uses), so the sheet waits for the swipe to fail.
 // A vertical drag fails it after 10 pt and the sheet moves as before (SC-23).
 //
-// {"invariant":"I-4921-HERO-SWIPE-COORDINATES-WITH-SHEET","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-HERO-SWIPE-COORDINATES-WITH-SHEET | issue #4921 | a sideways swipe on the sheet cover turns the page through the gesture handler, and a vertical drag still moves the sheet
 //
 // FAILS-ON-REVERT: bring back PanResponder, drop blocksExternalGesture, or read
 // the context from anywhere but gorhom's gesture module -> the gates fail.

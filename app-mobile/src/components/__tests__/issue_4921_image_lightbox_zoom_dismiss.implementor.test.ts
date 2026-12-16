@@ -6,7 +6,7 @@
 // down to close (1x only, past 120 pt or 800 pt/s, the black fades with the
 // drag), an i18n count "2 of 4", an optional title, and screen-reader support.
 //
-// {"invariant":"I-4921-STOP-PHOTOS-OPEN-FULL-SCREEN","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-STOP-PHOTOS-OPEN-FULL-SCREEN | issue #4921 | every Explorer sheet that shows stop or day photos passes the press callback, so a tapped photo opens full screen and swipes
 // A stop (or trip-day) photo opens full screen: each Explorer sheet that mounts
 // ExperienceOfferingBody or TripOfferingBody passes the press callback.
 //

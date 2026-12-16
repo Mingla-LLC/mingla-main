@@ -5,7 +5,7 @@
 // page on top of it. So page 0 -> 2 -> 0 keeps one player, one replaceAsync, and
 // gives pause then play from the same frame (no second download, no restart).
 //
-// {"invariant":"I-4921-HERO-VIDEO-PAUSES-NOT-UNMOUNTS","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-HERO-VIDEO-PAUSES-NOT-UNMOUNTS | issue #4921 | the cover video stays mounted off page 0 and pauses, so it resumes from the same frame with no reload
 //
 // FAILS-ON-REVERT: render coverNode only for index 0 -> the pager gate fails; pass
 // a literal `playbackActive` to a sheet's cover node -> the sheet gate fails; make

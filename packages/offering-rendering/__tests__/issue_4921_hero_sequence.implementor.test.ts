@@ -5,7 +5,7 @@
 // web /e/ /exp/ /t/, Host's preview) all ask the one builder, so the row order is
 // the same everywhere. The swipe step clamps at both ends.
 //
-// {"invariant":"I-4921-ONE-HERO-SEQUENCE","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-ONE-HERO-SEQUENCE | issue #4921 | one helper builds the hero order (cover, gallery, then stop photos); no sheet builds it itself
 //
 // FAILS-ON-REVERT: build [cover, ...gallery] in a sheet or the shell again -> the
 // source gate fails; drop the dedupe / the cap / the video exclusion -> the matching

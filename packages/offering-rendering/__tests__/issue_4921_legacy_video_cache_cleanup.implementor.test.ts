@@ -7,7 +7,7 @@
 // folder through the injected deleter; Android calls the native clear. A failure
 // never stops startup and is reported once per install.
 //
-// {"invariant":"I-4921-NO-VIDEO-DISK-CACHE-WHILE-CLEANUP","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-NO-VIDEO-DISK-CACHE-WHILE-CLEANUP | issue #4921 | no app code or package turns on useCaching for video while the one-time legacy cache clear exists
 // While the one-time clear exists, nothing may write to that cache again: no
 // `useCaching: true` in app-mobile/src, mingla-business/src or packages.
 //

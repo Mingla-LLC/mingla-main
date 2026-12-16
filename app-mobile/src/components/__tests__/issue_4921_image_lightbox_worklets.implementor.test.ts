@@ -15,7 +15,7 @@
 // worklet (a 'worklet' helper, a local worklet, or a Reanimated animation), and
 // every JS-only call (onClose, onZoomChange, state setters) must go through runOnJS.
 //
-// {"invariant":"I-4921-LIGHTBOX-GESTURES-CALL-ONLY-WORKLETS","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-LIGHTBOX-GESTURES-CALL-ONLY-WORKLETS | issue #4921 | the full-screen photo viewer's gesture handlers call only worklet helpers or runOnJS, never a plain JS function
 //
 // FAILS-ON-REVERT: delete the 'worklet' line from any imageLightboxMath helper ->
 // "every helper is a worklet" fails; call onDismiss() or setZoomed() directly in a

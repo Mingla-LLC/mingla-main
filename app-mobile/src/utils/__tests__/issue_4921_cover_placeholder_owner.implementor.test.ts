@@ -5,7 +5,7 @@
 // = the offering's title. The deck, Discover, the sheets and the cards all ask the
 // owner, so the same offering looks the same everywhere.
 //
-// {"invariant":"I-4921-OFFERING-PLACEHOLDER-ONE-OWNER","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-OFFERING-PLACEHOLDER-ONE-OWNER | issue #4921 | one helper decides when an offering card shows the stand-in picture, and only when the host has no cover
 //
 // FAILS-ON-REVERT: bring back `brandCoverHue ?? hueFromId`, a `coverHue: 0`
 // placeholder or a feed `coverHue` on any listed site -> the source gate fails; a

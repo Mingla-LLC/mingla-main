@@ -17,7 +17,7 @@
 //    across every commit (swipe back: +width + -width = 0);
 //  - the settle is JS-driven, so the JS value every commit draws is the truth.
 //
-// {"invariant":"I-4921-ACTIVE-HERO-PAGE-RESTS-AT-ZERO","issue":4921,"status":"ACTIVE","enforced_by":["this test"]}
+// MINGLA-INVARIANT: I-4921-ACTIVE-HERO-PAGE-RESTS-AT-ZERO | issue #4921 | the page the guest lands on in the cover pager settles at offset zero, so swiping back to the video never shows a black cover
 // Every page change, either direction, by swipe or by row tap, ends with the
 // active page at translateX 0.
 //
