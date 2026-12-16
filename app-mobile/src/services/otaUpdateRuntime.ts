@@ -11,10 +11,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import * as Updates from "expo-updates";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
   OTA_POLICY_APP_ID,
   OtaGateCoordinator,
+  createForegroundSettleWaiter,
   criticalIndexFromExpoConfig,
   criticalIndexFromManifest,
   getAttemptRecordKey,
@@ -164,6 +165,8 @@ export function createOtaGateCoordinator(): OtaGateCoordinator {
         AsyncStorage.setItem(`${recordKey}.relaunchPending`, targetUpdateId),
       clear: () => AsyncStorage.removeItem(`${recordKey}.relaunchPending`),
     },
+    // #4764: a critical restart waits for the app to settle in front.
+    waitForForegroundSettled: createForegroundSettleWaiter(AppState),
     report: (event, detail) => {
       reportUpdateGateEvent("ota-update-gate", event, {
         app_id: OTA_POLICY_APP_ID,
