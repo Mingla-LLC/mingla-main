@@ -19,11 +19,16 @@
 --   H-1  linking six past no-answer calls adds no try and does not park; H-2 a live no-answer call still counts
 --   U-1  a response stopped after About you gets one follow up; U-2 the session sweep never makes a second card for a flow; U-3 anonymous runs older than 30 days go
 --   L-1  Leads count flow; History's Flows filter; admin_form_archive refuses a flow; duplicate copies a flow; the card json carries contact_rule
+--   Q1   an automated re-score (connector) keeps a hand grade with a Re-scored note; a person's call answer changes it
+--   Q2   a flow's first grade C parks a new card by the C rule; never at Demo booked
+--   Q5   follow-up titles read "Follow up: stopped at step N of <flow>"
+--   SOC  a flow booking keeps the booker's social as a card identifier
 --   A-1  gbraid counts as a click for the ad subject; a grade made before the Lead's ad context is queued for HostQualifiedLead afterwards
 --
 -- FAILS-ON-REVERT: on the chain without M52 the suite fails at once (flows_step missing). Proven by deleting single fix
 -- lines (see the S2 report on #4847): the identifier-first match (C-1, C-3), the history gate on the call triggers (H-1),
--- the hand-grade switch in crm_4847_regrade (G-2), the Demo-booked park guard (G-4).
+-- the hand-grade switch in crm_4847_regrade (G-2), the Demo-booked park guard (G-4), the automated-source switch in
+-- crm_4847_answers_save_core (Q1), the first-C park (Q2), the step title (Q5), the social identifier (SOC).
 BEGIN;
 SET LOCAL client_min_messages = warning;
 
@@ -66,7 +71,7 @@ DECLARE
   v_q jsonb; v_def jsonb; v_flow uuid; v_fver uuid; v_cflow uuid; v_cal text; v_ccal text;
   v_k1 uuid := gen_random_uuid(); v_k2 uuid; v_k3 uuid; r jsonb; v_sub uuid; v_card uuid; v_n integer; v_m integer; v_t text;
   v_old uuid; v_lost uuid; v_parked uuid; v_live uuid; v_dnc uuid; v_creator uuid; v_meet uuid; v_held uuid; v_bk uuid; v_call uuid;
-  c public.crm_calls; v_tok jsonb; v_s public.form_submissions; v_x uuid; v_hist jsonb; i integer;
+  c public.crm_calls; v_tok jsonb; v_q1 uuid; v_q2 uuid; v_q3 uuid; v_s public.form_submissions; v_x uuid; v_hist jsonb; i integer;
 BEGIN
   -- Fixtures ----------------------------------------------------------------
   INSERT INTO auth.users (id, email, email_confirmed_at) VALUES
@@ -318,6 +323,36 @@ BEGIN
   PERFORM pg_temp.chk('G-4 contrast: A to C at Reaching out still parks',
     (SELECT (parked_until IS NOT NULL)::text FROM public.crm_record_pipelines WHERE record_id = v_x AND pipeline = 'hosts'), 'true');
 
+  -- Q1: an automated source keeps a hand grade; a person's call answer changes it.
+  INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by) VALUES ('hosts', 'M52 Q1 card', 'contacted', 'Qa', 'm52', 'm52') RETURNING id INTO v_q1;
+  PERFORM public.crm_4847_record_icp_set_core(v_q1, 'hosts', ARRAY[v_icp], v_icp, 'm52');
+  UPDATE public.crm_record_pipelines SET grade = 'A', grade_source = 'hand', grade_reason = 'met them' WHERE record_id = v_q1 AND pipeline = 'hosts';
+  PERFORM public.crm_4847_answers_save_core(v_q1, 'hosts', v_c, 'connector', NULL, 'm52-growth@mingla-fixture.org', 'agent');
+  PERFORM pg_temp.chk('Q1 the agent (connector) keeps the hand grade', (SELECT grade || '|' || grade_source FROM public.crm_record_pipelines WHERE record_id = v_q1 AND pipeline = 'hosts'), 'A|hand');
+  PERFORM pg_temp.chk('Q1 with a Re-scored note', (SELECT count(*) FROM public.crm_activity WHERE record_id = v_q1 AND body LIKE 'Re-scored: A → C%')::text, '1');
+  PERFORM public.crm_4847_answers_save_core(v_q1, 'hosts', v_c, 'transcript', NULL, 'm52-growth@mingla-fixture.org', NULL);
+  PERFORM pg_temp.chk('Q1 a transcript suggestion keeps it too', (SELECT grade_source FROM public.crm_record_pipelines WHERE record_id = v_q1 AND pipeline = 'hosts'), 'hand');
+  PERFORM public.crm_4847_answers_save_core(v_q1, 'hosts', v_c, 'call', NULL, 'm52-growth@mingla-fixture.org', NULL);
+  PERFORM pg_temp.chk('Q1 adversarial: a person''s call answer changes it', (SELECT grade || '|' || grade_source FROM public.crm_record_pipelines WHERE record_id = v_q1 AND pipeline = 'hosts'), 'C|score');
+  -- Q2: a flow's first grade C parks a new card; never at Demo booked.
+  v_k3 := gen_random_uuid();
+  PERFORM pg_temp.about(v_flow, v_k3, 'First Cee', 'firstc@m52-fixture.org', NULL);
+  v_q2 := (SELECT crm_record_id FROM public.form_submissions WHERE idempotency_key = v_k3);
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k3, 'step_id', 'grade_q', 'answers', v_c));
+  PERFORM pg_temp.chk('Q2 a new card''s first grade C from a flow parks it',
+    (SELECT grade || '|' || (parked_until BETWEEN current_date + 1 AND current_date + 400)::text FROM public.crm_record_pipelines WHERE record_id = v_q2 AND pipeline = 'hosts'), 'C|true');
+  INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by) VALUES ('hosts', 'M52 Q2 booked', 'contacted', 'Qb', 'm52', 'm52') RETURNING id INTO v_q3;
+  INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
+  VALUES (v_q3, 'email', 'q2booked@m52-fixture.org', public.crm_ident_key('email', 'q2booked@m52-fixture.org'), 'm52');
+  INSERT INTO public.book_call_leads (social_platform, social_url, icp, booking_key, audience, email, name, call_at, status, scheduler_key)
+  VALUES ('instagram', 'https://instagram.com/m52', 'events', 'm52-bk-q2', 'host', 'q2booked@m52-fixture.org', 'Qb', now() + interval '1 day', 'booked', v_cal) RETURNING id INTO v_bk;
+  INSERT INTO public.crm_record_demos (booking_id, record_id, link_source, linked_by) VALUES (v_bk, v_q3, 'picked', 'm52-growth@mingla-fixture.org');
+  v_k3 := gen_random_uuid();
+  PERFORM pg_temp.about(v_flow, v_k3, 'Booked Cee', 'q2booked@m52-fixture.org', NULL);
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k3, 'step_id', 'grade_q', 'answers', v_c));
+  PERFORM pg_temp.chk('Q2 adversarial: at Demo booked a first C does not park',
+    (SELECT stage FROM public.crm_records WHERE id = v_q3) || '|' || (SELECT grade || '|' || (parked_until IS NULL)::text FROM public.crm_record_pipelines WHERE record_id = v_q3 AND pipeline = 'hosts'), 'meeting|C|true');
+
   -- B-1 to B-4 ---------------------------------------------------------------
   v_sub := (SELECT id FROM public.form_submissions WHERE idempotency_key = v_k1);
   INSERT INTO public.book_call_leads (social_platform, social_url, icp, booking_key, audience, email, name, call_at, status, form_submission_id, scheduler_key)
@@ -328,6 +363,8 @@ BEGIN
   PERFORM pg_temp.chk('B-1 the card moves to Demo booked', (SELECT stage FROM public.crm_records WHERE id = v_card), 'meeting');
   PERFORM pg_temp.chk('B-1 the stage it left is kept for undo', (SELECT from_stage || '|' || link_source FROM public.crm_booking_moves WHERE booking_id = v_bk), 'prospect|flow');
   PERFORM pg_temp.chk('B-1 the response keeps the booking key', (SELECT booking_key FROM public.form_submissions WHERE id = v_sub), 'm52-bk-1');
+  PERFORM pg_temp.chk('SOC the booker''s social is kept on the card as an identifier',
+    (SELECT count(*) FROM public.crm_record_identifiers WHERE record_id = v_card AND kind = 'handle' AND value = 'https://instagram.com/m52')::text, '1');
   PERFORM pg_temp.chk('B-4 linking a booking is not a call try', (SELECT call_tries::text || '|' || (parked_until IS NULL)::text FROM public.crm_record_pipelines WHERE record_id = v_card AND pipeline = 'hosts'), '0|true');
   INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by) VALUES ('hosts', 'M52 Held card', 'demo_held', 'He', 'm52', 'm52') RETURNING id INTO v_held;
   INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
@@ -373,10 +410,14 @@ BEGIN
   v_m := public.flows_unfinished_sweep();
   PERFORM pg_temp.chk('U-1 a stopped response gets one follow up',
     (SELECT count(*) FROM public.crm_alerts WHERE dedupe_key = 'follow_up:flow_stopped:' || v_sub)::text || '|' || (v_m = 0)::text, '1|true');
+  PERFORM pg_temp.chk('Q5 the follow-up title names the step and the flow',
+    (SELECT title FROM public.crm_alerts WHERE dedupe_key = 'follow_up:flow_stopped:' || v_sub), 'Follow up: stopped at step 2 of M52 Host qualify');  -- the person came back to About you (S-4): step 2 is next
   INSERT INTO public.form_sessions (form_id, form_version_id, session_key, name, email, status, unfinished_at)
   VALUES (v_flow, v_fver, gen_random_uuid(), 'Tolu Bakare', 'tolu@harmattan-m52.org', 'unfinished', now()) RETURNING id INTO v_x;
   SELECT count(*) INTO v_n FROM public.crm_records;
   PERFORM pg_temp.chk('U-2 the session sweep finds the flow''s card', public.forms_session_make_card(v_x)::text, v_card::text);
+  PERFORM pg_temp.chk('Q5 the session follow-up title too',
+    (SELECT title FROM public.crm_alerts WHERE dedupe_key = 'follow_up:form_session:' || v_x), 'Follow up: stopped at step 1 of M52 Host qualify');
   PERFORM pg_temp.chk('U-2 no second card', ((SELECT count(*) FROM public.crm_records) - v_n)::text || '|' || (SELECT outcome FROM public.form_sessions WHERE id = v_x), '0|card_found');
   INSERT INTO public.form_sessions (form_id, form_version_id, session_key, status, created_at) VALUES
     (v_flow, v_fver, gen_random_uuid(), 'unfinished', now() - interval '31 days'),

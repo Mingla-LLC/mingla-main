@@ -168,14 +168,14 @@ Deno.test("#4339 the booking context names the first missing field", () => {
     ok: false,
     field: "social",
   });
-  // #4238: a typed name is kept as typed (the team looks it up), never refused.
+  // #4847 S2: free text is refused on the server (a handle or a URL only); it never reaches the invite.
   assertEquals(
     parseBookingContext({
       icp: "events",
       social_platform: "instagram",
       social_handle: "has space",
-    }).ok,
-    true,
+    }),
+    { ok: false, field: "social" },
   );
   assertEquals(
     parseBookingContext({
@@ -358,19 +358,14 @@ Deno.test("#4339 a valid booking puts the social link and website at the top of 
       description: string;
       extendedProperties: { private: Record<string, string> };
     };
+    // #4847 S2: the invite carries only the name, the business, the call link and the Admin link; the social and
+    // website stay on the event's private properties (below) and the booking row.
     const lines = event.description.split("\n");
-    assertEquals(
-      lines[0],
-      "Social: https://instagram.com/bluenote (Instagram)",
-    );
-    assertEquals(lines[1], "Website: https://bluenote.com");
-    assertEquals(lines[2], "Runs: A restaurant, café or diner");
-    assertEquals(lines[3], SCHEDULER_BASE_LINE);
-    assertEquals(
-      lines[4],
-      "Came from: Venue Website Grader",
-      "#3601 source attribution still reaches the invite",
-    );
+    assertEquals(lines[0], "Mingla call");
+    assert(lines.some((l) => l.startsWith("Name: ")));
+    assertEquals(lines.at(-1)?.startsWith("In Mingla Admin: https://admin.usemingla.com/#/work-board?view=pipeline&tab=hosts"), true);
+    assert(!event.description.includes("instagram.com"), "no social in the invite");
+    assert(!event.description.includes("bluenote.com"), "no website in the invite");
     assertEquals(event.summary, "Mingla call — Blue Note");
     assertEquals(event.extendedProperties.private, {
       mingla_icp: "restaurants",
@@ -426,10 +421,8 @@ Deno.test("#4339 a pasted profile URL reaches the invite exactly as typed", asyn
     assertEquals(res.status, 200);
     const insert = calls.find((c) => c.url.includes("/calendar/v3/calendars/"));
     const event = JSON.parse(insert!.body) as { description: string };
-    assertEquals(
-      event.description.split("\n")[0],
-      `Social: ${typed} (LinkedIn)`,
-    );
-    assertEquals(event.description.split("\n")[1], "Website: none given");
+    // #4847 S2: the profile is kept on the event's private properties, never in the invite text.
+    assert(!event.description.includes(typed), "no social in the invite");
+    assertEquals(event.description.split("\n")[0], "Mingla call");
   });
 });

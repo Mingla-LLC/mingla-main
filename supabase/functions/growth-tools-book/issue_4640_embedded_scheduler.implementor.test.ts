@@ -261,10 +261,10 @@ Deno.test("#4640 concurrent confirm and replay create one event, lead and Schedu
     assertEquals(state.eventInserts, 1);
     assertEquals(state.leadInserts, 1);
     assert(
-      String(state.eventBodies[0].description).startsWith(
-        "Website: https://adahall.example\nRuns: Events\n",
-      ),
-      "a Website form answer is preserved once, rather than rejected or duplicated as a social profile",
+      // #4847 S2: answers never reach the invite text; the website stays on the event's private properties.
+      String(state.eventBodies[0].description).startsWith("Mingla call\n") &&
+        !String(state.eventBodies[0].description).includes("adahall"),
+      "the invite carries no answer",
     );
     assertEquals(
       (state.eventBodies[0].conferenceData as {

@@ -199,3 +199,31 @@ Deno.test("F-11 adversarial: a plain form's booking with another email is not li
   const link = await resolveFormLink(RESP, "someone@else.example", { supabaseUrl: "x", serviceKey: "y" }, { db: ad.client }, Date.parse("2026-12-16T12:00:00Z"));
   assertEquals(link, null);
 });
+
+Deno.test("F-12 Q4: a plain form's booking (same email) also credits its Schedule to the form submission's click", async () => {
+  const ad = bookingDb({
+    form_submissions: [{ id: RESP, email: "tolu@harmattan-club.example", lead_label: "host", created_at: "2026-12-16T11:00:00Z", is_test: false, form_id: FLOW }],
+    forms: [{ id: FLOW, kind: "form" }],
+    book_call_leads: [{ id: "48470000-0000-4000-8000-0000000000b2", booking_key: "bk-2", email: "tolu@harmattan-club.example", name: "Tolu", venue: "Harmattan Club" }],
+    ad_match_contexts: [{ subject_type: "lead", subject_id: `form:${RESP}`, fbc: "fb.1.1.X", fbp: "fb.1.2.Y", ad_tracking_opt_out: false, surface: "web",
+                         event_source_url: "https://usemingla.com/hosts", client_ip: "1.2.3.4", client_user_agent: "UA" }],
+  });
+  const link = await resolveFormLink(RESP, "tolu@harmattan-club.example", { supabaseUrl: "x", serviceKey: "y" }, { db: ad.client }, Date.parse("2026-12-16T12:00:00Z"));
+  assertEquals(link, { id: RESP, label: "host" });
+  const r = await recordBookingConversions("bk-2", "host", null, link, { supabaseUrl: "x", serviceKey: "y" }, { db: ad.client, fire });
+  assertEquals(r.leadEventId, null);
+  const conv = ad.row("ad_conversions", (c) => c.event_id === r.goalEventId);
+  const reasons = Object.values((conv?.provider_response ?? {}) as Record<string, { reason?: string }>).map((p) => p.reason);
+  assert(reasons.length > 0 && !reasons.includes("no_web_context"), JSON.stringify(conv?.provider_response));
+});
+
+Deno.test("F-13 adversarial: a direct booking (no form) keeps its own subject (its own opted-out context), never a form's click", async () => {
+  const ad = bookingDb({
+    book_call_leads: [{ id: "48470000-0000-4000-8000-0000000000b3", booking_key: "bk-3", email: "walkin@harmattan-club.example", name: "Walk In", venue: "Harmattan Club" }],
+    ad_match_contexts: [{ subject_type: "lead", subject_id: `form:${RESP}`, fbc: "fb.1.1.X", ad_tracking_opt_out: false, surface: "web" }],
+  });
+  const r = await recordBookingConversions("bk-3", "host", null, null, { supabaseUrl: "x", serviceKey: "y" }, { db: ad.client, fire });
+  const conv = ad.row("ad_conversions", (c) => c.event_id === r.goalEventId);
+  const reasons = Object.values((conv?.provider_response ?? {}) as Record<string, { reason?: string }>).map((p) => p.reason);
+  assert(reasons.includes("consent_rejected"), JSON.stringify(conv?.provider_response));
+});
