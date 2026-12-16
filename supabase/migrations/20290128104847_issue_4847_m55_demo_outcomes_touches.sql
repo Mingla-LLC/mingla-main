@@ -121,7 +121,8 @@ BEGIN
   SELECT * INTO s FROM public.ops_settings x WHERE x.key = 'touch_rules';
   RETURN jsonb_build_object('config', public.touches_rules_cfg(),
     'updated_by', s.updated_by, 'updated_by_name', public.ops_name(s.updated_by), 'updated_at', s.updated_at,
-    'can_edit', public.admin_team_role() IN ('owner', 'admin') OR v.actor_email = public.crm_call_schedule_cfg()->>'lead');
+    'can_edit', COALESCE(public.admin_team_role() IN ('owner', 'admin'), false)
+                OR COALESCE(v.actor_email = public.crm_call_schedule_cfg()->>'lead', false));
 END $$;
 REVOKE ALL ON FUNCTION public.touches_rules_get() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.touches_rules_get() TO authenticated, service_role;
@@ -132,7 +133,9 @@ AS $$
 DECLARE v record; v_reason text; v_before jsonb := public.touches_rules_cfg(); v_after jsonb; k text; p text;
 BEGIN
   SELECT * INTO v FROM public.crm_4847_person();
-  IF NOT (public.admin_team_role() IN ('owner', 'admin') OR v.actor_email = public.crm_call_schedule_cfg()->>'lead') THEN
+  -- COALESCE: with no lead set, "= lead" is NULL, and NOT (false OR NULL) would let anyone through.
+  IF NOT (COALESCE(public.admin_team_role() IN ('owner', 'admin'), false)
+          OR COALESCE(v.actor_email = public.crm_call_schedule_cfg()->>'lead', false)) THEN
     RAISE EXCEPTION 'forbidden: Only the owner, an admin or the team lead can change the touch rules.' USING ERRCODE = '42501';
   END IF;
   v_reason := public.crm_4847_reason(p_reason);

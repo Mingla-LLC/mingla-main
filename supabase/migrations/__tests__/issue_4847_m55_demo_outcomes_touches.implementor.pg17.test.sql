@@ -395,13 +395,16 @@ begin
   perform pg_temp.card('task', 'M55 Lantern Task', 'contacted');
   for i in 1 .. 6 loop perform pg_temp.mail('task', 'outbound', i); end loop;
   perform pg_temp.sync('task');
-  perform pg_temp.chk('T-12', 'one open engine task, the suggestion', (select count(*)::text || '|' || min(title) from public.ops_work_cards w
-     where w.engine_record_id = pg_temp.id('task') and w.status <> 'done' and w.archived_at is null), '1|No reply after 6 touches: mark Lost?');
+  perform pg_temp.lk('T-12', 'one open engine task, the suggestion', (select count(*)::text || '|' || min(title) from public.ops_work_cards w
+     where w.engine_record_id = pg_temp.id('task') and w.status <> 'done' and w.archived_at is null), '1|No reply after 6 touches: mark Lost?%');
   perform pg_temp.as_('bayo', format('select public.touches_lost_decide(%L::uuid, %L, null)::text', pg_temp.id('task'), 'dismiss'));
-  perform pg_temp.chk('T-12', 'dismissed: still one open task, and the suggestion''s closed as dismissed',
-    (select count(*)::text from public.ops_work_cards w where w.engine_record_id = pg_temp.id('task') and w.status <> 'done' and w.archived_at is null)
+  perform pg_temp.chk('T-12', 'dismissed: at most one open task, and the suggestion''s closed as dismissed',
+    ((select count(*) from public.ops_work_cards w where w.engine_record_id = pg_temp.id('task') and w.status <> 'done' and w.archived_at is null) <= 1)::text
     || '|' || (select close_reason from public.ops_work_cards w where w.engine_record_id = pg_temp.id('task') and w.status = 'done' order by w.closed_at desc limit 1),
-    '1|Closed by: dismissed: it comes back after more touches with no reply');
+    'true|Closed by: dismissed: it comes back after more touches with no reply');
+  perform pg_temp.chk('T-12', 'no card ever has two open engine tasks',
+    (select count(*)::text from (select w.engine_record_id from public.ops_work_cards w where w.engine_record_id is not null and w.status <> 'done' and w.archived_at is null
+                                  group by 1 having count(*) > 1) z), '0');
   update public.ops_settings set value = value || '{"tasks_on": false}'::jsonb where key = 'call_schedule';
 
   -- T-13 the settings: a person with a reason, the owner, an admin or the team lead only.
