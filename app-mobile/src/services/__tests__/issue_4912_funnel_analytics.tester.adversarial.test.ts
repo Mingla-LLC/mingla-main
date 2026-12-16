@@ -34,6 +34,7 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
     optedOut: opts.optedOut === true,
     userId: opts.userId === undefined ? "u-1" : opts.userId,
     rpcResult: { data: { claimed: true, days_since_install: 2 }, error: null } as unknown,
+    rpcHeaders: [] as Record<string, string>[],
     cities: { data: [] as unknown[], error: null } as unknown,
     failSetItem: false,
     launchCity: { status: "out_of_city" } as unknown,
@@ -59,13 +60,31 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
         auth: {
           getSession: async () => {
             await world.onGetSession?.();
-            return { data: { session: world.userId ? { user: { id: world.userId } } : null } };
+            return {
+              data: {
+                session: world.userId
+                  ? { user: { id: world.userId }, ...(world.noToken ? {} : { access_token: `tok-${world.userId}` }) }
+                  : null,
+              },
+            };
           },
         },
-        rpc: async (...args: unknown[]) => {
+        // The query builder: setHeader, then awaited.
+        rpc: (...args: unknown[]) => {
           rpcCalls.push(args);
-          await Promise.resolve();
-          return typeof world.rpcResult === "function" ? world.rpcResult() : world.rpcResult;
+          const call = { headers: {} as Record<string, string> };
+          world.rpcHeaders.push(call.headers);
+          const builder = {
+            setHeader: (name: string, value: string) => {
+              call.headers[name] = value;
+              return builder;
+            },
+            then: (ok: (v: unknown) => unknown, fail?: (e: unknown) => unknown) =>
+              Promise.resolve()
+                .then(() => (typeof world.rpcResult === "function" ? world.rpcResult() : world.rpcResult))
+                .then(ok, fail),
+          };
+          return builder;
         },
         from: (table: string) => ({
           select: () => ({
@@ -736,4 +755,22 @@ Deno.test("A-1g the session is taken for the person given, else whoever is signe
   world.userId = null;
   assertEquals(funnel.activationSession(), null);
   assertEquals(funnel.activationSession(""), null);
+});
+
+Deno.test("A-1h the claim is made with the validated person's own token, and not without one", async () => {
+  const { world, funnel } = await loadFunnel();
+  funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(world.rpcHeaders, [{ Authorization: "Bearer tok-u-1" }]);
+  // A session with no token: no claim (the client would pick its own).
+  const bare = await loadFunnel();
+  bare.world.noToken = true;
+  bare.funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(bare.world.rpcCalls.length, 0);
+  // And it is not settled: a later try with a token claims.
+  bare.world.noToken = false;
+  bare.funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(bare.world.rpcCalls.length, 1);
 });

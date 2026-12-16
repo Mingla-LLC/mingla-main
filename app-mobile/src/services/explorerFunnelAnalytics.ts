@@ -273,8 +273,17 @@ export function claimActivation(
         userId = null
         return
       }
+      // The claim is made as the person validated here: their own token, not
+      // whatever session the client resolves when the request goes out.
+      const token = auth?.session?.access_token
+      if (typeof token !== 'string' || token.length === 0) {
+        userId = null
+        return
+      }
       claimsInFlight.add(userId)
-      const { data, error } = await supabase.rpc('claim_explorer_activation', { p_kind: kind })
+      const { data, error } = await supabase
+        .rpc('claim_explorer_activation', { p_kind: kind })
+        .setHeader('Authorization', `Bearer ${token}`)
       if (error) return
       settledUsers.add(userId)
       const result = (data ?? null) as { claimed?: unknown; days_since_install?: unknown } | null

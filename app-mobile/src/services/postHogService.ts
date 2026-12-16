@@ -124,6 +124,7 @@ class PostHogService {
   // #4912 — a forgetCity that came before the client existed: the SDK keeps
   // registered properties on the device, so the client drops the city then.
   private cityClearPending = false;
+  private initializing: Promise<void> | null = null;
   // #4912 — the person signed in before the client existed (iOS waits for the
   // ATT answer): identified when it starts. A sign-out forgets it.
   private pendingIdentify: { userId: string; properties?: AnalyticsProps } | null = null;
@@ -179,7 +180,14 @@ class PostHogService {
    * (a missing env must never crash the app — T-10). Respects the persisted
    * analytics opt-out flag.
    */
-  async initialize(): Promise<void> {
+  initialize(): Promise<void> {
+    // #4912 — one start, however many callers (the provider and the app root
+    // both start it): a second client would drop the queued sign-in.
+    if (this.initializing === null) this.initializing = this.startClient();
+    return this.initializing;
+  }
+
+  private async startClient(): Promise<void> {
     if (this.initialized || this.isWeb) return;
     const key = resolveKey();
     if (!key || key.length === 0) {
@@ -208,6 +216,7 @@ class PostHogService {
     try {
       // Lazy import so posthog-react-native never loads on web.
       const PostHogClass = (await import("posthog-react-native")).default;
+      if (this.initialized) return;
       const client = new PostHogClass(key, {
         host: resolveHost().startsWith("http") ? resolveHost() : US_HOST,
         enableSessionReplay: true,

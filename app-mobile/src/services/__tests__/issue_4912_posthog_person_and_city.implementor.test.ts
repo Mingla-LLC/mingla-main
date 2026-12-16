@@ -526,3 +526,26 @@ Deno.test("P-16 a claim queued after the client started and identified, but befo
   await sdk.load();
   assertEquals(calls.filter((c) => c[0] === "capture").length, 1);
 });
+
+Deno.test("P-17 PostHog starts once, however many callers start it at the same time", async () => {
+  const { svc } = await load();
+  let starts = 0;
+  let finish!: () => void;
+  (svc as unknown as { startClient: () => Promise<void> }).startClient = () => {
+    starts += 1;
+    return new Promise<void>((r) => (finish = r));
+  };
+  const first = svc.initialize();
+  const second = svc.initialize();
+  if (first !== second) throw new Error("a second caller must join the first start, not begin another");
+  assertEquals(starts, 1);
+  finish();
+  await first;
+  await svc.initialize();
+  assertEquals(starts, 1, "started once for good");
+  const src = await Deno.readTextFile(new URL("../postHogService.ts", import.meta.url));
+  // A start that finds a client already adopted after its import stops.
+  if (!src.includes('const PostHogClass = (await import("posthog-react-native")).default;\n      if (this.initialized) return;')) {
+    throw new Error("re-check after the SDK import");
+  }
+});

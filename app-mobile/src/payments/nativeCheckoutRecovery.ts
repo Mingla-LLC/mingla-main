@@ -540,8 +540,9 @@ export const reconcileNativeCheckout = async (
   pointer: NativeCheckoutRecoveryPointer,
   source: ReconcileSource,
 ): Promise<NativeCheckoutOutcome> => {
-  // #4912 — who is signed in as the order is checked (see claimActivation).
-  const claimSession = activationSessionNow();
+  // #4912 — the order's buyer (see claimActivation): the claim is made only
+  // while they are the one signed in.
+  const claimSession = activationSessionNow(pointer.accountId);
   let data: ConfirmationResponse | null = null;
   let error: unknown = null;
   try {

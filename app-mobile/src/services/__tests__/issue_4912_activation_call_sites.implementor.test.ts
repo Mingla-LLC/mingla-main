@@ -158,7 +158,9 @@ Deno.test("W-2 a ticket purchase, paid or free, claims 'ticket' once per order",
   }
   const recovery = await source("src/payments/nativeCheckoutRecovery.ts");
   const reconcile = after(recovery, "export const reconcileNativeCheckout = async (", 400);
-  if (!reconcile.includes("const claimSession = activationSessionNow();")) throw new Error("recovery takes the session first");
+  if (!reconcile.includes("const claimSession = activationSessionNow(pointer.accountId);")) {
+    throw new Error("recovery binds the claim to the order's buyer");
+  }
   if (!recovery.includes("        data.order?.currency,\n        claimSession,\n      );")) throw new Error("recovery passes its session to the claim");
 });
 
