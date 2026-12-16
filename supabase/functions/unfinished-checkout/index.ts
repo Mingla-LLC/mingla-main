@@ -32,9 +32,10 @@ serve(async (req: Request): Promise<Response> => {
       return data.user.id;
     },
     hashIp: (ip: string) => sha256Hex(`unfinished_save:ip:${ip}`),
-    async rateOk(ipHash: string): Promise<boolean> {
+    async rateOk(ipHash: string, bucket: "ip" | "unknown"): Promise<boolean> {
       const { data, error } = await supabase.rpc("unfinished_checkout_rate_ok", {
         p_scope_hash: ipHash,
+        p_bucket: bucket,
       });
       if (error) throw new Error("limiter_failed");
       return data !== false;

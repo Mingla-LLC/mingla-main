@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-4928-HOST-NO-CONTACT | issue #4928 | No function executable by `authenticated` returns email or phone from unfinished_checkouts (every such function must be on this suite's host allowlist, and is called here as a brand member); the unfinished tables have no anon or authenticated grants; and no host path returns contact for a checkout session that never became an order (the brand-team read of ticket_checkout_sessions is limited to sessions with an order, while paid orders stay readable).
+-- MINGLA-INVARIANT: I-4928-HOST-NO-CONTACT | issue #4928 | No function executable by `authenticated` returns email or phone from unfinished_checkouts (every such function must be on this suite's host allowlist, and is called as a brand member here or in the #4928 reminders suite); the unfinished tables have no anon or authenticated grants; and no host path returns contact for a checkout session that never became an order (the brand-team read of ticket_checkout_sessions is limited to sessions with an order, while paid orders stay readable).
 -- MINGLA-INVARIANT: I-4928-PAID-LEAVES-UNFINISHED | issue #4928 | A confirmed paid order closes every live or unfinished record for that person and event (matched by session, account, email or phone) and cancels its scheduled messages, in the same transaction as the order write; the trigger never raises into the order.
 -- MINGLA-INVARIANT: I-4928-SWEEP-ROW-ISOLATION | issue #4928 | Each sweep row ends with SET CONSTRAINTS ALL IMMEDIATE inside its own exception block; a failing row gets last_error and never rolls back the run.
 -- MINGLA-INVARIANT: I-4928-NO-DEFAULT-PERSON | issue #4928 | No literal person address in any unfinished_checkout* function.
@@ -155,7 +155,11 @@ $b01$;
 -- H-1 / H-2 / H-3 (I-4928-HOST-NO-CONTACT) ------------------------------------------------------
 DO $h1$
 DECLARE
-  v_allow text[] := ARRAY[]::text[];   -- S3 adds each host function here and calls it below
+  -- S2: the Checkout reminders settings pair. They read and write only the two settings tables
+  -- (and cancel booked reminders when turned off); each is called as a brand member, and its
+  -- answer checked for contact, in issue_4928_unfinished_reminders.implementor.pg17.test.sql (G-1).
+  -- S3 adds each host function here and calls it below.
+  v_allow text[] := ARRAY['biz_checkout_reminder_settings_get', 'biz_checkout_reminder_settings_set']::text[];
   v_bad text;
 BEGIN
   SELECT string_agg(p.proname, ', ') INTO v_bad

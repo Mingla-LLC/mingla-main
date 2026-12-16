@@ -28,8 +28,13 @@ export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Crawlers, link unfurlers and scripted clients. The app's own HTTP stacks (Android okhttp,
 // iOS CFNetwork / Darwin, Expo) are not here: they are real buyers.
+// #4928 S2 (N4): link-preview fetchers of messaging apps are refused; a phone whose model name
+// ends in "bot" (Cubot) is not a crawler.
 const BOT_UA_RE =
-  /bot\b|bot\/|crawl|spider|slurp|headless|lighthouse|facebookexternalhit|embedly|preview|curl\/|wget\/|python-requests|httpclient/i;
+  /(?<!cu)bot\b|(?<!cu)bot\/|crawl|spider|slurp|headless|lighthouse|facebookexternalhit|embedly|preview|whatsapp|curl\/|wget\/|python-requests|httpclient/i;
+// #4928 S2 (N4): an app HTTP library agent is never a web browser. Web saves carrying one are
+// refused; native saves are judged by isBotUserAgent (and a signed-in native save never is).
+const APP_LIBRARY_UA_RE = /okhttp|dalvik|cfnetwork|\bexpo\//i;
 const MAX_LINES = 20;
 const MAX_QTY = 50;
 const MAX_DATES = 62;
@@ -48,7 +53,8 @@ export interface AccountContact {
 export interface UnfinishedDeps {
   userIdFromRequest(req: Request): Promise<string | null>;
   hashIp(ip: string): Promise<string>;
-  rateOk(ipHash: string): Promise<boolean>;
+  /** bucket "unknown" = no platform address: its own generous bucket (N3). */
+  rateOk(ipHash: string, bucket: "ip" | "unknown"): Promise<boolean>;
   /** Server price of the cart in minor units. Throws when the cart is not buyable. */
   priceCart(input: {
     eventId: string;
@@ -79,6 +85,28 @@ export function json(body: unknown, status = 200): Response {
 export function isBotUserAgent(ua: string | null): boolean {
   if (ua === null || ua.trim().length < 8) return true;
   return BOT_UA_RE.test(ua);
+}
+
+/** Web saves must come from a browser: an app HTTP library agent there is a script. */
+export function isBotForSurface(ua: string | null, surface: "web" | "native"): boolean {
+  if (isBotUserAgent(ua)) return true;
+  return surface === "web" && ua !== null && APP_LIBRARY_UA_RE.test(ua);
+}
+
+/**
+ * #4928 S2 (N2): the limiter key for an address. IPv4 as is; IPv6 by its /64 prefix (one
+ * subscriber line holds a whole /64, so per-address buckets would be free to rotate).
+ */
+export function limiterKey(ip: string): string {
+  if (ip === UNKNOWN_CLIENT_IP || !ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::")
+    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right]
+    : left;
+  if (groups.length !== 8) return ip;
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
 }
 
 let unknownIpLogged = false;
@@ -159,16 +187,18 @@ async function handleSave(
     return json({ error: "validation" }, 400);
   }
 
-  // With no platform address every caller shares one "unknown" bucket (logged once per
-  // instance), so a platform header change cannot lift the limit.
+  // With no platform address every caller lands in one separate "unknown" bucket with its own
+  // limit (logged once per instance), so a platform header change cannot lift the limit and never
+  // puts unknown callers in an address's bucket (N3). IPv6 counts by /64 (N2).
   const ip = platformClientIp(req);
-  if (ip === UNKNOWN_CLIENT_IP && !unknownIpLogged) {
+  const unknownIp = ip === UNKNOWN_CLIENT_IP;
+  if (unknownIp && !unknownIpLogged) {
     unknownIpLogged = true;
     deps.log("[unfinished-checkout] ip_unknown");
   }
-  const ipHash = await deps.hashIp(ip);
+  const ipHash = await deps.hashIp(limiterKey(ip));
   try {
-    if (!(await deps.rateOk(ipHash))) {
+    if (!(await deps.rateOk(ipHash, unknownIp ? "unknown" : "ip"))) {
       return json({ error: "rate_limited" }, 429);
     }
   } catch {
@@ -181,7 +211,7 @@ async function handleSave(
   // A signed-in Explorer save (valid user token) is never a bot on its user agent alone.
   const bot = surface === "native" && userId !== null
     ? false
-    : isBotUserAgent(req.headers.get("user-agent"));
+    : isBotForSurface(req.headers.get("user-agent"), surface);
 
   // Contact: a signed-in native buyer's comes from the account; the request's is ignored.
   let name = str(body.name, 80);

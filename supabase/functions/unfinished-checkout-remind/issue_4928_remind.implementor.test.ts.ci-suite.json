@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/unfinished-checkout-remind/issue_4928_remind.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4928-unfinished-checkout-remind",
+  "profile": "deno-2-unit"
+}
