@@ -4,7 +4,9 @@
  *
  *   CR-B1  the real BrandEditView shows the row with "On · 1 h and 24 h"
  *   CR-B2  reminders off -> "Off"
- *   CR-B3  tapping opens /brand/<id>/edit?section=checkout-reminders
+ *   CR-B3  tapping opens /brand/<id>/edit?section=checkout-reminders (clean form: straight away)
+ *   CR-B4  dirty form: the existing "Discard changes?" confirm shows and nothing navigates until
+ *          Discard; Keep editing stays with the typed text
  *
  * FAILS-ON-REVERT: remove the row from BrandEditView and all three go red.
  */
@@ -166,6 +168,42 @@ describe("#4928 S2 Checkout reminders row on the brand edit screen", () => {
     const r = await mount();
     await TestRenderer.act(async () => {
       (rowOf(r)?.props.onPress as () => void)();
+    });
+    expect(mockPush).toHaveBeenCalledWith("/brand/brand-lantern/edit?section=checkout-reminders");
+    r.unmount();
+  });
+
+  const confirm = (r: Renderer): Node =>
+    r.root.findAll((n) => n.type === "mock-confirm")[0]!;
+
+  test("CR-B4 a dirty form holds the tap behind the Discard confirm", async () => {
+    mockRpc.mockResolvedValue(answer(true));
+    const r = await mount();
+    await TestRenderer.act(async () => {
+      const tagline = r.root.findAll((n) => n.type === "mock-input" && n.props.testID === "brand-tagline")[0]!;
+      (tagline.props.onChangeText as (v: string) => void)("Supper club, now on Fridays");
+    });
+    expect(confirm(r).props.visible).toBe(false);
+    await TestRenderer.act(async () => {
+      (rowOf(r)?.props.onPress as () => void)();
+    });
+    expect(confirm(r).props.visible).toBe(true);
+    expect(confirm(r).props.title).toBe("Discard changes?");
+    expect(mockPush).not.toHaveBeenCalled();
+    // Keep editing: stays, text kept
+    await TestRenderer.act(async () => {
+      (confirm(r).props.onClose as () => void)();
+    });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(
+      r.root.findAll((n) => n.type === "mock-input" && n.props.testID === "brand-tagline")[0]!.props.value,
+    ).toBe("Supper club, now on Fridays");
+    // tap again, Discard: now it navigates
+    await TestRenderer.act(async () => {
+      (rowOf(r)?.props.onPress as () => void)();
+    });
+    await TestRenderer.act(async () => {
+      (confirm(r).props.onConfirm as () => void)();
     });
     expect(mockPush).toHaveBeenCalledWith("/brand/brand-lantern/edit?section=checkout-reminders");
     r.unmount();

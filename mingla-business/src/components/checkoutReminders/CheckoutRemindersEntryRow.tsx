@@ -37,6 +37,11 @@ export interface CheckoutRemindersEntryRowProps {
   eventId: string | null;
   /** Event edit route id (`/event/{id}/edit`); only used when `eventId` is set. */
   eventRouteId?: string;
+  /**
+   * Called with the real "open" step. A screen with unsaved edits holds it behind its own leave
+   * confirm; absent or clean means it runs at once.
+   */
+  guard?: (proceed: () => void) => void;
   testID?: string;
 }
 
@@ -44,6 +49,7 @@ export const CheckoutRemindersEntryRow: React.FC<CheckoutRemindersEntryRowProps>
   brandId,
   eventId,
   eventRouteId,
+  guard,
   testID = "checkout-reminders-row",
 }) => {
   const router = useRouter();
@@ -67,7 +73,7 @@ export const CheckoutRemindersEntryRow: React.FC<CheckoutRemindersEntryRowProps>
   return (
     <View style={styles.wrap}>
       <Pressable
-        onPress={open}
+        onPress={() => (guard !== undefined ? guard(open) : open())}
         accessibilityRole="button"
         accessibilityLabel={`Checkout reminders. ${subtitle.trim()}`}
         style={({ pressed }) => [pressed && styles.pressed]}

@@ -1987,6 +1987,20 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     leaveEdit();
   }, [hasUnsavedEdits, leaveEdit]);
   useUnsavedChangesGuard({ dirty: hasUnsavedEdits, onRequestLeave: handleBack });
+  // #4928 S2 — opening Checkout reminders leaves this editor, so with unsaved edits it asks
+  // through the same discard dialog; Discard runs the held step instead of closing.
+  const heldLeaveRef = useRef<(() => void) | null>(null);
+  const guardLeave = useCallback(
+    (proceed: () => void): void => {
+      if (!hasUnsavedEdits) {
+        proceed();
+        return;
+      }
+      heldLeaveRef.current = proceed;
+      setDiscardOpen(true);
+    },
+    [hasUnsavedEdits],
+  );
 
   // ---- Section body renderer ----
   const renderSectionBody = useCallback(
@@ -2303,6 +2317,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
                   brandId={brandId}
                   eventId={liveEvent.serverEventId}
                   eventRouteId={liveEvent.id}
+                  guard={guardLeave}
                   testID="edit-checkout-reminders-row"
                 />
               </React.Suspense>
@@ -2465,10 +2480,16 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       {/* #4420 — unsaved changes on close */}
       <ConfirmDialog
         visible={discardOpen}
-        onClose={() => setDiscardOpen(false)}
+        onClose={() => {
+          heldLeaveRef.current = null;
+          setDiscardOpen(false);
+        }}
         onConfirm={() => {
           setDiscardOpen(false);
-          leaveEdit();
+          const held = heldLeaveRef.current;
+          heldLeaveRef.current = null;
+          if (held !== null) held();
+          else leaveEdit();
         }}
         title={UNSAVED_CHANGES_DIALOG.title}
         description={UNSAVED_CHANGES_DIALOG.description}

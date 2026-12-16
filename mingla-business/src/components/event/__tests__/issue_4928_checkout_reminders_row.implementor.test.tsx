@@ -5,6 +5,8 @@
 //   CR-E1  a ticketed event shows the "Checkout reminders" row after Tickets, with "On · 1 h and 24 h"
 //   CR-E2  settings off -> the row says "Off"
 //   CR-E3  tapping it opens /event/<id>/edit?mode=edit-published&section=checkout-reminders
+//   CR-E5  with unsaved edits the tap shows the existing discard dialog and does not navigate until
+//          Discard (Keep editing stays); a clean form navigates straight away (CR-E3)
 //   CR-E4  an RSVP has no checkout, so no row (pure order rule)
 //
 // FAILS-ON-REVERT: drop the row from EditPublishedScreen and CR-E1/E3 go red; drop
@@ -358,5 +360,37 @@ describe("#4928 S2 Checkout reminders row on the event edit screen", () => {
   test("CR-E4 the row follows Tickets on an event and is absent on an RSVP", () => {
     expect(checkoutRemindersAfterSection(false)).toBe("tickets");
     expect(checkoutRemindersAfterSection(true)).toBeNull();
+  });
+
+  test("CR-E5 unsaved edits hold the tap behind the discard dialog", async () => {
+    mockRpc.mockResolvedValue(reminderAnswer(true));
+    const tree = await mountEditor();
+    await flush();
+    await press(
+      host(tree, "Pressable").find((n) => n.props.accessibilityLabel === "Settings section (collapsed)") as TestInstance,
+    );
+    await press(
+      host(tree, "Pressable").find((n) => n.props.accessibilityLabel === "Approve each guest") as TestInstance,
+    );
+    const dialog = (): TestInstance =>
+      host(tree, "ConfirmDialogProbe").find((n) => n.props.testID === "edit-published-discard-dialog") as TestInstance;
+    expect(dialog().props.visible).toBe(false);
+    await press(row(tree) as TestInstance);
+    expect(dialog().props.visible).toBe(true);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    await act(async () => {
+      (dialog().props.onClose as () => void)();
+    });
+    expect(dialog().props.visible).toBe(false);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    await press(row(tree) as TestInstance);
+    await act(async () => {
+      (dialog().props.onConfirm as () => void)();
+    });
+    expect(mockRouter.push).toHaveBeenCalledWith(
+      "/event/event-3827/edit?mode=edit-published&section=checkout-reminders",
+    );
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    tree.unmount();
   });
 });
