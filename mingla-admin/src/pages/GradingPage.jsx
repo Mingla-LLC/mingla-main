@@ -63,10 +63,6 @@ export function GradingPage() {
     for (const [k, v] of Object.entries(patch)) { if (v == null || v === "") q.delete(k); else q.set(k, v); }
     setSearch(q.toString(), { replace: true });
   };
-  const rubrics = useRubrics();
-  const questions = useOpsPoll(() => crm.fetchQuestions(), { key: "grading|bank", intervalMs: 300_000 });
-  const cfg = useCrmConfig();
-  const failures = useFailures(rubrics.error);
   return (
     <div className="flex min-w-0 flex-col gap-4" data-grading-page="">
       <PageHeader title="Grading" description="One rubric per ICP. A lead graded on a form, on the scheduler, on a call or by the connector means the same thing." />
@@ -76,10 +72,29 @@ export function GradingPage() {
             className={`min-h-11 shrink-0 whitespace-nowrap px-3 text-[14px] font-semibold ${tab === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{label}</button>
         ))}
       </div>
+      <GradingSection tab={tab} params={params} set={set} />
+    </div>
+  );
+}
+
+
+/**
+ * #4847 S4: the body of one Grading tab, so Flows can show the same screens
+ * (Host types = icps, Question sets = rubrics + bank, Results = doors and
+ * outcomes) and a side panel can show one question set (`rubricId`).
+ */
+export function GradingSection({ tab, params, set, rubricId = "" }) {
+  const rubrics = useRubrics();
+  const questions = useOpsPoll(() => crm.fetchQuestions(), { key: "grading|bank", intervalMs: 300_000 });
+  const cfg = useCrmConfig();
+  const failures = useFailures(rubrics.error);
+  const byId = rubricId ? rubrics.rows.find((r) => r.rubric?.id === rubricId || r.rubric?.live?.rubric_id === rubricId) : null;
+  return (
+    <>
       {rubrics.loading ? <LateSkeleton rows={5} label="Loading the rubrics" /> : rubrics.error ? (
         <ScreenError title="Grading didn’t load. Nothing saved is lost." error={rubrics.error} onRetry={() => { failures.bump(); rubrics.refetch(); }} />
       ) : tab === "rubrics" ? (
-        <RubricsTab rows={rubrics.rows} bank={Array.isArray(questions.data) ? questions.data : []} picked={params.get("rubric") || ""}
+        <RubricsTab rows={rubrics.rows} bank={Array.isArray(questions.data) ? questions.data : []} picked={byId ? keyOf(byId) : (params.get("rubric") || "")}
           onPick={(key) => set({ rubric: key })} onSaved={() => { rubrics.refetch(); questions.refetch({ quiet: true }); }} team={cfg.config?.team || []} />
       ) : tab === "bank" ? (
         <BankTab bank={Array.isArray(questions.data) ? questions.data : []} loading={questions.loading} error={questions.error} onChanged={() => { questions.refetch({ quiet: true }); rubrics.refetch(); }} />
@@ -95,7 +110,7 @@ export function GradingPage() {
         <UnfinishedFormsTab />
       )}
       {failures.count >= 3 && <p role="status" className="text-[13px] text-[var(--a-text2)]">Engineering has been told.</p>}
-    </div>
+    </>
   );
 }
 
