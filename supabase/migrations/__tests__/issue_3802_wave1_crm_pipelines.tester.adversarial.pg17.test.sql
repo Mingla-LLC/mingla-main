@@ -414,7 +414,7 @@ begin
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'crm\_%';
   -- [TEST-MOD #4847] M25 to M44 add a net 100 more (named in issue_3802_normal_form_followup N-1); M47 adds five.
-  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100, M47 five)', v_n::text, '371');
+  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100, M47 five, M50 one)', v_n::text, '372');
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_client || c_later_readers) and p.prosecdef;
   -- [TEST-MOD #4847] P1 adds crm_record_move_stage's pipeline form beside the four-argument one (both owner rights).
@@ -458,7 +458,7 @@ begin
   end loop;
   perform pg_temp.x_eq('XA-1', 'number of crm_ tables',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '42');  -- [TEST-MOD #4847] M38 crm_email_thread_reads, M41 crm_next_actions, M42 crm_engine_runs and crm_engine_escalations, M43 crm_round_emails and crm_booking_moves  -- [TEST-MOD #4847] M29: crm_person_reviews  -- [TEST-MOD #4847] M27: crm_record_links, crm_duplicate_dismissals  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
+      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '43');  -- [TEST-MOD #4847] M50 crm_pressone_contacts  -- [TEST-MOD #4847] M38 crm_email_thread_reads, M41 crm_next_actions, M42 crm_engine_runs and crm_engine_escalations, M43 crm_round_emails and crm_booking_moves  -- [TEST-MOD #4847] M29: crm_person_reviews  -- [TEST-MOD #4847] M27: crm_record_links, crm_duplicate_dismissals  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
   perform pg_temp.x_eq('XA-1', 'no view, sequence or materialised view named crm_',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('v','m','S') and c.relname like 'crm\_%'
