@@ -1,0 +1,293 @@
+// #4928 unfinished-checkout — the logic, effect-free apart from the injected deps so it is unit
+// testable. index.ts wires the deps to the service-role client.
+//
+// POST {action:"save", ...}   saves a buyer's cart and details as they type (web Your details) or
+//                             when a signed-in Explorer buyer reaches the ticket cart's pay step.
+// POST {action:"resume", token} the Finish booking link (tokens are minted by the reminder, S2).
+//
+// Rules (spec §4.2):
+//   - the cart is priced by the server (the checkout quote RPC), never by the client;
+//   - a signed-in native buyer's contact comes from their account, never from the request;
+//   - bots and private ticket links are passed to the save as flags, so the save itself answers
+//     the uniform answer and writes nothing (I-4928-SAVE-UNIFORM);
+//   - per-IP save bucket (429 after the limit); the raw IP and user agent are never stored.
+
+export const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BOT_UA_RE =
+  /bot\b|bot\/|crawl|spider|slurp|headless|lighthouse|facebookexternalhit|embedly|preview|curl\/|wget\/|python-requests|httpclient|okhttp\/[0-9.]+$/i;
+const MAX_LINES = 20;
+const MAX_QTY = 50;
+const MAX_DATES = 62;
+
+export interface CartLineInput {
+  ticketTypeId: string;
+  quantity: number;
+}
+
+export interface AccountContact {
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface UnfinishedDeps {
+  userIdFromRequest(req: Request): Promise<string | null>;
+  hashIp(ip: string): Promise<string>;
+  rateOk(ipHash: string): Promise<boolean>;
+  /** Server price of the cart in minor units. Throws when the cart is not buyable. */
+  priceCart(input: {
+    eventId: string;
+    lines: CartLineInput[];
+    eventDateIds: string[];
+    userId: string | null;
+  }): Promise<{ totalMinor: number; currency: string }>;
+  accountContact(userId: string): Promise<AccountContact>;
+  save(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
+  resume(token: string): Promise<Record<string, unknown>>;
+  log(message: string): void;
+}
+
+export function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers":
+        "authorization, x-client-info, apikey, content-type",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Content-Type": "application/json",
+    },
+  });
+}
+
+export function isBotUserAgent(ua: string | null): boolean {
+  if (ua === null || ua.trim().length < 8) return true;
+  return BOT_UA_RE.test(ua);
+}
+
+export function clientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0].trim();
+    if (first) return first;
+  }
+  return req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip") ??
+    "unknown";
+}
+
+function str(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.slice(0, max);
+}
+
+/** Parses the cart; null when malformed. */
+export function parseCart(
+  value: unknown,
+): { lines: CartLineInput[]; eventDateIds: string[] } | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const raw = value as { lines?: unknown; eventDateIds?: unknown };
+  if (!Array.isArray(raw.lines)) return null;
+  if (raw.lines.length === 0 || raw.lines.length > MAX_LINES) return null;
+  const lines: CartLineInput[] = [];
+  for (const line of raw.lines) {
+    const row = line as { ticketTypeId?: unknown; quantity?: unknown };
+    if (
+      typeof row?.ticketTypeId !== "string" || !UUID_RE.test(row.ticketTypeId) ||
+      !Number.isInteger(row.quantity) || Number(row.quantity) <= 0 ||
+      Number(row.quantity) > MAX_QTY
+    ) {
+      return null;
+    }
+    lines.push({
+      ticketTypeId: row.ticketTypeId.toLowerCase(),
+      quantity: Number(row.quantity),
+    });
+  }
+  let eventDateIds: string[] = [];
+  if (raw.eventDateIds !== undefined && raw.eventDateIds !== null) {
+    if (
+      !Array.isArray(raw.eventDateIds) || raw.eventDateIds.length > MAX_DATES ||
+      raw.eventDateIds.some((id) => typeof id !== "string" || !UUID_RE.test(id))
+    ) {
+      return null;
+    }
+    eventDateIds = (raw.eventDateIds as string[]).map((id) => id.toLowerCase());
+  }
+  return { lines, eventDateIds };
+}
+
+async function handleSave(
+  req: Request,
+  body: Record<string, unknown>,
+  deps: UnfinishedDeps,
+): Promise<Response> {
+  const eventId = typeof body.eventId === "string" && UUID_RE.test(body.eventId)
+    ? body.eventId.toLowerCase()
+    : null;
+  const unfinishedKey = typeof body.unfinishedKey === "string" &&
+      UUID_RE.test(body.unfinishedKey)
+    ? body.unfinishedKey.toLowerCase()
+    : null;
+  const eventDateId = body.eventDateId === undefined || body.eventDateId === null
+    ? null
+    : typeof body.eventDateId === "string" && UUID_RE.test(body.eventDateId)
+    ? body.eventDateId.toLowerCase()
+    : undefined;
+  const cart = parseCart(body.cart);
+  const step = body.step === "payment" ? "payment" : body.step === "details" || body.step === undefined
+    ? "details"
+    : null;
+  const surface = body.surface === "web" || body.surface === "native"
+    ? body.surface
+    : null;
+  if (
+    eventId === null || unfinishedKey === null || eventDateId === undefined ||
+    cart === null || step === null || surface === null
+  ) {
+    return json({ error: "validation" }, 400);
+  }
+
+  const ipHash = await deps.hashIp(clientIp(req));
+  try {
+    if (!(await deps.rateOk(ipHash))) {
+      return json({ error: "rate_limited" }, 429);
+    }
+  } catch {
+    // Fail open: a limiter outage must not stop a checkout.
+    deps.log("[unfinished-checkout] limiter failed open");
+  }
+
+  const bot = isBotUserAgent(req.headers.get("user-agent"));
+  const ticketLink = body.ticketLink === true;
+  const userId = await deps.userIdFromRequest(req);
+
+  // Contact: a signed-in native buyer's comes from the account; the request's is ignored.
+  let name = str(body.name, 80);
+  let email = str(body.email, 254);
+  let phone = str(body.phone, 16);
+  let phoneCountry = str(body.phoneCountry, 2);
+  if (surface === "native") {
+    if (userId === null) {
+      name = null;
+      email = null;
+      phone = null;
+    } else {
+      const account = await deps.accountContact(userId);
+      name = account.name;
+      email = account.email;
+      phone = account.phone;
+    }
+    phoneCountry = null;
+  }
+
+  // The server prices the cart. Skipped when nothing will be written anyway.
+  let totalMinor = 0;
+  let currency = "";
+  if (!bot && !ticketLink) {
+    try {
+      const priced = await deps.priceCart({
+        eventId,
+        lines: cart.lines,
+        eventDateIds: cart.eventDateIds.length > 0
+          ? cart.eventDateIds
+          : eventDateId !== null
+          ? [eventDateId]
+          : [],
+        userId,
+      });
+      totalMinor = priced.totalMinor;
+      currency = priced.currency;
+    } catch {
+      return json({ error: "validation" }, 400);
+    }
+  }
+
+  const optOut = body.adTrackingOptOut === true;
+  try {
+    const answer = await deps.save({
+      event_id: eventId,
+      event_date_id: eventDateId,
+      unfinished_key: unfinishedKey,
+      buyer_user_id: userId,
+      cart: {
+        lines: cart.lines.map((line) => ({
+          ticket_type_id: line.ticketTypeId,
+          qty: line.quantity,
+        })),
+        event_date_ids: cart.eventDateIds,
+      },
+      cart_total_minor: totalMinor,
+      currency,
+      name,
+      email,
+      phone_e164: phone,
+      phone_country: phoneCountry,
+      step,
+      surface,
+      client_tz: str(body.clientTz, 64),
+      attribution_click_id: optOut ? null : str(body.attributionClickId, 200),
+      fbp: optOut ? null : str(body.fbp, 200),
+      fbc: optOut ? null : str(body.fbc, 300),
+      ttp: optOut ? null : str(body.ttp, 200),
+      scid: optOut ? null : str(body.scid, 200),
+      ad_tracking_opt_out: optOut,
+      ticket_link: ticketLink,
+      bot,
+    });
+    return json({
+      saved: true,
+      id: answer.id,
+      resumeHint: false,
+      adStart: { fire: (answer.adStart as { fire?: unknown })?.fire === true },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/unfinished_checkout_invalid|22023/.test(message)) {
+      return json({ error: "validation" }, 400);
+    }
+    deps.log(`[unfinished-checkout] save_failed`);
+    return json({ error: "server" }, 500);
+  }
+}
+
+async function handleResume(
+  body: Record<string, unknown>,
+  deps: UnfinishedDeps,
+): Promise<Response> {
+  const token = typeof body.token === "string" ? body.token.trim() : "";
+  if (token.length < 32 || token.length > 200 || !/^[A-Za-z0-9_-]+$/.test(token)) {
+    return json({ expired: true, eventId: null });
+  }
+  try {
+    return json(await deps.resume(token));
+  } catch {
+    deps.log("[unfinished-checkout] resume_failed");
+    return json({ error: "server" }, 500);
+  }
+}
+
+export async function handleUnfinishedCheckout(
+  req: Request,
+  deps: UnfinishedDeps,
+): Promise<Response> {
+  if (req.method === "OPTIONS") return json({ ok: true });
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await req.json();
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return json({ error: "validation" }, 400);
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return json({ error: "validation" }, 400);
+  }
+  if (body.action === "save") return await handleSave(req, body, deps);
+  if (body.action === "resume") return await handleResume(body, deps);
+  return json({ error: "validation" }, 400);
+}
