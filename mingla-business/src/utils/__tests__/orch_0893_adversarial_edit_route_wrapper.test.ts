@@ -227,10 +227,15 @@ describe("ORCH-0893 adversarial — trip/[id]/edit.tsx narrowed-scope contract",
   test("trip migration ref guards against double-fire on re-render", () => {
     const source = readFileSync(TRIP_EDIT_ROUTE, "utf8");
 
+    // #4764 — the guard is keyed per attempt (local id + attempt number): a
+    // re-render never starts a second create, and a failed create is NOT
+    // reset to null (that reset re-ran the create on every re-render, an
+    // endless retry with no connection); only Try again starts a new attempt.
     expect(source).toMatch(/tripMigratingIdRef/);
-    expect(source).toMatch(/tripMigratingIdRef\.current\s*===\s*eventId/);
-    expect(source).toMatch(/tripMigratingIdRef\.current\s*=\s*eventId/);
-    expect(source).toMatch(/tripMigratingIdRef\.current\s*=\s*null/);
+    expect(source).toMatch(/const attemptKey = `\$\{eventId\}#\$\{startAttempt\}`;/);
+    expect(source).toMatch(/tripMigratingIdRef\.current\s*===\s*attemptKey/);
+    expect(source).toMatch(/tripMigratingIdRef\.current\s*=\s*attemptKey/);
+    expect(source).not.toMatch(/tripMigratingIdRef\.current\s*=\s*null/);
   });
 });
 
