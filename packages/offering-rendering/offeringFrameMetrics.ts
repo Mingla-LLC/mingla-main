@@ -7,6 +7,14 @@ import type { StyleProp, ViewStyle } from "react-native";
 /** Height of the premium glass header row, under the safe area. */
 export const OFFERING_PREMIUM_HEADER_ROW = 56;
 
+/**
+ * #3281 — THE chrome layer (close / share / pause and the glass header): the
+ * one owner of ParallaxCoverShell's CHROME_Z and OfferingPremiumHeader's
+ * layer. Above the theme motion (5) and the floating bars (6+), below
+ * full-screen overlays (100).
+ */
+export const OFFERING_CHROME_Z = 70;
+
 // issue #4420 audit — premium desktop page geometry (mirrors the shell's
 // premiumDeskPage / premiumDeskCols / flyer column styles).
 export const OFFERING_PREMIUM_DESK_MAX = 1160;
