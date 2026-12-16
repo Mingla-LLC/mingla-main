@@ -5,12 +5,12 @@
 //
 // The raw body is read ONCE, as bytes, before any JSON parse. Signature:
 //   hex(HMAC_SHA256(pressone_webhook_secret, X-Webhook-Timestamp + "." + rawBody)), compared in
-//   constant time with X-Webhook-Signature (a "sha256=" prefix is stripped). The header names and
-//   format are UNVERIFIED until Seth's webhook.test capture (Spec 8/8 step 4).
+//   constant time with X-Webhook-Signature (a "sha256=" prefix is stripped). Verified on 16 Dec
+//   2026: PressOne's webhook.test delivery passed this check against the live signing secret.
 //
-// Mode (ops_settings.pressone.mode) ships 'capture': a verified delivery is stored and nothing
-// else happens. Only after the field mapping below is checked against captured rows is it set to
-// 'process'. Never logs a number, a key or a body: ids and hashes only.
+// Mode (ops_settings.pressone.mode): in 'capture' a verified delivery is stored and nothing else
+// happens; in 'process' calls and recordings are ingested. Never logs a number, a key or a body:
+// ids and hashes only.
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
 import {
   concatBytes,
@@ -74,18 +74,27 @@ export interface MappedEvent {
 }
 
 /**
- * The field mapping. ASSUMED from PressOne's dashboard event names (call.completed, call.missed,
- * recording.ready); every field name here is UNVERIFIED and is rewritten from the captured rows
- * before mode is set to 'process'. Unknown shapes map to type 'unknown' and are only stored.
+ * The field mapping, checked on 16 Dec 2026 against PressOne's live API (Bedrock): a call session
+ * is { id: "csn_…", direction, status: "ended" | "failed", startedAt, durationSeconds,
+ * isMissedCall, hasRecording, callerNumber, calleeNumber, otherParty.phoneNumber,
+ * metadata.extension, … } and a recording is { id: "rec_…", callSessionId, … }. A webhook carries
+ * { event, accountId, createdAt, webhookId } with the session or recording either under data (or
+ * payload, session, recording) or at the top level; both are read. The older snake_case names are
+ * still read as a fallback. Unknown shapes map to their event type and are only stored.
  */
 export function mapPressOne(payload: Record<string, unknown>): MappedEvent {
   const type = String(
     pick(payload, "event", "type", "event_type") ?? "unknown",
   );
-  const id = (pick(payload, "id", "event_id") as string | undefined) ?? null;
-  const d =
-    (pick(payload, "data", "payload") as Record<string, unknown> | undefined) ??
-      payload;
+  const d = (pick(payload, "data", "payload", "session", "callSession") as
+    | Record<string, unknown>
+    | undefined) ?? payload;
+  const eventId =
+    (pick(payload, "eventId", "event_id") as string | undefined) ??
+      (d !== payload
+        ? (pick(payload, "id") as string | undefined)
+        : undefined) ??
+      null;
   if (type === "call.completed" || type === "call.missed") {
     const direction =
       String(pick(d, "direction", "call_direction") ?? "").toLowerCase()
@@ -93,45 +102,75 @@ export function mapPressOne(payload: Record<string, unknown>): MappedEvent {
         ? "inbound"
         : "outbound";
     const number = toE164(
-      direction === "inbound"
-        ? pick(d, "from", "caller", "caller_number")
-        : pick(d, "to", "callee", "destination", "dialed_number"),
+      pick(d, "otherParty.phoneNumber") ??
+        (direction === "inbound"
+          ? pick(d, "callerNumber", "from", "caller", "caller_number")
+          : pick(
+            d,
+            "calleeNumber",
+            "to",
+            "callee",
+            "destination",
+            "dialed_number",
+          )),
     );
     const status = String(pick(d, "status", "disposition") ?? "").toLowerCase();
     const duration = Number(
-      pick(d, "duration", "duration_seconds", "billsec") ?? 0,
+      pick(d, "durationSeconds", "duration_seconds", "duration", "billsec") ??
+        0,
     );
-    const answered = type === "call.completed" &&
+    const missed = type === "call.missed" || pick(d, "isMissedCall") === true;
+    const answered = !missed &&
       !/miss|no.?answer|busy|fail|cancel/.test(status) && duration > 0;
+    const callId = String(
+      pick(d, "callSessionId", "sessionId", "id", "call_id", "session_id") ??
+        "",
+    );
     return {
       type,
-      id,
+      id: eventId ?? (callId ? `${type}:${callId}` : null),
       call: {
-        call_id: String(pick(d, "call_id", "id", "session_id") ?? ""),
+        call_id: callId,
         direction,
         number,
-        extension: pick(d, "extension", "user.extension", "agent.extension") ??
-          null,
-        started_at: pick(d, "started_at", "start_time", "created_at") ?? null,
+        extension: pick(
+          d,
+          "metadata.extension",
+          "extension",
+          "user.extension",
+          "agent.extension",
+        ) ?? null,
+        started_at:
+          pick(d, "startedAt", "started_at", "start_time", "created_at") ??
+            null,
         answered,
         duration_seconds: Number.isFinite(duration)
           ? Math.max(0, Math.round(duration))
           : null,
-        recording_ref: pick(d, "recording_id", "recording.id") ?? null,
+        recording_ref: pick(d, "recordingId", "recording_id", "recording.id") ??
+          null,
       },
     };
   }
   if (type === "recording.ready") {
+    const r = (pick(payload, "recording") as
+      | Record<string, unknown>
+      | undefined) ?? d;
+    const recordingRef = String(
+      pick(r, "recordingId", "recording_id", "id") ?? "",
+    );
     return {
       type,
-      id,
+      id: eventId ?? (recordingRef ? `${type}:${recordingRef}` : null),
       recording: {
-        call_id: String(pick(d, "call_id", "session_id") ?? ""),
-        recording_ref: String(pick(d, "recording_id", "id") ?? ""),
+        call_id: String(
+          pick(r, "callSessionId", "sessionId", "call_id", "session_id") ?? "",
+        ),
+        recording_ref: recordingRef,
       },
     };
   }
-  return { type, id };
+  return { type, id: eventId };
 }
 
 export async function handlePressOne(
