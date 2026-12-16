@@ -631,3 +631,241 @@ END
 $y$;
 
 ROLLBACK;
+
+-- ===========================================================================================
+-- S2 retest angles (tester, after the rework at 5c5cdde48b), each a different angle from R-1..R-4:
+--   Z-A  caps: a failed send frees its slot and is never sent again; sends older than 7 days do not
+--        count; the 7-day cap counts other brands' reminders to the same address; 2 per event counts
+--        an earlier closed record (1 sent) plus this one, and a failed send there does not count
+--   Z-B  the start the rules judge: a multi-date event with one past and one future date and no
+--        chosen date reads the future date; 119 vs 121 minutes; a date inside 2 h is passed over
+--        for a later one; an ended single-date event reads its own (past) start, never null;
+--        a chosen past date reads as started; an event with no dates reads null; the save records
+--        one chosen date (any case) and leaves two in the cart, the earliest judged
+--   Z-C  codes: scanner (10) gets no codes and no attached id; marketing_manager (20), finance (30)
+--        and the account owner with no team row get them; with discounts dark for the brand the
+--        owner gets none, set refuses the code, the send context drops it, begin_send refuses it
+--        and leaves the message scheduled, and the same message then goes without it; another
+--        brand's code is refused by set and by begin_send
+-- ===========================================================================================
+BEGIN;
+
+CREATE FUNCTION pg_temp.zh() RETURNS text LANGUAGE sql VOLATILE AS
+$$ SELECT encode(sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 'hex') $$;
+
+DO $z$
+DECLARE v_tag text; v_u uuid; v_u2 uuid; v_m uuid; v_m2 uuid; v_ok boolean; r jsonb; v_err text; v_i integer;
+BEGIN
+  FOREACH v_tag IN ARRAY ARRAY['z_acct','z_scan','z_mm','z_fin','z_other'] LOOP
+    INSERT INTO auth.users(id, email) VALUES (pg_temp.u(v_tag), v_tag || '@i4928-guest.com');
+    INSERT INTO public.profiles(id, email, display_name) VALUES (pg_temp.u(v_tag), v_tag || '@i4928-guest.com', v_tag)
+    ON CONFLICT (id) DO NOTHING;
+  END LOOP;
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.brands(id, account_id, name, slug, default_currency)
+  VALUES (pg_temp.u('z_brand'), pg_temp.u('z_acct'), 'Z Harmattan', 'z-i4928-brand', 'USD'),
+         (pg_temp.u('z_brand2'), pg_temp.u('z_other'), 'Z Other', 'z-i4928-brand2', 'USD');
+  INSERT INTO public.brand_team_members(brand_id, user_id, role, accepted_at)
+  VALUES (pg_temp.u('z_brand'), pg_temp.u('z_scan'), 'scanner', now()),
+         (pg_temp.u('z_brand'), pg_temp.u('z_mm'), 'marketing_manager', now()),
+         (pg_temp.u('z_brand'), pg_temp.u('z_fin'), 'finance_manager', now());
+  -- events: tag, brand, date offsets (minutes from now)
+  FOR v_tag, v_u, v_i IN SELECT * FROM (VALUES
+      ('z_a1', pg_temp.u('z_brand'), 1), ('z_a2', pg_temp.u('z_brand'), 1), ('z_a3', pg_temp.u('z_brand'), 1),
+      ('z_a4', pg_temp.u('z_brand'), 1), ('z_a5', pg_temp.u('z_brand'), 1), ('z_ob', pg_temp.u('z_brand2'), 1),
+      ('z_mpf', pg_temp.u('z_brand'), 2), ('z_119', pg_temp.u('z_brand'), 2), ('z_121', pg_temp.u('z_brand'), 2),
+      ('z_skip', pg_temp.u('z_brand'), 3), ('z_ended', pg_temp.u('z_brand'), 1), ('z_nodate', pg_temp.u('z_brand'), 0),
+      ('z_save', pg_temp.u('z_brand'), 2)) x(a, b, c) LOOP
+    INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency, published_at)
+    VALUES (pg_temp.u(v_tag), v_u, 'Z ' || v_tag, 'z-i4928-' || replace(v_tag, '_', '-'), 'event', 'scheduled', 'public', 'UTC', 'USD', now());
+    INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, quantity_total, is_unlimited)
+    VALUES (pg_temp.u(v_tag || '_tt'), pg_temp.u(v_tag), 'GA', 2500, 'USD', 100, false);
+  END LOOP;
+  INSERT INTO public.event_dates(id, event_id, start_at, end_at, timezone, is_master) VALUES
+    (pg_temp.u('z_a1_d'), pg_temp.u('z_a1'), now() + interval '9 days', now() + interval '9 days 4 hours', 'UTC', true),
+    (pg_temp.u('z_a2_d'), pg_temp.u('z_a2'), now() + interval '9 days', now() + interval '9 days 4 hours', 'UTC', true),
+    (pg_temp.u('z_a3_d'), pg_temp.u('z_a3'), now() + interval '9 days', now() + interval '9 days 4 hours', 'UTC', true),
+    (pg_temp.u('z_a4_d'), pg_temp.u('z_a4'), now() + interval '9 days', now() + interval '9 days 4 hours', 'UTC', true),
+    (pg_temp.u('z_a5_d'), pg_temp.u('z_a5'), now() + interval '9 days', now() + interval '9 days 4 hours', 'UTC', true),
+    (pg_temp.u('z_ob_d'), pg_temp.u('z_ob'), now() + interval '9 days', now() + interval '9 days 4 hours', 'UTC', true),
+    (pg_temp.u('z_mpf_past'), pg_temp.u('z_mpf'), now() - interval '1 day', now() - interval '20 hours', 'UTC', true),
+    (pg_temp.u('z_mpf_fut'), pg_temp.u('z_mpf'), now() + interval '3 days', now() + interval '3 days 4 hours', 'UTC', false),
+    (pg_temp.u('z_119_past'), pg_temp.u('z_119'), now() - interval '1 day', now() - interval '20 hours', 'UTC', true),
+    (pg_temp.u('z_119_fut'), pg_temp.u('z_119'), now() + interval '119 minutes', now() + interval '6 hours', 'UTC', false),
+    (pg_temp.u('z_121_past'), pg_temp.u('z_121'), now() - interval '1 day', now() - interval '20 hours', 'UTC', true),
+    (pg_temp.u('z_121_fut'), pg_temp.u('z_121'), now() + interval '121 minutes', now() + interval '6 hours', 'UTC', false),
+    (pg_temp.u('z_skip_past'), pg_temp.u('z_skip'), now() - interval '1 day', now() - interval '20 hours', 'UTC', true),
+    (pg_temp.u('z_skip_soon'), pg_temp.u('z_skip'), now() + interval '119 minutes', now() + interval '6 hours', 'UTC', false),
+    (pg_temp.u('z_skip_late'), pg_temp.u('z_skip'), now() + interval '3 days', now() + interval '3 days 4 hours', 'UTC', false),
+    (pg_temp.u('z_ended_d'), pg_temp.u('z_ended'), now() - interval '1 day', now() - interval '20 hours', 'UTC', true),
+    (pg_temp.u('z_save_d1'), pg_temp.u('z_save'), now() + interval '5 days', now() + interval '5 days 4 hours', 'UTC', true),
+    (pg_temp.u('z_save_d2'), pg_temp.u('z_save'), now() + interval '4 days', now() + interval '4 days 4 hours', 'UTC', false);
+  INSERT INTO public.brand_discounts(id, brand_id, kind, code, name, value_type, value_bps, scope_kind, created_by, status)
+  VALUES (pg_temp.u('z_code'), pg_temp.u('z_brand'), 'code', 'ZBACK10', 'Z back', 'percent', 1000, 'brand', pg_temp.u('z_acct'), 'active'),
+         (pg_temp.u('z_code2'), pg_temp.u('z_brand2'), 'code', 'ZOTHER50', 'Z other', 'percent', 5000, 'brand', pg_temp.u('z_other'), 'active');
+  PERFORM set_config('session_replication_role', 'origin', true);
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key IN ('checkout_recovery', 'discounts_enabled');
+
+  -- ---------------------------------------------------------------- Z-A caps
+  -- one live record per event for z-cap@; messages: m(a1) .. m(a5), m(ob) on the other brand
+  FOREACH v_tag IN ARRAY ARRAY['z_a1','z_a2','z_a3','z_a4','z_a5','z_ob'] LOOP
+    INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, name, email, cart, cart_total_minor, currency, surface, status, unfinished_at)
+    VALUES (pg_temp.u(v_tag || '_k'), pg_temp.u(v_tag), (SELECT brand_id FROM public.events WHERE id = pg_temp.u(v_tag)), 'Zara Cap', 'z-cap@i4928-guest.com',
+      jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u(v_tag || '_tt'), 'qty', 1))), 2500, 'USD', 'web', 'unfinished', now() - interval '2 hours')
+    RETURNING id INTO v_u;
+    INSERT INTO public.unfinished_checkout_messages(id, unfinished_id, kind, channel, state, due_at)
+    VALUES (pg_temp.u(v_tag || '_m'), v_u, 'reminder_1', 'email', 'scheduled', now() - interval '1 minute');
+  END LOOP;
+  -- 4 sends 8 days ago (records closed long since) do not count toward the 7-day cap
+  FOR v_i IN 1..4 LOOP
+    INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, email, cart, cart_total_minor, currency, surface, status, unfinished_at)
+    VALUES (gen_random_uuid(), pg_temp.u('z_ob'), pg_temp.u('z_brand2'), 'z-cap@i4928-guest.com',
+      jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_ob_tt'), 'qty', 1))), 2500, 'USD', 'web', 'closed', now() - interval '9 days')
+    RETURNING id INTO v_u;
+    INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at, sent_at)
+    VALUES (v_u, CASE WHEN v_i % 2 = 0 THEN 'reminder_2' ELSE 'reminder_1' END, 'email', 'sent', now() - interval '8 days', now() - interval '8 days');
+  END LOOP;
+  PERFORM pg_temp.ok(public.unfinished_checkout_begin_send(pg_temp.u('z_a1_m'), pg_temp.zh(), now() + interval '1 day', NULL),
+    'Z-A sends 8 days old do not count: the first reminder this week goes');
+  -- the other brand's reminder counts toward the address's 7-day cap (all events, all brands)
+  -- (z_ob already had 4 sends 8 days ago on closed records: the per-event cap is all-time, so it is refused there)
+  v_ok := public.unfinished_checkout_begin_send(pg_temp.u('z_ob_m'), pg_temp.zh(), now() + interval '1 day', NULL);
+  PERFORM pg_temp.ok(NOT v_ok AND (SELECT skip_reason = 'cap_event' FROM public.unfinished_checkout_messages WHERE id = pg_temp.u('z_ob_m')),
+    'Z-A 2 per event is all-time across records: old closed records on that event already had 2+ (cap_event)');
+  UPDATE public.unfinished_checkout_messages m SET sent_at = now() - interval '1 hour', state = 'sent'
+    FROM public.unfinished_checkouts u WHERE u.id = m.unfinished_id AND u.status = 'closed' AND u.email = 'z-cap@i4928-guest.com'
+     AND m.kind = 'reminder_1' AND m.sent_at < now() - interval '7 days'
+     AND m.id = (SELECT min(x.id::text)::uuid FROM public.unfinished_checkout_messages x JOIN public.unfinished_checkouts y ON y.id = x.unfinished_id
+                  WHERE y.status = 'closed' AND y.email = 'z-cap@i4928-guest.com' AND x.kind = 'reminder_1');
+  -- now this week: a1 (sent) + one other-brand send = 2
+  PERFORM pg_temp.ok(public.unfinished_checkout_begin_send(pg_temp.u('z_a2_m'), pg_temp.zh(), now() + interval '1 day', NULL),
+    'Z-A third reminder this week (one from another brand) goes');
+  -- a provider failure frees its slot
+  PERFORM pg_temp.ok(public.unfinished_checkout_mark_message(pg_temp.u('z_a2_m'), 'failed', 'provider_500'), 'Z-A provider failure recorded');
+  PERFORM pg_temp.ok(NOT public.unfinished_checkout_begin_send(pg_temp.u('z_a2_m'), pg_temp.zh(), now() + interval '1 day', NULL),
+    'Z-A a failed reminder is never sent again');
+  PERFORM pg_temp.ok(public.unfinished_checkout_begin_send(pg_temp.u('z_a3_m'), pg_temp.zh(), now() + interval '1 day', NULL), 'Z-A the freed slot is used (3 of 4)');
+  PERFORM pg_temp.ok(public.unfinished_checkout_begin_send(pg_temp.u('z_a4_m'), pg_temp.zh(), now() + interval '1 day', NULL), 'Z-A 4 of 4 goes');
+  v_ok := public.unfinished_checkout_begin_send(pg_temp.u('z_a5_m'), pg_temp.zh(), now() + interval '1 day', NULL);
+  PERFORM pg_temp.ok(NOT v_ok AND (SELECT state = 'skipped_rule' AND skip_reason = 'cap_week' FROM public.unfinished_checkout_messages WHERE id = pg_temp.u('z_a5_m')),
+    'Z-A a 5th in 7 days is refused (cap_week), counting the other brand''s send and not the failed one');
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.unfinished_checkout_messages m JOIN public.unfinished_checkouts u ON u.id = m.unfinished_id
+     WHERE u.email = 'z-cap@i4928-guest.com' AND m.state = 'sent' AND m.sent_at > now() - interval '7 days') = 4,
+    'Z-A exactly 4 sent this week');
+  -- 2 per event across records: an earlier closed record with 1 sent + 1 failed, this record's R1 goes, R2 refused
+  INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, email, cart, cart_total_minor, currency, surface, status, unfinished_at)
+  VALUES (gen_random_uuid(), pg_temp.u('z_save'), pg_temp.u('z_brand'), 'z-dup@i4928-guest.com',
+    jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_save_tt'), 'qty', 1))), 2500, 'USD', 'web', 'closed', now() - interval '3 days')
+  RETURNING id INTO v_u;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at, sent_at)
+  VALUES (v_u, 'reminder_1', 'email', 'sent', now() - interval '3 days', now() - interval '3 days'),
+         (v_u, 'reminder_2', 'email', 'failed', now() - interval '2 days', NULL);
+  INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, email, cart, cart_total_minor, currency, surface, status, unfinished_at)
+  VALUES (gen_random_uuid(), pg_temp.u('z_save'), pg_temp.u('z_brand'), 'z-dup@i4928-guest.com',
+    jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_save_tt'), 'qty', 1))), 2500, 'USD', 'web', 'unfinished', now() - interval '2 hours')
+  RETURNING id INTO v_u2;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (v_u2, 'reminder_1', 'email', 'scheduled', now() - interval '1 minute') RETURNING id INTO v_m;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (v_u2, 'reminder_2', 'email', 'scheduled', now() - interval '1 minute') RETURNING id INTO v_m2;
+  PERFORM pg_temp.ok((public.unfinished_checkout_send_context(v_m)->>'remindersSentThisRecord')::int = 1,
+    'Z-A the send context counts the earlier record''s sent reminder, not its failed one');
+  PERFORM pg_temp.ok(public.unfinished_checkout_begin_send(v_m, pg_temp.zh(), now() + interval '1 day', NULL), 'Z-A 2nd for this event (across records) goes');
+  v_ok := public.unfinished_checkout_begin_send(v_m2, pg_temp.zh(), now() + interval '1 day', NULL);
+  PERFORM pg_temp.ok(NOT v_ok AND (SELECT skip_reason = 'cap_event' FROM public.unfinished_checkout_messages WHERE id = v_m2),
+    'Z-A a 3rd for this event across two records is refused (cap_event)');
+
+  -- ---------------------------------------------------------------- Z-B start
+  FOR v_tag, v_err IN SELECT * FROM (VALUES ('z_mpf', 'z_mpf_fut'), ('z_119', 'z_119_fut'), ('z_121', 'z_121_fut'),
+      ('z_skip', 'z_skip_late'), ('z_ended', 'z_ended_d')) x(a, b) LOOP
+    INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, email, cart, cart_total_minor, currency, surface, status, unfinished_at)
+    VALUES (gen_random_uuid(), pg_temp.u(v_tag), pg_temp.u('z_brand'), 'zb-' || v_tag || '@i4928-guest.com',
+      jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u(v_tag || '_tt'), 'qty', 1))), 2500, 'USD', 'web', 'unfinished', now() - interval '2 hours')
+    RETURNING id INTO v_u;
+    PERFORM pg_temp.ok(public.unfinished_checkout_occurrence_start(v_u) = (SELECT start_at FROM public.event_dates WHERE id = pg_temp.u(v_err)),
+      'Z-B ' || v_tag || ': no chosen date reads ' || v_err);
+  END LOOP;
+  -- chosen past date on a multi-date event reads as started
+  INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, email, cart, cart_total_minor, currency, surface, status, unfinished_at, event_date_id)
+  VALUES (gen_random_uuid(), pg_temp.u('z_mpf'), pg_temp.u('z_brand'), 'zb-chosen@i4928-guest.com',
+    jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_mpf_tt'), 'qty', 1))), 2500, 'USD', 'web', 'unfinished', now() - interval '2 hours', pg_temp.u('z_mpf_past'))
+  RETURNING id INTO v_u;
+  PERFORM pg_temp.ok(public.unfinished_checkout_occurrence_start(v_u) < now(), 'Z-B a chosen past date reads as started');
+  INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, email, cart, cart_total_minor, currency, surface, status, unfinished_at)
+  VALUES (gen_random_uuid(), pg_temp.u('z_nodate'), pg_temp.u('z_brand'), 'zb-nodate@i4928-guest.com',
+    jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_nodate_tt'), 'qty', 1))), 2500, 'USD', 'web', 'unfinished', now() - interval '2 hours')
+  RETURNING id INTO v_u;
+  PERFORM pg_temp.ok(public.unfinished_checkout_occurrence_start(v_u) IS NULL, 'Z-B an event with no dates reads null');
+  -- save: one chosen date (upper case) is recorded; two stay in the cart and the earliest is judged
+  r := public.unfinished_checkout_save(jsonb_build_object('event_id', pg_temp.u('z_save'), 'unfinished_key', pg_temp.u('z_save_k1'),
+    'cart', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_save_tt'), 'qty', 1)),
+                               'event_date_ids', jsonb_build_array(upper(pg_temp.u('z_save_d1')::text))),
+    'cart_total_minor', 2500, 'currency', 'USD', 'step', 'details', 'surface', 'web', 'name', 'Zed One'));
+  PERFORM pg_temp.ok((SELECT event_date_id = pg_temp.u('z_save_d1') FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('z_save_k1')),
+    'Z-B the save records the cart''s one chosen date (sent in upper case)');
+  r := public.unfinished_checkout_save(jsonb_build_object('event_id', pg_temp.u('z_save'), 'unfinished_key', pg_temp.u('z_save_k2'),
+    'cart', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_save_tt'), 'qty', 1)),
+                               'event_date_ids', jsonb_build_array(pg_temp.u('z_save_d1'), pg_temp.u('z_save_d2'))),
+    'cart_total_minor', 2500, 'currency', 'USD', 'step', 'details', 'surface', 'web', 'name', 'Zed Two'));
+  SELECT id INTO v_u FROM public.unfinished_checkouts WHERE unfinished_key = pg_temp.u('z_save_k2');
+  PERFORM pg_temp.ok((SELECT event_date_id IS NULL FROM public.unfinished_checkouts WHERE id = v_u)
+    AND public.unfinished_checkout_occurrence_start(v_u) = (SELECT start_at FROM public.event_dates WHERE id = pg_temp.u('z_save_d2')),
+    'Z-B two chosen dates stay in the cart and the earliest is judged');
+
+  -- ---------------------------------------------------------------- Z-C codes
+  INSERT INTO public.event_checkout_reminder_settings(event_id, enabled, first_after_min, second_after_min, reminder2_discount_id)
+  VALUES (pg_temp.u('z_a1'), true, 60, 1440, pg_temp.u('z_code'));
+  FOR v_tag, v_ok IN SELECT * FROM (VALUES ('z_scan', false), ('z_mm', true), ('z_fin', true), ('z_acct', true)) x(a, b) LOOP
+    PERFORM pg_temp.as_user(pg_temp.u(v_tag));
+    r := public.biz_checkout_reminder_settings_get(pg_temp.u('z_brand'), pg_temp.u('z_a1'));
+    PERFORM pg_temp.as_user(NULL);
+    PERFORM pg_temp.ok(CASE WHEN v_ok THEN jsonb_array_length(r->'codes') = 1 AND r->'event'->>'reminder2DiscountId' = pg_temp.u('z_code')::text
+                            ELSE jsonb_array_length(r->'codes') = 0 AND r->'event'->>'reminder2DiscountId' IS NULL
+                              AND r::text NOT LIKE '%ZBACK10%' AND (r->'event'->>'enabled')::boolean END,
+      'Z-C ' || v_tag || CASE WHEN v_ok THEN ' reads the code list and the attached code' ELSE ' reads the settings with no code anywhere' END);
+  END LOOP;
+  -- discounts dark for this brand only, after the code was attached
+  INSERT INTO public.program_brand_rollouts(brand_id, program, phase) VALUES (pg_temp.u('z_brand'), 'discounts', 'dark');
+  PERFORM pg_temp.as_user(pg_temp.u('z_acct'));
+  r := public.biz_checkout_reminder_settings_get(pg_temp.u('z_brand'), pg_temp.u('z_a1'));
+  PERFORM pg_temp.ok(jsonb_array_length(r->'codes') = 0 AND r->'event'->>'reminder2DiscountId' IS NULL,
+    'Z-C discounts off: even the owner gets no codes');
+  BEGIN
+    PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('z_brand'), 'eventId', pg_temp.u('z_a2'),
+      'enabled', true, 'firstAfterMin', 60, 'secondAfterMin', 1440, 'reminder2DiscountId', pg_temp.u('z_code')));
+    v_err := 'none';
+  EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+  PERFORM pg_temp.ok(v_err = 'discount_not_allowed', 'Z-C discounts off: set refuses the brand''s own code');
+  PERFORM pg_temp.as_user(NULL);
+  INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, email, cart, cart_total_minor, currency, surface, status, unfinished_at)
+  VALUES (gen_random_uuid(), pg_temp.u('z_a1'), pg_temp.u('z_brand'), 'z-code@i4928-guest.com',
+    jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('z_a1_tt'), 'qty', 1))), 2500, 'USD', 'web', 'unfinished', now() - interval '2 hours')
+  RETURNING id INTO v_u;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (v_u, 'reminder_2', 'email', 'scheduled', now() - interval '1 minute') RETURNING id INTO v_m;
+  PERFORM pg_temp.ok(public.unfinished_checkout_send_context(v_m)->'discount' = 'null'::jsonb, 'Z-C discounts off: the send context drops the code');
+  v_ok := public.unfinished_checkout_begin_send(v_m, pg_temp.zh(), now() + interval '1 day', pg_temp.u('z_code'));
+  PERFORM pg_temp.ok(NOT v_ok AND (SELECT state = 'scheduled' FROM public.unfinished_checkout_messages WHERE id = v_m),
+    'Z-C discounts off: begin_send refuses the stale code and leaves the reminder scheduled');
+  v_ok := public.unfinished_checkout_begin_send(v_m, pg_temp.zh(), now() + interval '1 day', NULL);
+  PERFORM pg_temp.ok(v_ok AND (SELECT discount_id IS NULL AND state = 'sent' FROM public.unfinished_checkout_messages WHERE id = v_m),
+    'Z-C the same reminder then goes without the code');
+  DELETE FROM public.program_brand_rollouts WHERE brand_id = pg_temp.u('z_brand');
+  -- another brand's code
+  PERFORM pg_temp.as_user(pg_temp.u('z_acct'));
+  BEGIN
+    PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('z_brand'), 'eventId', pg_temp.u('z_a2'),
+      'enabled', true, 'firstAfterMin', 60, 'secondAfterMin', 1440, 'reminder2DiscountId', pg_temp.u('z_code2')));
+    v_err := 'none';
+  EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+  PERFORM pg_temp.as_user(NULL);
+  PERFORM pg_temp.ok(v_err = 'discount_not_allowed', 'Z-C another brand''s code is refused by set');
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (v_u, 'reminder_1', 'email', 'scheduled', now() - interval '1 minute') RETURNING id INTO v_m2;
+  v_ok := public.unfinished_checkout_begin_send(v_m2, pg_temp.zh(), now() + interval '1 day', pg_temp.u('z_code2'));
+  PERFORM pg_temp.ok(NOT v_ok AND (SELECT state = 'scheduled' FROM public.unfinished_checkout_messages WHERE id = v_m2),
+    'Z-C begin_send refuses another brand''s code');
+END
+$z$;
+
+ROLLBACK;
