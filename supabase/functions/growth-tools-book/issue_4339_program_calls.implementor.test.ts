@@ -55,7 +55,12 @@ Deno.test("#4339 calls: every audience row in the shared table is accepted or re
   assert(fixtures.audiences.length >= 16);
   for (const [audience, body, field] of fixtures.audiences) {
     const parsed = parseBookingContext({ audience, ...body });
-    if (field === null) {
+    // #4847 S2: the server refuses a free-text social (a handle or a URL only); the shared table still lists the
+    // web's old acceptance of typed names until mingla-marketing's booking-social.ts follows (#4847 S3).
+    const typed = typeof body.social_handle === "string" && /\s/.test(body.social_handle.trim());
+    if (field === null && typed) {
+      assertEquals(parsed as unknown, { ok: false, field: "social" }, JSON.stringify(body));
+    } else if (field === null) {
       assert(parsed.ok, `${audience} ${JSON.stringify(body)} should pass`);
       assertEquals(parsed.context.audience, audience);
     } else {
@@ -324,14 +329,12 @@ Deno.test("#4339 calls: a Creators call is titled for creators and lists city, w
   const b = await book(CREATOR);
   assertEquals(b.status, 200);
   assertEquals(b.event.summary, "Mingla Creators call: Ada Okafor");
+  // #4847 S2: the invite carries only the name, the business, the call link and the Admin link.
   const lines = b.event.description.split("\n");
-  assertEquals(lines[0], "Social: https://tiktok.com/@adashoots (TikTok)");
-  assertEquals(lines[1], "City: Lagos");
-  assertEquals(lines[2], "Makes: Video");
-  assertEquals(
-    lines[3],
-    "Best work: https://www.tiktok.com/@adashoots/video/1",
-  );
+  assertEquals(lines[0], "Mingla call");
+  assert(lines.at(-1)?.includes("tab=creators"));
+  assert(!b.event.description.includes("tiktok.com"), "no social in the invite");
+  assert(!b.event.description.includes("Lagos"), "no answers in the invite");
   assertEquals(b.event.extendedProperties.private.mingla_audience, "creator");
   const owner = b.emails.find((e) => e.subject.startsWith("New Mingla call"))!;
   assertStringIncludes(owner.subject, "Creator call: Ada Okafor");
@@ -354,9 +357,9 @@ Deno.test("#4339 calls: a Locals call is titled for locals and lists city and fi
   assertEquals(b.status, 200);
   assertEquals(b.event.summary, "Mingla Locals call: Ada Okafor");
   const lines = b.event.description.split("\n");
-  assertEquals(lines[0], "Social: https://instagram.com/tobieats (Instagram)");
-  assertEquals(lines[1], "City: Raleigh");
-  assertEquals(lines[2], "First place: Bida Manda");
+  assertEquals(lines[0], "Mingla call");
+  assert(lines.at(-1)?.includes("tab=locals"));
+  assert(!b.event.description.includes("Bida Manda"), "no answers in the invite");
   assert(!b.event.description.includes("Not a venue"), "no venue line");
   assert(!b.event.description.includes("example.com/report"), "no report");
   const owner = b.emails.find((e) => e.subject.startsWith("New Mingla call"))!;

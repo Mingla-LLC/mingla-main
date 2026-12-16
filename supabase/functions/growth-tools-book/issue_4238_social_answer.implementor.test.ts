@@ -1,22 +1,21 @@
-// #4238: the booking never refuses a host over how they wrote their page.
-// A link or handle we can read keeps its profile link (parseSocial, the #4339
-// table is unchanged); anything else that is not empty is kept as typed with
-// a search link the team opens before the call.
+// #4238 then #4847 S2: the booker's main social is a handle (@name) or a URL, checked on the server; free text is
+// refused. A host once typed a password into this field and it reached the Google Calendar invite through a search
+// link, so the invite now carries only the name, the business, the call link and the Admin link.
+// MINGLA-INVARIANT: I-4847-INVITE-NO-FREE-TEXT | issue #4847 | no free-text answer (social, city, place, report, typed text) is ever copied into a booking's calendar invite; it carries only the name, the business, the call link and the Admin link.
 import {
   assert,
   assertEquals,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
-  buildContextLines,
+  adminBookingUrl,
+  buildInviteDescription,
   buildPrivateProperties,
-  MAX_SOCIAL_INPUT,
   parseBookingContext,
   parseSocial,
   parseSocialAnswer,
-  socialLookupUrl,
 } from "./bookingContext.ts";
 
-Deno.test("#4238 a readable link or handle is exactly what parseSocial gives", () => {
+Deno.test("#4847 a readable link or handle is exactly what parseSocial gives", () => {
   for (
     const [p, v] of [
       ["instagram", "@sirocco_lagos"],
@@ -31,83 +30,48 @@ Deno.test("#4238 a readable link or handle is exactly what parseSocial gives", (
   }
 });
 
-Deno.test("#4238 a name with spaces or hyphens is kept as typed with a search link", () => {
-  assertEquals(parseSocialAnswer("instagram", "  Sirocco Lagos "), {
-    platform: "instagram",
-    display: "Sirocco Lagos",
-    url: "https://www.google.com/search?q=Sirocco%20Lagos%20Instagram",
-    lookup: true,
-  });
-  assertEquals(parseSocialAnswer("instagram", "sirocco-lagos")?.lookup, true);
+Deno.test("#4847 adversarial: free text, a password-like value or a script link is refused on the server", () => {
+  for (
+    const [p, v] of [
+      ["instagram", "Sirocco Lagos"],
+      ["instagram", "my password is Hunter2!"],
+      ["tiktok", "P@ssw0rd!2026#"],
+      ["website", "Ọ̀run Lounge & Grill"],
+      ["instagram", "javascript:alert(1)"],
+    ]
+  ) {
+    assertEquals(parseSocialAnswer(p, v), null, `${p} ${v}`);
+  }
   assertEquals(
-    parseSocialAnswer("website", "Sirocco Lagos")?.url,
-    "https://www.google.com/search?q=Sirocco%20Lagos",
-  );
-});
-
-Deno.test("#4238 empty, multi-line, over-long, script-link or unknown-platform answers are still refused", () => {
-  assertEquals(parseSocialAnswer("instagram", ""), null);
-  assertEquals(parseSocialAnswer("instagram", "   "), null);
-  assertEquals(parseSocialAnswer("instagram", "Sirocco\nLagos"), null);
-  assertEquals(parseSocialAnswer("instagram", "x ".repeat(200)), null);
-  assertEquals(parseSocialAnswer("myspace", "Sirocco Lagos"), null);
-  assertEquals(parseSocialAnswer("instagram", 5), null);
-  assertEquals(parseSocialAnswer("website", "javascript:alert(1)"), null);
-  assertEquals(parseSocialAnswer("instagram", "data:text/html,x"), null);
-});
-
-Deno.test("#4238 the search link always fits the 300-character limit", () => {
-  const long = "Ọ̀run Lounge & Grill — Victoria Island ".repeat(7).slice(0, 290);
-  const url = socialLookupUrl("instagram", long);
-  assert(url.length <= MAX_SOCIAL_INPUT, String(url.length));
-  assert(url.startsWith("https://www.google.com/search?q="));
-});
-
-Deno.test("#4238 a host books with a typed answer; the invite carries a search link for it", () => {
-  const r = parseBookingContext({
-    audience: "host",
-    icp: "restaurants",
-    social_platform: "instagram",
-    social_handle: "Sirocco Lagos",
-  });
-  assert(r.ok);
-  assertEquals(r.context.social.display, "Sirocco Lagos");
-  assertEquals(
-    buildContextLines(r.context)[0],
-    "Social: https://www.google.com/search?q=Sirocco%20Lagos%20Instagram (Instagram)",
-  );
-  const props = buildPrivateProperties(r.context, "form");
-  assert(props.mingla_social_url.startsWith("https://"));
-});
-
-Deno.test("#4238 a typed answer on the website tab does not become the website", () => {
-  const r = parseBookingContext({
-    audience: "host",
-    icp: "restaurants",
-    social_platform: "website",
-    social_handle: "Sirocco Lagos",
-  });
-  assert(r.ok);
-  if (r.context.audience === "host") assertEquals(r.context.website, null);
-});
-
-Deno.test("#4238 creators and locals: a typed name books, a website still does not count as their social", () => {
-  assert(
-    parseBookingContext({
-      audience: "creator",
-      city: "Lagos",
-      social_platform: "tiktok",
-      social_handle: "ada shoots",
-      makes: "video",
-    }).ok,
-  );
-  assertEquals(
-    parseBookingContext({
-      audience: "local",
-      city: "Lagos",
-      social_platform: "website",
-      social_handle: "tobieats.com",
-    }),
+    parseBookingContext({ audience: "host", icp: "restaurants", social_platform: "instagram", social_handle: "my password is Hunter2!" }),
     { ok: false, field: "social" },
   );
+});
+
+Deno.test("#4847 the invite carries only the name, the business, the call link and the Admin link", () => {
+  const r = parseBookingContext({ audience: "host", icp: "restaurants", social_platform: "instagram", social_handle: "@sirocco_lagos" });
+  assert(r.ok);
+  const sub = "48470000-0000-4000-8000-0000000000a1";
+  const text = buildInviteDescription({ name: "Tolu Bakare", venue: "Harmattan Club", adminUrl: adminBookingUrl("host", sub) });
+  assertEquals(text.split("\n"), [
+    "Mingla call",
+    "Name: Tolu Bakare",
+    "Business: Harmattan Club",
+    "Join with the Google Meet link on this invite.",
+    `In Mingla Admin: https://admin.usemingla.com/#/work-board?view=pipeline&tab=hosts&response=${sub}`,
+  ]);
+  assert(!text.includes("sirocco"), "the social stays off the invite");
+  // The social is kept on the event's private properties (organiser only) and the booking row.
+  assertEquals(buildPrivateProperties(r.context, "form").mingla_social_url, "https://instagram.com/sirocco_lagos");
+});
+
+Deno.test("#4847 adversarial: a password typed anywhere never reaches the invite body", () => {
+  const secret = "Hunter2!Secret";
+  for (const handle of [secret, `@${secret}`, `https://example.com/${secret}`]) {
+    const r = parseBookingContext({ audience: "host", icp: "events", social_platform: "instagram", social_handle: handle });
+    const text = buildInviteDescription({ name: "Tolu Bakare", venue: "", adminUrl: adminBookingUrl("host", null) });
+    assert(!text.includes(secret), handle);
+    if (r.ok) assert(!JSON.stringify(text).includes(secret));
+  }
+  assertEquals(adminBookingUrl("creator", "not-a-uuid"), "https://admin.usemingla.com/#/work-board?view=pipeline&tab=creators&demos=1");
 });

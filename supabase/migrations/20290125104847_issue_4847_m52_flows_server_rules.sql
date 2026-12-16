@@ -19,7 +19,8 @@
 --      its owner and its first source. Region from the city answer. Locals keep the response and lead, no card.
 --   3. GRADES (flows_grade_response; gaps 7, 8, 9). Answers go through crm_4847_answers_save_core with source form;
 --      a call or panel answer is never overwritten; a skipped question gives no grade; a grade set by hand is kept
---      (History "re-scored: old -> new"); the question set's grade actions stay where they are (A alert, C park)
+--      (History "re-scored: old -> new"; Q1: every automated re-score keeps it, only a person's call or panel answer
+--      changes it); a flow's first grade C parks by the question set's C rule (Q2); the grade actions stay (A alert, C park)
 --      and crm_4847_regrade no longer parks at Demo booked or later; an older card that comes back as A gets a
 --      "came back as A" alert, once per response.
 --   4. BOOKINGS (flows_booking_link trigger on book_call_leads; gap 6). A booking made inside a response with a host
@@ -66,10 +67,10 @@
 --   DROP TRIGGER flows_booking_link ON book_call_leads; DROP FUNCTION flows_step(jsonb), flows_session_save(jsonb),
 --   flows_route_pick(jsonb,jsonb), flows_condition_match(jsonb,jsonb), flows_route_context(uuid,jsonb),
 --   flows_card_for_response(uuid), flows_grade_response(uuid,jsonb), flows_booking_link(), flows_call_is_history(uuid,timestamptz),
---   flows_unfinished_sweep(), flows_anonymous_purge(), flows_qualified_lead_queue(uuid), flows_entry_source(text),
+--   flows_unfinished_sweep(), flows_anonymous_purge(), flows_step_number(uuid,text), flows_answers_grade(jsonb,jsonb), flows_qualified_lead_queue(uuid), flows_entry_source(text),
 --   flows_note(uuid,text,text,text), flows_definition_problems(jsonb,boolean,text);
 --   restore from their files: flows_forms_guard, flows_versions_guard, admin_flow_save_draft and the forms_flow_guard
---   trigger (20290124104847), crm_4847_regrade (20290114054847), crm_history (20290114184847), forms_session_make_card
+--   trigger (20290124104847), crm_4847_regrade and crm_4847_answers_save_core (20290114054847), crm_history (20290114184847), forms_session_make_card
 --   (20290115024847), lead_ingest, leads_filter_scan, admin_leads_list (20280712044452), admin_form_archive
 --   (20290114084847), admin_form_duplicate (20280712004452), automation_4847_card (20290115234847), crm_4847_ad_subject
 --   (20290114104847), crm_engine_book_move (20290115224847) and the call triggers (20290114044847, 20290114134847,
@@ -511,8 +512,8 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE
   s public.form_submissions; f public.forms; v_pipe text; v_ver uuid; v_q jsonb; v_key text; v_ans jsonb;
-  v_keep jsonb := '{}'::jsonb; v_res jsonb; v_grade text; x public.crm_record_pipelines; c public.crm_records; v_new text; v_icp text;
-  v_guard text := COALESCE(current_setting('mingla.flow_keep_hand_grade', true), '');
+  v_keep jsonb := '{}'::jsonb; v_res jsonb; v_grade text; x public.crm_record_pipelines; y public.crm_record_pipelines;
+  c public.crm_records; v_new text; v_icp text; v_park jsonb;
 BEGIN
   SELECT * INTO s FROM public.form_submissions WHERE id = p_submission;
   IF NOT FOUND THEN RETURN NULL; END IF;
@@ -553,16 +554,27 @@ BEGIN
   v_keep := v_keep - ARRAY(SELECT q.key FROM public.crm_grade_answers a JOIN public.grading_questions q ON q.id = a.question_id
                             WHERE a.record_id = s.crm_record_id AND a.pipeline = v_pipe AND a.confirmed AND a.source IN ('call', 'panel'));
   IF v_keep = '{}'::jsonb THEN RETURN v_grade; END IF;
-  -- A grade set by hand is kept: crm_4847_regrade reads this switch (this transaction only).
-  PERFORM set_config('mingla.flow_keep_hand_grade', 'on', true);
+  -- Source form: a grade set by hand is kept (crm_4847_answers_save_core, Q1).
   BEGIN
     v_res := public.crm_4847_answers_save_core(s.crm_record_id, v_pipe, v_keep, 'form', NULL, 'flows@usemingla.com', left('flow-' || f.key, 40));
   EXCEPTION WHEN others THEN
-    PERFORM set_config('mingla.flow_keep_hand_grade', v_guard, true);
     RAISE WARNING '[flows_grade_response] answers not saved sub=% sqlstate=%', s.id, SQLSTATE;
     RETURN v_grade;
   END;
-  PERFORM set_config('mingla.flow_keep_hand_grade', v_guard, true);
+  -- Q2: the card's FIRST grade, C, from a flow parks it by the question set's C rule, never at Demo booked or later.
+  SELECT * INTO y FROM public.crm_record_pipelines p WHERE p.record_id = s.crm_record_id AND p.pipeline = v_pipe;
+  IF x.grade IS NULL AND y.grade = 'C' AND y.parked_until IS NULL AND y.stage NOT IN ('lost', 'passed')
+     AND COALESCE((public.crm_stage_def(v_pipe, y.stage)->>'pos')::integer, 0)
+         < COALESCE((public.crm_stage_def(v_pipe, CASE v_pipe WHEN 'hosts' THEN 'meeting' ELSE 'booked' END)->>'pos')::integer, 2147483647) THEN
+    SELECT rv.grade_actions->'C'->'park' INTO v_park FROM public.grading_rubric_versions rv WHERE rv.id = y.rubric_version_id;
+    IF jsonb_typeof(v_park) IS DISTINCT FROM 'object' THEN v_park := public.grading_4847_default_actions(v_pipe)->'C'->'park'; END IF;
+    IF jsonb_typeof(v_park) = 'object' THEN
+      -- [TRANSITIONAL] "or their next paid date if sooner" (until_next_paid) waits on the paid-date source, as in
+      -- crm_4847_regrade's Grade C park. Exit: the source is named and crm_4847_park_core reads it.
+      PERFORM public.crm_4847_park_core(s.crm_record_id, v_pipe, public.ops_today(NULL) + COALESCE((v_park->>'days')::integer, 90),
+        left(format('Grade C from the flow ''%s''', f.name), 300), 'flows@usemingla.com', left('flow-' || f.key, 40));
+    END IF;
+  END IF;
   -- Came back as A (gap 9): an older card (the A-lead alert covers its first 2 hours), once per response.
   SELECT p.grade INTO v_new FROM public.crm_record_pipelines p WHERE p.record_id = s.crm_record_id AND p.pipeline = v_pipe;
   IF v_grade = 'A' AND x.joined_at < now() - interval '2 hours' AND c.contact_rule IS NULL AND x.parked_until IS NULL
@@ -964,6 +976,20 @@ BEGIN
     IF s.crm_record_id IS NULL THEN RETURN NULL; END IF;   -- no card: it stays in Demos to link
     SELECT * INTO c FROM public.crm_records r WHERE r.id = s.crm_record_id AND r.deleted_at IS NULL;
     IF NOT FOUND THEN RETURN NULL; END IF;
+    -- The booker's social (a handle or a URL, checked by growth-tools-book) is kept on the card as an identifier;
+    -- it never goes into the invite.
+    IF COALESCE(NEW.social_url, '') ~ '^https://[^[:space:]]+$' AND NEW.social_url !~ '^https://www\.google\.com/search' THEN
+      BEGIN
+        INSERT INTO public.crm_record_identifiers (record_id, kind, platform, value, value_key, created_by)
+        VALUES (c.id, CASE WHEN NEW.social_platform = 'website' THEN 'website' ELSE 'handle' END,
+                CASE WHEN NEW.social_platform = 'website' THEN NULL ELSE NEW.social_platform END, NEW.social_url,
+                public.crm_ident_key(CASE WHEN NEW.social_platform = 'website' THEN 'website' ELSE 'handle' END, NEW.social_url),
+                'flows@usemingla.com')
+        ON CONFLICT (record_id, kind, value_key) DO NOTHING;
+      EXCEPTION WHEN others THEN
+        RAISE WARNING '[flows_booking_link] social not kept booking=% sqlstate=%', NEW.id, SQLSTATE;
+      END;
+    END IF;
     v_pipe := CASE f.audience WHEN 'creator' THEN 'creators' ELSE 'hosts' END;
     SELECT * INTO x FROM public.crm_record_pipelines p WHERE p.record_id = c.id AND p.pipeline = 'hosts';
     IF NEW.audience IS DISTINCT FROM 'host' OR x.record_id IS NULL THEN
@@ -1026,6 +1052,16 @@ CREATE TRIGGER automation_4847_event_from_activity_later AFTER UPDATE OF call_ou
 -- ---------------------------------------------------------------------------
 -- 8. Unfinished and anonymous runs (gap 14)
 -- ---------------------------------------------------------------------------
+-- The step's number in its version (1 = the first step), for the follow-up title.
+CREATE FUNCTION public.flows_step_number(p_version uuid, p_step text) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT o::integer FROM public.form_versions v, jsonb_array_elements(v.definition->'steps') WITH ORDINALITY t(st, o)
+   WHERE v.id = p_version AND t.st->>'id' = p_step LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.flows_step_number(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.flows_step_number(uuid, text) TO service_role;
+
 -- A flow response that stopped after About you (card made or matched) gets one follow up after 30 minutes idle.
 CREATE FUNCTION public.flows_unfinished_sweep() RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
@@ -1044,7 +1080,7 @@ BEGIN
         PERFORM public.flows_note(c.id, v_pipe, f.key, format('Stopped the flow ''%s'' at %s.', f.name, COALESCE(s.step_reached, 'the start')));
         IF c.contact_rule IS NULL THEN
           PERFORM public.crm_4847_alert_raise(c.id, v_pipe, 'follow_up',
-                    left(format('%s: %s stopped %s', CASE WHEN s.phone_e164 IS NOT NULL THEN 'WhatsApp them' ELSE 'Email them' END, c.name, f.name), 200),
+                    left(format('Follow up: stopped at step %s of %s', COALESCE(public.flows_step_number(s.form_version_id, s.step_reached), 1), f.name), 200),
                     now() + interval '2 hours', 'follow_up:flow_stopped:' || s.id::text,
                     jsonb_build_object('form_key', f.key, 'submission_id', s.id, 'step', s.step_reached,
                                        'channel', CASE WHEN s.phone_e164 IS NOT NULL THEN 'whatsapp' ELSE 'email' END));
@@ -1146,7 +1182,7 @@ BEGIN
 END;
 $fn$;
 
--- Copied from 20290114054847_issue_4847_m4_grading.sql; #4847 M52: a flow keeps a grade set by hand (History "re-scored: old -> new"; gap 7), and the Grade C park never happens at Demo booked or later.
+-- Copied from 20290114054847_issue_4847_m4_grading.sql; #4847 M52: an automated re-score keeps a grade set by hand (History "re-scored: old -> new"; gap 7), and the Grade C park never happens at Demo booked or later.
 CREATE OR REPLACE FUNCTION public.crm_4847_regrade(p_record uuid, p_pipeline text, p_version uuid, p_actor text, p_via text, p_why text)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -1171,8 +1207,9 @@ BEGIN
   v_res := public.grading_score(public.grading_4847_card_answers(p_record, p_pipeline), v_version);
   v_grade := v_res->>'grade';
   v_score := CASE WHEN (v_res->>'answered')::integer > 0 THEN (v_res->>'score')::integer END;
-  -- #4847 M52: a flow re-score keeps a grade set by hand; History says what the score says now.
-  IF x.grade_source = 'hand' AND COALESCE(current_setting('mingla.flow_keep_hand_grade', true), '') = 'on' THEN
+  -- #4847 M52 (Q1): an automated re-score (form, flow, scheduler, connector, transcript, suggestion) keeps a grade set by
+  -- hand; only a person (call or panel answers, or the card) changes it. History says what the score says now.
+  IF x.grade_source = 'hand' AND COALESCE(current_setting('mingla.keep_hand_grade', true), '') = 'on' THEN
     IF v_grade IS DISTINCT FROM x.grade THEN
       INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at, pipeline)
       VALUES (p_record, 'note', CASE WHEN p_actor IS NULL OR p_actor = 'system' THEN NULL ELSE p_actor END,
@@ -1222,6 +1259,51 @@ BEGIN
     END IF;
   END IF;
   RETURN v_res || jsonb_build_object('status', 'graded', 'changed', true, 'before', x.grade);
+END;
+$$;
+
+-- Copied from 20290114054847_issue_4847_m4_grading.sql; #4847 M52: answers from an automated source (form, flow, scheduler, connector, transcript, suggestion) never change a grade set by hand; call and panel answers (a person) still do (Q1).
+CREATE OR REPLACE FUNCTION public.crm_4847_answers_save_core(p_record uuid, p_pipeline text, p_answers jsonb, p_source text,
+                                                  p_dates jsonb, p_actor text, p_via text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE k text; v_ans text; q public.grading_questions; v_exp timestamptz; v_now timestamptz := clock_timestamp(); v_n integer := 0; v_guard text; v_res jsonb;
+BEGIN
+  IF p_source IS NULL OR p_source NOT IN ('form','scheduler','call','panel','connector','transcript','suggested') THEN
+    RAISE EXCEPTION 'invalid_source: Say where the answers came from.' USING ERRCODE = '22023';
+  END IF;
+  IF jsonb_typeof(p_answers) IS DISTINCT FROM 'object' OR p_answers = '{}'::jsonb THEN
+    RAISE EXCEPTION 'invalid_answers: Send at least one answer as {question: answer}.' USING ERRCODE = '22023';
+  END IF;
+  FOR k, v_ans IN SELECT e.key, e.value FROM jsonb_each_text(p_answers) e LOOP
+    SELECT * INTO q FROM public.grading_questions x WHERE x.key = k AND x.retired_at IS NULL;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION '%', format('invalid_question: %s is not a question in the bank.', k) USING ERRCODE = '22023';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(q.answers) a WHERE a->>'key' = v_ans) THEN
+      RAISE EXCEPTION '%', format('invalid_answer: %s is not an answer to %s.', COALESCE(v_ans, '(none)'), k) USING ERRCODE = '22023';
+    END IF;
+    v_exp := CASE q.expires_rule->>'kind'
+               WHEN 'months' THEN v_now + make_interval(months => (q.expires_rule->>'n')::integer)
+               WHEN 'days' THEN v_now + make_interval(days => (q.expires_rule->>'n')::integer)
+               WHEN 'given_date' THEN CASE WHEN COALESCE(p_dates, '{}'::jsonb)->>k ~ '^\d{4}-\d{2}-\d{2}$'
+                                           THEN ((p_dates->>k)::date + 1)::timestamptz END
+               ELSE NULL END;
+    INSERT INTO public.crm_grade_answers AS a (record_id, pipeline, question_id, answer_key, source, confirmed, answered_by, answered_at, expires_at)
+    VALUES (p_record, p_pipeline, q.id, v_ans, p_source, p_source <> 'suggested', p_actor, v_now, v_exp)
+    ON CONFLICT (record_id, pipeline, question_id) DO UPDATE
+      SET answer_key = EXCLUDED.answer_key, source = EXCLUDED.source, confirmed = EXCLUDED.confirmed,
+          answered_by = EXCLUDED.answered_by, answered_at = EXCLUDED.answered_at, expires_at = EXCLUDED.expires_at
+      -- a suggestion never overwrites a confirmed answer (S8.20)
+      WHERE NOT (EXCLUDED.source = 'suggested' AND a.confirmed);
+    v_n := v_n + 1;
+  END LOOP;
+  -- #4847 M52 (Q1): crm_4847_regrade keeps a hand grade while this switch is on (this transaction only).
+  v_guard := COALESCE(current_setting('mingla.keep_hand_grade', true), '');
+  IF p_source NOT IN ('call', 'panel') THEN PERFORM set_config('mingla.keep_hand_grade', 'on', true); END IF;
+  v_res := COALESCE(public.crm_4847_regrade(p_record, p_pipeline, NULL, p_actor, p_via, NULL), '{}'::jsonb);
+  PERFORM set_config('mingla.keep_hand_grade', v_guard, true);
+  RETURN jsonb_build_object('saved', v_n) || v_res;
 END;
 $$;
 
@@ -1415,7 +1497,7 @@ BEGIN
      ORDER BY fs.created_at DESC LIMIT 1;
     IF v_rec IS NOT NULL THEN
       IF NOT EXISTS (SELECT 1 FROM public.crm_records r WHERE r.id = v_rec AND r.contact_rule IS NOT NULL) THEN
-        PERFORM public.crm_4847_alert_raise(v_rec, v_pipeline, 'follow_up', left(format('Follow up: they stopped the %s flow', f.name), 200),
+        PERFORM public.crm_4847_alert_raise(v_rec, v_pipeline, 'follow_up', left(format('Follow up: stopped at step %s of %s', COALESCE(public.flows_step_number(s.form_version_id, s.step_reached), 1), f.name), 200),
                   now() + interval '2 hours', 'follow_up:form_session:' || s.id::text, jsonb_build_object('form_key', f.key, 'form_session_id', s.id));
       END IF;
       UPDATE public.form_sessions SET crm_record_id = v_rec, outcome = 'card_found', last_error = NULL WHERE id = s.id;

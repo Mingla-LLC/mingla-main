@@ -252,7 +252,8 @@ Deno.test("#3601 the old fabricated product sentence is gone from executable cod
 
 Deno.test("#3601 the builders are actually wired into the booking handler", () => {
   const stripped = executable(indexSource);
-  assertStringIncludes(stripped, "buildEventDescription(");
+  // #4847 S2: the invite is built by buildInviteDescription (name, business, call link, Admin link only).
+  assertStringIncludes(stripped, "buildInviteDescription(");
   assertStringIncludes(stripped, "buildAttendees(");
   // [TEST-MOD] #4820: the scheduler's extra recipients follow notifyTo.
   assertStringIncludes(
