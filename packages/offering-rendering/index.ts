@@ -570,6 +570,19 @@ export type {
 export { EventCover } from "./EventCover";
 export type { EventCoverProps } from "./EventCover";
 export { resolveEventCoverMediaPresentation } from "./coverMediaPresentation";
+// issue #4921 — a failed native cover video reports once per url (no full url),
+// and the old on-device video cache is cleared once. Each app wires both in
+// app/_layout.tsx (after Sentry.init).
+export {
+  reportCoverVideoFailure,
+  setCoverVideoFailureReporter,
+} from "./coverVideoFailureReport";
+export type {
+  CoverVideoFailureFields,
+  CoverVideoFailureReporter,
+} from "./coverVideoFailureReport";
+export { startLegacyVideoCacheCleanup } from "./legacyVideoCacheCleanup";
+export type { StartLegacyVideoCacheCleanupInput } from "./legacyVideoCacheCleanup";
 export { shouldFreezeCoverForReduceMotion } from "./coverMediaPresentation";
 // ORCH-1016 — shared trip date-range formatter (consumer TripCard/detail +
 // business TripPreview/public page format trip dates identically).

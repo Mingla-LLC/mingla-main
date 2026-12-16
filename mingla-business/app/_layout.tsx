@@ -42,6 +42,10 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import * as Sentry from "../src/diagnostics/sentry";
+// #4921: subpath imports keep the package barrel out of the boot path.
+import { setCoverVideoFailureReporter } from "@mingla/offering-rendering/coverVideoFailureReport";
+import { startLegacyVideoCacheCleanup } from "@mingla/offering-rendering/legacyVideoCacheCleanup";
+import { reportNonFatal } from "../src/diagnostics/reportNonFatal";
 import * as SplashScreen from "expo-splash-screen";
 
 import { AuthProvider, useAuth } from "../src/context/AuthContext";
@@ -199,6 +203,38 @@ if (sentryDsn) {
     "[sentry] EXPO_PUBLIC_SENTRY_DSN absent in a production bundle — crash reporting is OFF",
   );
 }
+
+// #4921 — a cover video that failed after its one retry is reported once per url
+// per session (host only, never the full url). Registered once, after Sentry.init.
+setCoverVideoFailureReporter((fields) => {
+  reportNonFatal(
+    "cover-video",
+    new Error("Cover video failed after retry"),
+    { ...fields, app: "host" },
+    ["cover-video-failed", fields.host],
+  );
+});
+
+// #4921 — clear the OLD cover-video disk cache (up to 1 GB), once, in the
+// background. Module scope on purpose: no VideoPlayer exists yet (Android refuses
+// to clear while one does), and nothing writes to that cache any more, so after
+// one clear this is a size check and a skip. A no-op on web.
+startLegacyVideoCacheCleanup({
+  app: "host",
+  deleteIosCacheDirectory: () => {
+    // Loaded on use: only iOS ever calls this, so the web bundle never pulls it.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require("expo-file-system/legacy") as typeof import("expo-file-system/legacy");
+    const cacheDirectory = FileSystem.cacheDirectory;
+    if (cacheDirectory === null) {
+      return Promise.reject(new Error("no cache directory"));
+    }
+    return FileSystem.deleteAsync(`${cacheDirectory}expo-video-cache`, {
+      idempotent: true,
+    });
+  },
+  report: (error, context) => reportNonFatal("legacy-video-cache", error, context),
+});
 
 // J-X5 — splash polish (DEC-098 D-16-8). Prevent auto-hide so we control
 // the transition AFTER AuthContext bootstrap completes + ≥500ms elapsed.
