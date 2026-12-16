@@ -10,10 +10,11 @@
  *
  * This keeps the LAST priced quote on screen while a refresh is in flight, for
  * DISPLAY only. Nothing that moves money reads it: Continue still requires
- * `quoteStatus === "ready"` and uses the cart's own fresh quote, and the bottom
- * bar still says "Updating…" until that fresh quote lands. An error or an
+ * `quoteStatus === "ready"` and uses the cart's own fresh quote. issue #4934:
+ * the bottom bar now shows this held total while a refresh runs (labelled
+ * "Total, updating" for screen readers) instead of "Updating…". An error or an
  * emptied cart drops the held quote, so a failed quote is never dressed up as a
- * good one.
+ * good one: the bar shows "—" and the quote-failure notice offers Try again.
  */
 import { useRef } from "react";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
