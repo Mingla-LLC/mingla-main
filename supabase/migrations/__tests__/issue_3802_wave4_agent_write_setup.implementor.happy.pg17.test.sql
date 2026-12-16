@@ -100,7 +100,7 @@ insert into t3802b_4847 values
   ('crm_4847_stage_snapshot'),('crm_4847_stage_valid'),('crm_4847_stage_version'),('crm_4847_stages_json'),
   ('crm_4847_stale_answers'),('crm_4847_submission_country'),('crm_4847_target_icp_valid'),
   ('crm_4847_upload_items'),('crm_4847_upload_mark'),('crm_4847_upload_token'),('crm_4847_upload_view'),
-  ('crm_alert_clear'),('crm_board_list'),('crm_call_ai_context'),('crm_call_ai_result'),('crm_call_ingest'),
+  ('crm_alert_clear'),('crm_board_list'),('crm_call_ai_context'),('crm_call_ai_result'),('crm_call_ingest'),('crm_pressone_contacts_sync'),
   ('crm_call_link'),('crm_call_recording_access'),('crm_call_recording_ready'),('crm_call_recording_set'),
   ('crm_call_transcript'),('crm_call_undo'),('crm_calls_ai_due'),('crm_calls_list'),('crm_calls_recordings_due'),
   ('crm_calls_unlinked'),('crm_card_email_log'),('crm_card_email_prepare'),('crm_demo_set_outcome'),
@@ -413,9 +413,9 @@ begin
   -- #4130: the separately guarded Team dashboard aggregate adds exactly one
   -- crm_ reader and does not broaden the agent write surface.
   -- [TEST-MOD #4847] M25 to M44 add a net 100 more crm_ functions, M47 five (named in issue_3802_normal_form_followup N-1).
-  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 371 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 261)',
+  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 372 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 262 with M50)',
     (select count(*) filter (where p.proname like 'team\_agent\_%')::text || '/' || count(*) filter (where p.proname like 'crm\_%')
-       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/371');
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/372');
   perform pg_temp.t3802b_check('B-1', 'no agent function takes a person from its caller',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'team\_agent\_%'

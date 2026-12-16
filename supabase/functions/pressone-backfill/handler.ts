@@ -6,7 +6,7 @@
 // nextCursor/hasMore, then recordings by offset. mapPressOne is the one mapping for both paths.
 import { keysMissingResponse } from "../_shared/outreachKeys.ts";
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
-import { mapPressOne } from "../pressone-events/handler.ts";
+import { mapPressOne, toE164 } from "../pressone-events/handler.ts";
 import { PRESSONE_API } from "../call-recording-fetch/handler.ts";
 
 export type Rpc = (
@@ -27,6 +27,8 @@ export interface BackfillSettings {
 
 export interface BackfillDeps {
   apiKey: () => string | null;
+  /** The scheduled caller (the hourly contacts sync). Absent means admins only. */
+  isCron?: (authorization: string | null) => Promise<boolean>;
   userRpc: (authorization: string) => Rpc;
   rpc: Rpc;
   settings: () => Promise<BackfillSettings>;
@@ -42,6 +44,12 @@ export async function handleBackfill(
   if (req.method !== "POST") {
     return json(405, { ok: false, code: "method", message: "POST only." });
   }
+  let action = "";
+  try {
+    const b = await req.clone().json() as { action?: unknown };
+    if (typeof b?.action === "string") action = b.action;
+  } catch { /* no body: the back-fill */ }
+  if (action === "contacts") return await syncContacts(req, deps);
   const auth = req.headers.get("authorization");
   if (!auth) {
     return json(401, { ok: false, code: "sign_in", message: "Sign in first." });
@@ -206,4 +214,109 @@ export async function handleBackfill(
     });
   }
   return json(200, { ok: true, calls, recordings, requests, finished });
+}
+
+/** Most contact pages read in one run (100 a page). */
+export const MAX_CONTACT_PAGES = 20;
+
+/**
+ * #4847 M50: PressOne's saved contacts (GET /accounts/{id}/crm/contacts, checked against the live API
+ * on 16 Dec 2026: items of { id, phoneNumber, displayName, email }, page, pageSize, total, totalPages).
+ * Numbers are saved the way the team typed them (0813… or +234…) and normalised to E.164. The whole
+ * list goes to crm_pressone_contacts_sync, and only when every page was read: a partial list would
+ * remove names. The hourly cron or an admin may run it.
+ */
+export async function syncContacts(
+  req: Request,
+  deps: BackfillDeps,
+): Promise<Response> {
+  const auth = req.headers.get("authorization");
+  const cron = auth && deps.isCron ? await deps.isCron(auth) : false;
+  if (!cron) {
+    if (!auth) {
+      return json(401, {
+        ok: false,
+        code: "sign_in",
+        message: "Sign in first.",
+      });
+    }
+    const who = await deps.userRpc(auth)("outreach_admin_check", {});
+    if (who.error) {
+      return json(403, {
+        ok: false,
+        code: "forbidden",
+        message: "Only admins can sync PressOne contacts.",
+      });
+    }
+  }
+  const key = deps.apiKey();
+  if (!key) return keysMissingResponse("pressone_api_key");
+  const s = await deps.settings();
+  if (!s.account_id) {
+    return json(503, {
+      ok: false,
+      code: "no_account",
+      message: "Set the PressOne account id in settings first.",
+    });
+  }
+  const fetcher = deps.fetcher ?? fetch;
+  const contacts: {
+    e164: string;
+    name: string | null;
+    contact_id: string | null;
+  }[] = [];
+  let page = 1, pages = 1;
+  while (page <= pages && page <= MAX_CONTACT_PAGES) {
+    const res = await fetchWithTimeout(
+      fetcher,
+      `${PRESSONE_API}/accounts/${
+        encodeURIComponent(s.account_id)
+      }/crm/contacts?page=${page}&pageSize=100`,
+      { headers: { authorization: `Bearer ${key}` } },
+    );
+    if (!res.ok) {
+      return json(502, {
+        ok: false,
+        code: "pressone",
+        message: `PressOne answered ${res.status}. Nothing was changed.`,
+      });
+    }
+    const body = await res.json() as {
+      items?: { id?: string; phoneNumber?: string; displayName?: string }[];
+      totalPages?: number;
+    };
+    for (const c of body.items ?? []) {
+      const e164 = toE164(c.phoneNumber);
+      if (!e164) continue;
+      contacts.push({
+        e164,
+        name: typeof c.displayName === "string" && c.displayName.trim()
+          ? c.displayName.trim()
+          : null,
+        contact_id: typeof c.id === "string" ? c.id : null,
+      });
+    }
+    pages = Math.max(1, Number(body.totalPages ?? 1));
+    page++;
+  }
+  if (pages > MAX_CONTACT_PAGES) {
+    return json(502, {
+      ok: false,
+      code: "too_many",
+      message: `PressOne has more than ${
+        MAX_CONTACT_PAGES * 100
+      } contacts. Nothing was changed.`,
+    });
+  }
+  const r = await deps.rpc("crm_pressone_contacts_sync", {
+    p_contacts: contacts,
+  });
+  if (r.error) {
+    return json(500, {
+      ok: false,
+      code: "sync_failed",
+      message: r.error.message ?? "The contacts were not saved.",
+    });
+  }
+  return json(200, { ok: true, ...(r.data as Record<string, unknown>) });
 }
