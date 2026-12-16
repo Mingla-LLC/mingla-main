@@ -102,6 +102,13 @@ function LightboxPage({
     dragY.value = 0;
   }, [active, scale, savedScale, tx, ty, savedTx, savedTy, dragY]);
 
+  // issue #4921 P0-2 — every gesture callback below runs on the UI thread as a
+  // Reanimated worklet. Anything it calls must be a worklet too (the helpers in
+  // imageLightboxMath.ts and `settle` carry the directive; withTiming / withSpring
+  // are worklets), and every JS-only call (onClose, onZoomChange, state setters)
+  // goes through runOnJS. A plain JS call there throws inside the worklet and
+  // aborts the app (the swipe-down-to-close SIGABRT). Guarded by
+  // issue_4921_image_lightbox_worklets.implementor.test.ts.
   const settle = (to: number): number => {
     'worklet';
     return reduceMotion ? to : withTiming(to, { duration: ZOOM_TIMING_MS, easing: EASE_OUT });
