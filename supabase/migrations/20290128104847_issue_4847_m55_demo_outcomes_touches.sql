@@ -254,10 +254,10 @@ BEGIN
        AND (k.answered OR a.call_outcome IN ('call_back', 'spoke_follow_up', 'not_interested', 'demo_booked'))) r;
 
   WITH t AS (
-    SELECT DISTINCT ON (COALESCE(e.gmail_id, e.message_id)) 'email'::text AS channel, e.sent_at AS at
-      FROM public.crm_email_log e
-     WHERE e.record_id = p_record AND e.direction = 'outbound' AND e.sent_at >= v_since
-     ORDER BY COALESCE(e.gmail_id, e.message_id), e.sent_at
+    (SELECT DISTINCT ON (COALESCE(e.gmail_id, e.message_id)) 'email'::text AS channel, e.sent_at AS at
+       FROM public.crm_email_log e
+      WHERE e.record_id = p_record AND e.direction = 'outbound' AND e.sent_at >= v_since
+      ORDER BY COALESCE(e.gmail_id, e.message_id), e.sent_at)
     UNION ALL
     SELECT COALESCE(CASE WHEN a.call_id IS NOT NULL OR a.call_outcome IS NOT NULL THEN 'call' END, a.channel, 'other'), a.occurred_at
       FROM public.crm_activity a
