@@ -919,7 +919,8 @@ export function phase3dContractDigest(manifest) {
 // #4847 call jobs: migration 20290123004847 (M49) registered after #4912's in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "e85fd2cf6ac460cdb5727f61489cf7b2924c99f823fa8959042f74d675de70de";
+// #4847 M51 Flows foundation: migration 20290124104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "0fa5e9b547001d2d58309b7911d8b40b7a9ece56532b3adbd2dda532ae2cb39b";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
