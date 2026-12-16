@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4928-REMIND-GATES | issue #4928 | A reminder email is sent only when every spec §4.2 check passes in order (flag on; reminders on for the event/brand and the person; not paid; not sold out, sales closed or started; not within 2 h of the start; not unsubscribed or suppressed; no host message since the previous reminder; at most 2 per record and 4 per address in 7 days), outside 22:00-08:00 in the buyer's zone, and only after unfinished_checkout_begin_send re-confirms it under a lock; it goes as the brand (brandCampaignSender) in the fixed frame with one button and one-click global unsubscribe headers.
+// MINGLA-INVARIANT: I-4928-REMIND-GATES | issue #4928 | A reminder email is sent only when every spec §4.2 check passes in order (flag on; reminders on for the event/brand and the person; not paid; not sold out, sales closed or started; not within 2 h of the start; not unsubscribed or suppressed; no host message since the previous reminder; at most 2 per address per event and 4 per address in 7 days, both re-checked by begin_send under one lock per address), outside 22:00-08:00 in the buyer's zone, and only after unfinished_checkout_begin_send re-confirms it under a lock; it goes as the brand (brandCampaignSender) in the fixed frame with one button and one-click global unsubscribe headers.
 // #4928 S2 unfinished-checkout-remind.
 import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -245,4 +245,40 @@ Deno.test("run: a send goes to the address as the brand with one-click unsubscri
   await runRemind(post(), deferred.d);
   assertEquals(deferred.marks[0], [ctx().messageId, "scheduled", null, "2026-12-21T07:00:00.000Z"]);
   assertEquals(deferred.sends.length, 0);
+});
+
+// #4928 S2 rework (P3): a code that stopped applying between the claim and the send (the brand's
+// discounts switched off, the code paused) is never promised. begin_send refuses the code; the
+// reminder then goes without it, never with it.
+// FAILS-ON-REVERT: drop the retry without the code and the email is lost (no send); send the first
+// build anyway and the email carries &code= and the code box.
+Deno.test("run: Reminder 2 whose code no longer applies at send time goes without the code", async () => {
+  const discount = { id: "d1", code: "COMEBACK10", valueType: "percent" as const, valueBps: 1000, valueMinor: null, currency: null };
+  const asked: Array<string | null> = [];
+  const h = deps([ctx({ kind: "reminder_2", discount })], {
+    beginSend: (_id, _hash, _exp, discountId) => {
+      asked.push(discountId);
+      return Promise.resolve(discountId === null);
+    },
+  });
+  await runRemind(post(), h.d);
+  assertEquals(asked, ["d1", null]);
+  assertEquals(h.sends.length, 1);
+  assert(!String(h.sends[0].html).includes("COMEBACK10"), "no code in the email");
+  assert(!String(h.sends[0].html).includes("code="), "no &code= on the link");
+  assertEquals(h.marks.length, 0);
+});
+
+Deno.test("run: Reminder 2 with a code that still applies is sent with it, in one begin_send", async () => {
+  const discount = { id: "d1", code: "COMEBACK10", valueType: "percent" as const, valueBps: 1000, valueMinor: null, currency: null };
+  const asked: Array<string | null> = [];
+  const h = deps([ctx({ kind: "reminder_2", discount })], {
+    beginSend: (_id, _hash, _exp, discountId) => {
+      asked.push(discountId);
+      return Promise.resolve(true);
+    },
+  });
+  await runRemind(post(), h.d);
+  assertEquals(asked, ["d1"]);
+  assertStringIncludes(String(h.sends[0].html), "COMEBACK10");
 });

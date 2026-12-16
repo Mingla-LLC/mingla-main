@@ -35,7 +35,7 @@
 -- ROLLBACK (manual):
 --   SELECT cron.unschedule('unfinished-checkouts-sweep'); SELECT cron.unschedule('unfinished-checkouts-remind');
 --   DROP FUNCTION IF EXISTS public.unfinished_checkout_claim_due(integer),
---     public.unfinished_checkout_send_context(uuid), public.unfinished_checkout_begin_send(uuid, text, timestamptz, uuid),
+--     public.unfinished_checkout_send_context(uuid), public.unfinished_checkout_occurrence_start(uuid), public.unfinished_checkout_begin_send(uuid, text, timestamptz, uuid),
 --     public.unfinished_checkout_mark_message(uuid, text, text, timestamptz),
 --     public.unfinished_checkout_code_fits_event(uuid, uuid),
 --     public.biz_checkout_reminder_settings_get(uuid, uuid), public.biz_checkout_reminder_settings_set(jsonb),
@@ -432,6 +432,14 @@ BEGIN
        SELECT 1 FROM public.event_dates d WHERE d.id = v_date AND d.event_id = v_event_id) THEN
     v_date := NULL;
   END IF;
+  -- S2 rework: a cart that chose exactly one of this event's dates records it as the occurrence
+  -- (the web sends a multi-date pick only inside the cart). Several chosen dates stay in the cart.
+  IF v_date IS NULL AND jsonb_typeof(v_cart->'event_date_ids') = 'array' THEN
+    SELECT CASE WHEN count(*) = 1 THEN (array_agg(d.id))[1] END INTO v_date
+      FROM public.event_dates d
+     WHERE d.event_id = v_event_id
+       AND d.id::text IN (SELECT lower(x) FROM jsonb_array_elements_text(v_cart->'event_date_ids') x);
+  END IF;
 
   -- One writer per event at a time: merges by key or contact cannot race.
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('unfinished_checkout:' || v_event_id::text, 0));
@@ -799,6 +807,33 @@ INSERT INTO public.notification_categories (key, section, is_transactional, urge
 VALUES ('unfinished_checkout_reminder', 'Purchases', false, 'normal', ARRAY['email']::text[], 'reach_once', true)
 ON CONFLICT (key) DO NOTHING;
 
+-- The start the reminder rules judge (SC-C2 "started" and "within 2 h of the start"):
+--   1. the date(s) the person chose (event_date_id, else the cart's event_date_ids): the earliest;
+--   2. no chosen date: the event's dates. The next one that starts 2 h or more from now; when
+--      none does (every date has started or starts within 2 h), the latest start. A single-date
+--      event therefore reads its one start, before and after it begins.
+-- "No future date" is never "no start": null only when the event has no dates at all.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_occurrence_start(p_unfinished_id uuid)
+RETURNS timestamptz
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  u public.unfinished_checkouts%ROWTYPE;
+  v_start timestamptz;
+BEGIN
+  SELECT * INTO u FROM public.unfinished_checkouts WHERE id = p_unfinished_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT min(d.start_at) INTO v_start FROM public.event_dates d
+   WHERE d.event_id = u.event_id
+     AND (d.id = u.event_date_id
+       OR (jsonb_typeof(u.cart->'event_date_ids') = 'array'
+           AND d.id::text IN (SELECT lower(x) FROM jsonb_array_elements_text(u.cart->'event_date_ids') x)));
+  IF v_start IS NOT NULL THEN RETURN v_start; END IF;
+  SELECT COALESCE(min(d.start_at) FILTER (WHERE d.start_at >= now() + interval '2 hours'), max(d.start_at))
+    INTO v_start FROM public.event_dates d WHERE d.event_id = u.event_id;
+  RETURN v_start;
+END;
+$fn$;
+
 -- Everything the sender needs to decide and render one reminder, read fresh (spec §4.2 checks).
 -- The sender applies the rules in order; this function only reports facts.
 CREATE OR REPLACE FUNCTION public.unfinished_checkout_send_context(p_message_id uuid)
@@ -831,13 +866,8 @@ BEGIN
     LEFT JOIN public.event_checkout_reminder_settings es ON es.event_id = u.event_id
     LEFT JOIN public.brand_checkout_reminder_settings bs ON bs.brand_id = u.brand_id;
 
-  -- The occurrence they were buying, else the next one to start.
-  SELECT d.start_at INTO v_start FROM public.event_dates d
-   WHERE d.id = u.event_date_id AND d.event_id = u.event_id;
-  IF v_start IS NULL THEN
-    SELECT min(d.start_at) INTO v_start FROM public.event_dates d
-     WHERE d.event_id = u.event_id AND d.start_at > now();
-  END IF;
+  -- The start the "started" and "within 2 h" rules judge (never null while the event has dates).
+  v_start := public.unfinished_checkout_occurrence_start(u.id);
 
   -- Sold out: a cart line asks for more than the ticket has left (same reader as the public page).
   SELECT EXISTS (
@@ -875,7 +905,10 @@ BEGIN
              'valueBps', d.value_bps, 'valueMinor', d.value_minor, 'currency', d.currency) INTO v_disc_row
       FROM public.brand_discounts d
      WHERE d.id = v_disc AND d.brand_id = u.brand_id AND d.kind = 'code' AND d.status = 'active'
-       AND d.deleted_at IS NULL AND d.code IS NOT NULL AND (d.ends_at IS NULL OR d.ends_at > now());
+       AND d.deleted_at IS NULL AND d.code IS NOT NULL AND (d.ends_at IS NULL OR d.ends_at > now())
+       -- P3: never a code the checkout will not apply (discounts switched off for the brand).
+       AND public.issue_3872_discounts_on(u.brand_id)
+       AND public.unfinished_checkout_code_fits_event(d.id, u.event_id);
   END IF;
 
   RETURN jsonb_build_object(
@@ -901,8 +934,11 @@ BEGIN
     'hostMessageAfterPrevious', EXISTS (
        SELECT 1 FROM public.unfinished_checkout_messages x
         WHERE x.unfinished_id = u.id AND x.kind = 'host_message' AND x.state = 'sent' AND x.sent_at > v_prev),
+    -- SC-C6 "2 per event" counts this address on this event, across its records.
     'remindersSentThisRecord', (SELECT count(*) FROM public.unfinished_checkout_messages x
-        WHERE x.unfinished_id = u.id AND x.kind IN ('reminder_1','reminder_2') AND x.state = 'sent'),
+        JOIN public.unfinished_checkouts y ON y.id = x.unfinished_id
+        WHERE (y.id = u.id OR (u.email IS NOT NULL AND y.email = u.email AND y.event_id = u.event_id))
+          AND x.kind IN ('reminder_1','reminder_2') AND x.state = 'sent'),
     'remindersSentToAddress7d', (SELECT count(*) FROM public.unfinished_checkout_messages x
         JOIN public.unfinished_checkouts y ON y.id = x.unfinished_id
         WHERE y.email = u.email AND x.kind IN ('reminder_1','reminder_2') AND x.state = 'sent'
@@ -938,9 +974,11 @@ END;
 $fn$;
 
 -- The last word before the provider: re-checks under a row lock that the person has not paid,
--- the record is still waiting, the message is still scheduled and the flag is on, then marks it
--- sent with its token hash. Returns false (and sends nothing) otherwise. A provider failure after
--- this is recorded with unfinished_checkout_mark_message(..., 'failed').
+-- the record is still waiting, the message is still scheduled and the flag is on; then, under one
+-- lock per address, the SC-C6 caps (2 per event, 4 in 7 days across events) and that an attached
+-- code still applies; then marks it sent with its token hash. Returns false (and sends nothing)
+-- otherwise. A cap refusal is recorded here as skipped_rule cap_event / cap_week. A provider
+-- failure after this is recorded with unfinished_checkout_mark_message(..., 'failed').
 CREATE OR REPLACE FUNCTION public.unfinished_checkout_begin_send(
   p_message_id uuid, p_token_hash text, p_resume_expires_at timestamptz, p_discount_id uuid)
 RETURNS boolean
@@ -957,9 +995,40 @@ BEGIN
   SELECT * INTO u FROM public.unfinished_checkouts WHERE id = m.unfinished_id FOR UPDATE;
   IF u.status <> 'unfinished' OR NOT u.reminders_on OR u.email IS NULL
      OR public.unfinished_checkout_paid_order_for(u.id) IS NOT NULL
-     OR NOT COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false)
-     OR (SELECT count(*) FROM public.unfinished_checkout_messages x
-          WHERE x.unfinished_id = u.id AND x.kind IN ('reminder_1','reminder_2') AND x.state = 'sent') >= 2 THEN
+     OR NOT COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false) THEN
+    RETURN false;
+  END IF;
+  -- SC-C6 under one lock per address: concurrent runs and sends in the same run queue here, and
+  -- each count below takes a fresh snapshot after the lock, so it sees every send committed before
+  -- it. A send in flight is already 'sent' (marked here, before the provider call), so it counts;
+  -- a provider failure turns it 'failed' and frees the slot.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('unfinished_checkout_address:' || u.email, 0));
+  IF (SELECT count(*) FROM public.unfinished_checkout_messages x
+        JOIN public.unfinished_checkouts y ON y.id = x.unfinished_id
+       WHERE (y.id = u.id OR (y.email = u.email AND y.event_id = u.event_id))
+         AND x.kind IN ('reminder_1','reminder_2') AND x.state = 'sent') >= 2 THEN
+    UPDATE public.unfinished_checkout_messages
+       SET state = 'skipped_rule', skip_reason = 'cap_event', claimed_at = NULL WHERE id = m.id;
+    RETURN false;
+  END IF;
+  IF (SELECT count(*) FROM public.unfinished_checkout_messages x
+        JOIN public.unfinished_checkouts y ON y.id = x.unfinished_id
+       WHERE y.email = u.email AND x.kind IN ('reminder_1','reminder_2') AND x.state = 'sent'
+         AND x.sent_at > now() - interval '7 days') >= 4 THEN
+    UPDATE public.unfinished_checkout_messages
+       SET state = 'skipped_rule', skip_reason = 'cap_week', claimed_at = NULL WHERE id = m.id;
+    RETURN false;
+  END IF;
+  -- P3: an attached code must still apply now (the brand's discounts on, the code live and fitting
+  -- the event). Otherwise nothing is marked: the sender builds the email again without the code.
+  IF p_discount_id IS NOT NULL AND NOT (
+       public.issue_3872_discounts_on(u.brand_id)
+       AND EXISTS (SELECT 1 FROM public.brand_discounts d
+                    WHERE d.id = p_discount_id AND d.brand_id = u.brand_id AND d.kind = 'code'
+                      AND d.status = 'active' AND d.deleted_at IS NULL AND d.code IS NOT NULL
+                      AND (d.ends_at IS NULL OR d.ends_at > now()))
+       AND public.unfinished_checkout_code_fits_event(p_discount_id, u.event_id)) THEN
     RETURN false;
   END IF;
   UPDATE public.unfinished_checkout_messages
@@ -1024,7 +1093,9 @@ $fn$;
 
 -- Host settings (Checkout reminders): read and write. Event rows win over the brand default.
 -- Reading needs the rank that opens the event (or brand); writing needs event_manager (event) or
--- brand_admin (brand default). The code list carries no buyer data.
+-- brand_admin (brand default). The code list carries no buyer data, and is returned only to ranks
+-- the discounts table itself lets read codes (bd_read: rank >= marketing_manager, 20) and only
+-- while the brand's discounts are on; anyone else gets the settings with no codes.
 CREATE OR REPLACE FUNCTION public.biz_checkout_reminder_settings_get(p_brand_id uuid, p_event_id uuid DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
@@ -1033,6 +1104,7 @@ DECLARE
   v_brand uuid := p_brand_id;
   b public.brand_checkout_reminder_settings%ROWTYPE;
   e public.event_checkout_reminder_settings%ROWTYPE;
+  v_codes_ok boolean;
 BEGIN
   IF p_event_id IS NOT NULL THEN
     SELECT ev.brand_id INTO v_brand FROM public.events ev WHERE ev.id = p_event_id AND ev.deleted_at IS NULL;
@@ -1044,6 +1116,8 @@ BEGIN
      OR NOT public.biz_is_brand_member_for_read(v_brand, v_uid) THEN
     RAISE EXCEPTION 'insufficient_permission' USING ERRCODE = '42501';
   END IF;
+  v_codes_ok := COALESCE(public.biz_brand_effective_rank(v_brand, v_uid), 0) >= public.biz_role_rank('marketing_manager')
+    AND public.issue_3872_discounts_on(v_brand);
   SELECT * INTO b FROM public.brand_checkout_reminder_settings WHERE brand_id = v_brand;
   IF p_event_id IS NOT NULL THEN
     SELECT * INTO e FROM public.event_checkout_reminder_settings WHERE event_id = p_event_id;
@@ -1055,9 +1129,9 @@ BEGIN
       'enabled', COALESCE(e.enabled, b.enabled, true),
       'firstAfterMin', COALESCE(e.first_after_min, b.first_after_min, 60),
       'secondAfterMin', COALESCE(e.second_after_min, b.second_after_min, 1440),
-      'reminder2DiscountId', e.reminder2_discount_id,
+      'reminder2DiscountId', CASE WHEN v_codes_ok THEN e.reminder2_discount_id END,
       'followsBrand', e.event_id IS NULL) END,
-    'codes', CASE WHEN p_event_id IS NULL THEN '[]'::jsonb ELSE COALESCE((
+    'codes', CASE WHEN p_event_id IS NULL OR NOT v_codes_ok THEN '[]'::jsonb ELSE COALESCE((
       SELECT jsonb_agg(jsonb_build_object('id', d.id, 'code', d.code, 'name', d.name,
                'valueType', d.value_type, 'valueBps', d.value_bps, 'valueMinor', d.value_minor,
                'currency', d.currency) ORDER BY d.code)
@@ -1104,12 +1178,12 @@ BEGIN
     IF public.biz_brand_effective_rank(v_brand, v_uid) < public.biz_role_rank('event_manager') THEN
       RAISE EXCEPTION 'insufficient_event_permission' USING ERRCODE = '42501';
     END IF;
-    -- D4-B: only this brand's live code that applies to this event.
-    IF v_disc IS NOT NULL AND NOT EXISTS (
+    -- D4-B: only this brand's live code that applies to this event, while its discounts are on.
+    IF v_disc IS NOT NULL AND (NOT public.issue_3872_discounts_on(v_brand) OR NOT EXISTS (
          SELECT 1 FROM public.brand_discounts d
           WHERE d.id = v_disc AND d.brand_id = v_brand AND d.kind = 'code' AND d.status = 'active'
             AND d.deleted_at IS NULL AND d.code IS NOT NULL AND (d.ends_at IS NULL OR d.ends_at > now())
-            AND public.unfinished_checkout_code_fits_event(d.id, v_event)) THEN
+            AND public.unfinished_checkout_code_fits_event(d.id, v_event))) THEN
       RAISE EXCEPTION 'discount_not_allowed' USING ERRCODE = '22023';
     END IF;
     INSERT INTO public.event_checkout_reminder_settings AS s
@@ -1143,6 +1217,7 @@ BEGIN
 END;
 $fn$;
 
+REVOKE ALL ON FUNCTION public.unfinished_checkout_occurrence_start(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.unfinished_checkout_send_context(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.unfinished_checkout_claim_due(integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.unfinished_checkout_begin_send(uuid, text, timestamptz, uuid) FROM PUBLIC, anon, authenticated;
@@ -1150,6 +1225,7 @@ REVOKE ALL ON FUNCTION public.unfinished_checkout_mark_message(uuid, text, text,
 REVOKE ALL ON FUNCTION public.unfinished_checkout_code_fits_event(uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.biz_checkout_reminder_settings_get(uuid, uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.biz_checkout_reminder_settings_set(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_occurrence_start(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.unfinished_checkout_send_context(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.unfinished_checkout_claim_due(integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.unfinished_checkout_begin_send(uuid, text, timestamptz, uuid) TO service_role;

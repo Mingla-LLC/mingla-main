@@ -498,6 +498,8 @@ BEGIN
   VALUES (pg_temp.u('y_e2only'), 'event', pg_temp.u('y_e2'));
   PERFORM set_config('session_replication_role', 'origin', true);
   UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'checkout_recovery';
+  -- S2 rework (P3): codes are offered and set only while the brand's discounts are on.
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'discounts_enabled';
 
   INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, name, email, cart, cart_total_minor,
     currency, surface, status, unfinished_at, client_tz)

@@ -11,7 +11,8 @@
 //   6. not unsubscribed (global, the brand, or the brand's account) and not on an email
 //      suppression (can_send with the non-transactional category);
 //   7. no host message sent after the previous reminder;
-//   8. caps: at most 2 reminders per record, at most 4 to one address in 7 days (all events).
+//   8. caps: at most 2 reminders to one address per event, at most 4 to one address in 7 days
+//      (all events); begin_send enforces both again under one lock per address (SC-C6).
 // Quiet hours: a reminder due 22:00–08:00 in the buyer's zone (else the event's) moves to 08:00
 // and stays scheduled. Otherwise it mints a Finish booking token (only its sha256 is stored),
 // re-checks under a lock (unfinished_checkout_begin_send) and sends ONE email as the brand
@@ -305,16 +306,24 @@ export async function runRemind(req: Request, deps: RemindDeps): Promise<Respons
         continue;
       }
       const token = deps.randomToken();
+      const tokenHash = await deps.sha256Hex(token);
       const unsubscribeToken = await deps.signUnsubscribe(ctx.email ?? "", ctx.brandId, ctx.messageId);
-      const email = buildReminderEmail({ ctx, token, unsubscribeToken, webOrigin: deps.webOrigin });
-      const began = await deps.beginSend(
-        ctx.messageId,
-        await deps.sha256Hex(token),
-        resumeExpiresAt(ctx, now),
-        email.discountId,
-      );
+      let email = buildReminderEmail({ ctx, token, unsubscribeToken, webOrigin: deps.webOrigin });
+      let began = await deps.beginSend(ctx.messageId, tokenHash, resumeExpiresAt(ctx, now), email.discountId);
+      if (!began && email.discountId !== null) {
+        // The code may have stopped applying since the claim (discounts switched off, code paused):
+        // the reminder goes without it rather than promising a code checkout will not apply.
+        email = buildReminderEmail({
+          ctx: { ...ctx, discount: null },
+          token,
+          unsubscribeToken,
+          webOrigin: deps.webOrigin,
+        });
+        began = await deps.beginSend(ctx.messageId, tokenHash, resumeExpiresAt(ctx, now), null);
+      }
       if (!began) {
-        // Paid, stopped or changed since the claim: nothing is sent.
+        // Paid, stopped, capped or changed since the claim: nothing is sent. A cap refusal is
+        // already recorded by begin_send, so this mark only lands on a message still scheduled.
         await deps.mark(ctx.messageId, "skipped_rule", "changed_before_send");
         counts.skipped += 1;
         continue;
