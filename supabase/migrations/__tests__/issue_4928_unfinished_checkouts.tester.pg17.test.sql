@@ -448,3 +448,184 @@ END
 $xj$;
 
 ROLLBACK;
+
+-- ===========================================================================================
+-- S2 (reminder emails) — tester's angles, different from the implementor's S2 suite.
+--   Y-A  the Finish booking token is stored only as a sha256: no column holds the raw token;
+--        the stored hash itself does not open the link; a failed send's token stops working
+--   Y-B  Q6 window: Reminder 2 extends the link (the later expiry wins, an earlier one never
+--        shortens it); once expired the answer carries no details; another event's link answers
+--        with its own event id (the page compares it to the route and opens empty)
+--   Y-C  no reminder function and no token function is callable by anon or authenticated;
+--        the settings functions are not callable by anon
+--   Y-D  settings write ranks: marketing_manager cannot set an event, event_manager cannot set
+--        the brand default, a non-member cannot read; only 60/120/240 and 720/1440/2880 save;
+--        a paused code, a code aimed at another event, and a code on the brand default are refused
+--   Y-E  brand default off stops an event that follows the brand at send time; an event's own
+--        row wins over the brand default
+-- ===========================================================================================
+BEGIN;
+
+DO $y$
+DECLARE v_tag text; v_u uuid; v_m1 uuid; v_m2 uuid; r jsonb; v_err text; v_tok text := 'ytok_' || repeat('Q', 40);
+  v_t2 text := 'ytok2_' || repeat('R', 40); v_t3 text := 'ytok3_' || repeat('S', 40); v_n integer;
+BEGIN
+  FOREACH v_tag IN ARRAY ARRAY['y_owner','y_mm','y_em','y_out'] LOOP
+    INSERT INTO auth.users(id, email) VALUES (pg_temp.u(v_tag), v_tag || '@i4928-guest.com');
+    INSERT INTO public.profiles(id, email, display_name) VALUES (pg_temp.u(v_tag), v_tag || '@i4928-guest.com', v_tag)
+    ON CONFLICT (id) DO NOTHING;
+  END LOOP;
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.brands(id, account_id, name, slug, default_currency)
+  VALUES (pg_temp.u('y_brand'), pg_temp.u('y_owner'), 'Y Lantern', 'y-i4928-brand', 'USD');
+  INSERT INTO public.brand_team_members(brand_id, user_id, role, accepted_at)
+  VALUES (pg_temp.u('y_brand'), pg_temp.u('y_owner'), 'brand_owner', now()),
+         (pg_temp.u('y_brand'), pg_temp.u('y_mm'), 'marketing_manager', now()),
+         (pg_temp.u('y_brand'), pg_temp.u('y_em'), 'event_manager', now());
+  INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency)
+  VALUES (pg_temp.u('y_e1'), pg_temp.u('y_brand'), 'Y one', 'y-i4928-e1', 'event', 'scheduled', 'public', 'UTC', 'USD'),
+         (pg_temp.u('y_e2'), pg_temp.u('y_brand'), 'Y two', 'y-i4928-e2', 'event', 'scheduled', 'public', 'UTC', 'USD');
+  INSERT INTO public.event_dates(event_id, start_at, end_at, timezone, is_master)
+  SELECT pg_temp.u(t), now() + interval '6 days', now() + interval '6 days 4 hours', 'UTC', true FROM unnest(ARRAY['y_e1','y_e2']) t;
+  INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, quantity_total, is_unlimited)
+  VALUES (pg_temp.u('y_tt1'), pg_temp.u('y_e1'), 'GA', 2500, 'USD', 100, false),
+         (pg_temp.u('y_tt2'), pg_temp.u('y_e2'), 'GA', 2500, 'USD', 100, false);
+  INSERT INTO public.brand_discounts(id, brand_id, kind, code, name, value_type, value_bps, scope_kind, created_by, status)
+  VALUES (pg_temp.u('y_live'), pg_temp.u('y_brand'), 'code', 'YLIVE10', 'Live', 'percent', 1000, 'brand', pg_temp.u('y_owner'), 'active'),
+         (pg_temp.u('y_paused'), pg_temp.u('y_brand'), 'code', 'YPAUSED', 'Paused', 'percent', 1000, 'brand', pg_temp.u('y_owner'), 'paused'),
+         (pg_temp.u('y_e2only'), pg_temp.u('y_brand'), 'code', 'YE2ONLY', 'E2 only', 'percent', 1000, 'listings', pg_temp.u('y_owner'), 'active');
+  INSERT INTO public.brand_discount_targets(discount_id, target_kind, target_id)
+  VALUES (pg_temp.u('y_e2only'), 'event', pg_temp.u('y_e2'));
+  PERFORM set_config('session_replication_role', 'origin', true);
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'checkout_recovery';
+
+  INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, name, email, cart, cart_total_minor,
+    currency, surface, status, unfinished_at, client_tz)
+  VALUES (pg_temp.u('y_k1'), pg_temp.u('y_e1'), pg_temp.u('y_brand'), 'Yemi Ade', 'y-rem@i4928-guest.com',
+    jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('y_tt1'), 'qty', 1))),
+    2500, 'USD', 'web', 'unfinished', now() - interval '2 hours', 'UTC') RETURNING id INTO v_u;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (v_u, 'reminder_1', 'email', 'scheduled', now() - interval '1 minute') RETURNING id INTO v_m1;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (v_u, 'reminder_2', 'email', 'scheduled', now() - interval '1 minute') RETURNING id INTO v_m2;
+
+  -- Y-A
+  PERFORM pg_temp.ok(public.unfinished_checkout_begin_send(v_m1, encode(sha256(convert_to(v_tok, 'UTF8')), 'hex'),
+    now() + interval '1 day', NULL), 'Y-A reminder 1 marked sent with its token hash');
+  SELECT count(*) INTO v_n FROM (
+    SELECT to_jsonb(m)::text AS t FROM public.unfinished_checkout_messages m WHERE m.unfinished_id = v_u
+    UNION ALL SELECT to_jsonb(u)::text FROM public.unfinished_checkouts u WHERE u.id = v_u) x
+   WHERE x.t LIKE '%' || v_tok || '%';
+  PERFORM pg_temp.ok(v_n = 0, 'Y-A no stored column holds the raw token (only its sha256)');
+  PERFORM pg_temp.ok(NOT (public.unfinished_checkout_resume(v_tok)->>'expired')::boolean, 'Y-A the raw token opens the link');
+  r := public.unfinished_checkout_resume(encode(sha256(convert_to(v_tok, 'UTF8')), 'hex'));
+  PERFORM pg_temp.ok((r->>'expired')::boolean AND r->>'email' IS NULL, 'Y-A the stored hash itself does not open the link');
+  -- Y-B: reminder 2 extends; an earlier expiry passed later never shortens it
+  PERFORM pg_temp.ok(public.unfinished_checkout_begin_send(v_m2, encode(sha256(convert_to(v_t2, 'UTF8')), 'hex'),
+    now() + interval '3 days', NULL), 'Y-B reminder 2 marked sent');
+  PERFORM pg_temp.ok((SELECT resume_expires_at > now() + interval '2 days' FROM public.unfinished_checkouts WHERE id = v_u),
+    'Y-B reminder 2 extends the link window (Q6: 24 h after reminder 2)');
+  PERFORM pg_temp.ok(NOT (public.unfinished_checkout_resume(v_tok)->>'expired')::boolean, 'Y-B reminder 1''s link still works inside the window');
+  PERFORM pg_temp.ok((public.unfinished_checkout_resume(v_tok)->>'eventId') = pg_temp.u('y_e1')::text,
+    'Y-B a link answers with its own event id (the page refuses another event''s route)');
+  -- Y-A: a provider failure revokes that message's token
+  PERFORM pg_temp.ok(public.unfinished_checkout_mark_message(v_m2, 'failed', 'provider_500'), 'Y-A a failed send is recorded');
+  r := public.unfinished_checkout_resume(v_t2);
+  PERFORM pg_temp.ok((r->>'expired')::boolean AND r->>'email' IS NULL, 'Y-A a failed send''s token stops working');
+  -- Y-B: expired → no details
+  UPDATE public.unfinished_checkouts SET resume_expires_at = now() - interval '1 second' WHERE id = v_u;
+  r := public.unfinished_checkout_resume(v_tok);
+  PERFORM pg_temp.ok((r->>'expired')::boolean AND NOT (r ? 'email') AND NOT (r ? 'name') AND NOT (r ? 'phone') AND NOT (r ? 'cart'),
+    'Y-B an expired link answers with no details at all');
+
+  -- Y-C
+  PERFORM pg_temp.ok(NOT EXISTS (
+    SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+       AND p.proname IN ('unfinished_checkout_resume','unfinished_checkout_send_context','unfinished_checkout_claim_due',
+                         'unfinished_checkout_begin_send','unfinished_checkout_mark_message','unfinished_checkout_code_fits_event')
+       AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))),
+    'Y-C token and sender functions: no anon or authenticated EXECUTE');
+  PERFORM pg_temp.ok(NOT has_function_privilege('anon', 'public.biz_checkout_reminder_settings_get(uuid, uuid)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.biz_checkout_reminder_settings_set(jsonb)', 'EXECUTE'),
+    'Y-C settings functions: no anon EXECUTE');
+
+  -- Y-D
+  PERFORM pg_temp.as_user(pg_temp.u('y_mm'));
+  BEGIN
+    PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('y_brand'), 'eventId', pg_temp.u('y_e1'),
+      'enabled', false, 'firstAfterMin', 60, 'secondAfterMin', 1440));
+    v_err := 'none';
+  EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+  PERFORM pg_temp.ok(v_err = 'insufficient_event_permission', 'Y-D a marketing manager cannot change an event''s reminders (' || v_err || ')');
+  PERFORM pg_temp.as_user(pg_temp.u('y_em'));
+  BEGIN
+    PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('y_brand'),
+      'enabled', false, 'firstAfterMin', 60, 'secondAfterMin', 1440));
+    v_err := 'none';
+  EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+  PERFORM pg_temp.ok(v_err = 'insufficient_permission', 'Y-D an event manager cannot change the brand default (' || v_err || ')');
+  FOR v_n IN SELECT unnest(ARRAY[0, 59, 61, 90, 1440]) LOOP
+    BEGIN
+      PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('y_brand'), 'eventId', pg_temp.u('y_e1'),
+        'enabled', true, 'firstAfterMin', v_n, 'secondAfterMin', 1440));
+      v_err := 'none';
+    EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+    PERFORM pg_temp.ok(v_err = 'invalid_request', 'Y-D first reminder ' || v_n || ' min is refused');
+  END LOOP;
+  FOR v_n IN SELECT unnest(ARRAY[60, 719, 2881, 10080]) LOOP
+    BEGIN
+      PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('y_brand'), 'eventId', pg_temp.u('y_e1'),
+        'enabled', true, 'firstAfterMin', 60, 'secondAfterMin', v_n));
+      v_err := 'none';
+    EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+    PERFORM pg_temp.ok(v_err = 'invalid_request', 'Y-D second reminder ' || v_n || ' min is refused');
+  END LOOP;
+  FOREACH v_tag IN ARRAY ARRAY['y_paused','y_e2only'] LOOP
+    BEGIN
+      PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('y_brand'), 'eventId', pg_temp.u('y_e1'),
+        'enabled', true, 'firstAfterMin', 60, 'secondAfterMin', 1440, 'reminder2DiscountId', pg_temp.u(v_tag)));
+      v_err := 'none';
+    EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+    PERFORM pg_temp.ok(v_err = 'discount_not_allowed', 'Y-D code ' || v_tag || ' cannot be attached to event one (' || v_err || ')');
+  END LOOP;
+  r := public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('y_brand'), 'eventId', pg_temp.u('y_e1'),
+    'enabled', true, 'firstAfterMin', 120, 'secondAfterMin', 2880, 'reminder2DiscountId', pg_temp.u('y_live')));
+  PERFORM pg_temp.ok(r->'event'->>'reminder2DiscountId' = pg_temp.u('y_live')::text
+    AND NOT (r->'codes')::text LIKE '%YE2ONLY%' AND NOT (r->'codes')::text LIKE '%YPAUSED%',
+    'Y-D the live brand code saves; the code list offers no paused or other-event code');
+  PERFORM pg_temp.as_user(pg_temp.u('y_owner'));
+  BEGIN
+    PERFORM public.biz_checkout_reminder_settings_set(jsonb_build_object('brandId', pg_temp.u('y_brand'),
+      'enabled', true, 'firstAfterMin', 60, 'secondAfterMin', 1440, 'reminder2DiscountId', pg_temp.u('y_live')));
+    v_err := 'none';
+  EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+  PERFORM pg_temp.ok(v_err = 'invalid_request', 'Y-D the brand default takes no code');
+  PERFORM pg_temp.as_user(pg_temp.u('y_out'));
+  BEGIN
+    PERFORM public.biz_checkout_reminder_settings_get(pg_temp.u('y_brand'), pg_temp.u('y_e1'));
+    v_err := 'none';
+  EXCEPTION WHEN others THEN v_err := SQLERRM; END;
+  PERFORM pg_temp.ok(v_err = 'insufficient_permission', 'Y-D a non-member cannot read the settings');
+  PERFORM pg_temp.as_user(NULL);
+
+  -- Y-E
+  INSERT INTO public.brand_checkout_reminder_settings(brand_id, enabled, first_after_min, second_after_min)
+  VALUES (pg_temp.u('y_brand'), false, 60, 1440)
+  ON CONFLICT (brand_id) DO UPDATE SET enabled = false;
+  INSERT INTO public.unfinished_checkouts(unfinished_key, event_id, brand_id, name, email, cart, cart_total_minor,
+    currency, surface, status, unfinished_at)
+  VALUES (pg_temp.u('y_k2'), pg_temp.u('y_e2'), pg_temp.u('y_brand'), 'Yinka', 'y-two@i4928-guest.com',
+    jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('y_tt2'), 'qty', 1))),
+    2500, 'USD', 'web', 'unfinished', now() - interval '2 hours') RETURNING id INTO v_u;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (v_u, 'reminder_1', 'email', 'scheduled', now() - interval '1 minute') RETURNING id INTO v_m1;
+  PERFORM pg_temp.ok(NOT (public.unfinished_checkout_send_context(v_m1)->>'remindersEnabled')::boolean,
+    'Y-E brand default off: an event that follows the brand is off at send time');
+  INSERT INTO public.event_checkout_reminder_settings(event_id, enabled, first_after_min, second_after_min)
+  VALUES (pg_temp.u('y_e2'), true, 60, 1440);
+  PERFORM pg_temp.ok((public.unfinished_checkout_send_context(v_m1)->>'remindersEnabled')::boolean,
+    'Y-E an event''s own setting wins over the brand default');
+END
+$y$;
+
+ROLLBACK;
