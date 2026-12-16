@@ -14,6 +14,7 @@ import {
   summaryPrompt,
 } from "../call-transcribe/handler.ts";
 import { handleBackfill } from "../pressone-backfill/handler.ts";
+import { audioMimeType } from "../_shared/audioMime.ts";
 
 type Call = { name: string; args: Record<string, unknown> };
 const post = (body: unknown = {}, auth = "Bearer service") =>
@@ -401,4 +402,50 @@ Deno.test("E4: admins only; pages through PressOne within the day's budget and s
       Promise.resolve({ data: null, error: { message: "forbidden" } }),
   });
   assertEquals(notAdmin.status, 403);
+});
+
+// A PressOne recording is WAV: the type comes from the file's own bytes, not the .mp3 name.
+const wavHead = new Uint8Array([
+  ...new TextEncoder().encode("RIFF"),
+  0x24,
+  0,
+  0,
+  0,
+  ...new TextEncoder().encode("WAVEfmt "),
+]);
+
+Deno.test("Audio type: WAV, Ogg and FLAC are read from the bytes; anything else stays audio/mpeg", () => {
+  assertEquals(audioMimeType(wavHead), "audio/wav");
+  assertEquals(
+    audioMimeType(new TextEncoder().encode("OggS....")),
+    "audio/ogg",
+  );
+  assertEquals(
+    audioMimeType(new TextEncoder().encode("fLaC....")),
+    "audio/flac",
+  );
+  assertEquals(
+    audioMimeType(new Uint8Array([0x49, 0x44, 0x33, 4])),
+    "audio/mpeg",
+  );
+  assertEquals(audioMimeType(new Uint8Array([9])), "audio/mpeg");
+});
+
+Deno.test("E3: a WAV recording is sent to the transcribe model as audio/wav", async () => {
+  const calls: Call[] = [];
+  const t = transcribeDeps(calls, "{}");
+  const mimes: string[] = [];
+  const inner = t.deps.fetcher;
+  t.deps.download = () => Promise.resolve(wavHead);
+  t.deps.fetcher = ((url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    for (const c of body.contents ?? []) {
+      for (const p of c.parts ?? []) {
+        if (p.inline_data) mimes.push(p.inline_data.mime_type);
+      }
+    }
+    return inner(url, init);
+  }) as typeof fetch;
+  await handleTranscribe(post(), t.deps);
+  assertEquals(mimes, ["audio/wav"]);
 });

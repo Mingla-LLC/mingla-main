@@ -916,8 +916,9 @@ export function phase3dContractDigest(manifest) {
 // #4569 WhatsApp codes: migration 20290120004569 registered in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4880 venue Revenue card: migration 20290121004880 registered after #4569's in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays, and its pg17 suite and sidecar registered; re-sealed.
 // #4912 Explorer activation: migration 20290122004912 registered after #4880's in the #1857, #1931 and #2117 inventories, skipped in the filtered replay that skips #4226 (it alters person_journey, which #4226 creates), and its pg17 suite and sidecar registered; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4847 call jobs: migration 20290123004847 (M49) registered after #4912's in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5d736223d7a1717f57c60a380ebf8133865f598fe03d0aea116deae5fda9c34d";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "c6c3b55b01b158f22ebe4ff3f299207db0fe9d130129aa08443293ea8a3797e8";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

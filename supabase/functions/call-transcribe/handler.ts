@@ -8,6 +8,7 @@
 // The database applies a confident outcome or asks the caller one question (crm_call_ai_result).
 // Model ids are config (ops_settings.call_ai); the key is the existing GEMINI_API_KEY.
 // Logs carry call ids only, never transcript text.
+import { audioMimeType } from "../_shared/audioMime.ts";
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
 import {
   GEMINI_MODEL_ID,
@@ -249,7 +250,9 @@ export async function handleTranscribe(
         key,
         tModel,
         [
-          { inline_data: { mime_type: "audio/mpeg", data: b64(audio) } },
+          {
+            inline_data: { mime_type: audioMimeType(audio), data: b64(audio) },
+          },
           {
             text:
               `Transcribe this phone call word for word. Label speakers as Mingla and Host. Names you may hear: ${names}.`,

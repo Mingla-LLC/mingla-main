@@ -664,8 +664,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4569 WhatsApp codes: migration 20290120004569 (otp_default_channel on sms_country_switches) registered in the #1857, #1931 and #2117 inventories; not skipped (additive ALTER on a table every replay creates); re-sealed.
 // #4880 venue Revenue card: migration 20290121004880 registered after #4569's in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays, and its pg17 suite and sidecar registered; re-sealed.
 // #4912 Explorer activation: migration 20290122004912 registered after #4880's in the #1857, #1931 and #2117 inventories, skipped in the filtered replay that skips #4226 (it alters person_journey, which #4226 creates), and its pg17 suite and sidecar registered; re-sealed.
+// #4847 call jobs: migration 20290123004847 (M49) registered after #4912's in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "deb908561ca5bec413e4cc3d1ebeb5df168a27969cd676fe3eb13e66c137884c";
+export const BOOTSTRAP_SHA256 = "62ecc33697b21494960bc36563527c1967ac12ed160fb9ba7d43d5d964953173";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
