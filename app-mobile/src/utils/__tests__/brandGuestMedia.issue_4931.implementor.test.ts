@@ -1,0 +1,63 @@
+/**
+ * #4931 D7 / G2 — Explorer brand Guest chat media and brand reactions.
+ * Happy: a guest in a brand Guest chat has +, and a stored photo/video sends
+ * with its media arguments. Adversarial: a removed guest has no +, view once is
+ * never allowed there, and a file / view-once / legacy URL never sends as media.
+ */
+import {
+  BRAND_REACTION_USER_ID,
+  brandGuestAttachmentsAllowed,
+  brandGuestMediaFor,
+  brandGuestMediaRpcArgs,
+  brandGuestViewOnceAllowed,
+} from '../brandGuestMedia';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const CONV = '11111111-2222-4333-8444-555555555555';
+const PATH = `${CONV}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg`;
+
+describe('#4931 D7 attachments in a brand Guest chat', () => {
+  it('turns the + on for a guest in a brand Guest chat (happy)', () => {
+    expect(brandGuestAttachmentsAllowed(true, { removed: false })).toBe(true);
+    expect(brandGuestAttachmentsAllowed(true, null)).toBe(true);
+  });
+  it('keeps + off for a removed guest and never allows view once in a Guest chat (adversarial)', () => {
+    expect(brandGuestAttachmentsAllowed(true, { removed: true })).toBe(false);
+    expect(brandGuestViewOnceAllowed(true, { removed: false })).toBe(false);
+    expect(brandGuestViewOnceAllowed(true, null)).toBe(true);
+  });
+  it('MessageInterface reads the gate from these helpers, not the old text-only rule', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../components/MessageInterface.tsx'), 'utf8');
+    expect(source).toContain('brandGuestAttachmentsAllowed(allowAttachments, brandGuest)');
+    expect(source).toContain('const viewOnce = viewOnceAllowed && attachViewOnce;');
+    expect(source).not.toContain('allowAttachments && !brandGuest;');
+  });
+});
+
+describe('#4931 D7 media arguments', () => {
+  it('sends a stored photo with its facts (happy)', () => {
+    const media = brandGuestMediaFor({ type: 'image', fileUrl: PATH, fileSize: '2048', mediaWidth: 1600, mediaHeight: 1200, viewOnce: false });
+    expect(media).toEqual({ type: 'image', path: PATH, thumbPath: null, mime: null, fileSize: 2048, width: 1600, height: 1200, durationMs: null });
+    expect(brandGuestMediaRpcArgs(media)).toEqual({
+      p_message_type: 'image', p_file_path: PATH, p_thumb_path: null, p_mime: null,
+      p_file_size: 2048, p_width: 1600, p_height: 1200, p_duration_ms: null,
+    });
+    expect(brandGuestMediaRpcArgs(null)).toEqual({});
+  });
+  it('never sends a file, a view-once photo, a public URL or a photo not yet uploaded (adversarial)', () => {
+    expect(brandGuestMediaFor({ type: 'file', fileUrl: PATH })).toBeNull();
+    expect(brandGuestMediaFor({ type: 'image', fileUrl: PATH, viewOnce: true })).toBeNull();
+    expect(brandGuestMediaFor({ type: 'image', fileUrl: 'https://x.supabase.co/storage/v1/object/public/messages/a.jpg' })).toBeNull();
+    expect(brandGuestMediaFor({ type: 'image', fileUrl: null })).toBeNull();
+    expect(brandGuestMediaFor({ type: 'text', fileUrl: PATH })).toBeNull();
+    const args = brandGuestMediaRpcArgs({ type: 'video', path: PATH, width: 0, height: 99999, durationMs: -5 });
+    expect(args.p_width).toBeNull();
+    expect(args.p_height).toBeNull();
+    expect(args.p_duration_ms).toBeNull();
+    expect(Object.keys(args)).not.toContain('p_view_once');
+  });
+  it('a brand reaction never carries a uuid that could be a person', () => {
+    expect(BRAND_REACTION_USER_ID).not.toMatch(/^[0-9a-f]{8}-/);
+  });
+});
