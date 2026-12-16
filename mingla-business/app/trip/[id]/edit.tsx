@@ -22,8 +22,8 @@
 
 // orch-strict-grep-allow safearea-on-fullscreen-routes — main render delegates to TripCreatorWizard or EditPublishedTripScreen which apply `paddingTop: insets.top` themselves (proven safe on sim screenshots). Inline loading / error / not-found early-return states render bare `<View>` for brief moments during the trip query resolve — transient flash is acceptable; not worth wrapping each early-return state. Per ORCH-0859 [Tr2 Minimum Viable Trip] REWORK 5b 2026-05-17.
 
-import React, { useCallback, useEffect, useRef } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import {
@@ -45,14 +45,17 @@ import {
 } from "../../../src/hooks/useTrips";
 import { heldDuringDiscard, useDiscardLatch, withDiscardLatch } from "../../../src/hooks/useDiscardLatch";
 import { TripCreatorWizard } from "../../../src/components/trip/TripCreatorWizard";
-import { TripStartGate } from "../../../src/components/trip/TripStartGate";
-import { isFeatureEnabled } from "../../../src/config/featureFlags";
 import { defaultTimezoneForBrand, detectDeviceTimezone } from "../../../src/utils/timezones";
 import { EditPublishedTripScreen } from "../../../src/components/trip/EditPublishedTripScreen";
 import { Button } from "../../../src/components/ui/Button";
 import { TRIP_DRAFT_PLACEHOLDER_TITLE } from "../../../src/services/tripsService";
 import { markJustPublished } from "../../../src/utils/justPublishedSignal";
 import { isSetupReturn, setupReturnWith, withReturnTo } from "../../../src/utils/brandEditReturn";
+
+// #4764 — said when creating a new trip's draft fails (moved here with the
+// create step when the "Name your trip" card was removed).
+const TRIP_START_FAILED_MESSAGE =
+  "We couldn't start this trip. Check your connection and try again.";
 
 // #2830 — the way back to Website setup: one on-demand chunk, nothing hoisted.
 const LazyCreatorReturnBar = React.lazy(() =>
@@ -100,15 +103,11 @@ export default function TripEditRoute(): React.ReactElement {
   const createTripDraftMutation = useCreateTripDraft();
   const tripMigratingIdRef = useRef<string | null>(null);
 
-  // #4522 / DISC-0893 — with the 4-step builder the server draft is created when
-  // the host names the trip (TripStartGate below), not when this route mounts.
-  const builderV2 = isFeatureEnabled("tripBuilderV2");
   const startDraft = useCallback(
-    async (clientId: string, initialTitle?: string): Promise<void> => {
+    async (clientId: string): Promise<void> => {
       if (currentBrand === null) return;
       const trip = await createTripDraftMutation.mutateAsync({
         brandId: currentBrand.id,
-        ...(initialTitle !== undefined ? { initialTitle } : {}),
         // #4523 S-9 — a new trip lives in the brand's zone (#4522 G-5: the
         // brand's own zone first, then its payout country or currency), else
         // the host's device zone; never UTC by default, so the calendar's
@@ -138,16 +137,29 @@ export default function TripEditRoute(): React.ReactElement {
     [currentBrand, createTripDraftMutation, router, setupReturn, user],
   );
 
+  // #4764 — Create trip opens straight into the builder, like Create event:
+  // the draft is created here on mount (the trip builder edits a saved trip),
+  // and the builder's own pristine check deletes it if the host leaves without
+  // changing anything. The "Name your trip" card that used to sit in front of
+  // the 4-step builder (#4594) is gone. I-4764-CREATE-TRIP-OPENS-THE-BUILDER.
+  // A failed create is said on screen with a way to try again (it used to be
+  // swallowed here and the host waited on "Setting up your trip…" forever).
+  const [startFailed, setStartFailed] = useState<boolean>(false);
+  const [startAttempt, setStartAttempt] = useState<number>(0);
+  // One create per attempt: the key is the local id plus the attempt number, so
+  // a re-render after a failure (the mutation object changes) cannot quietly
+  // start another create; only Try again (a new attempt) does.
   useEffect(() => {
-    if (builderV2) return;
     if (!isClientOnlyId || typeof eventId !== "string") return;
     if (currentBrand === null) return;
-    if (tripMigratingIdRef.current === eventId) return;
-    tripMigratingIdRef.current = eventId;
+    const attemptKey = `${eventId}#${startAttempt}`;
+    if (tripMigratingIdRef.current === attemptKey) return;
+    tripMigratingIdRef.current = attemptKey;
+    setStartFailed(false);
     void startDraft(eventId).catch(() => {
-      tripMigratingIdRef.current = null;
+      setStartFailed(true);
     });
-  }, [builderV2, currentBrand, eventId, isClientOnlyId, startDraft]);
+  }, [currentBrand, eventId, isClientOnlyId, startDraft, startAttempt]);
 
   // Issue #3801 — the editor sends the trip's revision with every save, and
   // seeds it from the trip it is mounted with. A cached copy can be behind the
@@ -190,13 +202,32 @@ export default function TripEditRoute(): React.ReactElement {
   const lastTripRef = useRef<NonNullable<typeof tripQuery.data> | null>(null);
   if (tripQuery.data !== null && tripQuery.data !== undefined) lastTripRef.current = tripQuery.data;
 
-  if (isClientOnlyId && builderV2 && currentBrand !== null && typeof eventId === "string") {
+  if (isClientOnlyId && startFailed) {
     return (
-      <TripStartGate
-        brandName={currentBrand.displayName}
-        onStart={(title) => startDraft(eventId, title)}
-        onCancel={() => router.back()}
-      />
+      <ScrollView
+          style={styles.host}
+          contentContainerStyle={styles.hostContent}
+        >
+        <Text style={styles.title} accessibilityRole="alert">
+          {TRIP_START_FAILED_MESSAGE}
+        </Text>
+        <Button
+          label="Try again"
+          variant="primary"
+          size="md"
+          onPress={() => setStartAttempt((n) => n + 1)}
+          accessibilityLabel="Try starting this trip again"
+          testID="trip-start-retry"
+        />
+        <Button
+          label="Go back"
+          variant="ghost"
+          size="md"
+          onPress={() => router.back()}
+          accessibilityLabel="Go back"
+          testID="trip-start-back"
+        />
+      </ScrollView>
     );
   }
 

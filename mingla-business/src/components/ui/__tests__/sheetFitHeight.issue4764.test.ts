@@ -75,22 +75,3 @@ describe("#4764 trip / experience options sheet sizes to its measured body", () 
     expect(src).not.toMatch(/actions\.length \* 52/);
   });
 });
-
-/**
- * #4764 — "Name your trip" ran off both sides of a Samsung A72: the 480 cap
- * sat on the card's inner content, so the centred card grew to its unwrapped
- * text. The cap now sits on the card frame.
- * FAILS-ON-REVERT: move width / maxWidth back into contentStyle only.
- */
-describe("#4764 Name your trip card stays inside the screen", () => {
-  const src = read("trip/TripStartGate.tsx");
-
-  test("the card frame carries the width cap", () => {
-    expect(src).toMatch(/style=\{styles\.cardFrame\}/);
-    expect(src).toMatch(/cardFrame:\s*\{\s*width: "100%",\s*maxWidth: 480,\s*\}/);
-  });
-
-  test("the inner content style no longer carries the cap", () => {
-    expect(src).toMatch(/card:\s*\{\s*gap: space\[4\],\s*\}/);
-  });
-});

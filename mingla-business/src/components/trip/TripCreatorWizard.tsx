@@ -81,6 +81,7 @@ import type {
 import {
   readTripRevision,
   setTripPricingSwitches,
+  TRIP_DRAFT_PLACEHOLDER_TITLE,
 } from "../../services/tripsService";
 // Issue #3801 / #4134 — one save at a time per trip, with a deadline, and an
 // honest stop when the trip changed somewhere else.
@@ -353,7 +354,10 @@ const DESKTOP_WIZARD_NAV_ITEMS = [
 // #1022 — exported alongside isTripWizardPristine for the same reason.
 export function tripToStep1Draft(trip: Trip): Step1Draft {
   return {
-    title: trip.title,
+    // #4764 — a new trip is saved as "Untitled trip" so the builder has a row
+    // to edit; the host sees an empty title field with its example hint, as on
+    // Create event, and the publish checklist still asks for a real title.
+    title: trip.title === TRIP_DRAFT_PLACEHOLDER_TITLE ? "" : trip.title,
     // #4522 — the description (step 1 of the 4-step builder).
     description: trip.description ?? "",
     startAt: trip.businessTrip.startAt,
@@ -840,6 +844,11 @@ const TripCreatorWizardSession: React.FC<TripCreatorWizardSessionProps> = ({
   const [step, setStep] = useState<StepIndex>(() =>
     resolveInitialBuilderStep(initialStep),
   );
+  // #4764 — "untouched" is judged against the trip as this builder OPENED it.
+  // Autosave refreshes `trip`, so comparing with the latest copy would call a
+  // new trip whose description was already autosaved "untouched" and Close
+  // would delete it without asking. I-4764-CREATE-TRIP-OPENS-THE-BUILDER.
+  const openedTripRef = useRef<Trip>(trip);
   const [step1Draft, setStep1Draft] = useState<Step1Draft>(tripToStep1Draft(trip));
   const [daysDraft, setDaysDraft] = useState<TripDayDraft[]>(tripToDaysDraft(trip));
   const [inclusionsDraft, setInclusionsDraft] = useState<InclusionDraft[]>(
@@ -1525,7 +1534,9 @@ const TripCreatorWizardSession: React.FC<TripCreatorWizardSessionProps> = ({
       brandId: trip.brandId,
       revision,
       patch: {
-        title: step1Draft.title.trim(),
+        // #4764 — an autosave before the host names the trip keeps the
+        // placeholder rather than writing an empty title.
+        title: step1Draft.title.trim() || TRIP_DRAFT_PLACEHOLDER_TITLE,
         // #4522 — only the 4-step builder authors a description; the 8-step
         // wizard's save stays exactly what it was.
         ...(V2
@@ -2112,7 +2123,7 @@ const TripCreatorWizardSession: React.FC<TripCreatorWizardSessionProps> = ({
         inclusionsDraft,
         step4Draft,
         step5Draft,
-        trip,
+        openedTripRef.current,
       );
       if (pristine) {
         // No edits — discard silently + exit. If onDiscardTrip absent,
@@ -2188,7 +2199,6 @@ const TripCreatorWizardSession: React.FC<TripCreatorWizardSessionProps> = ({
     inclusionsDraft,
     step4Draft,
     step5Draft,
-    trip,
     onDiscardTrip,
     onExit,
     saveQueue,
@@ -2212,7 +2222,7 @@ const TripCreatorWizardSession: React.FC<TripCreatorWizardSessionProps> = ({
       nothingToSave: () =>
         isCreateMode &&
         dirtyTierIdsRef.current.size === 0 &&
-        isTripWizardPristine(step1Draft, daysDraft, inclusionsDraft, step4Draft, step5Draft, trip),
+        isTripWizardPristine(step1Draft, daysDraft, inclusionsDraft, step4Draft, step5Draft, openedTripRef.current),
       save: autosaveCurrentStep,
     });
   useEffect(() => {
