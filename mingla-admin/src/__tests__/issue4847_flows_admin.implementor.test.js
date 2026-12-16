@@ -266,11 +266,12 @@ describe("#4847 S4 Flows: wiring", () => {
     for (const k of ["flowpanel", "qset", "response", "flowauto", "callgrade"]) assert.match(side, new RegExp(`case "${k}"`));
     assert.ok(PANEL_NARROW_PX > 0);
   });
-  it("F-7 the card's menu has Send a flow, Grade on a call and Book it for them (disabled, with its reason)", () => {
+  it("F-7 the card's menu has Send a flow, Grade on a call and Book it for them (live since S4b)", () => {
     const rp = read("components/crm/RecordPanel.jsx");
     assert.match(rp, /Send a flow…/);
     assert.match(rp, /onOpenSide\("callgrade", record\.id\)/);
-    assert.match(rp, /<MenuItem disabled hint=\{BOOK_FOR_THEM_NEEDS\}>Book it for them/);
+    // #4847 S4b: Book it for them is live (issue4847_flows_s4b.implementor.test.js B-2 checks the dialog).
+    assert.match(rp, /setBookFor\(true\); \}\}>Book it for them…/);
     assert.match(read("services/crmService.js"), /saveAnswers\(recordId, pipeline, answers, source = "panel"\)/);
     assert.match(read("components/flows/CallGradePanel.jsx"), /, "call"\)/);
   });

@@ -15,8 +15,8 @@ async function rpc(name, args = {}) {
   return data;
 }
 
-/** The standard reason for a builder autosave: the audit log says it was the builder. */
-export const AUTOSAVE_REASON = "Edited in the Flows builder";
+/** #4847 S4b: a builder autosave sends no reason, so the server writes no audit row (a restore still sends one). */
+export const AUTOSAVE_REASON = null;
 
 // ── The list and the builder ────────────────────────────────────────────────
 /** { rows, kpis, can_edit } */
@@ -53,6 +53,43 @@ export const cardLinks = (recordId) => rpc("flows_card_tokens", { p_record: reco
 // ── Next up ─────────────────────────────────────────────────────────────────
 /** { count, items } */
 export const leadsWaiting = (scope = "mine") => rpc("flows_leads_waiting", { p_scope: scope });
+
+// ── S4b (M54) ───────────────────────────────────────────────────────────────
+/** [{ grade: A|B|C|none, responses, first_sale }]: responses with a card, by the grade at response time. */
+export const firstSaleByGrade = (formId, days = 90) => rpc("flows_first_sale_by_grade", { p_form: formId, p_days: days });
+/** { meta: { connected, pixel, capi_token, qualified_lead_on }, tiktok: { set_up }, reddit: { set_up } }: yes/no only. */
+export const willItSend = () => rpc("flows_will_it_send");
+/** Save a question set as a copy under a new name (a new host type with its questions). Returns { pipeline, icp, label, rubric_id }. */
+export const copyQuestionSet = (pipeline, fromIcp, label, reason, draft = null) =>
+  rpc("flows_question_set_copy", { p_pipeline: pipeline, p_from_icp: fromIcp, p_label: label, p_reason: reason, p_draft: draft });
+/** { cards, flows, flow_list }: who a Save for all reaches. */
+export const questionSetReach = (pipeline, icp) => rpc("flows_question_set_reach", { p_pipeline: pipeline, p_icp: icp });
+/** { <host type id>: books_as | null } */
+export const hostTypesBooksAs = (pipeline = "hosts") => rpc("flows_host_types_books_as", { p_pipeline: pipeline });
+export const setBooksAs = (pipeline, icp, booksAs, reason) =>
+  rpc("flows_host_type_books_as_set", { p_pipeline: pipeline, p_icp: icp, p_books_as: booksAs || null, p_reason: reason });
+/** Who a staff booking is for: { ok, name, business, email, phone, time_zone } or { ok: false, error }. Read as you (CRM area). */
+export const staffBookPrepare = (recordId) => rpc("flows_staff_book_prepare", { p_record_id: recordId });
+
+/** An error from growth-tools-book, with the function's own code and words. */
+async function functionError(error, fallback) {
+  let payload = null;
+  try { payload = await error?.context?.json?.(); } catch { payload = null; }
+  return new FormsError(payload?.error || "server", payload?.message || fallback, null);
+}
+/** The Host demo calendar's open times (the same list the public scheduler offers): { tz, starts: [unix seconds] }. */
+export async function demoSlots(timeZone) {
+  const { data, error } = await supabase.functions.invoke("growth-tools-book", { body: { action: "slots", audience: "host", shape: "compact", time_zone: timeZone } });
+  if (error) throw await functionError(error, "The calendar didn't answer. Try again.");
+  if (!data || !Array.isArray(data.starts)) throw new FormsError("server", "The calendar didn't answer. Try again.", null);
+  return data;
+}
+/** Book a demo for a card with your own session. Returns { ok, start, meet_url, linked }. */
+export async function staffBook(recordId, startIso, timeZone) {
+  const { data, error } = await supabase.functions.invoke("growth-tools-book", { body: { action: "staff_book", record_id: recordId, start: startIso, time_zone: timeZone } });
+  if (error) throw await functionError(error, "The demo was not booked. Try again.");
+  return data;
+}
 
 /** The problems list the server put in an error's DETAIL (publish_check_failed, flow_definition_invalid). */
 export function problemsOf(error) {

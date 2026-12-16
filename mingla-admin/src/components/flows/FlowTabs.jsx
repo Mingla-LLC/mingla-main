@@ -22,6 +22,8 @@ import {
   LINK_CHANNELS, RESPONSE_STATE_WORDS, adEventsFor, compareDefinitions, describeProblems, entryWord, hasEntry, outreachUrl, ownPageSlug,
   previewDefFromFlow, setOwnPageSlug, slugify, toggleEntry,
 } from "../../lib/flowsModel";
+import { firstSaleByGrade, willItSend } from "../../services/flowsService";
+import { firstSaleRows, willItSendRows } from "../../lib/flowsModel";
 import { cardLinks, flowProblems, flowResults, flowVersions, issueCardLink, problemsOf, publishFlow, revokeCardLink, saveFlowDraft } from "../../services/flowsService";
 import { formsErrorWords, googleConversionKinds } from "../../services/formsService";
 
@@ -115,6 +117,7 @@ export function WhereShowsTab({ form, draft, edit, canEdit, canIssue }) {
 export function AdsTab({ draft }) {
   const events = adEventsFor(draft);
   const google = useServerRead(useCallback(() => googleConversionKinds(), []));
+  const others = useServerRead(useCallback(() => willItSend(), []));
   return (
     <div className="grid gap-4" data-flow-ads="">
       <Panel title="Events this flow would send">
@@ -134,7 +137,14 @@ export function AdsTab({ draft }) {
             ))}
           </ul>
         )}
-        <p className="mt-2 text-xs text-[var(--a-text2)]">Meta, TikTok and Reddit are set in Ads. They are not read here yet.</p>
+        {others.status === "loading" ? <Skeleton height={60} /> : others.status === "error" ? <LoadError message={formsErrorWords(others.error)} onRetry={others.retry} /> : (
+          <ul className="divide-y divide-[var(--a-line)]" data-will-it-send-others="">
+            {willItSendRows(others.data).map((r) => (
+              <li key={r.id} data-send-row={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span>{r.label}</span><Badge variant={r.ok ? "live" : "draft"}>{r.words}</Badge></li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-2 text-xs text-[var(--a-text2)]">Yes or no only: no id or token is shown. Meta, TikTok and Reddit are set up in Ads.</p>
       </Panel>
     </div>
   );
@@ -211,6 +221,7 @@ export function PublishTab({ form, draft, rev, dirty, flush, canEdit, reload, on
 export function FlowResultsTab({ form }) {
   const [days, setDays] = useState(30);
   const read = useServerRead(useCallback(() => flowResults(form.id, days), [form.id, days]));
+  const sales = useServerRead(useCallback(() => firstSaleByGrade(form.id, days), [form.id, days]));
   const r = read.data;
   const top = Math.max(1, ...(r?.funnel || []).map((f) => f.reached));
   return (
@@ -237,7 +248,15 @@ export function FlowResultsTab({ form }) {
             </Panel>
           </div>
           <Panel title="First sale by grade">
-            <p className="text-sm text-[var(--color-text-secondary)]">{r.first_sale_by_grade?.available ? "" : "Not available yet: Mingla does not record a first sale against a flow response."}</p>
+            <p className="mb-2 text-xs text-[var(--a-text2)]">Responses with a card, by the grade they got on the flow, and how many of those cards reached First sale or later.</p>
+            {sales.status === "loading" ? <Skeleton height={80} /> : sales.status === "error" ? <LoadError message={formsErrorWords(sales.error)} onRetry={sales.retry} /> : (
+              <ul className="grid gap-1 text-sm" data-first-sale="">
+                {firstSaleRows(sales.data).map((x) => (
+                  <li key={x.grade} data-first-sale-row={x.grade} className="flex flex-wrap justify-between gap-2"><span>{x.label}</span>
+                    <span className="tabular-nums">{x.responses === 0 ? "No responses" : `${x.first_sale} of ${x.responses} (${x.rate}%)`}</span></li>
+                ))}
+              </ul>
+            )}
           </Panel>
         </>
       )}

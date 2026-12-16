@@ -1,4 +1,4 @@
-import { SendFlowDialog, BOOK_FOR_THEM_NEEDS } from "../flows/CardFlowActions";
+import { SendFlowDialog, BookForThemDialog } from "../flows/CardFlowActions";
 import { HeaderContactIcons, HeaderOwnersIcp, HistorySection, HostOverview, StageMoveConfirm } from "../work/HostOverview";
 import { GradeDisc, SOURCE_WORDS } from "../work/WorkKit";
 import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
@@ -456,6 +456,7 @@ export function RecordPanel({
   const hostContacts = useHostContacts(pipeline === "hosts" ? record?.id || null : null, reloadTick);
   const [historyTick, setHistoryTick] = useState(0);
   const [sendFlow, setSendFlow] = useState(false); // #4847 S4: Send a flow
+  const [bookFor, setBookFor] = useState(false); // #4847 S4b: Book it for them
   // #4847 P9: Thread focuses History's one composer (LogForm opens on Note).
   const focusNote = () => { setLogOpen({ call: false }); };
 
@@ -1210,7 +1211,7 @@ export function RecordPanel({
               {isHosts && !record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); askSetupSend(record.id); }}>Send setup request…</MenuItem>}
               {!record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); setSendFlow(true); }}>Send a flow…</MenuItem>}
               {!record.archived_at && typeof onOpenSide === "function" && <MenuItem disabled={locked || pending} onClick={() => { close(); onOpenSide("callgrade", record.id); }}>Grade on a call</MenuItem>}
-              {isHosts && !record.archived_at && <MenuItem disabled hint={BOOK_FOR_THEM_NEEDS}>Book it for them</MenuItem>}
+              {isHosts && !record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); setBookFor(true); }}>Book it for them…</MenuItem>}
               {!record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); setHygieneAsk({ mode: "merge", tick: Date.now() }); }}>Merge a duplicate…</MenuItem>}
               {!record.archived_at && <MenuItem disabled={locked || pending} onClick={() => { close(); setHygieneAsk({ mode: "archive", tick: Date.now() }); }}>Archive…</MenuItem>}
               {closing && record.stage !== closing.id && <MenuItem danger disabled={locked || pending} onClick={() => { close(); setStageAsk({ to: closing.id, tick: Date.now() }); }}>Mark as {closing.label.toLowerCase()}…</MenuItem>}
@@ -1495,6 +1496,7 @@ export function RecordPanel({
             </div>
           )}
           <SendFlowDialog open={sendFlow} record={record} onClose={() => setSendFlow(false)} />
+          <BookForThemDialog open={bookFor} record={record} onClose={() => setBookFor(false)} onBooked={() => { setReloadTick((n) => n + 1); setHistoryTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }} />
           <HistorySection recordId={record.id} tick={reloadTick * 1000 + historyTick} embedded onOpenSide={onOpenSide} />
         </section>
         {/* #4571 W3: Files on a creator card. #4847 B1: a host's files are in the Library tab (the bottom Files section is gone). */}

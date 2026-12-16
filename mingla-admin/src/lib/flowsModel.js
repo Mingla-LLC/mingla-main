@@ -577,3 +577,78 @@ export function workLinkRedirectHash(hash) {
   }
   return `#/work-board?${out.toString()}`;
 }
+
+// ── S4b ─────────────────────────────────────────────────────────────────────
+/** The scheduler's eight booking host types (growth-tools-book ICP_LABELS), for "Books as". */
+export const BOOKING_ICPS = [
+  { value: "events", label: "Events" },
+  { value: "trips", label: "Trips" },
+  { value: "experiences", label: "Experiences or classes" },
+  { value: "restaurants", label: "A restaurant, café or diner" },
+  { value: "hotels", label: "A hotel or resort" },
+  { value: "art", label: "A gallery, museum or art space" },
+  { value: "play", label: "A play space, bowling or arcade" },
+  { value: "other", label: "Something else" },
+];
+
+/** Which zone a staff booking shows times in: the lead's when known, else yours, and the words that say which. */
+export function staffBookZone(leadZone, myZone) {
+  if (typeof leadZone === "string" && leadZone) return { zone: leadZone, words: `Times are in their time zone (${leadZone}).` };
+  const zone = typeof myZone === "string" && myZone ? myZone : "UTC";
+  return { zone, words: `Times are in your time zone (${zone}). We don't know theirs yet.` };
+}
+
+/** Open times grouped by the day they fall on in `zone`: [{ day, label, times: [{ iso, label }] }], at most `maxDays` days. */
+export function slotsByDay(starts, zone, maxDays = 7) {
+  const dayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short" });
+  const keyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" });
+  const days = [];
+  for (const s of Array.isArray(starts) ? starts : []) {
+    const d = new Date(Number(s) * 1000);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = keyFmt.format(d);
+    let day = days.find((x) => x.day === key);
+    if (!day) {
+      if (days.length >= maxDays) break;
+      day = { day: key, label: dayFmt.format(d), times: [] };
+      days.push(day);
+    }
+    day.times.push({ iso: d.toISOString(), label: timeFmt.format(d) });
+  }
+  return days;
+}
+
+/** The words for a staff booking the server refused (it names the reason; these are the fallbacks). */
+export const STAFF_BOOK_WORDS = {
+  do_not_contact: "This card is Do not contact, so no demo can be booked for them.",
+  no_email: "This card has no email, so the invite has nowhere to go. Add their email first.",
+  slot_taken: "That time was just taken. Pick another time.",
+  forbidden: "Your account can't book for cards. Ask the owner for Hosts and creators access.",
+  unauthorized: "You're signed out. Sign in again and retry.",
+  not_host: "Only a Hosts card can have a demo booked for it.",
+  not_found: "That card is no longer here.",
+};
+
+/** What "Will it send?" says for Meta, TikTok and Reddit (yes/no only; nothing here switches anything on). */
+export function willItSendRows(w) {
+  const m = w?.meta || {};
+  return [
+    { id: "meta_pixel", label: "Meta pixel", ok: !!m.pixel, words: m.pixel ? "Set" : "Not set up" },
+    { id: "meta_capi", label: "Meta server events (CAPI token)", ok: !!m.capi_token, words: m.capi_token ? "Configured" : "Not seen" },
+    { id: "meta_hql", label: "Meta: HostQualifiedLead", ok: !!m.qualified_lead_on, words: m.qualified_lead_on ? "On" : "Off until switched on" },
+    { id: "tiktok", label: "TikTok", ok: !!w?.tiktok?.set_up, words: w?.tiktok?.set_up ? "Set" : "Not set up" },
+    { id: "reddit", label: "Reddit", ok: !!w?.reddit?.set_up, words: w?.reddit?.set_up ? "Set" : "Not set up" },
+  ];
+}
+
+/** "First sale by grade" rows with a rate: [{ grade, label, responses, first_sale, rate }] (rate null with no responses). */
+export function firstSaleRows(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => ({
+    grade: r.grade,
+    label: r.grade === "none" ? "Not graded" : `Grade ${r.grade}`,
+    responses: Number(r.responses) || 0,
+    first_sale: Number(r.first_sale) || 0,
+    rate: Number(r.responses) > 0 ? Math.round((Number(r.first_sale) / Number(r.responses)) * 100) : null,
+  }));
+}

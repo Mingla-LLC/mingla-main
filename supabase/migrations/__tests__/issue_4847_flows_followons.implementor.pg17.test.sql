@@ -234,10 +234,14 @@ BEGIN
   PERFORM pg_temp.chk('D-1 a draft saves with no reason', r->>'draft_rev', (v_rev + 1)::text);
   r := public.admin_flow_save_draft(v_draft, v_rev + 1, '{"schema":"flow/1","steps":[{"id":"about_you","type":"details"}],"design":{},"entry_points":[],"tracking":{}}'::jsonb);
   PERFORM pg_temp.chk('D-1 the reason can be left out entirely', r->>'draft_rev', (v_rev + 2)::text);
-  PERFORM pg_temp.chk('D-1 publish still needs a reason', pg_temp.st(format($$SELECT public.admin_flow_publish(%L, %s, '')$$, v_draft, v_rev + 2)), '22023');
+  r := public.admin_flow_save_draft(v_draft, v_rev + 2, '{"schema":"flow/1","steps":[{"id":"about_you","type":"details"}],"design":{},"entry_points":[],"tracking":{}}'::jsonb, 'Restored version 1: wrong copy');
+  PERFORM pg_temp.chk('D-1 a restore (a save with a reason) still saves', r->>'draft_rev', (v_rev + 3)::text);
+  PERFORM pg_temp.chk('D-1 publish still needs a reason', pg_temp.st(format($$SELECT public.admin_flow_publish(%L, %s, '')$$, v_draft, v_rev + 3)), '22023');
   RESET ROLE;
-  PERFORM pg_temp.chk('D-1 no audit row for a draft save',
-    (SELECT count(*) FROM public.admin_audit_log WHERE action = 'flow.save_draft' AND target_id = v_draft::text)::text, v_n::text);
+  PERFORM pg_temp.chk('D-1 no audit row for the two draft saves, one for the restore',
+    (SELECT count(*) FROM public.admin_audit_log WHERE action = 'flow.save_draft' AND target_id = v_draft::text)::text, (v_n + 1)::text);
+  PERFORM pg_temp.chk('D-1 the restore''s reason is kept',
+    (SELECT count(*) FROM public.admin_audit_log WHERE action = 'flow.save_draft' AND target_id = v_draft::text AND reason = 'Restored version 1: wrong copy')::text, '1');
 
   -- T-1 Masked prefill and Not you? ------------------------------------------------------------
   v_tok := public.flow_token_issue_system('outreach', v_flow, v_card, NULL, 'whatsapp');

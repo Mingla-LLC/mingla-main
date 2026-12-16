@@ -17,8 +17,9 @@
 --   4. flows_will_it_send(): Meta (pixel id present; CAPI token configured = Meta accepted a server event in 30 days;
 --      yes/no only, never a value or a name),
 --      HostQualifiedLead (Off until ops_settings.outreach_runner.on), TikTok and Reddit "not set up". Read only.
---   5. admin_flow_save_draft (copied from M52): a draft save takes no reason and writes no audit row. Publish, restore
---      (a publish) and Save for all (grading_rubric_save) still take a reason and audit.
+--   5. admin_flow_save_draft (copied from M52): a draft save (autosave) takes no reason and writes no audit row. A save
+--      that gives a reason (Restore as draft) is still checked and audited; Publish and Save for all (grading_rubric_save)
+--      still take a reason and audit.
 --   6. site_public_forms (copied from 20280712014452): a live flow carries `kind` and `flow`, the published version
 --      projected by flows_public_definition: step fields, question wording and answer labels, page blocks, design and
 --      entry-point versions. Never points, cut-offs, rules, Route paths or conditions, grades, grade actions or the
@@ -243,12 +244,13 @@ GRANT EXECUTE ON FUNCTION public.flows_will_it_send() TO authenticated, service_
 -- 5. Draft saves: no reason, no audit row
 -- ---------------------------------------------------------------------------
 -- Copied from 20290125104847_issue_4847_m52_flows_server_rules.sql; #4847 M54: a draft save (autosave) takes no reason
--- and writes no audit row. The reason argument stays (ignored) so callers keep working.
+-- and writes no audit row. A caller that gives a reason (Restore as draft) has it checked and audited as before.
 CREATE OR REPLACE FUNCTION public.admin_flow_save_draft(p_form_id uuid, p_expected_rev integer, p_draft jsonb, p_reason text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE
   v_actor text := public.flows_actor_email();
+  v_reason text := CASE WHEN NULLIF(btrim(COALESCE(p_reason, '')), '') IS NULL THEN NULL ELSE public.crm_4847_reason(p_reason) END;
   v_f public.forms; v_problems jsonb;
 BEGIN
   SELECT * INTO v_f FROM public.forms WHERE id = p_form_id FOR UPDATE;
@@ -261,8 +263,11 @@ BEGIN
   END IF;
   UPDATE public.forms SET draft = p_draft, draft_rev = draft_rev + 1, updated_by = auth.uid(), updated_at = now()
    WHERE id = p_form_id;
-  RETURN jsonb_build_object('draft_rev', v_f.draft_rev + 1, 'problems', public.flows_definition_problems(p_draft, true, v_f.audience),
-                            'saved_by', v_actor);
+  IF v_reason IS NOT NULL THEN
+    PERFORM public.crm_4847_audit(v_actor, 'flow.save_draft', 'flow', p_form_id::text,
+      jsonb_build_object('draft_rev', v_f.draft_rev + 1), v_reason);
+  END IF;
+  RETURN jsonb_build_object('draft_rev', v_f.draft_rev + 1, 'problems', public.flows_definition_problems(p_draft, true, v_f.audience));
 END;
 $fn$;
 
