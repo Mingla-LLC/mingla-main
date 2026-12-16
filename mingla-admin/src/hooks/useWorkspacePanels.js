@@ -10,6 +10,7 @@
 //   open(p, { from })   open p after panel `from` (or at the end); a new
 //                       history entry, so the browser's Back closes it
 //   close(i), toggle(i), closeAll(), setFocus(i), step(+1|-1)
+//   replace(i, p)       show p in place of panel i (Work › Review's Previous/Next); a new history entry
 import { useCallback, useSyncExternalStore } from "react";
 import { closePanel, focusAfterClose, openPanel, panelKey, parsePanels, toPanelsFromLegacy, toggleCollapsed, withPanels } from "../lib/workspacePanels";
 
@@ -72,6 +73,16 @@ export const workspace = {
     write(panels, { push: !existed, focus: index, flash: existed ? { key: panelKey(panels[index]), n: state.flash.n + 1 } : state.flash });
     return index;
   },
+  replace(index, panel) {
+    if (!Number.isInteger(index) || index < 0 || index >= state.panels.length) return workspace.open(panel);
+    const { panels: opened } = openPanel([], panel);
+    if (!opened[0]) return -1;
+    const others = state.panels.filter((p, i) => i !== index && panelKey(p) !== panelKey(opened[0]));
+    const at = Math.min(index, others.length);
+    const panels = [...others.slice(0, at), opened[0], ...others.slice(at)];
+    write(panels, { push: true, focus: at });
+    return at;
+  },
   close(index) {
     const panels = closePanel(state.panels, index);
     write(panels, { focus: focusAfterClose(panels.length, index) });
@@ -102,5 +113,5 @@ function subscribe(listener) {
 export function useWorkspacePanels() {
   const snap = useSyncExternalStore(subscribe, () => state, () => state);
   const open = useCallback((panel, opts) => workspace.open(panel, opts), []);
-  return { ...snap, open, close: workspace.close, toggle: workspace.toggle, closeAll: workspace.closeAll, setFocus: workspace.setFocus, step: workspace.step };
+  return { ...snap, open, replace: workspace.replace, close: workspace.close, toggle: workspace.toggle, closeAll: workspace.closeAll, setFocus: workspace.setFocus, step: workspace.step };
 }
