@@ -78,6 +78,9 @@ import {
   useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { Button } from "../../../src/components/ui/Button";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Toast } from "../../../src/components/ui/Toast";
@@ -144,12 +147,6 @@ const TicketProviderMinimumNotice = React.lazy(() =>
   import("../../../src/components/checkout/TicketProviderMinimumNotice").then(
     (module) => ({ default: module.TicketProviderMinimumNotice }),
   ),
-);
-
-// issue #4934 — the price-check failure notice loads on demand, never in the
-// shared boot chunk; it renders nothing unless a check failed.
-const QuoteFailureNotice = React.lazy(
-  () => import("../../../src/components/checkout/QuoteFailureNotice"),
 );
 
 export default function CheckoutTripPaymentScreen(): React.ReactElement {
@@ -1272,9 +1269,7 @@ function CheckoutTripPaymentScreenContent({
       >
         <View style={styles.bottomBarTint} pointerEvents="none" />
         {quoteNoticeWanted ? (
-          <React.Suspense fallback={null}>
-            <QuoteFailureNotice />
-          </React.Suspense>
+          <QuoteFailureNotice />
         ) : null}
         {/* ORCH-0882 — pre-Stripe disclosure banner. Renders directly
             above the Pay button when cart has plan-active lines. Stripe's

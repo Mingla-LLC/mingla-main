@@ -25,17 +25,29 @@ const SCREENS = ROUTES.flatMap((route) =>
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 
 describe("#4934 all nine buyer screens use the shared failure layer", () => {
-  it.each(SCREENS)("%s loads the notice on demand and renders it", (path) => {
+  it.each(SCREENS)("%s imports the notice STATICALLY and mounts it only on a failure", (path) => {
     const source = read(path);
-    expect(source).toMatch(
-      /const QuoteFailureNotice = React\.lazy\(\s*\(\) => import\("\.\.\/\.\.\/\.\.\/src\/components\/checkout\/QuoteFailureNotice"\),?\s*\)/,
+    // Tester FAIL 7792431884: a React.lazy chunk failed to load OFFLINE and
+    // the checkout crashed. The notice must render with no network fetch.
+    expect(source).toContain(
+      'import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";',
     );
-    expect(source).toContain("<QuoteFailureNotice />");
-    // Mounted on intent only: the happy path never loads or suspends on it.
+    expect(source).not.toMatch(/import\(\s*["'][^"']*QuoteFailureNotice["']\s*\)/);
+    expect(source).not.toMatch(/const QuoteFailureNotice\s*=\s*React\.lazy/);
+    expect(source).not.toMatch(/<React\.Suspense[^>]*>\s*<QuoteFailureNotice/);
+    // Mounted on intent only (keeps the happy path free of it).
     expect(source).toContain("const quoteNoticeWanted = useQuoteFailureNoticeWanted();");
-    expect(source).toMatch(/quoteNoticeWanted \? \(\s*<React\.Suspense fallback=\{null\}>\s*<QuoteFailureNotice \/>/);
-    // Never statically: a static import would put it in the shared boot chunk.
-    expect(source).not.toMatch(/import [^;]*from "[^"]*checkout\/QuoteFailureNotice"/);
+    expect(source).toMatch(/quoteNoticeWanted \? \(\s*<QuoteFailureNotice \/>/);
+  });
+
+  it("the notice module itself loads nothing on demand", () => {
+    // Code only: the header comment explains why it must not be lazy.
+    const notice = read("src/components/checkout/QuoteFailureNotice.tsx")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    expect(notice).not.toMatch(/\bimport\(/);
+    expect(notice).not.toMatch(/React\.lazy|\blazy\(/);
+    expect(notice).not.toMatch(/require\(/);
   });
 
   it.each(SCREENS)("%s never turns a non-ready quote straight into 'Updating…'", (path) => {
@@ -62,4 +74,17 @@ describe("#4934 all nine buyer screens use the shared failure layer", () => {
       expect(read(path)).toContain('quoteStatus === "error"\n                  ? "Price check failed"');
     },
   );
+
+  it.each([
+    "app/checkout/[eventId]/buyer.tsx",
+    "app/checkout/[eventId]/payment.tsx",
+    "app/checkout-experience/[experienceEventId]/buyer.tsx",
+    "app/checkout-experience/[experienceEventId]/payment.tsx",
+    "app/checkout-trip/[tripEventId]/buyer.tsx",
+  ])("%s makes room for the notice so it never covers the form", (path) => {
+    // Tester P3: the notice in the fixed bottom bar covered "By buying…".
+    expect(read(path)).toContain(
+      "insets.bottom + 140 + (quoteNoticeWanted ? QUOTE_NOTICE_ROOM : 0)",
+    );
+  });
 });

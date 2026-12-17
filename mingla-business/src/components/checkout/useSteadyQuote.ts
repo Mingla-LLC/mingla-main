@@ -83,6 +83,13 @@ export const quoteTotalA11yLabel = (
 const EXTRAS_TOKEN = /extras?_/;
 
 /**
+ * issue #4934 — extra bottom padding a screen gives its scroll content while
+ * the failure notice sits in the fixed bottom bar (one md button row plus its
+ * margin, with breathing room), so the notice never covers the last lines.
+ */
+export const QUOTE_NOTICE_ROOM = 64;
+
+/**
  * issue #4934 — whether a screen should mount the (lazily loaded) failure
  * notice: only on intent, i.e. a failed check that is not a refused extra
  * (#3281 owns that copy), or once the buyer has tapped Try again (so the

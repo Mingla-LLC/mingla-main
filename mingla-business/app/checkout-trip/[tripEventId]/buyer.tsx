@@ -114,9 +114,13 @@ import { FieldErrorLine } from "../../../src/components/checkout/FieldErrorLine"
 import {
   quoteTotalA11yLabel,
   quoteTotalText,
+  QUOTE_NOTICE_ROOM,
   useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { useRevealedFieldErrors } from "../../../src/hooks/useRevealedFieldErrors";
 
 import {
@@ -269,12 +273,6 @@ const validate = (
     isValid: nameValid && emailValid && phoneValid,
   };
 };
-
-// issue #4934 — the price-check failure notice loads on demand, never in the
-// shared boot chunk; it renders nothing unless a check failed.
-const QuoteFailureNotice = React.lazy(
-  () => import("../../../src/components/checkout/QuoteFailureNotice"),
-);
 
 export default function CheckoutTripBuyerScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
@@ -786,7 +784,12 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: insets.bottom + 140 },
+          {
+            // issue #4934 — room for the failure notice in the bottom bar,
+            // so it never covers the last lines of the form.
+            paddingBottom:
+              insets.bottom + 140 + (quoteNoticeWanted ? QUOTE_NOTICE_ROOM : 0),
+          },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -1015,9 +1018,7 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
         ]}
       >
         {quoteNoticeWanted ? (
-          <React.Suspense fallback={null}>
-            <QuoteFailureNotice />
-          </React.Suspense>
+          <QuoteFailureNotice />
         ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>

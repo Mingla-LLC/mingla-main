@@ -32,6 +32,9 @@ import {
   useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import {
   experienceBuyerVenueLine,
   formatExperienceDateSubline,
@@ -134,12 +137,6 @@ const allDatesPast = (isos: string[], nowMs: number = Date.now()): boolean => {
   if (valid.length === 0) return false;
   return valid.every((ms) => ms < nowMs);
 };
-
-// issue #4934 — the price-check failure notice loads on demand, never in the
-// shared boot chunk; it renders nothing unless a check failed.
-const QuoteFailureNotice = React.lazy(
-  () => import("../../../src/components/checkout/QuoteFailureNotice"),
-);
 
 export default function CheckoutExperienceTicketScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
@@ -605,9 +602,7 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
           ) : null}
           {/* issue #4934 — a failed price check says so, with Try again. */}
           {quoteNoticeWanted ? (
-            <React.Suspense fallback={null}>
-              <QuoteFailureNotice />
-            </React.Suspense>
+            <QuoteFailureNotice />
           ) : null}
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>Total</Text>
