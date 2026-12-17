@@ -6,8 +6,21 @@
   "gateway_reason": "Service-role-only reminder sender (#4928): pg_cron posts with the vault service_role_key and the bearer is compared to SUPABASE_SERVICE_ROLE_KEY in code. Sends nothing while the checkout_recovery flag is off.",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": ["BUSINESS_WEB_ORIGIN", "LOCAL_RESEND_API_URL", "MINGLA_SEND_ALLOWLIST"],
+    "optional_top_level": [
+      "BUSINESS_WEB_ORIGIN",
+      "LOCAL_RESEND_API_URL",
+      "MINGLA_SEND_ALLOWLIST",
+      "TERMII_API_KEY",
+      "TERMII_SENDER_ID",
+      "TWILIO_ACCOUNT_SID",
+      "TWILIO_AUTH_TOKEN",
+      "TWILIO_MESSAGING_SERVICE_SID",
+      "TWILIO_STATUS_CALLBACK_SECRET"
+    ],
     "required_bundle_fields": {},
-    "required_top_level": ["RESEND_API_KEY", "UNSUBSCRIBE_TOKEN_SECRET"]
+    "required_top_level": [
+      "RESEND_API_KEY",
+      "UNSUBSCRIBE_TOKEN_SECRET"
+    ]
   }
 }

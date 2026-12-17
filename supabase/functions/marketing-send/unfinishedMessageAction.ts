@@ -33,8 +33,8 @@ async function sha256Hex(input: string): Promise<string> {
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function origin(name: string, fallback: string): string {
-  const v = Deno.env.get(name);
+// Each caller reads its env name literally (the #2241 secret-contract audit classifies literal reads).
+function origin(v: string | undefined, fallback: string): string {
   return (v !== undefined && v.trim().length > 0 ? v.trim() : fallback).replace(/\/+$/, "");
 }
 
@@ -137,7 +137,7 @@ export async function handleUnfinishedSendAction(
         link_kind: "finish",
       });
       if (error) throw new Error("short_link_failed");
-      return `${origin("MINGLA_TRACKING_LINK_ORIGIN", "https://usemingla.com/m")}/${trackingId}`;
+      return `${origin(Deno.env.get("MINGLA_TRACKING_LINK_ORIGIN"), "https://usemingla.com/m")}/${trackingId}`;
     },
     signUnsubscribe: (email, brandId, ledgerId) =>
       signUnsubscribeToken({
@@ -215,8 +215,8 @@ export async function handleUnfinishedSendAction(
     },
     sender: (brand) => brandCampaignSender(brand),
     live: options.live,
-    webOrigin: origin("BUSINESS_WEB_ORIGIN", PRODUCTION_BUSINESS_WEB_ORIGIN),
-    unsubscribeOrigin: origin("MINGLA_UNSUBSCRIBE_LINK_ORIGIN", "https://usemingla.com/unsubscribe"),
+    webOrigin: origin(Deno.env.get("BUSINESS_WEB_ORIGIN"), PRODUCTION_BUSINESS_WEB_ORIGIN),
+    unsubscribeOrigin: origin(Deno.env.get("MINGLA_UNSUBSCRIBE_LINK_ORIGIN"), "https://usemingla.com/unsubscribe"),
     randomToken: randomResumeToken,
     sha256Hex,
     now: () => Date.now(),
