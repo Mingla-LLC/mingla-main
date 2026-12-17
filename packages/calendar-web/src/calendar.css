@@ -9,6 +9,7 @@
   padding: 0 12px; border-radius: 8px; border: 1px solid var(--mc-border, var(--color-border-primary, rgba(127, 127, 127, 0.4)));
   background: var(--mc-field, var(--color-background-primary, transparent)); color: var(--mc-text, var(--color-text-primary, inherit)); font: inherit;
 }
+.mc-input__button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-input__button:disabled { opacity: 0.5; cursor: not-allowed; }
 .mc-input__button--invalid { border-color: var(--mc-error, #dc2626); }
 .mc-input__placeholder { color: var(--mc-muted, var(--color-text-tertiary, rgba(127, 127, 127, 0.9))); }

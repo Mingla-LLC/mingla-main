@@ -62,7 +62,7 @@ export function Popover({ label, button, buttonClassName = "", rootClassName = "
         disabled={disabled}
         data-popover-button={dataAttr || ""}
         onClick={() => setOpen(!open)}
-        className={`${buttonClassName} ${FOCUS}`}
+        className={`whitespace-nowrap ${buttonClassName} ${FOCUS}`}
       >
         {button}
       </button>

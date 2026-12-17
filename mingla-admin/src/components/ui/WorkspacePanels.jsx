@@ -42,8 +42,8 @@ function PlainPanel({ title, onClose, back, children }) {
       className="flex h-full w-full flex-col bg-[var(--a-panel)] outline-none">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b-[1.5px] border-[var(--a-rule)] px-3">
         {back && (
-          <button type="button" onClick={back.onClick} className={`inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-[13px] font-semibold ${FOCUS}`}>
-            <ChevronLeft aria-hidden="true" className="h-4 w-4" />{back.label}
+          <button type="button" onClick={back.onClick} title={back.label} className={`inline-flex min-h-11 min-w-0 max-w-[60%] items-center gap-1 whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold ${FOCUS}`}>
+            <ChevronLeft aria-hidden="true" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{back.label}</span>
           </button>
         )}
         <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--a-ink)]">{title}</h2>

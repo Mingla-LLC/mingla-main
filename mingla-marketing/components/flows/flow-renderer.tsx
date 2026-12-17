@@ -25,7 +25,7 @@ import { fetchPrefill, postFlow, postNotYou } from '@/lib/flows/browser'
 import { FLOW_FAILURE_COPY, type FlowOutcome } from '@/lib/flows/client'
 import { flowHandoff } from '@/lib/flows/handoff'
 import {
-  buttonTarget, entryFor, entryKindFor, fillPlaceholders, firstNameOf, firstStep, flowOf, movedFormStep, stepById, withoutPersonalParams,
+  buttonTarget, detailFieldsOf, entryFor, entryKindFor, fillPlaceholders, firstNameOf, firstStep, flowOf, movedFormStep, stepById, withoutPersonalParams,
   type BookingStep, type DetailsStep, type FlowBlock, type FlowChoice, type FlowDefinition, type FlowEntry,
   type FlowFormLike, type HandoffStep, type HandoffTarget, type PageStep, type Placement, type PlaceholderValues, type QuestionsStep,
 } from '@/lib/flows/model'
@@ -59,10 +59,11 @@ function today(): string {
 // ---------------------------------------------------------------------------
 // About you
 // ---------------------------------------------------------------------------
-const FIELD_ORDER = ['whatsapp', 'email', 'name', 'business', 'social'] as const
+const FIELD_ORDER = ['whatsapp', 'email', 'name', 'business', 'city', 'social'] as const
 
 function detailsFields(step: DetailsStep, audience: string, card: PrefillCard | null, vals: PlaceholderValues): FormField[] {
-  const wanted = step.fields?.length ? step.fields : [{ key: 'whatsapp' as const }, { key: 'email' as const }, { key: 'name' as const }, { key: 'business' as const }]
+  const chosen = detailFieldsOf(step.fields)
+  const wanted = chosen.length ? chosen : [{ key: 'whatsapp' as const }, { key: 'email' as const }, { key: 'name' as const }, { key: 'business' as const }]
   const byKey = new Map(wanted.map((f) => [f.key, f]))
   const hint = (v: string | undefined) => (v ? `On your link: ${v}. Type it to confirm.` : undefined)
   const fields: FormField[] = []
@@ -74,6 +75,7 @@ function detailsFields(step: DetailsStep, audience: string, card: PrefillCard | 
     else if (key === 'email') fields.push({ key, type: 'email', label: w.label ?? 'Email', required, placeholder: card?.masked.email, help: card?.masked.email ? hint(card.masked.email) : undefined })
     else if (key === 'name') fields.push({ key, type: 'name', label: w.label ?? 'Your name', required: required && !card?.masked.name, placeholder: card?.masked.name })
     else if (key === 'business') fields.push({ key, type: 'short', label: w.label ?? (audience === 'host' ? 'Business or brand name' : 'What you do'), required, placeholder: vals.business ?? undefined })
+    else if (key === 'city') fields.push({ key, type: 'short', label: w.label ?? 'City', required: w.required === true })
     else fields.push({ key, type: 'short', label: w.label ?? 'Instagram or website', required: w.required === true })
   }
   return fields
@@ -169,6 +171,8 @@ function DetailsView(props: {
     const out: Answers = {}
     const biz = typeof answers.current.business === 'string' ? answers.current.business.trim() : ''
     if (biz) out.business = biz
+    const city = typeof answers.current.city === 'string' ? answers.current.city.trim() : ''
+    if (city) out.city = city
     const soc = socialRaw.trim() ? readSocial(socialRaw) : null
     if (soc && soc.ok) out.social = soc.value
     const c = contactOf()
@@ -194,7 +198,7 @@ function DetailsView(props: {
           const el = f.key === 'whatsapp' ? <PhoneField key={f.key} {...p} />
             : f.key === 'email' ? <TextField key={f.key} {...p} kind="email" />
             : f.key === 'name' ? <TextField key={f.key} {...p} kind="name" />
-            : f.key === 'business' ? <TextField key={f.key} {...p} kind="short" />
+            : f.key === 'business' || f.key === 'city' ? <TextField key={f.key} {...p} kind="short" />
             : <HandleField key={f.key} field={f} answers={answers} showErrors={showErrors} onValue={onValue} saved={false} />
           return f.key === lastContact ? (
             <Fragment key={f.key}>

@@ -48,7 +48,7 @@ export const Button = forwardRef(function Button(
       ref={ref}
       disabled={isDisabled}
       className={[
-        "inline-flex items-center justify-center font-semibold border",
+        "inline-flex max-w-full items-center justify-center overflow-hidden whitespace-nowrap font-semibold border",
         "transition-all duration-150 ease-out select-none",
         highContrastFocus || variant === "brandContrast"
           ? "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2"

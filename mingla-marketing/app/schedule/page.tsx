@@ -23,7 +23,7 @@ import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
  * call (website)": About you, questions, Route on the server, the scheduler for grade A, a real page
  * for B and C). Until S6 moves the data there is none, and the page below is exactly what it was.
  */
-export const SCHEDULE_FLOW_KEY = 'book-a-call-website'
+const SCHEDULE_FLOW_KEY = 'book-a-call-website'
 
 export const metadata = publicNoindexMetadata('/schedule', {
   title: 'Book a call with Mingla',

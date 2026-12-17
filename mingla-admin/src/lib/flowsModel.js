@@ -184,7 +184,7 @@ export function nextStepId(draft, type) {
 export function blankStep(draft, type) {
   const id = nextStepId(draft, type);
   switch (type) {
-    case "details": return { id, type, fields: ["name", "whatsapp", "email"], contact_first: true, prefill: true, save_as_you_type: true, make_or_match_card: true, lead_label: null };
+    case "details": return { id, type, fields: normalizeDetailFields(["name", "whatsapp", "email"]), contact_first: true, prefill: true, save_as_you_type: true, make_or_match_card: true, lead_label: null };
     case "questions": return { id, type, mode: "graded", question_set_id: null, question_set_version: null, one_per_screen: true, show_score: false };
     case "route": return { id, type, paths: [{ id: "path_otherwise", otherwise: true, next: null, actions: [] }] };
     case "booking": return { id, type, calendar_key: null, carry_over: { name: true, phone: true, email: true, answers: true } };
@@ -506,16 +506,42 @@ const DETAIL_FIELD = Object.freeze({
   whatsapp: { key: "phone", type: "phone", label: "WhatsApp number", required: true },
   email: { key: "email", type: "email", label: "Email", required: true },
   city: { key: "city", type: "short", label: "City", required: false },
-  brand: { key: "brand", type: "short", label: "Brand or business", required: false },
+  business: { key: "business", type: "short", label: "Brand or business", required: false },
   social: { key: "social", type: "social", label: "Instagram or TikTok", required: false },
 });
 
 /**
- * #4847 S6: About you's field keys, whichever way the step holds them: the builder's keys ("email"), or the website's
- * objects ({ key: "email", required }) that the public page reads (flows made by the S6 move use these).
+ * #4847 S9: ONE shape for About you's fields. Each field is an object { key, required, label? } and the key is one of
+ * DETAILS_KEYS: exactly what the server's public projection (flows_public_definition) keeps and the website page reads.
+ * A draft saved by the older builder held plain strings and "brand" (now "business"); those are read the same way and
+ * written back in the one shape the next time the step is edited.
  */
+export const DETAILS_KEYS = Object.freeze(["whatsapp", "email", "name", "business", "city", "social"]);
+const DETAILS_REQUIRED = Object.freeze({ whatsapp: true, email: true, name: true, business: false, city: false, social: false });
+
+export function normalizeDetailFields(fields) {
+  const out = [];
+  for (const f of Array.isArray(fields) ? fields : []) {
+    const o = typeof f === "string" ? { key: f } : f && typeof f === "object" ? f : null;
+    if (!o || typeof o.key !== "string") continue;
+    const key = o.key === "brand" ? "business" : o.key;
+    if (!DETAILS_KEYS.includes(key) || out.some((x) => x.key === key)) continue;
+    // An object keeps its own required (the page reads a missing one the way it always has); a plain key gets its default.
+    out.push(typeof f === "object" ? { ...f, key } : { key, required: DETAILS_REQUIRED[key] });
+  }
+  return out;
+}
+
+/** The keys About you asks, whichever shape the step holds them in (the object shape or the older plain keys). */
 export function detailKeys(fields) {
-  return (Array.isArray(fields) ? fields : []).map((f) => (typeof f === "string" ? f : f && typeof f.key === "string" ? f.key : null)).filter(Boolean);
+  return normalizeDetailFields(fields).map((f) => f.key);
+}
+
+/** Turn one About you field on or off. Always returns the one shape; the other fields keep their own required and label. */
+export function toggleDetailField(fields, key) {
+  const now = normalizeDetailFields(fields);
+  if (now.some((f) => f.key === key)) return now.filter((f) => f.key !== key);
+  return [...now, { key, required: DETAILS_REQUIRED[key] }];
 }
 
 /** #4847 S6: a form moved to Flows asks its own fields on About you (form_fields), as the form did. */
@@ -555,7 +581,7 @@ export function notMovedWords(reasons) {
 export function previewDefFromFlow(draft, audience, name = "") {
   const details = (draft?.steps || []).find((s) => s.type === "details");
   const moved = movedFormFields(details);
-  const fields = moved || detailKeys(details?.fields).map((k) => DETAIL_FIELD[k === "business" ? "brand" : k]).filter(Boolean);
+  const fields = moved || detailKeys(details?.fields).map((k) => DETAIL_FIELD[k]).filter(Boolean);
   return { audience: ["host", "creator", "local"].includes(audience) ? audience : "creator", fields, design: draft?.design || {}, own_page: { on: false, slug: null }, name };
 }
 
