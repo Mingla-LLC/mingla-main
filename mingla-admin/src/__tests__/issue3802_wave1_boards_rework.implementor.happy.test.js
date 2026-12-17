@@ -395,7 +395,8 @@ describe("#3802 R-8: the smaller items", () => {
     assert.equal(/["']Admin["']/.test(HEADER), false);
     assert.deepEqual(breadcrumbFor("home", "My day", NAV_GROUPS), [{ label: "My day" }]);
     // [TEST-MOD #4847] S1: the boards are Work › Pipeline now; an Outreach page still reads Group › Page.
-    assert.deepEqual(breadcrumbFor("grading", "Grading", NAV_GROUPS), [{ label: "Outreach" }, { label: "Grading" }]);
+    // [TEST-MOD #4847] S4: Grading is a Flows tab now; Flows is the Outreach page.
+    assert.deepEqual(breadcrumbFor("flows", "Flows", NAV_GROUPS), [{ label: "Outreach" }, { label: "Flows" }]);
   });
 
   it("both keys in the key factory are used", () => {

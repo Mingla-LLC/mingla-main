@@ -369,7 +369,7 @@ describe("#3802 P-6: the boards follow the areas the server returned", () => {
       // [TEST-MOD-APPROVED #3980] the Work board and Agent log open to both roles.
       // #4130: the boards and Beta leads open as tabs of Hosts and creators
       // and Inbound leads; Needs you (#/drafts) redirects to Work.
-      assert.deepEqual(open.sort(), ["agent", "agent-log", "automations", "content-calendar", "forms", "grading", "guide", "home", "website-pages", "work-board", "work-review", "work-settings"] /* #4452 §7.0; [TEST-MOD #4847] S1 */, a.role);
+      assert.deepEqual(open.sort(), ["agent", "agent-log", "automations", "content-calendar", "flows", "guide", "home", "website-pages", "work-board", "work-review", "work-settings"] /* #4452 §7.0; [TEST-MOD #4847] S1; S4: Flows replaces Forms and Grading */, a.role);
     }
   });
   it("a page nobody listed is still closed to them", () => {
@@ -424,8 +424,9 @@ describe("#3802 P-7: the menu each role sees", () => {
     // #4130: Wave 0 menu — Work in Home; Hosts and creators, Inbound leads
     // and Calendar in Outreach; My agent and Guide in the header.
     // #4452 §7.0: Forms (after Leads) and Website pages (Communications) are open to whoever works the pipelines or beta leads, view-only for them.
-    assert.deepEqual(ids(growth), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
-    assert.deepEqual(ids(partner), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
+    // [TEST-MOD #4847] S4: Flows replaces Grading and Forms (the union of who could open them, never wider).
+    assert.deepEqual(ids(growth), ["home", "work-board", "automations", "flows", "content-calendar", "website-pages"]);
+    assert.deepEqual(ids(partner), ["home", "work-board", "automations", "flows", "content-calendar", "website-pages"]);
   });
   it("owner and admin see the Outreach group straight after Home", () => {
     // [TEST-MOD-APPROVED ISSUE-3802] was: a "Team" group, second to last.
@@ -438,7 +439,7 @@ describe("#3802 P-7: the menu each role sees", () => {
       // #4130: the merge with #3872 puts the Creator Program pages (Creators,
       // Gigs, Mingla Locals, Disputes) right under Hosts and creators; owner
       // and admin open them by default, so they see them here.
-      assert.deepEqual(outreach.items.map((i) => `${i.id}:${i.label}:${i.icon}`), ["grading:Grading:ListChecks", "automations:Automations:Workflow", "forms:Forms:FileText", "program-gigs:Gigs:Clapperboard", "program-disputes:Disputes:Scale" /* [TEST-MOD #4847] S1 */, "content-calendar:Calendar:CalendarClock", "booking:Booking:CalendarCog" /* [TEST-MOD] #4820 */, "team-dashboard:Team dashboard:BarChart3"]);
+      assert.deepEqual(outreach.items.map((i) => `${i.id}:${i.label}:${i.icon}`), ["automations:Automations:Workflow", "flows:Flows:FileText" /* [TEST-MOD #4847] S4: Flows replaces Grading, Forms and Booking */, "program-gigs:Gigs:Clapperboard", "program-disputes:Disputes:Scale" /* [TEST-MOD #4847] S1 */, "content-calendar:Calendar:CalendarClock", "team-dashboard:Team dashboard:BarChart3"]);
     }
     assert.ok(ids(owner).includes("admin"));
     // #4130 (Seth): Team and roles is the owner's again; an admin sees Careers.
@@ -452,7 +453,8 @@ describe("#3802 P-7: the menu each role sees", () => {
     const sidebar = read("components/layout/Sidebar.jsx");
     const map = sidebar.slice(sidebar.indexOf("ICON_MAP"));
     // [TEST-MOD #4847] S1: Outreach holds Grading, Automations, Forms, Gigs and Disputes; their icons are known.
-    for (const icon of ["ListChecks", "Workflow", "FileText", "Clapperboard", "Scale"]) assert.ok(new RegExp(`\\b${icon}\\b`).test(map), icon);
+    // [TEST-MOD #4847] S4: Flows (FileText) replaces Grading (ListChecks) and Forms; ListChecks left the sidebar.
+    for (const icon of ["Workflow", "FileText", "Clapperboard", "Scale"]) assert.ok(new RegExp(`\\b${icon}\\b`).test(map), icon);
   });
 });
 
