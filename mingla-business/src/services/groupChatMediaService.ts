@@ -11,6 +11,8 @@
  * (I-4931-BRAND-MEDIA-OWNERLESS). Photos are shrunk before they reach here
  * (brandGroupImageShrink); no Supabase Image Transformations (spend cap #1643).
  */
+import { Platform } from "react-native";
+
 import { supabase } from "./supabase";
 import type { BrandGroupPickedFile } from "./brandGroupFilesService";
 
@@ -159,15 +161,27 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
 
 /** A GIF from GIPHY (the Host's existing event-cover search) as a picked file. */
 export async function giphyGifAsPickedFile(mediaUrl: string, id: string): Promise<BrandGroupPickedFile> {
+  const name = `giphy-${id.replace(/[^a-zA-Z0-9_-]/g, "_")}.gif`;
+  if (Platform.OS !== "web") {
+    // React Native cannot build a Blob from an ArrayBuffer (#4931 Android
+    // device test), so the GIF is downloaded once to the app cache and sent
+    // like a picked photo: a local file URI that readBody reads.
+    const FileSystem = await import("expo-file-system/legacy");
+    const downloaded = await FileSystem.downloadAsync(mediaUrl, `${FileSystem.cacheDirectory ?? ""}${name}`);
+    if (downloaded.status < 200 || downloaded.status >= 300) {
+      throw new GuestChatMediaError("upload_failed", guestChatMediaErrorCopy("upload_failed"));
+    }
+    const info = await FileSystem.getInfoAsync(downloaded.uri);
+    return { uri: downloaded.uri, name, mimeType: "image/gif", size: info.exists ? info.size : null };
+  }
   const response = await fetch(mediaUrl);
   if (!response.ok) throw new GuestChatMediaError("upload_failed", guestChatMediaErrorCopy("upload_failed"));
   const buffer = await response.arrayBuffer();
-  const blob = typeof Blob !== "undefined" ? new Blob([buffer], { type: "image/gif" }) : null;
   return {
     uri: mediaUrl,
-    name: `giphy-${id}.gif`,
+    name,
     mimeType: "image/gif",
     size: buffer.byteLength,
-    ...(blob !== null && typeof File !== "undefined" ? { webFile: new File([blob], `giphy-${id}.gif`, { type: "image/gif" }) } : {}),
+    webFile: new File([buffer], name, { type: "image/gif" }),
   };
 }

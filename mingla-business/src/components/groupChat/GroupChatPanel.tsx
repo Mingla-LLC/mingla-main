@@ -723,7 +723,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
                   </Text>
                 </View>
               ) : null}
-              {hasImage ? <GroupChatMessageMedia message={message} mine={mine} /> : null}
+              {hasImage ? <GroupChatMessageMedia message={message} mine={mine} onLongPress={() => setMessageSheet(message)} /> : null}
               {hasCaption ? (
                 thread?.renderText ? (
                   <View style={hasImage ? styles.messageTextWithImage : null}>{thread.renderText(message.content, mine)}</View>
