@@ -12,6 +12,7 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, radius, space } from "../../constants/designSystem";
+import { deferAfterDismiss } from "../../utils/deferAfterDismiss";
 
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
@@ -120,7 +121,9 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
                 style={styles.menuRow}
                 onPress={() => {
                   setMenuOpen(false);
-                  item.onPress();
+                  // #4931 P1-1: iOS cannot present a second sheet/modal while this one is still dismissing
+                  // (it leaves an invisible layer that eats touches), so run the item once the menu is gone.
+                  deferAfterDismiss(item.onPress);
                 }}
               >
                 {item.icon !== undefined ? <Icon name={item.icon} size={20} color={color.text2} /> : null}

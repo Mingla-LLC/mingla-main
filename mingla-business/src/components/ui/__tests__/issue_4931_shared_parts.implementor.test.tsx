@@ -29,6 +29,8 @@ jest.mock("../TopBar", () => ({
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("react").createElement("TopBarProbe", props, props.titleSlot as React.ReactNode, props.rightSlot as React.ReactNode),
 }));
+jest.mock("../SheetMobile", () => ({ UNMOUNT_DELAY_MS: 280 }));
+jest.mock("../Modal", () => ({ UNMOUNT_DELAY_MS: 200 }));
 jest.mock("../IconChrome", () => ({ IconChrome: "IconChrome" }));
 jest.mock("../Sheet", () => ({
   Sheet: (props: { visible: boolean; children: React.ReactNode }) =>
@@ -123,8 +125,30 @@ describe("ScreenHeader", () => {
     const more = r.root.findAll((n) => n.props.accessibilityLabel === "More" && typeof n.props.onPress === "function")[0];
     TestRenderer.act(() => { (more.props.onPress as () => void)(); });
     const row = r.root.findAll((n) => n.props.testID === "screen-header-menu-export" && typeof n.props.onPress === "function")[0];
+    jest.useFakeTimers();
     TestRenderer.act(() => { (row.props.onPress as () => void)(); });
+    TestRenderer.act(() => { jest.runAllTimers(); });
+    jest.useRealTimers();
     expect(onPick).toHaveBeenCalledTimes(1);
+  });
+
+  test("P1-1: a menu item opens its next sheet only after the menu sheet has closed (iOS)", () => {
+    jest.useFakeTimers();
+    const onPick = jest.fn();
+    const r = render(
+      <ScreenHeader leading="back" onLeadingPress={() => undefined} title="Guests"
+        menu={[{ key: "add", label: "Add a guest", onPress: onPick }]} />,
+    );
+    const more = r.root.findAll((n) => n.props.accessibilityLabel === "More" && typeof n.props.onPress === "function")[0];
+    TestRenderer.act(() => { (more.props.onPress as () => void)(); });
+    const row = r.root.findAll((n) => n.props.testID === "screen-header-menu-add" && typeof n.props.onPress === "function")[0];
+    TestRenderer.act(() => { (row.props.onPress as () => void)(); });
+    // menu is closed, but the handler (which opens the second sheet) has NOT run yet
+    expect(r.root.findAll((n) => n.props.testID === "screen-header-menu-add")).toHaveLength(0);
+    expect(onPick).not.toHaveBeenCalled();
+    TestRenderer.act(() => { jest.runAllTimers(); });
+    expect(onPick).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
   });
 
   test("ADVERSARIAL: a 70-character title stays on one line, and no menu means no ... button", () => {
