@@ -6,7 +6,7 @@
 // notice, the embedded scheduler and the app hand-off. It decides nothing: every step is posted to
 // the server (forms-submit action "flow") and the page shows whatever next step comes back. It
 // never sees, computes or shows a score or grade (I-4847-FLOW-NO-SCORE-TO-VISITOR).
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FieldShell, FormRenderer, PhoneField, TextField, useTypedBeforeHydration, type FieldProps, type FlowStepContact, type RendererForm } from '@/components/forms/form-renderer'
 import { SuccessScreen } from '@/components/forms/success-screen'
 import { CardChoices } from '@/components/forms/qualifier-block'
@@ -489,7 +489,9 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   const rootRef = useRef<HTMLDivElement>(null)
   const ctx = useMemo<FormContext>(() => ({ form_key: form.key, form_version: form.version, label: form.audience, placement, spot: spotKey ?? null }), [form, placement, spotKey])
 
-  useEffect(() => {
+  // #4847 final gate 3 P3-F4-5: a layout effect, so the response key, the entry and the link token are set before any
+  // step's own effect runs (a Continue held before the code arrived goes on from its step's mount effect).
+  useLayoutEffect(() => {
     if (!flow) return
     const params = new URLSearchParams(window.location.search)
     // REVIEW S3 decision 5: typed personal data never rides in the address (attribution stays).
@@ -504,7 +506,9 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     entry.current = entryFor(flow, kind.current as never, ep.current)
     onEntry?.(entry.current)
     key.current = placement === 'form_page' ? formPageKey(form.id) : crypto.randomUUID()
-    openedAt.current = Date.now()
+    // #4847 final gate 3 P3-F4-5: the time on the page counts from when the page opened (its HTML is there from the
+    // first paint, and people type before the code arrives), not from when the code mounted; a pop-up counts from now.
+    openedAt.current = placement !== 'popup' && typeof performance !== 'undefined' && performance.timeOrigin > 0 ? Math.min(Date.now(), Math.round(performance.timeOrigin)) : Date.now()
     if (token.current && !preview) {
       void fetchPrefill(form.id, token.current).then((c) => {
         if (!c) return

@@ -379,6 +379,10 @@ test('E-1 the boot holder holds a tap before any code arrives; the form goes on 
     assert.equal(step.length, 1, 'the tap held before any code went on by itself')
     assert.equal(step[0].contact.email, 'ada@lantern-f3.org')
     assert.equal('data-early-held' in formNode.attrs, false)
+    // The held tap goes on with the response key, entry and timing already set (never an empty key, never "too fast").
+    assert.match(step[0].responseKey, /^[0-9a-f-]{36}$/, 'the response key is set before the held tap is sent')
+    assert.equal(step[0].entryPoint, 'own_page')
+    assert.ok(step[0].openedAt > 0 && step[0].openedAt <= Date.now(), 'the page clock starts when the page opened')
   } finally { t.done() }
   assert.match(read('components/flows/lazy.tsx'), /<script dangerouslySetInnerHTML=\{\{ __html: EARLY_SUBMIT_BOOT_SCRIPT \}\} suppressHydrationWarning \/>/, 'the boot script is in the lazy region\'s server HTML')
 })
@@ -400,8 +404,8 @@ test('W-1 a moved form in its switch-over is read again past the cache', async (
   assert.equal(address.inSwitchOver({ form: flowForm }), false)
   assert.match(read('app/apply/[slug]/resolve.ts'), /resolveApplyAddress\(slug, \{ cached: flowPagesContent, now: flowPagesContentNow \}\)/)
   const page = read('app/apply/[slug]/page.tsx')
-  assert.match(page, /const ownWords = moved \|\| form\.moved === true/, 'a moved form still served as the form wears its own words')
-  assert.match(page, /const words = ownWords \? movedFormWords\(form, design\.title\)/)
+  assert.match(page, /const moved = servedAsFlow \|\| form\.moved === true/, 'a moved form still served as the form wears its own words')
+  assert.match(page, /\{servedAsFlow \? <MovedFormClient form=/, 'only a served flow gets the flow client')
 })
 
 test('C-1 the page reads the field a refusal names, and only a field key', async () => {
