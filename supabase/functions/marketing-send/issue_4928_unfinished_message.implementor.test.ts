@@ -15,7 +15,7 @@
 // provider; drop the time budget and U-11 never answers done:false; finalize a campaign whose
 // recipients failed to load and U-13 fails; drop the quiet-hours hold and U-14 texts at night;
 // give push a token and U-16 fails; drop the resolver throw and U-10 resolves contacts through
-// the generic path.
+// the generic path; send a replay with the request's words and U-19 fails.
 import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import {
   fillTokens,
@@ -28,6 +28,7 @@ import {
   type UnfinishedClaim,
   type UnfinishedDeps,
   type UnfinishedMethod,
+  type UnfinishedMethodsInput,
   type UnfinishedRecipient,
 } from "./unfinishedMessage.ts";
 import { resolveAudience } from "../_shared/marketingAudience.ts";
@@ -62,6 +63,16 @@ function person(id: string, channel: UnfinishedMethod, extra: Partial<Unfinished
   };
 }
 
+/** A campaign's channel_payload as unfinished_checkout_message_prepare stores it. */
+function storedPayload(channel: UnfinishedMethod, methods: UnfinishedMethodsInput): Record<string, unknown> | null {
+  if (channel === "email" && methods.email) {
+    return { kind: "email", subject: methods.email.subject, body_html: methods.email.body, body_text: methods.email.body };
+  }
+  if (channel === "sms" && methods.sms) return { kind: "sms", body: methods.sms.body };
+  if (channel === "push" && methods.push) return { kind: "push", title: methods.push.title, body: methods.push.body };
+  return null;
+}
+
 interface Calls {
   email: Array<{ to: string; subject: string; html: string; text: string }>;
   sms: Array<{ to: string; message: string }>;
@@ -90,6 +101,8 @@ function fakeDeps(opts: {
   failRecipients?: boolean;
   windowOpen?: boolean;
   ledger?: Set<string>;
+  /** The words the group was created with (each campaign's channel_payload). Default: BODY's. */
+  stored?: UnfinishedMethodsInput;
 }): { deps: UnfinishedDeps; calls: Calls; ledger: Set<string> } {
   const calls: Calls = { email: [], sms: [], push: [], begin: [], pages: [], finish: [], finalized: [] };
   const ledger = opts.ledger ?? new Set<string>();
@@ -112,6 +125,7 @@ function fakeDeps(opts: {
           id: `c-${channel}`,
           channel,
           status: opts.status ?? "sending",
+          payload: storedPayload(channel, opts.stored ?? BODY.methods),
         })),
       }),
     recipients: (campaignId, after, limit) => {
@@ -386,4 +400,32 @@ Deno.test("U-18 every refusal of the send has its own answer code (the composer 
   assertEquals(unfinishedPrepareError("P0002"), { status: 400, error: "UNFINISHED_MESSAGE_INVALID" });
   assertEquals(unfinishedPrepareError(undefined), { status: 500, error: "UNFINISHED_MESSAGE_FAILED" });
   assertEquals(unfinishedPrepareError("23505"), { status: 500, error: "UNFINISHED_MESSAGE_FAILED" });
+});
+
+Deno.test("U-19 a replay sends the group's stored words, never the words of the request in hand (S4 test P3-5)", async () => {
+  // The group was made with BODY's email; the retry (same request id) arrives with the host's
+  // edited, SMS-only methods. The replay continues the email campaign with the stored email.
+  const edited = parseUnfinishedSendBody({
+    client_request_id: REQ,
+    event_id: EVENT,
+    unfinished_ids: null,
+    methods: { sms: { body: "EDITED {finish_link}" } },
+  })!;
+  const { deps, calls } = fakeDeps({ recipients: { email: [person("ken", "email")] }, replay: true });
+  const result = await runUnfinishedSend("actor", edited, deps);
+  assertEquals(calls.email.length, 1);
+  assertEquals(calls.email[0].subject, "Your seats for Rooftop Supper are still waiting");
+  assertEquals(calls.sms.length, 0);
+  assertEquals(result.sent, 1);
+  // And edited words for a stored method are not used either.
+  const editedEmail = parseUnfinishedSendBody({
+    client_request_id: REQ,
+    event_id: EVENT,
+    unfinished_ids: null,
+    methods: { email: { subject: "EDITED SUBJECT", body: "EDITED {finish_link}" } },
+  })!;
+  const again = fakeDeps({ recipients: { email: [person("sam", "email")] }, replay: true });
+  await runUnfinishedSend("actor", editedEmail, again.deps);
+  assertEquals(again.calls.email[0].subject, "Your seats for Rooftop Supper are still waiting");
+  assert(!again.calls.email[0].text.includes("EDITED"));
 });

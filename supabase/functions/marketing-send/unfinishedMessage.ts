@@ -70,7 +70,39 @@ export interface UnfinishedRecipient {
 export interface PreparedGroup {
   replay: boolean;
   groupId: string;
-  campaigns: Array<{ id: string; channel: UnfinishedMethod; status: string }>;
+  /**
+   * `payload` is the campaign's stored channel_payload: the words this group was created with.
+   * Every run (first or replay) sends those, never the words of the request in hand (S4 test P3-5).
+   */
+  campaigns: Array<{ id: string; channel: UnfinishedMethod; status: string; payload?: unknown }>;
+}
+
+/**
+ * The group's own words, by method, from each campaign's stored payload (email: subject and
+ * body_text; SMS: body; push: title and body). A method whose campaign carries no readable payload
+ * has no words here, so nobody is sent anything by it.
+ */
+export function groupMethods(group: PreparedGroup): UnfinishedMethodsInput {
+  const out: UnfinishedMethodsInput = {};
+  const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+  for (const campaign of group.campaigns) {
+    const p = campaign.payload !== null && typeof campaign.payload === "object"
+      ? campaign.payload as Record<string, unknown>
+      : null;
+    if (p === null) continue;
+    if (campaign.channel === "email") {
+      const subject = str(p.subject);
+      const body = str(p.body_text) ?? str(p.body_html);
+      if (subject !== null && body !== null) out.email = { subject, body };
+    } else if (campaign.channel === "sms") {
+      const body = str(p.body);
+      if (body !== null) out.sms = { body };
+    } else if (campaign.channel === "push") {
+      const body = str(p.body);
+      if (body !== null) out.push = { title: str(p.title) ?? "", body };
+    }
+  }
+  return out;
 }
 
 export type ProviderAnswer = { ok: true } | { ok: false; error: string };
@@ -327,6 +359,11 @@ export async function runUnfinishedSend(
   const pageSize = options.pageSize ?? UNFINISHED_SEND_PAGE;
   const outOfTime = (): boolean => deps.now() - started >= budgetMs;
   const group = await deps.prepare(actorId, body);
+  // The words stored for this group. On a replay the request's own methods are ignored; on the
+  // first run they are the same words (prepare just stored them), kept as the fallback.
+  const methods: UnfinishedMethodsInput = group.replay
+    ? groupMethods(group)
+    : { ...body.methods, ...groupMethods(group) };
   const result: UnfinishedSendResult = {
     groupId: group.groupId,
     replay: group.replay,
@@ -400,7 +437,7 @@ export async function runUnfinishedSend(
         let answer: ProviderAnswer = { ok: false, error: "provider_failed" };
         try {
           const brandName = person.brandName ?? "Mingla";
-          if (campaign.channel === "email" && body.methods.email && person.email && finishUrl !== null) {
+          if (campaign.channel === "email" && methods.email && person.email && finishUrl !== null) {
             const link = await deps.shortLink(campaign.id, claim.messageId, finishUrl);
             const values = tokenValues(person, link);
             const unsubscribeUrl = `${deps.unsubscribeOrigin.replace(/\/+$/, "")}/${await deps.signUnsubscribe(
@@ -409,8 +446,8 @@ export async function runUnfinishedSend(
               claim.ledgerId,
             )}`;
             const rendered = renderUnfinishedMessageEmail({
-              subject: body.methods.email.subject,
-              body: body.methods.email.body,
+              subject: methods.email.subject,
+              body: methods.email.body,
               values,
               brandName,
               unsubscribeUrl,
@@ -426,20 +463,20 @@ export async function runUnfinishedSend(
               unsubscribeUrl,
               idempotencyKey: `unfinished-message-${claim.ledgerId}`,
             });
-          } else if (campaign.channel === "sms" && body.methods.sms && person.phone && finishUrl !== null) {
+          } else if (campaign.channel === "sms" && methods.sms && person.phone && finishUrl !== null) {
             const link = await deps.shortLink(campaign.id, claim.messageId, finishUrl);
             answer = await deps.sendSms({
               to: person.phone,
               brandName,
-              message: fillTokens(body.methods.sms.body, tokenValues(person, link)).trim(),
+              message: fillTokens(methods.sms.body, tokenValues(person, link)).trim(),
             });
-          } else if (campaign.channel === "push" && body.methods.push && person.userId) {
+          } else if (campaign.channel === "push" && methods.push && person.userId) {
             // Push opens the event in the app (campaignPushLink); it carries no Finish booking token.
             const values = tokenValues(person, "");
             answer = await deps.sendPush({
               userId: person.userId,
-              title: fillTokens(body.methods.push.title, values).trim() || values.event,
-              body: fillTokens(body.methods.push.body, values).replace(/\s{2,}/g, " ").trim(),
+              title: fillTokens(methods.push.title, values).trim() || values.event,
+              body: fillTokens(methods.push.body, values).replace(/\s{2,}/g, " ").trim(),
               brandName,
               brandSlug: person.brandSlug,
               eventSlug: person.eventSlug,

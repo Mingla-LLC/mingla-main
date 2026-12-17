@@ -1307,39 +1307,33 @@ GRANT EXECUTE ON FUNCTION public.biz_checkout_reminder_settings_set(jsonb) TO au
 -- ---------------------------------------------------------------------------
 
 -- One waiting person as the host sees them. (Internal: not executable by anon or authenticated.)
--- status: stopped > unsubscribed > reminded > waiting.
+-- status: unsubscribed > stopped > reminded > waiting. `reachableBy` is the Message reach itself
+-- (unfinished_checkout_reach: unsubscribes AND email/SMS suppressions such as a STOP reply), and
+-- 'unsubscribed' is exactly the people the Message quote counts in its k: they left a contact and
+-- no method reaches them any more. So the sheet never offers Message to someone who replied STOP,
+-- and the page's "{k} unsubscribed" and the rows' chips agree (S4 test P2-2).
 CREATE OR REPLACE FUNCTION public.unfinished_checkout_host_row(p_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
 DECLARE
   u public.unfinished_checkouts%ROWTYPE;
   v_unsub boolean;
-  v_reach text[] := ARRAY[]::text[];
+  v_email_unsub boolean;
+  v_reach text[];
   v_sent_any boolean;
 BEGIN
   SELECT * INTO u FROM public.unfinished_checkouts WHERE id = p_id;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  v_unsub := u.email IS NOT NULL AND EXISTS (
+  -- Best method first (D11): push, email, SMS. Method names only, never the contact itself.
+  v_reach := public.unfinished_checkout_reach(u.id);
+  v_unsub := (u.email IS NOT NULL OR u.phone_e164 IS NOT NULL) AND cardinality(v_reach) = 0;
+  -- The timeline's "Unsubscribed" line: when they unsubscribed from email.
+  v_email_unsub := u.email IS NOT NULL AND EXISTS (
     SELECT 1 FROM public.marketing_unsubscribes mu
      WHERE lower(mu.contact_email) = u.email AND mu.channel IN ('email','all')
        AND (mu.scope = 'global' OR (mu.scope = 'brand' AND mu.brand_id = u.brand_id)
             OR (mu.scope = 'account' AND mu.account_id IN (
                   SELECT b.account_id FROM public.brands b WHERE b.id = u.brand_id))));
-  -- Best method first (D11): push, email, SMS. Method names only, never the contact itself.
-  IF u.buyer_user_id IS NOT NULL AND public.brand_form_push_eligible(u.buyer_user_id) THEN
-    v_reach := v_reach || 'push'::text;
-  END IF;
-  IF u.email IS NOT NULL AND NOT v_unsub THEN
-    v_reach := v_reach || 'email'::text;
-  END IF;
-  IF u.phone_e164 IS NOT NULL AND NOT EXISTS (
-       SELECT 1 FROM public.marketing_unsubscribes mu
-        WHERE mu.contact_phone = u.phone_e164 AND mu.channel IN ('sms','all')
-          AND (mu.scope = 'global' OR (mu.scope = 'brand' AND mu.brand_id = u.brand_id)
-               OR (mu.scope = 'account' AND mu.account_id IN (
-                     SELECT b.account_id FROM public.brands b WHERE b.id = u.brand_id)))) THEN
-    v_reach := v_reach || 'sms'::text;
-  END IF;
   v_sent_any := EXISTS (SELECT 1 FROM public.unfinished_checkout_messages m
                          WHERE m.unfinished_id = u.id AND m.state = 'sent');
   RETURN jsonb_build_object(
@@ -1356,8 +1350,8 @@ BEGIN
     'currency', u.currency,
     'step', u.step,
     'leftAt', u.last_activity_at,
-    'status', CASE WHEN NOT u.reminders_on THEN 'stopped'
-                   WHEN v_unsub THEN 'unsubscribed'
+    'status', CASE WHEN v_unsub THEN 'unsubscribed'
+                   WHEN NOT u.reminders_on THEN 'stopped'
                    WHEN v_sent_any THEN 'reminded'
                    ELSE 'waiting' END,
     'reachableBy', to_jsonb(v_reach),
@@ -1395,7 +1389,7 @@ BEGIN
         UNION ALL
         SELECT y.ts, 5, jsonb_build_object('at', y.ts, 'kind', 'unsubscribed')
           FROM (SELECT min(mu.unsubscribed_at) AS ts FROM public.marketing_unsubscribes mu
-                 WHERE v_unsub AND lower(mu.contact_email) = u.email
+                 WHERE v_email_unsub AND lower(mu.contact_email) = u.email
                    AND mu.channel IN ('email','all')) y
          WHERE y.ts IS NOT NULL
       ) t));
@@ -1763,9 +1757,14 @@ $fn$;
 --   recentlyMessaged  of those, messaged by the host inside the window (left out)
 --   byPush/byEmail/bySms  the rest, by the one best method each would get
 --   reachable         byPush + byEmail + bySms (the n of "Message all {n}")
---   unsubscribed      left a contact but every one is unsubscribed, STOP or suppressed (the k)
+--   unsubscribed      left a contact but every one is unsubscribed, STOP or suppressed (the k);
+--                     the same people the page's rows mark 'unsubscribed' (S4 test P2-2), so it
+--                     is counted before the window
 --   leftOut           everyone else left out (unsubscribed plus nothing to reach them by)
 --   personName        only when exactly one person was asked for (names show as typed, Seth 16 Dec)
+--   reachBy           the reachable people (byPush + byEmail + bySms) by EVERY method each can
+--                     get, keyed 'push+email', 'sms', ... (best first): the composer's Review
+--                     counts only the people the methods left on reach (S4 test P2-3)
 CREATE OR REPLACE FUNCTION public.biz_marketing_unfinished_quote_v1(
   p_event_id uuid, p_unfinished_ids uuid[] DEFAULT NULL)
 RETURNS jsonb
@@ -1780,6 +1779,7 @@ DECLARE
   v_unsub integer := 0;
   v_none integer := 0;
   v_name text;
+  v_reach_by jsonb := '{}'::jsonb;
 BEGIN
   PERFORM public.unfinished_checkout_host_brand(p_event_id, 'marketing_manager');
   IF p_unfinished_ids IS NOT NULL AND cardinality(p_unfinished_ids) NOT BETWEEN 1 AND 500 THEN
@@ -1787,19 +1787,26 @@ BEGIN
   END IF;
   v_flag := COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false);
   IF v_flag THEN
-    SELECT count(*),
-           count(*) FILTER (WHERE b.recent),
-           count(*) FILTER (WHERE NOT b.recent AND b.m = 'push'),
-           count(*) FILTER (WHERE NOT b.recent AND b.m = 'email'),
-           count(*) FILTER (WHERE NOT b.recent AND b.m = 'sms'),
-           count(*) FILTER (WHERE NOT b.recent AND b.m IS NULL AND b.has_contact),
-           count(*) FILTER (WHERE NOT b.recent AND b.m IS NULL AND NOT b.has_contact)
-      INTO v_waiting, v_recent, v_push, v_email, v_sms, v_unsub, v_none
-      FROM (SELECT public.unfinished_checkout_best_method(u.id, ARRAY['push','email','sms']) AS m,
-                   public.unfinished_checkout_recently_messaged(u.id) AS recent,
-                   (u.email IS NOT NULL OR u.phone_e164 IS NOT NULL) AS has_contact
-              FROM public.unfinished_checkout_waiting_pool(p_event_id, p_unfinished_ids) AS p(id)
-              JOIN public.unfinished_checkouts u ON u.id = p.id) b;
+    -- Everyone waiting falls in exactly one bucket: unsubscribed or nothing to reach them by
+    -- (whatever the window), else messaged inside the window, else their best method.
+    WITH b AS MATERIALIZED (
+      SELECT public.unfinished_checkout_reach(u.id) AS r,
+             public.unfinished_checkout_recently_messaged(u.id) AS recent,
+             (u.email IS NOT NULL OR u.phone_e164 IS NOT NULL) AS has_contact
+        FROM public.unfinished_checkout_waiting_pool(p_event_id, p_unfinished_ids) AS p(id)
+        JOIN public.unfinished_checkouts u ON u.id = p.id),
+    k AS (
+      SELECT array_to_string(b.r, '+') AS combo, count(*) AS n
+        FROM b WHERE cardinality(b.r) > 0 AND NOT b.recent GROUP BY 1)
+    SELECT (SELECT count(*) FROM b),
+           (SELECT count(*) FROM b WHERE cardinality(b.r) > 0 AND b.recent),
+           (SELECT count(*) FROM b WHERE cardinality(b.r) > 0 AND NOT b.recent AND b.r[1] = 'push'),
+           (SELECT count(*) FROM b WHERE cardinality(b.r) > 0 AND NOT b.recent AND b.r[1] = 'email'),
+           (SELECT count(*) FROM b WHERE cardinality(b.r) > 0 AND NOT b.recent AND b.r[1] = 'sms'),
+           (SELECT count(*) FROM b WHERE cardinality(b.r) = 0 AND b.has_contact),
+           (SELECT count(*) FROM b WHERE cardinality(b.r) = 0 AND NOT b.has_contact),
+           (SELECT COALESCE(jsonb_object_agg(k.combo, k.n), '{}'::jsonb) FROM k)
+      INTO v_waiting, v_recent, v_push, v_email, v_sms, v_unsub, v_none, v_reach_by;
     IF p_unfinished_ids IS NOT NULL AND cardinality(p_unfinished_ids) = 1 THEN
       SELECT NULLIF(btrim(COALESCE(u.name, '')), '') INTO v_name
         FROM public.unfinished_checkouts u
@@ -1813,7 +1820,7 @@ BEGIN
     'byPush', v_push, 'byEmail', v_email, 'bySms', v_sms,
     'reachable', v_push + v_email + v_sms,
     'unsubscribed', v_unsub, 'leftOut', v_unsub + v_none,
-    'personName', v_name);
+    'personName', v_name, 'reachBy', v_reach_by);
 END;
 $fn$;
 
@@ -1877,7 +1884,10 @@ BEGIN
     RAISE EXCEPTION 'insufficient_permission' USING ERRCODE = '42501';
   END IF;
   RETURN jsonb_build_object('replay', true, 'groupId', p_group_id,
-    'campaigns', (SELECT jsonb_agg(jsonb_build_object('id', c.id, 'channel', c.channel, 'status', c.status)
+    -- 'payload' is each method's stored words: a replay sends them, never the new request's
+    -- (S4 test P3-5).
+    'campaigns', (SELECT jsonb_agg(jsonb_build_object('id', c.id, 'channel', c.channel, 'status', c.status,
+                                                      'payload', c.channel_payload)
                                    ORDER BY array_position(ARRAY['push','email','sms'], c.channel))
                     FROM public.marketing_campaigns c
                    WHERE c.id = p_group_id OR c.campaign_group_id = p_group_id));
@@ -2018,7 +2028,8 @@ BEGIN
     RETURN v_replay;
   END;
   RETURN jsonb_build_object('replay', false, 'groupId', p_client_request_id,
-    'campaigns', (SELECT jsonb_agg(jsonb_build_object('id', c.id, 'channel', c.channel, 'status', c.status)
+    'campaigns', (SELECT jsonb_agg(jsonb_build_object('id', c.id, 'channel', c.channel, 'status', c.status,
+                                                      'payload', c.channel_payload)
                                    ORDER BY array_position(ARRAY['push','email','sms'], c.channel))
                     FROM public.marketing_campaigns c WHERE c.campaign_group_id = p_client_request_id));
 END;
@@ -2058,8 +2069,11 @@ BEGIN
     SELECT array_agg(x::uuid) INTO v_ids FROM jsonb_array_elements_text(a.query_definition->'unfinished_ids') x;
   END IF;
   v_group := COALESCE(c.campaign_group_id, c.id);
+  -- The methods the host left on, whatever each campaign's status: a method whose campaign closed
+  -- (an allowance stop closes it 'cancelled') never hands its people to another method of the
+  -- group. Only a method the host switched off falls to the next one (spec §4.9; S4 test P2-1).
   SELECT array_agg(g.channel) INTO v_methods FROM public.marketing_campaigns g
-   WHERE COALESCE(g.campaign_group_id, g.id) = v_group AND g.status <> 'cancelled';
+   WHERE COALESCE(g.campaign_group_id, g.id) = v_group;
   RETURN QUERY
   SELECT jsonb_build_object(
     'unfinishedId', u.id,
@@ -2135,6 +2149,13 @@ BEGIN
   IF NOT public.unfinished_checkout_budget_ok(c.brand_id, c.channel) THEN
     RETURN jsonb_build_object('skipped', 'allowance');
   END IF;
+  -- Row locks in the reminder sender's order (unfinished_checkout_begin_send locks its reminder
+  -- row, then the record): this person's reminder rows first, then their record. The other order
+  -- deadlocked against a reminder sending at the same moment (40P01; S4 test P3-2).
+  PERFORM 1 FROM public.unfinished_checkout_messages x
+   WHERE x.unfinished_id = p_unfinished_id AND x.kind IN ('reminder_1','reminder_2')
+   ORDER BY x.id
+     FOR UPDATE;
   SELECT * INTO u FROM public.unfinished_checkouts WHERE id = p_unfinished_id FOR UPDATE;
   IF NOT FOUND OR u.status <> 'unfinished' OR u.is_test OR u.brand_id <> c.brand_id
      OR u.event_id::text IS DISTINCT FROM (SELECT a.query_definition->>'event_id' FROM public.marketing_audiences a
@@ -2145,8 +2166,10 @@ BEGIN
   IF public.unfinished_checkout_paid_order_for(u.id) IS NOT NULL THEN
     RETURN jsonb_build_object('skipped', 'paid');
   END IF;
-  -- One host message per person per window across every group: serialise on each address
-  -- (email before phone, always), so two groups cannot both pass the check below.
+  -- One host message per person per window across every group: serialise on each address and on
+  -- the app account (email, then phone, then account, always), so two groups cannot both pass the
+  -- check below. The account lock is the push identity: two records under one account would
+  -- otherwise each get a push when two groups send at once (S4 test P3-1).
   IF u.email IS NOT NULL THEN
     PERFORM pg_catalog.pg_advisory_xact_lock(
       pg_catalog.hashtextextended('unfinished_checkout_host_message:' || u.event_id::text || ':' || u.email, 4928));
@@ -2154,6 +2177,10 @@ BEGIN
   IF u.phone_e164 IS NOT NULL THEN
     PERFORM pg_catalog.pg_advisory_xact_lock(
       pg_catalog.hashtextextended('unfinished_checkout_host_message:' || u.event_id::text || ':' || u.phone_e164, 4928));
+  END IF;
+  IF u.buyer_user_id IS NOT NULL THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('unfinished_checkout_host_message:' || u.event_id::text || ':user:' || u.buyer_user_id::text, 4928));
   END IF;
   v_group := COALESCE(c.campaign_group_id, c.id);
   IF EXISTS (SELECT 1 FROM public.unfinished_checkout_messages m
@@ -2163,8 +2190,9 @@ BEGIN
   IF public.unfinished_checkout_recently_messaged(u.id) THEN
     RETURN jsonb_build_object('skipped', 'recently_messaged');
   END IF;
+  -- Every method of the group, whatever its campaign's status (S4 test P2-1, as in the audience).
   SELECT array_agg(g.channel) INTO v_methods FROM public.marketing_campaigns g
-   WHERE COALESCE(g.campaign_group_id, g.id) = v_group AND g.status <> 'cancelled';
+   WHERE COALESCE(g.campaign_group_id, g.id) = v_group;
   IF public.unfinished_checkout_best_method(u.id, v_methods) IS DISTINCT FROM c.channel THEN
     RETURN jsonb_build_object('skipped', 'not_reachable');
   END IF;
@@ -2221,10 +2249,15 @@ BEGIN
   UPDATE public.marketing_messages
      SET status = 'failed', failure_reason = left(COALESCE(p_reason, 'provider_failed'), 60)
    WHERE campaign_id = m.campaign_id AND recipient_ref = m.unfinished_id;
-  UPDATE public.unfinished_checkout_messages
+  -- The skipped reminder comes back only while the person is still waiting and unpaid: a record
+  -- that paid or closed meanwhile keeps it skipped (S4 test P3-3).
+  UPDATE public.unfinished_checkout_messages x
      SET state = 'scheduled', skip_reason = NULL
-   WHERE unfinished_id = m.unfinished_id AND state = 'skipped_host_message'
-     AND skip_reason = 'host_message:' || m.id::text;
+    FROM public.unfinished_checkouts u
+   WHERE x.unfinished_id = m.unfinished_id AND x.state = 'skipped_host_message'
+     AND x.skip_reason = 'host_message:' || m.id::text
+     AND u.id = x.unfinished_id AND u.status = 'unfinished'
+     AND public.unfinished_checkout_paid_order_for(u.id) IS NULL;
   RETURN true;
 END;
 $fn$;

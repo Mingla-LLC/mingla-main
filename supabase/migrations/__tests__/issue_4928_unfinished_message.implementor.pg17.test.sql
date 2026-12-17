@@ -34,14 +34,23 @@
 --   M-15 (after the transaction, committed fixture, two sessions over dblink) two prepares with
 --        the same request id at once: the second waits on the first, hits 23505 and is answered
 --        as a replay of the same group (no error, no second group)
+--   M-17 (S4 rework) P2-1 an allowance stop on email never hands its people to SMS in the group;
+--        P2-2 the person's reach drops a STOP'd phone and 'unsubscribed' (nothing reaches them)
+--        matches the quote's k; P2-3 the quote's reachBy; P3-3 a failed Message after the person
+--        paid leaves their reminder skipped
+--   M-18 (S4 rework, committed fixture, dblink) P3-1 two records of one app account in two
+--        groups at once get one push; P3-2 a reminder send and a Message claim on one person at
+--        once finish without a deadlock
 --
 -- Fails on revert: without §8 every block fails; with the paid re-check dropped M-5 fails; with
 -- the ON CONFLICT claim dropped M-8 fails; with the reminder skip dropped M-7 fails; with a
 -- contact written to marketing_messages M-6 fails; with the reach filters dropped M-4 fails; with
 -- the window check dropped M-12 fails; with the allowance call dropped M-13 fails; with the
 -- unique_violation handler dropped M-15 fails; without 'unfinished_checkouts' in the claim's
--- sealed kinds M-16 fails.
--- contact written to marketing_messages M-6 fails; with the reach filters dropped M-4 fails.
+-- sealed kinds M-16 fails. S4 rework: put back `status <> 'cancelled'` and M-17 P2-1 fails; the
+-- old person reach and M-17 P2-2 fails; reachBy dropped and M-2 fails; the old reminder restore
+-- and M-17 P3-3 fails; the account lock dropped and M-18 P3-1 fails; the record locked before
+-- the reminder rows and M-18 P3-2 fails (40P01).
 \set ON_ERROR_STOP on
 
 CREATE FUNCTION pg_temp.ok(p_ok boolean, p_msg text) RETURNS void LANGUAGE plpgsql AS $$
@@ -211,7 +220,7 @@ DECLARE q jsonb; one jsonb; v_text text;
 BEGIN
   q := public.biz_marketing_unfinished_quote_v1(pg_temp.u('e1'));
   PERFORM pg_temp.ok((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(q) k)
-      = ARRAY['byEmail','byPush','bySms','eventTitle','flagOn','leftOut','personName','reachable',
+      = ARRAY['byEmail','byPush','bySms','eventTitle','flagOn','leftOut','personName','reachable','reachBy',
               'recentlyMessaged','unsubscribed','waiting'],
     'M-2 the quote is an exact list of counts (no person, no contact key)');
   v_text := lower(q::text);
@@ -223,6 +232,10 @@ BEGIN
     'M-2 8 still waiting: 1 by push, 2 by email, 2 by SMS, so Message all 5 (test, open and closed not counted) (SC-F1)');
   PERFORM pg_temp.ok((q->>'unsubscribed')::int = 2 AND (q->>'leftOut')::int = 3,
     'M-2 2 unsubscribed are left out (the subline k); with Nia (no contact) 3 are left out in all');
+  -- S4 test P2-3: every method each reachable person can get (best first), so the composer's
+  -- Review counts only the people the methods left on reach.
+  PERFORM pg_temp.ok(q->'reachBy' = '{"push+email": 1, "email+sms": 1, "email": 1, "sms": 2}'::jsonb,
+    'M-17 reachBy: Pia push+email, Ken email+sms, Sam email, Pat and Ula sms (Bisi, Stu, Nia none)');
   one := public.biz_marketing_unfinished_quote_v1(pg_temp.u('e1'), ARRAY[pg_temp.u('ken')]);
   PERFORM pg_temp.ok((one->>'waiting')::int = 1 AND (one->>'byEmail')::int = 1 AND (one->>'byPush')::int = 0
       AND (one->>'bySms')::int = 0 AND (one->>'reachable')::int = 1 AND one->>'personName' = 'Ken Example',
@@ -695,6 +708,124 @@ END
 $m11b$;
 RESET ROLE;
 
+-- M-17 (S4 rework) -----------------------------------------------------------------------------
+--   P2-1 an allowance stop on email (its campaign closed 'cancelled') never hands that method's
+--        people to SMS in the same group: only a method the host switched off falls through
+--   P2-2 the person's reach is the Message reach (a STOP reply removes SMS); 'unsubscribed' means
+--        "left a contact, and nothing reaches them", before Reminders stopped; the page's k and
+--        the rows' chips agree
+--   P3-3 a Message that fails after the person paid leaves their reminder skipped
+DO $m17fix$
+BEGIN
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.brands(id, account_id, name, slug, default_currency)
+  VALUES (pg_temp.u('brand_r'), pg_temp.u('owner'), 'Lantern Room M4928 R', 'm4928-brand-r', 'USD');
+  INSERT INTO public.brand_team_members(brand_id, user_id, role, accepted_at)
+  VALUES (pg_temp.u('brand_r'), pg_temp.u('owner'), 'brand_owner', now()),
+         (pg_temp.u('brand_r'), pg_temp.u('mm'), 'marketing_manager', now());
+  INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency)
+  VALUES (pg_temp.u('er'), pg_temp.u('brand_r'), 'Rework Night', 'm4928-er', 'event', 'scheduled', 'public', 'UTC', 'USD');
+  INSERT INTO public.event_dates(event_id, start_at, end_at, timezone, is_master)
+  VALUES (pg_temp.u('er'), now() + interval '5 days', now() + interval '5 days 4 hours', 'UTC', true);
+  PERFORM set_config('session_replication_role', 'origin', true);
+  -- Ada: email and phone (best: email). Ben: phone only (SMS). Cy: email, with a reminder due.
+  -- Dee: email, and her phone replied STOP. Eve: phone only, replied STOP. Fay: phone only,
+  -- replied STOP, and the host stopped her reminders.
+  PERFORM pg_temp.person('r_ada', 'er', 'Ada Both', 'ada@m4928-guest.com', '+447700900411');
+  PERFORM pg_temp.person('r_ben', 'er', 'Ben Phone', NULL, '+447700900412');
+  PERFORM pg_temp.person('r_cy', 'er', 'Cy Email', 'cy@m4928-guest.com', NULL);
+  PERFORM pg_temp.person('r_dee', 'er', 'Dee Stop', 'dee@m4928-guest.com', '+447700900414');
+  PERFORM pg_temp.person('r_eve', 'er', 'Eve Stop', NULL, '+447700900415');
+  PERFORM pg_temp.person('r_fay', 'er', 'Fay Stop', NULL, '+447700900416');
+  UPDATE public.unfinished_checkouts SET reminders_on = false, reminders_stopped_at = now() WHERE id = pg_temp.u('r_fay');
+  INSERT INTO public.channel_suppressions(contact, channel, scope, reason)
+  VALUES ('+447700900414', 'sms', 'all', 'stop_keyword'),
+         ('+447700900415', 'sms', 'all', 'stop_keyword'),
+         ('+447700900416', 'sms', 'marketing', 'stop_keyword');
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at)
+  VALUES (pg_temp.u('r_cy'), 'reminder_1', 'email', 'scheduled', now() + interval '20 minutes');
+END
+$m17fix$;
+
+DO $m17a$
+DECLARE c_email uuid; c_sms uuid; s jsonb;
+BEGIN
+  PERFORM public.unfinished_checkout_message_prepare(pg_temp.u('mm'), pg_temp.u('er'),
+    ARRAY[pg_temp.u('r_ada'), pg_temp.u('r_ben')], pg_temp.u('g_r1'),
+    jsonb_build_object('email', jsonb_build_object('subject', 'Still waiting', 'body', 'Hi {finish_link}'),
+                       'sms', jsonb_build_object('body', 'Finish: {finish_link}')));
+  SELECT id INTO c_email FROM public.marketing_campaigns WHERE campaign_group_id = pg_temp.u('g_r1') AND channel = 'email';
+  SELECT id INTO c_sms FROM public.marketing_campaigns WHERE campaign_group_id = pg_temp.u('g_r1') AND channel = 'sms';
+  PERFORM pg_temp.ok(pg_temp.recipients(c_email) = jsonb_build_object(pg_temp.u('r_ada')::text, 'email')
+      AND pg_temp.recipients(c_sms) = jsonb_build_object(pg_temp.u('r_ben')::text, 'sms'),
+    'M-17 P2-1 Ada (email and phone) is the email campaign''s, Ben the SMS campaign''s');
+  -- The month's emails are used up: Ada's email is refused, and with nobody tried the email
+  -- campaign closes 'cancelled' (what the send does at an allowance stop).
+  INSERT INTO public.brand_messaging_limits(brand_id, email_monthly, sms_monthly, push_monthly, week_warning_at, reason)
+  VALUES (pg_temp.u('brand_r'), 0, 1000, NULL, 3, 'm4928 rework allowance');
+  s := public.unfinished_checkout_message_begin(c_email, pg_temp.u('r_ada'), pg_temp.hash('ada'));
+  PERFORM pg_temp.ok(s->>'skipped' = 'allowance', 'M-17 P2-1 the email allowance stops Ada''s email');
+  PERFORM pg_temp.ok(public.unfinished_checkout_message_finalize(c_email) = 'cancelled',
+    'M-17 P2-1 the email campaign closes cancelled (nobody tried)');
+  PERFORM pg_temp.ok(pg_temp.recipients(c_sms) = jsonb_build_object(pg_temp.u('r_ben')::text, 'sms'),
+    'M-17 P2-1 the SMS campaign still resolves only Ben: Ada is not handed to SMS by the allowance stop');
+  s := public.unfinished_checkout_message_begin(c_sms, pg_temp.u('r_ada'), pg_temp.hash('ada-sms'));
+  PERFORM pg_temp.ok(s->>'skipped' = 'not_reachable'
+      AND NOT EXISTS (SELECT 1 FROM public.unfinished_checkout_messages WHERE unfinished_id = pg_temp.u('r_ada') AND kind = 'host_message'),
+    'M-17 P2-1 and an SMS claim for Ada is refused (email is still her method in this group)');
+  DELETE FROM public.brand_messaging_limits WHERE brand_id = pg_temp.u('brand_r');
+END
+$m17a$;
+
+DO $m17b$
+DECLARE r jsonb;
+BEGIN
+  -- P3-3: Cy's email is claimed (her reminder skipped), she pays, then the provider fails.
+  PERFORM public.unfinished_checkout_message_prepare(pg_temp.u('mm'), pg_temp.u('er'), ARRAY[pg_temp.u('r_cy')],
+    pg_temp.u('g_r2'), jsonb_build_object('email', jsonb_build_object('subject', 'Still waiting', 'body', 'Hi {finish_link}')));
+  r := public.unfinished_checkout_message_begin(pg_temp.u('g_r2'), pg_temp.u('r_cy'), pg_temp.hash('cy'));
+  PERFORM pg_temp.ok(r ? 'ledgerId' AND (SELECT state FROM public.unfinished_checkout_messages
+                                          WHERE unfinished_id = pg_temp.u('r_cy') AND kind = 'reminder_1') = 'skipped_host_message',
+    'M-17 P3-3 Cy is claimed and her reminder skipped');
+  INSERT INTO public.orders(id, event_id, buyer_name, buyer_email, buyer_phone_e164, total_cents,
+    currency, payment_method, payment_status, source, is_door_sale, confirmed_at)
+  VALUES (pg_temp.u('o_cy'), pg_temp.u('er'), 'Cy Email', 'cy@m4928-guest.com', '+12025550488', 2600, 'USD',
+          'online_card', 'paid', 'online_checkout', false, now());
+  PERFORM public.unfinished_checkout_message_finish((r->>'ledgerId')::uuid, false, 'provider_failed');
+  PERFORM pg_temp.ok((SELECT state FROM public.unfinished_checkout_messages
+                       WHERE unfinished_id = pg_temp.u('r_cy') AND kind = 'reminder_1') = 'skipped_host_message'
+      AND (SELECT state FROM public.unfinished_checkout_messages WHERE id = (r->>'ledgerId')::uuid) = 'failed',
+    'M-17 P3-3 a failed Message after Cy paid leaves her reminder skipped (it is not put back to scheduled)');
+END
+$m17b$;
+
+SELECT pg_temp.as_user(pg_temp.u('mm'));
+SET LOCAL ROLE authenticated;
+DO $m17c$
+DECLARE q jsonb; rows jsonb; v_unsub_rows integer;
+BEGIN
+  rows := public.biz_unfinished_checkouts_list(pg_temp.u('er'))->'rows';
+  PERFORM pg_temp.ok((SELECT x->'reachableBy' FROM jsonb_array_elements(rows) x WHERE x->>'id' = pg_temp.u('r_dee')::text)
+      = '["email"]'::jsonb
+      AND (SELECT x->>'status' FROM jsonb_array_elements(rows) x WHERE x->>'id' = pg_temp.u('r_dee')::text) <> 'unsubscribed',
+    'M-17 P2-2 Dee replied STOP: the sheet offers her email only, never SMS');
+  PERFORM pg_temp.ok((SELECT x->'reachableBy' = '[]'::jsonb AND x->>'status' = 'unsubscribed'
+                        FROM jsonb_array_elements(rows) x WHERE x->>'id' = pg_temp.u('r_eve')::text),
+    'M-17 P2-2 Eve replied STOP and left no email: no method (no Message on her sheet), chip Unsubscribed');
+  PERFORM pg_temp.ok((SELECT x->>'status' FROM jsonb_array_elements(rows) x WHERE x->>'id' = pg_temp.u('r_fay')::text)
+      = 'unsubscribed',
+    'M-17 P2-2 Fay (STOP, reminders stopped) shows Unsubscribed, as the page''s count has her');
+  q := public.biz_marketing_unfinished_quote_v1(pg_temp.u('er'));
+  SELECT count(*) INTO v_unsub_rows FROM jsonb_array_elements(rows) x WHERE x->>'status' = 'unsubscribed';
+  PERFORM pg_temp.ok((q->>'unsubscribed')::int = 2 AND v_unsub_rows = 2,
+    'M-17 P2-2 the page''s "{k} unsubscribed" (2: Eve, Fay) equals the rows marked Unsubscribed');
+  PERFORM pg_temp.ok(q->'reachBy' = '{"email+sms": 1, "sms": 1, "email": 1}'::jsonb
+      AND (q->>'reachable')::int = 3,
+    'M-17 P2-3 reachBy: Ada email+sms, Ben sms, Dee email (Cy paid; STOP never counts as SMS)');
+END
+$m17c$;
+RESET ROLE;
+
 ROLLBACK;
 
 -- M-15 two prepares with the same request id at once (committed fixture, two sessions) ----------
@@ -764,3 +895,130 @@ $m15clean$;
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.brands WHERE id = md5('m15:brand')::uuid)
     AND NOT EXISTS (SELECT 1 FROM public.marketing_campaigns WHERE campaign_group_id = md5('m15:group')::uuid),
   'M-15 the committed race fixture is removed');
+
+-- M-18 (S4 rework, committed fixture, two sessions over dblink) ----------------------------------
+--   P3-1 two records under one app account, in two groups sending at once: the second claim waits
+--        on the account (the push identity) and is refused as recently messaged: one push, not two
+--   P3-2 a reminder send and a Message claim on the same person at once finish without a
+--        deadlock (40P01): both take the reminder row before the record
+CREATE TEMP TABLE m18_flags AS
+  SELECT f.flag_key, f.is_enabled FROM public.feature_flags f WHERE f.flag_key IN ('checkout_recovery', 'BRAND_FORMS_PUSH');
+DO $m18fix$
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (md5('m18:mm')::uuid, 'm18-mm@m4928-staff.com'),
+                                           (md5('m18:app')::uuid, 'm18-app@m4928-staff.com');
+  INSERT INTO public.profiles(id, email, display_name, first_name, last_name)
+  VALUES (md5('m18:mm')::uuid, 'm18-mm@m4928-staff.com', 'M18 Person', 'M18', 'Person'),
+         (md5('m18:app')::uuid, 'm18-app@m4928-staff.com', 'M18 App', 'M18', 'App') ON CONFLICT (id) DO NOTHING;
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.brands(id, account_id, name, slug, default_currency)
+  VALUES (md5('m18:brand')::uuid, md5('m18:mm')::uuid, 'Lantern Room M18', 'm18-brand', 'USD');
+  INSERT INTO public.brand_team_members(brand_id, user_id, role, accepted_at)
+  VALUES (md5('m18:brand')::uuid, md5('m18:mm')::uuid, 'brand_owner', now());
+  INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency)
+  VALUES (md5('m18:e')::uuid, md5('m18:brand')::uuid, 'Lock Night', 'm18-e', 'event', 'scheduled', 'public', 'UTC', 'USD');
+  INSERT INTO public.event_dates(event_id, start_at, end_at, timezone, is_master)
+  VALUES (md5('m18:e')::uuid, now() + interval '5 days', now() + interval '5 days 4 hours', 'UTC', true);
+  PERFORM set_config('session_replication_role', 'origin', true);
+  INSERT INTO public.feature_flags(flag_key, is_enabled, description)
+  VALUES ('BRAND_FORMS_PUSH', true, 'm4928 m18 fixture') ON CONFLICT (flag_key) DO UPDATE SET is_enabled = true;
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'checkout_recovery';
+  INSERT INTO public.brand_form_push_capable(user_id, platform, app_version, screen_version, last_seen_at)
+  VALUES (md5('m18:app')::uuid, 'ios', '1.31.0', 1, now());
+  -- Two records of one app account (two different emails), and one person with a reminder due.
+  INSERT INTO public.unfinished_checkouts(id, unfinished_key, event_id, brand_id, buyer_user_id, name, email,
+    cart, cart_total_minor, currency, step, surface, status, created_at, last_activity_at, unfinished_at)
+  VALUES (md5('m18:x1')::uuid, md5('m18:key:x1')::uuid, md5('m18:e')::uuid, md5('m18:brand')::uuid, md5('m18:app')::uuid,
+          'Xan One', 'xan1@m4928-guest.com', '{"lines":[]}'::jsonb, 2600, 'USD', 'details', 'web', 'unfinished',
+          now() - interval '3 hours', now() - interval '2 hours', now() - interval '90 minutes'),
+         (md5('m18:x2')::uuid, md5('m18:key:x2')::uuid, md5('m18:e')::uuid, md5('m18:brand')::uuid, md5('m18:app')::uuid,
+          'Xan Two', 'xan2@m4928-guest.com', '{"lines":[]}'::jsonb, 2600, 'USD', 'details', 'web', 'unfinished',
+          now() - interval '3 hours', now() - interval '2 hours', now() - interval '90 minutes'),
+         (md5('m18:y')::uuid, md5('m18:key:y')::uuid, md5('m18:e')::uuid, md5('m18:brand')::uuid, NULL,
+          'Yaa Remind', 'yaa@m4928-guest.com', '{"lines":[]}'::jsonb, 2600, 'USD', 'details', 'web', 'unfinished',
+          now() - interval '3 hours', now() - interval '2 hours', now() - interval '90 minutes');
+  INSERT INTO public.unfinished_checkout_messages(id, unfinished_id, kind, channel, state, due_at)
+  VALUES (md5('m18:r1')::uuid, md5('m18:y')::uuid, 'reminder_1', 'email', 'scheduled', now() - interval '1 minute');
+  PERFORM public.unfinished_checkout_message_prepare(md5('m18:mm')::uuid, md5('m18:e')::uuid, ARRAY[md5('m18:x1')::uuid],
+    md5('m18:g1')::uuid, '{"push":{"title":"{event}","body":"Tap to finish."}}'::jsonb);
+  PERFORM public.unfinished_checkout_message_prepare(md5('m18:mm')::uuid, md5('m18:e')::uuid, ARRAY[md5('m18:x2')::uuid],
+    md5('m18:g2')::uuid, '{"push":{"title":"{event}","body":"Tap to finish."}}'::jsonb);
+  PERFORM public.unfinished_checkout_message_prepare(md5('m18:mm')::uuid, md5('m18:e')::uuid, ARRAY[md5('m18:y')::uuid],
+    md5('m18:g3')::uuid, '{"email":{"subject":"Still waiting","body":"Hi {finish_link}"}}'::jsonb);
+END
+$m18fix$;
+
+SELECT extensions.dblink_connect('m18a', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
+SELECT extensions.dblink_connect('m18b', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
+
+-- P3-1: A claims Xan One's push and holds its transaction open; B claims Xan Two's in another group.
+SELECT extensions.dblink_exec('m18a', 'BEGIN');
+CREATE TEMP TABLE m18_a1 AS SELECT r::jsonb AS r FROM extensions.dblink('m18a', format(
+  'SELECT public.unfinished_checkout_message_begin(%L, %L, NULL)::text', md5('m18:g1')::uuid, md5('m18:x1')::uuid)) AS t(r text);
+SELECT extensions.dblink_send_query('m18b', format(
+  'SELECT public.unfinished_checkout_message_begin(%L, %L, NULL)::text', md5('m18:g2')::uuid, md5('m18:x2')::uuid));
+SELECT pg_sleep(0.5);
+SELECT pg_temp.ok(extensions.dblink_is_busy('m18b') = 1,
+  'M-18 P3-1 the second group''s claim on the same app account waits on the first');
+SELECT extensions.dblink_exec('m18a', 'COMMIT');
+CREATE TEMP TABLE m18_b1 AS SELECT r::jsonb AS r FROM extensions.dblink_get_result('m18b') AS t(r text);
+-- (an async query's result set is followed by an empty one: read it so B can be used again)
+SELECT count(*) FROM extensions.dblink_get_result('m18b') AS t(r text);
+SELECT pg_temp.ok((SELECT r ? 'ledgerId' FROM m18_a1) AND (SELECT r->>'skipped' = 'recently_messaged' FROM m18_b1)
+    AND (SELECT count(*) FROM public.unfinished_checkout_messages m JOIN public.unfinished_checkouts u ON u.id = m.unfinished_id
+          WHERE u.buyer_user_id = md5('m18:app')::uuid AND m.kind = 'host_message' AND m.state = 'sent') = 1,
+  'M-18 P3-1 one app account with two records gets one push, not two');
+
+-- P3-2: A holds Yaa's reminder row (the reminder sender's first lock) ...
+SELECT extensions.dblink_exec('m18a', 'BEGIN');
+SELECT * FROM extensions.dblink('m18a', format(
+  'SELECT id::text FROM public.unfinished_checkout_messages WHERE id = %L FOR UPDATE', md5('m18:r1')::uuid)) AS t(id text);
+-- ... B starts a Message claim on Yaa ...
+SELECT extensions.dblink_send_query('m18b', format(
+  'SELECT public.unfinished_checkout_message_begin(%L, %L, %L)::text', md5('m18:g3')::uuid, md5('m18:y')::uuid,
+  md5('m18-yaa') || md5('m18-yaax')));
+SELECT pg_sleep(0.3);
+-- ... and A's reminder send goes on to lock Yaa's record. Before the fix B held the record and
+-- waited on the reminder row: Postgres broke the cycle with 40P01.
+CREATE TEMP TABLE m18_a2 AS SELECT r FROM extensions.dblink('m18a', format(
+  'SELECT public.unfinished_checkout_begin_send(%L, %L, now() + interval ''1 day'', NULL)::text',
+  md5('m18:r1')::uuid, md5('m18-r1') || md5('m18-r1x')), false) AS t(r text);
+CREATE TEMP TABLE m18_a2_err AS SELECT extensions.dblink_error_message('m18a') AS e;
+SELECT extensions.dblink_exec('m18a', 'COMMIT', false);
+CREATE TEMP TABLE m18_b2 AS SELECT r FROM extensions.dblink_get_result('m18b', false) AS t(r text);
+CREATE TEMP TABLE m18_b2_err AS SELECT extensions.dblink_error_message('m18b') AS e;
+SELECT pg_temp.ok((SELECT e FROM m18_a2_err) = 'OK' AND (SELECT e FROM m18_b2_err) = 'OK',
+  'M-18 P3-2 neither the reminder send nor the Message claim is aborted (no 40P01 deadlock)');
+SELECT pg_temp.ok((SELECT r FROM m18_a2) = 'true'
+    AND (SELECT state FROM public.unfinished_checkout_messages WHERE id = md5('m18:r1')::uuid) = 'sent',
+  'M-18 P3-2 the reminder went out, and the Message claim ran after it');
+SELECT extensions.dblink_disconnect('m18a');
+SELECT extensions.dblink_disconnect('m18b');
+
+-- Clean up everything M-18 committed.
+DO $m18clean$
+BEGIN
+  PERFORM set_config('session_replication_role', 'replica', true);
+  DELETE FROM public.marketing_messages WHERE campaign_id IN (SELECT id FROM public.marketing_campaigns
+    WHERE campaign_group_id IN (md5('m18:g1')::uuid, md5('m18:g2')::uuid, md5('m18:g3')::uuid));
+  DELETE FROM public.unfinished_checkout_messages WHERE unfinished_id IN (md5('m18:x1')::uuid, md5('m18:x2')::uuid, md5('m18:y')::uuid);
+  DELETE FROM public.marketing_campaigns
+   WHERE campaign_group_id IN (md5('m18:g1')::uuid, md5('m18:g2')::uuid, md5('m18:g3')::uuid);
+  DELETE FROM public.marketing_audiences WHERE brand_id = md5('m18:brand')::uuid;
+  DELETE FROM public.unfinished_checkouts WHERE event_id = md5('m18:e')::uuid;
+  DELETE FROM public.brand_form_push_capable WHERE user_id = md5('m18:app')::uuid;
+  DELETE FROM public.event_dates WHERE event_id = md5('m18:e')::uuid;
+  DELETE FROM public.events WHERE id = md5('m18:e')::uuid;
+  DELETE FROM public.brand_team_members WHERE brand_id = md5('m18:brand')::uuid;
+  DELETE FROM public.brands WHERE id = md5('m18:brand')::uuid;
+  DELETE FROM public.profiles WHERE id IN (md5('m18:mm')::uuid, md5('m18:app')::uuid);
+  DELETE FROM auth.users WHERE id IN (md5('m18:mm')::uuid, md5('m18:app')::uuid);
+  PERFORM set_config('session_replication_role', 'origin', true);
+  UPDATE public.feature_flags f SET is_enabled = m.is_enabled FROM m18_flags m WHERE f.flag_key = m.flag_key;
+  DELETE FROM public.feature_flags WHERE flag_key = 'BRAND_FORMS_PUSH' AND description = 'm4928 m18 fixture'
+    AND NOT EXISTS (SELECT 1 FROM m18_flags WHERE flag_key = 'BRAND_FORMS_PUSH');
+END
+$m18clean$;
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.brands WHERE id = md5('m18:brand')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM public.unfinished_checkouts WHERE event_id = md5('m18:e')::uuid),
+  'M-18 the committed lock fixture is removed');
