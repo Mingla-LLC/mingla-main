@@ -13,6 +13,8 @@ import {
   discoverEventsItems,
   discoverKindFacets,
   discoverKindItems,
+  discoverVenuesFacets,
+  discoverVenuesItems,
   fetchDiscoverSnapshot,
   SnapshotUnavailable,
 } from "../_shared/discoverSnapshot.ts";
@@ -227,7 +229,7 @@ export function shouldLoadTicketmaster(request: Pick<DiscoverV2Request, "op" | "
 // rolled out by city. 0 is the rollback.
 export const DISCOVER_SNAPSHOT_PCT_KEY = "issue_4943_discover_snapshot_pct";
 /** The Discover kinds answered from the snapshot (the others use the legacy RPCs). */
-export const SNAPSHOT_KINDS: readonly string[] = ["events", "experiences", "trips"];
+export const SNAPSHOT_KINDS: readonly string[] = ["events", "experiences", "trips", "venues"];
 
 export interface DiscoverServingDeps {
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -359,7 +361,8 @@ export async function handleDiscoverV2(
         const args = { filters: sqlFilters, now: new Date(nowIso), windows, currency };
         return {
           data: kind === "events" ? discoverEventsFacets(snap, args)
-            : kind === "experiences" || kind === "trips" ? discoverKindFacets(snap, kind, args) : null,
+            : kind === "experiences" || kind === "trips" ? discoverKindFacets(snap, kind, args)
+            : kind === "venues" ? discoverVenuesFacets(snap, args) : null,
           error: null,
         };
       },
@@ -393,7 +396,8 @@ export async function handleDiscoverV2(
       const args = { filters: sqlFilters, now: new Date(nowIso), windows, offset: cursor.m, limit: requestedSize };
       return {
         data: kind === "events" ? discoverEventsItems(snap, args)
-          : kind === "experiences" || kind === "trips" ? discoverKindItems(snap, kind, args) : null,
+          : kind === "experiences" || kind === "trips" ? discoverKindItems(snap, kind, args)
+          : kind === "venues" ? discoverVenuesItems(snap, args) : null,
         error: null,
       };
     },

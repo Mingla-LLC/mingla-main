@@ -42,6 +42,8 @@ const TRIP_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "tim
 const EXPERIENCE_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "timezone", "currency", "intents",
   "canCollect", "firstPlace", "stops", "dates", "more", "coveredUntil"];
 const META_KEYS = ["id", "label"];
+const VENUE_KEYS = ["venueId", "brand", "venueSlug", "venueName", "venueType", "city", "createdAt", "timezone",
+  "coverUrl", "coverType", "coverHue", "facts"];
 const withBrand = (keys) => (row) => ({ ...pick(row, keys), brand: pick(row && row.brand, BRAND_KEYS) });
 
 const pick = (source, keys) => Object.fromEntries(keys.map((key) => [key, source == null ? null : source[key] ?? null]));
@@ -118,6 +120,9 @@ module.exports = async function exploreDiscoverHandler(req, res) {
           },
         } : {}),
         ...(Array.isArray(s.experiences) ? { experiences: s.experiences.map(withBrand(EXPERIENCE_KEYS)) } : {}),
+        // The venue card facts are the public venue card (issue_4490_venue_card_facts), forwarded whole.
+        ...(Array.isArray(s.venues) ? { venues: s.venues.map(withBrand(VENUE_KEYS)) } : {}),
+        ...(Array.isArray(s.venueChipKeys) ? { venueChipKeys: s.venueChipKeys.filter((k) => typeof k === "string") } : {}),
       },
     };
     const remainingMs = Date.parse(String(data.validUntil)) - Date.now();

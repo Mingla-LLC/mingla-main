@@ -136,8 +136,8 @@ Deno.test('H-6 an expired snapshot is not used: the legacy answer, and the city 
   assert(served.names.includes('issue_4943_discover_request'));
 });
 
-Deno.test('H-7 stays and venues never touch the snapshot', async () => {
-  for (const kind of ['stays', 'venues']) {
+Deno.test('H-7 stays never touch the snapshot', async () => {
+  for (const kind of ['stays']) {
     const seen: string[] = [];
     await run('page', 100, 0, builtRoute(seen), kind);
     assertEquals(seen.length, 0, kind);
@@ -166,5 +166,38 @@ Deno.test('H-8 experiences and trips: facets and pages from the snapshot, no sha
     const fallback = await runKind('facets', 100, c, json(503, { error: 'not_ready' }));
     assert(fallback.names.includes('discover_v2_facets'));
     assert(fallback.names.includes('issue_4943_discover_request'));
+  }
+});
+
+Deno.test('H-9 venues: facets and pages from the snapshot, no shared RPC, same response; 503 falls back', async () => {
+  const vf = JSON.parse(await Deno.readTextFile(new URL('./fixtures/issue_4943_discover_venues_parity.json', import.meta.url)));
+  const vNow = new Date(vf.now);
+  const vAnchor = { name: 'W6 City', stateCode: null, countryCode: 'NG', lat: 6.45, lng: 3.4, radiusKm: 50 };
+  const route = (url: string) => {
+    void url;
+    return json(200, { contract: 1, state: 'built', version: 1, builtAt: vf.now, validUntil: '2099-01-01T00:00:00Z', snapshot: vf.snapshot })();
+  };
+  for (const c of vf.cases) {
+    for (const op of ['facets', 'page'] as const) {
+      const go = async (pct: number, fetch?: (url: string) => Promise<Response>) => {
+        resetTicketmasterPoolForTests();
+        const client = fakeClient(pct, c);
+        client.rpc = ((orig) => (name: string, args?: Record<string, unknown>) => {
+          if (name === 'discover_v2_city_context') { client.calls.push({ name, args }); return Promise.resolve({ data: vf.context, error: null }); }
+          if (name === 'discover_v2_window') { client.calls.push({ name, args }); return Promise.resolve({ data: vf.windows[String(args?.p_when)] ?? null, error: null }); }
+          return orig(name, args);
+        })(client.rpc.bind(client));
+        const jsonError = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+        const request = { contract: 2, op, anchor: vAnchor, deviceTz: 'Europe/London', size: 20, filters: { kind: 'venues', f: userFilters(c.filters) } };
+        const res = await handleDiscoverV2(request as never, client as never, jsonError, { fetch, now: () => vNow });
+        const body = await res.json();
+        delete body.generatedAt;
+        return { body, names: client.calls.map((x) => x.name) };
+      };
+      const legacy = await go(0);
+      const served = await go(100, route);
+      assertEquals(served.names.filter((x) => SHARED.includes(x)), [], `venues ${op}`);
+      assertEquals(JSON.stringify(served.body), JSON.stringify(legacy.body), `venues ${op} ${JSON.stringify(c.filters)}`);
+    }
   }
 });

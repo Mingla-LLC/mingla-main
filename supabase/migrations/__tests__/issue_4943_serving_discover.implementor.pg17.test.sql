@@ -190,7 +190,7 @@ SELECT public.t4943d_ok(NOT EXISTS (
     'musicGenres','partyTypes','slug','timezone','title','type','venueOrPlace','vibeTags']),
   'C-3 each event carries only the fields the client needs');
 SELECT public.t4943d_ok((SELECT array_agg(k ORDER BY k COLLATE "C") FROM t4943d_snap, jsonb_object_keys(s) k)
-  = ARRAY['cityKey','context','events','experiences','nearestCity','staysEnabled','totals','tripMeta','trips','venuesKind'],
+  = ARRAY['cityKey','context','events','experiences','nearestCity','staysEnabled','totals','tripMeta','trips','venueChipKeys','venues','venuesKind'],
   'C-4 the snapshot carries only the documented sections');
 SELECT public.t4943d_ok(
   EXISTS (SELECT 1 FROM t4943d_snap, jsonb_array_elements(s->'events') e WHERE e->>'id' = '49430000-0000-4000-e000-000000000033' AND (e->>'more')::boolean

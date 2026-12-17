@@ -96,8 +96,26 @@ export interface SnapshotExperience {
   coveredUntil: string | null;
 }
 
+/** A venue as issue_4490_discover_venues_filtered lists it, with its card facts rendered at build time. */
+export interface SnapshotVenue {
+  venueId: string;
+  brand: { id: string | null; slug: string | null; name: string | null; photoUrl: string | null };
+  venueSlug: string | null;
+  venueName: string | null;
+  venueType: string | null;
+  city: string | null;
+  createdAt: string;
+  timezone: string | null;
+  coverUrl: string | null;
+  coverType: string | null;
+  coverHue: number | null;
+  facts: Record<string, unknown> | null;
+}
+
 export interface DiscoverSnapshot {
   context: { supplyTz: string | null; majorityCurrency: string | null };
+  venues?: SnapshotVenue[] | null;
+  venueChipKeys?: string[];
   trips?: SnapshotTrip[];
   tripMeta?: Record<string, unknown>;
   experiences?: SnapshotExperience[];
@@ -594,6 +612,87 @@ function kindTotals(snap: DiscoverSnapshot, base: Filters, ctx: Ctx) {
   put('experiences', snap.experiences ? countExperiences(snap, base, ctx) : Number(snap.totals.experiences ?? 0));
   put('trips', snap.trips ? countTrips(snap, base, ctx) : Number(snap.totals.trips ?? 0));
   put('stays', Number(snap.totals.stays ?? 0));
-  if (snap.venuesKind) put('venues', Number(snap.totals.venues ?? 0));
+  if (snap.venuesKind) put('venues', Array.isArray(snap.venues) ? snap.venues.length : Number(snap.totals.venues ?? 0));
   return kinds;
+}
+
+
+// ── Venues ──────────────────────────────────────────────────────────────────
+
+function venuesOf(snap: DiscoverSnapshot): SnapshotVenue[] {
+  if (!snap.venuesKind) return [];
+  if (!Array.isArray(snap.venues) || !Array.isArray(snap.venueChipKeys)) throw new SnapshotCannotAnswer('no venues section');
+  return snap.venues;
+}
+
+function filterVenues(snap: DiscoverSnapshot, f: Filters): SnapshotVenue[] {
+  const keys = snap.venueChipKeys ?? [];
+  const raw = f.venueTypes ?? [];
+  if (!Array.isArray(raw) || raw.some((v) => typeof v !== 'string' || !keys.includes(v))) {
+    throw new SnapshotCannotAnswer('invalid venue filter');
+  }
+  const types = raw as string[];
+  return venuesOf(snap).filter((v) => types.length === 0 || types.includes(String(v.venueType)));
+}
+
+/** discover_v2_items('venues'). */
+export function discoverVenuesItems(snap: DiscoverSnapshot, args: { filters: Filters; offset: number; limit: number }) {
+  const rows = filterVenues(snap, args.filters).map((v) => {
+    const facts = v.facts ?? {};
+    const live = facts.onTodayLive === true;
+    const startsAt = typeof facts.onTodayStartsAt === 'string' ? facts.onTodayStartsAt : null;
+    return { v, live, startsAt, start: startsAt === null ? null : parsePgTimestamp(startsAt), created: parsePgTimestamp(v.createdAt) };
+  });
+  rows.sort((a, b) => {
+    if (a.live !== b.live) return a.live ? -1 : 1;
+    if (a.start !== b.start) {
+      if (a.start === null) return 1;
+      if (b.start === null) return -1;
+      return a.start - b.start;
+    }
+    if (a.created !== b.created) return b.created - a.created;
+    return a.v.venueId < b.v.venueId ? -1 : a.v.venueId > b.v.venueId ? 1 : 0;
+  });
+  const o = Math.max(args.offset, 0);
+  const l = Math.min(Math.max(args.limit, 1), 50);
+  const page = rows.slice(o, o + l);
+  return jsonbOrder({
+    items: page.map(({ v, startsAt }) => ({
+      source: 'mingla', kind: 'venue', id: v.venueId, brand: v.brand, title: v.venueName, coverUrl: v.coverUrl,
+      coverType: v.coverType, coverHue: v.coverHue ?? 140, startsAtUtc: startsAt, endsAtUtc: null,
+      timezone: (v.facts?.timezone as string | null | undefined) ?? v.timezone ?? 'UTC',
+      meta: { venueOrPlace: v.city }, price: null, venue: v.facts,
+      route: { pathname: '/venue/[slug]', params: { slug: v.venueSlug, venueSlug: v.venueSlug } },
+    })),
+    total: page.length > 0 ? rows.length : 0,
+    facetOptions: {},
+  });
+}
+
+/** discover_v2_facets(…, 'venues', …). */
+export function discoverVenuesFacets(
+  snap: DiscoverSnapshot,
+  args: { filters: Filters; now: Date; windows: DiscoverWindows; currency: string },
+) {
+  const ctx = makeCtx(args.now, args.windows);
+  const f = args.filters;
+  const base: Filters = { _countryCode: f._countryCode ?? null, _priceCatalog: f._priceCatalog ?? {} };
+  const kinds = kindTotals(snap, base, ctx);
+  const allZero = Object.values(kinds).every((k) => k.total <= 0);
+  const selected = filterVenues(snap, f).length;
+  const keys = snap.venueChipKeys ?? [];
+  const counts = new Map<string, number>();
+  for (const v of venuesOf(snap)) {
+    if (keys.includes(String(v.venueType))) counts.set(String(v.venueType), (counts.get(String(v.venueType)) ?? 0) + 1);
+  }
+  const options = keys.filter((k) => counts.has(k)).map((k) => ({ id: k, count: counts.get(k) }));
+  const groups = options.length > 0 ? [{ id: 'venueType', multi: true, options }] : [];
+  return jsonbOrder({
+    cityKey: snap.cityKey,
+    kinds,
+    selected: { kind: 'venues', total: selected, minglaTotal: selected },
+    groups,
+    nearestCity: allZero ? snap.nearestCity ?? null : null,
+    stays: { enabled: snap.staysEnabled },
+  });
 }

@@ -137,3 +137,15 @@ test("G4D-8 trips, trip options and experiences are forwarded with only their do
   assert.deepEqual(body.tripMeta, tripMeta);
   assert.deepEqual(body.experiences, [exp]);
 });
+
+test("G4D-9 venues and venue chip keys are forwarded with only their documented fields", async () => {
+  const brand = { id: "b1", slug: "b", name: "B", photoUrl: null };
+  const venue = { venueId: "v1", brand, venueSlug: "v", venueName: "V", venueType: "club", city: "Lagos",
+    createdAt: "2026-12-01T00:00:00+00:00", timezone: "Africa/Lagos", coverUrl: null, coverType: null, coverHue: 140,
+    facts: { venueId: "v1", onTodayLive: false } };
+  const { res } = await call(Q, built({ snapshot: { ...SNAPSHOT, venuesKind: true,
+    venues: [{ ...venue, ownerEmail: "x", brand: { ...brand, secret: 1 } }], venueChipKeys: ["club", 7, "bar_lounge"] } }));
+  const body = JSON.parse(res.body).snapshot;
+  assert.deepEqual(body.venues, [venue]);
+  assert.deepEqual(body.venueChipKeys, ["club", "bar_lounge"]);
+});
