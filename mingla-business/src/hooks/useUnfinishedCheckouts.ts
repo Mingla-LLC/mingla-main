@@ -21,6 +21,7 @@ import {
   type UnfinishedMessageQuote,
   type UnfinishedMessageResult,
 } from "../services/unfinishedMessageService";
+import { useAuth } from "../context/AuthContext";
 import { BRAND_ROLE_RANK } from "../utils/brandRole";
 import { unfinishedKeys } from "./unfinishedCheckoutKeys";
 
@@ -31,14 +32,17 @@ export const canReadUnfinished = (rank: number): boolean => rank >= BRAND_ROLE_R
 /** The rank that may Stop reminders (the rank that edits the event). */
 export const canStopUnfinishedReminders = (rank: number): boolean => rank >= BRAND_ROLE_RANK.event_manager;
 
-export const useUnfinishedSummary = (eventId: string | null, enabled: boolean) =>
-  useQuery<UnfinishedSummary, Error>({
+export const useUnfinishedSummary = (eventId: string | null, enabled: boolean) => {
+  // ORCH-1004: the biz_* host functions check auth.uid(); wait for the restored session.
+  const { isAuthReady } = useAuth();
+  return useQuery<UnfinishedSummary, Error>({
     queryKey: eventId !== null && enabled ? unfinishedKeys.summary(eventId) : unfinishedKeys.idle(),
     queryFn: () => getUnfinishedSummary(eventId as string),
-    enabled: eventId !== null && eventId.length > 0 && enabled,
+    enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: STALE_MS,
     refetchOnWindowFocus: true,
   });
+};
 
 /**
  * The event tile's count (SC-E1): people waiting on a ticketed event, read only for marketing
@@ -60,10 +64,11 @@ export const useUnfinishedTileCount = (input: {
   return readable && summary.data?.flagOn === true ? summary.data.waiting : 0;
 };
 
-export const useUnfinishedList = (eventId: string | null, query: string, enabled: boolean) =>
-  useInfiniteQuery<UnfinishedPage, Error>({
+export const useUnfinishedList = (eventId: string | null, query: string, enabled: boolean) => {
+  const { isAuthReady } = useAuth();
+  return useInfiniteQuery<UnfinishedPage, Error>({
     queryKey: eventId !== null && enabled ? unfinishedKeys.list(eventId, query) : unfinishedKeys.idle(),
-    enabled: eventId !== null && eventId.length > 0 && enabled,
+    enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: STALE_MS,
     refetchOnWindowFocus: true,
     initialPageParam: null as string | null,
@@ -71,14 +76,17 @@ export const useUnfinishedList = (eventId: string | null, query: string, enabled
     queryFn: ({ pageParam }) =>
       listUnfinished(eventId as string, typeof pageParam === "string" ? pageParam : null, query),
   });
+};
 
-export const useRecoveredOrderIds = (eventId: string | null, enabled: boolean) =>
-  useQuery<string[], Error>({
+export const useRecoveredOrderIds = (eventId: string | null, enabled: boolean) => {
+  const { isAuthReady } = useAuth();
+  return useQuery<string[], Error>({
     queryKey: eventId !== null && enabled ? unfinishedKeys.recoveredOrders(eventId) : unfinishedKeys.idle(),
     queryFn: () => getRecoveredOrderIds(eventId as string),
-    enabled: eventId !== null && eventId.length > 0 && enabled,
+    enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: STALE_MS,
   });
+};
 
 /**
  * Stop reminders for one person. On success the person's row is written into every cached page
@@ -116,15 +124,17 @@ export const useStopUnfinishedReminders = (
  * #4928 S4 — the counts-only quote for Message all (personId null) or one person: the composer's
  * header chips and methods, and the page's "Message all {n}" with its "{k} unsubscribed" line.
  */
-export const useUnfinishedMessageQuote = (eventId: string | null, personId: string | null, enabled: boolean) =>
-  useQuery<UnfinishedMessageQuote, Error>({
+export const useUnfinishedMessageQuote = (eventId: string | null, personId: string | null, enabled: boolean) => {
+  const { isAuthReady } = useAuth();
+  return useQuery<UnfinishedMessageQuote, Error>({
     queryKey:
       eventId !== null && enabled ? unfinishedKeys.messageQuote(eventId, personId) : unfinishedKeys.idle(),
     queryFn: () => getUnfinishedMessageQuote(eventId as string, personId),
-    enabled: eventId !== null && eventId.length > 0 && enabled,
+    enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: STALE_MS,
     refetchOnWindowFocus: true,
   });
+};
 
 /**
  * #4928 S4 — sends a Message / Message all. The caller keeps ONE clientRequestId per compose

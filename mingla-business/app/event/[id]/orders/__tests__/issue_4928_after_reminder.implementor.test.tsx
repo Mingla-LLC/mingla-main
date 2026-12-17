@@ -30,6 +30,8 @@ const O_BACK = "49280000-0000-4000-8000-00000000b001";
 const O_PLAIN = "49280000-0000-4000-8000-00000000b002";
 
 const rpc = jest.fn<(name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>>();
+// ORCH-1004: the #4928 reads wait for the restored session (isAuthReady); the session is ready here.
+jest.mock("../../../../../src/context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true }) }));
 jest.mock("../../../../../src/services/supabase", () => ({
   supabase: { rpc: (name: string, args: Record<string, unknown>) => rpc(name, args) },
 }));

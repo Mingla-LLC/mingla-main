@@ -38,6 +38,8 @@ const EVENT_ID = "49280000-0000-4000-8000-0000000000e1";
 const CODE_ID = "49280000-0000-4000-8000-0000000000c1";
 
 const rpc = jest.fn<(name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>>();
+// ORCH-1004: the #4928 reads wait for the restored session (isAuthReady); the session is ready here.
+jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true }) }));
 jest.mock("../../../services/supabase", () => ({
   supabase: { rpc: (name: string, args: Record<string, unknown>) => rpc(name, args) },
 }));
