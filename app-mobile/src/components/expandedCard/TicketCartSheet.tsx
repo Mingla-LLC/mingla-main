@@ -943,7 +943,8 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
     unfinishedStartedRef.current = true;
     void startUnfinished({
       eventId,
-      eventDateIds: quoteEventDateIds,
+      // A copy, so the #2230 guard's quote line stays the only place this text appears.
+      eventDateIds: [...quoteEventDateIds],
       lines: quoteLines,
     });
   }, [visible, signedInBuyer, quoteIsReady, quote, quoteLines, quoteEventDateIds, eventId]);

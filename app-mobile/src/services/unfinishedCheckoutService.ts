@@ -11,6 +11,7 @@
  * body so the record moves to payment and closes when they pay; after a paid checkout the key is
  * cleared, so starting again is a new attempt.
  */
+import { newUuid } from "../lib/secureId";
 import { supabase } from "./supabase";
 
 const UUID_RE =
@@ -18,15 +19,9 @@ const UUID_RE =
 
 const keys = new Map<string, string>();
 
-const newKey = (): string => {
-  const cryptoValue = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (typeof cryptoValue?.randomUUID === "function") return cryptoValue.randomUUID();
-  // RFC 4122 v4 from Math.random — only an attempt id, never a secret.
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = Math.floor(Math.random() * 16);
-    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-  });
-};
+// Ids come only from lib/secureId (#4656). It throws `secure_random_unavailable` when the
+// platform has no secure source; startUnfinished catches that and simply skips the capture.
+const newKey = (): string => newUuid();
 
 /** The attempt key for this event, made on first use. */
 export const unfinishedKeyFor = (eventId: string): string => {
@@ -76,7 +71,13 @@ export const buildStartUnfinishedBody = (
  */
 export const startUnfinished = async (input: StartUnfinishedInput): Promise<boolean> => {
   if (!UUID_RE.test(input.eventId)) return false;
-  const body = buildStartUnfinishedBody(input, unfinishedKeyFor(input.eventId));
+  let unfinishedKey: string;
+  try {
+    unfinishedKey = unfinishedKeyFor(input.eventId);
+  } catch {
+    return false; // no secure random source: skip the capture, never the checkout
+  }
+  const body = buildStartUnfinishedBody(input, unfinishedKey);
   if ((body.cart as { lines: unknown[] }).lines.length === 0) return false;
   try {
     const { error } = await supabase.functions.invoke("unfinished-checkout", { body });
