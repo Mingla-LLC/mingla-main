@@ -901,14 +901,24 @@ BEGIN
     FROM public.issue_4943_discover_changed_keys(v_since, v_until) c
     WHERE c.id IS NOT NULL GROUP BY c.kind, c.id
   ), hit AS (
-    SELECT DISTINCT d.anchor_key FROM changed c
+    -- Priority 0 when a changed event is the city's own (its name, or within
+    -- 50 km of the centre), 1 otherwise: under the cap, the city where the
+    -- change happened is rebuilt first and the others in queue order.
+    SELECT d.anchor_key, pg_catalog.bool_or(c.kind = 'e' AND EXISTS (
+      SELECT 1 FROM public.events e JOIN public.serving_discover_anchors a ON a.anchor_key = d.anchor_key
+      WHERE e.id = c.id AND (e.city = a.city_name OR (e.location_geo IS NOT NULL AND 6371.0 * 2.0 * pg_catalog.asin(pg_catalog.sqrt(
+        pg_catalog.power(pg_catalog.sin(pg_catalog.radians((e.location_geo)[1] - a.lat) / 2.0), 2) +
+        pg_catalog.cos(pg_catalog.radians(a.lat)) * pg_catalog.cos(pg_catalog.radians((e.location_geo)[1])) *
+        pg_catalog.power(pg_catalog.sin(pg_catalog.radians((e.location_geo)[0] - a.lng) / 2.0), 2))) <= 50)))) AS own
+    FROM changed c
     JOIN public.serving_discover_deps d ON d.kind = c.kind AND d.id = c.id
     JOIN public.serving_discover_snapshots s ON s.anchor_key = d.anchor_key
     WHERE c.at >= s.built_at - v_lag
+    GROUP BY d.anchor_key
   ), ins AS (
     INSERT INTO public.serving_discover_queue AS q (anchor_key, priority)
-    SELECT h.anchor_key, 0 FROM hit h
-    ON CONFLICT (anchor_key) DO UPDATE SET priority = 0
+    SELECT h.anchor_key, CASE WHEN h.own THEN 0 ELSE 1 END FROM hit h
+    ON CONFLICT (anchor_key) DO UPDATE SET priority = LEAST(q.priority, EXCLUDED.priority)
     RETURNING 1
   )
   SELECT pg_catalog.count(*) INTO v_moved FROM ins;

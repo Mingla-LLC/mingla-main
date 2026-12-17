@@ -375,6 +375,19 @@ SELECT pg_temp.t4943d_tick() \g /dev/null
 SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 Q1', 'US') ->> 'state' = 'unknown'
   AND NOT EXISTS (SELECT 1 FROM public.serving_discover_deps d WHERE NOT EXISTS (SELECT 1 FROM public.serving_discover_anchors a WHERE a.anchor_key = d.anchor_key)),
   'Q-3 a city no longer seeded is dropped with its snapshot and dependencies');
+INSERT INTO public.seeding_cities (google_place_id, name, country, country_code, center_lat, center_lng, status,
+  bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng)
+VALUES ('t4943-near', 'T4943 Near', 'United States', 'US', 35.8, -78.0, 'seeded', 35.7, -78.1, 35.9, -77.9);
+SELECT pg_temp.t4943d_tick() \g /dev/null
+SET LOCAL session_replication_role = replica;
+UPDATE public.events SET title = 'T4943 c', updated_at = pg_temp.t4943d_later() WHERE id = '49430000-0000-4000-e000-000000000002';
+SET LOCAL session_replication_role = origin;
+SELECT pg_temp.t4943d_tick(1) AS t4943d_own \gset
+SELECT public.t4943d_ok((:'t4943d_own'::jsonb ->> 'moved')::int = 2
+  AND EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.t4943d_city() -> 'events') e WHERE e->>'title' = 'T4943 c')
+  AND EXISTS (SELECT 1 FROM public.serving_discover_queue q JOIN public.serving_discover_anchors a USING (anchor_key)
+              WHERE a.city_name = 'T4943 Near' AND q.priority = 1),
+  'Q-4 a change seen by two cities rebuilds the city it happened in first (its own event), the one 60 km away next');
 
 -- ---------------------------------------------------------------------------
 -- E. Expiry and refresh.
@@ -384,7 +397,7 @@ SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 City', 'US') -
   AND public.issue_4943_serving_discover('T4943 City', 'US') -> 'snapshot' = 'null'::jsonb,
   'E-1 an expired snapshot is never returned');
 SELECT (pg_temp.t4943d_tick() ->> 'built')::int AS t4943d_rebuilt \gset
-SELECT public.t4943d_ok(:t4943d_rebuilt = 3
+SELECT public.t4943d_ok(:t4943d_rebuilt = (SELECT count(*) FROM public.serving_discover_anchors)
   AND public.issue_4943_serving_discover('T4943 City', 'US') ->> 'state' = 'built',
   'E-2 the builder refreshes expired cities on its own');
 
