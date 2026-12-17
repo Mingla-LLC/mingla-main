@@ -9,6 +9,7 @@ import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
 import { resendEmailsUrl } from "../_shared/adapters/emailAdapter.ts";
 import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
 import { smsMarketingCountry } from "../_shared/e164Country.ts";
+import { isWithinSmsWindow, smsLocalZones } from "../_shared/smsCountries.ts";
 import {
   loadSmsCountrySwitches,
   smsMarketingRouteFromSwitches,
@@ -17,10 +18,12 @@ import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../_shared/businessWebOrigin.ts"
 import { BRAND_CAMPAIGN_PUSH_CATEGORY } from "../_shared/brandReachMessages.ts";
 import { campaignPushLink, campaignPushPayload } from "./pushCampaign.ts";
 import {
+  type GroupTotals,
   type PreparedGroup,
   parseUnfinishedSendBody,
   randomResumeToken,
   runUnfinishedSend,
+  type UnfinishedClaim,
   type UnfinishedDeps,
   type UnfinishedRecipient,
 } from "./unfinishedMessage.ts";
@@ -35,7 +38,20 @@ function origin(name: string, fallback: string): string {
   return (v !== undefined && v.trim().length > 0 ? v.trim() : fallback).replace(/\/+$/, "");
 }
 
-const RPC_STATUS: Record<string, number> = { "42501": 403, "55000": 409, "22023": 400, P0002: 404 };
+/** The answer for a prepare that the database refused (or that failed), by SQLSTATE. */
+export function unfinishedPrepareError(code: string | undefined): { status: number; error: string } {
+  switch (code) {
+    case "42501":
+      return { status: 403, error: "UNFINISHED_MESSAGE_FORBIDDEN" };
+    case "55000":
+      return { status: 409, error: "UNFINISHED_MESSAGE_OFF" };
+    case "22023":
+    case "P0002":
+      return { status: 400, error: "UNFINISHED_MESSAGE_INVALID" };
+    default:
+      return { status: 500, error: "UNFINISHED_MESSAGE_FAILED" };
+  }
+}
 
 export async function handleUnfinishedSendAction(
   req: Request,
@@ -71,9 +87,11 @@ export async function handleUnfinishedSendAction(
       }
       return data as PreparedGroup;
     },
-    async recipients(campaignId) {
+    async recipients(campaignId, after, limit) {
       const { data, error } = await supabase.rpc("biz_marketing_unfinished_send_audience_v1", {
         p_campaign_id: campaignId,
+        p_after: after,
+        p_limit: limit,
       });
       if (error) throw new Error("recipients_failed");
       return (data ?? []) as UnfinishedRecipient[];
@@ -85,7 +103,7 @@ export async function handleUnfinishedSendAction(
         p_token_hash: tokenHash,
       });
       if (error) throw new Error("begin_failed");
-      return data as { ledgerId: string; messageId: string | null } | null;
+      return (data ?? { skipped: "claim_failed" }) as UnfinishedClaim;
     },
     async finish(ledgerId, ok, reason) {
       const { error } = await supabase.rpc("unfinished_checkout_message_finish", {
@@ -101,6 +119,13 @@ export async function handleUnfinishedSendAction(
       });
       if (error) console.error("[marketing-send:unfinished] finalize_failed", error.message);
       return String(data ?? "failed");
+    },
+    async groupTotals(groupId) {
+      const { data, error } = await supabase.rpc("unfinished_checkout_message_group_totals", {
+        p_group_id: groupId,
+      });
+      if (error) throw new Error("totals_failed");
+      return data as GroupTotals;
     },
     async shortLink(campaignId, messageId, destination) {
       const trackingId = crypto.randomUUID();
@@ -181,28 +206,28 @@ export async function handleUnfinishedSendAction(
         ? { ok: true }
         : { ok: false, error: push?.status === "suppressed" ? "can_send_denied" : "no_device" };
     },
+    // Blast's own rule (#4892): a number whose local time Mingla cannot place has no window.
+    smsWindowOpen(phone, now) {
+      const countryCode = smsMarketingCountry(phone);
+      const zones = smsLocalZones(phone, countryCode);
+      if (zones === null || zones.length === 0) return true;
+      return isWithinSmsWindow(phone, countryCode, now);
+    },
     sender: (brand) => brandCampaignSender(brand),
     live: options.live,
     webOrigin: origin("BUSINESS_WEB_ORIGIN", PRODUCTION_BUSINESS_WEB_ORIGIN),
     unsubscribeOrigin: origin("MINGLA_UNSUBSCRIBE_LINK_ORIGIN", "https://usemingla.com/unsubscribe"),
     randomToken: randomResumeToken,
     sha256Hex,
+    now: () => Date.now(),
     log: (message) => console.warn(message),
   };
   try {
     const result = await runUnfinishedSend(actor.user.id, body, deps);
     return jsonResponse(result);
   } catch (error) {
-    const code = (error as { code?: string }).code ?? "";
-    const status = RPC_STATUS[code] ?? 500;
-    return jsonResponse({
-      error: status === 403
-        ? "UNFINISHED_MESSAGE_FORBIDDEN"
-        : status === 409
-        ? "UNFINISHED_MESSAGE_OFF"
-        : status === 400
-        ? "UNFINISHED_MESSAGE_INVALID"
-        : "UNFINISHED_MESSAGE_FAILED",
-    }, status);
+    const answer = unfinishedPrepareError((error as { code?: string }).code);
+    if (answer.status === 500) console.error("[marketing-send:unfinished] send_failed", String(error));
+    return jsonResponse({ error: answer.error }, answer.status);
   }
 }

@@ -3,23 +3,32 @@
 // Its own lane on purpose: every other Blast audience keeps its sealed quote / confirm / claim path
 // byte for byte. Here the host never sees a contact (D6-B):
 //   1. prepare (SQL, service role) checks the Blast rank and the switch, and makes one campaign per
-//      method left on, in one group whose id is the client request id (a repeat is a replay);
-//   2. for each campaign, the service role resolves the people whose best method among the group's
-//      methods is this one (push, then email, then SMS), with only that address;
-//   3. each person is claimed under their record's lock just before the provider call (still
-//      waiting, unpaid, still this method, one per person per group), which writes the ledger row,
-//      a marketing_messages row with NO contact, and skips their next automatic reminder;
-//   4. the provider answer is recorded (a failure puts the skipped reminder back), then the
-//      campaign is closed sent / failed.
-// The Finish booking link is a fresh resume token per person, behind a Mingla short link whose
-// click row is link_kind 'finish' (campaign members read only 'content' rows, so the token never
-// reaches a host).
+//      method left on, in one group whose id is the client request id. The same id again is a
+//      replay (also when two requests race: the second one's 23505 is answered as a replay): it
+//      answers every campaign with its status, and any campaign still 'sending' is continued;
+//   2. for each campaign still sending, the service role resolves, a page at a time in id order,
+//      the people whose best method among the group's methods is this one (push, then email, then
+//      SMS), who are not already in this group's ledger and were not messaged by the host in the
+//      last unfinished_checkout_host_message_window() (24 h, pending Seth), with only that address;
+//   3. each person is claimed under the brand's blast_cap lock and their record's lock just before
+//      the provider call (still waiting, unpaid, still this method, inside the allowance, one per
+//      person per group and per window), which writes the ledger row, a marketing_messages row
+//      with NO contact, and skips their next automatic reminder; texts are held in quiet hours
+//      (the reminders' 22:00-08:00 rule and the country's marketing window);
+//   4. the provider answer is recorded (a failure puts the skipped reminder back), and a campaign
+//      with nobody left is closed: sent, failed (every try failed) or cancelled (nobody to try).
+// A run stops starting new people when its time budget is spent and answers done:false; the
+// client repeats the same request id, which continues where it stopped (nobody is sent twice).
+// The Finish booking link (email, SMS) is a fresh resume token per person, behind a Mingla short
+// link whose click row is link_kind 'finish' (campaign members read only 'content' rows, so the
+// token never reaches a host). Push carries no token: it opens the event in the app.
 import { escapeHtml } from "../_shared/email/escape.ts";
 import { renderShell } from "../_shared/email/shell.ts";
 import {
   formatReminderWhen,
   renderSolidButton,
 } from "../_shared/email/templates/unfinishedCheckoutReminder.ts";
+import { quietHoursUntil } from "../unfinished-checkout-remind/remind.ts";
 
 export type UnfinishedMethod = "push" | "email" | "sms";
 export const UNFINISHED_METHOD_ORDER: readonly UnfinishedMethod[] = ["push", "email", "sms"];
@@ -44,6 +53,8 @@ export interface UnfinishedRecipient {
   email: string | null;
   phone: string | null;
   userId: string | null;
+  /** SMS only: the buyer's zone, for quiet hours. */
+  clientTz?: string | null;
   eventId: string;
   eventTitle: string | null;
   eventTimezone: string | null;
@@ -64,14 +75,38 @@ export interface PreparedGroup {
 
 export type ProviderAnswer = { ok: true } | { ok: false; error: string };
 
+/** Why a person resolved for a campaign was not sent this run. */
+export type UnfinishedSkipReason =
+  | "campaign_closed"
+  | "flag_off"
+  | "allowance"
+  | "not_waiting"
+  | "paid"
+  | "already_in_group"
+  | "recently_messaged"
+  | "not_reachable"
+  | "quiet_hours"
+  | "claim_failed";
+
+export type UnfinishedClaim =
+  | { ledgerId: string; messageId: string | null }
+  | { skipped: UnfinishedSkipReason };
+
+export interface GroupTotals {
+  sent: number;
+  failed: number;
+  byMethod: Record<UnfinishedMethod, number>;
+}
+
 export interface UnfinishedDeps {
   prepare(actorId: string, body: UnfinishedSendBody): Promise<PreparedGroup>;
-  recipients(campaignId: string): Promise<UnfinishedRecipient[]>;
-  begin(campaignId: string, unfinishedId: string, tokenHash: string): Promise<
-    { ledgerId: string; messageId: string | null } | null
-  >;
+  /** One page of recipients in id order after `after`. */
+  recipients(campaignId: string, after: string | null, limit: number): Promise<UnfinishedRecipient[]>;
+  /** tokenHash is null for push (no Finish booking link). */
+  begin(campaignId: string, unfinishedId: string, tokenHash: string | null): Promise<UnfinishedClaim>;
   finish(ledgerId: string, ok: boolean, reason: string | null): Promise<void>;
   finalize(campaignId: string): Promise<string>;
+  groupTotals(groupId: string): Promise<GroupTotals>;
   /** A short link (link_kind 'finish') to the Finish booking URL, tied to the message row. */
   shortLink(campaignId: string, messageId: string | null, destination: string): Promise<string>;
   signUnsubscribe(email: string, brandId: string, ledgerId: string): Promise<string>;
@@ -95,6 +130,8 @@ export interface UnfinishedDeps {
     eventSlug: string | null;
     campaignId: string;
   }): Promise<ProviderAnswer>;
+  /** True when the number's country marketing window is open now (or its zone is unknown). */
+  smsWindowOpen(phone: string, now: Date): boolean;
   sender(brand: { name: string; slug: string | null; contactEmail: string | null }): {
     fromHeader: string;
     replyTo: string;
@@ -104,8 +141,14 @@ export interface UnfinishedDeps {
   unsubscribeOrigin: string;
   randomToken(): string;
   sha256Hex(input: string): Promise<string>;
+  now(): number;
   log(message: string): void;
 }
+
+/** A run stops starting new people after this long; the client repeats the request to continue. */
+export const UNFINISHED_SEND_BUDGET_MS = 40_000;
+/** Recipients read per page. */
+export const UNFINISHED_SEND_PAGE = 100;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const FOOTER_ADDRESS = "700 Corporate Center Dr, Raleigh, NC 27607, USA";
@@ -247,128 +290,182 @@ export function randomResumeToken(): string {
 export interface UnfinishedSendResult {
   groupId: string;
   replay: boolean;
+  /** False when the time budget ran out with people left: repeat the same request id. */
+  done: boolean;
+  /** The whole group so far (every run and replay): people reached and sends that failed. */
   sent: number;
   failed: number;
-  dropped: number;
-  previewSkipped: number;
   byMethod: Record<UnfinishedMethod, number>;
+  /** People this run did not send to, and why. */
+  dropped: number;
+  droppedReasons: Partial<Record<UnfinishedSkipReason, number>>;
+  previewSkipped: number;
+}
+
+/** SMS quiet hours (pending Seth): the reminders' 22:00-08:00 rule, plus the country's window. */
+export function smsHeldForQuietHours(
+  person: Pick<UnfinishedRecipient, "phone" | "clientTz" | "eventTimezone">,
+  now: Date,
+  windowOpen: (phone: string, now: Date) => boolean,
+): boolean {
+  if (quietHoursUntil(now, person.clientTz ?? null, person.eventTimezone) !== null) return true;
+  return person.phone !== null && !windowOpen(person.phone, now);
 }
 
 /**
- * Runs one Message / Message all. Throws only before anything is sent (prepare); every per-person
- * failure is recorded and counted, never thrown.
+ * Runs one Message / Message all, or continues it (same request id). Throws only before anything
+ * is sent (prepare); every per-person outcome is recorded and counted, never thrown.
  */
 export async function runUnfinishedSend(
   actorId: string,
   body: UnfinishedSendBody,
   deps: UnfinishedDeps,
+  options: { budgetMs?: number; pageSize?: number } = {},
 ): Promise<UnfinishedSendResult> {
+  const started = deps.now();
+  const budgetMs = options.budgetMs ?? UNFINISHED_SEND_BUDGET_MS;
+  const pageSize = options.pageSize ?? UNFINISHED_SEND_PAGE;
+  const outOfTime = (): boolean => deps.now() - started >= budgetMs;
   const group = await deps.prepare(actorId, body);
   const result: UnfinishedSendResult = {
     groupId: group.groupId,
     replay: group.replay,
+    done: true,
     sent: 0,
     failed: 0,
-    dropped: 0,
-    previewSkipped: 0,
     byMethod: { push: 0, email: 0, sms: 0 },
+    dropped: 0,
+    droppedReasons: {},
+    previewSkipped: 0,
   };
-  if (group.replay) return result;
-  // Push first, then email, then SMS: the order of the best method.
-  const campaigns = [...group.campaigns].sort((a, b) =>
-    UNFINISHED_METHOD_ORDER.indexOf(a.channel) - UNFINISHED_METHOD_ORDER.indexOf(b.channel)
-  );
-  for (const campaign of campaigns) {
-    let people: UnfinishedRecipient[] = [];
-    try {
-      people = await deps.recipients(campaign.id);
-    } catch (error) {
-      deps.log(`[marketing-send:unfinished] recipients_failed ${campaign.id} ${String(error)}`);
-    }
-    for (const person of people) {
-      if (person.channel !== campaign.channel) continue;
-      const token = deps.randomToken();
-      const finishUrl = `${deps.webOrigin.replace(/\/+$/, "")}/checkout/${person.eventId}?resume=${token}`;
-      let claim: { ledgerId: string; messageId: string | null } | null = null;
+  const drop = (reason: UnfinishedSkipReason): void => {
+    result.dropped += 1;
+    result.droppedReasons[reason] = (result.droppedReasons[reason] ?? 0) + 1;
+  };
+  // Push first, then email, then SMS: the order of the best method. Only campaigns still sending
+  // (a replay of a finished group sends nothing and reports its totals).
+  const campaigns = [...group.campaigns]
+    .filter((c) => c.status === "sending")
+    .sort((a, b) => UNFINISHED_METHOD_ORDER.indexOf(a.channel) - UNFINISHED_METHOD_ORDER.indexOf(b.channel));
+  campaignLoop: for (const campaign of campaigns) {
+    let after: string | null = null;
+    for (;;) {
+      if (outOfTime()) {
+        result.done = false;
+        break campaignLoop;
+      }
+      let page: UnfinishedRecipient[];
       try {
-        claim = await deps.begin(campaign.id, person.unfinishedId, await deps.sha256Hex(token));
+        page = await deps.recipients(campaign.id, after, pageSize);
       } catch (error) {
-        deps.log(`[marketing-send:unfinished] begin_failed ${String(error)}`);
+        // Not finalized: the campaign stays sending and the client's repeat continues it.
+        deps.log(`[marketing-send:unfinished] recipients_failed ${campaign.id} ${String(error)}`);
+        result.done = false;
+        break campaignLoop;
       }
-      if (claim === null) {
-        // Paid, stopped being reachable by this method, already messaged in this group, or out
-        // of texts since the recipients were read: nothing is sent (SC-F3).
-        result.dropped += 1;
-        continue;
-      }
-      if (!deps.live) {
-        await deps.finish(claim.ledgerId, false, "preview_skipped");
-        result.previewSkipped += 1;
-        continue;
-      }
-      let answer: ProviderAnswer = { ok: false, error: "provider_failed" };
-      try {
-        const brandName = person.brandName ?? "Mingla";
-        if (campaign.channel === "email" && body.methods.email && person.email) {
-          const link = await deps.shortLink(campaign.id, claim.messageId, finishUrl);
-          const values = tokenValues(person, link);
-          const unsubscribeUrl = `${deps.unsubscribeOrigin.replace(/\/+$/, "")}/${await deps.signUnsubscribe(
-            person.email,
-            person.brandId,
-            claim.ledgerId,
-          )}`;
-          const rendered = renderUnfinishedMessageEmail({
-            subject: body.methods.email.subject,
-            body: body.methods.email.body,
-            values,
-            brandName,
-            unsubscribeUrl,
-          });
-          const sender = deps.sender({ name: brandName, slug: person.brandSlug, contactEmail: person.brandContactEmail });
-          answer = await deps.sendEmail({
-            to: person.email,
-            from: sender.fromHeader,
-            replyTo: sender.replyTo,
-            subject: rendered.subject,
-            html: rendered.html,
-            text: rendered.text,
-            unsubscribeUrl,
-            idempotencyKey: `unfinished-message-${claim.ledgerId}`,
-          });
-        } else if (campaign.channel === "sms" && body.methods.sms && person.phone) {
-          const link = await deps.shortLink(campaign.id, claim.messageId, finishUrl);
-          answer = await deps.sendSms({
-            to: person.phone,
-            brandName,
-            message: fillTokens(body.methods.sms.body, tokenValues(person, link)).trim(),
-          });
-        } else if (campaign.channel === "push" && body.methods.push && person.userId) {
-          const values = tokenValues(person, finishUrl);
-          answer = await deps.sendPush({
-            userId: person.userId,
-            title: fillTokens(body.methods.push.title, values).trim() || values.event,
-            body: fillTokens(body.methods.push.body, { ...values, finish_link: "" }).trim(),
-            brandName,
-            brandSlug: person.brandSlug,
-            eventSlug: person.eventSlug,
-            campaignId: campaign.id,
-          });
-        } else {
-          answer = { ok: false, error: "no_address" };
+      if (page.length === 0) break;
+      for (const person of page) {
+        if (outOfTime()) {
+          result.done = false;
+          break campaignLoop;
         }
-      } catch (error) {
-        deps.log(`[marketing-send:unfinished] provider_threw ${String(error)}`);
-        answer = { ok: false, error: "provider_failed" };
+        after = person.unfinishedId;
+        if (person.channel !== campaign.channel) continue;
+        if (campaign.channel === "sms" && smsHeldForQuietHours(person, new Date(deps.now()), deps.smsWindowOpen)) {
+          drop("quiet_hours");
+          continue;
+        }
+        const token = campaign.channel === "push" ? null : deps.randomToken();
+        const finishUrl = token === null
+          ? null
+          : `${deps.webOrigin.replace(/\/+$/, "")}/checkout/${person.eventId}?resume=${token}`;
+        let claim: UnfinishedClaim;
+        try {
+          claim = await deps.begin(campaign.id, person.unfinishedId, token === null ? null : await deps.sha256Hex(token));
+        } catch (error) {
+          deps.log(`[marketing-send:unfinished] begin_failed ${String(error)}`);
+          claim = { skipped: "claim_failed" };
+        }
+        if ("skipped" in claim) {
+          // Paid, no longer reachable by this method, already messaged (this group or the window),
+          // or out of allowance since the recipients were read: nothing is sent (SC-F3).
+          drop(claim.skipped);
+          continue;
+        }
+        if (!deps.live) {
+          await deps.finish(claim.ledgerId, false, "preview_skipped");
+          result.previewSkipped += 1;
+          continue;
+        }
+        let answer: ProviderAnswer = { ok: false, error: "provider_failed" };
+        try {
+          const brandName = person.brandName ?? "Mingla";
+          if (campaign.channel === "email" && body.methods.email && person.email && finishUrl !== null) {
+            const link = await deps.shortLink(campaign.id, claim.messageId, finishUrl);
+            const values = tokenValues(person, link);
+            const unsubscribeUrl = `${deps.unsubscribeOrigin.replace(/\/+$/, "")}/${await deps.signUnsubscribe(
+              person.email,
+              person.brandId,
+              claim.ledgerId,
+            )}`;
+            const rendered = renderUnfinishedMessageEmail({
+              subject: body.methods.email.subject,
+              body: body.methods.email.body,
+              values,
+              brandName,
+              unsubscribeUrl,
+            });
+            const sender = deps.sender({ name: brandName, slug: person.brandSlug, contactEmail: person.brandContactEmail });
+            answer = await deps.sendEmail({
+              to: person.email,
+              from: sender.fromHeader,
+              replyTo: sender.replyTo,
+              subject: rendered.subject,
+              html: rendered.html,
+              text: rendered.text,
+              unsubscribeUrl,
+              idempotencyKey: `unfinished-message-${claim.ledgerId}`,
+            });
+          } else if (campaign.channel === "sms" && body.methods.sms && person.phone && finishUrl !== null) {
+            const link = await deps.shortLink(campaign.id, claim.messageId, finishUrl);
+            answer = await deps.sendSms({
+              to: person.phone,
+              brandName,
+              message: fillTokens(body.methods.sms.body, tokenValues(person, link)).trim(),
+            });
+          } else if (campaign.channel === "push" && body.methods.push && person.userId) {
+            // Push opens the event in the app (campaignPushLink); it carries no Finish booking token.
+            const values = tokenValues(person, "");
+            answer = await deps.sendPush({
+              userId: person.userId,
+              title: fillTokens(body.methods.push.title, values).trim() || values.event,
+              body: fillTokens(body.methods.push.body, values).replace(/\s{2,}/g, " ").trim(),
+              brandName,
+              brandSlug: person.brandSlug,
+              eventSlug: person.eventSlug,
+              campaignId: campaign.id,
+            });
+          } else {
+            answer = { ok: false, error: "no_address" };
+          }
+        } catch (error) {
+          deps.log(`[marketing-send:unfinished] provider_threw ${String(error)}`);
+          answer = { ok: false, error: "provider_failed" };
+        }
+        await deps.finish(claim.ledgerId, answer.ok, answer.ok ? null : answer.error);
       }
-      await deps.finish(claim.ledgerId, answer.ok, answer.ok ? null : answer.error);
-      if (answer.ok) {
-        result.sent += 1;
-        result.byMethod[campaign.channel] += 1;
-      } else {
-        result.failed += 1;
-      }
+      if (page.length < pageSize) break;
     }
+    // Everyone this campaign can reach was tried: close it.
     await deps.finalize(campaign.id);
+  }
+  try {
+    const totals = await deps.groupTotals(group.groupId);
+    result.sent = totals.sent;
+    result.failed = totals.failed;
+    result.byMethod = totals.byMethod;
+  } catch (error) {
+    deps.log(`[marketing-send:unfinished] totals_failed ${String(error)}`);
   }
   return result;
 }

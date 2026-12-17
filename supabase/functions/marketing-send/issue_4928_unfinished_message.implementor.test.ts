@@ -1,25 +1,45 @@
-// MINGLA-INVARIANT: I-4928-MESSAGE-SEND-LANE | issue #4928 | The send_unfinished_v1 lane sends each claimed person exactly one message by the campaign's own method, sends nothing for a person the claim refuses (paid, already messaged, no longer reachable), records every provider answer, sends nothing while marketing-send is not live, and the generic Blast resolver refuses the unfinished_checkouts kind so no other send path can write its contacts.
+// MINGLA-INVARIANT: I-4928-MESSAGE-SEND-LANE | issue #4928 | The send_unfinished_v1 lane sends each claimed person exactly one message by the campaign's own method, sends nothing for a person the claim refuses, records every provider answer, sends nothing while marketing-send is not live, stops starting people when its time budget is spent and leaves the campaign sending so the same request id continues it, holds texts in quiet hours, sends push with no Finish booking token, and the generic Blast resolver refuses the unfinished_checkouts kind so no other send path can write its contacts.
 // #4928 S4 — Message / Message all, the marketing-send lane (./unfinishedMessage.ts).
-// Fails on revert: drop the claim check and U-2 sends to a paid person; drop the channel filter and
-// U-1 sends twice; drop the live gate and U-5 calls a provider; drop the resolver throw and U-9
-// resolves contacts through the generic path.
+//
+// What the database guarantees is proven against PostgreSQL 17, not a fake, in
+// supabase/migrations/__tests__/issue_4928_unfinished_message.implementor.pg17.test.sql:
+//   a person who pays between the quote and the send is never claimed (M-5, SC-F3), one claim
+//   per person per group (M-8), a replay answers the same group with each campaign's status
+//   (M-9), at most one host message per person per window across groups, so a retry with a new
+//   request id messages nobody twice (M-12), two racing prepares with one request id end in one
+//   group (M-15, 23505 answered as a replay). The tests here cover what this file decides: the
+//   order of methods, the time budget and continuation, paging, quiet hours, push without a
+//   token, the totals a replay reports and the rendering.
+//
+// Fails on revert: drop the channel filter and U-1 sends twice; drop the live gate and U-5 calls a
+// provider; drop the time budget and U-11 never answers done:false; finalize a campaign whose
+// recipients failed to load and U-13 fails; drop the quiet-hours hold and U-14 texts at night;
+// give push a token and U-16 fails; drop the resolver throw and U-10 resolves contacts through
+// the generic path.
 import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import {
   fillTokens,
+  type GroupTotals,
   parseUnfinishedSendBody,
   renderUnfinishedMessageEmail,
   runUnfinishedSend,
+  smsHeldForQuietHours,
   tokenValues,
+  type UnfinishedClaim,
   type UnfinishedDeps,
+  type UnfinishedMethod,
   type UnfinishedRecipient,
 } from "./unfinishedMessage.ts";
 import { resolveAudience } from "../_shared/marketingAudience.ts";
+import { unfinishedPrepareError } from "./unfinishedMessageAction.ts";
 
 const EVENT = "11111111-1111-4111-8111-111111111111";
 const REQ = "22222222-2222-4222-8222-222222222222";
 const SMS_TEMPLATE = "{brand}: your {event} tickets are saved. Finish in one tap: {finish_link}";
+// 12:00 UTC = 13:00 in Lagos: outside quiet hours.
+const NOON = Date.parse("2026-12-18T12:00:00Z");
 
-function person(id: string, channel: "push" | "email" | "sms", extra: Partial<UnfinishedRecipient> = {}): UnfinishedRecipient {
+function person(id: string, channel: UnfinishedMethod, extra: Partial<UnfinishedRecipient> = {}): UnfinishedRecipient {
   return {
     unfinishedId: id,
     channel,
@@ -27,6 +47,7 @@ function person(id: string, channel: "push" | "email" | "sms", extra: Partial<Un
     email: channel === "email" ? `${id}@guest.test` : null,
     phone: channel === "sms" ? "+2348030000000" : null,
     userId: channel === "push" ? "33333333-3333-4333-8333-333333333333" : null,
+    clientTz: channel === "sms" ? "Africa/Lagos" : null,
     eventId: EVENT,
     eventTitle: "Rooftop Supper",
     eventTimezone: "Africa/Lagos",
@@ -45,68 +66,108 @@ interface Calls {
   email: Array<{ to: string; subject: string; html: string; text: string }>;
   sms: Array<{ to: string; message: string }>;
   push: Array<{ userId: string; title: string; body: string }>;
+  begin: Array<{ campaignId: string; unfinishedId: string; tokenHash: string | null }>;
+  pages: Array<{ campaignId: string; after: string | null; limit: number }>;
   finish: Array<{ ledgerId: string; ok: boolean; reason: string | null }>;
   finalized: string[];
 }
 
+/**
+ * A stand-in for the database's answers. It keeps a ledger like the SQL does (a claimed person is
+ * no longer resolved for the group), so continuation can be exercised; the rules themselves
+ * (paid, window, allowance) are the pg17 suite's.
+ */
 function fakeDeps(opts: {
-  recipients: Record<string, UnfinishedRecipient[]>;
-  refuse?: Set<string>;
+  recipients: Partial<Record<UnfinishedMethod, UnfinishedRecipient[]>>;
+  skip?: Record<string, UnfinishedClaim>;
   live?: boolean;
   failEmail?: boolean;
   replay?: boolean;
-}): { deps: UnfinishedDeps; calls: Calls } {
-  const calls: Calls = { email: [], sms: [], push: [], finish: [], finalized: [] };
-  const claimed = new Set<string>();
+  status?: string;
+  /** Milliseconds the clock moves on each provider call. */
+  tick?: number;
+  now?: number;
+  failRecipients?: boolean;
+  windowOpen?: boolean;
+  ledger?: Set<string>;
+}): { deps: UnfinishedDeps; calls: Calls; ledger: Set<string> } {
+  const calls: Calls = { email: [], sms: [], push: [], begin: [], pages: [], finish: [], finalized: [] };
+  const ledger = opts.ledger ?? new Set<string>();
+  const sent = new Set<string>();
+  let clock = opts.now ?? NOON;
+  const advance = (): void => {
+    clock += opts.tick ?? 0;
+  };
+  const totals = (): GroupTotals => {
+    const byMethod: Record<UnfinishedMethod, number> = { push: 0, email: 0, sms: 0 };
+    for (const key of sent) byMethod[key.split(":")[0] as UnfinishedMethod] += 1;
+    return { sent: sent.size, failed: calls.finish.filter((f) => !f.ok).length, byMethod };
+  };
   const deps: UnfinishedDeps = {
     prepare: () =>
       Promise.resolve({
         replay: opts.replay === true,
         groupId: REQ,
-        campaigns: Object.keys(opts.recipients).map((channel) => ({
+        campaigns: (Object.keys(opts.recipients) as UnfinishedMethod[]).map((channel) => ({
           id: `c-${channel}`,
-          channel: channel as "push" | "email" | "sms",
-          status: "sending",
+          channel,
+          status: opts.status ?? "sending",
         })),
       }),
-    recipients: (campaignId) => Promise.resolve(opts.recipients[campaignId.slice(2)] ?? []),
-    begin: (_campaignId, unfinishedId) => {
-      // One per person per group, and the paid / unreachable refusals, are the database's.
-      if (opts.refuse?.has(unfinishedId) || claimed.has(unfinishedId)) return Promise.resolve(null);
-      claimed.add(unfinishedId);
-      return Promise.resolve({ ledgerId: `l-${unfinishedId}`, messageId: `m-${unfinishedId}` });
+    recipients: (campaignId, after, limit) => {
+      calls.pages.push({ campaignId, after, limit });
+      if (opts.failRecipients) return Promise.reject(new Error("db down"));
+      const all = (opts.recipients[campaignId.slice(2) as UnfinishedMethod] ?? [])
+        .filter((p) => !ledger.has(p.unfinishedId))
+        .sort((a, b) => a.unfinishedId.localeCompare(b.unfinishedId));
+      return Promise.resolve(all.filter((p) => after === null || p.unfinishedId > after).slice(0, limit));
+    },
+    begin: (campaignId, unfinishedId, tokenHash) => {
+      calls.begin.push({ campaignId, unfinishedId, tokenHash });
+      const refused = opts.skip?.[unfinishedId];
+      if (refused !== undefined) return Promise.resolve(refused);
+      if (ledger.has(unfinishedId)) return Promise.resolve({ skipped: "already_in_group" } as UnfinishedClaim);
+      ledger.add(unfinishedId);
+      return Promise.resolve({ ledgerId: `l-${campaignId.slice(2)}:${unfinishedId}`, messageId: `m-${unfinishedId}` });
     },
     finish: (ledgerId, ok, reason) => {
       calls.finish.push({ ledgerId, ok, reason });
+      if (ok) sent.add(ledgerId.slice(2));
       return Promise.resolve();
     },
     finalize: (campaignId) => {
       calls.finalized.push(campaignId);
       return Promise.resolve("sent");
     },
+    groupTotals: () => Promise.resolve(totals()),
     shortLink: () => Promise.resolve("https://usemingla.com/m/55555555-5555-4555-8555-555555555555"),
     signUnsubscribe: () => Promise.resolve("unsub-token"),
     sendEmail: (input) => {
+      advance();
       calls.email.push(input);
       return Promise.resolve(opts.failEmail ? { ok: false, error: "provider_500" } : { ok: true });
     },
     sendSms: (input) => {
+      advance();
       calls.sms.push(input);
       return Promise.resolve({ ok: true });
     },
     sendPush: (input) => {
+      advance();
       calls.push.push(input);
       return Promise.resolve({ ok: true });
     },
+    smsWindowOpen: () => opts.windowOpen ?? true,
     sender: () => ({ fromHeader: "Harmattan Club <harmattan-club@campaigns.usemingla.com>", replyTo: "support@usemingla.com" }),
     live: opts.live ?? true,
     webOrigin: "https://host.usemingla.com",
     unsubscribeOrigin: "https://usemingla.com/unsubscribe",
     randomToken: () => "t".repeat(43),
     sha256Hex: () => Promise.resolve("a".repeat(64)),
+    now: () => clock,
     log: () => {},
   };
-  return { deps, calls };
+  return { deps, calls, ledger };
 }
 
 const BODY = parseUnfinishedSendBody({
@@ -129,7 +190,7 @@ Deno.test("U-1 one message per person, by the campaign's own method (push, email
       push: [person("pia", "push")],
       email: [person("ken", "email"), person("sam", "email")],
       // A row of another method in this campaign's list is never sent here.
-      sms: [person("pat", "sms"), person("ken", "email")],
+      sms: [person("pat", "sms"), person("zed", "email")],
     },
   });
   const result = await runUnfinishedSend("actor", BODY, deps);
@@ -138,31 +199,16 @@ Deno.test("U-1 one message per person, by the campaign's own method (push, email
   assertEquals(calls.sms.map((s) => s.to), ["+2348030000000"]);
   assertEquals(result.sent, 4);
   assertEquals(result.byMethod, { push: 1, email: 2, sms: 1 });
+  assertEquals(result.done, true);
   assertEquals(calls.finalized, ["c-push", "c-email", "c-sms"]);
-});
-
-Deno.test("U-2 a person the claim refuses (paid since the quote) is never sent (SC-F3)", async () => {
-  const { deps, calls } = fakeDeps({
-    recipients: { email: [person("ken", "email"), person("sam", "email")] },
-    refuse: new Set(["ken"]),
-  });
-  const result = await runUnfinishedSend("actor", BODY, deps);
-  assertEquals(calls.email.map((e) => e.to), ["sam@guest.test"]);
-  assertEquals(result.dropped, 1);
-  assertEquals(calls.finish.map((f) => f.ledgerId), ["l-sam"]);
-});
-
-Deno.test("U-3 sending twice in one group reaches each person once", async () => {
-  const { deps, calls } = fakeDeps({ recipients: { email: [person("sam", "email"), person("sam", "email")] } });
-  await runUnfinishedSend("actor", BODY, deps);
-  assertEquals(calls.email.length, 1);
 });
 
 Deno.test("U-4 a provider failure is recorded (the reminder comes back in SQL)", async () => {
   const { deps, calls } = fakeDeps({ recipients: { email: [person("sam", "email")] }, failEmail: true });
   const result = await runUnfinishedSend("actor", BODY, deps);
   assertEquals(result.failed, 1);
-  assertEquals(calls.finish, [{ ledgerId: "l-sam", ok: false, reason: "provider_500" }]);
+  assertEquals(result.sent, 0);
+  assertEquals(calls.finish, [{ ledgerId: "l-email:sam", ok: false, reason: "provider_500" }]);
 });
 
 Deno.test("U-5 not live: no provider is called, each claim is closed as preview_skipped", async () => {
@@ -174,13 +220,6 @@ Deno.test("U-5 not live: no provider is called, each claim is closed as preview_
   assertEquals(calls.email.length + calls.sms.length + calls.push.length, 0);
   assertEquals(result.previewSkipped, 3);
   assert(calls.finish.every((f) => !f.ok && f.reason === "preview_skipped"));
-});
-
-Deno.test("U-6 a replay sends nothing", async () => {
-  const { deps, calls } = fakeDeps({ recipients: { email: [person("sam", "email")] }, replay: true });
-  const result = await runUnfinishedSend("actor", BODY, deps);
-  assert(result.replay);
-  assertEquals(calls.email.length, 0);
 });
 
 Deno.test("U-7 the email: tokens filled, the link is the one button, brand text escaped", () => {
@@ -233,4 +272,118 @@ Deno.test("U-10 the generic Blast resolver refuses the unfinished_checkouts kind
     message = String(error);
   }
   assert(message.includes("unfinished_audience_uses_its_own_lane"));
+});
+
+Deno.test("U-11 a large send stops at its time budget (done:false, campaign left sending), and the same request id continues it with nobody sent twice", async () => {
+  const people = Array.from({ length: 30 }, (_, i) => person(`p${String(i).padStart(2, "0")}`, "email"));
+  const ledger = new Set<string>();
+  // Each email takes 2 s of a 10 s budget: about 5 per run.
+  const first = fakeDeps({ recipients: { email: people }, tick: 2_000, ledger });
+  const r1 = await runUnfinishedSend("actor", BODY, first.deps, { budgetMs: 10_000, pageSize: 4 });
+  assertEquals(r1.done, false);
+  assertEquals(first.calls.finalized, [], "the campaign stays sending");
+  assert(first.calls.email.length >= 4 && first.calls.email.length <= 6);
+  // The client repeats the same request id: a replay whose campaign is still sending.
+  let rounds = 1;
+  let last = r1;
+  const reached = new Set(first.calls.email.map((e) => e.to));
+  while (!last.done && rounds < 20) {
+    const again = fakeDeps({ recipients: { email: people }, tick: 2_000, ledger, replay: true });
+    last = await runUnfinishedSend("actor", BODY, again.deps, { budgetMs: 10_000, pageSize: 4 });
+    for (const e of again.calls.email) {
+      assert(!reached.has(e.to), `${e.to} was sent twice`);
+      reached.add(e.to);
+    }
+    rounds += 1;
+    if (last.done) assertEquals(again.calls.finalized, ["c-email"]);
+  }
+  assertEquals(last.done, true);
+  assertEquals(reached.size, 30, "everyone reached once across the runs");
+  assert(rounds > 2, "it took several runs");
+});
+
+Deno.test("U-12 a replay of a finished group sends nothing and reports the group's totals (never sent:0)", async () => {
+  const ledger = new Set<string>();
+  const first = fakeDeps({ recipients: { email: [person("sam", "email"), person("ken", "email")] }, ledger });
+  await runUnfinishedSend("actor", BODY, first.deps);
+  const replay = fakeDeps({ recipients: { email: [person("sam", "email")] }, ledger, replay: true, status: "sent" });
+  replay.deps.groupTotals = () => Promise.resolve({ sent: 2, failed: 0, byMethod: { push: 0, email: 2, sms: 0 } });
+  const result = await runUnfinishedSend("actor", BODY, replay.deps);
+  assert(result.replay);
+  assertEquals(result.done, true);
+  assertEquals(replay.calls.email.length + replay.calls.begin.length + replay.calls.pages.length, 0);
+  assertEquals(result.sent, 2);
+  assertEquals(result.byMethod.email, 2);
+});
+
+Deno.test("U-13 a recipients read that fails leaves the campaign sending (done:false), never closed as if done", async () => {
+  const { deps, calls } = fakeDeps({ recipients: { email: [person("sam", "email")] }, failRecipients: true });
+  const result = await runUnfinishedSend("actor", BODY, deps);
+  assertEquals(result.done, false);
+  assertEquals(calls.finalized, []);
+});
+
+Deno.test("U-14 texts are held in quiet hours (pending Seth): 23:30 in the buyer's zone, or the country window closed", async () => {
+  // 22:30 UTC = 23:30 in Lagos.
+  const night = Date.parse("2026-12-18T22:30:00Z");
+  const { deps, calls } = fakeDeps({
+    recipients: { email: [person("sam", "email")], sms: [person("pat", "sms")] },
+    now: night,
+  });
+  const result = await runUnfinishedSend("actor", BODY, deps);
+  assertEquals(calls.sms.length, 0, "no text at night");
+  assertEquals(calls.email.length, 1, "email is not held");
+  assertEquals(result.droppedReasons.quiet_hours, 1);
+  assert(!calls.begin.some((b) => b.unfinishedId === "pat"), "a held text is not claimed (the window and allowance stay free)");
+  // Day in the buyer's zone but the number's country window is shut: still held.
+  const closed = fakeDeps({ recipients: { sms: [person("pat", "sms")] }, windowOpen: false });
+  const r2 = await runUnfinishedSend("actor", BODY, closed.deps);
+  assertEquals(closed.calls.sms.length, 0);
+  assertEquals(r2.droppedReasons.quiet_hours, 1);
+  // The rule itself: the buyer's zone first, else the event's.
+  assert(smsHeldForQuietHours({ phone: "+2348030000000", clientTz: null, eventTimezone: "Africa/Lagos" }, new Date(night), () => true));
+  assert(!smsHeldForQuietHours({ phone: "+2348030000000", clientTz: "Africa/Lagos", eventTimezone: null }, new Date(NOON), () => true));
+});
+
+Deno.test("U-15 every refusal is counted by its reason, and nothing is sent for it", async () => {
+  const { deps, calls } = fakeDeps({
+    recipients: { email: [person("a1", "email"), person("a2", "email"), person("a3", "email"), person("a4", "email")] },
+    skip: {
+      a1: { skipped: "paid" },
+      a2: { skipped: "recently_messaged" },
+      a3: { skipped: "allowance" },
+    },
+  });
+  const result = await runUnfinishedSend("actor", BODY, deps);
+  assertEquals(calls.email.map((e) => e.to), ["a4@guest.test"]);
+  assertEquals(result.dropped, 3);
+  assertEquals(result.droppedReasons, { paid: 1, recently_messaged: 1, allowance: 1 });
+});
+
+Deno.test("U-16 push carries no Finish booking token; email and SMS each carry their own", async () => {
+  const { deps, calls } = fakeDeps({
+    recipients: { push: [person("pia", "push")], email: [person("sam", "email")], sms: [person("pat", "sms")] },
+  });
+  await runUnfinishedSend("actor", BODY, deps);
+  assertEquals(calls.begin.find((b) => b.unfinishedId === "pia")?.tokenHash, null);
+  assertEquals(calls.begin.find((b) => b.unfinishedId === "sam")?.tokenHash, "a".repeat(64));
+  assertEquals(calls.begin.find((b) => b.unfinishedId === "pat")?.tokenHash, "a".repeat(64));
+  assert(!/resume=|usemingla\.com\/m\//.test(calls.push[0].body + calls.push[0].title));
+});
+
+Deno.test("U-17 recipients are read a page at a time after a cursor", async () => {
+  const people = ["a", "b", "c", "d", "e"].map((id) => person(id, "email"));
+  const { deps, calls } = fakeDeps({ recipients: { email: people } });
+  const result = await runUnfinishedSend("actor", BODY, deps, { pageSize: 2 });
+  assertEquals(calls.pages.map((p) => p.after), [null, "b", "d"]);
+  assertEquals(result.sent, 5);
+});
+
+Deno.test("U-18 every refusal of the send has its own answer code (the composer says each in words)", () => {
+  assertEquals(unfinishedPrepareError("42501"), { status: 403, error: "UNFINISHED_MESSAGE_FORBIDDEN" });
+  assertEquals(unfinishedPrepareError("55000"), { status: 409, error: "UNFINISHED_MESSAGE_OFF" });
+  assertEquals(unfinishedPrepareError("22023"), { status: 400, error: "UNFINISHED_MESSAGE_INVALID" });
+  assertEquals(unfinishedPrepareError("P0002"), { status: 400, error: "UNFINISHED_MESSAGE_INVALID" });
+  assertEquals(unfinishedPrepareError(undefined), { status: 500, error: "UNFINISHED_MESSAGE_FAILED" });
+  assertEquals(unfinishedPrepareError("23505"), { status: 500, error: "UNFINISHED_MESSAGE_FAILED" });
 });
