@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4943",
+  "suite": {
+    "id": "issue-4943-explore-places-cache",
+    "class": "business-node22-ignore-scripts",
+    "originPaths": [
+      "mingla-business/api/**",
+      "mingla-business/server/**",
+      "mingla-business/vercel.json",
+      "packages/offering-rendering/**"
+    ],
+    "steps": [
+      {
+        "name": "Explorer near-you CDN route: shared-cacheable hits, no-store errors, never per-viewer (G4)",
+        "cwd": "mingla-business",
+        "run": "node --test api/__tests__/issue_4943_explore_places_cache.implementor.test.js",
+        "commandId": "assert:issue-4943-explore-places-cache:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test api/__tests__/issue_4943_explore_places_cache.implementor.test.js"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4943",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "business-node22-ignore-scripts",
+    "cwd": "mingla-business",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-business/api/__tests__/issue_4943_explore_places_cache.implementor.test.js"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: business-node22-ignore-scripts",
+    "timingSeconds": {
+      "p50": 1,
+      "p95": 2,
+      "evidence": "Local targeted run 2026-12-17"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 180
+  }
+}

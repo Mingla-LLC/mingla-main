@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4943",
+  "suite": {
+    "id": "issue-4943-read-path-classification",
+    "class": "node22-noinstall",
+    "originPaths": [
+      "scripts/ci/__tests__/issue_4943_read_path_classification.test.mjs",
+      "scripts/ci/issue-4943-read-paths.mjs",
+      "docs/contracts/read-path-classification.json",
+      "app-mobile/src/**",
+      "mingla-business/server/**",
+      "mingla-business/api/**",
+      "supabase/functions/discover-cards/**",
+      "supabase/functions/discover-merged-events/**",
+      "supabase/functions/_shared/servingClient.ts",
+      "supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql"
+    ],
+    "steps": [
+      {
+        "name": "Read paths (G1): every Explorer and public-web read is classified; shared reads only from snapshots or listed pending callers",
+        "cwd": ".",
+        "run": "node --test scripts/ci/__tests__/issue_4943_read_path_classification.test.mjs",
+        "commandId": "assert:issue-4943-read-path-classification:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test scripts/ci/__tests__/issue_4943_read_path_classification.test.mjs"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4943",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "node22-noinstall",
+    "cwd": ".",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "scripts/ci/__tests__/issue_4943_read_path_classification.test.mjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: node22-noinstall",
+    "timingSeconds": {
+      "p50": 1,
+      "p95": 2,
+      "evidence": "Local targeted run 2026-12-17"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 60
+  }
+}
