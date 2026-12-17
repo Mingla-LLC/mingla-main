@@ -226,7 +226,7 @@ begin
   perform pg_temp.chk('SC29', 'B gets the 20-minute scheduler', v->'next'->>'kind' || ':' || (v->'next'->>'scheduler_key'), 'slots:host-demo-20');
   v := public.scheduler_qualify('restaurants', '{"rb_rev":"c","rb_book":"c","rb_nights":"c","next":"c","dec":"c"}', null, 'NG');
   perform pg_temp.chk('SC29', 'C sees the walkthrough with a 15-minute talk', v->'next'->>'kind' || ':' || (v->'next'->>'talk_scheduler_key') || ':' || (v->'next'->>'url'),
-    'walkthrough:host-talk-15:https://usemingla.com/start');
+    'walkthrough:host-talk-15:https://usemingla.com/host/get');
   perform pg_temp.chk('SC29', 'the answer never carries a grade or a score', (v::text ~ '"(grade|score)"')::text, 'false');
   v := public.scheduler_qualify('restaurants', '{"rb_rev":"a","rb_book":"zz"}', null, 'NG');
   perform pg_temp.chk('SC29', 'a made-up answer is asked again', jsonb_array_length(v->'questions')::text, '4');
