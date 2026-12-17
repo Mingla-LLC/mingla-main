@@ -363,11 +363,11 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "they handle is the buyer being offline; a lazy chunk crashed checkout offline in test. " +
       "Measured about +3.6 KB __common against the bundle baseline. The threshold is unchanged.",
   }),
-  // [TRANSITIONAL] #4928: `pr` is 0 until the pull request is opened; it is set to the real
-  // number in the same branch before CI runs. While it is 0 the entry matches no run.
+  // #4944 (issue #4928): Seth approved in chat 2026-12-17 ("Approve allowance") a one-time
+  // 5,000 B movement allowance for the checkout recovery PR (+4,642 B measured).
   Object.freeze({
     issue: 4928,
-    pr: 0,
+    pr: 4944,
     headRef: "4928-checkout-recovery",
     common: 5_000,
     expiresAfter: "2027-01-07",

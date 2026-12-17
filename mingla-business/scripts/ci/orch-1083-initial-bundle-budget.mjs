@@ -346,8 +346,8 @@ if (process.argv.includes("--self-test")) {
     // 2026-12-13: entry ten is #4764 (PR #4868, first run + contacts, 6,500 B), Seth approved in chat.
     // 2026-12-16: entry eleven is #4921 (PR #4930, cover video, swipe and stop photos, 12,500 B), Seth approved in chat.
     // 2026-12-17: entry thirteen is #4934 (PR #4940, offline-safe checkout price notice, 4,500 B), Seth approved in chat.
-    // 2026-12-17: entry fourteen is #4928 (checkout recovery, 5,000 B), Seth approved in chat.
-    checks.push(["one-time allowance: the table holds exactly fourteen entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938, #4934 #4940, #4928)", E.length === 14]);
+    // 2026-12-17: entry fourteen is #4928 (PR #4944, checkout recovery, 5,000 B), Seth approved in chat.
+    checks.push(["one-time allowance: the table holds exactly fourteen entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938, #4934 #4940, #4928 #4944)", E.length === 14]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&
