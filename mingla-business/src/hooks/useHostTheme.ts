@@ -114,7 +114,7 @@ export function useHostTheme(): HostTheme {
 }
 
 /**
- * #4928 polish — the theme for a screen that sits inside a Host page that has not had its own
+ * [TRANSITIONAL] #4928 polish — the theme for a screen that sits inside a Host page that has not had its own
  * light/dark phase yet (Edit brand, the event pages, the campaign composer). Those pages paint with
  * the dark design-system tokens on every platform, so a screen inside them must too, or it turns
  * paper-white on a light-mode browser while everything around it stays dark. When the surrounding
