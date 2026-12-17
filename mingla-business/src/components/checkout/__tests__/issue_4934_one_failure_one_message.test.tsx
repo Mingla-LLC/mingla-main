@@ -108,6 +108,23 @@ describe("#4934 a failed price check with the code field open", () => {
     },
   );
 
+  it("too many code tries shows exactly one rate-limit sentence, with Try again", async () => {
+    const tree = await mount();
+    await act(async () =>
+      cart!.setQuoteState(null, "error", "rate_limited", "rate_limited"),
+    );
+    const all = texts(tree);
+    expect(all.filter((t) => /too many (code )?tries/i.test(t))).toEqual([
+      "Too many code tries. Wait a few minutes.",
+    ]);
+    expect(all.filter((t) => FAILURE.test(t))).toEqual([]);
+    const retry = (tree.root as unknown as {
+      findAll: (p: (n: Node) => boolean) => Node[];
+    }).findAll((n) => n.props.testID === "btn-Try again");
+    expect(retry.length).toBeGreaterThan(0);
+    tree.unmount();
+  });
+
   it("the field on its own (no shared notice) still says the price failed", async () => {
     let tree!: Renderer;
     await act(async () => {
@@ -125,6 +142,25 @@ describe("#4934 a failed price check with the code field open", () => {
     expect(texts(tree).filter((t) => FAILURE.test(t))).toEqual([
       "Couldn't get your price. Try again.",
     ]);
+    tree.unmount();
+  });
+
+  it("the field on its own still says too many tries", async () => {
+    let tree!: Renderer;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <DiscountCodeField
+          surface="web_event"
+          value={null}
+          quote={null}
+          quoteStatus="error"
+          quoteErrorCode="rate_limited"
+          onApply={() => undefined}
+          onRemove={() => undefined}
+        />,
+      );
+    });
+    expect(texts(tree)).toContain("Too many tries. Wait a few minutes.");
     tree.unmount();
   });
 });

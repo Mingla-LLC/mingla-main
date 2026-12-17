@@ -52,8 +52,9 @@ export interface DiscountCodeFieldProps {
   quoteStatus: TicketQuoteStatus;
   quoteErrorCode?: string | null;
   /**
-   * issue #4934 — the screen's shared price-check notice is showing, so this
-   * field does not repeat its own "Couldn't get your price" line.
+   * issue #4934 — the screen's shared price-check notice is showing (with Try
+   * again), so this field does not repeat its own failure lines: neither
+   * "Couldn't get your price" nor "Too many tries". One failure, one message.
    */
   priceFailureShownElsewhere?: boolean;
   disabled?: boolean;
@@ -364,7 +365,7 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
           />
         </React.Suspense>
       ) : null}
-      {rateLimited ? (
+      {rateLimited && !priceFailureShownElsewhere ? (
         <Text style={styles.errorText} accessibilityRole="alert">
           Too many tries. Wait a few minutes.
         </Text>
