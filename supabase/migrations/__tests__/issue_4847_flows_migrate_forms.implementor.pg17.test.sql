@@ -11,6 +11,7 @@
 --   R-1..R-4  Runtime rules: old submissions stay form rows (lead source, no flow follow-up, old sessions kept), publish
 --             of a moved form keeps the form version live
 --   N-1..N-3  The new flows: /schedule (Route by grade, Start free, Welcome, never /start), Creators and Locals calls
+--   N-5       final test P1-3: the new flows carry their old pages' words, never an empty design or the internal name
 --   Q-1       scheduler_qualify never sends grade C to /start
 --
 -- FAILS-ON-REVERT: on the chain without M56 the suite fails at once (flows_s6_migrate_forms missing).
@@ -219,6 +220,20 @@ BEGIN
     (SELECT string_agg(f.key || ':' || f.audience || ':' || (v.definition->'steps'->1->>'calendar_key'), ' ' ORDER BY f.key)
        FROM public.forms f JOIN public.form_versions v ON v.id = f.live_version_id WHERE f.key IN ('creators-call', 'locals-call')),
     'creators-call:creator:creator-call locals-call:local:local-call');
+  -- Final test P1-3: the new flows carry their old pages' words (never an empty design that falls back to the Creators
+  -- application, never the internal name as the heading).
+  PERFORM pg_temp.chk('N-5 /schedule flow look and heading are the old /schedule words',
+    format('%s|%s|%s|%s|%s', v_sched->'design'->>'head', v_sched->'design'->>'em', v_sched->'design'->>'title',
+           v_sched->'design'->'own_page'->>'h', v_sched->'design'->'own_page'->>'em'),
+    'Book a call|with Mingla.|Book a call with Mingla|Grab 20 minutes|with Mingla.');
+  PERFORM pg_temp.chk('N-5 Creators and Locals calls: "Talk to the … team." and their own heading',
+    (SELECT string_agg(f.key || ':' || (v.definition->'design'->>'head') || ' ' || (v.definition->'design'->>'em') || ':' || (v.definition->'design'->'own_page'->>'h'), ' ' ORDER BY f.key)
+       FROM public.forms f JOIN public.form_versions v ON v.id = f.live_version_id WHERE f.key IN ('creators-call', 'locals-call')),
+    'creators-call:Talk to the Creators team.:Mingla Creators locals-call:Talk to the Locals team.:Mingla Locals');
+  PERFORM pg_temp.chk('N-5 no new flow has an empty design or shows its internal name',
+    (SELECT count(*) FROM public.forms f JOIN public.form_versions v ON v.id = f.live_version_id
+      WHERE f.key IN ('book-a-call-website', 'creators-call', 'locals-call')
+        AND (COALESCE(v.definition->'design', '{}'::jsonb) = '{}'::jsonb OR v.definition->'design'->'own_page'->>'h' = f.name))::text, '0');
   UPDATE public.ops_settings SET value = '{"on": false}'::jsonb WHERE key = 'flows_runtime_on';
   PERFORM pg_temp.chk('N-4 switched off: the /schedule flow is not served',
     (SELECT count(*) FROM jsonb_each(public.site_public_forms()) e WHERE e.value->>'key' = 'book-a-call-website')::text, '0');

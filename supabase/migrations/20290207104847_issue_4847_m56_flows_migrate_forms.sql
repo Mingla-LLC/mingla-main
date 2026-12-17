@@ -302,6 +302,24 @@ GRANT EXECUTE ON FUNCTION public.flows_s6_migrate_forms() TO service_role;
 -- ---------------------------------------------------------------------------
 -- 5. The three new flows: /schedule, Creators calls, Locals calls (made once; live only when their checks pass)
 -- ---------------------------------------------------------------------------
+-- Final test P1-3: the look and the card heading of the three new flows, in the words their old pages use: /schedule
+-- (app/schedule/page.tsx title, ScheduleClient heading) and /schedule/creators, /schedule/locals (lib/program-call-copy.ts:
+-- the pill, "Talk to the … team." and the lead). No reasons (the old pages had none that fit the 44-character limit).
+CREATE OR REPLACE FUNCTION public.flows_s6_call_design(p_calendar text) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $$
+  SELECT CASE p_calendar
+    WHEN 'host-demo' THEN jsonb_build_object('title', 'Book a call with Mingla', 'head', 'Book a call', 'em', 'with Mingla.',
+      'reasons', '[]'::jsonb, 'own_page', jsonb_build_object('h', 'Grab 20 minutes', 'em', 'with Mingla.'))
+    WHEN 'creator-call' THEN jsonb_build_object('title', 'Mingla Creators', 'head', 'Talk to the', 'em', 'Creators team.',
+      'reasons', '[]'::jsonb, 'own_page', jsonb_build_object('h', 'Mingla Creators',
+        'lead', 'Twenty minutes with the people who run the program. You’ll get a calendar invite with a video link.'))
+    WHEN 'local-call' THEN jsonb_build_object('title', 'Mingla Locals', 'head', 'Talk to the', 'em', 'Locals team.',
+      'reasons', '[]'::jsonb, 'own_page', jsonb_build_object('h', 'Mingla Locals',
+        'lead', 'Twenty minutes on how the monthly review works. You’ll get a calendar invite with a video link.'))
+    ELSE '{}'::jsonb END
+$$;
+
 CREATE OR REPLACE FUNCTION public.flows_s6_schedule_definition() RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = ''
 AS $fn$
@@ -353,7 +371,9 @@ BEGIN
         jsonb_build_object('type', 'heading', 'text', 'Welcome to Mingla'),
         jsonb_build_object('type', 'text', 'text', 'You can start free today. Set up your page in a few minutes.'),
         jsonb_build_object('type', 'button', 'label', 'Get started free', 'to', jsonb_build_object('link', 'https://usemingla.com/host/get')))));
-  RETURN jsonb_build_object('schema', 'flow/1', 'steps', v_steps, 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb,
+  -- Final test P1-3: the old /schedule page's own words (its title "Book a call with Mingla" and its heading "Grab 20
+  -- minutes with Mingla."), never the form defaults (a creator application) and never the flow's internal name.
+  RETURN jsonb_build_object('schema', 'flow/1', 'steps', v_steps, 'design', public.flows_s6_call_design('host-demo'), 'entry_points', '[]'::jsonb,
                             'tracking', jsonb_build_object('lead_on', true));
 END;
 $fn$;
@@ -361,7 +381,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION public.flows_s6_call_definition(p_calendar text, p_social boolean) RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path = ''
 AS $$
-  SELECT jsonb_build_object('schema', 'flow/1', 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb, 'tracking', jsonb_build_object('lead_on', true),
+  SELECT jsonb_build_object('schema', 'flow/1', 'design', public.flows_s6_call_design(p_calendar), 'entry_points', '[]'::jsonb, 'tracking', jsonb_build_object('lead_on', true),
     'steps', jsonb_build_array(
       jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'book',
         'fields', jsonb_build_array(jsonb_build_object('key', 'whatsapp', 'required', true), jsonb_build_object('key', 'email', 'required', true),
@@ -407,9 +427,9 @@ BEGIN
   RETURN v_out;
 END;
 $fn$;
-REVOKE ALL ON FUNCTION public.flows_s6_schedule_definition(), public.flows_s6_call_definition(text, boolean), public.flows_s6_make_flows()
+REVOKE ALL ON FUNCTION public.flows_s6_call_design(text), public.flows_s6_schedule_definition(), public.flows_s6_call_definition(text, boolean), public.flows_s6_make_flows()
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.flows_s6_schedule_definition(), public.flows_s6_call_definition(text, boolean), public.flows_s6_make_flows()
+GRANT EXECUTE ON FUNCTION public.flows_s6_call_design(text), public.flows_s6_schedule_definition(), public.flows_s6_call_definition(text, boolean), public.flows_s6_make_flows()
   TO service_role;
 
 -- ---------------------------------------------------------------------------
