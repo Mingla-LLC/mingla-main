@@ -132,6 +132,8 @@ export interface GuestRosterSummary {
   sending: number;
   inviteFailed: number;
   watermark: number;
+  /** #4931 G5: rows with anyone checked in. Absent on older servers. */
+  checkedIn?: number;
   /**
    * issue #3281 — the guest-count rule (#4830): live tickets (valid, used or
    * transferred) on paid or partly refunded orders, door sales once through

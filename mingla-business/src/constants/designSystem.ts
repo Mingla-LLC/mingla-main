@@ -276,11 +276,8 @@ export const color = {
   successTint: palette.green.a12,
   info: palette.blue[500],
   infoText: palette.blue[300],
-  infoTint: palette.blue.a14,
-  /** #4420 Guests side (info blue): composer wash, selected segment / badge fill, hairline. */
-  guestWash: "rgba(59, 130, 246, 0.10)",
-  guestTint2: "rgba(59, 130, 246, 0.22)",
-  guestLine: "rgba(59, 130, 246, 0.45)",
+  // #4931 D4: blue is text and Pill dots only, never a fill/band/send colour; the tint is the neutral status fill.
+  infoTint: palette.w["06"],
   warning: palette.amber[500],
   warningText: palette.amber[300],
   warningTint: palette.amber.a14,

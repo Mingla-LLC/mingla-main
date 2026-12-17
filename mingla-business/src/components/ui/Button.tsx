@@ -418,6 +418,7 @@ export const Button = forwardRef<
             style={[
               SIZE_LABEL[size],
               { color: resolvedTextColor },
+              styles.label,
               loading ? styles.labelDimmed : null,
               labelStyle,
             ]}
@@ -463,7 +464,7 @@ export const Button = forwardRef<
       accessibilityHint={accessibilityHint}
       testID={testID}
       hitSlop={hitSlop}
-      style={[fullWidth ? styles.fullWidth : undefined, style]}
+      style={[styles.pressable, fullWidth ? styles.fullWidth : undefined, style]}
     >
       {renderInteractiveContent}
     </Pressable>
@@ -471,6 +472,10 @@ export const Button = forwardRef<
 });
 
 const styles = StyleSheet.create({
+  pressable: {
+    flexShrink: 1,
+    minWidth: 0,
+  },
   fullWidth: {
     alignSelf: "stretch",
   },
@@ -478,11 +483,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    // #4931: a button beside a neighbour ellipsizes instead of crushing it.
+    flexShrink: 1,
+    minWidth: 0,
   },
   content: {
     flexDirection: "row",
     alignItems: "center",
     gap: space[2],
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  label: {
+    flexShrink: 1,
   },
   labelDimmed: {
     opacity: 0.7,

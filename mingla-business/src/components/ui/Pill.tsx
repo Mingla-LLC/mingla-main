@@ -139,13 +139,10 @@ export const Pill: React.FC<PillProps> = ({
           styles.label,
           {
             color: tokens.text,
-            fontSize: type.label.fontSize,
-            lineHeight: type.label.lineHeight,
-            fontWeight: type.label.fontWeight,
-            letterSpacing: type.label.letterSpacing,
           },
         ]}
         numberOfLines={1}
+        ellipsizeMode="tail"
       >
         {children}
       </Text>
@@ -163,14 +160,20 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     gap: 6, // between dot + text
     alignSelf: "flex-start",
+    flexShrink: 1,
+    minWidth: 0,
   },
   dot: {
     width: DOT_SIZE,
     height: DOT_SIZE,
     borderRadius: DOT_SIZE / 2,
   },
+  // #4931: sentence case, no tracking, 13/medium; shrinks and ellipsizes on one line.
   label: {
-    textTransform: "uppercase",
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
+    flexShrink: 1,
   },
 });
 
@@ -218,7 +221,7 @@ export function Segmented<K extends string = string>({
   const touchFloor = useTouchFloor();
   // A stretched segmented control is a plain row, not a horizontal scroll view: on web the
   // scroll view's content ignored the track width, so a long third label ("Not charged")
-  // was cut off at the right edge of a 390 phone. Labels wrap to two lines instead.
+  // was cut off at the right edge of a 390 phone. #4931: a label is always one line with a tail ellipsis, never two.
   const Row: React.ElementType = full ? View : ScrollView;
   const rowProps = full
     ? { style: [chipStyles.segRow, chipStyles.segRowFull] }
@@ -241,7 +244,7 @@ export function Segmented<K extends string = string>({
               testID={option.testID}
               style={[chipStyles.seg, touchFloor > 0 ? { minHeight: touchFloor } : null, full ? chipStyles.segFull : null, on ? chipStyles.segOn : null, option.disabled ? chipStyles.disabled : null]}
             >
-              <Text style={[chipStyles.segLabel, full ? chipStyles.segLabelFull : null, on ? chipStyles.labelOn : null]} numberOfLines={full ? 2 : 1} adjustsFontSizeToFit={!full} minimumFontScale={0.85}>
+              <Text style={[chipStyles.segLabel, full ? chipStyles.segLabelFull : null, on ? chipStyles.labelOn : null]} numberOfLines={1} ellipsizeMode="tail" adjustsFontSizeToFit={!full} minimumFontScale={0.85}>
                 {option.label}
               </Text>
               {option.count !== undefined ? (

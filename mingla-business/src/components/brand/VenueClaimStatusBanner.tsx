@@ -224,6 +224,6 @@ const styles = StyleSheet.create({
   },
   toneInfo: {
     backgroundColor: color.infoTint,
-    borderColor: color.info,
+    borderColor: color.lineStrong,
   },
 });
