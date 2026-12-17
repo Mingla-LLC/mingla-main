@@ -68,6 +68,12 @@
 -- RT4-1 fails; relax the moved form's name for any token string (not the looked-up card) and RT4-4 fails; restore the
 -- 3686e80d30 flows_step and the suite stops at RT4-4 (validation); restore the 3b145b0fe4 forms_session_make_card and
 -- RT4-5 fails; add a view over name_twin and RT4-6 fails.
+-- Final gate 4 fixes (verified on a fresh replay of 16e7cc004e, each in a rolled-back transaction): drop the trigger
+-- crm_4847_zz_twin_key and RT5-1 fails (4 checks) with RT5-2; restore the M29 crm_record_restore and RT5-2 fails; restore
+-- the b2d22fc05d tool_report_card and RT5-3 (2 checks) and RT5-4 fail (the decoy gets the report: matched); restore the M18
+-- crm_4847_match_leads and RT5-5 fails; restore the b2d22fc05d flows_responses_list / flows_response_detail and RT5-7
+-- fails; drop site_public_form_now and the suite stops at RT5-6; restore the b2d22fc05d crm_record_create_core gate and
+-- RT5-3, RT5-4 and RT5-5 fail.
 BEGIN;
 SET LOCAL client_min_messages = warning;
 CREATE TEMP TABLE wb_results (seq serial, label text, ok boolean, detail text);
