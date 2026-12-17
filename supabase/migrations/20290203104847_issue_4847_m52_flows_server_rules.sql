@@ -78,7 +78,7 @@
 --   20290115224847); DROP the new columns (form_submissions source_detail, flow_grade, card_action, followed_up_at,
 --   ended_at; ad_match_contexts gbraid, wbraid) and restore crm_record_demos' link_source checks; first rename or delete
 --   any twin card (crm_records.name_twin IS NOT NULL) whose name and business another live card holds, DROP TRIGGER
---   crm_4847_zz_twin_key ON crm_records and FUNCTION crm_4847_twin_key(), restore crm_record_restore from
+--   crm_4847_zz_twin_key ON crm_records and FUNCTION flows_twin_key(), restore crm_record_restore from
 --   20290115084847_issue_4847_m29_person_cards.sql, then recreate
 --   crm_records_live_name_key on (pipeline, name_key, COALESCE(business_key, '')) WHERE deleted_at IS NULL and DROP
 --   COLUMN crm_records.name_twin.
@@ -126,7 +126,7 @@ CREATE UNIQUE INDEX crm_records_live_name_key
 -- ordinary card again: the mark is cleared, so the live-name key refuses a rename onto a name and business another live
 -- card holds (duplicate_name, through each writer's own unique_violation answer), exactly as for an ordinary card. Only
 -- twin rows run it (WHEN), and it runs after the person sync (name order), so a rename made by a contact change counts.
-CREATE FUNCTION public.crm_4847_twin_key() RETURNS trigger
+CREATE FUNCTION public.flows_twin_key() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $fn$
 BEGIN
@@ -138,9 +138,9 @@ BEGIN
   RETURN NEW;
 END
 $fn$;
-REVOKE ALL ON FUNCTION public.crm_4847_twin_key() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.flows_twin_key() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER crm_4847_zz_twin_key BEFORE UPDATE ON public.crm_records
-  FOR EACH ROW WHEN (OLD.name_twin IS NOT NULL) EXECUTE FUNCTION public.crm_4847_twin_key();
+  FOR EACH ROW WHEN (OLD.name_twin IS NOT NULL) EXECUTE FUNCTION public.flows_twin_key();
 
 ALTER TABLE public.crm_record_demos DROP CONSTRAINT crm_record_demos_link_source_check,
   ADD CONSTRAINT crm_record_demos_link_source_check

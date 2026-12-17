@@ -671,7 +671,7 @@ BEGIN
      -- [TEST-MOD #4847 final gate 4] was the first four names: the twin rename trigger (P3-F5-2), the restore pre-check
      -- (P3-F5-5) and the two other twin makers (P3-F5-7) name the column too; none of them returns it.
      AND pr.proname NOT IN ('crm_record_create_core', 'crm_duplicate_candidates', 'flows_card_for_response', 'forms_session_make_card',
-                            'crm_4847_twin_key', 'crm_record_restore', 'tool_report_card', 'crm_4847_match_leads');
+                            'flows_twin_key', 'crm_record_restore', 'tool_report_card', 'crm_4847_match_leads');
   PERFORM pg_temp.chk('RT4-6 only the twin makers and the duplicate pairing name the column; no view reads it',
     v_x IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.view_column_usage WHERE table_name = 'crm_records' AND column_name = 'name_twin')
     AND NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE schemaname = 'public' AND tablename = 'crm_records'), v_x);
