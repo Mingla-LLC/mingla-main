@@ -57,7 +57,10 @@ import { writeAudit } from "../_shared/audit.ts";
 import { dispatchTicketConfirmation } from "../_shared/ticketCheckout.ts";
 // META-ORCH-1161 §7.1 — buyer purchase-confirmation push (the Paystack-equivalent
 // of the Stripe finalize path). Email stays owned by dispatchTicketConfirmation.
-import { fireBuyerPurchaseConfirmationPush } from "../_shared/businessNotifyTriggers.ts";
+import {
+  fireBuyerPurchaseConfirmationPush,
+  fireOrderNoticesForOrder,
+} from "../_shared/businessNotifyTriggers.ts";
 import {
   handleStayPaystackChargeSuccess,
   isStayPaystackCharge,
@@ -358,42 +361,55 @@ serve(async (req) => {
   if (finalizedOrderId) {
     await dispatchTicketConfirmation(finalizedOrderId);
 
+    // #4931 F-3 — the host's "New sale" (owner, admin, finance), sold-out and
+    // almost-gone notices, as the Stripe finalize sends them, with the host
+    // net from the order's stored evidence. The same helper sends the buyer's
+    // purchase push. Keys are per order, so a replayed event adds no row.
+    const hostNotified = await fireOrderNoticesForOrder(
+      supabase as never,
+      finalizedOrderId,
+    );
+
     // META-ORCH-1161 §7.1 — buyer purchase-confirmation PUSH+in-app (Paystack
     // equivalent of the Stripe finalize push). Email already went via
     // dispatchTicketConfirmation; the helper passes contact=null so the v2
     // dispatcher never re-emails (push+inapp only). Best-effort; never throws.
-    try {
-      const { data: orderRow } = await supabase
-        .from("orders")
-        .select("event_id, events(title, brand_id)")
-        .eq("id", finalizedOrderId)
-        .maybeSingle();
-      const eventId = (orderRow as Record<string, unknown> | null)?.event_id as
-        | string
-        | undefined;
-      const joinedEvent = (orderRow as Record<string, unknown> | null)
-        ?.events as
-          | { title?: string | null; brand_id?: string | null }
-          | Array<{ title?: string | null; brand_id?: string | null }>
-          | null
-          | undefined;
-      const eventRow = Array.isArray(joinedEvent)
-        ? joinedEvent[0] ?? null
-        : joinedEvent ?? null;
-      if (eventId) {
-        await fireBuyerPurchaseConfirmationPush(supabase as never, {
-          orderId: finalizedOrderId,
-          eventId,
-          brandId: (eventRow?.brand_id as string | null) ?? null,
-          eventTitle: (eventRow?.title as string | null) ?? "your event",
-          startAtIso: null,
-        });
+    // #4931: only when the host notices above did not run (they include it).
+    if (!hostNotified) {
+      try {
+        const { data: orderRow } = await supabase
+          .from("orders")
+          .select("event_id, events(title, brand_id)")
+          .eq("id", finalizedOrderId)
+          .maybeSingle();
+        const eventId = (orderRow as Record<string, unknown> | null)
+          ?.event_id as
+            | string
+            | undefined;
+        const joinedEvent = (orderRow as Record<string, unknown> | null)
+          ?.events as
+            | { title?: string | null; brand_id?: string | null }
+            | Array<{ title?: string | null; brand_id?: string | null }>
+            | null
+            | undefined;
+        const eventRow = Array.isArray(joinedEvent)
+          ? joinedEvent[0] ?? null
+          : joinedEvent ?? null;
+        if (eventId) {
+          await fireBuyerPurchaseConfirmationPush(supabase as never, {
+            orderId: finalizedOrderId,
+            eventId,
+            brandId: (eventRow?.brand_id as string | null) ?? null,
+            eventTitle: (eventRow?.title as string | null) ?? "your event",
+            startAtIso: null,
+          });
+        }
+      } catch (pushErr) {
+        console.warn(
+          "[paystack-webhook] purchase-confirmation push failed (non-fatal):",
+          pushErr instanceof Error ? pushErr.message : String(pushErr),
+        );
       }
-    } catch (pushErr) {
-      console.warn(
-        "[paystack-webhook] purchase-confirmation push failed (non-fatal):",
-        pushErr instanceof Error ? pushErr.message : String(pushErr),
-      );
     }
   }
 

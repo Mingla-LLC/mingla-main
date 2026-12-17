@@ -41,7 +41,8 @@
     "go_forward": "Vooruit"
   },
   "image_lightbox": {
-    "close_label": "Afbeeldingsviewer sluiten"
+    "close_label": "Afbeeldingsviewer sluiten",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Toevoegen aan bord",

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "packages/offering-rendering/__tests__/issue_4921_cover_page_returns_to_rest.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4921-cover-page-returns-to-rest",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

@@ -77,6 +77,12 @@ import {
 } from "./teamNotifications.ts";
 // #4383: where an Admin push may open (the one destination table).
 import { ADMIN_PUSH_CATEGORIES, adminPushDeepLinkValid } from "./adminPushDestinations.ts";
+// #4931 wave 3 — grouped team notices: ids-only push data and one thread.
+import {
+  hostSpellProviderSafeKeys,
+  hostSpellThreadId,
+  isHostSpellCategory,
+} from "./hostSpellNotify.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
@@ -412,6 +418,15 @@ function validDeepLink(
   return true;
 }
 
+/** #4931 wave 3: `{ threadId }` for a grouped team notice, else nothing. */
+function hostSpellThread(
+  category: string,
+  payload: Record<string, unknown>,
+): { threadId?: string } {
+  const threadId = hostSpellThreadId(category, payload);
+  return threadId === null ? {} : { threadId };
+}
+
 export function providerSafePayload(
   category: string,
   payload: Record<string, unknown>,
@@ -450,6 +465,10 @@ export function providerSafePayload(
   // #4255 W4: ids only; names, chat titles and words stay with Mingla.
   if (isTeamNotifyCategory(category)) {
     return pick(teamProviderSafeKeys());
+  }
+  // #4931 wave 3: ids only; first names and message previews stay with Mingla.
+  if (isHostSpellCategory(category)) {
+    return pick(hostSpellProviderSafeKeys());
   }
   if (isIssue3988AlertCategory(category)) {
     return pick(issue3988ProviderSafeKeys(category));
@@ -863,6 +882,8 @@ export async function dispatchV2(
           ...(issue4111PushThreadId(input.category_key, input.payload)
             ? { threadId: issue4111PushThreadId(input.category_key, input.payload) }
             : {}),
+          // #4931 wave 3: a busy spell stacks as one thread per chat or listing.
+          ...hostSpellThread(input.category_key, input.payload),
           idempotencyKey: nid,
         });
         await completeChannel(

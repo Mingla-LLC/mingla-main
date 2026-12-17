@@ -121,9 +121,12 @@ test("a team member cannot be removed: the refusal reads in plain words", async 
 
 test("a post goes through the send RPC as the brand, and notify-message gets only the message id", async () => {
   expect(await postPlannerMessage("conv-guests", "  Doors at 8  ")).toEqual({ messageId: "msg-1", error: null });
+  // [TEST-MOD #4931] D8: the send also carries the reply id and mentions (none here).
   expect(mockRpc).toHaveBeenCalledWith("issue_4459_send_brand_guest_message", {
     p_conversation_id: "conv-guests",
     p_content: "Doors at 8",
+    p_reply_to_id: null,
+    p_mentions: [],
   });
   expect(mockFrom).not.toHaveBeenCalled();
   expect(mockInvoke).toHaveBeenCalledWith("notify-message", {

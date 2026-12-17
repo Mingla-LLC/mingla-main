@@ -75,6 +75,27 @@ export type { CoverGalleryRowProps } from "./CoverGalleryRow";
 // issue #868 [cover-gallery] — Section M.1a: the pinned pager over [cover] ++
 // gallery for the consumer detail screens (which don't mount ParallaxCoverShell).
 // Page 0 = the screen's existing <EventCoverMedia>, passed in as coverNode.
+// issue #4921 — the ONE hero sequence (cover, then gallery, then stop / day photos)
+// and the swipe rule every surface shares.
+export {
+  buildOfferingHeroSequence,
+  heroGalleryItems,
+  heroSwipeDirection,
+  nextHeroIndex,
+  HERO_SEQUENCE_CAP,
+} from "./offeringHeroSequence";
+export {
+  dayPhotoViewerRequest,
+  heroPhotoViewerRequest,
+  stopPhotoViewerRequest,
+} from "./offeringPhotoViewer";
+export type { PhotoViewerRequest } from "./offeringPhotoViewer";
+export type {
+  BuildOfferingHeroSequenceInput,
+  HeroGalleryItem,
+  HeroItem,
+  HeroStopMediaGroup,
+} from "./offeringHeroSequence";
 export { CoverGalleryPager } from "./CoverGalleryPager";
 export type { CoverGalleryPagerProps } from "./CoverGalleryPager";
 
@@ -570,6 +591,19 @@ export type {
 export { EventCover } from "./EventCover";
 export type { EventCoverProps } from "./EventCover";
 export { resolveEventCoverMediaPresentation } from "./coverMediaPresentation";
+// issue #4921 — a failed native cover video reports once per url (no full url),
+// and the old on-device video cache is cleared once. Each app wires both in
+// app/_layout.tsx (after Sentry.init).
+export {
+  reportCoverVideoFailure,
+  setCoverVideoFailureReporter,
+} from "./coverVideoFailureReport";
+export type {
+  CoverVideoFailureFields,
+  CoverVideoFailureReporter,
+} from "./coverVideoFailureReport";
+export { startLegacyVideoCacheCleanup } from "./legacyVideoCacheCleanup";
+export type { StartLegacyVideoCacheCleanupInput } from "./legacyVideoCacheCleanup";
 export { shouldFreezeCoverForReduceMotion } from "./coverMediaPresentation";
 // ORCH-1016 — shared trip date-range formatter (consumer TripCard/detail +
 // business TripPreview/public page format trip dates identically).

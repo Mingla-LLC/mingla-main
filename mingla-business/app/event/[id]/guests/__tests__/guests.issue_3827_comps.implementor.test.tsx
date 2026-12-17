@@ -194,10 +194,10 @@ describe("issue #3827 — Guests list", () => {
   test("G-1 a comp order is a GUEST LIST row; check-ins come from the server with an empty scan store", async () => {
     const r = await mount(<GuestsRoute />);
     const all = text(r.root);
-    expect(all).toContain("GUEST LIST");
-    expect(all).not.toContain("PAID");
+    expect(all).toContain("Guest list");
+    expect(all).not.toContain("Paid");
     expect(all).not.toContain("COMP");
-    expect(all).toContain("1 OF 2 CHECKED IN");
+    expect(all).toContain("1 of 2 checked in");
     expect(byLabel(r, "Pressable", "Guest-list guest DJ Kaycee, 2× Guest list")).toHaveLength(1);
     expect(mockScanEntries).toHaveLength(0);
   });
@@ -241,10 +241,10 @@ describe("issue #3827 — guest page", () => {
     mockAdmit.mockResolvedValue({ result: "success", ticketId: "tk-2" });
     const r = await mount(<GuestDetailRoute />);
     const all = text(r.root);
-    expect(all).toContain("GUEST LIST");
+    expect(all).toContain("Guest list");
     expect(all).toContain("NOTE");
     expect(all).toContain("DJ set + plus-ones");
-    expect(all).toMatch(/CHECKED IN \d{2}:\d{2}/);
+    expect(all).toMatch(/Checked in \d{2}:\d{2}/);
     expect(all).not.toContain("Mark checked in");
     const admits = r.root.findAll((n) => n.type === "ButtonProbe" && n.props.label === "Admit");
     expect(admits).toHaveLength(1);
@@ -301,7 +301,7 @@ describe("issue #3827 — guest page", () => {
     mockOrders = [compOrder({ source: "online_checkout", totalGbpAtPurchase: 20, paymentMethod: "card" })];
     const r = await mount(<GuestDetailRoute />);
     const all = text(r.root);
-    expect(all).toContain("PAID");
+    expect(all).toContain("Paid");
     expect(all).toContain("ORDER ACTIVITY");
     expect(r.root.findAll((n) => n.type === "ButtonProbe" && n.props.label === "Cancel guest-list ticket")).toHaveLength(0);
   });

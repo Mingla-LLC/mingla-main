@@ -82,7 +82,9 @@ describe("SC-5 a send stays bound to the side showing when Send was pressed", ()
     const panel = source("src/components/groupChat/GroupChatPanel.tsx");
     expect(panel).toContain('const target = threadSupport().captureSendTarget("guests", conversationId);');
     expect(panel).toContain('team: () => Promise.reject(new Error("The Guests composer never sends to the Team chat."))');
-    expect(panel).toContain("guests: (id, text) => postPlannerMessage(id, text)");
+    // [TEST-MOD #4931] the Guests send also carries the reply and mentions; the id and text are
+    // still the ones the bound dispatch hands over.
+    expect(panel).toContain("guests: (id, text) => postPlannerMessage(id, text, {");
   });
 });
 

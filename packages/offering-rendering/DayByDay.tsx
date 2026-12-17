@@ -31,6 +31,11 @@ export interface DayByDayProps {
   /** Bold (700-weight) loaded family for the day title (native bold). */
   fontFamily?: string;
   variant: "phone" | "desktop";
+  /**
+   * issue #4921 — a guest taps a day photo: which day (index in `days`) and which
+   * photo (index among that day's IMAGES). Absent ⇒ photos are not pressable.
+   */
+  onDayImagePress?: (dayIndex: number, imageIndex: number) => void;
   testID?: string;
 }
 
@@ -44,6 +49,7 @@ export const DayByDay: React.FC<DayByDayProps> = ({
   surface,
   fontFamily,
   variant,
+  onDayImagePress,
   testID,
 }) => {
   const isLong = days.length >= LONG_ITINERARY_THRESHOLD;
@@ -73,6 +79,7 @@ export const DayByDay: React.FC<DayByDayProps> = ({
   return (
     <View style={[styles.itin, { borderTopColor: palette.panelBorder }]} testID={testID}>
       {visibleDays.map((day) => {
+        const dayIndex = days.indexOf(day);
         const open = openIds.has(day.id);
         const hasNarrative = day.narrative !== null && day.narrative.trim().length > 0;
         const hasDate = day.date !== null && day.date.length > 0;
@@ -118,6 +125,11 @@ export const DayByDay: React.FC<DayByDayProps> = ({
                   palette={palette}
                   variant={variant}
                   accessibilityLabelPrefix={`Day ${day.ordinal} media`}
+                  onImagePress={
+                    onDayImagePress !== undefined
+                      ? (imageIndex) => onDayImagePress(dayIndex, imageIndex)
+                      : undefined
+                  }
                 />
               </View>
             ) : null}

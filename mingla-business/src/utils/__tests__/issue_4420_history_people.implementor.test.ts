@@ -109,12 +109,11 @@ describe("#4420 I2 Guests chrome folds while the phone keyboard is up", () => {
     expect(compactGuestsChrome(336)).toBe(true);
     expect(compactGuestsChrome(0)).toBe(false);
   });
-  test("the band and the explainer hide; the chip, switch and blue composer stay", () => {
+  test("#4931: the band and the audience chip are gone, so the chrome is always compact", () => {
     const panel = source("src/components/groupChat/GroupChatPanel.tsx");
-    expect(panel).toContain("const compactChrome = compactGuestsChrome(keyboardHeight);");
-    expect(panel).toMatch(/\{compactChrome \? null : \(\s*<View style=\{styles\.band\}/);
-    expect(panel).toContain("{compactChrome ? null : <Text style={styles.modeLine}>");
-    expect(panel).not.toMatch(/compactChrome \? null : [^\n]*brand-guests-audience/);
-    expect(panel).toContain('testID="brand-guests-audience"');
+    expect(panel).not.toContain("brand-guests-band");
+    expect(panel).not.toContain("brand-guests-audience");
+    expect(panel).not.toContain("compactChrome");
+    expect(panel).toContain('testID="brand-guests-hint"');
   });
 });

@@ -64,8 +64,8 @@ export const KpiTile: React.FC<KpiTileProps> = ({
     <GlassCard variant="base" testID={testID} style={style}>
       <View style={styles.stack}>
         {/* #4490 N60: a label wraps rather than "KEPT FOR WALK-I…". */}
-        <Text style={styles.label} numberOfLines={2}>
-          {label.toUpperCase()}
+        <Text style={styles.label} numberOfLines={1}>
+          {label}
         </Text>
         {loading ? (
           <View
@@ -103,11 +103,11 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   label: {
-    fontSize: type.label.fontSize,
-    lineHeight: type.label.lineHeight,
-    fontWeight: type.label.fontWeight,
-    letterSpacing: type.label.letterSpacing,
-    color: color.text3,
+    // #4931: sentence case, no tracking, 13 text2, one line.
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
+    color: color.text2,
   },
   value: {
     fontSize: type.stat.fontSize,

@@ -46,6 +46,7 @@ import type { LiveCardMetrics } from "../../src/components/home/LiveOfferingCard
 import { Toast } from "../../src/components/ui/Toast";
 import { IconChrome } from "../../src/components/ui/IconChrome";
 import { TopBar } from "../../src/components/ui/TopBar";
+import { LazyPushOffBanner } from "../../src/components/notifications/LazyPushOffBanner";
 // RecentRow is Home's rendering boundary for Recent covers and owns the shared
 // video-capable EventCoverMedia presentation; Home must not reimplement it.
 import { RecentRow } from "../../src/components/home/RecentRow";
@@ -1007,6 +1008,10 @@ export default function HomeTab(): React.ReactElement {
           }
         />
       </View>
+
+      {/* #4931 §5.7 — "Notifications are off" with its fix (hidden on web,
+          when push works, and for 7 days after Not now). */}
+      {currentBrand !== null ? <LazyPushOffBanner testID="home-push-off-banner" /> : null}
 
       {/* #4304 — "Ask Ari to do something…" sits under the top bar, outside
           the scroll containers (it is a text field; ORCH-0892 / #1841). */}

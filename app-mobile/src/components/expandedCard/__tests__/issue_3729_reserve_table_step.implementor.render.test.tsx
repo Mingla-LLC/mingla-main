@@ -52,6 +52,7 @@ jest.mock("../../../services/postHogService", () => ({ postHogService: { capture
 const mockClaimActivation = jest.fn();
 jest.mock("../../../services/activationClaim", () => ({
   claimActivationSafely: (...args: unknown[]) => mockClaimActivation(...args),
+  activationSessionNow: () => ({ userId: "u-1", generation: 0 }),
 }));
 beforeEach(() => mockClaimActivation.mockClear());
 jest.mock("../../venueOffers/venueBookAnalytics", () => ({
@@ -240,7 +241,7 @@ describe("Explorer: pick tables and book (SC-3, SC-5, SC-17)", () => {
     expect(input.spaceId).toBeNull();
     expect(input.partySize).toBe(4);
     expect(mockClaimActivation).toHaveBeenCalledTimes(1);
-    expect(mockClaimActivation).toHaveBeenCalledWith("reservation", { brand_id: "b1", venue_id: "v1" });
+    expect(mockClaimActivation).toHaveBeenCalledWith("reservation", { brand_id: "b1", venue_id: "v1" }, { userId: "u-1", generation: 0 });
   });
 });
 

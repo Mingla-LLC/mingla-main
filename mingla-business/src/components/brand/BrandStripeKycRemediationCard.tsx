@@ -59,7 +59,7 @@ const SEVERITY_PALETTE: Record<
     ctaColor: color.warning,
   },
   info: {
-    borderColor: color.info,
+    borderColor: color.lineStrong,
     tint: color.infoTint,
     ctaColor: color.info,
   },

@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
   badge: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: color.paper },
   badgeText: { color: color.ink, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
   // #4420: guests unread, the blue megaphone count.
-  badgeGuests: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderWidth: 1, borderColor: color.guestLine, backgroundColor: color.guestTint2 },
+  badgeGuests: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.status },
   badgeGuestsText: { color: color.infoText, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
   sideTag: { color: brandGroupChat.textSoft, fontWeight: "600" },
   sideTagGuests: { color: color.infoText, fontWeight: "600" },

@@ -59,6 +59,7 @@ import {
   handlePaystackChargeSuccess,
   type PaystackVerifier,
 } from "../_shared/paystackWebhookRouter.ts";
+import { fireOrderNoticesForOrder } from "../_shared/businessNotifyTriggers.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -231,7 +232,15 @@ export interface ReconcileStuckCheckoutsDeps {
   qrTokenPepper: () => string;
   /** #3645 — injected so tests stub Paystack verify without network I/O. */
   paystackVerifier?: PaystackVerifier;
+  /**
+   * #4931 F-9 — the host's sale notices for an order this sweep finalized or
+   * found without one. Injected so tests count calls without network I/O.
+   */
+  notifyOrder?: (supabase: ServiceClient, orderId: string) => Promise<boolean>;
 }
+
+/** #4931 F-9 — paid orders read per run by the 10-minute backstop. */
+export const HOST_NOTICE_BACKSTOP_LIMIT = 25;
 
 /**
  * A paid Stripe checkout held ONLY because an earlier signal lacked evidence
@@ -328,6 +337,8 @@ const defaultDeps: ReconcileStuckCheckoutsDeps = {
   stripeClient: stripeTicketCheckout,
   qrTokenPepper,
   paystackVerifier: paystackVerifyTransaction,
+  notifyOrder: (supabase, orderId) =>
+    fireOrderNoticesForOrder(supabase as never, orderId),
 };
 
 /** Cap Paystack verifies per run so a stuck mingla_* backlog cannot stampede. */
@@ -347,6 +358,9 @@ async (req) => {
   const pepper = deps.qrTokenPepper();
   const paystackVerify: PaystackVerifier = deps.paystackVerifier ??
     paystackVerifyTransaction;
+  const notifyOrder = deps.notifyOrder ??
+    ((client: ServiceClient, orderId: string) =>
+      fireOrderNoticesForOrder(client as never, orderId));
 
   // Captured ONCE per run: drives both the classify() cutoff test and the CAS
   // write's server-side `.lt("expires_at", nowIso)` re-check.
@@ -601,6 +615,9 @@ async (req) => {
             result.status === "finalized" || result.status === "replayed"
           ) {
             const orderId = result.orderId ?? null;
+            // #4931 F-9a — the host hears about a sale this sweep recovered
+            // (finalized or replayed; the keys make a repeat harmless).
+            if (orderId) await notifyOrder(supabase, orderId);
             if (orderId && result.status === "finalized") {
               void dispatchTicketConfirmation(orderId).catch((err: unknown) => {
                 console.warn(
@@ -768,6 +785,10 @@ async (req) => {
             ? String((finalized as Record<string, unknown>).orderId)
             : null;
 
+        // #4931 F-9a — the host's "New sale" for an order this cron recovered.
+        // Awaited (cron, no human waiting); idempotent per order.
+        if (orderId) await notifyOrder(supabase, orderId);
+
         // ISSUE-865 WP-B — ad-conversion CAPI send for orders the webhook missed
         // and this cron recovered. Awaited (cron, no human waiting); idempotent
         // (if the webhook DID eventually fire, the per-channel status gate dedups)
@@ -911,6 +932,35 @@ async (req) => {
     }
   }
 
+  // #4931 F-9 — the 10-minute backstop. Any paid online order (Stripe or
+  // Paystack, webhook-finalized included) that still has no host
+  // business.order_paid row 10 minutes after it was made is notified now.
+  // Door sales are excluded by the reader (O2). A failed read never fails
+  // the sweep: it is logged and the next run tries again.
+  let hostNoticesBackfilled = 0;
+  try {
+    const { data: missing, error: missingError } = await supabase.rpc(
+      "issue_4931_orders_missing_host_notice",
+      { p_limit: HOST_NOTICE_BACKSTOP_LIMIT },
+    );
+    if (missingError) {
+      console.warn(
+        "[reconcile-stuck-checkouts] host notice backstop read failed:",
+        missingError.message ?? String(missingError),
+      );
+    } else {
+      for (const row of (missing ?? []) as Array<{ order_id?: unknown }>) {
+        if (typeof row.order_id !== "string") continue;
+        if (await notifyOrder(supabase, row.order_id)) hostNoticesBackfilled++;
+      }
+    }
+  } catch (backstopErr) {
+    console.warn(
+      "[reconcile-stuck-checkouts] host notice backstop threw (non-fatal):",
+      backstopErr instanceof Error ? backstopErr.message : String(backstopErr),
+    );
+  }
+
   // Free-arm expiries are one summary row with expiredCount, not N session
   // rows — fold that count into `expired` so monitors see the real total.
   const perRowExpired = results.filter((r) =>
@@ -947,6 +997,8 @@ async (req) => {
           : {}),
         // issue #2947 slice 4 — additive; only present when the free arm did work.
         ...(freeArmExpired > 0 ? { freeArmExpired } : {}),
+        // #4931 F-9 — additive; only present when the backstop notified orders.
+        ...(hostNoticesBackfilled > 0 ? { hostNoticesBackfilled } : {}),
         results,
       },
       null,

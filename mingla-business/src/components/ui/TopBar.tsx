@@ -119,6 +119,10 @@ export interface TopBarProps {
    * when a custom right slot is given, so a long title never runs under it.
    */
   titleAlign?: "left" | "center";
+  /** #4931: replaces the plain title in the `back` variant (ScreenHeader's title + subtitle block). */
+  titleSlot?: React.ReactNode;
+  /** #4931: icon for the leading button of the `back` variant (default chevL; `close` for sheets-as-screens). */
+  backIcon?: "chevL" | "close";
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -284,6 +288,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   brandLoading = false,
   showProfileButton,
   titleAlign,
+  titleSlot,
+  backIcon = "chevL",
   testID,
   style,
 }) => {
@@ -327,12 +333,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         return (
           <View style={styles.backRow}>
             <IconChrome
-              icon="chevL"
+              icon={backIcon}
               size={36}
               onPress={onBack}
-              accessibilityLabel="Back"
+              accessibilityLabel={backIcon === "close" ? "Close" : "Back"}
             />
-            {title !== undefined && !centredTitle ? (
+            {titleSlot !== undefined ? (
+              titleSlot
+            ) : title !== undefined && !centredTitle ? (
               <Text style={styles.backTitle} numberOfLines={1}>
                 {title}
               </Text>
@@ -409,6 +417,7 @@ const styles = StyleSheet.create({
   },
   leftSlot: {
     flexShrink: 1,
+    flexGrow: 1,
     minWidth: 0,
   },
   rightSlot: {
@@ -445,8 +454,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: space[2],
+    minWidth: 0,
   },
   backTitle: {
+    flexShrink: 1,
     color: color.text1,
     fontSize: type.h2.fontSize,
     lineHeight: type.h2.lineHeight,

@@ -65,6 +65,7 @@ const probe = (name: string) => (props: Record<string, unknown>) =>
   require("react").createElement(name, props, props.children as React.ReactNode);
 jest.mock("../../ui/Button", () => ({ Button: probe("ButtonProbe") }));
 jest.mock("../../ui/Pill", () => ({ Pill: probe("PillProbe") }));
+jest.mock("../../ui/ScreenHeader", () => ({ ScreenHeader: probe("ScreenHeaderProbe") }));
 jest.mock("../../ui/Sheet", () => ({ Sheet: probe("SheetProbe") }));
 jest.mock("../../ui/EmptyState", () => ({ EmptyState: probe("EmptyStateProbe") }));
 jest.mock("../../ui/GlassCard", () => ({ GlassCard: probe("GlassCardProbe") }));
@@ -153,7 +154,7 @@ describe("issue #3827 — door Find by name", () => {
     expect(mockSearch).toHaveBeenCalledWith({ eventId: EVENT_ID, query: "lol" });
     const all = text(r.root);
     expect(all).toContain("Lolu Ade");
-    expect(all).toContain("GUEST LIST");
+    expect(all).toContain("Guest list");
     expect(all).toContain("No email");
     expect(all).toContain("with DJ Kaycee");
     expect(all).toContain("lo***@gmail.com");

@@ -32,13 +32,19 @@ import {
   isVideoPlayerReleasedForReload,
   registerVideoPlayerForReload,
 } from "./videoPlayerReloadRelease";
-// META-ORCH-1270 Phase 3 (Vector A/C) — native "preload none" cache seam. On
-// native this returns the remote uri wrapped as a cached expo-video source
-// (useCaching:true) so a re-open replays from disk; on web it passes the uri
-// through (browser HTTP cache). The result is only ATTACHED to the player on a
-// legitimate play (source-defer below), so a paused/off-screen/grid cover fetches
-// zero bytes.
-import { useCachedCoverVideoUri } from "./useCachedCoverVideoUri";
+// META-ORCH-1270 Phase 3 (Vector A/C) — native "preload none" seam. issue #4921:
+// on native this returns the remote uri as an UNCACHED expo-video source
+// (useCaching:false), so covers stream and are never saved to disk; on web it
+// passes the uri through (browser HTTP cache). The result is only ATTACHED to the
+// player on a legitimate play (source-defer below), so a paused/off-screen/grid
+// cover fetches zero bytes.
+import { useCoverVideoSource } from "./useCoverVideoSource";
+import {
+  callNativeVideoPlayer,
+  createCoverVideoController,
+  type CoverVideoController,
+} from "./coverVideoPlayback";
+import { reportCoverVideoFailure } from "./coverVideoFailureReport";
 import { useOfferingImageUri } from "./useOfferingImageUri";
 
 export interface EventCoverMediaProps {
@@ -77,6 +83,14 @@ export interface EventCoverMediaProps {
   audioControlTopOffset?: number;
   children?: React.ReactNode;
   onMediaError?: (event: EventCoverMediaErrorEvent) => void;
+  // issue #4921 — which screen drew this cover; sent with the one Sentry report
+  // for a native video that failed after its retry. Default "unspecified".
+  reportSurface?: string;
+  // issue #4921 — native only. Fires true when the cover video is really playing
+  // and false on an error, on a still (video_poster / video_still), on a url
+  // change, on unmount and during the retry wait. The sheet shows its sound
+  // circle only while this is true. Web is not wired (the web video is unchanged).
+  onPlayingChange?: (playing: boolean) => void;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -130,22 +144,6 @@ const VolumeGlyph: React.FC<{ muted: boolean; size?: number }> = ({
     )}
   </Svg>
 );
-
-const isDisposedNativeVideoPlayerError = (error: unknown): boolean => {
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    message.includes("NativeSharedObjectNotFoundException") ||
-    message.includes("Unable to find the native shared object")
-  );
-};
-
-const callNativeVideoPlayer = (action: () => void): void => {
-  try {
-    action();
-  } catch (error) {
-    if (!isDisposedNativeVideoPlayerError(error)) throw error;
-  }
-};
 
 const EventCoverWebVideo: React.FC<{
   uri: string;
@@ -383,6 +381,8 @@ const EventCoverNativeVideo: React.FC<{
   contentFit: "cover" | "contain";
   onAspectRatio?: (ratio: number) => void;
   onError: () => void;
+  reportSurface: string;
+  onPlayingChange?: (playing: boolean) => void;
 }> = ({
   uri,
   posterUrl,
@@ -393,6 +393,8 @@ const EventCoverNativeVideo: React.FC<{
   contentFit,
   onAspectRatio,
   onError,
+  reportSurface,
+  onPlayingChange,
 }) => {
   const shouldPlay = autoplay && playbackActive;
   // issue #4518 — the still poster takes the picture road; the video `uri`
@@ -410,11 +412,12 @@ const EventCoverNativeVideo: React.FC<{
   // "preload none") and attach the real source via `replaceAsync` ONLY the first
   // time the cover is genuinely meant to play (`shouldPlay` true). A paused /
   // off-screen / grid cover therefore fetches ZERO bytes and shows only the poster
-  // <Image>. `source` carries expo-video's on-device cache flag (useCaching) so a
-  // re-open replays from disk instead of re-downloading (Finding C). Web is
-  // unchanged (EventCoverWebVideo already sets <video preload="none">).
-  const source = useCachedCoverVideoUri(uri);
-  const sourcedRef = useRef(false);
+  // <Image>. issue #4921: the source carries `useCaching: false` — covers stream
+  // and are never saved to the phone's disk. Web is unchanged
+  // (EventCoverWebVideo already sets <video preload="none">).
+  const source = useCoverVideoSource(uri);
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
   const player = useVideoPlayer(null, (nextPlayer) => {
     nextPlayer.loop = loop;
     nextPlayer.muted = muted;
@@ -423,11 +426,13 @@ const EventCoverNativeVideo: React.FC<{
     nextPlayer.showNowPlayingNotification = false;
   });
 
-  // A new media url must re-arm the source-defer latch so the next cover attaches
-  // its own source the first time IT is meant to play (and never before).
-  useEffect(() => {
-    sourcedRef.current = false;
-  }, [uri]);
+  // Latest callbacks, read through refs so the controller never has to be rebuilt.
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const onPlayingChangeRef = useRef(onPlayingChange);
+  onPlayingChangeRef.current = onPlayingChange;
+  const reportSurfaceRef = useRef(reportSurface);
+  reportSurfaceRef.current = reportSurface;
 
   // #2107: an in-app restart releases this player before reloadAsync. After
   // that it is never touched again: every call below checks
@@ -435,17 +440,50 @@ const EventCoverNativeVideo: React.FC<{
   // (see the render).
   useEffect(() => registerVideoPlayerForReload(player), [player]);
 
+  // issue #4921 — one controller per player + url. It owns the source-defer
+  // latch, the one quiet retry (1.5 s, same player) and the final failure. A new
+  // url builds a fresh controller, so retries never carry over (SC-6).
+  const [controller, setController] = useState<CoverVideoController | null>(null);
   useEffect(() => {
-    const sub = player.addListener("statusChange", (payload) => {
-      if (payload.status === "error") onError();
+    const next = createCoverVideoController({
+      player,
+      getSource: () => sourceRef.current,
+      isReleased: () => isVideoPlayerReleasedForReload(player),
+      onPlayingChange: (playing) => onPlayingChangeRef.current?.(playing),
+      onFinalFailure: ({ retryCount }) => {
+        reportCoverVideoFailure({
+          url: uri,
+          retryCount,
+          surface: reportSurfaceRef.current,
+          platform: Platform.OS,
+        });
+        onErrorRef.current();
+      },
+    });
+    setController(next);
+    return () => {
+      next.dispose();
+      setController((current) => (current === next ? null : current));
+    };
+  }, [player, uri]);
+
+  useEffect(() => {
+    if (controller === null) return;
+    const statusSub = player.addListener("statusChange", (payload) => {
+      if (payload.status === "error") controller.handleStatusError();
       // Only fires once a source has been attached (an unsourced player never
       // reaches readyToPlay) — belt-and-suspenders resume for a real play.
-      if (payload.status === "readyToPlay" && shouldPlay && !isVideoPlayerReleasedForReload(player)) {
-        callNativeVideoPlayer(() => player.play());
-      }
+      if (payload.status === "readyToPlay") controller.handleReadyToPlay();
     });
-    return () => sub.remove();
-  }, [onError, player, shouldPlay]);
+    // issue #4921 — the sheet's sound circle follows real playback.
+    const playingSub = player.addListener("playingChange", (payload) => {
+      controller.handlePlayingChange(payload.isPlaying);
+    });
+    return () => {
+      statusSub.remove();
+      playingSub.remove();
+    };
+  }, [controller, player]);
 
   // ORCH-0992: report intrinsic aspect ratio from expo-video's video track
   // (sourceLoad fires once the track is known) so a hero can size to the
@@ -477,39 +515,25 @@ const EventCoverNativeVideo: React.FC<{
 
   // Source-defer play/pause. shouldPlay=false NEVER attaches the source (the
   // player stays unsourced → ZERO bytes when off-screen / paused / in a grid).
-  // shouldPlay=true attaches the source exactly ONCE (replaceAsync) and plays;
-  // subsequent shouldPlay toggles just resume the already-sourced player.
+  // shouldPlay=true attaches the source exactly ONCE and plays; a later
+  // shouldPlay toggle just pauses / resumes the already-sourced player from the
+  // same frame (no second replaceAsync — issue #4921).
   useEffect(() => {
-    if (isVideoPlayerReleasedForReload(player)) return;
-    if (shouldPlay) {
-      if (sourcedRef.current) {
-        callNativeVideoPlayer(() => player.play());
-      } else {
-        sourcedRef.current = true;
-        player
-          .replaceAsync(source)
-          .then(() => {
-            if (!isVideoPlayerReleasedForReload(player)) callNativeVideoPlayer(() => player.play());
-          })
-          .catch((error) => {
-            if (!isDisposedNativeVideoPlayerError(error)) onError();
-          });
-      }
-      return;
-    }
-    if (sourcedRef.current) {
-      callNativeVideoPlayer(() => player.pause());
-    }
-  }, [onError, player, shouldPlay, source]);
+    if (controller === null) return;
+    controller.setShouldPlay(shouldPlay);
+  }, [controller, shouldPlay]);
 
+  // issue #4921 P0-1 — ONE owner of looping. `player.loop` (set above) makes
+  // expo-video loop natively: iOS seeks to 0 and plays inside onPlayedToEnd,
+  // Android repeats through ExoPlayer REPEAT_MODE_ONE. This listener must NOT
+  // seek or replay: a JS replay() was a second seek to 0 in the same tick, iOS
+  // dropped one as stale, and the picture froze ~1 s into every later loop.
+  // The controller only re-pauses a cover that is no longer meant to play.
   useEffect(() => {
+    if (controller === null) return;
     const playToEndSub = player.addListener("playToEnd", () => {
       if (isVideoPlayerReleasedForReload(player)) return;
-      if (!loop || !shouldPlay) return;
-      callNativeVideoPlayer(() => {
-        player.replay();
-        player.play();
-      });
+      controller.handlePlayedToEnd();
     });
     const appStateSub = AppState.addEventListener("change", (state) => {
       if (isVideoPlayerReleasedForReload(player)) return;
@@ -525,7 +549,7 @@ const EventCoverNativeVideo: React.FC<{
       playToEndSub.remove();
       appStateSub.remove();
     };
-  }, [loop, player, shouldPlay]);
+  }, [controller, player, shouldPlay]);
 
   // ORCH-1209 — POSTER: render the still BEHIND the VideoView so there is an
   // instant frame before the first decoded video frame AND while paused
@@ -564,6 +588,36 @@ const EventCoverNativeVideo: React.FC<{
   );
 };
 
+// issue #4921 — a video cover that failed after its retry shows the clip's own
+// still picture (never a striped box). A failed still lets the stripes show.
+const EventCoverVideoPoster: React.FC<{
+  posterUrl: string;
+  contentFit: "cover" | "contain";
+  onPosterError: () => void;
+}> = ({ posterUrl, contentFit, onPosterError }) => {
+  const poster = useOfferingImageUri(posterUrl);
+  const posterError = poster.onError;
+  const handleError = useCallback(
+    (event?: NativeSyntheticEvent<ImageErrorEventData>): void => {
+      if (posterError(event)) return;
+      onPosterError();
+    },
+    [posterError, onPosterError],
+  );
+  return (
+    <Image
+      accessible={false}
+      accessibilityElementsHidden={true}
+      importantForAccessibility="no-hide-descendants"
+      source={{ uri: poster.uri ?? posterUrl }}
+      style={StyleSheet.absoluteFill}
+      resizeMode={contentFit}
+      onLoad={poster.onLoad}
+      onError={handleError}
+    />
+  );
+};
+
 const EventCoverVideo: React.FC<{
   uri: string;
   posterUrl?: string | null;
@@ -574,11 +628,17 @@ const EventCoverVideo: React.FC<{
   contentFit: "cover" | "contain";
   onAspectRatio?: (ratio: number) => void;
   onError: () => void;
-}> = (props) =>
+  reportSurface: string;
+  onPlayingChange?: (playing: boolean) => void;
+}> = ({ reportSurface, onPlayingChange, ...props }) =>
   Platform.OS === "web" ? (
     <EventCoverWebVideo {...props} />
   ) : (
-    <EventCoverNativeVideo {...props} />
+    <EventCoverNativeVideo
+      {...props}
+      reportSurface={reportSurface}
+      onPlayingChange={onPlayingChange}
+    />
   );
 
 // ORCH-0964: on WEB, only mount the heavy cover media (video / animated image)
@@ -642,10 +702,14 @@ export const EventCoverMedia: React.FC<EventCoverMediaProps> = ({
   audioControlTopOffset,
   children,
   onMediaError,
+  reportSurface = "unspecified",
+  onPlayingChange,
   testID,
   style,
 }) => {
   const [hasMediaError, setHasMediaError] = useState(false);
+  // issue #4921 — the still picture of a failed video cover failed too.
+  const [posterFailed, setPosterFailed] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   // ORCH-1167-R5 — a VIDEO cover must AUTOPLAY MUTED by default on web so the
   // browser permits inline autoplay and never paints its native play button. The
@@ -675,6 +739,7 @@ export const EventCoverMedia: React.FC<EventCoverMediaProps> = ({
 
   useEffect(() => {
     setHasMediaError(false);
+    setPosterFailed(false);
   }, [mediaUrl]);
 
   // ORCH-1167-R5 — follow the parent `muted` prop on every change so the chrome
@@ -704,23 +769,40 @@ export const EventCoverMedia: React.FC<EventCoverMediaProps> = ({
     muted,
     loop,
   });
+  // ORCH-1209 — the still poster for a VIDEO cover: caller-supplied override (a
+  // real sibling still, e.g. the venue deck `image`) or, when omitted, the
+  // auto-derived Cloudinary / Bunny first-frame. Null for image/GIF covers (the
+  // <Image> branch never receives a poster) and for videos with no derivable
+  // still (the hue-band placeholder shows instead — still no eager download).
+  const rawVideoPoster =
+    mediaType === "video" ? (posterUrl ?? deriveCoverPosterUrl(mediaUrl)) : null;
+  const videoPosterUrl: string | null =
+    typeof rawVideoPoster === "string" && rawVideoPoster.length > 0
+      ? rawVideoPoster
+      : null;
+  // issue #4921 — native only: a video that failed after its retry falls back to
+  // its own still picture, unless that still failed too.
   const presentation = resolveEventCoverMediaPresentation({
     mediaUrl,
     mediaType,
     hasMediaError,
     reduceMotion: freezeForReduceMotion,
+    posterAfterVideoError:
+      Platform.OS !== "web" && videoPosterUrl !== null && !posterFailed,
   });
 
-  // ORCH-1209 — resolve the still poster for a VIDEO cover: caller-supplied
-  // override (a real sibling still, e.g. the venue deck `image`) or, when
-  // omitted, auto-derive the Cloudinary first-frame .jpg. Null for image/GIF
-  // covers (the <Image> branch never receives a poster) and for non-Cloudinary
-  // videos (the hue-band placeholder shows instead — still no eager download).
   const isVideoPresentation =
     presentation === "video" || presentation === "video_still";
-  const resolvedPosterUrl = isVideoPresentation
-    ? (posterUrl ?? deriveCoverPosterUrl(mediaUrl))
-    : null;
+  const resolvedPosterUrl = isVideoPresentation ? videoPosterUrl : null;
+
+  // issue #4921 — tell the sheet when the cover is really playing. Anything that
+  // is not the live video (a still, stripes, an image) is "not playing".
+  const onPlayingChangeRef = useRef(onPlayingChange);
+  onPlayingChangeRef.current = onPlayingChange;
+  useEffect(() => {
+    if (presentation !== "video") onPlayingChangeRef.current?.(false);
+  }, [presentation, mediaUrl]);
+  useEffect(() => () => onPlayingChangeRef.current?.(false), []);
 
   const handleMediaError = useCallback(
     (event?: NativeSyntheticEvent<ImageErrorEventData>): void => {
@@ -748,7 +830,9 @@ export const EventCoverMedia: React.FC<EventCoverMediaProps> = ({
   // issue #4518 — the cover picture takes the picture road: a failed (or
   // hung) public-storage picture is fetched once more through our own site
   // before the error fallback shows. No provider (native) ⇒ pass-through.
-  const coverImage = useOfferingImageUri(isVideoPresentation ? null : mediaUrl);
+  const coverImage = useOfferingImageUri(
+    isVideoPresentation || presentation === "video_poster" ? null : mediaUrl,
+  );
   const coverImageError = coverImage.onError;
   const handleImageError = useCallback(
     (event?: NativeSyntheticEvent<ImageErrorEventData>): void => {
@@ -849,6 +933,14 @@ export const EventCoverMedia: React.FC<EventCoverMediaProps> = ({
             contentFit={videoContentFit}
             onAspectRatio={onAspectRatio}
             onError={handleMediaError}
+            reportSurface={reportSurface}
+            onPlayingChange={onPlayingChange}
+          />
+        ) : presentation === "video_poster" && videoPosterUrl !== null ? (
+          <EventCoverVideoPoster
+            posterUrl={videoPosterUrl}
+            contentFit={videoContentFit}
+            onPosterError={() => setPosterFailed(true)}
           />
         ) : (
           <Image

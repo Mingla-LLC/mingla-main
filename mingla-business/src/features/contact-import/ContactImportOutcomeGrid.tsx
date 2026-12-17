@@ -69,7 +69,7 @@ const s = StyleSheet.create({
     padding: space[4],
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: color.info,
+    borderColor: color.lineStrong,
     backgroundColor: color.canvas,
     gap: space[1],
   },
