@@ -682,8 +682,9 @@ BEGIN
   -- Every named person is an active team member or admin.
   FOREACH v_e IN ARRAY (v_watch || ARRAY[v_owner, v_rule_email]) LOOP
     CONTINUE WHEN v_e IS NULL;
-    IF NOT EXISTS (SELECT 1 FROM public.admin_team_members m WHERE m.email = v_e AND m.status = 'active')
-       AND NOT EXISTS (SELECT 1 FROM public.admin_users a WHERE lower(btrim(a.email)) = v_e AND a.status = 'active') THEN
+    -- The team directory (admins and team members, #3802) is the one reader of the team table (final test: the #3802
+    -- team-table inventory stays as it is).
+    IF NOT EXISTS (SELECT 1 FROM public.admin_team_directory() d WHERE d.email = v_e AND d.status = 'active') THEN
       RAISE EXCEPTION 'not_on_team' USING ERRCODE = '22023', DETAIL = v_e;
     END IF;
   END LOOP;
