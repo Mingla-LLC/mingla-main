@@ -19,7 +19,9 @@
 --   DN-2 retest P2-A: a grade-A visitor shown the calendar who left (no ending, step reached = the Booking step) is
 --        "did_not_book"; one who stopped at a question is Unfinished, not Finished (state, counts, the unfinished
 --        filter); within 30 minutes of the last step it is still going; a form's submission stays Finished
---   PW-1 retest P2-B: the timeline and the path name steps in words; "What do you run?" is a label, never "icp"
+--   PW-1 retest P2-B: the timeline and the path name steps in words; "What do you run?" is a label, never "icp";
+--        retest 2 (P4): Route is left out of the path
+--   PW-2 retest 2 P2-RT2-1: the detail carries the step reached in words (step_reached_word) for the panel's line
 --
 -- FAILS-ON-REVERT: on the chain without M53 the suite fails at once (flows_list missing). Make
 -- flows_definition_problems SECURITY INVOKER again (M51/M52) and PB-1 fails (42501 for the editor). Drop answer_lines
@@ -287,6 +289,7 @@ BEGIN
       jsonb_build_object('id', 'q_event_organizer', 'type', 'questions', 'mode', 'plain', 'title', 'A few quick taps', 'next', 'book',
         'choices', '[{"icp":"events","label":"Events and parties","questions":[]}]'::jsonb,
         'questions', '[{"key":"size","wording":"How many guests?","type":"single","answers":[{"key":"s","label":"Under 50"}]}]'::jsonb),
+      jsonb_build_object('id', 'route_grade', 'type', 'route', 'paths', '[{"id":"o","otherwise":true,"next":"book"}]'::jsonb),
       jsonb_build_object('id', 'book', 'type', 'booking', 'calendar_key', 'host-demo'),
       jsonb_build_object('id', 'start_free', 'type', 'page', 'blocks', '[{"type":"heading","text":"Start free today"}]'::jsonb)));
   INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
@@ -299,7 +302,7 @@ BEGIN
                                        step_reached, path, flow_grade, created_at, updated_at)
   VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'left@m53.example.org', 'Left Booking',
           '{"q_event_organizer": {"icp": "events", "size": "s"}}'::jsonb, '/schedule', 'form_page', false,
-          'book', '["about_you","q_event_organizer","book"]'::jsonb, 'A', now() - interval '3 hours', now() - interval '2 hours') RETURNING id INTO v_left;
+          'book', '["about_you","q_event_organizer","route_grade","book"]'::jsonb, 'A', now() - interval '3 hours', now() - interval '2 hours') RETURNING id INTO v_left;
   -- Stopped at the questions two hours ago.
   INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed,
                                        step_reached, created_at, updated_at)
@@ -324,7 +327,9 @@ BEGIN
   PERFORM pg_temp.chk('DN-2 shown the calendar and left: did not book (detail)', r->>'did_not_book' || '|' || (r->>'state'), 'true|stopped');
   PERFORM pg_temp.chk('DN-2 the timeline says so', ((r->'timeline')::text ~ 'Reached the booking and did not book')::text, 'true');
   PERFORM pg_temp.chk('PW-1 the timeline names the step in words', ((r->'timeline')::text ~ '"Reached The booking"')::text || '|' || ((r->'timeline')::text ~ 'Reached book"')::text, 'true|false');
-  PERFORM pg_temp.chk('PW-1 the path is in words', (r->'path_words')::text, '["About you", "A few quick taps", "The booking"]');
+  PERFORM pg_temp.chk('PW-1 the path is in words, and Route (the server''s own choice) is not a step they saw',
+    (r->'path_words')::text, '["About you", "A few quick taps", "The booking"]');
+  PERFORM pg_temp.chk('PW-2 the step reached comes in words for the panel line', r->>'step_reached_word', 'The booking');
   PERFORM pg_temp.chk('PW-1 What do you run? is the step''s own label',
     (SELECT string_agg(l->>'question' || '=' || (l->>'answer'), ' | ' ORDER BY o) FROM jsonb_array_elements(r->'answer_lines') WITH ORDINALITY t(l, o)),
     'How many guests?=Under 50 | What do you run?=Events and parties');

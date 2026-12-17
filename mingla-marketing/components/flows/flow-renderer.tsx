@@ -7,7 +7,7 @@
 // the server (forms-submit action "flow") and the page shows whatever next step comes back. It
 // never sees, computes or shows a score or grade (I-4847-FLOW-NO-SCORE-TO-VISITOR).
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FieldShell, FormRenderer, PhoneField, TextField, type FieldProps, type FlowStepContact, type RendererForm } from '@/components/forms/form-renderer'
+import { FieldShell, FormRenderer, PhoneField, TextField, useTypedBeforeHydration, type FieldProps, type FlowStepContact, type RendererForm } from '@/components/forms/form-renderer'
 import { SuccessScreen } from '@/components/forms/success-screen'
 import { CardChoices } from '@/components/forms/qualifier-block'
 import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
@@ -34,6 +34,7 @@ import { cleanToken, greetingFrom, isMasked, movedFieldsWithPrefill, type Prefil
 import { keepFlowsOffCarry } from '@/lib/flows/carry'
 import { readSocial } from '@/lib/flows/social'
 import { fireFlowLeadOnce } from '@/lib/flows/tracking'
+import { markFlowReady, takeEarlySubmit } from '@/lib/flows/early-submit'
 import './flows.css'
 
 type Answers = Record<string, unknown>
@@ -87,12 +88,15 @@ function HandleField({ field, answers, showErrors, onValue, saved }: { field: Fo
   const id = `fk-${field.key}`
   const [value, setValue] = useState(() => String(answers.current[field.key] ?? ''))
   const [touched, setTouched] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  // #4847 retest 2 P3-4: what was typed before the page's code arrived is kept.
+  useTypedBeforeHydration(input, value, (typed) => { setValue(typed); onValue(field.key, typed) })
   const read = value.trim() === '' ? null : readSocial(value)
   const bad = (touched || showErrors) && ((value.trim() === '' && field.required) || (read !== null && !read.ok))
   const message = bad ? (value.trim() === '' ? 'Add your @handle or link.' : read && !read.ok ? read.message : null) : null
   return (
     <FieldShell field={field} error={message} id={id} saved={saved}>
-      <input id={id} className="fk-input" value={value} maxLength={300} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+      <input ref={input} id={id} className="fk-input" value={value} maxLength={300} autoCapitalize="none" autoCorrect="off" spellCheck={false}
         placeholder="@yourname or yourplace.com" aria-invalid={message ? true : undefined}
         onBlur={() => setTouched(true)} onChange={(e) => { setValue(e.target.value); onValue(field.key, e.target.value) }} />
     </FieldShell>
@@ -180,10 +184,17 @@ function DetailsView(props: {
     const c = contactOf()
     props.onSubmit({ contact: { name: c.name, email: c.email, phone_e164: c.phone_e164, phone_country: c.phone_country }, answers: out, consent: false })
   }
+  // #4847 retest 2 P3-4: a Continue tapped before this code arrived was held (lib/flows/early-submit): it goes on now.
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (takeEarlySubmit(formRef.current)) submit()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const contactKeys = new Set<string>(CONTACT_TYPES as readonly string[])
   const lastContact = [...fields].reverse().find((f) => f.key === 'whatsapp' || f.key === 'email' || f.key === 'name' || contactKeys.has(f.type))?.key
   return (
-    <form className="fk-form fl-form" noValidate onBlur={() => saver.current?.flush()} onSubmit={(e) => { e.preventDefault(); submit() }} data-flow-step="details">
+    // method="dialog": a submit before the page's code arrives does nothing (never a reload that loses what was typed).
+    <form ref={formRef} method="dialog" className="fk-form fl-form" noValidate onBlur={() => saver.current?.flush()} onSubmit={(e) => { e.preventDefault(); submit() }} data-flow-step="details">
       <p className="fl-eyebrow">Step 1 · About you</p>
       <h2 className="fl-h">{step.title ?? 'First, who are we talking to?'}</h2>
       <p className="fl-lead">{step.lead ?? 'So we can set things up in your name.'}</p>
@@ -263,8 +274,13 @@ function QuestionsView(props: { step: QuestionsStep; sending: boolean; failure: 
     if (questions.some(missing)) { setShowErrors(true); return }
     props.onSubmit({ ...(asking && icp ? { icp } : {}), ...ans })
   }
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (takeEarlySubmit(formRef.current)) go()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
-    <form className="fk-form fl-form" noValidate onSubmit={(e) => { e.preventDefault(); go() }} data-flow-step="questions" data-qpaged={paged ? `${at + 1}/${questions.length}` : undefined}>
+    <form ref={formRef} method="dialog" className="fk-form fl-form" noValidate onSubmit={(e) => { e.preventDefault(); go() }} data-flow-step="questions" data-qpaged={paged ? `${at + 1}/${questions.length}` : undefined}>
       <p className="fl-eyebrow">{paged ? `Question ${at + 1} of ${questions.length}` : 'Step 2 · A few quick taps'}</p>
       <h2 className="fl-h">{step.title ?? 'A few quick taps'}</h2>
       {step.lead ? <p className="fl-lead">{step.lead}</p> : <p className="fl-lead">Your answers show you the right next step.</p>}
@@ -436,6 +452,8 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   }, [flow, form.id])
 
   useEffect(() => { onFacts?.({ ...vals, prefill: card }) }, [vals, card, onFacts])
+  // #4847 retest 2 P3-4: the flow's code is here; its own forms answer every submit from now on.
+  useEffect(() => { markFlowReady(rootRef.current) })
 
   useEffect(() => {
     // A moved form's own renderer sends form_viewed, as it always did (never twice).
@@ -634,7 +652,9 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
         }} />
     )
   } else if (step.type === 'questions') {
-    body = <QuestionsView step={step} sending={sending} failure={failure} stepsOnPhone={design.phone_steps === true || placement === 'form_page'} onSubmit={(a) => void submitQuestions(a)} onStep={(n, of) => formEvent('form_step', ctx, { step: n, of })} />
+    // #4847 retest 2 P3-1: keyed by the step, so one questions step's answers (the plain "What do you run?" icp) never
+    // carry into the next questions step's answers (a graded question set) when React reuses the component.
+    body = <QuestionsView key={step.id} step={step} sending={sending} failure={failure} stepsOnPhone={design.phone_steps === true || placement === 'form_page'} onSubmit={(a) => void submitQuestions(a)} onStep={(n, of) => formEvent('form_step', ctx, { step: n, of })} />
   } else if (step.type === 'booking') {
     body = (
       <>

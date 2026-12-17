@@ -330,8 +330,15 @@ BEGIN
     'response_id', r.response_id, 'response_kind', r.response_kind, 'session_id', r.session_id, 'form_id', r.form_id, 'flow_name', v_name,
     'state', v_state, 'came_back', r.came_back, 'name', r.name, 'email', r.email, 'phone_e164', r.phone_e164,
     'lead_label', r.lead_label, 'grade', v_grade, 'answers', COALESCE(r.answers, '{}'::jsonb), 'path', COALESCE(r.path, '[]'::jsonb),
-    'path_words', COALESCE((SELECT jsonb_agg(public.flows_step_word(r.flow_version_id, CASE WHEN jsonb_typeof(e) = 'string' THEN e #>> '{}' ELSE COALESCE(e->>'step', e->>'id') END) ORDER BY o)
-                              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.path) = 'array' THEN r.path ELSE '[]'::jsonb END) WITH ORDINALITY t(e, o)), '[]'::jsonb),
+    -- Retest 2 (P4): Route is the server's own choice, never a step the person saw, so the Path leaves it out.
+    'path_words', COALESCE((SELECT jsonb_agg(public.flows_step_word(r.flow_version_id, p.step) ORDER BY p.o)
+                              FROM (SELECT CASE WHEN jsonb_typeof(e) = 'string' THEN e #>> '{}' ELSE COALESCE(e->>'step', e->>'id') END AS step, o
+                                      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.path) = 'array' THEN r.path ELSE '[]'::jsonb END) WITH ORDINALITY t(e, o)) p
+                             WHERE NOT EXISTS (SELECT 1 FROM public.form_versions v,
+                                                 jsonb_array_elements(CASE WHEN jsonb_typeof(v.definition->'steps') = 'array' THEN v.definition->'steps' ELSE '[]'::jsonb END) st
+                                                WHERE v.id = r.flow_version_id AND st->>'id' = p.step AND st->>'type' = 'route')), '[]'::jsonb),
+    -- Retest 2 P2-RT2-1: the step they reached in words (Admin shows this, never step_reached, which is the step's id).
+    'step_reached_word', CASE WHEN r.step_reached IS NOT NULL THEN public.flows_step_word(r.flow_version_id, r.step_reached) END,
     'step_reached', r.step_reached, 'ending', r.ending, 'booking_key', r.booking_key, 'entry_point', r.entry_point,
     'utm_source', r.utm_source, 'utm_medium', r.utm_medium, 'utm_campaign', r.utm_campaign, 'click_source', r.click_source,
     'ad', v_ad, 'crm_record_id', r.crm_record_id, 'card_pipeline', v_pipe, 'created_at', r.created_at,

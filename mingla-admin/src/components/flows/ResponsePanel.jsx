@@ -15,7 +15,7 @@ import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDateTime } from "../../lib/formatters";
 import { sessionCardFields } from "../../lib/formsModel";
-import { entryWord, responseAnswerLines, responsePathWords, responseStateWord, responseWho } from "../../lib/flowsModel";
+import { entryWord, responseAnswerLines, responsePathWords, responseStateWord, responseStepWord, responseWho } from "../../lib/flowsModel";
 import { getResponse } from "../../services/flowsService";
 import { formsErrorWords, linkFormSessionRecord } from "../../services/formsService";
 import { createRecord, newRequestKey } from "../../services/crmService";
@@ -65,7 +65,7 @@ export function ResponsePanel({ responseId, onOpenSide = null }) {
         {r.grade && <Badge variant="info">Grade {r.grade}</Badge>}
         {r.came_back && <Badge variant="info">Came back</Badge>}
       </div>
-      <p className="text-sm text-[var(--color-text-secondary)]">{r.flow_name} · {entryWord(r.entry_point) || "Unknown start"}{r.step_reached ? ` · reached ${r.step_reached}` : ""}</p>
+      <p className="text-sm text-[var(--color-text-secondary)]">{r.flow_name} · {entryWord(r.entry_point) || "Unknown start"}{responseStepWord(r) ? ` · Last step: ${responseStepWord(r)}` : ""}</p>
 
       <section aria-label="Contact" className="grid gap-1 text-sm">
         {r.phone_e164 && <p><span className="text-[var(--color-text-tertiary)]">WhatsApp </span>{r.phone_e164}</p>}

@@ -1394,6 +1394,9 @@ AS $$
              public.site_public_form(lv.definition) || jsonb_build_object(
                'id', f.id, 'key', f.key, 'name', f.name, 'version', lv.version, 'template', f.template,
                'slug', (SELECT s.slug FROM public.form_page_slugs s WHERE s.form_id = f.id AND s.is_current))
+             -- Retest 2 P3-3: a moved form still served as the form says so, so /apply/<its key> can open it while the
+             -- site's content is catching up with its switch-over (never a 404).
+             || CASE WHEN f.kind = 'flow' AND f.moved_at IS NOT NULL THEN jsonb_build_object('moved', true) ELSE '{}'::jsonb END
            END), '{}'::jsonb)
     FROM public.forms f
     LEFT JOIN public.form_versions lv ON lv.id = f.live_version_id

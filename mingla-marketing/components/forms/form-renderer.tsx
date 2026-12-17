@@ -50,6 +50,7 @@ import { postGrowthTools } from '@/lib/growth-tools-transport'
 import { visitorRegion } from '@/lib/visitor-region'
 import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
 import { QualifierBlock, type QualifierFormField, type QualifierValue } from './qualifier-block'
+import { takeEarlySubmit } from '@/lib/flows/early-submit'
 import './forms.css'
 
 export interface RendererForm {
@@ -136,6 +137,19 @@ function useFieldError(props: FieldProps) {
   return { err, touch: () => setTouched(true), refresh: () => bump((n) => n + 1) }
 }
 
+/**
+ * #4847 retest 2 P3-4: a value typed into a field before the page's code arrived. React keeps what the person typed in
+ * the box while it hydrates but the field's own state is still empty, so the next render would wipe it. On mount the
+ * typed value is taken in, as if it had just been typed.
+ */
+export function useTypedBeforeHydration(ref: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>, value: string, take: (typed: string) => void): void {
+  useEffect(() => {
+    const typed = ref.current?.value ?? ''
+    if (typed !== '' && typed !== value) take(typed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+}
+
 export function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'long' }) {
   const { field } = props
   const id = `fk-${field.key}`
@@ -148,7 +162,10 @@ export function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short'
     props.onValue(field.key, next, false)
     refresh()
   }
+  const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  useTypedBeforeHydration(box, value, set)
   const common = {
+    ref: box,
     id,
     value,
     'aria-invalid': err ? true : undefined,
@@ -192,6 +209,7 @@ export function PhoneField(props: FieldProps) {
   const [manual, setManual] = useState(false)
   const [number, setNumber] = useState(initial?.number ?? '')
   const [open, setOpen] = useState(false)
+  const box = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
   const { err, touch, refresh } = useFieldError(props)
   const country = countryByIso(iso) ?? countryByIso('NG')!
@@ -208,6 +226,12 @@ export function PhoneField(props: FieldProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.phoneCountryHint])
+  // #4847 retest 2 P3-4: a number typed before the page's code arrived is kept.
+  useTypedBeforeHydration(box, number, (typed) => {
+    const v = /^\s*\+/.test(typed) ? typed : fmtPhone(typed)
+    setNumber(v)
+    push(iso, v)
+  })
   const list = matchCountries(q)
   return (
     <FieldShell field={field} error={err?.message ?? null} id={id} saved={props.saved}>
@@ -216,6 +240,7 @@ export function PhoneField(props: FieldProps) {
           <span aria-hidden="true">{country.flag}</span> {country.dial}
         </button>
         <input
+          ref={box}
           id={id}
           className="fk-input"
           type="tel"
@@ -743,6 +768,13 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const shownFields = stepMode ? visibleFields.slice(at, at + 1) : visibleFields
   const lastStep = !stepMode || at >= visibleFields.length - 1
   const progress = Math.round(((at + 1) / Math.max(visibleFields.length, 1)) * 100)
+  // #4847 retest 2 P3-4: a tap held while this code was on its way (a lazily loaded moved form) goes on now.
+  useEffect(() => {
+    if (!takeEarlySubmit(rootRef.current)) return
+    if (lastStep) void send()
+    else next()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const next = () => {
     const f = visibleFields[at]
     const err = f ? validateAnswers(def, answers.current, localToday()).errors.find((e) => e.key === f.key) : null
@@ -817,7 +849,8 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const noticeKey = saveOn ? [...shownFields].reverse().find((f) => contactKeys.has(f.key))?.key ?? null : null
 
   return (
-    <form ref={rootRef} className="fk-form" noValidate onBlur={saveOn ? () => saver.current?.flush() : undefined} onSubmit={(e) => { e.preventDefault(); if (lastStep) void send(); else next() }} data-columns={String(design.columns)} data-steps={stepMode ? `${at + 1}/${visibleFields.length}` : undefined}>
+    // #4847 retest 2 P3-4: method="dialog": a submit before the page's code arrives never reloads the page.
+    <form ref={rootRef} method="dialog" className="fk-form" noValidate onBlur={saveOn ? () => saver.current?.flush() : undefined} onSubmit={(e) => { e.preventDefault(); if (lastStep) void send(); else next() }} data-columns={String(design.columns)} data-steps={stepMode ? `${at + 1}/${visibleFields.length}` : undefined}>
       {resume ? (
         <div className="fk-resume" role="status">
           <p>Pick up where you left off{firstName || typeof resume.name === 'string' ? `, ${String(resume.name ?? firstName).split(' ')[0]}` : ''}?</p>

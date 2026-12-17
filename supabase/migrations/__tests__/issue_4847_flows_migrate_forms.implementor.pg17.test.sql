@@ -139,7 +139,12 @@ BEGIN
            (SELECT count(*) FROM public.flow_responses WHERE flow_id = v_a)), '2|1|3');
   -- M-5: what a visitor gets is unchanged while Flows is off.
   v_after := public.site_public_forms()->(v_a::text);
-  PERFORM pg_temp.chk('M-5 the public projection is byte-identical while Flows is off', (v_after = v_before)::text, 'true');
+  -- TEST-MOD (retest 2 P3-3): the projection also carries "moved": true, a routing mark the page never shows (it lets
+  -- /apply/<key> open the form while the site's content catches up with a switch-over). Everything a visitor gets is
+  -- still byte-identical.
+  PERFORM pg_temp.chk('M-5 the public projection is byte-identical while Flows is off', ((v_after - 'moved') = v_before)::text, 'true');
+  PERFORM pg_temp.chk('M-5b a moved form served as the form is marked moved; a form that stayed a form is not',
+    format('%s|%s', v_after->>'moved', public.site_public_forms()->(v_c::text)->>'moved'), 'true|');
   PERFORM pg_temp.chk('M-6 the form path answers it while off; the flow path refuses',
     public.flows_submit_mode(v_a) || '|' || pg_temp.st(format($$SELECT public.flows_step('{"response_key":"%s","form_id":"%s","step_id":"about_you","contact":{"email":"x@m56.example.org"}}'::jsonb)$$, gen_random_uuid(), v_a)),
     'form|flow_closed');

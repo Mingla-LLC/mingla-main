@@ -6,7 +6,10 @@
 //   2. a flow served now (Flows on and the flow uses it): the flow, right here, so the token in the address is read;
 //   3. a flow that lives on a coded page (/schedule, /schedule/creators, /schedule/locals) and is not served now: that
 //      page, which is the old booking page while the flow is off (it needs no token), so the link never 404s;
-//   4. nothing (the 404).
+//   4. (retest 2 P3-3) a form moved to Flows (the content marks it `moved`) whose switch-over has not reached this page yet (its flow is in use on the
+//      server, which offers the link at once, but the page's content is up to 30 s old): the form itself, as it was
+//      served until now, so the link never 404s while the cache catches up;
+//   5. nothing (the 404).
 // Pure: no fetch, no React.
 import type { PublicForm, SiteContent } from '@/lib/site-pages/model'
 import { isFlowForm, type FlowFormLike } from './model'
@@ -58,7 +61,9 @@ export function applyAddress(content: SiteContent, slug: string): ApplyAddress {
   const flow = servedFlow(content, slug)
   if (flow) return { form: flow }
   const home = FLOW_HOME_PAGES[slug]
-  return home ? { page: home } : null
+  if (home) return { page: home }
+  const form = Object.values(content.forms).find((f) => f.key === slug && f.moved === true)
+  return form ? { form } : null
 }
 
 /**

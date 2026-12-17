@@ -505,7 +505,20 @@ export function madeOfWords(madeOf) {
 }
 const ENTRY_WORDS = Object.freeze({ own_page: "Own page", website_block: "Website block", popup: "Pop-up", outreach_link: "Outreach link", ad: "Meta ad", qr: "QR", tool_report: "Tool report", host_app: "Host app", call: "On a call", agent: "Agent" });
 export function entryWord(kind) {
-  return ENTRY_WORDS[kind] || kind;
+  return ENTRY_WORDS[kind] || keyWords(kind);
+}
+/** #4847 retest 2: a key the Admin has no word for yet still reads as words ("thank_you" -> "Thank you"), never as a key. */
+export function keyWords(key) {
+  if (typeof key !== "string") return "";
+  const w = key.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  return w ? w[0].toUpperCase() + w.slice(1) : "";
+}
+/**
+ * #4847 retest 2 P2-RT2-1: the step a response reached, in the words the server read from the flow (its title, a
+ * page's heading, else the kind of step). Never step_reached, which is the step's id; "" when the server sent no word.
+ */
+export function responseStepWord(r) {
+  return typeof r?.step_reached_word === "string" ? r.step_reached_word.trim() : "";
 }
 /** Flows list "Shows on". A flow that lives on one of the website's booking pages (home_page, e.g. /schedule) says so. */
 export function showsOnWords(kinds, homePage = null) {
@@ -537,7 +550,7 @@ function plainAnswer(v) {
 /** Responses: a person who reached a booking step and never booked did not finish the booking (final test P3). */
 export function responseStateWord(r) {
   if (r?.did_not_book) return "Did not book";
-  return RESPONSE_STATE_WORDS[r?.state] || r?.state || "";
+  return RESPONSE_STATE_WORDS[r?.state] || keyWords(r?.state);
 }
 
 /** Next up: the "Leads waiting" group goes first, sorted by due (no due last). */

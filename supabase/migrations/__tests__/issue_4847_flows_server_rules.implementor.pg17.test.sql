@@ -30,6 +30,10 @@
 --   BN-2 retest P0-R1: two people with the same name and the same business but different emails both get a card
 --        (no name match), the second card says why its business was not filled in, and a booking made inside the
 --        second response links to that card (fails on revert: restore the unguarded business_name UPDATE)
+--   BN-3 retest 2 P3-5: a card already titled "Name (their email)" that does not hold that email is never attached by
+--        name: the response makes its own card holding its email, and the other card gains nothing (fails on revert:
+--        restore the retry's ELSE branch taking any duplicate's existing card)
+--   HW-1 retest 2 sweep: History says how they came in words ("(Meta ad)"), never the entry point's key ("(ad)")
 --
 -- FAILS-ON-REVERT: on the chain without M52 the suite fails at once (flows_step missing). Proven by deleting single fix
 -- lines (see the S2 report on #4847): the identifier-first match (C-1, C-3), the history gate on the call triggers (H-1),
@@ -527,6 +531,52 @@ BEGIN
           now() + interval '2 days', 'booked', v_sub2, v_cal) RETURNING id INTO v_bk;
   PERFORM pg_temp.chk('BN-2 the booking inside the second response links that card',
     COALESCE((SELECT record_id::text FROM public.crm_record_demos WHERE booking_id = v_bk), 'no card linked'), COALESCE(v_card2::text, 'the response has no card'));
+END
+$t$;
+
+-- BN-3 -------------------------------------------------------------------------
+-- Retest 2 P3-5: the bracketed retry after a name clash must never land on a card by name. "Bea Adeyemi" exists, and
+-- another Bea Adeyemi card exists under "Bea Adeyemi (bea.two@harmattan-bn3.org)" (M29 keeps the person as the title and
+-- the bracketed name as its business: exactly what the retry would make) holding ANOTHER email. A response from Bea Adeyemi with
+-- bea.two@harmattan-bn3.org matches neither by email or phone, so it is a new person: her own card, routed.
+DO $t$
+DECLARE
+  v_web constant uuid := '48475200-0000-4000-a000-000000000001';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_first uuid; v_decoy uuid; v_card uuid; v_sub uuid; r jsonb;
+BEGIN
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('m52-bn3', 'M52 bracketed name', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('f', 64), v_web, 'M52 BN-3 test') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Bea Adeyemi', 'contact', 'Bea Adeyemi', 'channel', 'email',
+         'source', public.flows_entry_source('own_page'), 'owners', '[]'::jsonb,
+         'identifiers', '[{"kind":"email","value":"bea.one@harmattan-bn3.org"}]'::jsonb), 'flows@usemingla.com', 'flow-m52-bn3');
+  v_first := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Bea Adeyemi (bea.two@harmattan-bn3.org)', 'contact', 'Bea Adeyemi', 'channel', 'email',
+         'source', public.flows_entry_source('own_page'), 'owners', '[]'::jsonb,
+         'identifiers', '[{"kind":"email","value":"bea.decoy@harmattan-bn3.org"}]'::jsonb), 'flows@usemingla.com', 'flow-m52-bn3');
+  v_decoy := (r->'record'->>'id')::uuid;
+  PERFORM pg_temp.chk('BN-3 both fixture cards exist', (v_first IS NOT NULL AND v_decoy IS NOT NULL)::text, 'true');
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'ad',
+    'contact', '{"name":"Bea Adeyemi","email":"bea.two@harmattan-bn3.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.id, s.crm_record_id INTO v_sub, v_card FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'bea.two@harmattan-bn3.org';
+  PERFORM pg_temp.chk('BN-3 the response is routed to a card it made, never noted on an existing one',
+    (SELECT routing_status || '/' || COALESCE(card_action, '-') FROM public.form_submissions WHERE id = v_sub), 'routed/made');
+  PERFORM pg_temp.chk('BN-3 the response is not attached to the card titled with its name and email',
+    (v_card IS DISTINCT FROM v_decoy)::text, 'true');
+  PERFORM pg_temp.chk('BN-3 nor to the card with its name alone', (v_card IS DISTINCT FROM v_first)::text, 'true');
+  PERFORM pg_temp.chk('BN-3 its card holds its email',
+    (SELECT count(*)::text FROM public.crm_record_identifiers i WHERE i.record_id = v_card AND i.kind = 'email'
+        AND i.value_key = public.crm_ident_key('email', 'bea.two@harmattan-bn3.org')), '1');
+  PERFORM pg_temp.chk('BN-3 the other card gained no History from this response',
+    (SELECT count(*)::text FROM public.crm_activity a WHERE a.record_id = v_decoy AND a.body LIKE '%M52 bracketed name%'), '0');
+  PERFORM pg_temp.chk('HW-1 History names the way they came in words, never its key',
+    (SELECT string_agg(a.body, ' | ') FROM public.crm_activity a WHERE a.record_id = v_card AND a.body LIKE 'Came through the flow%'),
+    'Came through the flow ''M52 bracketed name'' (Meta ad).');
+  PERFORM pg_temp.chk('BN-3 the other card gained no pipeline row or identifier',
+    (SELECT count(*)::text FROM public.crm_record_identifiers i WHERE i.record_id = v_decoy), '1');
 END
 $t$;
 

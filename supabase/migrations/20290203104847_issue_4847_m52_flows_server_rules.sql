@@ -14,7 +14,8 @@
 --   2. CARDS (flows_card_for_response; gaps 2, 3, 15). Email or phone first (crm_identifier_matches), the flow's
 --      pipeline then the other one, which adds a pipeline row (as crm_record_pipeline_add does; never a second
 --      card). A name alone never matches (it only feeds crm_duplicate_candidates; a clash of names gets the
---      contact in brackets, as the unfinished sweep does). Else a card at New lead (Found for creators) owned by
+--      contact in brackets, as the unfinished sweep does; if even that title is taken, a short random mark is added,
+--      and only a contact-detail duplicate ever returns an existing card). Else a card at New lead (Found for creators) owned by
 --      the flow's new_card_owner_rule (person, crm_rotation_next by country, or up for grabs). A matched card keeps
 --      its owner and its first source. Region from the city answer. Locals keep the response and lead, no card.
 --   3. GRADES (flows_grade_response; gaps 7, 8, 9). Answers go through crm_4847_answers_save_core with source form;
@@ -67,7 +68,7 @@
 --   DROP TRIGGER flows_booking_link ON book_call_leads; DROP FUNCTION flows_step(jsonb), flows_session_save(jsonb),
 --   flows_route_pick(jsonb,jsonb), flows_condition_match(jsonb,jsonb), flows_route_context(uuid,jsonb),
 --   flows_card_for_response(uuid), flows_grade_response(uuid,jsonb), flows_booking_link(), flows_call_is_history(uuid,timestamptz),
---   flows_unfinished_sweep(), flows_anonymous_purge(), flows_step_number(uuid,text), flows_answers_grade(jsonb,jsonb), flows_qualified_lead_queue(uuid), flows_entry_source(text),
+--   flows_unfinished_sweep(), flows_anonymous_purge(), flows_step_number(uuid,text), flows_answers_grade(jsonb,jsonb), flows_qualified_lead_queue(uuid), flows_entry_source(text), flows_entry_word(text),
 --   flows_note(uuid,text,text,text), flows_definition_problems(jsonb,boolean,text);
 --   restore from their files: flows_forms_guard, flows_versions_guard, admin_flow_save_draft and the forms_flow_guard
 --   trigger (20290202104847), crm_4847_regrade and crm_4847_answers_save_core (20290114054847), crm_history (20290114184847), forms_session_make_card
@@ -120,6 +121,16 @@ AS $$
     WHEN 'own_page' THEN 'website' WHEN 'website_block' THEN 'website' WHEN 'popup' THEN 'website'
     WHEN 'outreach_link' THEN 'outreach' WHEN 'ad' THEN 'ad' WHEN 'qr' THEN 'qr' WHEN 'tool_report' THEN 'free_tool'
     WHEN 'host_app' THEN 'host_app' WHEN 'call' THEN 'call' WHEN 'agent' THEN 'agent' ELSE 'flow' END
+$$;
+
+-- Retest 2 (P2-RT2-1 sweep): an entry point in words for History ("Came through the flow 'X' (Meta ad)"), never its key.
+CREATE FUNCTION public.flows_entry_word(p_entry text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $$
+  SELECT CASE p_entry
+    WHEN 'own_page' THEN 'own page' WHEN 'website_block' THEN 'website block' WHEN 'popup' THEN 'pop-up'
+    WHEN 'outreach_link' THEN 'outreach link' WHEN 'ad' THEN 'Meta ad' WHEN 'qr' THEN 'QR code' WHEN 'tool_report' THEN 'tool report'
+    WHEN 'host_app' THEN 'Host app' WHEN 'call' THEN 'on a call' WHEN 'agent' THEN 'agent' ELSE 'a link' END
 $$;
 
 -- A History line written by a flow: via 'flow-<key>' files it under Flows.
@@ -299,8 +310,8 @@ REVOKE ALL ON FUNCTION public.flows_condition_match(jsonb, jsonb), public.flows_
   public.flows_entry_source(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.flows_condition_match(jsonb, jsonb), public.flows_route_pick(jsonb, jsonb),
   public.flows_entry_source(text) TO authenticated, service_role;
-REVOKE ALL ON FUNCTION public.flows_note(uuid, text, text, text), public.flows_call_is_history(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.flows_note(uuid, text, text, text), public.flows_call_is_history(uuid, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.flows_note(uuid, text, text, text), public.flows_call_is_history(uuid, timestamptz), public.flows_entry_word(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.flows_note(uuid, text, text, text), public.flows_call_is_history(uuid, timestamptz), public.flows_entry_word(text) TO service_role;
 
 -- What Route reads for a response (and its card), plus the answers given in this step.
 CREATE FUNCTION public.flows_route_context(p_submission uuid, p_extra jsonb) RETURNS jsonb
@@ -417,16 +428,24 @@ BEGIN
       -- A name clash is not a match (gap 2): a second card, its contact in brackets; crm_duplicate_candidates shows the pair.
       v_name := left(format('%s (%s)', v_fields->>'name', COALESCE(s.phone_e164, s.email)), 160);
       v_res := public.crm_record_create_core(v_pipe, v_fields || jsonb_build_object('name', v_name), 'flows@usemingla.com', left('flow-' || f.key, 40));
+      -- Retest 2 P3-5: the bracketed name can clash too (another card is already titled "Name (contact)" without holding
+      -- that contact). A name never attaches a person to someone else's card: a short random mark makes the title new.
+      FOR i IN 1..3 LOOP
+        EXIT WHEN NOT (v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'name');
+        v_name := left(format('%s (%s · %s)', v_fields->>'name', COALESCE(s.phone_e164, s.email),
+                              left(replace(pg_catalog.gen_random_uuid()::text, '-', ''), 6)), 160);
+        v_res := public.crm_record_create_core(v_pipe, v_fields || jsonb_build_object('name', v_name), 'flows@usemingla.com', left('flow-' || f.key, 40));
+      END LOOP;
     END IF;
     IF v_res->>'status' = 'created' THEN
       v_rec := (v_res->'record'->>'id')::uuid; v_action := 'made';
       UPDATE public.crm_records SET source_detail = s.source_detail WHERE id = v_rec AND source_detail IS NULL;
       PERFORM public.flows_note(v_rec, v_pipe, f.key, format('Came through the flow ''%s'' (%s).', f.name,
-                                replace(COALESCE(s.entry_point, 'link'), '_', ' ')));
-    ELSE
+                                public.flows_entry_word(s.entry_point)));
+    ELSIF v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'identifier' THEN
       v_rec := NULLIF(v_res->'existing'->>'id', '')::uuid;  -- an identifier raced in: that card
       v_action := 'matched';
-    END IF;
+    END IF;   -- anything else (a name clash that would not clear): no card, and the raise below marks the response failed
   END IF;
   IF v_rec IS NULL THEN RAISE EXCEPTION 'flows_card: the pipeline did not take the card' USING ERRCODE = 'P0001'; END IF;
   -- Final test P2-5: the business name typed in About you (business; a moved form's venue or brand) shows on a host
@@ -528,7 +547,7 @@ BEGIN
       PERFORM public.flows_note(v_rec, v_pipe, f.key, format('Answered the flow ''%s'' (already %s).', f.name, public.crm_stage_def(v_pipe, x.stage)->>'label'));
       v_action := 'noted';
     ELSE
-      PERFORM public.flows_note(v_rec, v_pipe, f.key, format('Came back through the flow ''%s'' (%s).', f.name, replace(COALESCE(s.entry_point, 'link'), '_', ' ')));
+      PERFORM public.flows_note(v_rec, v_pipe, f.key, format('Came back through the flow ''%s'' (%s).', f.name, public.flows_entry_word(s.entry_point)));
     END IF;
   END IF;
 

@@ -54,6 +54,8 @@ export interface PublicForm {
   audience: 'host' | 'creator' | 'local'
   template?: string | null
   slug?: string | null
+  /** #4847 retest 2 P3-3: a form moved to Flows, still served as the form (site_public_forms). */
+  moved?: boolean
   fields: unknown[]
   design?: Record<string, unknown>
   own_page?: Record<string, unknown>

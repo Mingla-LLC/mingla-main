@@ -30,8 +30,12 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8')
 test('B-1 the flow pages load the flow renderer as its own chunk', () => {
   const lazy = read('components/flows/lazy.tsx')
   assert.match(lazy, /^'use client'/)
-  assert.match(lazy, /export const LazyFlowOwnPage = dynamic\(\(\) => import\('@\/app\/apply\/\[slug\]\/flow-page'\)/)
-  assert.match(lazy, /export const LazyMovedFormClient = dynamic\(\(\) => import\('@\/app\/apply\/\[slug\]\/moved-form-client'\)/)
+  // TEST-MOD (retest 2 P3-4): the chunks are still next/dynamic; the exported pages wrap them in the early-tap holder
+  // (lib/flows/early-submit), asserted in the retest 2 suite (E-1b).
+  assert.match(lazy, /const FlowOwnPageChunk = dynamic\(\(\) => import\('@\/app\/apply\/\[slug\]\/flow-page'\)/)
+  assert.match(lazy, /const MovedFormClientChunk = dynamic\(\(\) => import\('@\/app\/apply\/\[slug\]\/moved-form-client'\)/)
+  assert.match(lazy, /export function LazyFlowOwnPage\(/)
+  assert.match(lazy, /export function LazyMovedFormClient\(/)
   for (const p of ['app/schedule/page.tsx', 'app/schedule/ProgramCallPage.tsx', 'app/apply/[slug]/page.tsx']) {
     const src = read(p)
     assert.doesNotMatch(src, /from '(?:@\/app\/apply\/\[slug\]|\.)\/flow-page'/, `${p} imports the flow page statically`)

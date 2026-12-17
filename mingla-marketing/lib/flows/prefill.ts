@@ -55,6 +55,8 @@ export interface MovedFieldLike { key: string; type: string; required: boolean; 
  * phone and email say what the link holds and ask the person to type it to confirm, the name shows the masked name and
  * is no longer required (the server fills it from the card). Nothing is filled in as a value: a masked value is never
  * sent back as an answer. With no card the fields come back as they are.
+ * #4847 retest 2 P3-2: the link already names the card, so the name is optional whenever there is a card, also when
+ * the card holds no name to show (a tool report's card is often known by its email only).
  */
 export function movedFieldsWithPrefill<F extends MovedFieldLike>(fields: readonly F[], card: PrefillCard | null): F[] {
   if (!card) return fields.slice()
@@ -65,7 +67,7 @@ export function movedFieldsWithPrefill<F extends MovedFieldLike>(fields: readonl
       : f.type === 'name' || f.key === 'name' ? 'name' : null
     if (kind === 'phone' && card.masked.phone) return { ...f, help: hint(card.masked.phone) }
     if (kind === 'email' && card.masked.email) return { ...f, placeholder: card.masked.email, help: hint(card.masked.email) }
-    if (kind === 'name' && card.masked.name) return { ...f, placeholder: card.masked.name, required: false }
+    if (kind === 'name') return card.masked.name ? { ...f, placeholder: card.masked.name, required: false } : { ...f, required: false }
     return f
   })
 }
