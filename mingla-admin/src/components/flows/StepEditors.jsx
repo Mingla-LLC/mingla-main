@@ -11,12 +11,12 @@ import { Button } from "../ui/Button";
 import { Input, Select } from "../ui/Input";
 import { LimitedText, Panel, ToggleRow } from "../forms/formsUi";
 import {
-  detailKeys, movedFormFields, CONDITION_KINDS, HANDOFF_TARGETS, ROUTE_ACTIONS, addAction, addPath, movePath, patchPath, removePath, routePaths, stepLabel,
+  detailKeys, toggleDetailField, movedFormFields, CONDITION_KINDS, HANDOFF_TARGETS, ROUTE_ACTIONS, addAction, addPath, movePath, patchPath, removePath, routePaths, stepLabel,
 } from "../../lib/flowsModel";
 
 const FIELD_CHOICES = [
   { key: "name", label: "Name" }, { key: "whatsapp", label: "WhatsApp number" }, { key: "email", label: "Email" },
-  { key: "city", label: "City" }, { key: "brand", label: "Brand or business" }, { key: "social", label: "Instagram or TikTok" },
+  { key: "city", label: "City" }, { key: "business", label: "Brand or business" }, { key: "social", label: "Instagram or TikTok" },
 ];
 
 function StepProblems({ problems }) {
@@ -34,13 +34,9 @@ function Locked({ children }) {
 
 export function DetailsEditor({ step, onPatch, canEdit, audience }) {
   const moved = movedFormFields(step);
-  const objects = (step.fields || []).some((f) => f && typeof f === "object");
   const fields = detailKeys(step.fields);
-  // #4847 S6: a step that holds the website's objects keeps that shape (and each field's "required").
-  const toggle = (key) => {
-    const next = fields.includes(key) ? fields.filter((k) => k !== key) : [...fields, key];
-    onPatch({ fields: objects ? next.map((k) => (step.fields || []).find((f) => f && f.key === k) || { key: k, required: true }) : next });
-  };
+  // #4847 S9: one shape, objects { key, required }, whichever way the step was saved before.
+  const toggle = (key) => onPatch({ fields: toggleDetailField(step.fields, key) });
   if (moved) {
     return (
       <div className="grid gap-4" data-step-editor="details" data-moved-form-fields="">

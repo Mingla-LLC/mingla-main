@@ -60,10 +60,10 @@ describe("#4847 S6 moved forms", () => {
     assert.equal(notMovedWords(["flow_check:calendar_missing"]), "Not moved: a flow check failed. It runs as today.");
     assert.equal(notMovedWords([]), null);
   });
-  it("K-1 About you keys in both shapes; a toggle keeps the website's objects", () => {
+  it("K-1 About you keys in both shapes; a toggle writes the one shape (S9)", () => {
     assert.deepEqual(detailKeys(["name", "email"]), ["name", "email"]);
     assert.deepEqual(detailKeys([{ key: "whatsapp", required: true }, { key: "email" }, null, 7]), ["whatsapp", "email"]);
-    assert.match(read("components/flows/StepEditors.jsx"), /objects \? next\.map\(\(k\) => \(step\.fields \|\| \[\]\)\.find\(\(f\) => f && f\.key === k\) \|\| \{ key: k, required: true \}\) : next/);
+    assert.match(read("components/flows/StepEditors.jsx"), /toggleDetailField\(step\.fields, key\)/);
   });
 });
 
