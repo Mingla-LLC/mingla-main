@@ -66,7 +66,25 @@ export interface UnfinishedDeps {
   save(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
   resume(token: string): Promise<Record<string, unknown>>;
   enabled(): Promise<boolean>;
+  /**
+   * #4928 S5: the server half of the early InitiateCheckout (fireAdUnfinishedCheckoutStart).
+   * Called only when the save answered adStart.fire on a web save with ads allowed; the server
+   * claim decides whether anything is sent (live, not test, not bought, switch on). Optional so
+   * a caller without it sends nothing.
+   */
+  adStart?(input: AdStartInput): Promise<void>;
   log(message: string): void;
+}
+
+export interface AdStartInput {
+  eventId: string;
+  unfinishedKey: string;
+  /** The answer's id: the browser pixel's eventID, so Meta merges the pair. */
+  dedupeId: string;
+  email: string | null;
+  /** In memory for this send only; never stored. */
+  clientIpAddress: string | null;
+  clientUserAgent: string | null;
 }
 
 export function json(body: unknown, status = 200): Response {
@@ -286,11 +304,31 @@ async function handleSave(
       ticket_link: ticketLink,
       bot,
     });
+    const fire = (answer.adStart as { fire?: unknown })?.fire === true;
+    // #4928 S5: the early checkout start. Ads opted out on this save, a bot or a native save
+    // never reach it. It never changes the answer, and a failure is only logged.
+    if (
+      fire && deps.adStart !== undefined && surface === "web" && !optOut && !bot &&
+      email !== null && typeof answer.id === "string"
+    ) {
+      try {
+        await deps.adStart({
+          eventId,
+          unfinishedKey,
+          dedupeId: answer.id,
+          email,
+          clientIpAddress: unknownIp ? null : ip,
+          clientUserAgent: str(req.headers.get("user-agent"), 1024),
+        });
+      } catch {
+        deps.log("[unfinished-checkout] ad_start_failed");
+      }
+    }
     return json({
       saved: true,
       id: answer.id,
       resumeHint: false,
-      adStart: { fire: (answer.adStart as { fire?: unknown })?.fire === true },
+      adStart: { fire },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "kind": "shared-module-policy-patch",
+  "ownerIssue": "#4928",
+  "target": {
+    "kind": "shared_module",
+    "module_path": "supabase/functions/_shared/capiTokens.ts"
+  },
+  "basePolicySha256": "f4139cfc6bbeeaaa308ce59452a9d2c7da7722bfa504adabc9e154f8eac89019",
+  "operations": [
+    {
+      "op": "add_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/adConversionFire.ts@72949:deps.getToken:grouped_reference:deps.getToken",
+      "expectedAbsent": true
+    },
+    {
+      "op": "remove_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/adConversionFire.ts@79975:deps.getToken:grouped_reference:deps.getToken",
+      "expectedPresent": true
+    },
+    {
+      "op": "add_member",
+      "field": "allowed_identifier_references",
+      "key": "getToken",
+      "value": "supabase/functions/_shared/adConversionFire.ts@86977:deps.getToken:grouped_reference:deps.getToken",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "05e0e78c328b8a39b87f1519fcce75c7561fc270bdf47719262331c75960f10c",
+  "reason": "Issue #4928 S5 adds fireAdUnfinishedCheckoutStart (the early checkout start) to adConversionFire.ts. It passes the same injected deps.getToken to the existing Meta, TikTok and Snap senders (no new secret or env name), and moves the later deps.getToken reference; both are declared at their offsets."
+}

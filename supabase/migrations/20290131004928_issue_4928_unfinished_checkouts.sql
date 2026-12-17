@@ -36,6 +36,10 @@
 --      Seth); the next automatic reminder is skipped; marketing_messages.recipient_ref with no
 --      recipient_email / recipient_phone; Message sends count in the Blast allowance
 --      (biz_assert_brand_blast_allowance_v1, same blast_cap lock) and in biz_brand_blast_usage_v1.
+--   9. (S5) Early checkout start (D8-C, counsel-gated): unfinished_checkout_ad_start_claim (live,
+--      web, not test, not bought, once per record) and unfinished_checkout_ad_start_record for the
+--      unfinished-checkout edge function; unfinished_checkout_link_session also pre-marks the
+--      channels the early start sent as skipped/started_early on the new checkout session.
 --   5. Hosts no longer receive buyer contact for checkout sessions that never became an order:
 --      the brand-team read policy on ticket_checkout_sessions is limited to sessions with an
 --      order. Paid buyers stay visible to hosts through Orders, unchanged. Ships regardless of
@@ -46,6 +50,9 @@
 --         select jobname from cron.job where jobname = 'unfinished-checkouts-sweep';                 -- 1 row
 --
 -- ROLLBACK (manual):
+--   (S5) DROP FUNCTION IF EXISTS public.unfinished_checkout_ad_start_claim(uuid, uuid, text),
+--     public.unfinished_checkout_ad_start_record(uuid, jsonb); unfinished_checkout_link_session is
+--     dropped below with the S1 functions.
 --   (S4) DROP FUNCTION IF EXISTS public.biz_marketing_unfinished_quote_v1(uuid, uuid[]),
 --     public.unfinished_checkout_message_prepare(uuid, uuid, uuid[], uuid, jsonb),
 --     public.unfinished_checkout_message_replay(uuid, uuid, uuid, uuid),
@@ -2418,5 +2425,169 @@ BEGIN
   );
 END;
 $f$;
+
+-- ---------------------------------------------------------------------------
+-- 9. (S5) Early checkout start (D8-C, spec §4.6). Counsel-gated: the checkout_recovery switch
+--    stays off until counsel signs off, and off means nothing here sends.
+--
+--    unfinished_checkout_ad_start_claim(event, key, email)  the unfinished-checkout edge function
+--        asks it after a save answered adStart.fire. adStart.fire is per attempt and the same for
+--        everyone (I-4928-SAVE-UNIFORM), so this is where "live, not a test, not bought" is
+--        decided, on the server only: it finds this attempt's live record (by key, else the live
+--        record its email merged into) and claims it once (ad_start_sent_at). Nothing it decides
+--        reaches the buyer's answer.
+--    unfinished_checkout_ad_start_record(id, verdicts)     stores the per-channel verdicts.
+--    unfinished_checkout_link_session(..)                  (replaced) also pre-marks, on the new
+--        checkout session, every channel the early start sent as skipped/started_early, so the
+--        payment step's fireAdCheckoutStart sends only the channels the early start did not
+--        (I-4928-ONE-CHECKOUT-START).
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_ad_start_claim(p_event uuid, p_key uuid, p_email text)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_email text := NULLIF(lower(btrim(COALESCE(p_email, ''))), '');
+  r public.unfinished_checkouts%ROWTYPE;
+  v_ev record;
+  v_claimed uuid;
+BEGIN
+  IF p_event IS NULL OR p_key IS NULL THEN
+    RAISE EXCEPTION 'unfinished_checkout_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF NOT COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false) THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'flag_off');
+  END IF;
+  SELECT * INTO r FROM public.unfinished_checkouts u
+   WHERE u.event_id = p_event AND u.unfinished_key = p_key AND u.status IN ('open','unfinished')
+   FOR UPDATE;
+  IF r.id IS NULL AND v_email IS NOT NULL THEN
+    SELECT * INTO r FROM public.unfinished_checkouts u
+     WHERE u.event_id = p_event AND u.email = v_email AND u.status IN ('open','unfinished')
+     FOR UPDATE;
+  END IF;
+  -- A test attempt is never stored and an already-bought one is closed, so both end here.
+  IF r.id IS NULL THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'no_live_record');
+  END IF;
+  IF r.is_test OR COALESCE(public.inbound_lead_is_test(r.email, r.name), false) THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'test');
+  END IF;
+  IF r.surface <> 'web' THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'native_surface');
+  END IF;
+  IF r.email IS NULL OR r.cart_total_minor <= 0 THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'not_ready');
+  END IF;
+  IF r.ad_start_sent_at IS NOT NULL THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'already_started');
+  END IF;
+  IF public.unfinished_checkout_paid_order_for(r.id) IS NOT NULL THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'already_bought');
+  END IF;
+  SELECT e.status, e.event_type, e.deleted_at INTO v_ev FROM public.events e WHERE e.id = r.event_id;
+  IF NOT FOUND OR v_ev.deleted_at IS NOT NULL OR v_ev.status NOT IN ('scheduled','live') THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'event_not_live');
+  END IF;
+  -- Once per record.
+  UPDATE public.unfinished_checkouts SET ad_start_sent_at = now()
+   WHERE id = r.id AND ad_start_sent_at IS NULL
+   RETURNING id INTO v_claimed;
+  IF v_claimed IS NULL THEN
+    RETURN jsonb_build_object('send', false, 'reason', 'already_started');
+  END IF;
+  RETURN jsonb_build_object(
+    'send', true,
+    'id', r.id,
+    'eventId', r.event_id,
+    'brandId', r.brand_id,
+    'eventType', v_ev.event_type,
+    'valueMinor', r.cart_total_minor,
+    'currency', r.currency,
+    'email', r.email,
+    'buyerUserId', r.buyer_user_id,
+    'attributionClickId', r.attribution_click_id,
+    'fbp', r.fbp,
+    'fbc', r.fbc,
+    'ttp', r.ttp,
+    'scid', r.scid,
+    'trackingOptOut', r.ad_tracking_opt_out);
+END;
+$fn$;
+
+-- Per-channel verdicts, merged (a channel written now replaces only itself).
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_ad_start_record(p_id uuid, p_response jsonb)
+RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  UPDATE public.unfinished_checkouts
+     SET ad_start_response = COALESCE(ad_start_response, '{}'::jsonb) || COALESCE(p_response, '{}'::jsonb)
+   WHERE id = p_id AND jsonb_typeof(COALESCE(p_response, '{}'::jsonb)) = 'object';
+$fn$;
+
+-- Replaces the S1 body: the same link, plus the payment-step pre-mark (§4.2, §4.6).
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_link_session(p_key uuid, p_event uuid, p_session uuid)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_id uuid;
+  v_resp jsonb;
+  v_mark jsonb;
+  v_marked text[] := ARRAY[]::text[];
+  s record;
+BEGIN
+  IF p_key IS NULL OR p_event IS NULL OR p_session IS NULL THEN
+    RAISE EXCEPTION 'unfinished_checkout_invalid' USING ERRCODE = '22023';
+  END IF;
+  SELECT t.event_id, t.buyer_user_id, lower(btrim(t.buyer_email)) AS email, t.buyer_phone_e164 AS phone
+    INTO s FROM public.ticket_checkout_sessions t WHERE t.id = p_session;
+  IF NOT FOUND OR s.event_id IS DISTINCT FROM p_event THEN
+    RETURN jsonb_build_object('linked', false);
+  END IF;
+  SELECT u.id INTO v_id FROM public.unfinished_checkouts u
+   WHERE u.event_id = p_event AND u.unfinished_key = p_key AND u.status IN ('open','unfinished')
+   FOR UPDATE;
+  IF v_id IS NULL THEN
+    SELECT u.id INTO v_id FROM public.unfinished_checkouts u
+     WHERE u.event_id = p_event AND u.status IN ('open','unfinished')
+       AND ((s.email IS NOT NULL AND u.email = s.email)
+         OR (s.phone IS NOT NULL AND u.phone_e164 = s.phone)
+         OR (s.buyer_user_id IS NOT NULL AND u.buyer_user_id = s.buyer_user_id))
+     ORDER BY u.created_at LIMIT 1 FOR UPDATE;
+  END IF;
+  IF v_id IS NULL THEN
+    RETURN jsonb_build_object('linked', false);
+  END IF;
+  UPDATE public.unfinished_checkouts
+     SET checkout_session_id = p_session, step = 'payment', last_activity_at = now()
+   WHERE id = v_id
+   RETURNING ad_start_response INTO v_resp;
+
+  -- S5: a channel the early start SENT is terminally skipped for this session. Consent-pending,
+  -- failed or unsent channels stay open, so the payment step sends them. A verdict the session
+  -- already holds is kept.
+  SELECT jsonb_object_agg(e.k, jsonb_build_object('status', 'skipped', 'reason', 'started_early', 'http', NULL)),
+         array_agg(e.k ORDER BY e.k)
+    INTO v_mark, v_marked
+    FROM jsonb_each(CASE WHEN jsonb_typeof(v_resp) = 'object' THEN v_resp ELSE '{}'::jsonb END) AS e(k, v)
+   WHERE e.k IN ('meta','tiktok','snap')
+     AND jsonb_typeof(e.v) = 'object' AND e.v->>'status' = 'sent';
+  IF v_mark IS NOT NULL THEN
+    UPDATE public.ticket_checkout_sessions t
+       SET ad_checkout_start_provider_response =
+             v_mark || CASE WHEN jsonb_typeof(t.ad_checkout_start_provider_response) = 'object'
+                            THEN t.ad_checkout_start_provider_response ELSE '{}'::jsonb END
+     WHERE t.id = p_session AND t.ad_checkout_start_sent_at IS NULL;
+  END IF;
+  RETURN jsonb_build_object('linked', true, 'id', v_id, 'adStartResponse', v_resp,
+                            'preMarked', to_jsonb(COALESCE(v_marked, ARRAY[]::text[])));
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.unfinished_checkout_ad_start_claim(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_ad_start_record(uuid, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_link_session(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_ad_start_claim(uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_ad_start_record(uuid, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_link_session(uuid, uuid, uuid) TO service_role;
 
 COMMIT;

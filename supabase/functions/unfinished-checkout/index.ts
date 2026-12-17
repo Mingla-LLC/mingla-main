@@ -1,13 +1,15 @@
 // #4928 unfinished-checkout — public (verify_jwt = false): anonymous buyers save as they type; a
 // signed-in user's JWT is read when present. Service-role DB access only, through
 // unfinished_checkout_save / unfinished_checkout_rate_ok / unfinished_checkout_resume and the
-// checkout quote RPC. The logic lives in ./handler.ts.
+// checkout quote RPC, plus (S5) unfinished_checkout_ad_start_claim / _record through
+// fireAdUnfinishedCheckoutStart. The logic lives in ./handler.ts.
 //
 // Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (platform). No new secret.
 
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { type AccountContact, handleUnfinishedCheckout } from "./handler.ts";
+import { fireAdUnfinishedCheckoutStart } from "../_shared/adConversionFire.ts";
 
 const E164 = /^\+[1-9][0-9]{6,14}$/;
 
@@ -108,6 +110,11 @@ serve(async (req: Request): Promise<Response> => {
         .eq("flag_key", "checkout_recovery").maybeSingle();
       if (error) throw new Error("flag_read_failed");
       return data?.is_enabled === true;
+    },
+    // #4928 S5: the server early checkout start. The claim inside decides whether anything is
+    // sent; tokens come from the existing CAPI connections (no new secret).
+    async adStart(input) {
+      await fireAdUnfinishedCheckoutStart(supabase as never, input);
     },
     log: (message: string) => console.warn(message),
   });

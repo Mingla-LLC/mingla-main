@@ -674,7 +674,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4931 brand guest media and host notifications: migrations 20290125004931 and 20290130004931 registered in the #1857, #1931 and #2117 inventories, 20290125004931 skipped by exact filename in the filtered pre-#1931 replay (it calls issue_4459_is_brand_guest_team, which only a skipped migration defines), and both pg17 suites and sidecars registered in #1931 and #2117; re-sealed.
 // #4928: migration renamed 20290124004928 → 20290131004928 to sort after #4931's 20290130004931 (latest applied in production); re-sealed.
 // #4928 S4: the Message pg17 suite (issue_4928_unfinished_message.implementor.pg17.test.sql) registered beside the S1-S3 suites in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "5644316dbbca7da3e04e04c08a37d9ad544f652ae26b86eb63ca779e9b48e7e5";
+// #4928 S5: the early checkout start pg17 suite (issue_4928_unfinished_ad_start.implementor.pg17.test.sql) registered beside the S1-S4 suites in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "47cf8c4662e5a30f831b9a021a60f5e64cccfccec687fd4fb78644df809ef1f4";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
