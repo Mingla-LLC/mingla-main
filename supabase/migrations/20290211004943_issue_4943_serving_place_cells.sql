@@ -404,10 +404,19 @@ BEGIN
 END;
 $function$;
 
--- The one builder. Drains up to p_limit queued keys (deduplicated; a '*' key
--- for a cell absorbs that cell's per-signal keys), rebuilds them, and records
--- what changed. One run at a time (advisory lock); a second caller returns.
-CREATE OR REPLACE FUNCTION public.issue_4943_build_serving(p_limit integer DEFAULT 300)
+-- The one builder. Takes up to p_limit queued keys (deduplicated; a '*' key
+-- for a cell absorbs that cell's per-signal keys), rebuilds them one by one and
+-- removes each key only after its cell is rebuilt, so a run cut short by its
+-- time budget (or a statement timeout) loses nothing. Keys queued after the run
+-- started stay queued for the next run. One run at a time (advisory lock).
+-- Measured on production data (read-only, 2026-12-17): the densest level-1 cell
+-- (Raleigh, all 16 signals, 8,544 rows) builds in about 1.3 s, so the default
+-- budget of 25 s covers a normal minute's changes and the backfill drains over
+-- a few minutes.
+CREATE OR REPLACE FUNCTION public.issue_4943_build_serving(
+  p_limit integer DEFAULT 300,
+  p_budget interval DEFAULT interval '25 seconds'
+)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -415,6 +424,7 @@ SET search_path = ''
 AS $function$
 DECLARE
   v_key record;
+  v_max_id bigint;
   v_keys integer := 0;
   v_changed integer := 0;
   v_left bigint;
@@ -424,30 +434,30 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('skipped', 'locked');
   END IF;
 
+  SELECT pg_catalog.max(d.id) INTO v_max_id FROM public.serving_dirty_keys d;
+
   FOR v_key IN
     WITH picked AS (
-      SELECT d.signal_id, d.cell_id
+      SELECT d.id, d.signal_id, d.cell_id
       FROM public.serving_dirty_keys d
+      WHERE d.id <= v_max_id
       ORDER BY d.id
       LIMIT GREATEST(COALESCE(p_limit, 300), 1)
-    ), keys AS (
-      SELECT DISTINCT p.signal_id, p.cell_id
-      FROM picked p
-      WHERE p.signal_id = '*'
-         OR NOT EXISTS (SELECT 1 FROM picked w WHERE w.cell_id = p.cell_id AND w.signal_id = '*')
-    ), drained AS (
-      DELETE FROM public.serving_dirty_keys d
-      USING keys k
-      WHERE d.cell_id = k.cell_id
-        AND (k.signal_id = '*' OR d.signal_id = k.signal_id)
-      RETURNING d.id
     )
-    SELECT k.signal_id, k.cell_id, (SELECT pg_catalog.count(*) FROM drained) AS drained
-    FROM keys k
-    ORDER BY k.cell_id, k.signal_id
+    SELECT p.signal_id, p.cell_id, pg_catalog.min(p.id) AS first_id
+    FROM picked p
+    WHERE p.signal_id = '*'
+       OR NOT EXISTS (SELECT 1 FROM picked w WHERE w.cell_id = p.cell_id AND w.signal_id = '*')
+    GROUP BY p.signal_id, p.cell_id
+    ORDER BY first_id
   LOOP
+    EXIT WHEN v_keys > 0 AND pg_catalog.clock_timestamp() - v_started > COALESCE(p_budget, interval '25 seconds');
     v_keys := v_keys + 1;
     v_changed := v_changed + public.issue_4943_build_place_cell(v_key.cell_id, v_key.signal_id);
+    DELETE FROM public.serving_dirty_keys d
+    WHERE d.id <= v_max_id
+      AND d.cell_id = v_key.cell_id
+      AND (v_key.signal_id = '*' OR d.signal_id = v_key.signal_id);
   END LOOP;
 
   SELECT pg_catalog.count(*) INTO v_left FROM public.serving_dirty_keys;
@@ -505,10 +515,10 @@ REVOKE ALL ON FUNCTION public.issue_4943_place_scores_dirty() FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION public.issue_4943_price_range_dirty() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.issue_4943_build_place_cell(text, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.issue_4943_enqueue_all_place_cells() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.issue_4943_build_serving(integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_build_serving(integer, interval) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4943_build_place_cell(text, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.issue_4943_enqueue_all_place_cells() TO service_role;
-GRANT EXECUTE ON FUNCTION public.issue_4943_build_serving(integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.issue_4943_build_serving(integer, interval) TO service_role;
 
 REVOKE ALL ON FUNCTION public.issue_4943_serving_place_cell(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.issue_4943_serving_place_cell(text, text) TO anon, authenticated, service_role;
@@ -534,7 +544,7 @@ BEGIN
     PERFORM cron.unschedule('issue_4943_build_serving');
   END IF;
   PERFORM cron.schedule('issue_4943_build_serving', '* * * * *',
-    $job$SET statement_timeout = '50s'; SELECT public.issue_4943_build_serving(300)$job$);
+    $job$SET statement_timeout = '55s'; SELECT public.issue_4943_build_serving(300, interval '25 seconds')$job$);
   IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4943_nightly_full_enqueue') THEN
     PERFORM cron.unschedule('issue_4943_nightly_full_enqueue');
   END IF;

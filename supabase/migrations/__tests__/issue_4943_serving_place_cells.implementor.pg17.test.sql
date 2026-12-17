@@ -266,6 +266,13 @@ SELECT public.t4943_ok(NOT EXISTS (SELECT 1 FROM t4943_parity p WHERE p.legacy I
     a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, ord))),
   'R-5 after the changes, served and legacy still agree in every case');
 
+-- R-6 a run cut short by its time budget keeps every key it did not build.
+SELECT public.issue_4943_enqueue_all_place_cells() AS t4943_queued \gset
+SELECT (public.issue_4943_build_serving(100000, interval '0 seconds') ->> 'keys')::int AS t4943_built \gset
+SELECT public.t4943_ok(:t4943_built = 1 AND (SELECT count(*) FROM public.serving_dirty_keys) = :t4943_queued - 1,
+  'R-6 a zero budget builds one key and leaves every other key queued');
+SELECT public.t4943_ok((public.issue_4943_build_serving(100000) ->> 'queued_after')::int = 0, 'R-6b the next run drains the rest');
+
 -- ---------------------------------------------------------------------------
 -- G. I-4943-G2 authority.
 -- ---------------------------------------------------------------------------
