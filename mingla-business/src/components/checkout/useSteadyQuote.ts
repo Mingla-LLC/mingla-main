@@ -17,6 +17,8 @@
  * good one: the bar shows "—" and the quote-failure notice offers Try again.
  */
 import { useRef } from "react";
+
+import { useOptionalCart } from "./CartContext";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 
 export type SteadyQuoteStatus = "idle" | "loading" | "ready" | "error";
@@ -77,3 +79,23 @@ export const quoteTotalA11yLabel = (
     : status !== "ready" && held.quote !== null
       ? "Total, updating"
       : undefined;
+
+const EXTRAS_TOKEN = /extras?_/;
+
+/**
+ * issue #4934 — whether a screen should mount the (lazily loaded) failure
+ * notice: only on intent, i.e. a failed check that is not a refused extra
+ * (#3281 owns that copy), or once the buyer has tapped Try again (so the
+ * spinner stays while the retry runs). The happy path never loads or suspends
+ * on it.
+ */
+export const useQuoteFailureNoticeWanted = (): boolean => {
+  const cart = useOptionalCart();
+  if (cart === null) return false;
+  if (cart.quoteRetryNonce > 0) return true;
+  return (
+    cart.quoteStatus === "error" &&
+    cart.quoteFailure !== "extras" &&
+    !EXTRAS_TOKEN.test(cart.quoteErrorCode ?? "")
+  );
+};

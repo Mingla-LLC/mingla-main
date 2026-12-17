@@ -62,6 +62,7 @@ import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckou
 
 import {
   quoteTotalText,
+  useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
 import { Button } from "../../../src/components/ui/Button";
@@ -689,6 +690,7 @@ function CheckoutExperiencePaymentScreenContent({
 
   // issue #4934 — the last good total while a refresh runs; "—" on a failure.
   const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const displayAllIn =
     quote === null
       ? quoteTotalText(quoteStatus, heldQuote, "Updating…", (held) =>
@@ -834,9 +836,11 @@ function CheckoutExperiencePaymentScreenContent({
           { paddingBottom: insets.bottom + space[4] },
         ]}
       >
-        <React.Suspense fallback={null}>
-          <QuoteFailureNotice />
-        </React.Suspense>
+        {quoteNoticeWanted ? (
+          <React.Suspense fallback={null}>
+            <QuoteFailureNotice />
+          </React.Suspense>
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalValue}>{displayAllIn}</Text>

@@ -9,6 +9,7 @@ import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProvider
 import type {
   BuyerDetails,
   CartLine,
+  QuoteFailureKind,
 } from "../components/checkout/CartContext";
 import {
   QUOTE_TIMED_OUT,
@@ -55,12 +56,7 @@ export const QUOTE_RETRY_DELAY_MS = 1_000;
  *  - "refused": any other 4xx.
  * Only "timeout" and "network" are retried quietly.
  */
-export type QuoteFailureKind =
-  | "timeout"
-  | "network"
-  | "rate_limited"
-  | "extras"
-  | "refused";
+export type { QuoteFailureKind };
 
 const EXTRAS_TOKEN = /extras?_/;
 

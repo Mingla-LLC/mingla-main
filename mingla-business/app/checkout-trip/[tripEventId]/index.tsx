@@ -39,6 +39,7 @@ import { formatCurrency } from "../../../src/utils/currency";
 import {
   quoteTotalA11yLabel,
   quoteTotalText,
+  useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
 import { formatTripCalendarRange } from "../../../src/utils/tripCalendarDates";
@@ -258,6 +259,7 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
   const totals = useCartQuoteTotals();
   // issue #4934 — the last good total stays on screen while a refresh runs.
   const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
 
   // META-ORCH-1187 P2 — fire `web_checkout_started` once the buyer lands on the
   // trip cart and the trip event id resolves (begin of the web purchase funnel),
@@ -866,9 +868,11 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
             </View>
           ) : null}
           {/* issue #4934 — a failed price check says so, with Try again. */}
-          <React.Suspense fallback={null}>
-            <QuoteFailureNotice />
-          </React.Suspense>
+          {quoteNoticeWanted ? (
+            <React.Suspense fallback={null}>
+              <QuoteFailureNotice />
+            </React.Suspense>
+          ) : null}
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>
               {dueTodayCents !== null && !totals.isEmpty && !totals.isFree

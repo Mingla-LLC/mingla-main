@@ -97,6 +97,7 @@ import { FieldErrorLine } from "../../../src/components/checkout/FieldErrorLine"
 import {
   quoteTotalA11yLabel,
   quoteTotalText,
+  useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
 import { useRevealedFieldErrors } from "../../../src/hooks/useRevealedFieldErrors";
@@ -275,6 +276,7 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
   } = useCart();
   const totals = useCartQuoteTotals();
   const summaryQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   // issue #2689 — synchronous re-entry guard (ref, not batched state). Consent
@@ -950,9 +952,11 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
           keyboardVisible ? styles.bottomBarHidden : null,
         ]}
       >
-        <React.Suspense fallback={null}>
-          <QuoteFailureNotice />
-        </React.Suspense>
+        {quoteNoticeWanted ? (
+          <React.Suspense fallback={null}>
+            <QuoteFailureNotice />
+          </React.Suspense>
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>
             {BUYER_CLAIM_COPY.confirmTotalLabel}

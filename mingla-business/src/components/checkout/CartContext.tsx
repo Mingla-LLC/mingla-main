@@ -42,8 +42,6 @@ import {
   type TicketCheckoutReview,
   type TicketQuote,
 } from "@mingla/offering-rendering/discountQuote";
-// issue #4934 — type only: the quote service stays in the deferred chunk.
-import type { QuoteFailureKind } from "../../services/ticketQuoteService";
 
 // ---- Types ----------------------------------------------------------
 
@@ -246,6 +244,18 @@ export interface OrderResult {
  */
 export type TripPaymentPlanChoice = "full" | "installments";
 export type TicketQuoteStatus = "idle" | "loading" | "ready" | "error";
+
+/**
+ * issue #4934 — why a price check failed (`classifyQuoteFailure` in the quote
+ * service decides). Declared here, not there, so every cart consumer does not
+ * pull the quote service's type graph.
+ */
+export type QuoteFailureKind =
+  | "timeout"
+  | "network"
+  | "rate_limited"
+  | "extras"
+  | "refused";
 
 /** issue #4934 — the contact the price check is allowed to send. */
 export interface QuoteContact {

@@ -94,6 +94,7 @@ import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckou
 
 import {
   quoteTotalText,
+  useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
 import { Button } from "../../../src/components/ui/Button";
@@ -1015,6 +1016,7 @@ function CheckoutPaymentScreenContent({
 
   // issue #4934 — the last good total while a refresh runs; "—" on a failure.
   const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const displayAllIn =
     quote === null
       ? resumable
@@ -1196,7 +1198,7 @@ function CheckoutPaymentScreenContent({
           { paddingBottom: insets.bottom + space[4] },
         ]}
       >
-        {!resumable ? (
+        {!resumable && quoteNoticeWanted ? (
           <React.Suspense fallback={null}>
             <QuoteFailureNotice />
           </React.Suspense>

@@ -21,9 +21,8 @@ import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { space } from "../../constants/designSystem";
-import type { QuoteFailureKind } from "../../services/ticketQuoteService";
 import { Button } from "../ui/Button";
-import { useCart } from "./CartContext";
+import { useCart, type QuoteFailureKind } from "./CartContext";
 import { checkoutStyles, color } from "./checkoutTheme";
 
 export const QUOTE_FAILED_COPY = "Couldn't check the price.";

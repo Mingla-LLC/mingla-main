@@ -75,6 +75,7 @@ import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckou
 
 import {
   quoteTotalText,
+  useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
 import { Button } from "../../../src/components/ui/Button";
@@ -911,6 +912,7 @@ function CheckoutTripPaymentScreenContent({
 
   // issue #4934 — the last good total while a refresh runs; "—" on a failure.
   const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const displayAllIn =
     quote === null
       ? quoteTotalText(quoteStatus, heldQuote, "Updating…", (held) =>
@@ -1269,9 +1271,11 @@ function CheckoutTripPaymentScreenContent({
         }}
       >
         <View style={styles.bottomBarTint} pointerEvents="none" />
-        <React.Suspense fallback={null}>
-          <QuoteFailureNotice />
-        </React.Suspense>
+        {quoteNoticeWanted ? (
+          <React.Suspense fallback={null}>
+            <QuoteFailureNotice />
+          </React.Suspense>
+        ) : null}
         {/* ORCH-0882 — pre-Stripe disclosure banner. Renders directly
             above the Pay button when cart has plan-active lines. Stripe's
             hosted checkout only displays the deposit amount, so this is

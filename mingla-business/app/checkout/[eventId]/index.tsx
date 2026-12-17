@@ -62,6 +62,7 @@ import { formatCurrency } from "../../../src/utils/currency";
 import {
   quoteTotalA11yLabel,
   quoteTotalText,
+  useQuoteFailureNoticeWanted,
   useSteadyQuote,
 } from "../../../src/components/checkout/useSteadyQuote";
 import {
@@ -303,6 +304,7 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
   const totals = useCartQuoteTotals();
   // issue #4934 — the last good total stays on screen while a refresh runs.
   const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   // issue #3281 — a quote refused over an extra says which choice to change.
   const extrasRefusal =
     quoteStatus === "error"
@@ -1038,9 +1040,11 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
             </View>
           ) : null}
           {/* issue #4934 — a failed price check says so, with Try again. */}
-          <React.Suspense fallback={null}>
-            <QuoteFailureNotice />
-          </React.Suspense>
+          {quoteNoticeWanted ? (
+            <React.Suspense fallback={null}>
+              <QuoteFailureNotice />
+            </React.Suspense>
+          ) : null}
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>Total</Text>
             <Text

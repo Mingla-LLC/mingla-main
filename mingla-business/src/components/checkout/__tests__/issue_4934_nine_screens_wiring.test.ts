@@ -31,6 +31,9 @@ describe("#4934 all nine buyer screens use the shared failure layer", () => {
       /const QuoteFailureNotice = React\.lazy\(\s*\(\) => import\("\.\.\/\.\.\/\.\.\/src\/components\/checkout\/QuoteFailureNotice"\),?\s*\)/,
     );
     expect(source).toContain("<QuoteFailureNotice />");
+    // Mounted on intent only: the happy path never loads or suspends on it.
+    expect(source).toContain("const quoteNoticeWanted = useQuoteFailureNoticeWanted();");
+    expect(source).toMatch(/quoteNoticeWanted \? \(\s*<React\.Suspense fallback=\{null\}>\s*<QuoteFailureNotice \/>/);
     // Never statically: a static import would put it in the shared boot chunk.
     expect(source).not.toMatch(/import [^;]*from "[^"]*checkout\/QuoteFailureNotice"/);
   });
