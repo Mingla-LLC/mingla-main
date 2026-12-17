@@ -154,7 +154,10 @@ insert into w4b_expected (tablename, policyname, cmd, permissive, roles, qual, w
    FROM ticket_checkout_sessions s
   WHERE ((s.id = ticket_checkout_session_items.checkout_session_id) AND biz_is_brand_member_for_read(s.brand_id, auth.uid()))))', null),
   ('ticket_checkout_session_items', 'Service role manages ticket_checkout_session_items', 'ALL', 'PERMISSIVE', 'public', '(auth.role() = ''service_role''::text)', '(auth.role() = ''service_role''::text)'),
-  ('ticket_checkout_sessions', 'Brand team reads ticket_checkout_sessions', 'SELECT', 'PERMISSIVE', 'authenticated', 'biz_is_brand_member_for_read(brand_id, auth.uid())', null),
+  -- #4928 (S1) last-writes this policy on purpose: the brand team reads only sessions that
+  -- became an order, so a host never reads an unpaid buyer's contact. Pinned here as the
+  -- replayed schema now carries it.
+  ('ticket_checkout_sessions', 'Brand team reads ticket_checkout_sessions', 'SELECT', 'PERMISSIVE', 'authenticated', '((order_id IS NOT NULL) AND biz_is_brand_member_for_read(brand_id, auth.uid()))', null),
   ('ticket_checkout_sessions', 'Service role manages ticket_checkout_sessions', 'ALL', 'PERMISSIVE', 'public', '(auth.role() = ''service_role''::text)', '(auth.role() = ''service_role''::text)'),
   ('ticket_event_dates', 'Buyer or brand team can select ticket event dates', 'SELECT', 'PERMISSIVE', 'authenticated', '(EXISTS ( SELECT 1
    FROM (tickets t

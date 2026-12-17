@@ -1835,6 +1835,183 @@ function checkoutStartChannelOpen(
   return true;
 }
 
+// ── #4928 S5: the early checkout start (D8-C, spec §4.6) ──────────────────────
+
+/** What the unfinished-checkout save hands over when its answer says adStart.fire. */
+export interface UnfinishedCheckoutStartInput {
+  /** The event (also the content id). */
+  eventId: string;
+  /** This cart attempt's client key. */
+  unfinishedKey: string;
+  /**
+   * The shared dedup id: the save answer's id, which the browser pixel uses as its eventID. It is
+   * the unfinished_checkouts.id of the record this attempt made.
+   */
+  dedupeId: string;
+  /** This save's email, used only to find the live record it merged into. Never stored here. */
+  email: string | null;
+  /** From the save request, used in memory for this send only and never stored. */
+  clientIpAddress: string | null;
+  clientUserAgent: string | null;
+}
+
+/**
+ * #4928 S5 (I-4928-ONE-CHECKOUT-START): the server half of the early InitiateCheckout. The save's
+ * adStart.fire is per attempt and the same for everyone (I-4928-SAVE-UNIFORM), so whether anything
+ * is sent is decided here, on the server only, by unfinished_checkout_ad_start_claim: the
+ * checkout_recovery switch is on, a live (open or unfinished) web record exists for this attempt,
+ * it is not a test, it has no paid order, the event is live, and it was not started before (once
+ * per record). Then the touch-consent gate and ad_tracking_opt_out decide, as for every checkout
+ * start (#3697 / #3703). Meta gets `em` (SHA-256 of the trimmed, lower-cased email); TikTok and
+ * Snap get no email (Q3); nobody gets a phone or a name. The verdicts go to
+ * unfinished_checkouts.ad_start_response, which the payment step reads to pre-mark the channels
+ * already sent (unfinished_checkout_link_session). Fail-open: never throws.
+ */
+export async function fireAdUnfinishedCheckoutStart(
+  supabase: SupabaseClient,
+  input: UnfinishedCheckoutStartInput,
+  deps: FireAdConversionDeps = {},
+): Promise<FireAdConversionResult> {
+  const dedupeId = input.dedupeId;
+  try {
+    const { data, error } = await supabase.rpc(
+      "unfinished_checkout_ad_start_claim",
+      {
+        p_event: input.eventId,
+        p_key: input.unfinishedKey,
+        p_email: input.email,
+      },
+    );
+    if (error) {
+      return { ok: false, eventId: dedupeId, reason: "claim_failed" };
+    }
+    const claim = (data ?? {}) as Record<string, unknown>;
+    if (claim.send !== true || typeof claim.id !== "string") {
+      return {
+        ok: true,
+        eventId: dedupeId,
+        deduped: true,
+        results: [],
+        reason: typeof claim.reason === "string" ? claim.reason : "not_sent",
+      };
+    }
+    const recordId = claim.id;
+    const str = (value: unknown): string | null =>
+      typeof value === "string" && value.length > 0 ? value : null;
+    const now = deps.now ?? (() => Date.now());
+    const startedMs = now();
+    const record = async (results: SenderResult[]): Promise<void> => {
+      const { error: recordError } = await supabase.rpc(
+        "unfinished_checkout_ad_start_record",
+        {
+          p_id: recordId,
+          p_response: Object.fromEntries(
+            results.map((result) => [result.channel, {
+              status: result.status,
+              reason: result.reason ?? null,
+              http: result.httpStatus ?? null,
+            }]),
+          ),
+        },
+      );
+      if (recordError) {
+        console.warn("[adConversionFire] unfinished start verdicts not stored (non-fatal)");
+      }
+    };
+
+    const touch = await resolveTouch(
+      supabase,
+      str(claim.attributionClickId),
+      startedMs,
+    );
+    const trackingOptOut = claim.trackingOptOut === true;
+    if (!touch.consentAllowsShare || trackingOptOut) {
+      // Nothing is sent. A pending consent is left for the payment step (its channels are not
+      // "sent", so they are not pre-marked there).
+      const reason = trackingOptOut
+        ? "tracking_opt_out"
+        : touch.consentState === "rejected"
+        ? "consent_rejected"
+        : "consent_pending";
+      const results: SenderResult[] = CHECKOUT_START_CHANNELS.map((channel) => ({
+        channel,
+        status: "skipped",
+        reason,
+      }));
+      await record(results);
+      return { ok: true, eventId: dedupeId, deduped: false, results };
+    }
+
+    const email = str(claim.email);
+    const hashedEmail = email ? await sha256Hex(email.trim().toLowerCase()) : null;
+    const buyerExternalId = typeof claim.buyerUserId === "string"
+      ? await sha256Hex(claim.buyerUserId)
+      : null;
+    const valueMinor = typeof claim.valueMinor === "number"
+      ? claim.valueMinor
+      : Number(claim.valueMinor);
+    const fbp = str(claim.fbp);
+    const fbc = str(claim.fbc);
+    const senderDeps: SenderDeps = {
+      getToken: deps.getToken,
+      fetchImpl: deps.fetchImpl,
+      timeoutMs: deps.timeoutMs,
+    };
+    const eventSourceUrl = checkoutStartUrl(claim.eventId, claim.eventType);
+    const results = await Promise.all(
+      CHECKOUT_START_CHANNELS.map(async (channel) => {
+        const connection = await resolveSenderConnection(
+          supabase,
+          channel,
+          "consumer",
+        );
+        const sendInput: ConversionSendInput = {
+          eventId: dedupeId,
+          eventName: channel === "snap" ? "START_CHECKOUT" : "InitiateCheckout",
+          valueCents: Number.isFinite(valueMinor) ? valueMinor : null,
+          currency: str(claim.currency),
+          contentId: str(claim.eventId),
+          brandId: str(claim.brandId),
+          eventSourceUrl,
+          // Q3: the hashed email goes to Meta only. No phone or name to anyone.
+          hashedEmail: channel === "meta" ? hashedEmail : null,
+          hashedPhone: null,
+          // #4238 W7: an expired tap sends no fbc.
+          fbc: channel === "meta" && !touch.windowExpired ? (fbc ?? touch.fbc) : null,
+          fbp: channel === "meta" ? fbp : null,
+          externalId: buyerExternalId,
+          ttp: channel === "tiktok" ? str(claim.ttp) : null,
+          scCookie1: channel === "snap" ? str(claim.scid) : null,
+          externalClickId: (channel === "snap"
+              ? touch.network === "snapchat"
+              : touch.network === channel)
+            ? touch.externalClickId
+            : null,
+          externalClickIdType: touch.network === channel
+            ? touch.externalClickIdType
+            : null,
+          clientIpAddress: input.clientIpAddress,
+          clientUserAgent: input.clientUserAgent,
+          eventTimeMs: startedMs,
+        };
+        return (deps.senders?.[channel] ?? DEFAULT_SENDERS[channel])(
+          sendInput,
+          connection,
+          senderDeps,
+        );
+      }),
+    );
+    await record(results);
+    return { ok: true, eventId: dedupeId, deduped: false, results };
+  } catch (err) {
+    console.warn(
+      "[adConversionFire] unfinished checkout start absorbed (non-fatal):",
+      err instanceof Error ? err.message : String(err),
+    );
+    return { ok: false, eventId: dedupeId, reason: "absorbed" };
+  }
+}
+
 // ── #4238 W4-1: native (Explorer app) purchases ───────────────────────────────
 
 interface NativePurchaseInput {

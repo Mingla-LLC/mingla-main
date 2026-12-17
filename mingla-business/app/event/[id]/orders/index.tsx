@@ -30,6 +30,10 @@ import {
 } from "../../../../src/components/offering/offeringKind";
 
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
+import { Pill } from "../../../../src/components/ui/Pill";
+// #4928 S3 — "After reminder" on orders that came back after a reminder.
+import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
+import { canReadUnfinished, useRecoveredOrderIds } from "../../../../src/hooks/useRecoveredOrderIds";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Input } from "../../../../src/components/ui/Input";
 import { OrderListCard } from "../../../../src/components/orders/OrderListCard";
@@ -118,6 +122,18 @@ export default function EventOrdersListRoute(): React.ReactElement {
           ? "needs"
           : "sent",
     [hostSendsCount],
+  );
+
+  // #4928 S3 — orders paid within 7 days of a reminder carry "After reminder" (SC-E4). Read by
+  // the ranks the server answers (marketing manager and up); nobody else asks.
+  const ordersRole = useCurrentBrandRole(event?.brandId ?? null);
+  const recoveredQuery = useRecoveredOrderIds(
+    event !== null ? (event.serverEventId ?? event.id) : null,
+    !ordersRole.isLoading && !ordersRole.isError && ordersRole.role !== null && canReadUnfinished(ordersRole.rank),
+  );
+  const recoveredIds = useMemo<ReadonlySet<string>>(
+    () => new Set(recoveredQuery.data ?? []),
+    [recoveredQuery.data],
   );
 
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -408,12 +424,18 @@ export default function EventOrdersListRoute(): React.ReactElement {
         ) : (
           <View style={styles.list}>
             {filtered.map((order) => (
-              <OrderListCard
-                key={order.id}
-                order={order}
-                onPress={() => handleOpenOrder(order.id)}
-                meetingPoint={meetingPointPill(order)}
-              />
+              <View key={order.id} style={styles.orderItem}>
+                <OrderListCard
+                  order={order}
+                  onPress={() => handleOpenOrder(order.id)}
+                  meetingPoint={meetingPointPill(order)}
+                />
+                {recoveredIds.has(order.id) ? (
+                  <View style={styles.afterReminder} testID={`order-${order.id}-after-reminder`}>
+                    <Pill variant="accent">After reminder</Pill>
+                  </View>
+                ) : null}
+              </View>
             ))}
           </View>
         )}
@@ -494,6 +516,13 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: space[2],
+  },
+  orderItem: {
+    gap: space[1],
+  },
+  afterReminder: {
+    flexDirection: "row",
+    paddingLeft: space[3],
   },
   emptyHost: {
     paddingTop: space[7],

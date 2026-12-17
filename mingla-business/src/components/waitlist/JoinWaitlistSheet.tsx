@@ -37,6 +37,12 @@ interface JoinWaitlistSheetProps {
    * event's country (a naira event opens on +234).
    */
   currency?: string | null;
+  /**
+   * #4928 S2 — a Finish booking link for a sold-out cart opens this sheet with the name and email
+   * the buyer already gave. Absent everywhere else (empty fields, as before).
+   */
+  initialName?: string;
+  initialEmail?: string;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -47,6 +53,8 @@ export const JoinWaitlistSheet: React.FC<JoinWaitlistSheetProps> = ({
   ticket,
   onClose,
   currency = null,
+  initialName = "",
+  initialEmail = "",
 }) => {
   const mutation = useJoinWaitlistMutation();
   const [email, setEmail] = useState<string>("");
@@ -88,13 +96,13 @@ export const JoinWaitlistSheet: React.FC<JoinWaitlistSheetProps> = ({
 
   useEffect(() => {
     if (!visible) return;
-    setEmail("");
+    setEmail(initialEmail);
     resetPhone();
-    setName("");
+    setName(initialName);
     setQty(1);
     setConsent(false);
     setToast({ visible: false, message: "", kind: "success" });
-  }, [visible, ticket?.id, resetPhone]);
+  }, [visible, ticket?.id, resetPhone, initialName, initialEmail]);
 
   useEffect(() => {
     // orch-strict-grep-allow orch-0892 — SPEC §8.3 mandated Cycle 3 wizard pattern (Keyboard.addListener + dynamic paddingBottom) per memory rule feedback_keyboard_never_blocks_input.md; SmartScrollView migration belongs in a follow-up ORCH covering all bespoke-keyboard sites uniformly.

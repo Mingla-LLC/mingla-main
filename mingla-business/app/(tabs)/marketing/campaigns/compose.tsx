@@ -136,6 +136,8 @@ import {
 // ComposerV2Editor (merged toolbar position requires adjacency to
 // subject + body). compose.tsx no longer imports them directly.
 import { color, radius, space, type } from "../../../../src/constants/designSystem";
+import { UnfinishedMessageComposer } from "../../../../src/components/unfinished/UnfinishedMessageComposer";
+import { parseUnfinishedComposeParams } from "../../../../src/hooks/marketing/unfinishedComposeParams";
 import {
   parseAudienceParam,
   useResolveAudience,
@@ -396,7 +398,40 @@ const BlastFormPicker = React.lazy(() => loadFormsOwner().then((m) => ({ default
 const SmsEventLinkPicker = React.lazy(() => import("../../../../src/components/marketing/SmsEventLinkPicker"));
 const BlastFormBlock = React.lazy(() => loadFormsOwner().then((m) => ({ default: m.BlastFormBlock })));
 
+/**
+ * #4928 S4 — `?audience=unfinished:{eventId}[&people={id}]` (Message / Message all from the
+ * Unfinished checkouts page) opens the Message composer: its audience is locked to people still
+ * waiting on that event and it never reads a contact. Every other link opens the Blast composer
+ * below, unchanged. The split is a whole-screen choice made once from the link, so neither
+ * screen's hooks run conditionally.
+ */
 export default function ComposeCampaignRoute(): React.ReactElement {
+  const router = useRouter();
+  const routeParams = useLocalSearchParams<{ audience?: string; people?: string }>();
+  const unfinished = useMemo(
+    () => parseUnfinishedComposeParams({ audience: routeParams.audience, people: routeParams.people }),
+    [routeParams.audience, routeParams.people],
+  );
+  const brand = useCurrentBrand();
+  const leaveMessage = useCallback((): void => {
+    if (router.canGoBack()) router.back();
+    else if (unfinished !== null) router.replace(`/event/${unfinished.eventId}/unfinished` as never);
+  }, [router, unfinished]);
+  if (unfinished !== null) {
+    return (
+      <UnfinishedMessageComposer
+        key={`${unfinished.eventId}:${unfinished.personId ?? "all"}`}
+        eventId={unfinished.eventId}
+        personId={unfinished.personId}
+        brandName={brand?.displayName ?? null}
+        onBack={leaveMessage}
+      />
+    );
+  }
+  return <BlastComposeScreen />;
+}
+
+function BlastComposeScreen(): React.ReactElement {
   const router = useRouter();
   const navigation = useNavigation();
   const { isWideDesktop, isShort } = useResponsiveLayout();
