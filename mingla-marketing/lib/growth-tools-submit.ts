@@ -9,6 +9,7 @@
 // design: RLS denies anon writes and the edge fns write via the service role.
 // The edge fns re-validate everything; this transport only shapes the calls.
 
+import { readFollowOnAnswer } from './tool-follow-on'
 import { visitorRegion } from './visitor-region'
 import { postGrowthTools, type GrowthToolsError } from './growth-tools-transport'
 import { fireBrowserHostLead, leadEventIdFrom, marketingAdContext } from './marketing-ad-context'
@@ -328,17 +329,6 @@ export async function fetchToolFollowOn(
   const result = await postGrowthTools('growth-tools-report', { action: 'follow_on', run_id, token, issue })
   if (!result.ok) return { available: false, url: null }
   return readFollowOnAnswer(result.body)
-}
-
-/** The only shape trusted from the server: available, and (when issued) a same-site /apply link. */
-export function readFollowOnAnswer(body: unknown): { available: boolean; url: string | null } {
-  const f = body && typeof body === 'object' ? (body as { follow_on?: unknown }).follow_on : null
-  if (!f || typeof f !== 'object' || (f as { available?: unknown }).available !== true) return { available: false, url: null }
-  const url = (f as { url?: unknown }).url
-  return {
-    available: true,
-    url: typeof url === 'string' && /^\/apply\/[a-z0-9-]{1,80}\?t=[A-Za-z0-9_-]{43}&ep=tool_report$/.test(url) ? url : null,
-  }
 }
 
 /** Available call slots on seth@usemingla.com's calendar. */
