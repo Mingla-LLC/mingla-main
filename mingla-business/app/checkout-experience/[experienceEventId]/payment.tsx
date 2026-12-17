@@ -60,6 +60,15 @@ import { mixpanelService } from "../../../src/services/mixpanelService";
 import { postHogService } from "../../../src/services/postHogService";
 import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckoutPaymentBoundary";
 
+import {
+  quoteTotalText,
+  QUOTE_NOTICE_ROOM,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { Button } from "../../../src/components/ui/Button";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Toast } from "../../../src/components/ui/Toast";
@@ -677,9 +686,14 @@ function CheckoutExperiencePaymentScreenContent({
     ],
   );
 
+  // issue #4934 — the last good total while a refresh runs; "—" on a failure.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const displayAllIn =
     quote === null
-      ? "Updating…"
+      ? quoteTotalText(quoteStatus, heldQuote, "Updating…", (held) =>
+          formatQuoteMoney(held.buyerTotalCents, held.currency),
+        )
       : formatQuoteMoney(quote.buyerTotalCents, quote.currency);
 
   // Defensive shell while guards redirect.
@@ -744,7 +758,12 @@ function CheckoutExperiencePaymentScreenContent({
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: insets.bottom + 140 },
+          {
+            // issue #4934 — room for the failure notice in the bottom bar,
+            // so it never covers the last lines of the form.
+            paddingBottom:
+              insets.bottom + 140 + (quoteNoticeWanted ? QUOTE_NOTICE_ROOM : 0),
+          },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -820,6 +839,9 @@ function CheckoutExperiencePaymentScreenContent({
           { paddingBottom: insets.bottom + space[4] },
         ]}
       >
+        {quoteNoticeWanted ? (
+          <QuoteFailureNotice />
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalValue}>{displayAllIn}</Text>

@@ -35,3 +35,16 @@ export const isContinueDisabled = (params: ContinueGateParams): boolean =>
 export const shouldShowConsentHintOnDisabledTap = (
   params: Pick<ContinueGateParams, "fieldsValid" | "termsAccepted">,
 ): boolean => params.fieldsValid && !params.termsAccepted;
+
+/**
+ * issue #4934 (F-5) — a tap on the greyed Continue when the ONLY thing missing
+ * is the price (fields valid, terms ticked). Before, nothing happened: a dead
+ * tap. When the price check has failed, the tap retries it; while a check is
+ * running there is nothing to do but wait.
+ */
+export const shouldRetryQuoteOnDisabledTap = (
+  params: Pick<ContinueGateParams, "fieldsValid" | "termsAccepted"> & {
+    quoteStatus: "idle" | "loading" | "ready" | "error";
+  },
+): boolean =>
+  params.fieldsValid && params.termsAccepted && params.quoteStatus === "error";

@@ -60,6 +60,15 @@ import { resolveHideRemainingCount } from "@mingla/offering-rendering/remainingC
 import type { PublicEventOccurrence } from "../../../src/services/publicEventOccurrencesService";
 import { formatCurrency } from "../../../src/utils/currency";
 import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
+import {
   formatChosenDaysLabel,
   resolveChosenDaysLine,
 } from "../../../src/utils/eventDateDisplay";
@@ -290,6 +299,9 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     setEventDateIds,
   } = useCart();
   const totals = useCartQuoteTotals();
+  // issue #4934 — the last good total stays on screen while a refresh runs.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   // issue #3281 — a quote refused over an extra says which choice to change.
   const extrasRefusal =
     quoteStatus === "error"
@@ -1024,20 +1036,31 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
               </Text>
             </View>
           ) : null}
+          {/* issue #4934 — a failed price check says so, with Try again. */}
+          {quoteNoticeWanted ? (
+            <QuoteFailureNotice />
+          ) : null}
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>Total</Text>
-            <Text style={styles.subtotalValue}>
+            <Text
+              style={styles.subtotalValue}
+              accessibilityLabel={
+                totals.isEmpty ? undefined : quoteTotalA11yLabel(quoteStatus, heldQuote)
+              }
+            >
               {/* #4420 — an empty cart totals zero in the event's currency
                   (a lone dash read as a bar). */}
               {totals.isEmpty
                 ? emptyTotalLabel
-                : totals.isPending
-                  ? "Updating…"
-                  : totals.isUnavailable
-                    ? "—"
-                    : totals.isFree
-                      ? "Free"
-                      : headlineAllIn}
+                : quoteTotalText(
+                    quoteStatus,
+                    heldQuote,
+                    totals.isFree ? "Free" : headlineAllIn,
+                    (held) =>
+                      held.buyerTotalCents === 0
+                        ? "Free"
+                        : formatCurrency(held.buyerTotalCents, held.currency, true),
+                  )}
             </Text>
           </View>
           <Button
@@ -1052,7 +1075,9 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
             accessibilityLabel={
               totals.isEmpty
                 ? "Add tickets above"
-                : quoteStatus !== "ready"
+                : quoteStatus === "error"
+                  ? "Price check failed"
+                  : quoteStatus !== "ready"
                   ? "Waiting for your latest total"
                   : totals.isFree
                     ? "Reserve free ticket"

@@ -27,6 +27,15 @@ import { checkoutStyles, color } from "../../../src/components/checkout/checkout
 import { usePublicExperienceById } from "../../../src/hooks/usePublicExperience";
 import { formatCurrency } from "../../../src/utils/currency";
 import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
+import {
   experienceBuyerVenueLine,
   formatExperienceDateSubline,
 } from "../../../src/utils/experienceDateSubline";
@@ -198,6 +207,7 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
   const {
     lines,
     eventDateIds,
+    quote,
     quoteStatus,
     setLineQuantity,
     setEventDateId,
@@ -206,6 +216,9 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
     setPartySize,
   } = useCart();
   const totals = useCartQuoteTotals();
+  // issue #4934 — the last good total stays on screen while a refresh runs.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
 
   // META-ORCH-1187 P2 — fire `web_checkout_started` once the buyer lands on the
   // experience cart and the experience event id resolves (begin of the web
@@ -587,18 +600,29 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
               </Text>
             </View>
           ) : null}
+          {/* issue #4934 — a failed price check says so, with Try again. */}
+          {quoteNoticeWanted ? (
+            <QuoteFailureNotice />
+          ) : null}
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>Total</Text>
-            <Text style={styles.subtotalValue}>
+            <Text
+              style={styles.subtotalValue}
+              accessibilityLabel={
+                totals.isEmpty ? undefined : quoteTotalA11yLabel(quoteStatus, heldQuote)
+              }
+            >
               {totals.isEmpty
                 ? "—"
-                : totals.isPending
-                  ? "Updating…"
-                  : totals.isUnavailable
-                    ? "—"
-                    : totals.isFree
-                      ? "Free"
-                      : headlineAllIn}
+                : quoteTotalText(
+                    quoteStatus,
+                    heldQuote,
+                    totals.isFree ? "Free" : headlineAllIn,
+                    (held) =>
+                      held.buyerTotalCents === 0
+                        ? "Free"
+                        : formatCurrency(held.buyerTotalCents, held.currency, true),
+                  )}
             </Text>
           </View>
           <Button
@@ -611,7 +635,9 @@ export default function CheckoutExperienceTicketScreen(): React.ReactElement {
             accessibilityLabel={
               totals.isEmpty
                 ? "Add your spot above"
-                : quoteStatus !== "ready"
+                : quoteStatus === "error"
+                  ? "Price check failed"
+                  : quoteStatus !== "ready"
                   ? "Waiting for your latest total"
                   : totals.isFree
                     ? "Reserve free spot"

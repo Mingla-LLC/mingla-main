@@ -644,7 +644,53 @@ interface InvokeOptions {
   /** Repeat ONCE on a transport failure or 5xx. Safe only where the server
    *  derives an idempotency key from the body. */
   readonly retryOnTransportFailure?: boolean;
+  /**
+   * issue #4934 — QUOTE ONLY. A client deadline for one side-effect-free price
+   * check. Create, status, confirm and dispatch never pass it, so their
+   * behaviour is byte-identical.
+   */
+  readonly timeoutMs?: number;
 }
+
+/** issue #4934 — the token a quote that ran past its deadline throws. */
+export const QUOTE_TIMED_OUT = "checkout_quote_timed_out";
+
+/**
+ * issue #4934 — one request with a hard client deadline. Before this a quote
+ * that never answered left the buyer on "Updating…" for good: function POSTs
+ * get no time limit from `resilientFetch` (they are not replay-safe), and the
+ * quote passed none. The deadline rejects first, then aborts the request so
+ * the socket is released. The error carries no `status`, so it reads as a
+ * transport failure everywhere else.
+ */
+const invokeWithDeadline = async (
+  functionName: string,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<{ data: unknown; error: unknown }> => {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const timedOut = new Error(QUOTE_TIMED_OUT) as Error & { code: string };
+      timedOut.name = "TimeoutError";
+      timedOut.code = QUOTE_TIMED_OUT;
+      reject(timedOut);
+      controller.abort();
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      supabase.functions.invoke(functionName, {
+        body,
+        signal: controller.signal,
+      }) as Promise<{ data: unknown; error: unknown }>,
+      deadline,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
 
 const invokeOrThrow = async <T>(
   functionName: string,
@@ -657,10 +703,12 @@ const invokeOrThrow = async <T>(
   try {
     ({ data, error } = retrying
       ? await invokeWithRetry(functionName, body)
-      : ((await supabase.functions.invoke(functionName, { body })) as {
-          data: unknown;
-          error: unknown;
-        }));
+      : options.timeoutMs !== undefined
+        ? await invokeWithDeadline(functionName, body, options.timeoutMs)
+        : ((await supabase.functions.invoke(functionName, { body })) as {
+            data: unknown;
+            error: unknown;
+          }));
   } catch (transportError) {
     // Both attempts failed to reach the server. Surface it in the shape the
     // mappers already understand: no status, no token — "we do not know".
@@ -718,10 +766,17 @@ const invokeOrThrow = async <T>(
   return data as T;
 };
 
-/** Internal transport reused by the deferred quote chunk. */
+/**
+ * Internal transport reused by the deferred quote chunk. issue #4934: the quote
+ * passes `timeoutMs`; nothing else does.
+ */
 export const invokeTicketCheckoutRequest = <T>(
   body: Record<string, unknown>,
-): Promise<T> => invokeOrThrow<T>("ticket-checkout-create", body);
+  options: { readonly timeoutMs?: number } = {},
+): Promise<T> =>
+  invokeOrThrow<T>("ticket-checkout-create", body, {
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+  });
 
 /**
  * issue #2188 — the guest-facing copy for a PAID checkout that did not hand off.

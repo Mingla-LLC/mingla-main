@@ -122,7 +122,16 @@ import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Icon } from "../../../src/components/ui/Icon";
 import { Input } from "../../../src/components/ui/Input";
 import { FieldErrorLine } from "../../../src/components/checkout/FieldErrorLine";
-import { useSteadyQuote } from "../../../src/components/checkout/useSteadyQuote";
+import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  QUOTE_NOTICE_ROOM,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { useRevealedFieldErrors } from "../../../src/hooks/useRevealedFieldErrors";
 
 import {
@@ -137,6 +146,7 @@ import { withZoneName } from "../../../src/utils/offeringZoneClock";
 import { CheckoutHeader } from "../../../src/components/checkout/CheckoutHeader";
 import {
   isContinueDisabled,
+  shouldRetryQuoteOnDisabledTap,
   shouldShowConsentHintOnDisabledTap,
 } from "../../../src/components/checkout/checkoutConsentGate";
 
@@ -339,6 +349,9 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     quoteStatus,
     quoteErrorCode,
     setBuyer,
+    // issue #4934 — Try again on a captured tap; the contact the quote sends.
+    retryQuote,
+    commitQuoteContact,
     recordResult,
     // Aliased: the free branch below declares its own `result` for the create
     // response, and the two are different things.
@@ -349,6 +362,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
   } = useCart();
   const totals = useCartQuoteTotals();
   const summaryQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const [submitting, setSubmitting] = useState<boolean>(false);
   /**
    * issue #2689 — SYNCHRONOUS re-entry guard, not a second copy of `submitting`.
@@ -481,13 +495,22 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
   );
   const {
     shows: showsFieldError,
-    blur: blurField,
+    blur: markFieldBlurred,
     revealAll: revealAllFieldErrors,
   } = useRevealedFieldErrors({
     name: fieldErrors.nameError !== null,
     email: fieldErrors.emailError !== null,
     phone: fieldErrors.phoneError !== null,
   });
+  // issue #4934 — leaving the email or phone field is when the price check may
+  // send it; typing never re-checks the price.
+  const blurField = useCallback(
+    (field: "name" | "email" | "phone"): void => {
+      markFieldBlurred(field);
+      if (field !== "name") commitQuoteContact();
+    },
+    [markFieldBlurred, commitQuoteContact],
+  );
   const visibleErrors = useMemo<{
     name: string | null;
     email: string | null;
@@ -935,6 +958,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
   // #4514 wave 5 — Details › Questions: the same field and terms checks as
   // the final submit, then the step opens; without a form, submit as before.
   const handleDetailsContinue = useCallback((): void => {
+    commitQuoteContact();
     if (!hasFormStep) {
       void handleContinue();
       return;
@@ -946,7 +970,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       return;
     }
     setQuestionsOpen(true);
-  }, [hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
+  }, [commitQuoteContact, hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
 
   const handleQuestionsContinue = useCallback(
     (answers: CheckoutBrandFormAnswers | null): void => {
@@ -1051,7 +1075,12 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: insets.bottom + 140 },
+          {
+            // issue #4934 — room for the failure notice in the bottom bar,
+            // so it never covers the last lines of the form.
+            paddingBottom:
+              insets.bottom + 140 + (quoteNoticeWanted ? QUOTE_NOTICE_ROOM : 0),
+          },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -1311,16 +1340,28 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           keyboardVisible ? styles.bottomBarHidden : null,
         ]}
       >
+        {quoteNoticeWanted ? (
+          <QuoteFailureNotice />
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>
             {BUYER_CLAIM_COPY.confirmTotalLabel}
           </Text>
-          <Text style={styles.totalValue}>
-            {quoteStatus !== "ready"
-              ? "Updating…"
-              : totals.isFree
+          <Text
+            style={styles.totalValue}
+            accessibilityLabel={quoteTotalA11yLabel(quoteStatus, summaryQuote)}
+          >
+            {quoteTotalText(
+              quoteStatus,
+              summaryQuote,
+              totals.isFree
                 ? BUYER_CLAIM_COPY.receipt.free
-                : formatCurrency(totals.allInTotal, totals.currency)}
+                : formatCurrency(totals.allInTotal, totals.currency),
+              (held) =>
+                held.buyerTotalCents === 0
+                  ? BUYER_CLAIM_COPY.receipt.free
+                  : formatCurrency(held.buyerTotalCents / 100, held.currency),
+            )}
           </Text>
         </View>
         {/* META-ORCH-1161 Sub-A.2 (DEC-186) — the Pay button stays VISUALLY
@@ -1331,7 +1372,23 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
             enabled, the inner Button claims the touch responder and its own
             onPress fires; the outer onPress is a no-op while enabled. */}
         <Pressable
-          onPress={continueDisabled ? showConsentHint : undefined}
+          onPress={
+            continueDisabled
+              ? (): void => {
+                  // issue #4934 (F-5) — only the price is missing and it failed.
+                  if (
+                    shouldRetryQuoteOnDisabledTap({
+                      fieldsValid: validation.isValid,
+                      termsAccepted,
+                      quoteStatus,
+                    })
+                  ) {
+                    retryQuote();
+                  }
+                  showConsentHint();
+                }
+              : undefined
+          }
           accessibilityRole="button"
           accessibilityLabel={continueLabel}
           accessibilityElementsHidden={false}

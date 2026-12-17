@@ -269,7 +269,8 @@ describe("#4596/#3493 named one-time entries, as the movement gate reads them", 
     // 2026-12-13: one-time 6,500 B allowance for PR #4868 (#4764 first run + contacts) added (Seth).
     // 2026-12-16: one-time 12,500 B allowance for PR #4930 (#4921 cover video, swipe and stop photos) added (Seth).
     // 2026-12-17: one-time 8,000 B allowance for PR #4938 (#4931 guest screens, guest chat, host notifications) added (Seth).
-    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 12); // #4596, #4490, #3493, #4677, #3281 (#4738), #4736 (#4772, bridges #4775 and #4777), #3281 (#4784), #4764 (#4868), #4921 (#4930), then #4931 (#4938)
+    // 2026-12-17: one-time 4,500 B allowance for PR #4940 (#4934 offline-safe checkout price notice) added (Seth).
+    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 13); // #4596, #4490, #3493, #4677, #3281 (#4738), #4736 (#4772, bridges #4775 and #4777), #3281 (#4784), #4764 (#4868), #4921 (#4930), #4931 (#4938), then #4934 (#4940)
     const [only] = ONE_TIME_PR_ALLOWANCE;
     assert.deepEqual(
       { issue: only.issue, pr: only.pr, headRef: only.headRef, common: only.common, expiresAfter: only.expiresAfter, approvedBy: only.approvedBy },
