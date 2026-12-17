@@ -1,0 +1,270 @@
+-- MINGLA-INVARIANT: I-4847-FLOWS-NO-PUBLIC-DEFINER | issue #4847 | no SECURITY DEFINER function M51-M59 create is open to anon or PUBLIC, the public flow projection never carries scoring, and a switched-off flow is never served.
+-- issue #4847 Flows, whole-branch tester pass (adversarial). Run after the full chain (M51 to M59) on PostgreSQL 17.
+--
+--   SD-1  no SECURITY DEFINER function created or replaced by M51-M59 is executable by anon or PUBLIC
+--         (checked with has_function_privilege / the ACL, because the local pg17 image crashes on a denied call)
+--   SD-2  every one of them that authenticated may run refuses a signed-in person with no team role
+--         (called for real with NULL arguments: refused, or returns nothing; never returns data)
+--   PJ-1  the public flow projection (site_public_forms) never carries points, cut-offs, grade rules or a score
+--   PJ-2  flows_public_questions never carries points or cut-offs, for every live question set
+--   URL-1 every link a flow token produces carries only the token and the entry point (no email, phone or name)
+--   TB-1  the four tables M51-M59 create keep RLS on with no anon or signed-in table rights; the flow_responses view is
+--         security_invoker and closed to anon and signed-in people
+--   OFF-1 with the Flows switch off a live flow is not served and its session save is refused; switched on, it is served
+--   PJ-3  with Flows switched on (every flow served) the public projection still carries no scoring and no route rules
+--   MV-1  a moved form stays a form until its own use_flow is on, even with the global switch on
+--   NY-1  "Not you": a token previews only masked details, only for its own flow; Not you revokes it, after which the
+--         preview, Not you and mark-used all give nothing; a token for one flow cannot be revoked through another
+--   M59-1 a CRM member who is not admin, with no team lead set, cannot change the call schedule
+--
+-- Statement order: the switch is OFF for SD-1, SD-2, PJ-1, PJ-2 and URL-1 (as shipped), then turned on in this
+-- transaction only. Everything rolls back.
+--
+-- FAILS-ON-REVERT: drop the REVOKE on any M51-M59 SECURITY DEFINER function (Supabase's default privileges then
+-- grant anon EXECUTE) and SD-1 fails; add "points" to flows_public_questions' projection and PJ-2 fails; remove the
+-- flows_in_use check from flows_session_save and OFF-1 fails; drop the form_id match from flows_public_not_you and
+-- NY-1 fails.
+BEGIN;
+SET LOCAL client_min_messages = warning;
+CREATE TEMP TABLE wb_results (seq serial, label text, ok boolean, detail text);
+GRANT ALL ON wb_results TO PUBLIC; GRANT ALL ON SEQUENCE wb_results_seq_seq TO PUBLIC;
+CREATE FUNCTION pg_temp.chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE sql AS $fn$
+  INSERT INTO wb_results (label, ok, detail) VALUES (p_label, COALESCE(p_ok, false), p_detail)
+$fn$;
+CREATE FUNCTION pg_temp.st(p_sql text) RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  EXECUTE p_sql;
+  RETURN 'ok';
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLSTATE;
+END
+$fn$;
+CREATE FUNCTION pg_temp.jkeys(j jsonb) RETURNS SETOF text LANGUAGE sql AS $fn$
+  WITH RECURSIVE t(v) AS (
+    SELECT j
+    UNION ALL
+    SELECT x.c FROM t, LATERAL (
+      SELECT value FROM jsonb_each(CASE WHEN jsonb_typeof(t.v) = 'object' THEN t.v END)
+      UNION ALL SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.v) = 'array' THEN t.v END)) x(c))
+  SELECT k FROM t, jsonb_object_keys(CASE WHEN jsonb_typeof(t.v) = 'object' THEN t.v END) AS k
+$fn$;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
+
+CREATE TEMP TABLE wb_fns AS
+  SELECT p.oid, p.proname, pg_get_function_identity_arguments(p.oid) AS args, p.pronargs, p.proargtypes
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public' AND p.prosecdef AND p.proname = ANY (ARRAY['admin_flow_create','admin_flow_publish','admin_flow_save_draft','admin_flow_save_settings','admin_flow_set_status','admin_form_archive','admin_form_duplicate','admin_leads_list','automation_4847_card','automation_4847_event_from_demo','automation_4847_matches','automation_save','crm_4847_ad_subject','crm_4847_answers_save_core','crm_4847_regrade','crm_call_schedule_set','crm_demo_set_outcome','crm_duplicate_candidates','crm_engine_book_move','crm_engine_close_reason','crm_history','crm_next_action_compute','crm_record_demos_json','crm_vocab','crm_zz_next_action_on_demo','demo_outcome_needing','flow_token_issue','flow_token_issue_system','flow_token_mark_used','flow_token_preview','flow_token_revoke','flows_actor_email','flows_anonymous_purge','flows_answers_grade','flows_blank_definition','flows_booking_carry','flows_booking_link','flows_call_is_history','flows_card_for_response','flows_card_tokens','flows_condition_match','flows_definition_problems','flows_entry_source','flows_first_sale_by_grade','flows_forms_guard','flows_grade_response','flows_host_type_books_as_set','flows_host_types_books_as','flows_in_use','flows_is_flow_version','flows_leads_waiting','flows_list','flows_live_version','flows_mask_email','flows_mask_name','flows_mask_phone','flows_note','flows_public_definition','flows_public_not_you','flows_public_preview','flows_public_questions','flows_qualified_lead_queue','flows_question_set_copy','flows_question_set_reach','flows_read_gate','flows_response_detail','flows_responses_list','flows_results','flows_route_context','flows_route_pick','flows_runtime_on','flows_s6_call_definition','flows_s6_form_to_flow','flows_s6_make_flows','flows_s6_migrate_forms','flows_s6_schedule_definition','flows_session_save','flows_staff_book_link','flows_staff_book_prepare','flows_step','flows_step_number','flows_submit_mode','flows_switch_state','flows_token_make','flows_unfinished_sweep','flows_versions','flows_versions_guard','flows_will_it_send','forms_flow_version_same_form','forms_session_make_card','gmail_ingest_message','lead_ingest','leads_filter_normalize','leads_filter_scan','scheduler_qualify','site_public_forms','tool_cards_settings_get','tool_cards_settings_set','tool_follow_on_lead_ok','tool_follow_on_link','tool_follow_on_set','tool_follow_ons_get','tool_report_card','tool_report_card_trigger','tool_report_link','tool_report_name','touches_apply','touches_card','touches_counts','touches_dry_run','touches_is_auto_reply','touches_lost_decide','touches_on_activity','touches_on_email','touches_rules_cfg','touches_rules_get','touches_rules_set','touches_summary']);
+GRANT SELECT ON wb_fns TO PUBLIC;
+
+DO $t$
+DECLARE r record; v_bad text := ''; v_n int := 0;
+BEGIN
+  FOR r IN SELECT * FROM wb_fns LOOP
+    v_n := v_n + 1;
+    IF has_function_privilege('anon', r.oid, 'EXECUTE') THEN v_bad := v_bad || r.proname || '(' || r.args || ') anon; '; END IF;
+    IF EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+               WHERE p.oid = r.oid AND a.grantee = 0 AND a.privilege_type = 'EXECUTE') THEN v_bad := v_bad || r.proname || ' PUBLIC; '; END IF;
+  END LOOP;
+  PERFORM pg_temp.chk('SD-1 no M51-M59 SECURITY DEFINER function is open to anon or PUBLIC (' || v_n || ' checked)', v_bad = '' AND v_n > 30, NULLIF(v_bad, ''));
+END
+$t$;
+
+-- SD-2: a signed-in person with no team role.
+DO $t$
+DECLARE r record; v_sql text; v_out text; v_bad text := ''; v_n int := 0; v_user constant uuid := '48470000-7e57-4000-a000-0000000000a1';
+BEGIN
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_user, 'wb-nobody@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  PERFORM set_config('request.jwt.claim.sub', v_user::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated', 'email', 'wb-nobody@mingla-fixture.org')::text, true);
+  FOR r IN SELECT * FROM wb_fns WHERE has_function_privilege('authenticated', oid, 'EXECUTE') LOOP
+    v_n := v_n + 1;
+    SELECT format('SELECT (public.%I(%s))::text', r.proname, COALESCE(string_agg('NULL::' || format_type(t, NULL), ', ' ORDER BY o), ''))
+      INTO v_sql FROM unnest(r.proargtypes::oid[]) WITH ORDINALITY AS a(t, o);
+    BEGIN
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      EXECUTE v_sql INTO v_out;
+      EXECUTE 'RESET ROLE';
+      IF v_out IS NOT NULL AND v_out NOT IN ('[]', '{}', 'false', '0', 'null') AND v_out !~ '^\{"ok": ?false' AND v_out !~ '"error"' THEN
+        v_bad := v_bad || r.proname || ' => ' || left(v_out, 80) || '; ';
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      EXECUTE 'RESET ROLE';
+      IF SQLSTATE NOT IN ('42501', '28000', 'P0001', '22023', '22004', '23502', 'PT403', 'PT401') THEN
+        v_bad := v_bad || r.proname || ' raised ' || SQLSTATE || ' ' || left(SQLERRM, 60) || '; ';
+      END IF;
+    END;
+  END LOOP;
+  PERFORM pg_temp.chk('SD-2 every authenticated-callable M51-M59 function gives a no-role person nothing (' || v_n || ' called)', v_bad = '' AND v_n > 5, NULLIF(v_bad, ''));
+END
+$t$;
+
+-- PJ-1 / PJ-2: scoring never leaves in the public projection.
+DO $t$
+DECLARE v jsonb; v_hit text; r record; v_bad text := ''; v_n int := 0;
+BEGIN
+  v := public.site_public_forms();
+  SELECT string_agg(DISTINCT k, ',') INTO v_hit FROM pg_temp.jkeys(v) AS k
+   WHERE k IN ('points', 'cutoffs', 'cutoff', 'cut_offs', 'score', 'grade_rules', 'rules', 'weights', 'grade_actions', 'scoring');
+  PERFORM pg_temp.chk('PJ-1 site_public_forms carries no scoring keys', v IS NOT NULL AND v_hit IS NULL, v_hit);
+  FOR r IN SELECT rb.pipeline || ':' || rb.icp AS key, rb.id::text AS rid, rv.version::text AS ver FROM public.grading_rubrics rb JOIN public.grading_rubric_versions rv ON rv.id = rb.live_version_id LOOP
+    v_n := v_n + 1;
+    BEGIN
+      v := public.flows_public_questions(r.rid, r.ver);
+    EXCEPTION WHEN OTHERS THEN v := NULL; END;
+    SELECT string_agg(DISTINCT k, ',') INTO v_hit FROM pg_temp.jkeys(v) AS k WHERE k IN ('points', 'cutoffs', 'cutoff', 'score', 'grade_rules', 'weights', 'scoring');
+    IF v_hit IS NOT NULL THEN v_bad := v_bad || r.key || ': ' || v_hit || '; '; END IF;
+    IF COALESCE(jsonb_array_length(v), 0) = 0 THEN v_bad := v_bad || r.key || ': no questions came back; '; END IF;
+  END LOOP;
+  PERFORM pg_temp.chk('PJ-2 flows_public_questions carries no points or cut-offs (' || v_n || ' live question sets)', v_bad = '', NULLIF(v_bad, ''));
+END
+$t$;
+
+-- URL-1: links made from a flow token carry no personal data.
+DO $t$
+DECLARE v_card uuid; v_flow uuid; v jsonb; v_txt text; v_bad text := '';
+BEGIN
+  SELECT id INTO v_flow FROM public.forms WHERE kind = 'flow' AND status = 'live' ORDER BY created_at LIMIT 1;
+  INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by)
+  VALUES ('hosts', 'Wb Probe Brand', 'prospect', 'Adaeze Probe', 'wb', 'wb') RETURNING id INTO v_card;
+  INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
+  VALUES (v_card, 'email', 'adaeze.probe@mingla-fixture.org', public.crm_ident_key('email', 'adaeze.probe@mingla-fixture.org'), 'wb'),
+         (v_card, 'phone', '+2348030009911', public.crm_ident_key('phone', '+2348030009911'), 'wb');
+  v := public.flow_token_issue_system('outreach', v_flow, v_card, NULL, NULL);
+  v_txt := v::text;
+  IF v_txt ~* 'adaeze|probe@|8030009911|%40' THEN v_bad := v_bad || 'token issue output: ' || v_txt || '; '; END IF;
+  IF COALESCE(v->>'url', v->>'link', '') <> '' AND COALESCE(v->>'url', v->>'link') !~ '^[^?]*\?(t=[A-Za-z0-9_-]+)(&ep=[a-z_]+)?(&[a-z_]+=[A-Za-z0-9_-]+)*$' THEN
+    v_bad := v_bad || 'url shape: ' || COALESCE(v->>'url', v->>'link') || '; ';
+  END IF;
+  v := public.flows_public_preview(v_flow, v->>'token');
+  IF v::text ~* 'adaeze.probe@|8030009911' THEN v_bad := v_bad || 'preview leaks raw contact; '; END IF;
+  PERFORM pg_temp.chk('URL-1 a flow token link and its preview carry no raw email, phone or full name', v_flow IS NOT NULL AND v_bad = '', COALESCE(NULLIF(v_bad, ''), CASE WHEN v_flow IS NULL THEN 'no live flow' END));
+END
+$t$;
+
+SELECT 'RESULT ' || CASE WHEN ok THEN 'PASS ' ELSE 'FAIL ' END || label || COALESCE(' :: ' || detail, '') FROM wb_results ORDER BY seq;
+
+-- TB-1: the new tables and the view stay closed.
+DO $t$
+DECLARE r record; v_bad text := '';
+BEGIN
+  FOR r IN SELECT c.oid, c.relname, c.relkind, c.relrowsecurity, c.reloptions FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relname IN ('flows_form_moves', 'flow_link_tokens', 'tool_follow_ons', 'tool_report_cards', 'flow_responses') LOOP
+    IF r.relkind = 'r' AND NOT r.relrowsecurity THEN v_bad := v_bad || r.relname || ' RLS off; '; END IF;
+    IF r.relkind = 'v' AND NOT COALESCE('security_invoker=true' = ANY (r.reloptions), false) THEN v_bad := v_bad || r.relname || ' not security_invoker; '; END IF;
+    IF has_table_privilege('anon', r.oid, 'SELECT') OR has_table_privilege('anon', r.oid, 'INSERT') OR has_table_privilege('anon', r.oid, 'UPDATE')
+       OR has_table_privilege('anon', r.oid, 'DELETE') THEN v_bad := v_bad || r.relname || ' anon has rights; '; END IF;
+    IF has_table_privilege('authenticated', r.oid, 'SELECT') OR has_table_privilege('authenticated', r.oid, 'INSERT')
+       OR has_table_privilege('authenticated', r.oid, 'UPDATE') OR has_table_privilege('authenticated', r.oid, 'DELETE') THEN
+      v_bad := v_bad || r.relname || ' authenticated has rights; ';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = r.relname
+                AND (p.roles && ARRAY['anon', 'public']::name[])) THEN v_bad := v_bad || r.relname || ' has an anon/public policy; '; END IF;
+  END LOOP;
+  PERFORM pg_temp.chk('TB-1 the Flows tables and view are closed to anon and signed-in people', v_bad = '', NULLIF(v_bad, ''));
+END
+$t$;
+
+-- M59-1: a non-admin CRM member with no team lead set is refused.
+DO $t$
+DECLARE v_member constant uuid := '48470000-7e57-4000-a000-0000000000b1'; v_got text;
+BEGIN
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_member, 'wb-member@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES ('wb-member@mingla-fixture.org', 'growth', 'active', now());
+  UPDATE public.ops_settings SET value = value - 'lead' WHERE key = 'call_schedule';
+  PERFORM set_config('request.jwt.claim.sub', v_member::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_member, 'role', 'authenticated', 'email', 'wb-member@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_got := pg_temp.st($$SELECT public.crm_call_schedule_set('{"daily_calls": 13}'::jsonb, 'wb probe')$$);
+  EXECUTE 'RESET ROLE';
+  PERFORM pg_temp.chk('M59-1 a member who is not admin, with no lead set, is refused', v_got = '42501', 'got ' || v_got);
+  PERFORM pg_temp.chk('M59-1 and the schedule did not change',
+    COALESCE((SELECT value->>'daily_calls' FROM public.ops_settings WHERE key = 'call_schedule'), 'unset') <> '13', NULL);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+END
+$t$;
+
+-- OFF-1 / MV-1 / PJ-3: the switch.
+DO $t$
+DECLARE v_book uuid; v_moved uuid; v jsonb; v_got text; v_hit text; v_n int;
+BEGIN
+  SELECT id INTO v_book FROM public.forms WHERE key = 'book-a-call-website';
+  SELECT id INTO v_moved FROM public.forms WHERE kind = 'flow' AND moved_at IS NOT NULL ORDER BY key LIMIT 1;
+  UPDATE public.ops_settings SET value = jsonb_build_object('on', false) WHERE key = 'flows_runtime_on';
+  v := public.site_public_forms();
+  PERFORM pg_temp.chk('OFF-1 switch off: the /schedule flow is not served', NOT (v ? v_book::text), NULL);
+  PERFORM pg_temp.chk('OFF-1 switch off: no flow is served at all',
+    NOT EXISTS (SELECT 1 FROM jsonb_each(v) e WHERE e.value->>'kind' = 'flow'), NULL);
+  PERFORM pg_temp.chk('OFF-1 switch off: a moved form is still served as its old form',
+    v_moved IS NOT NULL AND (v ? v_moved::text) AND (v->v_moved::text->>'kind') IS DISTINCT FROM 'flow', v_moved::text);
+  v_got := pg_temp.st(format($$SELECT public.flows_session_save(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', %L::uuid,
+             'contact', jsonb_build_object('email', 'wb-off@mingla-fixture.org')))$$, v_book));
+  PERFORM pg_temp.chk('OFF-1 switch off: saving a session on the flow is refused', v_got = '22023', 'got ' || v_got);
+  PERFORM pg_temp.chk('OFF-1 switch off: nothing was saved',
+    NOT EXISTS (SELECT 1 FROM public.form_sessions WHERE email = 'wb-off@mingla-fixture.org'), NULL);
+
+  UPDATE public.ops_settings SET value = jsonb_build_object('on', true) WHERE key = 'flows_runtime_on';
+  v := public.site_public_forms();
+  PERFORM pg_temp.chk('OFF-1 switch on: the /schedule flow is served as a flow', v->v_book::text->>'kind' = 'flow', v->v_book::text->>'kind');
+  v_got := pg_temp.st(format($$SELECT public.flows_session_save(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', %L::uuid,
+             'contact', jsonb_build_object('email', 'wb-on@mingla-fixture.org')))$$, v_book));
+  PERFORM pg_temp.chk('OFF-1 switch on: saving a session works', v_got = 'ok' AND EXISTS (SELECT 1 FROM public.form_sessions WHERE email = 'wb-on@mingla-fixture.org'), 'got ' || v_got);
+  PERFORM pg_temp.chk('MV-1 switch on, use_flow off: the moved form is still its old form',
+    (v->v_moved::text->>'kind') IS DISTINCT FROM 'flow', v->v_moved::text->>'kind');
+  v_got := pg_temp.st(format($$SELECT public.flows_session_save(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', %L::uuid))$$, v_moved));
+  PERFORM pg_temp.chk('MV-1 switch on, use_flow off: a flow session on the moved form is refused', v_got = '22023', 'got ' || v_got);
+
+  UPDATE public.forms SET use_flow = true WHERE kind = 'flow';
+  v := public.site_public_forms();
+  PERFORM pg_temp.chk('MV-1 use_flow on: the moved form is served as a flow', v->v_moved::text->>'kind' = 'flow', v->v_moved::text->>'kind');
+  SELECT count(*) INTO v_n FROM jsonb_each(v) e WHERE e.value->>'kind' = 'flow';
+  SELECT string_agg(DISTINCT k, ',') INTO v_hit FROM pg_temp.jkeys(v) AS k
+   WHERE k IN ('points', 'cutoffs', 'cutoff', 'cut_offs', 'score', 'grade_rules', 'rules', 'weights', 'grade_actions', 'scoring', 'when', 'conditions', 'paths', 'grade');
+  PERFORM pg_temp.chk('PJ-3 every flow served (' || v_n || '): no scoring or route rules in the public projection',
+    v_n >= 7 AND v_hit IS NULL, COALESCE(v_hit, 'only ' || v_n || ' flows'));
+END
+$t$;
+
+-- NY-1: masked prefill and "Not you".
+DO $t$
+DECLARE v_book uuid; v_other uuid; v_card uuid; v jsonb; v_tok text; v_got text;
+BEGIN
+  SELECT id INTO v_book FROM public.forms WHERE key = 'book-a-call-website';
+  SELECT id INTO v_other FROM public.forms WHERE key = 'creators-call';
+  INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by)
+  VALUES ('hosts', 'Harmattan Club', 'prospect', 'Tolu Bankole', 'wb', 'wb') RETURNING id INTO v_card;
+  INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
+  VALUES (v_card, 'email', 'tolu.bankole@mingla-fixture.org', public.crm_ident_key('email', 'tolu.bankole@mingla-fixture.org'), 'wb'),
+         (v_card, 'phone', '+2348030004418', public.crm_ident_key('phone', '+2348030004418'), 'wb');
+  v_tok := public.flow_token_issue_system('outreach', v_book, v_card, NULL, 'email')->>'token';
+  v := public.flows_public_preview(v_book, v_tok);
+  PERFORM pg_temp.chk('NY-1 the preview shows masked details only', v IS NOT NULL AND v ? 'masked'
+    AND v::text !~* 'bankole|tolu\.bankole@|8030004418' AND v::text ~ '4418', v::text);
+  PERFORM pg_temp.chk('NY-1 the preview carries no card id, flow key or expiry', NOT (v ?| ARRAY['known_card', 'flow_key', 'expires_at', 'crm_record_id']), v::text);
+  PERFORM pg_temp.chk('NY-1 the token previews nothing through another flow', public.flows_public_preview(v_other, v_tok) IS NULL, NULL);
+  PERFORM pg_temp.chk('NY-1 Not you through another flow does nothing', NOT public.flows_public_not_you(v_other, v_tok)
+    AND public.flows_public_preview(v_book, v_tok) IS NOT NULL, NULL);
+  PERFORM pg_temp.chk('NY-1 a malformed token previews nothing', public.flows_public_preview(v_book, left(v_tok, 42) || '!') IS NULL, NULL);
+  PERFORM pg_temp.chk('NY-1 Not you on its own flow revokes it', public.flows_public_not_you(v_book, v_tok), NULL);
+  PERFORM pg_temp.chk('NY-1 after Not you the preview is gone', public.flows_public_preview(v_book, v_tok) IS NULL, NULL);
+  PERFORM pg_temp.chk('NY-1 after Not you a second Not you is refused', NOT public.flows_public_not_you(v_book, v_tok), NULL);
+  PERFORM pg_temp.chk('NY-1 after Not you the token cannot be used', NOT public.flow_token_mark_used(v_tok), NULL);
+  PERFORM pg_temp.chk('NY-1 the revoke is audited as the visitor',
+    EXISTS (SELECT 1 FROM public.flow_link_tokens t WHERE t.token_sha256 = encode(sha256(convert_to(v_tok, 'UTF8')), 'hex')
+             AND t.revoked_by = 'visitor (Not you?)'), NULL);
+END
+$t$;
+
+DO $r$
+DECLARE v_fail integer; v_all integer; v_lines text;
+BEGIN
+  SELECT count(*) FILTER (WHERE NOT ok), count(*) INTO v_fail, v_all FROM wb_results;
+  IF v_fail > 0 OR v_all = 0 THEN
+    SELECT string_agg(format('FAIL %s: %s', label, detail), E'\n' ORDER BY seq) INTO v_lines FROM wb_results WHERE NOT ok;
+    RAISE EXCEPTION E'ISSUE-4847 whole-branch tester: % of % checks failed\n%', v_fail, v_all, v_lines;
+  END IF;
+  RAISE WARNING 'ISSUE-4847 whole-branch tester: % of % checks passed', v_all, v_all;
+END
+$r$;
+
+ROLLBACK;

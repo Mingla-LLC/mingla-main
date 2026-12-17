@@ -926,7 +926,8 @@ export function phase3dContractDigest(manifest) {
 // #4847 M54 Flows follow-ons (S4b): migration 20290205104847 and its pg17 suite registered after M53 in the #1857, #1931 and #2117 inventories, skipped in the filtered replays like M53; re-sealed.
 // #4847 M55 Flows S8 demo outcomes and touches: migration 20290206104847 and its pg17 suite registered after M54 (before M56, M57) in the #1857, #1931 and #2117 inventories, skipped in the filtered replays like M54; re-sealed.
 // #4847 Flows renumber: after merging origin/main 9fa233ecff (#4931 20290125004931 and 20290130004931 kept before the Flows rows), M51..M59 renamed from 20290124104847..20290201104847 to 20290202104847..20290210104847 (same order, after every migration on main); re-sealed. MANIFEST.json phase3eContractSha256 matches.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "4d21aa5e3c2eb061a7edfa22bb7192cc089cf91741346bec6150195ca37f2998";
+// #4847 whole-branch tester: registered the tester adversarial pg17 suite and its sidecar after the M52 server-rules suite in the #1931 and #2117 inventories; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "eaaf9bc16e2f2d3626d42069baea927b43fb7765c278c12fad0223c392246f6d";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

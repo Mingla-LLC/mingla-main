@@ -674,7 +674,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M54 Flows follow-ons (S4b): migration 20290205104847 and its pg17 suite registered after M53 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M53; re-sealed.
 // #4847 M55 Flows S8 demo outcomes and touches: migration 20290206104847 and its pg17 suite registered after M54 (before M56, M57) in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M54; re-sealed.
 // #4847 Flows renumber: after merging origin/main 9fa233ecff (#4931 20290125004931 and 20290130004931 kept before the Flows rows), M51..M59 renamed from 20290124104847..20290201104847 to 20290202104847..20290210104847 (same order, after every migration on main); re-sealed. MANIFEST.json phase3eContractSha256 matches.
-export const BOOTSTRAP_SHA256 = "558723cb2b4ee634f294136693f7ef77ddd0b9412503292d9486d7328becafb7";
+// #4847 whole-branch tester: registered the tester adversarial pg17 suite and its sidecar after the M52 server-rules suite in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "c2b0fb9c6fb62b72450c2be32aef8086c8042e79386caf599449e5cb09fbb4fa";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
