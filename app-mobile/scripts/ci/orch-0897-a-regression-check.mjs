@@ -57,6 +57,7 @@ const checks = [];
 const check = (name, pass, detail) => checks.push({ name, pass, detail });
 
 const groupChatService = read("mingla-business/src/services/groupChatService.ts");
+const brandMessagesEn = read("mingla-business/src/i18n/locales/en/brandMessages.json");
 const groupChatPanel = read("mingla-business/src/components/groupChat/GroupChatPanel.tsx");
 const groupChatMessageMedia = read("mingla-business/src/components/groupChat/GroupChatMessageMedia.tsx");
 const groupChatMediaUtil = read("mingla-business/src/utils/groupChatMedia.ts");
@@ -175,10 +176,13 @@ check(
   // #4459: no attachment in a Guest chat. #4420: the composer names its audience
   // through the Messages locale (Message guests as <brand> / Broadcast as <brand>),
   // and the English words carry both strings.
-  // #4931: the placeholder still swaps with the mode, now naming who hears it: broadcast reads
-  // "Message <n> guests" (or "Message guests" before the count loads), open reads "Message everyone".
+  // #4931: the placeholder still swaps with the mode, now naming who hears it, and reads from the Messages
+  // locale: broadcast -> messages.placeholder_broadcast[_count|_single], open -> messages.placeholder_open.
   groupChatPanel !== null &&
-    /placeholder=\{broadcastOnly \? \(guestCount === null \? "Message guests" : `Message \$\{guestCount\} [^`]*`\) : "Message everyone"\}/.test(groupChatPanel),
+    /placeholder=\{broadcastOnly \?[^\n]*t\("messages\.placeholder_broadcast"\)[^\n]*t\("messages\.placeholder_broadcast_count"[^\n]*: t\("messages\.placeholder_open"\)\}/.test(groupChatPanel) &&
+    brandMessagesEn !== null &&
+    /"placeholder_open":\s*"Message everyone"/.test(brandMessagesEn) &&
+    /"placeholder_broadcast_count":\s*"Message \{\{count\}\} guests"/.test(brandMessagesEn),
   "Caption-with-image UX requires placeholder swap so the planner knows the field is optional.",
 );
 
