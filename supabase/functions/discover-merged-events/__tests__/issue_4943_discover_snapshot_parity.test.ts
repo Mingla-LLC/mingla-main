@@ -1,5 +1,6 @@
 // #4943 step 1: Discover Events list, filter counts and city context from the per-city snapshot.
 //
+// MINGLA-INVARIANT: I-4943-DISCOVER-KINDS-PARITY | issue #4943 | for Experiences (7 combinations of windows, good-for and price) and Trips (6 combinations of destination, leaving-from and month), discoverKindFacets / discoverKindItems over the snapshot return the discover_v2_facets answer and both discover_v2_items pages byte for byte, against pg17 answers captured with the snapshot build.
 // MINGLA-INVARIANT: I-4943-DISCOVER-A1-PARITY | issue #4943 | for 12 filter combinations (windows, party/vibe/music tags, price options and bands, alone and combined, one with no supply) the snapshot engine returns the discover_v2_facets answer, both discover_v2_items pages and the discover_v2_city_context answer byte for byte, against answers captured from pg17 in the same transaction as the snapshot build.
 //
 // FAILS-ON-REVERT: every test fails without _shared/discoverSnapshot.ts; D-1..D-3 fail if any
@@ -18,6 +19,8 @@ import {
   discoverContext,
   discoverEventsFacets,
   discoverEventsItems,
+  discoverKindFacets,
+  discoverKindItems,
   EVENT_FACET_GROUPS,
   jsonbOrder,
   SnapshotCannotAnswer,
@@ -87,4 +90,33 @@ Deno.test('D-6 time moves on: a card date that has started drops to the next one
 
 Deno.test('D-7 jsonb key order: shorter keys first, then bytewise', () => {
   assertEquals(Object.keys(jsonbOrder({ options: 1, multi: 2, id: 3, count: 4 })), ['id', 'count', 'multi', 'options']);
+});
+
+Deno.test('K-0 the kinds fixture is not vacuous', () => {
+  assertEquals(fixture.kindCases.length, 13);
+  assert((snap.experiences ?? []).length >= 10 && (snap.trips ?? []).length >= 4);
+  assert(fixture.kindCases.filter((c: any) => c.facets.selected.total > 0).length >= 10);
+});
+
+Deno.test('K-1 experiences and trips facets: byte-identical to discover_v2_facets', () => {
+  for (const c of fixture.kindCases) {
+    const got = discoverKindFacets(snap, c.kind, { filters: c.filters, now, windows: fixture.windows, currency: 'USD' });
+    assertEquals(JSON.stringify(got), JSON.stringify(c.facets), `${c.kind} ${JSON.stringify(c.filters)}`);
+  }
+});
+
+Deno.test('K-2 experiences and trips pages: byte-identical to discover_v2_items', () => {
+  for (const c of fixture.kindCases) {
+    const p1 = discoverKindItems(snap, c.kind, { filters: c.filters, now, windows: fixture.windows, offset: 0, limit: 20 });
+    assertEquals(JSON.stringify(p1), JSON.stringify(c.page), `${c.kind} ${JSON.stringify(c.filters)}`);
+    const p2 = discoverKindItems(snap, c.kind, { filters: c.filters, now, windows: fixture.windows, offset: 2, limit: 2 });
+    assertEquals(JSON.stringify(p2), JSON.stringify(c.page2), `${c.kind} page 2 ${JSON.stringify(c.filters)}`);
+  }
+});
+
+Deno.test('K-3 a trip past its booking deadline or end is not listed (time at request)', () => {
+  const t = (snap.trips ?? [])[0];
+  const later = new Date(Date.parse(t.endsAtUtc) + 1000);
+  const p = discoverKindItems({ ...snap, trips: [t] }, 'trips', { filters: {}, now: later, windows: fixture.windows, offset: 0, limit: 5 }) as any;
+  assertEquals(p.total, 0);
 });

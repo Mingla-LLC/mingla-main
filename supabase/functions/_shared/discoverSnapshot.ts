@@ -54,8 +54,53 @@ export interface SnapshotEvent {
   coveredUntil: string | null;
 }
 
+/** A trip as discover_v2_items('trips') lists it with no filters (the anchor's country). */
+export interface SnapshotTrip {
+  id: string;
+  slug: string | null;
+  brand: { id: string | null; slug: string | null; name: string | null; photoUrl: string | null };
+  title: string | null;
+  coverUrl: string | null;
+  coverType: string | null;
+  timezone: string | null;
+  currency: string | null;
+  destination: string | null;
+  leavingFrom: string | null;
+  destinationText: string | null;
+  startsAtUtc: string;
+  endsAtUtc: string;
+  bookingDeadline: string | null;
+  listMinor: number | null;
+  saleMinor: number | null;
+  saleEndsAt: string | null;
+}
+
+/** [startsAtUtc, endsAtUtc, occurrence timezone, listMinor, saleMinor, saleEndsAt, hasFree] */
+export type ExperienceDate = [string, string, string | null, number | null, number | null, string | null, boolean | null];
+
+export interface SnapshotExperience {
+  id: string;
+  slug: string | null;
+  brand: { id: string | null; slug: string | null; name: string | null; photoUrl: string | null };
+  title: string | null;
+  coverUrl: string | null;
+  coverType: string | null;
+  timezone: string | null;
+  currency: string | null;
+  intents: string[];
+  canCollect: boolean;
+  firstPlace: string | null;
+  stops: number;
+  dates: ExperienceDate[];
+  more: boolean;
+  coveredUntil: string | null;
+}
+
 export interface DiscoverSnapshot {
   context: { supplyTz: string | null; majorityCurrency: string | null };
+  trips?: SnapshotTrip[];
+  tripMeta?: Record<string, unknown>;
+  experiences?: SnapshotExperience[];
   cityKey: string;
   totals: Record<string, number>;
   venuesKind: boolean;
@@ -71,6 +116,8 @@ export interface DiscoverWindows {
   tm_horizon_120: string;
   tomorrow: string;
   weekend: string;
+  this_month?: string;
+  next_month?: string;
 }
 
 type Range = { lo: number; hi: number };
@@ -145,10 +192,16 @@ interface Ctx {
 }
 
 /** The card's date for the window: the first stored date inside it that has not ended. */
-function cardDate(ev: SnapshotEvent, window: Range, now: number): SnapshotDate | null {
+function cardDate<D extends [string, string, ...unknown[]]>(
+  ev: { id: string; dates: D[]; more: boolean; coveredUntil: string | null },
+  window: Range,
+  now: number,
+  endStrict = false,
+): D | null {
   for (const d of ev.dates) {
     const start = parsePgTimestamp(d[0]);
-    if (start >= window.lo && start < window.hi && parsePgTimestamp(d[1]) >= now) return d;
+    const end = parsePgTimestamp(d[1]);
+    if (start >= window.lo && start < window.hi && (endStrict ? end > now : end >= now)) return d;
   }
   if (ev.more) {
     const covered = ev.coveredUntil ? parsePgTimestamp(ev.coveredUntil) : -Infinity;
@@ -267,14 +320,7 @@ export function discoverEventsFacets(
     return next;
   };
 
-  const kinds: Record<string, { total: number; available: boolean }> = {};
-  const eventsTotal = count(snap, base, ctx);
-  kinds.events = { total: eventsTotal, available: eventsTotal > 0 };
-  const order = ['experiences', 'trips', 'stays', ...(snap.venuesKind ? ['venues'] : [])];
-  for (const kind of order) {
-    const total = Number(snap.totals[kind] ?? 0);
-    kinds[kind] = { total, available: total > 0 };
-  }
+  const kinds = kindTotals(snap, base, ctx);
   const allZero = Object.values(kinds).every((k) => k.total <= 0);
   const selected = count(snap, f, ctx);
 
@@ -372,4 +418,182 @@ export async function fetchDiscoverSnapshot(
     throw new SnapshotUnavailable('discover snapshot expired', true);
   }
   return body.snapshot as DiscoverSnapshot;
+}
+
+
+// ── Experiences ─────────────────────────────────────────────────────────────
+
+const EXPERIENCE_GOOD_FOR = ['adventurous', 'first-date', 'romantic', 'group-fun'];
+
+function windowFor(ctx: Ctx, when: unknown): Range {
+  const key = typeof when === 'string' && when !== '' ? when : 'tm_horizon_120';
+  const w = ctx.windows[key];
+  if (!w) throw new SnapshotCannotAnswer(`no window for ${key}`);
+  return w;
+}
+
+/** discover_v2_items 'experiences': the experience and its card date, or null. */
+function matchExperience(x: SnapshotExperience, f: Filters, ctx: Ctx): ExperienceDate | null {
+  const goodFor = arr(f.goodFor);
+  if (goodFor.length > 0 && !x.intents.some((i) => goodFor.includes(i))) return null;
+  const d = cardDate(x, windowFor(ctx, f.when), ctx.now, true);
+  if (!d) return null;
+  if (!(d[3] === null || x.canCollect)) return null;
+  const price = arr(f.price);
+  if (price.length > 0) {
+    const option = priceOption('experiences', 'experience', x.currency, d[3], d[6] === true, f._priceCatalog ?? {});
+    if (option === null || !price.includes(option)) return null;
+  }
+  return d;
+}
+
+function countExperiences(snap: DiscoverSnapshot, f: Filters, ctx: Ctx): number {
+  let n = 0;
+  for (const x of snap.experiences ?? []) if (matchExperience(x, f, ctx)) n += 1;
+  return n;
+}
+
+function experienceCard(x: SnapshotExperience, d: ExperienceDate) {
+  return {
+    source: 'mingla', kind: 'experience', id: x.id, brand: x.brand, title: x.title, coverUrl: x.coverUrl,
+    coverType: x.coverType, coverHue: 274, startsAtUtc: d[0], endsAtUtc: d[1], timezone: d[2] ?? x.timezone ?? 'UTC',
+    meta: { venueOrPlace: x.firstPlace, stops: x.stops },
+    price: { currency: x.currency, listMinor: d[3], saleMinor: d[4], saleEndsAt: d[5], isFree: d[6], unit: 'each' },
+    route: { pathname: '/experience/[slug]', params: { slug: x.slug } },
+  };
+}
+
+// ── Trips ───────────────────────────────────────────────────────────────────
+
+function matchTrip(t: SnapshotTrip, f: Filters, ctx: Ctx): boolean {
+  if (parsePgTimestamp(t.endsAtUtc) < ctx.now) return false;
+  if (t.bookingDeadline !== null && parsePgTimestamp(t.bookingDeadline) < ctx.now) return false;
+  if (typeof f.destination === 'string' && f.destination !== '' && t.destination !== f.destination) return false;
+  if (typeof f.leavingFrom === 'string' && f.leavingFrom !== '' && t.leavingFrom !== f.leavingFrom) return false;
+  if (typeof f.when === 'string' && f.when !== '') {
+    const w = ctx.windows[f.when];
+    if (!w) throw new SnapshotCannotAnswer(`no window for ${f.when}`);
+    const start = parsePgTimestamp(t.startsAtUtc);
+    if (!(start >= w.lo && start < w.hi)) return false;
+  }
+  return true;
+}
+
+function countTrips(snap: DiscoverSnapshot, f: Filters, ctx: Ctx): number {
+  let n = 0;
+  for (const t of snap.trips ?? []) if (matchTrip(t, f, ctx)) n += 1;
+  return n;
+}
+
+function tripCard(t: SnapshotTrip) {
+  return {
+    source: 'mingla', kind: 'trip', id: t.id, brand: t.brand, title: t.title, coverUrl: t.coverUrl, coverType: t.coverType,
+    coverHue: 194, startsAtUtc: t.startsAtUtc, endsAtUtc: t.endsAtUtc, timezone: t.timezone,
+    meta: { venueOrPlace: t.destinationText },
+    price: { currency: t.currency, listMinor: t.listMinor, saleMinor: t.saleMinor, saleEndsAt: t.saleEndsAt,
+      isFree: t.listMinor === null, unit: 'each' },
+    route: { pathname: '/trip/[slug]', params: { slug: t.slug } },
+  };
+}
+
+function page<T>(rows: Array<{ start: number; id: string; card: T }>, offset: number, limit: number) {
+  rows.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const o = Math.max(offset, 0);
+  const l = Math.min(Math.max(limit, 1), 50);
+  const p = rows.slice(o, o + l);
+  return { items: p.map((r) => r.card), total: p.length > 0 ? rows.length : 0 };
+}
+
+/** discover_v2_items for 'experiences' or 'trips'. */
+export function discoverKindItems(
+  snap: DiscoverSnapshot,
+  kind: 'experiences' | 'trips',
+  args: { filters: Filters; now: Date; windows: DiscoverWindows; offset: number; limit: number },
+) {
+  const ctx = makeCtx(args.now, args.windows);
+  if (kind === 'experiences') {
+    if (!snap.experiences) throw new SnapshotCannotAnswer('no experiences section');
+    const rows = [];
+    for (const x of snap.experiences) {
+      const d = matchExperience(x, args.filters, ctx);
+      if (d) rows.push({ start: parsePgTimestamp(d[0]), id: x.id, card: experienceCard(x, d) });
+    }
+    return jsonbOrder({ ...page(rows, args.offset, args.limit), facetOptions: {} });
+  }
+  if (!snap.trips || !snap.tripMeta) throw new SnapshotCannotAnswer('no trips section');
+  const rows = [];
+  for (const t of snap.trips) {
+    if (matchTrip(t, args.filters, ctx)) rows.push({ start: parsePgTimestamp(t.startsAtUtc), id: t.id, card: tripCard(t) });
+  }
+  return jsonbOrder({ ...page(rows, args.offset, args.limit), facetOptions: snap.tripMeta });
+}
+
+/** discover_v2_facets for 'experiences' or 'trips'. */
+export function discoverKindFacets(
+  snap: DiscoverSnapshot,
+  kind: 'experiences' | 'trips',
+  args: { filters: Filters; now: Date; windows: DiscoverWindows; currency: string },
+) {
+  if (kind === 'experiences' && !snap.experiences) throw new SnapshotCannotAnswer('no experiences section');
+  if (kind === 'trips' && (!snap.trips || !snap.tripMeta)) throw new SnapshotCannotAnswer('no trips section');
+  const ctx = makeCtx(args.now, args.windows);
+  const f = args.filters;
+  const base: Filters = { _countryCode: f._countryCode ?? null, _priceCatalog: f._priceCatalog ?? {} };
+  const replace = (from: Filters, key: string, option: string, multi: boolean): Filters => {
+    const next: Filters = { ...from };
+    delete next[key];
+    next[key] = multi ? [option] : option;
+    return next;
+  };
+  const count = (filters: Filters) => kind === 'experiences' ? countExperiences(snap, filters, ctx) : countTrips(snap, filters, ctx);
+  const kinds = kindTotals(snap, base, ctx);
+  const allZero = Object.values(kinds).every((k) => k.total <= 0);
+  const selected = count(f);
+  const groups: unknown[] = [];
+  const group = (id: string, key: string, multi: boolean, candidates: Array<{ id: string; label?: unknown }>, labelled: boolean) => {
+    const options: unknown[] = [];
+    for (const c of candidates) {
+      if (count(replace(base, key, c.id, multi)) > 0) {
+        options.push(labelled ? { id: c.id, label: c.label ?? null, count: count(replace(f, key, c.id, multi)) }
+          : { id: c.id, count: count(replace(f, key, c.id, multi)) });
+      }
+    }
+    if (options.length > 0) groups.push({ id, multi, options });
+  };
+  if (kind === 'experiences') {
+    group('when', 'when', false, [{ id: 'tomorrow' }, { id: 'weekend' }], false);
+    group('goodFor', 'goodFor', true, EXPERIENCE_GOOD_FOR.map((id) => ({ id })), false);
+    const ids = ['free'];
+    const edges = (f._priceCatalog as Record<string, Record<string, unknown>> | undefined)?.experiences?.[args.currency.toUpperCase()];
+    if (Array.isArray(edges)) for (let i = 1; i <= edges.length + 1; i += 1) ids.push(`band_${i}`);
+    group('price', 'price', true, ids.map((id) => ({ id })), false);
+  } else {
+    const meta = snap.tripMeta as Record<string, Array<{ id: string; label: unknown }>>;
+    for (const side of ['destination', 'leavingFrom']) {
+      const list = Array.isArray(meta[side]) ? meta[side] : [];
+      // The SQL walks the option ids and looks the label up by id (first match).
+      group(side, side, false, list.map((o) => ({ id: String(o.id), label: list.find((x) => String(x.id) === String(o.id))?.label })), true);
+    }
+    group('when', 'when', false, [{ id: 'this_month' }, { id: 'next_month' }], false);
+  }
+  return jsonbOrder({
+    cityKey: snap.cityKey,
+    kinds,
+    selected: { kind, total: selected, minglaTotal: selected },
+    groups,
+    nearestCity: allZero ? snap.nearestCity ?? null : null,
+    stays: { enabled: snap.staysEnabled },
+  });
+}
+
+/** The kinds block of discover_v2_facets_exact, from the snapshot. */
+function kindTotals(snap: DiscoverSnapshot, base: Filters, ctx: Ctx) {
+  const kinds: Record<string, { total: number; available: boolean }> = {};
+  const put = (k: string, total: number) => { kinds[k] = { total, available: total > 0 }; };
+  put('events', count(snap, base, ctx));
+  put('experiences', snap.experiences ? countExperiences(snap, base, ctx) : Number(snap.totals.experiences ?? 0));
+  put('trips', snap.trips ? countTrips(snap, base, ctx) : Number(snap.totals.trips ?? 0));
+  put('stays', Number(snap.totals.stays ?? 0));
+  if (snap.venuesKind) put('venues', Number(snap.totals.venues ?? 0));
+  return kinds;
 }

@@ -37,6 +37,12 @@ const CDN_SHARED = "s-maxage=20, stale-while-revalidate=10";
 const EVENT_KEYS = ["id", "type", "currency", "timezone", "partyTypes", "vibeTags", "musicGenres", "brand",
   "title", "coverUrl", "coverType", "venueOrPlace", "slug", "dates", "more", "coveredUntil"];
 const BRAND_KEYS = ["id", "slug", "name", "photoUrl"];
+const TRIP_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "timezone", "currency", "destination",
+  "leavingFrom", "destinationText", "startsAtUtc", "endsAtUtc", "bookingDeadline", "listMinor", "saleMinor", "saleEndsAt"];
+const EXPERIENCE_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "timezone", "currency", "intents",
+  "canCollect", "firstPlace", "stops", "dates", "more", "coveredUntil"];
+const META_KEYS = ["id", "label"];
+const withBrand = (keys) => (row) => ({ ...pick(row, keys), brand: pick(row && row.brand, BRAND_KEYS) });
 
 const pick = (source, keys) => Object.fromEntries(keys.map((key) => [key, source == null ? null : source[key] ?? null]));
 
@@ -103,7 +109,15 @@ module.exports = async function exploreDiscoverHandler(req, res) {
         venuesKind: s.venuesKind === true,
         nearestCity: s.nearestCity ?? null,
         staysEnabled: s.staysEnabled === true,
-        events: s.events.map((e) => ({ ...pick(e, EVENT_KEYS), brand: pick(e.brand, BRAND_KEYS) })),
+        events: s.events.map(withBrand(EVENT_KEYS)),
+        ...(Array.isArray(s.trips) ? { trips: s.trips.map(withBrand(TRIP_KEYS)) } : {}),
+        ...(s.tripMeta && typeof s.tripMeta === "object" ? {
+          tripMeta: {
+            destination: (Array.isArray(s.tripMeta.destination) ? s.tripMeta.destination : []).map((o) => pick(o, META_KEYS)),
+            leavingFrom: (Array.isArray(s.tripMeta.leavingFrom) ? s.tripMeta.leavingFrom : []).map((o) => pick(o, META_KEYS)),
+          },
+        } : {}),
+        ...(Array.isArray(s.experiences) ? { experiences: s.experiences.map(withBrand(EXPERIENCE_KEYS)) } : {}),
       },
     };
     const remainingMs = Date.parse(String(data.validUntil)) - Date.now();

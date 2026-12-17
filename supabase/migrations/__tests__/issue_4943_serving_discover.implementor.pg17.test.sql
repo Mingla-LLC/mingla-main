@@ -89,6 +89,66 @@ INSERT INTO public.ticket_types(event_id, name, price_cents, currency, is_free, 
 SELECT id, 'General', CASE WHEN i % 4 = 0 THEN 0 ELSE (ARRAY[1500, 3000, 7500, 15000])[1 + i % 4] END, 'USD', i % 4 = 0,
   CASE WHEN i = 26 THEN 10 ELSE 100 END, CASE WHEN i = 26 THEN 10 ELSE 0 END, false, 1, 4, true, true, 0, false, false
 FROM t4943d_ev WHERE event_type = 'event';
+
+-- Experiences: 12 in the city (stops at the anchor), intents spread, free and
+-- paid places, dates tomorrow / the weekend / +3 days / +20 days.
+CREATE TEMP TABLE t4943d_x ON COMMIT DROP AS
+SELECT i, ('49430000-0000-4000-e100-' || lpad(i::text, 12, '0'))::uuid AS id,
+  (ARRAY['adventurous','first-date','romantic','group-fun'])[1 + i % 4] AS intent
+FROM generate_series(1, 12) AS i;
+INSERT INTO public.events(id, brand_id, created_by, title, slug, event_type, status, visibility, timezone, currency, city,
+  published_at, experience_intents, capacity_scope, booking_spacing_minutes, min_notice_minutes, created_at, updated_at)
+SELECT id, '49430000-0000-4000-d000-0000000000b1', '49430000-0000-4000-d000-000000000001', 'T4943 experience ' || i,
+  't4943-x-' || i, 'experience', 'scheduled', 'public', 'America/New_York', 'USD', 'T4943 City', now(),
+  ARRAY[intent] || CASE WHEN i % 3 = 0 THEN ARRAY['group-fun'] ELSE ARRAY[]::text[] END, 'total', 60, 0, now(), now()
+FROM t4943d_x;
+INSERT INTO public.experience_stops(event_id, stop_order, place_name, address, city, country_code, lat, lng)
+SELECT id, 0, 'Stop ' || i, '1 Main St', 'T4943 City', 'US', 35.78 + i / 1000.0, -78.64 FROM t4943d_x;
+INSERT INTO public.event_dates(event_id, start_at, end_at, timezone, is_master)
+SELECT x.id, s.start_at, s.start_at + interval '2 hours', 'America/New_York', s.n = 1
+FROM t4943d_x x
+CROSS JOIN LATERAL (VALUES
+  (1, CASE WHEN x.i % 2 = 0 THEN ((date_trunc('day', now() AT TIME ZONE 'America/New_York') + interval '1 day 10 hours') AT TIME ZONE 'America/New_York') END),
+  (2, CASE WHEN x.i % 3 = 0 THEN ((date_trunc('day', now() AT TIME ZONE 'America/New_York')
+      + ((6 - extract(isodow FROM now() AT TIME ZONE 'America/New_York')::int + 7) % 7) * interval '1 day'
+      + interval '11 hours') AT TIME ZONE 'America/New_York') END),
+  (3, now() + interval '3 days' + x.i * interval '13 minutes'),
+  (4, now() + interval '20 days' + x.i * interval '17 minutes')
+) AS s(n, start_at)
+WHERE s.start_at IS NOT NULL AND s.start_at > now();
+INSERT INTO public.ticket_types(event_id, name, price_cents, currency, is_free, quantity_total, is_unlimited,
+  min_purchase_qty, max_purchase_qty, available_online, available_in_person, display_order)
+SELECT id, 'Place', CASE WHEN i % 4 = 0 THEN 0 ELSE (ARRAY[2000, 5000, 9000])[1 + i % 3] END, 'USD', i % 4 = 0,
+  50, false, 1, 4, true, false, 0
+FROM t4943d_x;
+
+-- Trips: 6 from the US, destinations and departures spread, master dates this
+-- month and next month, one past its booking deadline.
+CREATE TEMP TABLE t4943d_t ON COMMIT DROP AS
+SELECT i, ('49430000-0000-4000-e200-' || lpad(i::text, 12, '0'))::uuid AS id,
+  (ARRAY['Lisbon','Accra','Tulum'])[1 + i % 3] AS dest, (ARRAY['PT','GH','MX'])[1 + i % 3] AS dest_cc,
+  (ARRAY['Raleigh','Atlanta'])[1 + i % 2] AS dep
+FROM generate_series(1, 6) AS i;
+INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency, city,
+  published_at, destination_text, theme, booking_deadline, created_at, updated_at)
+SELECT id, '49430000-0000-4000-d000-0000000000b1', 'T4943 trip ' || i, 't4943-t-' || i, 'trip', 'scheduled', 'public',
+  'America/New_York', 'USD', 'T4943 City', now(), 'To ' || dest,
+  jsonb_build_object('business_trip', jsonb_build_object('destinationCity', dest, 'destinationCountryCode', dest_cc,
+    'departureCity', dep, 'departureCountryCode', 'US')),
+  CASE WHEN i = 6 THEN now() - interval '1 hour' END, now(), now()
+FROM t4943d_t;
+INSERT INTO public.event_dates(event_id, start_at, end_at, timezone, is_master)
+SELECT id, CASE WHEN i % 2 = 0 THEN now() + interval '2 days' ELSE date_trunc('month', now()) + interval '1 month 5 days' END,
+  CASE WHEN i % 2 = 0 THEN now() + interval '6 days' ELSE date_trunc('month', now()) + interval '1 month 9 days' END,
+  'America/New_York', true
+FROM t4943d_t;
+WITH tt AS (
+  INSERT INTO public.ticket_types(event_id, name, price_cents, currency, is_free, quantity_total, is_unlimited,
+    min_purchase_qty, max_purchase_qty, available_online, available_in_person, display_order)
+  SELECT id, 'Package', 50000 + i * 1000, 'USD', false, 20, false, 1, 4, true, false, 0 FROM t4943d_t
+  RETURNING id, event_id
+)
+INSERT INTO public.trip_pricing_tiers(event_id, ticket_type_id, tier_name) SELECT event_id, id, 'Package' FROM tt;
 -- FIXTURE-END
 
 -- ---------------------------------------------------------------------------
@@ -130,7 +190,7 @@ SELECT public.t4943d_ok(NOT EXISTS (
     'musicGenres','partyTypes','slug','timezone','title','type','venueOrPlace','vibeTags']),
   'C-3 each event carries only the fields the client needs');
 SELECT public.t4943d_ok((SELECT array_agg(k ORDER BY k COLLATE "C") FROM t4943d_snap, jsonb_object_keys(s) k)
-  = ARRAY['cityKey','context','events','nearestCity','staysEnabled','totals','venuesKind'],
+  = ARRAY['cityKey','context','events','experiences','nearestCity','staysEnabled','totals','tripMeta','trips','venuesKind'],
   'C-4 the snapshot carries only the documented sections');
 SELECT public.t4943d_ok(
   EXISTS (SELECT 1 FROM t4943d_snap, jsonb_array_elements(s->'events') e WHERE e->>'id' = '49430000-0000-4000-e000-000000000033' AND (e->>'more')::boolean
@@ -140,6 +200,27 @@ SELECT public.t4943d_ok(
   AND EXISTS (SELECT 1 FROM t4943d_snap, jsonb_array_elements(s->'events') e WHERE e->>'id' = '49430000-0000-4000-e000-000000000035'
           AND jsonb_array_length(e->'dates') = 1),
   'C-5 a long series keeps 9 days and is marked; a sold-out event has no buyable date; an in-progress date is not a card date');
+
+SELECT public.t4943d_ok(
+  (SELECT array_agg(e->>'id' ORDER BY e->>'id') FROM t4943d_snap, jsonb_array_elements(s->'experiences') e WHERE jsonb_array_length(e->'dates') > 0)
+  = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('experiences', ARRAY['T4943 City'], 35.7796, -78.6382, 50,
+      'America/New_York', '{}'::jsonb, 0, 50) -> 'items') i)
+  AND (SELECT array_agg(e->>'id' ORDER BY e->>'id') FROM t4943d_snap, jsonb_array_elements(s->'trips') e)
+  = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('trips', ARRAY['T4943 City'], 35.7796, -78.6382, 50,
+      'America/New_York', '{"_countryCode":"US"}'::jsonb, 0, 50) -> 'items') i)
+  AND (SELECT s->'tripMeta' FROM t4943d_snap) = public.discover_v2_items('trips', ARRAY['T4943 City'], 35.7796, -78.6382, 50,
+      'America/New_York', '{"_countryCode":"US"}'::jsonb, 0, 1) -> 'facetOptions'
+  AND (SELECT count(*) FROM t4943d_snap, jsonb_array_elements(s->'experiences')) >= 10
+  AND (SELECT count(*) FROM t4943d_snap, jsonb_array_elements(s->'trips')) >= 4,
+  'C-6 experiences with a bookable date and trips are exactly the legacy lists; trip options are the legacy options');
+SELECT public.t4943d_ok(NOT EXISTS (
+  SELECT 1 FROM t4943d_snap, jsonb_array_elements(s->'experiences') e
+  WHERE (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(e) k) <> ARRAY['brand','canCollect','coverType','coverUrl',
+    'coveredUntil','currency','dates','firstPlace','id','intents','more','slug','stops','timezone','title'])
+  AND NOT EXISTS (SELECT 1 FROM t4943d_snap, jsonb_array_elements(s->'trips') e
+  WHERE (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(e) k) <> ARRAY['bookingDeadline','brand','coverType','coverUrl',
+    'currency','destination','destinationText','endsAtUtc','id','leavingFrom','listMinor','saleEndsAt','saleMinor','slug','startsAtUtc','timezone','title']),
+  'C-7 experiences and trips carry only the fields the client needs');
 
 -- ---------------------------------------------------------------------------
 -- D. Rebuild on change.

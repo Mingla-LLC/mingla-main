@@ -118,3 +118,22 @@ test("G4D-7 never per viewer; errors never cached; GET only", async () => {
   const post = await call(Q, built(), { method: "POST" });
   assert.equal(post.res.statusCode, 405);
 });
+
+test("G4D-8 trips, trip options and experiences are forwarded with only their documented fields", async () => {
+  const brand = { id: "b1", slug: "b", name: "B", photoUrl: null };
+  const trip = { id: "t1", slug: "t", brand, title: "T", coverUrl: null, coverType: null, timezone: "UTC", currency: "USD",
+    destination: "lisbon|PT", leavingFrom: "raleigh|US", destinationText: "To Lisbon", startsAtUtc: "2027-01-05T00:00:00+00:00",
+    endsAtUtc: "2027-01-09T00:00:00+00:00", bookingDeadline: null, listMinor: 51000, saleMinor: null, saleEndsAt: null };
+  const exp = { id: "x1", slug: "x", brand, title: "X", coverUrl: null, coverType: null, timezone: "UTC", currency: "USD",
+    intents: ["romantic"], canCollect: true, firstPlace: "Stop", stops: 1, dates: [], more: false, coveredUntil: null };
+  const tripMeta = { destination: [{ id: "lisbon|PT", label: "Lisbon, PT" }], leavingFrom: [] };
+  const leaky = { ...SNAPSHOT,
+    trips: [{ ...trip, internal: 1, brand: { ...brand, email: "x" } }],
+    tripMeta: { ...tripMeta, destination: [{ id: "lisbon|PT", label: "Lisbon, PT", secret: 1 }], extra: [1] },
+    experiences: [{ ...exp, description: "x" }] };
+  const { res } = await call(Q, built({ snapshot: leaky }));
+  const body = JSON.parse(res.body).snapshot;
+  assert.deepEqual(body.trips, [trip]);
+  assert.deepEqual(body.tripMeta, tripMeta);
+  assert.deepEqual(body.experiences, [exp]);
+});

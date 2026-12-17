@@ -1,5 +1,6 @@
 // #4943 step 1: Discover Events served from the per-city snapshot, end to end through handleDiscoverV2.
 //
+// MINGLA-INVARIANT: I-4943-DISCOVER-F1-KINDS | issue #4943 | Experiences and Trips requests in the snapshot cohort make no discover_v2_city_context / discover_v2_facets / discover_v2_items call and return the legacy response; a snapshot that cannot be used falls back to the legacy RPCs; Stays and Venues never touch the snapshot.
 // MINGLA-INVARIANT: I-4943-DISCOVER-F1 | issue #4943 | with issue_4943_discover_snapshot_pct on, an Events facets or page request for a city with a built snapshot makes no discover_v2_city_context / discover_v2_facets / discover_v2_items call and returns the legacy response; a route error, timeout, unreadable body, unbuilt or expired snapshot (or a question the snapshot cannot answer) returns the legacy response from the legacy RPCs, and an unbuilt or expired one asks the builder for the city; other kinds and pct 0 never touch the snapshot.
 //
 // FAILS-ON-REVERT: H-2/H-3 fail on the pre-#4943 handler (it always calls the shared RPCs);
@@ -135,8 +136,35 @@ Deno.test('H-6 an expired snapshot is not used: the legacy answer, and the city 
   assert(served.names.includes('issue_4943_discover_request'));
 });
 
-Deno.test('H-7 other kinds never touch the snapshot', async () => {
-  const seen: string[] = [];
-  await run('page', 100, 0, builtRoute(seen), 'experiences');
-  assertEquals(seen.length, 0);
+Deno.test('H-7 stays and venues never touch the snapshot', async () => {
+  for (const kind of ['stays', 'venues']) {
+    const seen: string[] = [];
+    await run('page', 100, 0, builtRoute(seen), kind);
+    assertEquals(seen.length, 0, kind);
+  }
+});
+
+async function runKind(op: 'facets' | 'page', pct: number, c: any, fetch?: (url: string, init?: RequestInit) => Promise<Response>) {
+  resetTicketmasterPoolForTests();
+  const client = fakeClient(pct, c);
+  const jsonError = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const request = { contract: 2, op, anchor, deviceTz: 'Europe/London', size: 20, filters: { kind: c.kind, f: userFilters(c.filters) } };
+  const res = await handleDiscoverV2(request as never, client as never, jsonError, { fetch, now: () => NOW });
+  const body = await res.json();
+  delete body.generatedAt;
+  return { body, names: client.calls.map((x) => x.name) };
+}
+
+Deno.test('H-8 experiences and trips: facets and pages from the snapshot, no shared RPC, same response; 503 falls back', async () => {
+  for (const c of fixture.kindCases) {
+    for (const op of ['facets', 'page'] as const) {
+      const legacy = await runKind(op, 0, c);
+      const served = await runKind(op, 100, c, builtRoute());
+      assertEquals(served.names.filter((x) => SHARED.includes(x)), [], `${c.kind} ${op}`);
+      assertEquals(JSON.stringify(served.body), JSON.stringify(legacy.body), `${c.kind} ${op} ${JSON.stringify(c.filters)}`);
+    }
+    const fallback = await runKind('facets', 100, c, json(503, { error: 'not_ready' }));
+    assert(fallback.names.includes('discover_v2_facets'));
+    assert(fallback.names.includes('issue_4943_discover_request'));
+  }
 });

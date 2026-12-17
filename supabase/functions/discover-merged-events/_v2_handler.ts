@@ -11,6 +11,8 @@ import {
   discoverContext,
   discoverEventsFacets,
   discoverEventsItems,
+  discoverKindFacets,
+  discoverKindItems,
   fetchDiscoverSnapshot,
   SnapshotUnavailable,
 } from "../_shared/discoverSnapshot.ts";
@@ -224,6 +226,8 @@ export function shouldLoadTicketmaster(request: Pick<DiscoverV2Request, "op" | "
 // snapshot (admin_config 'issue_4943_discover_snapshot_pct', absent = 0),
 // rolled out by city. 0 is the rollback.
 export const DISCOVER_SNAPSHOT_PCT_KEY = "issue_4943_discover_snapshot_pct";
+/** The Discover kinds answered from the snapshot (the others use the legacy RPCs). */
+export const SNAPSHOT_KINDS: readonly string[] = ["events", "experiences", "trips"];
 
 export interface DiscoverServingDeps {
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -244,7 +248,7 @@ function anchorBucket(key: string): number {
  * not built yet (or expired) also asks the builder for it.
  */
 async function loadDiscoverSnapshot(request: DiscoverV2Request, client: RpcClient, deps: DiscoverServingDeps): Promise<DiscoverSnapshot | null> {
-  if (request.filters.kind !== "events") return null;
+  if (!SNAPSHOT_KINDS.includes(request.filters.kind)) return null;
   const name = request.anchor.name?.trim() ?? "";
   const country = request.anchor.countryCode ? request.anchor.countryCode.toUpperCase() : null;
   if (!name || name.length > 80 || (country !== null && !/^[A-Z]{2}$/.test(country))) return null;
@@ -282,8 +286,12 @@ async function discoverWindows(client: RpcClient, timezone: string, nowIso: stri
     const { data, error } = await client.rpc("discover_v2_window", { p_when: when, p_tz: timezone, p_now: nowIso });
     return error || typeof data !== "string" ? null : data;
   };
-  const [horizon, tomorrow, weekend] = await Promise.all([ask("tm_horizon_120"), ask("tomorrow"), ask("weekend")]);
-  return horizon && tomorrow && weekend ? { tm_horizon_120: horizon, tomorrow, weekend } : null;
+  const [horizon, tomorrow, weekend, thisMonth, nextMonth] = await Promise.all([
+    ask("tm_horizon_120"), ask("tomorrow"), ask("weekend"), ask("this_month"), ask("next_month"),
+  ]);
+  return horizon && tomorrow && weekend && thisMonth && nextMonth
+    ? { tm_horizon_120: horizon, tomorrow, weekend, this_month: thisMonth, next_month: nextMonth }
+    : null;
 }
 
 /** Runs the snapshot answer; any doubt (SnapshotCannotAnswer, a missing window) uses the legacy RPC. */
@@ -347,7 +355,13 @@ export async function handleDiscoverV2(
         const nowIso = (serving.now?.() ?? new Date()).toISOString();
         const windows = await discoverWindows(client, timezone, nowIso);
         if (!windows) return null;
-        return { data: discoverEventsFacets(snap, { filters: sqlFilters, now: new Date(nowIso), windows, currency }), error: null };
+        const kind = request.filters.kind;
+        const args = { filters: sqlFilters, now: new Date(nowIso), windows, currency };
+        return {
+          data: kind === "events" ? discoverEventsFacets(snap, args)
+            : kind === "experiences" || kind === "trips" ? discoverKindFacets(snap, kind, args) : null,
+          error: null,
+        };
       },
       async () => await client.rpc("discover_v2_facets", { ...shared, p_currency: currency }),
     );
@@ -375,7 +389,13 @@ export async function handleDiscoverV2(
       const nowIso = (serving.now?.() ?? new Date()).toISOString();
       const windows = await discoverWindows(client, timezone, nowIso);
       if (!windows) return null;
-      return { data: discoverEventsItems(snap, { filters: sqlFilters, now: new Date(nowIso), windows, offset: cursor.m, limit: requestedSize }), error: null };
+      const kind = request.filters.kind;
+      const args = { filters: sqlFilters, now: new Date(nowIso), windows, offset: cursor.m, limit: requestedSize };
+      return {
+        data: kind === "events" ? discoverEventsItems(snap, args)
+          : kind === "experiences" || kind === "trips" ? discoverKindItems(snap, kind, args) : null,
+        error: null,
+      };
     },
     async () => await client.rpc("discover_v2_items", { ...shared, p_offset: cursor.m, p_limit: requestedSize }),
   );
