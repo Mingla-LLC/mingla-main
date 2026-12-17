@@ -81,6 +81,22 @@ function jsonError(body: unknown, status = 200, extraHeaders: Record<string, str
   });
 }
 
+// #4943: who is asking, for the per-client limit on new Discover cities: the
+// signed-in user's id from the (already verified) bearer token, else a hash of
+// the caller's address. Never stored in clear.
+async function discoverClientKey(req: Request): Promise<string> {
+  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/") ?? ""));
+    if (typeof payload?.sub === "string" && payload.sub.length > 0) return `user:${payload.sub}`;
+  } catch {
+    // no user: fall through to the address
+  }
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+  return `ip:${[...new Uint8Array(digest)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -105,7 +121,7 @@ serve(async (req: Request): Promise<Response> => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     if (!supabaseUrl || !serviceKey) return jsonError({ error: "supabase_env_missing" }, 500);
     const client = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-    return handleDiscoverV2(rawBody, client, jsonError);
+    return handleDiscoverV2(rawBody, client, jsonError, { clientKey: await discoverClientKey(req) });
   }
 
   const body = rawBody as DiscoverMergedRequest;

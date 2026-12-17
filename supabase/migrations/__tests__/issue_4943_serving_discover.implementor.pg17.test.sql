@@ -1,6 +1,7 @@
 -- #4943 step 1 Discover snapshots (20290212004943): executable PostgreSQL 17 proof. BEGIN ... ROLLBACK.
 --
 -- MINGLA-INVARIANT: I-4943-DISCOVER-A2 | issue #4943 | a Discover snapshot holds exactly the events discover_v2_event_base lists for its anchor, each with its buyable dates in card order, and only the fields the client needs (no description, no internal fields); a write to events, event_dates or ticket_types queues the anchors it can affect and rebuilds nothing in the writer's transaction; the builder rebuilds them and refreshes expiring active anchors inside its budget.
+-- MINGLA-INVARIANT: I-4943-DISCOVER-PULL | issue #4943 | no Discover trigger runs in a purchase or other high-write transaction: events, dates, ticket types, orders, tickets, checkout sessions and the like are read by the builder tick through a fingerprint of each city's watch set, and a moved fingerprint rebuilds the city; anchors sit on the 0.05-degree grid and new ones are limited per client; the queue is unique per city.
 -- MINGLA-INVARIANT: I-4943-DISCOVER-A3 | issue #4943 | the public read tells 'built' from 'unbuilt' and 'expired' (an expired snapshot is never returned), rejects malformed anchors, and is the only Discover serving function anon may call; anchors are registered only by the service role, at most 60 new a minute.
 -- MINGLA-INVARIANT: I-4943-DISCOVER-A4 | issue #4943 | the Discover builder adds no cron slot: it runs inside issue_4943_build_serving_tick after the place builder, each in its own error trap.
 --
@@ -155,32 +156,32 @@ INSERT INTO public.trip_pricing_tiers(event_id, ticket_type_id, tier_name) SELEC
 -- R. Registration, the unbuilt state and the build.
 -- ---------------------------------------------------------------------------
 DELETE FROM public.serving_discover_queue;
-SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) ->> 'state' = 'unbuilt'
-  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) -> 'snapshot' = 'null'::jsonb,
+SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) ->> 'state' = 'unbuilt'
+  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) -> 'snapshot' = 'null'::jsonb,
   'R-1 an anchor nobody built reads as unbuilt, with no snapshot');
-SELECT public.issue_4943_discover_request('T4943 City', 'US', 35.7796, -78.6382) AS t4943d_r1 \gset
-SELECT public.issue_4943_discover_request('T4943 City', 'US', 35.7796, -78.6382) AS t4943d_r2 \gset
+SELECT public.issue_4943_discover_request('T4943 City', 'US', 35.8, -78.65, 'client-a') AS t4943d_r1 \gset
+SELECT public.issue_4943_discover_request('T4943 City', 'US', 35.8, -78.65, 'client-a') AS t4943d_r2 \gset
 SELECT public.t4943d_ok(:'t4943d_r1' = 'queued' AND :'t4943d_r2' = 'queued'
   AND (SELECT count(*) FROM public.serving_discover_queue) = 1
   AND (SELECT count(*) FROM public.serving_discover_anchors) = 1,
   'R-2 a miss registers the anchor and queues it once');
 SELECT (public.issue_4943_build_discover(interval '1 minute') ->> 'built')::int AS t4943d_built \gset
 SELECT public.t4943d_ok(:t4943d_built = 1, 'R-3 the builder builds the queued anchor');
-SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) ->> 'state' = 'built'
-  AND jsonb_array_length(public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) #> '{snapshot,events}') >= 30,
+SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) ->> 'state' = 'built'
+  AND jsonb_array_length(public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) #> '{snapshot,events}') >= 30,
   'R-4 the read now returns the built snapshot');
 
 -- ---------------------------------------------------------------------------
 -- C. Content: exactly the legacy list, only client fields.
 -- ---------------------------------------------------------------------------
 CREATE TEMP TABLE t4943d_snap ON COMMIT DROP AS
-SELECT public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) -> 'snapshot' AS s;
+SELECT public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) -> 'snapshot' AS s;
 SELECT public.t4943d_ok(
   (SELECT array_agg(e->>'id' ORDER BY e->>'id') FROM t4943d_snap, jsonb_array_elements(s->'events') e)
-  = (SELECT array_agg(b.row->>'id' ORDER BY b.row->>'id') FROM public.discover_v2_event_base(ARRAY['T4943 City'], now(), NULL, NULL, NULL, NULL, -78.6382, 35.7796, 50) b(row)),
+  = (SELECT array_agg(b.row->>'id' ORDER BY b.row->>'id') FROM public.discover_v2_event_base(ARRAY['T4943 City'], now(), NULL, NULL, NULL, NULL, -78.65, 35.8, 50) b(row)),
   'C-1 the snapshot holds exactly the events the legacy base lists');
 SELECT public.t4943d_ok(NOT EXISTS (
-  SELECT 1 FROM jsonb_array_elements((public.discover_v2_items('events', ARRAY['T4943 City'], 35.7796, -78.6382, 50, 'America/New_York', '{}'::jsonb, 0, 50)) -> 'items') card
+  SELECT 1 FROM jsonb_array_elements((public.discover_v2_items('events', ARRAY['T4943 City'], 35.8, -78.65, 50, 'America/New_York', '{}'::jsonb, 0, 50)) -> 'items') card
   WHERE NOT EXISTS (SELECT 1 FROM t4943d_snap, jsonb_array_elements(s->'events') e
     WHERE e->>'id' = card->>'id' AND e #>> '{dates,0,0}' = card->>'startsAtUtc')),
   'C-2 every legacy card date is the first stored date of its event');
@@ -203,12 +204,12 @@ SELECT public.t4943d_ok(
 
 SELECT public.t4943d_ok(
   (SELECT array_agg(e->>'id' ORDER BY e->>'id') FROM t4943d_snap, jsonb_array_elements(s->'experiences') e WHERE jsonb_array_length(e->'dates') > 0)
-  = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('experiences', ARRAY['T4943 City'], 35.7796, -78.6382, 50,
+  = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('experiences', ARRAY['T4943 City'], 35.8, -78.65, 50,
       'America/New_York', '{}'::jsonb, 0, 50) -> 'items') i)
   AND (SELECT array_agg(e->>'id' ORDER BY e->>'id') FROM t4943d_snap, jsonb_array_elements(s->'trips') e)
-  = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('trips', ARRAY['T4943 City'], 35.7796, -78.6382, 50,
+  = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('trips', ARRAY['T4943 City'], 35.8, -78.65, 50,
       'America/New_York', '{"_countryCode":"US"}'::jsonb, 0, 50) -> 'items') i)
-  AND (SELECT s->'tripMeta' FROM t4943d_snap) = public.discover_v2_items('trips', ARRAY['T4943 City'], 35.7796, -78.6382, 50,
+  AND (SELECT s->'tripMeta' FROM t4943d_snap) = public.discover_v2_items('trips', ARRAY['T4943 City'], 35.8, -78.65, 50,
       'America/New_York', '{"_countryCode":"US"}'::jsonb, 0, 1) -> 'facetOptions'
   AND (SELECT count(*) FROM t4943d_snap, jsonb_array_elements(s->'experiences')) >= 10
   AND (SELECT count(*) FROM t4943d_snap, jsonb_array_elements(s->'trips')) >= 4,
@@ -226,34 +227,51 @@ SELECT public.t4943d_ok(NOT EXISTS (
 -- D. Rebuild on change.
 -- ---------------------------------------------------------------------------
 SELECT public.t4943d_ok(NOT EXISTS (SELECT 1 FROM public.serving_discover_queue), 'D-0 the queue is empty after the build');
+CREATE FUNCTION pg_temp.t4943d_moved() RETURNS boolean LANGUAGE sql AS $f$
+  SELECT public.issue_4943_discover_hot_fp(s.watch) IS DISTINCT FROM s.hot_fp FROM public.serving_discover_snapshots s
+  JOIN public.serving_discover_anchors a USING (anchor_key) WHERE a.city_name = 'T4943 City'
+$f$;
+SELECT public.t4943d_ok(NOT pg_temp.t4943d_moved(), 'D-0b a fresh build leaves the fingerprint unmoved');
 UPDATE public.events SET title = 'T4943 renamed' WHERE id = '49430000-0000-4000-e000-000000000002';
-SELECT public.t4943d_ok(EXISTS (SELECT 1 FROM public.serving_discover_queue)
-  AND (SELECT s #>> '{events,0,title}' FROM t4943d_snap) IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) #> '{snapshot,events}') e
+SELECT public.t4943d_ok(NOT EXISTS (SELECT 1 FROM public.serving_discover_queue)
+  AND NOT EXISTS (SELECT 1 FROM public.serving_discover_changes)
+  AND pg_temp.t4943d_moved()
+  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) #> '{snapshot,events}') e
                   WHERE e->>'title' = 'T4943 renamed'),
-  'D-1 an event edit queues its anchor and changes no snapshot in the same transaction');
-SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
-SELECT public.t4943d_ok(EXISTS (SELECT 1 FROM jsonb_array_elements(public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) #> '{snapshot,events}') e
-  WHERE e->>'title' = 'T4943 renamed'), 'D-2 the builder applies it');
+  'D-1 an event edit writes nothing extra in the writer''s transaction; the city''s fingerprint moves');
+SELECT (public.issue_4943_build_discover(interval '1 minute') ->> 'moved')::int AS t4943d_moved \gset
+SELECT public.t4943d_ok(:t4943d_moved = 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) #> '{snapshot,events}') e
+  WHERE e->>'title' = 'T4943 renamed'), 'D-2 the next tick notices it (pull) and rebuilds the city');
 UPDATE public.ticket_types SET price_cents = 99999 WHERE event_id = '49430000-0000-4000-e000-000000000003';
-SELECT public.t4943d_ok(EXISTS (SELECT 1 FROM public.serving_discover_queue), 'D-3 a ticket price edit queues the anchor');
-DELETE FROM public.serving_discover_queue;
-UPDATE public.events SET title = 'T4943 far edit' WHERE id = '49430000-0000-4000-e000-000000000039';
-SELECT public.t4943d_ok(NOT EXISTS (SELECT 1 FROM public.serving_discover_queue), 'D-4 an edit far away (another city, 1,700 km) queues nothing');
-UPDATE public.event_dates SET end_at = end_at + interval '1 minute' WHERE event_id = '49430000-0000-4000-e000-000000000014' AND NOT is_master;
-SELECT public.t4943d_ok(EXISTS (SELECT 1 FROM public.serving_discover_queue), 'D-5 a date edit in the suburb within the radius queues the anchor');
+SELECT public.t4943d_ok(pg_temp.t4943d_moved() AND NOT EXISTS (SELECT 1 FROM public.serving_discover_queue),
+  'D-3 a ticket price edit moves the fingerprint without any write');
 SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
+UPDATE public.events SET title = 'T4943 far edit' WHERE id = '49430000-0000-4000-e000-000000000039';
+SELECT public.t4943d_ok(NOT pg_temp.t4943d_moved(), 'D-4 an edit far away (another city, 1,700 km) does not move this city');
+UPDATE public.event_dates SET end_at = end_at + interval '1 minute' WHERE event_id = '49430000-0000-4000-e000-000000000014' AND NOT is_master;
+SELECT public.t4943d_ok(pg_temp.t4943d_moved(), 'D-5 a date edit in the suburb within the radius moves this city');
+SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
+INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency, city, published_at, created_at, updated_at)
+VALUES ('49430000-0000-4000-e000-000000000099', '49430000-0000-4000-d000-0000000000b1', 'T4943 new', 't4943-new', 'event', 'scheduled',
+  'public', 'America/New_York', 'USD', 'T4943 City', now(), now(), now());
+SELECT public.t4943d_ok(EXISTS (SELECT 1 FROM public.serving_discover_changes WHERE mode = 'event' AND key = '49430000-0000-4000-e000-000000000099'),
+  'D-6 a new event (not in any watch set yet) is noted by its own cold trigger');
+SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
+SELECT public.t4943d_ok(NOT EXISTS (SELECT 1 FROM public.serving_discover_changes)
+  AND (SELECT watch->'events' @> '["49430000-0000-4000-e000-000000000099"]' FROM public.serving_discover_snapshots s
+       JOIN public.serving_discover_anchors a USING (anchor_key) WHERE a.city_name = 'T4943 City'),
+  'D-7 the tick resolves the change, rebuilds the city and now watches the new event');
 
 -- ---------------------------------------------------------------------------
 -- E. Expiry and refresh.
 -- ---------------------------------------------------------------------------
 UPDATE public.serving_discover_snapshots SET valid_until = now() - interval '1 second';
-SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) ->> 'state' = 'expired'
-  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) -> 'snapshot' = 'null'::jsonb,
+SELECT public.t4943d_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) ->> 'state' = 'expired'
+  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) -> 'snapshot' = 'null'::jsonb,
   'E-1 an expired snapshot is never returned');
 SELECT (public.issue_4943_build_discover(interval '1 minute') ->> 'built')::int AS t4943d_rebuilt \gset
 SELECT public.t4943d_ok(:t4943d_rebuilt = 1
-  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) ->> 'state' = 'built',
+  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) ->> 'state' = 'built',
   'E-2 the builder refreshes an expiring active anchor on its own');
 
 -- ---------------------------------------------------------------------------
@@ -266,13 +284,22 @@ SELECT public.t4943d_ok(
   AND public.issue_4943_serving_discover('City', 'USA', 1, 1) IS NULL
   AND public.issue_4943_serving_discover('City', 'US', 91, 1) IS NULL
   AND public.issue_4943_serving_discover('City', 'US', 1, -181) IS NULL
-  AND public.issue_4943_discover_request('City', 'US', 95, 1) = 'invalid',
-  'B-1 malformed anchors read as nothing and are never registered');
-SELECT public.issue_4943_discover_request('T4943 burst ' || n, 'US', 1, 1) FROM generate_series(1, 70) n \g /dev/null
-SELECT public.issue_4943_discover_request('T4943 burst x', 'US', 1, 1) AS t4943d_burst \gset
-SELECT public.t4943d_ok((SELECT count(*) FROM public.serving_discover_anchors WHERE city_name LIKE 'T4943 burst %') = 59
-  AND :'t4943d_burst' = 'rate_limited',
-  'B-2 at most 60 new anchors a minute (the fixture anchor counts)');
+  AND public.issue_4943_discover_request('City', 'US', 95, 1, 'client-a') = 'invalid'
+  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) IS NULL
+  AND public.issue_4943_discover_request('T4943 City', 'US', 35.7796, -78.6382, 'client-a') = 'invalid'
+  AND public.issue_4943_serving_discover('T4943 City', 'US', 35.81, -78.65) IS NULL,
+  'B-1 malformed anchors and coordinates off the 0.05-degree grid read as nothing and are never registered');
+SELECT public.issue_4943_discover_request('T4943 burst ' || n, 'US', 1, 1, 'client-b') FROM generate_series(1, 40) n \g /dev/null
+SELECT public.issue_4943_discover_request('T4943 burst x', 'US', 1, 1, 'client-b') AS t4943d_burst \gset
+SELECT public.issue_4943_discover_request('T4943 other', 'US', 1, 1, 'client-c') AS t4943d_other \gset
+SELECT public.issue_4943_discover_request('T4943 burst 1', 'US', 1, 1, 'client-b') AS t4943d_known \gset
+SELECT public.t4943d_ok((SELECT count(*) FROM public.serving_discover_anchors WHERE city_name LIKE 'T4943 burst %') = 30
+  AND :'t4943d_burst' = 'rate_limited' AND :'t4943d_other' = 'queued' AND :'t4943d_known' = 'queued',
+  'B-2 one client may add 30 new cities an hour; other clients and known cities are unaffected');
+SELECT public.t4943d_ok(
+  EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'serving_discover_queue_anchor_key' AND contype = 'u')
+  AND (SELECT count(*) FROM public.serving_discover_queue) = (SELECT count(DISTINCT anchor_key) FROM public.serving_discover_queue),
+  'B-3 the queue holds each city once (unique key)');
 
 -- ---------------------------------------------------------------------------
 -- G. Grants.
@@ -284,6 +311,15 @@ SELECT public.t4943d_ok(NOT EXISTS (
     AND p.proname NOT IN ('issue_4943_serving_place_cell', 'issue_4943_serving_discover')
     AND has_function_privilege(r.role, p.oid, 'EXECUTE')),
   'G-1 only the two snapshot reads are callable by anon or authenticated');
+SELECT public.t4943d_ok(NOT EXISTS (
+  SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+  WHERE t.tgname LIKE 'issue_4943%' AND c.relname = ANY(ARRAY['event_dates', 'ticket_types', 'ticket_checkout_sessions',
+    'ticket_checkout_session_items', 'ticket_checkout_session_event_dates', 'orders', 'order_line_items', 'tickets',
+    'ticket_event_dates', 'discount_uses', 'brand_discounts', 'brand_discount_targets', 'stay_inventory_holds',
+    'stay_inventory_hold_slices', 'stay_inventory_commitments', 'venue_membership_subscriptions', 'profiles', 'creator_accounts']))
+  AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.events'::regclass AND t.tgname LIKE 'issue_4943%'
+    AND t.tgname NOT IN ('issue_4943_discover_event_new', 'issue_4943_discover_event_moved')),
+  'G-0 no Discover trigger on any purchase-path table (events keeps only the insert / place-change triggers)');
 SELECT public.t4943d_ok(
   has_function_privilege('anon', 'public.issue_4943_serving_discover(text, text, double precision, double precision)', 'EXECUTE')
   AND NOT has_table_privilege('anon', 'public.serving_discover_snapshots', 'SELECT')

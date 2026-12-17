@@ -238,6 +238,8 @@ export interface DiscoverServingDeps {
   timeoutMs?: number;
   /** Tests pin the clock to the moment the parity fixture was captured. */
   now?: () => Date;
+  /** Who is asking (signed-in user id, else a hash of the caller's address): limits new-city registrations per client. */
+  clientKey?: string;
 }
 
 function anchorBucket(key: string): number {
@@ -251,11 +253,26 @@ function anchorBucket(key: string): number {
  * answer). A snapshot that cannot be used is logged as `serving_fallback`; one
  * not built yet (or expired) also asks the builder for it.
  */
-async function loadDiscoverSnapshot(request: DiscoverV2Request, client: RpcClient, deps: DiscoverServingDeps): Promise<DiscoverSnapshot | null> {
-  if (!SNAPSHOT_KINDS.includes(request.filters.kind)) return null;
+/** The Discover anchor grid: 0.05 degrees (about 5.5 km). */
+export function snapToGrid(value: number): number {
+  return Number((Math.round(value * 20) / 20).toFixed(2));
+}
+
+/**
+ * In the snapshot cohort the anchor is snapped to the 0.05-degree grid for the
+ * whole request (snapshot and legacy fallback alike), so nearby people share one
+ * city snapshot and one CDN copy and the two paths answer the same question.
+ */
+async function loadDiscoverSnapshot(
+  request: DiscoverV2Request,
+  client: RpcClient,
+  deps: DiscoverServingDeps,
+): Promise<{ snap: DiscoverSnapshot | null; request: DiscoverV2Request }> {
+  const none = { snap: null, request };
+  if (!SNAPSHOT_KINDS.includes(request.filters.kind)) return none;
   const name = request.anchor.name?.trim() ?? "";
   const country = request.anchor.countryCode ? request.anchor.countryCode.toUpperCase() : null;
-  if (!name || name.length > 80 || (country !== null && !/^[A-Z]{2}$/.test(country))) return null;
+  if (!name || name.length > 80 || (country !== null && !/^[A-Z]{2}$/.test(country))) return none;
   let pct = 0;
   try {
     const { data } = await client.from("admin_config").select("value").eq("key", DISCOVER_SNAPSHOT_PCT_KEY).maybeSingle();
@@ -263,24 +280,30 @@ async function loadDiscoverSnapshot(request: DiscoverV2Request, client: RpcClien
   } catch {
     pct = 0;
   }
-  if (!(pct > 0) || anchorBucket(`${name}|${request.anchor.lat}|${request.anchor.lng}`) >= pct) return null;
-  const anchor = { name, country, lat: request.anchor.lat, lng: request.anchor.lng };
+  const lat = snapToGrid(request.anchor.lat);
+  const lng = snapToGrid(request.anchor.lng);
+  if (!(pct > 0) || anchorBucket(`${name}|${lat}|${lng}`) >= pct) return none;
+  const snapped: DiscoverV2Request = { ...request, anchor: { ...request.anchor, lat, lng } };
+  const anchor = { name, country, lat, lng };
   try {
-    return await fetchDiscoverSnapshot(anchor, {
+    const snap = await fetchDiscoverSnapshot(anchor, {
       fetch: deps.fetch,
       timeoutMs: deps.timeoutMs,
       now: deps.now ? () => deps.now!().getTime() : undefined,
     });
+    return { snap, request: snapped };
   } catch (err) {
     console.warn(`[discover-merged-events] serving_fallback reason=${String((err as Error)?.message ?? err).slice(0, 160)}`);
     if (err instanceof SnapshotUnavailable && err.notReady) {
       try {
-        await client.rpc("issue_4943_discover_request", { p_name: name, p_country: country, p_lat: anchor.lat, p_lng: anchor.lng });
+        await client.rpc("issue_4943_discover_request", {
+          p_name: name, p_country: country, p_lat: anchor.lat, p_lng: anchor.lng, p_client: deps.clientKey ?? "unknown",
+        });
       } catch (registerErr) {
         console.warn(`[discover-merged-events] serving_register_failed ${String((registerErr as Error)?.message ?? registerErr).slice(0, 120)}`);
       }
     }
-    return null;
+    return { snap: null, request: snapped };
   }
 }
 
@@ -310,15 +333,15 @@ async function fromSnapshotOr<T>(label: string, snapshot: () => Promise<T | null
 }
 
 export async function handleDiscoverV2(
-  request: DiscoverV2Request,
+  incoming: DiscoverV2Request,
   client: RpcClient,
   jsonError: ErrorResponse,
   serving: DiscoverServingDeps = {},
 ): Promise<Response> {
-  const requestedSize = request.size ?? 20;
+  const requestedSize = incoming.size ?? 20;
   if (!Number.isInteger(requestedSize) || requestedSize < 1 || requestedSize > 50) return jsonError({ error: "invalid_page_size" }, 400);
+  const { snap, request } = await loadDiscoverSnapshot(incoming, client, serving);
   const cityNames = request.anchor.name?.trim() ? [request.anchor.name.trim()] : [];
-  const snap = await loadDiscoverSnapshot(request, client, serving);
   const { data: contextData, error: contextError } = snap
     ? { data: discoverContext(snap, request.deviceTz ?? "UTC"), error: null }
     : await client.rpc("discover_v2_city_context", { p_city_names: cityNames, p_lat: request.anchor.lat, p_lng: request.anchor.lng, p_radius_km: request.anchor.radiusKm, p_device_tz: request.deviceTz ?? "UTC" });

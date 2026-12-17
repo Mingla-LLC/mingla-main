@@ -1,5 +1,6 @@
 // #4943 step 1: Discover Events served from the per-city snapshot, end to end through handleDiscoverV2.
 //
+// MINGLA-INVARIANT: I-4943-DISCOVER-GRID | issue #4943 | in the snapshot cohort the Discover anchor is snapped to the 0.05-degree grid for the whole request (snapshot URL, legacy fallback and registration alike), and registration names the asking client.
 // MINGLA-INVARIANT: I-4943-DISCOVER-F1-KINDS | issue #4943 | Experiences and Trips requests in the snapshot cohort make no discover_v2_city_context / discover_v2_facets / discover_v2_items call and return the legacy response; a snapshot that cannot be used falls back to the legacy RPCs; Venues and Stays are served the same way (H-9, H-10).
 // MINGLA-INVARIANT: I-4943-DISCOVER-F1 | issue #4943 | with issue_4943_discover_snapshot_pct on, an Events facets or page request for a city with a built snapshot makes no discover_v2_city_context / discover_v2_facets / discover_v2_items call and returns the legacy response; a route error, timeout, unreadable body, unbuilt or expired snapshot (or a question the snapshot cannot answer) returns the legacy response from the legacy RPCs, and an unbuilt or expired one asks the builder for the city; other kinds and pct 0 never touch the snapshot.
 //
@@ -14,6 +15,7 @@ import { resetTicketmasterPoolForTests } from '../_v2_tm_pool.ts';
 
 const fixture = JSON.parse(await Deno.readTextFile(new URL('./fixtures/issue_4943_discover_parity.json', import.meta.url)));
 const NOW = new Date(fixture.now);
+// A device position: in the cohort it is snapped to the 0.05-degree grid (35.8, -78.65) for the whole request.
 const anchor = { name: 'T4943 City', stateCode: null, countryCode: 'US', lat: 35.7796, lng: -78.6382, radiusKm: 50 };
 const caseOf = (n: number) => fixture.cases[n];
 const userFilters = (filters: Record<string, unknown>) =>
@@ -70,7 +72,7 @@ async function run(op: 'facets' | 'page', pct: number, caseN: number, fetch?: (u
   const jsonError = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const request = { contract: 2, op, anchor, deviceTz: 'Europe/London', size: 20,
     filters: { kind, f: kind === 'events' ? userFilters(c.filters) : {} } };
-  const res = await handleDiscoverV2(request as never, client as never, jsonError, { fetch, timeoutMs, now: () => NOW });
+  const res = await handleDiscoverV2(request as never, client as never, jsonError, { fetch, timeoutMs, now: () => NOW, clientKey: 'user:test-client' });
   const body = await res.json();
   delete body.generatedAt;
   return { client, body, status: res.status, names: client.calls.map((x) => x.name) };
@@ -87,7 +89,7 @@ Deno.test('H-1 pct 0: no snapshot, the legacy RPCs answer', async () => {
 
 for (const n of [0, 2, 4, 6, 8, 9]) {
   Deno.test(`H-2 facets case ${n}: from the snapshot, no shared RPC, same response`, async () => {
-    const legacy = await run('facets', 0, n);
+    const legacy = await run('facets', 100, n, json(503, { error: 'not_ready' }));
     const seen: string[] = [];
     const served = await run('facets', 100, n, builtRoute(seen));
     assertEquals(seen.length, 1);
@@ -98,7 +100,7 @@ for (const n of [0, 2, 4, 6, 8, 9]) {
 
 Deno.test('H-3 page: from the snapshot, no shared RPC, same response', async () => {
   for (const n of [0, 3, 7]) {
-    const legacy = await run('page', 0, n);
+    const legacy = await run('page', 100, n, json(503, { error: 'not_ready' }));
     const served = await run('page', 100, n, builtRoute());
     assertEquals(served.names.filter((x) => SHARED.includes(x)), []);
     assertEquals(JSON.stringify(served.body), JSON.stringify(legacy.body));
@@ -106,16 +108,21 @@ Deno.test('H-3 page: from the snapshot, no shared RPC, same response', async () 
 });
 
 Deno.test('H-4 not built yet (503): the legacy answer, and the city is queued for a build', async () => {
-  const legacy = await run('facets', 0, 4);
+  const legacy = await run('facets', 100, 4, json(503, { error: 'not_ready' }));
   const served = await run('facets', 100, 4, json(503, { error: 'not_ready', state: 'unbuilt' }));
   assert(served.names.includes('discover_v2_facets'));
   const reg = served.client.calls.find((x) => x.name === 'issue_4943_discover_request');
-  assertEquals(reg?.args, { p_name: 'T4943 City', p_country: 'US', p_lat: 35.7796, p_lng: -78.6382 });
+  assertEquals(reg?.args, { p_name: 'T4943 City', p_country: 'US', p_lat: 35.8, p_lng: -78.65, p_client: 'user:test-client' });
+  const urls: string[] = [];
+  await run('facets', 100, 4, (url) => { urls.push(url); return json(503, {})(); });
+  assert(urls[0].includes('lat=35.8&lng=-78.65'), `the snapshot URL uses the grid point: ${urls[0]}`);
+  const ctx = served.client.calls.find((x) => x.name === 'discover_v2_city_context');
+  assertEquals([ctx?.args?.p_lat, ctx?.args?.p_lng], [35.8, -78.65], 'the legacy fallback answers the same snapped question');
   assertEquals(JSON.stringify(served.body), JSON.stringify(legacy.body));
 });
 
 Deno.test('H-5 route error, unreadable body or a hung route: the legacy answer, nothing queued', async () => {
-  const legacy = await run('facets', 0, 4);
+  const legacy = await run('facets', 100, 4, json(503, { error: 'not_ready' }));
   const hang = (_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
     const t = setTimeout(() => resolve(new Response('{}')), 2000);
     init?.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('timed out', 'TimeoutError')); });
@@ -151,7 +158,7 @@ async function runKind(op: 'facets' | 'page', pct: number, c: any, fetch?: (url:
 Deno.test('H-8 experiences and trips: facets and pages from the snapshot, no shared RPC, same response; 503 falls back', async () => {
   for (const c of fixture.kindCases) {
     for (const op of ['facets', 'page'] as const) {
-      const legacy = await runKind(op, 0, c);
+      const legacy = await runKind(op, 100, c, json(503, { error: 'not_ready' }));
       const served = await runKind(op, 100, c, builtRoute());
       assertEquals(served.names.filter((x) => SHARED.includes(x)), [], `${c.kind} ${op}`);
       assertEquals(JSON.stringify(served.body), JSON.stringify(legacy.body), `${c.kind} ${op} ${JSON.stringify(c.filters)}`);
@@ -189,7 +196,7 @@ Deno.test(`${label}: facets and pages from the snapshot, no shared RPC, same res
         delete body.generatedAt;
         return { body, names: client.calls.map((x) => x.name) };
       };
-      const legacy = await go(0);
+      const legacy = await go(100, json(503, { error: 'not_ready' }));
       const served = await go(100, route);
       assertEquals(served.names.filter((x) => SHARED.includes(x)), [], `${kind} ${op}`);
       assertEquals(JSON.stringify(served.body), JSON.stringify(legacy.body), `${kind} ${op} ${JSON.stringify(c.filters)}`);

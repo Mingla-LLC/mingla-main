@@ -28,7 +28,11 @@ const { requestRpcJson } = require("../../../server/supabaseRpc");
 const firstQueryValue = (value) => (Array.isArray(value) ? value[0] : value);
 
 const ALLOWED_PARAMS = new Set(["country", "lat", "lng", "name"]);
-const COORD = /^-?\d{1,3}(\.\d{1,17})?$/;
+// Anchors sit on the 0.05-degree grid (the edge function snaps them): at most
+// two decimals, a multiple of 0.05. Anything finer is refused, so device
+// coordinates can never become separate cache entries.
+const COORD = /^-?\d{1,3}(\.\d{1,2})?$/;
+const onGrid = (n) => Math.abs(n * 20 - Math.round(n * 20)) < 1e-9;
 const COUNTRY = /^[A-Z]{2}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -42,10 +46,12 @@ const TRIP_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "tim
 const EXPERIENCE_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "timezone", "currency", "intents",
   "canCollect", "firstPlace", "stops", "dates", "more", "coveredUntil"];
 const META_KEYS = ["id", "label"];
+// Stays: answers only (bookable yes/no per guests and check-in), never inventory.
 const STAY_KEYS = ["venueId", "brand", "venueSlug", "venueName", "city", "coverMediaUrl", "coverMediaType", "currency",
-  "createdAt", "propertyKind", "timezone", "checkInTime", "horizonDays", "offeringId", "minGuests", "maxGuests", "quantity",
-  "maxAdvanceDays", "minNoticeMinutes", "amountMinor", "coverPath", "windowStart", "windowDays", "nights", "sellableAfter"];
-const NIGHT_KEYS = ["date", "sellable", "stopSell", "minNights", "maxNights", "committed", "reconciling", "holds"];
+  "createdAt", "propertyKind", "timezone", "offeringId", "amountMinor", "coverPath"];
+const STAY_ANSWER_KEYS = ["none", "tonight", "tomorrow", "weekend"];
+const stayAnswers = (a) => Object.fromEntries(STAY_ANSWER_KEYS.map((k) => [k,
+  a && typeof a[k] === "string" && /^[01]{8}$/.test(a[k]) ? a[k] : "00000000"]));
 const VENUE_KEYS = ["venueId", "brand", "venueSlug", "venueName", "venueType", "city", "createdAt", "timezone",
   "coverUrl", "coverType", "coverHue", "facts"];
 const withBrand = (keys) => (row) => ({ ...pick(row, keys), brand: pick(row && row.brand, BRAND_KEYS) });
@@ -84,8 +90,8 @@ module.exports = async function exploreDiscoverHandler(req, res) {
   const lngN = Number(lng);
   if (extra || typeof name !== "string" || name.trim() !== name || name.length < 1 || name.length > 80 || CONTROL.test(name) ||
       (country !== undefined && (typeof country !== "string" || !COUNTRY.test(country))) ||
-      typeof lat !== "string" || !COORD.test(lat) || !(latN >= -90 && latN <= 90) ||
-      typeof lng !== "string" || !COORD.test(lng) || !(lngN >= -180 && lngN <= 180)) {
+      typeof lat !== "string" || !COORD.test(lat) || !(latN >= -90 && latN <= 90) || !onGrid(latN) ||
+      typeof lng !== "string" || !COORD.test(lng) || !(lngN >= -180 && lngN <= 180) || !onGrid(lngN)) {
     send(res, 400, { error: "bad_request" }, null);
     return;
   }
@@ -127,7 +133,7 @@ module.exports = async function exploreDiscoverHandler(req, res) {
         // The venue card facts are the public venue card (issue_4490_venue_card_facts), forwarded whole.
         ...(Array.isArray(s.venues) ? { venues: s.venues.map(withBrand(VENUE_KEYS)) } : {}),
         ...(Array.isArray(s.stays) ? { stays: s.stays.map((r) => ({ ...withBrand(STAY_KEYS)(r),
-          nights: (Array.isArray(r.nights) ? r.nights : []).map((n) => pick(n, NIGHT_KEYS)) })) } : {}),
+          available: stayAnswers(r.available) })) } : {}),
         ...(Array.isArray(s.venueChipKeys) ? { venueChipKeys: s.venueChipKeys.filter((k) => typeof k === "string") } : {}),
       },
     };

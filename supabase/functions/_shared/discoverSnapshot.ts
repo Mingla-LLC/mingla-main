@@ -112,7 +112,13 @@ export interface SnapshotVenue {
   facts: Record<string, unknown> | null;
 }
 
-/** One legacy eligible_rooms row (venue x room offering x price x policy x cover), with its room nights. */
+/**
+ * One legacy eligible_rooms row (venue x room offering x price x policy x cover)
+ * with its answers only: `available[checkIn]` is 8 characters, '1' where the
+ * row is bookable for that many guests (1-8) with that check-in ('none' = no
+ * check-in), computed by discover_v2_stay_room_available at build time. The
+ * moments those answers can change bound the snapshot's validity.
+ */
 export interface SnapshotStayRow {
   venueId: string;
   brand: { id: string | null; slug: string | null; name: string | null; photoUrl: string | null };
@@ -125,21 +131,10 @@ export interface SnapshotStayRow {
   createdAt: string;
   propertyKind: string | null;
   timezone: string;
-  checkInTime: string;
-  horizonDays: number;
   offeringId: string;
-  minGuests: number;
-  maxGuests: number;
-  quantity: number;
-  maxAdvanceDays: number | null;
-  minNoticeMinutes: number;
   amountMinor: number;
   coverPath: string | null;
-  windowStart: string;
-  windowDays: number;
-  nights: Array<{ date: string; sellable: number; stopSell: boolean; minNights: number; maxNights: number | null;
-    committed: number; reconciling: number; holds: Array<[number, string]> }>;
-  sellableAfter: boolean;
+  available: Record<string, string>;
 }
 
 export interface DiscoverSnapshot {
@@ -229,6 +224,10 @@ export function priceOption(
   if (hasFree) return kind === 'experiences' ? 'free' : 'free_ticket';
   if (priceMinor === null || priceMinor === undefined || !currency) return null;
   const edges = (catalog as Record<string, Record<string, unknown>> | null)?.[kind]?.[currency.toUpperCase()];
+  // As in SQL: a currency missing from the catalog (SQL NULL) falls through to
+  // band_1 (jsonb_typeof(NULL) <> 'array' is NULL, not true); a present
+  // non-array value returns no option.
+  if (edges === undefined) return 'band_1';
   if (!Array.isArray(edges)) return null;
   const band = edges.filter((edge) => priceMinor >= Math.trunc(Number(edge))).length + 1;
   return `band_${band}`;
@@ -731,80 +730,9 @@ export function discoverVenuesFacets(
 
 // ── Stays ───────────────────────────────────────────────────────────────────
 
-/** The local calendar date and ISO weekday of an instant in a time zone. */
-export function localDay(tz: string, ms: number): { date: string; isodow: number } {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' })
-    .formatToParts(new Date(ms));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return { date: `${get('year')}-${get('month')}-${get('day')}`, isodow: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(get('weekday')) + 1 };
-}
-
-export function addDays(date: string, n: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-}
-
-function dayDiff(a: string, b: string): number {
-  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
-}
-
-/** The instant of a local wall time in a time zone (as PostgreSQL's AT TIME ZONE for ordinary times). */
-export function zonedInstant(date: string, time: string, tz: string): number {
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm, ss] = time.split(':').map(Number);
-  const wall = Date.UTC(y, m - 1, d, hh, mm, Math.floor(ss || 0));
-  let guess = wall;
-  for (let i = 0; i < 3; i += 1) {
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(guess));
-    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
-    const shown = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
-    guess += wall - shown;
-  }
-  return guess;
-}
-
-/** discover_v2_window('checkin_*', tz, now) as local check-in / check-out dates. */
-export function checkInDates(when: string, tz: string, now: number): { checkIn: string; checkOut: string } {
-  const today = localDay(tz, now);
-  if (when === 'tonight') return { checkIn: today.date, checkOut: addDays(today.date, 1) };
-  if (when === 'tomorrow') return { checkIn: addDays(today.date, 1), checkOut: addDays(today.date, 2) };
-  if (when === 'weekend') {
-    if (today.isodow === 6) return { checkIn: today.date, checkOut: addDays(today.date, 1) };
-    const toFriday = today.isodow === 7 ? 5 : 5 - today.isodow;
-    const checkIn = addDays(today.date, toFriday);
-    return { checkIn, checkOut: addDays(checkIn, 2) };
-  }
-  throw new SnapshotCannotAnswer(`unknown check-in ${when}`);
-}
-
-/** discover_v2_stay_room_available for one snapshot row. */
-function roomAvailable(r: SnapshotStayRow, checkIn: string | null, checkOut: string | null, rooms: number, now: number): boolean {
-  if (!(rooms >= 1 && r.quantity >= rooms)) return false;
-  const today = localDay(r.timezone, now).date;
-  const futureNight = r.nights.some((n) => n.date >= today && !n.stopSell && n.sellable > 0) || r.sellableAfter;
-  if (!futureNight) return false;
-  if (checkIn === null || checkOut === null) return true;
-  const nights = dayDiff(checkIn, checkOut);
-  if (!(checkOut > checkIn && nights >= 1 && nights <= 365)) return false;
-  if (checkIn < today) return false;
-  const advance = Math.min(r.horizonDays, r.maxAdvanceDays ?? r.horizonDays);
-  if (checkIn > addDays(today, advance)) return false;
-  if (zonedInstant(checkIn, r.checkInTime, r.timezone) < now + r.minNoticeMinutes * 60_000) return false;
-  const windowEnd = addDays(r.windowStart, r.windowDays);
-  for (let d = checkIn; d < checkOut; d = addDays(d, 1)) {
-    if (d >= windowEnd || d < r.windowStart) throw new SnapshotCannotAnswer(`stay night ${d} is outside the snapshot window`);
-    const n = r.nights.find((x) => x.date === d);
-    if (!n || n.stopSell || nights < n.minNights || (n.maxNights !== null && nights > n.maxNights)) return false;
-    const held = n.holds.reduce((sum, [q, exp]) => sum + (parsePgTimestamp(exp) > now ? q : 0), 0);
-    if (n.sellable - held - n.reconciling - n.committed < rooms) return false;
-  }
-  return true;
-}
-
 interface StayProperty { first: SnapshotStayRow; amount: number; cover: string | null }
 
-function stayProperties(snap: DiscoverSnapshot, f: Filters, ctx: Ctx): StayProperty[] {
+function stayProperties(snap: DiscoverSnapshot, f: Filters, _ctx: Ctx): StayProperty[] {
   if (snap.stays === undefined) throw new SnapshotCannotAnswer('no stays section');
   const rows = snap.stays ?? [];
   const g = f.guests === undefined || f.guests === null ? 2 : Number(f.guests);
@@ -812,12 +740,11 @@ function stayProperties(snap: DiscoverSnapshot, f: Filters, ctx: Ctx): StayPrope
   const byVenue = new Map<string, Array<{ r: SnapshotStayRow }>>();
   for (const r of rows) {
     if (kinds.length > 0 && !kinds.includes(String(r.propertyKind))) continue;
-    const req = Math.max(1, Math.ceil(g / Math.max(r.maxGuests, 1)));
-    if (!(r.minGuests * req <= g && r.maxGuests * req >= g)) continue;
-    let checkIn: string | null = null;
-    let checkOut: string | null = null;
-    if (typeof f.checkIn === 'string' && f.checkIn !== '') ({ checkIn, checkOut } = checkInDates(f.checkIn, r.timezone, ctx.now));
-    if (!roomAvailable(r, checkIn, checkOut, req, ctx.now)) continue;
+    if (!Number.isInteger(g) || g < 1 || g > 8) throw new SnapshotCannotAnswer(`guests ${g} is outside 1-8`);
+    const key = typeof f.checkIn === 'string' && f.checkIn !== '' ? f.checkIn : 'none';
+    const bits = r.available?.[key];
+    if (typeof bits !== 'string' || bits.length !== 8) throw new SnapshotCannotAnswer(`no stay answer for ${key}`);
+    if (bits[g - 1] !== '1') continue;
     const list = byVenue.get(r.venueId) ?? [];
     list.push({ r });
     byVenue.set(r.venueId, list);

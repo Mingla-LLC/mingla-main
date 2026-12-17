@@ -231,7 +231,7 @@ SELECT public.t4943v_ok(public.issue_4943_discover_payload('W6 City', 'NG', 6.45
 INSERT INTO public.feature_flags (flag_key, is_enabled) VALUES ('VENUE_DISCOVER', true)
 ON CONFLICT (flag_key) DO UPDATE SET is_enabled = true;
 
-SELECT public.issue_4943_discover_request('W6 City', 'NG', 6.45, 3.40) \g /dev/null
+SELECT public.issue_4943_discover_request('W6 City', 'NG', 6.45, 3.40, 'client-v') \g /dev/null
 SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
 CREATE TEMP TABLE t4943v_s ON COMMIT DROP AS
 SELECT public.issue_4943_serving_discover('W6 City', 'NG', 6.45, 3.40) -> 'snapshot' AS s;
@@ -260,8 +260,11 @@ SELECT public.t4943v_ok(
       + CASE WHEN (now() AT TIME ZONE 'Africa/Lagos')::time >= time '05:00' THEN interval '1 day' ELSE interval '0' END) AT TIME ZONE 'Africa/Lagos',
   'V-4 a listed venue bounds the snapshot at its next 05:00');
 DELETE FROM public.serving_discover_queue;
+DELETE FROM public.serving_discover_changes;
 UPDATE public.events SET location_geo = point(100, 50), city = 'Far away' WHERE id = '44947000-0000-4000-e000-000000000001';
-SELECT public.t4943v_ok(EXISTS (SELECT 1 FROM public.serving_discover_queue),
-  'V-5 an event at a listed venue queues the city even when the event is located elsewhere');
+SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
+SELECT public.t4943v_ok((SELECT built_at FROM public.serving_discover_snapshots s JOIN public.serving_discover_anchors a USING (anchor_key)
+    WHERE a.city_name = 'W6 City') = now(),
+  'V-5 an event at a listed venue, moved elsewhere, still rebuilds the city at the next tick');
 
 ROLLBACK;

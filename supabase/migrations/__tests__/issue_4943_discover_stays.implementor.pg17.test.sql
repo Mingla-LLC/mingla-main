@@ -1,6 +1,6 @@
 -- #4943 step 1 Discover Stays inputs (20290216004943): executable PostgreSQL 17 proof. BEGIN ... ROLLBACK.
 --
--- MINGLA-INVARIANT: I-4943-DISCOVER-STAYS | issue #4943 | with STAY_PUBLIC_PAGES on, the snapshot's stays are the legacy eligible_rooms rows for the city (no guests or check-in precomputed), each with its room nights for 12 days from the venue's local today (stop-sell, minimum and maximum nights, active commitments, reconciliation holds, and each active hold with its expiry) and whether a sellable night exists later; each stay venue's next local midnight bounds the snapshot; with STAY_PUBLIC_PAGES off there are no stays.
+-- MINGLA-INVARIANT: I-4943-DISCOVER-STAYS | issue #4943 | with STAY_PUBLIC_PAGES on, the snapshot's stays are the legacy eligible_rooms rows for the city with answers only: for 1-8 guests and each check-in (none, tonight, tomorrow, weekend), the discover_v2_stay_room_available answer under the legacy guest rule, plus price and cover; no inventory, commitments or holds are published; hold expiry, each venue's local midnight and each check-in notice cut-off bound the snapshot; with STAY_PUBLIC_PAGES off there are no stays.
 --
 -- FAILS-ON-REVERT: without 20290216004943 the snapshot has no stays section and every block fails.
 -- The setup is the W6a venue fixture (issue_4490_explorer_w6a_discover_venues.implementor.pg17.test.sql)
@@ -275,29 +275,34 @@ SELECT public.t4943s_ok(
   'S-1 the stay rows cover exactly the stays the legacy list shows when they are available');
 SELECT public.t4943s_ok(NOT EXISTS (
   SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x
-  WHERE (x->>'windowStart')::date <> (now() AT TIME ZONE (x->>'timezone'))::date
-     OR EXISTS (SELECT 1 FROM jsonb_array_elements(x->'nights') n
-                WHERE (n->>'date')::date < (x->>'windowStart')::date OR (n->>'date')::date >= (x->>'windowStart')::date + 12)),
-  'S-2 nights run 12 days from each venue''s own local today (two time zones)');
-SELECT public.t4943s_ok(EXISTS (
-  SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x, jsonb_array_elements(x->'nights') n
-  WHERE jsonb_array_length(n->'holds') = 1 AND (n #>> '{holds,0,0}')::int = 3
-    AND (n #>> '{holds,0,1}')::timestamptz > now())
-  AND EXISTS (SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x, jsonb_array_elements(x->'nights') n WHERE (n->>'committed')::int = 1)
-  AND EXISTS (SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x, jsonb_array_elements(x->'nights') n WHERE (n->>'stopSell')::boolean),
-  'S-3 holds carry their expiry; commitments and stop-sell nights are carried');
+  CROSS JOIN unnest(ARRAY['none', 'tonight', 'tomorrow', 'weekend']) k
+  CROSS JOIN generate_series(1, 8) g
+  WHERE substr(x #>> ARRAY['available', k], g, 1) <> CASE WHEN
+      (SELECT o.min_guests * greatest(1, ceil(g::numeric / greatest(o.max_guests, 1)))::int <= g
+          AND o.max_guests * greatest(1, ceil(g::numeric / greatest(o.max_guests, 1)))::int >= g
+       FROM public.stay_offerings o WHERE o.id = (x->>'offeringId')::uuid)
+      AND public.discover_v2_stay_room_available((x->>'offeringId')::uuid,
+        CASE WHEN k = 'none' THEN NULL ELSE (lower(public.discover_v2_window('checkin_' || k, x->>'timezone', now())) AT TIME ZONE (x->>'timezone'))::date END,
+        CASE WHEN k = 'none' THEN NULL ELSE (upper(public.discover_v2_window('checkin_' || k, x->>'timezone', now())) AT TIME ZONE (x->>'timezone'))::date END,
+        (SELECT greatest(1, ceil(g::numeric / greatest(o.max_guests, 1)))::int FROM public.stay_offerings o WHERE o.id = (x->>'offeringId')::uuid))
+    THEN '1' ELSE '0' END),
+  'S-2 every published answer is the legacy availability for that guests count and check-in');
+SELECT public.t4943s_ok(EXISTS (SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x WHERE x #>> '{available,tomorrow}' LIKE '%0%')
+  AND EXISTS (SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x WHERE x #>> '{available,none}' LIKE '%1%'),
+  'S-3 the answers are not vacuous (the hold blocks tomorrow somewhere, rooms exist)');
 SELECT public.t4943s_ok(NOT EXISTS (
   SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x
-  WHERE (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(x) k) <> ARRAY['amountMinor','brand','checkInTime','city',
-    'coverMediaType','coverMediaUrl','coverPath','createdAt','currency','horizonDays','maxAdvanceDays','maxGuests','minGuests',
-    'minNoticeMinutes','nights','offeringId','propertyKind','quantity','sellableAfter','timezone','venueId','venueName','venueSlug',
-    'windowDays','windowStart']),
-  'S-4 each stay row carries only the inputs the client needs');
+  WHERE (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(x) k) <> ARRAY['amountMinor','available','brand','city',
+    'coverMediaType','coverMediaUrl','coverPath','createdAt','currency','offeringId','propertyKind','timezone','venueId','venueName','venueSlug'])
+  AND position('holds' IN (SELECT p::text FROM t4943s)) = 0 AND position('sellable' IN (SELECT p::text FROM t4943s)) = 0
+  AND position('committed' IN (SELECT p::text FROM t4943s)) = 0,
+  'S-4 the public stays carry answers only: no nights, inventory, commitments or holds');
 SELECT public.t4943s_ok(
   public.issue_4943_discover_next_boundary((SELECT p FROM t4943s), 'NG')
   <= ((date_trunc('day', now() AT TIME ZONE 'Pacific/Auckland') + interval '1 day') AT TIME ZONE 'Pacific/Auckland')
-  AND public.issue_4943_discover_next_boundary((SELECT p FROM t4943s), 'NG') <= now() + interval '3 minutes',
-  'S-5 the next local midnight of each stay venue and the live hold bound the snapshot');
+  AND public.issue_4943_discover_next_boundary((SELECT p FROM t4943s), 'NG') <= now() + interval '3 minutes'
+  AND public.issue_4943_discover_stay_notice_boundaries((SELECT p FROM t4943s)) IS NOT NULL,
+  'S-5 each stay venue''s next local midnight, the live hold and the check-in notice cut-offs bound the snapshot');
 UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'STAY_PUBLIC_PAGES';
 SELECT public.t4943s_ok(public.issue_4943_discover_payload('W6 City', 'NG', 6.45, 3.40) -> 'stays' = 'null'::jsonb,
   'S-6 STAY_PUBLIC_PAGES off: no stays in the snapshot');

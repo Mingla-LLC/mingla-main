@@ -36,7 +36,7 @@ const SNAPSHOT = {
 const VALID_UNTIL = new Date(Date.now() + 9 * 60_000).toISOString();
 const built = (extra = {}) => async () => ({ contract: 1, state: "built", version: 3, builtAt: "2026-12-17T00:00:00Z",
   validUntil: VALID_UNTIL, snapshot: SNAPSHOT, ...extra });
-const Q = { country: "US", lat: "35.7796", lng: "-78.6382", name: "Raleigh" };
+const Q = { country: "US", lat: "35.8", lng: "-78.65", name: "Raleigh" };
 const call = async (query, rpc = built(), extra = {}) => {
   const calls = [];
   const handler = load(async (fn, args) => { calls.push({ fn, args }); return rpc(fn, args); });
@@ -48,7 +48,7 @@ const call = async (query, rpc = built(), extra = {}) => {
 test("G4D-1 a built city is served through the one anon read with the float anchor", async () => {
   const { res, calls } = await call(Q);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(calls, [{ fn: "issue_4943_serving_discover", args: { p_name: "Raleigh", p_country: "US", p_lat: 35.7796, p_lng: -78.6382 } }]);
+  assert.deepEqual(calls, [{ fn: "issue_4943_serving_discover", args: { p_name: "Raleigh", p_country: "US", p_lat: 35.8, p_lng: -78.65 } }]);
   assert.deepEqual(JSON.parse(res.body).snapshot, SNAPSHOT);
 });
 
@@ -60,7 +60,7 @@ test("G4D-2 shared-cacheable for at most 30 s, tagged by city, varying only on e
     assert.ok(m, h);
     assert.ok(Number(m[1]) + Number(m[2]) <= 30);
   }
-  assert.equal(res.headers["vercel-cache-tag"], "discover:US:35.7796:-78.6382");
+  assert.equal(res.headers["vercel-cache-tag"], "discover:US:35.8:-78.65");
   assert.equal(res.headers.vary, "accept-encoding");
 });
 
@@ -85,13 +85,15 @@ test("G4D-5 input bounds: anything else is a 400 before any database call", asyn
     {}, { ...Q, name: "" }, { ...Q, name: " Raleigh" }, { ...Q, name: "x".repeat(81) }, { ...Q, name: "Ral\u0000eigh" },
     { ...Q, country: "us" }, { ...Q, country: "USA" }, { ...Q, lat: "91" }, { ...Q, lng: "-181" }, { ...Q, lat: "1e-7" },
     { ...Q, lat: "abc" }, { ...Q, extra: "1" }, { name: "Raleigh", lat: "1" },
+    // Coordinates finer than the 0.05-degree grid (a raw device position) are refused.
+    { ...Q, lat: "35.7796" }, { ...Q, lng: "-78.6382" }, { ...Q, lat: "35.81" }, { ...Q, lng: "-78.66" }, { ...Q, lat: "35.800" },
   ]) {
     const { res, calls } = await call(q);
     assert.equal(res.statusCode, 400, JSON.stringify(q));
     assert.equal(res.headers["cache-control"], "no-store");
     assert.equal(calls.length, 0);
   }
-  const noCountry = await call({ lat: "1", lng: "2", name: "Somewhere" });
+  const noCountry = await call({ lat: "1.05", lng: "2", name: "Somewhere" });
   assert.equal(noCountry.res.statusCode, 200);
   assert.equal(noCountry.calls[0].args.p_country, null);
 });
@@ -150,15 +152,15 @@ test("G4D-9 venues and venue chip keys are forwarded with only their documented 
   assert.deepEqual(body.venueChipKeys, ["club", "bar_lounge"]);
 });
 
-test("G4D-10 stay inputs are forwarded with only their documented fields", async () => {
+test("G4D-10 stays are forwarded as answers only: no inventory, commitments or holds", async () => {
   const brand = { id: "b1", slug: "b", name: "B", photoUrl: null };
-  const night = { date: "2026-12-18", sellable: 3, stopSell: false, minNights: 1, maxNights: null, committed: 0, reconciling: 0,
-    holds: [[1, "2026-12-17T19:00:00+00:00"]] };
   const stay = { venueId: "v1", brand, venueSlug: "v", venueName: "V", city: "Lagos", coverMediaUrl: null, coverMediaType: null,
-    currency: "NGN", createdAt: "2026-12-01T00:00:00+00:00", propertyKind: "resort", timezone: "Africa/Lagos", checkInTime: "15:00:00",
-    horizonDays: 365, offeringId: "o1", minGuests: 1, maxGuests: 2, quantity: 3, maxAdvanceDays: null, minNoticeMinutes: 0,
-    amountMinor: 5000000, coverPath: "x.jpg", windowStart: "2026-12-17", windowDays: 12, nights: [night], sellableAfter: false };
+    currency: "NGN", createdAt: "2026-12-01T00:00:00+00:00", propertyKind: "resort", timezone: "Africa/Lagos",
+    offeringId: "o1", amountMinor: 5000000, coverPath: "x.jpg",
+    available: { none: "11000000", tonight: "00000000", tomorrow: "10000000", weekend: "11000000" } };
   const { res } = await call(Q, built({ snapshot: { ...SNAPSHOT,
-    stays: [{ ...stay, guestEmails: ["x"], nights: [{ ...night, bookingIds: [1] }] }] } }));
-  assert.deepEqual(JSON.parse(res.body).snapshot.stays, [stay]);
+    stays: [{ ...stay, quantity: 3, nights: [{ sellable: 3, holds: [[1, "x"]] }], available: { ...stay.available, tonight: "x", extra: "1" } }] } }));
+  const out = JSON.parse(res.body).snapshot.stays;
+  assert.deepEqual(out, [{ ...stay, available: { ...stay.available, tonight: "00000000" } }]);
+  assert.doesNotMatch(res.body, /holds|sellable|quantity|nights/);
 });

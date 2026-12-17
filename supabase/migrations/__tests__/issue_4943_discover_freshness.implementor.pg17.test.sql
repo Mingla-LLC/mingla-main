@@ -1,5 +1,6 @@
 -- #4943 step 1 Discover freshness (20290213004943): executable PostgreSQL 17 proof. BEGIN ... ROLLBACK.
 --
+-- MINGLA-INVARIANT: I-4943-DISCOVER-FRESH-PULL | issue #4943 | purchase-path tables (sessions, items, orders, tickets, ticket types, discounts, holds, commitments, memberships, profiles) carry no Discover trigger: Discover writes nothing in those transactions, and the builder tick's fingerprint of each city's watch set notices their changes; owner-edited tables append keys to a change log the tick resolves.
 -- MINGLA-INVARIANT: I-4943-DISCOVER-FRESH | issue #4943 | every table the Discover answer reads (the live dependency closure of the discover_v2_* functions and the snapshot builder) carries an issue_4943_discover trigger that queues the affected cities (once per city until built), and a snapshot is valid only until the first time boundary that could change it (sale window, discount window, checkout hold, card sale end, trip deadline, stay hold, local midnight; at most 10 minutes), after which it reads as expired and the request uses the legacy RPC.
 --
 -- FAILS-ON-REVERT: without 20290213004943, F-0 lists the untriggered tables and every F block fails.
@@ -13,14 +14,28 @@ BEGIN
   RAISE NOTICE 'PASS  %', p_label;
 END
 $f$;
+-- "The next tick rebuilds the city": queued, noted by a cold trigger, or its
+-- high-write fingerprint moved (pull).
 CREATE FUNCTION public.t4943f_queued() RETURNS boolean LANGUAGE sql AS $f$
   SELECT EXISTS (SELECT 1 FROM public.serving_discover_queue)
+      OR EXISTS (SELECT 1 FROM public.serving_discover_changes)
+      OR EXISTS (SELECT 1 FROM public.serving_discover_snapshots s
+                 WHERE public.issue_4943_discover_hot_fp(s.watch) IS DISTINCT FROM s.hot_fp)
 $f$;
-CREATE FUNCTION public.t4943f_reset() RETURNS void LANGUAGE sql AS $f$
-  DELETE FROM public.serving_discover_queue
+-- Re-baseline: run a tick (builds whatever moved), then clear.
+CREATE FUNCTION public.t4943f_reset() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.issue_4943_build_discover(interval '1 minute');
+  DELETE FROM public.serving_discover_queue;
+  DELETE FROM public.serving_discover_changes;
+END
+$f$;
+-- Nothing was written by Discover inside the writer's transaction.
+CREATE FUNCTION public.t4943f_no_write() RETURNS boolean LANGUAGE sql AS $f$
+  SELECT NOT EXISTS (SELECT 1 FROM public.serving_discover_queue) AND NOT EXISTS (SELECT 1 FROM public.serving_discover_changes)
 $f$;
 CREATE FUNCTION public.t4943f_snap() RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) -> 'snapshot'
+  SELECT public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) -> 'snapshot'
 $f$;
 CREATE FUNCTION public.t4943f_has(p_event text) RETURNS boolean LANGUAGE sql AS $f$
   SELECT EXISTS (SELECT 1 FROM jsonb_array_elements(public.t4943f_snap() -> 'events') e WHERE e->>'id' = p_event)
@@ -137,14 +152,16 @@ DO $d$
 DECLARE v_missing text;
 BEGIN
   SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO v_missing FROM t4943f_closure c
-  WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname LIKE 'issue_4943_discover%');
+  WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname LIKE 'issue_4943_discover%')
+    AND position('public.' || c.relname || ' ' IN pg_get_functiondef('public.issue_4943_discover_hot_fp(jsonb)'::regprocedure)) = 0;
   RAISE NOTICE 'closure: % tables; untriggered: %', (SELECT count(*) FROM t4943f_closure), COALESCE(v_missing, 'none');
 END
 $d$;
 SELECT public.t4943f_ok((SELECT count(*) FROM t4943f_closure) >= 50
   AND NOT EXISTS (SELECT 1 FROM t4943f_closure c WHERE NOT EXISTS (
-    SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname LIKE 'issue_4943_discover%')),
-  'F-0 every table in the live dependency closure of the Discover answer queues a rebuild on write');
+    SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname LIKE 'issue_4943_discover%')
+    AND position('public.' || c.relname || ' ' IN pg_get_functiondef('public.issue_4943_discover_hot_fp(jsonb)'::regprocedure)) = 0),
+  'F-0 every table in the live dependency closure of the Discover answer is either a cold table with a trigger or pulled by the tick''s fingerprint');
 SELECT public.t4943f_ok(NOT EXISTS (
   SELECT 1 FROM pg_trigger t
   CROSS JOIN LATERAL (SELECT split_part(encode(t.tgargs, 'escape'), E'\\000', 1) AS mode,
@@ -155,7 +172,7 @@ SELECT public.t4943f_ok(NOT EXISTS (
   'F-0b every source trigger names a known mapping and a real key column');
 
 -- Register and build the fixture city.
-SELECT public.issue_4943_discover_request('T4943 City', 'US', 35.7796, -78.6382) \g /dev/null
+SELECT public.issue_4943_discover_request('T4943 City', 'US', 35.8, -78.65, 'client-f') \g /dev/null
 SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
 SELECT public.t4943f_ok(public.t4943f_has('49430000-0000-4000-e000-000000000002'), 'F-setup the city is built');
 
@@ -165,7 +182,8 @@ SELECT public.t4943f_ok(public.t4943f_has('49430000-0000-4000-e000-000000000002'
 SELECT public.t4943f_reset();
 UPDATE public.brands SET name = 'T4943 Renamed' WHERE id = '49430000-0000-4000-d000-0000000000b1';
 UPDATE public.brands SET name = 'T4943 Renamed again' WHERE id = '49430000-0000-4000-d000-0000000000b1';
-SELECT public.t4943f_ok((SELECT count(*) FROM public.serving_discover_queue) = 1, 'F-1a a brand edit queues the city once (debounced)');
+SELECT public.t4943f_ok(public.t4943f_queued() AND NOT EXISTS (SELECT 1 FROM public.serving_discover_queue),
+  'F-1a a brand edit is noted by its cold trigger (no city lookup in the writer''s transaction)');
 SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
 SELECT public.t4943f_ok(public.t4943f_snap() #>> '{events,0,brand,name}' = 'T4943 Renamed again', 'F-1 brand rename reaches the snapshot');
 
@@ -173,23 +191,23 @@ SELECT public.t4943f_reset();
 INSERT INTO public.ticket_checkout_sessions (event_id, brand_id, buyer_name, buyer_email, buyer_phone_e164, idempotency_key, expires_at)
 VALUES ('49430000-0000-4000-e000-000000000002', '49430000-0000-4000-d000-0000000000b1', 'B', 'b@example.test', '+15550000000',
   't4943f-hold', now() + interval '7 minutes');
-SELECT public.t4943f_ok(public.t4943f_queued(), 'F-2a a checkout hold queues the city');
+SELECT public.t4943f_ok(public.t4943f_queued() AND public.t4943f_no_write(), 'F-2a a checkout hold moves the city''s fingerprint and Discover writes nothing in the purchase');
 SELECT public.t4943f_reset();
 INSERT INTO public.ticket_checkout_session_items (checkout_session_id, ticket_type_id, ticket_name_at_purchase, quantity)
 SELECT s.id, t.id, 'General', 1 FROM public.ticket_checkout_sessions s JOIN public.ticket_types t ON t.event_id = s.event_id
 WHERE s.idempotency_key = 't4943f-hold';
-SELECT public.t4943f_ok(public.t4943f_queued(), 'F-2b a held line queues the city');
+SELECT public.t4943f_ok(public.t4943f_queued() AND public.t4943f_no_write(), 'F-2b a held line moves the city''s fingerprint and Discover writes nothing in the purchase');
 SELECT public.t4943f_reset();
 INSERT INTO public.orders (event_id, buyer_phone_e164) VALUES ('49430000-0000-4000-e000-000000000002', '+15550000000');
-SELECT public.t4943f_ok(public.t4943f_queued(), 'F-2c an order queues the city');
+SELECT public.t4943f_ok(public.t4943f_queued() AND public.t4943f_no_write(), 'F-2c an order moves the city''s fingerprint and Discover writes nothing in the purchase');
 SELECT public.t4943f_reset();
 INSERT INTO public.tickets (order_id, ticket_type_id, event_id, qr_code)
 SELECT o.id, t.id, o.event_id, 't4943f-qr' FROM public.orders o JOIN public.ticket_types t ON t.event_id = o.event_id
 WHERE o.event_id = '49430000-0000-4000-e000-000000000002' LIMIT 1;
-SELECT public.t4943f_ok(public.t4943f_queued(), 'F-2d a sold ticket queues the city');
+SELECT public.t4943f_ok(public.t4943f_queued() AND public.t4943f_no_write(), 'F-2d a sold ticket moves the city''s fingerprint and Discover writes nothing in the purchase');
 SELECT public.t4943f_reset();
 UPDATE public.ticket_types SET sold_count = quantity_total WHERE event_id = '49430000-0000-4000-e000-000000000002';
-SELECT public.t4943f_ok(public.t4943f_queued(), 'F-2e a sell-out queues the city');
+SELECT public.t4943f_ok(public.t4943f_queued() AND public.t4943f_no_write(), 'F-2e a sell-out moves the city''s fingerprint and Discover writes nothing in the purchase');
 SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
 SELECT public.t4943f_ok(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.t4943f_snap() -> 'events') e
   WHERE e->>'id' = '49430000-0000-4000-e000-000000000002' AND jsonb_array_length(e->'dates') > 0),
@@ -257,13 +275,16 @@ VALUES ('49430000-0000-4000-e000-000000000004', 1, 'Stop', 'T4943 City', '1 Main
 SELECT public.t4943f_ok(public.t4943f_queued(), 'F-8 an experience stop queues the city');
 
 SELECT public.t4943f_reset();
-UPDATE public.creator_accounts SET updated_at = now() WHERE id = '49430000-0000-4000-d000-000000000001';
+UPDATE public.creator_accounts SET display_name = 'Owner renamed 4943' WHERE id = '49430000-0000-4000-d000-000000000001';
 SELECT public.t4943f_ok(public.t4943f_queued(), 'F-9a the owner account queues the city');
 SELECT public.t4943f_reset();
-UPDATE public.profiles SET email = email WHERE id = '49430000-0000-4000-d000-000000000001';
+UPDATE public.profiles SET email = 'owner-changed-4943@example.test' WHERE id = '49430000-0000-4000-d000-000000000001';
 SELECT public.t4943f_ok(public.t4943f_queued(), 'F-9b the owner profile queues the city');
 SELECT public.t4943f_reset();
-UPDATE public.profiles SET email = email WHERE id <> '49430000-0000-4000-d000-000000000001';
+INSERT INTO auth.users(id, email) VALUES ('49430000-0000-4000-d000-0000000000f9', 'stranger-4943@example.test');
+INSERT INTO public.profiles(id, email) VALUES ('49430000-0000-4000-d000-0000000000f9', 'stranger-4943@example.test');
+SELECT public.t4943f_reset();
+UPDATE public.profiles SET email = 'stranger-changed-4943@example.test' WHERE id = '49430000-0000-4000-d000-0000000000f9';
 SELECT public.t4943f_ok(NOT public.t4943f_queued(), 'F-9c other people''s profile edits queue nothing');
 SELECT public.t4943f_reset();
 UPDATE public.supported_brand_currencies SET display_order = display_order WHERE code = 'USD';
@@ -298,7 +319,7 @@ SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
 SELECT public.t4943f_ok((SELECT valid_until FROM public.serving_discover_snapshots) <= now() + interval '4 minutes',
   'F-11a a ticket sale closing in 4 minutes bounds the snapshot to that moment');
 UPDATE public.serving_discover_snapshots SET valid_until = now() - interval '1 millisecond';
-SELECT public.t4943f_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.7796, -78.6382) ->> 'state' = 'expired',
+SELECT public.t4943f_ok(public.issue_4943_serving_discover('T4943 City', 'US', 35.8, -78.65) ->> 'state' = 'expired',
   'F-11b past the boundary the city reads as expired (the request uses the legacy RPC)');
 SELECT (public.issue_4943_build_discover(interval '1 minute') ->> 'built')::int AS t4943f_rebuilt \gset
 SELECT public.t4943f_ok(:t4943f_rebuilt = 1, 'F-11c the next tick rebuilds an expired city');

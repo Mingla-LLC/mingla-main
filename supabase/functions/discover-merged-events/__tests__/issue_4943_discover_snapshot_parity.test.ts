@@ -120,3 +120,11 @@ Deno.test('K-3 a trip past its booking deadline or end is not listed (time at re
   const p = discoverKindItems({ ...snap, trips: [t] }, 'trips', { filters: {}, now: later, windows: fixture.windows, offset: 0, limit: 5 }) as any;
   assertEquals(p.total, 0);
 });
+
+Deno.test('D-8 a currency missing from the price catalog falls into band_1, as discover_v2_price_option does', async () => {
+  const { priceOption } = await import('../../_shared/discoverSnapshot.ts');
+  assertEquals(priceOption('events', 'event', 'USD', 2000, false, { events: { NGN: [1000000] } }), 'band_1');
+  assertEquals(priceOption('events', 'event', 'USD', 2000, false, {}), 'band_1');
+  assertEquals(priceOption('events', 'event', 'USD', 2000, false, { events: { USD: null } }), null);
+  assertEquals(priceOption('events', 'event', 'USD', 6000, false, { events: { USD: [2500, 5000] } }), 'band_3');
+});
