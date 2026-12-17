@@ -245,6 +245,24 @@ export interface OrderResult {
 export type TripPaymentPlanChoice = "full" | "installments";
 export type TicketQuoteStatus = "idle" | "loading" | "ready" | "error";
 
+/**
+ * issue #4934 — why a price check failed (`classifyQuoteFailure` in the quote
+ * service decides). Declared here, not there, so every cart consumer does not
+ * pull the quote service's type graph.
+ */
+export type QuoteFailureKind =
+  | "timeout"
+  | "network"
+  | "rate_limited"
+  | "extras"
+  | "refused";
+
+/** issue #4934 — the contact the price check is allowed to send. */
+export interface QuoteContact {
+  email: string;
+  phone: string;
+}
+
 export interface CartState {
   lines: CartLine[];
   buyer: BuyerDetails;
@@ -254,6 +272,19 @@ export interface CartState {
   quote: TicketQuote | null;
   quoteStatus: TicketQuoteStatus;
   quoteErrorCode: string | null;
+  /**
+   * issue #4934 — why the last price check failed. Set together with
+   * `quoteStatus: "error"`, null for every other status.
+   */
+  quoteFailure: QuoteFailureKind | null;
+  /** issue #4934 — bumped by `retryQuote`; the quote controller re-runs on it. */
+  quoteRetryNonce: number;
+  /**
+   * issue #4934 — the email and phone the price check sends. Committed on the
+   * field's blur and on Continue, never per keystroke, so typing does not
+   * re-check the price on every pause.
+   */
+  quoteContact: QuoteContact;
   /** A create-time 409 that must be explicitly accepted before another create. */
   checkoutReview: TicketCheckoutReview | null;
   /** Populated by Cycle 8b after stub Stripe / free-skip path. */
@@ -332,7 +363,10 @@ type CartAction =
       quote: TicketQuote | null;
       status: TicketQuoteStatus;
       errorCode: string | null;
+      failure: QuoteFailureKind | null;
     }
+  | { type: "RETRY_QUOTE" }
+  | { type: "COMMIT_QUOTE_CONTACT" }
   | { type: "SET_CHECKOUT_REVIEW"; review: TicketCheckoutReview | null }
   | { type: "RECORD_RESULT"; result: OrderResult }
   | { type: "SET_INTAKE_TIER"; ticketTypeId: string; data: unknown }
@@ -379,6 +413,9 @@ const INITIAL_STATE: CartState = {
   quote: null,
   quoteStatus: "idle",
   quoteErrorCode: null,
+  quoteFailure: null,
+  quoteRetryNonce: 0,
+  quoteContact: { email: "", phone: "" },
   checkoutReview: null,
   result: null,
   intakeFormData: {},
@@ -519,7 +556,28 @@ const reducer = (state: CartState, action: CartAction): CartState => {
         quote: action.quote,
         quoteStatus: action.status,
         quoteErrorCode: action.errorCode,
+        quoteFailure: action.status === "error" ? action.failure : null,
       };
+    case "RETRY_QUOTE":
+      // issue #4934 — only a failed check can be retried; a second tap while
+      // the first retry runs changes nothing (one request per tap burst).
+      return state.quoteStatus !== "error"
+        ? state
+        : {
+            ...state,
+            quoteStatus: "loading",
+            quoteFailure: null,
+            quoteErrorCode: null,
+            quoteRetryNonce: state.quoteRetryNonce + 1,
+          };
+    case "COMMIT_QUOTE_CONTACT":
+      return state.quoteContact.email === state.buyer.email &&
+        state.quoteContact.phone === state.buyer.phone
+        ? state
+        : {
+            ...state,
+            quoteContact: { email: state.buyer.email, phone: state.buyer.phone },
+          };
     case "SET_CHECKOUT_REVIEW":
       return { ...state, checkoutReview: action.review };
     case "RECORD_RESULT":
@@ -619,7 +677,15 @@ export interface CartContextValue extends CartState {
     quote: TicketQuote | null,
     status: TicketQuoteStatus,
     errorCode?: string | null,
+    failure?: QuoteFailureKind | null,
   ) => void;
+  /** issue #4934 — re-run a failed price check (Try again, or a captured tap). */
+  retryQuote: () => void;
+  /**
+   * issue #4934 — let the price check send the buyer's current email and phone
+   * (field blur, Continue).
+   */
+  commitQuoteContact: () => void;
   setCheckoutReview: (review: TicketCheckoutReview | null) => void;
   recordResult: (result: OrderResult) => void;
   /**
@@ -746,11 +812,20 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
       quote: TicketQuote | null,
       status: TicketQuoteStatus,
       errorCode: string | null = null,
+      failure: QuoteFailureKind | null = null,
     ): void => {
-      dispatch({ type: "SET_QUOTE_STATE", quote, status, errorCode });
+      dispatch({ type: "SET_QUOTE_STATE", quote, status, errorCode, failure });
     },
     [],
   );
+
+  const retryQuote = useCallback((): void => {
+    dispatch({ type: "RETRY_QUOTE" });
+  }, []);
+
+  const commitQuoteContact = useCallback((): void => {
+    dispatch({ type: "COMMIT_QUOTE_CONTACT" });
+  }, []);
 
   const setCheckoutReview = useCallback(
     (review: TicketCheckoutReview | null): void => {
@@ -868,6 +943,8 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
       setBuyer,
       setDiscountCode,
       setQuoteState,
+      retryQuote,
+      commitQuoteContact,
       setCheckoutReview,
       recordResult,
       setIntakeTierData,
@@ -893,6 +970,8 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
       setBuyer,
       setDiscountCode,
       setQuoteState,
+      retryQuote,
+      commitQuoteContact,
       setCheckoutReview,
       recordResult,
       setIntakeTierData,

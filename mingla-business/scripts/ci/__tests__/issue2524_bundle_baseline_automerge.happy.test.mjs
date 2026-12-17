@@ -455,8 +455,11 @@ describe("#2524 guard 4 — ceiling-locked", () => {
         // REPOINTED by issue #3493 [TEST-MOD-APPROVED #3493]: Seth raised
         // common raw to 2,987,000 and eager raw to 4,042,000 on 2026-12-08
         // (thresholds 2,975,000 and 4,017,000).
-        common: { raw: 2_975_000, brotli: 595_000 },
-        eager: { raw: 4_017_000, brotli: 823_000 },
+        // REPOINTED by issue #4934 [TEST-MOD-APPROVED #4934]: Seth raised
+        // common brotli to 612,000 and eager brotli to 853,000 on 2026-12-17
+        // (thresholds 600,000 and 828,000).
+        common: { raw: 2_975_000, brotli: 600_000 },
+        eager: { raw: 4_017_000, brotli: 828_000 },
       },
     );
   });
@@ -581,11 +584,13 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     // raw 4,037,000 -> 4,042,000 after bot PR #4824 measured main.
     // PR_DELTA_ALLOWANCE is unchanged. [TEST-MOD-APPROVED #3493]
     // [TEST-MOD-APPROVED #3872] [TEST-MOD-APPROVED #4490] [TEST-MOD-APPROVED #4736]
-    // [TEST-MOD-APPROVED #3643] [TEST-MOD-APPROVED #3493]
+    // On 2026-12-17 Seth moved __common brotli 607,000 -> 612,000 and eager
+    // brotli 848,000 -> 853,000 after bot PR #4939 recorded 595,663 / 824,091 B.
+    // [TEST-MOD-APPROVED #3643] [TEST-MOD-APPROVED #3493] [TEST-MOD-APPROVED #4934]
     const source = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8");
     assert.match(source, /const PR_DELTA_ALLOWANCE = \{ common: 12_000, eager: 25_000 \};/);
-    assert.match(source, /common: \{ raw: 2_987_000, brotli: 607_000 \}/);
-    assert.match(source, /eager: \{ raw: 4_042_000, brotli: 848_000 \}/);
+    assert.match(source, /common: \{ raw: 2_987_000, brotli: 612_000 \}/);
+    assert.match(source, /eager: \{ raw: 4_042_000, brotli: 853_000 \}/);
   });
 });
 

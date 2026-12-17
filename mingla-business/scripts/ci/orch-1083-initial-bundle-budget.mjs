@@ -203,7 +203,11 @@ const HARD_CEILING = {
   // 7cf7982830 (bot PR #4824) measured 2,970,045 B, so baseline + the 12,000 B
   // per-PR allowance (2,982,045 B) had passed the ceiling and no record could
   // merge (Seth approved in chat, toward #3493).
-  common: { raw: 2_987_000, brotli: 607_000 },
+  // 2026-12-17 — __common brotli 607_000 → 612_000: the record of main after
+  // #4938 (bot PR #4939) measured 595,663 B, past the 595,000 B refusal margin,
+  // so no PR touching the budget could pass #2524 guard 4 (Seth approved in
+  // chat, on #4940 toward #4934).
+  common: { raw: 2_987_000, brotli: 612_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.
@@ -225,7 +229,10 @@ const HARD_CEILING = {
   // 7cf7982830 (bot PR #4824) measured 4,012,024 B, so baseline + the 25,000 B
   // per-PR allowance (4,037,024 B) had passed the ceiling (Seth approved in
   // chat, toward #3493).
-  eager: { raw: 4_042_000, brotli: 848_000 },
+  // 2026-12-17 — eager brotli 848_000 → 853_000: the record of main after
+  // #4938 (bot PR #4939) measured 824,091 B, past the 823,000 B refusal margin
+  // (Seth approved in chat, on #4940 toward #4934).
+  eager: { raw: 4_042_000, brotli: 853_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
@@ -338,7 +345,8 @@ if (process.argv.includes("--self-test")) {
     // 2026-12-05: entry nine is #3281 (PR #4784, 3d + 3e, 6,000 B), Seth approved in chat.
     // 2026-12-13: entry ten is #4764 (PR #4868, first run + contacts, 6,500 B), Seth approved in chat.
     // 2026-12-16: entry eleven is #4921 (PR #4930, cover video, swipe and stop photos, 12,500 B), Seth approved in chat.
-    checks.push(["one-time allowance: the table holds exactly twelve entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938)", E.length === 12]);
+    // 2026-12-17: entry thirteen is #4934 (PR #4940, offline-safe checkout price notice, 4,500 B), Seth approved in chat.
+    checks.push(["one-time allowance: the table holds exactly thirteen entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938, #4934 #4940)", E.length === 13]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&

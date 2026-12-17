@@ -23,6 +23,7 @@ import {
 import { radius, space } from "../../constants/designSystem";
 import { checkoutStyles as themedStyles, color } from "./checkoutTheme";
 import { useCart, type TicketQuoteStatus } from "./CartContext";
+import { useQuoteFailureNoticeWanted } from "./useSteadyQuote";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
 import { decodeProviderMinimum } from "@mingla/offering-rendering/ticketProviderMinimumDecode";
 
@@ -50,6 +51,12 @@ export interface DiscountCodeFieldProps {
   quote: TicketQuote | null;
   quoteStatus: TicketQuoteStatus;
   quoteErrorCode?: string | null;
+  /**
+   * issue #4934 — the screen's shared price-check notice is showing (with Try
+   * again), so this field does not repeat its own failure lines: neither
+   * "Couldn't get your price" nor "Too many tries". One failure, one message.
+   */
+  priceFailureShownElsewhere?: boolean;
   disabled?: boolean;
   surface?: BuyerDiscountSurface;
   saleNameByLineRef?: Readonly<Record<string, string | null | undefined>>;
@@ -79,6 +86,7 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
   quote,
   quoteStatus,
   quoteErrorCode = null,
+  priceFailureShownElsewhere = false,
   disabled = false,
   surface = "web_event",
   saleNameByLineRef = {},
@@ -357,12 +365,12 @@ export const DiscountCodeField: React.FC<DiscountCodeFieldProps> = ({
           />
         </React.Suspense>
       ) : null}
-      {rateLimited ? (
+      {rateLimited && !priceFailureShownElsewhere ? (
         <Text style={styles.errorText} accessibilityRole="alert">
           Too many tries. Wait a few minutes.
         </Text>
       ) : null}
-      {quoteStatus === "error" && !rateLimited ? (
+      {quoteStatus === "error" && !rateLimited && !priceFailureShownElsewhere ? (
         <Text style={styles.errorText} accessibilityRole="alert">
           Couldn&apos;t get your price. Try again.
         </Text>
@@ -406,6 +414,9 @@ export const CheckoutDiscountCodeField: React.FC<
   CheckoutDiscountCodeFieldProps
 > = (props) => {
   const cart = useCart();
+  // issue #4934 — the three buyer-web carts mount the shared notice exactly
+  // when this is true; one failure gets one message.
+  const quoteNoticeShown = useQuoteFailureNoticeWanted();
   // #4624 item 6 — the buyer's own number per ticket type; a line picked date
   // by date has no single number to lower to.
   const pickerQuantityByLineRef = useMemo(
@@ -426,6 +437,7 @@ export const CheckoutDiscountCodeField: React.FC<
       quote={cart.quote}
       quoteStatus={cart.quoteStatus}
       quoteErrorCode={cart.quoteErrorCode}
+      priceFailureShownElsewhere={quoteNoticeShown}
       onApply={cart.setDiscountCode}
       onRemove={() => cart.setDiscountCode(null)}
     />
