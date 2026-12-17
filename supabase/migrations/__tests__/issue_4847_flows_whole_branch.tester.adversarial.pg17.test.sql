@@ -20,6 +20,12 @@
 --   RT-2  a signed-in CRM member who is not a Website editor gets no publish check (42501, 2 and 3 arguments)
 --   RT-3  a Website editor gets it (the live /schedule flow has nothing to fix); nobody signed in runs flows_answer_lines
 --   RT-4  a response's graded answers come back as question wording and answer label only: no keys, no points
+--   RT2-1 (retest 2) three people with the same name and business, each with their own email and phone: three cards, all
+--         routed, each card holds only its own email (a name alone never merges two people)
+--   RT2-2 a returning person matched by email (other letters case, another name, no phone) keeps her card and its business
+--   RT2-3 a returning person matched by phone with a new email keeps her card; five responses make three cards
+--   RT2-4 Unfinished and Did not book: booked = Finished; shown the calendar 2 h ago and left = Unfinished + Did not book
+--         (detail, list row and the Unfinished filter); at the calendar 5 min ago = still going
 --
 -- Statement order: the switch is OFF for SD-1, SD-2, PJ-1, PJ-2 and URL-1 (as shipped), then turned on in this
 -- transaction only. Everything rolls back.
@@ -27,7 +33,8 @@
 -- FAILS-ON-REVERT: drop the REVOKE on any M51-M59 SECURITY DEFINER function (Supabase's default privileges then
 -- grant anon EXECUTE) and SD-1 fails; add "points" to flows_public_questions' projection and PJ-2 fails; remove the
 -- flows_in_use check from flows_session_save and OFF-1 fails; drop the form_id match from flows_public_not_you and
--- NY-1 fails. Remove the forms_can_edit guard from flows_definition_problems and RT-2 fails.
+-- NY-1 fails. Remove the forms_can_edit guard from flows_definition_problems and RT-2 fails. Restore M52's unguarded business_name
+-- UPDATE and RT2-1 fails; drop flows_response_state from flows_responses_list / flows_response_detail and RT2-4 fails.
 BEGIN;
 SET LOCAL client_min_messages = warning;
 CREATE TEMP TABLE wb_results (seq serial, label text, ok boolean, detail text);
@@ -57,7 +64,7 @@ ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
 CREATE TEMP TABLE wb_fns AS
   SELECT p.oid, p.proname, pg_get_function_identity_arguments(p.oid) AS args, p.pronargs, p.proargtypes
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE n.nspname = 'public' AND p.prosecdef AND p.proname = ANY (ARRAY['admin_flow_create','admin_flow_publish','admin_flow_save_draft','admin_flow_save_settings','admin_flow_set_status','admin_form_archive','admin_form_duplicate','admin_leads_list','automation_4847_card','automation_4847_event_from_demo','automation_4847_matches','automation_save','crm_4847_ad_subject','crm_4847_answers_save_core','crm_4847_regrade','crm_call_schedule_set','crm_demo_set_outcome','crm_duplicate_candidates','crm_engine_book_move','crm_engine_close_reason','crm_history','crm_next_action_compute','crm_record_demos_json','crm_vocab','crm_zz_next_action_on_demo','demo_outcome_needing','flow_token_issue','flow_token_issue_system','flow_token_mark_used','flow_token_preview','flow_token_revoke','flows_actor_email','flows_anonymous_purge','flows_answer_lines','flows_answers_grade','flows_blank_definition','flows_booking_carry','flows_booking_link','flows_call_is_history','flows_card_for_response','flows_card_tokens','flows_condition_match','flows_definition_problems','flows_did_not_book','flows_entry_source','flows_first_sale_by_grade','flows_forms_guard','flows_grade_response','flows_host_type_books_as_set','flows_host_types_books_as','flows_in_use','flows_is_flow_version','flows_leads_waiting','flows_list','flows_live_version','flows_mask_email','flows_mask_name','flows_mask_phone','flows_note','flows_public_definition','flows_public_not_you','flows_public_preview','flows_public_questions','flows_qualified_lead_queue','flows_question_set_copy','flows_question_set_reach','flows_read_gate','flows_response_detail','flows_responses_list','flows_results','flows_route_context','flows_route_pick','flows_runtime_on','flows_s6_call_definition','flows_s6_call_design','flows_s6_form_to_flow','flows_s6_make_flows','flows_s6_migrate_forms','flows_s6_schedule_definition','flows_session_save','flows_staff_book_link','flows_staff_book_prepare','flows_step','flows_step_number','flows_submit_mode','flows_switch_state','flows_token_make','flows_unfinished_sweep','flows_versions','flows_versions_guard','flows_will_it_send','forms_flow_version_same_form','forms_session_make_card','gmail_ingest_message','lead_ingest','leads_filter_normalize','leads_filter_scan','scheduler_qualify','site_public_forms','tool_cards_settings_get','tool_cards_settings_set','tool_follow_on_lead_ok','tool_follow_on_link','tool_follow_on_set','tool_follow_ons_get','tool_report_card','tool_report_card_trigger','tool_report_link','tool_report_name','touches_apply','touches_card','touches_counts','touches_dry_run','touches_is_auto_reply','touches_lost_decide','touches_on_activity','touches_on_email','touches_rules_cfg','touches_rules_get','touches_rules_set','touches_summary']);
+  WHERE n.nspname = 'public' AND p.prosecdef AND p.proname = ANY (ARRAY['admin_flow_create','admin_flow_publish','admin_flow_save_draft','admin_flow_save_settings','admin_flow_set_status','admin_form_archive','admin_form_duplicate','admin_leads_list','automation_4847_card','automation_4847_event_from_demo','automation_4847_matches','automation_save','crm_4847_ad_subject','crm_4847_answers_save_core','crm_4847_regrade','crm_call_schedule_set','crm_demo_set_outcome','crm_duplicate_candidates','crm_engine_book_move','crm_engine_close_reason','crm_history','crm_next_action_compute','crm_record_demos_json','crm_vocab','crm_zz_next_action_on_demo','demo_outcome_needing','flow_token_issue','flow_token_issue_system','flow_token_mark_used','flow_token_preview','flow_token_revoke','flows_actor_email','flows_anonymous_purge','flows_answer_lines','flows_answers_grade','flows_blank_definition','flows_booking_carry','flows_booking_link','flows_call_is_history','flows_card_for_response','flows_card_tokens','flows_condition_match','flows_definition_problems','flows_did_not_book','flows_entry_source','flows_icp_word','flows_first_sale_by_grade','flows_forms_guard','flows_grade_response','flows_host_type_books_as_set','flows_host_types_books_as','flows_in_use','flows_is_flow_version','flows_leads_waiting','flows_list','flows_live_version','flows_mask_email','flows_mask_name','flows_mask_phone','flows_note','flows_public_definition','flows_public_not_you','flows_public_preview','flows_public_questions','flows_qualified_lead_queue','flows_question_set_copy','flows_question_set_reach','flows_read_gate','flows_response_detail','flows_response_state','flows_responses_list','flows_results','flows_route_context','flows_route_pick','flows_runtime_on','flows_s6_call_definition','flows_s6_call_design','flows_s6_form_to_flow','flows_s6_make_flows','flows_s6_migrate_forms','flows_s6_schedule_definition','flows_session_save','flows_staff_book_link','flows_staff_book_prepare','flows_step','flows_step_number','flows_step_word','flows_submit_mode','flows_switch_state','flows_token_make','flows_unfinished_sweep','flows_versions','flows_versions_guard','flows_will_it_send','forms_flow_version_same_form','forms_session_make_card','gmail_ingest_message','lead_ingest','leads_filter_normalize','leads_filter_scan','scheduler_qualify','site_public_forms','tool_cards_settings_get','tool_cards_settings_set','tool_follow_on_lead_ok','tool_follow_on_link','tool_follow_on_set','tool_follow_ons_get','tool_report_card','tool_report_card_trigger','tool_report_link','tool_report_name','touches_apply','touches_card','touches_counts','touches_dry_run','touches_is_auto_reply','touches_lost_decide','touches_on_activity','touches_on_email','touches_rules_cfg','touches_rules_get','touches_rules_set','touches_summary']);
 GRANT SELECT ON wb_fns TO PUBLIC;
 
 DO $t$
@@ -317,6 +324,88 @@ BEGIN
     NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_lines) l, jsonb_array_elements(v_qs) q
                  WHERE l->>'question' = q->>'wording' AND l->>'answer' IS DISTINCT FROM q->'answers'->0->>'label')
     AND v_lines::text !~* '"points"|cutoff', v_lines::text);
+END
+$t$;
+
+-- RT2-1..RT2-4 (retest 2, 17 Dec 2026): card routing after the P0-R1 fix, and Unfinished / Did not book.
+DO $t$
+DECLARE
+  v_web constant uuid := '48470000-7e57-4000-a000-0000000000d1';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_c1 uuid; v_c2 uuid; v_c3 uuid; v_c4 uuid; v_c5 uuid; v_s uuid; v_n int; r jsonb; v_row jsonb;
+  v_booked uuid; v_left uuid; v_q uuid;
+BEGIN
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_web, 'wb-web2@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES ('wb-web2@mingla-fixture.org', 'website', 'active', now());
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"book","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]},{"id":"book","type":"booking","calendar_key":"host-demo"},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('wb-rt2-same-name', 'WB same name', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('f', 64), v_web, 'WB RT2') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+
+  -- RT2-1: three people called Ada Okafor at Harmattan Club, each with their own email and phone: three cards, all routed.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Ada Okafor","email":"ada.a@rt2-harmattan.org","phone_e164":"+2348030007101","phone_country":"NG"}'::jsonb,
+    'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Ada Okafor","email":"ada.b@rt2-harmattan.org","phone_e164":"+2348030007202","phone_country":"NG"}'::jsonb,
+    'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Ada Okafor","email":"ada.c@rt2-harmattan.org","phone_e164":"+2348030007303","phone_country":"NG"}'::jsonb,
+    'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_c1 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.a@rt2-harmattan.org';
+  SELECT s.crm_record_id INTO v_c2 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.b@rt2-harmattan.org';
+  SELECT s.crm_record_id INTO v_c3 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.c@rt2-harmattan.org';
+  SELECT count(*) INTO v_n FROM public.form_submissions s WHERE s.form_id = v_flow AND s.routing_status IS DISTINCT FROM 'routed';
+  PERFORM pg_temp.chk('RT2-1 three same-name, same-business people are all routed', v_n = 0, v_n || ' not routed');
+  PERFORM pg_temp.chk('RT2-1 three distinct cards (a name alone never merges two people)',
+    v_c1 IS NOT NULL AND v_c2 IS NOT NULL AND v_c3 IS NOT NULL AND v_c1 <> v_c2 AND v_c2 <> v_c3 AND v_c1 <> v_c3,
+    format('%s %s %s', v_c1, v_c2, v_c3));
+  PERFORM pg_temp.chk('RT2-1 each card holds only its own email',
+    (SELECT count(*) FROM public.crm_record_identifiers i WHERE i.record_id IN (v_c1, v_c2, v_c3) AND i.kind = 'email') = 3
+    AND NOT EXISTS (SELECT 1 FROM public.crm_record_identifiers i WHERE i.record_id = v_c1 AND i.value_key <> public.crm_ident_key('email', 'ada.a@rt2-harmattan.org') AND i.kind = 'email'), NULL);
+
+  -- RT2-2: the first Ada comes back with her email in other letters, another name and no phone: her own card.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"A. Okafor","email":"ADA.A@RT2-Harmattan.org"}'::jsonb, 'answers', '{"business":"Lantern Room"}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_c4 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.name = 'A. Okafor';
+  PERFORM pg_temp.chk('RT2-2 a returning person matched by email keeps her card', v_c4 = v_c1, format('%s vs %s', v_c4, v_c1));
+  PERFORM pg_temp.chk('RT2-2 her card''s business is not overwritten', (SELECT business_name FROM public.crm_records WHERE id = v_c1) = 'Harmattan Club', NULL);
+
+  -- RT2-3: the second Ada comes back with a new email but her phone: her own card.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Ada Okafor","email":"ada.new@rt2-harmattan.org","phone_e164":"+2348030007202","phone_country":"NG"}'::jsonb,
+    'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_c5 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.new@rt2-harmattan.org';
+  PERFORM pg_temp.chk('RT2-3 a returning person matched by phone keeps her card', v_c5 = v_c2, format('%s vs %s', v_c5, v_c2));
+  PERFORM pg_temp.chk('RT2-3 no extra card was made for the five responses',
+    (SELECT count(DISTINCT s.crm_record_id) FROM public.form_submissions s WHERE s.form_id = v_flow) = 3, NULL);
+
+  -- RT2-4: Unfinished and Did not book, as Admin reads them.
+  SELECT s.id INTO v_booked FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.a@rt2-harmattan.org';
+  SELECT s.id INTO v_left FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.b@rt2-harmattan.org';
+  SELECT s.id INTO v_q FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.c@rt2-harmattan.org';
+  UPDATE public.form_submissions SET step_reached = 'book', booking_key = 'wb-rt2-booked', updated_at = now() - interval '2 hours' WHERE id = v_booked;
+  UPDATE public.form_submissions SET step_reached = 'book', updated_at = now() - interval '2 hours' WHERE id = v_left;
+  UPDATE public.form_submissions SET step_reached = 'book', updated_at = now() - interval '5 minutes' WHERE id = v_q;
+  PERFORM set_config('request.jwt.claim.sub', v_web::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_web, 'role', 'authenticated', 'email', 'wb-web2@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  r := public.flows_response_detail(v_booked);
+  PERFORM pg_temp.chk('RT2-4 a booked visitor is Finished and never Did not book', ((r->>'state') || '|' || (r->>'did_not_book')) = 'finished|false', r::text);
+  r := public.flows_response_detail(v_left);
+  PERFORM pg_temp.chk('RT2-4 shown the calendar two hours ago and left: Unfinished and Did not book', ((r->>'state') || '|' || (r->>'did_not_book')) = 'stopped|true', r::text);
+  r := public.flows_response_detail(v_q);
+  PERFORM pg_temp.chk('RT2-4 at the calendar five minutes ago: still going, not Did not book yet', ((r->>'state') || '|' || (r->>'did_not_book')) = 'in_progress|false', r::text);
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_flow, 'status', 'unfinished'));
+  PERFORM pg_temp.chk('RT2-4 the Unfinished filter lists exactly who left',
+    (SELECT string_agg(x->>'email', ',' ORDER BY x->>'email') FROM jsonb_array_elements(r->'rows') x) = 'ada.b@rt2-harmattan.org'
+    AND (r->'counts'->>'unfinished') = '1', r::text);
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'rows') x LIMIT 1;
+  PERFORM pg_temp.chk('RT2-4 the list row says Did not book', v_row->>'did_not_book' = 'true', v_row::text);
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
 END
 $t$;
 
