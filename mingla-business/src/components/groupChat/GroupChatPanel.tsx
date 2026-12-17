@@ -631,7 +631,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
               <TextInput
                 value={composer}
                 onChangeText={setComposer}
-                placeholder={broadcastOnly ? (guestCount === null ? "Message guests" : `Message ${guestCount} ${guestCount === 1 ? "guest" : "guests"}`) : "Message everyone"}
+                placeholder={broadcastOnly ? (guestCount === null ? t("messages.placeholder_broadcast") : guestCount === 1 ? t("messages.placeholder_broadcast_single") : t("messages.placeholder_broadcast_count", { count: guestCount })) : t("messages.placeholder_open")}
                 placeholderTextColor={color.text3}
                 style={styles.input}
                 multiline

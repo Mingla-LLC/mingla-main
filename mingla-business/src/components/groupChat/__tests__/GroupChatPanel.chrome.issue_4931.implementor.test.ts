@@ -32,8 +32,9 @@ describe("GroupChatPanel chrome (#4931)", () => {
   });
 
   test("composer: placeholder names the audience and send is a round 42pt paper circle", () => {
-    expect(src).toMatch(/Message \$\{guestCount\}/);
-    expect(src).toMatch(/Message everyone/);
+    expect(src).toMatch(/messages\.placeholder_broadcast_count/);
+    expect(src).toMatch(/messages\.placeholder_open/);
+    expect(src).not.toMatch(/"Message everyone"/);
     expect(src).toMatch(/send: \{\s*width: 42,\s*height: 42,\s*borderRadius: 21/);
     expect(src).toMatch(/backgroundColor: color\.textStrong/);
   });
