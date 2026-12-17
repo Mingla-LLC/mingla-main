@@ -42,7 +42,8 @@ BEGIN
   INSERT INTO auth.users (id, email, email_confirmed_at) VALUES
     (v_member, 'm59-member@mingla-fixture.org', now()), (v_admin, 'm59-admin@mingla-fixture.org', now()), (v_none, 'm59-none@mingla-fixture.org', now());
   INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES
-    ('m59-member@mingla-fixture.org', 'growth', 'active', now()), ('m59-admin@mingla-fixture.org', 'admin', 'active', now());
+    ('m59-member@mingla-fixture.org', 'growth', 'active', now());
+  INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('m59-admin@mingla-fixture.org', 'admin', 'active', now());
   -- No team lead set (production today).
   UPDATE public.ops_settings SET value = value - 'lead' WHERE key = 'call_schedule';
 

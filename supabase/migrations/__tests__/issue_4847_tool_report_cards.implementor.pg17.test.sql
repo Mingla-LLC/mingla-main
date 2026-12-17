@@ -69,7 +69,8 @@ BEGIN
   INSERT INTO auth.users (id, email, email_confirmed_at) VALUES
     (v_web, 'm58-web@mingla-fixture.org', now()), (v_admin, 'm58-admin@mingla-fixture.org', now());
   INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES
-    ('m58-web@mingla-fixture.org', 'website', 'active', now()), ('m58-admin@mingla-fixture.org', 'admin', 'active', now());
+    ('m58-web@mingla-fixture.org', 'website', 'active', now());
+  INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('m58-admin@mingla-fixture.org', 'admin', 'active', now());
 
   -- G-1 ----------------------------------------------------------------------
   PERFORM pg_temp.chk('G-1 anon cannot make a tool card', has_function_privilege('anon', 'public.tool_report_card(uuid)', 'EXECUTE')::text, 'false');
@@ -102,7 +103,7 @@ BEGIN
   PERFORM pg_temp.chk('N-1 one card holds that email', (SELECT count(DISTINCT i.record_id)::text FROM public.crm_record_identifiers i
      WHERE i.kind = 'email' AND i.value_key = public.crm_ident_key('email', 'ada@harmattan-m58.example.org')), '1');
   PERFORM pg_temp.chk('N-1 at New lead, no grade, not parked',
-    (SELECT concat_ws('|', x.stage = public.crm_pipeline_def('hosts')->'stages'->0->>'id', (x.grade IS NULL)::text, (x.parked_until IS NULL)::text)
+    (SELECT concat_ws('|', (x.stage = public.crm_pipeline_def('hosts')->'stages'->0->>'id')::text, (x.grade IS NULL)::text, (x.parked_until IS NULL)::text)
        FROM public.crm_record_pipelines x WHERE x.record_id = v_card AND x.pipeline = 'hosts'), 'true|true|true');
   PERFORM pg_temp.chk('N-1 source free_tool, detail names the tool',
     (SELECT concat_ws('|', c.source, c.source_detail->>'tool', c.source_detail->>'entry_point', c.business_name) FROM public.crm_records c WHERE c.id = v_card),
@@ -146,7 +147,7 @@ BEGIN
 
   -- P-1 a phone-only match works ---------------------------------------------
   INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by)
-  VALUES ('creators', 'Kemi Phone', 'found', 'Kemi Phone', 'm58', 'm58') RETURNING id INTO v_ph;
+  VALUES ('creators', 'Kemi Phone', 'identified', 'Kemi Phone', 'm58', 'm58') RETURNING id INTO v_ph;
   INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
   VALUES (v_ph, 'phone', '+2348035558801', public.crm_ident_key('phone', '+2348035558801'), 'm58');
   v_r3 := pg_temp.report('venues', 'Kemi Kitchen', NULL, '+2348035558801');
@@ -160,7 +161,7 @@ BEGIN
   VALUES ('hosts', 'Tunde Old', 'contacted', 'Tunde Old', 'm58', 'm58') RETURNING id INTO v_old;
   INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
   VALUES (v_old, 'email', 'tunde@lantern-m58.example.org', public.crm_ident_key('email', 'tunde@lantern-m58.example.org'), 'm58');
-  UPDATE public.crm_record_pipelines SET grade = 'B' WHERE record_id = v_old AND pipeline = 'hosts';
+  UPDATE public.crm_record_pipelines SET grade = 'B', grade_source = 'score' WHERE record_id = v_old AND pipeline = 'hosts';
   SELECT md5(concat_ws('|', x.stage, x.grade, x.parked_until, x.call_tries)) INTO v_txt FROM public.crm_record_pipelines x WHERE x.record_id = v_old AND x.pipeline = 'hosts';
   v_r4 := pg_temp.report('events', 'Lantern Room', 'tunde@lantern-m58.example.org');
   PERFORM pg_temp.chk('E-1 matched', (SELECT d.action FROM public.tool_report_cards d WHERE d.tool_lead_id = v_r4), 'matched');
@@ -224,6 +225,11 @@ BEGIN
     PERFORM pg_temp.chk('D-1 no follow-on for a Do not contact card', (public.tool_follow_on_link(v_r5, true) IS NULL)::text, 'true');
     PERFORM pg_temp.chk('D-1 and no token was made for it', (SELECT count(*)::text FROM public.flow_link_tokens t WHERE t.crm_record_id = v_dnc), '0');
     PERFORM pg_temp.chk('F-1 none for an anonymous run', (public.tool_follow_on_link(v_x, true) IS NULL)::text, 'true');
+    -- A card marked Do not contact after its report came in: no follow-on from then on.
+    UPDATE public.crm_records SET contact_rule = 'do_not_contact', contact_rule_reason = 'asked later', contact_rule_by = 'm58', contact_rule_at = now() WHERE id = v_card;
+    PERFORM pg_temp.chk('D-1 a card marked Do not contact later gets no follow-on', (public.tool_follow_on_link(v_r1, true) IS NULL)::text, 'true');
+    PERFORM pg_temp.chk('D-1 nor the "is there one" answer', (public.tool_follow_on_link(v_r1, false) IS NULL)::text, 'true');
+    UPDATE public.crm_records SET contact_rule = NULL, contact_rule_reason = NULL, contact_rule_by = NULL, contact_rule_at = NULL WHERE id = v_card;
     -- Admin: Website area, with a reason.
     PERFORM pg_temp.as_user(v_web);
     PERFORM pg_temp.chk('F-1 a reason is needed', pg_temp.st(format($$SELECT public.tool_follow_on_set('trips', %L, '')$$, v_flow)), '22023');
