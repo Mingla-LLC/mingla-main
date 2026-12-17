@@ -308,3 +308,68 @@ export function discoverEventsFacets(
     stays: { enabled: snap.staysEnabled },
   });
 }
+
+// ── Fetching the snapshot through the CDN route ─────────────────────────────
+
+export const DISCOVER_SNAPSHOT_ORIGIN = 'https://host.usemingla.com';
+export const DISCOVER_SNAPSHOT_TIMEOUT_MS = 1500;
+
+export interface DiscoverAnchorKey {
+  name: string;
+  country: string | null;
+  lat: number;
+  lng: number;
+}
+
+export class SnapshotUnavailable extends Error {
+  constructor(message: string, readonly notReady = false) {
+    super(message);
+  }
+}
+
+export function discoverSnapshotUrl(origin: string, anchor: DiscoverAnchorKey): string {
+  const q = new URLSearchParams();
+  if (anchor.country) q.set('country', anchor.country);
+  q.set('lat', String(anchor.lat));
+  q.set('lng', String(anchor.lng));
+  q.set('name', anchor.name);
+  return `${origin}/api/explore/v1/discover?${q.toString()}`;
+}
+
+/**
+ * The snapshot for this anchor, or SnapshotUnavailable (route error, timeout,
+ * unreadable body, not built yet or expired: notReady) so the caller answers
+ * from the legacy RPC.
+ */
+export async function fetchDiscoverSnapshot(
+  anchor: DiscoverAnchorKey,
+  deps: { fetch?: (url: string, init?: RequestInit) => Promise<Response>; origin?: string; timeoutMs?: number; now?: () => number } = {},
+): Promise<DiscoverSnapshot> {
+  const url = discoverSnapshotUrl(deps.origin ?? DISCOVER_SNAPSHOT_ORIGIN, anchor);
+  let res: Response;
+  try {
+    res = await (deps.fetch ?? fetch)(url, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(deps.timeoutMs ?? DISCOVER_SNAPSHOT_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw new SnapshotUnavailable(`discover snapshot fetch failed: ${(err as Error)?.name ?? 'error'}`);
+  }
+  if (res.status === 503) throw new SnapshotUnavailable('discover snapshot not ready', true);
+  if (!res.ok) throw new SnapshotUnavailable(`discover snapshot ${res.status}`);
+  let body: any;
+  try {
+    body = await res.json();
+  } catch {
+    throw new SnapshotUnavailable('discover snapshot body unreadable');
+  }
+  if (body?.contract !== DISCOVER_SNAPSHOT_CONTRACT || body.state !== 'built' || !body.snapshot ||
+    !Array.isArray(body.snapshot.events)) {
+    throw new SnapshotUnavailable(`discover snapshot not usable (state ${String(body?.state)})`, body?.state !== 'built');
+  }
+  const validUntil = Date.parse(String(body.validUntil));
+  if (!Number.isFinite(validUntil) || validUntil <= (deps.now ?? Date.now)()) {
+    throw new SnapshotUnavailable('discover snapshot expired', true);
+  }
+  return body.snapshot as DiscoverSnapshot;
+}

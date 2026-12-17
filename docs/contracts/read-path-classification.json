@@ -25,6 +25,10 @@
     {
       "id": "edge_serving_client",
       "path": "supabase/functions/_shared/servingClient.ts"
+    },
+    {
+      "id": "edge_discover_snapshot",
+      "path": "supabase/functions/_shared/discoverSnapshot.ts"
     }
   ],
   "reads": {
@@ -74,7 +78,8 @@
       "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
       "note": "Rollout switches; cached 60 s per edge isolate.",
       "pendingCallers": [
-        "supabase/functions/discover-cards/index.ts"
+        "supabase/functions/discover-cards/index.ts",
+        "supabase/functions/discover-merged-events/_v2_handler.ts"
       ]
     },
     "appsflyer_devices": {
@@ -454,12 +459,13 @@
     "discover_v2_city_context": {
       "kind": "rpc",
       "class": "shared",
-      "servedBy": "request_path_pending",
+      "servedBy": "snapshot",
       "builderOnly": true,
-      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingStep": "legacy fallback behind admin_config issue_4943_discover_snapshot_pct (and for kinds other than events); delete once 100% is proven",
       "pendingCallers": [
         "supabase/functions/discover-merged-events/_v2_handler.ts"
-      ]
+      ],
+      "note": "Events, facets and city context are served from serving_discover_snapshots via _shared/discoverSnapshot.ts (I-4943-DISCOVER-A1)."
     },
     "discover_v2_claim_tm_budget": {
       "kind": "rpc",
@@ -473,12 +479,13 @@
     "discover_v2_facets": {
       "kind": "rpc",
       "class": "shared",
-      "servedBy": "request_path_pending",
+      "servedBy": "snapshot",
       "builderOnly": true,
-      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingStep": "legacy fallback behind admin_config issue_4943_discover_snapshot_pct (and for kinds other than events); delete once 100% is proven",
       "pendingCallers": [
         "supabase/functions/discover-merged-events/_v2_handler.ts"
-      ]
+      ],
+      "note": "Events, facets and city context are served from serving_discover_snapshots via _shared/discoverSnapshot.ts (I-4943-DISCOVER-A1)."
     },
     "discover_v2_facets_exact": {
       "kind": "rpc",
@@ -493,12 +500,13 @@
     "discover_v2_items": {
       "kind": "rpc",
       "class": "shared",
-      "servedBy": "request_path_pending",
+      "servedBy": "snapshot",
       "builderOnly": true,
-      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingStep": "legacy fallback behind admin_config issue_4943_discover_snapshot_pct (and for kinds other than events); delete once 100% is proven",
       "pendingCallers": [
         "supabase/functions/discover-merged-events/_v2_handler.ts"
-      ]
+      ],
+      "note": "Events pages are served from serving_discover_snapshots; the other kinds still use this RPC."
     },
     "discover_v2_option_count": {
       "kind": "rpc",
@@ -903,6 +911,24 @@
       "class": "unreviewed",
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4943_discover_request": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "registers a city with the Discover builder, only when its snapshot is missing or expired (rate-limited)",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_handler.ts"
+      ]
+    },
+    "issue_4943_serving_discover": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "snapshot_read",
+      "note": "The read of a prebuilt per-city Discover snapshot; called only by the CDN route on a cache miss.",
+      "allowedCallers": [
+        "mingla-business/api/explore/v1/discover.js"
+      ]
     },
     "issue_4943_serving_place_cell": {
       "kind": "rpc",

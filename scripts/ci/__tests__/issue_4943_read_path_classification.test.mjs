@@ -1,5 +1,6 @@
 // Issue #4943 gate G1 — read-path classification.
 //
+// MINGLA-INVARIANT: I-4943-G1-DISCOVER | issue #4943 | discover_v2_facets, discover_v2_items and discover_v2_city_context are called from discover-merged-events only as the legacy side of the Discover snapshot switch, and the Discover snapshot read only by its CDN route.
 // MINGLA-INVARIANT: I-4943-G1 | issue #4943 | every Supabase read named in the Explorer app, the public web server and routes, discover-cards, discover-merged-events and the serving client is classified in docs/contracts/read-path-classification.json; a "shared" read is called only by its snapshot route or by the exact callers listed as pending for a named later step (a new caller fails, a removed caller must be removed from the list); the "near you" shared RPC is reachable only behind the snapshot cohort switch.
 //
 // FAILS-ON-REVERT: G1-3 fails on the pre-#4943 tree and on 33584188d1 (no per-chip fallback) (discover-cards called the shared
@@ -72,4 +73,19 @@ test("G1-6 the pg17 G2 grant test covers exactly the builder-only shared functio
   const builderOnly = Object.entries(contract.reads).filter(([, e]) => e.builderOnly).map(([n]) => n).sort();
   assert.deepEqual(g2, builderOnly);
   for (const name of g2) assert.ok(sql.includes(`'${name}'`), `${name} is asserted in the SQL`);
+});
+
+test("G1-7 the Discover shared RPCs are reachable only as the legacy side of the snapshot switch", () => {
+  const src = readFileSync(join(REPO_ROOT, "supabase/functions/discover-merged-events/_v2_handler.ts"), "utf8");
+  for (const name of ["discover_v2_facets", "discover_v2_items", "discover_v2_city_context"]) {
+    assert.equal(contract.reads[name].servedBy, "snapshot", name);
+    assert.equal(src.split(`client.rpc("${name}"`).length - 1, 1, `${name}: one call site`);
+  }
+  assert.match(src, /snap\s*\?\s*\{ data: discoverContext\(snap[\s\S]{0,80}?\}\s*\n?\s*:\s*await client\.rpc\("discover_v2_city_context"/,
+    "city context: the snapshot when there is one, else the RPC");
+  assert.match(src, /fromSnapshotOr<[^>]*>\(\s*"facets",[\s\S]*?async \(\) => await client\.rpc\("discover_v2_facets"/,
+    "facets: the RPC only as the fallback of the snapshot");
+  assert.match(src, /fromSnapshotOr<[^>]*>\(\s*"items",[\s\S]*?async \(\) => await client\.rpc\("discover_v2_items"/,
+    "items: the RPC only as the fallback of the snapshot");
+  assert.deepEqual(contract.reads.issue_4943_serving_discover.allowedCallers, ["mingla-business/api/explore/v1/discover.js"]);
 });
