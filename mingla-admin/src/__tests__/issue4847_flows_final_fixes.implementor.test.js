@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RESPONSE_STATE_WORDS, outreachUrl, responseAnswerLines, responseStateWord, showsOnWords } from "../lib/flowsModel.js";
+import { RESPONSE_STATE_WORDS, outreachUrl, responseAnswerLines, responseStateWord, sendableFlows, showsOnWords } from "../lib/flowsModel.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.resolve(ROOT, "..", "..");
@@ -73,5 +73,18 @@ describe("#4847 final test fixes (Admin)", () => {
 
   it("P0-2 Send a flow builds the one flow address the website resolves (/apply/<flow key>?t=<token>)", () => {
     assert.equal(outreachUrl("book-a-call-website", "T".repeat(43)), `https://usemingla.com/apply/book-a-call-website?t=${"T".repeat(43)}`);
+  });
+
+  it("P0-2 Send a flow offers only a flow whose link opens now (in use, or with its own booking page)", () => {
+    const rows = [
+      { id: "1", kind: "flow", status: "live", in_use: true, home_page: null },
+      { id: "2", kind: "flow", status: "live", in_use: false, home_page: "/schedule" },
+      { id: "3", kind: "flow", status: "live", in_use: false, home_page: null },
+      { id: "4", kind: "flow", status: "draft", in_use: false, home_page: "/schedule" },
+      { id: "5", kind: "form", status: "live", in_use: false },
+    ];
+    assert.deepEqual(sendableFlows(rows).map((f) => f.id), ["1", "2"]);
+    assert.deepEqual(sendableFlows(null), []);
+    assert.match(read("components/flows/CardFlowActions.jsx"), /const flows = sendableFlows\(read\.data\?\.rows\);/);
   });
 });

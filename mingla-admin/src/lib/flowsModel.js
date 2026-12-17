@@ -450,6 +450,15 @@ export const LINK_CHANNELS = Object.freeze([
   { value: "in_person", label: "In person" },
 ]);
 
+/**
+ * Final test P0-2: the flows "Send a flow" offers. A link opens /apply/<flow key> on the website, which shows the flow
+ * while it is in use, or the flow's own booking page (home_page, e.g. /schedule) while it is not. A live flow with
+ * neither would open nothing, so it is not offered.
+ */
+export function sendableFlows(rows) {
+  return (Array.isArray(rows) ? rows : []).filter((f) => f && f.kind === "flow" && f.status === "live" && (f.in_use === true || (typeof f.home_page === "string" && f.home_page.startsWith("/"))));
+}
+
 /** The public address of an outreach link. The token is shown once, when it is issued. */
 export function outreachUrl(flowKey, token, origin = "https://usemingla.com") {
   return `${origin}/apply/${encodeURIComponent(flowKey)}?t=${encodeURIComponent(token)}`;

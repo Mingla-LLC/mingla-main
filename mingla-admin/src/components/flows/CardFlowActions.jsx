@@ -13,7 +13,7 @@ import { LoadError } from "../ui/LoadError";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
-import { LINK_CHANNELS, STAFF_BOOK_WORDS, outreachUrl, slotsByDay, staffBookZone } from "../../lib/flowsModel";
+import { LINK_CHANNELS, STAFF_BOOK_WORDS, outreachUrl, sendableFlows, slotsByDay, staffBookZone } from "../../lib/flowsModel";
 import { demoSlots, issueCardLink, listFlows, staffBook, staffBookPrepare } from "../../services/flowsService";
 import { formsErrorWords } from "../../services/formsService";
 import { ReasonSheet } from "../work/WorkKit";
@@ -97,7 +97,8 @@ export function BookForThemDialog({ open, record, onClose, onBooked }) {
 export function SendFlowDialog({ open, record, onClose }) {
   const { addToast } = useToast();
   const read = useServerRead(useCallback(() => (open ? listFlows("live") : Promise.resolve(null)), [open]));
-  const flows = (read.data?.rows || []).filter((f) => f.kind === "flow" && f.status === "live");
+  // Final test P0-2: only a flow whose link opens for the person now (in use, or one with its own booking page).
+  const flows = sendableFlows(read.data?.rows);
   const [flowId, setFlowId] = useState("");
   const [channel, setChannel] = useState("whatsapp");
   const [asking, setAsking] = useState(false);
@@ -113,7 +114,7 @@ export function SendFlowDialog({ open, record, onClose }) {
         <ModalBody>
           <div className="grid gap-3" data-send-flow="">
             {read.status === "loading" ? <Skeleton height={80} /> : read.status === "error" ? <LoadError message={formsErrorWords(read.error)} onRetry={read.retry} /> : flows.length === 0 ? (
-              <p className="text-sm text-[var(--color-text-secondary)]">No flow is live yet. Publish one in Flows first.</p>
+              <p className="text-sm text-[var(--color-text-secondary)]">No flow is open to visitors yet. A flow opens once it is live and Flows is switched on.</p>
             ) : (
               <>
                 <Select label="Flow" value={flowId} onChange={(e) => { setFlowId(e.target.value); setIssued(null); }} options={[{ value: "", label: "Pick a flow" }, ...flows.map((f) => ({ value: f.id, label: f.name }))]} />
