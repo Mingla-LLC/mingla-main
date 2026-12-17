@@ -548,12 +548,23 @@ BEGIN
     v_pc := CASE WHEN COALESCE(p->'contact'->>'phone_country', '') ~ '^[A-Z]{2}$' THEN p->'contact'->>'phone_country' END;
     IF f.audience NOT IN ('host','creator','local') THEN RAISE EXCEPTION 'details_needs_audience' USING ERRCODE = '22023'; END IF;
     -- #4847 M56: a form moved to Flows asks its own fields on About you (form_fields), under the form's own rules.
+    -- Final gate 3 P1-F4-3: a link that carries a known card (v_tc) already names the person, so the form's name field
+    -- is optional then, as the page shows it (lib/flows/prefill.ts movedFieldsWithPrefill). A refused answer names its
+    -- field (the DETAIL), so the page marks that field.
     IF jsonb_typeof(v_step->'form_fields') = 'array' THEN
-      v_x := public.forms_validate_answers(jsonb_build_object('v', 1, 'audience', f.audience, 'fields', v_step->'form_fields',
+      v_a := public.forms_validate_answers(jsonb_build_object('v', 1, 'audience', f.audience,
+               'fields', CASE WHEN v_tc.id IS NULL THEN v_step->'form_fields' ELSE (
+                 SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(e) = 'object' AND (e->>'type' = 'name' OR e->>'key' = 'name')
+                                                THEN e || '{"required": false}'::jsonb ELSE e END ORDER BY o), '[]'::jsonb)
+                   FROM jsonb_array_elements(v_step->'form_fields') WITH ORDINALITY t(e, o)) END,
                'ads', jsonb_build_object('lead_on', true, 'goal', 'none'), 'routing', jsonb_build_object('card', jsonb_build_object('on', false))),
-               v_ans, (now() AT TIME ZONE 'UTC')::date)->>'ok';
-      IF v_x IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'validation' USING ERRCODE = '22023', DETAIL = 'answers'; END IF;
-      v_x := NULL;
+               v_ans, (now() AT TIME ZONE 'UTC')::date);
+      IF v_a->>'ok' IS DISTINCT FROM 'true' THEN
+        v_x := v_a->'errors'->0->>'key';
+        RAISE EXCEPTION 'validation' USING ERRCODE = '22023',
+          DETAIL = CASE WHEN v_x ~ '^[a-z][a-z0-9_]{0,39}$' THEN 'field:' || v_x ELSE 'answers' END;
+      END IF;
+      v_a := NULL;
     END IF;
     v_test := v_test OR COALESCE(public.inbound_lead_is_test(v_email, v_name), false);
     v_consent := COALESCE(p->'consent' = 'true'::jsonb, false);

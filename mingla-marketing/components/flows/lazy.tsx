@@ -11,7 +11,7 @@
 // reload, nothing typed is lost, and the form continues as soon as its code mounts.
 import dynamic from 'next/dynamic'
 import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
-import { holdEarlySubmits } from '@/lib/flows/early-submit'
+import { EARLY_SUBMIT_BOOT_SCRIPT, holdEarlySubmits } from '@/lib/flows/early-submit'
 
 const FlowOwnPageChunk = dynamic(() => import('@/app/apply/[slug]/flow-page').then((m) => m.FlowOwnPage))
 const MovedFormClientChunk = dynamic(() => import('@/app/apply/[slug]/moved-form-client').then((m) => m.MovedFormClient))
@@ -23,7 +23,14 @@ function HoldEarlySubmits({ children }: { children: ReactNode }) {
     if (!el) return
     return holdEarlySubmits(window, { contains: (n) => n instanceof Node && el.contains(n) })
   }, [])
-  return <div ref={ref} data-flow-lazy="" style={{ display: 'contents' }}>{children}</div>
+  // #4847 final gate 3 P3-F4-5: the boot script is in the server HTML, so a tap is held before any code arrives (the
+  // effect above only takes over once React runs). The browser runs it once; React never re-runs an inline script.
+  return (
+    <div ref={ref} data-flow-lazy="" style={{ display: 'contents' }}>
+      <script dangerouslySetInnerHTML={{ __html: EARLY_SUBMIT_BOOT_SCRIPT }} suppressHydrationWarning />
+      {children}
+    </div>
+  )
 }
 
 export function LazyFlowOwnPage(props: ComponentProps<typeof FlowOwnPageChunk>) {

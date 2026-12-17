@@ -14,7 +14,7 @@ import type { PrefillCard } from '@/lib/flows/prefill'
 
 const BG: Record<string, string> = { night: '#15171c', moss: '#2f3a2e', clay: '#8c5a3c', paper: '#f5f4f0' }
 
-export function FlowOwnPage({ form, media, terms }: { form: FlowFormLike; media: VideoHeroMedia | null; terms: { href: string; label: string } }) {
+export function FlowOwnPage({ form, media, terms, cities }: { form: FlowFormLike; media: VideoHeroMedia | null; terms: { href: string; label: string }; cities?: readonly string[] }) {
   const flow = useMemo(() => flowOf(form), [form])
   const [entry, setEntry] = useState<FlowEntry | null>(null)
   const [facts, setFacts] = useState<PlaceholderValues & { prefill: PrefillCard | null }>({ prefill: null })
@@ -45,7 +45,7 @@ export function FlowOwnPage({ form, media, terms }: { form: FlowFormLike; media:
             {heading ? <h1 className="ap-title">{fill(heading)} {own.em ? <em>{fill(own.em)}</em> : null}</h1> : null}
             {own.lead ? <p className="ap-lead">{fill(own.lead)}</p> : null}
           </div>
-          <FlowRenderer form={form} placement="form_page" onFacts={setFacts} onEntry={setEntry} />
+          <FlowRenderer form={form} placement="form_page" onFacts={setFacts} onEntry={setEntry} cities={cities} />
           <p className="fk-legal">
             By continuing you agree to the <a href={terms.href}>{terms.label}</a> and <a href="/privacy-policy">Privacy policy</a>.
           </p>

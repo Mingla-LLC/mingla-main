@@ -69,7 +69,9 @@ test('A-1 both link producers open their flow by its key, with the token (and no
 })
 
 test('A-1 the /apply page renders what the address opens, and its thanks and booked pages follow it', () => {
-  assert.match(read('app/apply/[slug]/resolve.ts'), /applyAddress\(await flowPagesContent\(\), slug\)/)
+  // [TEST-MOD #4847 final gate 3 P3-F4-6] was /applyAddress\(await flowPagesContent\(\), slug\)/: the address is still read from
+  // the short-lived flow pages content, and only a moved form in its switch-over is read once more past the cache.
+  assert.match(read('app/apply/[slug]/resolve.ts'), /resolveApplyAddress\(slug, \{ cached: flowPagesContent, now: flowPagesContentNow \}\)/)
   for (const f of ['app/apply/[slug]/page.tsx', 'app/apply/[slug]/thanks/page.tsx', 'app/apply/[slug]/booked/page.tsx']) {
     assert.match(read(f), /if \('page' in r\) redirect\(r\.page\)/, f)
   }

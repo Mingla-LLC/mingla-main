@@ -491,6 +491,18 @@ function sqlCode(err: unknown): string {
   return m.split(/[\s:]/)[0] ?? "";
 }
 
+/**
+ * #4847 final gate 3: the answer a flow step refused, from the SQL DETAIL ("validation: name", "validation: field:venue"),
+ * so the page can mark that field. Only a contact key or a field key; anything else is null.
+ */
+export function flowRefusedField(err: unknown): string | null {
+  const m = err instanceof Error ? err.message : String(err ?? "");
+  const d = /^validation:\s*(\S+)$/.exec(m.trim())?.[1] ?? "";
+  if (d === "email" || d === "name" || d === "phone") return d;
+  const k = /^field:([a-z][a-z0-9_]{0,39})$/.exec(d)?.[1];
+  return k ?? null;
+}
+
 export async function handleFormsRequest(
   req: Request,
   deps: SubmitDeps,
@@ -1244,7 +1256,9 @@ async function handleFlow(
   } catch (err) {
     const m = flowSqlStatus(sqlCode(err));
     if (m.status === 500) log(`[forms-submit] flow_server_error form=${formId}`);
-    return json({ error: m.error }, m.status, cors);
+    // #4847 final gate 3: a refused answer names its field, so the page marks it (never a summary with nothing marked).
+    const field = m.error === "validation" ? flowRefusedField(err) : null;
+    return json(field ? { error: m.error, field } : { error: m.error }, m.status, cors);
   }
   const responseId = typeof res.response_id === "string" ? res.response_id : null;
   if (isDetails && responseId) await deps.db.recordAttempt(ipHash, formId, "accepted");

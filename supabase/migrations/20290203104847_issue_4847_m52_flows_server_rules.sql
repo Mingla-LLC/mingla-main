@@ -13,9 +13,9 @@
 --      The same person, the same flow, within 24 hours continues the same response (form_submission_keys).
 --   2. CARDS (flows_card_for_response; gaps 2, 3, 15). Email or phone first (crm_identifier_matches), the flow's
 --      pipeline then the other one, which adds a pipeline row (as crm_record_pipeline_add does; never a second
---      card). A name alone never matches (it only feeds crm_duplicate_candidates; a clash of names gets the
---      contact in brackets, as the unfinished sweep does; if even that title is taken, a short random mark is added,
---      and only a contact-detail duplicate ever returns an existing card). Else a card at New lead (Found for creators) owned by
+--      card). A name alone never matches (it only feeds crm_duplicate_candidates; a clash of names gets a
+--      second card that keeps the person's real name as its title, with a hidden twin mark in the live-name key (never a
+--      phone or a random mark in the title), and only a contact-detail duplicate ever returns an existing card). Else a card at New lead (Found for creators) owned by
 --      the flow's new_card_owner_rule (person, crm_rotation_next by country, or up for grabs). A matched card keeps
 --      its owner and its first source. Region from the city answer. Locals keep the response and lead, no card.
 --   3. GRADES (flows_grade_response; gaps 7, 8, 9). Answers go through crm_4847_answers_save_core with source form;
@@ -74,9 +74,12 @@
 --   trigger (20290202104847), crm_4847_regrade and crm_4847_answers_save_core (20290114054847), crm_history (20290114184847), forms_session_make_card
 --   (20290115024847), lead_ingest, leads_filter_scan, admin_leads_list (20280712044452), admin_form_archive
 --   (20290114084847), admin_form_duplicate (20280712004452), automation_4847_card (20290115234847), crm_4847_ad_subject
---   (20290114104847), crm_engine_book_move (20290115224847) and the call triggers (20290114044847, 20290114134847,
+--   (20290114104847), crm_engine_book_move (20290115224847), crm_record_create_core (20290115084847) and the call triggers (20290114044847, 20290114134847,
 --   20290115224847); DROP the new columns (form_submissions source_detail, flow_grade, card_action, followed_up_at,
---   ended_at; ad_match_contexts gbraid, wbraid) and restore crm_record_demos' link_source checks.
+--   ended_at; ad_match_contexts gbraid, wbraid) and restore crm_record_demos' link_source checks; first rename or delete
+--   any twin card (crm_records.name_twin IS NOT NULL) whose name and business another live card holds, then recreate
+--   crm_records_live_name_key on (pipeline, name_key, COALESCE(business_key, '')) WHERE deleted_at IS NULL and DROP
+--   COLUMN crm_records.name_twin.
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -103,6 +106,18 @@ ALTER TABLE public.ad_match_contexts
   ADD COLUMN wbraid text CHECK (wbraid IS NULL OR wbraid ~ '^[A-Za-z0-9._~-]{10,200}$');
 COMMENT ON COLUMN public.ad_match_contexts.gbraid IS '#4847 M52: the Google iOS app-campaign click id the visit arrived with. Never kept with ads off.';
 COMMENT ON COLUMN public.ad_match_contexts.wbraid IS '#4847 M52: the Google web-to-app click id the visit arrived with. Never kept with ads off.';
+
+-- Final gate 3 P2-F4-4: two people may share a name (and business). A card's title is the person's name only, never a
+-- phone or a random mark. The live-name key keeps one card per person name and business for everyone (Admin, agents,
+-- imports), and a hidden twin mark joins the key only on a card a flow made for a second person whose name another
+-- live card already holds (crm_record_create_core sets it, for the flows actor only). No screen, list, search, email
+-- or agent reads name_twin; crm_duplicate_candidates pairs a twin with its namesake ("Possible duplicate").
+ALTER TABLE public.crm_records ADD COLUMN name_twin uuid;
+COMMENT ON COLUMN public.crm_records.name_twin IS
+  '#4847 M52: hidden. Set only on a card a flow made for a second person with a live card''s name (and business), so both keep their real name as the title. Part of crm_records_live_name_key; never shown.';
+DROP INDEX public.crm_records_live_name_key;
+CREATE UNIQUE INDEX crm_records_live_name_key
+  ON public.crm_records (pipeline, name_key, COALESCE(business_key, ''), COALESCE(name_twin::text, '')) WHERE deleted_at IS NULL;
 
 ALTER TABLE public.crm_record_demos DROP CONSTRAINT crm_record_demos_link_source_check,
   ADD CONSTRAINT crm_record_demos_link_source_check
@@ -425,17 +440,10 @@ BEGIN
       'identifiers', (SELECT jsonb_agg(e - 'value_key') FROM jsonb_array_elements(v_idents) e), 'owners', CASE WHEN v_owner IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_owner) END));
     v_res := public.crm_record_create_core(v_pipe, v_fields, 'flows@usemingla.com', left('flow-' || f.key, 40));
     IF v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'name' THEN
-      -- A name clash is not a match (gap 2): a second card, its contact in brackets; crm_duplicate_candidates shows the pair.
-      v_name := left(format('%s (%s)', v_fields->>'name', COALESCE(s.phone_e164, s.email)), 160);
-      v_res := public.crm_record_create_core(v_pipe, v_fields || jsonb_build_object('name', v_name), 'flows@usemingla.com', left('flow-' || f.key, 40));
-      -- Retest 2 P3-5: the bracketed name can clash too (another card is already titled "Name (contact)" without holding
-      -- that contact). A name never attaches a person to someone else's card: a short random mark makes the title new.
-      FOR i IN 1..3 LOOP
-        EXIT WHEN NOT (v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'name');
-        v_name := left(format('%s (%s · %s)', v_fields->>'name', COALESCE(s.phone_e164, s.email),
-                              left(replace(pg_catalog.gen_random_uuid()::text, '-', ''), 6)), 160);
-        v_res := public.crm_record_create_core(v_pipe, v_fields || jsonb_build_object('name', v_name), 'flows@usemingla.com', left('flow-' || f.key, 40));
-      END LOOP;
+      -- A name clash is not a match (gap 2): a second card for this person. Final gate 3 P2-F4-4: its title is the
+      -- person's real name, never their contact or a random mark; a hidden twin mark (crm_records.name_twin) keeps the
+      -- live-name key unique, and crm_duplicate_candidates shows the pair as a possible duplicate.
+      v_res := public.crm_record_create_core(v_pipe, v_fields || jsonb_build_object('name_twin', true), 'flows@usemingla.com', left('flow-' || f.key, 40));
     END IF;
     IF v_res->>'status' = 'created' THEN
       v_rec := (v_res->'record'->>'id')::uuid; v_action := 'made';
@@ -445,7 +453,7 @@ BEGIN
     ELSIF v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'identifier' THEN
       v_rec := NULLIF(v_res->'existing'->>'id', '')::uuid;  -- an identifier raced in: that card
       v_action := 'matched';
-    END IF;   -- anything else (a name clash that would not clear): no card, and the raise below marks the response failed
+    END IF;   -- anything else: no card, and the raise below marks the response failed
   END IF;
   IF v_rec IS NULL THEN RAISE EXCEPTION 'flows_card: the pipeline did not take the card' USING ERRCODE = 'P0001'; END IF;
   -- Final test P2-5: the business name typed in About you (business; a moved form's venue or brand) shows on a host
@@ -1219,6 +1227,177 @@ $cron$;
 -- ---------------------------------------------------------------------------
 -- 11. Existing functions extended in place (each copied from its latest file, the change marked #4847 M52)
 -- ---------------------------------------------------------------------------
+-- Copied from 20290115084847_issue_4847_m29_person_cards.sql (its latest file); #4847 M52 (final gate 3 P2-F4-4): the
+-- flows actor may ask for a twin (name_twin true): the person's real name stays the title, the hidden mark joins the
+-- live-name key, and the name checks are skipped for that one card. Everything else is the M29 function unchanged.
+CREATE OR REPLACE FUNCTION public.crm_record_create_core(p_pipeline text, p_fields jsonb, p_actor text, p_via text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_clean    jsonb;
+  v_owners   text[];
+  v_key      text;
+  v_existing public.crm_records;
+  v_rec      public.crm_records;
+  v_first    text;
+  v_moved    text;
+  v_now      timestamptz := clock_timestamp();
+  v_idents   jsonb;
+  v_hits     jsonb;
+  v_id       jsonb;
+  v_bname    text;      -- #4847 M29
+  v_pknown   boolean;   -- #4847 M29
+  v_eff      record;    -- #4847 M29
+  v_bkey     text;      -- #4847 M29
+  v_twin     uuid;      -- #4847 M52 (final gate 3 P2-F4-4)
+BEGIN
+  -- #4847 M29: a host card is a person. business_name (the business when no brand or place is linked) and
+  -- person_known (false: a "contact not known yet" card, titled by its business) are read here, not by
+  -- crm_validate_fields.
+  IF jsonb_typeof(p_fields) = 'object' AND (p_fields ? 'business_name' OR p_fields ? 'person_known') THEN
+    IF p_pipeline <> 'hosts' THEN
+      RAISE EXCEPTION 'field_not_for_pipeline: "business_name" and "person_known" only apply to Hosts. Leave them out for a creator.'
+        USING ERRCODE = '22023';
+    END IF;
+    v_bname := public.crm_4847_clean_business(p_fields->'business_name');
+    IF p_fields ? 'person_known' THEN
+      IF jsonb_typeof(p_fields->'person_known') <> 'boolean' THEN
+        RAISE EXCEPTION 'invalid_value: "person_known" takes true or false.' USING ERRCODE = '22023';
+      END IF;
+      v_pknown := (p_fields->>'person_known')::boolean;
+    END IF;
+    p_fields := p_fields - 'business_name' - 'person_known';
+  END IF;
+  -- #4847 M52 (final gate 3 P2-F4-4): a flow that found a person's name (and business) on another live card asks for a
+  -- twin: the card keeps the real name as its title and a hidden mark joins the live-name key. The flows actor only;
+  -- for anyone else the key is left in place and refused as an unknown field, as before.
+  IF jsonb_typeof(p_fields) = 'object' AND p_fields ? 'name_twin' AND p_actor = 'flows@usemingla.com'
+     AND COALESCE(p_via, '') LIKE 'flow-%' THEN
+    IF p_fields->'name_twin' = 'true'::jsonb THEN v_twin := pg_catalog.gen_random_uuid(); END IF;
+    p_fields := p_fields - 'name_twin';
+  END IF;
+  v_clean := public.crm_validate_fields(p_pipeline, p_fields, 'create');
+  v_owners := CASE
+    WHEN jsonb_typeof(v_clean->'owners') = 'array'
+      THEN ARRAY(SELECT jsonb_array_elements_text(v_clean->'owners'))
+    ELSE ARRAY[p_actor]
+  END;
+  -- #4847 M29: the card as it will be stored (a person named in "contact" becomes the title, the typed
+  -- name its business), and its key: the person and the business together.
+  SELECT * INTO v_eff FROM public.crm_4847_person_effective(p_pipeline, v_clean->>'name', v_clean->>'contact', v_bname, v_pknown,
+    v_clean->>'source', (v_clean->>'place_pool_id')::uuid, (v_clean->>'brand_id')::uuid);
+  v_key := public.crm_name_key(v_eff.name);
+  v_bkey := COALESCE(public.crm_name_key(v_eff.business_name), '');
+
+  IF p_via IS NOT NULL AND v_clean ? 'allow_shared_identifier' THEN
+    RAISE EXCEPTION 'field_not_for_agents: Only a person can add a second record that shares a contact detail. Ask your person.'
+      USING ERRCODE = '22023';
+  END IF;
+  v_idents := CASE WHEN jsonb_typeof(v_clean->'identifiers') = 'array' THEN v_clean->'identifiers' ELSE '[]'::jsonb END;
+  -- One add at a time per contact detail, so two requests that carry the same
+  -- one cannot both find it free.
+  FOR v_id IN SELECT e FROM jsonb_array_elements(v_idents) AS e ORDER BY e->>'kind', e->>'value_key' LOOP
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'crm_ident:' || p_pipeline || ':' || (v_id->>'kind') || ':'
+      || CASE WHEN v_id->>'kind' = 'phone'
+              THEN right(public.crm_phone_national(v_id->>'value_key'), 7) ELSE v_id->>'value_key' END, 0));
+  END LOOP;
+
+  -- An exact duplicate is an answer, not an error. Nothing is written.
+  SELECT * INTO v_existing FROM public.crm_records c
+   WHERE c.pipeline = p_pipeline AND c.name_key = v_key AND COALESCE(c.business_key, '') = v_bkey AND c.deleted_at IS NULL
+     AND v_twin IS NULL;
+  IF FOUND THEN
+    RETURN jsonb_build_object('status', 'duplicate', 'reason', 'name', 'existing', public.crm_record_lite_json(v_existing));
+  END IF;
+  -- #4847 M29: a card already titled by this business with nobody named on it yet (or no business of its own) is
+  -- the same card, as before M29; a booked demo or a lead then links to it (a linked demo names its person).
+  IF v_eff.business_name IS NOT NULL AND p_pipeline = 'hosts' AND v_twin IS NULL THEN
+    SELECT * INTO v_existing FROM public.crm_records c
+     WHERE c.pipeline = p_pipeline AND c.deleted_at IS NULL AND c.name_key = public.crm_name_key(v_eff.business_name)
+       AND (NOT c.person_known OR c.business_key IS NULL)
+     ORDER BY c.person_known, c.created_at, c.id
+     LIMIT 1;
+    IF FOUND THEN
+      RETURN jsonb_build_object('status', 'duplicate', 'reason', 'name', 'existing', public.crm_record_lite_json(v_existing));
+    END IF;
+  END IF;
+
+  -- A contact detail another record already holds is a duplicate too. A
+  -- person may add anyway; an agent may not.
+  IF jsonb_array_length(v_idents) > 0 THEN
+    v_hits := public.crm_identifier_matches(p_pipeline, v_idents, NULL);
+    IF jsonb_array_length(v_hits) > 0
+       AND NOT (p_via IS NULL AND COALESCE(v_clean->'allow_shared_identifier' = 'true'::jsonb, false)) THEN
+      RETURN jsonb_build_object('status', 'duplicate', 'reason', 'identifier',
+                                'existing', v_hits->0->'record', 'matched_on', v_hits->0->'matched_on',
+                                'others', jsonb_array_length(v_hits) - 1);
+    END IF;
+  END IF;
+
+  v_first := public.crm_pipeline_def(p_pipeline)->'stages'->0->>'id';
+  BEGIN
+    PERFORM pg_catalog.set_config('mingla.crm4847_person_sync', 'off', true);  -- #4847 M29: stored as computed above
+    INSERT INTO public.crm_records (
+      pipeline, name, icp, region_id, stage, contact, channel, source, next_action, due_on,
+      brand_id, place_id, followers, agreement, rate,
+      contact_rule, contact_rule_reason, contact_rule_by, contact_rule_at,
+      created_by, created_at, updated_by, updated_at, business_name, person_known, name_twin)
+    VALUES (
+      p_pipeline, v_eff.name, v_clean->>'icp', (v_clean->>'region_id')::uuid, v_first,
+      v_eff.contact, v_clean->>'channel', v_clean->>'source', v_clean->>'next_action',
+      (v_clean->>'due_on')::date, (v_clean->>'brand_id')::uuid, (v_clean->>'place_pool_id')::uuid,
+      (v_clean->>'followers')::integer, v_clean->>'agreement', v_clean->>'rate',
+      v_clean->>'contact_rule',
+      CASE WHEN (v_clean->>'contact_rule') IS NOT NULL THEN v_clean->>'contact_rule_reason' END,
+      CASE WHEN (v_clean->>'contact_rule') IS NOT NULL THEN p_actor END,
+      CASE WHEN (v_clean->>'contact_rule') IS NOT NULL THEN v_now END,
+      p_actor, v_now, p_actor, v_now, v_eff.business_name, v_eff.person_known, v_twin)
+    RETURNING * INTO v_rec;
+    PERFORM pg_catalog.set_config('mingla.crm4847_person_sync', 'on', true);
+  EXCEPTION WHEN unique_violation THEN
+    -- Two people added the same name at the same moment: the second one gets
+    -- the same "duplicate" answer.
+    SELECT * INTO v_existing FROM public.crm_records c
+     WHERE c.pipeline = p_pipeline AND c.name_key = v_key AND COALESCE(c.business_key, '') = v_bkey AND c.deleted_at IS NULL;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'try_again: Another change to the same record happened at the same moment, so nothing was saved. Send the same request again.'
+        USING ERRCODE = 'PT409';
+    END IF;
+    RETURN jsonb_build_object('status', 'duplicate', 'reason', 'name', 'existing', public.crm_record_lite_json(v_existing));
+  END;
+
+  INSERT INTO public.crm_record_owners (record_id, owner_email, added_by, added_at)
+  SELECT v_rec.id, o.e, p_actor, v_now FROM unnest(v_owners) AS o(e);
+
+  INSERT INTO public.crm_record_identifiers (record_id, kind, platform, value, value_key, created_by, created_at)
+  SELECT v_rec.id, e->>'kind', e->>'platform', e->>'value', e->>'value_key', p_actor, v_now
+  FROM jsonb_array_elements(v_idents) AS e;
+
+  INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at)
+  VALUES (v_rec.id, 'created', p_actor, p_via, 'Added to the pipeline.', v_now, v_now);
+
+  IF v_rec.brand_id IS NOT NULL THEN
+    v_moved := public.crm_apply_brand_link(v_rec.id);
+  END IF;
+
+  PERFORM public.crm_audit(p_actor, 'crm.record_create', 'crm_record', v_rec.id::text,
+    jsonb_strip_nulls(jsonb_build_object('pipeline', p_pipeline, 'name', v_rec.name,
+                                         'owners', to_jsonb(v_owners), 'moved_to', v_moved, 'via', p_via,
+                                         'identifiers', NULLIF(jsonb_array_length(v_idents), 0),
+                                         'contact_rule', v_clean->>'contact_rule')));
+
+  SELECT * INTO v_rec FROM public.crm_records c WHERE c.id = v_rec.id;
+  RETURN jsonb_build_object('status', 'created', 'record', public.crm_record_json(v_rec), 'moved_to', v_moved);
+END;
+$function$
+;
+
+REVOKE EXECUTE ON FUNCTION public.crm_record_create_core(text, jsonb, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_record_create_core(text, jsonb, text, text) TO service_role;
+
 -- Copied from 20290202104847_issue_4847_m51_flows_foundation.sql; #4847 M52: the problems it returns include the audience rules (Q1).
 CREATE OR REPLACE FUNCTION public.admin_flow_save_draft(p_form_id uuid, p_expected_rev integer, p_draft jsonb, p_reason text) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''

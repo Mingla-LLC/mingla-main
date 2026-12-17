@@ -121,6 +121,25 @@ Deno.test("F-5 server refusals map to the page's errors; a bad key or step id is
   assertEquals(m.steps.length, 0);
 });
 
+Deno.test("F-5b final gate 3: a refused answer names its field (from the SQL DETAIL), so the page can mark it", async () => {
+  for (const [message, field] of [
+    ["validation: name", "name"], ["validation: email", "email"], ["validation: phone", "phone"],
+    ["validation: field:venue", "venue"], ["validation: field:full_name", "full_name"],
+    ["validation: answers", undefined], ["validation", undefined], ["validation: field:Bad-Key", undefined],
+  ] as const) {
+    const m = makeDb(() => ({}));
+    m.db.flowStep = () => Promise.reject(new Error(message));
+    const res = await handleFormsRequest(post(step()), deps(m.db));
+    const body = await res.json();
+    assertEquals([res.status, body.error, body.field], [400, "validation", field], message);
+  }
+  // Another refusal never carries a field.
+  const m = makeDb(() => ({}));
+  m.db.flowStep = () => Promise.reject(new Error("flow_changed: name"));
+  const res = await handleFormsRequest(post(step()), deps(m.db));
+  assertEquals([res.status, (await res.json()).field], [409, undefined]);
+});
+
 Deno.test("F-6 adversarial: a flow cannot be sent as one form (action submit)", async () => {
   const m = makeDb(() => ({}));
   const res = await handleFormsRequest(post({ action: "submit", idempotency_key: crypto.randomUUID(), form_id: FLOW, placement: "inline", answers: {}, hp: "", t_open_ms: MIN_FILL_MS + 10 }), deps(m.db));

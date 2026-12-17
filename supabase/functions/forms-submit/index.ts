@@ -119,7 +119,10 @@ export function restSubmitDb(supabase: Client): SubmitDb {
     // #4847 S2: flows (flows_step / flows_session_save / flows_qualified_lead_queue, service role).
     async flowStep(payload: Record<string, unknown>) {
       const { data, error } = await supabase.rpc("flows_step", { p: payload });
-      if (error) throw new Error(String(error.message ?? "flow_failed"));
+      // #4847 final gate 3: the SQL DETAIL names a refused field ("validation: name"); the page marks that field.
+      if (error) {
+        throw new Error(String(error.message ?? "flow_failed") + (typeof error.details === "string" && error.details ? `: ${error.details}` : ""));
+      }
       return (data ?? {}) as Record<string, unknown>;
     },
     // #4847 S4b: masked prefill and "Not you?" (flows_public_preview / flows_public_not_you, service role).

@@ -26,11 +26,14 @@
 --   4. SIX TOUCHES, NO REPLY. At 'touch_rules'.lost_after (6) the card's next action is "No reply after N touches: mark
 --      Lost?" (suggest_lost), with History once. touches_lost_decide confirms (the normal Lost move, reason prefilled) or
 --      dismisses (snoozed for 'touch_rules'.snooze_touches more touches). Nothing ever moves a card to Lost by itself.
---      The call schedule's park also reads the touch count (while the call schedule is on).
+--      The call schedule's park also reads the touch count (while the call schedule is on). Final gate 3 P3-F4-8: while
+--      "mark Lost?" is due the card is never parked by itself (neither by the touch count nor by the schedule's last
+--      no-answer call, crm_4847_apply_call_outcome): the suggestion is its next action; a dismissal lets the next
+--      no-answer call park it as before.
 --   5. SETTINGS. touches_rules_get / touches_rules_set (owner, admin or the call schedule's team lead, with a reason).
 --
 -- The #3802 crm_ seal: M55 adds no crm_ function and no crm_ table (new functions are touches_* and demo_outcome_*,
--- like flows_*); it replaces crm_demo_set_outcome, crm_record_demos_json, crm_next_action_compute,
+-- like flows_*); it replaces crm_4847_apply_call_outcome, crm_demo_set_outcome, crm_record_demos_json, crm_next_action_compute,
 -- crm_engine_close_reason and crm_zz_next_action_on_demo in place, and adds columns only. Its new functions write
 -- neither crm_records nor crm_activity directly (moves go through crm_engine_move and crm_record_move_stage, History
 -- through crm_engine_history).
@@ -51,8 +54,8 @@
 --   DELETE the 'No-show: send a rebook link' automation (and its runs); DROP FUNCTION touches_rules_cfg(), touches_rules_get(),
 --   touches_rules_set(jsonb,text), touches_is_auto_reply(text,jsonb), touches_counts(public.crm_activity,timestamptz),
 --   touches_summary(uuid,timestamptz), touches_apply(uuid,boolean,boolean,text), touches_on_email(), touches_on_activity(),
---   touches_card(uuid), touches_lost_decide(uuid,text,text), touches_dry_run(timestamptz,integer), demo_outcome_needing(text),
---   automation_4847_event_from_demo(); restore crm_demo_set_outcome (20290114044847), crm_record_demos_json (20281130044571),
+--   touches_card(uuid), touches_lost_decide(uuid,text,text), touches_dry_run(timestamptz,integer), demo_outcome_needing(text), touches_lost_due(uuid),
+--   automation_4847_event_from_demo(); restore crm_4847_apply_call_outcome (20290115214847), crm_demo_set_outcome (20290114044847), crm_record_demos_json (20281130044571),
 --   crm_next_action_compute, crm_engine_close_reason and crm_zz_next_action_on_demo (20290115224847), gmail_ingest_message
 --   (20290115184847), automation_4847_matches (20290114084847), automation_save (20290115224847); DELETE the 'touch_rules'
 --   setting and put back ops_settings_key_check (20290115204847) and outreach_events_kind_check (20290114084847); DROP the
@@ -317,7 +320,8 @@ BEGIN
           (SELECT a.id FROM public.crm_activity a WHERE a.record_id = p_record AND a.kind = 'note' ORDER BY a.created_at DESC LIMIT 1)), NULL);
     END IF;
     v_rounds := GREATEST(1, COALESCE((sched->>'rounds')::integer, 6));
-    IF COALESCE((sched->>'on')::boolean, false) AND x.parked_until IS NULL AND x.park_rounds = 0 AND v_n >= v_rounds THEN
+    -- Final gate 3 P3-F4-8: never while "mark Lost?" is due (v_n at or past v_th): the person decides first.
+    IF COALESCE((sched->>'on')::boolean, false) AND x.parked_until IS NULL AND x.park_rounds = 0 AND v_n >= v_rounds AND v_n < v_th THEN
       PERFORM public.crm_4847_park_core(p_record, 'hosts', public.ops_today(NULL) + GREATEST(1, COALESCE((sched->>'park_days')::integer, 60)),
         format('No reply after %s touches. One more round when the card comes back.', v_n), 'system', 'system');
     END IF;
@@ -326,6 +330,109 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.touches_apply(uuid, boolean, boolean, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.touches_apply(uuid, boolean, boolean, text) TO service_role;
+
+-- Final gate 3 P3-F4-8: is "mark Lost?" due on this host card now (at Prospect or Contacted, the touches at or past the
+-- touch rules' count, not dismissed past it)? The same rule crm_next_action_compute shows it by. Internal.
+CREATE FUNCTION public.touches_lost_due(p_record uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT COALESCE((SELECT x.stage IN ('prospect', 'contacted')
+                      AND COALESCE((public.touches_summary(p_record, NULL)->>'touches')::integer, 0)
+                          >= COALESCE(x.lost_suggest_from, (public.touches_rules_cfg()->>'lost_after')::integer, 6)
+                     FROM public.crm_record_pipelines x WHERE x.record_id = p_record AND x.pipeline = 'hosts'), false)
+$$;
+REVOKE ALL ON FUNCTION public.touches_lost_due(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.touches_lost_due(uuid) TO service_role;
+
+-- Copied from 20290115214847_issue_4847_m42_call_schedule_escalation.sql (its latest file; M52 only re-made its triggers);
+-- #4847 M55 (final gate 3 P3-F4-8): when the schedule's last no-answer call is also the touch that makes "mark Lost?" due,
+-- the card is not parked by itself: the suggestion is its next action, so a person sees it and decides.
+CREATE OR REPLACE FUNCTION public.crm_4847_apply_call_outcome()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_pipe text; v_rec public.crm_records; v_tries smallint; v_today date := public.ops_today(NULL);
+  v_next text; v_due date; v_act uuid; v_phones integer; cfg jsonb := public.crm_call_schedule_cfg(); v_rounds integer; v_park_rounds smallint;
+BEGIN
+  SELECT * INTO v_rec FROM public.crm_records c WHERE c.id = NEW.record_id AND c.deleted_at IS NULL;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  v_pipe := COALESCE(NEW.pipeline, v_rec.pipeline);
+  IF NOT EXISTS (SELECT 1 FROM public.crm_record_pipelines x WHERE x.record_id = NEW.record_id AND x.pipeline = v_pipe) THEN
+    RETURN NULL;
+  END IF;
+
+  CASE NEW.call_outcome
+    WHEN 'no_answer' THEN
+      UPDATE public.crm_record_pipelines SET call_tries = call_tries + 1
+       WHERE record_id = NEW.record_id AND pipeline = v_pipe RETURNING call_tries, park_rounds INTO v_tries, v_park_rounds;
+      v_rounds := CASE WHEN v_park_rounds >= 1 THEN 1 ELSE GREATEST(1, COALESCE((cfg->>'rounds')::integer, 6)) END;
+      IF v_tries >= v_rounds AND v_park_rounds = 0 AND v_pipe = 'hosts' AND public.touches_lost_due(NEW.record_id) THEN
+        -- #4847 M55 (final gate 3 P3-F4-8): six touches with no reply suggest Lost first (spec S8 item 4): the card stays
+        -- on the board with "mark Lost?" and is not parked by itself. Dismissing the suggestion lets the next no-answer
+        -- call park it as before; confirming is the normal Lost move.
+        v_next := format('No reply after %s touches: mark Lost?', COALESCE((public.touches_summary(NEW.record_id, NULL)->>'touches')::integer, v_tries));
+        v_due := v_today;
+      ELSIF v_tries >= v_rounds AND v_park_rounds = 0 THEN
+        PERFORM public.crm_4847_park_core(NEW.record_id, v_pipe, v_today + GREATEST(1, COALESCE((cfg->>'park_days')::integer, 60)),
+          format('No answer %s times. One more round when the card comes back.', v_tries), COALESCE(NEW.actor_email, 'system'), COALESCE(NEW.via, 'system'));
+        v_next := format('Parked after %s calls with no answer; one more round when it comes back', v_tries);
+        v_due := NULL;
+      ELSIF v_tries >= v_rounds THEN
+        v_next := 'Schedule finished: park again or mark Lost';
+        v_due := v_today;
+      ELSE
+        v_due := public.crm_4571_working_days_after(v_today, GREATEST(1, COALESCE((cfg->>'gap_days')::integer, 2)));
+        v_next := CASE WHEN v_tries >= 3 THEN format('No answer %s of %s: send a WhatsApp, then call again', v_tries, v_rounds)
+                       ELSE format('No answer %s of %s: call again', v_tries, v_rounds) END;
+      END IF;
+    WHEN 'call_back' THEN
+      v_due := public.crm_4571_working_days_after(v_today, 1);
+      v_next := 'Call them back when they asked';
+    WHEN 'spoke_follow_up' THEN
+      v_due := public.crm_4571_working_days_after(v_today, 2);
+      v_next := 'Send a WhatsApp recap of the call, then follow up';
+      UPDATE public.crm_record_pipelines SET sequences_paused_until = GREATEST(COALESCE(sequences_paused_until, now()), now() + interval '7 days'),
+             call_tries = 0
+       WHERE record_id = NEW.record_id;
+    WHEN 'wrong_number' THEN
+      SELECT count(*) INTO v_phones FROM public.crm_record_identifiers i
+       WHERE i.record_id = NEW.record_id AND i.kind = 'phone' AND i.bad_at IS NULL;
+      v_due := v_today;
+      v_next := CASE WHEN v_phones > 0 THEN 'Wrong number: try their other number' ELSE 'Wrong number: find another number, or mark Lost' END;
+    WHEN 'not_interested' THEN
+      v_due := v_today;
+      v_next := 'Not interested: mark Lost or park them';
+    WHEN 'demo_booked' THEN
+      IF v_pipe = 'hosts' AND v_rec.pipeline = 'hosts' AND v_rec.stage <> 'meeting'
+         AND public.crm_demo_stage_allowed(NEW.record_id, 'meeting')
+         AND public.crm_stage_proof_allowed(NEW.record_id, 'meeting')
+         AND (public.crm_stage_def('hosts', v_rec.stage)->>'pos')::integer < (public.crm_stage_def('hosts', 'meeting')->>'pos')::integer
+         AND v_rec.stage <> 'lost' THEN
+        UPDATE public.crm_records SET stage = 'meeting', updated_by = COALESCE(NEW.actor_email, 'system'), updated_at = clock_timestamp()
+         WHERE id = NEW.record_id;
+        INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, from_stage, to_stage, occurred_at, created_at, pipeline)
+        VALUES (NEW.record_id, 'stage_move', NEW.actor_email, COALESCE(NEW.via, CASE WHEN NEW.actor_email IS NULL THEN 'system' END),
+                'Demo booked on the call.', v_rec.stage, 'meeting', clock_timestamp(), clock_timestamp(), 'hosts')
+        RETURNING id INTO v_act;
+        v_next := NULL;
+      ELSE
+        v_next := 'Demo booked on the call: link the booking to the card';
+        v_due := v_today;
+      END IF;
+    ELSE
+      RETURN NULL;
+  END CASE;
+
+  IF v_pipe = v_rec.pipeline AND (v_next IS NOT NULL OR NEW.call_outcome = 'no_answer') THEN
+    UPDATE public.crm_records SET next_action = left(v_next, 200), due_on = v_due, updated_at = clock_timestamp()
+     WHERE id = NEW.record_id;
+  END IF;
+  RETURN NULL;
+END;
+$function$;
 
 -- Every writer of crm_email_log: the Gmail sync, the card composer, the automation and round emails (through the sync),
 -- the agent's Mail logging. Never fails the writer.

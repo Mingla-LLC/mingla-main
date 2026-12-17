@@ -12,7 +12,7 @@ import { SuccessScreen } from '@/components/forms/success-screen'
 import { CardChoices } from '@/components/forms/qualifier-block'
 import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
 import { formEvent } from '@/components/forms/form-events'
-import { validateAnswers, type FormDefinition, type FormField } from '@/lib/forms/contract'
+import { validateAnswers, type AnswerResult, type FormDefinition, type FormField } from '@/lib/forms/contract'
 import { CONTACT_TYPES, SAVE_NOTICE, createUnfinishedSaver, isPrivateFormPage, type UnfinishedSaver } from '@/lib/forms/unfinished'
 import { formPageKey } from '@/lib/forms/page-visit'
 import { sessionUtm } from '@/lib/forms/utm'
@@ -35,6 +35,7 @@ import { keepFlowsOffCarry } from '@/lib/flows/carry'
 import { readSocial } from '@/lib/flows/social'
 import { fireFlowLeadOnce } from '@/lib/flows/tracking'
 import { markFlowReady, takeEarlySubmit } from '@/lib/flows/early-submit'
+import { refusedFieldKey, refusedFieldMessage, type StepProblem } from '@/lib/flows/refused'
 import './flows.css'
 
 type Answers = Record<string, unknown>
@@ -52,6 +53,8 @@ export interface FlowRendererProps {
   /** Words and prefill facts for the chrome around the card (own page headline). */
   onFacts?: (facts: PlaceholderValues & { prefill: PrefillCard | null }) => void
   onEntry?: (entry: FlowEntry | null) => void
+  /** #4847 final gate 3 P1-F4-2: a Creators or Locals booking step's city list (every live Mingla city, from the server page). */
+  cities?: readonly string[]
 }
 
 function today(): string {
@@ -76,7 +79,8 @@ function detailsFields(step: DetailsStep, audience: string, card: PrefillCard | 
     const required = w.required !== false
     if (key === 'whatsapp') fields.push({ key, type: 'phone', label: w.label ?? 'WhatsApp number', required, help: hint(card?.masked.phone) })
     else if (key === 'email') fields.push({ key, type: 'email', label: w.label ?? 'Email', required, placeholder: card?.masked.email, help: card?.masked.email ? hint(card.masked.email) : undefined })
-    else if (key === 'name') fields.push({ key, type: 'name', label: w.label ?? 'Your name', required: required && !card?.masked.name, placeholder: card?.masked.name })
+    // Final gate 3 P1-F4-3: a link that carries a known card already names the person (the server agrees: flows_step).
+    else if (key === 'name') fields.push({ key, type: 'name', label: w.label ?? 'Your name', required: required && !card, placeholder: card?.masked.name })
     else if (key === 'business') fields.push({ key, type: 'short', label: w.label ?? (audience === 'host' ? 'Business or brand name' : 'What you do'), required, placeholder: vals.business ?? undefined })
     else if (key === 'city') fields.push({ key, type: 'short', label: w.label ?? 'City', required: w.required === true })
     else fields.push({ key, type: 'short', label: w.label ?? 'Instagram or website', required: w.required === true })
@@ -84,7 +88,7 @@ function detailsFields(step: DetailsStep, audience: string, card: PrefillCard | 
   return fields
 }
 
-function HandleField({ field, answers, showErrors, onValue, saved }: { field: FormField; answers: React.MutableRefObject<Answers>; showErrors: boolean; onValue: (k: string, v: unknown) => void; saved: boolean }) {
+function HandleField({ field, answers, showErrors, onValue, saved, serverError = null }: { field: FormField; answers: React.MutableRefObject<Answers>; showErrors: boolean; onValue: (k: string, v: unknown) => void; saved: boolean; serverError?: string | null }) {
   const id = `fk-${field.key}`
   const [value, setValue] = useState(() => String(answers.current[field.key] ?? ''))
   const [touched, setTouched] = useState(false)
@@ -93,7 +97,7 @@ function HandleField({ field, answers, showErrors, onValue, saved }: { field: Fo
   useTypedBeforeHydration(input, value, (typed) => { setValue(typed); onValue(field.key, typed) })
   const read = value.trim() === '' ? null : readSocial(value)
   const bad = (touched || showErrors) && ((value.trim() === '' && field.required) || (read !== null && !read.ok))
-  const message = bad ? (value.trim() === '' ? 'Add your @handle or link.' : read && !read.ok ? read.message : null) : null
+  const message = (bad ? (value.trim() === '' ? 'Add your @handle or link.' : read && !read.ok ? read.message : null) : null) ?? serverError
   return (
     <FieldShell field={field} error={message} id={id} saved={saved}>
       <input ref={input} id={id} className="fk-input" value={value} maxLength={300} autoCapitalize="none" autoCorrect="off" spellCheck={false}
@@ -103,6 +107,23 @@ function HandleField({ field, answers, showErrors, onValue, saved }: { field: Fo
   )
 }
 
+/**
+ * #4847 final gate 3 P1-F4-1: About you's own check. The contact and text fields go through the forms contract with
+ * only their own answers; the Instagram or website answer (`social`, not a contract field) is checked by its own rule
+ * (readSocial). Every problem counted is a field on the page, so "N answers need a fix" always marks N fields.
+ */
+export function detailsProblems(def: FormDefinition, fields: readonly FormField[], answers: Answers, day: string): { res: AnswerResult; errors: Array<{ key: string; code: string }> } {
+  const own: Answers = {}
+  for (const f of def.fields) if (f.key in answers) own[f.key] = answers[f.key]
+  const res = validateAnswers(def, own, day)
+  const shown = new Set(fields.map((f) => f.key))
+  const errors = res.errors.filter((e) => shown.has(e.key))
+  const social = fields.find((f) => f.key === 'social')
+  const raw = typeof answers.social === 'string' ? answers.social : ''
+  if (social && (raw.trim() === '' ? social.required : !readSocial(raw).ok)) errors.push({ key: 'social', code: raw.trim() === '' ? 'required' : 'invalid' })
+  return { res, errors }
+}
+
 interface DetailsSubmit { contact: { name: string | null; email: string; phone_e164: string | null; phone_country: string | null }; answers: Answers; consent: boolean }
 
 function DetailsView(props: {
@@ -110,6 +131,8 @@ function DetailsView(props: {
   honeypot: React.RefObject<HTMLInputElement | null>; onNotYou: () => void; onSubmit: (v: DetailsSubmit) => void
   onSave: (partial: DetailsSubmit['contact'], at: string) => Promise<boolean>; onStarted: (first: string) => void; onError: (n: number) => void
   entryLabel: string; send: string
+  /** #4847 final gate 3: the answer the server refused (a contact key or a field key); a new object per refusal. */
+  refused?: { field: string } | null
 }) {
   const { step, form, card } = props
   const fields = useMemo(() => detailsFields(step, form.audience, card, props.vals), [step, form.audience, card, props.vals])
@@ -119,16 +142,29 @@ function DetailsView(props: {
   const answers = useRef<Answers>({})
   const [showErrors, setShowErrors] = useState(false)
   const [errorCount, setErrorCount] = useState(0)
+  const [serverErr, setServerErr] = useState<Readonly<Record<string, string>>>({})
+  const [localFailure, setLocalFailure] = useState<string | null>(null)
   const [saved, setSaved] = useState<ReadonlySet<string>>(() => new Set())
   const saver = useRef<UnfinishedSaver | null>(null)
   const lastField = useRef<string>('whatsapp')
   const started = useRef(false)
   const liveRef = useRef(true)
   const contactOf = useCallback((): DetailsSubmit['contact'] => {
-    const res = validateAnswers(def, answers.current, today())
+    const { res } = detailsProblems(def, fields, answers.current, today())
     const rawEmail = typeof answers.current.email === 'string' ? answers.current.email.trim() : ''
     return { name: res.name ?? (typeof answers.current.name === 'string' && answers.current.name.trim().length >= 2 ? answers.current.name.trim() : null), email: res.email ?? rawEmail, phone_e164: res.phone_e164, phone_country: res.phone_country }
-  }, [def])
+  }, [def, fields])
+  // #4847 final gate 3: the server refused one answer: mark that field and go to it; one it cannot place reads as a line.
+  useEffect(() => {
+    if (!props.refused) return
+    const key = refusedFieldKey(fields, props.refused.field)
+    if (!key) { setLocalFailure(FLOW_FAILURE_COPY.validation); return }
+    setServerErr({ [key]: refusedFieldMessage(fields.find((f) => f.key === key), answers.current[key]) })
+    setShowErrors(true)
+    setErrorCount(1)
+    document.getElementById(`fk-${key}`)?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.refused])
   useEffect(() => {
     liveRef.current = true
     const s = createUnfinishedSaver({
@@ -151,6 +187,7 @@ function DetailsView(props: {
   const onValue = useCallback((key: string, value: unknown) => {
     if (value === null || value === undefined || value === '') delete answers.current[key]
     else answers.current[key] = value
+    setServerErr((prev) => { if (!(key in prev)) return prev; const n = { ...prev }; delete n[key]; return n })
     if (!started.current) { started.current = true; props.onStarted(key) }
     lastField.current = key
     setSaved((prev) => { if (!prev.has(key)) return prev; const n = new Set(prev); n.delete(key); return n })
@@ -160,19 +197,17 @@ function DetailsView(props: {
   const submit = () => {
     if (props.sending) return
     setShowErrors(true)
-    const res = validateAnswers(def, answers.current, today())
-    const social = fields.find((f) => f.key === 'social')
+    setLocalFailure(null)
+    const { errors } = detailsProblems(def, fields, answers.current, today())
     const socialRaw = typeof answers.current.social === 'string' ? answers.current.social : ''
-    const socialBad = social ? (socialRaw.trim() === '' ? social.required : !readSocial(socialRaw).ok) : false
-    if (!res.ok || socialBad) {
-      const n = res.errors.length + (socialBad ? 1 : 0)
-      setErrorCount(n)
-      props.onError(n)
-      const first = res.errors[0]?.key ?? (socialBad ? 'social' : null)
-      if (first) document.getElementById(`fk-${first}`)?.focus()
+    if (errors.length > 0) {
+      setErrorCount(errors.length)
+      props.onError(errors.length)
+      document.getElementById(`fk-${errors[0].key}`)?.focus()
       return
     }
     setErrorCount(0)
+    setServerErr({})
     saver.current?.cancel()
     const out: Answers = {}
     const biz = typeof answers.current.business === 'string' ? answers.current.business.trim() : ''
@@ -207,12 +242,12 @@ function DetailsView(props: {
       {showErrors && errorCount > 0 ? <p className="fk-summary" role="alert">{errorCount} answer{errorCount === 1 ? '' : 's'} need{errorCount === 1 ? 's' : ''} a fix below.</p> : null}
       <div className="fk-fields">
         {fields.map((f) => {
-          const p: FieldProps = { field: f, def, answers, showErrors, onValue: (k, v) => onValue(k, v), phoneCountryHint: null, saved: saved.has(f.key) }
+          const p: FieldProps = { field: f, def, answers, showErrors, onValue: (k, v) => onValue(k, v), phoneCountryHint: null, saved: saved.has(f.key), serverError: serverErr[f.key] ?? null }
           const el = f.key === 'whatsapp' ? <PhoneField key={f.key} {...p} />
             : f.key === 'email' ? <TextField key={f.key} {...p} kind="email" />
             : f.key === 'name' ? <TextField key={f.key} {...p} kind="name" />
             : f.key === 'business' || f.key === 'city' ? <TextField key={f.key} {...p} kind="short" />
-            : <HandleField key={f.key} field={f} answers={answers} showErrors={showErrors} onValue={onValue} saved={false} />
+            : <HandleField key={f.key} field={f} answers={answers} showErrors={showErrors} onValue={onValue} saved={false} serverError={serverErr[f.key] ?? null} />
           return f.key === lastContact ? (
             <Fragment key={f.key}>
               {el}
@@ -224,7 +259,7 @@ function DetailsView(props: {
       <div className="fk-hp" aria-hidden="true">
         <label>Leave this empty <input ref={props.honeypot} tabIndex={-1} autoComplete="off" name="website_url" aria-hidden="true" /></label>
       </div>
-      {props.failure ? <p className="fk-failure" role="alert">{props.failure}</p> : null}
+      {props.failure ?? localFailure ? <p className="fk-failure" role="alert">{props.failure ?? localFailure}</p> : null}
       <div className="fk-actions">
         <button type="submit" className="fk-send" disabled={props.sending} aria-busy={props.sending}>{props.sending ? 'Saving…' : props.send}</button>
       </div>
@@ -374,17 +409,45 @@ export function bookingIcpFor(c: CarriedDetails, step: { books_as?: string }): s
   return ''
 }
 
-function BookingView(props: { step: BookingStep; form: FlowFormLike; responseId: string | null; carried: CarriedDetails; onBooked: (key: string) => void }) {
+/**
+ * #4847 final gate 3 P1-F4-2: the Instagram or website from About you, as the scheduler's platform and handle. A handle
+ * is Instagram's; a profile link keeps its platform; any other link is a website, which a Creators or Locals call does
+ * not take as its social (they are asked for one instead).
+ */
+const SOCIAL_HOSTS: Readonly<Record<string, string>> = {
+  'instagram.com': 'instagram', 'tiktok.com': 'tiktok', 'facebook.com': 'facebook', 'fb.com': 'facebook', 'x.com': 'x',
+  'twitter.com': 'x', 'youtube.com': 'youtube', 'linkedin.com': 'linkedin',
+}
+export function bookingSocialOf(social: string, audience: string): { platform: string; handle: string } {
+  const v = social.trim()
+  if (!v) return { platform: 'instagram', handle: '' }
+  if (v.startsWith('@')) return { platform: 'instagram', handle: v.slice(1) }
+  let platform = 'website'
+  try { platform = SOCIAL_HOSTS[new URL(v).hostname.toLowerCase().replace(/^(?:www|m|mobile)\./, '')] ?? 'website' } catch { return { platform: 'instagram', handle: '' } }
+  if (platform === 'website' && audience !== 'host') return { platform: 'instagram', handle: '' }
+  return { platform, handle: v }
+}
+
+/** #4847 final gate 3 P1-F4-2: the scheduler's audience is the flow's own (host, creator or local), never host by default. */
+export function bookingAudienceOf(audience: string): 'host' | 'creator' | 'local' {
+  return audience === 'creator' || audience === 'local' ? audience : 'host'
+}
+
+function BookingView(props: { step: BookingStep; form: FlowFormLike; responseId: string | null; carried: CarriedDetails; cities?: readonly string[]; onBooked: (key: string) => void }) {
   const c = props.carried
-  const icp = bookingIcpFor(c, props.step)
+  const audience = bookingAudienceOf(props.form.audience)
+  const icp = audience === 'host' ? bookingIcpFor(c, props.step) : ''
+  const social = bookingSocialOf(c.social, audience)
   return (
     <div className="fl-booking" data-flow-step="booking">
       <Suspense fallback={<div className="fk-scheduler-loading" role="status"><span className="spin" aria-hidden="true" /><h2>Loading times…</h2></div>}>
         <ScheduleClient
           embedded
+          audience={audience}
+          {...(audience !== 'host' && props.cities?.length ? { cities: props.cities } : {})}
           schedulerKey={props.step.calendar_key}
           formSubmissionId={props.responseId ?? undefined}
-          carried={{ name: c.name, email: c.email, phone: c.phone, business: c.business, icp, social_platform: 'instagram', social_handle: '', answers: c.answers }}
+          carried={{ name: c.name, email: c.email, phone: c.phone, business: c.business, icp, social_platform: social.platform, social_handle: social.handle, answers: c.answers }}
           skipQualify
           bookingFor
           businessIcp={icp || undefined}
@@ -398,12 +461,14 @@ function BookingView(props: { step: BookingStep; form: FlowFormLike; responseId:
 // ---------------------------------------------------------------------------
 // The flow
 // ---------------------------------------------------------------------------
-export function FlowRenderer({ form, placement, spotKey, blockId, entryId, preview = false, onFacts, onEntry }: FlowRendererProps) {
+export function FlowRenderer({ form, placement, spotKey, blockId, entryId, preview = false, onFacts, onEntry, cities }: FlowRendererProps) {
   const flow = useMemo(() => flowOf(form), [form])
   const [stepId, setStepId] = useState<string | null>(() => (flow ? firstStep(flow).id : null))
   const [ended, setEnded] = useState(false)
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // #4847 final gate 3: the answer the server refused on About you (marked on its field, never a bare summary).
+  const [refused, setRefused] = useState<{ field: string } | null>(null)
   const [responseId, setResponseId] = useState<string | null>(null)
   const [handoffToken, setHandoffToken] = useState<string | null>(null)
   const [card, setCard] = useState<PrefillCard | null>(null)
@@ -512,6 +577,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
       }
       if (flow && isMovedForm(flow)) { setFailure(FLOW_FAILURE_COPY.form_changed); return }
     }
+    if (o.kind === 'validation' && o.field) { setRefused({ field: o.field }); return }
     setFailure(FLOW_FAILURE_COPY[o.kind])
   }
 
@@ -530,6 +596,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   const advance = useCallback(async (from: Step, extra: Parameters<typeof post>[1]) => {
     if (sending || !flow) return
     setFailure(null)
+    setRefused(null)
     if (preview) {
       const n = previewNext(from)
       if (n) setStepId(n); else setEnded(true)
@@ -582,7 +649,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   }
 
   /** #4847 S6: a moved form's About you: its own fields; the flow takes the answers and sends the one Lead. */
-  const submitFormStep = async (answers: Answers, c: FlowStepContact): Promise<string | null> => {
+  const submitFormStep = async (answers: Answers, c: FlowStepContact): Promise<StepProblem> => {
     if (sending) return FLOW_FAILURE_COPY.server
     const text = (k: string) => (typeof answers[k] === 'string' ? (answers[k] as string).trim() : '')
     setCarried((x) => ({ ...x, name: c.name ?? x.name, email: c.email, phone: c.phone_e164 ?? x.phone, business: text('business') || text('venue') || text('brand') || x.business }))
@@ -591,7 +658,8 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     setSending(true)
     const o = await post(step, { contact: { name: c.name, email: c.email, phone_e164: c.phone_e164, phone_country: c.phone_country }, answers, consent: c.consent, consentText: c.consent_text })
     setSending(false)
-    if (!o.ok) return FLOW_FAILURE_COPY[o.kind]
+    // #4847 final gate 3: a refused answer goes back to the form with its field, so the form marks it.
+    if (!o.ok) return o.kind === 'validation' && o.field ? { message: FLOW_FAILURE_COPY.validation, field: o.field } : FLOW_FAILURE_COPY[o.kind]
     if (!land(step, o)) return FLOW_FAILURE_COPY.server
     setFromForm(true)
     fireFlowLeadOnce(o.responseId, o.leadEventId, form.audience, {
@@ -643,7 +711,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     body = <div data-flow-step="page" data-ending=""><SuccessScreen audience={form.audience} firstName={vals.first_name ?? null} submissionId={responseId ?? ''} booking={null} /></div>
   } else if (step.type === 'details') {
     body = (
-      <DetailsView step={step} form={form} card={card} vals={vals} sending={sending} failure={failure} honeypot={honeypot} entryLabel={kind.current} send={design.send || 'Continue'}
+      <DetailsView step={step} form={form} card={card} vals={vals} sending={sending} failure={failure} refused={refused} honeypot={honeypot} entryLabel={kind.current} send={design.send || 'Continue'}
         onNotYou={notYou} onSubmit={(v) => void submitDetails(v)} onStarted={(k) => formEvent('form_started', ctx, { first_field: k })} onError={(n) => formEvent('form_error', ctx, { fields: '', count: n, source: 'client' })}
         onSave={async (c, at) => {
           if (preview) return false
@@ -658,7 +726,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   } else if (step.type === 'booking') {
     body = (
       <>
-        <BookingView step={step} form={form} responseId={responseId} carried={carried}
+        <BookingView step={step} form={form} responseId={responseId} carried={carried} cities={cities}
           onBooked={(bk) => { setBooked(true); void advance(step, { bookingKey: bk }) }} />
         {booked ? <BookedExtras step={step} flow={flow} name={carried.name} business={carried.business} onSetup={() => void doHandoff('host_app', undefined, step)} audience={form.audience} /> : null}
       </>

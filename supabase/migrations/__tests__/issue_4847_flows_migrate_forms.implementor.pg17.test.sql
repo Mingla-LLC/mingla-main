@@ -13,6 +13,8 @@
 --   N-1..N-3  The new flows: /schedule (Route by grade, Start free, Welcome, never /start), Creators and Locals calls
 --   N-5       final test P1-3: the new flows carry their old pages' words, never an empty design or the internal name
 --   Q-1       scheduler_qualify never sends grade C to /start
+--   MN-1..MN-3 final gate 3 P1-F4-3: a moved form's name is optional behind a link with a known card and required
+--             otherwise; a refused answer names its field (fails on revert: the form_fields check without the card rule)
 --
 -- FAILS-ON-REVERT: on the chain without M56 the suite fails at once (flows_s6_migrate_forms missing).
 BEGIN;
@@ -210,6 +212,37 @@ BEGIN
   PERFORM pg_temp.chk('M-9d answered on the flow version, ending on the thank-you page, one Lead',
     format('%s|%s|%s', public.flows_is_flow_version((SELECT form_version_id FROM public.form_submissions WHERE id = (v_r->>'response_id')::uuid)),
            v_r->>'ending', v_r->>'lead_send'), 't|thank_you|true');
+
+  -- MN-1..MN-3 (final gate 3 P1-F4-3): the moved form's name is optional when the link carries a known card (the page
+  -- says "(optional)" then), and required otherwise; a refused answer names its field (the DETAIL the page marks).
+  v_r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Femi Okoro', 'contact', 'Femi Okoro', 'channel', 'email', 'owners', '[]'::jsonb,
+           'identifiers', '[{"kind":"email","value":"femi@m56.example.org"}]'::jsonb), 'seth.m56@example.test', NULL);
+  v_x := public.flows_token_make('outreach', v_a, (v_r->'record'->>'id')::uuid, NULL, 'link', 'system:tool:m56', NULL)->>'token';
+  v_r := public.flows_step(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', v_a, 'step_id', 'about_you', 'entry_point', 'tool_report',
+           'token', v_x, 'contact', jsonb_build_object('email', 'femi@m56.example.org'),
+           'answers', jsonb_build_object('email', 'femi@m56.example.org', 'what', 'Dinners')));
+  PERFORM pg_temp.chk('MN-1 a link with a known card: a blank name is accepted and the response is on that card',
+    format('%s|%s', v_r->>'ending',
+      (SELECT s.crm_record_id = (SELECT i.record_id FROM public.crm_record_identifiers i WHERE i.value_key = public.crm_ident_key('email', 'femi@m56.example.org') LIMIT 1)
+         FROM public.form_submissions s WHERE s.id = (v_r->>'response_id')::uuid)), 'thank_you|t');
+  BEGIN
+    PERFORM public.flows_step(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', v_a, 'step_id', 'about_you', 'entry_point', 'own_page',
+      'contact', jsonb_build_object('email', 'gbenga@m56.example.org'), 'answers', jsonb_build_object('email', 'gbenga@m56.example.org', 'what', 'Dinners')));
+    v_x := 'accepted';
+  EXCEPTION WHEN others THEN
+    GET STACKED DIAGNOSTICS v_x = PG_EXCEPTION_DETAIL;
+    v_x := SQLERRM || '|' || v_x;
+  END;
+  PERFORM pg_temp.chk('MN-2 no link: the name is still required, and the refusal names the field', v_x, 'validation|field:name');
+  BEGIN
+    PERFORM public.flows_step(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', v_a, 'step_id', 'about_you', 'entry_point', 'own_page',
+      'contact', jsonb_build_object('email', 'cara@m56.example.org', 'name', 'Cara Eze'), 'answers', jsonb_build_object('name', 'Cara Eze', 'email', 'cara@m56.example.org')));
+    v_x := 'accepted';
+  EXCEPTION WHEN others THEN
+    GET STACKED DIAGNOSTICS v_x = PG_EXCEPTION_DETAIL;
+    v_x := SQLERRM || '|' || v_x;
+  END;
+  PERFORM pg_temp.chk('MN-3 a missing required choice names its own field', v_x, 'validation|field:what');
 
   -- N-1..N-3: the new flows.
   SELECT v.definition INTO v_sched FROM public.forms f JOIN public.form_versions v ON v.id = f.live_version_id WHERE f.key = 'book-a-call-website';

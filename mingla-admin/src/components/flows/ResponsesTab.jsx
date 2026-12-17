@@ -57,7 +57,8 @@ export function ResponsesTab({ params, setParams, flows }) {
           {partwayResponses(read.data?.rows).length > 0 && (
             <ResponseRows label="Answered About you, then stopped" rows={partwayResponses(read.data?.rows)} more={0} onMore={() => {}} onOpen={(id) => panels.open({ kind: "response", id })} />
           )}
-          <UnfinishedTab sessions={sessions} forms={(flows || []).map((f) => ({ id: f.id, name: f.name }))} />
+          {/* #4847 final gate 3 P3-F4-7: one Finished number on this page: the chip's. */}
+          <UnfinishedTab sessions={sessions} forms={(flows || []).map((f) => ({ id: f.id, name: f.name }))} finishedCount={read.data?.counts?.finished ?? null} />
         </>
       ) : read.status === "loading" ? (
         <div className="space-y-px" aria-busy="true">{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={57} />)}</div>

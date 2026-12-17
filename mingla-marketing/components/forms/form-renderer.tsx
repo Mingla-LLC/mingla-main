@@ -51,6 +51,7 @@ import { visitorRegion } from '@/lib/visitor-region'
 import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
 import { QualifierBlock, type QualifierFormField, type QualifierValue } from './qualifier-block'
 import { takeEarlySubmit } from '@/lib/flows/early-submit'
+import { refusedFieldKey, refusedFieldMessage, type StepProblem } from '@/lib/flows/refused'
 import './forms.css'
 
 export interface RendererForm {
@@ -102,6 +103,8 @@ export interface FieldProps {
   phoneCountryHint: string | null
   /** #4238: the server kept this contact answer. */
   saved?: boolean
+  /** #4847 final gate 3: the server refused this answer (its words); shown until the answer changes. */
+  serverError?: string | null
 }
 
 export function FieldShell({ field, error, children, id, saved = false }: { field: FormField; error: string | null; children: React.ReactNode; id: string; saved?: boolean }) {
@@ -133,7 +136,8 @@ function useFieldError(props: FieldProps) {
   const [touched, setTouched] = useState(false)
   const [, bump] = useState(0)
   const show = touched || props.showErrors
-  const err = show ? fieldError(props.def, props.answers.current, props.field.key) : null
+  const err = (show ? fieldError(props.def, props.answers.current, props.field.key) : null)
+    ?? (props.serverError ? { code: 'server', message: props.serverError } as { code: string; message: string; fix?: string } : null)
   return { err, touch: () => setTouched(true), refresh: () => bump((n) => n + 1) }
 }
 
@@ -511,7 +515,7 @@ export interface FormRendererProps {
    * checks; the answers go to the flow (forms-submit action "flow") instead of the form path. Returns null when the
    * flow took them, or the words to show when it did not.
    */
-  onSubmitAnswers?: (answers: Answers, contact: FlowStepContact) => Promise<string | null>
+  onSubmitAnswers?: (answers: Answers, contact: FlowStepContact) => Promise<StepProblem>
   /** #4847 S6: "save as they type" for a moved form, through the flow (op "save"). */
   onSaveContact?: (contact: FlowStepContact) => Promise<boolean>
 }
@@ -530,6 +534,8 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const [schedulerHandoff, setSchedulerHandoff] = useState<StoredSchedulerHandoff | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [errorCount, setErrorCount] = useState(0)
+  // #4847 final gate 3: answers the server refused, by field key (cleared when that answer changes).
+  const [serverErrors, setServerErrors] = useState<Readonly<Record<string, string>>>({})
   const [resume, setResume] = useState<Answers | null>(null)
   const [cityCountry, setCityCountry] = useState<string | null>(null)
   const [firstName, setFirstName] = useState<string | null>(null)
@@ -658,6 +664,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const onValue = useCallback((key: string, value: unknown, structural: boolean) => {
     if (value === null || value === undefined || value === '') delete answers.current[key]
     else answers.current[key] = value
+    setServerErrors((prev) => { if (!(key in prev)) return prev; const n = { ...prev }; delete n[key]; return n })
     if (!started.current) {
       started.current = true
       formEvent('form_started', ctx, { first_field: key })
@@ -708,6 +715,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       const problem = await onSubmitAnswers(visible, { name: res.name ?? null, email: typeof res.email === 'string' ? res.email : '', phone_e164: res.phone_e164 ?? null, phone_country: res.phone_country ?? null, first_name: res.first_name ?? null,
         consent: res.consent === true, consent_text: form.fields.find((f) => f.type === 'consent')?.label })
       if (problem === null) {
+        setServerErrors({})
         saver.current?.cancel()
         clearDraft(form.id)
         formEvent('form_submitted', ctx, { deduped: false })
@@ -715,7 +723,19 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
         return
       }
       setState('idle')
-      setFailure(problem)
+      if (typeof problem === 'string') { setFailure(problem); return }
+      // #4847 final gate 3: the server refused one answer: mark that field and go to it (never a summary with nothing marked).
+      const key = refusedFieldKey(form.fields, problem.field)
+      if (!key) { setFailure(problem.message); return }
+      const f = form.fields.find((x) => x.key === key)
+      setServerErrors({ [key]: refusedFieldMessage(f, answers.current[key]) })
+      setShowErrors(true)
+      setErrorCount(1)
+      const shown = form.fields.filter((x) => isVisible(x, form.fields, answers.current))
+      const at = shown.findIndex((x) => x.key === key)
+      if (at >= 0) setStep(at)
+      formEvent('form_error', ctx, { fields: key, count: 1, source: 'server' })
+      window.requestAnimationFrame(() => document.getElementById(`fk-${key}`)?.focus())
       return
     }
     const outcome = await postForm(submitBody({
@@ -876,7 +896,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
           </div>
         ) : null}
         {shownFields.map((f) => {
-          const p: FieldProps = { field: f, def, answers, showErrors, onValue, phoneCountryHint: cityCountry, saved: savedKeys.has(f.key) }
+          const p: FieldProps = { field: f, def, answers, showErrors, onValue, phoneCountryHint: cityCountry, saved: savedKeys.has(f.key), serverError: serverErrors[f.key] ?? null }
           const el = fieldElement(f, p)
           // #4238: the notice sits under the last contact field shown.
           return f.key === noticeKey ? (

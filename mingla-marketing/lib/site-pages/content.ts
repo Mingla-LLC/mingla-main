@@ -117,6 +117,21 @@ export async function flowPagesContent(): Promise<SiteContent> {
   }
 }
 
+/**
+ * #4847 final gate 3 P3-F4-6: the content read now, past the short cache. Only for a page whose cached content is in the
+ * middle of a switch-over (a form the content marks as moved to Flows): one uncached read says whether its flow is served
+ * now, so the page and the server agree and Send works. Null when it cannot be read.
+ */
+export async function flowPagesContentNow(): Promise<SiteContent | null> {
+  if (previewSlot().value || !siteBlocksOn()) return null
+  try {
+    return shaped(await rpc('site_public_content', {}))
+  } catch {
+    console.error('[site-pages] fresh content unavailable; the cached page is used')
+    return null
+  }
+}
+
 export async function sitePreview(token: string): Promise<(PreviewValue & { expiresAt: string }) | null> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null
   try {

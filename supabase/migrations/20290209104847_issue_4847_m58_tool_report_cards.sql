@@ -430,7 +430,7 @@ RETURNS TABLE (a_id uuid, b_id uuid, reason text, rank integer, detail text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
   WITH live AS (
-    SELECT c.id, c.name_key, NULLIF(c.business_key, '') AS business_key, c.source FROM public.crm_records c
+    SELECT c.id, c.name_key, NULLIF(c.business_key, '') AS business_key, c.source, c.name_twin IS NOT NULL AS twin FROM public.crm_records c
      WHERE c.pipeline = p_pipeline AND c.deleted_at IS NULL AND c.archived_at IS NULL
   ),
   -- Seth 13 Dec: a "name" five or more live cards share is a label (a city like Abuja, a campus, an import list),
@@ -442,7 +442,7 @@ AS $$
     SELECT l.id, l.business_key,
            CASE WHEN l.name_key IS NULL OR l.name_key LIKE 'lagosicplist%' OR EXISTS (SELECT 1 FROM shared s WHERE s.name_key = l.name_key)
                 THEN l.business_key ELSE l.name_key END AS k,
-           l.source
+           l.source, l.twin
       FROM live l
   ),
   by_ident AS (
@@ -465,12 +465,13 @@ AS $$
   -- Similar: the same key, or one inside the other when the shorter has 5 or more letters ("ade" is in too many).
   -- Two people at two different businesses are not duplicates (M29), so when both cards name a business, the
   -- businesses must match too. #4847 M58: a free-tool card was matched by email and phone already, so a name
-  -- alone never pairs it.
+  -- alone never pairs it. M52 (final gate 3 P2-F4-4): a twin card (a flow's second card for a person whose name and
+  -- business another live card holds, titled by the same real name) always pairs with its namesake: "Possible duplicate".
   by_name AS (
     SELECT LEAST(a.id, b.id), GREATEST(a.id, b.id), 'similar_name', 3, NULL::text
       FROM keyed a JOIN keyed b ON CASE WHEN p_record IS NULL THEN a.id < b.id ELSE a.id = p_record AND b.id <> a.id END
      WHERE char_length(a.k) >= 3 AND char_length(b.k) >= 3
-       AND a.source IS DISTINCT FROM 'free_tool' AND b.source IS DISTINCT FROM 'free_tool'
+       AND ((a.source IS DISTINCT FROM 'free_tool' AND b.source IS DISTINCT FROM 'free_tool') OR ((a.twin OR b.twin) AND a.k = b.k))
        AND (a.k = b.k
             OR (LEAST(char_length(a.k), char_length(b.k)) >= 5
                 AND (position(a.k IN b.k) > 0 OR position(b.k IN a.k) > 0)))

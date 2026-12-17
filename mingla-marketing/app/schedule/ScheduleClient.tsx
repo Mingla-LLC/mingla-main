@@ -248,7 +248,9 @@ export function ScheduleClient({
   // #4847 S6: a flow's booking (bookingFor, with its response) carries name, email, phone and business; the host type
   // may be left for the server to fill from the card's Books as, and the social is optional there.
   const flowBooking = bookingFor && Boolean(formSubmissionId)
-  const carriedComplete = Boolean(carried?.name && carried.email && carried.phone && (!isHost || (flowBooking ? carried.business : (carried.icp && carried.social_handle))))
+  // #4847 final gate 3 P1-F4-2: a Creators or Locals booking always opens on its own questions (city, social, what
+  // they make), which About you never asks; the name, email, phone and social it carried are filled in.
+  const carriedComplete = Boolean(carried?.name && carried.email && carried.phone && (isHost ? (flowBooking ? carried.business : (carried.icp && carried.social_handle)) : false))
   const [editingDetails, setEditingDetails] = useState(embedded && !initialHandoffToken && (!carried || !carriedComplete || startEditing))
   const [securityCheck, setSecurityCheck] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
@@ -560,15 +562,27 @@ export function ScheduleClient({
       void load(true)
       return
     }
+    // #4847 final gate 3 P1-F4-2: a refused detail is never silent. An embedded booking shows its details (they may be
+    // folded away as the summary), marks the field the server named, says so, and moves focus to it.
+    const showRefused = (field: Field | 'phone') => {
+      if (embedded && !editingDetails) {
+        setSecurityCheck(false)
+        setEditingDetails(true)
+        setError('Check the detail marked below, then book.')
+        window.setTimeout(() => focusField(field), 0)
+      } else {
+        focusField(field)
+      }
+    }
     if (res.error === 'validation' && res.field === 'phone') {
       setPhoneServer(true)
-      focusField('phone')
+      showRefused('phone')
       return
     }
     if (res.error === 'validation' && res.field && (fieldOrder as readonly string[]).includes(res.field)) {
       const field = res.field as Field
       setServerField(field)
-      focusField(field)
+      showRefused(field)
       return
     }
     setError(res.error === 'network' && embedded ? 'No connection. Your time is held on this page. Try again.' : 'That didn’t go through. Try again, or email us.')
@@ -682,7 +696,8 @@ export function ScheduleClient({
     name,
     email,
     phone,
-    business: `${venue || 'Your business'}${hostTypeLabel ? ` · ${hostTypeLabel}` : ''}`,
+    // #4847 final gate 3 P1-F4-2: a Creators or Locals booking is about the person, not a business.
+    business: isHost ? `${venue || 'Your business'}${hostTypeLabel ? ` · ${hostTypeLabel}` : ''}` : [bookedCity === SOMEWHERE_ELSE ? '' : bookedCity, CREATOR_MAKES.find((m) => m.value === makes)?.label ?? ''].filter(Boolean).join(' · '),
     choice: includeSlot && selectedSlot ? `${compactDayFmt.format(new Date(selectedSlot))} · ${timeFmt.format(new Date(selectedSlot))}` : null,
     canEdit,
     bookingFor,
@@ -772,7 +787,7 @@ export function ScheduleClient({
     panel = (
       <div data-pick="" className={embedded ? 'embedded-picker' : undefined}>
         {embedded ? (
-          <EmbeddedState kind="intro" editing={editingDetails} firstName={firstName} durationMinutes={durationMinutes} headingId={`${ids}-embedded-title`} headingRef={pickerRef} />
+          <EmbeddedState kind="intro" editing={editingDetails} firstName={firstName} durationMinutes={durationMinutes} headingId={`${ids}-embedded-title`} headingRef={pickerRef} audience={audience} />
         ) : null}
         {error ? <p role="alert" className="sched-error">{error}</p> : null}
         {embedded && !editingDetails && !securityCheck && !selectedSlot ? embeddedSummary(true) : null}
@@ -939,7 +954,7 @@ export function ScheduleClient({
               {phoneMessage ? <p className="err" role="alert">{phoneMessage}</p> : null}
             </div>
             {isHost ? (
-              embedded && icp && !errors.icp ? null : <div className="field full">
+              embedded && icp && !errors.icp && serverField !== 'icp' ? null : <div className="field full">
                 <label htmlFor={`${ids}-icp`}>
                   What do you run? <span className="req" aria-hidden="true">*</span>
                 </label>
@@ -1008,7 +1023,7 @@ export function ScheduleClient({
                 {fieldError('city')}
               </div>
             )}
-            {!embedded || !socialHandle || Boolean(errors.social) ? <div className="field full">
+            {!embedded || !socialHandle || Boolean(errors.social) || serverField === 'social' ? <div className="field full">
               <label htmlFor={`${ids}-social`}>
                 {isHost ? 'Where can we see your business online?' : 'Your main social'} <span className="req" aria-hidden="true">*</span>
               </label>
@@ -1059,7 +1074,7 @@ export function ScheduleClient({
                     onChange={(e) => setVenue(e.target.value)}
                   />
                 </div>
-                {!embedded || Boolean(errors.website) ? <div className="field">
+                {!embedded || Boolean(errors.website) || serverField === 'website' ? <div className="field">
                   <label htmlFor={`${ids}-website`}>Website</label>
                   <input
                     id={`${ids}-website`}

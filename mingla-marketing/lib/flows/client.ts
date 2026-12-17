@@ -4,7 +4,7 @@
 
 export type FlowOutcome =
   | { ok: true; responseId: string | null; next: { id: string; type: string | null } | null; ending: string | null; leadEventId: string | null; handoffToken: string | null }
-  | { ok: false; kind: 'network' | 'validation' | 'form_changed' | 'form_closed' | 'paused' | 'rate_limited' | 'server'; detail?: string }
+  | { ok: false; kind: 'network' | 'validation' | 'form_changed' | 'form_closed' | 'paused' | 'rate_limited' | 'server'; detail?: string; field?: string }
 
 export const FLOW_FAILURE_COPY: Record<Exclude<FlowOutcome, { ok: true }>['kind'], string> = {
   network: 'No connection. Your answers are kept here. Try again',
@@ -34,7 +34,11 @@ export function flowOutcomeFor(status: number, body: Record<string, unknown> | n
     }
   }
   const error = String(body?.error ?? '')
-  if (status === 400) return { ok: false, kind: 'validation' }
+  // #4847 final gate 3: the server names the answer it refused (a contact key or a field key), so the page marks it.
+  if (status === 400) {
+    const field = typeof body?.field === 'string' && STEP_ID.test(body.field) ? body.field : undefined
+    return field ? { ok: false, kind: 'validation', field } : { ok: false, kind: 'validation' }
+  }
   if (status === 409) return { ok: false, kind: 'form_changed' }
   if (status === 410) return { ok: false, kind: error === 'flow_paused' ? 'paused' : 'form_closed' }
   if (status === 429) return { ok: false, kind: 'rate_limited' }

@@ -37,7 +37,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const words = [own.h, own.em].filter(Boolean).join(' ')
   // #4847 retest P3/P1-E: a form moved to Flows (a tool follow-up among them) is titled by its own words, never empty
   // and never its internal name.
-  const movedWords = flow && isMovedForm(flow) ? movedFormWords(r.form, designOf(r.form.design, r.form.audience).title) : null
+  // #4847 final gate 3 P3-F4-6: also while it is still served as the form during its switch-over (the `moved` mark).
+  const movedWords = (flow && isMovedForm(flow)) || r.form.moved === true ? movedFormWords(r.form, designOf(r.form.design, r.form.audience).title) : null
   return {
     // #4452 follow-up (B14): the root template adds " — Mingla" once.
     title: words || movedWords?.h || (flow ? designOf(flow.design, r.form.audience).title || undefined : r.form.name),
@@ -57,8 +58,11 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   const own = (form.own_page ?? {}) as { h?: string; em?: string; lead?: string; bg?: string }
   // #4847 S6: a form moved to Flows keeps its own page exactly (below); only its card is answered as a flow.
   const moved = isMovedForm(flowOf(form as unknown as FlowFormLike))
+  // #4847 final gate 3 P3-F4-6: a form moved to Flows that is still served as the form (its switch-over under way) is
+  // dressed in its own words too, never the Creators defaults or its internal name.
+  const ownWords = moved || form.moved === true
   // #4847 retest P1-E: a moved host form never borrows the Creators words (as a flow does); a form keeps its defaults.
-  const design = designOf(form.design, moved ? form.audience : undefined)
+  const design = designOf(form.design, ownWords ? form.audience : undefined)
   // #4847 S3: a flow keeps its hero in the flow's own design.
   const flowDesign = isFlowForm(form as unknown as FlowFormLike) ? designOf((form as unknown as { flow?: { design?: unknown } }).flow?.design, form.audience) : null
   // #4238: a video hero (Forms builder › Design › Hero) covers the photo card in the same box. For
@@ -83,8 +87,8 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   }
   // #4847 retest P1-E: a moved form's words are its own (a tool follow-up says what its follow-on block said), never
   // its internal name; its empty look is left out rather than drawn as an empty box.
-  const words = moved ? movedFormWords(form, design.title) : { h: own.h ?? form.name, em: own.em ?? null, lead: own.lead ?? null }
-  const noLook = moved && !media && lookIsEmpty(design)
+  const words = ownWords ? movedFormWords(form, design.title) : { h: own.h ?? form.name, em: own.em ?? null, lead: own.lead ?? null }
+  const noLook = ownWords && !media && lookIsEmpty(design)
   return (
     <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
       <CallAudienceProvider audience={form.audience}>

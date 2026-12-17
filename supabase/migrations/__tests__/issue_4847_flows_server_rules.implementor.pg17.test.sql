@@ -34,6 +34,10 @@
 --        name: the response makes its own card holding its email, and the other card gains nothing (fails on revert:
 --        restore the retry's ELSE branch taking any duplicate's existing card)
 --   HW-1 retest 2 sweep: History says how they came in words ("(Meta ad)"), never the entry point's key ("(ad)")
+--   TW-1..TW-7 final gate 3 P2-F4-4: same-name people each get a card titled by their real name (no phone, no mark; a
+--        hidden twin mark in the key), returns land on their own card, the pair shows as a possible duplicate, every
+--        reader shows the name only, and the name rule is unchanged for everyone else (fails on revert: restore the
+--        bracketed and marked retry in flows_card_for_response)
 --
 -- FAILS-ON-REVERT: on the chain without M52 the suite fails at once (flows_step missing). Proven by deleting single fix
 -- lines (see the S2 report on #4847): the identifier-first match (C-1, C-3), the history gate on the call triggers (H-1),
@@ -577,6 +581,93 @@ BEGIN
     'Came through the flow ''M52 bracketed name'' (Meta ad).');
   PERFORM pg_temp.chk('BN-3 the other card gained no pipeline row or identifier',
     (SELECT count(*)::text FROM public.crm_record_identifiers i WHERE i.record_id = v_decoy), '1');
+END
+$t$;
+
+-- TW-1..TW-7 -------------------------------------------------------------------
+-- Final gate 3 P2-F4-4: two people with one name each keep their real name as the card title (never a phone or a random
+-- mark); a hidden twin mark keeps the live-name key unique; a returning person still lands on her own card; staff see the
+-- pair as a possible duplicate; the name rule is unchanged for everyone but a flow.
+DO $t$
+DECLARE
+  v_web constant uuid := '48475200-0000-4000-a000-000000000001';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_first uuid; v_c1 uuid; v_c2 uuid; v_c3 uuid; r jsonb;
+BEGIN
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('m52-tw', 'M52 twins', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('f', 64), v_web, 'M52 TW test') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Kemi Adebayo', 'contact', 'Kemi Adebayo', 'channel', 'email',
+         'source', 'website', 'owners', '[]'::jsonb,
+         'identifiers', '[{"kind":"email","value":"kemi.one@lantern-tw.org"}]'::jsonb), 'seth.tw@example.test', NULL);
+  v_first := (r->'record'->>'id')::uuid;
+  PERFORM pg_temp.chk('TW-0 the first Kemi card exists', (v_first IS NOT NULL)::text, 'true');
+
+  -- TW-1 a second Kemi (another email and a phone): her own card, titled by her name only.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Kemi Adebayo","email":"kemi.two@lantern-tw.org","phone_e164":"+2348030005501","phone_country":"NG"}'::jsonb,
+    'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_c1 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi.two@lantern-tw.org';
+  PERFORM pg_temp.chk('TW-1 a second person with the name gets her own routed card',
+    (SELECT routing_status || '/' || COALESCE(card_action, '-') FROM public.form_submissions WHERE form_id = v_flow AND email = 'kemi.two@lantern-tw.org')
+      || '/' || (v_c1 IS DISTINCT FROM v_first)::text, 'routed/made/true');
+  PERFORM pg_temp.chk('TW-1 her card''s title is her name only (no phone, no mark)', (SELECT name FROM public.crm_records WHERE id = v_c1), 'Kemi Adebayo');
+  PERFORM pg_temp.chk('TW-1 only her card carries the hidden twin mark',
+    (SELECT string_agg((name_twin IS NOT NULL)::text, ',' ORDER BY created_at) FROM public.crm_records WHERE id IN (v_first, v_c1)), 'false,true');
+
+  -- TW-2 a third Kemi (email only): a third card, also titled by her name.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'ad',
+    'contact', '{"name":"Kemi Adebayo","email":"kemi.three@lantern-tw.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_c2 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi.three@lantern-tw.org';
+  PERFORM pg_temp.chk('TW-2 two same-name newcomers never share a card, and every title is the name',
+    (v_c2 IS NOT NULL AND v_c2 NOT IN (v_first, v_c1))::text || '|' ||
+    (SELECT string_agg(DISTINCT name, ',') FROM public.crm_records WHERE id IN (v_first, v_c1, v_c2)), 'true|Kemi Adebayo');
+
+  -- TW-3 the second Kemi comes back by phone (new email) and by email (other letters case, no phone): her own card.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Kemi Adebayo","email":"kemi.new@lantern-tw.org","phone_e164":"+2348030005501","phone_country":"NG"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Kemi A.","email":"KEMI.TWO@lantern-tw.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  PERFORM pg_temp.chk('TW-3 a returning person by phone or by email lands on her own card',
+    (SELECT string_agg(DISTINCT s.crm_record_id::text, ',') FROM public.form_submissions s
+      WHERE s.form_id = v_flow AND s.email IN ('kemi.two@lantern-tw.org', 'kemi.new@lantern-tw.org')), v_c1::text);
+  PERFORM pg_temp.chk('TW-3 and makes no new card', (SELECT count(*)::text FROM public.crm_records WHERE name = 'Kemi Adebayo' AND deleted_at IS NULL), '3');
+
+  -- TW-4 staff see "Possible duplicate": each twin pairs with its namesake (also a free-tool twin).
+  PERFORM pg_temp.chk('TW-4 the twin pairs with the first Kemi as a possible duplicate',
+    (SELECT string_agg(DISTINCT reason, ',') FROM public.crm_duplicate_candidates('hosts', v_c1) d WHERE v_first IN (d.a_id, d.b_id)), 'similar_name');
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'tool_report',
+    'contact', '{"name":"Kemi Adebayo","email":"kemi.tool@lantern-tw.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/tools/venues'));
+  SELECT s.crm_record_id INTO v_c3 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi.tool@lantern-tw.org';
+  PERFORM pg_temp.chk('TW-4 a free-tool twin still pairs with its namesake',
+    (SELECT count(*)::text FROM public.crm_duplicate_candidates('hosts', v_c3) d WHERE v_first IN (d.a_id, d.b_id)), '1');
+
+  -- TW-5 every reader shows the name only: the card and list json, the email tokens; the hidden mark is in none of them.
+  PERFORM pg_temp.chk('TW-5 the card json and the list json carry the name, never the mark',
+    (SELECT (public.crm_record_json(c)->>'name') || '|' || (public.crm_record_lite_json(c)->>'name') || '|'
+            || (public.crm_record_json(c) ? 'name_twin')::text || '|' || (public.crm_record_lite_json(c) ? 'name_twin')::text
+       FROM public.crm_records c WHERE c.id = v_c1), 'Kemi Adebayo|Kemi Adebayo|false|false');
+  r := public.crm_4847_card_tokens(v_c1, 'hosts', NULL, NULL);
+  PERFORM pg_temp.chk('TW-5 emails greet her as Kemi / Kemi Adebayo', (r->'values'->>'first_name') || '|' || (r->'values'->>'name'), 'Kemi|Kemi Adebayo');
+  PERFORM pg_temp.chk('TW-5 no live card title carries a bracketed contact or a mark from a flow',
+    (SELECT count(*)::text FROM public.crm_records WHERE deleted_at IS NULL AND name LIKE 'Kemi Adebayo (%'), '0');
+
+  -- TW-6 the name rule is unchanged for everyone but a flow: a person adding the name again gets the duplicate answer;
+  -- a person cannot ask for the twin mark; the table still refuses a second plain card with the name.
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Kemi Adebayo', 'owners', '[]'::jsonb), 'seth.tw@example.test', NULL);
+  PERFORM pg_temp.chk('TW-6 a person adding the name gets the duplicate answer', (r->>'status') || '/' || (r->>'reason'), 'duplicate/name');
+  PERFORM pg_temp.chk('TW-6 a person cannot ask for a twin',
+    left(pg_temp.st($q$SELECT public.crm_record_create_core('hosts', '{"name":"Kemi Adebayo","name_twin":true,"owners":[]}'::jsonb, 'seth.tw@example.test', NULL)$q$), 5), '22023');
+  PERFORM pg_temp.chk('TW-6 nor a flow-looking actor that is not the flow (no flow- channel)',
+    left(pg_temp.st($q$SELECT public.crm_record_create_core('hosts', '{"name":"Kemi Adebayo","name_twin":true,"owners":[]}'::jsonb, 'flows@usemingla.com', NULL)$q$), 5), '22023');
+  PERFORM pg_temp.chk('TW-6 the table refuses a second plain card with the name',
+    left(pg_temp.st($q$INSERT INTO public.crm_records (pipeline, name, stage, created_by, updated_by) VALUES ('hosts', 'kemi adebayo', 'prospect', 'x', 'x')$q$), 5), '23505');
+  -- TW-7 the hidden mark is not for anyone signed in to read or write directly.
+  PERFORM pg_temp.chk('TW-7 signed-in people cannot write the mark',
+    has_column_privilege('authenticated', 'public.crm_records', 'name_twin', 'UPDATE')::text || '|' || has_column_privilege('anon', 'public.crm_records', 'name_twin', 'SELECT')::text,
+    'false|false');
 END
 $t$;
 

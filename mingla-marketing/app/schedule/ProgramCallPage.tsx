@@ -35,7 +35,8 @@ export async function ProgramCallPage({ audience, flowsOff = false }: { audience
   if (flowForm) {
     return (
       <SitePage surface="explorer">
-        <FlowOwnPage form={flowForm as unknown as FlowFormLike} media={null} terms={PROGRAM_TERMS[audience]} />
+        {/* #4847 final gate 3 P1-F4-2: the booking step asks the city from the same live list as the old page. */}
+        <FlowOwnPage form={flowForm as unknown as FlowFormLike} media={null} terms={PROGRAM_TERMS[audience]} cities={cities} />
       </SitePage>
     )
   }

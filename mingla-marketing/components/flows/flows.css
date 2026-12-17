@@ -29,3 +29,5 @@
 :is([data-landing], :root) .embedded-booking-for p { margin: 0; overflow-wrap: anywhere; }
 :is([data-landing], :root) .fl-own-wrap { display: contents; }
 :is([data-landing], :root) .pu-close { white-space: nowrap; flex: none; }
+/* #4847 final gate 3 P3-F4-5: a Continue tapped before the page's code arrived is held; it shows as pending until it goes on. */
+:is([data-landing], :root) .fk-send[aria-busy="true"] { opacity: .72; cursor: progress; }

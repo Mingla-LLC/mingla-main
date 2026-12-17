@@ -10,7 +10,7 @@
 //      server, which offers the link at once, but the page's content is up to 30 s old): the form itself, as it was
 //      served until now, so the link never 404s while the cache catches up;
 //   5. nothing (the 404).
-// Pure: no fetch, no React.
+// Pure: no fetch, no React (resolveApplyAddress is handed its two reads).
 import type { PublicForm, SiteContent } from '@/lib/site-pages/model'
 import { isFlowForm, type FlowFormLike } from './model'
 
@@ -64,6 +64,25 @@ export function applyAddress(content: SiteContent, slug: string): ApplyAddress {
   if (home) return { page: home }
   const form = Object.values(content.forms).find((f) => f.key === slug && f.moved === true)
   return form ? { form } : null
+}
+
+/**
+ * #4847 final gate 3 P3-F4-6: an address that opened a form the content marks as moved to Flows (step 4 above, or its
+ * own slug): its switch-over may be under way, so the page reads the content again past the cache before it renders.
+ */
+export function inSwitchOver(a: ApplyAddress): boolean {
+  return a !== null && 'form' in a && a.form.moved === true && !isFlowForm(a.form as unknown as FlowFormLike)
+}
+
+/**
+ * What /apply/<slug> opens, read through the short cache and, only for a form in its switch-over, once more past it:
+ * the flow when the server serves it now (Send works), else what the cache said.
+ */
+export async function resolveApplyAddress(slug: string, read: { cached: () => Promise<SiteContent>; now: () => Promise<SiteContent | null> }): Promise<ApplyAddress> {
+  const cached = applyAddress(await read.cached(), slug)
+  if (!inSwitchOver(cached)) return cached
+  const now = await read.now()
+  return now ? applyAddress(now, slug) ?? cached : cached
 }
 
 /**
