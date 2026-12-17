@@ -315,8 +315,8 @@ function aiScoreRaw(slice: unknown): number | null {
 }
 
 /**
- * One primary-key read of place_pool and one of place_scores (by place id) for
- * every selected row of every chip, then the legacy RPC's row shape. Scores
+ * One primary-key read of place_pool for every selected row of every chip and
+ * one place_scores read per signal for exactly that signal's kept places, then the legacy RPC's row shape. Scores
  * come from here, never from the public snapshot.
  */
 export async function hydrateServableRows(
@@ -327,15 +327,27 @@ export async function hydrateServableRows(
   const byId = new Map<string, Record<string, unknown>>();
   const scoreOf = new Map<string, { score: number; contributions: unknown }>();
   if (ids.length > 0) {
-    const signals = [...new Set(selections.map((s) => s.signalId))];
-    const [places, scores] = await Promise.all([
+    // Scores: one read per signal, for exactly the places kept under it.
+    const idsBySignal = new Map<string, Set<string>>();
+    for (const s of selections) {
+      const set = idsBySignal.get(s.signalId) ?? new Set<string>();
+      for (const r of s.rows) set.add(r[0]);
+      idsBySignal.set(s.signalId, set);
+    }
+    const [places, ...scoreReads] = await Promise.all([
       db.from('place_pool').select(HYDRATE_COLUMNS).in('id', ids),
-      db.from('place_scores').select('place_id, signal_id, score, contributions').in('place_id', ids).in('signal_id', signals),
+      ...[...idsBySignal.entries()].filter(([, set]) => set.size > 0).map(([signal, set]) =>
+        db.from('place_scores').select('place_id, signal_id, score, contributions').eq('signal_id', signal).in('place_id', [...set])
+      ),
     ]);
     if (places.error) throw new ServingError(`hydration failed: ${places.error.message ?? 'unknown'}`);
-    if (scores.error) throw new ServingError(`score read failed: ${scores.error.message ?? 'unknown'}`);
+    const scoreRows: any[] = [];
+    for (const scores of scoreReads) {
+      if (scores.error) throw new ServingError(`score read failed: ${scores.error.message ?? 'unknown'}`);
+      scoreRows.push(...(Array.isArray(scores.data) ? scores.data : []));
+    }
     for (const p of Array.isArray(places.data) ? places.data : []) byId.set(p.id, p);
-    for (const sc of Array.isArray(scores.data) ? scores.data : []) {
+    for (const sc of scoreRows) {
       const key = `${sc.signal_id}|${sc.place_id}`;
       const score = Number(sc.score);
       const prev = scoreOf.get(key);

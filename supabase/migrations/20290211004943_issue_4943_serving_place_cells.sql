@@ -120,7 +120,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-  SELECT round(t.base + t.slope * (p_score - t.segment), 6)
+  SELECT round(t.base + t.slope * (p_score - t.segment), 10)
   FROM public.serving_order_transform t
   WHERE t.segment = LEAST(200, GREATEST(0, pg_catalog.floor(p_score)::integer));
 $function$;

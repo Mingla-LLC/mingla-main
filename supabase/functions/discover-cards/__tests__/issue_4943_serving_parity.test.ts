@@ -34,6 +34,7 @@ import {
   placesUrl,
   selectServableRows,
   SERVING_ORIGIN,
+  ServingError,
 } from '../../_shared/servingClient.ts';
 
 const fixture = JSON.parse(
@@ -152,7 +153,7 @@ Deno.test('P-3 a floor below the serving floor and a failing route are errors, n
   const c = fixture.cases[0];
   await assertRejects(() => selectServableRows({ ...c, filterMin: 50 }, new CellCache({ fetch: cellFetch(fixture.cells) }), projectionDb()));
   await assertRejects(() => selectServableRows({ ...c, filterMin: 100 }, new CellCache({ fetch: cellFetch(fixture.cells) }), projectionDb()),
-    undefined, undefined, 'a floor the order-only snapshot cannot answer falls back');
+    ServingError, 'not a floor the snapshot answers');
   const down = () => Promise.resolve(new Response('{}', { status: 502 }));
   await assertRejects(() => selectServableRows({ ...c }, new CellCache({ fetch: down }), projectionDb()));
 });
@@ -183,6 +184,7 @@ function placeRow(id: string, extra: Record<string, unknown> = {}) {
 
 Deno.test('H-1 hydration keeps the legacy row shape, drops places taken down since the build, one read', async () => {
   let reads = 0;
+  const scoreAsks: string[] = [];
   const SCORES: Record<string, number> = { 'drinks|p1': 150, 'drinks|gone': 140, 'play|p1': 130, 'drinks|low': 100 };
   const db = {
     from(table: string) {
@@ -190,13 +192,16 @@ Deno.test('H-1 hydration keeps the legacy row shape, drops places taken down sin
       if (table === 'place_scores') {
         return {
           select: () => ({
-            in: (_c: string, ids: string[]) => ({
-              in: (_c2: string, sigs: string[]) => Promise.resolve({
-                data: Object.entries(SCORES)
-                  .map(([k, score]) => ({ signal_id: k.split('|')[0], place_id: k.split('|')[1], score, contributions: { c: 1 } }))
-                  .filter((r) => ids.includes(r.place_id) && sigs.includes(r.signal_id)),
-                error: null,
-              }),
+            eq: (_c: string, sig: string) => ({
+              in: (_c2: string, ids: string[]) => {
+                scoreAsks.push(`${sig}:${[...ids].sort().join(',')}`);
+                return Promise.resolve({
+                  data: Object.entries(SCORES)
+                    .map(([k, score]) => ({ signal_id: k.split('|')[0], place_id: k.split('|')[1], score, contributions: { c: 1 } }))
+                    .filter((r) => ids.includes(r.place_id) && r.signal_id === sig),
+                  error: null,
+                });
+              },
             }),
           }),
         };
@@ -217,7 +222,8 @@ Deno.test('H-1 hydration keeps the legacy row shape, drops places taken down sin
     { signalId: 'drinks', filterMin: 120, rows: [row('p1', 9.5), row('gone', 9.1), row('low', 8.0), row('noscore', 7)] },
     { signalId: 'play', filterMin: 80, rows: [row('p1', 3.3, 1)] },
   ]);
-  assertEquals(reads, 2, 'one place read and one score read for every chip together');
+  assertEquals(reads, 3, 'one place read, and one score read per signal');
+  assertEquals(scoreAsks.sort(), ['drinks:gone,low,noscore,p1', 'play:p1'], 'each signal asks only for its own kept places (N3)');
   assertEquals(a.map((r) => r.place_id), ['p1'], 'taken down, lowered below the floor since the build, or unscored: not served');
   assertEquals(a[0].signal_score, 150, 'the card score comes from the server-side read, not the public order key');
   assertEquals(a[0].signal_contributions, { c: 1 });
@@ -299,7 +305,7 @@ function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string
           }
           if (table === 'place_scores') {
             const ids = new Set((filters['in:place_id'] as string[]) ?? []);
-            const sigs = new Set((filters['in:signal_id'] as string[]) ?? []);
+            const sigs = new Set([String(filters.signal_id)]);
             scoreReads.push([...ids]);
             const data = Object.entries(SIGNAL_PLACES).flatMap(([sig, places]) => places
               .filter(([id]) => ids.has(id) && sigs.has(sig))
@@ -392,7 +398,7 @@ for (const travel of [{ mode: 'walking', minutes: 30 }, { mode: 'driving', minut
     assert(legacy.body.cards.length > 0, 'the deck is not empty');
     assertEquals(strip(served.body.cards), strip(legacy.body.cards), 'same cards, same order, same fields');
     assertEquals(served.db.placeReads.length, 1, 'one place_pool read for hydration; enrichment is not repeated');
-    assertEquals(served.db.scoreReads.length, 1, 'one server-side score read for every chip together');
+    assertEquals(served.db.scoreReads.length, 2, 'one server-side score read per signal (drinks, play)');
   });
 }
 
