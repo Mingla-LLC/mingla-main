@@ -66,7 +66,7 @@ import { pickBrandGroupFiles } from "../messages/brandGroupFilePicker";
 import { BrandGroupFilePermissionError } from "../messages/brandGroupFilePickerShared";
 import { shrinkBrandGroupPickedFile } from "../messages/brandGroupImageShrink";
 import { BrandGroupBubbleGestures } from "../messages/BrandGroupBubbleGestures";
-import { BRAND_GROUP_REACTION_EMOJI } from "../../utils/brandGroupThreadModel";
+import { BRAND_GROUP_REACTION_EMOJI } from "../../utils/brandGroupReactions";
 import { guestTypingLine, useGuestChatTyping } from "../../hooks/useGuestChatTyping";
 import { GuestChatGifSheet } from "./GuestChatGifSheet";
 import {

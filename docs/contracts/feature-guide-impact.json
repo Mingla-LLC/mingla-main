@@ -3834,6 +3834,7 @@
         "mingla-business/src/utils/brandGroupImageCache.native.ts",
         "mingla-business/src/utils/brandGroupImageCache.ts",
         "mingla-business/src/utils/brandGroupPendingUploads.ts",
+        "mingla-business/src/utils/brandGroupReactions.ts",
         "mingla-business/src/utils/brandGroupThreadModel.ts",
         "mingla-business/src/utils/clearAllStores.ts",
         "mingla-business/src/utils/platformImagePicker.native.ts",
@@ -7796,6 +7797,7 @@
     {
       "capability_key": "account-notification-settings",
       "paths": [
+        "mingla-business/src/components/notifications/LazyPushOffBanner.tsx",
         "mingla-business/src/components/notifications/PushOffBanner.tsx",
         "mingla-business/src/hooks/usePushHealth.ts",
         "supabase/functions/_shared/hostSpellNotify.ts",
@@ -7805,6 +7807,7 @@
     {
       "capability_key": "events-guest-list",
       "paths": [
+        "mingla-business/src/components/forms/RosterAnswersProbe.tsx",
         "mingla-business/src/components/ui/ScreenHeader.tsx",
         "mingla-business/src/utils/guestRosterPills.ts"
       ]

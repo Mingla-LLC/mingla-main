@@ -12,7 +12,7 @@ import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 
 import { SafeScreen } from "../ui/SafeScreen";
-import { PushOffBanner } from "../notifications/PushOffBanner";
+import { LazyPushOffBanner } from "../notifications/LazyPushOffBanner";
 import { TopBar } from "../ui/TopBar";
 import { Icon } from "../ui/Icon";
 import { BrandGroupInboxList } from "./BrandGroupInboxList";
@@ -197,7 +197,7 @@ export function BrandGroupInboxScreen(): React.ReactElement {
       <TopBar leftKind="back" title="Messages" onBack={() => router.back()} rightSlot={null} />
       {/* #4931 §5.7 — "Notifications are off" with its fix, inside the safe
           area and under the top bar (as on Home and Notifications). */}
-      <PushOffBanner testID="messages-push-off-banner" />
+      <LazyPushOffBanner testID="messages-push-off-banner" />
       {isWideDesktop ? (
         <View style={styles.desktop}>
           <View style={styles.desktopList}>{list}</View>

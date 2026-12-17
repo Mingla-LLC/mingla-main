@@ -45,7 +45,6 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { Input } from "../ui/Input";
 import { ScreenHeader } from "../ui/ScreenHeader";
-import { useRosterAnswers } from "../../hooks/useBrandForms";
 import { Toast } from "../ui/Toast";
 import { readRpcFailureMessage, rsvpRpcFailureCopy } from "../../services/rsvpRpcFailure";
 import {
@@ -55,6 +54,7 @@ import {
   useSetRsvpStatus,
 } from "../../hooks/useRsvpApprovals";
 import type { RsvpGuest, RsvpSourceValue } from "../../services/rsvpApprovals";
+import type { RosterAnswerIndex } from "../../utils/guestRosterAnswers";
 import { deferAfterDismiss } from "../../utils/deferAfterDismiss";
 import {
   manualCheckInFailureCopy,
@@ -73,6 +73,11 @@ const GuestAnswersPanel = React.lazy(() =>
 );
 const GuestFormRequestRow = React.lazy(() =>
   import("../forms/formsOwner").then((module) => ({ default: module.GuestFormRequestRow })),
+);
+// #4931: the roster answers come through the forms owner too, so the forms hooks and service
+// never join the eager web `__common` chunk (bundle-baseline-movement).
+const RosterAnswersProbe = React.lazy(() =>
+  import("../forms/formsOwner").then((module) => ({ default: module.RosterAnswersProbe })),
 );
 
 const ROW_BG = Platform.select({
@@ -238,7 +243,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
   // #4931: answered / not answered per guest, from the live form's answers (null: no live form, so no dot).
-  const rosterAnswers = useRosterAnswers(eventId).data ?? null;
+  const [rosterAnswers, setRosterAnswers] = useState<RosterAnswerIndex | null>(null);
 
   const [toast, setToast] = useState<{ visible: boolean; message: string }>({
     visible: false,
@@ -550,7 +555,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         </View>
       </View>
     ),
-    [contributionByRsvp, eventId, handleSelectGuest],
+    [contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
   );
 
   const renderHeader = (): React.ReactElement => (
@@ -606,6 +611,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         showsVerticalScrollIndicator={false}
       >
         <React.Suspense fallback={null}>
+          <RosterAnswersProbe eventId={eventId} onAnswers={setRosterAnswers} />
           <GuestFormRequestRow eventId={eventId} eventTitle={eventTitle} />
         </React.Suspense>
         <View style={styles.checkinFilters} accessible accessibilityLabel="Check-in filters">
