@@ -366,6 +366,13 @@ begin
   if pg_temp.t3802h_get(r, 'record', 'id') is not null then
     insert into public.crm_activity (record_id, kind, actor_email, channel, direction, body)
     values (pg_temp.t3802h_get(r, 'record', 'id')::uuid, 'touch', 'issue3802h-' || p_who || '@test.local', 'whatsapp', 'outbound', 'First message');
+    -- [TEST-MOD #4847 M55] a first counted touch now moves New lead to Reaching out by itself (S8, any-channel touches).
+    -- These cards test moves made by hand, so each goes back to the stage it was made at (the review-restore switch
+    -- M55's own suite uses).
+    perform set_config('mingla.crm4847_review_restore', 'on', true);
+    update public.crm_records set stage = pg_temp.t3802h_get(r, 'record', 'stage')
+     where id = pg_temp.t3802h_get(r, 'record', 'id')::uuid and stage is distinct from pg_temp.t3802h_get(r, 'record', 'stage');
+    perform set_config('mingla.crm4847_review_restore', '', true);
   end if;
   return r;
 end;

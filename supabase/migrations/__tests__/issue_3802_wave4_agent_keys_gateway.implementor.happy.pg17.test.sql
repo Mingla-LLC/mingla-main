@@ -62,7 +62,8 @@
 -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
 -- [TEST-MOD #4847 M29] crm_record_update's field writer (identifiers included) is crm_4847_record_update_fields;
 -- crm_record_update now only reads, checks and calls it, so it no longer writes identifiers itself.
-\set t3802k_selfcheck `sed -n '/^DO \$w4check\$/,/^\$w4check\$;/p' supabase/migrations/20271016003802_issue_3802_wave4_drafts.sql | sed -e "s/'crm_record_create_core,crm_record_update'/'crm_4847_record_update_fields,crm_identifier_set_followers,crm_record_create_core,crm_record_log,crm_record_merge,crm_record_unmerge,whatsapp_thread_link'/" -e "/WHERE n.nspname = 'public' AND p.proname LIKE/ s/$/ AND p.proname <> 'team_agent_content_call' AND p.proname <> 'team_agent_product_truth_call'/" -e "s/'team_agent_call,team_agent_housekeeping'/'ops_agent_call,team_agent_call,team_agent_content_call,team_agent_housekeeping,team_agent_product_truth_call'/" -e "s/'admin_team_set_member,team_agent_call,team_agent_key_issue,team_agent_key_revoke,team_agent_resolve,team_agent_setup_redeem'/'admin_team_set_member,ops_agent_call,team_agent_call,team_agent_content_call,team_agent_key_issue,team_agent_key_revoke,team_agent_product_truth_call,team_agent_resolve,team_agent_setup_redeem'/" | sed -e "s/admin_team_role_areas('partner')/admin_team_role_areas('growth')/g" -e "s/prosrc !~ 'admin_team_role/prosrc !~ 'team_manage|admin_team_role/"`
+-- [TEST-MOD #4847 Flows M52] a flow booking keeps the booker's social on the card (flows_booking_link writes identifiers).
+\set t3802k_selfcheck `sed -n '/^DO \$w4check\$/,/^\$w4check\$;/p' supabase/migrations/20271016003802_issue_3802_wave4_drafts.sql | sed -e "s/'crm_record_create_core,crm_record_update'/'crm_4847_record_update_fields,crm_identifier_set_followers,crm_record_create_core,crm_record_log,crm_record_merge,crm_record_unmerge,flows_booking_link,whatsapp_thread_link'/" -e "/WHERE n.nspname = 'public' AND p.proname LIKE/ s/$/ AND p.proname <> 'team_agent_content_call' AND p.proname <> 'team_agent_product_truth_call'/" -e "s/'team_agent_call,team_agent_housekeeping'/'ops_agent_call,team_agent_call,team_agent_content_call,team_agent_housekeeping,team_agent_product_truth_call'/" -e "s/'admin_team_set_member,team_agent_call,team_agent_key_issue,team_agent_key_revoke,team_agent_resolve,team_agent_setup_redeem'/'admin_team_set_member,ops_agent_call,team_agent_call,team_agent_content_call,team_agent_key_issue,team_agent_key_revoke,team_agent_product_truth_call,team_agent_resolve,team_agent_setup_redeem'/" | sed -e "s/admin_team_role_areas('partner')/admin_team_role_areas('growth')/g" -e "s/prosrc !~ 'admin_team_role/prosrc !~ 'team_manage|admin_team_role/"`
 \set t3802k_file `cat supabase/migrations/20270825003802_issue_3802_wave4_agent_keys_gateway.sql`
 \set t3802k_selfcheck_a `sed -n '/^DO \$w4check\$/,/^\$w4check\$;/p' supabase/migrations/20270825003802_issue_3802_wave4_agent_keys_gateway.sql`
 \set t3802k_oldmember `sed -n '/^CREATE OR REPLACE FUNCTION public.admin_team_set_member/,/^\$\$;/p' supabase/migrations/20270818003802_issue_3802_wave0_invite_binding.sql`
@@ -607,7 +608,8 @@ begin
   v_all := v_all || v;
   perform pg_temp.t3802k_check('K-4', 'get_record returns the card, its links and its log',
     pg_temp.t3802k_get(v, 'result', 'record', 'name') || '/' || jsonb_array_length(v::jsonb -> 'result' -> 'activity') || '/' || pg_temp.t3802k_get(v, 'result', 'more_activity'),
-    'Issue3802k Host Alpha/4/false');
+    -- [TEST-MOD #4847 M55] Alpha's first logged touch moves it from New lead to Reaching out (S8): one more log line.
+    'Issue3802k Host Alpha/5/false');
   v := pg_temp.t3802k_gw('growth.claude', 'get_record', format('{"id":"%s","activity_limit":2}', v_id));
   perform pg_temp.t3802k_check('K-4', 'the log is cut to the number asked for, and says more exists',
     jsonb_array_length(v::jsonb -> 'result' -> 'activity') || '/' || pg_temp.t3802k_get(v, 'result', 'more_activity'), '2/true');
@@ -1132,7 +1134,7 @@ begin
   perform pg_temp.t3802k_check('K-9', 'by stage',
     pg_temp.t3802k_get(pg_temp.t3802k_gw('growth.claude', 'find_records', '{"pipeline":"hosts","q":"Issue3802k","stage":["prospect"]}'), 'result', 'total')
       || '/' || pg_temp.t3802k_get(pg_temp.t3802k_gw('growth.claude', 'find_records', '{"pipeline":"hosts","q":"Issue3802k","stage":["lost","live"]}'), 'result', 'total'),
-    cardinality(v_all) || '/0');
+    (cardinality(v_all) - 1) || '/0');  -- [TEST-MOD #4847 M55] Alpha is at Reaching out after its first touch
   perform pg_temp.t3802k_check('K-9', 'owner "me" is the key''s owner',
     pg_temp.t3802k_get(pg_temp.t3802k_gw('growth.claude', 'find_records', '{"pipeline":"hosts","q":"Issue3802k","owner":"me"}'), 'result', 'total'),
     (select count(*)::text from public.crm_records r join public.crm_record_owners o on o.record_id = r.id
@@ -1179,7 +1181,8 @@ begin
   v := pg_temp.t3802k_gw('growth.claude', 'find_records', '{"pipeline":"hosts","q":"Issue3802k","count_by":["stage"]}');
   perform pg_temp.t3802k_check('K-9', 'count by stage',
     (v::jsonb #> '{result,counts}')::text || '/' || pg_temp.t3802k_get(v, 'result', 'total'),
-    format('[{"count": %s, "stage": "prospect"}]/%s', cardinality(v_all), cardinality(v_all)));
+    -- [TEST-MOD #4847 M55] Alpha's first touch moved it to Reaching out (contacted).
+    format('[{"count": %s, "stage": "prospect"}, {"count": 1, "stage": "contacted"}]/%s', cardinality(v_all) - 1, cardinality(v_all)));
   v := pg_temp.t3802k_gw('growth.claude', 'find_records', '{"pipeline":"hosts","q":"Issue3802k","count_by":["icp","region"]}');
   perform pg_temp.t3802k_check('K-9', 'count by ICP and region: the counts add up, and each row names only what was asked',
     (select sum((e->>'count')::int)::text || '/' || bool_and(e ? 'icp' and e ? 'region' and e ? 'region_id' and not e ? 'stage' and not e ? 'owner')::text
