@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { BRAND_REACTION_USER_ID, brandGuestMediaRpcArgs, type BrandGuestMediaArgs } from '../utils/brandGuestMedia';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { blockService } from './blockService';
 import { getDisplayName } from '../utils/getDisplayName';
@@ -188,6 +189,7 @@ export interface TrimmedCuratedStop {
  * value (so text sends never name them). Dimensions and length are rounded to
  * whole numbers and dropped when out of range.
  */
+
 export function mediaFactsForInsert(options: {
   thumbPath?: string | null;
   durationMs?: number | null;
@@ -1288,6 +1290,21 @@ export class MessagingService {
       list.push({ id: row.id, user_id: row.user_id, emoji: row.emoji });
       byMessage.set(row.message_id, list);
     }
+    // #4931 G2: in a brand Guest chat the brand reacts as itself (no person).
+    // RLS returns rows only for chats the reader is in; other chats have none.
+    const { data: brandRows, error: brandError } = await supabase
+      .from('brand_guest_brand_reactions')
+      .select('message_id, emoji')
+      .in('message_id', ids);
+    if (brandError) {
+      console.warn('[messagingService] brand reactions read failed; brand pills hidden until the next read', brandError);
+      return byMessage;
+    }
+    for (const row of (brandRows ?? []) as Array<{ message_id: string; emoji: string }>) {
+      const list = byMessage.get(row.message_id) ?? [];
+      list.push({ id: `brand:${row.message_id}:${row.emoji}`, user_id: BRAND_REACTION_USER_ID, emoji: row.emoji });
+      byMessage.set(row.message_id, list);
+    }
     return byMessage;
   }
 
@@ -1817,6 +1834,7 @@ export class MessagingService {
     replyToId?: string,
     mentions: MentionEntry[] = [],
     clientId?: string,
+    media?: BrandGuestMediaArgs | null,
   ): Promise<{ message: DirectMessage | null; error: BrandGuestSendError | null }> {
     try {
       const validatedMentions = this.validateMentionEntries(mentions);
@@ -1826,6 +1844,7 @@ export class MessagingService {
         p_reply_to_id: replyToId ?? null,
         p_client_id: clientId ?? null,
         p_mentions: validatedMentions,
+        ...brandGuestMediaRpcArgs(media ?? null),
       });
       if (error) return { message: null, error: brandGuestSendError(error) };
       if (!data) return { message: null, error: 'failed' };

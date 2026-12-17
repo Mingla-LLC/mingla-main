@@ -25,6 +25,7 @@ import { useFriends, Friend as UseFriend } from "../hooks/useFriends";
 import { useAppStore } from "../store/appStore";
 import { runAfterClosingWindowsGone } from "../store/nativeSurfaceStore";
 import { messagingService, DirectMessage, MentionEntry, CardTagEntry, MESSAGE_PAGE_SIZE, type UnsendError } from "../services/messagingService";
+import { brandGuestMediaFor } from "../utils/brandGuestMedia";
 import { openChatRowTurnedUnread, sendFailureFeedback, toggleReactionRows, unsentStateOf } from "../utils/threadModel";
 import {
   mergeMessages,
@@ -2911,10 +2912,12 @@ function ConnectionsPageRefactored({
       );
       const parsedFileSize = current.fileSize ? Number(current.fileSize) : undefined;
 
-      // #4459: a brand Guest chat sends through the server RPC (text only; the
-      // server stamps guest / brand and decides who is pushed).
+      // #4459: a brand Guest chat sends through the server RPC (the server
+      // stamps guest / brand and decides who is pushed). #4931 D7: photos,
+      // videos and GIFs go too; files and view once never do.
       const guestChat = isBrandGuestsConversation(conversationId);
-      if (guestChat && current.type !== "text") {
+      const guestMedia = guestChat ? brandGuestMediaFor(current) : null;
+      if (guestChat && current.type !== "text" && guestMedia === null) {
         markFailed();
         showToast({ message: t('chat:brandChatTextOnly'), type: "error" });
         return;
@@ -2927,6 +2930,7 @@ function ConnectionsPageRefactored({
             current.replyToId,
             mentionEntries,
             clientId,
+            guestMedia,
           ).then(({ message, error }) => {
             if (error === 'rate_limited') {
               // The notice counts down to when the oldest of my sends in the
@@ -4125,7 +4129,7 @@ function ConnectionsPageRefactored({
           onSendMedia={(items, caption, viewOnce, replyToId) => {
             void handleSendMedia(items, caption, viewOnce, replyToId);
           }}
-          allowAttachments={!activeChat.brandGuest}
+          allowAttachments={!activeChat.brandGuest?.removed}
           allowViewOnce={!activeChat.programKind}
           allowFiles={!activeChat.programKind}
           uploadProgress={mediaUploadProgress}

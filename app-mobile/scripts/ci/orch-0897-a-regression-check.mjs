@@ -57,6 +57,7 @@ const checks = [];
 const check = (name, pass, detail) => checks.push({ name, pass, detail });
 
 const groupChatService = read("mingla-business/src/services/groupChatService.ts");
+const brandMessagesEn = read("mingla-business/src/i18n/locales/en/brandMessages.json");
 const groupChatPanel = read("mingla-business/src/components/groupChat/GroupChatPanel.tsx");
 const groupChatMessageMedia = read("mingla-business/src/components/groupChat/GroupChatMessageMedia.tsx");
 const groupChatMediaUtil = read("mingla-business/src/utils/groupChatMedia.ts");
@@ -87,9 +88,13 @@ check(
 
 check(
   "T-A03 [FAILS-ON-REVERT KEY] GroupChatPanel header reads event_name (live), not name (stale)",
+  // #4931: the header title is the fixed "Guest chat" heading (the brand and guest count sit in
+  // the subtitle), so it can no longer show a stale snapshot either. What stays forbidden is the
+  // title reading conversation.name, the trigger-time snapshot this check exists to keep out.
   groupChatPanel !== null &&
-    /chat\.conversation\?\.event_name\s*\?\?\s*"Group chat"/.test(groupChatPanel),
-  "Header must use event_name — reverting to conversation.name shows the stale 'Untitled draft' snapshot per operator screenshot.",
+    /<Text style=\{styles\.title\} numberOfLines=\{1\}>\s*(?:Guest chat|\{chat\.conversation\?\.event_name\s*\?\?\s*"Group chat"\})\s*<\/Text>/.test(groupChatPanel) &&
+    !/<Text style=\{styles\.title\}[^>]*>\s*\{[^}]*conversation\?*\.name\b/.test(groupChatPanel),
+  "Header must use event_name or the fixed Guest chat heading — reverting to conversation.name shows the stale 'Untitled draft' snapshot per operator screenshot.",
 );
 
 // #1627 [keyboard-guard-vacuity] — AMENDED, and deliberately made STRONGER.
@@ -171,10 +176,13 @@ check(
   // #4459: no attachment in a Guest chat. #4420: the composer names its audience
   // through the Messages locale (Message guests as <brand> / Broadcast as <brand>),
   // and the English words carry both strings.
+  // #4931: the placeholder still swaps with the mode, now naming who hears it, and reads from the Messages
+  // locale: broadcast -> messages.placeholder_broadcast[_count|_single], open -> messages.placeholder_open.
   groupChatPanel !== null &&
-    /placeholder=\{broadcastOnly \? t\("messages\.placeholder_broadcast"[^)]*\) : t\("messages\.placeholder_open"[^)]*\)\}/.test(groupChatPanel) &&
-    /"placeholder_broadcast":\s*"Broadcast as \{\{brand\}\}"/.test(read("mingla-business/src/i18n/locales/en/brandMessages.json") ?? "") &&
-    /"placeholder_open":\s*"Message guests as \{\{brand\}\}"/.test(read("mingla-business/src/i18n/locales/en/brandMessages.json") ?? ""),
+    /placeholder=\{broadcastOnly \?[^\n]*t\("messages\.placeholder_broadcast"\)[^\n]*t\("messages\.placeholder_broadcast_count"[^\n]*: t\("messages\.placeholder_open"\)\}/.test(groupChatPanel) &&
+    brandMessagesEn !== null &&
+    /"placeholder_open":\s*"Message everyone"/.test(brandMessagesEn) &&
+    /"placeholder_broadcast_count":\s*"Message \{\{count\}\} guests"/.test(brandMessagesEn),
   "Caption-with-image UX requires placeholder swap so the planner knows the field is optional.",
 );
 
