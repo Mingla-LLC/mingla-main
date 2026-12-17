@@ -31,11 +31,16 @@
 --      payload changed, and records (tag, changed_at) in serving_changes for
 --      a CDN purge.
 --   5. issue_4943_serving_place_cell(signal, cell): the only read. A primary
---      key lookup of an already-built public snapshot, callable by anon so the
---      Vercel route (api/explore/v1/places.js) can serve it through the CDN
---      with the existing anonymous key (no new secret or env var).
---   6. pg_cron: the builder every minute, and a nightly full re-enqueue as the
---      safety net. The first run is a backfill (every populated cell queued).
+--      key lookup of an already-built snapshot for the Vercel route
+--      (api/explore/v1/places.js), which serves it through the CDN. It says
+--      whether a cell is built, empty or not built yet: until the first full
+--      build has finished a missing cell is 'unbuilt' (the deck then uses the
+--      legacy RPC for that chip), afterwards a missing cell is 'empty'. A cell
+--      that empties out keeps a zero-row snapshot.
+--   6. pg_cron: no new every-minute slot. The builder rides the existing
+--      every-minute city_pipeline_tick job (after the city pipeline kick, in
+--      its own error-trapped block), plus a nightly full re-enqueue at 03:23 as
+--      the safety net. The first run is a backfill (every populated cell queued).
 --
 -- Nothing reads these tables until admin_config
 -- 'issue_4943_places_snapshot_pct' is raised above 0 (default absent = 0),
@@ -356,10 +361,17 @@ BEGIN
   )
   SELECT pg_catalog.count(*) INTO v_changed FROM tagged;
 
+  -- A cell that emptied keeps a zero-row snapshot, so "built and empty" stays
+  -- distinguishable from "never built".
   WITH removed AS (
-    DELETE FROM public.serving_place_cells s
+    UPDATE public.serving_place_cells s
+    SET version = pg_catalog.nextval('public.serving_version_seq'),
+        payload = '[]'::jsonb,
+        row_count = 0,
+        built_at = pg_catalog.now()
     WHERE s.cell_id = p_cell_id
       AND (p_signal_id = '*' OR s.signal_id = p_signal_id)
+      AND s.row_count > 0
       AND NOT EXISTS (SELECT 1 FROM issue_4943_cell_build b WHERE b.signal_id = s.signal_id)
     RETURNING s.signal_id
   ), tagged AS (
@@ -383,6 +395,7 @@ SET search_path = ''
 AS $function$
 DECLARE
   v_count integer;
+  v_max_id bigint;
 BEGIN
   WITH cells AS (
     SELECT DISTINCT public.issue_4943_cell_id(l, pp.lat, pp.lng) AS cell_id
@@ -394,11 +407,11 @@ BEGIN
   ), ins AS (
     INSERT INTO public.serving_dirty_keys (scope, signal_id, cell_id)
     SELECT 'place_cell', '*', c.cell_id FROM cells c WHERE c.cell_id IS NOT NULL
-    RETURNING 1
+    RETURNING id
   )
-  SELECT pg_catalog.count(*) INTO v_count FROM ins;
+  SELECT pg_catalog.count(*), pg_catalog.max(id) INTO v_count, v_max_id FROM ins;
   INSERT INTO public.serving_state (key, value, updated_at)
-  VALUES ('places_full_enqueue', pg_catalog.jsonb_build_object('cells', v_count, 'at', pg_catalog.now()), pg_catalog.now())
+  VALUES ('places_full_enqueue', pg_catalog.jsonb_build_object('cells', v_count, 'max_id', COALESCE(v_max_id, 0), 'at', pg_catalog.now()), pg_catalog.now())
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;
   RETURN v_count;
 END;
@@ -462,6 +475,23 @@ BEGIN
 
   SELECT pg_catalog.count(*) INTO v_left FROM public.serving_dirty_keys;
 
+  -- The first full build is complete once nothing queued by the last full
+  -- enqueue is left. From then on a cell with no snapshot row reads as empty.
+  IF NOT EXISTS (SELECT 1 FROM public.serving_state WHERE key = 'places_backfill_complete_at')
+     AND EXISTS (SELECT 1 FROM public.serving_state WHERE key = 'places_full_enqueue')
+     AND NOT EXISTS (
+       SELECT 1 FROM public.serving_dirty_keys d
+       WHERE d.id <= (SELECT (value ->> 'max_id')::bigint FROM public.serving_state WHERE key = 'places_full_enqueue')
+     ) THEN
+    INSERT INTO public.serving_state (key, value, updated_at)
+    VALUES ('places_backfill_complete_at', pg_catalog.to_jsonb(pg_catalog.now()), pg_catalog.now());
+  END IF;
+
+  -- An idle tick writes nothing (no WAL, no row churn).
+  IF v_keys = 0 THEN
+    RETURN pg_catalog.jsonb_build_object('keys', 0, 'changed', 0, 'queued_after', v_left);
+  END IF;
+
   DELETE FROM public.serving_changes WHERE changed_at < pg_catalog.now() - interval '1 day';
 
   INSERT INTO public.serving_state (key, value, updated_at)
@@ -482,6 +512,25 @@ $function$;
 
 -- ── 5. The read the CDN route makes (only on a CDN miss) ─────────────────────
 
+CREATE OR REPLACE FUNCTION public.issue_4943_cell_id_in_bounds(p_cell_id text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $function$
+  SELECT p_cell_id ~ '^[01]:-?[0-9]{1,4}:-?[0-9]{1,4}$'
+    AND CASE pg_catalog.split_part(p_cell_id, ':', 1)
+      WHEN '0' THEN pg_catalog.split_part(p_cell_id, ':', 2)::integer BETWEEN -900 AND 900
+                AND pg_catalog.split_part(p_cell_id, ':', 3)::integer BETWEEN -1800 AND 1800
+      ELSE pg_catalog.split_part(p_cell_id, ':', 2)::integer BETWEEN -180 AND 180
+       AND pg_catalog.split_part(p_cell_id, ':', 3)::integer BETWEEN -360 AND 360
+    END;
+$function$;
+
+-- state: 'built' (a snapshot row, possibly zero rows), 'empty' (no row, and the
+-- first full build has finished, so the cell has no servable places) or
+-- 'unbuilt' (no row yet and the first full build is still running: the caller
+-- must not treat it as empty).
 CREATE OR REPLACE FUNCTION public.issue_4943_serving_place_cell(
   p_signal_id text,
   p_cell_id text
@@ -493,9 +542,13 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
   SELECT pg_catalog.jsonb_build_object(
-    'contract', 1,
+    'contract', 2,
     'signal', p_signal_id,
     'cell', p_cell_id,
+    'state', CASE
+      WHEN s.signal_id IS NOT NULL THEN 'built'
+      WHEN EXISTS (SELECT 1 FROM public.serving_state st WHERE st.key = 'places_backfill_complete_at') THEN 'empty'
+      ELSE 'unbuilt' END,
     'version', s.version,
     'builtAt', s.built_at,
     'rows', COALESCE(s.payload, '[]'::jsonb)
@@ -504,7 +557,7 @@ AS $function$
   LEFT JOIN public.serving_place_cells s
     ON s.signal_id = p_signal_id AND s.cell_id = p_cell_id
   WHERE p_signal_id ~ '^[a-z][a-z0-9_]{0,63}$'
-    AND p_cell_id ~ '^[01]:-?[0-9]{1,4}:-?[0-9]{1,4}$';
+    AND public.issue_4943_cell_id_in_bounds(p_cell_id);
 $function$;
 
 -- ── 6. Grants ────────────────────────────────────────────────────────────────
@@ -520,6 +573,7 @@ GRANT EXECUTE ON FUNCTION public.issue_4943_build_place_cell(text, text) TO serv
 GRANT EXECUTE ON FUNCTION public.issue_4943_enqueue_all_place_cells() TO service_role;
 GRANT EXECUTE ON FUNCTION public.issue_4943_build_serving(integer, interval) TO service_role;
 
+REVOKE ALL ON FUNCTION public.issue_4943_cell_id_in_bounds(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.issue_4943_serving_place_cell(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.issue_4943_serving_place_cell(text, text) TO anon, authenticated, service_role;
 
@@ -534,17 +588,45 @@ GRANT EXECUTE ON FUNCTION public.issue_4943_cell_size(integer),
 
 SELECT public.issue_4943_enqueue_all_place_cells();
 
+-- Error-trapped entry point for the cron host job: a failure here is recorded
+-- in serving_state and never aborts the job it rides with. No statement
+-- timeout is set on the host job; the builder's own 25 s budget bounds it.
+CREATE OR REPLACE FUNCTION public.issue_4943_build_serving_tick()
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  PERFORM public.issue_4943_build_serving(300, interval '25 seconds');
+EXCEPTION WHEN OTHERS THEN
+  INSERT INTO public.serving_state (key, value, updated_at)
+  VALUES ('places_last_error', pg_catalog.jsonb_build_object('sqlstate', SQLSTATE, 'message', SQLERRM, 'at', pg_catalog.now()), pg_catalog.now())
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_4943_build_serving_tick() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4943_build_serving_tick() TO service_role;
+
 DO $cron$
+DECLARE
+  v_job record;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
-    RAISE NOTICE '#4943: serving builder cron not registered; pg_cron is unavailable';
+    RAISE NOTICE '#4943: serving builder not scheduled; pg_cron is unavailable';
     RETURN;
   END IF;
-  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4943_build_serving') THEN
-    PERFORM cron.unschedule('issue_4943_build_serving');
+  -- No new every-minute slot: ride the existing every-minute city pipeline tick.
+  SELECT jobid, command INTO v_job FROM cron.job WHERE jobname = 'city_pipeline_tick';
+  IF v_job.jobid IS NULL THEN
+    RAISE WARNING '#4943: city_pipeline_tick is missing; the serving builder is not scheduled';
+  ELSIF position('issue_4943_build_serving_tick' IN v_job.command) = 0 THEN
+    PERFORM cron.alter_job(
+      job_id := v_job.jobid,
+      command := pg_catalog.rtrim(pg_catalog.btrim(v_job.command), ';')
+        || '; SELECT public.issue_4943_build_serving_tick();'
+    );
   END IF;
-  PERFORM cron.schedule('issue_4943_build_serving', '* * * * *',
-    $job$SET statement_timeout = '55s'; SELECT public.issue_4943_build_serving(300, interval '25 seconds')$job$);
   IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4943_nightly_full_enqueue') THEN
     PERFORM cron.unschedule('issue_4943_nightly_full_enqueue');
   END IF;

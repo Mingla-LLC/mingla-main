@@ -2,6 +2,8 @@
 --
 -- MINGLA-INVARIANT: I-4943-A1 | issue #4943 | a "near you" answer served from serving_place_cells (the cells covering the radius, then radius, mood floor, exclusions, price filter, order and limit applied after the snapshot) is the legacy issue_1384_query_servable_places_by_signal answer, row for row and in order.
 -- MINGLA-INVARIANT: I-4943-A2 | issue #4943 | a write to place_pool, place_scores or place_discovery_price_ranges only appends its (signal, cell) keys to serving_dirty_keys; no snapshot changes inside the writer's transaction; the builder applies it, bumps version only when the payload changed, and records a cell:<signal>:<cell> tag in serving_changes.
+-- MINGLA-INVARIANT: I-4943-A3 | issue #4943 | the snapshot read tells a built cell (possibly zero rows; a cell that empties keeps a zero-row snapshot) from an empty one (no row after the first full build) and from an unbuilt one (no row while the first full build is still running), so the deck never serves an unbuilt cell as empty; cell ids outside the grid bounds read as nothing.
+-- MINGLA-INVARIANT: I-4943-A4 | issue #4943 | the builder adds no every-minute cron slot: it rides the existing city_pipeline_tick job through an error-trapped wrapper that never aborts the host job, and an idle tick writes nothing.
 -- MINGLA-INVARIANT: I-4943-G2 | issue #4943 | every function classified "shared" in docs/contracts/read-path-classification.json has no EXECUTE for anon or authenticated; the builder and queue are service-role only; the only anon-callable serving function is the primary-key snapshot read.
 --
 -- FAILS-ON-REVERT: without 20290211004943 every block fails (the tables, triggers,
@@ -66,6 +68,15 @@ SELECT '49430000-0000-4000-f000-000000000001', code, CASE code WHEN 'NGN' THEN 1
 FROM public.supported_brand_currencies WHERE active;
 
 -- ---------------------------------------------------------------------------
+-- U. Before the first full build finishes, a missing cell is 'unbuilt', not empty.
+-- ---------------------------------------------------------------------------
+DELETE FROM public.serving_state;
+SELECT public.issue_4943_enqueue_all_place_cells() \g /dev/null
+SELECT public.t4943_ok(public.issue_4943_serving_place_cell('t4943_a', '0:1:1') ->> 'state' = 'unbuilt'
+  AND public.issue_4943_serving_place_cell('t4943_a', (SELECT public.issue_4943_cell_id(0, lat, lng) FROM t4943_place WHERE city = 'a' AND i = 1)) ->> 'state' = 'unbuilt',
+  'U-1 while the first full build runs, a cell with no snapshot reads as unbuilt');
+
+-- ---------------------------------------------------------------------------
 -- Q. The fixture's writes only queued keys (I-4943-A2).
 -- ---------------------------------------------------------------------------
 SELECT public.t4943_ok(
@@ -85,6 +96,10 @@ SELECT public.t4943_ok(
 -- B. Build.
 -- ---------------------------------------------------------------------------
 SELECT public.t4943_ok((public.issue_4943_build_serving(100000) ->> 'queued_after')::int = 0, 'B-1 the builder drains the queue');
+SELECT public.t4943_ok(public.issue_4943_serving_place_cell('t4943_a', '0:1:1') ->> 'state' = 'empty'
+  AND public.issue_4943_serving_place_cell('t4943_a', (SELECT cell_id FROM public.serving_place_cells WHERE signal_id = 't4943_a' ORDER BY cell_id LIMIT 1)) ->> 'state' = 'built'
+  AND EXISTS (SELECT 1 FROM public.serving_state WHERE key = 'places_backfill_complete_at'),
+  'U-2 after the first full build, a missing cell is empty and a populated cell is built');
 SELECT public.t4943_ok(
   (SELECT count(*) FROM public.serving_place_cells WHERE signal_id = 't4943_a' AND cell_id LIKE '0:%') > 1
   AND (SELECT count(*) FROM public.serving_place_cells WHERE signal_id = 't4943_a' AND cell_id LIKE '1:%') >= 2,
@@ -266,6 +281,39 @@ SELECT public.t4943_ok(NOT EXISTS (SELECT 1 FROM t4943_parity p WHERE p.legacy I
     a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, ord))),
   'R-5 after the changes, served and legacy still agree in every case');
 
+-- E-1 a cell that empties keeps a zero-row snapshot (still 'built', never 'unbuilt').
+CREATE TEMP TABLE t4943_ecell ON COMMIT DROP AS
+SELECT s.cell_id FROM public.serving_place_cells s WHERE s.signal_id = 't4943_a' AND s.cell_id LIKE '0:%' AND s.row_count > 0
+ORDER BY s.row_count, s.cell_id LIMIT 1;
+UPDATE public.place_pool SET is_servable = false
+WHERE id IN (SELECT id FROM t4943_place WHERE public.issue_4943_cell_id(0, lat, lng) = (SELECT cell_id FROM t4943_ecell));
+SELECT public.issue_4943_build_serving(1000) \g /dev/null
+SELECT public.t4943_ok(
+  (SELECT row_count FROM public.serving_place_cells WHERE signal_id = 't4943_a' AND cell_id = (SELECT cell_id FROM t4943_ecell)) = 0
+  AND public.issue_4943_serving_place_cell('t4943_a', (SELECT cell_id FROM t4943_ecell)) ->> 'state' = 'built'
+  AND jsonb_array_length(public.issue_4943_serving_place_cell('t4943_a', (SELECT cell_id FROM t4943_ecell)) -> 'rows') = 0
+  AND EXISTS (SELECT 1 FROM public.serving_changes WHERE tag = 'cell:t4943_a:' || (SELECT cell_id FROM t4943_ecell)),
+  'E-1 an emptied cell keeps a zero-row built snapshot and records a purge tag');
+
+-- C. Scheduling (I-4943-A4).
+SELECT public.t4943_ok(
+  NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname LIKE 'issue_4943%' AND schedule = '* * * * *')
+  AND (SELECT count(*) FROM cron.job WHERE command LIKE '%issue_4943_build_serving%') = 1
+  AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'city_pipeline_tick'
+              AND command LIKE 'SELECT public.tg_kick_city_pipeline()%; SELECT public.issue_4943_build_serving_tick();'),
+  'C-1 no new every-minute slot: the builder rides city_pipeline_tick, after the city pipeline kick');
+SELECT updated_at AS t4943_last_build_at FROM public.serving_state WHERE key = 'places_last_build' \gset
+SELECT public.t4943_ok((public.issue_4943_build_serving(1000) ->> 'keys')::int = 0, 'C-2a an idle tick builds nothing');
+SELECT public.t4943_ok((SELECT updated_at FROM public.serving_state WHERE key = 'places_last_build') = :'t4943_last_build_at'::timestamptz,
+  'C-2 an idle tick writes nothing');
+SAVEPOINT c3;
+SELECT public.issue_4943_enqueue_place_cells('t4943_a', 35.78, -78.64);
+ALTER FUNCTION public.issue_4943_build_place_cell(text, text) RENAME TO t4943_moved_away;
+SELECT public.issue_4943_build_serving_tick();
+SELECT public.t4943_ok((SELECT value ->> 'sqlstate' FROM public.serving_state WHERE key = 'places_last_error') IS NOT NULL,
+  'C-3 a builder failure inside the tick is recorded and does not raise into the host job');
+ROLLBACK TO SAVEPOINT c3;
+
 -- R-6 a run cut short by its time budget keeps every key it did not build.
 SELECT public.issue_4943_enqueue_all_place_cells() AS t4943_queued \gset
 SELECT (public.issue_4943_build_serving(100000, interval '0 seconds') ->> 'keys')::int AS t4943_built \gset
@@ -316,7 +364,10 @@ SELECT public.t4943_ok(
   AND jsonb_array_length(public.issue_4943_serving_place_cell('t4943_a', '0:1:1') -> 'rows') = 0,
   'G-5 an empty cell reads as zero rows, not an error');
 SELECT public.t4943_ok(public.issue_4943_serving_place_cell('x; drop', '0:1:1') IS NULL
-  AND public.issue_4943_serving_place_cell('t4943_a', '9:1:1') IS NULL,
+  AND public.issue_4943_serving_place_cell('t4943_a', '9:1:1') IS NULL
+  AND public.issue_4943_serving_place_cell('t4943_a', '0:9999:1') IS NULL
+  AND public.issue_4943_serving_place_cell('t4943_a', '1:200:1') IS NULL
+  AND public.issue_4943_serving_place_cell('t4943_a', '0:-901:1') IS NULL,
   'G-6 malformed keys return nothing');
 RESET ROLE;
 
