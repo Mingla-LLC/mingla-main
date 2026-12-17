@@ -333,8 +333,13 @@ AS $$
 $$;
 
 -- Returns [] or [{path, code}]. p_publish adds the section 9 publish rules (blocking).
+-- SECURITY DEFINER (final test P0-1): the publish rules read grading_rubric_versions and booking_scheduler_profiles,
+-- which signed-in users cannot read, and Admin calls this as the signed-in user (Publish tab). A signed-in caller
+-- must be able to edit flows (forms_can_edit, the Website area). Not checked inside a trigger (the forms and
+-- form_versions guards run for whoever may write those rows; their own RLS and RPC gates decide that) or with no
+-- user (the service role, migrations). anon and PUBLIC never execute it.
 CREATE FUNCTION public.flows_definition_problems(p jsonb, p_publish boolean) RETURNS jsonb
-LANGUAGE plpgsql STABLE SET search_path = ''
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE
   v_err jsonb := '[]'::jsonb;
@@ -352,6 +357,9 @@ DECLARE
   c_entry constant text[] := ARRAY['own_page','website_block','popup','outreach_link','ad','qr','tool_report','host_app','call','agent'];
   c_id constant text := '^[a-z][a-z0-9_]{0,39}$';
 BEGIN
+  IF pg_catalog.pg_trigger_depth() = 0 AND auth.uid() IS NOT NULL AND NOT COALESCE(public.forms_can_edit(), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
   IF p IS NULL OR jsonb_typeof(p) <> 'object' OR p->>'schema' IS DISTINCT FROM 'flow/1' THEN
     RETURN jsonb_build_array(jsonb_build_object('path', 'schema', 'code', 'not_a_flow'));
   END IF;

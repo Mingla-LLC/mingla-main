@@ -144,13 +144,19 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 2. Q1 and the audience rules (publish checks that need the flow's audience)
 -- ---------------------------------------------------------------------------
+-- SECURITY DEFINER (final test P0-1), with the same guard as the 2-argument check in M51: it reads
+-- booking_scheduler_profiles (closed to signed-in users) and Admin calls it as the signed-in user.
 CREATE FUNCTION public.flows_definition_problems(p jsonb, p_publish boolean, p_audience text) RETURNS jsonb
-LANGUAGE plpgsql STABLE SET search_path = ''
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE
-  v_err jsonb := public.flows_definition_problems(p, p_publish);
+  v_err jsonb;
   v_s jsonb; v_i integer := 0; v_pipe text; v_c jsonb; v_v text; v_cal text;
 BEGIN
+  IF pg_catalog.pg_trigger_depth() = 0 AND auth.uid() IS NOT NULL AND NOT COALESCE(public.forms_can_edit(), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  v_err := public.flows_definition_problems(p, p_publish);
   IF jsonb_typeof(p->'steps') IS DISTINCT FROM 'array' THEN RETURN v_err; END IF;
   v_pipe := CASE p_audience WHEN 'host' THEN 'hosts' WHEN 'creator' THEN 'creators' END;
   FOR v_s IN SELECT value FROM jsonb_array_elements(p->'steps') LOOP

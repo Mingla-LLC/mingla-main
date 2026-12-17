@@ -9,8 +9,12 @@
 --   V-1  flows_versions: who, reason, is_live
 --   T-1  flows_card_tokens: lists a card's links with no token and no hash
 --   W-1  flows_leads_waiting: only cards that came in through a flow; scope mine vs team
+--   PB-1 final test P0-1: the Publish tab's check (flows_definition_problems, 2 and 3 arguments) answers a signed-in
+--        Website editor for a flow with a graded question set, a booking and a card-stage Route (it reads tables
+--        signed-in people cannot read), and refuses a signed-in person with no area
 --
--- FAILS-ON-REVERT: on the chain without M53 the suite fails at once (flows_list missing).
+-- FAILS-ON-REVERT: on the chain without M53 the suite fails at once (flows_list missing). Make
+-- flows_definition_problems SECURITY INVOKER again (M51/M52) and PB-1 fails (42501 for the editor).
 BEGIN;
 SET LOCAL client_min_messages = warning;
 
@@ -147,6 +151,52 @@ BEGIN
   r := public.flows_leads_waiting('team');
   PERFORM pg_temp.chk('W-1 waiting list answers (team)', (r ? 'items')::text, 'true');
   PERFORM pg_temp.chk('W-1 a bad scope is refused', pg_temp.st($$SELECT public.flows_leads_waiting('all')$$), '22023');
+  RESET ROLE;
+END
+$t$;
+
+-- PB-1 -------------------------------------------------------------------------
+DO $t$
+DECLARE
+  v_web    constant uuid := '48475300-0000-4000-a000-000000000001';
+  v_nobody constant uuid := '48475300-0000-4000-a000-000000000003';
+  v_def jsonb; v_rid text; v_rver text; r jsonb;
+BEGIN
+  SELECT rb.id::text, rv.version::text INTO v_rid, v_rver
+    FROM public.grading_rubrics rb JOIN public.grading_rubric_versions rv ON rv.id = rb.live_version_id
+   WHERE rb.pipeline = 'hosts' ORDER BY rb.icp LIMIT 1;
+  v_def := jsonb_build_object('schema', 'flow/1', 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb, 'tracking', '{}'::jsonb,
+    'steps', jsonb_build_array(
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'qs'),
+      jsonb_build_object('id', 'qs', 'type', 'questions', 'mode', 'graded', 'question_set_id', v_rid, 'question_set_version', v_rver, 'next', 'route'),
+      jsonb_build_object('id', 'route', 'type', 'route', 'paths', jsonb_build_array(
+        jsonb_build_object('id', 'a', 'next', 'book', 'conditions', jsonb_build_array(jsonb_build_object('kind', 'grade', 'in', '["A"]'::jsonb))),
+        jsonb_build_object('id', 'b', 'next', 'done', 'conditions', jsonb_build_array(jsonb_build_object('kind', 'card_stage', 'in', '["none"]'::jsonb))),
+        jsonb_build_object('id', 'o', 'otherwise', true, 'next', 'done'))),
+      jsonb_build_object('id', 'book', 'type', 'booking', 'calendar_key', 'host-demo'),
+      jsonb_build_object('id', 'done', 'type', 'page', 'blocks', jsonb_build_array(jsonb_build_object('type', 'heading', 'text', 'Thanks')))));
+  PERFORM pg_temp.chk('PB-1 the 2-argument check is SECURITY DEFINER',
+    (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = 'public.flows_definition_problems(jsonb,boolean)'::regprocedure)::text, 'true');
+  PERFORM pg_temp.chk('PB-1 the 3-argument check is SECURITY DEFINER',
+    (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = 'public.flows_definition_problems(jsonb,boolean,text)'::regprocedure)::text, 'true');
+  PERFORM pg_temp.chk('PB-1 anon cannot execute the check', has_function_privilege('anon', 'public.flows_definition_problems(jsonb,boolean,text)', 'EXECUTE')::text, 'false');
+
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.as_user(v_web);
+  PERFORM pg_temp.chk('PB-1 a Website editor runs the publish check', pg_temp.st(format('SELECT public.flows_definition_problems(%L::jsonb, true, %L)', v_def, 'host')), 'ok');
+  r := public.flows_definition_problems(v_def, true, 'host');
+  PERFORM pg_temp.chk('PB-1 a good flow with a question set and a booking has no problems', r::text, '[]');
+  r := public.flows_definition_problems(jsonb_set(v_def, '{steps,3,calendar_key}', '"no-such-calendar"'), true);
+  PERFORM pg_temp.chk('PB-1 an unknown calendar is found (the calendar table is read)', (r @> '[{"code":"calendar_missing"}]')::text, 'true');
+  r := public.flows_definition_problems(jsonb_set(v_def, '{steps,1,question_set_version}', '"999"'), true);
+  PERFORM pg_temp.chk('PB-1 a missing question set version is found (the question set table is read)', (r @> '[{"code":"question_set_missing"}]')::text, 'true');
+  r := public.flows_definition_problems(jsonb_set(v_def, '{steps,3,calendar_key}', '"creator-call"'), true, 'host');
+  PERFORM pg_temp.chk('PB-1 a calendar of another audience is found', (r @> '[{"code":"calendar_wrong_audience"}]')::text, 'true');
+  r := public.flows_definition_problems(jsonb_set(v_def, '{steps,2,paths,1,conditions,0,in}', '["no_such_stage"]'), true, 'host');
+  PERFORM pg_temp.chk('PB-1 an unknown card stage is found (the stages table is read)', (r @> '[{"code":"stage_unknown"}]')::text, 'true');
+  PERFORM pg_temp.as_user(v_nobody);
+  PERFORM pg_temp.chk('PB-1 a person with no area is refused (3 arguments)', pg_temp.st(format('SELECT public.flows_definition_problems(%L::jsonb, true, %L)', v_def, 'host')), '42501');
+  PERFORM pg_temp.chk('PB-1 a person with no area is refused (2 arguments)', pg_temp.st(format('SELECT public.flows_definition_problems(%L::jsonb, true)', v_def)), '42501');
   RESET ROLE;
 END
 $t$;
