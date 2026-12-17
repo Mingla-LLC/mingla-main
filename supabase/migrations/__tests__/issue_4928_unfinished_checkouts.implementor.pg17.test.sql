@@ -3,7 +3,7 @@
 -- MINGLA-INVARIANT: I-4928-SWEEP-ROW-ISOLATION | issue #4928 | Each sweep row ends with SET CONSTRAINTS ALL IMMEDIATE inside its own exception block; a failing row gets last_error and never rolls back the run.
 -- MINGLA-INVARIANT: I-4928-NO-DEFAULT-PERSON | issue #4928 | No literal person address in any unfinished_checkout* function.
 -- MINGLA-INVARIANT: I-4928-MAX-TWO-REMINDERS | issue #4928 | At most 2 automatic reminders per record; uniqueness is on (unfinished_id, kind, campaign_group_id).
--- issue #4928 S1 — unfinished checkouts (20290131004928_issue_4928_unfinished_checkouts.sql).
+-- issue #4928 S1 — unfinished checkouts (20290201004928_issue_4928_unfinished_checkouts.sql).
 -- Run after the full migration chain on PostgreSQL 17.
 --
 --   B-01  objects exist; flag OFF; every function SECURITY DEFINER, pinned search_path, service

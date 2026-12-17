@@ -1,5 +1,5 @@
 -- MINGLA-INVARIANT: I-4928-EARLY-START-LIVE-ONLY | issue #4928 | unfinished_checkout_ad_start_claim sends only when the switch is on and the attempt has a live web record that is not a test, has no paid order, is on a live event and was not started before (claimed once); adStart.fire stays uniform, so test and already-bought attempts are stopped here. link_session pre-marks only the channels the early start sent as skipped/started_early.
--- issue #4928 S5 — the early Meta checkout start (20290131004928_issue_4928_unfinished_checkouts.sql §9).
+-- issue #4928 S5 — the early Meta checkout start (20290201004928_issue_4928_unfinished_checkouts.sql §9).
 -- Run after the full migration chain on PostgreSQL 17.
 --
 --   P-0  grants: the claim and the verdict writer are service role only

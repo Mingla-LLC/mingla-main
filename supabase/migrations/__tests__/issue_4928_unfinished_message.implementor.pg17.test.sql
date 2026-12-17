@@ -1,5 +1,5 @@
 -- MINGLA-INVARIANT: I-4928-MESSAGE-ONE-PER-PERSON | issue #4928 | A host Message / Message all reaches only people still waiting (unfinished, not test, unpaid), once per campaign group and once per host-message window across the event, by the best method left on (push, email, SMS); unsubscribed and STOP people are dropped, not moved; a payer before send is skipped; the next reminder is skipped (restored on provider failure); Blast allowance under blast_cap; the quote is counts only; marketing_messages hold no recipient contact.
--- issue #4928 S4 — Message and Message all (20290131004928_issue_4928_unfinished_checkouts.sql §8).
+-- issue #4928 S4 — Message and Message all (20290201004928_issue_4928_unfinished_checkouts.sql §8).
 -- Run after the full migration chain on PostgreSQL 17.
 --
 --   M-0  grants: the quote is SECURITY DEFINER, authenticated but not anon; every send function is

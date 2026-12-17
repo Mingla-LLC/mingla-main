@@ -1,7 +1,7 @@
 -- MINGLA-INVARIANT: I-4928-SWEEP-CARD-ISOLATION | issue #4928 | Every unfinished_checkouts_sweep row, Work card rows included, runs in its own exception block ending with SET CONSTRAINTS ALL IMMEDIATE: a row whose card fails a deferred check is rolled back alone, gets last_error and stays unfinished, the other rows get their cards, and the run commits with no deferred failure left.
 -- MINGLA-INVARIANT: I-4928-ADMIN-STAFF-ONLY | issue #4928 | admin_unfinished_checkouts_summary, admin_unfinished_checkouts_people and admin_checkout_recovery_set_enabled refuse anyone who is not current Mingla staff (42501) and are not executable by anon; their answers carry no email or phone key or value; the phone appears only in the staff-only Work card; the switch changes only with a reason and an audit row.
 -- MINGLA-INVARIANT: I-4928-CARD-NO-DEFAULT-PERSON | issue #4928 | No unfinished_checkout* or admin checkout-recovery function names a literal person (email address); Work cards go through ops_auto_card_upsert with auto_key unfinished_checkout:<record id>, one per person per event, only for a live Mingla-run campaign and a person with a phone.
--- issue #4928 S6 — Admin page and Work cards (20290131004928_issue_4928_unfinished_checkouts.sql §10).
+-- issue #4928 S6 — Admin page and Work cards (20290201004928_issue_4928_unfinished_checkouts.sql §10).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 --
 --   AD-0  objects: the three admin functions are SECURITY DEFINER with a pinned search_path,
