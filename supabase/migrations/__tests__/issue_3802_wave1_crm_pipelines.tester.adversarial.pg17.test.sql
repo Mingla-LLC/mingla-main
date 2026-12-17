@@ -1412,6 +1412,8 @@ declare
   -- #4571 W6: archive state, merged_into, suggest_replied and cadence.
   -- [TEST-MOD #4847] M29: a host card is a person: business, business_name and person_known.
   c_record_keys constant text := 'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,business,business_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,person_known,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at';
+  -- [TEST-MOD #4847 Flows final test P2-1] opening a record (crm_record_get) also carries its grade and grade_source.
+  c_record_get_keys constant text := 'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,business,business_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,grade,grade_source,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,person_known,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at';
   v_got jsonb;
   v_txt text;
   v_q text;
@@ -1467,7 +1469,7 @@ begin
   -- What a record looks like on the way out.
   v_got := pg_temp.x_as('partner', format('select public.crm_record_get(%L)::text', v_id))::jsonb;
   perform pg_temp.x_eq('XA-14', 'a record carries exactly its named keys',
-    (select string_agg(k, ',' order by k) from jsonb_object_keys(v_got->'record') k), c_record_keys);
+    (select string_agg(k, ',' order by k) from jsonb_object_keys(v_got->'record') k), c_record_get_keys);
   -- [TEST-MOD-APPROVED #3802] 2026-10-15: record details append the
   -- read-only imports summary; record/list payload keys remain pinned below.
   perform pg_temp.x_eq('XA-14', 'opening a record returns exactly six parts (#4571 W3: its files)',
