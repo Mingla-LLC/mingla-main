@@ -26,7 +26,7 @@ import * as crm from "../../services/crmService";
 import { dueWords } from "../../lib/nextAction";
 import { ConversionView } from "./ConversionView";
 import { errorWords } from "../../lib/crmModel";
-import { filterRows, parseFilters, withFilters } from "../../lib/workFilters";
+import { filterRows, keepDecisionCards, parseFilters, withFilters } from "../../lib/workFilters";
 import { Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SOURCE_WORDS, SourceChip, shortDate } from "./WorkKit";
 import { FilterBar } from "./FilterBar";
 import { StageSheet } from "./StageSheet";
@@ -123,7 +123,9 @@ export function PipelineView({ me }) {
   const icpLabel = useMemo(() => Object.fromEntries((def?.icps || []).map((i) => [i.id, i.label])), [def]);
   const allRows = useMemo(() => (board.data?.records || []).map((r) => ({ ...r, icp_label: icpLabel[r.icp] || "" })), [board.data, icpLabel]);
   const today = board.data?.today || "";
-  const rows = useMemo(() => filterRows(allRows, filters, { me, today }), [allRows, filters, me, today]);
+  // #4847 final gate 3 P3-F4-8: a parked card waiting on "mark Lost?" stays in view, so a person can reach it.
+  const keepParked = useMemo(() => (pipeline === "hosts" ? keepDecisionCards(marks.data?.cards) : null), [pipeline, marks.data]);
+  const rows = useMemo(() => filterRows(allRows, filters, { me, today, keepParked }), [allRows, filters, me, today, keepParked]);
   const stages = boardStages(def, filters.lost);
   const columns = stages.map((s) => ({ ...s, cards: rows.filter((r) => (r.column || r.stage) === s.id) }));
   const shownTotal = allRows.filter((r) => !r.parked_until && r.stage !== "lost" && r.stage !== "passed").length;

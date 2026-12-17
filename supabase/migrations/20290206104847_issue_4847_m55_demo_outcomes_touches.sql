@@ -26,10 +26,10 @@
 --   4. SIX TOUCHES, NO REPLY. At 'touch_rules'.lost_after (6) the card's next action is "No reply after N touches: mark
 --      Lost?" (suggest_lost), with History once. touches_lost_decide confirms (the normal Lost move, reason prefilled) or
 --      dismisses (snoozed for 'touch_rules'.snooze_touches more touches). Nothing ever moves a card to Lost by itself.
---      The call schedule's park also reads the touch count (while the call schedule is on). Final gate 3 P3-F4-8: while
---      "mark Lost?" is due the card is never parked by itself (neither by the touch count nor by the schedule's last
---      no-answer call, crm_4847_apply_call_outcome): the suggestion is its next action; a dismissal lets the next
---      no-answer call park it as before.
+--      The call schedule's park also reads the touch count (while the call schedule is on). Final gate 3 P3-F4-8: when
+--      the schedule's last no-answer call parks a card on which "mark Lost?" is due, the card's next action line is the
+--      suggestion (crm_4847_apply_call_outcome), and the Work board keeps a parked card whose next action is "mark
+--      Lost?" in view, so a person can reach it and decide.
 --   5. SETTINGS. touches_rules_get / touches_rules_set (owner, admin or the call schedule's team lead, with a reason).
 --
 -- The #3802 crm_ seal: M55 adds no crm_ function and no crm_ table (new functions are touches_* and demo_outcome_*,
@@ -320,8 +320,7 @@ BEGIN
           (SELECT a.id FROM public.crm_activity a WHERE a.record_id = p_record AND a.kind = 'note' ORDER BY a.created_at DESC LIMIT 1)), NULL);
     END IF;
     v_rounds := GREATEST(1, COALESCE((sched->>'rounds')::integer, 6));
-    -- Final gate 3 P3-F4-8: never while "mark Lost?" is due (v_n at or past v_th): the person decides first.
-    IF COALESCE((sched->>'on')::boolean, false) AND x.parked_until IS NULL AND x.park_rounds = 0 AND v_n >= v_rounds AND v_n < v_th THEN
+    IF COALESCE((sched->>'on')::boolean, false) AND x.parked_until IS NULL AND x.park_rounds = 0 AND v_n >= v_rounds THEN
       PERFORM public.crm_4847_park_core(p_record, 'hosts', public.ops_today(NULL) + GREATEST(1, COALESCE((sched->>'park_days')::integer, 60)),
         format('No reply after %s touches. One more round when the card comes back.', v_n), 'system', 'system');
     END IF;
@@ -346,7 +345,7 @@ GRANT EXECUTE ON FUNCTION public.touches_lost_due(uuid) TO service_role;
 
 -- Copied from 20290115214847_issue_4847_m42_call_schedule_escalation.sql (its latest file; M52 only re-made its triggers);
 -- #4847 M55 (final gate 3 P3-F4-8): when the schedule's last no-answer call is also the touch that makes "mark Lost?" due,
--- the card is not parked by itself: the suggestion is its next action, so a person sees it and decides.
+-- the card's next action line is the suggestion (due now), not "Parked after N calls"; the park itself is unchanged.
 CREATE OR REPLACE FUNCTION public.crm_4847_apply_call_outcome()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -369,17 +368,18 @@ BEGIN
       UPDATE public.crm_record_pipelines SET call_tries = call_tries + 1
        WHERE record_id = NEW.record_id AND pipeline = v_pipe RETURNING call_tries, park_rounds INTO v_tries, v_park_rounds;
       v_rounds := CASE WHEN v_park_rounds >= 1 THEN 1 ELSE GREATEST(1, COALESCE((cfg->>'rounds')::integer, 6)) END;
-      IF v_tries >= v_rounds AND v_park_rounds = 0 AND v_pipe = 'hosts' AND public.touches_lost_due(NEW.record_id) THEN
-        -- #4847 M55 (final gate 3 P3-F4-8): six touches with no reply suggest Lost first (spec S8 item 4): the card stays
-        -- on the board with "mark Lost?" and is not parked by itself. Dismissing the suggestion lets the next no-answer
-        -- call park it as before; confirming is the normal Lost move.
-        v_next := format('No reply after %s touches: mark Lost?', COALESCE((public.touches_summary(NEW.record_id, NULL)->>'touches')::integer, v_tries));
-        v_due := v_today;
-      ELSIF v_tries >= v_rounds AND v_park_rounds = 0 THEN
+      IF v_tries >= v_rounds AND v_park_rounds = 0 THEN
         PERFORM public.crm_4847_park_core(NEW.record_id, v_pipe, v_today + GREATEST(1, COALESCE((cfg->>'park_days')::integer, 60)),
           format('No answer %s times. One more round when the card comes back.', v_tries), COALESCE(NEW.actor_email, 'system'), COALESCE(NEW.via, 'system'));
         v_next := format('Parked after %s calls with no answer; one more round when it comes back', v_tries);
         v_due := NULL;
+        -- #4847 M55 (final gate 3 P3-F4-8): when the same call also makes "mark Lost?" due, that is the card's next action
+        -- (as crm_next_action_compute shows it, even while parked) and it is due now, so the card stays on the board for a
+        -- person to decide; the park still runs as the schedule says.
+        IF v_pipe = 'hosts' AND public.touches_lost_due(NEW.record_id) THEN
+          v_next := format('No reply after %s touches: mark Lost?', COALESCE((public.touches_summary(NEW.record_id, NULL)->>'touches')::integer, v_tries));
+          v_due := v_today;
+        END IF;
       ELSIF v_tries >= v_rounds THEN
         v_next := 'Schedule finished: park again or mark Lost';
         v_due := v_today;

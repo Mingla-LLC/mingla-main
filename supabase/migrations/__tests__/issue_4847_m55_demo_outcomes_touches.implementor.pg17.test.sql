@@ -15,8 +15,8 @@
 --              counting_since does not; a reply resets; an out-of-office (headers or sender list) does not; the 6th
 --              touch suggests Lost (once in History, never a stage change); dismissal snoozes 3 more; confirm is Lost
 --              with the prefilled reason; refusals; one open task per card; the settings; the park reads the count.
---   CL-1       (final gate 3) six no-answer calls make "mark Lost?" the next action before any park; a dismissal lets the
---              next no-answer call park the card.
+--   CL-1       (final gate 3) six no-answer calls park the card as the schedule says, and "mark Lost?" is its next
+--              action and its next action line (reachable on the board), and a person can confirm it.
 --
 -- FAILS-ON-REVERT: on the chain without M55 the suite fails at once (touches_summary missing). Single-line deletions
 -- proven in the S8 report on #4847: the crm_email_log trigger (T-1), the 2-hour hand-log rule (T-2), the history call
@@ -434,32 +434,25 @@ begin
   perform pg_temp.chk('T-13', 'any CRM person reads the rules', (pg_temp.as_('gro', 'select public.touches_rules_get()::text')::jsonb)->>'can_edit', 'false');
   perform pg_temp.as_('seth', $q$select public.touches_rules_set('{"lost_after": 6}', 'back to six')::text$q$);
 
-  -- T-14 the call schedule's park reads the same count (while the schedule is on), but never before "mark Lost?" can be
-  -- seen. [TEST-MOD #4847 final gate 3 P3-F4-8] was: six emails park the card and the suggestion shows while parked (a
-  -- parked card leaves the board, so nobody could reach it). Now: the suggestion comes first and the card stays; a
-  -- dismissal lets the next touch park it.
+  -- T-14 the call schedule's park reads the same count (while the schedule is on); the suggestion still shows.
   update public.ops_settings set value = value || '{"on": true, "rounds": 6}'::jsonb where key = 'call_schedule';
   perform pg_temp.card('park', 'M55 Lantern Park', 'contacted');
   for i in 1 .. 6 loop perform pg_temp.mail('park', 'outbound', i); end loop;
-  perform pg_temp.chk('T-14', 'six emails do not park the card while mark Lost? is due', (select (parked_until is null)::text from public.crm_record_pipelines where record_id = pg_temp.id('park') and pipeline = 'hosts'), 'true');
-  perform pg_temp.chk('T-14', 'the suggestion is the next action, on the board', (pg_temp.act('park')->>'action') || '|' || (pg_temp.act('park')->'meta'->>'parked'), 'suggest_lost|false');
+  perform pg_temp.chk('T-14', 'six emails park the card (the call schedule reads the touches)', (select (parked_until is not null)::text from public.crm_record_pipelines where record_id = pg_temp.id('park') and pipeline = 'hosts'), 'true');
+  perform pg_temp.chk('T-14', 'and the suggestion still shows while parked', (pg_temp.act('park')->>'action') || '|' || (pg_temp.act('park')->'meta'->>'parked'), 'suggest_lost|true');
   perform pg_temp.chk('T-14', 'still never Lost', pg_temp.stage('park'), 'contacted');
-  perform pg_temp.as_('bayo', format('select public.touches_lost_decide(%L::uuid, %L, %L)::text', pg_temp.id('park'), 'dismiss', 'Still worth a try'));
-  perform pg_temp.mail('park', 'outbound', 7);
-  perform pg_temp.chk('T-14', 'after a dismissal the next touch parks the card (the schedule reads the touches)', (select (parked_until is not null)::text from public.crm_record_pipelines where record_id = pg_temp.id('park') and pipeline = 'hosts'), 'true');
 
-  -- CL-1 (final gate 3 P3-F4-8): six no-answer calls (the schedule's six rounds) make "mark Lost?" the next action; the
-  -- card is not parked and stays on the board. A dismissal, then one more no-answer call, parks it as before.
+  -- CL-1 (final gate 3 P3-F4-8): six no-answer calls (the schedule's six rounds) park the card as the schedule says, and
+  -- "mark Lost?" is reachable: it is the engine's next action (due now, even while parked) and the card's next action
+  -- line, never "Parked after 6 calls" (the Work board keeps such a parked card in view: lib/workFilters keepParked).
   perform pg_temp.card('calls', 'M55 Harmattan Calls', 'contacted');
   for i in 1 .. 6 loop perform pg_temp.touch('calls', 'phone', 'outbound', 100 + i, 'no_answer'); end loop;
-  perform pg_temp.chk('CL-1', 'six no-answer calls do not park the card', (select (parked_until is null)::text || '|' || call_tries from public.crm_record_pipelines where record_id = pg_temp.id('calls') and pipeline = 'hosts'), 'true|6');
-  perform pg_temp.chk('CL-1', 'mark Lost? is the next action', (pg_temp.act('calls')->>'action') || '|' || (pg_temp.act('calls')->>'title'), 'suggest_lost|No reply after 6 touches: mark Lost?');
+  perform pg_temp.chk('CL-1', 'the sixth no-answer call parks the card, as the schedule says', (select (parked_until is not null)::text || '|' || park_rounds from public.crm_record_pipelines where record_id = pg_temp.id('calls') and pipeline = 'hosts'), 'true|1');
+  perform pg_temp.chk('CL-1', 'mark Lost? is the next action, due now, while parked', (pg_temp.act('calls')->>'action') || '|' || (pg_temp.act('calls')->>'title') || '|' || (pg_temp.act('calls')->'meta'->>'parked'), 'suggest_lost|No reply after 6 touches: mark Lost?|true');
   perform pg_temp.chk('CL-1', 'the card''s next action line says so (never "Parked after 6 calls")', (select next_action from public.crm_records where id = pg_temp.id('calls')), 'No reply after 6 touches: mark Lost?');
   perform pg_temp.chk('CL-1', 'never Lost by itself', pg_temp.stage('calls'), 'contacted');
-  perform pg_temp.as_('bayo', format('select public.touches_lost_decide(%L::uuid, %L, null)::text', pg_temp.id('calls'), 'dismiss'));
-  perform pg_temp.touch('calls', 'phone', 'outbound', 120, 'no_answer');
-  perform pg_temp.chk('CL-1', 'after a dismissal the next no-answer call parks it', (select (parked_until is not null)::text from public.crm_record_pipelines where record_id = pg_temp.id('calls') and pipeline = 'hosts'), 'true');
-  perform pg_temp.chk('CL-1', 'the parked line names the calls', ((select next_action from public.crm_records where id = pg_temp.id('calls')) like 'Parked after 7 calls with no answer%')::text, 'true');
+  perform pg_temp.as_('bayo', format('select public.touches_lost_decide(%L::uuid, %L, null)::text', pg_temp.id('calls'), 'confirm'));
+  perform pg_temp.chk('CL-1', 'a person confirms it from there: Lost', pg_temp.stage('calls'), 'lost');
   update public.ops_settings set value = value || '{"on": false}'::jsonb where key = 'call_schedule';
 
   -- The card line.
