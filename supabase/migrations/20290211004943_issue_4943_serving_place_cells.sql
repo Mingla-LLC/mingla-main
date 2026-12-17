@@ -1,0 +1,546 @@
+-- Issue #4943 step 1 (A, "near you"): a location-keyed serving layer for the
+-- deck's shared read, rebuilt on change instead of computed per request.
+--
+-- Today every deck open calls issue_1384_query_servable_places_by_signal once
+-- per chip. With no usable spatial predicate it walks every place WORLDWIDE
+-- that scores above the floor for that signal, heap-fetches each one from
+-- place_pool, and only then drops the ones outside the radius (Raleigh +
+-- drinks: 1,800 rows opened, 50 kept, ~0.95 s cold). That answer is the same
+-- for everyone standing in the same area.
+--
+-- This migration adds, without dropping or changing anything that exists:
+--   1. A fixed geo grid. Level 0 cells are 0.1 x 0.1 degrees, level 1 cells
+--      0.5 x 0.5 degrees and nest exactly (5 x 5 level-0 cells). The id is
+--      '<level>:<floor(lat/size)>:<floor(lng/size)>'. A plain degree grid is
+--      used (no cos(lat) scaling, a deliberate deviation from the spec text):
+--      it keeps the levels nested, so one place change marks exactly one cell
+--      per level dirty, and it only means more, narrower cells at high latitude.
+--   2. serving_place_cells(signal_id, cell_id): every servable place in that
+--      cell scoring at least the serving floor (80, the lowest chip floor) for
+--      that signal, as a compact ordered index: [place id, lat, lng, score,
+--      review_count, price status, source min, source max, source currency].
+--      Card fields are NOT copied: the deck already hydrates the few rows it
+--      keeps with one primary-key read, so the snapshot stays small enough to
+--      sit in a CDN (a dense 0.5-degree cell is a few hundred KB, not MB).
+--   3. serving_dirty_keys: an append-only queue. Triggers on place_pool,
+--      place_scores and place_discovery_price_ranges only INSERT the affected
+--      (signal, cell) keys here; they never rebuild inside the writer's
+--      transaction.
+--   4. issue_4943_build_serving(limit): the one builder (service role only).
+--      Drains the queue, rebuilds those cells, bumps version only when the
+--      payload changed, and records (tag, changed_at) in serving_changes for
+--      a CDN purge.
+--   5. issue_4943_serving_place_cell(signal, cell): the only read. A primary
+--      key lookup of an already-built public snapshot, callable by anon so the
+--      Vercel route (api/explore/v1/places.js) can serve it through the CDN
+--      with the existing anonymous key (no new secret or env var).
+--   6. pg_cron: the builder every minute, and a nightly full re-enqueue as the
+--      safety net. The first run is a backfill (every populated cell queued).
+--
+-- Nothing reads these tables until admin_config
+-- 'issue_4943_places_snapshot_pct' is raised above 0 (default absent = 0),
+-- so applying this migration changes no live behaviour. Rollback: set the
+-- pct to 0; the legacy RPC is untouched.
+
+BEGIN;
+
+-- ── 1. Grid ──────────────────────────────────────────────────────────────────
+
+CREATE OR REPLACE FUNCTION public.issue_4943_cell_size(p_level integer)
+RETURNS double precision
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = ''
+AS $function$
+  SELECT CASE p_level WHEN 0 THEN 0.1::double precision
+                      WHEN 1 THEN 0.5::double precision END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.issue_4943_cell_id(
+  p_level integer,
+  p_lat double precision,
+  p_lng double precision
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = ''
+AS $function$
+  SELECT CASE
+    WHEN p_lat IS NULL OR p_lng IS NULL OR public.issue_4943_cell_size(p_level) IS NULL THEN NULL
+    ELSE p_level::text
+      || ':' || pg_catalog.floor(p_lat / public.issue_4943_cell_size(p_level))::bigint::text
+      || ':' || pg_catalog.floor(p_lng / public.issue_4943_cell_size(p_level))::bigint::text
+  END;
+$function$;
+
+-- The lowest mood floor any deck chip uses (Movies / Flowers = 80; every
+-- other chip is 120). The serving client refuses a lower floor.
+CREATE OR REPLACE FUNCTION public.issue_4943_place_cell_score_floor()
+RETURNS numeric
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $function$ SELECT 80::numeric $function$;
+
+-- ── 2. Tables ────────────────────────────────────────────────────────────────
+
+CREATE SEQUENCE public.serving_version_seq;
+
+CREATE TABLE public.serving_place_cells (
+  signal_id text NOT NULL,
+  cell_id text NOT NULL CHECK (cell_id ~ '^[01]:-?[0-9]{1,4}:-?[0-9]{1,4}$'),
+  version bigint NOT NULL,
+  payload jsonb NOT NULL,
+  row_count integer NOT NULL CHECK (row_count >= 0),
+  built_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (signal_id, cell_id)
+);
+CREATE INDEX serving_place_cells_cell_idx ON public.serving_place_cells (cell_id);
+
+CREATE TABLE public.serving_dirty_keys (
+  id bigserial PRIMARY KEY,
+  scope text NOT NULL CHECK (scope IN ('place_cell')),
+  -- '*' = every signal of that cell (a place moved, changed servability or price)
+  signal_id text NOT NULL,
+  cell_id text NOT NULL,
+  enqueued_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.serving_changes (
+  id bigserial PRIMARY KEY,
+  tag text NOT NULL,
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX serving_changes_changed_at_idx ON public.serving_changes (changed_at);
+
+CREATE TABLE public.serving_state (
+  key text PRIMARY KEY,
+  value jsonb NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.serving_place_cells ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.serving_dirty_keys ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.serving_changes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.serving_state ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.serving_place_cells, public.serving_dirty_keys,
+  public.serving_changes, public.serving_state FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON SEQUENCE public.serving_version_seq, public.serving_dirty_keys_id_seq,
+  public.serving_changes_id_seq FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.serving_place_cells, public.serving_dirty_keys,
+  public.serving_changes, public.serving_state TO service_role;
+
+-- ── 3. Dirty-key triggers (enqueue only; never rebuild in-transaction) ───────
+
+-- I-4943-A2: a source write marks exactly its keys dirty and does no other work.
+CREATE OR REPLACE FUNCTION public.issue_4943_enqueue_place_cells(
+  p_signal_id text,
+  p_lat double precision,
+  p_lng double precision
+)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  INSERT INTO public.serving_dirty_keys (scope, signal_id, cell_id)
+  SELECT 'place_cell', p_signal_id, public.issue_4943_cell_id(l, p_lat, p_lng)
+  FROM pg_catalog.unnest(ARRAY[0, 1]) AS l
+  WHERE p_lat IS NOT NULL AND p_lng IS NOT NULL;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.issue_4943_place_pool_dirty()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN
+    PERFORM public.issue_4943_enqueue_place_cells('*', OLD.lat, OLD.lng);
+  END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE')
+     AND (TG_OP = 'INSERT'
+          OR OLD.lat IS DISTINCT FROM NEW.lat
+          OR OLD.lng IS DISTINCT FROM NEW.lng) THEN
+    PERFORM public.issue_4943_enqueue_place_cells('*', NEW.lat, NEW.lng);
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+
+CREATE TRIGGER issue_4943_place_pool_dirty_ins
+AFTER INSERT ON public.place_pool
+FOR EACH ROW
+WHEN (NEW.is_servable IS TRUE AND NEW.is_active IS TRUE AND NEW.lat IS NOT NULL)
+EXECUTE FUNCTION public.issue_4943_place_pool_dirty();
+
+-- Only the columns the snapshot carries or that decide servability.
+CREATE TRIGGER issue_4943_place_pool_dirty_upd
+AFTER UPDATE OF lat, lng, is_servable, is_active, stored_photo_urls, review_count
+ON public.place_pool
+FOR EACH ROW
+WHEN (
+  (OLD.lat, OLD.lng, OLD.is_servable, OLD.is_active, OLD.stored_photo_urls, OLD.review_count)
+  IS DISTINCT FROM
+  (NEW.lat, NEW.lng, NEW.is_servable, NEW.is_active, NEW.stored_photo_urls, NEW.review_count)
+)
+EXECUTE FUNCTION public.issue_4943_place_pool_dirty();
+
+CREATE TRIGGER issue_4943_place_pool_dirty_del
+AFTER DELETE ON public.place_pool
+FOR EACH ROW
+WHEN (OLD.lat IS NOT NULL)
+EXECUTE FUNCTION public.issue_4943_place_pool_dirty();
+
+-- place_scores is written in bulk by the scoring pipeline: statement-level
+-- with transition tables, one INSERT ... SELECT per statement.
+CREATE OR REPLACE FUNCTION public.issue_4943_place_scores_dirty()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO public.serving_dirty_keys (scope, signal_id, cell_id)
+    SELECT DISTINCT 'place_cell', n.signal_id, public.issue_4943_cell_id(l, pp.lat, pp.lng)
+    FROM issue_4943_new_rows n
+    JOIN public.place_pool pp ON pp.id = n.place_id
+    CROSS JOIN pg_catalog.unnest(ARRAY[0, 1]) AS l
+    WHERE n.score >= public.issue_4943_place_cell_score_floor()
+      AND pp.lat IS NOT NULL AND pp.lng IS NOT NULL;
+  ELSIF TG_OP = 'UPDATE' THEN
+    INSERT INTO public.serving_dirty_keys (scope, signal_id, cell_id)
+    SELECT DISTINCT 'place_cell', k.signal_id, public.issue_4943_cell_id(l, pp.lat, pp.lng)
+    FROM issue_4943_old_rows o
+    JOIN issue_4943_new_rows n ON n.id = o.id
+    CROSS JOIN LATERAL (VALUES (o.signal_id, o.place_id), (n.signal_id, n.place_id)) AS k(signal_id, place_id)
+    JOIN public.place_pool pp ON pp.id = k.place_id
+    CROSS JOIN pg_catalog.unnest(ARRAY[0, 1]) AS l
+    WHERE (o.score, o.signal_id, o.place_id) IS DISTINCT FROM (n.score, n.signal_id, n.place_id)
+      AND GREATEST(o.score, n.score) >= public.issue_4943_place_cell_score_floor()
+      AND pp.lat IS NOT NULL AND pp.lng IS NOT NULL;
+  ELSE
+    INSERT INTO public.serving_dirty_keys (scope, signal_id, cell_id)
+    SELECT DISTINCT 'place_cell', o.signal_id, public.issue_4943_cell_id(l, pp.lat, pp.lng)
+    FROM issue_4943_old_rows o
+    JOIN public.place_pool pp ON pp.id = o.place_id
+    CROSS JOIN pg_catalog.unnest(ARRAY[0, 1]) AS l
+    WHERE o.score >= public.issue_4943_place_cell_score_floor()
+      AND pp.lat IS NOT NULL AND pp.lng IS NOT NULL;
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+
+CREATE TRIGGER issue_4943_place_scores_dirty_ins
+AFTER INSERT ON public.place_scores
+REFERENCING NEW TABLE AS issue_4943_new_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.issue_4943_place_scores_dirty();
+CREATE TRIGGER issue_4943_place_scores_dirty_upd
+AFTER UPDATE ON public.place_scores
+REFERENCING OLD TABLE AS issue_4943_old_rows NEW TABLE AS issue_4943_new_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.issue_4943_place_scores_dirty();
+CREATE TRIGGER issue_4943_place_scores_dirty_del
+AFTER DELETE ON public.place_scores
+REFERENCING OLD TABLE AS issue_4943_old_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.issue_4943_place_scores_dirty();
+
+-- A host editing a venue's price range changes the price fields in the index.
+CREATE OR REPLACE FUNCTION public.issue_4943_price_range_dirty()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_place uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.place_pool_id ELSE NEW.place_pool_id END;
+BEGIN
+  PERFORM public.issue_4943_enqueue_place_cells('*', pp.lat, pp.lng)
+  FROM public.place_pool pp
+  WHERE pp.id = v_place;
+  RETURN NULL;
+END;
+$function$;
+
+CREATE TRIGGER issue_4943_price_range_dirty
+AFTER INSERT OR UPDATE OR DELETE ON public.place_discovery_price_ranges
+FOR EACH ROW EXECUTE FUNCTION public.issue_4943_price_range_dirty();
+
+-- ── 4. Builder ───────────────────────────────────────────────────────────────
+
+-- Rebuilds one cell for one signal ('*' = every signal). Returns the number of
+-- (signal, cell) snapshots whose payload changed (inserted, replaced or removed).
+CREATE OR REPLACE FUNCTION public.issue_4943_build_place_cell(
+  p_cell_id text,
+  p_signal_id text
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_level integer;
+  v_lat_idx bigint;
+  v_lng_idx bigint;
+  v_size double precision;
+  v_changed integer := 0;
+  v_removed integer := 0;
+BEGIN
+  IF p_cell_id IS NULL OR p_cell_id !~ '^[01]:-?[0-9]{1,4}:-?[0-9]{1,4}$' THEN
+    RETURN 0;
+  END IF;
+  v_level := pg_catalog.split_part(p_cell_id, ':', 1)::integer;
+  v_lat_idx := pg_catalog.split_part(p_cell_id, ':', 2)::bigint;
+  v_lng_idx := pg_catalog.split_part(p_cell_id, ':', 3)::bigint;
+  v_size := public.issue_4943_cell_size(v_level);
+
+  CREATE TEMP TABLE IF NOT EXISTS issue_4943_cell_build (
+    signal_id text PRIMARY KEY,
+    payload jsonb NOT NULL,
+    row_count integer NOT NULL
+  ) ON COMMIT DROP;
+  TRUNCATE issue_4943_cell_build;
+
+  -- Location first: the bounding box rides idx_place_pool_geo (lat, lng)
+  -- WHERE is_active; the exact cell test then removes float edge cases. The
+  -- order is the legacy RPC's (score DESC, review_count DESC NULLS LAST) with
+  -- the place id as a deterministic final tie-break.
+  INSERT INTO issue_4943_cell_build (signal_id, payload, row_count)
+  SELECT
+    ps.signal_id,
+    pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_array(
+        pp.id, pp.lat, pp.lng, ps.score, pp.review_count,
+        r.status, r.source_min_minor, r.source_max_minor, r.source_currency_code
+      )
+      ORDER BY ps.score DESC, pp.review_count DESC NULLS LAST, pp.id
+    ),
+    pg_catalog.count(*)::integer
+  FROM public.place_pool pp
+  JOIN public.place_scores ps ON ps.place_id = pp.id
+  LEFT JOIN public.place_discovery_price_ranges r ON r.place_pool_id = pp.id
+  WHERE pp.is_active = true
+    AND pp.lat >= v_lat_idx * v_size - 1e-9
+    AND pp.lat < (v_lat_idx + 1) * v_size + 1e-9
+    AND pp.lng >= v_lng_idx * v_size - 1e-9
+    AND pp.lng < (v_lng_idx + 1) * v_size + 1e-9
+    AND public.issue_4943_cell_id(v_level, pp.lat, pp.lng) = p_cell_id
+    AND public.issue_4490_place_is_servable(pp.is_servable, pp.is_active, pp.stored_photo_urls)
+    AND ps.score >= public.issue_4943_place_cell_score_floor()
+    AND (p_signal_id = '*' OR ps.signal_id = p_signal_id)
+  GROUP BY ps.signal_id;
+
+  WITH upserted AS (
+    INSERT INTO public.serving_place_cells AS s
+      (signal_id, cell_id, version, payload, row_count, built_at)
+    SELECT b.signal_id, p_cell_id, pg_catalog.nextval('public.serving_version_seq'),
+           b.payload, b.row_count, pg_catalog.now()
+    FROM issue_4943_cell_build b
+    ON CONFLICT (signal_id, cell_id) DO UPDATE
+      SET version = EXCLUDED.version,
+          payload = EXCLUDED.payload,
+          row_count = EXCLUDED.row_count,
+          built_at = EXCLUDED.built_at
+      WHERE s.payload IS DISTINCT FROM EXCLUDED.payload
+    RETURNING s.signal_id
+  ), tagged AS (
+    INSERT INTO public.serving_changes (tag)
+    SELECT 'cell:' || u.signal_id || ':' || p_cell_id FROM upserted u
+    RETURNING 1
+  )
+  SELECT pg_catalog.count(*) INTO v_changed FROM tagged;
+
+  WITH removed AS (
+    DELETE FROM public.serving_place_cells s
+    WHERE s.cell_id = p_cell_id
+      AND (p_signal_id = '*' OR s.signal_id = p_signal_id)
+      AND NOT EXISTS (SELECT 1 FROM issue_4943_cell_build b WHERE b.signal_id = s.signal_id)
+    RETURNING s.signal_id
+  ), tagged AS (
+    INSERT INTO public.serving_changes (tag)
+    SELECT 'cell:' || r.signal_id || ':' || p_cell_id FROM removed r
+    RETURNING 1
+  )
+  SELECT pg_catalog.count(*) INTO v_removed FROM tagged;
+
+  RETURN v_changed + v_removed;
+END;
+$function$;
+
+-- Every populated cell (both levels), plus every cell that already has a
+-- snapshot (so a cell that emptied out is cleared). Index-only friendly.
+CREATE OR REPLACE FUNCTION public.issue_4943_enqueue_all_place_cells()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_count integer;
+BEGIN
+  WITH cells AS (
+    SELECT DISTINCT public.issue_4943_cell_id(l, pp.lat, pp.lng) AS cell_id
+    FROM public.place_pool pp
+    CROSS JOIN pg_catalog.unnest(ARRAY[0, 1]) AS l
+    WHERE pp.is_active = true AND pp.lat IS NOT NULL AND pp.lng IS NOT NULL
+    UNION
+    SELECT DISTINCT s.cell_id FROM public.serving_place_cells s
+  ), ins AS (
+    INSERT INTO public.serving_dirty_keys (scope, signal_id, cell_id)
+    SELECT 'place_cell', '*', c.cell_id FROM cells c WHERE c.cell_id IS NOT NULL
+    RETURNING 1
+  )
+  SELECT pg_catalog.count(*) INTO v_count FROM ins;
+  INSERT INTO public.serving_state (key, value, updated_at)
+  VALUES ('places_full_enqueue', pg_catalog.jsonb_build_object('cells', v_count, 'at', pg_catalog.now()), pg_catalog.now())
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;
+  RETURN v_count;
+END;
+$function$;
+
+-- The one builder. Drains up to p_limit queued keys (deduplicated; a '*' key
+-- for a cell absorbs that cell's per-signal keys), rebuilds them, and records
+-- what changed. One run at a time (advisory lock); a second caller returns.
+CREATE OR REPLACE FUNCTION public.issue_4943_build_serving(p_limit integer DEFAULT 300)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_key record;
+  v_keys integer := 0;
+  v_changed integer := 0;
+  v_left bigint;
+  v_started timestamptz := pg_catalog.clock_timestamp();
+BEGIN
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(4943001) THEN
+    RETURN pg_catalog.jsonb_build_object('skipped', 'locked');
+  END IF;
+
+  FOR v_key IN
+    WITH picked AS (
+      SELECT d.signal_id, d.cell_id
+      FROM public.serving_dirty_keys d
+      ORDER BY d.id
+      LIMIT GREATEST(COALESCE(p_limit, 300), 1)
+    ), keys AS (
+      SELECT DISTINCT p.signal_id, p.cell_id
+      FROM picked p
+      WHERE p.signal_id = '*'
+         OR NOT EXISTS (SELECT 1 FROM picked w WHERE w.cell_id = p.cell_id AND w.signal_id = '*')
+    ), drained AS (
+      DELETE FROM public.serving_dirty_keys d
+      USING keys k
+      WHERE d.cell_id = k.cell_id
+        AND (k.signal_id = '*' OR d.signal_id = k.signal_id)
+      RETURNING d.id
+    )
+    SELECT k.signal_id, k.cell_id, (SELECT pg_catalog.count(*) FROM drained) AS drained
+    FROM keys k
+    ORDER BY k.cell_id, k.signal_id
+  LOOP
+    v_keys := v_keys + 1;
+    v_changed := v_changed + public.issue_4943_build_place_cell(v_key.cell_id, v_key.signal_id);
+  END LOOP;
+
+  SELECT pg_catalog.count(*) INTO v_left FROM public.serving_dirty_keys;
+
+  DELETE FROM public.serving_changes WHERE changed_at < pg_catalog.now() - interval '1 day';
+
+  INSERT INTO public.serving_state (key, value, updated_at)
+  VALUES ('places_last_build', pg_catalog.jsonb_build_object(
+      'keys', v_keys, 'changed', v_changed, 'queued_after', v_left,
+      'ms', (EXTRACT(epoch FROM pg_catalog.clock_timestamp() - v_started) * 1000)::integer,
+      'at', pg_catalog.now()), pg_catalog.now())
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;
+  IF v_left = 0 THEN
+    INSERT INTO public.serving_state (key, value, updated_at)
+    VALUES ('places_queue_empty_at', pg_catalog.to_jsonb(pg_catalog.now()), pg_catalog.now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object('keys', v_keys, 'changed', v_changed, 'queued_after', v_left);
+END;
+$function$;
+
+-- ── 5. The read the CDN route makes (only on a CDN miss) ─────────────────────
+
+CREATE OR REPLACE FUNCTION public.issue_4943_serving_place_cell(
+  p_signal_id text,
+  p_cell_id text
+)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT pg_catalog.jsonb_build_object(
+    'contract', 1,
+    'signal', p_signal_id,
+    'cell', p_cell_id,
+    'version', s.version,
+    'builtAt', s.built_at,
+    'rows', COALESCE(s.payload, '[]'::jsonb)
+  )
+  FROM (SELECT 1) AS one
+  LEFT JOIN public.serving_place_cells s
+    ON s.signal_id = p_signal_id AND s.cell_id = p_cell_id
+  WHERE p_signal_id ~ '^[a-z][a-z0-9_]{0,63}$'
+    AND p_cell_id ~ '^[01]:-?[0-9]{1,4}:-?[0-9]{1,4}$';
+$function$;
+
+-- ── 6. Grants ────────────────────────────────────────────────────────────────
+
+REVOKE ALL ON FUNCTION public.issue_4943_enqueue_place_cells(text, double precision, double precision) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_place_pool_dirty() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_place_scores_dirty() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_price_range_dirty() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_build_place_cell(text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_enqueue_all_place_cells() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_build_serving(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4943_build_place_cell(text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.issue_4943_enqueue_all_place_cells() TO service_role;
+GRANT EXECUTE ON FUNCTION public.issue_4943_build_serving(integer) TO service_role;
+
+REVOKE ALL ON FUNCTION public.issue_4943_serving_place_cell(text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.issue_4943_serving_place_cell(text, text) TO anon, authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.issue_4943_cell_size(integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_cell_id(integer, double precision, double precision) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_place_cell_score_floor() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4943_cell_size(integer),
+  public.issue_4943_cell_id(integer, double precision, double precision),
+  public.issue_4943_place_cell_score_floor() TO service_role;
+
+-- ── 7. Backfill request + schedule ───────────────────────────────────────────
+
+SELECT public.issue_4943_enqueue_all_place_cells();
+
+DO $cron$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    RAISE NOTICE '#4943: serving builder cron not registered; pg_cron is unavailable';
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4943_build_serving') THEN
+    PERFORM cron.unschedule('issue_4943_build_serving');
+  END IF;
+  PERFORM cron.schedule('issue_4943_build_serving', '* * * * *',
+    $job$SET statement_timeout = '50s'; SELECT public.issue_4943_build_serving(300)$job$);
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4943_nightly_full_enqueue') THEN
+    PERFORM cron.unschedule('issue_4943_nightly_full_enqueue');
+  END IF;
+  PERFORM cron.schedule('issue_4943_nightly_full_enqueue', '23 3 * * *',
+    $job$SELECT public.issue_4943_enqueue_all_place_cells()$job$);
+END
+$cron$;
+
+COMMIT;
