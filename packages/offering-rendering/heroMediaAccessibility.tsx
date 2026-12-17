@@ -22,6 +22,8 @@ export interface HeroMediaAccessibleLabelInput {
   position: number;
   total: number;
   description?: string | null;
+  /** issue #4921 — 1-based stop (or trip day) a photo came from. Adds "photo from stop k". */
+  stopNumber?: number | null;
 }
 
 export const buildHeroMediaAccessibleLabel = ({
@@ -30,13 +32,19 @@ export const buildHeroMediaAccessibleLabel = ({
   position,
   total,
   description,
+  stopNumber,
 }: HeroMediaAccessibleLabelInput): string | null => {
   const normalizedSubject = normalizeHeroMediaText(subject);
   if (normalizedSubject === null || total < 1 || position < 1 || position > total) {
     return null;
   }
   const kind = mediaType === "video" ? "Video cover" : "Photo";
-  const base = `${kind} ${position} of ${total} for ${normalizedSubject}`;
+  const fromStop =
+    typeof stopNumber === "number" && stopNumber >= 1
+      ? `, photo from stop ${stopNumber}`
+      : "";
+  const fallback = `${kind} ${position} of ${total} for ${normalizedSubject}`;
+  const base = `${fallback}${fromStop}`;
   const normalizedDescription = normalizeHeroMediaText(description);
   return normalizedDescription === null ? base : `${base}: ${normalizedDescription}`;
 };

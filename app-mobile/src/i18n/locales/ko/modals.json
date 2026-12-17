@@ -41,7 +41,8 @@
     "go_forward": "앞으로"
   },
   "image_lightbox": {
-    "close_label": "이미지 뷰어 닫기"
+    "close_label": "이미지 뷰어 닫기",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "보드에 추가",

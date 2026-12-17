@@ -24,7 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ConsumerExperienceDetailScreen from "../../../src/screens/Experience/ConsumerExperienceDetailScreen";
 import { useCanonicalShareArrival } from "../../../src/hooks/useCanonicalShareArrival";
 import { useConsumerExperienceDetail } from "../../../src/hooks/useConsumerExperienceDetail";
-import { hueFromId } from "../../../src/utils/hueFromId";
+import { offeringCoverPlaceholder } from "../../../src/utils/offeringCoverPlaceholder";
 import type { BusinessEventCard } from "../../../src/types/mergedDiscover";
 
 const ACCENT = "#FF6B35";
@@ -118,7 +118,7 @@ export default function ExperienceDeepLinkScreen(): React.ReactElement | null {
     description: detail.description,
     coverMediaUrl: detail.coverMediaUrl,
     coverMediaType: detail.coverMediaType,
-    coverHue: detail.brandCoverHue ?? hueFromId(detail.experienceId),
+    coverHue: offeringCoverPlaceholder(detail.experienceId, detail.title).hue,
     masterDateUtc: detail.occurrences[0]?.startAt ?? null,
     masterEndAtUtc: detail.occurrences[0]?.endAt ?? null,
     doorsOpenLocal: null,

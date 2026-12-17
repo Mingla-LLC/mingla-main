@@ -12,12 +12,25 @@ export const resolveEventCoverMediaPresentation = ({
   mediaType,
   hasMediaError,
   reduceMotion,
+  posterAfterVideoError,
 }: {
   mediaUrl?: string | null;
   mediaType?: EventCoverMediaType | null;
   hasMediaError?: boolean;
   reduceMotion?: boolean;
-}): "fallback" | "image" | "gif" | "video" | "video_still" => {
+  // issue #4921 — native only. When a video cover failed (after its one retry)
+  // and the clip has a still picture, show that still instead of the striped
+  // placeholder. The caller sets it; web and a video with no still leave it unset.
+  posterAfterVideoError?: boolean;
+}): "fallback" | "image" | "gif" | "video" | "video_still" | "video_poster" => {
+  if (
+    hasMediaError === true &&
+    posterAfterVideoError === true &&
+    mediaType === "video" &&
+    typeof mediaUrl === "string"
+  ) {
+    return "video_poster";
+  }
   if (hasMediaError === true || mediaUrl === null || mediaUrl === undefined) {
     return "fallback";
   }

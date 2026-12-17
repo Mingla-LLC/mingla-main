@@ -14,7 +14,7 @@ import {
   ANDROID_GLASS_USES_OPAQUE_FALLBACK,
   glass,
 } from "../../constants/designSystem";
-import { hueFromId } from "../../utils/hueFromId";
+import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 import { Icon } from "../ui/Icon";
 
 const PROPERTY_LABEL: Record<StayPropertyKind, string> = {
@@ -64,6 +64,8 @@ const StayCardImpl: React.FC<Props> = ({ stay, reduceTransparency, onPress }) =>
     : stay.confirmationModes.length > 1
       ? "Instant or request"
       : null;
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(stay.venueId, stay.venueName);
   const availability = stay.availabilityState === "available"
     ? "Available for your dates"
     : "Choose dates to check availability";
@@ -84,13 +86,13 @@ const StayCardImpl: React.FC<Props> = ({ stay, reduceTransparency, onPress }) =>
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       <EventCoverMedia
-        hue={hueFromId(stay.venueId)}
+        hue={coverPlaceholder.hue}
         mediaUrl={stay.coverMediaUrl}
         mediaType={stay.coverMediaType}
         radius={24}
         autoplay={false}
         playbackActive={false}
-        label={stay.coverAlt ?? stay.venueName}
+        label={coverPlaceholder.label}
         style={StyleSheet.absoluteFill}
       />
       <LinearGradient

@@ -8,6 +8,7 @@ import { themeInputFromFields } from "@mingla/offering-rendering/themeResolver";
 
 import { supabase } from "../services/supabase";
 import type { BusinessEventCard } from "../types/mergedDiscover";
+import { themeFromSeedCard } from "./eventSeedTheme";
 
 export const eventThemeKeys = {
   all: ["brandTheme"] as const,
@@ -37,6 +38,10 @@ const asThemeInput = (
   gradient?: unknown,
 ): ThemeInput | null => themeInputFromFields(color, font, animation, gradient);
 
+// issue #4921 — the seed card's own theme (eventSeedTheme.ts), used when the
+// view has no row for the event. Re-exported: this is where callers import it.
+export { themeFromSeedCard };
+
 export const useEventTheme = (
   card: BusinessEventCard | null,
 ): UseQueryResult<ResolvedTheme> => {
@@ -54,6 +59,9 @@ export const useEventTheme = (
         .maybeSingle();
       if (error !== null) throw error;
       const row = data as ThemeRow | null;
+      // issue #4921 — no row (an unlisted event): the event's own seed theme wins
+      // over the default. A row that exists is unchanged: the view wins.
+      if (row === null) return themeFromSeedCard(card) ?? resolveTheme(null, null);
       return resolveTheme(
         asThemeInput(
           row?.brand_theme_color,

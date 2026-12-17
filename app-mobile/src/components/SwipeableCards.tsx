@@ -160,7 +160,10 @@ import {
 // ORCH-1065: brand experiences expand → business-event sheet → ticket-checkout-create
 // (the proven ORCH-1016 trip pattern). NO parallel money fn (COMMS-0014/0016).
 import type { BusinessEventCard } from "../types/mergedDiscover";
-import { hueFromId } from "../utils/hueFromId";
+import { offeringCoverPlaceholder } from "../utils/offeringCoverPlaceholder";
+// issue #4921 (delta B): the deck card's cover video pauses under a sheet.
+import { useIsFocused } from "@react-navigation/native";
+import { deckCoverMayPlay } from "../utils/deckCoverPlayback";
 import { experienceRecToBusinessEventCard as mapExperienceRecToBusinessEventCard } from "../utils/experienceRecToBusinessEventCard";
 import { mixpanelService } from "../services/mixpanelService";
 // META-ORCH-1187 [Growth Analytics Hub] — behavior events mirror the existing
@@ -782,6 +785,7 @@ function CardHero({
           muted
           loop
           showAudioControl={false}
+          reportSurface="explorer_deck"
           style={StyleSheet.absoluteFill}
         />
       </View>
@@ -1164,6 +1168,19 @@ export default function SwipeableCards({
   const previousRefreshKeyRef = useRef<number | string | undefined>(refreshKey);
   const previousModeRef = useRef<string>(currentMode);
   const [isExpandedModalVisible, setIsExpandedModalVisible] = useState(false);
+  // issue #4921 (delta B): the top card plays its cover video only while the deck
+  // screen has focus and the venue expanded modal is closed. Details (a pushed
+  // route) blurs the deck; the card holds its frame and resumes from it.
+  const deckScreenFocused = useIsFocused();
+  const deckCoverMayPlayNow = deckCoverMayPlay({
+    screenFocused: deckScreenFocused,
+    expandedSheetVisible: isExpandedModalVisible,
+  });
+  useEffect(() => {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.info(`[deck-cover] mayPlay=${deckCoverMayPlayNow}`);
+    }
+  }, [deckCoverMayPlayNow]);
   // #4832 R-3 (I-4832-ONE-TOUCH-OWNER): any native surface on top (an opened
   // card, the share sheet, a shared-card arrival, a review prompt) covers the
   // deck from the commit that requests it until the commit that closes it.
@@ -4031,12 +4048,17 @@ export default function SwipeableCards({
                     experienceCover={{
                       coverMediaUrl: (currentRec as any).coverMediaUrl ?? null,
                       coverMediaType: (currentRec as any).coverMediaType ?? null,
-                      coverHue: hueFromId(String((currentRec as any).eventId ?? (currentRec as any).id ?? '')),
+                      // #4921: one placeholder owner — hue from the offering id.
+                      coverHue: offeringCoverPlaceholder(
+                        String((currentRec as any).eventId ?? (currentRec as any).id ?? ''),
+                        (currentRec as any).title,
+                      ).hue,
                     }}
                     // ORCH-1209: Current Card slot = the active front card, so it
                     // streams its cover video (parity with CardHero, I-1069). A
                     // future behind-card render MUST pass isTopCard={false}.
-                    isTopCard={true}
+                    // #4921: it pauses under a sheet (deckCoverMayPlayNow).
+                    isTopCard={deckCoverMayPlayNow}
                   />
               ) : (currentRec as any).cardType === 'curated' ? (
                   <CuratedExperienceSwipeCard
@@ -4052,7 +4074,7 @@ export default function SwipeableCards({
                     // ORCH-1209: front-card render (curated cards carry no cover
                     // so this is a no-op today, kept for symmetry / future cover
                     // support). A behind-card render MUST pass isTopCard={false}.
-                    isTopCard={true}
+                    isTopCard={deckCoverMayPlayNow}
                   />
               ) : (
                 <>
@@ -4078,7 +4100,7 @@ export default function SwipeableCards({
                       image={currentRec.image}
                       images={currentPager.playVideoUri ? [currentPager.playVideoUri] : []}
                       title={currentRec.title || t('cards:swipeable.experience')}
-                      isTopCard={true}
+                      isTopCard={deckCoverMayPlayNow}
                       style={styles.cardImage}
                       decodeTarget={heroDecodeTarget}
                     />

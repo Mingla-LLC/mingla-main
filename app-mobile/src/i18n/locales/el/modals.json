@@ -41,7 +41,8 @@
     "go_forward": "Μπροστά"
   },
   "image_lightbox": {
-    "close_label": "Κλείσιμο προβολής εικόνας"
+    "close_label": "Κλείσιμο προβολής εικόνας",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Προσθήκη στον Πίνακα",

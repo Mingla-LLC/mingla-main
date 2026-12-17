@@ -41,7 +41,8 @@
     "go_forward": "Maju"
   },
   "image_lightbox": {
-    "close_label": "Tutup penampil gambar"
+    "close_label": "Tutup penampil gambar",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Tambah ke Board",
