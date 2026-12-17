@@ -111,7 +111,16 @@ import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Icon } from "../../../src/components/ui/Icon";
 import { Input } from "../../../src/components/ui/Input";
 import { FieldErrorLine } from "../../../src/components/checkout/FieldErrorLine";
-import { useSteadyQuote } from "../../../src/components/checkout/useSteadyQuote";
+import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  QUOTE_NOTICE_ROOM,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { useRevealedFieldErrors } from "../../../src/hooks/useRevealedFieldErrors";
 
 import {
@@ -124,6 +133,7 @@ import { formatTripCalendarRange } from "../../../src/utils/tripCalendarDates";
 import { CheckoutHeader } from "../../../src/components/checkout/CheckoutHeader";
 import {
   isContinueDisabled,
+  shouldRetryQuoteOnDisabledTap,
   shouldShowConsentHintOnDisabledTap,
 } from "../../../src/components/checkout/checkoutConsentGate";
 import { tripFunnelTotalSteps } from "./tripFunnelSteps";
@@ -286,11 +296,15 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
     intakeFormData,
     intakeUploadSessionId,
     setBuyer,
+    // issue #4934 — Try again on a captured tap; the contact the quote sends.
+    retryQuote,
+    commitQuoteContact,
     recordResult,
     checkoutAttemptIdFor,
   } = useCart();
   const totals = useCartQuoteTotals();
   const summaryQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
 
   const dueTodayCents =
     quote !== null && quote.dueTodayNetCents !== quote.netSubtotalCents
@@ -447,13 +461,22 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
   );
   const {
     shows: showsFieldError,
-    blur: blurField,
+    blur: markFieldBlurred,
     revealAll: revealAllFieldErrors,
   } = useRevealedFieldErrors({
     name: fieldErrors.nameError !== null,
     email: fieldErrors.emailError !== null,
     phone: fieldErrors.phoneError !== null,
   });
+  // issue #4934 — leaving the email or phone field is when the price check may
+  // send it; typing never re-checks the price.
+  const blurField = useCallback(
+    (field: "name" | "email" | "phone"): void => {
+      markFieldBlurred(field);
+      if (field !== "name") commitQuoteContact();
+    },
+    [markFieldBlurred, commitQuoteContact],
+  );
   const visibleErrors = {
     name: showsFieldError("name") ? fieldErrors.nameError : null,
     email: showsFieldError("email") ? fieldErrors.emailError : null,
@@ -761,7 +784,12 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: insets.bottom + 140 },
+          {
+            // issue #4934 — room for the failure notice in the bottom bar,
+            // so it never covers the last lines of the form.
+            paddingBottom:
+              insets.bottom + 140 + (quoteNoticeWanted ? QUOTE_NOTICE_ROOM : 0),
+          },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -989,16 +1017,28 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
           keyboardVisible ? styles.bottomBarHidden : null,
         ]}
       >
+        {quoteNoticeWanted ? (
+          <QuoteFailureNotice />
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>
             {BUYER_CLAIM_COPY.confirmTotalLabel}
           </Text>
-          <Text style={styles.totalValue}>
-            {quoteStatus !== "ready"
-              ? "Updating…"
-              : totals.isFree
+          <Text
+            style={styles.totalValue}
+            accessibilityLabel={quoteTotalA11yLabel(quoteStatus, summaryQuote)}
+          >
+            {quoteTotalText(
+              quoteStatus,
+              summaryQuote,
+              totals.isFree
                 ? BUYER_CLAIM_COPY.receipt.free
-                : formatCurrency(totals.allInTotal, totals.currency)}
+                : formatCurrency(totals.allInTotal, totals.currency),
+              (held) =>
+                held.buyerTotalCents === 0
+                  ? BUYER_CLAIM_COPY.receipt.free
+                  : formatCurrency(held.buyerTotalCents / 100, held.currency),
+            )}
           </Text>
         </View>
         {/* ORCH-1130 Fix #1 — due-today (deposit) line in the sticky bar under
@@ -1023,7 +1063,10 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
         <View>
           <Button
             label={continueLabel}
-            onPress={handleContinue}
+            onPress={(): void => {
+              commitQuoteContact();
+              void handleContinue();
+            }}
             variant="primary"
             size="lg"
             fullWidth
@@ -1036,7 +1079,19 @@ export default function CheckoutTripBuyerScreen(): React.ReactElement {
           />
           {continueDisabled ? (
             <Pressable
-              onPress={showConsentHint}
+              onPress={(): void => {
+                // issue #4934 (F-5) — only the price is missing and it failed.
+                if (
+                  shouldRetryQuoteOnDisabledTap({
+                    fieldsValid: validation.isValid,
+                    termsAccepted,
+                    quoteStatus,
+                  })
+                ) {
+                  retryQuote();
+                }
+                showConsentHint();
+              }}
               accessibilityRole="button"
               accessibilityLabel={continueLabel}
               accessibilityState={{ disabled: true }}

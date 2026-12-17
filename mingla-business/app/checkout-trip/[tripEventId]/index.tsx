@@ -36,6 +36,15 @@ import {
 } from "../../../src/hooks/useTripCheckoutAddOns";
 import { useTripIntakeSchemasByEvent } from "../../../src/hooks/useIntakeSchema";
 import { formatCurrency } from "../../../src/utils/currency";
+import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { formatTripCalendarRange } from "../../../src/utils/tripCalendarDates";
 import { projectInstallmentSchedule } from "../../../src/utils/installmentScheduleProjection";
 // ORCH-1181 — the shared per-package installment sub-line copy (business + web +
@@ -245,6 +254,9 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
     setPaymentPlanChoice,
   } = useCart();
   const totals = useCartQuoteTotals();
+  // issue #4934 — the last good total stays on screen while a refresh runs.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
 
   // META-ORCH-1187 P2 — fire `web_checkout_started` once the buyer lands on the
   // trip cart and the trip event id resolves (begin of the web purchase funnel),
@@ -852,24 +864,37 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
               </Text>
             </View>
           ) : null}
+          {/* issue #4934 — a failed price check says so, with Try again. */}
+          {quoteNoticeWanted ? (
+            <QuoteFailureNotice />
+          ) : null}
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>
               {dueTodayCents !== null && !totals.isEmpty && !totals.isFree
                 ? "Due today"
                 : "Total"}
             </Text>
-            <Text style={styles.subtotalValue}>
+            <Text
+              style={styles.subtotalValue}
+              accessibilityLabel={
+                totals.isEmpty ? undefined : quoteTotalA11yLabel(quoteStatus, heldQuote)
+              }
+            >
               {totals.isEmpty
                 ? "—"
-                : totals.isPending
-                  ? "Updating…"
-                  : totals.isUnavailable
-                    ? "—"
-                    : totals.isFree
+                : quoteTotalText(
+                    quoteStatus,
+                    heldQuote,
+                    totals.isFree
                       ? "Free"
                       : dueTodayCents !== null
                         ? formatCurrency(dueTodayCents, totals.currency, true)
-                        : headlineAllIn}
+                        : headlineAllIn,
+                    (held) =>
+                      held.buyerTotalCents === 0
+                        ? "Free"
+                        : formatCurrency(held.buyerTotalCents, held.currency, true),
+                  )}
             </Text>
           </View>
           <Button
@@ -882,7 +907,9 @@ export default function CheckoutTripTicketsScreen(): React.ReactElement {
             accessibilityLabel={
               totals.isEmpty
                 ? "Add a tier above"
-                : quoteStatus !== "ready"
+                : quoteStatus === "error"
+                  ? "Price check failed"
+                  : quoteStatus !== "ready"
                   ? "Waiting for your latest total"
                   : totals.isFree
                     ? "Reserve free spot"

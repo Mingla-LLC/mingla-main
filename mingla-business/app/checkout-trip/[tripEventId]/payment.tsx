@@ -73,6 +73,14 @@ import { mixpanelService } from "../../../src/services/mixpanelService";
 import { postHogService } from "../../../src/services/postHogService";
 import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckoutPaymentBoundary";
 
+import {
+  quoteTotalText,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { Button } from "../../../src/components/ui/Button";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Toast } from "../../../src/components/ui/Toast";
@@ -899,9 +907,14 @@ function CheckoutTripPaymentScreenContent({
     ],
   );
 
+  // issue #4934 — the last good total while a refresh runs; "—" on a failure.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const displayAllIn =
     quote === null
-      ? "Updating…"
+      ? quoteTotalText(quoteStatus, heldQuote, "Updating…", (held) =>
+          formatQuoteMoney(held.buyerTotalCents, held.currency),
+        )
       : formatQuoteMoney(quote.buyerTotalCents, quote.currency);
 
   // ORCH-1178 — the cart step ALWAYS shows now, so the "Review & pay" step is
@@ -1255,6 +1268,9 @@ function CheckoutTripPaymentScreenContent({
         }}
       >
         <View style={styles.bottomBarTint} pointerEvents="none" />
+        {quoteNoticeWanted ? (
+          <QuoteFailureNotice />
+        ) : null}
         {/* ORCH-0882 — pre-Stripe disclosure banner. Renders directly
             above the Pay button when cart has plan-active lines. Stripe's
             hosted checkout only displays the deposit amount, so this is

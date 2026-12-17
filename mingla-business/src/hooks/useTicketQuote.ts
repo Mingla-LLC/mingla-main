@@ -1,16 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 
 import {
+  QUOTE_QUIET_RETRIES,
+  QUOTE_RETRY_DELAY_MS,
+  classifyQuoteFailure,
+  isQuietlyRetried,
+  quoteBuyer,
   quoteTicketCheckout,
   type TicketQuoteInput,
 } from "../services/ticketQuoteService";
 
 export const ticketQuoteKeys = {
   all: ["ticket-checkout-quote"] as const,
-  detail: (input: TicketQuoteInput) =>
-    [
+  detail: (input: TicketQuoteInput) => {
+    // issue #4934 — the contact in the key is the contact the request SENDS
+    // (`quoteBuyer` swaps an incomplete email or phone for a placeholder), so
+    // a half-typed value never starts a new price check.
+    const sent = quoteBuyer(input.buyer);
+    return [
       ...ticketQuoteKeys.all,
       input.eventId,
       input.surface,
@@ -30,9 +39,10 @@ export const ticketQuoteKeys = {
       input.partySize ?? null,
       input.paymentPlanChoice ?? null,
       input.discountCode ?? null,
-      input.buyer.email,
-      input.buyer.phone,
-    ] as const,
+      sent.email,
+      sent.phone,
+    ] as const;
+  },
 };
 
 export interface UseTicketQuoteResult {
@@ -50,19 +60,24 @@ export const useTicketQuote = (
 ): UseTicketQuoteResult => {
   const [debouncedInput, setDebouncedInput] = useState(input);
   const [isDebouncing, setIsDebouncing] = useState(false);
+  const latestInput = useRef(input);
+  latestInput.current = input;
   const identity = useMemo(
     () => JSON.stringify(ticketQuoteKeys.detail(input)),
     [input],
   );
 
+  // issue #4934 — settle on the KEY only. A field that is not part of the key
+  // (the buyer's name, say) no longer flips the cart to "loading" on every
+  // keystroke; the request still reads the latest input when it runs.
   useEffect(() => {
     setIsDebouncing(true);
     const timer = setTimeout(() => {
-      setDebouncedInput(input);
+      setDebouncedInput(latestInput.current);
       setIsDebouncing(false);
     }, 300);
     return () => clearTimeout(timer);
-  }, [identity, input]);
+  }, [identity]);
 
   const query = useQuery<TicketQuote, Error>({
     queryKey: ticketQuoteKeys.detail(debouncedInput),
@@ -71,7 +86,18 @@ export const useTicketQuote = (
       debouncedInput.eventId.length > 0 && debouncedInput.lines.length > 0,
     staleTime: 0,
     gcTime: 5 * 60 * 1000,
-    retry: 1,
+    // issue #4934 — ONE quiet retry, after 1 s, only when it can help (a
+    // network failure or a timeout). A refusal or "too many code tries" is
+    // the server's answer: repeating it only adds tries.
+    retry: (failureCount, error) =>
+      failureCount < QUOTE_QUIET_RETRIES &&
+      isQuietlyRetried(classifyQuoteFailure(error)),
+    retryDelay: QUOTE_RETRY_DELAY_MS,
+    // issue #4934 — run even when the browser reports offline, so the buyer is
+    // told at once instead of a paused "Updating…"; and re-check by itself
+    // when the connection comes back.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
 
   return { query, isDebouncing };

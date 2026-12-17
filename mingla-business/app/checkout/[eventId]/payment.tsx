@@ -92,6 +92,15 @@ import { postHogService } from "../../../src/services/postHogService";
 // Per SPEC_ORCH-0849 §3.4.5 + invariant I-PROPOSED-STRIPE-PAYMENTSHEET-PARITY.
 import type { NativeCheckoutExecutor } from "../../../src/payments/NativeCheckoutPaymentBoundary";
 
+import {
+  quoteTotalText,
+  QUOTE_NOTICE_ROOM,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { Button } from "../../../src/components/ui/Button";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Toast } from "../../../src/components/ui/Toast";
@@ -1008,11 +1017,16 @@ function CheckoutPaymentScreenContent({
   );
 
 
+  // issue #4934 — the last good total while a refresh runs; "—" on a failure.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const displayAllIn =
     quote === null
       ? resumable
         ? formatQuoteMoney(resumedHandoff.totalCents, resumedHandoff.currency)
-        : "Updating…"
+        : quoteTotalText(quoteStatus, heldQuote, "Updating…", (held) =>
+            formatQuoteMoney(held.buyerTotalCents, held.currency),
+          )
       : formatQuoteMoney(quote.buyerTotalCents, quote.currency);
 
   // Render an empty shell while defensive guards redirect.
@@ -1077,7 +1091,12 @@ function CheckoutPaymentScreenContent({
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: insets.bottom + 140 },
+          {
+            // issue #4934 — room for the failure notice in the bottom bar,
+            // so it never covers the last lines of the form.
+            paddingBottom:
+              insets.bottom + 140 + (quoteNoticeWanted ? QUOTE_NOTICE_ROOM : 0),
+          },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -1187,6 +1206,9 @@ function CheckoutPaymentScreenContent({
           { paddingBottom: insets.bottom + space[4] },
         ]}
       >
+        {!resumable && quoteNoticeWanted ? (
+          <QuoteFailureNotice />
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalValue}>{displayAllIn}</Text>
