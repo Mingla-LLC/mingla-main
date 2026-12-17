@@ -182,7 +182,8 @@ describe("ORCH-1147R2 — event selection bottom bar binds the all-in (SC-1, SC-
   });
   test("the full-total headline + a11y no longer bind to the bare base", () => {
     expect(src).not.toMatch(/formatCurrency\(\s*totals\.total\b/);
-    expect(src).toMatch(/:\s*headlineAllIn}/); // value branch
+    // issue #4934 — the ready text is now an argument of quoteTotalText(…).
+    expect(src).toMatch(/:\s*headlineAllIn[},]/); // value branch
     expect(src).toMatch(/total \$\{headlineAllIn\}/); // a11y branch
   });
   test("relabels Subtotal → Total", () => {
@@ -225,7 +226,7 @@ describe("ORCH-1147R2 — trip selection bottom bar (installments-aware, SC-2)",
     );
     // The full-total headline no longer reads the bare base...
     expect(src).not.toMatch(/formatCurrency\(\s*totals\.total\b/);
-    expect(src).toMatch(/:\s*headlineAllIn}/);
+    expect(src).toMatch(/:\s*headlineAllIn[},]/); // issue #4934: quoteTotalText arg
     // ...but the deposit branch STILL renders dueTodayCents (unchanged).
     expect(src).toMatch(
       /formatCurrency\(dueTodayCents,\s*totals\.currency,\s*true\)/,
