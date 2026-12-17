@@ -5,7 +5,14 @@
 //
 // Copy uses first names only: never a surname, phone or email.
 
-import type { RenderedMessage } from "./notifyTemplates.ts";
+// Structural twin of `RenderedMessage` in notifyTemplates.ts. Kept local so
+// this module does not import notifyTemplates (and, through it, the SMS
+// adapter and its provider secrets) into notify-message's env-scan closure.
+type RenderedMessage = {
+  push: { title: string; body: string };
+  email: { subject: string; body: string };
+  sms: string;
+};
 
 /** Grouped by `issue_4931_enqueue_host_spell` (payload: count, names, latest). */
 export const HOST_SPELL_CATEGORIES: ReadonlySet<string> = new Set([

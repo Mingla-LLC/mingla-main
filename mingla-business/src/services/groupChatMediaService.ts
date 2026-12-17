@@ -13,6 +13,7 @@
  */
 import { Platform } from "react-native";
 
+import { newUuid } from "../lib/secureId";
 import { supabase } from "./supabase";
 import type { BrandGroupPickedFile } from "./brandGroupFilesService";
 
@@ -82,16 +83,6 @@ export function guestChatMediaPath(conversationId: string, objectId: string, mim
   return `${conversationId}/${objectId.toLowerCase()}.${ext}`;
 }
 
-const newObjectId = (): string => {
-  const cryptoApi = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID();
-  // RFC 4122 v4 from Math.random when the runtime has no crypto.randomUUID.
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-  });
-};
-
 /** The caller's photo and video allowance for today (issue_4114_chat_media_quota). */
 export async function readGuestChatMediaQuota(): Promise<{ usedBytes: number; limitBytes: number }> {
   const { data, error } = await supabase.rpc("issue_4114_chat_media_quota");
@@ -129,7 +120,7 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
   if (quota.usedBytes + (args.file.size ?? 0) > quota.limitBytes) {
     throw new GuestChatMediaError("daily_limit", guestChatMediaErrorCopy("daily_limit"));
   }
-  const path = guestChatMediaPath(args.conversationId, newObjectId(), mime);
+  const path = guestChatMediaPath(args.conversationId, newUuid(), mime);
   const body = await readBody(args.file);
   const { error: uploadError } = await supabase.storage
     .from(GUEST_CHAT_MEDIA_BUCKET)
