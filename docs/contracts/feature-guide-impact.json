@@ -7774,6 +7774,12 @@
         "mingla-business/src/utils/platformFileSystem.native.ts",
         "mingla-business/src/utils/platformFileSystem.ts"
       ]
+    },
+    {
+      "capability_key": "web-download",
+      "paths": [
+        "mingla-marketing/scripts/issue-4936-sitemap-ownership.mjs"
+      ]
     }
   ]
 }
