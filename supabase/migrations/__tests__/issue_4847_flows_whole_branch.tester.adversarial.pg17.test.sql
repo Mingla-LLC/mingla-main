@@ -53,6 +53,13 @@
 --   RT5-5 the leads-into-cards data move makes a twin titled by the plain name, never "Name (email)"
 --   RT5-6 site_public_form_now is exactly one moved form's entry of the public projection, and nothing for other keys
 --   RT5-7 Did not book is cleared (Finished) once a demo is booked on the response's card from any path
+--   RT6-1 (final gate 5) as anon, site_public_form_now is NULL or exactly the anonymous site_public_content entry for every
+--         forms key and injection-shaped probe (archived, draft, never-moved and plain forms give NULL; no draft, scoring or
+--         internal keys); it is plain STABLE SQL with no dynamic EXECUTE, granted only to anon, authenticated and service_role
+--   RT6-2 a twin moved onto a business where its name is taken is refused in exactly an ordinary card's words; a
+--         letters-case rename keeps the twin; a free business makes it an ordinary card
+--   RT6-3 an ordinary live namesake still blocks a restore; with only a twin holding the name the card comes back
+--   RT6-4 a demo booked on the card before the response began never clears Did not book
 --
 -- Statement order: the switch is OFF for SD-1, SD-2, PJ-1, PJ-2 and URL-1 (as shipped), then turned on in this
 -- transaction only. Everything rolls back.
@@ -74,6 +81,11 @@
 -- crm_4847_match_leads and RT5-5 fails; restore the b2d22fc05d flows_responses_list / flows_response_detail and RT5-7
 -- fails; drop site_public_form_now and the suite stops at RT5-6; restore the b2d22fc05d crm_record_create_core gate and
 -- RT5-3, RT5-4 and RT5-5 fail.
+-- Final gate 5 (verified on a fresh replay of 1bbae192d4, each in a rolled-back transaction): drop site_public_form_now's
+-- status = 'live' filter and RT6-1 fails (an archived moved form is served); add moved_at to its entry and RT5-6 and RT6-1
+-- fail; drop the trigger crm_4847_zz_twin_key and RT6-2 fails with RT5-1/RT5-2; restore the M29 crm_record_restore and
+-- RT6-3 fails with RT5-2; make crm_record_restore skip its name check and RT6-3 fails; drop "since" from
+-- flows_card_booking_since and RT6-4 fails.
 BEGIN;
 SET LOCAL client_min_messages = warning;
 CREATE TEMP TABLE wb_results (seq serial, label text, ok boolean, detail text);
@@ -866,6 +878,163 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '', true);
   PERFORM pg_temp.eq('RT5-7 left at the calendar reads Did not book until a teammate books her demo on the card; then Finished, in the detail and the list',
     v_before, 'stopped|true/finished|false/finished|false/0');
+END
+$t$;
+
+-- RT6-1..RT6-6 (final gate 5, 17 Dec 2026): the anonymous one-form read, the twin rename and restore edges, and Did not
+-- book after an earlier booking.
+DO $t$
+DECLARE
+  v_owner constant uuid := '48470000-7e57-4000-a000-0000000006a1';
+  r jsonb; v_x text; v_y text; v_a uuid; v_t uuid; v_b uuid; v_c uuid; v_d uuid; v_form uuid; v_bad text := ''; v_n int := 0;
+  k record; v_all jsonb; v_one jsonb; v_hit text;
+BEGIN
+  -- RT6-1: site_public_form_now gives anon nothing site_public_content does not already give anon: for every key in
+  -- forms (any status, kind or move state), as anon, it is NULL or exactly that form's entry of the anonymous content.
+  -- Archived and draft moved forms, flows never moved, plain forms and injection-shaped keys give NULL.
+  SELECT id INTO v_form FROM public.forms WHERE key = 'tool-venues-followups';
+  -- A moved form taken down (archived) is never served, now or by the one-form read.
+  UPDATE public.forms SET status = 'archived', archived_at = now() WHERE key = (SELECT key FROM public.forms WHERE moved_at IS NOT NULL AND id <> v_form ORDER BY key LIMIT 1);
+  CREATE TEMP TABLE rt6_keys ON COMMIT DROP AS
+    SELECT f.key, f.id, f.status, f.kind, (f.moved_at IS NOT NULL) AS moved FROM public.forms f
+    UNION ALL SELECT x, NULL::uuid, 'probe', 'probe', false FROM unnest(ARRAY[
+      $$tool-venues-followups' OR '1'='1$$, 'tool-%', '%', '', ' tool-venues-followups', 'TOOL-VENUES-FOLLOWUPS',
+      $$tool-venues-followups'; DROP TABLE public.forms; --$$, repeat('x', 5000)]) x;
+  GRANT SELECT ON rt6_keys TO PUBLIC;
+  INSERT INTO rt6_keys SELECT f.key || '-archived-copy', NULL, 'probe', 'probe', false FROM public.forms f WHERE f.id = v_form;
+  EXECUTE 'SET LOCAL ROLE anon';
+  v_all := public.site_public_content()->'forms';
+  FOR k IN SELECT * FROM rt6_keys LOOP
+    v_n := v_n + 1;
+    v_one := public.site_public_form_now(k.key);
+    IF v_one IS NOT NULL THEN
+      IF k.id IS NULL OR v_one IS DISTINCT FROM v_all->(k.id::text) THEN v_bad := v_bad || left(k.key, 40) || ' differs; '; END IF;
+      IF NOT (k.status = 'live' AND k.kind = 'flow' AND k.moved) THEN v_bad := v_bad || left(k.key, 40) || ' (' || k.status || '/' || k.kind || ') served; '; END IF;
+      SELECT string_agg(DISTINCT kk, ',') INTO v_hit FROM pg_temp.jkeys(v_one) kk
+       WHERE kk IN ('points', 'cutoffs', 'cutoff', 'cut_offs', 'score', 'grade_rules', 'rules', 'weights', 'grade_actions', 'scoring',
+                    'draft', 'moved_at', 'use_flow', 'flow_version_id', 'live_version_id', 'created_by', 'updated_by', 'new_card_owner_email', 'routing');
+      IF v_hit IS NOT NULL THEN v_bad := v_bad || k.key || ' carries ' || v_hit || '; '; END IF;
+    ELSIF k.status = 'live' AND k.kind = 'flow' AND k.moved THEN
+      v_bad := v_bad || k.key || ' live moved form missing; ';
+    END IF;
+  END LOOP;
+  EXECUTE 'RESET ROLE';
+  PERFORM pg_temp.chk('RT6-1 as anon the one-form read is NULL or exactly the anonymous content''s entry, for every key and probe (' || v_n || ')',
+    v_bad = '' AND v_n > 10 AND (SELECT count(*) FROM rt6_keys WHERE status = 'live' AND kind = 'flow' AND moved) >= 2, NULLIF(v_bad, ''));
+  PERFORM pg_temp.eq('RT6-1 the one-form read is plain SQL (no dynamic EXECUTE or format), STABLE, and grants only read roles',
+    (SELECT (p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'sql'))::text || ':' || p.provolatile::text || ':'
+            || (p.prosrc !~* '(execute|format\()')::text FROM pg_proc p WHERE p.oid = 'public.site_public_form_now(text)'::regprocedure)
+      || '|' || (SELECT string_agg(DISTINCT a.grantee::regrole::text, ',' ORDER BY a.grantee::regrole::text)
+                   FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE p.oid = 'public.site_public_form_now(text)'::regprocedure AND a.privilege_type = 'EXECUTE'
+                    AND a.grantee <> p.proowner),
+    'true:s:true|anon,authenticated,service_role');
+
+  -- RT6-2: a twin's business changed onto a name and business another live card holds is refused with the same words an
+  -- ordinary card gets; onto a free business it is an ordinary card; a letters-case-only rename keeps the twin.
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_owner, 'rt6-owner@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('rt6-owner@mingla-fixture.org', 'owner', 'active', now()) ON CONFLICT DO NOTHING;
+  r := public.crm_record_create_core('hosts', '{"name":"Kemi Rt6","contact":"Kemi Rt6","business_name":"Harmattan Rt6","owners":[]}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+  v_a := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Kemi Rt6","contact":"Kemi Rt6","business_name":"Harmattan Rt6","name_twin":true,"owners":[]}'::jsonb, 'flows@usemingla.com', 'flow-rt6');
+  v_t := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Kemi Rt6","contact":"Kemi Rt6","business_name":"Lantern Rt6","owners":[]}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+  v_b := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Kemi Rt6","contact":"Kemi Rt6","business_name":"Other Rt6","owners":[]}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+  v_c := (r->'record'->>'id')::uuid;
+  BEGIN
+    PERFORM public.crm_4847_set_person_core(v_t, '{"business_name":"Lantern Rt6"}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+    v_x := 'accepted';
+  EXCEPTION WHEN others THEN v_x := SQLSTATE || '|' || SQLERRM;
+  END;
+  BEGIN
+    PERFORM public.crm_4847_set_person_core(v_c, '{"business_name":"Lantern Rt6"}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+    v_y := 'accepted';
+  EXCEPTION WHEN others THEN v_y := SQLSTATE || '|' || SQLERRM;
+  END;
+  PERFORM pg_temp.eq('RT6-2 a twin moved onto a business where its name is taken is refused, in exactly the words an ordinary card gets',
+    split_part(v_x, ':', 1) || '|' || (v_x = v_y)::text || '|' || (SELECT business_name || ':' || (name_twin IS NOT NULL)::text FROM public.crm_records WHERE id = v_t),
+    '22023|duplicate_name|true|Harmattan Rt6:true');
+  r := public.crm_4847_set_person_core(v_t, '{"person":"kemi  RT6"}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+  v_x := (SELECT (name_twin IS NOT NULL)::text FROM public.crm_records WHERE id = v_t);
+  r := public.crm_4847_set_person_core(v_t, '{"business_name":"Free Rt6"}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+  PERFORM pg_temp.eq('RT6-2 a letters-case rename keeps the twin; a free business makes it an ordinary card',
+    v_x || '|' || (SELECT business_name || ':' || (name_twin IS NULL)::text FROM public.crm_records WHERE id = v_t), 'true|Free Rt6:true');
+
+  -- RT6-3: restore edges. An ordinary deleted card whose name an ordinary live card holds is still refused (the guard is
+  -- not loosened); a deleted twin restores beside its namesake (RT5-2); a deleted ordinary card whose name only a twin holds
+  -- restores, and the twin keeps its mark.
+  r := public.crm_record_create_core('hosts', '{"name":"Dayo Rt6","contact":"Dayo Rt6","business_name":"Harmattan Rt6","owners":[]}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+  v_d := (r->'record'->>'id')::uuid;
+  UPDATE public.crm_records SET deleted_at = now(), deleted_by = 'rt6' WHERE id = v_d;
+  r := public.crm_record_create_core('hosts', '{"name":"Dayo Rt6","contact":"Dayo Rt6","business_name":"Harmattan Rt6","owners":[]}'::jsonb, 'rt6.seed@mingla-fixture.org', NULL);
+  v_b := (r->'record'->>'id')::uuid;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated', 'email', 'rt6-owner@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    r := public.crm_record_restore(v_d);
+    v_x := 'restored';
+  EXCEPTION WHEN others THEN v_x := SQLSTATE || '|' || split_part(SQLERRM, ':', 1);
+  END;
+  EXECUTE 'RESET ROLE';
+  -- Now the ordinary namesake goes and a twin takes its place; the deleted ordinary card may come back.
+  UPDATE public.crm_records SET deleted_at = now(), deleted_by = 'rt6' WHERE id = v_b;
+  r := public.crm_record_create_core('hosts', '{"name":"Dayo Rt6","contact":"Dayo Rt6","business_name":"Harmattan Rt6","name_twin":true,"owners":[]}'::jsonb, 'flows@usemingla.com', 'flow-rt6');
+  v_c := (r->'record'->>'id')::uuid;
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    r := public.crm_record_restore(v_d);
+    v_x := v_x || '|' || (r->>'changed');
+  EXCEPTION WHEN others THEN v_x := v_x || '|' || SQLSTATE || '|' || split_part(SQLERRM, ':', 1);
+  END;
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.eq('RT6-3 an ordinary namesake still blocks a restore; with only a twin holding the name the card comes back and the twin keeps its mark',
+    v_x || '|' || (SELECT (deleted_at IS NULL)::text FROM public.crm_records WHERE id = v_d) || '|' || (SELECT (name_twin IS NOT NULL)::text FROM public.crm_records WHERE id = v_c),
+    '22023|duplicate_name|true|true|true');
+EXCEPTION WHEN others THEN
+  PERFORM pg_temp.chk('RT6-1..3 block raised', false, SQLSTATE || ' ' || SQLERRM);
+END
+$t$;
+
+-- RT6-4: a demo booked on the card BEFORE the response began does not hide a fresh Did not book; one booked after it does.
+DO $t$
+DECLARE
+  v_web constant uuid := '48470000-7e57-4000-a000-0000000006d1';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_left uuid; v_card uuid; v_bk uuid; r jsonb; v_s text;
+BEGIN
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"book","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"book","type":"booking","calendar_key":"host-demo"}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('wb-rt6-dnb', 'WB did not book 6', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('f', 64), v_web, 'WB RT6') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver, use_flow = true WHERE id = v_flow;
+  UPDATE public.ops_settings SET value = '{"on": true}'::jsonb WHERE key = 'flows_runtime_on';
+  r := public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Chidi Rt6","email":"chidi.rt6@harmattan-rt6.org","phone_e164":"+2348030006699","phone_country":"NG"}'::jsonb,
+    'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.id, s.crm_record_id INTO v_left, v_card FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'chidi.rt6@harmattan-rt6.org';
+  UPDATE public.form_submissions SET step_reached = 'book', updated_at = now() - interval '2 hours', created_at = now() - interval '3 hours' WHERE id = v_left;
+  -- An old demo on the same card, booked a month before this response began.
+  INSERT INTO public.book_call_leads (booking_key, audience, icp, name, email, venue, call_at, status, source, phone_e164, created_at)
+  VALUES ('gcal:wb-rt6-old', 'host', 'events', 'Chidi Rt6', 'chidi.rt6@harmattan-rt6.org', 'Harmattan Rt6', now() - interval '25 days', 'booked', 'staff', '+2348030006699', now() - interval '30 days')
+  RETURNING id INTO v_bk;
+  INSERT INTO public.crm_record_demos (booking_id, record_id, link_source, linked_by, linked_via)
+  VALUES (v_bk, v_card, 'picked', 'wb-rt6-web@mingla-fixture.org', 'staff_book') ON CONFLICT (booking_id) DO UPDATE SET record_id = EXCLUDED.record_id;
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_web, 'wb-rt6-web@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES ('wb-rt6-web@mingla-fixture.org', 'website', 'active', now());
+  PERFORM set_config('request.jwt.claim.sub', v_web::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_web, 'role', 'authenticated', 'email', 'wb-rt6-web@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  r := public.flows_response_detail(v_left);
+  v_s := (r->>'state') || '|' || (r->>'did_not_book');
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_flow, 'status', 'all'));
+  v_s := v_s || '/' || (SELECT (x->>'state') || '|' || (x->>'did_not_book') FROM jsonb_array_elements(r->'rows') x WHERE (x->>'response_id')::uuid = v_left);
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.eq('RT6-4 a demo booked before the response began does not clear Did not book (detail and list)', v_s, 'stopped|true/stopped|true');
 END
 $t$;
 
