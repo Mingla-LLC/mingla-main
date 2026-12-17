@@ -9,7 +9,8 @@
 --   B-01  objects exist; flag OFF; every function SECURITY DEFINER, pinned search_path, service
 --         role only; the sweep cron is scheduled; no literal person address (NO-DEFAULT-PERSON)
 --   H-1   HOST-NO-CONTACT: no authenticated-executable function references the unfinished
---         tables (S1 allowlist is empty; S3 adds each host function here with a call)
+--         tables outside the host allowlist (S2 settings pair, S3 host functions; each is called
+--         and its keys checked in the reminders suite G-1 or the host suite HS-2)
 --   H-2   a brand member's direct SELECT on every unfinished table is 42501; anon too
 --   H-3   checkout-session read path: a brand member reads no row (no contact) for an expired
 --         unpaid session, and still reads the paid session and its order (Orders unchanged)
@@ -158,8 +159,12 @@ DECLARE
   -- S2: the Checkout reminders settings pair. They read and write only the two settings tables
   -- (and cancel booked reminders when turned off); each is called as a brand member, and its
   -- answer checked for contact, in issue_4928_unfinished_reminders.implementor.pg17.test.sql (G-1).
-  -- S3 adds each host function here and calls it below.
-  v_allow text[] := ARRAY['biz_checkout_reminder_settings_get', 'biz_checkout_reminder_settings_set']::text[];
+  -- S3: the host's Unfinished tile, page, person sheet and Orders' "After reminder". Each one is
+  -- called as a brand member, its exact key list asserted and its answer checked for every
+  -- seeded email and phone in issue_4928_unfinished_host.implementor.pg17.test.sql (HS-2).
+  v_allow text[] := ARRAY['biz_checkout_reminder_settings_get', 'biz_checkout_reminder_settings_set',
+                          'biz_unfinished_checkout_summary', 'biz_unfinished_checkouts_list',
+                          'biz_unfinished_checkout_stop', 'biz_event_recovered_order_ids']::text[];
   v_bad text;
 BEGIN
   SELECT string_agg(p.proname, ', ') INTO v_bad

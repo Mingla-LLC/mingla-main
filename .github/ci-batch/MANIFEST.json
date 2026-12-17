@@ -22757,6 +22757,8 @@
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.tester.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.tester.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4928_unfinished_host.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4928_unfinished_host.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_reminders.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_reminders.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
@@ -29268,6 +29270,8 @@
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.tester.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.tester.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4928_unfinished_host.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4928_unfinished_host.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_reminders.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_reminders.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
@@ -56590,5 +56594,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "95fe66cbd497c46a49a2ba682635a75a064f0ed7636cc458d49b11f101024600"
+  "phase3eContractSha256": "ec04765839498f1262e92b34ce99bc5fe0ed612de6cc9f2e634f532e18e1856c"
 }

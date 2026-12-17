@@ -23,6 +23,10 @@
 --      _mark_message for the unfinished-checkout-remind edge function, per-message Finish booking
 --      token hashes, the host's reminder settings (biz_checkout_reminder_settings_get / _set) and
 --      cron unfinished-checkouts-remind every 5 minutes (vault-invoked like the forms sender).
+--   7. (S3) The host's Unfinished tile, page and person sheet, and Orders' "After reminder":
+--      biz_unfinished_checkout_summary / biz_unfinished_checkouts_list / biz_unfinished_checkout_stop /
+--      biz_event_recovered_order_ids (marketing_manager+ to read, event_manager+ to stop; no contact),
+--      over the internal unfinished_checkout_host_row / unfinished_checkout_host_brand.
 --   5. Hosts no longer receive buyer contact for checkout sessions that never became an order:
 --      the brand-team read policy on ticket_checkout_sessions is limited to sessions with an
 --      order. Paid buyers stay visible to hosts through Orders, unchanged. Ships regardless of
@@ -34,6 +38,10 @@
 --
 -- ROLLBACK (manual):
 --   SELECT cron.unschedule('unfinished-checkouts-sweep'); SELECT cron.unschedule('unfinished-checkouts-remind');
+--   DROP FUNCTION IF EXISTS public.biz_unfinished_checkout_summary(uuid),
+--     public.biz_unfinished_checkouts_list(uuid, uuid, text), public.biz_unfinished_checkout_stop(uuid, uuid),
+--     public.biz_event_recovered_order_ids(uuid), public.unfinished_checkout_host_row(uuid),
+--     public.unfinished_checkout_host_brand(uuid, text);
 --   DROP FUNCTION IF EXISTS public.unfinished_checkout_claim_due(integer),
 --     public.unfinished_checkout_send_context(uuid), public.unfinished_checkout_occurrence_start(uuid), public.unfinished_checkout_begin_send(uuid, text, timestamptz, uuid),
 --     public.unfinished_checkout_mark_message(uuid, text, text, timestamptz),
@@ -1233,6 +1241,267 @@ GRANT EXECUTE ON FUNCTION public.unfinished_checkout_mark_message(uuid, text, te
 GRANT EXECUTE ON FUNCTION public.unfinished_checkout_code_fits_event(uuid, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.biz_checkout_reminder_settings_get(uuid, uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.biz_checkout_reminder_settings_set(jsonb) TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 3c. (S3) The host's Unfinished tile, page and person sheet, and Orders' "After reminder".
+--
+-- I-4928-HOST-NO-CONTACT: every function here answers with an explicit key list that holds no
+-- email, phone, contact or wa key and no contact value. `reachableBy` is method names only.
+-- Reads need the rank that opens the event's Orders from the tile page, marketing_manager (20)
+-- and up: scanners (10) and non-members are refused. Stop reminders needs the rank that edits
+-- the event (event_manager, 40). With the checkout_recovery flag off nobody is listed or counted.
+-- ---------------------------------------------------------------------------
+
+-- One waiting person as the host sees them. (Internal: not executable by anon or authenticated.)
+-- status: stopped > unsubscribed > reminded > waiting.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_host_row(p_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  u public.unfinished_checkouts%ROWTYPE;
+  v_unsub boolean;
+  v_reach text[] := ARRAY[]::text[];
+  v_sent_any boolean;
+BEGIN
+  SELECT * INTO u FROM public.unfinished_checkouts WHERE id = p_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  v_unsub := u.email IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.marketing_unsubscribes mu
+     WHERE lower(mu.contact_email) = u.email AND mu.channel IN ('email','all')
+       AND (mu.scope = 'global' OR (mu.scope = 'brand' AND mu.brand_id = u.brand_id)
+            OR (mu.scope = 'account' AND mu.account_id IN (
+                  SELECT b.account_id FROM public.brands b WHERE b.id = u.brand_id))));
+  -- Best method first (D11): push, email, SMS. Method names only, never the contact itself.
+  IF u.buyer_user_id IS NOT NULL AND public.brand_form_push_eligible(u.buyer_user_id) THEN
+    v_reach := v_reach || 'push'::text;
+  END IF;
+  IF u.email IS NOT NULL AND NOT v_unsub THEN
+    v_reach := v_reach || 'email'::text;
+  END IF;
+  IF u.phone_e164 IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM public.marketing_unsubscribes mu
+        WHERE mu.contact_phone = u.phone_e164 AND mu.channel IN ('sms','all')
+          AND (mu.scope = 'global' OR (mu.scope = 'brand' AND mu.brand_id = u.brand_id)
+               OR (mu.scope = 'account' AND mu.account_id IN (
+                     SELECT b.account_id FROM public.brands b WHERE b.id = u.brand_id)))) THEN
+    v_reach := v_reach || 'sms'::text;
+  END IF;
+  v_sent_any := EXISTS (SELECT 1 FROM public.unfinished_checkout_messages m
+                         WHERE m.unfinished_id = u.id AND m.state = 'sent');
+  RETURN jsonb_build_object(
+    'id', u.id,
+    'name', NULLIF(btrim(COALESCE(u.name, '')), ''),
+    'cartLines', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+               'label', COALESCE(tt.name, 'Ticket'),
+               'qty', GREATEST(COALESCE((x.elem->>'qty')::int, 1), 1)) ORDER BY x.ord)
+        FROM jsonb_array_elements(COALESCE(u.cart->'lines', '[]'::jsonb)) WITH ORDINALITY AS x(elem, ord)
+        LEFT JOIN public.ticket_types tt
+          ON tt.event_id = u.event_id AND tt.id::text = x.elem->>'ticket_type_id'), '[]'::jsonb),
+    'totalMinor', u.cart_total_minor,
+    'currency', u.currency,
+    'step', u.step,
+    'leftAt', u.last_activity_at,
+    'status', CASE WHEN NOT u.reminders_on THEN 'stopped'
+                   WHEN v_unsub THEN 'unsubscribed'
+                   WHEN v_sent_any THEN 'reminded'
+                   ELSE 'waiting' END,
+    'reachableBy', to_jsonb(v_reach),
+    'nextReminder', (SELECT jsonb_build_object('kind', m.kind, 'dueAt', m.due_at)
+                       FROM public.unfinished_checkout_messages m
+                      WHERE m.unfinished_id = u.id AND m.state = 'scheduled'
+                        AND m.kind IN ('reminder_1','reminder_2')
+                      ORDER BY m.due_at LIMIT 1),
+    'lastReminder', (SELECT jsonb_build_object('kind', m.kind, 'sentAt', m.sent_at)
+                       FROM public.unfinished_checkout_messages m
+                      WHERE m.unfinished_id = u.id AND m.state = 'sent'
+                        AND m.kind IN ('reminder_1','reminder_2')
+                      ORDER BY m.sent_at DESC LIMIT 1),
+    'timeline', (
+      SELECT COALESCE(jsonb_agg(t.item ORDER BY t.ts, t.ord), '[]'::jsonb) FROM (
+        SELECT u.created_at AS ts, 1 AS ord,
+               jsonb_build_object('at', u.created_at, 'kind', 'started') AS item
+        UNION ALL
+        SELECT u.last_activity_at, 2,
+               jsonb_build_object('at', u.last_activity_at, 'kind', 'left', 'step', u.step)
+        UNION ALL
+        SELECT COALESCE(m.sent_at, m.due_at), 3,
+               jsonb_build_object('at', COALESCE(m.sent_at, m.due_at),
+                 'kind', CASE m.kind WHEN 'host_message' THEN 'messaged'
+                                     WHEN 'reminder_1' THEN 'reminder_1' ELSE 'reminder_2' END,
+                 'state', CASE WHEN m.state = 'sent' THEN 'sent' ELSE 'due' END)
+          FROM public.unfinished_checkout_messages m
+         WHERE m.unfinished_id = u.id
+           AND (m.state = 'sent' OR (m.state = 'scheduled' AND m.kind <> 'host_message'))
+           AND COALESCE(m.sent_at, m.due_at) IS NOT NULL
+        UNION ALL
+        SELECT u.reminders_stopped_at, 4,
+               jsonb_build_object('at', u.reminders_stopped_at, 'kind', 'reminders_stopped')
+         WHERE u.reminders_stopped_at IS NOT NULL
+        UNION ALL
+        SELECT y.ts, 5, jsonb_build_object('at', y.ts, 'kind', 'unsubscribed')
+          FROM (SELECT min(mu.unsubscribed_at) AS ts FROM public.marketing_unsubscribes mu
+                 WHERE v_unsub AND lower(mu.contact_email) = u.email
+                   AND mu.channel IN ('email','all')) y
+         WHERE y.ts IS NOT NULL
+      ) t));
+END;
+$fn$;
+
+-- The event's brand when the caller holds p_min_role on it; otherwise 42501. An unknown or
+-- deleted event answers the same, so ids cannot be probed. (Internal.)
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_host_brand(p_event_id uuid, p_min_role text)
+RETURNS uuid
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_brand uuid;
+BEGIN
+  SELECT ev.brand_id INTO v_brand FROM public.events ev WHERE ev.id = p_event_id AND ev.deleted_at IS NULL;
+  IF v_uid IS NULL OR v_brand IS NULL
+     OR COALESCE(public.biz_brand_effective_rank(v_brand, v_uid), 0) < public.biz_role_rank(p_min_role) THEN
+    RAISE EXCEPTION 'insufficient_permission' USING ERRCODE = '42501';
+  END IF;
+  RETURN v_brand;
+END;
+$fn$;
+
+-- The tile and the page's top card: {flagOn, waiting, reminded, paidAfterReminder,
+-- recoveredMinor, currency, remindersOn}. Counts only: no person, no contact.
+CREATE OR REPLACE FUNCTION public.biz_unfinished_checkout_summary(p_event_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_brand uuid;
+  v_flag boolean;
+  v_on boolean;
+  v_waiting integer := 0;
+  v_reminded integer := 0;
+  v_paid integer := 0;
+  v_recovered bigint := 0;
+  v_currency text;
+BEGIN
+  v_brand := public.unfinished_checkout_host_brand(p_event_id, 'marketing_manager');
+  v_flag := COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false);
+  SELECT COALESCE(es.enabled, bs.enabled, true) INTO v_on
+    FROM (SELECT 1) one
+    LEFT JOIN public.event_checkout_reminder_settings es ON es.event_id = p_event_id
+    LEFT JOIN public.brand_checkout_reminder_settings bs ON bs.brand_id = v_brand;
+  IF v_flag THEN
+    SELECT count(*), count(*) FILTER (WHERE EXISTS (
+             SELECT 1 FROM public.unfinished_checkout_messages m WHERE m.unfinished_id = u.id AND m.state = 'sent'))
+      INTO v_waiting, v_reminded
+      FROM public.unfinished_checkouts u
+     WHERE u.event_id = p_event_id AND u.status = 'unfinished' AND NOT u.is_test;
+  END IF;
+  -- What came back after a reminder stays, whatever the flag: it is history (the top card).
+  SELECT count(*), COALESCE(sum(u.recovered_minor), 0), max(u.currency)
+    INTO v_paid, v_recovered, v_currency
+    FROM public.unfinished_checkouts u
+   WHERE u.event_id = p_event_id AND u.status = 'paid' AND u.recovered;
+  RETURN jsonb_build_object(
+    'flagOn', v_flag, 'waiting', v_waiting, 'reminded', v_reminded,
+    'paidAfterReminder', v_paid, 'recoveredMinor', v_recovered,
+    'currency', upper(COALESCE(v_currency, (SELECT ev.currency FROM public.events ev WHERE ev.id = p_event_id))),
+    'remindersOn', COALESCE(v_on, true));
+END;
+$fn$;
+
+-- The page: people still waiting (status 'unfinished', not test), newest first, 50 a page.
+-- p_after is the previous page's last id; p_query matches the name (case-insensitive).
+-- {rows:[host rows], nextCursor, flagOn}. A paid person is never listed.
+CREATE OR REPLACE FUNCTION public.biz_unfinished_checkouts_list(
+  p_event_id uuid, p_after uuid DEFAULT NULL, p_query text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_flag boolean;
+  v_cursor_at timestamptz;
+  v_q text := NULLIF(btrim(COALESCE(p_query, '')), '');
+  v_ids uuid[];
+  v_more boolean;
+BEGIN
+  PERFORM public.unfinished_checkout_host_brand(p_event_id, 'marketing_manager');
+  IF v_q IS NOT NULL AND length(v_q) > 80 THEN
+    RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
+  END IF;
+  v_flag := COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false);
+  IF NOT v_flag THEN
+    RETURN jsonb_build_object('rows', '[]'::jsonb, 'nextCursor', NULL, 'flagOn', false);
+  END IF;
+  IF p_after IS NOT NULL THEN
+    SELECT u.last_activity_at INTO v_cursor_at FROM public.unfinished_checkouts u
+     WHERE u.id = p_after AND u.event_id = p_event_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023'; END IF;
+  END IF;
+  SELECT array_agg(z.id ORDER BY z.last_activity_at DESC, z.id DESC) INTO v_ids FROM (
+    SELECT u.id, u.last_activity_at FROM public.unfinished_checkouts u
+     WHERE u.event_id = p_event_id AND u.status = 'unfinished' AND NOT u.is_test
+       AND (v_q IS NULL OR u.name ILIKE
+              '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%')
+       AND (p_after IS NULL OR (u.last_activity_at, u.id) < (v_cursor_at, p_after))
+     ORDER BY u.last_activity_at DESC, u.id DESC
+     LIMIT 51) z;
+  v_ids := COALESCE(v_ids, ARRAY[]::uuid[]);
+  v_more := cardinality(v_ids) > 50;
+  IF v_more THEN v_ids := v_ids[1:50]; END IF;
+  RETURN jsonb_build_object(
+    'rows', COALESCE((SELECT jsonb_agg(public.unfinished_checkout_host_row(i.id) ORDER BY i.ord)
+                        FROM unnest(v_ids) WITH ORDINALITY AS i(id, ord)), '[]'::jsonb),
+    'nextCursor', CASE WHEN v_more THEN v_ids[50] END,
+    'flagOn', true);
+END;
+$fn$;
+
+-- Stop reminders for one person (the rank that edits the event). Cancels their scheduled
+-- automatic reminders; a host Message is not touched. Idempotent. Answers the person's row.
+CREATE OR REPLACE FUNCTION public.biz_unfinished_checkout_stop(p_event_id uuid, p_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  u public.unfinished_checkouts%ROWTYPE;
+BEGIN
+  PERFORM public.unfinished_checkout_host_brand(p_event_id, 'event_manager');
+  SELECT * INTO u FROM public.unfinished_checkouts
+   WHERE id = p_id AND event_id = p_event_id AND status IN ('open','unfinished') AND NOT is_test
+   FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002'; END IF;
+  IF u.reminders_on THEN
+    UPDATE public.unfinished_checkouts
+       SET reminders_on = false, reminders_stopped_at = now(), reminders_stopped_by = auth.uid()
+     WHERE id = u.id;
+  END IF;
+  UPDATE public.unfinished_checkout_messages
+     SET state = 'cancelled', claimed_at = NULL, skip_reason = 'host_stopped'
+   WHERE unfinished_id = u.id AND state = 'scheduled' AND kind IN ('reminder_1','reminder_2');
+  RETURN public.unfinished_checkout_host_row(u.id);
+END;
+$fn$;
+
+-- Orders' "After reminder" label: the event's order ids that count as recovered (D9-A).
+CREATE OR REPLACE FUNCTION public.biz_event_recovered_order_ids(p_event_id uuid)
+RETURNS uuid[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+BEGIN
+  PERFORM public.unfinished_checkout_host_brand(p_event_id, 'marketing_manager');
+  RETURN COALESCE((SELECT array_agg(DISTINCT u.order_id) FROM public.unfinished_checkouts u
+                    WHERE u.event_id = p_event_id AND u.status = 'paid' AND u.recovered
+                      AND u.order_id IS NOT NULL), ARRAY[]::uuid[]);
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.unfinished_checkout_host_row(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_host_brand(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.biz_unfinished_checkout_summary(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.biz_unfinished_checkouts_list(uuid, uuid, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.biz_unfinished_checkout_stop(uuid, uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.biz_event_recovered_order_ids(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_host_row(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_host_brand(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.biz_unfinished_checkout_summary(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.biz_unfinished_checkouts_list(uuid, uuid, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.biz_unfinished_checkout_stop(uuid, uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.biz_event_recovered_order_ids(uuid) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 4. Cron (pure SQL; no secret, no edge call)
