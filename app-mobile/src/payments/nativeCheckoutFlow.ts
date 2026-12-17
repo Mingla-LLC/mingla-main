@@ -40,6 +40,10 @@ import { initStripe } from "@stripe/stripe-react-native";
 import * as WebBrowser from "expo-web-browser";
 
 import { supabase } from "../services/supabase";
+import {
+  clearUnfinishedKey,
+  peekUnfinishedKey,
+} from "../services/unfinishedCheckoutService";
 import { checkoutAdTrackingFields } from "./checkoutAdTracking";
 import {
   extractFunctionError,
@@ -582,6 +586,17 @@ let singleFlightSeq = 0;
  * a checkout is mid-flight must not strand the guard and deaden every later
  * buy tap for the life of the process.
  */
+/**
+ * #4928 — the unfinished-checkout key for this event, only when the cart sheet started a record
+ * (TicketCartSheet → startUnfinished). Omitted otherwise, so the create body is byte-identical.
+ */
+export const unfinishedKeyField = (
+  eventId: string,
+): { unfinishedKey?: string } => {
+  const key = peekUnfinishedKey(eventId);
+  return key !== undefined ? { unfinishedKey: key } : {};
+};
+
 export const clearAllHeldHandoffs = (): void => {
   // issue #3281 (bundle 6d) — also bumps the shared sign-out generation, so a
   // checkout still in flight can no longer hold, open, report or clear
@@ -1159,6 +1174,9 @@ export const useNativeCheckoutFlow = (): ((
           eventId: input.eventId,
           surface: "native",
           returnContract: "host_v1",
+          // #4928 — links this session to the buyer's unfinished checkout, only when the cart
+          // started one (omitted otherwise, so the request is byte-identical).
+          ...unfinishedKeyField(input.eventId),
           // #4238 P1-4: the "share usage data" switch rides the checkout so the
           // server's af_purchase post honours it (session ad_tracking_opt_out).
           ...checkoutAdTrackingFields(),
@@ -1244,6 +1262,10 @@ export const useNativeCheckoutFlow = (): ((
         },
       },
     );
+
+    // #4928 — the session now carries this attempt's unfinished record; a later cart is a new
+    // attempt (the server folds it into the same person's live record by account).
+    if (!error) clearUnfinishedKey(input.eventId);
 
     // Signed out while the create was in flight: whatever it answered belongs
     // to the account that left. Never present, hold, persist or open it.

@@ -233,6 +233,15 @@ jest.mock("../../../services/consentService", () => ({
   recordConsent: jest.fn(() => Promise.resolve({ ok: true, inserted: 1, deduped: 0 })),
 }));
 
+// #4928: the unfinished-checkout start is a fire-and-forget call; the real module loads the
+// Supabase client (expo-constants), which these render suites never set up.
+jest.mock("../../../services/unfinishedCheckoutService", () => ({
+  startUnfinished: jest.fn(() => Promise.resolve(false)),
+  peekUnfinishedKey: jest.fn(() => undefined),
+  clearUnfinishedKey: jest.fn(),
+  unfinishedKeyFor: jest.fn(() => "4928-unfinished-key"),
+}));
+
 jest.mock("../../../services/tripIntakeSchemaService", () => ({
   buildIntakeFormData: () => [],
   createIntakeUploadSessionId: () => "3859-upload-session",

@@ -46,6 +46,12 @@ import { brandEditReturnTarget } from "../../../src/utils/brandEditReturn";
 
 // #3493 — BrandDeleteSheet loads on demand, through the same lazy owner as the
 // Account tab and Hub layout; a static import here kept it in `__common`.
+// #4928 S2 — Checkout reminders, brand default: its own on-demand chunk.
+const LazyCheckoutRemindersSettings = React.lazy(() =>
+  import("../../../src/components/checkoutReminders/CheckoutRemindersSettings").then((m) => ({
+    default: m.CheckoutRemindersSettings,
+  })),
+);
 const LazyBrandDeleteSheet = React.lazy(async () => {
   const mod = await import("../../../src/components/brand/BrandDeleteSheet");
   return { default: mod.BrandDeleteSheet };
@@ -185,6 +191,22 @@ export default function BrandEditRoute(): React.ReactElement {
     },
     [router, setCurrentBrand],
   );
+
+  // #4928 S2 — the brand default for Checkout reminders (`?section=checkout-reminders`).
+  if (sectionParam === "checkout-reminders" && brand !== null && brandId !== null) {
+    return (
+      <View style={{ flex: 1, paddingTop: insets.top }}>
+        <Suspense fallback={null}>
+          <LazyCheckoutRemindersSettings
+            mode="brand"
+            brandId={brand.id}
+            brandName={brand.displayName}
+            onBack={handleBack}
+          />
+        </Suspense>
+      </View>
+    );
+  }
 
   return (
     <View

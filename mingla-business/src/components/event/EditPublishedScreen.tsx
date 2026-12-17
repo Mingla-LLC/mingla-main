@@ -163,6 +163,11 @@ const GuestQuestionsRow = React.lazy(() =>
   import("../forms/formsOwner").then((m) => ({ default: m.GuestQuestionsRow })),
 );
 
+// #4928 S2 — the "Checkout reminders" entry row (event), on demand like the row above.
+const CheckoutRemindersEntryRow = React.lazy(
+  () => import("../checkoutReminders/CheckoutRemindersEntryRow"),
+);
+
 /**
  * #4514 — where the "Guest questions" row sits: right after "Tickets" on a
  * ticketed event (before Settings) and right after "RSVP" on an RSVP, the last
@@ -224,6 +229,7 @@ import type { NewTicketPreset } from "../../utils/ticketLinkEligibility";
 import {
   SECTIONS,
   sectionsForMode,
+  checkoutRemindersAfterSection,
   type SectionConfig,
   type SectionKey,
 } from "./editPublishedSections";
@@ -1981,6 +1987,20 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     leaveEdit();
   }, [hasUnsavedEdits, leaveEdit]);
   useUnsavedChangesGuard({ dirty: hasUnsavedEdits, onRequestLeave: handleBack });
+  // #4928 S2 — opening Checkout reminders leaves this editor, so with unsaved edits it asks
+  // through the same discard dialog; Discard runs the held step instead of closing.
+  const heldLeaveRef = useRef<(() => void) | null>(null);
+  const guardLeave = useCallback(
+    (proceed: () => void): void => {
+      if (!hasUnsavedEdits) {
+        proceed();
+        return;
+      }
+      heldLeaveRef.current = proceed;
+      setDiscardOpen(true);
+    },
+    [hasUnsavedEdits],
+  );
 
   // ---- Section body renderer ----
   const renderSectionBody = useCallback(
@@ -2289,6 +2309,19 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
                 />
               </React.Suspense>
             ) : null}
+            {sec.key === checkoutRemindersAfterSection(rsvpMode) &&
+            brandId !== null &&
+            liveEvent.serverEventId !== null ? (
+              <React.Suspense fallback={null}>
+                <CheckoutRemindersEntryRow
+                  brandId={brandId}
+                  eventId={liveEvent.serverEventId}
+                  eventRouteId={liveEvent.id}
+                  guard={guardLeave}
+                  testID="edit-checkout-reminders-row"
+                />
+              </React.Suspense>
+            ) : null}
             </React.Fragment>
           );
         })}
@@ -2447,10 +2480,16 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       {/* #4420 — unsaved changes on close */}
       <ConfirmDialog
         visible={discardOpen}
-        onClose={() => setDiscardOpen(false)}
+        onClose={() => {
+          heldLeaveRef.current = null;
+          setDiscardOpen(false);
+        }}
         onConfirm={() => {
           setDiscardOpen(false);
-          leaveEdit();
+          const held = heldLeaveRef.current;
+          heldLeaveRef.current = null;
+          if (held !== null) held();
+          else leaveEdit();
         }}
         title={UNSAVED_CHANGES_DIALOG.title}
         description={UNSAVED_CHANGES_DIALOG.description}

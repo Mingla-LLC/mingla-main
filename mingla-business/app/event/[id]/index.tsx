@@ -104,6 +104,8 @@ import {
   useEndBusinessEventTicketSales,
 } from "../../../src/hooks/useBusinessEvents";
 import { useEventOrders } from "../../../src/hooks/useEventOrders";
+// #4928 S3 — Unfinished checkouts: the tile shows only while someone is waiting.
+import { useUnfinishedTileCount } from "../../../src/hooks/useUnfinishedTileCount";
 import {
   cancelDialogDescription,
   cancelDoneToast,
@@ -597,6 +599,16 @@ export default function EventDetailScreen(): React.ReactElement {
   }, [event, isServerBackedEvent, router, showToast]);
 
   const eventOrdersQuery = useEventOrders(event?.id ?? null);
+  // #4928 S3 — the Unfinished tile: ticketed events, marketing manager and up (never a scanner),
+  // and only while at least one person is waiting (the count is 0 while the Mingla switch is off).
+  const unfinishedWaiting = useUnfinishedTileCount({
+    eventId: event !== null ? (event.serverEventId ?? event.id) : null,
+    isTicketedEvent:
+      isServerBackedEvent &&
+      event !== null &&
+      (event.event_type === undefined || event.event_type === "event"),
+    role: currentBrandRole,
+  });
   // #4830 — "12 of 50 free tickets given" per ticket, from the server.
   const offerUsageQuery = useEventOfferUsage(
     isServerBackedEvent ? (event?.id ?? null) : null,
@@ -1128,6 +1140,7 @@ export default function EventDetailScreen(): React.ReactElement {
                   dates: event.whenMode === "multi_date",
                   doorSales: event.inPersonPaymentsEnabled === true,
                   brandPage: brand !== null,
+                  unfinished: unfinishedWaiting > 0,
                 });
                 const ordersSub = ordersReady
                   ? null
@@ -1234,6 +1247,21 @@ export default function EventDetailScreen(): React.ReactElement {
                           label="Orders"
                           sub={ordersSub ?? `${totalSoldCount} sold`}
                           onPress={handleOrders}
+                        />
+                      );
+                    case "unfinished":
+                      // #4928 S3 — right after Orders; gone when nobody is waiting.
+                      return (
+                        <ActionTile
+                    fill
+                          key={key}
+                          icon="clock"
+                          label="Unfinished"
+                          sub={`${unfinishedWaiting} waiting`}
+                          badge={unfinishedWaiting}
+                          accessibilityLabel={`Unfinished checkouts, ${unfinishedWaiting} waiting`}
+                          onPress={() => router.push(`/event/${event.id}/unfinished` as never)}
+                          testID="event-tile-unfinished"
                         />
                       );
                     case "insights":

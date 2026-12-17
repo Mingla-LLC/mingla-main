@@ -1000,6 +1000,16 @@
       "capability_keys": []
     },
     {
+      "pattern": "/event/[id]/unfinished",
+      "params": [
+        "id"
+      ],
+      "title": "Unfinished",
+      "title_source": "path",
+      "file": "mingla-business/app/event/[id]/unfinished/index.tsx",
+      "capability_keys": []
+    },
+    {
       "pattern": "/event/create",
       "params": [],
       "title": "Event create",
