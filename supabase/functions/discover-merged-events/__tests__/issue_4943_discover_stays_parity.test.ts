@@ -17,15 +17,18 @@ import { assert, assertEquals, assertThrows } from 'https://deno.land/std@0.224.
 import {
   type DiscoverSnapshot,
   discoverStaysFacets,
+  discoverContext,
   discoverStaysItems,
+  localizeDiscoverSnapshot,
   SnapshotCannotAnswer,
 } from '../../_shared/discoverSnapshot.ts';
 
 const fixture = JSON.parse(await Deno.readTextFile(new URL('./fixtures/issue_4943_discover_stays_parity.json', import.meta.url)));
 const now = new Date(fixture.now);
 const afterHold = new Date(fixture.nowAfter);
-const snap = fixture.snapshot as DiscoverSnapshot;
-const snapAfter = fixture.snapshotAfter as DiscoverSnapshot;
+const centre = { name: 'W6 City', lat: 6.45, lng: 3.40 };
+const snap = localizeDiscoverSnapshot(fixture.snapshot as DiscoverSnapshot, centre);
+const snapAfter = localizeDiscoverSnapshot(fixture.snapshotAfter as DiscoverSnapshot, centre);
 
 Deno.test('S-0 the fixture is not vacuous: two stays, two time zones, the hold changes answers', () => {
   assertEquals((snap.stays ?? []).length, 2);
@@ -65,4 +68,18 @@ Deno.test('S-4 the engine reads only the published answers (no inventory needed)
   assertThrows(() => discoverStaysItems(snap, { filters: { guests: 9 }, now, windows: fixture.windows, offset: 0, limit: 5 }), SnapshotCannotAnswer);
   const broken = { ...snap, stays: [{ ...snap.stays![0], available: {} }] };
   assertThrows(() => discoverStaysItems(broken, { filters: {}, now, windows: fixture.windows, offset: 0, limit: 5 }), SnapshotCannotAnswer);
+});
+
+Deno.test('S-5 stays answers and the city context at other places in reach: byte-identical', () => {
+  assertEquals(fixture.places.length, 3);
+  for (const p of fixture.places) {
+    const view = localizeDiscoverSnapshot(fixture.snapshot as DiscoverSnapshot, p);
+    assertEquals(JSON.stringify(discoverContext(view, 'Europe/London')), JSON.stringify(p.context), `${p.lat},${p.lng} context`);
+    for (const c of p.cases) {
+      assertEquals(JSON.stringify(discoverStaysFacets(view, { filters: c.filters, now, windows: fixture.windows, currency: 'NGN' })),
+        JSON.stringify(c.facets), `${p.lat},${p.lng} ${JSON.stringify(c.filters)}`);
+      assertEquals(JSON.stringify(discoverStaysItems(view, { filters: c.filters, now, windows: fixture.windows, offset: 0, limit: 20 })),
+        JSON.stringify(c.page), `${p.lat},${p.lng} ${JSON.stringify(c.filters)}`);
+    }
+  }
 });

@@ -912,15 +912,6 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
-    "issue_4943_discover_request": {
-      "kind": "rpc",
-      "class": "shared",
-      "servedBy": "request_path_pending",
-      "pendingStep": "registers a city with the Discover builder, only when its snapshot is missing or expired (rate-limited)",
-      "pendingCallers": [
-        "supabase/functions/discover-merged-events/_v2_handler.ts"
-      ]
-    },
     "issue_4943_serving_discover": {
       "kind": "rpc",
       "class": "shared",

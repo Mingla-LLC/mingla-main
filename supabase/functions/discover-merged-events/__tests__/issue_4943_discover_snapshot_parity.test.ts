@@ -1,15 +1,18 @@
-// #4943 step 1: Discover Events list, filter counts and city context from the per-city snapshot.
+// #4943 step 1: Discover lists, filter counts and city context from the per-city snapshot,
+// narrowed to the person's exact place.
 //
-// MINGLA-INVARIANT: I-4943-DISCOVER-KINDS-PARITY | issue #4943 | for Experiences (7 combinations of windows, good-for and price) and Trips (6 combinations of destination, leaving-from and month), discoverKindFacets / discoverKindItems over the snapshot return the discover_v2_facets answer and both discover_v2_items pages byte for byte, against pg17 answers captured with the snapshot build.
-// MINGLA-INVARIANT: I-4943-DISCOVER-A1-PARITY | issue #4943 | for 12 filter combinations (windows, party/vibe/music tags, price options and bands, alone and combined, one with no supply) the snapshot engine returns the discover_v2_facets answer, both discover_v2_items pages and the discover_v2_city_context answer byte for byte, against answers captured from pg17 in the same transaction as the snapshot build.
+// MINGLA-INVARIANT: I-4943-DISCOVER-KINDS-PARITY | issue #4943 | for Experiences (7 combinations of windows, good-for and price) and Trips (6 combinations of destination, leaving-from and month), discoverKindFacets / discoverKindItems over the localized city snapshot return the discover_v2_facets answer and both discover_v2_items pages byte for byte at every captured place, against pg17 answers captured with the snapshot build.
+// MINGLA-INVARIANT: I-4943-DISCOVER-A1-PARITY | issue #4943 | for 12 filter combinations (windows, party/vibe/music tags, price options and bands, alone and combined, one with no supply) the engine over localizeDiscoverSnapshot(city snapshot, place) returns the discover_v2_facets answer, both discover_v2_items pages and the discover_v2_city_context answer byte for byte at the exact place asked from (the centre, an off-grid point, and points either side of a 50 km edge), against answers captured from pg17 in the same transaction as the snapshot build.
 //
-// FAILS-ON-REVERT: every test fails without _shared/discoverSnapshot.ts; D-1..D-3 fail if any
-// counting, window, tag, price or ordering rule drifts from the legacy SQL; D-5 fails if an event
-// with more dates than the snapshot holds is answered instead of falling back.
+// FAILS-ON-REVERT: every test fails without localizeDiscoverSnapshot (the city snapshot is a
+// superset: unfiltered it lists rows the legacy SQL leaves out at places P-2 and P-3, and its
+// context is not the place's); D-1..D-3 fail if any counting, window, tag, price, ordering or
+// place rule drifts from the legacy SQL; D-5 fails if an event with more dates than the snapshot
+// holds is answered instead of falling back.
 //
 // The fixture (fixtures/issue_4943_discover_parity.json) is produced by running the fixture block
 // of supabase/migrations/__tests__/issue_4943_serving_discover.implementor.pg17.test.sql followed
-// by the capture in the same transaction on a pg17 replay of every migration through 20290212004943.
+// by the capture in the same transaction on a pg17 replay of every migration through 20290217004943.
 //
 // Run: deno test --allow-read supabase/functions/discover-merged-events/__tests__/issue_4943_discover_snapshot_parity.test.ts
 
@@ -22,46 +25,97 @@ import {
   discoverKindFacets,
   discoverKindItems,
   EVENT_FACET_GROUPS,
+  geodesicKm,
   jsonbOrder,
+  localizeDiscoverSnapshot,
   SnapshotCannotAnswer,
+  SnapshotUnavailable,
 } from '../../_shared/discoverSnapshot.ts';
 
 const fixture = JSON.parse(await Deno.readTextFile(new URL('./fixtures/issue_4943_discover_parity.json', import.meta.url)));
 const now = new Date(fixture.now);
-const snap = fixture.snapshot as DiscoverSnapshot;
+const city = fixture.snapshot as DiscoverSnapshot;
+const places = fixture.places as Array<{ name: string; lat: number; lng: number; context: unknown; cases: any[]; kindCases: any[] }>;
+const at = (p: { name: string; lat: number; lng: number }) => localizeDiscoverSnapshot(city, { name: p.name, lat: p.lat, lng: p.lng });
+const snap = at(places[0]);
 
 Deno.test('D-0 the fixture is not vacuous', () => {
-  assertEquals(fixture.cases.length, 12);
+  assertEquals(places.length, 4);
+  assertEquals(places[0].cases.length, 12);
   assert(snap.events.length >= 30, `${snap.events.length} events`);
-  const nonZero = fixture.cases.filter((c: any) => c.facets.selected.total > 0).length;
+  const nonZero = places[0].cases.filter((c: any) => c.facets.selected.total > 0).length;
   assert(nonZero >= 8, `${nonZero} cases with results`);
-  assert(fixture.cases.some((c: any) => c.facets.groups.some((g: any) => g.id === 'price')), 'price group exercised');
+  assert(places[0].cases.some((c: any) => c.facets.groups.some((g: any) => g.id === 'price')), 'price group exercised');
   assert(snap.events.some((e) => e.more), 'a series longer than the snapshot is present');
+  // The places differ: the suburb's events are in reach at P-2 and out at P-3.
+  assert(at(places[2]).events.length > at(places[3]).events.length, 'the 50 km edge is exercised');
+  assert(city.events.length > at(places[3]).events.length, 'the city snapshot is a superset');
 });
 
-Deno.test('D-1 facets: byte-identical to discover_v2_facets for every case', () => {
-  for (const c of fixture.cases) {
-    const got = discoverEventsFacets(snap, { filters: c.filters, now, windows: fixture.windows, currency: 'USD' });
-    assertEquals(JSON.stringify(got), JSON.stringify(c.facets), JSON.stringify(c.filters));
+Deno.test('D-1 facets: byte-identical to discover_v2_facets at every place', () => {
+  for (const p of places) {
+    const view = at(p);
+    for (const c of p.cases) {
+      const got = discoverEventsFacets(view, { filters: c.filters, now, windows: fixture.windows, currency: 'USD' });
+      assertEquals(JSON.stringify(got), JSON.stringify(c.facets), `${p.lat},${p.lng} ${JSON.stringify(c.filters)}`);
+    }
   }
 });
 
-Deno.test('D-2 pages: byte-identical to discover_v2_items (first page and an offset page)', () => {
-  for (const c of fixture.cases) {
-    const p1 = discoverEventsItems(snap, { filters: c.filters, now, windows: fixture.windows, offset: 0, limit: 20 });
-    assertEquals(JSON.stringify(p1), JSON.stringify(c.page), JSON.stringify(c.filters));
-    const p2 = discoverEventsItems(snap, { filters: c.filters, now, windows: fixture.windows, offset: 5, limit: 3 });
-    assertEquals(JSON.stringify(p2), JSON.stringify(c.page2), JSON.stringify(c.filters));
+Deno.test('D-2 pages: byte-identical to discover_v2_items (first page and an offset page) at every place', () => {
+  for (const p of places) {
+    const view = at(p);
+    for (const c of p.cases) {
+      const p1 = discoverEventsItems(view, { filters: c.filters, now, windows: fixture.windows, offset: 0, limit: 20 });
+      assertEquals(JSON.stringify(p1), JSON.stringify(c.page), `${p.lat},${p.lng} ${JSON.stringify(c.filters)}`);
+      const p2 = discoverEventsItems(view, { filters: c.filters, now, windows: fixture.windows, offset: 5, limit: 3 });
+      assertEquals(JSON.stringify(p2), JSON.stringify(c.page2), `${p.lat},${p.lng} ${JSON.stringify(c.filters)}`);
+    }
   }
 });
 
-Deno.test('D-3 city context and the no-supply city: byte-identical', () => {
-  assertEquals(JSON.stringify(discoverContext(snap, 'Europe/London')), JSON.stringify(fixture.context.device));
-  const empty = fixture.emptySnapshot as DiscoverSnapshot;
-  assertEquals(JSON.stringify(discoverContext(empty, 'Europe/London')), JSON.stringify(fixture.context.empty));
-  assertEquals(JSON.stringify(discoverContext(empty, null)), JSON.stringify(fixture.context.emptyNoDevice));
-  const facets = discoverEventsFacets(empty, { filters: fixture.cases[0].filters, now, windows: fixture.windowsUtc, currency: 'USD' });
-  assertEquals(JSON.stringify(facets), JSON.stringify(fixture.emptyFacets), 'all kinds empty: nearest city offered');
+Deno.test('D-3 city context at every place, and a city with nothing to show: byte-identical or legacy', () => {
+  for (const p of places) {
+    assertEquals(JSON.stringify(discoverContext(at(p), 'Europe/London')), JSON.stringify(p.context), `${p.lat},${p.lng}`);
+  }
+  const empty = localizeDiscoverSnapshot(fixture.emptySnapshot as DiscoverSnapshot, { name: 'Nowhere T4943', lat: -45.0, lng: 170.0 });
+  assertEquals(JSON.stringify(discoverContext(empty, 'Europe/London')), JSON.stringify(fixture.empty.context));
+  assertEquals(JSON.stringify(discoverContext(empty, null)), JSON.stringify(fixture.empty.contextNoDevice));
+  // Nothing to show: the legacy answer offers the nearest city, which a city snapshot does not hold.
+  const nothing = { ...empty, events: [], trips: [], experiences: [], stays: [], venues: [] };
+  assertThrows(() => discoverEventsFacets(nothing, { filters: places[0].cases[0].filters, now, windows: fixture.windowsUtc, currency: 'USD' }),
+    SnapshotCannotAnswer);
+});
+
+Deno.test('D-9 the person\'s exact place is used: no snapping, another name or beyond reach is not answered', () => {
+  // P-1 is off any grid; its answers above are the legacy answers at that exact point.
+  assertEquals(places[1].lat, 35.7796);
+  assertThrows(() => localizeDiscoverSnapshot(city, { name: 'T4943 City', lat: 36.2, lng: -78.65 }), SnapshotUnavailable);
+  // The unfiltered city snapshot would answer differently at P-3 (the suburb is beyond 50 km there).
+  const c = places[3].cases[0];
+  const unfiltered = discoverEventsItems({ ...snap, events: city.events }, { filters: c.filters, now, windows: fixture.windows, offset: 0, limit: 20 });
+  assert(JSON.stringify(unfiltered) !== JSON.stringify(c.page), 'P-3 differs from the superset');
+});
+
+Deno.test('D-10 the geodesic is PostGIS geography distance (200 pairs, under 1 mm)', () => {
+  assertEquals(fixture.geodesic.length, 200);
+  for (const [aLat, aLng, bLat, bLng, metres] of fixture.geodesic) {
+    const km = geodesicKm(aLat, aLng, bLat, bLng);
+    assert(Math.abs(km * 1000 - metres) < 0.001, `${aLat},${aLng} ${bLat},${bLng}: ${km * 1000} vs ${metres}`);
+  }
+});
+
+Deno.test('D-11 a place on the radius edge is not guessed: the request falls back', () => {
+  const ev = city.events.find((e) => e.geo?.g && !(e.geo.n ?? []).includes('T4943 City'))!;
+  const [lat, lng] = ev.geo!.g!;
+  // A point due south of the event, 50 km away to within a few centimetres.
+  let lo = lat - 0.6, hi = lat - 0.3;
+  for (let i = 0; i < 80; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (geodesicKm(mid, lng, lat, lng) > 50) lo = mid; else hi = mid;
+  }
+  assertThrows(() => localizeDiscoverSnapshot({ ...city, events: [ev], city: { lat: hi, lng, reachKm: 40 } },
+    { name: 'T4943 City', lat: hi, lng }), SnapshotCannotAnswer);
 });
 
 Deno.test('D-4 the facet groups are the legacy candidate lists', () => {
@@ -93,20 +147,20 @@ Deno.test('D-7 jsonb key order: shorter keys first, then bytewise', () => {
 });
 
 Deno.test('K-0 the kinds fixture is not vacuous', () => {
-  assertEquals(fixture.kindCases.length, 13);
+  assertEquals(places[0].kindCases.length, 13);
   assert((snap.experiences ?? []).length >= 10 && (snap.trips ?? []).length >= 4);
-  assert(fixture.kindCases.filter((c: any) => c.facets.selected.total > 0).length >= 10);
+  assert(places[0].kindCases.filter((c: any) => c.facets.selected.total > 0).length >= 10);
 });
 
 Deno.test('K-1 experiences and trips facets: byte-identical to discover_v2_facets', () => {
-  for (const c of fixture.kindCases) {
+  for (const c of places[0].kindCases) {
     const got = discoverKindFacets(snap, c.kind, { filters: c.filters, now, windows: fixture.windows, currency: 'USD' });
     assertEquals(JSON.stringify(got), JSON.stringify(c.facets), `${c.kind} ${JSON.stringify(c.filters)}`);
   }
 });
 
 Deno.test('K-2 experiences and trips pages: byte-identical to discover_v2_items', () => {
-  for (const c of fixture.kindCases) {
+  for (const c of places[0].kindCases) {
     const p1 = discoverKindItems(snap, c.kind, { filters: c.filters, now, windows: fixture.windows, offset: 0, limit: 20 });
     assertEquals(JSON.stringify(p1), JSON.stringify(c.page), `${c.kind} ${JSON.stringify(c.filters)}`);
     const p2 = discoverKindItems(snap, c.kind, { filters: c.filters, now, windows: fixture.windows, offset: 2, limit: 2 });

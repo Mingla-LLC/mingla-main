@@ -1,42 +1,39 @@
-// Issue #4943 step 1 (B, Discover): the CDN-served read of one city's Discover
-// snapshot. GET /api/explore/v1/discover?country=&lat=&lng=&name=
+// Issue #4943 step 1 (B, Discover): the CDN-served read of one Discover
+// city's snapshot. GET /api/explore/v1/discover?country=&name=
 //
-// WHY. Discover's Events list, its filter counts and the city context were
-// computed from scratch on every open (the filter sheet averaged 3.6 s). The
-// answer depends only on the city, so it is built ahead of time per city
-// (serving_discover_snapshots, rebuilt when an event, date or ticket changes
-// and refreshed every 10 minutes) and handed out here. discover-merged-events
-// fetches this URL and applies the filters itself.
+// WHY. Discover's lists, filter counts and the city context were computed from
+// scratch on every open (the filter sheet averaged 3.6 s). They are built ahead
+// of time per server-defined Discover city (serving_discover_snapshots: the
+// seeded cities, rebuilt when what they show changes and refreshed every
+// 10 minutes) and handed out here. discover-merged-events fetches this URL,
+// applies the person's exact place (every row carries the place facts the
+// legacy SQL tests) and then the filters.
 //
 // CACHING (gate G4). A built snapshot is shared by everyone: `cdn-cache-control:
 // s-maxage=20, stale-while-revalidate=10` and a `vercel-cache-tag` naming the
 // city. A snapshot within 30 s of expiry is served but not cached. A city not
-// built yet (or expired) is a 503 that is never cached; the edge function then
-// answers from the legacy RPC and asks for a build. The handler never reads
-// cookies or authorization and varies only on encoding.
+// built yet (or expired) is a 503 that is never cached; a name that is not a
+// Discover city is a 404 cached for a minute. The edge function answers both
+// from the legacy RPC. The handler never reads cookies or authorization and
+// varies only on encoding.
 //
-// INPUT BOUNDS. name 1-80 characters with no control characters, an optional
-// two-letter upper-case country, decimal lat/lng in range, and nothing else:
-// anything else is a 400 before any database call.
+// INPUT BOUNDS. name 1-80 characters with no control characters and a
+// two-letter upper-case country, nothing else: anything else is a 400 before
+// any database call. No coordinates are accepted, so the cache holds one entry
+// per city.
 //
-// PUBLIC PAYLOAD. Only the fields the client needs are forwarded (the event
-// list with tags, dates and card prices, the city context, totals, city key,
-// nearest city and the two switches); anything else the database might add is
-// dropped.
+// PUBLIC PAYLOAD. Only the fields the client needs are forwarded; anything else
+// the database might add is dropped.
 const { requestRpcJson } = require("../../../server/supabaseRpc");
 
 const firstQueryValue = (value) => (Array.isArray(value) ? value[0] : value);
 
-const ALLOWED_PARAMS = new Set(["country", "lat", "lng", "name"]);
-// Anchors sit on the 0.05-degree grid (the edge function snaps them): at most
-// two decimals, a multiple of 0.05. Anything finer is refused, so device
-// coordinates can never become separate cache entries.
-const COORD = /^-?\d{1,3}(\.\d{1,2})?$/;
-const onGrid = (n) => Math.abs(n * 20 - Math.round(n * 20)) < 1e-9;
+const ALLOWED_PARAMS = new Set(["country", "name"]);
 const COUNTRY = /^[A-Z]{2}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const CDN_SHARED = "s-maxage=20, stale-while-revalidate=10";
+const CDN_UNKNOWN = "s-maxage=60";
 
 const EVENT_KEYS = ["id", "type", "currency", "timezone", "partyTypes", "vibeTags", "musicGenres", "brand",
   "title", "coverUrl", "coverType", "venueOrPlace", "slug", "dates", "more", "coveredUntil"];
@@ -53,20 +50,44 @@ const STAY_ANSWER_KEYS = ["none", "tonight", "tomorrow", "weekend"];
 const stayAnswers = (a) => Object.fromEntries(STAY_ANSWER_KEYS.map((k) => [k,
   a && typeof a[k] === "string" && /^[01]{8}$/.test(a[k]) ? a[k] : "00000000"]));
 const VENUE_KEYS = ["venueId", "brand", "venueSlug", "venueName", "venueType", "city", "createdAt", "timezone",
-  "coverUrl", "coverType", "coverHue", "facts"];
-const withBrand = (keys) => (row) => ({ ...pick(row, keys), brand: pick(row && row.brand, BRAND_KEYS) });
+  "currency", "coverUrl", "coverType", "coverHue", "facts"];
 
 const pick = (source, keys) => Object.fromEntries(keys.map((key) => [key, source == null ? null : source[key] ?? null]));
+const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const pair = (v) => (Array.isArray(v) && v.length === 2 && num(v[0]) !== null && num(v[1]) !== null ? [v[0], v[1]] : null);
+// Place facts: city names, a point (geodesic), points (haversine), the radius,
+// online, and the error bound of a rounded point. Nothing else.
+const geo = (g) => {
+  if (!g || typeof g !== "object") return null;
+  const out = {};
+  if (Array.isArray(g.n)) out.n = g.n.filter((x) => typeof x === "string");
+  if (pair(g.g)) out.g = pair(g.g);
+  if (Array.isArray(g.h)) out.h = g.h.map(pair).filter(Boolean);
+  if (num(g.r) !== null) out.r = g.r;
+  if (g.o === true) out.o = true;
+  if (num(g.u) !== null) out.u = g.u;
+  return out;
+};
+const ctxRow = (c) => {
+  const out = { k: typeof c?.k === "string" ? c.k : null, i: typeof c?.i === "string" ? c.i : null };
+  if (typeof c?.tz === "string") out.tz = c.tz;
+  if (typeof c?.cur === "string") out.cur = c.cur;
+  if (c?.m) out.m = geo(c.m);
+  if (c?.d) out.d = geo(c.d);
+  return out;
+};
+const withBrand = (keys) => (row) => ({ ...pick(row, keys), brand: pick(row && row.brand, BRAND_KEYS) });
+const withGeo = (keys) => (row) => ({ ...withBrand(keys)(row), geo: geo(row && row.geo) });
 
-const send = (res, status, body, tag) => {
+const send = (res, status, body, cdn, tag) => {
   res.statusCode = status;
   res.setHeader("content-type", "application/json; charset=utf-8");
   res.setHeader("vary", "accept-encoding");
-  if (tag) {
+  if (cdn) {
     res.setHeader("cache-control", "public, max-age=0, must-revalidate");
-    res.setHeader("cdn-cache-control", CDN_SHARED);
-    res.setHeader("vercel-cdn-cache-control", CDN_SHARED);
-    res.setHeader("vercel-cache-tag", tag);
+    res.setHeader("cdn-cache-control", cdn);
+    res.setHeader("vercel-cdn-cache-control", cdn);
+    if (tag) res.setHeader("vercel-cache-tag", tag);
   } else {
     res.setHeader("cache-control", "no-store");
     res.setHeader("cdn-cache-control", "no-store");
@@ -84,44 +105,40 @@ module.exports = async function exploreDiscoverHandler(req, res) {
   const extra = Object.keys(query).find((key) => !ALLOWED_PARAMS.has(key));
   const name = firstQueryValue(query.name);
   const country = firstQueryValue(query.country);
-  const lat = firstQueryValue(query.lat);
-  const lng = firstQueryValue(query.lng);
-  const latN = Number(lat);
-  const lngN = Number(lng);
   if (extra || typeof name !== "string" || name.trim() !== name || name.length < 1 || name.length > 80 || CONTROL.test(name) ||
-      (country !== undefined && (typeof country !== "string" || !COUNTRY.test(country))) ||
-      typeof lat !== "string" || !COORD.test(lat) || !(latN >= -90 && latN <= 90) || !onGrid(latN) ||
-      typeof lng !== "string" || !COORD.test(lng) || !(lngN >= -180 && lngN <= 180) || !onGrid(lngN)) {
+      typeof country !== "string" || !COUNTRY.test(country)) {
     send(res, 400, { error: "bad_request" }, null);
     return;
   }
+  const tag = `discover:${country}:${encodeURIComponent(name)}`;
   try {
-    const data = await requestRpcJson("issue_4943_serving_discover", {
-      p_name: name, p_country: country ?? null, p_lat: latN, p_lng: lngN,
-    });
-    if (!data || data.contract !== 1) {
+    const data = await requestRpcJson("issue_4943_serving_discover", { p_name: name, p_country: country });
+    if (!data || data.contract !== 2) {
       send(res, 502, { error: "upstream_unavailable" }, null);
       return;
     }
-    if (data.state !== "built" || !data.snapshot || !Array.isArray(data.snapshot.events)) {
-      send(res, 503, { error: "not_ready", state: data.state === "expired" ? "expired" : "unbuilt" }, null);
+    if (data.state === "unknown") {
+      send(res, 404, { error: "not_a_discover_city" }, CDN_UNKNOWN, tag);
       return;
     }
     const s = data.snapshot;
+    if (data.state !== "built" || !s || !Array.isArray(s.events) || !Array.isArray(s.ctx) || !s.city) {
+      send(res, 503, { error: "not_ready", state: data.state === "expired" ? "expired" : "unbuilt" }, null);
+      return;
+    }
     const body = {
-      contract: 1,
+      contract: 2,
       state: "built",
       version: data.version ?? null,
       builtAt: data.builtAt ?? null,
       validUntil: data.validUntil ?? null,
       snapshot: {
-        context: pick(s.context, ["supplyTz", "majorityCurrency"]),
+        city: pick(s.city, ["lat", "lng", "reachKm"]),
         cityKey: s.cityKey ?? null,
-        totals: s.totals ?? {},
         venuesKind: s.venuesKind === true,
-        nearestCity: s.nearestCity ?? null,
         staysEnabled: s.staysEnabled === true,
-        events: s.events.map(withBrand(EVENT_KEYS)),
+        ctx: s.ctx.map(ctxRow),
+        events: s.events.map(withGeo(EVENT_KEYS)),
         ...(Array.isArray(s.trips) ? { trips: s.trips.map(withBrand(TRIP_KEYS)) } : {}),
         ...(s.tripMeta && typeof s.tripMeta === "object" ? {
           tripMeta: {
@@ -129,16 +146,16 @@ module.exports = async function exploreDiscoverHandler(req, res) {
             leavingFrom: (Array.isArray(s.tripMeta.leavingFrom) ? s.tripMeta.leavingFrom : []).map((o) => pick(o, META_KEYS)),
           },
         } : {}),
-        ...(Array.isArray(s.experiences) ? { experiences: s.experiences.map(withBrand(EXPERIENCE_KEYS)) } : {}),
+        ...(Array.isArray(s.experiences) ? { experiences: s.experiences.map(withGeo(EXPERIENCE_KEYS)) } : {}),
         // The venue card facts are the public venue card (issue_4490_venue_card_facts), forwarded whole.
-        ...(Array.isArray(s.venues) ? { venues: s.venues.map(withBrand(VENUE_KEYS)) } : {}),
-        ...(Array.isArray(s.stays) ? { stays: s.stays.map((r) => ({ ...withBrand(STAY_KEYS)(r),
-          available: stayAnswers(r.available) })) } : {}),
+        ...(Array.isArray(s.venues) ? { venues: s.venues.map((v) => ({ ...withGeo(VENUE_KEYS)(v), stayLive: v && v.stayLive === true })) } : {}),
+        ...(Array.isArray(s.stays) ? { stays: s.stays.map((r) => ({ ...withGeo(STAY_KEYS)(r),
+          available: stayAnswers(r.available) })) } : { stays: null }),
         ...(Array.isArray(s.venueChipKeys) ? { venueChipKeys: s.venueChipKeys.filter((k) => typeof k === "string") } : {}),
       },
     };
     const remainingMs = Date.parse(String(data.validUntil)) - Date.now();
-    send(res, 200, body, remainingMs > 30_000 ? `discover:${country ?? ""}:${lat}:${lng}` : null);
+    send(res, 200, body, remainingMs > 30_000 ? CDN_SHARED : null, tag);
   } catch {
     send(res, 502, { error: "upstream_unavailable" }, null);
   }

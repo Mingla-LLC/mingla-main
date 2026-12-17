@@ -2,7 +2,8 @@
 --
 -- MINGLA-INVARIANT: I-4943-DISCOVER-STAYS | issue #4943 | with STAY_PUBLIC_PAGES on, the snapshot's stays are the legacy eligible_rooms rows for the city with answers only: for 1-8 guests and each check-in (none, tonight, tomorrow, weekend), the discover_v2_stay_room_available answer under the legacy guest rule, plus price and cover; no inventory, commitments or holds are published; hold expiry, each venue's local midnight and each check-in notice cut-off bound the snapshot; with STAY_PUBLIC_PAGES off there are no stays.
 --
--- FAILS-ON-REVERT: without 20290216004943 the snapshot has no stays section and every block fails.
+-- FAILS-ON-REVERT: without 20290216004943 the snapshot has no stays section and every block fails;
+-- on 6f55ae4278 S-1b fails (no place facts on stay rows, no context candidates).
 -- The setup is the W6a venue fixture (issue_4490_explorer_w6a_discover_venues.implementor.pg17.test.sql)
 -- plus the stay additions of the parity capture.
 \set ON_ERROR_STOP on
@@ -273,6 +274,10 @@ SELECT public.t4943s_ok(
   = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('stays', ARRAY['W6 City'], 6.45, 3.40, 100,
       'Africa/Lagos', '{"guests":1}'::jsonb, 0, 50) -> 'items') i),
   'S-1 the stay rows cover exactly the stays the legacy list shows when they are available');
+SELECT public.t4943s_ok(NOT EXISTS (SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x
+    WHERE x #>> '{geo,r}' IS DISTINCT FROM '100' OR x #> '{geo,n}' IS NULL)
+  AND (SELECT count(*) FROM t4943s, jsonb_array_elements(p->'ctx') c WHERE c->>'k' = 'stay') >= 1,
+  'S-1b each stay row and stay context candidate carries its place facts (city, point, the 100 km radius)');
 SELECT public.t4943s_ok(NOT EXISTS (
   SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x
   CROSS JOIN unnest(ARRAY['none', 'tonight', 'tomorrow', 'weekend']) k
@@ -293,7 +298,7 @@ SELECT public.t4943s_ok(EXISTS (SELECT 1 FROM t4943s, jsonb_array_elements(p->'s
 SELECT public.t4943s_ok(NOT EXISTS (
   SELECT 1 FROM t4943s, jsonb_array_elements(p->'stays') x
   WHERE (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(x) k) <> ARRAY['amountMinor','available','brand','city',
-    'coverMediaType','coverMediaUrl','coverPath','createdAt','currency','offeringId','propertyKind','timezone','venueId','venueName','venueSlug'])
+    'coverMediaType','coverMediaUrl','coverPath','createdAt','currency','geo','offeringId','propertyKind','timezone','venueId','venueName','venueSlug'])
   AND position('holds' IN (SELECT p::text FROM t4943s)) = 0 AND position('sellable' IN (SELECT p::text FROM t4943s)) = 0
   AND position('committed' IN (SELECT p::text FROM t4943s)) = 0,
   'S-4 the public stays carry answers only: no nights, inventory, commitments or holds');

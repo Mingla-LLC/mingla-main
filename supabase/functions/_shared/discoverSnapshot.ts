@@ -1,16 +1,24 @@
-// Issue #4943 step 1 (A + B, Discover): the Discover Events list, its filter
+// Issue #4943 step 1 (A + B, Discover): the Discover lists, their filter
 // counts and the city context, answered from a per-city snapshot instead of
 // discover_v2_items / discover_v2_facets / discover_v2_city_context.
 //
 // The snapshot (serving_discover_snapshots, built by issue_4943_build_discover)
-// holds, per city anchor, every event the Events list could show there with
-// its filter fields and its buyable dates (with the card price on each date),
-// plus the other kinds' unfiltered totals, the city key, the nearest city and
-// the supply time zone and currency. It is fetched from the CDN route
-// https://host.usemingla.com/api/explore/v1/discover.
+// is per server-defined Discover city and is a SUPERSET: every row a device
+// within reach of the city centre could be shown, each with the place facts the
+// legacy SQL tests (city names, a point, stop points, online) plus the city
+// context's candidates. It is fetched from the CDN route
+// https://host.usemingla.com/api/explore/v1/discover?country=&name=.
 //
-// Everything that depends on the moment or the filters is decided HERE, with
-// the legacy SQL's rules term for term:
+// localizeDiscoverSnapshot applies the person's EXACT coordinates and city name
+// with the legacy rules (discover_v2_event_base: city, online or 50 km
+// geodesic; the experiences pool: first stop's city or a stop within 50 km;
+// venue candidates: city or 50 km, less venues the person's Stays list; Stays
+// rooms: city or 100 km; the city context's majority time zone and currency).
+// A row on the radius edge closer than the arithmetic can settle throws
+// SnapshotCannotAnswer, and the request uses the legacy RPC.
+//
+// Everything that depends on the moment or the filters is then decided HERE,
+// with the legacy SQL's rules term for term:
 //   * each card's date for the selected window is the first stored date that
 //     starts inside the window and has not ended (discover_v2_items 'dated');
 //   * party, vibe and music filters keep an event whose tags overlap the
@@ -23,13 +31,32 @@
 //   * JSON objects are emitted in jsonb key order, so the answer is the same
 //     bytes the RPC returned.
 // The windows themselves come from discover_v2_window (a pure function, no
-// table reads). A question the snapshot cannot answer exactly (an event with
-// more dates than were stored, before the selected window ends) throws
+// table reads). A question the snapshot cannot answer exactly throws
 // SnapshotCannotAnswer, and the caller uses the legacy RPC for that request.
 //
-// MINGLA-INVARIANT: I-4943-DISCOVER-A1 | issue #4943 | for the same anchor, time zone, filters, currency and moment, discoverEventsFacets / discoverEventsItems / discoverContext over a snapshot built at that moment return the discover_v2_facets / discover_v2_items('events') / discover_v2_city_context answers byte for byte (proven against pg17 in discover-merged-events/__tests__/issue_4943_discover_snapshot_parity.test.ts).
+// MINGLA-INVARIANT: I-4943-DISCOVER-A1 | issue #4943 | for the same place, time zone, filters, currency and moment, discoverEventsFacets / discoverEventsItems / discoverContext (and the other kinds) over localizeDiscoverSnapshot(city snapshot built at that moment, place) return the discover_v2_facets / discover_v2_items / discover_v2_city_context answers byte for byte (proven against pg17 in discover-merged-events/__tests__/issue_4943_discover_snapshot_parity.test.ts).
 
-export const DISCOVER_SNAPSHOT_CONTRACT = 1;
+export const DISCOVER_SNAPSHOT_CONTRACT = 2;
+
+/** Place facts: city names (n), a point measured geodesic (g, with error bound u km), points measured haversine (h), the radius (r km), online (o). */
+export interface GeoFacts {
+  n?: string[];
+  g?: [number, number];
+  h?: Array<[number, number]>;
+  r?: number;
+  o?: boolean;
+  u?: number;
+}
+
+/** A discover_v2_city_context candidate: kind, item, time zone, currency, place facts and the point its distance is measured from. */
+export interface SnapshotCtxRow {
+  k: string;
+  i: string;
+  tz?: string;
+  cur?: string;
+  m?: GeoFacts;
+  d?: GeoFacts;
+}
 
 /** [startsAtUtc, endsAtUtc, occurrence timezone, listMinor, priceMinMinor, saleMinor, saleEndsAt] */
 export type SnapshotDate = [string, string, string | null, number | null, number | null, number | null, string | null];
@@ -52,6 +79,7 @@ export interface SnapshotEvent {
   more: boolean;
   /** Set when the event has more dates than were kept: the kept dates are complete up to here. */
   coveredUntil: string | null;
+  geo?: GeoFacts;
 }
 
 /** A trip as discover_v2_items('trips') lists it with no filters (the anchor's country). */
@@ -94,6 +122,7 @@ export interface SnapshotExperience {
   dates: ExperienceDate[];
   more: boolean;
   coveredUntil: string | null;
+  geo?: GeoFacts;
 }
 
 /** A venue as issue_4490_discover_venues_filtered lists it, with its card facts rendered at build time. */
@@ -110,6 +139,10 @@ export interface SnapshotVenue {
   coverType: string | null;
   coverHue: number | null;
   facts: Record<string, unknown> | null;
+  currency?: string | null;
+  /** A stay venue with active settings and a live room (venue candidates leave it out when the person's Stays list it). */
+  stayLive?: boolean;
+  geo?: GeoFacts;
 }
 
 /**
@@ -135,10 +168,14 @@ export interface SnapshotStayRow {
   amountMinor: number;
   coverPath: string | null;
   available: Record<string, string>;
+  geo?: GeoFacts;
 }
 
 export interface DiscoverSnapshot {
   context: { supplyTz: string | null; majorityCurrency: string | null };
+  /** The city snapshot's centre and how far from it a device is answered (absent once localized). */
+  city?: { lat: number; lng: number; reachKm: number };
+  ctx?: SnapshotCtxRow[];
   stays?: SnapshotStayRow[] | null;
   venues?: SnapshotVenue[] | null;
   venueChipKeys?: string[];
@@ -148,12 +185,19 @@ export interface DiscoverSnapshot {
   cityKey: string;
   totals: Record<string, number>;
   venuesKind: boolean;
-  nearestCity: unknown;
+  /** Undefined in a localized city snapshot: a city with nothing to show uses the legacy RPC. */
+  nearestCity?: unknown;
   staysEnabled: boolean;
   events: SnapshotEvent[];
 }
 
 export class SnapshotCannotAnswer extends Error {}
+
+/** discover_v2_nearest_city is not in a city snapshot: a city showing nothing is answered by the legacy RPC. */
+function nearestCity(snap: DiscoverSnapshot): unknown {
+  if (snap.nearestCity === undefined) throw new SnapshotCannotAnswer('nothing to show here: nearest city needed');
+  return snap.nearestCity ?? null;
+}
 
 /** Windows as discover_v2_window returns them (tstzrange text), by 'when'. */
 export interface DiscoverWindows {
@@ -398,7 +442,7 @@ export function discoverEventsFacets(
     kinds,
     selected: { kind: 'events', total: selected, minglaTotal: selected },
     groups,
-    nearestCity: allZero ? snap.nearestCity ?? null : null,
+    nearestCity: allZero ? nearestCity(snap) : null,
     stays: { enabled: snap.staysEnabled },
   });
 }
@@ -408,11 +452,9 @@ export function discoverEventsFacets(
 export const DISCOVER_SNAPSHOT_ORIGIN = 'https://host.usemingla.com';
 export const DISCOVER_SNAPSHOT_TIMEOUT_MS = 1500;
 
-export interface DiscoverAnchorKey {
+export interface DiscoverCityKey {
   name: string;
-  country: string | null;
-  lat: number;
-  lng: number;
+  country: string;
 }
 
 export class SnapshotUnavailable extends Error {
@@ -421,25 +463,23 @@ export class SnapshotUnavailable extends Error {
   }
 }
 
-export function discoverSnapshotUrl(origin: string, anchor: DiscoverAnchorKey): string {
+export function discoverSnapshotUrl(origin: string, city: DiscoverCityKey): string {
   const q = new URLSearchParams();
-  if (anchor.country) q.set('country', anchor.country);
-  q.set('lat', String(anchor.lat));
-  q.set('lng', String(anchor.lng));
-  q.set('name', anchor.name);
+  q.set('country', city.country);
+  q.set('name', city.name);
   return `${origin}/api/explore/v1/discover?${q.toString()}`;
 }
 
 /**
- * The snapshot for this anchor, or SnapshotUnavailable (route error, timeout,
- * unreadable body, not built yet or expired: notReady) so the caller answers
+ * The city snapshot, or SnapshotUnavailable (route error, timeout, unreadable
+ * body, not a Discover city, not built yet or expired) so the caller answers
  * from the legacy RPC.
  */
 export async function fetchDiscoverSnapshot(
-  anchor: DiscoverAnchorKey,
+  city: DiscoverCityKey,
   deps: { fetch?: (url: string, init?: RequestInit) => Promise<Response>; origin?: string; timeoutMs?: number; now?: () => number } = {},
 ): Promise<DiscoverSnapshot> {
-  const url = discoverSnapshotUrl(deps.origin ?? DISCOVER_SNAPSHOT_ORIGIN, anchor);
+  const url = discoverSnapshotUrl(deps.origin ?? DISCOVER_SNAPSHOT_ORIGIN, city);
   let res: Response;
   try {
     res = await (deps.fetch ?? fetch)(url, {
@@ -449,6 +489,7 @@ export async function fetchDiscoverSnapshot(
   } catch (err) {
     throw new SnapshotUnavailable(`discover snapshot fetch failed: ${(err as Error)?.name ?? 'error'}`);
   }
+  if (res.status === 404) throw new SnapshotUnavailable('not a discover city');
   if (res.status === 503) throw new SnapshotUnavailable('discover snapshot not ready', true);
   if (!res.ok) throw new SnapshotUnavailable(`discover snapshot ${res.status}`);
   let body: any;
@@ -457,15 +498,213 @@ export async function fetchDiscoverSnapshot(
   } catch {
     throw new SnapshotUnavailable('discover snapshot body unreadable');
   }
-  if (body?.contract !== DISCOVER_SNAPSHOT_CONTRACT || body.state !== 'built' || !body.snapshot ||
-    !Array.isArray(body.snapshot.events)) {
+  const snap = body?.snapshot;
+  if (body?.contract !== DISCOVER_SNAPSHOT_CONTRACT || body.state !== 'built' || !snap ||
+    !Array.isArray(snap.events) || !Array.isArray(snap.ctx) || !snap.city ||
+    !Number.isFinite(snap.city.lat) || !Number.isFinite(snap.city.lng) || !Number.isFinite(snap.city.reachKm)) {
     throw new SnapshotUnavailable(`discover snapshot not usable (state ${String(body?.state)})`, body?.state !== 'built');
   }
   const validUntil = Date.parse(String(body.validUntil));
   if (!Number.isFinite(validUntil) || validUntil <= (deps.now ?? Date.now)()) {
     throw new SnapshotUnavailable('discover snapshot expired', true);
   }
-  return body.snapshot as DiscoverSnapshot;
+  return snap as DiscoverSnapshot;
+}
+
+// ── The person's place over a city snapshot ─────────────────────────────────
+
+const toRad = (deg: number) => deg * (Math.PI / 180);
+
+/** The legacy SQL haversine, term for term: 6371.0*2.0*asin(sqrt(power(sin(radians(lat2-lat1)/2.0),2)+cos(radians(lat1))*cos(radians(lat2))*power(sin(radians(lng2-lng1)/2.0),2))). */
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const a = Math.sin(toRad(lat2 - lat1) / 2.0) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lng2 - lng1) / 2.0) ** 2;
+  return 6371.0 * 2.0 * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * The WGS84 geodesic distance in km (Vincenty's inverse formula), which is what
+ * PostGIS ST_DWithin / ST_Distance measure on geography (to well under a
+ * millimetre at these distances). NaN when it does not converge.
+ */
+export function geodesicKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const a = 6378137.0;
+  const f = 1 / 298.257223563;
+  const b = a * (1 - f);
+  if (lat1 === lat2 && lng1 === lng2) return 0;
+  const L = toRad(lng2 - lng1);
+  const U1 = Math.atan((1 - f) * Math.tan(toRad(lat1)));
+  const U2 = Math.atan((1 - f) * Math.tan(toRad(lat2)));
+  const sinU1 = Math.sin(U1), cosU1 = Math.cos(U1), sinU2 = Math.sin(U2), cosU2 = Math.cos(U2);
+  let lambda = L;
+  for (let i = 0; i < 200; i += 1) {
+    const sinL = Math.sin(lambda), cosL = Math.cos(lambda);
+    const sinSigma = Math.sqrt((cosU2 * sinL) ** 2 + (cosU1 * sinU2 - sinU1 * cosU2 * cosL) ** 2);
+    if (sinSigma === 0) return 0;
+    const cosSigma = sinU1 * sinU2 + cosU1 * cosU2 * cosL;
+    const sigma = Math.atan2(sinSigma, cosSigma);
+    const sinAlpha = (cosU1 * cosU2 * sinL) / sinSigma;
+    const cos2Alpha = 1 - sinAlpha * sinAlpha;
+    const cos2SigmaM = cos2Alpha === 0 ? 0 : cosSigma - (2 * sinU1 * sinU2) / cos2Alpha;
+    const C = (f / 16) * cos2Alpha * (4 + f * (4 - 3 * cos2Alpha));
+    const prev = lambda;
+    lambda = L + (1 - C) * f * sinAlpha * (sigma + C * sinSigma * (cos2SigmaM + C * cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM)));
+    if (Math.abs(lambda - prev) < 1e-12) {
+      const uSq = (cos2Alpha * (a * a - b * b)) / (b * b);
+      const A = 1 + (uSq / 16384) * (4096 + uSq * (-768 + uSq * (320 - 175 * uSq)));
+      const B = (uSq / 1024) * (256 + uSq * (-128 + uSq * (74 - 47 * uSq)));
+      const dSigma = B * sinSigma * (cos2SigmaM + (B / 4) * (cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM) -
+        (B / 6) * cos2SigmaM * (-3 + 4 * sinSigma * sinSigma) * (-3 + 4 * cos2SigmaM * cos2SigmaM)));
+      return (b * A * (sigma - dSigma)) / 1000;
+    }
+  }
+  return NaN;
+}
+
+/** How close to a radius a distance must be before the snapshot refuses to decide. */
+const GEODESIC_TOL_KM = 0.001;
+const HAVERSINE_TOL_KM = 1e-9;
+
+export interface DiscoverPlace {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+/** A distance as an interval [lo, hi] km (exact values are a point widened by the arithmetic tolerance). */
+type Span = { lo: number; hi: number };
+
+function geodesicSpan(place: DiscoverPlace, p: [number, number], u = 0): Span {
+  const d = geodesicKm(place.lat, place.lng, p[0], p[1]);
+  if (!Number.isFinite(d)) throw new SnapshotCannotAnswer('distance did not converge');
+  return { lo: d - u - GEODESIC_TOL_KM, hi: d + u + GEODESIC_TOL_KM };
+}
+
+function haversineSpan(place: DiscoverPlace, p: [number, number]): Span {
+  const d = haversineKm(place.lat, place.lng, p[0], p[1]);
+  return { lo: d - HAVERSINE_TOL_KM, hi: d + HAVERSINE_TOL_KM };
+}
+
+/** Whether a row is in the legacy scope for this place; SnapshotCannotAnswer when a point sits on the radius edge. */
+export function placeMatches(geo: GeoFacts | undefined, place: DiscoverPlace): boolean {
+  if (!geo || typeof geo !== 'object') throw new SnapshotCannotAnswer('row without place facts');
+  if (geo.o === true) return true;
+  if (Array.isArray(geo.n) && geo.n.includes(place.name)) return true;
+  const r = geo.r;
+  const spans: Span[] = [];
+  if (geo.g) spans.push(geodesicSpan(place, geo.g, geo.u ?? 0));
+  for (const p of geo.h ?? []) spans.push(haversineSpan(place, p));
+  if (spans.length === 0) return false;
+  if (typeof r !== 'number') throw new SnapshotCannotAnswer('row without a radius');
+  if (spans.some((s) => s.hi <= r)) return true;
+  if (spans.some((s) => s.lo <= r)) throw new SnapshotCannotAnswer('a place sits on the radius edge');
+  return false;
+}
+
+/** The distance discover_v2_city_context measures for a candidate (min over its points), or null. */
+function candidateDistance(row: { k: string; m?: GeoFacts; d?: GeoFacts }, place: DiscoverPlace): Span | null {
+  if (row.k === 'event' || row.k === 'trip') {
+    return row.d?.g ? geodesicSpan(place, row.d.g, row.d.u ?? 0) : null;
+  }
+  const points = row.m?.h ?? [];
+  if (points.length === 0) return null;
+  const spans = points.map((p) => haversineSpan(place, p));
+  return { lo: Math.min(...spans.map((s) => s.lo)), hi: Math.min(...spans.map((s) => s.hi)) };
+}
+
+const NAME_ORDER = new Intl.Collator('en-US');
+
+/** The first name in the database's order (ICU en-US); refused when byte order would disagree. */
+function firstByName(names: string[]): string {
+  const sorted = [...names].sort(NAME_ORDER.compare);
+  const bytes = [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (sorted[0] !== bytes[0]) throw new SnapshotCannotAnswer('context tie broken by a name whose order depends on collation');
+  return sorted[0];
+}
+
+/**
+ * discover_v2_city_context's choice: the value with the most candidates, then
+ * the nearest, then by name. Two distances the arithmetic cannot order throw
+ * SnapshotCannotAnswer.
+ */
+function majority(cands: Array<{ value: string | undefined | null; dist: Span | null }>): string | null {
+  const by = new Map<string, { n: number; near: Span | null }>();
+  for (const c of cands) {
+    if (c.value === undefined || c.value === null || c.value === '') continue;
+    const cur = by.get(c.value) ?? { n: 0, near: null };
+    cur.n += 1;
+    if (c.dist) cur.near = cur.near ? { lo: Math.min(cur.near.lo, c.dist.lo), hi: Math.min(cur.near.hi, c.dist.hi) } : c.dist;
+    by.set(c.value, cur);
+  }
+  if (by.size === 0) return null;
+  const top = Math.max(...[...by.values()].map((v) => v.n));
+  const tied = [...by.entries()].filter(([, v]) => v.n === top);
+  if (tied.length === 1) return tied[0][0];
+  const located = tied.filter(([, v]) => v.near !== null);
+  // NULLS LAST: with no distance at all, the name decides.
+  if (located.length === 0) return firstByName(tied.map(([value]) => value));
+  const best = located.reduce((a, b) => (b[1].near!.hi < a[1].near!.hi ? b : a));
+  const near = located.filter(([, v]) => v.near!.lo <= best[1].near!.hi);
+  if (near.length === 1) return best[0];
+  // The same distance exactly (the same point): the name decides, as in SQL.
+  if (near.every(([, v]) => v.near!.lo === best[1].near!.lo && v.near!.hi === best[1].near!.hi)) {
+    return firstByName(near.map(([value]) => value));
+  }
+  throw new SnapshotCannotAnswer('context tie on distance');
+}
+
+/**
+ * The snapshot as the legacy SQL sees it for this place: rows outside the
+ * person's scope dropped, the venues their Stays list removed, and the city
+ * context computed for the place. Throws SnapshotUnavailable when the place is
+ * not this city (another name, or beyond reach), and SnapshotCannotAnswer when
+ * a row or the context cannot be settled exactly.
+ */
+export function localizeDiscoverSnapshot(city: DiscoverSnapshot, place: DiscoverPlace): DiscoverSnapshot {
+  if (!city.city || !Array.isArray(city.ctx)) throw new SnapshotUnavailable('not a city snapshot');
+  if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) throw new SnapshotUnavailable('no place');
+  const fromCentre = haversineKm(city.city.lat, city.city.lng, place.lat, place.lng);
+  if (!(fromCentre <= city.city.reachKm - HAVERSINE_TOL_KM)) throw new SnapshotUnavailable('outside the city');
+  const events = city.events.filter((ev) => placeMatches(ev.geo, place));
+  const experiences = city.experiences?.filter((x) => placeMatches(x.geo, place));
+  const stays = Array.isArray(city.stays) ? city.stays.filter((r) => placeMatches(r.geo, place)) : city.stays;
+  let venues = city.venues;
+  if (Array.isArray(venues)) {
+    const scoped = venues.filter((v) => placeMatches(v.geo, place));
+    // issue_4490_stays_listed_venue_ids: the Stays list with no filters.
+    const listed = new Set(Array.isArray(stays)
+      ? stayProperties({ ...city, stays }, {}).map((p) => p.first.venueId)
+      : []);
+    venues = scoped.filter((v) => !(v.stayLive === true && listed.has(v.venueId)));
+  }
+  const cands: Array<{ tz?: string | null; cur?: string | null; dist: Span | null }> = [];
+  const seen = new Set<string>();
+  for (const row of city.ctx) {
+    if (!placeMatches(row.m, place)) continue;
+    const key = JSON.stringify([row.k, row.i, row.tz ?? null, row.cur ?? null]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cands.push({ tz: row.tz, cur: row.cur, dist: candidateDistance(row, place) });
+  }
+  for (const v of venues ?? []) {
+    const p = v.geo?.h?.[0];
+    cands.push({ tz: v.timezone, cur: v.currency ?? null, dist: p ? haversineSpan(place, p) : null });
+  }
+  return {
+    ...city,
+    city: undefined,
+    ctx: undefined,
+    context: {
+      supplyTz: majority(cands.map((c) => ({ value: c.tz, dist: c.dist }))),
+      majorityCurrency: majority(cands.map((c) => ({ value: c.cur, dist: c.dist }))),
+    },
+    totals: {},
+    nearestCity: undefined,
+    events,
+    experiences,
+    stays,
+    venues,
+  };
 }
 
 
@@ -629,7 +868,7 @@ export function discoverKindFacets(
     kinds,
     selected: { kind, total: selected, minglaTotal: selected },
     groups,
-    nearestCity: allZero ? snap.nearestCity ?? null : null,
+    nearestCity: allZero ? nearestCity(snap) : null,
     stays: { enabled: snap.staysEnabled },
   });
 }
@@ -722,7 +961,7 @@ export function discoverVenuesFacets(
     kinds,
     selected: { kind: 'venues', total: selected, minglaTotal: selected },
     groups,
-    nearestCity: allZero ? snap.nearestCity ?? null : null,
+    nearestCity: allZero ? nearestCity(snap) : null,
     stays: { enabled: snap.staysEnabled },
   });
 }
@@ -732,7 +971,7 @@ export function discoverVenuesFacets(
 
 interface StayProperty { first: SnapshotStayRow; amount: number; cover: string | null }
 
-function stayProperties(snap: DiscoverSnapshot, f: Filters, _ctx: Ctx): StayProperty[] {
+function stayProperties(snap: DiscoverSnapshot, f: Filters): StayProperty[] {
   if (snap.stays === undefined) throw new SnapshotCannotAnswer('no stays section');
   const rows = snap.stays ?? [];
   const g = f.guests === undefined || f.guests === null ? 2 : Number(f.guests);
@@ -756,13 +995,13 @@ function stayProperties(snap: DiscoverSnapshot, f: Filters, _ctx: Ctx): StayProp
 }
 
 function countStays(snap: DiscoverSnapshot, f: Filters, ctx: Ctx): number {
-  return stayProperties(snap, f, ctx).length;
+  return stayProperties(snap, f).length;
 }
 
 /** discover_v2_items('stays'). */
 export function discoverStaysItems(snap: DiscoverSnapshot, args: { filters: Filters; now: Date; windows: DiscoverWindows; offset: number; limit: number }) {
   const ctx = makeCtx(args.now, args.windows);
-  const props = stayProperties(snap, args.filters, ctx).map((p) => ({ p, created: parsePgTimestamp(p.first.createdAt) }));
+  const props = stayProperties(snap, args.filters).map((p) => ({ p, created: parsePgTimestamp(p.first.createdAt) }));
   props.sort((a, b) => b.created - a.created || (a.p.first.venueId < b.p.first.venueId ? -1 : a.p.first.venueId > b.p.first.venueId ? 1 : 0));
   const o = Math.max(args.offset, 0);
   const l = Math.min(Math.max(args.limit, 1), 50);
@@ -809,7 +1048,7 @@ export function discoverStaysFacets(snap: DiscoverSnapshot, args: { filters: Fil
     kinds,
     selected: { kind: 'stays', total: selected, minglaTotal: selected },
     groups,
-    nearestCity: allZero ? snap.nearestCity ?? null : null,
+    nearestCity: allZero ? nearestCity(snap) : null,
     stays: { enabled: snap.staysEnabled },
   });
 }

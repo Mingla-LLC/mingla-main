@@ -1,8 +1,9 @@
 -- #4943 step 1 Discover Venues snapshot (20290215004943): executable PostgreSQL 17 proof. BEGIN ... ROLLBACK.
 --
--- MINGLA-INVARIANT: I-4943-DISCOVER-VENUES | issue #4943 | with VENUE_DISCOVER on, the snapshot's venues are exactly the venues discover_v2_items('venues') lists for the city, each with the card facts issue_4490_venue_card_facts gives at build time; the snapshot is valid only until the next moment those facts can change with the clock (an event at a listed venue starting or ending, the venue's next 05:00, a pending membership leaving its two-day window); an event at a listed venue queues the city wherever the event is; with VENUE_DISCOVER off the snapshot has no venues.
+-- MINGLA-INVARIANT: I-4943-DISCOVER-VENUES | issue #4943 | with VENUE_DISCOVER on, the city snapshot's venues are every venue issue_4490_discover_venue_candidates can list for a place within reach of the centre (before its Stays exclusion, which the edge applies), each with its place facts, whether it is a stay with live rooms, and the card facts issue_4490_venue_card_facts gives at build time; the snapshot is valid only until the next moment those facts can change with the clock (an event at a listed venue starting or ending, the venue's next 05:00, a pending membership leaving its two-day window); an event at a listed venue queues the city wherever the event is; with VENUE_DISCOVER off the snapshot has no venues.
 --
--- FAILS-ON-REVERT: without 20290215004943 the snapshot has no venues section and every block fails.
+-- FAILS-ON-REVERT: without 20290215004943 the snapshot has no venues section and every block fails;
+-- on 6f55ae4278 V-1/V-2 fail (per-anchor venues after the exclusion, no place facts).
 -- The setup is the W6a venue fixture (issue_4490_explorer_w6a_discover_venues.implementor.pg17.test.sql).
 \set ON_ERROR_STOP on
 BEGIN;
@@ -231,24 +232,31 @@ SELECT public.t4943v_ok(public.issue_4943_discover_payload('W6 City', 'NG', 6.45
 INSERT INTO public.feature_flags (flag_key, is_enabled) VALUES ('VENUE_DISCOVER', true)
 ON CONFLICT (flag_key) DO UPDATE SET is_enabled = true;
 
-SELECT public.issue_4943_discover_request('W6 City', 'NG', 6.45, 3.40, 'client-v') \g /dev/null
-SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
+INSERT INTO public.seeding_cities (google_place_id, name, country, country_code, center_lat, center_lng, status,
+  bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng)
+VALUES ('t4943-w6', 'W6 City', 'Nigeria', 'NG', 6.45, 3.40, 'seeded', 6.3, 3.3, 6.6, 3.5);
+SELECT public.issue_4943_build_discover(interval '1 minute', 40) \g /dev/null
 CREATE TEMP TABLE t4943v_s ON COMMIT DROP AS
-SELECT public.issue_4943_serving_discover('W6 City', 'NG', 6.45, 3.40) -> 'snapshot' AS s;
+SELECT public.issue_4943_serving_discover('W6 City', 'NG') -> 'snapshot' AS s;
 
 SELECT public.t4943v_ok(
   (SELECT array_agg(v->>'venueId' ORDER BY v->>'venueId') FROM t4943v_s, jsonb_array_elements(s->'venues') v)
-  = (SELECT array_agg(i->>'id' ORDER BY i->>'id') FROM jsonb_array_elements(public.discover_v2_items('venues', ARRAY['W6 City'], 6.45, 3.40, 50,
-      'Africa/Lagos', '{}'::jsonb, 0, 50) -> 'items') i)
+  = (SELECT array_agg(c.id::text ORDER BY c.id::text) FROM public.venue_public_view c
+     WHERE c.venue_category IS NOT NULL AND public.issue_4174_explorer_brand_visible(c.brand_id) AND public.issue_4490_venue_is_bookable(c.id)
+       AND (c.city = 'W6 City' OR 6371.0*2.0*asin(sqrt(power(sin(radians(c.lat-6.45)/2.0),2)+cos(radians(6.45))*cos(radians(c.lat))*power(sin(radians(c.lng-3.40)/2.0),2))) <= 92))
+  AND NOT EXISTS (SELECT i->>'id' FROM (VALUES (6.45, 3.40), (6.75, 3.40), (6.10, 3.40)) pl(lat, lng),
+      LATERAL jsonb_array_elements(public.discover_v2_items('venues', ARRAY['W6 City'], pl.lat, pl.lng, 50, 'Africa/Lagos', '{}'::jsonb, 0, 50) -> 'items') i
+    EXCEPT SELECT v->>'venueId' FROM t4943v_s, jsonb_array_elements(s->'venues') v)
   AND NOT EXISTS (SELECT 1 FROM t4943v_s, jsonb_array_elements(s->'venues') v
     WHERE v->'facts' IS DISTINCT FROM public.issue_4490_venue_card_facts((v->>'venueId')::uuid))
-  AND (SELECT s->'venueChipKeys' FROM t4943v_s) = to_jsonb(public.issue_4490_venue_type_chip_keys()),
-  'V-1 the venues are exactly the legacy list, with the facts the legacy card shows');
+  AND (SELECT s->'venueChipKeys' FROM t4943v_s) = to_jsonb(public.issue_4490_venue_type_chip_keys())
+  AND EXISTS (SELECT 1 FROM t4943v_s, jsonb_array_elements(s->'venues') v WHERE (v->>'stayLive')::boolean),
+  'V-1 the venues are every candidate within the cover radius (a superset of the legacy list at any place in reach), with the facts the legacy card shows');
 SELECT public.t4943v_ok(NOT EXISTS (
   SELECT 1 FROM t4943v_s, jsonb_array_elements(s->'venues') v
   WHERE (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(v) k) <> ARRAY['brand','city','coverHue','coverType','coverUrl',
-    'createdAt','facts','timezone','venueId','venueName','venueSlug','venueType']),
-  'V-2 each venue carries only the card fields');
+    'createdAt','currency','facts','geo','stayLive','timezone','venueId','venueName','venueSlug','venueType']),
+  'V-2 each venue carries only the card fields and its place facts');
 SELECT public.t4943v_ok(
   (SELECT valid_until FROM public.serving_discover_snapshots s JOIN public.serving_discover_anchors a USING (anchor_key) WHERE a.city_name = 'W6 City')
   <= (SELECT min(d.start_at) FROM public.event_dates d WHERE d.event_id = '44947000-0000-4000-e000-000000000001' AND d.start_at > now()),
@@ -261,8 +269,9 @@ SELECT public.t4943v_ok(
   'V-4 a listed venue bounds the snapshot at its next 05:00');
 DELETE FROM public.serving_discover_queue;
 DELETE FROM public.serving_discover_changes;
+UPDATE public.serving_discover_snapshots SET built_at = now() - interval '1 hour';
 UPDATE public.events SET location_geo = point(100, 50), city = 'Far away' WHERE id = '44947000-0000-4000-e000-000000000001';
-SELECT public.issue_4943_build_discover(interval '1 minute') \g /dev/null
+SELECT public.issue_4943_build_discover(interval '1 minute', 40) \g /dev/null
 SELECT public.t4943v_ok((SELECT built_at FROM public.serving_discover_snapshots s JOIN public.serving_discover_anchors a USING (anchor_key)
     WHERE a.city_name = 'W6 City') = now(),
   'V-5 an event at a listed venue, moved elsewhere, still rebuilds the city at the next tick');
