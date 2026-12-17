@@ -294,12 +294,15 @@ begin
     ('crm_record_set_grade_by_hand', format($q$select public.crm_record_set_grade_by_hand(%L, 'hosts', 'A', null)::text$q$, pg_temp.id('host'))),
     ('crm_record_park',       format($q$select public.crm_record_park(%L, 'hosts', null, null)::text$q$, pg_temp.id('host'))),
     ('crm_record_unpark',     format($q$select public.crm_record_unpark(%L, 'hosts', null)::text$q$, pg_temp.id('host'))),
-    ('crm_record_pipeline_add', format($q$select public.crm_record_pipeline_add(%L, 'creators', 'identified', null)::text$q$, pg_temp.id('host'))),
-    ('crm_demo_set_outcome',  $q$select public.crm_demo_set_outcome(gen_random_uuid(), 'yes', null)::text$q$)
+    ('crm_record_pipeline_add', format($q$select public.crm_record_pipeline_add(%L, 'creators', 'identified', null)::text$q$, pg_temp.id('host')))
   ) as x(fn, q) loop
     v := pg_temp.person('tao', r.q);
     perform pg_temp.lk('SC12', r.fn || ' refuses without a reason', v, 'ERR:22023:reason_required:%');
   end loop;
+  -- [TEST-MOD #4847 M55] a demo outcome's note is optional (Seth's S8 outline): with no note it is no longer refused
+  -- for the reason; an unlinked demo is still refused (the M55 suite covers the note and the audit).
+  perform pg_temp.lk('SC12', 'crm_demo_set_outcome needs no reason now, and still refuses a demo not linked to a card',
+    pg_temp.person('tao', $q$select public.crm_demo_set_outcome(gen_random_uuid(), 'yes', null)::text$q$), 'ERR:P0002:not_found:%');
   v := pg_temp.person('tao', format($q$select public.crm_record_set_grade_by_hand(%L, 'hosts', 'B', 'Owns three venues')::text$q$, pg_temp.id('host')));
   perform pg_temp.chk('SC12', 'with a reason the grade is set by hand',
     (select grade || '/' || grade_source || '/' || grade_reason from public.crm_record_pipelines where record_id = pg_temp.id('host') and pipeline = 'hosts'), 'B/hand/Owns three venues');

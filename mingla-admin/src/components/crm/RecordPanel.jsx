@@ -68,6 +68,7 @@ import {
 } from "../../lib/crmModel";
 import { buildCrmHash } from "../../lib/crmUrl";
 import { addCardLink, demoUnlink, getRecord, recordWork, removeCardLink, setFollowers, setMainCardLink, setRecordPeople } from "../../services/crmService";
+import { DemoOutcomeControl } from "./DemoOutcomeControl";
 import { demoStatusWords, linkSourceWords, schedulerLink } from "../leads/demoLinkModel";
 
 // What someone typed on a card that could not be sent before the card went
@@ -200,7 +201,9 @@ function DemosSection({ record, demos, scheduleToken, disabled, onChanged, child
                 {d.status === "moved" && d.original_call_at ? <span> (was {localWhen(d.original_call_at)})</span> : null}
                 {linkSourceWords(d.link_source) ? <span className="text-[var(--color-text-tertiary)]"> · {linkSourceWords(d.link_source)}{d.linked_by_name ? ` by ${d.linked_by_name}` : ""}</span> : null}
               </span>
-              <span className="flex flex-wrap gap-1">
+              <span className="flex flex-wrap items-center gap-1">
+                {/* #4847 S8: the demo's outcome and Set outcome. */}
+                <DemoOutcomeControl demo={d} name={record.name} disabled={disabled} onChanged={onChanged} />
                 {d.meet_url && d.status !== "cancelled" && d.status !== "declined" && (
                   <a href={d.meet_url} target="_blank" rel="noopener noreferrer" data-help="Join this Google Meet." className="inline-flex h-8 items-center rounded-lg px-2 font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] max-sm:h-11">Join <ExternalLink aria-hidden="true" className="ml-1 h-3.5 w-3.5" /></a>
                 )}

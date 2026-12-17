@@ -379,7 +379,9 @@ begin
   j := v::jsonb;
   perform pg_temp.chk('GATEWAY', 'log_activity logged', j->'result'->'results'->0->>'status', 'logged');
   perform pg_temp.chk('GATEWAY', 'log_activity carries suggest_stage to the agent', j->'result'->'results'->0->'suggest_stage'->>'stage', 'lost');
-  perform pg_temp.chk('GATEWAY', 'the card is not moved', pg_temp.stage('gs'), 'prospect');
+  -- [TEST-MOD #4847 M55] the suggested Lost is still never applied; the call itself is a first touch, which moves New lead
+  -- to Reaching out on its proof (contacted means any channel).
+  perform pg_temp.chk('GATEWAY', 'the card is not moved to Lost (the first touch moves it to Reaching out)', pg_temp.stage('gs'), 'contacted');
 end;
 $t$;
 

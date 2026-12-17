@@ -381,7 +381,9 @@ begin
   perform pg_temp.chk('DRYRUN', 'a dry run changes no card',
     (select string_agg(id::text || stage || coalesce(due_on::text, '') || coalesce(next_action, ''), ',' order by id) from public.crm_records where name like '%W6c'), v_before);
   perform pg_temp.chk('DRYRUN', 'its plan is written as planned', (select count(*) filter (where status <> 'planned')::text from public.crm_cadence_sweep_actions where run_id = v_run), '0');
-  perform pg_temp.chk('SWEEP', 'first touch: Prospect to Contacted and the next round dated', pg_temp.act(v_run, 'first'), 'advance:planned,contacted:planned');
+  -- [TEST-MOD #4847 M55] the first touch itself moved the card to Reaching out when it was logged (contacted means any
+  -- channel), so the sweep only dates its next round; the sweep's own move stays for touches from before counting_since.
+  perform pg_temp.chk('SWEEP', 'first touch: already Contacted when logged (M55), the next round dated', pg_temp.act(v_run, 'first') || '|' || (select stage from public.crm_records where id = pg_temp.id('first')), 'advance:planned|contacted');
   perform pg_temp.chk('SWEEP', 'the next round is 2 working days after today',
     (select due_on::text from public.crm_cadence_sweep_actions where run_id = v_run and record_id = pg_temp.id('first') and action = 'advance'),
     public.crm_4571_working_days_after(v_today, 2)::text);
@@ -409,7 +411,7 @@ begin
   perform pg_temp.chk('SWEEP', 'touches before the restart do not finish a card', pg_temp.act(v_run, 'old'), '<none>');
   perform pg_temp.chk('SWEEP', 'overdue counted for the first owner', j->'overdue'->>'kemi.w64571@test.local', '1');
   perform pg_temp.lk('SWEEP', 'the summary line is the script''s', j->>'summary',
-    v_today::text || ' sweep (dry run): % active cards; parked 4 (one more round after 60 days); Prospect->Contacted 1; next round dated 1; undated rounds dated %; overdue by owner {"kemi.w64571@test.local": 1}');
+    v_today::text || ' sweep (dry run): % active cards; parked 4 (one more round after 60 days); Prospect->Contacted 0; next round dated 1; undated rounds dated %; overdue by owner {"kemi.w64571@test.local": 1}');
   perform pg_temp.chk('SWEEP', 'the run is stored with the line', (select summary from public.crm_cadence_sweep_runs where id = v_run), j->>'summary');
 end;
 $t$;
@@ -444,7 +446,8 @@ begin
   v := pg_temp.person('tao', $q$select public.crm_cadence_sweep_status()::text$q$);
   perform pg_temp.lk('SWITCH', 'a growth person cannot read the panel', v, 'ERR:42501:%');
   v := pg_temp.person('seth', $q$select public.crm_cadence_sweep_status()::text$q$);
-  perform pg_temp.chk('SWITCH', 'the owner reads the panel with the last run''s actions', (jsonb_array_length((v::jsonb)->'actions') = 6)::text, 'true');
+  -- [TEST-MOD #4847 M55] five actions: the first card's Prospect to Contacted happened on its touch (M55), not in the sweep.
+  perform pg_temp.chk('SWITCH', 'the owner reads the panel with the last run''s actions', (jsonb_array_length((v::jsonb)->'actions') = 5)::text, 'true');
   v := pg_temp.person('seth', $q$select public.crm_cadence_sweep_configure('dry_run')::text$q$);
   perform pg_temp.chk('SWITCH', 'the owner sets Dry run', (v::jsonb)->>'mode', 'dry_run');
   perform pg_temp.chk('SWITCH', 'the job runs weekdays at 20:00 UTC (9 PM Lagos)',
