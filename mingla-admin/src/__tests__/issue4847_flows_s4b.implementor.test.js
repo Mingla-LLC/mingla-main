@@ -49,7 +49,7 @@ describe("#4847 S4b Book it for them", () => {
     assert.match(svc, /action: "slots", audience: "host", shape: "compact"/);
     assert.doesNotMatch(svc, /service_role|SERVICE_ROLE/i, "never the service role from the browser");
     const dialog = read("components/flows/CardFlowActions.jsx");
-    assert.match(dialog, /staffBookPrepare\(record\.id\)/);
+    assert.match(dialog, /const recordId = record\?\.id \|\| null;[\s\S]*staffBookPrepare\(recordId\)/);
     assert.match(dialog, /data-book-refused/);
   });
   it("B-2 every refusal has plain words (Do not contact, no email, a taken slot, no access)", () => {

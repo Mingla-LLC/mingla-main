@@ -20,12 +20,12 @@ import { ReasonSheet } from "../work/WorkKit";
 import { CardPicker } from "../messages/CardPicker";
 import { ToolFollowOnPicker } from "./ToolFollowOnPicker";
 import {
-  LINK_CHANNELS, RESPONSE_STATE_WORDS, adEventsFor, compareDefinitions, describeProblems, entryWord, hasEntry, outreachUrl, ownPageSlug,
+  LINK_CHANNELS, adEventsFor, compareDefinitions, describeProblems, entryWord, hasEntry, outreachUrl, ownPageSlug,
   previewDefFromFlow, setOwnPageSlug, slugify, toggleEntry,
 } from "../../lib/flowsModel";
 import { firstSaleByGrade, willItSend } from "../../services/flowsService";
 import { firstSaleRows, willItSendRows } from "../../lib/flowsModel";
-import { cardLinks, flowProblems, flowResults, flowVersions, issueCardLink, problemsOf, publishFlow, revokeCardLink, saveFlowDraft } from "../../services/flowsService";
+import { cardLinks, flowProblems, flowResults, flowVersions, issueCardLink, publishFlow, revokeCardLink, saveFlowDraft } from "../../services/flowsService";
 import { formsErrorWords, googleConversionKinds } from "../../services/formsService";
 
 // ── Where it shows ──────────────────────────────────────────────────────────
@@ -312,4 +312,3 @@ export function HistoryTab({ form, draft, rev, canEdit, reload, onRestored }) {
   );
 }
 
-export { problemsOf, RESPONSE_STATE_WORDS };

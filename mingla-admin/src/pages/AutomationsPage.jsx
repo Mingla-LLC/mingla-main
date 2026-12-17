@@ -34,7 +34,7 @@ import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
 import { CARD_BRANCH_MAX_DEPTH, CARD_BRANCH_ON, CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, cardBranchLine, insertStep, moveStepInList, newCardBranch, newStep, removeStep, updateStep } from "../lib/flowModel";
-import { CARD_TOKENS, DEMO_OUTCOMES, EDITABLE_STARTS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, isRetiredSystem, isRoundEmails, madeIn, roundEmailsState, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
+import { CARD_TOKENS, DEMO_OUTCOMES, EDITABLE_STARTS, OUTCOMES, STARTS, blankAutomation, isRetiredSystem, isRoundEmails, madeIn, roundEmailsState, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { ChannelsHealth } from "../components/work/ChannelsHealth";
 
@@ -178,7 +178,6 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
     setSel(step.id);
   };
   const move = (sid, by) => setDraft((d) => ({ ...d, flow: moveStepInList(d.flow, sid, by) }));
-  const selected = steps.find((s) => s.id === sel) || null;
   const canSave = draft.name.trim().length > 0 && steps.length > 0;
   const rounds = isRoundEmails(draft);   // #4847 M43: the call schedule's follow-up emails
   const roundState = rounds ? roundEmailsState({ ...row, status: draft.status ?? row?.status, on: draft.enabled, live_version: row?.live_version ?? (draft.versions?.[0]?.version ?? null) }) : null;

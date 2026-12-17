@@ -12,7 +12,7 @@
 //
 // Roles are the server's, per area: Website for flows, CRM for question sets
 // and host types, owners and admins for calendars. A panel never decides.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Drawer } from "../ui/Drawer";
 import { Button } from "../ui/Button";
 import { LoadError } from "../ui/LoadError";
@@ -56,13 +56,15 @@ function FlowAutomations({ flowId, onClose }) {
   const [stops, setStops] = useState(null);
   const [auto, setAuto] = useState(null);
   const [meta, setMeta] = useState(null);
-  useEffect(() => {
-    if (!read.data) return;
+  // A new read fills the editor once (state adjusted while rendering, not in an effect).
+  const [loadedFrom, setLoadedFrom] = useState(null);
+  if (read.data && read.data !== loadedFrom) {
+    setLoadedFrom(read.data);
     setFlow(read.data.a.draft || { v: 1, steps: [] });
     setStops(normalizeStops(read.data.a.stops));
     setAuto(read.data.a);
     setMeta({ form: read.data.f.form });
-  }, [read.data]);
+  }
   const kinds = useMemo(() => kindsOf(flow), [flow]);
   // The flow's automations read the person's details, so they see the About you fields as the form's fields.
   const def = useMemo(() => {
@@ -89,7 +91,7 @@ function FlowAutomations({ flowId, onClose }) {
 }
 
 /** What a Flows side panel is called, for the header and the panel bar. */
-export function flowPanelTitle(side) {
+function flowPanelTitle(side) {
   if (side.kind === "qset") return "Question set";
   if (side.kind === "response") return "Response";
   if (side.kind === "flowauto") return "Automations";

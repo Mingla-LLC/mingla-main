@@ -5,7 +5,7 @@
 // booking function books it with your own session, sends the invite and the
 // confirmation, and moves the card to Demo booked). The links, the grading and
 // the booking are CRM-area actions; the server checks the area every time.
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "../ui/Button";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
 import { Select } from "../ui/Input";
@@ -26,10 +26,14 @@ function myZone() {
 /** #4847 S4b: "Book it for them". Seth's rule: when a lead offers a time, book it for them. */
 export function BookForThemDialog({ open, record, onClose, onBooked }) {
   const { addToast } = useToast();
-  const who = useServerRead(useCallback(() => (open && record?.id ? staffBookPrepare(record.id) : Promise.resolve(null)), [open, record?.id]));
+  const recordId = record?.id || null;
+  const who = useServerRead(useCallback(() => (open && recordId ? staffBookPrepare(recordId) : Promise.resolve(null)), [open, recordId]));
   const card = who.data;
-  const zone = staffBookZone(card?.time_zone, myZone());
-  const slots = useServerRead(useCallback(() => (open && card?.ok ? demoSlots(zone.zone) : Promise.resolve(null)), [open, card?.ok, zone.zone]));
+  const cardTz = card?.time_zone ?? null;
+  const zone = useMemo(() => staffBookZone(cardTz, myZone()), [cardTz]);
+  const cardOk = Boolean(card?.ok);
+  const zoneName = zone.zone;
+  const slots = useServerRead(useCallback(() => (open && cardOk ? demoSlots(zoneName) : Promise.resolve(null)), [open, cardOk, zoneName]));
   const [picked, setPicked] = useState(null);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState("");

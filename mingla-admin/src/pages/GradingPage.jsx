@@ -168,7 +168,7 @@ function RubricEditor({ row, rows, bank, lists, onSaved }) {
   const [trial, setTrial] = useState({});
   // #4847 S4b: Save for all says who it reaches (cards graded by this set, flows that ask it).
   useEffect(() => {
-    if (!saving) { setReach(null); return undefined; }
+    if (!saving) return undefined;
     let gone = false;
     questionSetReach(row.pipeline, row.icp).then((r) => { if (!gone) setReach(r); }).catch(() => { if (!gone) setReach({ failed: true }); });
     return () => { gone = true; };
@@ -212,7 +212,7 @@ function RubricEditor({ row, rows, bank, lists, onSaved }) {
         <span className="ml-auto flex shrink-0 gap-2">
           {changed && <button type="button" className={LINE_BTN} onClick={() => setDraft(original)}>Undo changes</button>}
           {live && <button type="button" data-save-copy="" className={LINE_BTN} disabled={problems.length > 0} onClick={() => { setCopyName(`${row.label} (copy)`.slice(0, 60)); setCopying(true); }}>Save as a copy…</button>}
-          <button type="button" data-save-rubric="" className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`} disabled={!changed || problems.length > 0} onClick={() => setSaving(true)}>Save as v{nextVersion}…</button>
+          <button type="button" data-save-rubric="" className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`} disabled={!changed || problems.length > 0} onClick={() => { setReach(null); setSaving(true); }}>Save as v{nextVersion}…</button>
         </span>
       </div>
       {changed && problems.length > 0 && <ul role="alert" className="list-disc pl-5 text-[13px] text-[var(--a-due)]">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
