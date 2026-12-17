@@ -33,7 +33,7 @@ import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { Pill } from "../../../../src/components/ui/Pill";
 // #4928 S3 — "After reminder" on orders that came back after a reminder.
 import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
-import { canReadUnfinished, useRecoveredOrderIds } from "../../../../src/hooks/useUnfinishedCheckouts";
+import { canReadUnfinished, useRecoveredOrderIds } from "../../../../src/hooks/useRecoveredOrderIds";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Input } from "../../../../src/components/ui/Input";
 import { OrderListCard } from "../../../../src/components/orders/OrderListCard";

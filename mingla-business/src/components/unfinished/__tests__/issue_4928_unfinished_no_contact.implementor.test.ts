@@ -18,7 +18,7 @@ import { describe, expect, test } from "@jest/globals";
 const ROOT = path.resolve(__dirname, "../../../..");
 const DIR = path.join(ROOT, "src/components/unfinished");
 const ROUTE = path.join(ROOT, "app/event/[id]/unfinished/index.tsx");
-const SERVICE = path.join(ROOT, "src/services/unfinishedCheckoutService.ts");
+const SERVICE = path.join(ROOT, "src/services/unfinishedHostService.ts");
 
 const KEY = "(?:email|phone|phoneE164|phone_e164|phoneCountry|phone_country|contact\\w*|wa|buyerEmail|buyerPhone\\w*|buyer_email|buyer_phone\\w*)";
 // Reads in code (string literals dropped first, so copy like "Reachable by email" passes).

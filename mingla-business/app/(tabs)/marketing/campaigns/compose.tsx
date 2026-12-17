@@ -137,7 +137,7 @@ import {
 // subject + body). compose.tsx no longer imports them directly.
 import { color, radius, space, type } from "../../../../src/constants/designSystem";
 import { UnfinishedMessageComposer } from "../../../../src/components/unfinished/UnfinishedMessageComposer";
-import { parseUnfinishedComposeParams } from "../../../../src/hooks/marketing/parseAudienceParam";
+import { parseUnfinishedComposeParams } from "../../../../src/hooks/marketing/unfinishedComposeParams";
 import {
   parseAudienceParam,
   useResolveAudience,

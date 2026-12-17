@@ -10,15 +10,6 @@ import type {
   UnfinishedMessageResult,
 } from "../../services/unfinishedMessageService";
 
-/** Page bottom: "Message all {n}" where n is the people who can be reached (design). */
-export const messageAllLabel = (reachable: number): string => `Message all ${reachable}`;
-
-/** Page bottom subline: the k unsubscribed are named only when k > 0 (design). */
-export const messageAllNote = (unsubscribed: number): string =>
-  unsubscribed > 0
-    ? `Only people still waiting. ${unsubscribed} unsubscribed ${unsubscribed === 1 ? "is" : "are"} left out.`
-    : "Only people still waiting.";
-
 /** Composer header: "To: Unfinished checkouts · {Event}" (locked; the host cannot change it). */
 export const composerAudienceLabel = (eventTitle: string | null): string =>
   `Unfinished checkouts · ${eventTitle !== null && eventTitle.trim().length > 0 ? eventTitle.trim() : "This event"}`;

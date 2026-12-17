@@ -9,7 +9,7 @@ import type {
   UnfinishedPerson,
   UnfinishedStep,
   UnfinishedTimelineItem,
-} from "../../services/unfinishedCheckoutService";
+} from "../../services/unfinishedHostService";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -149,3 +149,13 @@ export const timelineTime = (iso: string, nowMs: number): string => {
   if (days === -1) return `Yesterday ${clock(d)}`;
   return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${clock(d)}`;
 };
+
+// #4928 S4 — the page bottom's Message all (design §3).
+/** Page bottom: "Message all {n}" where n is the people who can be reached (design). */
+export const messageAllLabel = (reachable: number): string => `Message all ${reachable}`;
+
+/** Page bottom subline: the k unsubscribed are named only when k > 0 (design). */
+export const messageAllNote = (unsubscribed: number): string =>
+  unsubscribed > 0
+    ? `Only people still waiting. ${unsubscribed} unsubscribed ${unsubscribed === 1 ? "is" : "are"} left out.`
+    : "Only people still waiting.";

@@ -244,11 +244,13 @@ import {
 import { ticketQuoteFromLines } from "../../../../src/components/checkout/__tests__/ticketQuoteFixture";
 import {
   forgetResumeWelcome,
+  readResumeWelcome,
+} from "../../../../src/services/unfinishedCheckoutService";
+import {
   parseResumeAnswer,
   planResumeRestore,
-  readResumeWelcome,
   rememberResumeWelcome,
-} from "../../../../src/services/unfinishedCheckoutService";
+} from "../../../../src/services/unfinishedResumeService";
 import CartScreen from "../index";
 import BuyerScreen from "../buyer";
 

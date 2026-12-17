@@ -45,7 +45,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Text } from "react-native";
 import { ActionTile } from "../ActionTile";
 import { eventGridSections, type EventGridTileKey } from "../eventGridTiles";
-import { useUnfinishedTileCount } from "../../../hooks/useUnfinishedCheckouts";
+import { useUnfinishedTileCount } from "../../../hooks/useUnfinishedTileCount";
 
 const textOf = (node: Node | string): string =>
   typeof node === "string" ? node : node.children.map(textOf).join("");

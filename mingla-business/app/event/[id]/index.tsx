@@ -105,7 +105,7 @@ import {
 } from "../../../src/hooks/useBusinessEvents";
 import { useEventOrders } from "../../../src/hooks/useEventOrders";
 // #4928 S3 — Unfinished checkouts: the tile shows only while someone is waiting.
-import { useUnfinishedTileCount } from "../../../src/hooks/useUnfinishedCheckouts";
+import { useUnfinishedTileCount } from "../../../src/hooks/useUnfinishedTileCount";
 import {
   cancelDialogDescription,
   cancelDoneToast,

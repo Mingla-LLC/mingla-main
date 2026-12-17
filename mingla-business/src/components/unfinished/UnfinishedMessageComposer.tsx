@@ -18,15 +18,16 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { radius, space, type } from "../../constants/designSystem";
 import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
-import { useSendUnfinishedMessage, useUnfinishedMessageQuote } from "../../hooks/useUnfinishedCheckouts";
+import { useSendUnfinishedMessage, useUnfinishedMessageQuote } from "../../hooks/useUnfinishedMessage";
 import { newUuid } from "../../lib/secureId";
 import {
   FINISH_BOOKING_TEMPLATE,
   finishSmsLength,
   SMS_SINGLE_LIMIT,
-} from "../../services/marketing/marketingTemplateService";
+} from "../../services/marketing/finishBookingTemplate";
 import {
   finishBookingDrafts,
+  reachableFor,
   reachableMethods,
   UNFINISHED_METHOD_LABEL,
   UNFINISHED_METHOD_ORDER,
@@ -65,6 +66,8 @@ export interface UnfinishedMessageComposerProps {
 
 const ORDER = UNFINISHED_METHOD_ORDER;
 const METHOD_WORD = UNFINISHED_METHOD_LABEL;
+/** The method tabs as the design names them: Email, SMS, "Push · free" (S4 test P3-4). */
+const METHOD_TAB_LABEL = { push: "Push · free" } as const;
 
 export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps> = ({
   eventId,
@@ -178,6 +181,39 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
     />
   );
 
+  // The result first: a send refreshes the quote, and everyone it reached is no longer
+  // reachable (messaged in the last 24 hours), so the quote may now say nobody is left. The
+  // result screen must not give way to it (S4 test P1-1).
+  if (stage === "done" && result !== null) {
+    return (
+      <View style={styles.host} testID="unfinished-composer-done">
+        {header}
+        <ScrollView contentContainerStyle={styles.content}>
+          <Text style={styles.resultTitle} testID="unfinished-composer-sent">
+            {sentHeadline(result)}
+          </Text>
+          {droppedLines(result).map((line) => (
+            <Text key={line} style={styles.note}>
+              {line}
+            </Text>
+          ))}
+          <Pressable
+            onPress={onBack}
+            accessibilityRole="button"
+            accessibilityLabel="Done"
+            style={styles.primary}
+            testID="unfinished-composer-finish"
+          >
+            <Text style={styles.primaryText} numberOfLines={1}>
+              Done
+            </Text>
+          </Pressable>
+        </ScrollView>
+        {toastView}
+      </View>
+    );
+  }
+
   if (quote.isLoading) {
     return (
       <View style={styles.host} testID="unfinished-composer-loading">
@@ -185,13 +221,15 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
         <View style={styles.center}>
           <Spinner size={36} color={theme.spinner} />
         </View>
+        {toastView}
       </View>
     );
   }
 
   if (quote.isError || quote.data === undefined) {
-    const forbidden =
-      quote.error instanceof UnfinishedMessageError && quote.error.code === "UNFINISHED_MESSAGE_FORBIDDEN";
+    // The quote is read by the host service (loaded on intent), which marks a rank refusal with
+    // the same code the send uses.
+    const forbidden = (quote.error as { code?: unknown } | null)?.code === "UNFINISHED_MESSAGE_FORBIDDEN";
     return (
       <View style={styles.host} testID="unfinished-composer-error">
         {header}
@@ -211,6 +249,7 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
             </Pressable>
           ) : null}
         </View>
+        {toastView}
       </View>
     );
   }
@@ -256,39 +295,16 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
               : "Nobody waiting can be messaged right now."}
           </Text>
         </ScrollView>
+        {/* A refused send (the switch turned off, say) refreshes the quote into this screen: its
+            toast must still be said here (S4 test P1-1). */}
+        {toastView}
       </View>
     );
   }
 
-  if (stage === "done" && result !== null) {
-    return (
-      <View style={styles.host} testID="unfinished-composer-done">
-        {header}
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.resultTitle} testID="unfinished-composer-sent">
-            {sentHeadline(result)}
-          </Text>
-          {droppedLines(result).map((line) => (
-            <Text key={line} style={styles.note}>
-              {line}
-            </Text>
-          ))}
-          <Pressable
-            onPress={onBack}
-            accessibilityRole="button"
-            accessibilityLabel="Done"
-            style={styles.primary}
-            testID="unfinished-composer-finish"
-          >
-            <Text style={styles.primaryText} numberOfLines={1}>
-              Done
-            </Text>
-          </Pressable>
-        </ScrollView>
-      </View>
-    );
-  }
-
+  // Only the people the methods left on can reach (a method switched off falls to the next one;
+  // a person reachable only by a method that is off is not sent to) — S4 test P2-3.
+  const sendCount = reachableFor(q, selected);
   const draft = drafts[active];
   const setField = (field: "title" | "body", value: string): void =>
     setDrafts((d) => ({ ...d, [active]: { ...d[active], [field]: value } }));
@@ -344,6 +360,7 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
             onSelect={(kind) => setActive(kind)}
             onToggle={(kind) => toggle(kind)}
             unavailable={unavailable}
+            labels={METHOD_TAB_LABEL}
           />
           <Pressable
             onPress={resetTemplate}
@@ -361,8 +378,8 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
           <Text style={styles.note}>{COMPOSER_HINT}</Text>
           {stage === "review" ? (
             <View style={styles.reviewCard} testID="unfinished-composer-review">
-              <Text style={styles.reviewText}>
-                {`Send to ${q.reachable} ${q.reachable === 1 ? "person" : "people"} by ${ORDER.filter((m) => selected.has(m))
+              <Text style={styles.reviewText} testID="unfinished-composer-review-text">
+                {`Send to ${sendCount} ${sendCount === 1 ? "person" : "people"} by ${ORDER.filter((m) => selected.has(m))
                   .map((m) => METHOD_WORD[m])
                   .join(", ")}?`}
               </Text>
@@ -515,7 +532,8 @@ const makeStyles = (theme: HostTheme) =>
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: space[5],
-      alignSelf: "stretch",
+      // Centred in the column on a wide screen (S4 test P3-4); full width on a phone.
+      alignSelf: "center",
       maxWidth: 480,
       width: "100%",
     },

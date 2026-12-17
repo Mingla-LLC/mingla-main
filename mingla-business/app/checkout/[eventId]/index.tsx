@@ -52,9 +52,9 @@ import type { TicketStub } from "../../../src/store/draftEventStore";
 import { usePublicEventById } from "../../../src/hooks/usePublicEvents";
 // #4928 S2 — Finish booking: a reminder's link reopens the saved cart and details. The service
 // loads only when a link is opened, so an ordinary cart step carries none of it.
-import type { UnfinishedResumeAnswer } from "../../../src/services/unfinishedCheckoutService";
+import type { UnfinishedResumeAnswer } from "../../../src/services/unfinishedResumeService";
 const loadUnfinishedCheckoutService = () =>
-  import("../../../src/services/unfinishedCheckoutService");
+  import("../../../src/services/unfinishedResumeService");
 import { useTicketLinkUnlock } from "../../../src/hooks/useTicketLinkUnlock";
 // issue #3314 — the organiser's "Hide remaining count" rule, and the query cache
 // the public event page filled with the social-proof payload that carries it.

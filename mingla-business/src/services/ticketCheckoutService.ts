@@ -31,7 +31,7 @@ import {
 } from "@mingla/offering-rendering/ticketCheckoutContract";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 import { getStoredReferralVisitorKey } from "./referralAttribution";
-import { earlyCheckoutStartFired } from "./unfinishedCheckoutService";
+import { earlyCheckoutStartFired } from "./unfinishedCheckoutTabState";
 
 type TicketCheckoutCreateLine = Omit<CartLine, "paymentPlanChoice"> & {
   paymentPlanChoice?: CartLine["paymentPlanChoice"];

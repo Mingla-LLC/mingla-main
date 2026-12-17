@@ -6,7 +6,11 @@
  * counts, and marketing-send resolves contact on the server at send time.
  */
 import { supabase } from "./supabase";
-import { FINISH_BOOKING_TEMPLATE } from "./marketing/marketingTemplateService";
+import { FINISH_BOOKING_TEMPLATE } from "./marketing/finishBookingTemplate";
+import type { UnfinishedMessageQuote } from "./unfinishedHostService";
+
+// The quote lives with the host reads (loaded on intent by both the page and the composer).
+export type { UnfinishedMessageQuote } from "./unfinishedHostService";
 
 export type UnfinishedMessageMethod = "push" | "email" | "sms";
 
@@ -57,53 +61,20 @@ export const unfinishedMethodsPayload = (
   return { methods };
 };
 
-export interface UnfinishedMessageQuote {
-  flagOn: boolean;
-  eventTitle: string | null;
-  /** Still waiting (not paid, not test). */
-  waiting: number;
-  /** Of those, messaged by the host in the last 24 hours: left out. */
-  recentlyMessaged: number;
-  byPush: number;
-  byEmail: number;
-  bySms: number;
-  /** byPush + byEmail + bySms: the n of "Message all {n}". */
-  reachable: number;
-  /** Left a contact, but every one is unsubscribed, STOP or suppressed: the k of the subline. */
-  unsubscribed: number;
-  /** Everyone left out (unsubscribed plus nothing to reach them by). */
-  leftOut: number;
-  /** Only for one person: their name as typed. */
-  personName: string | null;
-}
-
 const count = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
 
-export const parseUnfinishedMessageQuote = (data: unknown): UnfinishedMessageQuote => {
-  const d = (data !== null && typeof data === "object" ? data : {}) as Record<string, unknown>;
-  const byPush = count(d.byPush);
-  const byEmail = count(d.byEmail);
-  const bySms = count(d.bySms);
-  return {
-    flagOn: d.flagOn === true,
-    eventTitle: typeof d.eventTitle === "string" ? d.eventTitle : null,
-    waiting: count(d.waiting),
-    recentlyMessaged: count(d.recentlyMessaged),
-    byPush,
-    byEmail,
-    bySms,
-    // Never more than the methods add up to, whatever the server says.
-    reachable: Math.min(count(d.reachable), byPush + byEmail + bySms),
-    unsubscribed: count(d.unsubscribed),
-    leftOut: count(d.leftOut),
-    personName: typeof d.personName === "string" && d.personName.trim().length > 0 ? d.personName : null,
-  };
-};
-
-/** The methods somebody on the list can get (the composer turns on only these). */
-export const reachableMethods = (quote: UnfinishedMessageQuote): UnfinishedMessageMethod[] =>
-  (
+/**
+ * The methods somebody on the list can get (the composer turns on only these). With the quote's
+ * per-person reach (reachBy), a method counts when anyone can get it, even if it is nobody's best
+ * one (switching push off then falls to it); an older answer falls back to the best-method counts.
+ */
+export const reachableMethods = (quote: UnfinishedMessageQuote): UnfinishedMessageMethod[] => {
+  if (quote.reachBy !== null) {
+    const keys = Object.keys(quote.reachBy).filter((key) => (quote.reachBy?.[key] ?? 0) > 0);
+    return UNFINISHED_METHOD_ORDER.filter((method) => keys.some((key) => key.split("+").includes(method)));
+  }
+  return (
     [
       ["push", quote.byPush],
       ["email", quote.byEmail],
@@ -112,22 +83,27 @@ export const reachableMethods = (quote: UnfinishedMessageQuote): UnfinishedMessa
   )
     .filter(([, n]) => n > 0)
     .map(([method]) => method);
+};
 
-/** The composer's header counts. Throws on error. */
-export const getUnfinishedMessageQuote = async (
-  eventId: string,
-  personId: string | null,
-): Promise<UnfinishedMessageQuote> => {
-  const { data, error } = await supabase.rpc("biz_marketing_unfinished_quote_v1", {
-    p_event_id: eventId,
-    p_unfinished_ids: personId === null ? null : [personId],
-  });
-  if (error !== null) {
-    // A rank refusal is said as such; anything else is "couldn't load".
-    if ((error as { code?: string }).code === "42501") throw new UnfinishedMessageError("UNFINISHED_MESSAGE_FORBIDDEN");
-    throw new Error(error.message || "unfinished_quote_failed");
+/**
+ * How many people the methods left on reach (Review's "Send to {n}", S4 test P2-3). A person is
+ * counted when any of their methods is on; somebody reachable only by a method switched off is
+ * not. Without reachBy (an older server) it is the best-method counts of the methods left on,
+ * which never overstates.
+ */
+export const reachableFor = (
+  quote: UnfinishedMessageQuote,
+  selected: ReadonlySet<UnfinishedMessageMethod>,
+): number => {
+  if (quote.reachBy !== null) {
+    let n = 0;
+    for (const [key, people] of Object.entries(quote.reachBy)) {
+      if (key.split("+").some((method) => selected.has(method as UnfinishedMessageMethod))) n += people;
+    }
+    return Math.min(n, quote.reachable);
   }
-  return parseUnfinishedMessageQuote(data);
+  return (selected.has("push") ? quote.byPush : 0) + (selected.has("email") ? quote.byEmail : 0) +
+    (selected.has("sms") ? quote.bySms : 0);
 };
 
 export interface UnfinishedMessageInput {

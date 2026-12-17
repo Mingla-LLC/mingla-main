@@ -21,10 +21,12 @@ import {
 import {
   FIRST_REMINDER_MINUTES,
   SECOND_REMINDER_MINUTES,
-  type CheckoutReminderSettings,
-  type ReminderCode,
-  type SetReminderSettingsInput,
-} from "../../services/unfinishedCheckoutService";
+} from "../../constants/checkoutReminderTimings";
+import type {
+  CheckoutReminderSettings,
+  ReminderCode,
+  SetReminderSettingsInput,
+} from "../../services/unfinishedHostService";
 import { formatCurrency } from "../../utils/currency";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Icon } from "../ui/Icon";

@@ -15,7 +15,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { radius, space, type } from "../../constants/designSystem";
 import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
-import type { UnfinishedPerson } from "../../services/unfinishedCheckoutService";
+import type { UnfinishedPerson } from "../../services/unfinishedHostService";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Sheet } from "../ui/Sheet";
 import { Spinner } from "../ui/Spinner";

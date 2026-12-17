@@ -119,17 +119,18 @@ jest.mock("react-native", () => {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UnfinishedCheckoutsScreen } from "../UnfinishedCheckoutsScreen";
 import { UnfinishedMessageComposer } from "../UnfinishedMessageComposer";
+import { messageAllNote } from "../unfinishedCopy";
+import { sendErrorMessage } from "../unfinishedMessageCopy";
+import { parseAudienceParam } from "../../../hooks/marketing/parseAudienceParam";
+import { parseUnfinishedComposeParams } from "../../../hooks/marketing/unfinishedComposeParams";
+import { unfinishedComposeHref } from "../../../hooks/marketing/unfinishedComposeHref";
+import { FINISH_BOOKING_TEMPLATE } from "../../../services/marketing/finishBookingTemplate";
 import {
-  messageAllNote,
-  sendErrorMessage,
-} from "../unfinishedMessageCopy";
-import {
-  parseAudienceParam,
-  parseUnfinishedComposeParams,
-  unfinishedComposeHref,
-} from "../../../hooks/marketing/parseAudienceParam";
-import { FINISH_BOOKING_TEMPLATE } from "../../../services/marketing/marketingTemplateService";
-import type { UnfinishedMessageErrorCode } from "../../../services/unfinishedMessageService";
+  reachableFor,
+  reachableMethods,
+  type UnfinishedMessageErrorCode,
+} from "../../../services/unfinishedMessageService";
+import { parseUnfinishedMessageQuote } from "../../../services/unfinishedHostService";
 import { unfinishedKeys } from "../../../hooks/unfinishedCheckoutKeys";
 
 const textOf = (node: Node | string): string =>
@@ -455,5 +456,97 @@ describe("#4928 S4 — the Message composer", () => {
     const t = await mount(composer());
     expect(allText(t)).toContain("Only marketing managers and above can message unfinished checkouts.");
     expect(pressable(t, "unfinished-composer-retry")).toBeUndefined();
+  });
+});
+
+describe("#4928 S4 rework — the S4 test findings", () => {
+  test("P1-1 a send that leaves nobody reachable still shows its result (the quote is NOT mocked away: it refetches to 0)", async () => {
+    invoke.mockImplementationOnce(async () => {
+      // Everyone it reached is now inside the 24-hour window: the refetched quote says nobody.
+      quoteAnswer = { ...QUOTE, byPush: 0, byEmail: 0, bySms: 0, reachable: 0, recentlyMessaged: 3, reachBy: {} };
+      return {
+        data: { replay: false, done: true, sent: 3, failed: 0, byMethod: { push: 1, email: 1, sms: 1 }, dropped: 0, droppedReasons: {}, previewSkipped: 0 },
+        error: null,
+      };
+    });
+    const t = await mount(composer());
+    const quoteCallsBefore = rpc.mock.calls.filter((c) => c[0] === "biz_marketing_unfinished_quote_v1").length;
+    await press(t, "unfinished-composer-review-button");
+    await press(t, "unfinished-composer-send");
+    // The quote really was read again after the send, and it now answers 0.
+    expect(rpc.mock.calls.filter((c) => c[0] === "biz_marketing_unfinished_quote_v1").length).toBeGreaterThan(quoteCallsBefore);
+    expect(client.getQueryData<{ reachable: number }>(unfinishedKeys.messageQuote(EVENT_ID, null))?.reachable).toBe(0);
+    expect(textOf(t.root.findAllByProps({ testID: "unfinished-composer-sent" })[0])).toBe("Sent to 3 people");
+    expect(allText(t)).not.toContain("Nobody waiting can be messaged right now.");
+  });
+
+  test("P1-1 a refused send whose refetched quote shows the switch off still says why on a toast", async () => {
+    invoke.mockImplementationOnce(async () => {
+      quoteAnswer = { ...QUOTE, flagOn: false, byPush: 0, byEmail: 0, bySms: 0, reachable: 0 };
+      return { data: null, error: { name: "FunctionsHttpError", context: { status: 409, json: async () => ({ error: "UNFINISHED_MESSAGE_OFF" }) } } };
+    });
+    const t = await mount(composer());
+    await press(t, "unfinished-composer-review-button");
+    await press(t, "unfinished-composer-send");
+    expect(allText(t)).toContain("Messaging unfinished checkouts is switched off right now.");
+    expect(textOf(t.root.findAllByProps({ testID: "toast" })[0])).toBe(
+      "Messaging unfinished checkouts is switched off right now. Nothing was sent.",
+    );
+  });
+
+  test("P2-3 Review counts only the people the methods left on reach", async () => {
+    // 5 reachable: 2 by push (one of them also by email), 1 by email, 2 by SMS only.
+    quoteAnswer = {
+      ...QUOTE, waiting: 5, byPush: 2, byEmail: 1, bySms: 2, reachable: 5, unsubscribed: 0, leftOut: 0,
+      reachBy: { push: 1, "push+email": 1, email: 1, sms: 2 },
+    };
+    const t = await mount(composer());
+    await press(t, "unfinished-composer-review-button");
+    expect(textOf(t.root.findAllByProps({ testID: "unfinished-composer-review-text" })[0])).toBe("Send to 5 people by Push, Email, SMS?");
+    await press(t, "unfinished-composer-keep-editing");
+    // Push off: the push-only person is not reached; the push+email person falls to email.
+    await press(t, "composer-edit-tab-push");
+    await press(t, "composer-remove-method-push");
+    await press(t, "unfinished-composer-review-button");
+    expect(textOf(t.root.findAllByProps({ testID: "unfinished-composer-review-text" })[0])).toBe("Send to 4 people by Email, SMS?");
+    await press(t, "unfinished-composer-keep-editing");
+    // SMS off too: only the two who can get email.
+    await press(t, "composer-edit-tab-sms");
+    await press(t, "composer-remove-method-sms");
+    await press(t, "unfinished-composer-review-button");
+    expect(textOf(t.root.findAllByProps({ testID: "unfinished-composer-review-text" })[0])).toBe("Send to 2 people by Email?");
+  });
+
+  test("P2-3 the counts are pure: reachableFor and reachableMethods", () => {
+    const base = parseUnfinishedMessageQuote({
+      ...QUOTE, byPush: 1, byEmail: 2, bySms: 2, reachable: 5,
+      reachBy: { "push+email": 1, "email+sms": 1, email: 1, sms: 2 },
+    });
+    expect(reachableFor(base, new Set(["push", "email", "sms"] as const))).toBe(5);
+    expect(reachableFor(base, new Set(["email"] as const))).toBe(3);
+    expect(reachableFor(base, new Set(["sms"] as const))).toBe(3);
+    expect(reachableFor(base, new Set(["push"] as const))).toBe(1);
+    // An older answer without reachBy never overstates: the best-method counts of what is on.
+    const old = parseUnfinishedMessageQuote(QUOTE);
+    expect(old.reachBy).toBeNull();
+    expect(reachableFor(old, new Set(["email", "sms"] as const))).toBe(2);
+    // A method anyone can get is offered, even when it is nobody's best one.
+    const allPush = parseUnfinishedMessageQuote({ ...QUOTE, byPush: 2, byEmail: 0, bySms: 0, reachable: 2, reachBy: { "push+email": 2 } });
+    expect(reachableMethods(allPush)).toEqual(["push", "email"]);
+    // A malformed key is ignored.
+    expect(parseUnfinishedMessageQuote({ ...QUOTE, reachBy: { "fax": 3, "+sms": 1, sms: 1 } }).reachBy).toEqual({ sms: 1 });
+  });
+
+  test("P3-4 the push tab reads \"Push · free\" (design), and Done sits centred in the column", async () => {
+    const t = await mount(composer());
+    const pushTab = t.root.findAllByProps({ testID: "composer-edit-tab-push" })[0];
+    // The tab's words (its ✕ to take the method off sits beside them).
+    expect(textOf(pushTab).replace("✕", "")).toBe("Push · free");
+    expect(pushTab.props.accessibilityLabel).toBe("Edit the Push message");
+    const button = t.root.findAllByProps({ testID: "unfinished-composer-review-button" })[0];
+    const style = (typeof button.props.style === "function" ? button.props.style({ pressed: false }) : button.props.style) as unknown[];
+    const flat = Object.assign({}, ...(style.flat(3).filter(Boolean) as Record<string, unknown>[]));
+    expect(flat.alignSelf).toBe("center");
+    expect(flat.maxWidth).toBe(480);
   });
 });

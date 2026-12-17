@@ -23,7 +23,7 @@ import {
   timelineLabel,
   timelineTime,
 } from "../unfinishedCopy";
-import { parseUnfinishedPage, parseUnfinishedPerson, type UnfinishedPerson } from "../../../services/unfinishedCheckoutService";
+import { parseUnfinishedPage, parseUnfinishedPerson, type UnfinishedPerson } from "../../../services/unfinishedHostService";
 
 const NOW = new Date(2026, 11, 16, 18, 45).getTime();
 const at = (mins: number): string => new Date(NOW + mins * 60_000).toISOString();

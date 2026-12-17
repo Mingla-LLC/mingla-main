@@ -9,11 +9,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { color, space, type } from "../../constants/designSystem";
-import { useCheckoutReminderSettings } from "../../hooks/useCheckoutReminderSettings";
+import { useCheckoutRemindersRow } from "../../hooks/useCheckoutRemindersRow";
 import type {
   CheckoutReminderSettings,
   ReminderTimings,
-} from "../../services/unfinishedCheckoutService";
+} from "../../services/unfinishedHostService";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 
@@ -53,7 +53,7 @@ export const CheckoutRemindersEntryRow: React.FC<CheckoutRemindersEntryRowProps>
   testID = "checkout-reminders-row",
 }) => {
   const router = useRouter();
-  const query = useCheckoutReminderSettings(brandId, eventId);
+  const query = useCheckoutRemindersRow(brandId, eventId);
   const scope = eventId === null ? "brand" : "event";
   const subtitle =
     query.data !== undefined

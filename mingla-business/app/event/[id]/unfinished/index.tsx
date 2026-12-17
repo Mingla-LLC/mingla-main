@@ -8,16 +8,17 @@
 import React, { useCallback, useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { unfinishedComposeHref } from "../../../../src/hooks/marketing/parseAudienceParam";
+import { unfinishedComposeHref } from "../../../../src/hooks/marketing/unfinishedComposeHref";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHostTheme } from "../../../../src/hooks/useHostTheme";
 import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
 import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
+// The rank checks come from the shared keys file: the page's hooks ride in its own chunk.
 import {
   canReadUnfinished,
   canStopUnfinishedReminders,
-} from "../../../../src/hooks/useUnfinishedCheckouts";
+} from "../../../../src/hooks/unfinishedCheckoutKeys";
 import { Spinner } from "../../../../src/components/ui/Spinner";
 import { ScrollView } from "../../../../src/wrappers/SmartScrollView";
 

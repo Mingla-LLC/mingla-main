@@ -22,7 +22,7 @@ import {
   useUnfinishedMessageQuote,
   useUnfinishedSummary,
 } from "../../hooks/useUnfinishedCheckouts";
-import type { UnfinishedPerson, UnfinishedSummary } from "../../services/unfinishedCheckoutService";
+import type { UnfinishedPerson, UnfinishedSummary } from "../../services/unfinishedHostService";
 import { Icon } from "../ui/Icon";
 import { Spinner } from "../ui/Spinner";
 import { Toast } from "../ui/Toast";
@@ -35,10 +35,11 @@ import {
   personName,
   rowSubline,
   stepLabel,
+  messageAllLabel,
+  messageAllNote,
   statusChip,
 } from "./unfinishedCopy";
 import { unfinishedPalette, type UnfinishedPalette } from "./unfinishedTheme";
-import { messageAllLabel, messageAllNote } from "./unfinishedMessageCopy";
 
 export interface UnfinishedCheckoutsScreenProps {
   /** The server event id the host functions read. */

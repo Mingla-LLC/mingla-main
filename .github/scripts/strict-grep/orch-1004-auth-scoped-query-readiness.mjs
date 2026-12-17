@@ -53,9 +53,14 @@ const AUTH_SCOPED_HOOK_FILES = [
   // #4928 — the host's unfinished checkouts (biz_unfinished_checkout_summary / _list,
   // biz_event_recovered_order_ids, biz_marketing_unfinished_quote_v1) and the Checkout reminders
   // settings (biz_checkout_reminder_settings_get); each checks auth.uid() and a brand rank.
-  // Fold isAuthReady into enabled.
+  // Fold isAuthReady into enabled. One hook file per route (the tile, Orders, the page, the
+  // composer), so only the shared keys file sits in the boot chunk.
   "useUnfinishedCheckouts.ts",
+  "useUnfinishedTileCount.ts",
+  "useRecoveredOrderIds.ts",
+  "useUnfinishedMessage.ts",
   "useCheckoutReminderSettings.ts",
+  "useCheckoutRemindersRow.ts",
   // #3281 3e — an experience's "I'll send it" stops (experience_stops through
   // the brand team's row policy, auth.uid()). Keyed by the user; folds
   // isAuthReady into enabled.
