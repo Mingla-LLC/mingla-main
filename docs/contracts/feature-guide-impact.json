@@ -7794,7 +7794,8 @@
         "mingla-business/src/hooks/useGuestChatMute.ts",
         "mingla-business/src/hooks/useGuestChatTyping.ts",
         "mingla-business/src/services/groupChatMediaService.ts",
-        "supabase/migrations/20290125004931_issue_4931_brand_guest_media_checkin.sql"
+        "supabase/migrations/20290125004931_issue_4931_brand_guest_media_checkin.sql",
+        "supabase/migrations/20290131004931_issue_4931_guest_roster_speed.sql"
       ]
     },
     {
