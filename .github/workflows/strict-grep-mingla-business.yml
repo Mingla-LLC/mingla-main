@@ -934,6 +934,19 @@ jobs:
           npx jest --runInBand
           src/components/event/__tests__/issue_4928_checkout_reminders_row.implementor.test.tsx
           src/components/brand/__tests__/issue_4928_checkout_reminders_row.implementor.test.tsx
+      - name: "Issue #4928: Host Unfinished tile, page, person sheet and no-contact guard (light and dark)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/components/event/__tests__/issue_4928_unfinished_tile.implementor.test.tsx
+          src/components/unfinished/__tests__/issue_4928_unfinished_screen.implementor.test.tsx
+          src/components/unfinished/__tests__/issue_4928_unfinished_copy.implementor.test.ts
+          src/components/unfinished/__tests__/issue_4928_unfinished_no_contact.implementor.test.ts
+      - name: "Issue #4928: After reminder on recovered orders"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand --runTestsByPath
+          'app/event/[id]/orders/__tests__/issue_4928_after_reminder.implementor.test.tsx'
       - name: "Issue #1384: Business authoring and buyer rendering suite"
         working-directory: mingla-business
         run: |
