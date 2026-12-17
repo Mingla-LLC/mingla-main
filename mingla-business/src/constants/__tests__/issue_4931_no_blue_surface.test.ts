@@ -1,3 +1,5 @@
+// MINGLA-INVARIANT: I-4931-NO-BLUE-SURFACE | issue #4931 | in the Host app blue (color.info) is text and Pill dots only: no fill, border or tint reads color.info, and the old guestWash, guestTint2 and guestLine blue tokens never return
+// MINGLA-INVARIANT: I-4931-PILL-SENTENCE-CASE | issue #4931 | no Host app Pill prints a word of four or more capitals, whether as bare text, a nested Text child or a string inside its braces; status pill labels are sentence case
 /**
  * I-4931-NO-BLUE-SURFACE and I-4931-PILL-SENTENCE-CASE (#4931 D4).
  * Blue is text and Pill dots only: never a fill, band, border, tint or send colour, and the

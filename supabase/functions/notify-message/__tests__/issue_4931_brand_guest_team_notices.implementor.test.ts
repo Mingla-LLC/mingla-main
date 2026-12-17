@@ -1,7 +1,7 @@
 // #4931 F-1 + N1 + O1: a guest's post in a brand Guest chat tells the brand
 // team in the Host app (business.brand_guest_message, grouped per chat), and
 // guests keep their Explorer notice. A brand post notifies no team member, and
-// nothing a guest receives names a team member (I-4459 preserved).
+// nothing a guest receives names a team member (I-4459-BRAND-POST-AUTHOR-TEAM-ONLY preserved).
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   type BrandGuestsMember,
@@ -67,6 +67,6 @@ Deno.test("#4931 source: the handler sends the team through the spell, guests th
   assert(src.includes('p_category: "business.brand_guest_message"'));
   assert(src.includes("const recipients = brandGuestsGuestRecipients(recipientInput);"));
   assert(!/brandGuestsRecipients\(/.test(src), "the legacy notice must not reach the team");
-  // I-4459: a guest-facing row never names the team member behind a brand post.
+  // I-4459-BRAND-POST-AUTHOR-TEAM-ONLY: a guest-facing row never names the team member behind a brand post.
   assert(src.includes("actorId: fromBrand ? null : senderId"));
 });
