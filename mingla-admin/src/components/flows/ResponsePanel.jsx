@@ -15,7 +15,7 @@ import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDateTime } from "../../lib/formatters";
 import { sessionCardFields } from "../../lib/formsModel";
-import { entryWord, responseAnswerLines, responseStateWord, responseWho } from "../../lib/flowsModel";
+import { entryWord, responseAnswerLines, responsePathWords, responseStateWord, responseWho } from "../../lib/flowsModel";
 import { getResponse } from "../../services/flowsService";
 import { formsErrorWords, linkFormSessionRecord } from "../../services/formsService";
 import { createRecord, newRequestKey } from "../../services/crmService";
@@ -98,10 +98,11 @@ export function ResponsePanel({ responseId, onOpenSide = null }) {
         ) : <p className="text-sm text-[var(--color-text-tertiary)]">No answers yet.</p>}
       </section>
 
-      {Array.isArray(r.path) && r.path.length > 0 && (
+      {/* #4847 retest P2-B: the path in words from the server (step titles), never step ids. */}
+      {responsePathWords(r).length > 0 && (
         <section aria-label="Path">
           <h4 className="mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Path</h4>
-          <p className="break-words text-sm">{r.path.map((p) => (typeof p === "string" ? p : p?.step || p?.id || "")).filter(Boolean).join(" → ")}</p>
+          <p className="break-words text-sm">{responsePathWords(r).join(" → ")}</p>
         </section>
       )}
 

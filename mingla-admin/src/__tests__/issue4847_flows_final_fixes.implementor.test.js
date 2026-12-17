@@ -43,7 +43,7 @@ describe("#4847 final test fixes (Admin)", () => {
   it("R-2 reached the booking and never booked: Did not book", () => {
     assert.equal(responseStateWord({ state: "finished", did_not_book: true }), "Did not book");
     assert.equal(responseStateWord({ state: "finished", did_not_book: false }), RESPONSE_STATE_WORDS.finished);
-    assert.equal(responseStateWord({ state: "stopped" }), "Left");
+    assert.equal(responseStateWord({ state: "stopped" }), "Unfinished"); // [TEST-MOD #4847 retest P2-A] the word of its filter chip
     for (const f of ["components/flows/ResponsePanel.jsx", "components/flows/ResponsesTab.jsx"]) {
       assert.match(read(f), /<Badge variant=\{r\.state === "finished" && !r\.did_not_book \? "live" : "draft"\}>\{responseStateWord\(r\)\}<\/Badge>/, f);
     }

@@ -15,6 +15,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useHashQuery } from "../../hooks/useHashQuery";
 import { useOpsPoll } from "../../hooks/useOpsWork";
+import { subscribeBoardChanged } from "../../lib/boardSignal";
 import { refreshStages, useCrmConfig } from "../../hooks/useCrmConfig";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { carryPanels } from "../../lib/workspacePanels";
@@ -101,6 +102,9 @@ export function PipelineView({ me }) {
   const pipeline = tab === "creators" ? "creators" : "hosts";
   const def = cfg.config?.pipelines?.[pipeline] || null;
   const board = useOpsPoll(() => crm.fetchBoard(pipeline), { key: `board|${pipeline}`, intervalMs: 60_000, enabled: tab !== "locals" && !program });
+  // #4847 retest P3: a card moved from its side panel (Book it for them) shows in its new column at once.
+  const refetchBoard = board.refetch;
+  useEffect(() => subscribeBoardChanged((p) => { if (p === pipeline) refetchBoard?.({ quiet: true }); }), [pipeline, refetchBoard]);
   // #4847 M41: each host card's next action (the same rule as the host card and Next up).
   const marks = useOpsPoll(() => crm.fetchNextActionsBoard(), { key: "next-actions-board", intervalMs: 60_000, enabled: pipeline === "hosts" && tab !== "locals" && !program });
   const markOf = (id) => (pipeline === "hosts" ? marks.data?.cards?.[id] || null : null);

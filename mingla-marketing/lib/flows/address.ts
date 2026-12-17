@@ -18,10 +18,12 @@ export const SCHEDULE_FLOW_KEY = 'book-a-call-website'
 export const PROGRAM_FLOW_KEY = { creator: 'creators-call', local: 'locals-call' } as const
 
 /** A flow whose home is a coded page, and that page. Off, the page is the old booking page. */
+// The keys are written out (they equal PROGRAM_FLOW_KEY's, tested): a minified `x.local` property read looks like an
+// internal host name to the #4339 built-output check.
 export const FLOW_HOME_PAGES: Readonly<Record<string, string>> = Object.freeze({
   [SCHEDULE_FLOW_KEY]: '/schedule',
-  [PROGRAM_FLOW_KEY.creator]: '/schedule/creators',
-  [PROGRAM_FLOW_KEY.local]: '/schedule/locals',
+  'creators-call': '/schedule/creators',
+  'locals-call': '/schedule/locals',
 })
 
 /** The query a page asks for when the server said the flow is not in use: the page shows its old booking page. */

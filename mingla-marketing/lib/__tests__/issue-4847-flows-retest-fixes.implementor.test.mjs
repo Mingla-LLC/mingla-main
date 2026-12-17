@@ -24,6 +24,7 @@ const model = await lib.load('flows/model')
 const prefill = await lib.load('flows/prefill')
 const carry = await lib.load('flows/carry')
 const design = await lib.load('forms/design')
+const address = await lib.load('flows/address')
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
 test('B-1 the flow pages load the flow renderer as its own chunk', () => {
@@ -145,4 +146,13 @@ test('L-2 link handling hardened', () => {
     const out = model.siteRelative(href)
     assert.ok(out.startsWith('/') && !out.startsWith('//') && !out.startsWith('/\\'), `${href} -> ${out}`)
   }
+})
+
+test('B-2 the flow home pages are keyed by the program flow keys, with no minified ".local" read in the built output', () => {
+  assert.deepEqual({ ...address.FLOW_HOME_PAGES }, {
+    [address.SCHEDULE_FLOW_KEY]: '/schedule',
+    [address.PROGRAM_FLOW_KEY.creator]: '/schedule/creators',
+    [address.PROGRAM_FLOW_KEY.local]: '/schedule/locals',
+  })
+  assert.doesNotMatch(read('lib/flows/address.ts'), /PROGRAM_FLOW_KEY\.local\]/)
 })

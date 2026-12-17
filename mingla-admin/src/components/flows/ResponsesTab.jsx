@@ -13,7 +13,7 @@ import { UnfinishedTab } from "../forms/UnfinishedTab";
 import { useServerRead } from "../../hooks/useServerRead";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { formatDateTime } from "../../lib/formatters";
-import { RESPONSE_STATUS, entryWord, responseStateWord, responseFiltersFromParams, responseWho, responsesParams, responsesQuery } from "../../lib/flowsModel";
+import { RESPONSE_STATUS, entryWord, partwayResponses, responseStateWord, responseFiltersFromParams, responseWho, responsesParams, responsesQuery } from "../../lib/flowsModel";
 import { listResponses } from "../../services/flowsService";
 import { formsErrorWords, listFormSessions } from "../../services/formsService";
 
@@ -52,7 +52,13 @@ export function ResponsesTab({ params, setParams, flows }) {
       </div>
 
       {filters.status === "unfinished" ? (
-        <UnfinishedTab sessions={sessions} forms={(flows || []).map((f) => ({ id: f.id, name: f.name }))} />
+        <>
+          {/* #4847 retest P2-A: flow responses that answered About you and then stopped (or were shown the calendar and left). */}
+          {partwayResponses(read.data?.rows).length > 0 && (
+            <ResponseRows label="Answered About you, then stopped" rows={partwayResponses(read.data?.rows)} more={0} onMore={() => {}} onOpen={(id) => panels.open({ kind: "response", id })} />
+          )}
+          <UnfinishedTab sessions={sessions} forms={(flows || []).map((f) => ({ id: f.id, name: f.name }))} />
+        </>
       ) : read.status === "loading" ? (
         <div className="space-y-px" aria-busy="true">{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={57} />)}</div>
       ) : read.status === "error" && !read.data ? (
@@ -64,30 +70,38 @@ export function ResponsesTab({ params, setParams, flows }) {
           {filters.status !== "all" && <div className="mt-3"><Button variant="secondary" onClick={() => setParams({})}>Clear the filters</Button></div>}
         </div>
       ) : (
-        <section className="overflow-hidden rounded-2xl border border-[var(--a-line)] bg-[var(--color-background-primary)]">
-          <div className="overflow-x-auto">
-            <table data-admin-table="" className="w-full border-collapse text-sm">
-              <thead><tr>{["Who", "Flow", "State", "Grade", "Came from", "Card", "When"].map((h) => <th key={h} className="whitespace-nowrap border-b border-[var(--a-line)] bg-[var(--a-panel)] px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--color-text-tertiary)]">{h}</th>)}</tr></thead>
-              <tbody>
-                {read.data.rows.map((r) => (
-                  <tr key={r.response_id} data-response-row={r.response_id} className="border-b border-[var(--a-line)] last:border-0">
-                    <td className="px-4 py-3"><button type="button" title={responseWho(r)} onClick={() => panels.open({ kind: "response", id: r.response_id })} className="block max-w-[26ch] truncate min-h-11 text-left font-semibold text-[var(--color-text-primary)] hover:underline">{responseWho(r)}</button></td>
-                    <td className="px-4 py-3">{r.flow_name}</td>
-                    <td className="px-4 py-3"><Badge variant={r.state === "finished" && !r.did_not_book ? "live" : "draft"}>{responseStateWord(r)}</Badge></td>
-                    <td className="px-4 py-3">{r.grade || "none"}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">{entryWord(r.entry_point) || "Unknown"}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">{r.crm_record_id ? "On a card" : "No card yet"}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-[var(--color-text-tertiary)]">{formatDateTime(r.created_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {read.data.total > read.data.rows.length && (
-            <div className="border-t border-[var(--a-line)] p-3 text-center"><Button variant="secondary" onClick={() => setMore((n) => n + 1)}>Show more ({read.data.total - read.data.rows.length} left)</Button></div>
-          )}
-        </section>
+        <ResponseRows rows={read.data.rows} more={read.data.total - read.data.rows.length} onMore={() => setMore((n) => n + 1)} onOpen={(id) => panels.open({ kind: "response", id })} />
       )}
     </div>
+  );
+}
+
+/** The responses table: who, flow, state, grade, where from, card, when. A row opens the response. */
+function ResponseRows({ rows, more, onMore, onOpen, label }) {
+  return (
+    <section aria-label={label} className="overflow-hidden rounded-2xl border border-[var(--a-line)] bg-[var(--color-background-primary)]">
+      {label ? <h3 className="border-b border-[var(--a-line)] px-4 py-3 text-sm font-semibold text-[var(--color-text-primary)]">{label}</h3> : null}
+      <div className="overflow-x-auto">
+        <table data-admin-table="" className="w-full border-collapse text-sm">
+          <thead><tr>{["Who", "Flow", "State", "Grade", "Came from", "Card", "When"].map((h) => <th key={h} className="whitespace-nowrap border-b border-[var(--a-line)] bg-[var(--a-panel)] px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--color-text-tertiary)]">{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.response_id} data-response-row={r.response_id} className="border-b border-[var(--a-line)] last:border-0">
+                <td className="px-4 py-3"><button type="button" title={responseWho(r)} onClick={() => onOpen(r.response_id)} className="block max-w-[26ch] truncate min-h-11 text-left font-semibold text-[var(--color-text-primary)] hover:underline">{responseWho(r)}</button></td>
+                <td className="px-4 py-3">{r.flow_name}</td>
+                <td className="px-4 py-3"><Badge variant={r.state === "finished" && !r.did_not_book ? "live" : "draft"}>{responseStateWord(r)}</Badge></td>
+                <td className="px-4 py-3">{r.grade || "none"}</td>
+                <td className="px-4 py-3 whitespace-nowrap">{entryWord(r.entry_point) || "Unknown"}</td>
+                <td className="px-4 py-3 whitespace-nowrap">{r.crm_record_id ? "On a card" : "No card yet"}</td>
+                <td className="px-4 py-3 whitespace-nowrap text-[var(--color-text-tertiary)]">{formatDateTime(r.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {more > 0 && (
+        <div className="border-t border-[var(--a-line)] p-3 text-center"><Button variant="secondary" onClick={onMore}>Show more ({more} left)</Button></div>
+      )}
+    </section>
   );
 }

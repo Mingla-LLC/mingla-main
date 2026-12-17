@@ -403,7 +403,21 @@ export const RESPONSE_STATUS = Object.freeze([
   { id: "no_card", label: "No card yet" },
   { id: "phone_only", label: "Phone only" },
 ]);
-export const RESPONSE_STATE_WORDS = Object.freeze({ finished: "Finished", in_progress: "Still going", stopped: "Left", expired: "Left" });
+// #4847 retest P2-A: a response that stopped partway reads "Unfinished", the word of its filter chip.
+export const RESPONSE_STATE_WORDS = Object.freeze({ finished: "Finished", in_progress: "Still going", stopped: "Unfinished", expired: "Unfinished" });
+
+/** #4847 retest P2-B: the steps a response went through, in words from the server; never the step ids. */
+export function responsePathWords(r) {
+  return Array.isArray(r?.path_words) ? r.path_words.filter((w) => typeof w === "string" && w.trim() !== "") : [];
+}
+
+/**
+ * #4847 retest P2-A: under Unfinished, the flow responses that answered About you and then stopped (a submission whose
+ * real state is not finished). Visits that never got past About you stay in the Unfinished screen below them.
+ */
+export function partwayResponses(rows) {
+  return (Array.isArray(rows) ? rows : []).filter((r) => r?.response_kind === "submission" && (r.state === "stopped" || r.state === "expired"));
+}
 
 export function responseFiltersFromParams(params) {
   const q = params instanceof URLSearchParams ? params : new URLSearchParams(params || "");
@@ -774,4 +788,10 @@ export function toolFollowOnRows(data, formId) {
       words: mine ? "Offered after this tool's report" : other ? `Now offers “${other}”` : "Offers no flow",
     };
   });
+}
+
+/** #4847 retest P3: "1 card", "2 cards" (never "1 cards"); a missing count is 0 cards. */
+export function cardsWord(n) {
+  const k = Number.isFinite(n) ? n : 0;
+  return `${k} card${k === 1 ? "" : "s"}`;
 }

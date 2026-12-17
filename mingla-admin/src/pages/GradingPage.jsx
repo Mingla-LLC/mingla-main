@@ -27,7 +27,7 @@ import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { getSchedulerProfiles, listFormSessions } from "../services/formsService";
 import { copyQuestionSet, hostTypesBooksAs, questionSetReach, setBooksAs } from "../services/flowsService";
-import { BOOKING_ICPS } from "../lib/flowsModel";
+import { BOOKING_ICPS, cardsWord } from "../lib/flowsModel";
 import { errorWords } from "../lib/crmModel";
 import { GRADES, draftChanged, draftFromVersion, draftProblems, gradeSentence, maxScore, moveItem, savePayload, scoreDraft } from "../lib/gradingModel";
 import { Box, Chip, FOCUS, GradeDisc, LateSkeleton, ReasonSheet, ScreenError, SOURCE_WORDS } from "../components/work/WorkKit";
@@ -143,7 +143,7 @@ function RubricsTab({ rows, bank, picked, onPick, onSaved, team }) {
           <button key={keyOf(r)} type="button" data-rubric-pick={keyOf(r)} aria-current={current && keyOf(r) === keyOf(current) ? "true" : undefined} onClick={() => onPick(keyOf(r))}
             className={`flex min-h-11 w-full min-w-0 flex-col items-start justify-center px-3 py-1.5 text-left ${current && keyOf(r) === keyOf(current) ? "bg-[var(--a-well)]" : "hover:bg-[var(--a-well)]"} ${FOCUS}`}>
             <span className="break-words text-[13.5px] font-semibold leading-5 text-[var(--a-ink)]">{r.pipeline === "creators" ? `Creators: ${r.label}` : r.label}</span>
-            <span className="text-[12px] leading-4 text-[var(--a-text2)]">{r.cards ?? 0} cards · {r.pipeline} · {r.rubric?.live ? `v${r.rubric.live.version}` : "no rubric yet"}</span>
+            <span className="text-[12px] leading-4 text-[var(--a-text2)]">{cardsWord(r.cards)} · {r.pipeline} · {r.rubric?.live ? `v${r.rubric.live.version}` : "no rubric yet"}</span>
           </button>
         ))}
       </Box>
@@ -589,7 +589,7 @@ function IcpsTab({ rows, onChanged, onOpenRubric }) {
             {list.map((r) => (
               <div key={r.icp} data-icp-row={`${pipeline}:${r.icp}`} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2">
                 <span className="min-w-0 flex-1"><b className="break-words text-[14px] text-[var(--a-ink)]">{r.label}</b> <span className="font-mono text-[12px] text-[var(--a-text2)]">{r.icp}</span>
-                  <span className="block text-[12.5px] text-[var(--a-text2)]">{r.cards ?? 0} cards · {r.graded ?? 0} graded · {r.rubric?.live ? `rubric v${r.rubric.live.version}` : "no rubric yet"}</span>
+                  <span className="block text-[12.5px] text-[var(--a-text2)]">{cardsWord(r.cards)} · {r.graded ?? 0} graded · {r.rubric?.live ? `rubric v${r.rubric.live.version}` : "no rubric yet"}</span>
                   {pipeline === "hosts" && books.data && <span data-books-as={r.icp} className="block text-[12.5px] text-[var(--a-text2)]">Books as: {bookWord(books.data?.[r.icp]) || "asks them"}</span>}</span>
                 <button type="button" className={LINE_BTN} onClick={() => onOpenRubric(`${pipeline}:${r.icp}`)}>Rubric</button>
                 {pipeline === "hosts" && <button type="button" data-books-as-edit={r.icp} className={LINE_BTN} disabled={!books.data} onClick={() => open({ kind: "books_as", pipeline, id: r.icp, label: r.label, books_as: books.data?.[r.icp] || "" })}>Books as</button>}

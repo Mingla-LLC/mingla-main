@@ -1,4 +1,5 @@
 import { SendFlowDialog, BookForThemDialog } from "../flows/CardFlowActions";
+import { notifyBoardChanged } from "../../lib/boardSignal";
 import { HeaderContactIcons, HeaderOwnersIcp, HistorySection, HostOverview, StageMoveConfirm } from "../work/HostOverview";
 import { GradeDisc, SOURCE_WORDS } from "../work/WorkKit";
 import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
@@ -434,6 +435,7 @@ export function RecordPanel({
       else if (okTitle) addToast({ variant: "success", title: okTitle });
       setReloadTick((n) => n + 1);
       pipe.refetch?.({ quiet: true });
+      notifyBoardChanged(pipeline); // #4847 retest P3: a linked demo can move the card; the board re-reads
       return true;
     } catch (err) {
       addToast({ variant: "error", title: "Couldn't change the link", description: errorWords(err) });
@@ -1499,7 +1501,7 @@ export function RecordPanel({
             </div>
           )}
           <SendFlowDialog open={sendFlow} record={record} onClose={() => setSendFlow(false)} />
-          <BookForThemDialog open={bookFor} record={record} onClose={() => setBookFor(false)} onBooked={() => { setReloadTick((n) => n + 1); setHistoryTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }} />
+          <BookForThemDialog open={bookFor} record={record} onClose={() => setBookFor(false)} onBooked={() => { setReloadTick((n) => n + 1); setHistoryTick((n) => n + 1); pipe.refetch?.({ quiet: true }); notifyBoardChanged(pipeline); }} />
           <HistorySection recordId={record.id} tick={reloadTick * 1000 + historyTick} embedded onOpenSide={onOpenSide} />
         </section>
         {/* #4571 W3: Files on a creator card. #4847 B1: a host's files are in the Library tab (the bottom Files section is gone). */}

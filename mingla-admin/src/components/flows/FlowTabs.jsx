@@ -280,7 +280,7 @@ export function HistoryTab({ form, draft, rev, canEdit, reload, onRestored }) {
           <ul className="divide-y divide-[var(--a-line)]">
             {versions.map((v) => (
               <li key={v.id} className="grid gap-1 py-3 text-sm">
-                <div className="flex flex-wrap items-center gap-2"><b className="font-semibold">Version {v.version}</b>{v.is_live && <Badge variant="live">Live</Badge>}<span className="text-[var(--a-text2)]">{formatDateTime(v.published_at)} · {v.who || "someone"}</span></div>
+                <div className="flex flex-wrap items-center gap-2"><b className="font-semibold">Version {v.version}</b>{v.is_live && <Badge variant="live">Live</Badge>}<span className="text-[var(--a-text2)]">{formatDateTime(v.published_at)} · {v.who || "Mingla"}</span></div>
                 <p className="break-words text-[var(--color-text-secondary)]">“{v.reason || "No reason kept"}”</p>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" icon={History} onClick={() => setCompare(compare?.id === v.id ? null : v)}>{compare?.id === v.id ? "Hide changes" : "Compare with the draft"}</Button>
