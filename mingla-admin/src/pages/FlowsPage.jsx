@@ -131,7 +131,7 @@ export function FlowsTable({ rows, canEdit, onEdit, onDuplicate, onArchive }) {
             return (
               <tr key={f.id} data-flow-row={f.id} className="border-b border-[var(--a-line)] last:border-0">
                 <td className="px-4 py-3.5">
-                  <button type="button" onClick={() => onEdit(f.id)} className="min-h-11 text-left font-semibold text-[var(--color-text-primary)] hover:underline">{f.name}</button>
+                  <button type="button" title={f.name} onClick={() => onEdit(f.id)} className="block max-w-[26ch] truncate min-h-11 text-left font-semibold text-[var(--color-text-primary)] hover:underline">{f.name}</button>
                   {isToolForm(f) ? <span className="mt-0.5 inline-flex" title={TOOL_FORM_HINT} data-tool-form-badge=""><Badge variant="info">{TOOL_FORM_BADGE}</Badge></span>
                     : <div className="text-xs text-[var(--color-text-tertiary)]">{f.kind === "form" ? "A form, not a flow yet" : f.audience === "none" ? "No audience" : `${f.audience} flow`}</div>}
                   {f.kind === "form" && notMovedWords(f.not_moved) && <div className="mt-0.5 max-w-[34ch] text-xs text-[var(--a-text2)]" data-not-moved="">{notMovedWords(f.not_moved)}</div>}
@@ -195,7 +195,7 @@ function AllFlows({ read, onOpen, setCreating, canEdit, retry }) {
           <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">All flows</h2><span className="flex-1" />
           <div role="group" aria-label="Status" className="flex rounded-xl bg-[var(--a-soft)] p-1">
             {STATUS_FILTERS.map((s) => (
-              <button key={s.id} type="button" aria-pressed={filter === s.id} onClick={() => setFilter(s.id)} className={`h-8 rounded-[9px] px-3 text-sm font-medium ${filter === s.id ? "bg-[var(--a-panel)] text-[var(--a-text)] shadow-[0_1px_3px_rgba(20,20,19,.1)]" : "text-[var(--a-text2)]"}`}>{s.label}</button>
+              <button key={s.id} type="button" aria-pressed={filter === s.id} onClick={() => setFilter(s.id)} className={`h-8 whitespace-nowrap rounded-[9px] px-3 text-sm font-medium ${filter === s.id ? "bg-[var(--a-panel)] text-[var(--a-text)] shadow-[0_1px_3px_rgba(20,20,19,.1)]" : "text-[var(--a-text2)]"}`}>{s.label}</button>
             ))}
           </div>
           <Button icon={Plus} onClick={() => setCreating(true)} disabled={!canEdit} title={canEdit ? undefined : "Ask an admin for the Website editor role"}>New flow</Button>
@@ -224,7 +224,7 @@ function PagesTab({ rows, onOpen }) {
         <ul className="divide-y divide-[var(--a-line)]">
           {withPages.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-              <button type="button" className="min-h-11 text-left font-semibold hover:underline" onClick={() => onOpen(r.id, "where")}>{r.name}</button>
+              <button type="button" title={r.name} className="block max-w-[26ch] truncate min-h-11 text-left font-semibold hover:underline" onClick={() => onOpen(r.id, "where")}>{r.name}</button>
               <span className="text-[var(--a-text2)]">usemingla.com/apply/{r.key}</span><CopyFormLink slug={r.key} /><span className="flex-1" /><Badge variant={(STATUS_PILL[r.status] || ["draft"])[0]}>{(STATUS_PILL[r.status] || [null, r.status])[1]}</Badge>
             </li>
           ))}

@@ -18,7 +18,29 @@ export type HandoffTarget = typeof HANDOFF_TARGETS[number]
 export interface FlowChoiceQuestion { key: string; wording: string; answers: Array<{ key: string; label: string }> }
 export interface FlowChoice { icp: string; label: string; questions: FlowChoiceQuestion[] }
 
-export interface FlowDetailsField { key: 'whatsapp' | 'email' | 'name' | 'business' | 'social'; label?: string; required?: boolean }
+export type DetailsKey = 'whatsapp' | 'email' | 'name' | 'business' | 'city' | 'social'
+export interface FlowDetailsField { key: DetailsKey; label?: string; required?: boolean }
+
+// #4847 S9: ONE shape for About you's fields: objects { key, required?, label? } with key in DETAILS_KEYS, exactly what the
+// server's public projection (flows_public_definition) keeps. A draft saved by the older Admin held plain strings and
+// "brand"; those read the same way here and in Admin (legacy), so nothing already saved goes missing.
+export const DETAILS_KEYS: readonly DetailsKey[] = ['whatsapp', 'email', 'name', 'business', 'city', 'social']
+const DETAILS_REQUIRED_BY_DEFAULT: Record<DetailsKey, boolean> = { whatsapp: true, email: true, name: true, business: false, city: false, social: false }
+export function detailFieldsOf(raw: unknown): FlowDetailsField[] {
+  const out: FlowDetailsField[] = []
+  for (const f of Array.isArray(raw) ? raw : []) {
+    const o = typeof f === 'string' ? { key: f } : f && typeof f === 'object' ? (f as { key?: unknown; label?: unknown; required?: unknown }) : null
+    if (!o || typeof o.key !== 'string') continue
+    const key = (o.key === 'brand' ? 'business' : o.key) as DetailsKey
+    if (!DETAILS_KEYS.includes(key) || out.some((x) => x.key === key)) continue
+    const field: FlowDetailsField = { key }
+    if (typeof o.label === 'string') field.label = o.label
+    if (typeof o.required === 'boolean') field.required = o.required
+    else if (typeof f === 'string') field.required = DETAILS_REQUIRED_BY_DEFAULT[key]
+    out.push(field)
+  }
+  return out
+}
 
 export interface FlowButtonTo { next?: string; link?: string; handoff?: HandoffTarget }
 export interface FlowBlock {
