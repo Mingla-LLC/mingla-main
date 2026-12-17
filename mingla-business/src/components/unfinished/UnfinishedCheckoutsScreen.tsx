@@ -7,7 +7,8 @@
  * the Person · Cart · Left · Status table. Light and dark follow `useHostTheme`.
  *
  * Contact is never shown or read here (D6-B, I-4928-HOST-NO-CONTACT): each row reads
- * "Contact hidden", and Mingla sends. Message and Message all arrive with S4.
+ * "Contact hidden", and Mingla sends. S4: a sticky "Message all {n}" (only people still waiting)
+ * and the sheet's Message open the Blast composer aimed at them (D11-A).
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
@@ -50,6 +51,8 @@ export interface UnfinishedCheckoutsScreenProps {
   onBack: () => void;
   /** Opens this event's Checkout reminders settings (Turn on). */
   onOpenSettings: () => void;
+  /** S4: opens the Blast composer for everyone still waiting (null = everyone) or one person. */
+  onMessage?: (personId: string | null) => void;
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -62,6 +65,7 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
   canEdit,
   onBack,
   onOpenSettings,
+  onMessage,
 }) => {
   const theme = useHostTheme();
   const palette = useMemo(() => unfinishedPalette(theme), [theme]);
@@ -382,6 +386,21 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
         testID="unfinished-list"
       />
 
+      {onMessage !== undefined && s.waiting > 0 ? (
+        <View style={styles.sticky} testID="unfinished-message-all-bar">
+          <Pressable
+            onPress={() => onMessage(null)}
+            accessibilityRole="button"
+            accessibilityLabel={`Message all ${s.waiting} people still waiting`}
+            style={({ pressed }) => [styles.messageAll, pressed && styles.messageAllPressed]}
+            testID="unfinished-message-all"
+          >
+            <Text style={styles.messageAllText} numberOfLines={1}>{`Message all ${s.waiting}`}</Text>
+          </Pressable>
+          <Text style={styles.messageAllNote} numberOfLines={1}>Only people still waiting.</Text>
+        </View>
+      ) : null}
+
       <UnfinishedPersonSheet
         person={open}
         onClose={() => setOpenId(null)}
@@ -389,6 +408,10 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
         stopping={stop.isPending}
         onStop={handleStop}
         nowMs={nowMs}
+        onMessage={onMessage === undefined ? undefined : (person) => {
+          setOpenId(null);
+          onMessage(person.id);
+        }}
       />
 
       <Toast
@@ -419,6 +442,30 @@ const makeStyles = (theme: HostTheme, palette: UnfinishedPalette) =>
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[4], padding: space[6] },
     centerText: { ...type.body, color: theme.text2, textAlign: "center" },
     content: { paddingHorizontal: space[4], paddingBottom: space[10] },
+    sticky: {
+      paddingHorizontal: space[4],
+      paddingTop: space[3],
+      paddingBottom: space[4],
+      gap: space[1],
+      alignItems: "center",
+      backgroundColor: theme.canvas,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.line,
+    },
+    messageAll: {
+      alignSelf: "stretch",
+      maxWidth: 480,
+      width: "100%",
+      height: 52,
+      borderRadius: radius.full,
+      backgroundColor: theme.primaryFill,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: space[5],
+    },
+    messageAllPressed: { opacity: 0.85 },
+    messageAllText: { ...type.body, fontWeight: "600", color: theme.primaryText },
+    messageAllNote: { ...type.caption, color: theme.text3 },
     contentWide: { paddingHorizontal: space[6], maxWidth: 1120, width: "100%", alignSelf: "center" },
     listHeader: { gap: space[3], paddingBottom: space[2] },
     search: {

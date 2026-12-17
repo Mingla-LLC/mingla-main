@@ -5,7 +5,8 @@
  * timeline and Stop reminders. Contact details never reach the host (D6-B): this sheet only ever
  * receives the person row the host functions answer, which carries no email or phone.
  *
- * Message (S4) is not shown yet: it arrives with the Blast audience, so there is no dead tap now.
+ * Message (S4) opens the Blast composer for this one person (their best method only); it shows only
+ * when the page passes onMessage (the Blast rank) and the person can be reached at all.
  * Stop reminders shows only to the rank that may stop them (event manager and up) and only while
  * reminders are on for this person.
  */
@@ -38,6 +39,8 @@ export interface UnfinishedPersonSheetProps {
   stopping: boolean;
   onStop: (person: UnfinishedPerson) => void;
   nowMs: number;
+  /** S4: opens the composer for this person; absent for a rank that cannot Blast. */
+  onMessage?: (person: UnfinishedPerson) => void;
 }
 
 export const UnfinishedPersonSheet: React.FC<UnfinishedPersonSheetProps> = ({
@@ -47,6 +50,7 @@ export const UnfinishedPersonSheet: React.FC<UnfinishedPersonSheetProps> = ({
   stopping,
   onStop,
   nowMs,
+  onMessage,
 }) => {
   const theme = useHostTheme();
   const palette = useMemo(() => unfinishedPalette(theme), [theme]);
@@ -109,6 +113,19 @@ export const UnfinishedPersonSheet: React.FC<UnfinishedPersonSheetProps> = ({
             ))}
           </View>
 
+          {person !== null && onMessage !== undefined && person.reachableBy.length > 0 ? (
+            <Pressable
+              onPress={() => onMessage(person)}
+              accessibilityRole="button"
+              accessibilityLabel={`Message ${personName(person)}`}
+              style={({ pressed }) => [styles.message, pressed && styles.pressed]}
+              testID="unfinished-sheet-message"
+            >
+              <Text style={styles.messageText} numberOfLines={1}>
+                Message
+              </Text>
+            </Pressable>
+          ) : null}
           {stopShown ? (
             <Pressable
               onPress={() => onStop(person)}
@@ -166,6 +183,15 @@ const makeStyles = (theme: HostTheme, palette: UnfinishedPalette) =>
     timelineRow: { flexDirection: "row", gap: space[3] },
     timelineAt: { ...type.small, fontWeight: "600", color: theme.text1, minWidth: 64 },
     timelineLabel: { ...type.small, color: theme.text2, flexShrink: 1 },
+    message: {
+      height: 52,
+      borderRadius: radius.full,
+      backgroundColor: theme.primaryFill,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: space[5],
+    },
+    messageText: { ...type.body, fontWeight: "600", color: theme.primaryText },
     stop: {
       height: 48,
       borderRadius: radius.full,

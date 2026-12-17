@@ -18,8 +18,10 @@ export interface UnfinishedPalette {
 export const unfinishedPalette = (theme: HostTheme): UnfinishedPalette =>
   theme.scheme === "light"
     ? {
-        chipFill: color.paperUi.canvas,
-        chipText: color.paperUi.text2,
+        // S3 test P4: the page canvas is this colour, so chips had no visible pill. The paper
+        // line tone reads as a pill on the canvas and on cards, with text2 still legible.
+        chipFill: color.paperUi.line,
+        chipText: color.paperUi.text1,
         warnFill: color.onPaper.warningFill,
         warnText: color.onPaper.accent,
         raised: color.paperUi.canvas,

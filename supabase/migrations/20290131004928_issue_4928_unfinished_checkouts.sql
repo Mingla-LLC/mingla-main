@@ -27,6 +27,12 @@
 --      biz_unfinished_checkout_summary / biz_unfinished_checkouts_list / biz_unfinished_checkout_stop /
 --      biz_event_recovered_order_ids (marketing_manager+ to read, event_manager+ to stop; no contact),
 --      over the internal unfinished_checkout_host_row / unfinished_checkout_host_brand.
+--   8. (S4) Message / Message all (D11-A): Blast audience kind unfinished_checkouts (event-scoped);
+--      biz_marketing_unfinished_quote_v1 (host, counts only); unfinished_checkout_message_prepare /
+--      biz_marketing_unfinished_send_audience_v1 / _message_begin / _finish / _finalize (service
+--      role, marketing-send send_unfinished_v1): one message per person per group by push, email,
+--      then SMS; the next automatic reminder is skipped; marketing_messages.recipient_ref with no
+--      recipient_email / recipient_phone; Message texts count in biz_brand_blast_usage_v1.
 --   5. Hosts no longer receive buyer contact for checkout sessions that never became an order:
 --      the brand-team read policy on ticket_checkout_sessions is limited to sessions with an
 --      order. Paid buyers stay visible to hosts through Orders, unchanged. Ships regardless of
@@ -37,6 +43,17 @@
 --         select jobname from cron.job where jobname = 'unfinished-checkouts-sweep';                 -- 1 row
 --
 -- ROLLBACK (manual):
+--   (S4) DROP FUNCTION IF EXISTS public.biz_marketing_unfinished_quote_v1(uuid, uuid[]),
+--     public.unfinished_checkout_message_prepare(uuid, uuid, uuid[], uuid, jsonb),
+--     public.biz_marketing_unfinished_send_audience_v1(uuid), public.unfinished_checkout_message_begin(uuid, uuid, text),
+--     public.unfinished_checkout_message_finish(uuid, boolean, text), public.unfinished_checkout_message_finalize(uuid),
+--     public.unfinished_checkout_message_pool(uuid, uuid[]), public.unfinished_checkout_best_method(uuid, text[]),
+--     public.unfinished_checkout_reach(uuid), public.unfinished_checkout_sms_budget_ok(uuid);
+--     Restore biz_brand_blast_usage_v1 from 20281230004656, then drop unfinished_checkout_host_texts_this_month(uuid).
+--     Restore marketing_audiences_query_kind_valid and marketing_messages_recipient_present from
+--     20280405004273 / 20260602000003; drop marketing_messages_ref_has_no_contact,
+--     issue_4928_one_ref_row_per_campaign and marketing_messages.recipient_ref; restore
+--     marketing_clicks_link_kind_check ('content','opt_out') from 20280522004273 after deleting 'finish' rows.
 --   SELECT cron.unschedule('unfinished-checkouts-sweep'); SELECT cron.unschedule('unfinished-checkouts-remind');
 --   DROP FUNCTION IF EXISTS public.biz_unfinished_checkout_summary(uuid),
 --     public.biz_unfinished_checkouts_list(uuid, uuid, text), public.biz_unfinished_checkout_stop(uuid, uuid),
@@ -1398,7 +1415,7 @@ BEGIN
   SELECT count(*), COALESCE(sum(u.recovered_minor), 0), max(u.currency)
     INTO v_paid, v_recovered, v_currency
     FROM public.unfinished_checkouts u
-   WHERE u.event_id = p_event_id AND u.status = 'paid' AND u.recovered;
+   WHERE u.event_id = p_event_id AND u.status = 'paid' AND u.recovered AND NOT u.is_test;
   RETURN jsonb_build_object(
     'flagOn', v_flag, 'waiting', v_waiting, 'reminded', v_reminded,
     'paidAfterReminder', v_paid, 'recoveredMinor', v_recovered,
@@ -1486,7 +1503,7 @@ BEGIN
   PERFORM public.unfinished_checkout_host_brand(p_event_id, 'marketing_manager');
   RETURN COALESCE((SELECT array_agg(DISTINCT u.order_id) FROM public.unfinished_checkouts u
                     WHERE u.event_id = p_event_id AND u.status = 'paid' AND u.recovered
-                      AND u.order_id IS NOT NULL), ARRAY[]::uuid[]);
+                      AND NOT u.is_test AND u.order_id IS NOT NULL), ARRAY[]::uuid[]);
 END;
 $fn$;
 
@@ -1544,5 +1561,561 @@ $cron$;
 ALTER POLICY "Brand team reads ticket_checkout_sessions" ON public.ticket_checkout_sessions
   USING (order_id IS NOT NULL
          AND public.biz_is_brand_member_for_read(brand_id, (SELECT auth.uid() AS uid)));
+
+-- ---------------------------------------------------------------------------
+-- 8. (S4) Message and Message all (D11-A): a host messages people still waiting through Blast.
+--    The host never sees an email or phone: the quote is counts only, the recipients are resolved
+--    on the service role at send time, and marketing_messages rows for this audience store no
+--    contact (recipient_ref = the unfinished record; I-4928-HOST-NO-CONTACT).
+-- ---------------------------------------------------------------------------
+
+-- The Blast audience kind (event-scoped). Every earlier kind is kept as 20280405004273 wrote it.
+ALTER TABLE public.marketing_audiences
+  DROP CONSTRAINT IF EXISTS marketing_audiences_query_kind_valid;
+ALTER TABLE public.marketing_audiences
+  ADD CONSTRAINT marketing_audiences_query_kind_valid CHECK (
+    jsonb_typeof(query_definition)='object' AND (
+      (query_definition->>'kind') IN ('brand_buyers','event_buyers','custom_segment','offering_send_group')
+      OR (query_definition->>'kind' IN ('all_brand_people','brand_followers','brand_circle_extended')
+        AND query_definition-ARRAY['kind','brand_id']='{}'::jsonb
+        AND query_definition->>'brand_id'=brand_id::text
+        AND is_system_generated)
+      OR (query_definition='{"kind":"manual_group"}'::jsonb
+        AND brand_id IS NOT NULL AND NOT is_system_generated)
+      OR (query_definition->>'kind'='combined_sources'
+        AND query_definition-ARRAY['kind','brand_id','sources']='{}'::jsonb
+        AND query_definition->>'brand_id'=brand_id::text
+        AND jsonb_typeof(query_definition->'sources')='array'
+        AND jsonb_array_length(query_definition->'sources')>=1
+        AND is_system_generated)
+      OR (query_definition->>'kind'='unfinished_checkouts'
+        AND query_definition-ARRAY['kind','brand_id','event_id','unfinished_ids']='{}'::jsonb
+        AND query_definition->>'brand_id'=brand_id::text
+        AND (query_definition->>'event_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        AND jsonb_typeof(query_definition->'unfinished_ids') IN ('array','null')
+        AND is_system_generated)
+    )
+  ) NOT VALID;
+ALTER TABLE public.marketing_audiences VALIDATE CONSTRAINT marketing_audiences_query_kind_valid;
+
+-- marketing_messages rows for this audience carry the unfinished record id, never the contact.
+ALTER TABLE public.marketing_messages ADD COLUMN IF NOT EXISTS recipient_ref uuid;
+COMMENT ON COLUMN public.marketing_messages.recipient_ref IS
+  '#4928 S4: the unfinished checkout a Message went to. Rows with it never hold recipient_email or recipient_phone (D6-B).';
+ALTER TABLE public.marketing_messages DROP CONSTRAINT IF EXISTS marketing_messages_recipient_present;
+ALTER TABLE public.marketing_messages ADD CONSTRAINT marketing_messages_recipient_present CHECK (
+  recipient_email IS NOT NULL OR recipient_phone IS NOT NULL OR recipient_ref IS NOT NULL) NOT VALID;
+ALTER TABLE public.marketing_messages VALIDATE CONSTRAINT marketing_messages_recipient_present;
+ALTER TABLE public.marketing_messages DROP CONSTRAINT IF EXISTS marketing_messages_ref_has_no_contact;
+ALTER TABLE public.marketing_messages ADD CONSTRAINT marketing_messages_ref_has_no_contact CHECK (
+  recipient_ref IS NULL OR (recipient_email IS NULL AND recipient_phone IS NULL)) NOT VALID;
+ALTER TABLE public.marketing_messages VALIDATE CONSTRAINT marketing_messages_ref_has_no_contact;
+CREATE UNIQUE INDEX IF NOT EXISTS issue_4928_one_ref_row_per_campaign
+  ON public.marketing_messages (campaign_id, recipient_ref) WHERE recipient_ref IS NOT NULL;
+
+-- The methods one person can get now, best first (push, email, SMS). Method names only. (Internal.)
+-- Email: a valid address, no marketing_unsubscribes (global, the brand or its account) and no
+-- marketing/all email suppression. SMS: a phone with no SMS/all unsubscribe and no STOP or other
+-- marketing/all SMS suppression. A person who replied STOP and has no email gets nothing.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_reach(p_id uuid)
+RETURNS text[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  u public.unfinished_checkouts%ROWTYPE;
+  v_account uuid;
+  v_reach text[] := ARRAY[]::text[];
+BEGIN
+  SELECT * INTO u FROM public.unfinished_checkouts WHERE id = p_id;
+  IF NOT FOUND THEN RETURN v_reach; END IF;
+  SELECT b.account_id INTO v_account FROM public.brands b WHERE b.id = u.brand_id;
+  IF u.buyer_user_id IS NOT NULL AND public.brand_form_push_eligible(u.buyer_user_id) THEN
+    v_reach := v_reach || 'push'::text;
+  END IF;
+  IF u.email IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.marketing_unsubscribes mu
+                      WHERE lower(mu.contact_email) = u.email AND mu.channel IN ('email','all')
+                        AND (mu.scope = 'global' OR (mu.scope = 'brand' AND mu.brand_id = u.brand_id)
+                             OR (mu.scope = 'account' AND mu.account_id = v_account)))
+     AND NOT EXISTS (SELECT 1 FROM public.channel_suppressions cs
+                      WHERE cs.channel = 'email' AND lower(cs.contact) = u.email
+                        AND cs.scope IN ('marketing','all')
+                        AND (cs.brand_id IS NULL OR cs.brand_id = u.brand_id)) THEN
+    v_reach := v_reach || 'email'::text;
+  END IF;
+  IF u.phone_e164 IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.marketing_unsubscribes mu
+                      WHERE mu.contact_phone = u.phone_e164 AND mu.channel IN ('sms','all')
+                        AND (mu.scope = 'global' OR (mu.scope = 'brand' AND mu.brand_id = u.brand_id)
+                             OR (mu.scope = 'account' AND mu.account_id = v_account)))
+     AND NOT EXISTS (SELECT 1 FROM public.channel_suppressions cs
+                      WHERE cs.channel = 'sms' AND cs.contact = u.phone_e164
+                        AND cs.scope IN ('marketing','all')
+                        AND (cs.brand_id IS NULL OR cs.brand_id = u.brand_id)) THEN
+    v_reach := v_reach || 'sms'::text;
+  END IF;
+  RETURN v_reach;
+END;
+$fn$;
+
+-- The Finish booking short link's click row is link_kind 'finish'. Campaign members read only
+-- 'content' rows (marketing_clicks_select), so the resume token in it never reaches a host.
+ALTER TABLE public.marketing_clicks DROP CONSTRAINT IF EXISTS marketing_clicks_link_kind_check;
+ALTER TABLE public.marketing_clicks
+  ADD CONSTRAINT marketing_clicks_link_kind_check CHECK (link_kind IN ('content', 'opt_out', 'finish'));
+
+-- The one method a person gets from the methods the host left on (D11-A), or NULL. (Internal.)
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_best_method(p_id uuid, p_methods text[])
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT m FROM unnest(public.unfinished_checkout_reach(p_id)) WITH ORDINALITY AS r(m, ord)
+   WHERE m = ANY (COALESCE(p_methods, ARRAY[]::text[]))
+   ORDER BY ord LIMIT 1
+$fn$;
+
+-- People a Message can go to: still waiting, not test, not paid, on this event, and (for one
+-- person) the ids picked. (Internal.)
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_message_pool(p_event_id uuid, p_ids uuid[])
+RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT u.id FROM public.unfinished_checkouts u
+   WHERE u.event_id = p_event_id AND u.status = 'unfinished' AND NOT u.is_test
+     AND (p_ids IS NULL OR u.id = ANY (p_ids))
+     AND public.unfinished_checkout_paid_order_for(u.id) IS NULL
+$fn$;
+
+-- The composer's header: counts only, never a person's contact (marketing_manager+, the Blast
+-- rank). {flagOn, eventTitle, waiting, byPush, byEmail, bySms, leftOut, personName}.
+-- personName only when exactly one person was asked for (names show as typed, Seth 16 Dec).
+CREATE OR REPLACE FUNCTION public.biz_marketing_unfinished_quote_v1(
+  p_event_id uuid, p_unfinished_ids uuid[] DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_flag boolean;
+  v_waiting integer := 0;
+  v_push integer := 0;
+  v_email integer := 0;
+  v_sms integer := 0;
+  v_name text;
+BEGIN
+  PERFORM public.unfinished_checkout_host_brand(p_event_id, 'marketing_manager');
+  IF p_unfinished_ids IS NOT NULL AND cardinality(p_unfinished_ids) NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
+  END IF;
+  v_flag := COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false);
+  IF v_flag THEN
+    SELECT count(*), count(*) FILTER (WHERE b.m = 'push'), count(*) FILTER (WHERE b.m = 'email'),
+           count(*) FILTER (WHERE b.m = 'sms')
+      INTO v_waiting, v_push, v_email, v_sms
+      FROM (SELECT public.unfinished_checkout_best_method(p.id, ARRAY['push','email','sms']) AS m
+              FROM public.unfinished_checkout_message_pool(p_event_id, p_unfinished_ids) AS p(id)) b;
+    IF p_unfinished_ids IS NOT NULL AND cardinality(p_unfinished_ids) = 1 THEN
+      SELECT NULLIF(btrim(COALESCE(u.name, '')), '') INTO v_name
+        FROM public.unfinished_checkouts u
+       WHERE u.id = p_unfinished_ids[1] AND u.event_id = p_event_id AND u.status = 'unfinished' AND NOT u.is_test;
+    END IF;
+  END IF;
+  RETURN jsonb_build_object(
+    'flagOn', v_flag,
+    'eventTitle', (SELECT ev.title FROM public.events ev WHERE ev.id = p_event_id),
+    'waiting', v_waiting, 'byPush', v_push, 'byEmail', v_email, 'bySms', v_sms,
+    'leftOut', v_waiting - v_push - v_email - v_sms,
+    'personName', v_name);
+END;
+$fn$;
+
+-- Host texts sent through Message this month: they use the brand's one monthly text budget.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_host_texts_this_month(p_brand_id uuid)
+RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT count(*)::integer FROM public.unfinished_checkout_messages m
+    JOIN public.unfinished_checkouts u ON u.id = m.unfinished_id
+   WHERE u.brand_id = p_brand_id AND m.kind = 'host_message' AND m.channel = 'sms'
+     AND m.state = 'sent' AND m.sent_at >= date_trunc('month', timezone('utc', now()))
+$fn$;
+
+-- True while the brand has texts left this month, counted exactly as biz_brand_blast_usage_v1
+-- counts them (Blast executions, subscribe and form texts, and these host texts). (Internal.)
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_sms_budget_ok(p_brand_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT l.sms_monthly IS NULL OR l.sms_monthly > (
+      COALESCE((SELECT SUM(e.reachable_count + 2 * e.mms_count)
+                  FROM public.marketing_book_send_executions e
+                  JOIN public.marketing_campaigns c ON c.id = e.campaign_id
+                 WHERE e.brand_id = p_brand_id AND c.channel = 'sms'
+                   AND e.confirmed_at >= date_trunc('month', timezone('utc', now()))), 0)
+      + public.issue_4111_subscribe_sms_used(p_brand_id)
+      + public.brand_form_request_texts_this_month(p_brand_id)
+      + public.unfinished_checkout_host_texts_this_month(p_brand_id))
+    FROM public.brand_messaging_effective_limits(p_brand_id) l
+$fn$;
+
+-- Creates the Blast for a Message / Message all (service role: marketing-send, action
+-- send_unfinished_v1). One campaign per method left on, one campaign group whose id is the
+-- client request id (a repeated request answers the same group: replay). The actor must hold the
+-- Blast rank on the event's brand and the switch must be on.
+-- p_methods: {email:{subject, body}, sms:{body}, push:{title, body}} (at least one).
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_message_prepare(
+  p_actor_id uuid, p_event_id uuid, p_unfinished_ids uuid[], p_client_request_id uuid, p_methods jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_brand uuid;
+  v_title text;
+  v_definition jsonb;
+  v_audience uuid;
+  v_channel text;
+  v_payload jsonb;
+  v_first boolean := true;
+  v_ids uuid[];
+BEGIN
+  IF p_actor_id IS NULL OR p_event_id IS NULL OR p_client_request_id IS NULL
+     OR jsonb_typeof(p_methods) IS DISTINCT FROM 'object'
+     OR p_methods - ARRAY['email','sms','push'] <> '{}'::jsonb
+     OR NOT (p_methods ?| ARRAY['email','sms','push'])
+     OR (p_unfinished_ids IS NOT NULL AND cardinality(p_unfinished_ids) NOT BETWEEN 1 AND 500) THEN
+    RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
+  END IF;
+  SELECT ev.brand_id, ev.title INTO v_brand, v_title
+    FROM public.events ev WHERE ev.id = p_event_id AND ev.deleted_at IS NULL;
+  IF v_brand IS NULL
+     OR COALESCE(public.biz_brand_effective_rank(v_brand, p_actor_id), 0) < public.biz_role_rank('marketing_manager') THEN
+    RAISE EXCEPTION 'insufficient_permission' USING ERRCODE = '42501';
+  END IF;
+  IF NOT COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false) THEN
+    RAISE EXCEPTION 'checkout_recovery_off' USING ERRCODE = '55000';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.marketing_campaigns c WHERE c.id = p_client_request_id) THEN
+    IF NOT EXISTS (SELECT 1 FROM public.marketing_campaigns c
+                    WHERE c.id = p_client_request_id AND c.brand_id = v_brand AND c.account_id = p_actor_id) THEN
+      RAISE EXCEPTION 'insufficient_permission' USING ERRCODE = '42501';
+    END IF;
+    RETURN jsonb_build_object('replay', true, 'groupId', p_client_request_id,
+      'campaigns', (SELECT jsonb_agg(jsonb_build_object('id', c.id, 'channel', c.channel, 'status', c.status)
+                                     ORDER BY array_position(ARRAY['push','email','sms'], c.channel))
+                      FROM public.marketing_campaigns c WHERE c.campaign_group_id = p_client_request_id));
+  END IF;
+  SELECT array_agg(DISTINCT x ORDER BY x) INTO v_ids FROM unnest(p_unfinished_ids) x;
+  v_definition := jsonb_build_object('kind', 'unfinished_checkouts', 'brand_id', v_brand::text,
+    'event_id', p_event_id::text, 'unfinished_ids', to_jsonb(v_ids));
+  SELECT a.id INTO v_audience FROM public.marketing_audiences a
+   WHERE a.brand_id = v_brand AND a.is_system_generated AND a.deleted_at IS NULL
+     AND a.query_definition = v_definition
+   LIMIT 1;
+  IF v_audience IS NULL THEN
+    INSERT INTO public.marketing_audiences(account_id, brand_id, name, query_definition, is_system_generated)
+    VALUES (p_actor_id, v_brand, left('Unfinished checkouts · ' || COALESCE(v_title, 'Event'), 200), v_definition, true)
+    RETURNING id INTO v_audience;
+  END IF;
+  FOREACH v_channel IN ARRAY ARRAY['push','email','sms'] LOOP
+    CONTINUE WHEN NOT (p_methods ? v_channel);
+    v_payload := p_methods -> v_channel;
+    IF jsonb_typeof(v_payload) IS DISTINCT FROM 'object'
+       OR btrim(COALESCE(v_payload->>'body', '')) = ''
+       OR length(v_payload->>'body') > CASE v_channel WHEN 'email' THEN 5000 WHEN 'sms' THEN 320 ELSE 240 END
+       OR (v_channel = 'email' AND (btrim(COALESCE(v_payload->>'subject', '')) = '' OR length(v_payload->>'subject') > 200))
+       OR (v_channel = 'push' AND length(COALESCE(v_payload->>'title', '')) > 80) THEN
+      RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
+    END IF;
+    INSERT INTO public.marketing_campaigns(id, account_id, brand_id, audience_id, name, channel, channel_payload,
+                                           status, campaign_group_id)
+    VALUES (CASE WHEN v_first THEN p_client_request_id ELSE gen_random_uuid() END,
+            p_actor_id, v_brand, v_audience,
+            left('Unfinished checkouts · ' || COALESCE(v_title, 'Event'), 200), v_channel,
+            CASE v_channel
+              WHEN 'email' THEN jsonb_build_object('kind', 'email', 'subject', v_payload->>'subject',
+                                  'body_html', v_payload->>'body', 'body_text', v_payload->>'body')
+              WHEN 'sms' THEN jsonb_build_object('kind', 'sms', 'body', v_payload->>'body')
+              ELSE jsonb_build_object('kind', 'push', 'title', COALESCE(v_payload->>'title', ''), 'body', v_payload->>'body')
+            END,
+            'sending', p_client_request_id);
+    v_first := false;
+  END LOOP;
+  RETURN jsonb_build_object('replay', false, 'groupId', p_client_request_id,
+    'campaigns', (SELECT jsonb_agg(jsonb_build_object('id', c.id, 'channel', c.channel, 'status', c.status)
+                                   ORDER BY array_position(ARRAY['push','email','sms'], c.channel))
+                    FROM public.marketing_campaigns c WHERE c.campaign_group_id = p_client_request_id));
+END;
+$fn$;
+
+-- Resolves one Message campaign's recipients at send time (service role only; marketing-send):
+-- people still waiting whose best method, among the methods of this campaign group, is this
+-- campaign's method, and who were not already messaged in this group. Only the address for this
+-- method leaves (the sender needs it); nothing here is host-callable.
+CREATE OR REPLACE FUNCTION public.biz_marketing_unfinished_send_audience_v1(p_campaign_id uuid)
+RETURNS setof jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  c public.marketing_campaigns%ROWTYPE;
+  a public.marketing_audiences%ROWTYPE;
+  v_event uuid;
+  v_ids uuid[];
+  v_methods text[];
+  v_group uuid;
+BEGIN
+  SELECT * INTO c FROM public.marketing_campaigns WHERE id = p_campaign_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002'; END IF;
+  SELECT * INTO a FROM public.marketing_audiences WHERE id = c.audience_id AND brand_id = c.brand_id;
+  IF NOT FOUND OR a.query_definition->>'kind' IS DISTINCT FROM 'unfinished_checkouts' THEN
+    RAISE EXCEPTION 'unfinished_audience_required' USING ERRCODE = '22023';
+  END IF;
+  IF NOT COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false) THEN
+    RETURN;
+  END IF;
+  v_event := (a.query_definition->>'event_id')::uuid;
+  IF NOT EXISTS (SELECT 1 FROM public.events ev WHERE ev.id = v_event AND ev.brand_id = c.brand_id) THEN
+    RAISE EXCEPTION 'unfinished_audience_required' USING ERRCODE = '22023';
+  END IF;
+  IF jsonb_typeof(a.query_definition->'unfinished_ids') = 'array' THEN
+    SELECT array_agg(x::uuid) INTO v_ids FROM jsonb_array_elements_text(a.query_definition->'unfinished_ids') x;
+  END IF;
+  v_group := COALESCE(c.campaign_group_id, c.id);
+  SELECT array_agg(g.channel) INTO v_methods FROM public.marketing_campaigns g
+   WHERE COALESCE(g.campaign_group_id, g.id) = v_group AND g.status <> 'cancelled';
+  RETURN QUERY
+  SELECT jsonb_build_object(
+    'unfinishedId', u.id,
+    'channel', c.channel,
+    'firstName', NULLIF(split_part(btrim(COALESCE(u.name, '')), ' ', 1), ''),
+    'email', CASE WHEN c.channel = 'email' THEN u.email END,
+    'phone', CASE WHEN c.channel = 'sms' THEN u.phone_e164 END,
+    'userId', CASE WHEN c.channel = 'push' THEN u.buyer_user_id END,
+    'eventId', u.event_id, 'eventTitle', ev.title, 'eventTimezone', ev.timezone,
+    'eventSlug', ev.slug,
+    'startsAt', public.unfinished_checkout_occurrence_start(u.id),
+    'cartLabel', COALESCE((
+      SELECT string_agg(GREATEST(COALESCE((x.elem->>'qty')::int, 1), 1)::text || ' × ' || COALESCE(tt.name, 'Ticket'),
+                        ', ' ORDER BY x.ord)
+        FROM jsonb_array_elements(COALESCE(u.cart->'lines', '[]'::jsonb)) WITH ORDINALITY AS x(elem, ord)
+        LEFT JOIN public.ticket_types tt ON tt.event_id = u.event_id AND tt.id::text = x.elem->>'ticket_type_id'),
+      'your tickets'),
+    'totalMinor', u.cart_total_minor, 'currency', u.currency,
+    'brandId', u.brand_id, 'brandName', b.name, 'brandSlug', b.slug, 'brandContactEmail', b.contact_email)
+    FROM public.unfinished_checkout_message_pool(v_event, v_ids) AS p(id)
+    JOIN public.unfinished_checkouts u ON u.id = p.id
+    JOIN public.events ev ON ev.id = u.event_id
+    JOIN public.brands b ON b.id = u.brand_id
+   WHERE public.unfinished_checkout_best_method(u.id, v_methods) = c.channel
+     AND NOT EXISTS (SELECT 1 FROM public.unfinished_checkout_messages m
+                      WHERE m.unfinished_id = u.id AND m.kind = 'host_message' AND m.campaign_group_id = v_group)
+   ORDER BY u.last_activity_at DESC, u.id;
+END;
+$fn$;
+
+-- Claims one person for one Message just before the provider call, under the record's lock:
+-- re-checks they are still waiting and unpaid (SC-F3), that this method is still their best one,
+-- the text budget for SMS, and that the group has not messaged them (one per person per group,
+-- ucm_one_reminder). Writes the ledger row (sent), the contact-free marketing_messages row (email,
+-- SMS), skips their next automatic reminder (skipped_host_message, D11-A) and keeps the Finish
+-- booking link alive for 72 hours (never past the start). Answers {ledgerId, messageId} or NULL.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_message_begin(
+  p_campaign_id uuid, p_unfinished_id uuid, p_token_hash text)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  c public.marketing_campaigns%ROWTYPE;
+  u public.unfinished_checkouts%ROWTYPE;
+  v_group uuid;
+  v_methods text[];
+  v_ledger uuid;
+  v_msg uuid;
+  v_start timestamptz;
+  v_expires timestamptz;
+BEGIN
+  IF p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'unfinished_checkout_invalid' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO c FROM public.marketing_campaigns WHERE id = p_campaign_id;
+  IF NOT FOUND OR c.status <> 'sending' THEN RETURN NULL; END IF;
+  SELECT * INTO u FROM public.unfinished_checkouts WHERE id = p_unfinished_id FOR UPDATE;
+  IF NOT FOUND OR u.status <> 'unfinished' OR u.is_test OR u.brand_id <> c.brand_id
+     OR u.event_id::text IS DISTINCT FROM (SELECT a.query_definition->>'event_id' FROM public.marketing_audiences a
+                                           WHERE a.id = c.audience_id
+                                             AND a.query_definition->>'kind' = 'unfinished_checkouts')
+     OR public.unfinished_checkout_paid_order_for(u.id) IS NOT NULL
+     OR NOT COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false) THEN
+    RETURN NULL;
+  END IF;
+  v_group := COALESCE(c.campaign_group_id, c.id);
+  SELECT array_agg(g.channel) INTO v_methods FROM public.marketing_campaigns g
+   WHERE COALESCE(g.campaign_group_id, g.id) = v_group AND g.status <> 'cancelled';
+  IF public.unfinished_checkout_best_method(u.id, v_methods) IS DISTINCT FROM c.channel THEN
+    RETURN NULL;
+  END IF;
+  IF c.channel = 'sms' THEN
+    -- The brand's one monthly text budget (this send's own texts already count once sent).
+    IF NOT public.unfinished_checkout_sms_budget_ok(c.brand_id) THEN RETURN NULL; END IF;
+  END IF;
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, sent_at, campaign_id,
+                                                  campaign_group_id, resume_token_hash)
+  VALUES (u.id, 'host_message', c.channel, 'sent', now(), c.id, v_group, p_token_hash)
+  ON CONFLICT DO NOTHING
+  RETURNING id INTO v_ledger;
+  IF v_ledger IS NULL THEN RETURN NULL; END IF;
+  IF c.channel IN ('email','sms') THEN
+    INSERT INTO public.marketing_messages(campaign_id, recipient_ref, channel, status)
+    VALUES (c.id, u.id, c.channel, 'queued')
+    RETURNING id INTO v_msg;
+  END IF;
+  UPDATE public.unfinished_checkout_messages
+     SET state = 'skipped_host_message', skip_reason = 'host_message:' || v_ledger::text, claimed_at = NULL
+   WHERE id = (SELECT m.id FROM public.unfinished_checkout_messages m
+                WHERE m.unfinished_id = u.id AND m.state = 'scheduled' AND m.kind IN ('reminder_1','reminder_2')
+                ORDER BY m.due_at LIMIT 1);
+  v_start := public.unfinished_checkout_occurrence_start(u.id);
+  v_expires := CASE WHEN v_start IS NULL THEN now() + interval '72 hours'
+                    ELSE LEAST(now() + interval '72 hours', v_start) END;
+  UPDATE public.unfinished_checkouts
+     SET resume_expires_at = GREATEST(COALESCE(resume_expires_at, v_expires), v_expires)
+   WHERE id = u.id;
+  RETURN jsonb_build_object('ledgerId', v_ledger, 'messageId', v_msg);
+END;
+$fn$;
+
+-- The provider's answer for a claimed Message. A failure frees nothing for this group (one per
+-- person per group) but puts back the automatic reminder it skipped, and its link stops working.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_message_finish(
+  p_ledger_id uuid, p_ok boolean, p_reason text DEFAULT NULL)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  m public.unfinished_checkout_messages%ROWTYPE;
+BEGIN
+  SELECT * INTO m FROM public.unfinished_checkout_messages
+   WHERE id = p_ledger_id AND kind = 'host_message' AND state = 'sent' FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF p_ok THEN
+    UPDATE public.marketing_messages SET status = 'sent', sent_at = now()
+     WHERE campaign_id = m.campaign_id AND recipient_ref = m.unfinished_id AND status = 'queued';
+    RETURN true;
+  END IF;
+  UPDATE public.unfinished_checkout_messages
+     SET state = 'failed', sent_at = NULL, resume_token_hash = NULL,
+         skip_reason = left(COALESCE(p_reason, 'provider_failed'), 60)
+   WHERE id = m.id;
+  UPDATE public.marketing_messages
+     SET status = 'failed', failure_reason = left(COALESCE(p_reason, 'provider_failed'), 60)
+   WHERE campaign_id = m.campaign_id AND recipient_ref = m.unfinished_id;
+  UPDATE public.unfinished_checkout_messages
+     SET state = 'scheduled', skip_reason = NULL
+   WHERE unfinished_id = m.unfinished_id AND state = 'skipped_host_message'
+     AND skip_reason = 'host_message:' || m.id::text;
+  RETURN true;
+END;
+$fn$;
+
+-- Closes one Message campaign: sent with the count of people it reached, else failed.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_message_finalize(p_campaign_id uuid)
+RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_n integer;
+  v_status text;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.unfinished_checkout_messages
+   WHERE campaign_id = p_campaign_id AND kind = 'host_message' AND state = 'sent';
+  v_status := CASE WHEN v_n > 0 THEN 'sent' ELSE 'failed' END;
+  UPDATE public.marketing_campaigns
+     SET status = v_status, recipient_count = v_n,
+         sent_at = CASE WHEN v_n > 0 THEN now() ELSE sent_at END,
+         failure_reason = CASE WHEN v_n > 0 THEN NULL ELSE 'no_recipients' END,
+         updated_at = now()
+   WHERE id = p_campaign_id AND status = 'sending';
+  RETURN v_status;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.unfinished_checkout_reach(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_best_method(uuid, text[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_message_pool(uuid, uuid[]) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_host_texts_this_month(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_sms_budget_ok(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_message_prepare(uuid, uuid, uuid[], uuid, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.biz_marketing_unfinished_send_audience_v1(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_message_begin(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_message_finish(uuid, boolean, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_message_finalize(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.biz_marketing_unfinished_quote_v1(uuid, uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_reach(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_best_method(uuid, text[]) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_message_pool(uuid, uuid[]) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_host_texts_this_month(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_sms_budget_ok(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_message_prepare(uuid, uuid, uuid[], uuid, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.biz_marketing_unfinished_send_audience_v1(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_message_begin(uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_message_finish(uuid, boolean, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_message_finalize(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.biz_marketing_unfinished_quote_v1(uuid, uuid[]) TO authenticated, service_role;
+
+-- The host's text allowance counts Message texts (body as 20281230004656, one term added).
+CREATE OR REPLACE FUNCTION public.biz_brand_blast_usage_v1(
+  p_actor_id uuid,
+  p_brand_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $f$
+DECLARE
+  v_limits record;
+  v_sms_used integer := 0;
+  v_email_used integer := 0;
+  v_push_used integer := 0;
+  v_blasts_week integer := 0;
+  v_month_start timestamptz := date_trunc('month', timezone('utc', now()));
+  v_week_start timestamptz := timezone('utc', now()) - interval '7 days';
+BEGIN
+  IF p_actor_id IS NULL OR p_brand_id IS NULL THEN
+    RAISE EXCEPTION 'book_blast_forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF public.biz_brand_effective_rank(p_brand_id, p_actor_id) < public.biz_role_rank('event_manager') THEN
+    RAISE EXCEPTION 'book_blast_forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_limits FROM public.brand_messaging_effective_limits(p_brand_id);
+
+  SELECT
+    COALESCE(SUM(e.reachable_count + 2 * e.mms_count) FILTER (WHERE c.channel = 'sms'), 0)::integer,
+    COALESCE(SUM(e.reachable_count) FILTER (WHERE c.channel = 'email'), 0)::integer,
+    COALESCE(SUM(e.reachable_count) FILTER (WHERE c.channel = 'push'), 0)::integer
+  INTO v_sms_used, v_email_used, v_push_used
+  FROM public.marketing_book_send_executions e
+  JOIN public.marketing_campaigns c ON c.id = e.campaign_id
+  WHERE e.brand_id = p_brand_id
+    AND e.confirmed_at >= v_month_start;
+  v_sms_used := v_sms_used + public.issue_4111_subscribe_sms_used(p_brand_id)
+    -- #4541 R5.1: form-request texts share the brand's one monthly text budget.
+    + public.brand_form_request_texts_this_month(p_brand_id)
+    -- #4928 S4: texts a host sent through Message (unfinished checkouts) use the same budget.
+    + public.unfinished_checkout_host_texts_this_month(p_brand_id);
+  v_email_used := v_email_used + private.issue_3682_account_invite_email_used(p_brand_id);
+
+  -- #3682 — one campaign sent by push, email and SMS is ONE blast.
+  SELECT COUNT(DISTINCT COALESCE(c.campaign_group_id, c.id))::integer
+  INTO v_blasts_week
+  FROM public.marketing_book_send_executions e
+  JOIN public.marketing_campaigns c ON c.id = e.campaign_id
+  WHERE e.brand_id = p_brand_id
+    AND e.confirmed_at >= v_week_start;
+
+  RETURN jsonb_build_object(
+    'smsCap', v_limits.sms_monthly,
+    'smsUsed', v_sms_used,
+    'smsRemaining', GREATEST(v_limits.sms_monthly - v_sms_used, 0),
+    'emailCap', v_limits.email_monthly,
+    'emailUsed', v_email_used,
+    'emailRemaining', GREATEST(v_limits.email_monthly - v_email_used, 0),
+    'pushCap', v_limits.push_monthly,
+    'pushUsed', v_push_used,
+    'pushRemaining', CASE WHEN v_limits.push_monthly IS NULL THEN NULL
+                          ELSE GREATEST(v_limits.push_monthly - v_push_used, 0) END,
+    'limitSource', v_limits.source,
+    'blastsThisWeek', v_blasts_week,
+    'weekWarningAt', v_limits.week_warning_at
+  );
+END;
+$f$;
 
 COMMIT;

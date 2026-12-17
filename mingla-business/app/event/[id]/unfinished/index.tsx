@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { unfinishedComposeHref } from "../../../../src/hooks/marketing/parseAudienceParam";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHostTheme } from "../../../../src/hooks/useHostTheme";
@@ -55,6 +56,16 @@ export default function EventUnfinishedCheckoutsRoute(): React.ReactElement {
     }
   }, [id, router]);
 
+  // S4 (D11-A): Message all / Message open the Blast composer aimed at people still waiting.
+  const openMessage = useCallback(
+    (personId: string | null): void => {
+      const eventId = event?.serverEventId ?? event?.id ?? null;
+      if (eventId === null) return;
+      router.push(unfinishedComposeHref(eventId, personId) as never);
+    },
+    [event, router],
+  );
+
   const loading = (
     <View style={styles.center}>
       <Spinner size={36} color={theme.spinner} />
@@ -89,6 +100,7 @@ export default function EventUnfinishedCheckoutsRoute(): React.ReactElement {
             canEdit={!role.isError && canStopUnfinishedReminders(role.rank)}
             onBack={handleBack}
             onOpenSettings={openSettings}
+            onMessage={canRead ? openMessage : undefined}
           />
         </React.Suspense>
       )}

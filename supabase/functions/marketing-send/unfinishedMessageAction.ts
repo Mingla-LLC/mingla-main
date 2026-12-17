@@ -1,0 +1,208 @@
+// #4928 S4 — the send_unfinished_v1 action: the real dependencies for ./unfinishedMessage.ts.
+// The caller is a signed-in host (JWT); the rank and the switch are checked in SQL
+// (unfinished_checkout_message_prepare). Email goes through Resend (LOCAL_RESEND_API_URL on a local
+// stack), SMS through the shared smsAdapter on each country's marketing route (switches fail
+// closed), push through notifyV2 like every campaign push. No new secret, no new env var.
+import { jsonResponse, serviceClient, userClient } from "../_shared/ticketCheckout.ts";
+import { brandCampaignSender } from "../_shared/email/brandCampaignSender.ts";
+import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
+import { resendEmailsUrl } from "../_shared/adapters/emailAdapter.ts";
+import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
+import { smsMarketingCountry } from "../_shared/e164Country.ts";
+import {
+  loadSmsCountrySwitches,
+  smsMarketingRouteFromSwitches,
+} from "../_shared/smsCountrySwitches.ts";
+import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../_shared/businessWebOrigin.ts";
+import { BRAND_CAMPAIGN_PUSH_CATEGORY } from "../_shared/brandReachMessages.ts";
+import { campaignPushLink, campaignPushPayload } from "./pushCampaign.ts";
+import {
+  type PreparedGroup,
+  parseUnfinishedSendBody,
+  randomResumeToken,
+  runUnfinishedSend,
+  type UnfinishedDeps,
+  type UnfinishedRecipient,
+} from "./unfinishedMessage.ts";
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function origin(name: string, fallback: string): string {
+  const v = Deno.env.get(name);
+  return (v !== undefined && v.trim().length > 0 ? v.trim() : fallback).replace(/\/+$/, "");
+}
+
+const RPC_STATUS: Record<string, number> = { "42501": 403, "55000": 409, "22023": 400, P0002: 404 };
+
+export async function handleUnfinishedSendAction(
+  req: Request,
+  raw: unknown,
+  options: { live: boolean; resendApiKey: string },
+): Promise<Response> {
+  const body = parseUnfinishedSendBody(raw);
+  if (body === null) return jsonResponse({ error: "UNFINISHED_MESSAGE_INVALID" }, 400);
+  const { data: actor } = await userClient(req).auth.getUser();
+  if (actor.user === null) return jsonResponse({ error: "UNFINISHED_MESSAGE_FORBIDDEN" }, 403);
+  // deno-lint-ignore no-explicit-any
+  const supabase: any = serviceClient();
+  const env: Record<string, string | undefined> = {
+    LOCAL_RESEND_API_URL: Deno.env.get("LOCAL_RESEND_API_URL"),
+    SUPABASE_URL: Deno.env.get("SUPABASE_URL"),
+  };
+  let switches: Awaited<ReturnType<typeof loadSmsCountrySwitches>> | undefined;
+  // deno-lint-ignore no-explicit-any
+  let dispatchV2: ((c: any, i: any) => Promise<any>) | undefined;
+  const deps: UnfinishedDeps = {
+    async prepare(actorId, b) {
+      const { data, error } = await supabase.rpc("unfinished_checkout_message_prepare", {
+        p_actor_id: actorId,
+        p_event_id: b.event_id,
+        p_unfinished_ids: b.unfinished_ids,
+        p_client_request_id: b.client_request_id,
+        p_methods: b.methods,
+      });
+      if (error) {
+        const e = new Error(`prepare:${error.code ?? ""}`) as Error & { code?: string };
+        e.code = error.code;
+        throw e;
+      }
+      return data as PreparedGroup;
+    },
+    async recipients(campaignId) {
+      const { data, error } = await supabase.rpc("biz_marketing_unfinished_send_audience_v1", {
+        p_campaign_id: campaignId,
+      });
+      if (error) throw new Error("recipients_failed");
+      return (data ?? []) as UnfinishedRecipient[];
+    },
+    async begin(campaignId, unfinishedId, tokenHash) {
+      const { data, error } = await supabase.rpc("unfinished_checkout_message_begin", {
+        p_campaign_id: campaignId,
+        p_unfinished_id: unfinishedId,
+        p_token_hash: tokenHash,
+      });
+      if (error) throw new Error("begin_failed");
+      return data as { ledgerId: string; messageId: string | null } | null;
+    },
+    async finish(ledgerId, ok, reason) {
+      const { error } = await supabase.rpc("unfinished_checkout_message_finish", {
+        p_ledger_id: ledgerId,
+        p_ok: ok,
+        p_reason: reason,
+      });
+      if (error) console.error("[marketing-send:unfinished] finish_failed", error.message);
+    },
+    async finalize(campaignId) {
+      const { data, error } = await supabase.rpc("unfinished_checkout_message_finalize", {
+        p_campaign_id: campaignId,
+      });
+      if (error) console.error("[marketing-send:unfinished] finalize_failed", error.message);
+      return String(data ?? "failed");
+    },
+    async shortLink(campaignId, messageId, destination) {
+      const trackingId = crypto.randomUUID();
+      const { error } = await supabase.from("marketing_clicks").insert({
+        campaign_id: campaignId,
+        message_id: messageId,
+        destination_url: destination,
+        tracking_id: trackingId,
+        link_kind: "finish",
+      });
+      if (error) throw new Error("short_link_failed");
+      return `${origin("MINGLA_TRACKING_LINK_ORIGIN", "https://usemingla.com/m")}/${trackingId}`;
+    },
+    signUnsubscribe: (email, brandId, ledgerId) =>
+      signUnsubscribeToken({
+        recipient_email: email,
+        campaign_id: `unfinished-message:${ledgerId}`,
+        brand_id: brandId,
+      }),
+    async sendEmail(input) {
+      try {
+        const res = await fetch(resendEmailsUrl((name) => env[name]), {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${options.resendApiKey}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": input.idempotencyKey,
+          },
+          body: JSON.stringify({
+            from: input.from,
+            to: [input.to],
+            subject: input.subject,
+            html: input.html,
+            text: input.text,
+            reply_to: input.replyTo,
+            headers: {
+              "List-Unsubscribe": `<${input.unsubscribeUrl}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            },
+          }),
+        });
+        return res.ok ? { ok: true } : { ok: false, error: `provider_${res.status}` };
+      } catch {
+        return { ok: false, error: "provider_unavailable" };
+      }
+    },
+    async sendSms(input) {
+      if (switches === undefined) switches = await loadSmsCountrySwitches(supabase);
+      const countryCode = smsMarketingCountry(input.to);
+      const route = switches === null ? null : smsMarketingRouteFromSwitches(countryCode, switches);
+      if (route === null) return { ok: false, error: "sms_country_off" };
+      const result = await smsAdapter.send({
+        to: input.to,
+        brandName: input.brandName,
+        message: input.message,
+        countryCode,
+        messagingServiceSid: route === "marketing" ? switches?.marketingServiceSid ?? null : null,
+        marketingRoute: route,
+        messageType: "marketing",
+        stopFooterOwnLine: true,
+      });
+      return result.status === "sent" ? { ok: true } : { ok: false, error: `sms_${result.status}` };
+    },
+    async sendPush(input) {
+      if (dispatchV2 === undefined) dispatchV2 = (await import("../_shared/notifyV2.ts")).dispatchV2;
+      const list = { brandName: input.brandName, brandSlug: input.brandSlug, eventSlug: input.eventSlug, title: input.title };
+      const result = await dispatchV2(supabase, {
+        user_id: input.userId,
+        category_key: BRAND_CAMPAIGN_PUSH_CATEGORY,
+        payload: campaignPushPayload(list, input.body, "book", input.campaignId),
+        deep_link: campaignPushLink(input.brandSlug, input.eventSlug),
+        idempotency_key: `unfinished-push:${input.campaignId}:${input.userId}`,
+        requested_channel: "push",
+      });
+      // deno-lint-ignore no-explicit-any
+      const push = (result?.deliveries ?? []).find((row: any) => row.channel === "push");
+      return result?.success && push && ["sent", "delivered"].includes(push.status)
+        ? { ok: true }
+        : { ok: false, error: push?.status === "suppressed" ? "can_send_denied" : "no_device" };
+    },
+    sender: (brand) => brandCampaignSender(brand),
+    live: options.live,
+    webOrigin: origin("BUSINESS_WEB_ORIGIN", PRODUCTION_BUSINESS_WEB_ORIGIN),
+    unsubscribeOrigin: origin("MINGLA_UNSUBSCRIBE_LINK_ORIGIN", "https://usemingla.com/unsubscribe"),
+    randomToken: randomResumeToken,
+    sha256Hex,
+    log: (message) => console.warn(message),
+  };
+  try {
+    const result = await runUnfinishedSend(actor.user.id, body, deps);
+    return jsonResponse(result);
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? "";
+    const status = RPC_STATUS[code] ?? 500;
+    return jsonResponse({
+      error: status === 403
+        ? "UNFINISHED_MESSAGE_FORBIDDEN"
+        : status === 409
+        ? "UNFINISHED_MESSAGE_OFF"
+        : status === 400
+        ? "UNFINISHED_MESSAGE_INVALID"
+        : "UNFINISHED_MESSAGE_FAILED",
+    }, status);
+  }
+}

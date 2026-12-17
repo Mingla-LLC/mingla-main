@@ -9,6 +9,9 @@ export const unfinishedKeys = {
   /** Every list of one event, whatever the search (Stop reminders refreshes them all). */
   lists: (eventId: string) => ["unfinished-checkouts", "list", eventId] as const,
   recoveredOrders: (eventId: string) => ["unfinished-checkouts", "recovered-orders", eventId] as const,
+  /** S4: the composer's counts-only quote for Message all (null) or one person. */
+  messageQuote: (eventId: string, personId: string | null) =>
+    ["unfinished-checkouts", "message-quote", eventId, personId ?? "all"] as const,
   /** A read that is switched off because its id or rank is missing (never fetched). */
   idle: () => ["unfinished-checkouts", "idle"] as const,
 };

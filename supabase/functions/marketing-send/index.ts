@@ -29,6 +29,7 @@
 import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logError } from "../_shared/structuredLog.ts";
+import { handleUnfinishedSendAction } from "./unfinishedMessageAction.ts";
 import {
   jsonResponse,
   serviceClient,
@@ -567,6 +568,15 @@ export async function handleMarketingSendRequest(
     if (raw.length > 0) body = JSON.parse(raw) as typeof body;
   } catch (_err) {
     return jsonResponse({ error: "invalid_json_body" }, 400);
+  }
+
+  // #4928 S4 — Message / Message all to unfinished checkouts: its own lane (a signed-in host; rank
+  // and switch checked in SQL). Every other action below is unchanged.
+  if (body.action === "send_unfinished_v1") {
+    return await handleUnfinishedSendAction(req, body, {
+      live: LIVE,
+      resendApiKey: RESEND_API_KEY,
+    });
   }
 
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
