@@ -671,7 +671,7 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M52 Flows server rules: migration 20290125104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed.
 // #4847 M53 Flows admin reads: migration 20290126104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M52; re-sealed.
 // #4847 M54 Flows follow-ons (S4b): migration 20290127104847 and its pg17 suite registered after M53 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M53; re-sealed.
-export const BOOTSTRAP_SHA256 = "615a7bcea57b4ede1350239b585b11c5e18e3c56bd979d6fb26845274d4279fa";
+export const BOOTSTRAP_SHA256 = "fec0e4fbb495f2a65839e9ddc182f193b1480bcce20748fa72dc952d28bfa66d";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
