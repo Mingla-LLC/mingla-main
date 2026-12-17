@@ -952,6 +952,11 @@ jobs:
         run: >-
           npx jest --runInBand
           src/components/unfinished/__tests__/issue_4928_unfinished_message.implementor.test.tsx
+      - name: "Issue #4928: early checkout start (one InitiateCheckout per attempt, none again at payment, ads consent, test people)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/services/__tests__/issue_4928_early_checkout_start.implementor.test.ts
       - name: "Issue #1384: Business authoring and buyer rendering suite"
         working-directory: mingla-business
         run: |

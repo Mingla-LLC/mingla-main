@@ -109,9 +109,11 @@ import {
 } from "../../../src/hooks/useUnfinishedCheckoutSave";
 // #4928 S2 — the welcome-back banner after a Finish booking link restored this cart.
 import {
+  fireUnfinishedEarlyCheckoutStart,
   forgetResumeWelcome,
   readResumeWelcome,
   resumeWelcomeCopy,
+  type UnfinishedSaveAnswer,
 } from "../../../src/services/unfinishedCheckoutService";
 import {
   CHECKOUT_MARKETING_NOTICE,
@@ -505,6 +507,9 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     eventDateIds,
     lines,
     phoneCountry,
+    // #4928 S5: the early checkout start (handleUnfinishedSaved, beside the submit handler).
+    // Called after a save returns, so the binding below is set by then.
+    onSaved: (answer, sent) => handleUnfinishedSaved(answer, sent.name, sent.email),
   });
   const unfinishedChange = unfinished.change;
   const handleNameChange = useCallback(
@@ -669,6 +674,26 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       setConsentHintVisible(true);
     }
   }, [validation.isValid, termsAccepted, revealAllFieldErrors]);
+
+  // #4928 S5 (D8-C): the browser half of the early InitiateCheckout, once per cart attempt, when
+  // the save says so, ads are allowed and the person is not a test. Its eventID is the save's id,
+  // which the server's send also uses; the payment step then fires no second start.
+  const handleUnfinishedSaved = useCallback(
+    (answer: UnfinishedSaveAnswer, name: string | null, email: string | null): void => {
+      if (eventId === null) return;
+      fireUnfinishedEarlyCheckoutStart({
+        answer,
+        unfinishedKey,
+        eventId,
+        brandId: event?.brandId ?? brand?.id,
+        value: totals.subtotal,
+        currency: totals.currency,
+        name,
+        email,
+      });
+    },
+    [eventId, unfinishedKey, event?.brandId, brand?.id, totals.subtotal, totals.currency],
+  );
 
   const handleContinue = useCallback(async (
     // #4514 wave 5 — the Questions step's answers (undefined: no step shown).

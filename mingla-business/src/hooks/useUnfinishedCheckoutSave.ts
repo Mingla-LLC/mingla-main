@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   isUnfinishedCheckoutEnabled,
   saveUnfinished,
+  type UnfinishedSaveAnswer,
 } from "../services/unfinishedCheckoutService";
 import {
   getStoredAdMatchData,
@@ -208,6 +209,12 @@ export interface UseUnfinishedCheckoutSaveArgs {
   eventDateIds: readonly string[];
   lines: readonly { ticketTypeId: string; quantity: number }[];
   phoneCountry: string;
+  /**
+   * #4928 S5: called after each accepted save with the server's answer and the values that save
+   * sent (buyer.tsx fires the early checkout start from it). Read at save time, so the latest
+   * callback is used. A throw is logged and never marks the save as failed.
+   */
+  onSaved?: (answer: UnfinishedSaveAnswer, sent: UnfinishedFieldValues) => void;
 }
 
 export interface UseUnfinishedCheckoutSave {
@@ -249,7 +256,7 @@ export const useUnfinishedCheckoutSave = (
       if (current.eventId === null) return;
       // The same stored ad context the paid create forwards (none when opted out).
       const match = getStoredAdMatchData();
-      await saveUnfinished({
+      const answer = await saveUnfinished({
         eventId: current.eventId,
         unfinishedKey: current.unfinishedKey,
         eventDateId: current.eventDateId,
@@ -268,6 +275,11 @@ export const useUnfinishedCheckoutSave = (
         scid: match.scid,
         adTrackingOptOut: match.trackingOptOut === true,
       });
+      try {
+        argsRef.current.onSaved?.(answer, values);
+      } catch (error) {
+        console.warn("[unfinishedCheckout] after-save callback failed:", error);
+      }
     }, setStatuses);
     controllerRef.current = controller;
     controller.prime({ ...latestRef.current });

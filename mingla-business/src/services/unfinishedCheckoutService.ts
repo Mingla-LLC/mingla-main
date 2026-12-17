@@ -11,6 +11,10 @@
  * save that is not happening.
  */
 import { supabase } from "./supabase";
+import {
+  adPixelsReady,
+  fireAdInitiateCheckout,
+} from "../analytics/webAnalytics";
 
 const FUNCTION_NAME = "unfinished-checkout";
 
@@ -132,6 +136,100 @@ export const isUnfinishedCheckoutEnabled = (): Promise<boolean> => {
 /** Test seam: forget the cached switch. */
 export const resetUnfinishedCheckoutEnabledCache = (): void => {
   enabledPromise = null;
+};
+
+// ---- #4928 S5 — the early checkout start (D8-C, spec §4.6) ----------------------------------------
+
+const EARLY_START_PREFIX = "mingla:4928:early-checkout-start:";
+
+const tabStorage = (): Storage | null => {
+  try {
+    return typeof window !== "undefined" && typeof window.sessionStorage !== "undefined"
+      ? window.sessionStorage
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether this tab already fired the early InitiateCheckout for this cart attempt. The payment
+ * step reads it so it fires no second browser start (SC-H2-Web, I-4928-ONE-CHECKOUT-START).
+ */
+export const earlyCheckoutStartFired = (unfinishedKey: string | null | undefined): boolean => {
+  if (typeof unfinishedKey !== "string" || unfinishedKey.length === 0) return false;
+  try {
+    return tabStorage()?.getItem(EARLY_START_PREFIX + unfinishedKey) != null;
+  } catch {
+    return false;
+  }
+};
+
+const markEarlyCheckoutStart = (unfinishedKey: string, recordId: string): void => {
+  try {
+    tabStorage()?.setItem(EARLY_START_PREFIX + unfinishedKey, recordId);
+  } catch {
+    // Storage full or blocked: the payment step then fires its own start, as before #4928.
+    console.warn("[unfinishedCheckout] early start not remembered (storage unavailable)");
+  }
+};
+
+/**
+ * Mingla's test-person rule as far as the browser can see it: the same name words as
+ * `inbound_lead_is_test` and the same address rule as `admin_internal_email_rule`. The server
+ * applies the full rule (it also knows staff accounts) before its own send.
+ */
+export const looksLikeTestCheckout = (name: string | null, email: string | null): boolean => {
+  if (name !== null && /\b(test|testing|demo|example|asdf)\b/i.test(name)) return true;
+  const address = (email ?? "").trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  if (at <= 0) return false;
+  const local = address.slice(0, at);
+  const domain = address.slice(at + 1);
+  return (
+    ["usemingla.com", "example.com", "example.org", "example.net", "cloudtestlabaccounts.com"].includes(domain) ||
+    /\.(test|invalid|example|localhost)$/.test(domain) ||
+    /^test/.test(local) ||
+    /(^|[._+0-9-])test($|[._+0-9-])/.test(local)
+  );
+};
+
+export interface EarlyCheckoutStartInput {
+  answer: UnfinishedSaveAnswer;
+  unfinishedKey: string;
+  eventId: string;
+  brandId: string | undefined;
+  /** The cart total in major units, priced like the server's start (no discount code). */
+  value: number;
+  currency: string;
+  /** The values this save sent. */
+  name: string | null;
+  email: string | null;
+}
+
+/**
+ * The browser half of the early InitiateCheckout. It fires once per cart attempt when the save
+ * answered adStart.fire, ads are allowed and the pixels are booted (the same gate as every pixel),
+ * and the person does not look like a test. The pixel's eventID is the answer's id, which the
+ * server's send uses as its event_id, so Meta merges the pair. Returns whether it fired.
+ *
+ * The answer is the same for everyone (I-4928-SAVE-UNIFORM), so the browser cannot tell an
+ * already-bought person from a new one; only the server send (which carries the hashed email)
+ * checks that. The browser start carries no personal data.
+ */
+export const fireUnfinishedEarlyCheckoutStart = (input: EarlyCheckoutStartInput): boolean => {
+  if (input.answer.adStart.fire !== true) return false;
+  if (looksLikeTestCheckout(input.name, input.email)) return false;
+  if (!adPixelsReady()) return false;
+  if (earlyCheckoutStartFired(input.unfinishedKey)) return false;
+  fireAdInitiateCheckout(input.answer.id, {
+    value: input.value,
+    currency: input.currency,
+    contentId: input.eventId,
+    brandId: input.brandId,
+  });
+  markEarlyCheckoutStart(input.unfinishedKey, input.answer.id);
+  return true;
 };
 
 // ---- #4928 S2 — Finish booking (resume) ---------------------------------------------------------

@@ -31,6 +31,7 @@ import {
 } from "@mingla/offering-rendering/ticketCheckoutContract";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 import { getStoredReferralVisitorKey } from "./referralAttribution";
+import { earlyCheckoutStartFired } from "./unfinishedCheckoutService";
 
 type TicketCheckoutCreateLine = Omit<CartLine, "paymentPlanChoice"> & {
   paymentPlanChoice?: CartLine["paymentPlanChoice"];
@@ -1079,7 +1080,11 @@ export const createTicketCheckout = async (
     totalCents?: number;
     currency?: string;
   };
-  if (checkoutResult.checkoutSessionId) {
+  // #4928 S5 (I-4928-ONE-CHECKOUT-START): skip if started early. When this cart attempt's early
+  // InitiateCheckout already fired in this tab (Your details, first valid email), the payment
+  // step fires no second browser start. The server pre-marks the channels it already sent.
+  const startedEarly = earlyCheckoutStartFired(input.unfinishedKey);
+  if (checkoutResult.checkoutSessionId && !startedEarly) {
     fireAdInitiateCheckout(checkoutResult.checkoutSessionId, {
       value:
         typeof checkoutResult.totalCents === "number"
