@@ -77,7 +77,7 @@ jest.mock("../../ui/Toast", () => {
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StyleSheet } from "react-native";
-import { DARK_THEME, LIGHT_THEME } from "../../../hooks/useHostTheme";
+import { DARK_THEME } from "../../../hooks/useHostTheme";
 import { CheckoutRemindersSettings } from "../CheckoutRemindersSettings";
 
 const answer = (event: Record<string, unknown> | null, brand: Record<string, unknown> = {}) => ({
@@ -149,7 +149,9 @@ afterEach(async () => {
 describe("#4928 S2 — Checkout reminders settings", () => {
   const THEMES: Array<["light" | "dark", typeof DARK_THEME]> = [
     ["dark", DARK_THEME],
-    ["light", LIGHT_THEME],
+    // #4928 polish: the settings sit among the dark Edit brand sections, so a light-mode device
+    // still paints dark. FAILS-ON-REVERT: back to useHostTheme() and this case reads paper.
+    ["light", DARK_THEME],
   ];
   test.each(THEMES)("E5-a %s theme: the design's rows, painted from the Host theme", async (name, theme) => {
     scheme = name;

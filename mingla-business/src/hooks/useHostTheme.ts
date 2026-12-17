@@ -112,3 +112,14 @@ export function useHostTheme(): HostTheme {
   const deviceScheme = useColorScheme();
   return resolveHostScheme(Platform.OS, deviceScheme) === "light" ? LIGHT_THEME : DARK_THEME;
 }
+
+/**
+ * #4928 polish — the theme for a screen that sits inside a Host page that has not had its own
+ * light/dark phase yet (Edit brand, the event pages, the campaign composer). Those pages paint with
+ * the dark design-system tokens on every platform, so a screen inside them must too, or it turns
+ * paper-white on a light-mode browser while everything around it stays dark. When the surrounding
+ * page gets its light/dark phase, swap the call back to `useHostTheme()`.
+ */
+export function useHostShellTheme(): HostTheme {
+  return DARK_THEME;
+}
