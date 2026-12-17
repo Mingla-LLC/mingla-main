@@ -168,15 +168,15 @@ describe("#3281 every date cancelled", () => {
     expect(deriveEventPhase({ ...e, endedAt: "2026-12-18T00:00:00Z" } as LiveEvent, now).phase).toBe("ended");
   });
 
-  test("no Upcoming row, no door sale, and the pill says DATES CANCELLED", () => {
+  test("no Upcoming row, no door sale, and the pill says Dates cancelled", () => {
     const now = at("2026-12-19T20:00:00Z");
     expect(normaliseEventRow(e, now)).toBeNull();
     expect(doorSaleCandidates([e], now)).toEqual([]);
-    expect(eventDetailStatusLabel("upcoming", false, false, true)).toBe("DATES CANCELLED");
-    expect(eventDetailStatusLabel("upcoming", false, true, false)).toBe("UPCOMING · NEXT DATE");
-    expect(eventDetailStatusLabel("upcoming", true, false, true)).toBe("CANCELLED");
+    expect(eventDetailStatusLabel("upcoming", false, false, true)).toBe("Dates cancelled");
+    expect(eventDetailStatusLabel("upcoming", false, true, false)).toBe("Upcoming · next date");
+    expect(eventDetailStatusLabel("upcoming", true, false, true)).toBe("Cancelled");
     // The event buckets as past (below), and the pill still names why.
-    expect(eventDetailStatusLabel("past", false, false, true)).toBe("DATES CANCELLED");
+    expect(eventDetailStatusLabel("past", false, false, true)).toBe("Dates cancelled");
   });
 
   test("never upcoming: the Hub, brand summary and guest invites treat it as cancelled", () => {

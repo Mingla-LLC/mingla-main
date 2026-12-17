@@ -359,6 +359,8 @@ export async function fireBuyerOrderNotify(
 
 interface EventCapacity {
   title: string;
+  /** #4931 F-5: events.event_type (event | experience | trip | rsvp). */
+  kind: string | null;
   /** total published capacity across all ticket types; null if any is unlimited. */
   capacity: number | null;
   /** remaining bookable across all ticket types; null if any is unlimited. */
@@ -378,10 +380,11 @@ async function resolveEventCapacity(
 ): Promise<EventCapacity | null> {
   const { data: eventRow, error: eventErr } = await supabase
     .from("events")
-    .select("title")
+    .select("title, event_type")
     .eq("id", eventId)
     .maybeSingle();
   if (eventErr || !eventRow) return null;
+  const kind = typeof eventRow.event_type === "string" ? eventRow.event_type : null;
 
   // issue #2117 §4.5 — repointed to the privileged sibling. This consumer runs
   // against offerings of ANY visibility including drafts. Against the narrowed
@@ -396,7 +399,7 @@ async function resolveEventCapacity(
     { p_event_id: eventId },
   );
   if (rpcErr || !Array.isArray(rows)) {
-    return { title: String(eventRow.title ?? ""), capacity: null, remaining: null };
+    return { title: String(eventRow.title ?? ""), kind, capacity: null, remaining: null };
   }
 
   let totalRemaining = 0;
@@ -412,10 +415,11 @@ async function resolveEventCapacity(
     totalSold += Number(r.sold ?? 0);
   }
   if (anyUnlimited) {
-    return { title: String(eventRow.title ?? ""), capacity: null, remaining: null };
+    return { title: String(eventRow.title ?? ""), kind, capacity: null, remaining: null };
   }
   return {
     title: String(eventRow.title ?? ""),
+    kind,
     capacity: totalSold + totalRemaining,
     remaining: totalRemaining,
   };
@@ -451,6 +455,9 @@ export async function fireOrderFinalizeNotifications(
   try {
     const cap = await resolveEventCapacity(supabase, input.eventId);
     const eventTitle = cap?.title && cap.title.length > 0 ? cap.title : "your listing";
+    // #4931 F-5: the notice opens the dashboard for the listing's kind.
+    const eventKind = cap?.kind ?? null;
+    const deepLink = hostListingDeepLink(eventKind, input.eventId);
     const hostNetCents = Number.isSafeInteger(input.hostNetCents) && (input.hostNetCents ?? -1) >= 0
       ? input.hostNetCents as number
       : null;
@@ -470,11 +477,12 @@ export async function fireOrderFinalizeNotifications(
         ...(hostNetCents === null ? {} : { hostNetCents }),
         currency: input.currency,
         qty: input.qty,
+        eventKind,
       },
       relatedId: input.orderId,
       relatedType: "order",
       idempotencyKey: `business.order_paid:${input.orderId}`,
-      deepLink: `mingla-business://event/${input.eventId}`,
+      deepLink,
     });
 
     // META-ORCH-1161 §7.1 — buyer purchase-confirmation PUSH+in-app (NET-NEW).
@@ -519,11 +527,11 @@ export async function fireOrderFinalizeNotifications(
           type: "business.event_sold_out",
           title: "Sold out 🎉",
           body: `${eventTitle} is sold out — nice work.`,
-          data: { eventId: input.eventId, eventTitle, capacity },
+          data: { eventId: input.eventId, eventTitle, capacity, eventKind },
           relatedId: input.eventId,
           relatedType: "event",
           idempotencyKey: `business.event_sold_out:${input.eventId}`,
-          deepLink: `mingla-business://event/${input.eventId}`,
+          deepLink,
         });
       } else if (
         capacity > 0 &&
@@ -545,11 +553,12 @@ export async function fireOrderFinalizeNotifications(
             remaining,
             capacity,
             pct,
+            eventKind,
           },
           relatedId: input.eventId,
           relatedType: "event",
           idempotencyKey: `business.low_inventory:${input.eventId}:${bucket}`,
-          deepLink: `mingla-business://event/${input.eventId}`,
+          deepLink,
         });
       }
     }
@@ -558,5 +567,152 @@ export async function fireOrderFinalizeNotifications(
       "[businessNotifyTriggers] fireOrderFinalizeNotifications failed (non-fatal):",
       err instanceof Error ? err.message : String(err),
     );
+  }
+}
+
+/**
+ * #4931 F-5: the Host dashboard for a listing, by its kind. An experience or a
+ * trip never opens the ticketed event screen; an RSVP opens its own dashboard.
+ */
+export function hostListingDeepLink(kind: string | null | undefined, eventId: string): string {
+  switch (kind) {
+    case "experience":
+      return `mingla-business://experience/${eventId}`;
+    case "trip":
+      return `mingla-business://trip/${eventId}`;
+    case "rsvp":
+      return `mingla-business://rsvp/${eventId}`;
+    default:
+      return `mingla-business://event/${eventId}`;
+  }
+}
+
+/** Roles told about a processed refund (unchanged from the Stripe webhook). */
+export const ROLES_REFUND_PROCESSED = ["brand_owner", "finance_manager"];
+
+/**
+ * #4931 F-3: "Refund processed" for the brand's owner and finance, for Stripe
+ * and Paystack alike. The copy, roles and key are today's Stripe ones
+ * (`business.refund_processed:<refundId>`), so a replay adds no row. Never
+ * throws.
+ */
+export async function fireRefundProcessedNotification(
+  supabase: SupabaseClient,
+  input: {
+    brandId: string | null;
+    orderId: string;
+    refundId: string;
+    amountCents: number;
+    currency: string | null;
+    /** Paystack: the brand comes from the order's listing (no session row). */
+    brandFromOrder?: boolean;
+  },
+  deps: { notify: typeof notifyBrandRoles } = { notify: notifyBrandRoles },
+): Promise<void> {
+  if ((!input.brandId && !input.brandFromOrder) || !input.refundId) return;
+  try {
+    const { data: refundOrder } = await supabase
+      .from("orders")
+      .select("event_id, currency, events(title, event_type, brand_id)")
+      .eq("id", input.orderId)
+      .maybeSingle();
+    const eventId = (refundOrder?.event_id as string | null) ?? null;
+    const eventsJoin = refundOrder?.events as
+      | { title?: string; event_type?: string; brand_id?: string | null }
+      | Array<{ title?: string; event_type?: string; brand_id?: string | null }>
+      | null
+      | undefined;
+    const eventRow = Array.isArray(eventsJoin) ? eventsJoin[0] : eventsJoin;
+    const brandId = input.brandId ?? (input.brandFromOrder ? eventRow?.brand_id ?? null : null);
+    if (!brandId) return;
+    const eventTitle = eventRow?.title ?? "a recent order";
+    const eventKind = eventRow?.event_type ?? null;
+    const refundCurrency = (refundOrder?.currency as string | null) ?? input.currency;
+    await deps.notify(supabase, {
+      brandId,
+      roles: ROLES_REFUND_PROCESSED,
+      type: "business.refund_processed",
+      title: "Refund processed",
+      body: `${formatMoneyCents(input.amountCents, refundCurrency)} refunded for ${eventTitle}.`,
+      data: {
+        orderId: input.orderId,
+        refundId: input.refundId,
+        amountCents: input.amountCents,
+        currency: refundCurrency,
+        eventId,
+        eventKind,
+      },
+      relatedId: input.orderId,
+      relatedType: "order",
+      idempotencyKey: `business.refund_processed:${input.refundId}`,
+      deepLink: eventId ? hostListingDeepLink(eventKind, eventId) : `mingla-business://payments`,
+    });
+  } catch (err) {
+    console.warn(
+      "[businessNotifyTriggers] fireRefundProcessedNotification failed (non-fatal):",
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
+/**
+ * #4931 F-3 / F-9: the host's sale notices for an order, read from the order
+ * itself (brand, listing, totals, stored host net, ticket count). Used where
+ * only the order id is known: Paystack, the reconcile cron and its 10-minute
+ * backstop. A door sale (O2) and a free order notify nothing here. Never
+ * throws; the idempotency keys make repeats harmless.
+ */
+export async function fireOrderNoticesForOrder(
+  supabase: SupabaseClient,
+  orderId: string,
+  deps: { fire: typeof fireOrderFinalizeNotifications } = { fire: fireOrderFinalizeNotifications },
+): Promise<boolean> {
+  try {
+    const { data: order, error } = await supabase
+      .from("orders")
+      .select(
+        "id, event_id, total_cents, currency, pricing_breakdown, stripe_application_fee_amount_cents, door_payment_method, is_door_sale, events(brand_id)",
+      )
+      .eq("id", orderId)
+      .maybeSingle();
+    if (error || !order) {
+      console.warn("[businessNotifyTriggers] order notices: order not found", orderId);
+      return false;
+    }
+    if (order.door_payment_method !== null && order.door_payment_method !== undefined) return false;
+    if (order.is_door_sale === true) return false;
+    const totalCents = Number(order.total_cents ?? 0);
+    if (!Number.isSafeInteger(totalCents) || totalCents <= 0) return false;
+    const eventsJoin = order.events as
+      | { brand_id?: string | null }
+      | Array<{ brand_id?: string | null }>
+      | null
+      | undefined;
+    const brandId = (Array.isArray(eventsJoin) ? eventsJoin[0]?.brand_id : eventsJoin?.brand_id) ?? null;
+    if (!brandId || typeof order.event_id !== "string") return false;
+    const { count: ticketCount } = await supabase
+      .from("tickets")
+      .select("id", { count: "exact", head: true })
+      .eq("order_id", orderId);
+    await deps.fire(supabase, {
+      brandId,
+      eventId: order.event_id,
+      orderId,
+      totalCents,
+      hostNetCents: storedHostNetCents(
+        totalCents,
+        order.pricing_breakdown,
+        order.stripe_application_fee_amount_cents,
+      ) ?? undefined,
+      currency: (order.currency as string | null) ?? null,
+      qty: ticketCount ?? 0,
+    });
+    return true;
+  } catch (err) {
+    console.warn(
+      "[businessNotifyTriggers] fireOrderNoticesForOrder failed (non-fatal):",
+      err instanceof Error ? err.message : String(err),
+    );
+    return false;
   }
 }

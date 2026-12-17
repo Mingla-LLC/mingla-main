@@ -336,6 +336,20 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "already load on intent (+11,888 B __common measured locally against the bundle " +
       "baseline). Splitting cohesive modules only to pass is not allowed.",
   }),
+  Object.freeze({
+    issue: 4931,
+    pr: 4938,
+    headRef: "4931-host-guest-polish",
+    common: 8_000,
+    expiresAfter: "2026-12-31",
+    approvedBy: "Seth, 2026-12-17",
+    reason:
+      "Host guest screens, guest chat and host notifications (#4931): after moving forms, the " +
+      "notifications-off banner and chat reaction code behind on-intent chunks (+61,530 B down to " +
+      "+7,518 B), the shared chunk still gains the ScreenHeader used by the guest list and RSVP " +
+      "guests, notification routing for the new business.* types and the roster service. " +
+      "Lazy-loading the header only to pass would make it pop in. The threshold is unchanged.",
+  }),
 ]);
 
 /**

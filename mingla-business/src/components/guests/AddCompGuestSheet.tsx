@@ -758,7 +758,7 @@ export const AddCompGuestSheet: React.FC<AddCompGuestSheetProps> = ({
                 >
                   <View style={styles.tierChipHead}>
                     <Text style={[styles.tierChipLabel, selected && styles.tierChipLabelActive]}>{t.name}</Text>
-                    {t.visibility === "hidden" ? <Pill variant="draft">HIDDEN</Pill> : null}
+                    {t.visibility === "hidden" ? <Pill variant="draft">Hidden</Pill> : null}
                   </View>
                   <Text style={styles.tierChipSub}>{sub}</Text>
                 </Pressable>

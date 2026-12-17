@@ -599,7 +599,7 @@ const styles = StyleSheet.create({
     minHeight: 32,
     borderRadius: radiusTokens.full,
     borderWidth: 1,
-    borderColor: color.info,
+    borderColor: color.lineStrong,
     backgroundColor: color.infoTint,
   },
   nudgeLabel: {

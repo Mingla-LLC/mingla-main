@@ -222,11 +222,15 @@ Deno.test("#4459 a brand post (no sender) is never drawn as a system line", () =
 // QA rework (D3, D5, rate-limit first refusal). MessageInterface is too heavy
 // to mount in this lane, so these guard the exact wiring; each fails when the
 // fix is reverted.
-Deno.test("#4459 D3: a Guest chat offers no attachments (both the page and the thread say so)", () => {
+// [TEST-MOD #4931] D7 reverses #4459 D3: a guest sends photos, videos and GIFs
+// in a Guest chat; only a removed guest has no attachments, and view once stays off.
+Deno.test("#4931 D7: a Guest chat offers attachments except to a removed guest (both the page and the thread say so)", () => {
   const page = read("components/ConnectionsPage.tsx");
-  assert(page.includes("allowAttachments={!activeChat.brandGuest}"), "the page turns attachments off for brand_guests");
+  assert(page.includes("allowAttachments={!activeChat.brandGuest?.removed}"), "the page turns attachments off only for a removed guest");
+  assert(page.includes("brandGuestMediaFor(current)"), "a Guest chat send carries its media through the RPC");
   const chat = read("components/MessageInterface.tsx");
-  assert(chat.includes("const attachmentsAllowed = allowAttachments && !brandGuest;"), "the thread turns them off itself too");
+  assert(chat.includes("const attachmentsAllowed = brandGuestAttachmentsAllowed(allowAttachments, brandGuest);"), "the thread gates on removal itself too");
+  assert(chat.includes("const viewOnceAllowed = brandGuestViewOnceAllowed(allowViewOnce, brandGuest);"), "view once stays off in a Guest chat");
   assert(!/\{allowAttachments \?/.test(chat), "no attach control reads the raw prop");
   eq((chat.match(/\{attachmentsAllowed \?/g) ?? []).length, 2, "the paperclip and its separator both read attachmentsAllowed");
 });

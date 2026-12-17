@@ -46,6 +46,7 @@ import { useRouter } from "expo-router";
 import { supabase } from "./supabase";
 import { mixpanelService } from "./mixpanelService";
 import { useCurrentBrandStore } from "../store/currentBrandStore";
+import { routeForEventRow, type EventTypeForRouting } from "../utils/routeForEventRow";
 import {
   HELP_AND_SUPPORT_ROUTE,
   helpSupportAnnouncementRoute,
@@ -150,6 +151,16 @@ function adTarget(planId: string, brandId: unknown): BusinessNavTarget {
   return `/(tabs)/marketing/ads/${planId}?by=plan${brand}`;
 }
 
+const LISTING_KINDS = new Set(["event", "experience", "trip", "rsvp"]);
+
+/** #4931 F-5: a listing's dashboard by its kind (no kind: the event screen). */
+function listingTarget(eventId: string, kind: unknown): BusinessNavTarget {
+  const eventType = typeof kind === "string" && LISTING_KINDS.has(kind)
+    ? (kind as EventTypeForRouting)
+    : "event";
+  return routeForEventRow({ id: eventId, event_type: eventType, status: "live" });
+}
+
 /**
  * Parse a `mingla-business://…` deep link into an expo-router path.
  * Returns null when the URI is unrecognized (caller falls back to
@@ -166,9 +177,21 @@ export function parseBusinessDeepLink(
   switch (head) {
     case "event": {
       const eventId = rest[0];
+      // #4931 N2: event/{id}/guests (business.free_ticket_claimed) opens the guest list.
+      if (eventId && rest[1] === "guests") {
+        return UUID_RE.test(eventId) ? `/event/${eventId}/guests` : null;
+      }
       // #3281 3e: event/{id}/orders/{orderId} (business.meeting_point_due) opens that order.
       return eventId ? `/event/${eventId}${orderPath(rest[1], rest[2])}` : null;
     }
+    // #4931 F-5: a sale, sold-out, almost-gone or refund notice opens the
+    // dashboard for the listing's kind; an RSVP notice opens its guests.
+    case "experience":
+    case "trip":
+      return UUID_RE.test(rest[0] ?? "") ? `/${head}/${rest[0]}` : null;
+    case "rsvp":
+      if (!UUID_RE.test(rest[0] ?? "")) return null;
+      return rest[1] === "guests" ? `/rsvp/${rest[0]}/guests` : `/rsvp/${rest[0]}`;
     case "payments": {
       const brandId = currentBrandId();
       return brandId ? `/brand/${brandId}/payments` : ACCOUNT_FALLBACK;
@@ -264,6 +287,9 @@ export function parseBusinessDeepLink(
       // #4490 spec 08 O2: a Till card payment that ended unseen or landed late
       // opens the Till on its checks.
       if (rest[1] === "till") return `/venue/${venueId}/till?checks=1`;
+      // #4931 F-8: a stay request, attention or booking opens the venue's
+      // Requests, where the team handles stays.
+      if (rest[1] === "requests") return `/venue/${venueId}?module=requests`;
       return `/venue/${venueId}`;
     }
     case "(tabs)": {
@@ -348,13 +374,54 @@ export function resolveBusinessNavTarget(
     case "business.door_tap_paid_unseen":
       return eventId ? `/event/${eventId}/door` : ACCOUNT_FALLBACK;
 
+    // #4931 F-5: an order notice that names its listing's kind opens that
+    // kind's dashboard (an older one without a kind opens the event screen,
+    // which sends RSVPs on to theirs).
     case "business.order_paid":
     case "business.event_sold_out":
     case "business.low_inventory":
     case "business.refund_processed":
+      return eventId ? listingTarget(eventId, data.eventKind ?? data.event_kind) : ACCOUNT_FALLBACK;
+
     case "business.cancel_refunds_released":
     case "business.new_review":
       return eventId ? `/event/${eventId}` : ACCOUNT_FALLBACK;
+
+    // #4931 F-1 + N1: a guest's message opens the guest chat (a Guest chat id
+    // under /messages redirects to the guest room).
+    case "business.brand_guest_message": {
+      const conversationId = data.conversationId ?? data.conversation_id;
+      return typeof conversationId === "string" && UUID_RE.test(conversationId)
+        ? `/messages/${conversationId}`
+        : "/messages";
+    }
+
+    // #4931 N2: RSVP notices open the RSVP's guests.
+    case "business.rsvp_new":
+    case "business.rsvp_approval_requested":
+    case "business.rsvp_cancelled": {
+      const rsvpId = data.eventId ?? data.event_id;
+      return typeof rsvpId === "string" && UUID_RE.test(rsvpId) ? `/rsvp/${rsvpId}/guests` : ACCOUNT_FALLBACK;
+    }
+
+    // #4931 N2: a free ticket opens the event's guests, or the experience or
+    // trip dashboard.
+    case "business.free_ticket_claimed": {
+      const id = data.eventId ?? data.event_id;
+      if (typeof id !== "string" || !UUID_RE.test(id)) return ACCOUNT_FALLBACK;
+      const kind = data.eventKind ?? data.event_kind;
+      return kind === "experience" || kind === "trip" ? listingTarget(id, kind) : `/event/${id}/guests`;
+    }
+
+    // #4931 F-8: stay notices open the venue's Requests.
+    case "business.stay_request_received":
+    case "business.stay_reconciliation_attention":
+    case "business.stay_booking_confirmed": {
+      const venueId = data.venueId ?? data.venue_id;
+      return typeof venueId === "string" && UUID_RE.test(venueId)
+        ? `/venue/${venueId}?module=requests`
+        : ACCOUNT_FALLBACK;
+    }
 
     // #3281 3e: the meeting point reminder opens the order (or the orders list).
     case "business.meeting_point_due": {

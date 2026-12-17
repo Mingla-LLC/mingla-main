@@ -187,7 +187,7 @@ describe("issue #3827 — Add to guest list sheet", () => {
     expect(allText(r)).toContain("That email doesn't look right.");
     expect(submit(r).props.disabled).toBe(true);
     // A hidden "Guest list" tier is offered and labelled.
-    expect(allText(r)).toContain("HIDDEN");
+    expect(allText(r)).toContain("Hidden");
     expect(allText(r)).toContain("20 left");
   });
 

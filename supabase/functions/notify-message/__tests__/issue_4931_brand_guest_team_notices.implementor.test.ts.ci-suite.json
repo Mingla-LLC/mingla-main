@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/notify-message/__tests__/issue_4931_brand_guest_team_notices.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4931-brand-guest-team-notices-implementor",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

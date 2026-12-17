@@ -376,7 +376,7 @@ export default function EventScannersListRoute(): React.ReactElement {
                 {invitationStatusPill(activeActionInvitation.status).label}
               </Pill>
               {activeActionInvitation.scope === "brand" ? (
-                <Pill variant="info">BRAND-WIDE</Pill>
+                <Pill variant="info">Brand-wide</Pill>
               ) : null}
             </View>
             <View style={styles.actionSpacer} />
@@ -461,7 +461,7 @@ const InvitationRow: React.FC<InvitationRowProps> = ({ invitation, onPress }) =>
         <View style={styles.rowPills}>
           <Pill variant={pill.variant}>{pill.label}</Pill>
           {invitation.scope === "brand" ? (
-            <Pill variant="info">BRAND-WIDE</Pill>
+            <Pill variant="info">Brand-wide</Pill>
           ) : null}
         </View>
       </View>

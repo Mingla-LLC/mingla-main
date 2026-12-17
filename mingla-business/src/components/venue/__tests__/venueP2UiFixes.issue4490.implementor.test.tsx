@@ -371,10 +371,10 @@ describe("a quote problem offers a real button, not an inline text link", () => 
 });
 
 describe("a stretched segmented control never runs past its track", () => {
-  it("renders a plain row (not a horizontal scroll view) when stretched, with labels that can wrap", () => {
+  it("renders a plain row (not a horizontal scroll view) when stretched, with one-line ellipsized labels (#4931: never two lines)", () => {
     const src = read("src/components/ui/Pill.tsx");
     expect(src).toContain("const Row: React.ElementType = full ? View : ScrollView;");
-    expect(src).toContain("numberOfLines={full ? 2 : 1}");
+    expect(src).toContain('numberOfLines={1} ellipsizeMode="tail"');
   });
 });
 

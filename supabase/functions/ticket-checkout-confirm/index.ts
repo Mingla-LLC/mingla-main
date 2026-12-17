@@ -216,6 +216,25 @@ async function fetchOrderPayload(
   };
 }
 
+
+/**
+ * #4931 F-9b: keep `task` running after the response is sent. Uses
+ * EdgeRuntime.waitUntil when the runtime has it; otherwise the promise runs
+ * unawaited (its own catch reports a failure). Never blocks the buyer.
+ */
+function keepAliveAfterResponse(
+  task: Promise<unknown>,
+  runtime: { waitUntil?: (task: Promise<unknown>) => void } | undefined =
+    (globalThis as { EdgeRuntime?: { waitUntil?: (task: Promise<unknown>) => void } })
+      .EdgeRuntime,
+): void {
+  if (typeof runtime?.waitUntil === "function") {
+    runtime.waitUntil(task);
+    return;
+  }
+  void task;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: ticketCorsHeaders });
@@ -699,20 +718,27 @@ serve(async (req) => {
     // idempotency-keyed, and the Stripe webhook fires the same notifications
     // independently, so a dropped call here costs nothing. The buyer's own
     // confirmation is the response below, which no longer waits for it.
-    void fireOrderFinalizeNotifications(supabase as never, {
-      brandId: (refreshedSession.brand_id as string | null) ?? null,
-      eventId: refreshedSession.event_id,
-      orderId: refreshedSession.order_id,
-      totalCents: Number(refreshedSession.total_cents ?? 0),
-      hostNetCents: order?.hostNetCents ?? undefined,
-      currency: refreshedSession.currency,
-      qty: order?.tickets?.length ?? 0,
-    }).catch((notifyErr) => {
-      console.warn(
-        "[ticket-checkout-confirm] finalize notifications failed (non-fatal)",
-        notifyErr instanceof Error ? notifyErr.message : String(notifyErr),
-      );
-    });
+    //
+    // #4931 F-9b — still never awaited, but handed to EdgeRuntime.waitUntil
+    // when the runtime offers it, so the worker is not torn down before the
+    // send. The 10-minute backstop in reconcile-stuck-checkouts catches any
+    // order whose notice is still missing.
+    keepAliveAfterResponse(
+      fireOrderFinalizeNotifications(supabase as never, {
+        brandId: (refreshedSession.brand_id as string | null) ?? null,
+        eventId: refreshedSession.event_id,
+        orderId: refreshedSession.order_id,
+        totalCents: Number(refreshedSession.total_cents ?? 0),
+        hostNetCents: order?.hostNetCents ?? undefined,
+        currency: refreshedSession.currency,
+        qty: order?.tickets?.length ?? 0,
+      }).catch((notifyErr) => {
+        console.warn(
+          "[ticket-checkout-confirm] finalize notifications failed (non-fatal)",
+          notifyErr instanceof Error ? notifyErr.message : String(notifyErr),
+        );
+      }),
+    );
 
     // ISSUE-865 WP-B — best-effort ad-conversion CAPI send from the confirm
     // slow-path. FIRE-AND-FORGET (NOT awaited) so the buyer's confirmation is

@@ -382,7 +382,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
               <View key={guest.orderId} style={styles.guestRow}>
                 <View style={styles.guestHead}>
                   <Text style={styles.guestName} numberOfLines={1}>{guest.displayName}</Text>
-                  {guest.isGuestList ? <Pill variant="accent">GUEST LIST</Pill> : null}
+                  {guest.isGuestList ? <Pill variant="accent">Guest list</Pill> : null}
                 </View>
                 <Text style={styles.guestMeta}>{guest.maskedEmail ?? "No email"}</Text>
                 {guest.cameWithName !== null ? <Text style={styles.guestMeta}>{`with ${guest.cameWithName}`}</Text> : null}

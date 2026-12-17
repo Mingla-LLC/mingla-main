@@ -338,7 +338,10 @@ DECLARE
     'gig_notification_tick',
     'local_timer_tick',
     -- #3281 3e: the host "send the meeting point" reminder (business.*, in-app and push only).
-    'issue_3281_enqueue_meeting_point_due'
+    'issue_3281_enqueue_meeting_point_due',
+    -- #4931 wave 3: the team's grouped Host notices (business.*, in-app and
+    -- push only, no contact); issue_4931_host_notifications.implementor.pg17 proves them.
+    'issue_4931_enqueue_host_spell'
   ];
   drain_derived text[] := ARRAY[
     'admin_request_source_refund_attention_recovery'

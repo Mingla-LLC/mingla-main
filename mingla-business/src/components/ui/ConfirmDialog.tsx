@@ -103,6 +103,20 @@ interface FocusableTarget {
   focus?: () => void;
 }
 
+/**
+ * #4931: buttons never wrap or truncate, so two actions share a row only when
+ * both labels fit one line at the narrowest phone (360 pt): the dialog body is
+ * ~290 pt there, each button ~141 pt minus 32 pt padding leaves ~109 pt for a
+ * 15 pt semibold label, about 12 characters. Longer labels stack full width.
+ */
+export const CONFIRM_ACTION_MAX_SIDE_BY_SIDE_CHARS = 12;
+export const shouldStackConfirmActions = (
+  confirmLabel: string,
+  cancelLabel: string,
+): boolean =>
+  Math.max(confirmLabel.length, cancelLabel.length) >
+  CONFIRM_ACTION_MAX_SIDE_BY_SIDE_CHARS;
+
 const HOLD_DURATION_MS = 1500;
 const HOLD_RESET_MS = 200;
 
@@ -138,7 +152,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   keepTestID,
   saveDisabled = false,
 }) => {
-  const stackActions = Math.max(confirmLabel.length, cancelLabel.length) > 18;
+  const stackActions = shouldStackConfirmActions(confirmLabel, cancelLabel);
   const [typedValue, setTypedValue] = useState("");
   const [isHolding, setIsHolding] = useState(false);
   const progress = useSharedValue(0);

@@ -163,6 +163,52 @@ export function brandGuestsRecipients(input: BrandGuestsRecipientInput): string[
   return out;
 }
 
+/**
+ * #4931 N1 + O1: who on the brand team hears about a guest's post. Every team
+ * member in the chat, except the sender, anyone blocked with the sender and
+ * anyone who muted the chat; a tag, or a reply to their own post, reaches them
+ * even when muted. A brand post notifies no team member.
+ */
+export function brandGuestsTeamRecipients(input: BrandGuestsRecipientInput): string[] {
+  if (input.senderKind === "brand") return [];
+  const tagged = new Set<string>(input.mentionedUserIds.slice(0, BRAND_GUESTS_MAX_MENTIONS));
+  if (input.replyToAuthorId) tagged.add(input.replyToAuthorId);
+  const out: string[] = [];
+  for (const member of input.members) {
+    if (!member.isTeam || member.userId === input.senderId) continue;
+    if (input.blockedWithSender.has(member.userId)) continue;
+    if (member.muted && !tagged.has(member.userId)) continue;
+    if (!out.includes(member.userId)) out.push(member.userId);
+  }
+  return out;
+}
+
+/** #4931: the guests a message reaches through the Explorer notice (never the team). */
+export function brandGuestsGuestRecipients(input: BrandGuestsRecipientInput): string[] {
+  const team = new Set(input.members.filter((member) => member.isTeam).map((member) => member.userId));
+  return brandGuestsRecipients(input).filter((id) => !team.has(id));
+}
+
+/**
+ * #4931: the spell item for a guest's post. The sender's first name only (never
+ * a surname, phone or email) and the preview the push shows.
+ */
+export function brandGuestsTeamSpellItem(input: {
+  conversationId: string;
+  messageId: string;
+  senderName: string | null | undefined;
+  preview: string;
+}): Record<string, unknown> {
+  const first = (input.senderName ?? "").trim().split(/\s+/)[0] ?? "";
+  return {
+    name: first || null,
+    preview: input.preview,
+    conversation_id: input.conversationId,
+    message_id: input.messageId,
+    deep_link: `mingla-business://messages/${input.conversationId}`,
+  };
+}
+
 /** The user ids stored in a messages.mentions value (entries with a userId). */
 export function storedMentionUserIds(mentions: unknown): string[] {
   if (!Array.isArray(mentions)) return [];
