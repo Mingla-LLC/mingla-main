@@ -19,6 +19,7 @@ import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import {
   useStopUnfinishedReminders,
   useUnfinishedList,
+  useUnfinishedMessageQuote,
   useUnfinishedSummary,
 } from "../../hooks/useUnfinishedCheckouts";
 import type { UnfinishedPerson, UnfinishedSummary } from "../../services/unfinishedCheckoutService";
@@ -37,6 +38,7 @@ import {
   statusChip,
 } from "./unfinishedCopy";
 import { unfinishedPalette, type UnfinishedPalette } from "./unfinishedTheme";
+import { messageAllLabel, messageAllNote } from "./unfinishedMessageCopy";
 
 export interface UnfinishedCheckoutsScreenProps {
   /** The server event id the host functions read. */
@@ -81,6 +83,13 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
   const enabled = roleReady && canRead;
   const summary = useUnfinishedSummary(eventId, enabled);
   const list = useUnfinishedList(eventId, query, enabled);
+  // S4: "Message all {n}" counts only the people a message can reach (the counts-only quote), and
+  // its subline names the k unsubscribed left out. Read only for a rank that may Message.
+  const messageQuote = useUnfinishedMessageQuote(
+    eventId,
+    null,
+    enabled && onMessage !== undefined && summary.data?.flagOn === true && (summary.data?.waiting ?? 0) > 0,
+  );
   const [openId, setOpenId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const stop = useStopUnfinishedReminders(eventId, () =>
@@ -111,7 +120,8 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
   const onRefresh = useCallback((): void => {
     void summary.refetch();
     void list.refetch();
-  }, [list, summary]);
+    if (messageQuote.isFetched) void messageQuote.refetch();
+  }, [list, messageQuote, summary]);
 
   const header = (
     <View style={styles.header}>
@@ -386,18 +396,22 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
         testID="unfinished-list"
       />
 
-      {onMessage !== undefined && s.waiting > 0 ? (
+      {onMessage !== undefined && s.waiting > 0 && (messageQuote.data?.reachable ?? 0) > 0 ? (
         <View style={styles.sticky} testID="unfinished-message-all-bar">
           <Pressable
             onPress={() => onMessage(null)}
             accessibilityRole="button"
-            accessibilityLabel={`Message all ${s.waiting} people still waiting`}
+            accessibilityLabel={`Message all ${messageQuote.data?.reachable ?? 0} people still waiting`}
             style={({ pressed }) => [styles.messageAll, pressed && styles.messageAllPressed]}
             testID="unfinished-message-all"
           >
-            <Text style={styles.messageAllText} numberOfLines={1}>{`Message all ${s.waiting}`}</Text>
+            <Text style={styles.messageAllText} numberOfLines={1}>
+              {messageAllLabel(messageQuote.data?.reachable ?? 0)}
+            </Text>
           </Pressable>
-          <Text style={styles.messageAllNote} numberOfLines={1}>Only people still waiting.</Text>
+          <Text style={styles.messageAllNote} numberOfLines={2} testID="unfinished-message-all-note">
+            {messageAllNote(messageQuote.data?.unsubscribed ?? 0)}
+          </Text>
         </View>
       ) : null}
 

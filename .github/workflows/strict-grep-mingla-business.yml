@@ -947,6 +947,11 @@ jobs:
         run: >-
           npx jest --runInBand --runTestsByPath
           'app/event/[id]/orders/__tests__/issue_4928_after_reminder.implementor.test.tsx'
+      - name: "Issue #4928: Message and Message all (route, reachable count, locked composer, send and refusals)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/components/unfinished/__tests__/issue_4928_unfinished_message.implementor.test.tsx
       - name: "Issue #1384: Business authoring and buyer rendering suite"
         working-directory: mingla-business
         run: |

@@ -12,6 +12,8 @@ export const unfinishedKeys = {
   /** S4: the composer's counts-only quote for Message all (null) or one person. */
   messageQuote: (eventId: string, personId: string | null) =>
     ["unfinished-checkouts", "message-quote", eventId, personId ?? "all"] as const,
+  /** Every quote of one event (a send refreshes them all). */
+  messageQuotes: (eventId: string) => ["unfinished-checkouts", "message-quote", eventId] as const,
   /** A read that is switched off because its id or rank is missing (never fetched). */
   idle: () => ["unfinished-checkouts", "idle"] as const,
 };

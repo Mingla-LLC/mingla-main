@@ -925,7 +925,8 @@ export function phase3dContractDigest(manifest) {
 // #4928 S3 host: the host pg17 suite (issue_4928_unfinished_host.implementor.pg17.test.sql) registered beside the S1 and S2 suites in the #1931 and #2117 inventories; re-sealed.
 // #4931 brand guest media and host notifications: migrations 20290125004931 and 20290130004931 registered in the #1857, #1931 and #2117 inventories, 20290125004931 skipped by exact filename in the filtered pre-#1931 replay (it calls issue_4459_is_brand_guest_team, which only a skipped migration defines), and both pg17 suites and sidecars registered in #1931 and #2117; re-sealed.
 // #4928: migration renamed 20290124004928 → 20290131004928 to sort after #4931's 20290130004931 (latest applied in production); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "65f30bb12ea933d95aa36d8d19b2f68ffe6f8741d7140221b5d6ce83ab98283c";
+// #4928 S4: the Message pg17 suite (issue_4928_unfinished_message.implementor.pg17.test.sql) registered beside the S1-S3 suites in the #1931 and #2117 inventories; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "b43ad8f7ab4e197a10b5a70c00729330bd997906afdae40a2aec323cc98f270f";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

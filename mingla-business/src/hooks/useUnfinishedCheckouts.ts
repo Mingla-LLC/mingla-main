@@ -14,6 +14,13 @@ import {
   type UnfinishedPerson,
   type UnfinishedSummary,
 } from "../services/unfinishedCheckoutService";
+import {
+  getUnfinishedMessageQuote,
+  sendUnfinishedMessage,
+  type UnfinishedMessageInput,
+  type UnfinishedMessageQuote,
+  type UnfinishedMessageResult,
+} from "../services/unfinishedMessageService";
 import { BRAND_ROLE_RANK } from "../utils/brandRole";
 import { unfinishedKeys } from "./unfinishedCheckoutKeys";
 
@@ -100,6 +107,39 @@ export const useStopUnfinishedReminders = (
       );
       void queryClient.invalidateQueries({ queryKey: unfinishedKeys.summary(eventId) });
       void queryClient.invalidateQueries({ queryKey: unfinishedKeys.lists(eventId), refetchType: "none" });
+    },
+    onError,
+  });
+};
+
+/**
+ * #4928 S4 — the counts-only quote for Message all (personId null) or one person: the composer's
+ * header chips and methods, and the page's "Message all {n}" with its "{k} unsubscribed" line.
+ */
+export const useUnfinishedMessageQuote = (eventId: string | null, personId: string | null, enabled: boolean) =>
+  useQuery<UnfinishedMessageQuote, Error>({
+    queryKey:
+      eventId !== null && enabled ? unfinishedKeys.messageQuote(eventId, personId) : unfinishedKeys.idle(),
+    queryFn: () => getUnfinishedMessageQuote(eventId as string, personId),
+    enabled: eventId !== null && eventId.length > 0 && enabled,
+    staleTime: STALE_MS,
+    refetchOnWindowFocus: true,
+  });
+
+/**
+ * #4928 S4 — sends a Message / Message all. The caller keeps ONE clientRequestId per compose
+ * session and passes it on every try, so a retry continues the same send (never a second one).
+ * Once it settles (a failure may come after some people were messaged) the summary, the lists
+ * (statuses and timelines) and every quote of the event are stale. `onError` reports to the user.
+ */
+export const useSendUnfinishedMessage = (eventId: string, onError: (error: Error) => void) => {
+  const queryClient = useQueryClient();
+  return useMutation<UnfinishedMessageResult, Error, UnfinishedMessageInput>({
+    mutationFn: (input) => sendUnfinishedMessage(input),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: unfinishedKeys.summary(eventId) });
+      void queryClient.invalidateQueries({ queryKey: unfinishedKeys.lists(eventId) });
+      void queryClient.invalidateQueries({ queryKey: unfinishedKeys.messageQuotes(eventId) });
     },
     onError,
   });
