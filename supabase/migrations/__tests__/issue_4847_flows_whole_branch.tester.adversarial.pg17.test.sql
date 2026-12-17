@@ -34,6 +34,16 @@
 --   RT3-5 flows_entry_word is closed to anon and signed-in people, and every entry point reads as words
 --   RT3-6 the M56 "moved" mark is a lone boolean true, only on a moved flow served as its old form, and that entry is
 --         otherwise exactly the form's own projection (no moved_at, use_flow, flow version or scoring rides along)
+--   RT4-1 (final gate 4) only the flows actor on a flow- channel and the sweep's system actor on the system channel may set
+--         the hidden twin mark (crm_records.name_twin); 17 other actor and channel pairs (agents via claude or codex, a person,
+--         the forms and tools actors, letters case, a trailing space) are refused and write nothing
+--   RT4-2 a signed-in owner's crm_record_create and crm_record_update refuse the mark; direct reads and writes are closed
+--   RT4-3 with only a twin holding a name, a person adding the name again still gets the duplicate answer
+--   RT4-4 a moved form's name is optional only behind a live outreach link of this flow to a live card: forged, expired,
+--         revoked, other-flow and deleted-card links (and no link) keep it required (field:name) and attach nothing; behind
+--         the live link a typed name is still checked
+--   RT4-5 the running (M56) forms_session_make_card makes a twin and never brackets a contact
+--   RT4-6 no view, publication or other function reads name_twin; the card, list and duplicate-check json never carry it
 --
 -- Statement order: the switch is OFF for SD-1, SD-2, PJ-1, PJ-2 and URL-1 (as shipped), then turned on in this
 -- transaction only. Everything rolls back.
@@ -45,6 +55,10 @@
 -- UPDATE and RT2-1 fails; drop flows_response_state from flows_responses_list / flows_response_detail and RT2-4 fails.
 -- Restore the acccde5093 flows_card_for_response (ELSE takes any duplicate's card) and RT3-1 and RT3-4 fail (3 checks);
 -- restore the acccde5093 site_public_forms (no mark) and RT3-6 fails twice; add moved_at to the mark and RT3-6 fails.
+-- Final gate 4 (verified on a fresh replay of 787adb6764): drop the channel half of the crm_record_create_core twin gate and
+-- RT4-1 fails; relax the moved form's name for any token string (not the looked-up card) and RT4-4 fails; restore the
+-- 3686e80d30 flows_step and the suite stops at RT4-4 (validation); restore the 3b145b0fe4 forms_session_make_card and
+-- RT4-5 fails; add a view over name_twin and RT4-6 fails.
 BEGIN;
 SET LOCAL client_min_messages = warning;
 CREATE TEMP TABLE wb_results (seq serial, label text, ok boolean, detail text);
@@ -509,6 +523,141 @@ BEGIN
   PERFORM pg_temp.chk('RT3-6 the moved mark is a lone true on moved forms served as forms, adding nothing else', v_bad IS NULL, v_bad);
   SELECT count(*) INTO v_n FROM jsonb_each(public.site_public_forms()) x(k, v) WHERE x.v ? 'moved';
   PERFORM pg_temp.chk('RT3-6 the shipped moved forms carry the mark (the check is not vacuous)', v_n > 0, v_n::text);
+END
+$t$;
+
+-- RT4-1..RT4-6 (final gate 4, 17 Dec 2026): the hidden twin mark (M52 crm_records.name_twin) and the moved form's name
+-- rule behind a link (M56 flows_step).
+CREATE FUNCTION pg_temp.eq(p_label text, p_actual text, p_expected text) RETURNS void LANGUAGE sql AS $fn$
+  SELECT pg_temp.chk(p_label, p_actual IS NOT DISTINCT FROM p_expected, 'got ' || COALESCE(p_actual, 'NULL') || ', expected ' || p_expected)
+$fn$;
+DO $t$
+DECLARE
+  v_owner constant uuid := '48470000-7e57-4000-a000-0000000004a1';
+  r jsonb; v_x text; v_bad text := ''; v_n int := 0; v_before int; v_first uuid; v_tw uuid; v_card uuid; v_other uuid;
+  v_dup jsonb; v_flow uuid; v_trips uuid; v_tok text; v_tok_exp text; v_tok_rev text; v_tok_trip text; v_tok_gone text; v_gone uuid;
+  p record;
+BEGIN
+  r := public.crm_record_create_core('hosts', '{"name":"Adaeze Rt4","contact":"Adaeze Rt4","owners":[],"identifiers":[{"kind":"email","value":"adaeze.one@harmattan-rt4.org"}]}'::jsonb,
+         'rt4.seed@example.test', NULL);
+  v_first := (r->'record'->>'id')::uuid;
+
+  -- RT4-1: only the flows actor on a flow- channel and the sweep's system actor on the system channel may set the mark.
+  -- Every other actor and channel pair (agents are via claude or codex; a person is via NULL; the forms and tools actors
+  -- have their own channels; letters case and spaces do not pass) is refused as an unknown field, and writes nothing.
+  SELECT count(*) INTO v_before FROM public.crm_records WHERE name_key = public.crm_name_key('Adaeze Rt4');
+  FOR p IN SELECT * FROM (VALUES ('flows@usemingla.com', 'claude'), ('flows@usemingla.com', 'codex'), ('flows@usemingla.com', 'system'),
+                                 ('flows@usemingla.com', 'form-host-get'), ('flows@usemingla.com', 'tool-venues'), ('flows@usemingla.com', NULL),
+                                 ('system@usemingla.com', 'claude'), ('system@usemingla.com', NULL), ('system@usemingla.com', 'flow-book-a-call-website'),
+                                 ('forms@usemingla.com', 'form-host-get'), ('tools@usemingla.com', 'tool-venues'), ('rt4-owner@mingla-fixture.org', NULL),
+                                 ('rt4-owner@mingla-fixture.org', 'claude'), ('rt4-owner@mingla-fixture.org', 'flow-x'), ('FLOWS@usemingla.com', 'flow-x'),
+                                 ('flows@usemingla.com ', 'flow-x'), ('System@usemingla.com', 'system')) AS t(actor, via) LOOP
+    v_n := v_n + 1;
+    v_x := pg_temp.st(format($q$SELECT public.crm_record_create_core('hosts', '{"name":"Adaeze Rt4","name_twin":true,"owners":[]}'::jsonb, %L, %L)$q$, p.actor, p.via));
+    IF v_x <> '22023' THEN v_bad := v_bad || p.actor || '/' || COALESCE(p.via, 'NULL') || '=' || v_x || '; '; END IF;
+  END LOOP;
+  PERFORM pg_temp.chk('RT4-1 no other actor or channel can set the twin mark (' || v_n || ' pairs)',
+    v_bad = '' AND (SELECT count(*) FROM public.crm_records WHERE name_key = public.crm_name_key('Adaeze Rt4')) = v_before, NULLIF(v_bad, ''));
+  r := public.crm_record_create_core('hosts', '{"name":"Adaeze Rt4","contact":"Adaeze Rt4","name_twin":true,"owners":[]}'::jsonb, 'flows@usemingla.com', 'flow-rt4');
+  v_tw := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Adaeze Rt4","contact":"Adaeze Rt4","name_twin":true,"owners":[]}'::jsonb, 'system@usemingla.com', 'system');
+  PERFORM pg_temp.eq('RT4-1 the two system callers do get a twin titled by the plain name (the gate is not vacuous)',
+    (SELECT string_agg(name || ':' || (name_twin IS NOT NULL)::text, ',' ORDER BY created_at) FROM public.crm_records WHERE id IN (v_tw, (r->'record'->>'id')::uuid)),
+    'Adaeze Rt4:true,Adaeze Rt4:true');
+
+  -- RT4-2: a signed-in owner cannot set or change the mark through the Admin RPCs, and nobody signed in reaches the column.
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_owner, 'rt4-owner@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('rt4-owner@mingla-fixture.org', 'owner', 'active', now()) ON CONFLICT DO NOTHING;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated', 'email', 'rt4-owner@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_x := pg_temp.st($q$SELECT public.crm_record_create('hosts', '{"name":"Ngozi Rt4","name_twin":true,"owners":[]}'::jsonb, 'rt4-create-1')$q$)
+      || '|' || pg_temp.st(format($q$SELECT public.crm_record_update(%L::uuid, '{"name_twin":true}'::jsonb)$q$, v_first))
+      || '|' || pg_temp.st(format($q$SELECT public.crm_record_update(%L::uuid, '{"name_twin":null}'::jsonb)$q$, v_tw))
+      || '|' || pg_temp.st(format($q$UPDATE public.crm_records SET name_twin = gen_random_uuid() WHERE id = %L$q$, v_first))
+      || '|' || pg_temp.st($q$SELECT count(name_twin) FROM public.crm_records$q$);
+  v_dup := public.crm_duplicate_check('hosts', 'Adaeze Rt4', NULL);
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.eq('RT4-2 an owner''s create and update refuse the mark; direct reads and writes are closed',
+    v_x || '|' || (SELECT count(*) FROM public.crm_records WHERE name = 'Ngozi Rt4')::text || '|' || (SELECT (name_twin IS NULL)::text FROM public.crm_records WHERE id = v_first)
+        || '|' || (SELECT (name_twin IS NOT NULL)::text FROM public.crm_records WHERE id = v_tw),
+    '22023|22023|22023|42501|42501|0|true|true');
+
+  -- RT4-3: the old guard still holds for everyone else: with only a twin left holding the name (the first card deleted),
+  -- a person adding the name again gets the duplicate answer, and the table still refuses a second plain card.
+  UPDATE public.crm_records SET deleted_at = now(), deleted_by = 'rt4' WHERE id = v_first;
+  r := public.crm_record_create_core('hosts', '{"name":"Adaeze Rt4","owners":[]}'::jsonb, 'rt4.seed@example.test', NULL);
+  PERFORM pg_temp.eq('RT4-3 a person adding a name only twins hold gets the duplicate answer, never a new card',
+    (r->>'status') || '/' || (r->>'reason'), 'duplicate/name');
+  UPDATE public.crm_records SET deleted_at = NULL, deleted_by = NULL WHERE id = v_first;
+
+  -- RT4-4: a moved form's name is optional only behind a live link to a live card of this flow. A forged, expired,
+  -- revoked, other-flow or deleted-card link keeps the name required (validation, field:name) and attaches nothing.
+  SELECT id INTO v_flow FROM public.forms WHERE key = 'tool-venues-followups';
+  SELECT id INTO v_trips FROM public.forms WHERE key = 'tool-trips-followups';
+  UPDATE public.forms SET use_flow = true WHERE id IN (v_flow, v_trips);
+  r := public.crm_record_create_core('hosts', '{"name":"Femi Rt4","contact":"Femi Rt4","owners":[],"identifiers":[{"kind":"email","value":"femi@harmattan-rt4.org"}]}'::jsonb, 'rt4.seed@example.test', NULL);
+  v_card := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Gone Rt4","contact":"Gone Rt4","owners":[]}'::jsonb, 'rt4.seed@example.test', NULL);
+  v_gone := (r->'record'->>'id')::uuid;
+  v_tok := public.flows_token_make('outreach', v_flow, v_card, NULL, 'link', 'system:rt4', NULL)->>'token';
+  v_tok_exp := public.flows_token_make('outreach', v_flow, v_card, NULL, 'link', 'system:rt4', NULL)->>'token';
+  v_tok_rev := public.flows_token_make('outreach', v_flow, v_card, NULL, 'link', 'system:rt4', NULL)->>'token';
+  v_tok_trip := public.flows_token_make('outreach', v_trips, v_card, NULL, 'link', 'system:rt4', NULL)->>'token';
+  v_tok_gone := public.flows_token_make('outreach', v_flow, v_gone, NULL, 'link', 'system:rt4', NULL)->>'token';
+  UPDATE public.flow_link_tokens SET created_at = now() - interval '2 days', expires_at = now() - interval '1 minute' WHERE token_sha256 = encode(sha256(convert_to(v_tok_exp, 'UTF8')), 'hex');
+  UPDATE public.flow_link_tokens SET revoked_at = now(), revoked_by = 'rt4' WHERE token_sha256 = encode(sha256(convert_to(v_tok_rev, 'UTF8')), 'hex');
+  UPDATE public.crm_records SET deleted_at = now(), deleted_by = 'rt4' WHERE id = v_gone;
+  v_bad := '';
+  FOR p IN SELECT * FROM (VALUES ('forged', rpad('Zx', 43, 'q')), ('expired', v_tok_exp), ('revoked', v_tok_rev), ('other flow', v_tok_trip),
+                                 ('deleted card', v_tok_gone), ('none', NULL)) AS t(label, tok) LOOP
+    BEGIN
+      PERFORM public.flows_step(jsonb_strip_nulls(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', v_flow, 'step_id', 'about_you',
+        'entry_point', 'tool_report', 'token', p.tok, 'contact', jsonb_build_object('email', 'intruder@lantern-rt4.org'),
+        'answers', jsonb_build_object('email', 'intruder@lantern-rt4.org'))));
+      v_x := 'accepted';
+    EXCEPTION WHEN others THEN
+      GET STACKED DIAGNOSTICS v_x = PG_EXCEPTION_DETAIL;
+      v_x := SQLERRM || '|' || v_x;
+    END;
+    IF v_x <> 'validation|field:name' THEN v_bad := v_bad || p.label || '=' || v_x || '; '; END IF;
+  END LOOP;
+  PERFORM pg_temp.chk('RT4-4 a forged, expired, revoked, other-flow or deleted-card link keeps the name required',
+    v_bad = '' AND NOT EXISTS (SELECT 1 FROM public.form_submissions WHERE email = 'intruder@lantern-rt4.org'), NULLIF(v_bad, ''));
+  r := public.flows_step(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', v_flow, 'step_id', 'about_you', 'entry_point', 'tool_report',
+         'token', v_tok, 'contact', jsonb_build_object('email', 'femi@harmattan-rt4.org'), 'answers', jsonb_build_object('email', 'femi@harmattan-rt4.org')));
+  PERFORM pg_temp.eq('RT4-4 the live link of this flow does make the name optional, on that card (not vacuous)',
+    (r->>'ending') || '|' || ((SELECT crm_record_id FROM public.form_submissions WHERE id = (r->>'response_id')::uuid) = v_card)::text, 'thank_you|true');
+  BEGIN
+    PERFORM public.flows_step(jsonb_build_object('response_key', gen_random_uuid(), 'form_id', v_flow, 'step_id', 'about_you', 'entry_point', 'tool_report',
+      'token', v_tok, 'contact', jsonb_build_object('email', 'femi@harmattan-rt4.org', 'name', 'F'), 'answers', jsonb_build_object('email', 'femi@harmattan-rt4.org', 'name', 'F')));
+    v_x := 'accepted';
+  EXCEPTION WHEN others THEN
+    GET STACKED DIAGNOSTICS v_x = PG_EXCEPTION_DETAIL;
+    v_x := SQLERRM || '|' || v_x;
+  END;
+  PERFORM pg_temp.eq('RT4-4 behind the link a typed name is still checked (one letter is refused on name)', v_x, 'validation|name');
+  UPDATE public.forms SET use_flow = false WHERE id IN (v_flow, v_trips);
+
+  -- RT4-5: the copy that runs (M56) of the unfinished sweep's card maker makes a twin, never "Name (contact)", as M52 does.
+  PERFORM pg_temp.eq('RT4-5 the running forms_session_make_card asks for a twin and never brackets a contact',
+    (SELECT (pr.prosrc LIKE '%''name_twin'', true%')::text || '|' || (pr.prosrc LIKE '%format(''%s (%s)''%')::text
+       FROM pg_proc pr WHERE pr.oid = 'public.forms_session_make_card(uuid)'::regprocedure), 'true|false');
+
+  -- RT4-6: no reader carries the mark: no view or function outside the four that make or pair twins names the column,
+  -- and the card readers' json has no name_twin key.
+  SELECT string_agg(pr.proname, ',' ORDER BY pr.proname) INTO v_x FROM pg_proc pr JOIN pg_namespace n ON n.oid = pr.pronamespace
+   WHERE n.nspname = 'public' AND pr.prosrc ILIKE '%name_twin%'
+     AND pr.proname NOT IN ('crm_record_create_core', 'crm_duplicate_candidates', 'flows_card_for_response', 'forms_session_make_card');
+  PERFORM pg_temp.chk('RT4-6 only the twin makers and the duplicate pairing name the column; no view reads it',
+    v_x IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.view_column_usage WHERE table_name = 'crm_records' AND column_name = 'name_twin')
+    AND NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE schemaname = 'public' AND tablename = 'crm_records'), v_x);
+  PERFORM pg_temp.chk('RT4-6 the card, list and duplicate-check json of a twin carry no name_twin',
+    NOT EXISTS (SELECT 1 FROM public.crm_records c WHERE c.id = v_tw
+                AND ('name_twin' IN (SELECT pg_temp.jkeys(public.crm_record_json(c))) OR 'name_twin' IN (SELECT pg_temp.jkeys(public.crm_record_lite_json(c)))))
+    AND v_dup IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_temp.jkeys(v_dup) k WHERE k = 'name_twin'), left(v_dup::text, 200));
 END
 $t$;
 
