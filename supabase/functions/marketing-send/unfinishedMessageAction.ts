@@ -6,7 +6,6 @@
 import { jsonResponse, serviceClient, userClient } from "../_shared/ticketCheckout.ts";
 import { brandCampaignSender } from "../_shared/email/brandCampaignSender.ts";
 import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
-import { resendEmailsUrl } from "../_shared/adapters/emailAdapter.ts";
 import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
 import { smsMarketingCountry } from "../_shared/e164Country.ts";
 import { isWithinSmsWindow, smsLocalZones } from "../_shared/smsCountries.ts";
@@ -147,6 +146,9 @@ export async function handleUnfinishedSendAction(
       }),
     async sendEmail(input) {
       try {
+        // Loaded here, not at the top: emailAdapter pulls in senders.ts, which reads env at
+        // import time, and marketing-send must load without env access (#1995 suites).
+        const { resendEmailsUrl } = await import("../_shared/adapters/emailAdapter.ts");
         const res = await fetch(resendEmailsUrl((name) => env[name]), {
           method: "POST",
           headers: {

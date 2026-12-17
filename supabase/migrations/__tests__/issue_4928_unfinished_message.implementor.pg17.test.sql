@@ -831,7 +831,7 @@ ROLLBACK;
 -- M-15 two prepares with the same request id at once (committed fixture, two sessions) ----------
 -- Runs after the main transaction, so the two dblink sessions can see its rows; it removes
 -- everything it made, and restores the switch, before it ends.
-CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS dblink;  -- unqualified calls, as #4541 does: CI lanes install it in different schemas
 CREATE TEMP TABLE m15_flag AS
   SELECT COALESCE((SELECT is_enabled FROM public.feature_flags WHERE flag_key = 'checkout_recovery'), false) AS was_on;
 DO $m15fix$
@@ -853,29 +853,29 @@ $m15fix$;
 
 -- The second connections reuse this psql session's own password, as #4541's race does.
 \getenv m15_pw PGPASSWORD
-SELECT extensions.dblink_connect('m15a', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
-SELECT extensions.dblink_connect('m15b', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
+SELECT dblink_connect('m15a', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
+SELECT dblink_connect('m15b', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
 CREATE TEMP TABLE m15_sql AS SELECT format(
   'SELECT public.unfinished_checkout_message_prepare(%L, %L, NULL, %L, %L)::text',
   md5('m15:mm')::uuid, md5('m15:e')::uuid, md5('m15:group')::uuid,
   '{"email":{"subject":"Still waiting","body":"Hi {first_name} {finish_link}"},"sms":{"body":"Finish: {finish_link}"}}') AS q;
 -- Session A creates the group and holds its transaction open.
-SELECT extensions.dblink_exec('m15a', 'BEGIN');
-CREATE TEMP TABLE m15_a AS SELECT r::jsonb AS r FROM extensions.dblink('m15a', (SELECT q FROM m15_sql)) AS t(r text);
+SELECT dblink_exec('m15a', 'BEGIN');
+CREATE TEMP TABLE m15_a AS SELECT r::jsonb AS r FROM dblink('m15a', (SELECT q FROM m15_sql)) AS t(r text);
 -- Session B asks for the same id: it cannot see A's rows yet, inserts the same id and waits on A.
-SELECT extensions.dblink_send_query('m15b', (SELECT q FROM m15_sql));
+SELECT dblink_send_query('m15b', (SELECT q FROM m15_sql));
 SELECT pg_sleep(0.5);
-SELECT pg_temp.ok(extensions.dblink_is_busy('m15b') = 1, 'M-15 the second prepare waits on the first (same request id)');
-SELECT extensions.dblink_exec('m15a', 'COMMIT');
-CREATE TEMP TABLE m15_b AS SELECT r::jsonb AS r FROM extensions.dblink_get_result('m15b') AS t(r text);
+SELECT pg_temp.ok(dblink_is_busy('m15b') = 1, 'M-15 the second prepare waits on the first (same request id)');
+SELECT dblink_exec('m15a', 'COMMIT');
+CREATE TEMP TABLE m15_b AS SELECT r::jsonb AS r FROM dblink_get_result('m15b') AS t(r text);
 SELECT pg_temp.ok((SELECT (r->>'replay')::boolean = false FROM m15_a)
     AND (SELECT (r->>'replay')::boolean AND r->>'groupId' = md5('m15:group')::uuid::text
                 AND jsonb_array_length(r->'campaigns') = 2 FROM m15_b),
   'M-15 the racing prepare hit 23505 and was answered as a replay of the same group (no 500)');
 SELECT pg_temp.ok((SELECT count(*) FROM public.marketing_campaigns WHERE campaign_group_id = md5('m15:group')::uuid) = 2,
   'M-15 one group, two campaigns: nothing was created twice');
-SELECT extensions.dblink_disconnect('m15a');
-SELECT extensions.dblink_disconnect('m15b');
+SELECT dblink_disconnect('m15a');
+SELECT dblink_disconnect('m15b');
 
 -- Clean up everything M-15 committed.
 DO $m15clean$
@@ -948,52 +948,52 @@ BEGIN
 END
 $m18fix$;
 
-SELECT extensions.dblink_connect('m18a', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
-SELECT extensions.dblink_connect('m18b', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
+SELECT dblink_connect('m18a', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
+SELECT dblink_connect('m18b', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
 
 -- P3-1: A claims Xan One's push and holds its transaction open; B claims Xan Two's in another group.
-SELECT extensions.dblink_exec('m18a', 'BEGIN');
-CREATE TEMP TABLE m18_a1 AS SELECT r::jsonb AS r FROM extensions.dblink('m18a', format(
+SELECT dblink_exec('m18a', 'BEGIN');
+CREATE TEMP TABLE m18_a1 AS SELECT r::jsonb AS r FROM dblink('m18a', format(
   'SELECT public.unfinished_checkout_message_begin(%L, %L, NULL)::text', md5('m18:g1')::uuid, md5('m18:x1')::uuid)) AS t(r text);
-SELECT extensions.dblink_send_query('m18b', format(
+SELECT dblink_send_query('m18b', format(
   'SELECT public.unfinished_checkout_message_begin(%L, %L, NULL)::text', md5('m18:g2')::uuid, md5('m18:x2')::uuid));
 SELECT pg_sleep(0.5);
-SELECT pg_temp.ok(extensions.dblink_is_busy('m18b') = 1,
+SELECT pg_temp.ok(dblink_is_busy('m18b') = 1,
   'M-18 P3-1 the second group''s claim on the same app account waits on the first');
-SELECT extensions.dblink_exec('m18a', 'COMMIT');
-CREATE TEMP TABLE m18_b1 AS SELECT r::jsonb AS r FROM extensions.dblink_get_result('m18b') AS t(r text);
+SELECT dblink_exec('m18a', 'COMMIT');
+CREATE TEMP TABLE m18_b1 AS SELECT r::jsonb AS r FROM dblink_get_result('m18b') AS t(r text);
 -- (an async query's result set is followed by an empty one: read it so B can be used again)
-SELECT count(*) FROM extensions.dblink_get_result('m18b') AS t(r text);
+SELECT count(*) FROM dblink_get_result('m18b') AS t(r text);
 SELECT pg_temp.ok((SELECT r ? 'ledgerId' FROM m18_a1) AND (SELECT r->>'skipped' = 'recently_messaged' FROM m18_b1)
     AND (SELECT count(*) FROM public.unfinished_checkout_messages m JOIN public.unfinished_checkouts u ON u.id = m.unfinished_id
           WHERE u.buyer_user_id = md5('m18:app')::uuid AND m.kind = 'host_message' AND m.state = 'sent') = 1,
   'M-18 P3-1 one app account with two records gets one push, not two');
 
 -- P3-2: A holds Yaa's reminder row (the reminder sender's first lock) ...
-SELECT extensions.dblink_exec('m18a', 'BEGIN');
-SELECT * FROM extensions.dblink('m18a', format(
+SELECT dblink_exec('m18a', 'BEGIN');
+SELECT * FROM dblink('m18a', format(
   'SELECT id::text FROM public.unfinished_checkout_messages WHERE id = %L FOR UPDATE', md5('m18:r1')::uuid)) AS t(id text);
 -- ... B starts a Message claim on Yaa ...
-SELECT extensions.dblink_send_query('m18b', format(
+SELECT dblink_send_query('m18b', format(
   'SELECT public.unfinished_checkout_message_begin(%L, %L, %L)::text', md5('m18:g3')::uuid, md5('m18:y')::uuid,
   md5('m18-yaa') || md5('m18-yaax')));
 SELECT pg_sleep(0.3);
 -- ... and A's reminder send goes on to lock Yaa's record. Before the fix B held the record and
 -- waited on the reminder row: Postgres broke the cycle with 40P01.
-CREATE TEMP TABLE m18_a2 AS SELECT r FROM extensions.dblink('m18a', format(
+CREATE TEMP TABLE m18_a2 AS SELECT r FROM dblink('m18a', format(
   'SELECT public.unfinished_checkout_begin_send(%L, %L, now() + interval ''1 day'', NULL)::text',
   md5('m18:r1')::uuid, md5('m18-r1') || md5('m18-r1x')), false) AS t(r text);
-CREATE TEMP TABLE m18_a2_err AS SELECT extensions.dblink_error_message('m18a') AS e;
-SELECT extensions.dblink_exec('m18a', 'COMMIT', false);
-CREATE TEMP TABLE m18_b2 AS SELECT r FROM extensions.dblink_get_result('m18b', false) AS t(r text);
-CREATE TEMP TABLE m18_b2_err AS SELECT extensions.dblink_error_message('m18b') AS e;
+CREATE TEMP TABLE m18_a2_err AS SELECT dblink_error_message('m18a') AS e;
+SELECT dblink_exec('m18a', 'COMMIT', false);
+CREATE TEMP TABLE m18_b2 AS SELECT r FROM dblink_get_result('m18b', false) AS t(r text);
+CREATE TEMP TABLE m18_b2_err AS SELECT dblink_error_message('m18b') AS e;
 SELECT pg_temp.ok((SELECT e FROM m18_a2_err) = 'OK' AND (SELECT e FROM m18_b2_err) = 'OK',
   'M-18 P3-2 neither the reminder send nor the Message claim is aborted (no 40P01 deadlock)');
 SELECT pg_temp.ok((SELECT r FROM m18_a2) = 'true'
     AND (SELECT state FROM public.unfinished_checkout_messages WHERE id = md5('m18:r1')::uuid) = 'sent',
   'M-18 P3-2 the reminder went out, and the Message claim ran after it');
-SELECT extensions.dblink_disconnect('m18a');
-SELECT extensions.dblink_disconnect('m18b');
+SELECT dblink_disconnect('m18a');
+SELECT dblink_disconnect('m18b');
 
 -- Clean up everything M-18 committed.
 DO $m18clean$
