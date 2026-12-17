@@ -363,6 +363,21 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "they handle is the buyer being offline; a lazy chunk crashed checkout offline in test. " +
       "Measured about +3.6 KB __common against the bundle baseline. The threshold is unchanged.",
   }),
+  // [TRANSITIONAL] #4928: `pr` is 0 until the pull request is opened; it is set to the real
+  // number in the same branch before CI runs. While it is 0 the entry matches no run.
+  Object.freeze({
+    issue: 4928,
+    pr: 0,
+    headRef: "4928-checkout-recovery",
+    common: 5_000,
+    expiresAfter: "2027-01-07",
+    approvedBy: "Seth, 2026-12-17",
+    reason:
+      "#4928: checkout recovery. The Unfinished query keys, the Your details tab state, the " +
+      "waiting badge on the event tile and the reminder timing words load with the shared " +
+      "chunk; the save, resume, host and Message code already moved to on-intent chunks. " +
+      "Measured +4,642 B __common against main. The threshold is unchanged.",
+  }),
 ]);
 
 /**
