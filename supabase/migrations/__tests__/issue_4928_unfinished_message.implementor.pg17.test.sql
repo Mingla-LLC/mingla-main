@@ -458,6 +458,12 @@ BEGIN
   ELSE
     PERFORM pg_temp.ok(true, 'M-6 marketing_clicks is not readable directly');
   END IF;
+  -- The report's "Didn't get it" list (#4892) renders the failed text with no contact.
+  SELECT count(*), lower(COALESCE(string_agg(to_jsonb(x)::text, ','), '')) INTO v_rows, v_text
+    FROM public.biz_campaign_not_delivered_v1(
+      (SELECT id FROM public.marketing_campaigns WHERE campaign_group_id = pg_temp.u('g_all') AND channel = 'sms')) x;
+  PERFORM pg_temp.ok(v_rows = 1 AND v_text !~ 'm4928-guest\.com' AND v_text !~ '7700900',
+    'M-6 the report''s not-reached list shows the failed text without an email or phone (SC-F5)');
   PERFORM pg_temp.ok(pg_temp.state_of('SELECT 1 FROM public.unfinished_checkout_messages LIMIT 1') = '42501',
     'M-6 the ledger is not readable by a host');
 END
