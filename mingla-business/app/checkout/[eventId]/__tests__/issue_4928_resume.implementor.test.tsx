@@ -43,7 +43,8 @@ const { act } = TestRenderer;
 const EVENT_ID = "49280000-0000-4000-8000-000000000001";
 const OTHER_EVENT_ID = "49280000-0000-4000-8000-0000000000ff";
 const TICKET_ID = "49280000-0000-4000-8000-000000000002";
-const TOKEN = "Rk9vZGllRmFudGFzaWVzX3Jlc3VtZV90b2tlbl80OTI4X3MyX29r";
+// A fake resume token: it only has to match RESUME_TOKEN_RE (32 to 200 of [A-Za-z0-9_-]).
+const TOKEN = "test-resume-token-aaaaaaaaaaaaaaaaaaaaaaaa";
 
 const PAID_TIER = {
   id: TICKET_ID,
