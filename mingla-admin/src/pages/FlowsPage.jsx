@@ -138,7 +138,7 @@ export function FlowsTable({ rows, canEdit, onEdit, onDuplicate, onArchive }) {
                   {f.kind === "flow" && f.moved && !f.use_flow && <div className="mt-0.5 text-xs text-[var(--a-text2)]" data-shown-as-form="">Visitors see the form until it is switched over</div>}
                 </td>
                 <td className="px-4 py-3.5 text-[var(--a-text2)]">{madeOfWords(f.made_of)}</td>
-                <td className="px-4 py-3.5"><span className="flex flex-wrap items-center gap-1">{showsOnWords(f.shows_on)}{f.shows_on?.includes("own_page") && f.key && <CopyFormLink slug={f.key} />}</span></td>
+                <td className="px-4 py-3.5"><span className="flex flex-wrap items-center gap-1">{showsOnWords(f.shows_on, f.home_page)}{f.shows_on?.includes("own_page") && f.key && <CopyFormLink slug={f.key} />}</span></td>
                 <td className="px-4 py-3.5 tabular-nums">{f.subs_7d}</td>
                 <td className="px-4 py-3.5"><Badge variant={variant}>{word}{f.live_version ? ` v${f.live_version}` : ""}</Badge></td>
                 <td className="px-4 py-3.5">

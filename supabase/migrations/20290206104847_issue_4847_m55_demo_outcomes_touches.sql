@@ -560,7 +560,8 @@ BEGIN
                'booking_id', k.id, 'record_id', c.id, 'name', c.name, 'pipeline', 'hosts', 'call_at', k.call_at,
                'ends_at', k.call_at + make_interval(mins => COALESCE(k.duration_minutes, 30)::integer),
                'stage', c.stage, 'stage_label', public.crm_stage_def('hosts', c.stage)->>'label',
-               'owner_email', o.owner_email, 'owner_name', public.ops_name(o.owner_email)) AS j
+               -- Final test P3: a card with no owner says so (Admin shows "no owner"); ops_name(NULL) is "A teammate".
+               'owner_email', o.owner_email, 'owner_name', CASE WHEN o.owner_email IS NULL THEN NULL ELSE public.ops_name(o.owner_email) END) AS j
         FROM public.crm_record_demos d
         JOIN public.book_call_leads k ON k.id = d.booking_id
         JOIN public.crm_records c ON c.id = d.record_id AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.merged_into_id IS NULL

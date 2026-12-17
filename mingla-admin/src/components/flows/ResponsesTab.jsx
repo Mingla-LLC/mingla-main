@@ -13,7 +13,7 @@ import { UnfinishedTab } from "../forms/UnfinishedTab";
 import { useServerRead } from "../../hooks/useServerRead";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { formatDateTime } from "../../lib/formatters";
-import { RESPONSE_STATE_WORDS, RESPONSE_STATUS, entryWord, responseFiltersFromParams, responseWho, responsesParams, responsesQuery } from "../../lib/flowsModel";
+import { RESPONSE_STATUS, entryWord, responseStateWord, responseFiltersFromParams, responseWho, responsesParams, responsesQuery } from "../../lib/flowsModel";
 import { listResponses } from "../../services/flowsService";
 import { formsErrorWords, listFormSessions } from "../../services/formsService";
 
@@ -73,7 +73,7 @@ export function ResponsesTab({ params, setParams, flows }) {
                   <tr key={r.response_id} data-response-row={r.response_id} className="border-b border-[var(--a-line)] last:border-0">
                     <td className="px-4 py-3"><button type="button" title={responseWho(r)} onClick={() => panels.open({ kind: "response", id: r.response_id })} className="block max-w-[26ch] truncate min-h-11 text-left font-semibold text-[var(--color-text-primary)] hover:underline">{responseWho(r)}</button></td>
                     <td className="px-4 py-3">{r.flow_name}</td>
-                    <td className="px-4 py-3"><Badge variant={r.state === "finished" ? "live" : "draft"}>{RESPONSE_STATE_WORDS[r.state] || r.state}</Badge></td>
+                    <td className="px-4 py-3"><Badge variant={r.state === "finished" && !r.did_not_book ? "live" : "draft"}>{responseStateWord(r)}</Badge></td>
                     <td className="px-4 py-3">{r.grade || "none"}</td>
                     <td className="px-4 py-3 whitespace-nowrap">{entryWord(r.entry_point) || "Unknown"}</td>
                     <td className="px-4 py-3 whitespace-nowrap">{r.crm_record_id ? "On a card" : "No card yet"}</td>

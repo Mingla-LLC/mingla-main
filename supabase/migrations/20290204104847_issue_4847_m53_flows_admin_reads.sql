@@ -1,7 +1,10 @@
 -- issue #4847 M53 (20290204104847_issue_4847_m53_flows_admin_reads.sql), Flows build stage S4 (Admin builder).
 --
--- Read-only RPCs the Admin Flows screens need. No table, column, trigger or existing function is changed, so the
--- #3802 counts stay as they are: every function here is named flows_* (none is a crm_ function, no table is added).
+-- Read-only RPCs the Admin Flows screens need. No table, column or trigger is changed, so the #3802 counts stay as
+-- they are: every new function here is named flows_* (no crm_ function or table is added). One existing read is
+-- redefined (final test P2-1): crm_record_get also returns the card's grade.
+--   flows_answer_lines(version, answers)   (internal) a response's answers as {question, answer} words (final test P2-3)
+--   flows_did_not_book(...)                (internal) reached a Booking ending and did not book (final test P3)
 --
 --   flows_read_gate()                  who may read: the Website area, or anyone who works the pipelines (CRM)
 --   flows_list(p_status)               the Flows list: made of, shows on, 7-day numbers, status (forms and flows both)
@@ -18,7 +21,8 @@
 -- ROLLBACK:
 --   DROP FUNCTION public.flows_leads_waiting(text), public.flows_card_tokens(uuid), public.flows_versions(uuid),
 --     public.flows_results(uuid, integer), public.flows_response_detail(uuid), public.flows_responses_list(jsonb, integer, integer),
---     public.flows_list(text), public.flows_read_gate();
+--     public.flows_list(text), public.flows_read_gate(), public.flows_answer_lines(uuid,jsonb),
+--     public.flows_did_not_book(uuid,text,text,text); re-run crm_record_get from 20290115064847.
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -83,6 +87,97 @@ $fn$;
 
 -- Responses. p_filters keys (all optional): status = all | finished | unfinished | no_card | phone_only,
 -- form_id, grade (A | B | C), entry_point, from, to (timestamps). Test responses never show.
+-- Final test P2-3: a response's answers in words: each question's own wording and the label of the answer chosen,
+-- read from the flow version the person answered (a graded step's question set through flows_public_questions, so no
+-- points or cut-offs). Contact fields are shown on their own; an answer the version does not describe is shown as its
+-- plain text under its own key. Internal (called by flows_response_detail only).
+CREATE FUNCTION public.flows_answer_lines(p_version uuid, p_answers jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_def jsonb; v_s jsonb; v_a jsonb; v_q jsonb; v_qs jsonb; v_val jsonb; v_out jsonb := '[]'::jsonb; v_seen text[] := '{}';
+  v_k text; v_e record;
+  c_details constant jsonb := '{"business": "Business or brand", "city": "City", "social": "Social"}';
+BEGIN
+  IF jsonb_typeof(p_answers) IS DISTINCT FROM 'object' THEN RETURN '[]'::jsonb; END IF;
+  SELECT v.definition INTO v_def FROM public.form_versions v WHERE v.id = p_version;
+  FOR v_s IN SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_def->'steps') = 'array' THEN v_def->'steps' ELSE '[]'::jsonb END) LOOP
+    v_a := p_answers->(v_s->>'id');
+    CONTINUE WHEN jsonb_typeof(v_a) IS DISTINCT FROM 'object';
+    v_seen := v_seen || (v_s->>'id');
+    IF v_s->>'type' = 'questions' THEN
+      v_qs := NULL;
+      IF v_s->>'mode' = 'graded' THEN
+        BEGIN
+          v_qs := public.flows_public_questions(v_s->>'question_set_id', v_s->>'question_set_version');
+        EXCEPTION WHEN OTHERS THEN v_qs := NULL;
+        END;
+      ELSE
+        v_qs := v_s->'questions';
+      END IF;
+      FOR v_q IN SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_qs) = 'array' THEN v_qs ELSE '[]'::jsonb END) LOOP
+        v_val := v_a->(v_q->>'key');
+        CONTINUE WHEN v_val IS NULL OR jsonb_typeof(v_val) = 'null';
+        v_out := v_out || jsonb_build_object('question', COALESCE(NULLIF(v_q->>'wording', ''), v_q->>'key'),
+          'answer', (SELECT string_agg(COALESCE((SELECT o->>'label' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_q->'answers') = 'array' THEN v_q->'answers' ELSE '[]'::jsonb END) o
+                                                  WHERE o->>'key' = x.k LIMIT 1), x.k), ', ' ORDER BY x.n)
+                       FROM (SELECT t.k, t.n FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v_val) = 'array' THEN v_val ELSE jsonb_build_array(v_val) END)
+                               WITH ORDINALITY t(k, n)) x));
+        v_a := v_a - (v_q->>'key');
+      END LOOP;
+    ELSIF v_s->>'type' = 'details' AND jsonb_typeof(v_s->'form_fields') = 'array' THEN
+      FOR v_q IN SELECT value FROM jsonb_array_elements(v_s->'form_fields') LOOP
+        v_val := v_a->(v_q->>'key');
+        CONTINUE WHEN v_val IS NULL OR jsonb_typeof(v_val) = 'null' OR v_q->>'type' IN ('name', 'email', 'phone');
+        v_out := v_out || jsonb_build_object('question', COALESCE(NULLIF(v_q->>'label', ''), v_q->>'key'),
+          'answer', CASE WHEN jsonb_typeof(v_val) = 'array' THEN (SELECT string_agg(t, ', ') FROM jsonb_array_elements_text(v_val) t)
+                         WHEN jsonb_typeof(v_val) = 'string' THEN v_val #>> '{}' ELSE v_val::text END);
+        v_a := v_a - (v_q->>'key');
+      END LOOP;
+    ELSIF v_s->>'type' = 'details' THEN
+      FOR v_k IN SELECT jsonb_object_keys(c_details) LOOP
+        v_val := v_a->v_k;
+        CONTINUE WHEN v_val IS NULL OR jsonb_typeof(v_val) = 'null';
+        v_out := v_out || jsonb_build_object('question', c_details->>v_k,
+          'answer', CASE WHEN jsonb_typeof(v_val) = 'string' THEN v_val #>> '{}'
+                         WHEN jsonb_typeof(v_val) = 'object' THEN (SELECT string_agg(t.value, ' ') FROM jsonb_each_text(v_val) t)
+                         ELSE v_val::text END);
+      END LOOP;
+      v_a := '{}'::jsonb;   -- name, email and phone are shown as the contact
+    END IF;
+    -- What the version does not describe: its own key, as plain text.
+    FOR v_e IN SELECT key, value FROM jsonb_each(v_a) LOOP
+      CONTINUE WHEN jsonb_typeof(v_e.value) IN ('null', 'object');
+      v_out := v_out || jsonb_build_object('question', replace(v_e.key, '_', ' '),
+        'answer', CASE WHEN jsonb_typeof(v_e.value) = 'array' THEN (SELECT string_agg(t, ', ') FROM jsonb_array_elements_text(v_e.value) t)
+                       ELSE v_e.value #>> '{}' END);
+    END LOOP;
+  END LOOP;
+  -- Steps the version does not have (an answer kept from an older version): plain text under the answer's own key.
+  FOR v_e IN SELECT key, value FROM jsonb_each(p_answers) WHERE NOT (key = ANY (v_seen)) LOOP
+    IF jsonb_typeof(v_e.value) = 'object' THEN
+      v_out := v_out || COALESCE((SELECT jsonb_agg(jsonb_build_object('question', replace(i.key, '_', ' '), 'answer', i.value))
+                                    FROM jsonb_each_text(v_e.value) i WHERE i.value IS NOT NULL AND i.value !~ '^[\[{]'), '[]'::jsonb);
+    ELSIF jsonb_typeof(v_e.value) <> 'null' THEN
+      v_out := v_out || jsonb_build_object('question', replace(v_e.key, '_', ' '), 'answer', v_e.value #>> '{}');
+    END IF;
+  END LOOP;
+  RETURN v_out;
+END;
+$fn$;
+
+-- Final test P3: a finished response whose ending is a Booking step with no booking did not book (Admin says so,
+-- never "Finished"). Internal.
+CREATE FUNCTION public.flows_did_not_book(p_version uuid, p_state text, p_ending text, p_booking_key text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT p_state = 'finished' AND p_booking_key IS NULL AND p_ending IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.form_versions v, jsonb_array_elements(CASE WHEN jsonb_typeof(v.definition->'steps') = 'array' THEN v.definition->'steps' ELSE '[]'::jsonb END) st
+     WHERE v.id = p_version AND st->>'id' = p_ending AND st->>'type' = 'booking')
+$$;
+REVOKE ALL ON FUNCTION public.flows_answer_lines(uuid, jsonb), public.flows_did_not_book(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.flows_answer_lines(uuid, jsonb), public.flows_did_not_book(uuid, text, text, text) TO service_role;
+
 CREATE FUNCTION public.flows_responses_list(p_filters jsonb DEFAULT '{}'::jsonb, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
@@ -130,7 +225,8 @@ BEGIN
        'response_id', x.response_id, 'response_kind', x.response_kind, 'form_id', x.form_id, 'flow_name', x.flow_name,
        'state', x.state, 'came_back', x.came_back, 'name', x.name, 'email', x.email, 'phone_e164', x.phone_e164,
        'lead_label', x.lead_label, 'grade', x.flow_grade, 'entry_point', x.entry_point, 'step_reached', x.step_reached,
-       'crm_record_id', x.crm_record_id, 'created_at', x.created_at, 'last_activity_at', x.last_activity_at
+       'crm_record_id', x.crm_record_id, 'created_at', x.created_at, 'last_activity_at', x.last_activity_at,
+       'did_not_book', public.flows_did_not_book(x.flow_version_id, x.state, x.ending, x.booking_key)
      ) ORDER BY x.created_at DESC), '[]'::jsonb)
        FROM (SELECT * FROM sel ORDER BY created_at DESC LIMIT v_limit OFFSET v_offset) x)
   INTO v_counts, v_total, v_rows;
@@ -158,7 +254,9 @@ BEGIN
   IF r.step_reached IS NOT NULL THEN
     v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Reached ' || r.step_reached));
   END IF;
-  IF r.state = 'finished' THEN
+  IF public.flows_did_not_book(r.flow_version_id, r.state, r.ending, r.booking_key) THEN
+    v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.finished_at, 'what', 'Reached the booking and did not book'));
+  ELSIF r.state = 'finished' THEN
     v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.finished_at, 'what', 'Finished'));
   ELSIF r.state IN ('stopped','expired') THEN
     v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Left before finishing'));
@@ -171,7 +269,9 @@ BEGIN
     'step_reached', r.step_reached, 'ending', r.ending, 'booking_key', r.booking_key, 'entry_point', r.entry_point,
     'utm_source', r.utm_source, 'utm_medium', r.utm_medium, 'utm_campaign', r.utm_campaign, 'click_source', r.click_source,
     'ad', v_ad, 'crm_record_id', r.crm_record_id, 'card_pipeline', v_pipe, 'created_at', r.created_at,
-    'last_activity_at', r.last_activity_at, 'timeline', v_tl);
+    'last_activity_at', r.last_activity_at, 'timeline', v_tl,
+    'did_not_book', public.flows_did_not_book(r.flow_version_id, r.state, r.ending, r.booking_key),
+    'answer_lines', public.flows_answer_lines(r.flow_version_id, COALESCE(r.answers, '{}'::jsonb)));
 END;
 $fn$;
 
@@ -274,5 +374,49 @@ GRANT EXECUTE ON FUNCTION public.flows_list(text), public.flows_responses_list(j
   TO authenticated, service_role;
 COMMENT ON FUNCTION public.flows_responses_list(jsonb, integer, integer) IS '#4847 M53: Flows > Responses over flow_responses; staff read (Website or CRM area).';
 COMMENT ON FUNCTION public.flows_leads_waiting(text) IS '#4847 M53: Next up "Leads waiting": open A-lead and follow-up alerts on cards that came in through a flow.';
+
+-- Copied from 20290115064847_issue_4847_m27_card_links_and_duplicates.sql (its latest definition); #4847 final test P2-1:
+-- the record carries its grade (crm_record_pipelines), so the card never says "Not graded" for a graded card. Grants
+-- are kept (CREATE OR REPLACE). A redefinition only: the #3802 counts are unchanged.
+CREATE OR REPLACE FUNCTION public.crm_record_get(p_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v     record;
+  v_rec public.crm_records;
+BEGIN
+  SELECT * INTO v FROM public.crm_ctx();
+  SELECT * INTO v_rec FROM public.crm_records c WHERE c.id = p_id AND c.deleted_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not_found: That record is no longer here. It may have been deleted.' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN jsonb_build_object(
+    -- #4847 final test P2-1: the card's grade and how it was set (crm_record_pipelines, its home pipeline), as the board
+    -- list already carries them, so a card opened from anywhere shows its grade.
+    'record', public.crm_record_json(v_rec) || COALESCE((SELECT jsonb_build_object('grade', x.grade, 'grade_source', x.grade_source)
+                                                FROM public.crm_record_pipelines x WHERE x.record_id = v_rec.id AND x.pipeline = v_rec.pipeline), '{}'::jsonb),
+    -- #4847 M27: every brand and place on the card (the main one first), and its open possible duplicates.
+    'links', public.crm_links_json(v_rec.id),
+    'duplicates', public.crm_record_duplicates_json(v_rec),
+    'activity', COALESCE((
+      SELECT jsonb_agg(public.crm_activity_json(a) ORDER BY a.occurred_at DESC, a.created_at DESC, a.id)
+      FROM (SELECT x.* FROM public.crm_activity x
+             WHERE x.record_id = v_rec.id
+             ORDER BY x.occurred_at DESC, x.created_at DESC, x.id
+             LIMIT 200) a), '[]'::jsonb),
+    'imports', public.crm_record_sources_json(v_rec.id),
+    'undoable_activity_id', public.crm_undoable_activity(v_rec.id, v.actor_email),
+    'files', public.ops_record_files_json(v_rec.id))  -- #4571 W3
+    -- #4571 W4: the card's linked demos and, for a host, its scheduler token
+    -- (Admin builds usemingla.com/schedule?for=<token> from it). The connector
+    -- never passes the token on.
+    || CASE WHEN v_rec.pipeline = 'hosts'
+            THEN jsonb_build_object('demos', public.crm_record_demos_json(v_rec.id), 'schedule_token', v_rec.schedule_token)
+            ELSE '{}'::jsonb END;
+END;
+$function$;
 
 COMMIT;

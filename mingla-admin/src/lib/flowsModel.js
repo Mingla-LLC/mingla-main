@@ -484,8 +484,37 @@ const ENTRY_WORDS = Object.freeze({ own_page: "Own page", website_block: "Websit
 export function entryWord(kind) {
   return ENTRY_WORDS[kind] || kind;
 }
-export function showsOnWords(kinds) {
-  return Array.isArray(kinds) && kinds.length ? kinds.map(entryWord).join(", ") : "Not on any page";
+/** Flows list "Shows on". A flow that lives on one of the website's booking pages (home_page, e.g. /schedule) says so. */
+export function showsOnWords(kinds, homePage = null) {
+  const words = Array.isArray(kinds) ? kinds.map(entryWord) : [];
+  if (typeof homePage === "string" && homePage.startsWith("/")) words.unshift(`The ${homePage} page`);
+  return words.length ? words.join(", ") : "Not on any page";
+}
+
+/**
+ * Final test P2-3: a response's answers as plain lines, question first ({question, answer}). The server resolves each
+ * answer to its question's words and the chosen answer's label (flows_response_detail answer_lines); anything it could
+ * not resolve is shown as plain words, never as raw JSON.
+ */
+export function responseAnswerLines(r) {
+  const lines = Array.isArray(r?.answer_lines) ? r.answer_lines : [];
+  return lines
+    .filter((l) => l && typeof l.question === "string" && l.question.trim() !== "")
+    .map((l) => ({ question: l.question.trim(), answer: plainAnswer(l.answer) }))
+    .filter((l) => l.answer !== "");
+}
+function plainAnswer(v) {
+  if (v === null || v === undefined) return "";
+  if (Array.isArray(v)) return v.map(plainAnswer).filter(Boolean).join(", ");
+  if (typeof v === "object") return Object.values(v).map(plainAnswer).filter(Boolean).join(", ");
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  return String(v).trim();
+}
+
+/** Responses: a person who reached a booking step and never booked did not finish the booking (final test P3). */
+export function responseStateWord(r) {
+  if (r?.did_not_book) return "Did not book";
+  return RESPONSE_STATE_WORDS[r?.state] || r?.state || "";
 }
 
 /** Next up: the "Leads waiting" group goes first, sorted by due (no due last). */

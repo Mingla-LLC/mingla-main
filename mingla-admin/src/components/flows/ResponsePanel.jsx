@@ -14,8 +14,8 @@ import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDateTime } from "../../lib/formatters";
-import { answerWords, sessionCardFields } from "../../lib/formsModel";
-import { RESPONSE_STATE_WORDS, entryWord, responseWho } from "../../lib/flowsModel";
+import { sessionCardFields } from "../../lib/formsModel";
+import { entryWord, responseAnswerLines, responseStateWord, responseWho } from "../../lib/flowsModel";
 import { getResponse } from "../../services/flowsService";
 import { formsErrorWords, linkFormSessionRecord } from "../../services/formsService";
 import { createRecord, newRequestKey } from "../../services/crmService";
@@ -61,7 +61,7 @@ export function ResponsePanel({ responseId, onOpenSide = null }) {
     <div data-response-panel={r.response_id} className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="min-w-0 break-words text-[17px] font-semibold text-[var(--color-text-primary)]">{responseWho(r)}</h3>
-        <Badge variant={r.state === "finished" ? "live" : "draft"}>{RESPONSE_STATE_WORDS[r.state] || r.state}</Badge>
+        <Badge variant={r.state === "finished" && !r.did_not_book ? "live" : "draft"}>{responseStateWord(r)}</Badge>
         {r.grade && <Badge variant="info">Grade {r.grade}</Badge>}
         {r.came_back && <Badge variant="info">Came back</Badge>}
       </div>
@@ -88,10 +88,11 @@ export function ResponsePanel({ responseId, onOpenSide = null }) {
 
       <section aria-label="Answers">
         <h4 className="mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">Answers</h4>
-        {Object.keys(r.answers || {}).length ? (
-          <dl className="grid gap-2 text-sm">
-            {Object.entries(r.answers).map(([k, v]) => (
-              <div key={k}><dt className="text-[var(--color-text-tertiary)]">{k.replace(/_/g, " ")}</dt><dd className="break-words">{answerWords(v)}</dd></div>
+        {/* Final test P2-3: each question in its own words and the answer they chose, never the stored JSON. */}
+        {responseAnswerLines(r).length ? (
+          <dl className="grid gap-2 text-sm" data-answer-lines="">
+            {responseAnswerLines(r).map((line, i) => (
+              <div key={`${line.question}-${i}`} className="min-w-0"><dt className="break-words text-[var(--color-text-tertiary)]">{line.question}</dt><dd className="break-words">{line.answer}</dd></div>
             ))}
           </dl>
         ) : <p className="text-sm text-[var(--color-text-tertiary)]">No answers yet.</p>}

@@ -230,6 +230,16 @@ begin
   perform pg_temp.chk('O-9', 'someone else''s mine has none of them', (select count(*)::text from jsonb_array_elements(j->'items') e where e->>'name' like 'M55 %'), '0');
   j := pg_temp.as_('gro', 'select public.demo_outcome_needing(''team'')::text')::jsonb;
   perform pg_temp.chk('O-9', 'team has both', (select count(*)::text from jsonb_array_elements(j->'items') e where e->>'name' like 'M55 %'), '2');
+  perform pg_temp.chk('O-9', 'an owned card names its owner', (select e->>'owner_name' is not null and e->>'owner_name' <> 'A teammate' from jsonb_array_elements(j->'items') e where e->>'name' = 'M55 Lantern Reaching')::text, 'true');
+  -- Final test P3: an unowned card says it has no owner (no name), never "A teammate". Undone by the sub-block.
+  begin
+    delete from public.crm_record_owners where record_id = pg_temp.id('reach');
+    j := pg_temp.as_('gro', 'select public.demo_outcome_needing(''team'')::text')::jsonb;
+    raise exception 'o9_undo' using errcode = 'P0099';
+  exception when sqlstate 'P0099' then null;   -- the owners come back; j keeps the answer
+  end;
+  perform pg_temp.chk('O-9', 'an unowned card has no owner name (Admin says no owner)',
+    (select coalesce(e->>'owner_name', 'none') from jsonb_array_elements(j->'items') e where e->>'name' = 'M55 Lantern Reaching'), 'none');
   perform pg_temp.lk('O-9', 'a website-only person cannot read it', pg_temp.as_('web', 'select public.demo_outcome_needing(''team'')::text'), 'ERR:42501:%');
   perform pg_temp.chk('O-9', 'the card''s demo list says it needs an outcome', public.crm_record_demos_json(pg_temp.id('reach'))->0->>'needs_outcome', 'true');
 

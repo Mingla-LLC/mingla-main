@@ -12,9 +12,15 @@
 --   PB-1 final test P0-1: the Publish tab's check (flows_definition_problems, 2 and 3 arguments) answers a signed-in
 --        Website editor for a flow with a graded question set, a booking and a card-stage Route (it reads tables
 --        signed-in people cannot read), and refuses a signed-in person with no area
+--   AL-1 final test P2-3: a response's answers come back as {question, answer} words (plain questions, a graded
+--        question set's own wording and labels, About you's business), never the stored keys
+--   DN-1 final test P3: a person who reached the Booking ending and never booked is "did_not_book" (list and detail)
+--   RG-1 final test P2-1: the card read (crm_record_get) carries the card's grade from crm_record_pipelines
 --
 -- FAILS-ON-REVERT: on the chain without M53 the suite fails at once (flows_list missing). Make
--- flows_definition_problems SECURITY INVOKER again (M51/M52) and PB-1 fails (42501 for the editor).
+-- flows_definition_problems SECURITY INVOKER again (M51/M52) and PB-1 fails (42501 for the editor). Drop answer_lines
+-- from flows_response_detail and AL-1 fails; drop did_not_book and DN-1 fails; drop the grade from crm_record_get and
+-- RG-1 fails.
 BEGIN;
 SET LOCAL client_min_messages = warning;
 
@@ -197,6 +203,69 @@ BEGIN
   PERFORM pg_temp.as_user(v_nobody);
   PERFORM pg_temp.chk('PB-1 a person with no area is refused (3 arguments)', pg_temp.st(format('SELECT public.flows_definition_problems(%L::jsonb, true, %L)', v_def, 'host')), '42501');
   PERFORM pg_temp.chk('PB-1 a person with no area is refused (2 arguments)', pg_temp.st(format('SELECT public.flows_definition_problems(%L::jsonb, true)', v_def)), '42501');
+  RESET ROLE;
+END
+$t$;
+
+-- AL-1 / DN-1 / RG-1 ----------------------------------------------------------
+DO $t$
+DECLARE
+  v_web    constant uuid := '48475300-0000-4000-a000-000000000001';
+  v_growth constant uuid := '48475300-0000-4000-a000-000000000002';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_sub uuid; v_booked uuid; v_rid text; v_rver text; v_q jsonb; r jsonb; v_card uuid; v_row jsonb;
+BEGIN
+  SELECT rb.id::text, rv.version::text INTO v_rid, v_rver
+    FROM public.grading_rubrics rb JOIN public.grading_rubric_versions rv ON rv.id = rb.live_version_id
+   WHERE rb.pipeline = 'hosts' ORDER BY rb.icp LIMIT 1;
+  v_q := public.flows_public_questions(v_rid, v_rver)->0;
+  v_def := jsonb_build_object('schema', 'flow/1', 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb, 'tracking', '{}'::jsonb,
+    'steps', jsonb_build_array(
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'what_you_run', 'fields', '[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]'::jsonb),
+      jsonb_build_object('id', 'what_you_run', 'type', 'questions', 'mode', 'plain', 'next', 'qs',
+        'questions', '[{"key":"icp","wording":"What do you run?","type":"single","answers":[{"key":"events","label":"Events"},{"key":"trips","label":"Trips"}]}]'::jsonb),
+      jsonb_build_object('id', 'qs', 'type', 'questions', 'mode', 'graded', 'question_set_id', v_rid, 'question_set_version', v_rver, 'next', 'book'),
+      jsonb_build_object('id', 'book', 'type', 'booking', 'calendar_key', 'host-demo')));
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('m53-al', 'M53 answers flow', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('e', 64), v_web, 'M53 AL test') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed, step_reached, ending, flow_grade)
+  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'ada@m53.example.org', 'Ada Obi',
+          jsonb_build_object('about_you', '{"business":"Harmattan Club"}'::jsonb, 'what_you_run', '{"icp":"events"}'::jsonb,
+                             'qs', jsonb_build_object(v_q->>'key', v_q->'answers'->0->>'key')),
+          '/schedule', 'form_page', false, 'book', 'book', 'A') RETURNING id INTO v_sub;
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed, step_reached, ending, booking_key, flow_grade)
+  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'bo@m53.example.org', '{}', '/schedule', 'form_page', false, 'book', 'book', 'host-demo:2029-02-01T10:00:00Z', 'A') RETURNING id INTO v_booked;
+
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.as_user(v_web);
+  r := public.flows_response_detail(v_sub);
+  PERFORM pg_temp.chk('AL-1 answers in words: business, the plain question, the question set''s own wording and label',
+    (SELECT string_agg(l->>'question' || '=' || (l->>'answer'), ' | ' ORDER BY o) FROM jsonb_array_elements(r->'answer_lines') WITH ORDINALITY t(l, o)),
+    format('Business or brand=Harmattan Club | What do you run?=Events | %s=%s', v_q->>'wording', v_q->'answers'->0->>'label'));
+  PERFORM pg_temp.chk('AL-1 no stored key or JSON in the lines', ((r->'answer_lines')::text ~ ('"icp"|"' || (v_q->>'key') || '"'))::text, 'false');
+  PERFORM pg_temp.chk('DN-1 reached the booking and never booked (detail)', r->>'did_not_book', 'true');
+  PERFORM pg_temp.chk('DN-1 the timeline says so', ((r->'timeline')::text ~ 'did not book')::text, 'true');
+  PERFORM pg_temp.chk('DN-1 a booked response is not "did not book"', public.flows_response_detail(v_booked)->>'did_not_book', 'false');
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_flow));
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'rows') x WHERE x->>'response_id' = v_sub::text;
+  PERFORM pg_temp.chk('DN-1 the list says did not book', v_row->>'did_not_book', 'true');
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'rows') x WHERE x->>'response_id' = v_booked::text;
+  PERFORM pg_temp.chk('DN-1 the list keeps a booked response finished', v_row->>'did_not_book', 'false');
+  RESET ROLE;
+  PERFORM pg_temp.chk('AL-1 the helpers are internal (no signed-in or anon execute)',
+    (has_function_privilege('authenticated', 'public.flows_answer_lines(uuid,jsonb)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.flows_did_not_book(uuid,text,text,text)', 'EXECUTE'))::text, 'false');
+
+  -- RG-1: a graded card opened from anywhere shows its grade.
+  INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by)
+  VALUES ('hosts', 'M53 Graded Card', 'prospect', 'Ada', 'm53', 'm53') RETURNING id INTO v_card;
+  UPDATE public.crm_record_pipelines SET grade = 'A', grade_source = 'score' WHERE record_id = v_card AND pipeline = 'hosts';
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.as_user(v_growth);
+  r := public.crm_record_get(v_card);
+  PERFORM pg_temp.chk('RG-1 the card read carries its grade', format('%s|%s', r->'record'->>'grade', r->'record'->>'grade_source'), 'A|score');
   RESET ROLE;
 END
 $t$;

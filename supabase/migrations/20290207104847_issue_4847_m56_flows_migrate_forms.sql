@@ -1270,6 +1270,10 @@ BEGIN
           (SELECT COALESCE(jsonb_agg(DISTINCT e.value->>'kind'), '[]'::jsonb)
              FROM jsonb_array_elements(COALESCE(f.draft->'entry_points', '[]'::jsonb)) e(value))
         ELSE NULL END,
+      -- Final test P3: the three flows made here live on the website's own booking pages (mingla-marketing
+      -- lib/flows/address.ts FLOW_HOME_PAGES), so the list says so instead of "Not on any page".
+      'home_page', CASE f.key WHEN 'book-a-call-website' THEN '/schedule' WHEN 'creators-call' THEN '/schedule/creators'
+                              WHEN 'locals-call' THEN '/schedule/locals' END,
       'subs_7d', (SELECT count(*) FROM public.form_submissions s
                    WHERE s.form_id = f.id AND NOT s.is_test AND s.created_at >= now() - interval '7 days'),
       'owner_email', f.owner_email,
