@@ -8,7 +8,9 @@ Deno.test("#2714 an unusable brand identity fails closed instead of falling back
   const shared = await Deno.readTextFile(
     new URL("../_shared/email/brandCampaignSender.ts", import.meta.url),
   );
-  const helperStart = shared.indexOf("export function campaignSenderLocalPart(");
+  const helperStart = shared.indexOf(
+    "export function campaignSenderLocalPart(",
+  );
   const helperEnd = shared.indexOf("\n}\n", helperStart) + 2;
   const helper = shared.slice(helperStart, helperEnd);
 
@@ -20,7 +22,11 @@ Deno.test("#2714 an unusable brand identity fails closed instead of falling back
   const { brandCampaignSender, campaignSenderLocalPart } = await import(
     "../_shared/email/brandCampaignSender.ts"
   );
-  assertEquals(campaignSenderLocalPart("!!!"), "", "empty local parts must remain empty");
+  assertEquals(
+    campaignSenderLocalPart("!!!"),
+    "",
+    "empty local parts must remain empty",
+  );
   let threw = "";
   try {
     brandCampaignSender({ name: "!!!", slug: "!!!", contactEmail: null });
@@ -34,6 +40,13 @@ Deno.test("#2714 an unusable brand identity fails closed instead of falling back
   assert(sender.includes("campaign_sender_local_part_empty"));
   assert(shared.includes('"campaigns.usemingla.com"'));
   assertEquals(sender.includes("@usemingla.com"), false);
-  assert(source.includes("brandCampaignSender({"), "marketing-send builds its From with the shared helper");
-  assertEquals(source.includes("function campaignSenderLocalPart("), false, "one copy only");
+  assert(
+    source.includes("brandCampaignSender({"),
+    "marketing-send builds its From with the shared helper",
+  );
+  assertEquals(
+    source.includes("function campaignSenderLocalPart("),
+    false,
+    "one copy only",
+  );
 });
