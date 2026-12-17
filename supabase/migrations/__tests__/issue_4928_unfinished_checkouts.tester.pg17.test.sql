@@ -1,6 +1,8 @@
 -- issue #4928 S1 — tester's adversarial suite (different angles from the implementor's suite).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything rolls back.
 --
+--   H3-A..H3-F (S3, appended at the end): the host Unfinished functions, every rank, a contact planted
+--         in the name, paid and refunded people, Stop reminders, the D9 window (see that block)
 --   X-A   a SCANNER-rank member (not only the owner) and anon read no unfinished table and no unpaid
 --         checkout session, by id or by a contact filter; the scanner still reads the paid session
 --         and the paid order (Orders unchanged)
@@ -867,5 +869,297 @@ BEGIN
     'Z-C begin_send refuses another brand''s code');
 END
 $z$;
+
+ROLLBACK;
+
+-- ================================================================================================
+-- #4928 S3 — tester's adversarial block for the host functions (different angles from HS-0..HS-7).
+--
+--   H3-A  every rank, on every one of the four functions: finance manager and brand admin read;
+--        brand admin, the brand-row owner with no team row and brand_owner stop; a finance
+--        manager cannot stop; a removed member, a pending invite and venue staff are refused;
+--        an old two-argument list call (an older Host build) still answers
+--   H3-B  a contact planted in the name: an email-like name is shown as typed but the person's real
+--        email and phone never appear; the Name search never matches an email or a phone, and
+--        LIKE wildcards in the search are literal (no probing by '%' or '_')
+--   H3-C  paid never listed: paying on the open page drops the person at once; a refund afterwards
+--        does not bring them back; a partial refund pays too; recovered ids follow the paid order
+--   H3-D  Stop reminders: idempotent (second call same answer, stopped_at unchanged), cancels only
+--        that person's scheduled automatic reminders (a sent one and a host message untouched),
+--        cannot stop another brand's person through either event id
+--   H3-E  the summary count equals the list length; flag off hides both
+--   H3-F  D9 window: paid 2 days after a sent reminder -> "After reminder"; 8 days after -> not;
+--        before any reminder -> not
+-- ================================================================================================
+BEGIN;
+
+CREATE FUNCTION pg_temp.y(p_tag text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$$ SELECT md5('y4928:' || p_tag)::uuid $$;
+
+CREATE FUNCTION pg_temp.ystate(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE p_sql;
+  RETURN '00000';
+EXCEPTION WHEN others THEN
+  RETURN SQLSTATE;
+END $$;
+
+CREATE FUNCTION pg_temp.yperson(p_tag text, p_event text, p_name text, p_email text, p_phone text,
+  p_left interval DEFAULT interval '40 minutes') RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO public.unfinished_checkouts(id, unfinished_key, event_id, brand_id, name, email, phone_e164,
+    cart, cart_total_minor, currency, step, surface, status, is_test, created_at, last_activity_at, unfinished_at)
+  VALUES (pg_temp.y(p_tag), pg_temp.y('key:' || p_tag), pg_temp.y(p_event),
+          (SELECT brand_id FROM public.events WHERE id = pg_temp.y(p_event)), p_name, p_email, p_phone,
+          jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.y('tt'), 'qty', 2))),
+          5000, 'NGN', 'payment', 'web', 'unfinished', false,
+          now() - p_left - interval '3 minutes', now() - p_left, now() - p_left + interval '30 minutes')
+  RETURNING id
+$$;
+
+CREATE FUNCTION pg_temp.ypay(p_order text, p_event text, p_email text, p_at timestamptz DEFAULT now())
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.orders(id, event_id, buyer_name, buyer_email, buyer_phone_e164, total_cents, currency,
+    payment_method, payment_status, source, is_door_sale, confirmed_at)
+  VALUES (pg_temp.y(p_order), pg_temp.y(p_event), 'Buyer', p_email,
+          '+1999555' || lpad((abs(hashtext(p_order)) % 10000)::text, 4, '0'), 5000, 'NGN', 'online_card', 'paid',
+          'online_checkout', false, p_at)
+$$;
+
+DO $yfix$
+DECLARE v_tag text;
+BEGIN
+  FOREACH v_tag IN ARRAY ARRAY['acct','own','adm','fin','mm','em','scan','gone','pend','venue','other'] LOOP
+    INSERT INTO auth.users(id, email) VALUES (pg_temp.y(v_tag), 'y4928-' || v_tag || '@y4928-staff.test');
+    INSERT INTO public.profiles(id, email, display_name, first_name, last_name)
+    VALUES (pg_temp.y(v_tag), 'y4928-' || v_tag || '@y4928-staff.test', initcap(v_tag) || ' Staff', initcap(v_tag), 'Staff')
+    ON CONFLICT (id) DO NOTHING;
+  END LOOP;
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.brands(id, account_id, name, slug, default_currency)
+  VALUES (pg_temp.y('brand'), pg_temp.y('acct'), 'Harmattan Club Y', 'y4928-brand', 'NGN'),
+         (pg_temp.y('brand_b'), pg_temp.y('other'), 'Lantern Room Y', 'y4928-brand-b', 'NGN');
+  INSERT INTO public.brand_team_members(brand_id, user_id, role, accepted_at, removed_at)
+  VALUES (pg_temp.y('brand'), pg_temp.y('own'), 'brand_owner', now(), NULL),
+         (pg_temp.y('brand'), pg_temp.y('adm'), 'brand_admin', now(), NULL),
+         (pg_temp.y('brand'), pg_temp.y('fin'), 'finance_manager', now(), NULL),
+         (pg_temp.y('brand'), pg_temp.y('mm'), 'marketing_manager', now(), NULL),
+         (pg_temp.y('brand'), pg_temp.y('em'), 'event_manager', now(), NULL),
+         (pg_temp.y('brand'), pg_temp.y('scan'), 'scanner', now(), NULL),
+         (pg_temp.y('brand'), pg_temp.y('gone'), 'brand_admin', now() - interval '2 days', now() - interval '1 day'),
+         (pg_temp.y('brand'), pg_temp.y('pend'), 'brand_admin', NULL, NULL),
+         (pg_temp.y('brand'), pg_temp.y('venue'), 'venue_staff', now(), NULL),
+         (pg_temp.y('brand_b'), pg_temp.y('other'), 'brand_owner', now(), NULL);
+  INSERT INTO public.events(id, brand_id, title, slug, event_type, status, visibility, timezone, currency)
+  VALUES (pg_temp.y('e1'), pg_temp.y('brand'), 'Harmattan Rooftop', 'y4928-e1', 'event', 'scheduled', 'public', 'Africa/Lagos', 'NGN'),
+         (pg_temp.y('eb'), pg_temp.y('brand_b'), 'Lantern Night', 'y4928-eb', 'event', 'scheduled', 'public', 'Africa/Lagos', 'NGN');
+  INSERT INTO public.event_dates(event_id, start_at, end_at, timezone, is_master)
+  SELECT pg_temp.y(t), now() + interval '9 days', now() + interval '9 days 4 hours', 'Africa/Lagos', true
+    FROM unnest(ARRAY['e1','eb']) t;
+  INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, quantity_total, is_unlimited)
+  VALUES (pg_temp.y('tt'), pg_temp.y('e1'), 'Table seat', 2500, 'NGN', 50, false);
+  PERFORM set_config('session_replication_role', 'origin', true);
+
+  -- Planted: Nora typed an email-like string and digits into the name field; her real contact differs.
+  PERFORM pg_temp.yperson('nora', 'e1', 'nora.decoy@y4928-name.test 0803', 'nora.real@y4928-secret.test', '+2348039990001');
+  PERFORM pg_temp.yperson('pay1', 'e1', 'Pay Later', 'pay1@y4928-secret.test', NULL, interval '2 hours');
+  PERFORM pg_temp.yperson('ref1', 'e1', 'Refund Later', 'ref1@y4928-secret.test', NULL, interval '3 hours');
+  PERFORM pg_temp.yperson('part', 'e1', 'Part Refund', 'part@y4928-secret.test', NULL, interval '4 hours');
+  PERFORM pg_temp.yperson('late', 'e1', 'Late Payer', 'late@y4928-secret.test', NULL, interval '9 days');
+  PERFORM pg_temp.yperson('early', 'e1', 'Early Payer', 'early@y4928-secret.test', NULL, interval '20 minutes');
+  PERFORM pg_temp.yperson('stopme', 'e1', 'Stop Me', 'stopme@y4928-secret.test', NULL, interval '5 hours');
+  PERFORM pg_temp.yperson('keep', 'e1', 'Keep Going', 'keep@y4928-secret.test', NULL, interval '6 hours');
+  PERFORM pg_temp.yperson('pct', 'e1', 'Percent 100% Under_score', 'pct@y4928-secret.test', NULL, interval '7 hours');
+  PERFORM pg_temp.yperson('bee', 'eb', 'Other Brand Bee', 'bee@y4928-secret.test', NULL);
+  INSERT INTO public.unfinished_checkout_messages(unfinished_id, kind, channel, state, due_at, sent_at)
+  VALUES (pg_temp.y('ref1'), 'reminder_1', 'email', 'sent', now() - interval '2 days', now() - interval '2 days'),
+         (pg_temp.y('part'), 'reminder_1', 'email', 'sent', now() - interval '1 day', now() - interval '1 day'),
+         (pg_temp.y('pay1'), 'reminder_1', 'email', 'sent', now() - interval '2 days', now() - interval '2 days'),
+         (pg_temp.y('late'), 'reminder_1', 'email', 'sent', now() - interval '8 days', now() - interval '8 days'),
+         (pg_temp.y('stopme'), 'reminder_1', 'email', 'sent', now() - interval '4 hours', now() - interval '4 hours'),
+         (pg_temp.y('stopme'), 'reminder_2', 'email', 'scheduled', now() + interval '20 hours', NULL),
+         (pg_temp.y('stopme'), 'host_message', 'email', 'scheduled', now() + interval '1 hour', NULL),
+         (pg_temp.y('keep'), 'reminder_1', 'email', 'scheduled', now() + interval '30 minutes', NULL),
+         (pg_temp.y('keep'), 'reminder_2', 'email', 'scheduled', now() + interval '23 hours', NULL),
+         (pg_temp.y('bee'), 'reminder_1', 'email', 'scheduled', now() + interval '30 minutes', NULL);
+END
+$yfix$;
+
+UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'checkout_recovery';
+
+-- H3-A rank matrix ------------------------------------------------------------------------------
+DO $ya$
+DECLARE
+  r record;
+  v_fn text;
+  v_reads text[];
+  v_stop text;
+  v_got text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('acct', true, true), ('own', true, true), ('adm', true, true), ('em', true, true),
+      ('fin', true, false), ('mm', true, false),
+      ('scan', false, false), ('gone', false, false), ('pend', false, false), ('venue', false, false),
+      ('other', false, false), (NULL, false, false)) t(tag, can_read, can_stop) LOOP
+    PERFORM set_config('request.jwt.claim.sub', COALESCE(pg_temp.y(r.tag)::text, ''), true);
+    PERFORM set_config('request.jwt.claims', CASE WHEN r.tag IS NULL THEN '{"role":"anon"}'
+      ELSE json_build_object('sub', pg_temp.y(r.tag), 'role', 'authenticated')::text END, true);
+    EXECUTE CASE WHEN r.tag IS NULL THEN 'SET LOCAL ROLE anon' ELSE 'SET LOCAL ROLE authenticated' END;
+    v_reads := ARRAY[
+      format('SELECT public.biz_unfinished_checkout_summary(%L)', pg_temp.y('e1')),
+      format('SELECT public.biz_unfinished_checkouts_list(%L)', pg_temp.y('e1')),
+      format('SELECT public.biz_unfinished_checkouts_list(%L, NULL)', pg_temp.y('e1')),
+      format('SELECT public.biz_event_recovered_order_ids(%L)', pg_temp.y('e1'))];
+    FOREACH v_fn IN ARRAY v_reads LOOP
+      v_got := pg_temp.ystate(v_fn);
+      PERFORM pg_temp.ok(CASE WHEN r.can_read THEN v_got = '00000'
+                              WHEN r.tag IS NULL THEN v_got = '42501'
+                              ELSE v_got = '42501' END,
+        format('H3-A %s %s %s (got %s)', COALESCE(r.tag, 'signed-out'),
+               CASE WHEN r.can_read THEN 'reads' ELSE 'refused' END, split_part(v_fn, '(', 1), v_got));
+    END LOOP;
+    -- Stop on a person that does not exist under this event answers P0002 for a permitted rank,
+    -- so the gate is judged by 42501 versus not-42501 (no row is changed here).
+    v_stop := format('SELECT public.biz_unfinished_checkout_stop(%L, %L)', pg_temp.y('e1'), gen_random_uuid());
+    v_got := pg_temp.ystate(v_stop);
+    PERFORM pg_temp.ok(CASE WHEN r.can_stop THEN v_got = 'P0002' ELSE v_got = '42501' END,
+      format('H3-A %s %s stop (got %s)', COALESCE(r.tag, 'signed-out'),
+             CASE WHEN r.can_stop THEN 'may' ELSE 'may not' END, v_got));
+    EXECUTE 'RESET ROLE';
+  END LOOP;
+END
+$ya$;
+
+-- H3-B planted contact, search -----------------------------------------------------------------
+SELECT pg_temp.as_user(pg_temp.y('acct'));
+SET LOCAL ROLE authenticated;
+DO $yb$
+DECLARE l jsonb; s jsonb; nora jsonb; q jsonb; v_t text;
+BEGIN
+  l := public.biz_unfinished_checkouts_list(pg_temp.y('e1'));
+  s := public.biz_unfinished_checkout_summary(pg_temp.y('e1'));
+  SELECT x INTO nora FROM jsonb_array_elements(l->'rows') x WHERE x->>'id' = pg_temp.y('nora')::text;
+  PERFORM pg_temp.ok(nora->>'name' = 'nora.decoy@y4928-name.test 0803',
+    'H3-B the planted name is shown as the buyer typed it (it is the name field, not the contact)');
+  v_t := lower(l::text || s::text);
+  PERFORM pg_temp.ok(v_t !~ 'y4928-secret' AND v_t !~ '2348039990001' AND v_t !~ '8039990001',
+    'H3-B no real email or phone of any person in the list or summary');
+  PERFORM pg_temp.ok(nora->'reachableBy' = '["email","sms"]'::jsonb,
+    'H3-B reachableBy is method names only');
+  -- The Name search cannot be used as an email/phone oracle.
+  FOREACH v_t IN ARRAY ARRAY['nora.real', 'y4928-secret', '8039990001', '+234', 'pay1@', 'secret.test'] LOOP
+    q := public.biz_unfinished_checkouts_list(pg_temp.y('e1'), NULL, v_t);
+    PERFORM pg_temp.ok(jsonb_array_length(q->'rows') = 0,
+      format('H3-B searching %L (a hidden contact fragment) matches nobody', v_t));
+  END LOOP;
+  q := public.biz_unfinished_checkouts_list(pg_temp.y('e1'), NULL, '@y4928');
+  PERFORM pg_temp.ok(jsonb_array_length(q->'rows') = 1 AND q->'rows'->0->>'id' = pg_temp.y('nora')::text,
+    'H3-B the search matches only the typed name');
+  q := public.biz_unfinished_checkouts_list(pg_temp.y('e1'), NULL, '%');
+  PERFORM pg_temp.ok(jsonb_array_length(q->'rows') = 1 AND q->'rows'->0->>'id' = pg_temp.y('pct')::text,
+    'H3-B a % in the search is literal (only the name holding % matches)');
+  q := public.biz_unfinished_checkouts_list(pg_temp.y('e1'), NULL, '_');
+  PERFORM pg_temp.ok(jsonb_array_length(q->'rows') = 1 AND q->'rows'->0->>'id' = pg_temp.y('pct')::text,
+    'H3-B an _ in the search is literal');
+  PERFORM pg_temp.ok(pg_temp.ystate(format('SELECT public.biz_unfinished_checkouts_list(%L, NULL, %L)',
+    pg_temp.y('e1'), repeat('a', 81))) = '22023', 'H3-B an over-long search is refused');
+  PERFORM pg_temp.ok(pg_temp.ystate(format('SELECT public.biz_unfinished_checkouts_list(%L, %L)',
+    pg_temp.y('e1'), pg_temp.y('bee'))) = '22023', 'H3-B another event''s person id as a cursor is refused');
+  -- H3-E summary equals the list
+  PERFORM pg_temp.ok((s->>'waiting')::int = jsonb_array_length(l->'rows') AND (s->>'waiting')::int = 9,
+    'H3-E the waiting count (9) equals the list length');
+  PERFORM pg_temp.ok((s->>'reminded')::int = 5, 'H3-E reminded counts people with a sent reminder (5)');
+END
+$yb$;
+RESET ROLE;
+
+-- H3-C / H3-F paying while the page is open, refunds, the D9 window ------------------------------
+SELECT pg_temp.ypay('o_pay1', 'e1', 'PAY1@y4928-secret.test');
+SELECT pg_temp.ypay('o_ref1', 'e1', 'ref1@y4928-secret.test');
+SELECT pg_temp.ypay('o_part', 'e1', 'part@y4928-secret.test');
+SELECT pg_temp.ypay('o_late', 'e1', 'late@y4928-secret.test');
+SELECT pg_temp.ypay('o_early', 'e1', 'early@y4928-secret.test');
+UPDATE public.orders SET payment_status = 'refunded' WHERE id = pg_temp.y('o_ref1');
+UPDATE public.orders SET payment_status = 'partial_refund' WHERE id = pg_temp.y('o_part');
+SELECT pg_temp.as_user(pg_temp.y('mm'));
+SET LOCAL ROLE authenticated;
+DO $yc$
+DECLARE l jsonb; s jsonb; ids uuid[]; v_tag text;
+BEGIN
+  l := public.biz_unfinished_checkouts_list(pg_temp.y('e1'));
+  s := public.biz_unfinished_checkout_summary(pg_temp.y('e1'));
+  FOREACH v_tag IN ARRAY ARRAY['pay1','ref1','part','late','early'] LOOP
+    PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(l->'rows') x WHERE x->>'id' = pg_temp.y(v_tag)::text),
+      'H3-C ' || v_tag || ' paid: not listed on the next refresh');
+  END LOOP;
+  PERFORM pg_temp.ok((s->>'waiting')::int = 4 AND jsonb_array_length(l->'rows') = 4,
+    'H3-C the count and the list both drop to 4 (a refund does not bring anyone back)');
+  ids := public.biz_event_recovered_order_ids(pg_temp.y('e1'));
+  PERFORM pg_temp.ok(ids @> ARRAY[pg_temp.y('o_pay1'), pg_temp.y('o_ref1'), pg_temp.y('o_part')]
+                     AND cardinality(ids) = 3,
+    'H3-F paid 1-2 days after a sent reminder: After reminder (refunded later keeps it, Q5)');
+  PERFORM pg_temp.ok(NOT (ids @> ARRAY[pg_temp.y('o_late')]), 'H3-F paid 8 days after the reminder: no After reminder');
+  PERFORM pg_temp.ok(NOT (ids @> ARRAY[pg_temp.y('o_early')]), 'H3-F paid before any reminder: no After reminder');
+  PERFORM pg_temp.ok((s->>'paidAfterReminder')::int = 3 AND (s->>'recoveredMinor')::int = 15000,
+    'H3-F the top card counts the three recovered orders');
+END
+$yc$;
+RESET ROLE;
+
+-- H3-D Stop reminders -----------------------------------------------------------------------------
+SELECT pg_temp.as_user(pg_temp.y('other'));
+SET LOCAL ROLE authenticated;
+DO $yd0$
+BEGIN
+  PERFORM pg_temp.ok(pg_temp.ystate(format('SELECT public.biz_unfinished_checkout_stop(%L, %L)',
+    pg_temp.y('eb'), pg_temp.y('stopme'))) = 'P0002', 'H3-D another brand cannot stop our person through its own event');
+  PERFORM pg_temp.ok(pg_temp.ystate(format('SELECT public.biz_unfinished_checkout_stop(%L, %L)',
+    pg_temp.y('e1'), pg_temp.y('stopme'))) = '42501', 'H3-D another brand cannot stop our person through our event');
+END
+$yd0$;
+RESET ROLE;
+SELECT pg_temp.as_user(pg_temp.y('em'));
+SET LOCAL ROLE authenticated;
+DO $yd$
+DECLARE a jsonb; b jsonb; v_at timestamptz;
+BEGIN
+  PERFORM pg_temp.ok(pg_temp.ystate(format('SELECT public.biz_unfinished_checkout_stop(%L, %L)',
+    pg_temp.y('e1'), pg_temp.y('bee'))) = 'P0002', 'H3-D our event with the other brand''s person id: not found');
+  a := public.biz_unfinished_checkout_stop(pg_temp.y('e1'), pg_temp.y('stopme'));
+  PERFORM pg_temp.ok(a->>'status' = 'stopped' AND a->'nextReminder' = 'null'::jsonb, 'H3-D the answer is the stopped row');
+  EXECUTE 'RESET ROLE';
+  SELECT reminders_stopped_at INTO v_at FROM public.unfinished_checkouts WHERE id = pg_temp.y('stopme');
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  b := public.biz_unfinished_checkout_stop(pg_temp.y('e1'), pg_temp.y('stopme'));
+  PERFORM pg_temp.ok(a = b, 'H3-D a second Stop answers the same row (idempotent)');
+  EXECUTE 'RESET ROLE';
+  PERFORM pg_temp.ok((SELECT reminders_stopped_at FROM public.unfinished_checkouts WHERE id = pg_temp.y('stopme')) = v_at,
+    'H3-D a second Stop does not move reminders_stopped_at');
+  PERFORM pg_temp.ok((SELECT jsonb_object_agg(kind, state) FROM public.unfinished_checkout_messages
+                       WHERE unfinished_id = pg_temp.y('stopme'))
+                     = '{"reminder_1":"sent","reminder_2":"cancelled","host_message":"scheduled"}'::jsonb,
+    'H3-D only the scheduled automatic reminder is cancelled (sent and host message untouched)');
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.unfinished_checkout_messages
+                       WHERE unfinished_id IN (pg_temp.y('keep'), pg_temp.y('bee')) AND state = 'scheduled') = 3,
+    'H3-D nobody else''s reminders are touched');
+  PERFORM pg_temp.ok((SELECT reminders_stopped_by FROM public.unfinished_checkouts WHERE id = pg_temp.y('stopme')) = pg_temp.y('em'),
+    'H3-D stopped_by is the event manager');
+END
+$yd$;
+RESET ROLE;
+
+-- H3-E flag off -----------------------------------------------------------------------------------
+UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'checkout_recovery';
+SELECT pg_temp.as_user(pg_temp.y('acct'));
+SET LOCAL ROLE authenticated;
+DO $ye$
+DECLARE s jsonb; l jsonb;
+BEGIN
+  s := public.biz_unfinished_checkout_summary(pg_temp.y('e1'));
+  l := public.biz_unfinished_checkouts_list(pg_temp.y('e1'));
+  PERFORM pg_temp.ok((s->>'waiting')::int = 0 AND (s->>'flagOn')::boolean = false
+                     AND jsonb_array_length(l->'rows') = 0, 'H3-E flag off: nothing counted or listed');
+END
+$ye$;
+RESET ROLE;
 
 ROLLBACK;
