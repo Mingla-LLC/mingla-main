@@ -176,6 +176,14 @@ function EditPublishedEventWithBuyerNotice(
   );
 }
 
+// #4928 S2 — Checkout reminders (`?mode=edit-published&section=checkout-reminders`): its own
+// on-demand chunk, self-contained so this route only decides when to show it.
+const LazyCheckoutRemindersSettings = React.lazy(() =>
+  import("../../../src/components/checkoutReminders/CheckoutRemindersSettings").then((m) => ({
+    default: m.CheckoutRemindersSettings,
+  })),
+);
+
 // #2830 — the way back to Website setup: one on-demand chunk, nothing hoisted.
 const LazyCreatorReturnBar = React.lazy(() =>
   import("../../../src/components/sites/setup/CreatorReturnBar"),
@@ -936,6 +944,25 @@ export default function EventEditRoute(): React.ReactElement {
             <Spinner size={36} />
             <Text style={styles.label}>Loading…</Text>
           </View>
+        </View>
+      );
+    }
+    if (sectionParam === "checkout-reminders" && resolvedLiveEvent.serverEventId !== null) {
+      return (
+        <View style={[styles.host, { paddingTop: insets.top }]}>
+          <React.Suspense fallback={null}>
+            <LazyCheckoutRemindersSettings
+              mode="event"
+              brandId={resolvedLiveEvent.brandId}
+              eventId={resolvedLiveEvent.serverEventId}
+              brandName={brand?.displayName ?? "your brand"}
+              onBack={() =>
+                router.canGoBack()
+                  ? router.back()
+                  : router.replace(`/event/${idParam}/edit?mode=edit-published` as never)
+              }
+            />
+          </React.Suspense>
         </View>
       );
     }

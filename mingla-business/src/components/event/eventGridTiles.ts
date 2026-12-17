@@ -2,7 +2,8 @@
  * #4420 (round-3 item 10, TILE_MATRIX P10) — the event home tile page, the
  * same core tiles as the RSVP, trip and experience homes:
  *   core: Edit, Scan tickets, Scanners, Group chat, Blast, Promote, Guests,
- *         Guest questions (#4514), Orders, Insights;
+ *         Guest questions (#4514), Orders, Unfinished (#4928, only while
+ *         someone is waiting), Insights;
  *   "More for this event": Dates (multi-date only), Door sales (ticketed with
  *         in-person payments), Reconcile (finance rank, gated inside its tile),
  *         Public page, Brand page.
@@ -23,6 +24,7 @@ export type EventGridTileKey =
   | "guests"
   | "guestQuestions"
   | "orders"
+  | "unfinished"
   | "insights"
   | "dates"
   | "doorSales"
@@ -42,6 +44,8 @@ export const EVENT_GRID_CORE: readonly EventGridTileKey[] = [
   // Insights lands alone on a fourth row, padded to one-third width).
   "guestQuestions",
   "orders",
+  // #4928 S3 — right after Orders, only while at least one person is waiting.
+  "unfinished",
   "insights",
 ];
 
@@ -67,6 +71,11 @@ export interface EventGridAvailability {
   dates: boolean;
   doorSales: boolean;
   brandPage: boolean;
+  /**
+   * #4928 S3 — at least one person waiting, the Mingla switch on, a ticketed event and marketing
+   * manager and up. Optional so the RSVP / trip / experience homes stay as they are.
+   */
+  unfinished?: boolean;
 }
 
 const isAvailable = (key: EventGridTileKey, available: EventGridAvailability): boolean => {
@@ -85,6 +94,8 @@ const isAvailable = (key: EventGridTileKey, available: EventGridAvailability): b
       return available.doorSales;
     case "brandPage":
       return available.brandPage;
+    case "unfinished":
+      return available.unfinished === true;
     default:
       return true;
   }

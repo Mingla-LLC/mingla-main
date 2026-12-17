@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/marketing-send/issue_4928_unfinished_message.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4928-marketing-send-unfinished-message",
+  "profile": "deno-2-unit"
+}

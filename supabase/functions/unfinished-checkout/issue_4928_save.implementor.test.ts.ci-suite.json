@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/unfinished-checkout/issue_4928_save.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4928-unfinished-checkout-save",
+  "profile": "deno-2-unit"
+}

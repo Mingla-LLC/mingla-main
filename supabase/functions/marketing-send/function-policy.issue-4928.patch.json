@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4928",
+  "target": {
+    "kind": "function",
+    "name": "marketing-send"
+  },
+  "basePolicySha256": "08112feea4f9e040aff33a193541a635f36d76badbaa9b421f82de70e6da327f",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "optional_top_level",
+      "name": "LOCAL_RESEND_API_URL",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "4cbc76d76f783b9b0d1432a8cec163f9559ec13afaad578e4d053bcab2e83db2",
+  "reason": "#4928 S4 Message action (send_unfinished_v1) reads the optional LOCAL_RESEND_API_URL, the same local-stack mail stand-in the shared email adapter already reads; unset in production, so production sends through Resend as today. Not a secret; no new secret."
+}
