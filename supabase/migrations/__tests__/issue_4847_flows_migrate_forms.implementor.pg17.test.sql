@@ -1,7 +1,7 @@
 -- MINGLA-INVARIANT: I-4847-FORM-MOVE-SAME-FOR-VISITORS | issue #4847 | a form moved to Flows keeps its id, slug, submissions, sessions and form version; while Flows is off (or the flow is not in use) site_public_forms serves it exactly as before, and its flow's About you asks the same fields in the same order with the same design.
 -- MINGLA-INVARIANT: I-4847-FORM-MOVE-ALL-OR-NOTHING | issue #4847 | a form whose move would lose something stays kind 'form', unchanged, with its reason in flows_form_moves; the move is idempotent.
 -- MINGLA-INVARIANT: I-4847-FLOWS-SWITCH-OFF | issue #4847 | ops_settings flows_runtime_on starts off, no RPC can write it, and while it is off no flow is served or answered.
--- issue #4847 M56 (20290129104847_issue_4847_m56_flows_migrate_forms.sql), Flows build stage S6. Run after the full chain on PostgreSQL 17.
+-- issue #4847 M56 (20290207104847_issue_4847_m56_flows_migrate_forms.sql), Flows build stage S6. Run after the full chain on PostgreSQL 17.
 --
 --   S-1..S-3  The switch: off, no RPC writes it, Admin reads it (staff only)
 --   M-1..M-9  A moved form: same id, key, version, slug, submissions and sessions; the same projection while off; the flow's

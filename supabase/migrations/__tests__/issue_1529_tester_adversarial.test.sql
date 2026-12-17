@@ -449,7 +449,9 @@ DECLARE
     'gig_notification_tick',
     'local_timer_tick',
     -- #3281 3e: the host "send the meeting point" reminder (business.*, in-app and push only).
-    'issue_3281_enqueue_meeting_point_due'
+    'issue_3281_enqueue_meeting_point_due',
+    -- #4931 wave 3: grouped team Host notices (business.*, in-app and push only).
+    'issue_4931_enqueue_host_spell'
   ];
   -- Bucket 2: producers exempt because their rows belong to the source-refund
   -- pool, which by #1221's privacy design carries contact NULL and resolves the

@@ -1,5 +1,5 @@
 -- MINGLA-INVARIANT: I-4847-FLOWS-ABOUT-YOU-ONE-SHAPE | issue #4847 | About you's fields reach the public projection as objects { key, required, label? } with key in whatsapp, email, name, business, city, social; the older plain-key shape and "brand" read as the same fields; nothing else is added.
--- issue #4847 M57 (20290130104847_issue_4847_m57_flows_field_shape.sql), Flows build stage S9. Run after the full chain on PostgreSQL 17.
+-- issue #4847 M57 (20290208104847_issue_4847_m57_flows_field_shape.sql), Flows build stage S9. Run after the full chain on PostgreSQL 17.
 --
 --   F-1  the builder's objects: all six keys reach the projection, in order, each with its own required and label
 --   F-2  an older draft (plain keys, "brand") reads as the same fields with their default required

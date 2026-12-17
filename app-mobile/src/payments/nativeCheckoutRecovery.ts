@@ -5,7 +5,7 @@ import {
   secureSetItem,
 } from "../lib/secureStoreSafe";
 import { supabase } from "../services/supabase";
-import { claimActivationSafely } from "../services/activationClaim";
+import { activationSessionNow, claimActivationSafely, type ActivationSession } from "../services/activationClaim";
 import { CHECKOUT_PAYMENT_MISMATCH_MESSAGE } from "./checkoutErrorMessages";
 import { extractFunctionError } from "../utils/edgeFunctionError";
 import type { TicketCheckoutReview } from "@mingla/offering-rendering/discountQuote";
@@ -421,6 +421,8 @@ export type NativePurchaseAnalyticsInput = {
   recovered: boolean;
   totalCents?: number;
   currency?: string;
+  /** #4912 — who bought, taken when the checkout (or recovery) started. */
+  claimSession?: ActivationSession | null;
 };
 
 export type NativeCheckoutPurchaseProvider = "free" | "stripe" | "paystack";
@@ -464,7 +466,7 @@ export const captureNativePurchaseCompleted = (
   );
   // #4912 — a first ticket, paid or free (contract v2 answers provider
   // "free"), can be the person's activation.
-  claimActivationSafely("ticket", { event_id: input.eventId });
+  claimActivationSafely("ticket", { event_id: input.eventId }, input.claimSession ?? null);
   return true;
 };
 
@@ -472,8 +474,9 @@ const capturePurchaseOnce = (
   pointer: NativeCheckoutRecoveryPointer,
   orderId: string,
   recovered: boolean,
-  totalCents?: number,
-  currency?: string,
+  totalCents: number | undefined,
+  currency: string | undefined,
+  claimSession: ActivationSession | null,
 ): void => {
   captureNativePurchaseCompleted({
     orderId,
@@ -482,6 +485,7 @@ const capturePurchaseOnce = (
     recovered,
     totalCents,
     currency,
+    claimSession,
   });
 };
 
@@ -536,6 +540,9 @@ export const reconcileNativeCheckout = async (
   pointer: NativeCheckoutRecoveryPointer,
   source: ReconcileSource,
 ): Promise<NativeCheckoutOutcome> => {
+  // #4912 — the order's buyer (see claimActivation): the claim is made only
+  // while they are the one signed in.
+  const claimSession = activationSessionNow(pointer.accountId);
   let data: ConfirmationResponse | null = null;
   let error: unknown = null;
   try {
@@ -609,6 +616,7 @@ export const reconcileNativeCheckout = async (
         true,
         data.order?.totalCents,
         data.order?.currency,
+        claimSession,
       );
     }
     if (recovered) captureRecoveryOnce(pointer, "succeeded");

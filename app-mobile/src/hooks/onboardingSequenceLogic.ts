@@ -237,3 +237,13 @@ export function computeSegmentFill(
   if (seq.length <= 1 || idx === -1) return 1
   return (idx + 1) / seq.length
 }
+
+/**
+ * #4912 — whether moving from step `prev` to step `next` completes `prev` for
+ * the PostHog funnel: only a forward move, and only the first time that step
+ * is completed (Back then Forward again completes nothing new).
+ * `highestCompleted` is the highest step already reported (0 for none).
+ */
+export function completesStep(prev: number, next: number, highestCompleted: number): boolean {
+  return next > prev && prev > highestCompleted
+}

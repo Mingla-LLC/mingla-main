@@ -123,6 +123,21 @@ jest.mock("../src/components/ui/Sheet", () => {
   const ReactLocal = require("react"); const { View } = require("react-native");
   return { Sheet: ({ visible, children }: { visible: boolean; children?: React.ReactNode }) => visible ? ReactLocal.createElement(View, null, children) : null };
 });
+type MockItem = { label: string; onPress: () => void; testID?: string };
+// #4931: the roster's header is the shared ScreenHeader (TopBar + a "..." Sheet),
+// which loads expo-router and react-native-gesture-handler. Its own chrome is not
+// under test here: the stub keeps the title, the icon actions and every "..." item
+// pressable by label, so the roster's actions are still driven through the header.
+jest.mock("../src/components/ui/ScreenHeader", () => {
+  const ReactLocal = require("react"); const { Pressable, Text, View } = require("react-native");
+  return {
+    ScreenHeader: ({ title, subtitle, actions = [], menu = [], testID }: { title: string; subtitle?: string; actions?: readonly MockItem[]; menu?: readonly MockItem[]; testID?: string }) =>
+      ReactLocal.createElement(View, { testID },
+        ReactLocal.createElement(Text, null, title),
+        subtitle !== undefined ? ReactLocal.createElement(Text, null, subtitle) : null,
+        ...[...actions, ...menu].map((item: MockItem) => ReactLocal.createElement(Pressable, { key: item.label, accessibilityLabel: item.label, onPress: item.onPress, testID: item.testID }, ReactLocal.createElement(Text, null, item.label)))),
+  };
+});
 
 import { GuestRosterExperience } from "../src/components/guests/GuestRosterExperience";
 
@@ -153,13 +168,15 @@ describe("#873 GuestRosterExperience rendered status truth", () => {
 
   test("renders approved summary cards and one row per person", () => {
     const texts = visibleTexts(renderRoster());
-    expect(texts).toContain("All guests");
+    // #4931 D2: the summary is one chip row; its first chip reads "All".
+    expect(texts).toContain("All");
     expect(texts).toContain("Not responded");
     expect(texts).toContain("Confirmed");
     expect(texts).toContain("Needs attention");
     expect(texts).toContain("Casey Guest");
     expect(texts).toContain("Nia Buyer");
-    expect(texts).toContain("Bought ticket");
+    // #4931 compact row: the status leads the one meta line ("Bought ticket · 2 people").
+    expect(texts.some((text) => text.split(" · ")[0] === "Bought ticket")).toBe(true);
   });
 
   test("opens person detail and describes acceptance honestly", () => {
@@ -193,7 +210,10 @@ describe("#873 GuestRosterExperience rendered status truth", () => {
     Object.assign(mockQuery, { data: mockRoster, isStaleTruth: true });
     const stale = renderRoster();
     expect(visibleTexts(stale)).toContain("Guest list may be out of date");
-    expect(stale.root.findAll((node) => node.props.accessibilityLabel === "Export current guest roster")).toHaveLength(0);
+    // #4931: export is a "..." item named "Export guest list"; stale truth still hides it.
+    expect(stale.root.findAll((node) => node.props.accessibilityLabel === "Export guest list")).toHaveLength(0);
+    Object.assign(mockQuery, { isStaleTruth: false });
+    expect(renderRoster().root.findAll((node) => node.props.accessibilityLabel === "Export guest list").length).toBeGreaterThan(0);
   });
 
   test("rendered stale and load-more recovery discard retained page cursors", () => {
@@ -240,11 +260,19 @@ describe("#3281 GuestRosterExperience booked start", () => {
   };
   const byTestID = (tree: TestTree, id: string): string[] =>
     tree.root.findAll((n: TestInstance) => n.type === "Text" && n.props.testID === id).map(textOf);
+  // #4931 compact row: the booked line sits inside the one meta line
+  // ("<status> · Booked for … · <party>"); read the booked part back out of it.
+  const bookedRowLine = (tree: TestTree): string[] =>
+    byTestID(tree, "guest-roster-booked-start").map((meta) => {
+      const at = meta.indexOf(" · Booked for ");
+      expect(at).toBeGreaterThan(0);
+      return meta.slice(at + 3).replace(/ · (\d+ people|1 person)$/, "");
+    });
 
   test("a booked start shows on the row and in the detail sheet, in the event's zone", () => {
     withStarts(["2026-11-14T18:30:00Z"]);
     const tree = renderIn("Africa/Lagos");
-    const [line] = byTestID(tree, "guest-roster-booked-start");
+    const [line] = bookedRowLine(tree);
     expect(line).toMatch(/^Booked for /);
     // 18:30 UTC is 19:30 in Lagos (either clock, whatever the runner's locale).
     expect(line).toMatch(/(7:30|19:30)/);
@@ -261,7 +289,7 @@ describe("#3281 GuestRosterExperience booked start", () => {
 
   test("several orders at different starts list each", () => {
     withStarts(["2026-11-14T18:30:00Z", "2026-11-15T09:00:00Z"]);
-    const [line] = byTestID(renderIn("UTC"), "guest-roster-booked-start");
+    const [line] = bookedRowLine(renderIn("UTC"));
     const parts = line.replace(/^Booked for /, "").split(" · ");
     expect(parts).toHaveLength(2);
     expect(parts[0]).toMatch(/14/);
@@ -270,7 +298,7 @@ describe("#3281 GuestRosterExperience booked start", () => {
 
   test("an unreadable start among several is left out, never shown wrong", () => {
     withStarts(["not-a-date", "2026-11-15T09:00:00Z"]);
-    const [line] = byTestID(renderIn("UTC"), "guest-roster-booked-start");
+    const [line] = bookedRowLine(renderIn("UTC"));
     expect(line.replace(/^Booked for /, "").split(" · ")).toHaveLength(1);
     expect(line).toMatch(/15/);
   });
@@ -291,7 +319,7 @@ describe("#3281 GuestRosterExperience booked start", () => {
   // open-hours experiences have booked starts); these renders pass none.
   test("a server-shaped start with microseconds renders", () => {
     withStarts(["2026-12-10T17:00:00.000001+00:00"]);
-    const [line] = byTestID(renderIn("America/Los_Angeles"), "guest-roster-booked-start");
+    const [line] = bookedRowLine(renderIn("America/Los_Angeles"));
     expect(line).toMatch(/^Booked for /);
     expect(line).toMatch(/(9:00|09:00)/);
     expect(line).toMatch(/10/);
@@ -299,7 +327,7 @@ describe("#3281 GuestRosterExperience booked start", () => {
 
   test("an unknown zone shows UTC, never the phone's zone", () => {
     withStarts(["2026-11-14T18:30:00Z"]);
-    const [line] = byTestID(renderIn(null), "guest-roster-booked-start");
+    const [line] = bookedRowLine(renderIn(null));
     expect(line).toMatch(/(6:30|18:30)/);
   });
 
@@ -355,19 +383,19 @@ describe("#3281 item 7 GuestRosterExperience booked start sort", () => {
   test("an experience offers Booked start; pressing it asks the server for booked_start and exports it", () => {
     const onExport = jest.fn();
     const tree = renderWith(true, onExport);
-    press(tree, "Filter and sort guests");
+    press(tree, "Filter and sort");
     expect(sortLabels(tree)).toContain("Sort guests by Booked start");
     press(tree, "Sort guests by Booked start");
     expect(mockRosterInputs[mockRosterInputs.length - 1]).toMatchObject({ sort: "booked_start" });
     expect(mockRosterInputs[mockRosterInputs.length - 1]).not.toHaveProperty("bookedStarts");
-    press(tree, "Export current guest roster");
+    press(tree, "Export guest list");
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ sort: "booked_start" }));
   });
 
   test("other offerings never offer or send the booked start sort", () => {
     for (const shown of [false, undefined]) {
       const tree = renderWith(shown);
-      press(tree, "Filter and sort guests");
+      press(tree, "Filter and sort");
       expect(sortLabels(tree)).not.toContain("Sort guests by Booked start");
       expect(sortLabels(tree)).toHaveLength(4);
       expect(mockRosterInputs.every((input) => input.sort !== "booked_start")).toBe(true);
@@ -381,7 +409,7 @@ describe("#3281 item 7 GuestRosterExperience booked start sort", () => {
       tree = testRenderer.create(<GuestRosterExperience {...props} showBookedStarts />);
     });
     renderedTrees.push(tree);
-    press(tree, "Filter and sort guests");
+    press(tree, "Filter and sort");
     press(tree, "Sort guests by Booked start");
     act(() => {
       tree.update(<GuestRosterExperience {...props} showBookedStarts={false} />);

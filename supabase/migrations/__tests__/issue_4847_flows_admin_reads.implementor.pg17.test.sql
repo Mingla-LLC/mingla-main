@@ -1,5 +1,5 @@
 -- MINGLA-INVARIANT: I-4847-FLOWS-READS-STAFF-ONLY | issue #4847 | the Flows read functions (Responses, results, versions, card links, leads waiting) refuse anon and anyone with neither the Website nor the CRM area, and never return a link token or its hash.
--- issue #4847 M53 (20290126104847_issue_4847_m53_flows_admin_reads.sql), Flows build stage S4. Run after the full chain on PostgreSQL 17.
+-- issue #4847 M53 (20290204104847_issue_4847_m53_flows_admin_reads.sql), Flows build stage S4. Run after the full chain on PostgreSQL 17.
 --
 --   G-1  gate: a Website editor and a CRM person read; a person with neither is refused; the grants refuse anon
 --   L-1  flows_list: a flow shows made_of and 7-day count; archived hidden by default; a bad status is refused

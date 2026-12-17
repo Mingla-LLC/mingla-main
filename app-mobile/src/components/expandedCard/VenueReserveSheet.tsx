@@ -78,7 +78,7 @@ import { resolveTheme } from "@mingla/offering-rendering/themeResolver";
 import { useGuestVenueTables } from "../../hooks/useGuestVenueTables";
 import { VenueReserveTableStep } from "./VenueReserveTableStep";
 import { postHogService } from "../../services/postHogService";
-import { claimActivationSafely } from "../../services/activationClaim";
+import { activationSessionNow, claimActivationSafely } from "../../services/activationClaim";
 
 export interface VenueReserveSheetProps {
   visible: boolean;
@@ -464,6 +464,8 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
 
   const handleConfirm = async (): Promise<void> => {
     if (!selectedSlot || submitting) return;
+    // #4912 — who is reserving, taken before the request (see claimActivation).
+    const claimSession = activationSessionNow();
     if (!phoneOk) {
       setPhoneTouched(true);
       setError(
@@ -520,7 +522,7 @@ export const VenueReserveSheet: React.FC<VenueReserveSheetProps> = ({
         );
         // #4912 — a first reservation can be the person's activation. Here,
         // the one success path, so every surface that mounts the sheet counts.
-        claimActivationSafely("reservation", { brand_id: brandId, venue_id: venueId });
+        claimActivationSafely("reservation", { brand_id: brandId, venue_id: venueId }, claimSession);
         onReserved(outcome.reservationId);
         resetAndClose();
         return;

@@ -289,7 +289,7 @@ const TripStatusPill: React.FC<TripStatusPillProps> = ({ status, startAt }) => {
   if (status === "live") {
     return (
       <Pill variant="live" livePulse>
-        <Text style={styles.pillText}>LIVE</Text>
+        Live
       </Pill>
     );
   }
@@ -297,33 +297,33 @@ const TripStatusPill: React.FC<TripStatusPillProps> = ({ status, startAt }) => {
     const d = daysUntil(startAt);
     const label =
       d !== null && d > 0
-        ? `UPCOMING · ${d}D`
+        ? `Upcoming · ${d}d`
         : d === 0
-          ? "TODAY"
-          : "UPCOMING";
+          ? "Today"
+          : "Upcoming";
     return (
       <Pill variant="accent">
-        <Text style={styles.pillText}>{label}</Text>
+        {label}
       </Pill>
     );
   }
   if (status === "draft") {
     return (
       <Pill variant="draft">
-        <Text style={styles.pillText}>DRAFT</Text>
+        Draft
       </Pill>
     );
   }
   if (status === "cancelled") {
     return (
       <View style={styles.pastPill}>
-        <Text style={styles.pastPillText}>CANCELLED</Text>
+        <Text style={styles.pastPillText}>Cancelled</Text>
       </View>
     );
   }
   return (
     <View style={styles.pastPill}>
-      <Text style={styles.pastPillText}>ENDED</Text>
+      <Text style={styles.pastPillText}>Ended</Text>
     </View>
   );
 };
@@ -410,12 +410,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     marginBottom: 4,
   },
-  pillText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    color: color.text1,
-  },
+  // #4931 D4: the dot-less ended / cancelled label uses Pill's sentence-case 13/medium type.
   pastPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -427,9 +422,9 @@ const styles = StyleSheet.create({
     borderColor: color.line,
   },
   pastPillText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.2,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
     color: color.text3,
   },
   title: {

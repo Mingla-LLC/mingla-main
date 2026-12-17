@@ -46,6 +46,8 @@ import {
   isIssue4382SupportCategory,
   renderIssue4382Message,
 } from "./issue4382SupportNotifications.ts";
+// #4931 wave 3 — the team's grouped Host notices and stay notices.
+import { isHostSpellCategory, renderHostSpellMessage } from "./hostSpellNotify.ts";
 
 export interface RenderedMessage {
   push: { title: string; body: string };
@@ -298,6 +300,10 @@ export function renderCategoryMessage(
   // words come from the names the drain resolved from the payload's ids.
   if (isTeamNotifyCategory(categoryKey)) {
     return renderTeamMessage(categoryKey, payload);
+  }
+  // #4931 wave 3 — "<Brand> Guests", "3 new RSVPs", stays (first names only).
+  if (isHostSpellCategory(categoryKey)) {
+    return renderHostSpellMessage(categoryKey, payload);
   }
   const brand = str(payload.brand_name ?? payload.brand, "Mingla");
   const party = str(payload.party_size ?? payload.party, "");

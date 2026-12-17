@@ -2,7 +2,7 @@
 -- MINGLA-INVARIANT: I-4847-FLOW-NO-SCORE-TO-VISITOR | issue #4847 | flows_step never returns a grade, a score or a question set result.
 -- MINGLA-INVARIANT: I-4847-LINKED-HISTORY-NOT-A-TRY | issue #4847 | linking a booking or a past call to a card never adds a call try and never auto-parks; a live call still counts.
 -- MINGLA-INVARIANT: I-4847-FLOW-HAND-GRADE-KEPT | issue #4847 | a flow answer never overwrites a call or panel answer, and a grade set by hand is kept with a "re-scored" History note.
--- issue #4847 M52 (20290125104847_issue_4847_m52_flows_server_rules.sql), Flows build stage S2. Run after the full chain on PostgreSQL 17.
+-- issue #4847 M52 (20290203104847_issue_4847_m52_flows_server_rules.sql), Flows build stage S2. Run after the full chain on PostgreSQL 17.
 --
 --   R-1  Route on the server: first match wins, Otherwise last; grade, answer, city, country, card stage, contact rule, entry point; no grade only reaches Otherwise
 --   Q-1  Q1: About you needs an audience; a Booking calendar must be the flow's audience; a card-stage condition needs a live stage; a published flow cannot lose its audience

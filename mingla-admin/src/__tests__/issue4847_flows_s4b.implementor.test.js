@@ -90,7 +90,7 @@ describe("#4847 S4b Question sets, Results, Will it send, drafts, Books as", () 
     assert.equal(willItSendRows(null).every((r) => r.ok === false), true);
     assert.match(read("components/flows/FlowTabs.jsx"), /willItSendRows\(others\.data\)/);
     // The server answers yes/no only (the SQL suite checks no id or token comes back).
-    const m54 = repo("supabase/migrations/20290127104847_issue_4847_m54_flows_followons.sql");
+    const m54 = repo("supabase/migrations/20290205104847_issue_4847_m54_flows_followons.sql");
     assert.match(m54, /'capi_token', EXISTS/);
   });
   it("D-1 an autosave sends no reason; a restore still sends one", () => {

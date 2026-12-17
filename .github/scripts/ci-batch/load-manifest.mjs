@@ -667,12 +667,14 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 call jobs: migration 20290123004847 (M49) registered after #4912's in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
-// #4847 M51 Flows foundation: migration 20290124104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed.
-// #4847 M52 Flows server rules: migration 20290125104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed.
-// #4847 M53 Flows admin reads: migration 20290126104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M52; re-sealed.
-// #4847 M54 Flows follow-ons (S4b): migration 20290127104847 and its pg17 suite registered after M53 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M53; re-sealed.
-// #4847 M55 Flows S8 demo outcomes and touches: migration 20290128104847 and its pg17 suite registered after M54 (before M56, M57) in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M54; re-sealed.
-export const BOOTSTRAP_SHA256 = "6bf8ed0a94cdb191d6985ecaef098c7249a7fe99ccc92ba258850293071d5388";
+// #4931 brand guest media and host notifications: migrations 20290125004931 and 20290130004931 registered in the #1857, #1931 and #2117 inventories, 20290125004931 skipped by exact filename in the filtered pre-#1931 replay (it calls issue_4459_is_brand_guest_team, which only a skipped migration defines), and both pg17 suites and sidecars registered in #1931 and #2117; re-sealed.
+// #4847 M51 Flows foundation: migration 20290202104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed.
+// #4847 M52 Flows server rules: migration 20290203104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed.
+// #4847 M53 Flows admin reads: migration 20290204104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M52; re-sealed.
+// #4847 M54 Flows follow-ons (S4b): migration 20290205104847 and its pg17 suite registered after M53 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M53; re-sealed.
+// #4847 M55 Flows S8 demo outcomes and touches: migration 20290206104847 and its pg17 suite registered after M54 (before M56, M57) in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M54; re-sealed.
+// #4847 Flows renumber: after merging origin/main 9fa233ecff (#4931 20290125004931 and 20290130004931 kept before the Flows rows), M51..M59 renamed from 20290124104847..20290201104847 to 20290202104847..20290210104847 (same order, after every migration on main); re-sealed. MANIFEST.json phase3eContractSha256 matches.
+export const BOOTSTRAP_SHA256 = "558723cb2b4ee634f294136693f7ef77ddd0b9412503292d9486d7328becafb7";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

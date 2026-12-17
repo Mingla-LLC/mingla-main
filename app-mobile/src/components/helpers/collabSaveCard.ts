@@ -1,6 +1,7 @@
 import { BoardCardService } from "../../services/boardCardService";
 import { notifyMatch } from "../../services/boardNotificationService";
 import { mixpanelService } from "../../services/mixpanelService";
+import { activationSessionNow, claimActivationSafely } from "../../services/activationClaim";
 import { toastManager } from "../ui/Toast";
 import type { Recommendation } from "../../types/recommendation";
 import { canonicalDiscoveryPriceFields } from "../../utils/priceTiers";
@@ -196,6 +197,10 @@ export async function collabSaveCard({
     console.warn("[collabSaveCard] toast show failed (provisional):", toastErr);
   }
 
+  // #4912 — who is saving, taken before the board answers: a sign-out or
+  // switch meanwhile must not claim the next person's activation.
+  const claimSession = activationSessionNow(userId);
+
   // 2. Atomic RPC — swipe + match detection in one round-trip.
   const result = await BoardCardService.recordSwipeAndCheckMatch({
     sessionId,
@@ -275,6 +280,11 @@ export async function collabSaveCard({
     } catch (toastErr) {
       console.warn("[collabSaveCard] toast show failed (match):", toastErr);
     }
+
+    // #4912 — the board card is saved: a first save can be the person's
+    // activation (a like still waiting for others is not a save yet).
+    // The card's own id, as a solo save sends (not the board's saved-row id).
+    claimActivationSafely("save", { card_id: card.id }, claimSession);
 
     try {
       mixpanelService.track("Collab Match Promotion Success", {

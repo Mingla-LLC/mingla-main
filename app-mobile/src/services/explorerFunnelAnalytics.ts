@@ -12,10 +12,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from './supabase'
 import { postHogService } from './postHogService'
+import { useAppStore } from '../store/appStore'
 import { explorerAnalyticsOptedOut } from './analyticsOptOut'
 import { checkLaunchCity } from '../hooks/useLaunchCityGate'
 import {
   LINK_CITY_KEY,
+  activationEventUuid,
   citySlug,
   installAttributionUpdate,
   matchLinkCity,
@@ -111,7 +113,10 @@ function noteLinkCityMiss(slug: string, reason: LinkCityMiss): void {
  * with usable coordinates. Null when none or more than one match, or the read
  * fails; each miss sends `link_city_unmatched` with the slug and the reason.
  */
-export async function fetchLinkCity(slug: string): Promise<LiveCity | null> {
+export async function fetchLinkCity(
+  slug: string,
+  stillOwner: () => boolean = () => true,
+): Promise<LiveCity | null> {
   let miss: LinkCityMiss = 'read_failed'
   try {
     const { data, error } = await supabase
@@ -135,7 +140,8 @@ export async function fetchLinkCity(slug: string): Promise<LiveCity | null> {
   } catch {
     miss = 'read_failed'
   }
-  noteLinkCityMiss(slug, miss)
+  // Not for someone who signed in while the lookup ran.
+  if (stillOwner()) noteLinkCityMiss(slug, miss)
   return null
 }
 
@@ -143,7 +149,7 @@ export async function fetchLinkCity(slug: string): Promise<LiveCity | null> {
 
 let lastPoint: { lat: number; lng: number; city: string | null } | null = null
 type PointKey = { lat: number; lng: number }
-const pointsInFlight = new Map<string, { key: PointKey; answer: Promise<string | null> }>()
+const pointsInFlight = new Map<string, { key: PointKey; generation: number; answer: Promise<string | null> }>()
 // The newest point asked about wins: an older answer arriving late is not registered.
 let newestPoint: PointKey | null = null
 
@@ -174,11 +180,22 @@ export async function noteCityFromPoint(lat: unknown, lng: unknown): Promise<str
     const joined = pointsInFlight.get(id)
     if (joined !== undefined) {
       newestPoint = joined.key
-      return await joined.answer
+      const asking = postHogService.sessionGeneration()
+      const city = await joined.answer
+      // The lookup was started by an earlier session (a sign-out came between)
+      // and so registered nothing: register it for this one.
+      if (
+        city !== null &&
+        newestPoint?.lat === joined.key.lat &&
+        newestPoint?.lng === joined.key.lng &&
+        postHogService.sessionGeneration() === asking &&
+        asking !== joined.generation
+      ) postHogService.registerCity(city)
+      return city
     }
     const key: PointKey = { lat: roundPoint(lat), lng: roundPoint(lng) }
     newestPoint = key
-    const generation = postHogService.cityGeneration()
+    const generation = postHogService.sessionGeneration()
     const answer = (async () => {
       const result = await checkLaunchCity(lat, lng)
       if (result.status === 'check_failed') return null
@@ -187,11 +204,11 @@ export async function noteCityFromPoint(lat: unknown, lng: unknown): Promise<str
       lastPoint = entry
       if (newestPoint === key) {
         newestPoint = entry
-        if (city !== null && postHogService.cityGeneration() === generation) postHogService.registerCity(city)
+        if (city !== null && postHogService.sessionGeneration() === generation) postHogService.registerCity(city)
       }
       return city
     })()
-    pointsInFlight.set(id, { key, answer })
+    pointsInFlight.set(id, { key, generation, answer })
     try {
       return await answer
     } finally {
@@ -204,7 +221,7 @@ export async function noteCityFromPoint(lat: unknown, lng: unknown): Promise<str
 
 // ── Activation ─────────────────────────────────────────────────────────────
 
-import type { ActivationContext, ActivationKind } from './activationClaim'
+import type { ActivationContext, ActivationKind, ActivationSession } from './activationClaim'
 export type { ActivationContext, ActivationKind }
 
 // A person the server has answered for this session needs no second call.
@@ -218,36 +235,84 @@ const claimsInFlight = new Set<string>()
  * session at most; an error (offline, the function not deployed yet) leaves
  * the next action to try again.
  */
-export function claimActivation(kind: ActivationKind, context: ActivationContext = {}): void {
+/**
+ * The person who acted (given, or whoever is signed in) and the analytics
+ * session, taken when they act. Null when nobody is signed in.
+ */
+export function activationSession(userId?: string | null): ActivationSession | null {
+  const id = userId ?? useAppStore.getState().user?.id ?? null
+  if (typeof id !== 'string' || id.length === 0) return null
+  return { userId: id, generation: postHogService.sessionGeneration() }
+}
+
+export function claimActivation(
+  kind: ActivationKind,
+  context: ActivationContext = {},
+  session?: ActivationSession,
+): void {
   if (explorerAnalyticsOptedOut()) return
+  // The person who acted: a sign-out or account switch before the server
+  // answers means the answer is no longer this phone's person's to send.
+  // A caller that awaited its own server call first passes the session it
+  // took when the person acted.
+  const generation = session?.generation ?? postHogService.sessionGeneration()
   void (async () => {
     let userId: string | null = null
     try {
       // The signed-in person (local session read; the server uses auth.uid()).
       const { data: auth } = await supabase.auth.getSession()
+      // A sign-out or switch while the session was read: the action was the
+      // previous person's, so it must not use up whoever is signed in now.
+      if (postHogService.sessionGeneration() !== generation) return
       userId = auth?.session?.user?.id ?? null
+      if (session !== undefined && userId !== session.userId) {
+        userId = null
+        return
+      }
       if (!userId || settledUsers.has(userId) || claimsInFlight.has(userId)) {
         userId = null
         return
       }
+      // The claim is made as the person validated here: their own token, not
+      // whatever session the client resolves when the request goes out.
+      const token = auth?.session?.access_token
+      if (typeof token !== 'string' || token.length === 0) {
+        userId = null
+        return
+      }
       claimsInFlight.add(userId)
-      const { data, error } = await supabase.rpc('claim_explorer_activation', { p_kind: kind })
+      const { data, error } = await supabase
+        .rpc('claim_explorer_activation', { p_kind: kind })
+        .setHeader('Authorization', `Bearer ${token}`)
       if (error) return
       settledUsers.add(userId)
       const result = (data ?? null) as { claimed?: unknown; days_since_install?: unknown } | null
       if (result?.claimed !== true) return
+      // Still the same person on this phone (no sign-out or switch since the
+      // action). If not, nothing is sent: the server keeps the claim.
+      if (postHogService.sessionGeneration() !== generation) return
+      const { data: now } = await supabase.auth.getSession()
+      // Again after this read: a sign-out clears analytics before Supabase
+      // signs out, so the read can still name the person who just left.
+      if (postHogService.sessionGeneration() !== generation) return
+      if (now?.session?.user?.id !== userId) return
       const days = typeof result.days_since_install === 'number' ? result.days_since_install : null
-      postHogService.capture('activated', {
+      const claimedAt = new Date()
+      // Sent once (the server claims once), only as this person, held until
+      // PostHog starts and identifies them if need be, with the person's own
+      // event id and the claim's time. The person properties ride inside it.
+      postHogService.captureWhenReady('activated', {
         activation_kind: kind,
         days_since_install: days,
         event_id: context.event_id ?? undefined,
         card_id: context.card_id ?? undefined,
         brand_id: context.brand_id ?? undefined,
         venue_id: context.venue_id ?? undefined,
-      })
-      postHogService.setPersonProperties({}, {
-        activated_at: new Date().toISOString(),
-        activation_kind: kind,
+      }, {
+        uuid: activationEventUuid(userId),
+        timestamp: claimedAt,
+        distinctId: userId,
+        setOnce: { activated_at: claimedAt.toISOString(), activation_kind: kind },
       })
     } catch {
       // Analytics never breaks the app.

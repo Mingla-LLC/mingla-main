@@ -48,7 +48,7 @@ interface TierConfig {
 
 const TIER_CONFIG: Record<Exclude<Tier, "none">, TierConfig> = {
   "7d": {
-    borderColor: color.info,
+    borderColor: color.lineStrong,
     tint: color.infoTint,
     ctaColor: color.info,
     daysLabel: "7 days left",

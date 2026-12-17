@@ -303,7 +303,7 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
           </Text>
           <View style={styles.heroPills}>
             <Pill variant={statusPillSpec.variant}>{statusPillSpec.label}</Pill>
-            <Pill variant="info">CHECKED IN</Pill>
+            <Pill variant="info">Checked in</Pill>
           </View>
         </View>
 
@@ -331,7 +331,7 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
                   {/* Per-seat refund indicator stays simple — line-level refund
                       info shows in PAYMENT section below + REFUND HISTORY. */}
                   {lineRefunded > 0 ? (
-                    <Pill variant="warn">REFUND APPLIED</Pill>
+                    <Pill variant="warn">Refund applied</Pill>
                   ) : null}
                 </View>
               );

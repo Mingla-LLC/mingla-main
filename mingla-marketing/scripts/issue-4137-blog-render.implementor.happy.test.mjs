@@ -8,7 +8,8 @@
 //
 //   AC-P1  /blog, a category page and a post: 200, self-canonical, indexable, <main> text
 //   AC-P2  draft (RPC null) 404
-//   AC-P3  sitemap: registry routes then one entry per public post
+//   AC-P3  sitemap: registry routes, then one entry per public post (in order),
+//          then the live staff pages that are in search (#4636); nothing twice
 //   AC-P4  BlogPosting + BreadcrumbList JSON-LD, og:type article, og:image, twitter large card
 //   AC-P5  place card: name, type, rating line, stored _thumb.jpg photo, no credit line; closed place absent
 //   AC-P6  event card: editor title + city eyebrow + Open in Mingla; passed event absent
@@ -19,6 +20,11 @@
 //   AC-P13 preview banner + noindex; wrong token 404
 //
 // MINGLA-INVARIANT: I-4137-BLOG-NO-HOST-IDENTITY | issue #4137 | blog pages show the editor's event title, never the host's title, brand or cover.
+// MINGLA-INVARIANT: I-4936-BUILD-TESTS-OWN-THEIR-DATA | issue #4936 | a build-time test server reads only the data its test serves: cached site-pages reads are keyed by the database they came from, so the production answers cached during `next build` (staff pages, blocks, nav) never reach a fixture server.
+// #4936: this file answers every site-pages read itself (staff page index,
+// page blocks, site content). Fails on revert of lib/site-pages keying: the
+// build's cached staff index (production's on Vercel, empty in CI) replaces
+// the fixture's, and the staff rows below no longer match.
 // Fails on revert: without the blog routes every request below is a 404.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -27,6 +33,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { sitemapRowOwner } from './issue-4936-sitemap-ownership.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 if (!process.argv.includes('--built-only')) {
@@ -102,6 +109,14 @@ const indexBody = {
   categories: [],
 }
 
+// #4936: the staff-made pages this test's "database" has. Only the live,
+// indexed one belongs in the sitemap.
+const STAFF_PAGES = [
+  { key: 'p-4936aaaaaaaa', path: '/fixture-staff-page', name: 'Fixture staff page', status: 'live', redirect_to: null, description: null, format: 'page', hide_from_search: false, show_in_menu: false, published_at: '2026-12-01T10:00:00Z', share: null },
+  { key: 'p-4936bbbbbbbb', path: '/fixture-hidden-page', name: 'Hidden from search', status: 'live', redirect_to: null, description: null, format: 'page', hide_from_search: true, show_in_menu: false, published_at: '2026-12-01T10:00:00Z', share: null },
+  { key: 'p-4936cccccccc', path: '/fixture-gone-page', name: 'Unpublished', status: 'unpublished', redirect_to: '/', description: null, format: 'page', hide_from_search: false, show_in_menu: false, published_at: null, share: null },
+]
+
 const calls = []
 const fixture = http.createServer((req, res) => {
   let raw = ''
@@ -116,6 +131,9 @@ const fixture = http.createServer((req, res) => {
     if (name === 'blog_public_post') return reply(args.p_slug === 'a-slow-saturday' ? post : null)
     if (name === 'blog_public_post_embeds') return reply(args.p_slug === 'a-slow-saturday' ? embeds : {})
     if (name === 'blog_public_sitemap') return reply([{ slug: 'a-slow-saturday', last_modified: '2026-10-21T10:00:00Z' }, { slug: 'pricing-the-door', last_modified: '2026-10-19T10:00:00Z' }])
+    if (name === 'site_public_custom_index') return reply(STAFF_PAGES)
+    // Nothing published: every page, the nav and the footer render as coded.
+    if (name === 'site_public_page' || name === 'site_public_content') return reply(null)
     if (name === 'blog_public_preview') return reply(args.p_token === PREVIEW_TOKEN ? { ...post, title: 'DRAFT IN PREVIEW', published_version: { ...post.published_version, title: 'DRAFT IN PREVIEW' }, embeds, preview: true, more_stories: [] } : null)
     res.writeHead(404); res.end('{}')
   })
@@ -258,10 +276,18 @@ try {
   assert.doesNotMatch(visible, />Instagram</)
   assert.equal((await get(port, '/blog/still-a-draft')).status, 404, '#4137 AC-P2')
 
-  // AC-P3 sitemap.
+  // AC-P3 sitemap: registry routes, then posts, then staff pages (#4936: the
+  // order contract, not "posts are last", so a staff page never breaks it).
   const sitemap = (await get(port, '/sitemap.xml')).body
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
-  assert.deepEqual(locs.slice(-2), ['https://usemingla.com/blog/a-slow-saturday', 'https://usemingla.com/blog/pricing-the-door'], '#4137 AC-P3: posts after the registry routes')
+  const owners = locs.map(sitemapRowOwner)
+  const rows = (owner) => locs.filter((_, i) => owners[i] === owner)
+  assert.deepEqual(rows('post'), ['https://usemingla.com/blog/a-slow-saturday', 'https://usemingla.com/blog/pricing-the-door'], '#4137 AC-P3: one row per public post, in the database order')
+  assert.deepEqual(rows('staff'), ['https://usemingla.com/fixture-staff-page'], '#4636/#4936 AC-P3: only this test\'s live, indexed staff page (hidden and unpublished ones never; nothing from the build\'s database)')
+  const codeCount = rows('code').length
+  assert(codeCount >= 10 && locs[0] === 'https://usemingla.com/', '#4137 AC-P3: the registry routes come first, home leading')
+  assert.deepEqual(owners, [...Array(codeCount).fill('code'), 'post', 'post', 'staff'], '#4137/#4636 AC-P3: registry routes, then posts, then staff pages')
+  assert.equal(new Set(locs).size, locs.length, '#4936 AC-P3: no address is listed twice')
   assert(locs.indexOf('https://usemingla.com/blog') < locs.indexOf('https://usemingla.com/blog/category/going-out'))
 
   // AC-P13 preview.

@@ -397,9 +397,13 @@ DECLARE
   v_stay_rows integer;
   v_stay_sms  integer;
 BEGIN
+  -- [TEST-MOD #4931] the team's Host legs (business.stay_*, in-app and push,
+  -- no contact, no SMS) are #4931's and proven in its own suite; this count
+  -- stays on the email and SMS legs #1529 owns.
   SELECT count(*) INTO v_stay_rows
   FROM public.notification_outbox
-  WHERE idempotency_key LIKE 'stay:%';
+  WHERE idempotency_key LIKE 'stay:%'
+    AND category_key NOT LIKE 'business.%';
   IF v_stay_rows <> 5 THEN
     RAISE EXCEPTION
       'issue_1529_t1_stay_producer_emitted_%_rows_expected_5__the_Stay_section_did_not_execute_as_designed',

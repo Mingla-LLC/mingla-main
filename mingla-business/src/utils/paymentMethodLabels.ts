@@ -22,11 +22,11 @@ export const PAYMENT_METHOD_LABELS: Record<DoorPaymentMethod, string> = {
 
 /** issue #4271 — the short pill text shown on door sale rows. */
 export const PAYMENT_METHOD_PILLS: Record<DoorPaymentMethod, string> = {
-  cash: "CASH",
-  manual: "MANUAL",
-  card_reader: "CARD",
-  pay_code: "PHONE",
-  tap_to_pay: "TAP",
+  cash: "Cash",
+  manual: "Manual",
+  card_reader: "Card",
+  pay_code: "Phone",
+  tap_to_pay: "Tap",
 };
 
 /**

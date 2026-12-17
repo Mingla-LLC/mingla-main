@@ -140,18 +140,18 @@ const orderStatusPill = (order: OrderRecord): OrderStatusPillSpec => {
   const status = order.status;
   if (isCompOrder(order)) {
     return status === "cancelled"
-      ? { variant: "draft", label: "CANCELLED" }
-      : { variant: "accent", label: "GUEST LIST" };
+      ? { variant: "draft", label: "Cancelled" }
+      : { variant: "accent", label: "Guest list" };
   }
   switch (status) {
     case "paid":
-      return { variant: "info", label: "PAID" };
+      return { variant: "info", label: "Paid" };
     case "refunded_full":
-      return { variant: "warn", label: "REFUNDED" };
+      return { variant: "warn", label: "Refunded" };
     case "refunded_partial":
-      return { variant: "accent", label: "PARTIAL" };
+      return { variant: "accent", label: "Partial" };
     case "cancelled":
-      return { variant: "draft", label: "CANCELLED" };
+      return { variant: "draft", label: "Cancelled" };
     default: {
       const _exhaust: never = status;
       return _exhaust;
@@ -694,15 +694,15 @@ export default function GuestDetailRoute(): React.ReactElement {
             {isOrder ? (
               totalLiveQty === 0 ? null : orderCheckedCount === 0 ? (
                 <View style={styles.checkInPill}>
-                  <Text style={styles.checkInPillText}>NOT CHECKED IN</Text>
+                  <Text style={styles.checkInPillText}>Not checked in</Text>
                 </View>
               ) : orderCheckedCount < totalLiveQty ? (
-                <Pill variant="accent">{`${orderCheckedCount} OF ${totalLiveQty} CHECKED IN`}</Pill>
+                <Pill variant="accent">{`${orderCheckedCount} of ${totalLiveQty} checked in`}</Pill>
               ) : (
-                <Pill variant="info">ALL CHECKED IN</Pill>
+                <Pill variant="info">All checked in</Pill>
               )
             ) : isDoor ? (
-              <Pill variant="info">CHECKED IN</Pill>
+              <Pill variant="info">Checked in</Pill>
             ) : null}
           </View>
           {isGuestList ? (
@@ -755,18 +755,18 @@ export default function GuestDetailRoute(): React.ReactElement {
                     </View>
                     {t.state === "checked_in" ? (
                       <Pill variant="info">
-                        {t.usedAt !== null ? `CHECKED IN ${formatClock(t.usedAt)}` : "CHECKED IN"}
+                        {t.usedAt !== null ? `Checked in ${formatClock(t.usedAt)}` : "Checked in"}
                       </Pill>
                     ) : t.state === "cancelled" ? (
-                      <Pill variant="draft">CANCELLED</Pill>
+                      <Pill variant="draft">Cancelled</Pill>
                     ) : t.state === "refunded" ? (
-                      <Pill variant="warn">REFUNDED</Pill>
+                      <Pill variant="warn">Refunded</Pill>
                     ) : t.state === "transferred" ? (
-                      <Pill variant="draft">TRANSFERRED</Pill>
+                      <Pill variant="draft">Transferred</Pill>
                     ) : (
                       <View style={styles.perTicketPillNone}>
                         <Text style={styles.perTicketPillNoneText}>
-                          NOT CHECKED IN
+                          Not checked in
                         </Text>
                       </View>
                     )}
@@ -812,9 +812,9 @@ export default function GuestDetailRoute(): React.ReactElement {
                         </Text>
                       </View>
                       {seatRefundApplied ? (
-                        <Pill variant="warn">REFUNDED</Pill>
+                        <Pill variant="warn">Refunded</Pill>
                       ) : (
-                        <Pill variant="info">CHECKED IN</Pill>
+                        <Pill variant="info">Checked in</Pill>
                       )}
                     </View>
                   </View>
@@ -1290,10 +1290,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.lineStrong,
   },
+  // #4931 D4: sentence case, Pill's 13/medium label, no tracking.
   checkInPillText: {
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 1.0,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
     color: color.text3,
   },
   sectionLabel: {
@@ -1342,10 +1343,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.lineStrong,
   },
+  // #4931 D4: sentence case, Pill's 13/medium label, no tracking.
   perTicketPillNoneText: {
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 1.0,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
     color: color.text3,
   },
   perTicketCtaWrap: {

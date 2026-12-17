@@ -51,7 +51,11 @@ export function installAttributionUpdate(
   const withTime = (props: Record<string, string>): Record<string, string> =>
     installTime === null ? props : { ...props, install_time: installTime }
   if (status === 'non-organic') {
-    const once: Record<string, string> = { install_source: mediaSource ?? 'unknown' }
+    // A paid answer with no media source sets only the status: the source,
+    // campaign and time are set once together by the answer that names the
+    // source (as record_install_attribution replaces them together).
+    if (mediaSource === null) return { set: { install_af_status: 'Non-organic' }, setOnce: {} }
+    const once: Record<string, string> = { install_source: mediaSource }
     if (campaign !== null) once.install_campaign = campaign
     return { set: { install_af_status: 'Non-organic' }, setOnce: withTime(once) }
   }
@@ -105,4 +109,30 @@ export function readHeldLinkCity(raw: string | null, now: number): HeldLinkCity 
   } catch {
     return null
   }
+}
+
+/**
+ * #4912 — the `activated` event's own id for a person: the same id every
+ * time, so a second send of one person's activation is one event in PostHog.
+ * A UUID (v5-shaped) made from four 32-bit FNV-1a hashes of the user id.
+ */
+export function activationEventUuid(userId: string): string {
+  const words: string[] = []
+  for (let seed = 0; seed < 4; seed += 1) {
+    let h = (0x811c9dc5 ^ (seed * 0x9e3779b1)) >>> 0
+    const text = `mingla-activated:${seed}:${userId}`
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i)
+      h = Math.imul(h, 0x01000193) >>> 0
+    }
+    words.push(h.toString(16).padStart(8, '0'))
+  }
+  const hex = words.join('')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `5${hex.slice(13, 16)}`,
+    `${((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-')
 }

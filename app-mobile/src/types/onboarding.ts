@@ -104,6 +104,15 @@ export interface OnboardingData {
   locationGranted: boolean
   coordinates: { lat: number; lng: number } | null
   cityName: string | null
+  // #4912 — an ad link's city preset in onboarding: kept with the saved
+  // onboarding data so reopening onboarding keeps the skipped location step
+  // (latched) and the city's currency and units.
+  linkCitySeed?: {
+    userId: string
+    city: string
+    locale: { currency: string; measurement_system: 'metric' | 'imperial' } | null
+    latched: boolean
+  } | null
   useGpsLocation: boolean
 
   // Step 4

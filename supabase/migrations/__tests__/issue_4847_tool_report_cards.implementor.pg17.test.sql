@@ -1,7 +1,7 @@
 -- MINGLA-INVARIANT: I-4847-TOOL-REPORT-ONE-CARD-PER-PERSON | issue #4847 | a free-tool report with an email or phone makes or matches one card (email first, then phone, every pipeline); a repeat report adds History, never a second card.
 -- MINGLA-INVARIANT: I-4847-TOOL-REPORT-NEVER-MOVES-A-CARD | issue #4847 | a tool report never changes an existing card's stage, grade or park.
 -- MINGLA-INVARIANT: I-4847-TOOL-FOLLOW-ON-NEVER-FOR-A-RULE-CARD | issue #4847 | no follow-on link token is issued for a Do not contact or Warm intro only card.
--- issue #4847 M58 (20290131104847_issue_4847_m58_tool_report_cards.sql), Flows build stage S10. Run after the full chain on PostgreSQL 17.
+-- issue #4847 M58 (20290209104847_issue_4847_m58_tool_report_cards.sql), Flows build stage S10. Run after the full chain on PostgreSQL 17.
 --
 --   G-1      grants: service role only for the card, link and Lead functions; the tables are closed
 --   S-1      the Review tool lead setting is off by default; only an owner or admin changes it, with a reason

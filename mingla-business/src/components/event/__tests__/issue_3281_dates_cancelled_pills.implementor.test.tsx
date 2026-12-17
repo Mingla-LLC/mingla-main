@@ -102,9 +102,9 @@ describe("#3281 every date cancelled: the pills", () => {
       );
     });
     const text = textOf(tree);
-    expect(text).toContain("DATES CANCELLED");
-    expect(text).not.toContain("ENDED");
-    expect(text).not.toContain("UPCOMING");
+    expect(text).toContain("Dates cancelled");
+    expect(text).not.toContain("Ended");
+    expect(text).not.toContain("Upcoming");
   });
 
   test("the detail hero pill says DATES CANCELLED for a past-bucketed event, ENDED otherwise", () => {
@@ -113,14 +113,14 @@ describe("#3281 every date cancelled: the pills", () => {
     act(() => {
       tree = TestRenderer.create(<EventDetailHeroStatusPill status="past" noLiveDates />);
     });
-    expect(textOf(tree)).toBe("DATES CANCELLED");
+    expect(textOf(tree)).toBe("Dates cancelled");
     act(() => {
       tree.update(<EventDetailHeroStatusPill status="past" />);
     });
-    expect(textOf(tree)).toBe("ENDED");
+    expect(textOf(tree)).toBe("Ended");
     act(() => {
       tree.update(<EventDetailHeroStatusPill status="past" cancelled noLiveDates />);
     });
-    expect(textOf(tree)).toBe("CANCELLED");
+    expect(textOf(tree)).toBe("Cancelled");
   });
 });

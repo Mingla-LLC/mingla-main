@@ -37,13 +37,18 @@ async function load(optedOut = false) {
     },
   });
   const calls: unknown[][] = [];
+  const distinct = { id: "anon-1" };
   const client = {
     setPersonProperties: (...a: unknown[]) => calls.push(["setPersonProperties", ...a]),
     register: (p: unknown) => {
       calls.push(["register", p]);
       return Promise.resolve();
     },
-    identify: (...a: unknown[]) => calls.push(["identify", ...a]),
+    identify: (...a: unknown[]) => {
+      calls.push(["identify", ...a]);
+      distinct.id = a[0] as string;
+    },
+    getDistinctId: () => distinct.id,
     capture: (...a: unknown[]) => calls.push(["capture", ...a]),
     reset: () => calls.push(["reset"]),
     unregister: (p: unknown) => {
@@ -64,7 +69,7 @@ async function load(optedOut = false) {
       calls.splice(before, 1);
     }
   };
-  return { svc, calls, client, state, makeReady };
+  return { svc, calls, client, state, makeReady, distinct, mod };
 }
 
 Deno.test("P-1 person properties wait for the client, then go out once", async () => {
@@ -182,7 +187,11 @@ Deno.test("C-6 sign-out before the client starts: the queued city goes, queued i
   svc.registerCity("Lagos");
   svc.forgetCity();
   makeReady();
-  assertEquals(calls, [["setPersonProperties", { install_af_status: "Non-organic" }, { install_source: "Facebook Ads" }, false]]);
+  // The device's saved city is cleared first (the SDK keeps it across launches).
+  assertEquals(calls, [
+    ["unregister", "city"],
+    ["setPersonProperties", { install_af_status: "Non-organic" }, { install_source: "Facebook Ads" }, false],
+  ]);
 });
 
 Deno.test("C-7 forgetCity never throws, with no client or a failing one", async () => {
@@ -241,6 +250,7 @@ Deno.test("C-10 with the real funnel: a city answer in flight at sign-out never 
     "@react-native-async-storage/async-storage": { default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} } },
     "./supabase": { supabase: {} },
     "./postHogService": { postHogService: svc },
+    "../store/appStore": { useAppStore: { getState: () => ({ user: null }) } },
     "../hooks/useLaunchCityGate": { checkLaunchCity: async () => next ?? (await pending) },
     "./analyticsOptOut": { explorerAnalyticsOptedOut: () => false },
     "./explorerFunnelLogic": logic,
@@ -257,4 +267,285 @@ Deno.test("C-10 with the real funnel: a city answer in flight at sign-out never 
   await funnel.noteCityFromPoint(40.4, -3.7); // B's point, in no live city
   assertEquals(calls[0]?.[0], "identify");
   assertEquals(JSON.stringify(calls).includes("city"), false, "B carries no city");
+});
+
+Deno.test("P-6 a sign-out before the client exists clears the device's city when it starts, before anything else goes out", async () => {
+  const { svc, calls, makeReady } = await load();
+  svc.setPersonProperties({ install_af_status: "Organic" }, {});
+  svc.registerCity("Lagos");
+  svc.forgetCity(); // performPrivateAuthCleanup while PostHog waits for ATT
+  makeReady();
+  assertEquals(calls, [
+    ["unregister", "city"],
+    ["setPersonProperties", { install_af_status: "Organic" }, {}, false],
+  ]);
+  // A city registered after the clear wins over it (no clear is sent).
+  const again = await load();
+  again.svc.forgetCity();
+  again.svc.registerCity("Paris");
+  again.makeReady();
+  assertEquals(again.calls, [["register", { city: "Paris" }], ["setPersonProperties", { city: "Paris" }, {}, false]]);
+  // No sign-out: nothing is cleared.
+  const plain = await load();
+  plain.makeReady();
+  assertEquals(plain.calls, []);
+});
+
+Deno.test("P-7 an event that must not be lost waits for the client, keeping its id and time", async () => {
+  const { svc, calls, makeReady } = await load();
+  const at = new Date("2026-12-16T10:00:00Z");
+  svc.captureWhenReady("activated", { activation_kind: "save", card_id: undefined }, { uuid: "u-id", timestamp: at });
+  assertEquals(calls, []);
+  makeReady();
+  assertEquals(calls, [["capture", "activated", { activation_kind: "save" }, { uuid: "u-id", timestamp: at }]]);
+  // Ready: sent at once.
+  calls.length = 0;
+  svc.captureWhenReady("activated", { activation_kind: "rsvp" });
+  assertEquals(calls, [["capture", "activated", { activation_kind: "rsvp" }, {}]]);
+  // At most five are held (the oldest goes).
+  const many = await load();
+  for (let i = 0; i < 7; i += 1) many.svc.captureWhenReady("activated", { n: i });
+  many.makeReady();
+  assertEquals(many.calls.map((c) => (c[2] as { n: number }).n), [2, 3, 4, 5, 6]);
+});
+
+Deno.test("P-8 held events are dropped by a sign-out, by turning analytics off, and never kept while it is off", async () => {
+  const signOut = await load();
+  signOut.svc.captureWhenReady("activated", { activation_kind: "save" });
+  signOut.svc.forgetCity();
+  signOut.makeReady();
+  assertEquals(signOut.calls.filter((c) => c[0] === "capture"), []);
+  const off = await load();
+  off.svc.captureWhenReady("activated", { activation_kind: "save" });
+  off.svc.optOut();
+  off.makeReady();
+  assertEquals(off.calls.filter((c) => c[0] === "capture"), []);
+  const offFirst = await load(true);
+  offFirst.svc.captureWhenReady("activated", { activation_kind: "save" });
+  offFirst.state.analyticsOptOut = false;
+  offFirst.makeReady();
+  assertEquals(offFirst.calls.filter((c) => c[0] === "capture"), []);
+  // Off when the client starts: what is held is not sent.
+  const offAtStart = await load();
+  offAtStart.svc.captureWhenReady("activated", { activation_kind: "save" });
+  offAtStart.state.analyticsOptOut = true;
+  offAtStart.makeReady();
+  assertEquals(offAtStart.calls.filter((c) => c[0] === "capture"), []);
+});
+
+Deno.test("P-9 the session generation changes on every forgetCity, and only then", async () => {
+  const { svc, makeReady } = await load();
+  const start = svc.sessionGeneration();
+  svc.registerCity("Lagos");
+  makeReady();
+  svc.identify("u-1");
+  assertEquals(svc.sessionGeneration(), start);
+  svc.forgetCity();
+  assertEquals(svc.sessionGeneration(), start + 1);
+  svc.forgetCity();
+  assertEquals(svc.sessionGeneration(), start + 2);
+});
+
+Deno.test("P-10 an event held for a person is sent only as that person: when the client starts as them, or once identified", async () => {
+  // The client starts as someone else (the device's last id): held until identify.
+  const { svc, calls, makeReady, distinct } = await load();
+  distinct.id = "anon-9";
+  svc.captureWhenReady("activated", { activation_kind: "save" }, {
+    uuid: "u-id", distinctId: "user-A", setOnce: { activated_at: "2026-12-16T10:00:00.000Z", activation_kind: "save" },
+  });
+  makeReady();
+  assertEquals(calls.filter((c) => c[0] === "capture"), []);
+  svc.identify("user-A");
+  assertEquals(calls.filter((c) => c[0] === "capture"), [[
+    "capture", "activated",
+    { activation_kind: "save", $set_once: { activated_at: "2026-12-16T10:00:00.000Z", activation_kind: "save" } },
+    { uuid: "u-id" },
+  ]]);
+  // Already identified as them: sent at once. As someone else: held.
+  calls.length = 0;
+  svc.captureWhenReady("activated", { activation_kind: "rsvp" }, { distinctId: "user-A" });
+  svc.captureWhenReady("activated", { activation_kind: "rsvp" }, { distinctId: "user-B" });
+  assertEquals(calls.filter((c) => c[0] === "capture").length, 1);
+  // The client starts already as them (the saved id): sent on start.
+  const same = await load();
+  same.distinct.id = "user-A";
+  same.svc.captureWhenReady("activated", { activation_kind: "save" }, { distinctId: "user-A" });
+  same.makeReady();
+  assertEquals(same.calls.filter((c) => c[0] === "capture").length, 1);
+  // Held for A, then a sign-out: never sent, not even after identify(A).
+  const gone = await load();
+  gone.svc.captureWhenReady("activated", { activation_kind: "save" }, { distinctId: "user-A" });
+  gone.makeReady();
+  gone.svc.forgetCity();
+  gone.svc.identify("user-A");
+  assertEquals(gone.calls.filter((c) => c[0] === "capture"), []);
+});
+
+Deno.test("P-11 a build with no client (web, no key) holds nothing", async () => {
+  const { svc, calls, mod } = await load();
+  // initialize() on web marks the service started with no client.
+  (svc as unknown as { initialized: boolean }).initialized = true;
+  svc.captureWhenReady("activated", { activation_kind: "save" });
+  assertEquals((svc as unknown as { pendingEvents: unknown[] }).pendingEvents, []);
+  assertEquals(calls, []);
+  void mod;
+});
+
+Deno.test("P-12 no code still calls the old cityGeneration name", async () => {
+  for (const path of ["../postHogService.ts", "../explorerFunnelAnalytics.ts", "../../components/OnboardingFlow.tsx"]) {
+    const src = await Deno.readTextFile(new URL(path, import.meta.url));
+    if (src.includes("cityGeneration")) throw new Error(`${path} still calls cityGeneration`);
+  }
+});
+Deno.test("PR-A1c a held event goes out after the city it was waiting with (it carries the city)", async () => {
+  const { svc, calls, makeReady } = await load();
+  svc.registerCity("Lagos");
+  svc.captureWhenReady("activated", { activation_kind: "save" });
+  makeReady();
+  const reg = calls.findIndex((c) => c[0] === "register" && c[1].city === "Lagos");
+  const cap = calls.findIndex((c) => c[0] === "capture");
+  if (!(reg >= 0 && cap > reg)) throw new Error(`city must be registered before the held event: ${JSON.stringify(calls)}`);
+});
+
+Deno.test("PR-A1c2 on identify, the city is re-applied before held events are flushed", async () => {
+  const { svc, calls, makeReady, distinct } = await load();
+  distinct.id = "anon";
+  svc.registerCity("Lagos");
+  makeReady();
+  svc.captureWhenReady("activated", { activation_kind: "save" }, { distinctId: "u-1" });
+  calls.length = 0;
+  svc.identify("u-1");
+  const reg = calls.findIndex((c) => c[0] === "register" && c[1].city === "Lagos");
+  const cap = calls.findIndex((c) => c[0] === "capture");
+  if (!(reg >= 0 && cap > reg)) throw new Error(JSON.stringify(calls));
+});
+
+Deno.test("PR-A6d a client whose distinct id cannot be read holds a person's event", async () => {
+  const { svc, calls, makeReady, client } = await load();
+  makeReady();
+  client.getDistinctId = () => { throw new Error("native"); };
+  svc.captureWhenReady("activated", { activation_kind: "save" }, { distinctId: "u-1" });
+  assertEquals(calls.filter((c) => c[0] === "capture"), []);
+});
+
+Deno.test("PR-A4b reset drops held events", async () => {
+  const { svc, calls, makeReady } = await load();
+  svc.captureWhenReady("activated", { activation_kind: "save" });
+  svc.reset();
+  makeReady();
+  assertEquals(calls.filter((c) => c[0] === "capture"), []);
+});
+
+// The real SDK loads its saved state after it is built: until then it knows no
+// distinct id (''), and identify/capture wait for it.
+function loadingClient(client: Record<string, unknown>, calls: unknown[][], stored: string) {
+  let loaded = false;
+  let finish!: () => void;
+  const done = new Promise<void>((r) => (finish = r));
+  const deferred: Array<() => void> = [];
+  const realIdentify = client.identify as (...a: unknown[]) => void;
+  const realCapture = client.capture as (...a: unknown[]) => void;
+  let id = stored;
+  client.getDistinctId = () => (loaded ? id : "");
+  client.identify = (...a: unknown[]) => {
+    const run = () => {
+      realIdentify(...a);
+      id = a[0] as string;
+    };
+    loaded ? run() : deferred.push(run);
+  };
+  client.capture = (...a: unknown[]) => (loaded ? realCapture(...a) : deferred.push(() => realCapture(...a)));
+  client.ready = () => done;
+  return {
+    load: async () => {
+      loaded = true;
+      for (const run of deferred.splice(0)) run();
+      finish();
+      await done;
+      await Promise.resolve();
+    },
+  };
+}
+
+Deno.test("P-13 a held event goes out once the SDK has loaded the claimant's saved id", async () => {
+  const { svc, calls, makeReady, client } = await load();
+  const sdk = loadingClient(client, calls, "user-A");
+  svc.captureWhenReady("activated", { activation_kind: "ticket" }, { distinctId: "user-A" });
+  makeReady();
+  assertEquals(calls.filter((c) => c[0] === "capture"), [], "not before the SDK knows who it is");
+  await sdk.load();
+  assertEquals(calls.filter((c) => c[0] === "capture").length, 1);
+  // Saved as someone else: still held.
+  const other = await load();
+  const sdk2 = loadingClient(other.client, other.calls, "user-B");
+  other.svc.captureWhenReady("activated", { activation_kind: "ticket" }, { distinctId: "user-A" });
+  other.makeReady();
+  await sdk2.load();
+  assertEquals(other.calls.filter((c) => c[0] === "capture"), []);
+});
+
+Deno.test("P-14 a claim answered, or an identify made, while the SDK loads still goes out", async () => {
+  const { svc, calls, makeReady, client } = await load();
+  const sdk = loadingClient(client, calls, "anon-7");
+  makeReady();
+  svc.captureWhenReady("activated", { activation_kind: "save" }, { distinctId: "user-A" });
+  svc.identify("user-A");
+  await sdk.load();
+  const order = calls.filter((c) => c[0] === "identify" || c[0] === "capture").map((c) => c[0]);
+  assertEquals(order, ["identify", "capture"]);
+});
+
+Deno.test("P-15 someone signed in before the client started is identified when it starts, before their city and properties", async () => {
+  const { svc, calls, makeReady } = await load();
+  svc.identify("user-A", { plan: "free" });
+  svc.registerCity("Lagos");
+  svc.captureWhenReady("activated", { activation_kind: "save" }, { distinctId: "user-A" });
+  makeReady();
+  assertEquals(calls.map((c) => c[0]), ["identify", "register", "register", "setPersonProperties", "capture"]);
+  assertEquals(calls[0], ["identify", "user-A", { plan: "free" }]);
+  // A sign-out before the client starts forgets who was signed in.
+  const gone = await load();
+  gone.svc.identify("user-A");
+  gone.svc.forgetCity();
+  gone.makeReady();
+  assertEquals(gone.calls.filter((c) => c[0] === "identify"), []);
+  // So does reset.
+  const reset = await load();
+  reset.svc.identify("user-A");
+  reset.svc.reset();
+  reset.makeReady();
+  assertEquals(reset.calls.filter((c) => c[0] === "identify"), []);
+});
+
+Deno.test("P-16 a claim queued after the client started and identified, but before the SDK loaded, still goes out once loaded", async () => {
+  const { svc, calls, makeReady, client } = await load();
+  const sdk = loadingClient(client, calls, "user-A");
+  makeReady();
+  svc.identify("user-A"); // deferred by the SDK; nothing was held yet
+  svc.captureWhenReady("activated", { activation_kind: "ticket" }, { distinctId: "user-A" });
+  await sdk.load();
+  assertEquals(calls.filter((c) => c[0] === "capture").length, 1);
+});
+
+Deno.test("P-17 PostHog starts once, however many callers start it at the same time", async () => {
+  const { svc } = await load();
+  let starts = 0;
+  let finish!: () => void;
+  (svc as unknown as { startClient: () => Promise<void> }).startClient = () => {
+    starts += 1;
+    return new Promise<void>((r) => (finish = r));
+  };
+  const first = svc.initialize();
+  const second = svc.initialize();
+  if (first !== second) throw new Error("a second caller must join the first start, not begin another");
+  assertEquals(starts, 1);
+  finish();
+  await first;
+  await svc.initialize();
+  assertEquals(starts, 1, "started once for good");
+  const src = await Deno.readTextFile(new URL("../postHogService.ts", import.meta.url));
+  // A start that finds a client already adopted after its import stops.
+  if (!src.includes('const PostHogClass = (await import("posthog-react-native")).default;\n      if (this.initialized) return;')) {
+    throw new Error("re-check after the SDK import");
+  }
 });

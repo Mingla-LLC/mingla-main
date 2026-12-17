@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4847-FLOW-PUBLIC-NO-SCORE | issue #4847 | the public projection of a live flow (site_public_forms) carries question wording and answer labels only: no points, cut-offs, rules, Route paths or conditions, grades or owner; a draft or paused flow is not served.
 -- MINGLA-INVARIANT: I-4847-STAFF-BOOK-CRM-ONLY | issue #4847 | only a CRM-area staff member prepares or links a staff booking, never for a Do not contact card, and the link moves the card to Demo booked on the linked-demo proof with the staff member as actor.
--- issue #4847 M54 (20290127104847_issue_4847_m54_flows_followons.sql), Flows build stage S4b. Run after the full chain on PostgreSQL 17.
+-- issue #4847 M54 (20290205104847_issue_4847_m54_flows_followons.sql), Flows build stage S4b. Run after the full chain on PostgreSQL 17.
 --
 --   B-1..B-6  Book it for them: prepare (details carry over), refusals (no area, Do not contact, no email), link (Demo booked,
 --             proof actor, History, audit), a public booking cannot be linked as a staff one, a booking with no social saves
