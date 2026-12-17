@@ -486,7 +486,10 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
   }, [router]);
   useEffect(() => {
     if (resumeToken === null) return;
-    stripResumeParams();
+    // #4928 S3 (carried P4): on arrival only the router strips the token. A history.replaceState
+    // here ran before the router's own update and was undone by it, so the address flipped
+    // token -> clean -> token -> clean. The outcome below strips both ways, after it settles.
+    router.setParams({ resume: undefined, code: undefined } as never);
     let cancelled = false;
     loadUnfinishedCheckoutService()
       .then((service) => {
@@ -558,7 +561,7 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     }
     setBuyer(plan.buyer);
     if (plan.discountCode !== null) setDiscountCode(plan.discountCode);
-    service.rememberResumeWelcome(eventId, plan.firstName);
+    service.rememberResumeWelcome(eventId, plan.firstName, plan.trimmed);
     router.replace(`/checkout/${eventId}/buyer` as never);
   }, [
     eventId,

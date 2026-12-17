@@ -1165,7 +1165,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           >
             <Icon name="check" size={16} color={color.success} />
             <Text style={styles.resumeWelcomeText}>
-              {resumeWelcomeCopy(resumeWelcome.firstName)}
+              {resumeWelcomeCopy(resumeWelcome.firstName, resumeWelcome.trimmed === true)}
             </Text>
           </View>
         ) : null}

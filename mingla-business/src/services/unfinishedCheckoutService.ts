@@ -237,6 +237,12 @@ export type ResumePlan =
       buyer: { name: string; email: string; phone: string };
       discountCode: string | null;
       firstName: string | null;
+      /**
+       * #4928 S3 (carried P3): fewer seats are left than the saved cart asked for, so only what
+       * can still be bought was restored (the reminder sender treats fewer-than-the-cart as sold
+       * out too). The welcome banner says so.
+       */
+      trimmed: boolean;
     }
   | { kind: "waitlist"; ticketId: string; name: string; email: string }
   | { kind: "none" };
@@ -296,45 +302,65 @@ export const planResumeRestore = (input: {
     answer.eventDateId !== null && known.has(answer.eventDateId) ? answer.eventDateId : null;
   const firstName = answer.name.split(/\s+/)[0] ?? "";
   const codeParam = input.codeParam?.trim() ?? "";
+  // Only what can still be bought: a ticket with fewer left than the cart asked for keeps the
+  // seats that are left (`capacity` is the remaining count on the public event).
+  let trimmed = false;
+  const lines = onSale.map(({ line, ticket }) => {
+    let quantity =
+      ticket.maxPurchaseQty != null && ticket.maxPurchaseQty > 0
+        ? Math.min(line.quantity, ticket.maxPurchaseQty)
+        : line.quantity;
+    if (!ticket.isUnlimited && ticket.capacity !== null && ticket.capacity < quantity) {
+      quantity = Math.max(0, ticket.capacity);
+      trimmed = true;
+    }
+    return { ticketTypeId: line.ticketTypeId, quantity };
+  });
   return {
     kind: "restore",
-    lines: onSale.map(({ line, ticket }) => ({
-      ticketTypeId: line.ticketTypeId,
-      quantity:
-        ticket.maxPurchaseQty != null && ticket.maxPurchaseQty > 0
-          ? Math.min(line.quantity, ticket.maxPurchaseQty)
-          : line.quantity,
-    })),
+    lines,
     eventDateId,
     eventDateIds,
     buyer: { name: answer.name, email: answer.email, phone: answer.phone },
     // The host's code attached to this reminder wins; `?code=` from the same link is the fallback.
     discountCode: answer.discountCode ?? (codeParam.length > 0 ? codeParam.slice(0, 64) : null),
     firstName: firstName.length > 0 ? firstName : null,
+    trimmed,
   };
 };
 
 // The welcome-back banner on Your details, for this tab only (UI state, never persisted).
-const resumeWelcome = new Map<string, { firstName: string | null }>();
+export interface ResumeWelcome {
+  firstName: string | null;
+  /** #4928 S3: fewer seats were left, so only what can still be bought was restored. */
+  trimmed?: true;
+}
+const resumeWelcome = new Map<string, ResumeWelcome>();
 
-export const rememberResumeWelcome = (eventId: string, firstName: string | null): void => {
-  resumeWelcome.set(eventId, { firstName });
+export const rememberResumeWelcome = (
+  eventId: string,
+  firstName: string | null,
+  trimmed = false,
+): void => {
+  resumeWelcome.set(eventId, trimmed ? { firstName, trimmed: true } : { firstName });
 };
 
 export const readResumeWelcome = (
   eventId: string | null,
-): { firstName: string | null } | null =>
+): ResumeWelcome | null =>
   eventId === null ? null : (resumeWelcome.get(eventId) ?? null);
 
 export const forgetResumeWelcome = (eventId: string | null): void => {
   if (eventId !== null) resumeWelcome.delete(eventId);
 };
 
-/** Copy for the banner (design §1, spec §4.4). */
-export const resumeWelcomeCopy = (firstName: string | null): string =>
-  firstName === null
-    ? "Welcome back. We kept your details. Prices and seats are checked again before you pay."
-    : `Welcome back, ${firstName}. We kept your details. Prices and seats are checked again before you pay.`;
+/** Copy for the banner (design §1, spec §4.4); `trimmed` when fewer seats were left (S3). */
+export const resumeWelcomeCopy = (firstName: string | null, trimmed = false): string => {
+  const hello = firstName === null ? "Welcome back." : `Welcome back, ${firstName}.`;
+  return trimmed
+    ? `${hello} Fewer seats are left now, so we kept only what you can still buy. Prices and seats are checked again before you pay.`
+    : `${hello} We kept your details. Prices and seats are checked again before you pay.`;
+};
 
 export const resumeSoldOutCopy = (eventName: string): string =>
   `${eventName} is sold out. Join the waitlist and we'll tell you if seats open up.`;

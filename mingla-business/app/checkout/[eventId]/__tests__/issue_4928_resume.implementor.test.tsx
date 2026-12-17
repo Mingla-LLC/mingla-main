@@ -7,6 +7,9 @@
  *   D2  sold out: the existing waitlist sheet opens with name and email carried over.
  *   D3  an expired, paid or tampered token opens the normal checkout: no banner, no details.
  *   X   a link for event A opened on event B's address never fills B with A's details.
+ *   S3  (carried from the S2 retest) fewer seats left than the cart: only what can be bought is
+ *       restored and the banner says so; on arrival the token leaves through the router alone, so
+ *       the address does not flip back and forth.
  *
  * FAILS-ON-REVERT: drop the `planResumeRestore` call's restore branch in index.tsx (or the
  * `rememberResumeWelcome` line) and D1 goes red; drop `initialName`/`initialEmail` from
@@ -495,6 +498,17 @@ describe("#4928 S2 — Your details after a Finish booking link", () => {
     await act(async () => tree.unmount());
   });
 
+  // #4928 S3 (carried P3). FAILS-ON-REVERT: drop `resumeWelcome.trimmed` from buyer.tsx's banner.
+  test("S3 fewer seats left: the banner says only what can still be bought was kept", async () => {
+    rememberResumeWelcome(EVENT_ID, "Tolu", true);
+    const tree = await mountBuyer();
+    const banner = tree.root.findAllByProps({ testID: "issue-4928-resume-welcome" });
+    expect(textOf(banner[0])).toContain(
+      "Welcome back, Tolu. Fewer seats are left now, so we kept only what you can still buy.",
+    );
+    await act(async () => tree.unmount());
+  });
+
   test("D3 no Finish booking link: no banner", async () => {
     const tree = await mountBuyer();
     expect(tree.root.findAllByProps({ testID: "issue-4928-resume-welcome" })).toHaveLength(0);
@@ -544,5 +558,56 @@ describe("#4928 S2 — the restore plan (pure)", () => {
     if (plan.kind !== "restore") return;
     expect(plan.lines).toEqual([{ ticketTypeId: TICKET_ID, quantity: 1 }]);
     expect(plan.firstName).toBeNull();
+  });
+});
+
+// #4928 S3 — items carried from the S2 retest (comment 7789778804).
+describe("#4928 S3 — Finish booking with fewer seats, and a steady address", () => {
+  // FAILS-ON-REVERT: drop the remaining-seat clamp in planResumeRestore and the cart keeps 2.
+  test("P3 one seat left, two in the saved cart: one is restored and the banner is told", async () => {
+    tickets = [{ ...PAID_TIER, capacity: 1 }];
+    invoke.mockResolvedValue({ data: VALID_ANSWER, error: null });
+    const tree = await mountCart();
+    const cart = cartSnapshot as CartState;
+    expect(cart.lines).toHaveLength(1);
+    expect(cart.lines[0]).toEqual(expect.objectContaining({ ticketTypeId: TICKET_ID, quantity: 1 }));
+    expect(router.replace).toHaveBeenCalledWith(`/checkout/${EVENT_ID}/buyer`);
+    expect(readResumeWelcome(EVENT_ID)).toEqual({ firstName: "Tolu", trimmed: true });
+    await act(async () => tree.unmount());
+  });
+
+  test("P3 the plan: trimmed only when fewer are left than asked; unlimited tickets are never trimmed", () => {
+    const base = {
+      routeEventId: EVENT_ID,
+      occurrenceIds: [] as string[],
+      salesOpen: true,
+      codeParam: null,
+      nowMs: Date.parse("2099-01-01T00:00:00Z"),
+      answer: parseResumeAnswer(VALID_ANSWER),
+    };
+    const one = planResumeRestore({ ...base, tickets: [{ ...PAID_TIER, capacity: 1 }] });
+    expect(one.kind === "restore" && one.lines).toEqual([{ ticketTypeId: TICKET_ID, quantity: 1 }]);
+    expect(one.kind === "restore" && one.trimmed).toBe(true);
+    const plenty = planResumeRestore({ ...base, tickets: [{ ...PAID_TIER, capacity: 5 }] });
+    expect(plenty.kind === "restore" && plenty.trimmed).toBe(false);
+    expect(plenty.kind === "restore" && plenty.lines[0]?.quantity).toBe(2);
+    const unlimited = planResumeRestore({
+      ...base,
+      tickets: [{ ...PAID_TIER, isUnlimited: true, capacity: null as unknown as number }],
+    });
+    expect(unlimited.kind === "restore" && unlimited.trimmed).toBe(false);
+  });
+
+  // #4928 S3 (carried P4): on arrival the address flipped token -> clean -> token -> clean,
+  // because history.replaceState ran before the router's own update wrote the old params back.
+  // FAILS-ON-REVERT: strip with history.replaceState on arrival again and replaceState is called
+  // while the answer is still pending.
+  test("P4 on arrival the token leaves through the router only (no replaceState until the outcome)", async () => {
+    invoke.mockImplementation(() => new Promise(() => undefined));
+    const tree = await mountCart();
+    expect(router.setParams).toHaveBeenCalledWith({ resume: undefined, code: undefined });
+    expect(routeParams.resume).toBeUndefined();
+    expect(replaceState).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
   });
 });
