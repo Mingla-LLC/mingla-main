@@ -958,6 +958,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
   // #4514 wave 5 — Details › Questions: the same field and terms checks as
   // the final submit, then the step opens; without a form, submit as before.
   const handleDetailsContinue = useCallback((): void => {
+    commitQuoteContact();
     if (!hasFormStep) {
       void handleContinue();
       return;
@@ -969,7 +970,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       return;
     }
     setQuestionsOpen(true);
-  }, [hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
+  }, [commitQuoteContact, hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
 
   const handleQuestionsContinue = useCallback(
     (answers: CheckoutBrandFormAnswers | null): void => {
@@ -1395,10 +1396,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           <View pointerEvents={continueDisabled ? "none" : "auto"}>
             <Button
               label={continueLabel}
-              onPress={(): void => {
-                commitQuoteContact();
-                handleDetailsContinue();
-              }}
+              onPress={handleDetailsContinue}
               variant="primary"
               accentColor={ctaAccent}
               accentGradient={ctaAccentGradient}

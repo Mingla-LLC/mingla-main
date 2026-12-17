@@ -63,7 +63,11 @@ describe("#4934 all nine buyer screens use the shared failure layer", () => {
     (path) => {
       const source = read(path);
       expect(source).toMatch(/if \(field !== "name"\) commitQuoteContact\(\);/);
-      expect(source).toMatch(/commitQuoteContact\(\);\s*\n\s*(void )?handle\w*Continue\(\);/);
+      // Continue commits the contact first: inline before the handler (trip), or as the
+      // handler's first line where #4514 pins onPress={handleDetailsContinue} (event, experience).
+      expect(source).toMatch(
+        /commitQuoteContact\(\);\s*\n\s*(void )?handle\w*Continue\(\);|const handleDetailsContinue = useCallback\(\(\): void => \{\s*\n\s*commitQuoteContact\(\);/,
+      );
       expect(source).toContain("shouldRetryQuoteOnDisabledTap({");
     },
   );

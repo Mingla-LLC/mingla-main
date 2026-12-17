@@ -606,6 +606,7 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
   const continueLabel = hasFormStep ? "Continue" : finalLabel;
 
   const handleDetailsContinue = useCallback((): void => {
+    commitQuoteContact();
     if (!hasFormStep) {
       void handleContinue();
       return;
@@ -617,7 +618,7 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
       return;
     }
     setQuestionsOpen(true);
-  }, [hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
+  }, [commitQuoteContact, hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
 
   const handleQuestionsContinue = useCallback(
     (answers: CheckoutBrandFormAnswers | null): void => {
@@ -1003,10 +1004,7 @@ export default function CheckoutExperienceBuyerScreen(): React.ReactElement {
           <View pointerEvents={continueDisabled ? "none" : "auto"}>
             <Button
               label={continueLabel}
-              onPress={(): void => {
-                commitQuoteContact();
-                handleDetailsContinue();
-              }}
+              onPress={handleDetailsContinue}
               variant="primary"
               size="lg"
               fullWidth
