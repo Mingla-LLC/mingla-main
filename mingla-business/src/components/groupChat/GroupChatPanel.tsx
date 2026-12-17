@@ -74,6 +74,7 @@ import {
   insertMention,
   mentionsStillInText,
   type GuestMention,
+  guestMediaSendNeedsConfirm,
 } from "./guestChatComposerModel";
 import { useEventGroupChat } from "../../hooks/useEventGroupChat";
 import { useEventGroupChatModeration } from "../../hooks/useEventGroupChatModeration";
@@ -329,7 +330,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   };
 
   // D7: photos (shrunk first), videos and GIFs, one at a time, as the brand.
-  const sendMediaFiles = async (files: BrandGroupPickedFile[]): Promise<void> => {
+  const sendMediaFilesNow = async (files: BrandGroupPickedFile[]): Promise<void> => {
     if (conversationId === null) return;
     const accepted = files.filter((file) => guestChatMediaKind(file.mimeType) !== null);
     if (accepted.length < files.length) showAlert("Some files weren't added", guestChatMediaErrorCopy("unsupported_type"));
@@ -351,6 +352,27 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
       }
     }
     await chat.refresh();
+  };
+
+  // #4931: in Broadcast, media asks the same confirm as text (once per thread open).
+  const sendMediaFiles = async (files: BrandGroupPickedFile[]): Promise<void> => {
+    if (conversationId === null || files.length === 0) return;
+    if (!guestMediaSendNeedsConfirm(broadcastOnly, sendConfirmed)) {
+      await sendMediaFilesNow(files);
+      return;
+    }
+    const copy = guestConfirmCopy(t, guestCount, brandName, broadcastOnly);
+    showAlert(copy.title, copy.description, [
+      { text: copy.cancelLabel, style: "cancel" },
+      {
+        text: copy.confirmLabel,
+        onPress: () => {
+          if (thread) thread.onSendConfirmed();
+          else setLocalConfirmed(true);
+          void sendMediaFilesNow(files);
+        },
+      },
+    ]);
   };
 
   const pickFrom = async (source: "photos" | "camera"): Promise<void> => {

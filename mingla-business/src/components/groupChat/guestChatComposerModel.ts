@@ -25,3 +25,11 @@ export function insertMention(draft: string, name: string): string {
 export function mentionsStillInText(mentions: readonly GuestMention[], text: string): GuestMention[] {
   return mentions.filter((m) => text.includes(`@${m.name}`)).slice(0, 10);
 }
+
+/**
+ * #4931: photos, videos and GIFs ask the same "Broadcast to N guests?" check
+ * as text, once per thread open. Open chat never asks for media.
+ */
+export function guestMediaSendNeedsConfirm(broadcastOnly: boolean, confirmedThisOpen: boolean): boolean {
+  return broadcastOnly && !confirmedThisOpen;
+}
