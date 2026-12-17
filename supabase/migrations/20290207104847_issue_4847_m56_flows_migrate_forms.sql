@@ -1011,7 +1011,7 @@ BEGIN
 END;
 $fn$;
 
--- Copied from 20290203104847_issue_4847_m52_flows_server_rules.sql; #4847 M56: the flow rule applies to flow runs only; a moved form's own unfinished sessions keep the form rule.
+-- Copied from 20290203104847_issue_4847_m52_flows_server_rules.sql; #4847 M56: the flow rule applies to flow runs only; a moved form's own unfinished sessions keep the form rule; a name clash makes a twin card titled by the real name (final gate 3 follow-up).
 CREATE OR REPLACE FUNCTION public.forms_session_make_card(p_session_id uuid) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
@@ -1102,9 +1102,11 @@ BEGIN
     'owners', CASE WHEN v_pick IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_pick) END,
     'identifiers', v_idents);
   v_res := public.crm_record_create_core(v_pipeline, v_fields, 'system@usemingla.com', 'system');
+  -- #4847 final gate 3 follow-up (as in M52): a name clash is a second person. Their card keeps the real name as its title
+  -- (never "Name (phone or email)"), with the hidden twin mark in the live-name key; crm_duplicate_candidates shows the
+  -- pair. Cards made before this change keep their titles.
   IF v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'name' THEN
-    v_name := left(format('%s (%s)', s.name, COALESCE(s.phone_e164, s.email)), 160);
-    v_res := public.crm_record_create_core(v_pipeline, v_fields || jsonb_build_object('name', v_name), 'system@usemingla.com', 'system');
+    v_res := public.crm_record_create_core(v_pipeline, v_fields || jsonb_build_object('name_twin', true), 'system@usemingla.com', 'system');
   END IF;
 
   IF v_res->>'status' = 'created' THEN

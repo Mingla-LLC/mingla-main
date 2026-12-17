@@ -38,6 +38,9 @@
 --        hidden twin mark in the key), returns land on their own card, the pair shows as a possible duplicate, every
 --        reader shows the name only, and the name rule is unchanged for everyone else (fails on revert: restore the
 --        bracketed and marked retry in flows_card_for_response)
+--   US-1..US-4 final gate 3 follow-up: the unfinished-form sweep's name-clash card is titled by the real name with the
+--        hidden twin mark, holds her contacts, is paired as a possible duplicate (fails on revert: restore the
+--        "Name (contact)" retry in forms_session_make_card)
 --
 -- FAILS-ON-REVERT: on the chain without M52 the suite fails at once (flows_step missing). Proven by deleting single fix
 -- lines (see the S2 report on #4847): the identifier-first match (C-1, C-3), the history gate on the call triggers (H-1),
@@ -668,6 +671,41 @@ BEGIN
   PERFORM pg_temp.chk('TW-7 signed-in people cannot write the mark',
     has_column_privilege('authenticated', 'public.crm_records', 'name_twin', 'UPDATE')::text || '|' || has_column_privilege('anon', 'public.crm_records', 'name_twin', 'SELECT')::text,
     'false|false');
+END
+$t$;
+
+-- US-1..US-4 -------------------------------------------------------------------
+-- Final gate 3 follow-up: the unfinished-form sweep's card for a person whose name another live card holds is titled by
+-- the real name (never "Name (phone or email)"), carries the hidden twin mark, holds the person's contacts, is paired
+-- as a possible duplicate, and never lands on the namesake's card. Only the sweep's system channel may ask for a twin.
+DO $t$
+DECLARE
+  c_sys constant uuid := '48475200-0000-4000-a000-0000000000fe';
+  v_def jsonb; v_form uuid; v_ver uuid; v_first uuid; v_ses uuid; v_card uuid; r jsonb;
+BEGIN
+  v_def := jsonb_build_object('v', 1, 'audience', 'host',
+             'fields', '[{"key":"name","type":"name","label":"Your name","required":true},{"key":"email","type":"email","label":"Email","required":true},{"key":"phone","type":"phone","label":"WhatsApp","required":true}]'::jsonb,
+             'ads', '{"lead_on":true,"goal":"none"}'::jsonb, 'routing', '{"card":{"on":true}}'::jsonb, 'capture', '{"unfinished":true}'::jsonb);
+  INSERT INTO public.forms (key, name, audience, status, draft, created_by, updated_by) VALUES ('m52-us', 'M52 sweep twins', 'host', 'draft', v_def, c_sys, c_sys) RETURNING id INTO v_form;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by)
+  VALUES (v_form, 1, v_def, encode(sha256(convert_to(v_def::text, 'UTF8')), 'hex'), c_sys) RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_form;
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Yemi Ade', 'contact', 'Yemi Ade', 'channel', 'email', 'owners', '[]'::jsonb,
+         'identifiers', '[{"kind":"email","value":"yemi.one@lantern-us.org"}]'::jsonb), 'seth.us@example.test', NULL);
+  v_first := (r->'record'->>'id')::uuid;
+  INSERT INTO public.form_sessions (form_id, form_version_id, session_key, name, email, phone_e164, status, unfinished_at, answered_count, field_count, page_path)
+  VALUES (v_form, v_ver, gen_random_uuid(), 'Yemi Ade', 'yemi.two@lantern-us.org', '+2348030006601', 'unfinished', now(), 2, 3, '/apply/m52-us') RETURNING id INTO v_ses;
+  v_card := public.forms_session_make_card(v_ses);
+  PERFORM pg_temp.chk('US-1 the sweep makes her own card, never the namesake''s',
+    ((v_card IS NOT NULL AND v_card <> v_first)::text) || '|' || (SELECT outcome FROM public.form_sessions WHERE id = v_ses), 'true|card_made');
+  PERFORM pg_temp.chk('US-1 its title is her name only (no phone, no email, no mark)', (SELECT name FROM public.crm_records WHERE id = v_card), 'Yemi Ade');
+  PERFORM pg_temp.chk('US-2 only the sweep card carries the hidden twin mark, and it holds her contacts',
+    (SELECT string_agg((name_twin IS NOT NULL)::text, ',' ORDER BY created_at) FROM public.crm_records WHERE id IN (v_first, v_card)) || '|' ||
+    (SELECT count(*)::text FROM public.crm_record_identifiers WHERE record_id = v_card), 'false,true|2');
+  PERFORM pg_temp.chk('US-3 staff see the pair as a possible duplicate',
+    (SELECT count(*)::text FROM public.crm_duplicate_candidates('hosts', v_card) d WHERE v_first IN (d.a_id, d.b_id)), '1');
+  PERFORM pg_temp.chk('US-4 a system actor on another channel cannot ask for a twin',
+    left(pg_temp.st($q$SELECT public.crm_record_create_core('hosts', '{"name":"Yemi Ade","name_twin":true,"owners":[]}'::jsonb, 'system@usemingla.com', 'agent')$q$), 5), '22023');
 END
 $t$;
 

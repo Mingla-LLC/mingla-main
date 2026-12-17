@@ -111,7 +111,8 @@ COMMENT ON COLUMN public.ad_match_contexts.wbraid IS '#4847 M52: the Google web-
 -- phone or a random mark. The live-name key keeps one card per person name and business for everyone (Admin, agents,
 -- imports), and a hidden twin mark joins the key only on a card a flow made for a second person whose name another
 -- live card already holds (crm_record_create_core sets it, for the flows actor only). No screen, list, search, email
--- or agent reads name_twin; crm_duplicate_candidates pairs a twin with its namesake ("Possible duplicate").
+-- or agent reads name_twin; crm_duplicate_candidates pairs a twin with its namesake ("Possible duplicate"). The
+-- unfinished-form sweep (forms_session_make_card) makes its name-clash cards the same way. Existing rows are untouched.
 ALTER TABLE public.crm_records ADD COLUMN name_twin uuid;
 COMMENT ON COLUMN public.crm_records.name_twin IS
   '#4847 M52: hidden. Set only on a card a flow made for a second person with a live card''s name (and business), so both keep their real name as the title. Part of crm_records_live_name_key; never shown.';
@@ -1270,11 +1271,13 @@ BEGIN
     END IF;
     p_fields := p_fields - 'business_name' - 'person_known';
   END IF;
-  -- #4847 M52 (final gate 3 P2-F4-4): a flow that found a person's name (and business) on another live card asks for a
-  -- twin: the card keeps the real name as its title and a hidden mark joins the live-name key. The flows actor only;
-  -- for anyone else the key is left in place and refused as an unknown field, as before.
-  IF jsonb_typeof(p_fields) = 'object' AND p_fields ? 'name_twin' AND p_actor = 'flows@usemingla.com'
-     AND COALESCE(p_via, '') LIKE 'flow-%' THEN
+  -- #4847 M52 (final gate 3 P2-F4-4): a flow (or the unfinished-form sweep) that found a person's name (and business)
+  -- on another live card asks for a twin: the card keeps the real name as its title and a hidden mark joins the
+  -- live-name key. Those two system callers only (the flows actor on a flow- channel; the sweep's system actor on the
+  -- system channel); for anyone else the key is left in place and refused as an unknown field, as before.
+  IF jsonb_typeof(p_fields) = 'object' AND p_fields ? 'name_twin'
+     AND ((p_actor = 'flows@usemingla.com' AND COALESCE(p_via, '') LIKE 'flow-%')
+          OR (p_actor = 'system@usemingla.com' AND p_via = 'system')) THEN
     IF p_fields->'name_twin' = 'true'::jsonb THEN v_twin := pg_catalog.gen_random_uuid(); END IF;
     p_fields := p_fields - 'name_twin';
   END IF;
@@ -1703,7 +1706,7 @@ BEGIN
 END;
 $function$;
 
--- Copied from 20290115024847_issue_4847_m23_retire_form_owner_rotation.sql; #4847 M52: a flow whose About you already made or matched a card never gets a second one: the sweep raises follow up on it (gap 14).
+-- Copied from 20290115024847_issue_4847_m23_retire_form_owner_rotation.sql; #4847 M52: a flow whose About you already made or matched a card never gets a second one: the sweep raises follow up on it (gap 14); a name clash makes a twin card titled by the real name (final gate 3 follow-up), never "Name (contact)".
 CREATE OR REPLACE FUNCTION public.forms_session_make_card(p_session_id uuid) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
@@ -1794,9 +1797,11 @@ BEGIN
     'owners', CASE WHEN v_pick IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_pick) END,
     'identifiers', v_idents);
   v_res := public.crm_record_create_core(v_pipeline, v_fields, 'system@usemingla.com', 'system');
+  -- #4847 M52 (final gate 3 follow-up): a name clash is a second person, not this card. Their card keeps the real name as its
+  -- title (never "Name (phone or email)"), with the hidden twin mark in the live-name key; crm_duplicate_candidates shows
+  -- the pair. Cards made before this change keep their titles.
   IF v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'name' THEN
-    v_name := left(format('%s (%s)', s.name, COALESCE(s.phone_e164, s.email)), 160);
-    v_res := public.crm_record_create_core(v_pipeline, v_fields || jsonb_build_object('name', v_name), 'system@usemingla.com', 'system');
+    v_res := public.crm_record_create_core(v_pipeline, v_fields || jsonb_build_object('name_twin', true), 'system@usemingla.com', 'system');
   END IF;
 
   IF v_res->>'status' = 'created' THEN
