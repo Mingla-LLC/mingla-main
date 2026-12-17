@@ -20,8 +20,10 @@ export function FlowOwnPage({ form, media, terms }: { form: FlowFormLike; media:
   const [facts, setFacts] = useState<PlaceholderValues & { prefill: PrefillCard | null }>({ prefill: null })
   if (!flow) return null
   const own = (form.own_page ?? (flow.design as { own_page?: Record<string, string> }).own_page ?? {}) as { h?: string; em?: string; lead?: string; bg?: string }
-  const design = designOf(designFor(flow, entry))
+  // #4847 final test P1-3: a host or locals flow never falls back to the Creators application words.
+  const design = designOf(designFor(flow, entry), form.audience)
   if (media && design.hero.show_to === 'all') design.photo_url = null
+  const heading = own.h ?? design.title
   const fallbacks = (flow.design as { placeholder_fallbacks?: Partial<PlaceholderValues> }).placeholder_fallbacks ?? {}
   const fill = (t: string | undefined) => (t ? fillPlaceholders(t, facts, fallbacks) : '')
   const dark = (own.bg ?? 'night') !== 'paper'
@@ -35,7 +37,8 @@ export function FlowOwnPage({ form, media, terms }: { form: FlowFormLike; media:
         </div>
         <div className="ap-card">
           <div className="ap-copy">
-            <h1 className="ap-title">{fill(own.h ?? form.name)} {own.em ? <em>{fill(own.em)}</em> : null}</h1>
+            {/* #4847 final test P1-3: the flow's own words; its internal name never shows to visitors. */}
+            {heading ? <h1 className="ap-title">{fill(heading)} {own.em ? <em>{fill(own.em)}</em> : null}</h1> : null}
             {own.lead ? <p className="ap-lead">{fill(own.lead)}</p> : null}
           </div>
           <FlowRenderer form={form} placement="form_page" onFacts={setFacts} onEntry={setEntry} />

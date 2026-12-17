@@ -12,23 +12,26 @@ import { SitePage } from '@/components/site/site-page'
 import type { ProgramAudience } from '@/lib/booking-social'
 import { liveCityOptions } from '@/lib/schedule-cities'
 import { PROGRAM_CALL_COPY } from '@/lib/program-call-copy'
-import { siteContent } from '@/lib/site-pages/content'
+import { flowPagesContent } from '@/lib/site-pages/content'
 import { FlowOwnPage } from '@/app/apply/[slug]/flow-page'
-import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
+import { type FlowFormLike } from '@/lib/flows/model'
+import { PROGRAM_FLOW_KEY, servedFlow } from '@/lib/flows/address'
 
-/** #4847 S6: the flow switch for the program calls. While a live flow with this key is in use, the page renders it. */
-export const PROGRAM_FLOW_KEY: Record<ProgramAudience, string> = { creator: 'creators-call', local: 'locals-call' }
+/**
+ * #4847 S6: the flow switch for the program calls. While the flow with PROGRAM_FLOW_KEY[audience] is served, the page
+ * renders it. Final test P1-2: read from the short-lived flow pages content; `flowsOff` (?flows=off, sent by the flow
+ * when the server says it is no longer in use) shows the old page at once.
+ */
 const PROGRAM_TERMS: Record<ProgramAudience, { href: string; label: string }> = {
   creator: { href: '/creator-agreement', label: 'Creator terms' },
   local: { href: '/local-agreement', label: 'Local agreement' },
 }
 
-export async function ProgramCallPage({ audience }: { audience: ProgramAudience }) {
+export async function ProgramCallPage({ audience, flowsOff = false }: { audience: ProgramAudience; flowsOff?: boolean }) {
   // Request time, never the build: the live list is the database's.
   await connection()
   const cities = await liveCityOptions()
-  const content = await siteContent()
-  const flowForm = Object.values(content.forms).find((f) => f.key === PROGRAM_FLOW_KEY[audience] && isFlowForm(f as unknown as FlowFormLike))
+  const flowForm = flowsOff ? null : servedFlow(await flowPagesContent(), PROGRAM_FLOW_KEY[audience])
   if (flowForm) {
     return (
       <SitePage surface="explorer">

@@ -24,8 +24,9 @@ import { fireMarketingLead } from '@/lib/marketing-pixels'
 import { fetchPrefill, postFlow, postNotYou } from '@/lib/flows/browser'
 import { FLOW_FAILURE_COPY, type FlowOutcome } from '@/lib/flows/client'
 import { flowHandoff } from '@/lib/flows/handoff'
+import { flowClosedFallback } from '@/lib/flows/address'
 import {
-  buttonTarget, detailFieldsOf, entryFor, entryKindFor, fillPlaceholders, firstNameOf, firstStep, flowOf, movedFormStep, stepById, withoutPersonalParams,
+  buttonTarget, detailFieldsOf, entryFor, entryKindFor, fillPlaceholders, firstNameOf, firstStep, flowOf, isMovedForm, movedFormStep, stepById, withoutPersonalParams,
   type BookingStep, type DetailsStep, type FlowBlock, type FlowChoice, type FlowDefinition, type FlowEntry,
   type FlowFormLike, type HandoffStep, type HandoffTarget, type PageStep, type Placement, type PlaceholderValues, type QuestionsStep,
 } from '@/lib/flows/model'
@@ -324,6 +325,8 @@ function PageBlocks(props: { flow: FlowDefinition; blocks: FlowBlock[]; vals: Pl
           if (!to) return null
           buttonDrawn = true
           const label = fill(b.label) || 'Continue'
+          // final test P3: a link on Mingla's own site opens here (relative, so a preview or staging site stays itself).
+          if (to.kind === 'link' && to.sameSite) return <a key={i} className="fk-send fl-btn" href={to.href}>{label}</a>
           if (to.kind === 'link') return <a key={i} className="fk-send fl-btn" href={to.href} target="_blank" rel="noopener noreferrer">{label}</a>
           return (
             <button key={i} type="button" className="fk-send fl-btn" disabled={props.busy} aria-busy={props.busy}
@@ -472,7 +475,18 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     return false
   }, [flow])
 
-  const fail = (o: Extract<FlowOutcome, { ok: false }>) => { setFailure(FLOW_FAILURE_COPY[o.kind]); formEvent('form_submit_failed', ctx, { reason: o.kind }) }
+  const fail = (o: Extract<FlowOutcome, { ok: false }>) => {
+    formEvent('form_submit_failed', ctx, { reason: o.kind })
+    // #4847 final test P1-2: Flows was switched off after this page was made. A flow with an old booking page sends
+    // the visitor there (it works without Flows); a moved form asks for a reload (it comes back as the form). Never
+    // a dead end.
+    if (o.kind === 'form_closed' && !preview) {
+      const to = flowClosedFallback(form.key)
+      if (to) { window.location.assign(to); return }
+      if (flow && isMovedForm(flow)) { setFailure(FLOW_FAILURE_COPY.form_changed); return }
+    }
+    setFailure(FLOW_FAILURE_COPY[o.kind])
+  }
 
   /** In a builder preview nothing is sent: the step's own link, or the first path of a Route, moves on. */
   const previewNext = (from: Step): string | null => {

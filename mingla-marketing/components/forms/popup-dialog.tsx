@@ -38,7 +38,8 @@ export interface PopupDialogProps {
 }
 
 export function PopupDialog({ dialogRef, style, form, block, confirmClose, onKeepGoing, onClose, done, onDirty, onDone, onBooked, framed = false, overBar = false }: PopupDialogProps) {
-  const design = designOf(form.design)
+  // #4847 final test P1-3: a flow for hosts or locals never falls back to the Creators application words.
+  const design = designOf(form.design, isFlowForm(form as unknown as FlowFormLike) ? form.audience : undefined)
   const title = style === 'side' ? `${block.head ?? design.head}` : block.head ?? design.title ?? form.name
   return (
     <div className={`pu-scrim${framed ? ' pu-framed' : ''}${overBar ? ' pu-over-bar' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose('scrim') }}>

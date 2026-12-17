@@ -220,12 +220,28 @@ export function designFor(flow: FlowDefinition, entry: FlowEntry | null): Record
 }
 
 /** Where a page button goes, or null when it goes nowhere (a dead button is never drawn). */
-export function buttonTarget(flow: FlowDefinition, block: FlowBlock): { kind: 'next'; step: string } | { kind: 'handoff'; target: HandoffTarget } | { kind: 'link'; href: string } | null {
+export function buttonTarget(flow: FlowDefinition, block: FlowBlock): { kind: 'next'; step: string } | { kind: 'handoff'; target: HandoffTarget } | { kind: 'link'; href: string; sameSite: boolean } | null {
   if (block.type !== 'button' || !block.to) return null
   if (block.to.next && stepById(flow, block.to.next)) return { kind: 'next', step: block.to.next }
   if (block.to.handoff && (HANDOFF_TARGETS as readonly string[]).includes(block.to.handoff)) return { kind: 'handoff', target: block.to.handoff }
-  if (block.to.link && /^https:\/\/[^\s]{3,}$/.test(block.to.link) && block.to.link.length <= 500) return { kind: 'link', href: block.to.link }
+  if (block.to.link && /^https:\/\/[^\s]{3,}$/.test(block.to.link) && block.to.link.length <= 500) {
+    const own = siteRelative(block.to.link)
+    return own ? { kind: 'link', href: own, sameSite: true } : { kind: 'link', href: block.to.link, sameSite: false }
+  }
   return null
+}
+
+/** Mingla's own website: a saved link there is opened on the site the visitor is on (final test P3). */
+const OWN_SITE_HOSTS = ['usemingla.com', 'www.usemingla.com']
+
+/** The path of a link on Mingla's own website (kept with its query and anchor), else null. */
+export function siteRelative(href: string): string | null {
+  try {
+    const u = new URL(href)
+    return u.protocol === 'https:' && OWN_SITE_HOSTS.includes(u.hostname) ? `${u.pathname}${u.search}${u.hash}` : null
+  } catch {
+    return null
+  }
 }
 
 /** #4847 S6: a flow that is a form moved to Flows: its About you asks the form's own fields. */

@@ -14,16 +14,18 @@ import { Spot } from '@/components/site-blocks/spot'
 import { SchedulerBlock } from '@/components/site-blocks/sections/scheduler-block'
 import { publicNoindexMetadata } from '@/lib/search/metadata'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
-import { siteContent } from '@/lib/site-pages/content'
+import { flowPagesContent } from '@/lib/site-pages/content'
 import { FlowOwnPage } from '@/app/apply/[slug]/flow-page'
-import { isFlowForm, type FlowFormLike } from '@/lib/flows/model'
+import { type FlowFormLike } from '@/lib/flows/model'
+import { SCHEDULE_FLOW_KEY, flowOffRequested, servedFlow } from '@/lib/flows/address'
 
 /**
- * #4847 S3: the flow switch. While a LIVE flow with this key exists, /schedule renders it ("Book a
- * call (website)": About you, questions, Route on the server, the scheduler for grade A, a real page
- * for B and C). Until S6 moves the data there is none, and the page below is exactly what it was.
+ * #4847 S3: the flow switch. While the /schedule flow (SCHEDULE_FLOW_KEY) is served, /schedule renders it
+ * (About you, questions, Route on the server, the scheduler for grade A, a real page for B and C). Otherwise the
+ * page below is exactly what it was.
+ * #4847 final test P1-2: the switch is read from the short-lived flow pages content (seconds, not until the next
+ * publish), and ?flows=off (sent by the flow when the server says it is no longer in use) shows the page below at once.
  */
-const SCHEDULE_FLOW_KEY = 'book-a-call-website'
 
 export const metadata = publicNoindexMetadata('/schedule', {
   title: 'Book a call with Mingla',
@@ -32,9 +34,8 @@ export const metadata = publicNoindexMetadata('/schedule', {
 
 export const dynamic = 'force-dynamic'
 
-export default async function SchedulePage() {
-  const content = await siteContent()
-  const flowForm = Object.values(content.forms).find((f) => f.key === SCHEDULE_FLOW_KEY && isFlowForm(f as unknown as FlowFormLike))
+export default async function SchedulePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+  const flowForm = flowOffRequested(searchParams ? await searchParams : null) ? null : servedFlow(await flowPagesContent(), SCHEDULE_FLOW_KEY)
   if (flowForm) {
     return (
       <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>

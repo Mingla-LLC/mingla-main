@@ -1,6 +1,6 @@
 // #4452 §2.8 — the success page of a form page (a real address, noindex).
 import type { Metadata } from 'next'
-import { notFound, permanentRedirect } from 'next/navigation'
+import { notFound, permanentRedirect, redirect } from 'next/navigation'
 import { resolveApplySlug } from '../resolve'
 import { SitePage } from '@/components/site/site-page'
 import { ThanksClient } from './thanks-client'
@@ -16,6 +16,8 @@ export default async function ApplyThanksPage({ params }: { params: Promise<{ sl
   const r = await resolveApplySlug(slug)
   if (!r) notFound()
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}/thanks`)
+  // #4847 final test P0-2: a flow's key whose flow is not served opens its coded home page.
+  if ('page' in r) redirect(r.page)
   return (
     <SitePage surface="explorer">
       <section className="ap-sec" style={{ background: '#15171c', color: '#fff' }}>

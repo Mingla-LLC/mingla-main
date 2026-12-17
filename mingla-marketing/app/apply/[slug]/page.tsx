@@ -3,7 +3,7 @@
 // one; an unknown slug or an archived form is the 404 page. noindex unless the
 // form's own_page.index is on.
 import type { Metadata } from 'next'
-import { notFound, permanentRedirect } from 'next/navigation'
+import { notFound, permanentRedirect, redirect } from 'next/navigation'
 import { resolveApplySlug as resolve } from './resolve'
 import { SitePage } from '@/components/site/site-page'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
@@ -30,10 +30,14 @@ const TERMS: Record<string, { href: string; label: string }> = {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const r = await resolve((await params).slug)
   if (!r || !('form' in r)) return { robots: { index: false, follow: false } }
-  const own = (r.form.own_page ?? {}) as { h?: string; em?: string; lead?: string; index?: boolean }
+  // #4847 final test P1-3: a flow's title is its own words (own page, else its design title), never its internal name.
+  const flowLike = r.form as unknown as FlowFormLike
+  const flow = isFlowForm(flowLike) ? flowOf(flowLike) : null
+  const own = (r.form.own_page ?? (flow?.design as { own_page?: Record<string, unknown> } | undefined)?.own_page ?? {}) as { h?: string; em?: string; lead?: string; index?: boolean }
+  const words = [own.h, own.em].filter(Boolean).join(' ')
   return {
     // #4452 follow-up (B14): the root template adds " — Mingla" once.
-    title: [own.h, own.em].filter(Boolean).join(' ') || r.form.name,
+    title: words || (flow ? designOf(flow.design, r.form.audience).title || undefined : r.form.name),
     description: own.lead,
     robots: own.index ? undefined : { index: false, follow: false },
   }
@@ -44,11 +48,13 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
   const r = await resolve(slug)
   if (!r) notFound()
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}`)
+  // #4847 final test P0-2: a flow's key whose flow is not served opens its coded home page (the old booking page).
+  if ('page' in r) redirect(r.page)
   const form = r.form
   const own = (form.own_page ?? {}) as { h?: string; em?: string; lead?: string; bg?: string }
   const design = designOf(form.design)
   // #4847 S3: a flow keeps its hero in the flow's own design.
-  const flowDesign = isFlowForm(form as unknown as FlowFormLike) ? designOf((form as unknown as { flow?: { design?: unknown } }).flow?.design) : null
+  const flowDesign = isFlowForm(form as unknown as FlowFormLike) ? designOf((form as unknown as { flow?: { design?: unknown } }).flow?.design, form.audience) : null
   // #4238: a video hero (Forms builder › Design › Hero) covers the photo card in the same box. For
   // everyone, the photo is not loaded at all; in a half-and-half test it stays under the video for
   // the half that gets no video.

@@ -202,11 +202,15 @@ test('S-1 nothing on the site sends anyone to /start', () => {
 })
 
 test('W-1 the flow switches: /schedule, Creators and Locals render a flow only when a live flow with their key is served', () => {
+  // Final test P0-2/P1-2: the keys have one owner (lib/flows/address.ts) and the pages read them through servedFlow.
+  const addr = fs.readFileSync(path.join(ROOT, 'lib/flows/address.ts'), 'utf8')
+  assert.match(addr, /SCHEDULE_FLOW_KEY = 'book-a-call-website'/)
+  assert.match(addr, /PROGRAM_FLOW_KEY = \{ creator: 'creators-call', local: 'locals-call' \} as const/)
+  assert.match(addr, /f\.key === key && isFlowForm\(f as unknown as FlowFormLike\)/)
   const sched = fs.readFileSync(path.join(ROOT, 'app/schedule/page.tsx'), 'utf8')
-  assert.match(sched, /SCHEDULE_FLOW_KEY = 'book-a-call-website'/)
+  assert.match(sched, /servedFlow\(await flowPagesContent\(\), SCHEDULE_FLOW_KEY\)/)
   assert.match(sched, /<SchedulerBlock \/>/, 'the current page stays as the fallback')
   const prog = fs.readFileSync(path.join(ROOT, 'app/schedule/ProgramCallPage.tsx'), 'utf8')
-  assert.match(prog, /creator: 'creators-call', local: 'locals-call'/)
-  assert.match(prog, /isFlowForm\(f as unknown as FlowFormLike\)/)
+  assert.match(prog, /servedFlow\(await flowPagesContent\(\), PROGRAM_FLOW_KEY\[audience\]\)/)
   assert.match(prog, /<ScheduleClient audience=\{audience\}/, 'the scheduler stays as the fallback')
 })

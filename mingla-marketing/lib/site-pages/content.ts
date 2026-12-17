@@ -55,6 +55,19 @@ const cachedContent = unstable_cache(
 )
 const liveContent = (): Promise<SiteContent> => cachedContent(dataOrigin())
 
+/**
+ * #4847 final test P1-2: the pages that choose between a flow and their old page (/apply/<slug>, /schedule,
+ * /schedule/creators, /schedule/locals) read the same content under a short life, so switching Flows on or off (done
+ * in the database; nothing calls the revalidate route) reaches them within this many seconds. Every other page keeps
+ * the long cache above.
+ */
+export const FLOW_PAGES_REVALIDATE_SECONDS = 30
+const cachedFlowPagesContent = unstable_cache(
+  async (_origin: string): Promise<SiteContent> => shaped(await rpc('site_public_content', {})),
+  ['site-public-content-flow-pages-v1'],
+  { tags: [SITE_PAGES_CACHE_TAG], revalidate: FLOW_PAGES_REVALIDATE_SECONDS },
+)
+
 export function siteBlocksOn(): boolean {
   return (process.env.NEXT_PUBLIC_SITE_BLOCKS ?? 'on') !== 'off'
 }
@@ -85,6 +98,19 @@ export async function siteContent(): Promise<SiteContent> {
   if (!siteBlocksOn()) return EMPTY_CONTENT
   try {
     return await liveContent()
+  } catch {
+    console.error('[site-pages] content unavailable; pages render as designed')
+    return EMPTY_CONTENT
+  }
+}
+
+/** #4847 final test P1-2: the content for a page that chooses between a flow and its old page (see above). */
+export async function flowPagesContent(): Promise<SiteContent> {
+  const preview = previewSlot().value
+  if (preview) return preview
+  if (!siteBlocksOn()) return EMPTY_CONTENT
+  try {
+    return await cachedFlowPagesContent(dataOrigin())
   } catch {
     console.error('[site-pages] content unavailable; pages render as designed')
     return EMPTY_CONTENT
