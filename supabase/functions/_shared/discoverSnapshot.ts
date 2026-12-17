@@ -112,8 +112,39 @@ export interface SnapshotVenue {
   facts: Record<string, unknown> | null;
 }
 
+/** One legacy eligible_rooms row (venue x room offering x price x policy x cover), with its room nights. */
+export interface SnapshotStayRow {
+  venueId: string;
+  brand: { id: string | null; slug: string | null; name: string | null; photoUrl: string | null };
+  venueSlug: string | null;
+  venueName: string | null;
+  city: string | null;
+  coverMediaUrl: string | null;
+  coverMediaType: string | null;
+  currency: string | null;
+  createdAt: string;
+  propertyKind: string | null;
+  timezone: string;
+  checkInTime: string;
+  horizonDays: number;
+  offeringId: string;
+  minGuests: number;
+  maxGuests: number;
+  quantity: number;
+  maxAdvanceDays: number | null;
+  minNoticeMinutes: number;
+  amountMinor: number;
+  coverPath: string | null;
+  windowStart: string;
+  windowDays: number;
+  nights: Array<{ date: string; sellable: number; stopSell: boolean; minNights: number; maxNights: number | null;
+    committed: number; reconciling: number; holds: Array<[number, string]> }>;
+  sellableAfter: boolean;
+}
+
 export interface DiscoverSnapshot {
   context: { supplyTz: string | null; majorityCurrency: string | null };
+  stays?: SnapshotStayRow[] | null;
   venues?: SnapshotVenue[] | null;
   venueChipKeys?: string[];
   trips?: SnapshotTrip[];
@@ -611,7 +642,7 @@ function kindTotals(snap: DiscoverSnapshot, base: Filters, ctx: Ctx) {
   put('events', count(snap, base, ctx));
   put('experiences', snap.experiences ? countExperiences(snap, base, ctx) : Number(snap.totals.experiences ?? 0));
   put('trips', snap.trips ? countTrips(snap, base, ctx) : Number(snap.totals.trips ?? 0));
-  put('stays', Number(snap.totals.stays ?? 0));
+  put('stays', snap.stays !== undefined ? countStays(snap, base, ctx) : Number(snap.totals.stays ?? 0));
   if (snap.venuesKind) put('venues', Array.isArray(snap.venues) ? snap.venues.length : Number(snap.totals.venues ?? 0));
   return kinds;
 }
@@ -691,6 +722,165 @@ export function discoverVenuesFacets(
     cityKey: snap.cityKey,
     kinds,
     selected: { kind: 'venues', total: selected, minglaTotal: selected },
+    groups,
+    nearestCity: allZero ? snap.nearestCity ?? null : null,
+    stays: { enabled: snap.staysEnabled },
+  });
+}
+
+
+// ── Stays ───────────────────────────────────────────────────────────────────
+
+/** The local calendar date and ISO weekday of an instant in a time zone. */
+export function localDay(tz: string, ms: number): { date: string; isodow: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' })
+    .formatToParts(new Date(ms));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, isodow: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(get('weekday')) + 1 };
+}
+
+export function addDays(date: string, n: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+function dayDiff(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+/** The instant of a local wall time in a time zone (as PostgreSQL's AT TIME ZONE for ordinary times). */
+export function zonedInstant(date: string, time: string, tz: string): number {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm, ss] = time.split(':').map(Number);
+  const wall = Date.UTC(y, m - 1, d, hh, mm, Math.floor(ss || 0));
+  let guess = wall;
+  for (let i = 0; i < 3; i += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(guess));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
+    const shown = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    guess += wall - shown;
+  }
+  return guess;
+}
+
+/** discover_v2_window('checkin_*', tz, now) as local check-in / check-out dates. */
+export function checkInDates(when: string, tz: string, now: number): { checkIn: string; checkOut: string } {
+  const today = localDay(tz, now);
+  if (when === 'tonight') return { checkIn: today.date, checkOut: addDays(today.date, 1) };
+  if (when === 'tomorrow') return { checkIn: addDays(today.date, 1), checkOut: addDays(today.date, 2) };
+  if (when === 'weekend') {
+    if (today.isodow === 6) return { checkIn: today.date, checkOut: addDays(today.date, 1) };
+    const toFriday = today.isodow === 7 ? 5 : 5 - today.isodow;
+    const checkIn = addDays(today.date, toFriday);
+    return { checkIn, checkOut: addDays(checkIn, 2) };
+  }
+  throw new SnapshotCannotAnswer(`unknown check-in ${when}`);
+}
+
+/** discover_v2_stay_room_available for one snapshot row. */
+function roomAvailable(r: SnapshotStayRow, checkIn: string | null, checkOut: string | null, rooms: number, now: number): boolean {
+  if (!(rooms >= 1 && r.quantity >= rooms)) return false;
+  const today = localDay(r.timezone, now).date;
+  const futureNight = r.nights.some((n) => n.date >= today && !n.stopSell && n.sellable > 0) || r.sellableAfter;
+  if (!futureNight) return false;
+  if (checkIn === null || checkOut === null) return true;
+  const nights = dayDiff(checkIn, checkOut);
+  if (!(checkOut > checkIn && nights >= 1 && nights <= 365)) return false;
+  if (checkIn < today) return false;
+  const advance = Math.min(r.horizonDays, r.maxAdvanceDays ?? r.horizonDays);
+  if (checkIn > addDays(today, advance)) return false;
+  if (zonedInstant(checkIn, r.checkInTime, r.timezone) < now + r.minNoticeMinutes * 60_000) return false;
+  const windowEnd = addDays(r.windowStart, r.windowDays);
+  for (let d = checkIn; d < checkOut; d = addDays(d, 1)) {
+    if (d >= windowEnd || d < r.windowStart) throw new SnapshotCannotAnswer(`stay night ${d} is outside the snapshot window`);
+    const n = r.nights.find((x) => x.date === d);
+    if (!n || n.stopSell || nights < n.minNights || (n.maxNights !== null && nights > n.maxNights)) return false;
+    const held = n.holds.reduce((sum, [q, exp]) => sum + (parsePgTimestamp(exp) > now ? q : 0), 0);
+    if (n.sellable - held - n.reconciling - n.committed < rooms) return false;
+  }
+  return true;
+}
+
+interface StayProperty { first: SnapshotStayRow; amount: number; cover: string | null }
+
+function stayProperties(snap: DiscoverSnapshot, f: Filters, ctx: Ctx): StayProperty[] {
+  if (snap.stays === undefined) throw new SnapshotCannotAnswer('no stays section');
+  const rows = snap.stays ?? [];
+  const g = f.guests === undefined || f.guests === null ? 2 : Number(f.guests);
+  const kinds = arr(f.propertyKinds);
+  const byVenue = new Map<string, Array<{ r: SnapshotStayRow }>>();
+  for (const r of rows) {
+    if (kinds.length > 0 && !kinds.includes(String(r.propertyKind))) continue;
+    const req = Math.max(1, Math.ceil(g / Math.max(r.maxGuests, 1)));
+    if (!(r.minGuests * req <= g && r.maxGuests * req >= g)) continue;
+    let checkIn: string | null = null;
+    let checkOut: string | null = null;
+    if (typeof f.checkIn === 'string' && f.checkIn !== '') ({ checkIn, checkOut } = checkInDates(f.checkIn, r.timezone, ctx.now));
+    if (!roomAvailable(r, checkIn, checkOut, req, ctx.now)) continue;
+    const list = byVenue.get(r.venueId) ?? [];
+    list.push({ r });
+    byVenue.set(r.venueId, list);
+  }
+  return [...byVenue.values()].map((list) => {
+    const sorted = [...list].sort((a, b) => a.r.amountMinor - b.r.amountMinor || (a.r.offeringId < b.r.offeringId ? -1 : a.r.offeringId > b.r.offeringId ? 1 : 0));
+    return { first: list[0].r, amount: Math.min(...list.map((x) => x.r.amountMinor)), cover: sorted[0].r.coverPath };
+  });
+}
+
+function countStays(snap: DiscoverSnapshot, f: Filters, ctx: Ctx): number {
+  return stayProperties(snap, f, ctx).length;
+}
+
+/** discover_v2_items('stays'). */
+export function discoverStaysItems(snap: DiscoverSnapshot, args: { filters: Filters; now: Date; windows: DiscoverWindows; offset: number; limit: number }) {
+  const ctx = makeCtx(args.now, args.windows);
+  const props = stayProperties(snap, args.filters, ctx).map((p) => ({ p, created: parsePgTimestamp(p.first.createdAt) }));
+  props.sort((a, b) => b.created - a.created || (a.p.first.venueId < b.p.first.venueId ? -1 : a.p.first.venueId > b.p.first.venueId ? 1 : 0));
+  const o = Math.max(args.offset, 0);
+  const l = Math.min(Math.max(args.limit, 1), 50);
+  const page = props.slice(o, o + l);
+  return jsonbOrder({
+    items: page.map(({ p }) => ({
+      source: 'mingla', kind: 'stay', id: p.first.venueId, brand: p.first.brand, title: p.first.venueName,
+      coverUrl: p.first.coverMediaUrl ?? p.cover, coverType: p.first.coverMediaType ?? 'image', coverHue: 140,
+      startsAtUtc: null, endsAtUtc: null, timezone: p.first.timezone ?? 'UTC', meta: { venueOrPlace: p.first.city },
+      price: { currency: p.first.currency, listMinor: p.amount, saleMinor: null, saleEndsAt: null, isFree: false, unit: 'per_night' },
+      route: { pathname: '/stay/[slug]', params: { slug: p.first.venueSlug } },
+    })),
+    total: page.length > 0 ? props.length : 0,
+    facetOptions: {},
+  });
+}
+
+/** discover_v2_facets(…, 'stays', …). */
+export function discoverStaysFacets(snap: DiscoverSnapshot, args: { filters: Filters; now: Date; windows: DiscoverWindows; currency: string }) {
+  const ctx = makeCtx(args.now, args.windows);
+  const f = args.filters;
+  const base: Filters = { _countryCode: f._countryCode ?? null, _priceCatalog: f._priceCatalog ?? {} };
+  const replace = (from: Filters, key: string, option: unknown): Filters => {
+    const next: Filters = { ...from };
+    delete next[key];
+    next[key] = option;
+    return next;
+  };
+  const kinds = kindTotals(snap, base, ctx);
+  const allZero = Object.values(kinds).every((k) => k.total <= 0);
+  const selected = countStays(snap, f, ctx);
+  const groups: unknown[] = [];
+  const checkIn = ['tonight', 'tomorrow', 'weekend']
+    .filter((o) => countStays(snap, replace(base, 'checkIn', o), ctx) > 0)
+    .map((o) => ({ id: o, count: countStays(snap, replace(f, 'checkIn', o), ctx) }));
+  if (checkIn.length > 0) groups.push({ id: 'checkIn', multi: false, options: checkIn });
+  const kindsOpts = ['hotel', 'resort', 'guest_house', 'lodge', 'serviced_apartment', 'short_stay_apartment', 'other']
+    .filter((o) => countStays(snap, replace(base, 'propertyKinds', [o]), ctx) > 0)
+    .map((o) => ({ id: o, count: countStays(snap, replace(f, 'propertyKinds', [o]), ctx) }));
+  if (kindsOpts.length > 0) groups.push({ id: 'propertyKind', multi: true, options: kindsOpts });
+  groups.push({ id: 'guests', multi: false, options: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ id: String(i), count: countStays(snap, replace(f, 'guests', i), ctx) })) });
+  return jsonbOrder({
+    cityKey: snap.cityKey,
+    kinds,
+    selected: { kind: 'stays', total: selected, minglaTotal: selected },
     groups,
     nearestCity: allZero ? snap.nearestCity ?? null : null,
     stays: { enabled: snap.staysEnabled },

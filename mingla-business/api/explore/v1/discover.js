@@ -42,6 +42,10 @@ const TRIP_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "tim
 const EXPERIENCE_KEYS = ["id", "slug", "brand", "title", "coverUrl", "coverType", "timezone", "currency", "intents",
   "canCollect", "firstPlace", "stops", "dates", "more", "coveredUntil"];
 const META_KEYS = ["id", "label"];
+const STAY_KEYS = ["venueId", "brand", "venueSlug", "venueName", "city", "coverMediaUrl", "coverMediaType", "currency",
+  "createdAt", "propertyKind", "timezone", "checkInTime", "horizonDays", "offeringId", "minGuests", "maxGuests", "quantity",
+  "maxAdvanceDays", "minNoticeMinutes", "amountMinor", "coverPath", "windowStart", "windowDays", "nights", "sellableAfter"];
+const NIGHT_KEYS = ["date", "sellable", "stopSell", "minNights", "maxNights", "committed", "reconciling", "holds"];
 const VENUE_KEYS = ["venueId", "brand", "venueSlug", "venueName", "venueType", "city", "createdAt", "timezone",
   "coverUrl", "coverType", "coverHue", "facts"];
 const withBrand = (keys) => (row) => ({ ...pick(row, keys), brand: pick(row && row.brand, BRAND_KEYS) });
@@ -122,6 +126,8 @@ module.exports = async function exploreDiscoverHandler(req, res) {
         ...(Array.isArray(s.experiences) ? { experiences: s.experiences.map(withBrand(EXPERIENCE_KEYS)) } : {}),
         // The venue card facts are the public venue card (issue_4490_venue_card_facts), forwarded whole.
         ...(Array.isArray(s.venues) ? { venues: s.venues.map(withBrand(VENUE_KEYS)) } : {}),
+        ...(Array.isArray(s.stays) ? { stays: s.stays.map((r) => ({ ...withBrand(STAY_KEYS)(r),
+          nights: (Array.isArray(r.nights) ? r.nights : []).map((n) => pick(n, NIGHT_KEYS)) })) } : {}),
         ...(Array.isArray(s.venueChipKeys) ? { venueChipKeys: s.venueChipKeys.filter((k) => typeof k === "string") } : {}),
       },
     };
