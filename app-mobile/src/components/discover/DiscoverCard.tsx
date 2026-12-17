@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { EventCoverMedia } from "@mingla/offering-rendering";
+import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../ui/Icon";
 import { formatCurrency } from "../utils/formatters";
@@ -56,6 +57,8 @@ export const DiscoverCard = React.memo(function DiscoverCard({ card, saved, onPr
   if (venue !== null && card.source === "mingla") {
     return <DiscoverVenueCardBody card={card} venue={venue} saved={saved} onPress={onPress} onSave={onSave} t={t} />;
   }
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(card.id, card.title);
   const mediaUrl = card.source === "mingla" ? card.coverUrl : card.imageUrl;
   const mediaType = card.source === "mingla" ? card.coverType : "image";
   const label = typeLabel(card, t);
@@ -65,7 +68,7 @@ export const DiscoverCard = React.memo(function DiscoverCard({ card, saved, onPr
     : `${card.startsLocalDate}${card.venueName ? ` · ${card.venueName}` : ""}`;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={card.title} style={styles.card}>
-      <EventCoverMedia mediaUrl={mediaUrl} mediaType={mediaType} hue={card.source === "mingla" ? card.coverHue : 24} height="100%" width="100%" radius={24} autoplay={false} playbackActive={false} />
+      <EventCoverMedia mediaUrl={mediaUrl} mediaType={mediaType} hue={coverPlaceholder.hue} label={coverPlaceholder.label} height="100%" width="100%" radius={24} autoplay={false} playbackActive={false} />
       <LinearGradient colors={["transparent", "rgba(0,0,0,.76)"]} locations={[0.35, 1]} style={StyleSheet.absoluteFill} />
       {isSale || label ? <Text style={[styles.type, card.source === "mingla" && card.kind === "trip" && styles.trip, card.source === "mingla" && card.kind === "stay" && styles.stay, isSale && styles.sale]}>{isSale ? t("card.sale") : label}</Text> : null}
       <Pressable onPress={(event) => { event.stopPropagation(); onSave(); }} accessibilityRole="button" accessibilityLabel={saved ? t("card.saved_a11y", { title: card.title }) : t("card.save_a11y", { title: card.title })} style={styles.heart}>
@@ -96,10 +99,11 @@ function DiscoverVenueCardBody({ card, venue, saved, onPress, onSave, t }: {
     : venue.eventChip === "On today"
     ? t("cards:deck.on_today", { defaultValue: "On today" })
     : null;
+  const coverPlaceholder = offeringCoverPlaceholder(card.id, card.title);
   const a11y = [card.title, venue.typeLabel, venue.offerLine, eventChip].filter(Boolean).join(", ");
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y} style={styles.card}>
-      <EventCoverMedia mediaUrl={card.coverUrl} mediaType={card.coverType} hue={card.coverHue} height="100%" width="100%" radius={24} autoplay={false} playbackActive={false} />
+      <EventCoverMedia mediaUrl={card.coverUrl} mediaType={card.coverType} hue={coverPlaceholder.hue} label={coverPlaceholder.label} height="100%" width="100%" radius={24} autoplay={false} playbackActive={false} />
       <LinearGradient colors={["transparent", "rgba(0,0,0,.76)"]} locations={[0.35, 1]} style={StyleSheet.absoluteFill} />
       {venue.typeLabel ? <Text numberOfLines={1} style={[styles.type, styles.venueType]}>{venue.typeLabel}</Text> : null}
       {eventChip ? (

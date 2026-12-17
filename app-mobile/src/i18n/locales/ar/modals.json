@@ -41,7 +41,8 @@
     "go_forward": "تقدّم"
   },
   "image_lightbox": {
-    "close_label": "إغلاق عارض الصور"
+    "close_label": "إغلاق عارض الصور",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "إضافة إلى لوحة",

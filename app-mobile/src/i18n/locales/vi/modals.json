@@ -41,7 +41,8 @@
     "go_forward": "Tiếp tục"
   },
   "image_lightbox": {
-    "close_label": "Đóng trình xem ảnh"
+    "close_label": "Đóng trình xem ảnh",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Thêm vào bảng",

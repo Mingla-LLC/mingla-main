@@ -27,7 +27,7 @@ import {
   glass,
   ANDROID_GLASS_USES_OPAQUE_FALLBACK,
 } from "../../constants/designSystem";
-import { hueFromId } from "../../utils/hueFromId";
+import { offeringCoverPlaceholder } from "../../utils/offeringCoverPlaceholder";
 import type { DiscoverTripRow } from "../../services/tripsDiscoveryService";
 
 const g = glass.discover;
@@ -79,7 +79,8 @@ const TripCardImpl: React.FC<TripCardProps> = ({ trip, onPress }) => {
     [handlePress],
   );
 
-  const hue = hueFromId(trip.tripId);
+  // #4921: one placeholder owner — hue from the id, label = the title.
+  const coverPlaceholder = offeringCoverPlaceholder(trip.tripId, trip.title);
   const dateLabel =
     trip.startAt !== null && trip.endAt !== null
       ? formatTripDateRange(trip.startAt, trip.endAt, { fallback: "" })
@@ -108,7 +109,7 @@ const TripCardImpl: React.FC<TripCardProps> = ({ trip, onPress }) => {
         {/* Cover — pointerEvents none so the card tap fires over video covers. */}
         <View style={styles.coverFill} pointerEvents="none">
           <EventCoverMedia
-            hue={hue}
+            hue={coverPlaceholder.hue}
             mediaUrl={trip.coverMediaUrl}
             mediaType={trip.coverMediaType}
             radius={CARD_RADIUS}
@@ -120,7 +121,7 @@ const TripCardImpl: React.FC<TripCardProps> = ({ trip, onPress }) => {
             // video bytes until the trip is opened; the detail screen still plays.
             autoplay={false}
             playbackActive={false}
-            label={trip.title}
+            label={coverPlaceholder.label}
             style={StyleSheet.absoluteFill}
           />
           {/* Photo-legibility gradient (allowed — not decoration). */}

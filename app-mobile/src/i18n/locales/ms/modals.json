@@ -41,7 +41,8 @@
     "go_forward": "Ke hadapan"
   },
   "image_lightbox": {
-    "close_label": "Tutup pelihat imej"
+    "close_label": "Tutup pelihat imej",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Tambah ke Papan",

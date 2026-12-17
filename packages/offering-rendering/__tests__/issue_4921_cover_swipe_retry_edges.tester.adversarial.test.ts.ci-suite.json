@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "packages/offering-rendering/__tests__/issue_4921_cover_swipe_retry_edges.tester.adversarial.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4921-cover-swipe-retry-edges-tester",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

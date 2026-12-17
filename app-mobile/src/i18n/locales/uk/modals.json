@@ -41,7 +41,8 @@
     "go_forward": "Go forward"
   },
   "image_lightbox": {
-    "close_label": "Close image viewer"
+    "close_label": "Close image viewer",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Додати to Board",

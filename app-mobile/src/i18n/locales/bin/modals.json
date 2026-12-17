@@ -41,7 +41,8 @@
     "go_forward": "La khian"
   },
   "image_lightbox": {
-    "close_label": "Kue ifoto"
+    "close_label": "Kue ifoto",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Mu Rrie Ib\u1ecddi",

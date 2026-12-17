@@ -41,7 +41,8 @@
     "go_forward": "前进"
   },
   "image_lightbox": {
-    "close_label": "关闭图片查看器"
+    "close_label": "关闭图片查看器",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "添加到看板",

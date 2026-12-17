@@ -41,7 +41,8 @@
     "go_forward": "進む"
   },
   "image_lightbox": {
-    "close_label": "画像ビューアを閉じる"
+    "close_label": "画像ビューアを閉じる",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "ボードに追加",

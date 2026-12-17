@@ -17,6 +17,11 @@ import React, { useEffect, useState } from "react";
 import { Stack } from "expo-router";
 import { useFonts } from "expo-font";
 import * as Sentry from "@sentry/react-native";
+import * as FileSystem from "expo-file-system/legacy";
+// #4921: subpath imports keep the package barrel out of the boot path.
+import { setCoverVideoFailureReporter } from "@mingla/offering-rendering/coverVideoFailureReport";
+import { startLegacyVideoCacheCleanup } from "@mingla/offering-rendering/legacyVideoCacheCleanup";
+import { reportNonFatal } from "../src/diagnostics/reportNonFatal";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { StripeNativeProvider } from "@mingla/payments-native";
 import { MINGLA_THEME_FONTS } from "../src/theme/themeFonts";
@@ -109,6 +114,35 @@ Sentry.init({
   // CRITICAL: Sentry disabled in dev. Preserved from the deleted app/index.tsx
   // init so collection only fires in production builds.
   enabled: !__DEV__,
+});
+
+// #4921 — a cover video that failed after its one retry is reported once per url
+// per session (host only, never the full url). Registered once, after Sentry.init.
+setCoverVideoFailureReporter((fields) => {
+  reportNonFatal(
+    "cover-video",
+    new Error("Cover video failed after retry"),
+    { ...fields, app: "explorer" },
+    ["cover-video-failed", fields.host],
+  );
+});
+
+// #4921 — clear the OLD cover-video disk cache (up to 1 GB), once, in the
+// background. Module scope on purpose: no VideoPlayer exists yet (Android refuses
+// to clear while one does), and nothing writes to that cache any more, so after
+// one clear this is a size check and a skip.
+startLegacyVideoCacheCleanup({
+  app: "explorer",
+  deleteIosCacheDirectory: () => {
+    const cacheDirectory = FileSystem.cacheDirectory;
+    if (cacheDirectory === null) {
+      return Promise.reject(new Error("no cache directory"));
+    }
+    return FileSystem.deleteAsync(`${cacheDirectory}expo-video-cache`, {
+      idempotent: true,
+    });
+  },
+  report: (error, context) => reportNonFatal("legacy-video-cache", error, context),
 });
 
 /**

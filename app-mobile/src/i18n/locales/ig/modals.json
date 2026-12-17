@@ -41,7 +41,8 @@
     "go_forward": "Gaa n'ihu"
   },
   "image_lightbox": {
-    "close_label": "Mechie ihe nlele foto"
+    "close_label": "Mechie ihe nlele foto",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Tinye na Bọọdụ",

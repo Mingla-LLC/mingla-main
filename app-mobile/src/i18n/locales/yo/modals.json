@@ -41,7 +41,8 @@
     "go_forward": "Tẹ̀síwájú"
   },
   "image_lightbox": {
-    "close_label": "Pa olùwòrán mọ́"
+    "close_label": "Pa olùwòrán mọ́",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Fi Sí Bọ́ọ̀dù",
