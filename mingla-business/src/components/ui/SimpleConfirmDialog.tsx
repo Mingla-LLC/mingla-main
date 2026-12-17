@@ -80,7 +80,7 @@ export function SimpleConfirmDialog({
           <Text style={styles.description}>{description}</Text>
           <View style={styles.row}>
             <Pressable
-              style={styles.cancel}
+              style={[styles.cancel, stack ? styles.stacked : null]}
               onPress={onClose}
               accessibilityRole="button"
               accessibilityLabel={cancelLabel}
@@ -88,7 +88,7 @@ export function SimpleConfirmDialog({
               <Text style={styles.cancelLabel}>{cancelLabel}</Text>
             </Pressable>
             <Pressable
-              style={[styles.confirm, destructive ? styles.confirmDanger : null]}
+              style={[styles.confirm, destructive ? styles.confirmDanger : null, stack ? styles.stacked : null]}
               onPress={onConfirm}
               disabled={confirmLoading}
               accessibilityRole="button"
@@ -143,6 +143,8 @@ const styles = StyleSheet.create({
     gap: space[2],
     marginTop: space[3],
   },
+  // #4931: same rule as ConfirmDialog (can't import it: reanimated, #3682).
+  stacked: { flexBasis: "100%" },
   cancel: {
     flexGrow: 1,
     flexBasis: 140,
