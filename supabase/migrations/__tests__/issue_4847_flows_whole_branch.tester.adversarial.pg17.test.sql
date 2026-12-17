@@ -26,6 +26,14 @@
 --   RT2-3 a returning person matched by phone with a new email keeps her card; five responses make three cards
 --   RT2-4 Unfinished and Did not book: booked = Finished; shown the calendar 2 h ago and left = Unfinished + Did not book
 --         (detail, list row and the Unfinished filter); at the calendar 5 min ago = still going
+--   RT3-1 (final gate) a newcomer whose name AND bracketed "Name (contact)" title are both taken by other cards gets her
+--         own routed card holding her phone and email; the plain card and the decoys gain nothing
+--   RT3-2 her email tokens greet her by name (first_name, name), never with the bracket or the random mark of the title
+--   RT3-3 she comes back by phone (new email) and by email (other letters case, no phone): her own card both times
+--   RT3-4 a second newcomer with the same name whose bracketed email title is taken: another card, never shared
+--   RT3-5 flows_entry_word is closed to anon and signed-in people, and every entry point reads as words
+--   RT3-6 the M56 "moved" mark is a lone boolean true, only on a moved flow served as its old form, and that entry is
+--         otherwise exactly the form's own projection (no moved_at, use_flow, flow version or scoring rides along)
 --
 -- Statement order: the switch is OFF for SD-1, SD-2, PJ-1, PJ-2 and URL-1 (as shipped), then turned on in this
 -- transaction only. Everything rolls back.
@@ -35,6 +43,8 @@
 -- flows_in_use check from flows_session_save and OFF-1 fails; drop the form_id match from flows_public_not_you and
 -- NY-1 fails. Remove the forms_can_edit guard from flows_definition_problems and RT-2 fails. Restore M52's unguarded business_name
 -- UPDATE and RT2-1 fails; drop flows_response_state from flows_responses_list / flows_response_detail and RT2-4 fails.
+-- Restore the acccde5093 flows_card_for_response (ELSE takes any duplicate's card) and RT3-1 and RT3-4 fail (3 checks);
+-- restore the acccde5093 site_public_forms (no mark) and RT3-6 fails twice; add moved_at to the mark and RT3-6 fails.
 BEGIN;
 SET LOCAL client_min_messages = warning;
 CREATE TEMP TABLE wb_results (seq serial, label text, ok boolean, detail text);
@@ -406,6 +416,99 @@ BEGIN
   EXECUTE 'RESET ROLE';
   PERFORM set_config('request.jwt.claim.sub', '', true);
   PERFORM set_config('request.jwt.claims', '', true);
+END
+$t$;
+
+-- RT3-1..RT3-5 (final gate, 17 Dec 2026): the name-only attach fix in M52, the "moved" mark in M56, the step in words.
+DO $t$
+DECLARE
+  v_web constant uuid := '48470000-7e57-4000-a000-0000000000d1';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_plain uuid; v_d1 uuid; v_d2 uuid; v_c uuid; v_c2 uuid; v_n int; r jsonb; e record;
+  v_bad text;
+BEGIN
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"route_a","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"route_a","type":"route","paths":[{"id":"o","otherwise":true,"next":"done"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('wb-rt3-decoys', 'WB decoys', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('f', 64), v_web, 'WB RT3') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+
+  -- A plain "Tolu Bello" card, and two decoys titled "Tolu Bello (<contact>)" that hold OTHER contacts: one for the
+  -- email the newcomer will type, one for her phone (the bracket uses the phone first).
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Tolu Bello', 'contact', 'Tolu Bello', 'channel', 'email',
+         'source', public.flows_entry_source('own_page'), 'owners', '[]'::jsonb,
+         'identifiers', '[{"kind":"email","value":"tolu.one@rt3-lantern.org"}]'::jsonb), 'flows@usemingla.com', 'flow-wb-rt3');
+  v_plain := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Tolu Bello (+2348030009909)', 'contact', 'Tolu Bello', 'channel', 'email',
+         'source', public.flows_entry_source('own_page'), 'owners', '[]'::jsonb,
+         'identifiers', '[{"kind":"email","value":"tolu.decoy1@rt3-lantern.org"}]'::jsonb), 'flows@usemingla.com', 'flow-wb-rt3');
+  v_d1 := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', jsonb_build_object('name', 'Tolu Bello (tolu.three@rt3-lantern.org)', 'contact', 'Tolu Bello', 'channel', 'email',
+         'source', public.flows_entry_source('own_page'), 'owners', '[]'::jsonb,
+         'identifiers', '[{"kind":"email","value":"tolu.decoy2@rt3-lantern.org"}]'::jsonb), 'flows@usemingla.com', 'flow-wb-rt3');
+  v_d2 := (r->'record'->>'id')::uuid;
+  PERFORM pg_temp.chk('RT3-0 the three fixture cards exist', v_plain IS NOT NULL AND v_d1 IS NOT NULL AND v_d2 IS NOT NULL, NULL);
+
+  -- RT3-1: a new Tolu Bello whose phone's bracketed title is taken: her own card, holding her phone, never a decoy.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'qr',
+    'contact', '{"name":"Tolu Bello","email":"tolu.two@rt3-lantern.org","phone_e164":"+2348030009909","phone_country":"NG"}'::jsonb,
+    'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_c FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'tolu.two@rt3-lantern.org';
+  PERFORM pg_temp.chk('RT3-1 a new person whose bracketed title is taken gets her own routed card',
+    (SELECT routing_status || '/' || COALESCE(card_action, '-') FROM public.form_submissions WHERE form_id = v_flow AND email = 'tolu.two@rt3-lantern.org') = 'routed/made'
+    AND v_c NOT IN (v_plain, v_d1, v_d2), v_c::text);
+  PERFORM pg_temp.chk('RT3-1 her card holds her phone and email; the decoys and the plain card gained neither',
+    (SELECT count(*) FROM public.crm_record_identifiers i WHERE i.record_id = v_c) = 2
+    AND (SELECT count(*) FROM public.crm_record_identifiers i WHERE i.record_id IN (v_plain, v_d1, v_d2)) = 3, NULL);
+  -- RT3-2: emails greet her by her name, never with the bracket or the mark the title carries.
+  r := public.crm_4847_card_tokens(v_c, 'hosts', NULL, NULL);
+  PERFORM pg_temp.chk('RT3-2 the email tokens greet her as Tolu / Tolu Bello',
+    ((r->'values'->>'first_name') || '|' || (r->'values'->>'name')) = 'Tolu|Tolu Bello', r->>'values');
+  -- RT3-3: she comes back by phone (new email) and by email (no phone): her own card each time, no new card.
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Tolu Bello","email":"tolu.new@rt3-lantern.org","phone_e164":"+2348030009909","phone_country":"NG"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"T. Bello","email":"TOLU.TWO@rt3-lantern.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  PERFORM pg_temp.chk('RT3-3 a returning person by phone or by email lands on her own card',
+    (SELECT string_agg(DISTINCT s.crm_record_id::text, ',') FROM public.form_submissions s WHERE s.form_id = v_flow) = v_c::text, v_c::text);
+  -- RT3-4: a second newcomer with the decoy-2 email: her own card too (the bracket uses the email when no phone).
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'ad',
+    'contact', '{"name":"Tolu Bello","email":"tolu.three@rt3-lantern.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_c2 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'tolu.three@rt3-lantern.org';
+  PERFORM pg_temp.chk('RT3-4 two different people with one name never share a card',
+    v_c2 IS NOT NULL AND v_c2 NOT IN (v_c, v_plain, v_d1, v_d2)
+    AND (SELECT count(*) FROM public.crm_activity a WHERE a.record_id IN (v_plain, v_d1, v_d2) AND a.body LIKE '%WB decoys%') = 0, v_c2::text);
+  -- RT3-5: the step reached in words leaves Route out of the path; flows_entry_word is closed to visitors and members.
+  UPDATE public.form_submissions SET path = '["about_you","route_a","done"]'::jsonb, step_reached = 'done'
+   WHERE form_id = v_flow AND email = 'tolu.three@rt3-lantern.org';
+  PERFORM pg_temp.chk('RT3-5 flows_entry_word is closed to anon and signed-in people',
+    NOT has_function_privilege('anon', 'public.flows_entry_word(text)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.flows_entry_word(text)', 'EXECUTE'), NULL);
+  PERFORM pg_temp.chk('RT3-5 every entry point reads as words in History',
+    (SELECT string_agg(public.flows_entry_word(k), ',' ORDER BY k) FROM unnest(ARRAY['ad','qr','own_page','tool_report',NULL]) k)
+      = 'Meta ad,own page,QR code,tool report,a link', NULL);
+
+  -- RT3-6: the "moved" mark in the public projection is a lone boolean true, only on a moved flow served as its form,
+  -- and that entry is otherwise exactly the form's own projection (nothing internal rides along).
+  -- (PJ-3 above serves every flow; put the shipped moved forms back on their old form, as while a switch-over is pending.)
+  UPDATE public.forms SET use_flow = false WHERE kind = 'flow' AND moved_at IS NOT NULL;
+  v_bad := NULL;
+  FOR e IN SELECT x.k, x.v, f.kind, f.moved_at, public.flows_in_use(f.id) AS in_use, lv.definition AS ldef, lv.version AS lver, f.key, f.name, f.template, f.id
+             FROM jsonb_each(public.site_public_forms()) x(k, v) JOIN public.forms f ON f.id::text = x.k
+             LEFT JOIN public.form_versions lv ON lv.id = f.live_version_id LOOP
+    IF e.v ? 'moved' THEN
+      IF e.v->'moved' <> 'true'::jsonb OR e.kind <> 'flow' OR e.moved_at IS NULL OR e.in_use THEN v_bad := COALESCE(v_bad, '') || ' mark:' || e.key; END IF;
+      IF (e.v - 'moved') <> public.site_public_form(e.ldef) || jsonb_build_object('id', e.id, 'key', e.key, 'name', e.name, 'version', e.lver,
+            'template', e.template, 'slug', (SELECT s.slug FROM public.form_page_slugs s WHERE s.form_id = e.id AND s.is_current)) THEN
+        v_bad := COALESCE(v_bad, '') || ' extra:' || e.key; END IF;
+      IF (e.v::text ~ '"(moved_at|use_flow|flow_version_id|points|cutoffs?|grade_rules)": ') THEN v_bad := COALESCE(v_bad, '') || ' leak:' || e.key; END IF;
+    ELSIF e.kind = 'flow' AND e.moved_at IS NOT NULL AND NOT e.in_use THEN
+      v_bad := COALESCE(v_bad, '') || ' unmarked:' || e.key;
+    END IF;
+  END LOOP;
+  PERFORM pg_temp.chk('RT3-6 the moved mark is a lone true on moved forms served as forms, adding nothing else', v_bad IS NULL, v_bad);
+  SELECT count(*) INTO v_n FROM jsonb_each(public.site_public_forms()) x(k, v) WHERE x.v ? 'moved';
+  PERFORM pg_temp.chk('RT3-6 the shipped moved forms carry the mark (the check is not vacuous)', v_n > 0, v_n::text);
 END
 $t$;
 
