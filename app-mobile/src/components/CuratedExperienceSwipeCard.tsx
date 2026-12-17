@@ -389,6 +389,7 @@ export function CuratedExperienceSwipeCard({
             height="100%"
             width="100%"
             label={card.title}
+            reportSurface="explorer_deck"
           />
         ) : hasPhoto && pager.posterUri ? (
           <CuratedStopImage uri={pager.posterUri} transitionMs={photoTransitionMs} onLoadFailed={onPhotoFailed} />

@@ -26,14 +26,22 @@ const screenWiring = (src: string, label: string): void => {
   assert(/galleryActive \? \(\s*\n\s*<CoverGalleryPager/.test(src), `${label}: pager when galleryActive`);
   assert(/coverNode=\{coverMediaNode\}/.test(src), `${label}: page 0 = the EXISTING cover node`);
   assert(/\) : \(\s*\n\s*coverMediaNode\s*\n\s*\)/.test(src), `${label}: single cover node when empty (byte-identical)`);
-  // nativeCover pointerEvents flips to auto in gallery mode.
-  assert(/pointerEvents=\{galleryActive \? "auto" : "none"\}/.test(src), `${label}: nativeCover pointerEvents`);
+  // #4921 [TEST-MOD-APPROVED #4921] (delta 2, R2): the pinned cover sits BEHIND
+  // the gorhom scroll and can never receive a touch, so it no longer flips to
+  // "auto" in gallery mode; it always takes no touch, and the swipe lives on the
+  // spacer in front of it (below).
+  assert(/style=\{styles\.nativeCover\}\s*\n\s*pointerEvents="none"/.test(src), `${label}: nativeCover takes no touch`);
+  assert(!/pointerEvents=\{galleryActive \? "auto" : "none"\}/.test(src), `${label}: no dead "auto" on the pinned cover`);
   // Row is the body's first child; null when empty.
   assert(/\{galleryRow\}/.test(src), `${label}: galleryRow injected`);
   assert(/const galleryRow = galleryActive \? \(/.test(src), `${label}: galleryRow null when empty`);
   assert(/<CoverGalleryRow/.test(src), `${label}: CoverGalleryRow`);
-  // Spacer pointerEvents none in gallery mode (swipe reaches the pinned pager).
-  assert(/pointerEvents=\{galleryActive \? "none" : undefined\}/.test(src), `${label}: coverSpacer pointerEvents`);
+  // #4921 [TEST-MOD-APPROVED #4921]: in gallery mode the spacer IS the swipe
+  // surface (HeroSwipeSurface, in front of the sheet), not a pointerEvents-none
+  // hole; with no gallery it stays the plain spacer.
+  assert(/galleryActive \? \(\s*\n\s*<HeroSwipeSurface/.test(src), `${label}: the spacer is the swipe surface in gallery mode`);
+  assert(/style=\{styles\.coverSpacer\}/.test(src), `${label}: coverSpacer kept`);
+  assert(!/pointerEvents=\{galleryActive \? "none" : undefined\}/.test(src), `${label}: the old pointerEvents-none spacer is gone`);
   // Pass 4 — single owner of the shown item; the pager renders sequence[activeIndex]
   // deterministically, so the screen just sets the index (no scrollTo, no width).
   assert(/onActiveIndexChange=\{setCoverIndex\}/.test(src), `${label}: pager driven by the shown index`);

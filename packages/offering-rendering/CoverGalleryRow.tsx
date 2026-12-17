@@ -15,7 +15,7 @@
 // (I-MOR-0827-PACKAGE-ISOLATION). Reuses deriveCoverPosterUrl; adds NO new
 // presentation resolver.
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   Platform,
   Pressable,
@@ -31,6 +31,7 @@ import { type OfferingGalleryImage } from "./types";
 // issue #4518 — thumbnails take the picture road (one fallback).
 import { OfferingRoutedImage } from "./useOfferingImageUri";
 import { accentFill, accentOutline } from "./themeAccentStyle";
+import { useReduceMotionPreference } from "./useReduceMotionPreference";
 
 export interface CoverGalleryRowProps {
   /** Hero sequence index 0 — the primary cover (image OR video OR gif). */
@@ -50,6 +51,7 @@ const CARD = {
   phone: { width: 64, height: 48 },
   desktop: { width: 88, height: 56 },
 } as const;
+const ROW_GAP = 8;
 
 // RNW promotes aria-disabled on its semantic <button> host to the native
 // disabled attribute. Keep Pressable as the single activation owner, but let a
@@ -184,7 +186,20 @@ export const CoverGalleryRow: React.FC<CoverGalleryRowProps> = ({
   variant = "phone",
   testID,
 }) => {
+  // issue #4921 — the row scrolls itself so the active card is in view (a swipe on
+  // the cover moves the active card; it must never leave the visible strip). The
+  // scroll is not animated when the guest prefers reduced motion.
+  const scrollRef = useRef<ScrollView | null>(null);
+  const reduceMotion = useReduceMotionPreference();
+  useEffect(() => {
+    if (Platform.OS === "web") return; // web keeps its own focus-follow scrolling
+    const card = CARD[variant];
+    const x = Math.max(0, activeIndex * (card.width + ROW_GAP) - card.width);
+    scrollRef.current?.scrollTo({ x, y: 0, animated: !reduceMotion });
+  }, [activeIndex, reduceMotion, variant]);
+
   // Constitution #9 — no ADDITIONAL images ⇒ zero nodes (no empty frame).
+  // issue #4921: the row shows whenever the hero sequence has 2 or more items.
   if (gallery.length < 1) return null;
 
   const size = CARD[variant];
@@ -289,6 +304,7 @@ export const CoverGalleryRow: React.FC<CoverGalleryRowProps> = ({
 
   return (
     <ScrollView
+      ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.rowContent}
@@ -335,7 +351,7 @@ const styles = StyleSheet.create({
   },
   rowContent: {
     flexDirection: "row",
-    gap: 8,
+    gap: ROW_GAP,
     paddingVertical: 2,
   },
   webPressTarget: {

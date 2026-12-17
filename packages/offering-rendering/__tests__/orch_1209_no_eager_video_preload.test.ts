@@ -130,7 +130,12 @@ describe("ORCH-1209 — cover-video bandwidth (preload=none + poster + native ga
     // No bare always-on "autoplay\n muted\n loop" survives on the cover.
     expect(cardSrc).not.toMatch(/\bautoplay\s*\n\s*muted\s*\n\s*loop\b/);
     // The caller (Current Card slot) passes isTopCard to the experience variant.
-    expect(deckSrc).toMatch(/isTopCard=\{true\}/);
+    // #4921 [TEST-MOD-APPROVED #4921] (delta B): the top card now passes the deck
+    // gate, so its cover also pauses while a sheet is open or the deck is not in
+    // focus. Never a literal always-on true at a deck site.
+    expect(deckSrc).toMatch(/isTopCard=\{deckCoverMayPlayNow\}/);
+    expect(deckSrc).toMatch(/const deckCoverMayPlayNow = deckCoverMayPlay\(\{/);
+    expect(deckSrc).not.toMatch(/^\s*isTopCard=\{true\}/m);
   });
 
   // ── Image-cover path unaffected: resolvedPosterUrl is null for non-video ───

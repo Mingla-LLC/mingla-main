@@ -41,7 +41,8 @@
     "go_forward": "Ir adelante"
   },
   "image_lightbox": {
-    "close_label": "Cerrar visor de imágenes"
+    "close_label": "Cerrar visor de imágenes",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Añadir al tablero",

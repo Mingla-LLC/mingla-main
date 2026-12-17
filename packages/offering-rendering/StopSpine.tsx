@@ -67,6 +67,12 @@ export interface StopSpineProps {
    * Omitted → no tiles.
    */
   stopMapUrl?: (stop: ExperienceOfferingStop) => string | null;
+  /**
+   * issue #4921 — a guest taps a stop photo: which stop (index in `stops`) and
+   * which photo (index among that stop's IMAGES). Absent ⇒ photos are not
+   * pressable, exactly as before.
+   */
+  onStopImagePress?: (stopIndex: number, imageIndex: number) => void;
   testID?: string;
 }
 
@@ -81,6 +87,7 @@ export const StopSpine: React.FC<StopSpineProps> = ({
   variant,
   formatStopTime,
   stopMapUrl,
+  onStopImagePress,
   testID,
 }) => {
   if (stops.length === 0) return null;
@@ -178,6 +185,11 @@ export const StopSpine: React.FC<StopSpineProps> = ({
                     palette={palette}
                     variant={variant}
                     accessibilityLabelPrefix={`Stop ${position} media`}
+                    onImagePress={
+                      onStopImagePress !== undefined
+                        ? (imageIndex) => onStopImagePress(idx, imageIndex)
+                        : undefined
+                    }
                   />
                 </View>
               ) : null}

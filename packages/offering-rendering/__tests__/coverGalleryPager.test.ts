@@ -26,17 +26,19 @@ const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(
 
 Deno.test("T-1 controlled props: coverNode + gallery + activeIndex + onActiveIndexChange (no paging width)", () => {
   assert(/coverNode:\s*React\.ReactNode/.test(SRC));
-  assert(/gallery:\s*OfferingGalleryImage\[\]/.test(SRC));
+  assert(/gallery:\s*Array<OfferingGalleryImage & \{ stopIndex\?: number \}>/.test(SRC)); // #4921: a stop photo also carries its stop
   assert(/activeIndex:\s*number/.test(SRC));
   assert(/onActiveIndexChange:\s*\(index:\s*number\)\s*=>\s*void/.test(SRC));
 });
 
-Deno.test("T-DETERMINISTIC — the cover renders ONLY sequence[activeIndex] (activeIndex change swaps the shown image)", () => {
+Deno.test("T-DETERMINISTIC — the shown item comes from activeIndex alone; page 0 stays mounted, a non-zero page draws on top (issue #4921)", () => {
   // The active item is selected purely from activeIndex.
   assert(/const item = clamped === 0 \? undefined : gallery\[clamped - 1\]/.test(SRC), "active item = gallery[activeIndex-1]");
-  // index 0 → the EXISTING cover node; else → EventCoverMedia for that gallery item.
-  assert(/item === undefined \? \(/.test(SRC), "index 0 branch");
-  assert(/\{coverNode\}/.test(SRC), "index 0 renders the cover node");
+  // index 0 → the EXISTING cover node, ALWAYS rendered (never swapped out, so a video cover keeps its player).
+  assert(/\{coverNode\}/.test(SRC), "the cover node is rendered");
+  assert(!/item === undefined \? \(\s*\n\s*<View[^>]*>\s*\n\s*\{coverNode\}/.test(CODE), "the cover node is NOT in a conditional branch");
+  // index i → EventCoverMedia for that gallery item, on top of the cover.
+  assert(/\{item === undefined \? null : \(/.test(SRC), "a non-zero page draws only when an item is shown");
   assert(/<EventCoverMedia\s*\n\s*mediaUrl=\{item\.url\}/.test(SRC), "index i renders gallery[i-1] via EventCoverMedia");
   assert(/mediaType=\{item\.type \?\? "image"\}/.test(SRC));
 });
