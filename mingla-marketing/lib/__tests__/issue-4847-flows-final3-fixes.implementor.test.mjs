@@ -387,6 +387,8 @@ test('E-1 the boot holder holds a tap before any code arrives; the form goes on 
   assert.match(read('components/flows/lazy.tsx'), /<script dangerouslySetInnerHTML=\{\{ __html: EARLY_SUBMIT_BOOT_SCRIPT \}\} suppressHydrationWarning \/>/, 'the boot script is in the lazy region\'s server HTML')
 })
 
+// [TEST-MOD #4847 final gate 4 P2-F5-1] W-1 read every moved-form visit fresh (the whole site's content, uncached). A plain
+// visit now reads only the cached content; only a page reopened with the switch-over mark reads that one form now.
 test('W-1 a moved form in its switch-over is read again past the cache', async () => {
   const movedForm = { id: 'f-moved', key: 'tool-venue-followups', name: 'Free tool follow-ups: Venue grader', version: 2, audience: 'host', fields: [], moved: true }
   const flowForm = { ...movedForm, kind: 'flow', moved: undefined, flow: { schema: 'flow/1', steps: [{ id: 'about_you', type: 'details', form_fields: [{ key: 'email', type: 'email' }] }] } }
@@ -394,15 +396,16 @@ test('W-1 a moved form in its switch-over is read again past the cache', async (
   const content = (forms) => ({ pages: {}, forms: Object.fromEntries(forms.map((f) => [f.id, f])), form_pages: {} })
   let nowReads = 0
   const reads = (cached, now) => ({ cached: async () => cached, now: async () => { nowReads++; return now } })
-  assert.equal((await address.resolveApplyAddress('tool-venue-followups', reads(content([movedForm]), content([flowForm])))).form.kind, 'flow', 'served now: the flow (Send works)')
-  assert.equal((await address.resolveApplyAddress('tool-venue-followups', reads(content([movedForm]), content([movedForm])))).form.moved, true, 'not served yet: the form')
-  assert.equal((await address.resolveApplyAddress('tool-venue-followups', reads(content([movedForm]), null))).form.moved, true, 'no fresh read: the cached form')
+  assert.equal((await address.resolveApplyAddress('tool-venue-followups', reads(content([movedForm]), flowForm), true)).form.kind, 'flow', 'reopened in the switch-over, served now: the flow (Send works)')
+  assert.equal((await address.resolveApplyAddress('tool-venue-followups', reads(content([movedForm]), { ...movedForm }), true)).form.moved, true, 'not served yet: the form')
+  assert.equal((await address.resolveApplyAddress('tool-venue-followups', reads(content([movedForm]), null), true)).form.moved, true, 'no fresh read: the cached form')
   nowReads = 0
-  await address.resolveApplyAddress('newsletter-popup', reads(content([plain, movedForm]), null))
-  await address.resolveApplyAddress('nothing-here', reads(content([plain]), null))
-  assert.equal(nowReads, 0, 'every other address reads once, from the cache')
+  await address.resolveApplyAddress('tool-venue-followups', reads(content([movedForm]), flowForm))
+  await address.resolveApplyAddress('newsletter-popup', reads(content([plain, movedForm]), null), true)
+  await address.resolveApplyAddress('nothing-here', reads(content([plain]), null), true)
+  assert.equal(nowReads, 0, 'a plain visit, and every other address, reads once, from the cache')
   assert.equal(address.inSwitchOver({ form: flowForm }), false)
-  assert.match(read('app/apply/[slug]/resolve.ts'), /resolveApplyAddress\(slug, \{ cached: flowPagesContent, now: flowPagesContentNow \}\)/)
+  assert.match(read('app/apply/[slug]/resolve.ts'), /resolveApplyAddress\(slug, \{ cached: flowPagesContent, now: movedFormNow \}, switchedRequested\(search\)\)/)
   const page = read('app/apply/[slug]/page.tsx')
   assert.match(page, /const moved = servedAsFlow \|\| form\.moved === true/, 'a moved form still served as the form wears its own words')
   assert.match(page, /\{servedAsFlow \? <MovedFormClient form=/, 'only a served flow gets the flow client')

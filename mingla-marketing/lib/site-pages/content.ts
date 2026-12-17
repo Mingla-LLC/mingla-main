@@ -8,7 +8,7 @@
 import { mergePreview } from './preview'
 import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
-import { EMPTY_CONTENT, type SiteContent } from './model'
+import { EMPTY_CONTENT, type PublicForm, type SiteContent } from './model'
 import { SITE_PAGES_CACHE_TAG } from './tags'
 
 function runtimeEnv(name: 'NEXT_PUBLIC_SUPABASE_URL' | 'NEXT_PUBLIC_SUPABASE_ANON_KEY'): string {
@@ -118,19 +118,38 @@ export async function flowPagesContent(): Promise<SiteContent> {
 }
 
 /**
- * #4847 final gate 3 P3-F4-6: the content read now, past the short cache. Only for a page whose cached content is in the
- * middle of a switch-over (a form the content marks as moved to Flows): one uncached read says whether its flow is served
- * now, so the page and the server agree and Send works. Null when it cannot be read.
+ * #4847 final gate 4 P2-F5-1: how long one moved form's fresh entry is shared by every request (seconds). The site reads
+ * it only for the switch-over (a visitor whose Send on a moved form was refused because its flow is in use now comes
+ * back with ?switched=1), so at most one database read per moved form in each window, whatever the traffic.
  */
-export async function flowPagesContentNow(): Promise<SiteContent | null> {
-  if (previewSlot().value || !siteBlocksOn()) return null
-  try {
-    return shaped(await rpc('site_public_content', {}))
-  } catch {
-    console.error('[site-pages] fresh content unavailable; the cached page is used')
-    return null
-  }
-}
+export const MOVED_FORM_NOW_SECONDS = 5
+
+// The slot (a 5-second window number) is part of the key, so an entry is never served after its window: a new window
+// is a new read, and nobody waits on a stale answer. A failed read is kept for its window too (null): a visitor cannot
+// turn errors into extra reads.
+const cachedMovedFormNow = unstable_cache(
+  async (_origin: string, key: string, _slot: number): Promise<PublicForm | null> => {
+    try {
+      const raw = await rpc('site_public_form_now', { p_key: key })
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as PublicForm) : null
+    } catch {
+      console.error('[site-pages] the moved form could not be read now; the cached page is used')
+      return null
+    }
+  },
+  ['site-public-form-now-v1'],
+  { tags: [SITE_PAGES_CACHE_TAG], revalidate: MOVED_FORM_NOW_SECONDS * 2 },
+)
+
+/**
+ * One moved form's public entry as the server serves it now (the flow once it is in use, else the form), or null. One
+ * row (site_public_form_now), shared for MOVED_FORM_NOW_SECONDS, and read once per request (generateMetadata and the
+ * page share it).
+ */
+export const movedFormNow = cache(async (key: string): Promise<PublicForm | null> => {
+  if (previewSlot().value || !siteBlocksOn() || !key) return null
+  return cachedMovedFormNow(dataOrigin(), key, Math.floor(Date.now() / (MOVED_FORM_NOW_SECONDS * 1000)))
+})
 
 export async function sitePreview(token: string): Promise<(PreviewValue & { expiresAt: string }) | null> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null

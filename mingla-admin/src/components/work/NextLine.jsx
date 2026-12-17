@@ -4,12 +4,13 @@
 // does the action (its own verb: Send setup, Call, Log the demo; ink, never orange). Park stays beside it.
 // Overdue adds the due-orange edge and "Overdue 1 day" (never colour alone). Under the line: what closes
 // it, whether the team lead was told, and Push… (a new time with a reason; an Auto task is never deleted).
-// Parked: "Parked until 11 Feb · then one more round" and Unpark. No owner: "Assign it", Pick up, Assign.
+// Parked: "Parked until 11 Feb · then one more round" and Unpark (and Mark Lost? when six touches made it due: final
+// gate 4 P3-F5-3). No owner: "Assign it", Pick up, Assign.
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock, Flag, PauseCircle } from "lucide-react";
 import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
-import { dueWords, leadToldWords, verbWords } from "../../lib/nextAction";
+import { dueWords, leadToldWords, parkedActions, verbWords } from "../../lib/nextAction";
 import { NEXT_UP_CHANGED, announceNextUpChange } from "../../hooks/useNextUp";
 import { useToast } from "../../context/ToastContext";
 import { askSetupSend } from "../../services/setupService";
@@ -55,6 +56,8 @@ export function NextLine({ record, here, onLog, onPark, onUnpark, tick = 0 }) {
   if (!n?.action) return null;
 
   const parked = n.action === "parked" || !!here?.parked_until;
+  // #4847 final gate 4 P3-F5-3: a parked card waiting on "mark Lost?" offers the decision here too (as Next up does).
+  const lostDue = parkedActions(n).includes("suggest_lost");
   const noOwner = n.action === "assign";
   const due = dueWords(n.due, now, n.zone);
   const told = leadToldWords(n.lead_told, now, n.zone);
@@ -87,7 +90,13 @@ export function NextLine({ record, here, onLog, onPark, onUnpark, tick = 0 }) {
         {!parked && (n.owner ? <OwnerAvatar owner={n.owner} /> : n.action !== "none" ? <NoOwner /> : null)}
         {n.auto && !parked && n.action !== "none" && <Chip data-auto="">Auto</Chip>}
         {parked
-          ? <button type="button" onClick={onUnpark} className={`h-8 shrink-0 whitespace-nowrap rounded-lg ${INK} px-3 text-[12.5px] font-semibold max-sm:h-11 ${FOCUS}`}>Unpark</button>
+          ? <>
+              {lostDue && (
+                <button type="button" data-next-do="suggest_lost" onClick={() => setLostFor(true)}
+                  className={`h-8 shrink-0 whitespace-nowrap rounded-lg ${INK} px-3 text-[12.5px] font-semibold max-sm:h-11 ${FOCUS}`}>{verbWords("suggest_lost")}</button>
+              )}
+              <button type="button" onClick={onUnpark} className={`h-8 shrink-0 whitespace-nowrap ${lostDue ? "rounded-md px-2.5 underline-offset-2 hover:underline" : `rounded-lg ${INK} px-3`} text-[12.5px] font-semibold max-sm:h-11 ${FOCUS}`}>Unpark</button>
+            </>
           : <>
               {n.action !== "none" && <button type="button" onClick={onPark} className={`h-8 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-semibold underline-offset-2 hover:underline ${FOCUS}`}>Park</button>}
               {n.action !== "none" && (

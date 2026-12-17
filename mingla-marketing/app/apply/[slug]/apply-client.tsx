@@ -7,6 +7,7 @@ import { FormRenderer, type RendererForm } from '@/components/forms/form-rendere
 import type { PublicForm } from '@/lib/site-pages/model'
 import { setBookingHandoff } from '@/lib/forms/booking'
 import { rotateFormPageKey } from '@/lib/forms/page-visit'
+import { reopenAsFlow } from '@/lib/flows/address'
 
 export function ApplyClient({ form, slug }: { form: PublicForm; slug: string }) {
   const router = useRouter()
@@ -15,6 +16,7 @@ export function ApplyClient({ form, slug }: { form: PublicForm; slug: string }) 
       form={form as unknown as RendererForm}
       placement="form_page"
       sendLabel={form.after_submit?.action === 'book_call' ? 'Send and pick a time' : 'Send application'}
+      onSwitchedToFlow={form.moved === true ? () => reopenAsFlow(window.location) : undefined}
       onDone={(o, first, booking) => {
         // §2.8: the answers for in-form booking stay in memory for the thanks page (never stored, never in the URL).
         setBookingHandoff({ basics: booking ?? null, submissionId: o.submissionId, first, audience: form.audience })

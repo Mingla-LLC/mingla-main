@@ -2,7 +2,7 @@
 
 export type SubmitOutcome =
   | { ok: true; submissionId: string; leadEventId: string | null; deduped: boolean; goal: string; handoffToken: string | null; schedulerKey: string | null }
-  | { ok: false; kind: 'network' | 'validation' | 'form_changed' | 'form_closed' | 'rate_limited' | 'paused' | 'server'; fields?: Array<{ key: string; code: string; message: string; suggestion?: string }> }
+  | { ok: false; kind: 'network' | 'validation' | 'form_changed' | 'form_closed' | 'rate_limited' | 'paused' | 'server'; fields?: Array<{ key: string; code: string; message: string; suggestion?: string }>; switched?: true }
 
 /** The exact failure copy (§3.2 client failure states). Answers are always kept. */
 export const FAILURE_COPY: Record<Exclude<SubmitOutcome, { ok: true }>['kind'], string> = {
@@ -29,7 +29,8 @@ export function outcomeFor(status: number, body: Record<string, unknown> | null)
   }
   const error = String(body?.error ?? '')
   if (status === 400) return { ok: false, kind: 'validation', fields: Array.isArray(body?.fields) ? body?.fields as never : [] }
-  if (status === 409) return { ok: false, kind: 'form_changed' }
+  // #4847 final gate 4 P2-F5-1: 409 use_flow is the switch-over (this form now runs as its flow); the page can reopen.
+  if (status === 409) return error === 'use_flow' ? { ok: false, kind: 'form_changed', switched: true } : { ok: false, kind: 'form_changed' }
   if (status === 410) return { ok: false, kind: 'form_closed' }
   if (status === 429) return { ok: false, kind: 'rate_limited' }
   if (status === 503 || error === 'paused') return { ok: false, kind: 'paused' }

@@ -647,7 +647,13 @@ export function previewDefFromFlow(draft, audience, name = "") {
   const details = (draft?.steps || []).find((s) => s.type === "details");
   const moved = movedFormFields(details);
   const fields = moved || detailKeys(details?.fields).map((k) => DETAIL_FIELD[k]).filter(Boolean);
-  return { audience: ["host", "creator", "local"].includes(audience) ? audience : "creator", fields, design: draft?.design || {}, own_page: { on: false, slug: null }, name };
+  const def = { audience: ["host", "creator", "local"].includes(audience) ? audience : "creator", fields, design: draft?.design || {}, own_page: { on: false, slug: null }, name };
+  // #4847 final gate 4 P3-F5-6: a form moved to Flows is previewed as its own page, in its own words (its own page's
+  // heading and lead), never the Creators defaults.
+  if (!moved) return def;
+  const page = draft?.own_page && typeof draft.own_page === "object" ? draft.own_page : {};
+  const words = Object.fromEntries(["h", "em", "lead"].filter((k) => typeof page[k] === "string").map((k) => [k, page[k]]));
+  return { ...def, moved: true, words };
 }
 
 /** The ad events a flow would send, by step (Ads and tracking reads these; it switches nothing on). */

@@ -8,7 +8,8 @@
 //      page, which is the old booking page while the flow is off (it needs no token), so the link never 404s;
 //   4. (retest 2 P3-3) a form moved to Flows (the content marks it `moved`) whose switch-over has not reached this page yet (its flow is in use on the
 //      server, which offers the link at once, but the page's content is up to 30 s old): the form itself, as it was
-//      served until now, so the link never 404s while the cache catches up;
+//      served until now, so the link never 404s while the cache catches up (final gate 4: a Send the server refuses
+//      there reopens the page with ?switched=1, which reads that one form now: resolveApplyAddress);
 //   5. nothing (the 404).
 // Pure: no fetch, no React (resolveApplyAddress is handed its two reads).
 import type { PublicForm, SiteContent } from '@/lib/site-pages/model'
@@ -68,21 +69,60 @@ export function applyAddress(content: SiteContent, slug: string): ApplyAddress {
 
 /**
  * #4847 final gate 3 P3-F4-6: an address that opened a form the content marks as moved to Flows (step 4 above, or its
- * own slug): its switch-over may be under way, so the page reads the content again past the cache before it renders.
+ * own slug): its switch-over may be under way.
  */
-export function inSwitchOver(a: ApplyAddress): boolean {
+export function inSwitchOver(a: ApplyAddress): a is { form: PublicForm } {
   return a !== null && 'form' in a && a.form.moved === true && !isFlowForm(a.form as unknown as FlowFormLike)
 }
 
 /**
- * What /apply/<slug> opens, read through the short cache and, only for a form in its switch-over, once more past it:
- * the flow when the server serves it now (Send works), else what the cache said.
+ * #4847 final gate 4 P2-F5-1: the query a moved form's page is opened with after the server refused its Send because
+ * the form's flow is in use now (the switch-over). Only then does the page read that one form fresh.
  */
-export async function resolveApplyAddress(slug: string, read: { cached: () => Promise<SiteContent>; now: () => Promise<SiteContent | null> }): Promise<ApplyAddress> {
+export const SWITCHED_PARAM = 'switched'
+
+/** True when the address carries the switch-over mark. */
+export function switchedRequested(search: Record<string, string | string[] | undefined> | null | undefined): boolean {
+  const v = search?.[SWITCHED_PARAM]
+  return (Array.isArray(v) ? v[0] : v) === '1'
+}
+
+/**
+ * The address to open after a Send was refused because the flow is in use now: the same page and query (the link
+ * token and entry point stay) with the switch-over mark. Null when the page already carries it (never a reload loop).
+ */
+export function switchedHref(href: string): string | null {
+  const url = new URL(href)
+  if (url.searchParams.get(SWITCHED_PARAM) === '1') return null
+  url.searchParams.set(SWITCHED_PARAM, '1')
+  return url.pathname + url.search + url.hash
+}
+
+/**
+ * A moved form's Send refused because its flow is in use now (the switch-over) reopens its page with ?switched=1, which
+ * reads that one form now and shows the flow. Once only: false (the failure line shows) when already reopened.
+ */
+export function reopenAsFlow(loc: { href: string; replace: (url: string) => void }): boolean {
+  const next = switchedHref(loc.href)
+  if (!next) return false
+  loc.replace(next)
+  return true
+}
+
+/**
+ * What /apply/<slug> opens. Always the short-lived cached content; a plain visit reads nothing else (final gate 4
+ * P2-F5-1). Only a page opened with the switch-over mark, whose cached address is a moved form still served as the form,
+ * reads that one form now (one row, shared for a few seconds): its flow when the server serves it, else the cached form.
+ */
+export async function resolveApplyAddress(
+  slug: string,
+  read: { cached: () => Promise<SiteContent>; now: (key: string) => Promise<PublicForm | null> },
+  switched = false,
+): Promise<ApplyAddress> {
   const cached = applyAddress(await read.cached(), slug)
-  if (!inSwitchOver(cached)) return cached
-  const now = await read.now()
-  return now ? applyAddress(now, slug) ?? cached : cached
+  if (!switched || !inSwitchOver(cached)) return cached
+  const now = await read.now(cached.form.key)
+  return now && now.id === cached.form.id && isFlowForm(now as unknown as FlowFormLike) ? { form: now } : cached
 }
 
 /**

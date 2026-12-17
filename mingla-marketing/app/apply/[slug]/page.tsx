@@ -27,8 +27,10 @@ const TERMS: Record<string, { href: string; label: string }> = {
   host: { href: '/organiser-terms', label: 'Organiser terms' },
 }
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const r = await resolve((await params).slug)
+type Search = Promise<Record<string, string | string[] | undefined>>
+
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams?: Search }): Promise<Metadata> {
+  const r = await resolve((await params).slug, searchParams ? await searchParams : null)
   if (!r || !('form' in r)) return { robots: { index: false, follow: false } }
   // #4847 final test P1-3: a flow's title is its own words (own page, else its design title), never its internal name.
   const flowLike = r.form as unknown as FlowFormLike
@@ -47,9 +49,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   }
 }
 
-export default async function ApplyPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function ApplyPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams?: Search }) {
   const slug = (await params).slug
-  const r = await resolve(slug)
+  const r = await resolve(slug, searchParams ? await searchParams : null)
   if (!r) notFound()
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}`)
   // #4847 final test P0-2: a flow's key whose flow is not served opens its coded home page (the old booking page).

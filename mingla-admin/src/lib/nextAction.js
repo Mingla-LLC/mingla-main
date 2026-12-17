@@ -178,3 +178,11 @@ export function followUpLine(fu) {
   return { state: "on", chip: `On · v${fu.live_version}`, tone: "live", href, button: "Open",
     words: `After a round's call with no answer, round n's email goes from the card owner's Gmail in working hours. ${bits.join(" · ")}.` };
 }
+
+/**
+ * #4847 final gate 4 P3-F5-3: the buttons a parked card's Next line offers. A card parked by the schedule whose six
+ * touches made "mark Lost?" due offers that decision too (as Next up does), then Unpark; any other parked card, Unpark.
+ */
+export function parkedActions(n) {
+  return n?.action === "suggest_lost" || n?.verb === "suggest_lost" ? ["suggest_lost", "unpark"] : ["unpark"];
+}

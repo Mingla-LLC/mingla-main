@@ -518,12 +518,17 @@ export interface FormRendererProps {
   onSubmitAnswers?: (answers: Answers, contact: FlowStepContact) => Promise<StepProblem>
   /** #4847 S6: "save as they type" for a moved form, through the flow (op "save"). */
   onSaveContact?: (contact: FlowStepContact) => Promise<boolean>
+  /**
+   * #4847 final gate 4 P2-F5-1: the server refused Send because this form now runs as its flow (the switch-over). True
+   * when the page is reopening as the flow (the answers stay saved here), false to show the failure line instead.
+   */
+  onSwitchedToFlow?: () => boolean
 }
 
 /** #4847 S6: the contact a moved form's answers carry, read with the form's own rules. */
 export interface FlowStepContact { name: string | null; email: string; phone_e164: string | null; phone_country: string | null; first_name: string | null; consent?: boolean; consent_text?: string }
 
-export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'Send', onDone, onDirty, onSubmitAnswers, onSaveContact }: FormRendererProps) {
+export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'Send', onDone, onDirty, onSubmitAnswers, onSaveContact, onSwitchedToFlow }: FormRendererProps) {
   const def = useMemo<FormDefinition>(() => ({
     v: 1, audience: form.audience, fields: form.fields, ads: { lead_on: true, goal: 'none' }, routing: { card: { on: false } }, after_submit: form.after_submit,
   }), [form])
@@ -774,6 +779,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       onDone?.(outcome, res.first_name, bookingFromAnswers(form.fields, visible, form.audience))
       return
     }
+    if (outcome.switched && onSwitchedToFlow?.()) return
     setState('idle')
     setFailure(FAILURE_COPY[outcome.kind])
     if (outcome.kind === 'validation' || outcome.kind === 'form_changed') formEvent('form_error', ctx, { fields: '', count: 1, source: 'server' })
