@@ -40,6 +40,14 @@
 --      web, not test, not bought, once per record) and unfinished_checkout_ad_start_record for the
 --      unfinished-checkout edge function; unfinished_checkout_link_session also pre-marks the
 --      channels the early start sent as skipped/started_early on the new checkout session.
+--  10. (S6) Admin page and Work cards (D7-A): the sweep resolves traffic from the stored click id
+--      (unfinished_checkout_traffic) and makes ONE Work card per unfinished person with a phone on
+--      an event in a live Mingla-run campaign through ops_auto_card_upsert
+--      ('unfinished_checkout:<id>'; unfinished_checkout_make_card), row-isolated; the card closes
+--      itself "Recovered · {amount}" on payment (trigger unfinished_checkout_card_on_paid) or when the
+--      event starts (sweep). Staff-only (is_admin_user) admin_unfinished_checkouts_summary /
+--      admin_unfinished_checkouts_people (no contact) / admin_checkout_recovery_set_enabled (reason
+--      required, audited through admin_set_feature_flag). The switch stays OFF at apply.
 --   5. Hosts no longer receive buyer contact for checkout sessions that never became an order:
 --      the brand-team read policy on ticket_checkout_sessions is limited to sessions with an
 --      order. Paid buyers stay visible to hosts through Orders, unchanged. Ships regardless of
@@ -47,9 +55,21 @@
 --
 -- Before: select to_regclass('public.unfinished_checkouts');   -- null
 -- After:  the table exists; select is_enabled from feature_flags where flag_key = 'checkout_recovery'; -- false
+--         (S6) select to_regprocedure('public.admin_unfinished_checkouts_summary(timestamptz,timestamptz,uuid,text)'); -- not null
 --         select jobname from cron.job where jobname = 'unfinished-checkouts-sweep';                 -- 1 row
 --
 -- ROLLBACK (manual):
+--   (S6) DROP TRIGGER IF EXISTS unfinished_checkout_card_on_paid ON public.unfinished_checkouts;
+--     DROP FUNCTION IF EXISTS public.admin_unfinished_checkouts_summary(timestamptz, timestamptz, uuid, text),
+--     public.admin_unfinished_checkouts_people(uuid), public.admin_checkout_recovery_set_enabled(boolean, text),
+--     public.unfinished_checkout_make_card(uuid), public.unfinished_checkout_card_on_paid(),
+--     public.unfinished_checkout_card_close(uuid, text), public.unfinished_checkout_recovered_words(uuid),
+--     public.unfinished_checkout_mingla_campaign(uuid), public.unfinished_checkout_traffic(text),
+--     public.unfinished_checkout_email_unsubscribed(text, uuid), public.unfinished_checkout_money_words(bigint, text);
+--     DROP INDEX IF EXISTS public.unfinished_checkouts_card_idx;
+--     ALTER TABLE public.unfinished_checkouts DROP COLUMN IF EXISTS work_card_tried_at;
+--     unfinished_checkouts_sweep is dropped below with the S1 functions. Open Work cards with
+--     auto_key 'unfinished_checkout:%' stay on the board (close them there if wanted).
 --   (S5) DROP FUNCTION IF EXISTS public.unfinished_checkout_ad_start_claim(uuid, uuid, text),
 --     public.unfinished_checkout_ad_start_record(uuid, jsonb); unfinished_checkout_link_session is
 --     dropped below with the S1 functions.
@@ -2589,5 +2609,592 @@ REVOKE ALL ON FUNCTION public.unfinished_checkout_link_session(uuid, uuid, uuid)
 GRANT EXECUTE ON FUNCTION public.unfinished_checkout_ad_start_claim(uuid, uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.unfinished_checkout_ad_start_record(uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.unfinished_checkout_link_session(uuid, uuid, uuid) TO service_role;
+
+-- ---------------------------------------------------------------------------
+-- 10. (S6) Admin page and Work cards (spec §4.7, D7-A, SC-G1..SC-G3).
+--
+--    Traffic: the sweep resolves unfinished_checkouts.traffic when a record becomes unfinished,
+--      from the stored click id -> ad_attribution_touches -> ad_campaigns.owner_kind
+--      (mingla -> mingla_ad, host -> host_ad, else none). unfinished_checkout_traffic(click_id).
+--    Work card (D7-A): the sweep makes ONE card per unfinished person with a valid phone on an
+--      event that has a live Mingla-run campaign (owner_kind 'mingla', status ACTIVE, inside
+--      starts_at / ends_at), through the existing ops_auto_card_upsert with
+--      auto_key 'unfinished_checkout:<record id>' (one key per person per event: a second try
+--      merges into the same record, so it keeps the same card). No literal person anywhere: the
+--      maker asks for the campaign's creator when that person is on the team, else nobody, and
+--      ops_auto_card_upsert places the card under the kind's route as it does every automatic
+--      card. The phone appears only in that card's instructions (wa.me link), which only staff
+--      read. unfinished_checkout_make_card(id), unfinished_checkout_mingla_campaign(event).
+--    The card closes itself "Recovered · {amount}" when the person pays (AFTER UPDATE trigger
+--      unfinished_checkout_card_on_paid on unfinished_checkouts, never raising into the paid
+--      close), and from the sweep when the record is closed or the event has started.
+--    Sweep (replaced): the S1 passes unchanged, plus the traffic on (1), (3) the card pass and
+--      (3b) the card close pass. Every row of every pass runs in its own BEGIN ... EXCEPTION
+--      block ending with SET CONSTRAINTS ALL IMMEDIATE, so a card whose deferred people check
+--      fails is rolled back with that row only and the row gets last_error
+--      (I-4928-SWEEP-ROW-ISOLATION). A card is tried at most once an hour per record.
+--    Admin (staff only, behind is_admin_user() like every Payments page in Admin):
+--      admin_unfinished_checkouts_summary(p_from, p_to, p_brand_id, p_country)  stats + per-event
+--        table + filter choices; counts only.
+--      admin_unfinished_checkouts_people(p_event_id)  the host's people shape (no contact), plus
+--        the outcome and the step they stopped at.
+--      admin_checkout_recovery_set_enabled(p_on, p_reason)  flips feature_flags.checkout_recovery
+--        through admin_set_feature_flag (reason required, admin_audit_log row). The flag stays
+--        OFF at apply.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.unfinished_checkouts
+  ADD COLUMN IF NOT EXISTS work_card_tried_at timestamptz;   -- S6: the last Work card attempt
+CREATE INDEX IF NOT EXISTS unfinished_checkouts_card_idx ON public.unfinished_checkouts (work_card_id)
+  WHERE work_card_id IS NOT NULL;
+
+-- "₦47,250", "$47.25": the card's amount words (one owner here; the lane-safe twin of the money
+-- words other notices use). Whole amounts show no decimals.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_money_words(p_minor bigint, p_currency text)
+RETURNS text
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT CASE WHEN p_minor IS NULL THEN NULL ELSE
+    CASE upper(COALESCE(p_currency, '')) WHEN 'NGN' THEN '₦' WHEN 'USD' THEN '$' WHEN 'GBP' THEN '£'
+      WHEN 'EUR' THEN '€' WHEN 'GHS' THEN 'GH₵' WHEN 'KES' THEN 'KSh ' WHEN 'ZAR' THEN 'R'
+      ELSE upper(COALESCE(NULLIF(p_currency, ''), '')) || ' ' END
+    || CASE WHEN p_minor < 0 THEN '-' ELSE '' END
+    || to_char(abs(p_minor) / 100, 'FM999,999,999,990')
+    || CASE WHEN abs(p_minor) % 100 = 0 THEN '' ELSE '.' || lpad((abs(p_minor) % 100)::text, 2, '0') END
+  END
+$fn$;
+
+-- Click id -> the campaign that brought the click -> who runs it.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_traffic(p_click_id text)
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT COALESCE((
+    SELECT CASE c.owner_kind WHEN 'mingla' THEN 'mingla_ad' WHEN 'host' THEN 'host_ad' END
+      FROM public.ad_attribution_touches t
+      JOIN public.ad_campaigns c ON c.id = t.campaign_id
+     WHERE p_click_id IS NOT NULL AND t.click_id = p_click_id
+     LIMIT 1), 'none')
+$fn$;
+
+-- The live Mingla-run campaign for an event (newest first), if any.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_mingla_campaign(p_event_id uuid)
+RETURNS TABLE (id uuid, platform text, created_by uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT c.id, c.platform, c.created_by
+    FROM public.ad_campaigns c
+   WHERE c.owner_kind = 'mingla' AND c.dest_event_id = p_event_id AND c.status = 'ACTIVE'
+     AND (c.starts_at IS NULL OR c.starts_at <= now())
+     AND (c.ends_at IS NULL OR c.ends_at > now())
+   ORDER BY c.created_at DESC, c.id
+   LIMIT 1
+$fn$;
+
+-- "Recovered · ₦47,250": the paid order's total (the recovered amount when it counted).
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_recovered_words(p_id uuid)
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT 'Recovered · ' || COALESCE(public.unfinished_checkout_money_words(
+           COALESCE(u.recovered_minor, (SELECT COALESCE(o.buyer_total_cents, o.total_cents::bigint)
+                                          FROM public.orders o WHERE o.id = u.order_id), u.cart_total_minor),
+           u.currency), '')
+    FROM public.unfinished_checkouts u WHERE u.id = p_id
+$fn$;
+
+-- Closes the record's open Work card with p_reason. False when there is no open card.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_card_close(p_id uuid, p_reason text)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_card uuid;
+BEGIN
+  SELECT u.work_card_id INTO v_card FROM public.unfinished_checkouts u WHERE u.id = p_id;
+  IF v_card IS NULL OR NOT EXISTS (SELECT 1 FROM public.ops_work_cards w
+                                    WHERE w.id = v_card AND w.status <> 'done' AND w.archived_at IS NULL) THEN
+    RETURN false;
+  END IF;
+  PERFORM public.ops_auto_card_close(v_card, p_reason,
+    jsonb_build_array(jsonb_build_object('kind', 'text', 'text', p_reason)));
+  RETURN true;
+END;
+$fn$;
+
+-- The person's Work card (D7-A). Answers {status, id?, reason?}; never raises for a rule that
+-- says no card (skipped), and records a refused card in last_error.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_make_card(p_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  u public.unfinished_checkouts%ROWTYPE;
+  v_ev record;
+  v_brand text;
+  v_camp record;
+  v_owner text;
+  v_tz text;
+  v_r1 timestamptz;
+  v_digits text;
+  v_platform text;
+  v_title text;
+  v_instr text;
+  v_item jsonb;
+  v_res jsonb;
+  v_key text;
+BEGIN
+  SELECT * INTO u FROM public.unfinished_checkouts WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND OR u.status <> 'unfinished' OR u.is_test OR u.phone_e164 IS NULL OR u.work_card_id IS NOT NULL THEN
+    RETURN jsonb_build_object('status', 'skipped', 'reason', 'not_eligible');
+  END IF;
+  SELECT * INTO v_camp FROM public.unfinished_checkout_mingla_campaign(u.event_id);
+  IF v_camp.id IS NULL THEN
+    RETURN jsonb_build_object('status', 'skipped', 'reason', 'no_mingla_campaign');
+  END IF;
+  SELECT ev.title, COALESCE(NULLIF(ev.timezone, ''), 'UTC') AS tz INTO v_ev
+    FROM public.events ev WHERE ev.id = u.event_id;
+  SELECT b.name INTO v_brand FROM public.brands b WHERE b.id = u.brand_id;
+  v_tz := CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = v_ev.tz) THEN v_ev.tz ELSE 'UTC' END;
+
+  -- Owner asked for: the campaign's creator when they are on the team; otherwise nobody (Up for
+  -- grabs). ops_auto_card_upsert then applies its route rule for automatic cards (#4398 / #4571).
+  SELECT lower(au.email) INTO v_owner FROM auth.users au WHERE au.id = v_camp.created_by;
+  IF v_owner IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.admin_team_directory() d
+                                          WHERE lower(d.email) = v_owner AND d.status = 'active') THEN
+    v_owner := NULL;
+  END IF;
+
+  SELECT m.due_at INTO v_r1 FROM public.unfinished_checkout_messages m
+   WHERE m.unfinished_id = u.id AND m.kind = 'reminder_1' AND m.state = 'scheduled';
+  v_digits := regexp_replace(u.phone_e164, '[^0-9]', '', 'g');
+  v_platform := CASE lower(COALESCE(v_camp.platform, '')) WHEN 'meta' THEN 'Meta' WHEN 'tiktok' THEN 'TikTok'
+                  WHEN 'snapchat' THEN 'Snap' WHEN 'google' THEN 'Google' WHEN 'reddit' THEN 'Reddit'
+                  ELSE 'ad' END;
+  v_title := format('Follow up: %s left %s checkout · %s',
+               COALESCE(NULLIF(btrim(COALESCE(u.name, '')), ''), 'Someone'),
+               left(COALESCE(v_ev.title, 'the event'), 70),
+               public.unfinished_checkout_money_words(u.cart_total_minor, u.currency));
+  v_instr := format('%s · Mingla-run %s campaign · left on %s %s · %s',
+               COALESCE(v_brand, 'Host'), v_platform,
+               CASE u.step WHEN 'payment' THEN 'Payment' ELSE 'Your details' END,
+               to_char(u.last_activity_at AT TIME ZONE v_tz, 'Dy DD Mon, HH24:MI') || ' (' || v_tz || ')',
+               CASE WHEN v_r1 IS NOT NULL
+                    THEN 'reminder 1 due ' || to_char(v_r1 AT TIME ZONE v_tz, 'Dy DD Mon, HH24:MI') || ' (' || v_tz || ')'
+                    ELSE 'no reminder email (no email address, or reminders are off)' END)
+             || E'\n\nWhatsApp: https://wa.me/' || v_digits
+             || E'\n\nThey left a ticket cart unpaid. Mingla sends the reminder emails; this card is the WhatsApp follow-up.';
+  v_item := jsonb_build_object(
+    'title', v_title,
+    'instructions', v_instr,
+    'done_means', 'They bought, or their reply is logged on this card.',
+    'due_on', to_char((now() + interval '3 hours') AT TIME ZONE 'UTC', 'YYYY-MM-DD'),
+    'owners', CASE WHEN v_owner IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_owner) END,
+    'plan', jsonb_build_array(
+      jsonb_build_object('n', 1, 'text', 'Wait for reminder 1 (automatic)', 'tool', 'person'),
+      jsonb_build_object('n', 2, 'text', 'If not bought in 3 hours, send a WhatsApp from the card', 'tool', 'person'),
+      jsonb_build_object('n', 3, 'text', 'Log the reply on the card', 'tool', 'person'),
+      jsonb_build_object('n', 4, 'text', 'Card closes itself if they buy, or when the event starts', 'tool', 'person')));
+  v_key := 'unfinished_checkout:' || u.id::text;
+
+  UPDATE public.unfinished_checkouts SET work_card_tried_at = now() WHERE id = u.id;
+  v_res := public.ops_auto_card_upsert(v_key, v_item, 'task', NULL);
+  -- A route card two levels down takes no plan: the same card without one (the steps stay in words).
+  IF v_res->>'status' = 'refused' AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(v_res->'fixes', '[]'::jsonb)) f
+                                               WHERE f->>'field' = 'plan') THEN
+    v_item := (v_item - 'plan') || jsonb_build_object('instructions', v_instr
+      || E'\n\nSteps: 1. Wait for reminder 1 (automatic). 2. If not bought in 3 hours, send a WhatsApp from the card. '
+      || '3. Log the reply on the card. 4. Card closes itself if they buy, or when the event starts.');
+    v_res := public.ops_auto_card_upsert(v_key, v_item, 'task', NULL);
+  END IF;
+  -- Another open card with the same title (two people with no name, same event and amount).
+  IF v_res->>'status' = 'duplicate' THEN
+    v_item := v_item || jsonb_build_object('title', v_title || ' · ' || left(u.id::text, 4));
+    v_res := public.ops_auto_card_upsert(v_key, v_item, 'task', NULL);
+  END IF;
+  IF v_res->>'status' IN ('added', 'kept') AND NULLIF(v_res->>'id', '') IS NOT NULL THEN
+    UPDATE public.unfinished_checkouts SET work_card_id = (v_res->>'id')::uuid, last_error = NULL WHERE id = u.id;
+  ELSE
+    UPDATE public.unfinished_checkouts
+       SET last_error = left('work_card: ' || COALESCE(v_res->>'status', 'no answer') || ' '
+                             || COALESCE((SELECT string_agg(f->>'message', ' ')
+                                            FROM jsonb_array_elements(COALESCE(v_res->'fixes', '[]'::jsonb)) f), ''), 300)
+     WHERE id = u.id;
+  END IF;
+  RETURN v_res;
+END;
+$fn$;
+
+-- The card closes itself the moment the record is paid (the orders trigger's paid close).
+-- Never raises into that write: a failure is a WARNING and the record's last_error.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_card_on_paid()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+BEGIN
+  BEGIN
+    PERFORM public.unfinished_checkout_card_close(NEW.id, public.unfinished_checkout_recovered_words(NEW.id));
+  EXCEPTION WHEN others THEN
+    RAISE WARNING '#4928 unfinished_checkout_card_on_paid record=% failed: % %', NEW.id, SQLSTATE, SQLERRM;
+    UPDATE public.unfinished_checkouts SET last_error = left('work_card_close: ' || SQLSTATE || ': ' || SQLERRM, 300)
+     WHERE id = NEW.id;
+  END;
+  RETURN NULL;
+END;
+$fn$;
+
+DROP TRIGGER IF EXISTS unfinished_checkout_card_on_paid ON public.unfinished_checkouts;
+CREATE TRIGGER unfinished_checkout_card_on_paid
+  AFTER UPDATE OF status ON public.unfinished_checkouts
+  FOR EACH ROW
+  WHEN (NEW.status = 'paid' AND OLD.status IS DISTINCT FROM 'paid' AND NEW.work_card_id IS NOT NULL)
+  EXECUTE FUNCTION public.unfinished_checkout_card_on_paid();
+
+-- Every 5 minutes (replaces S1's). Each row runs in its own sub-block ending with
+-- SET CONSTRAINTS ALL IMMEDIATE: a failing row is marked and never rolls back the run
+-- (I-4928-SWEEP-ROW-ISOLATION).
+CREATE OR REPLACE FUNCTION public.unfinished_checkouts_sweep()
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  r record;
+  u public.unfinished_checkouts%ROWTYPE;
+  v_flag boolean;
+  v_order uuid;
+  v_enabled boolean; v_first integer; v_second integer;
+  v_res jsonb;
+  v_marked integer := 0; v_paid integer := 0; v_tests integer := 0; v_booked integer := 0;
+  v_failed integer := 0; v_deleted integer := 0; v_scrubbed integer := 0;
+  v_cards integer := 0; v_cards_closed integer := 0;
+BEGIN
+  v_flag := COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false);
+
+  -- (1) Quiet for 30 minutes -> unfinished (or paid / closed test); (2) book reminders.
+  FOR r IN
+    SELECT x.id FROM public.unfinished_checkouts x
+     WHERE x.status = 'open' AND x.last_activity_at < now() - interval '30 minutes'
+     ORDER BY x.last_activity_at
+     LIMIT 500
+     FOR UPDATE SKIP LOCKED
+  LOOP
+    BEGIN
+      SELECT * INTO u FROM public.unfinished_checkouts WHERE id = r.id;
+      v_order := public.unfinished_checkout_paid_order_for(u.id);
+      IF v_order IS NOT NULL THEN
+        PERFORM public.unfinished_checkout_close_paid(v_order);
+        v_paid := v_paid + 1;
+      ELSIF u.is_test THEN
+        UPDATE public.unfinished_checkouts
+           SET status = 'closed', close_reason = 'test', closed_at = now()
+         WHERE id = u.id;
+        v_tests := v_tests + 1;
+      ELSE
+        -- S6: the traffic, from the stored click id (spec §4.7).
+        UPDATE public.unfinished_checkouts
+           SET status = 'unfinished', unfinished_at = now(), last_error = NULL,
+               traffic = public.unfinished_checkout_traffic(u.attribution_click_id)
+         WHERE id = u.id;
+        v_marked := v_marked + 1;
+        IF v_flag AND u.email IS NOT NULL AND u.reminders_on THEN
+          SELECT COALESCE(es.enabled, bs.enabled, true),
+                 COALESCE(es.first_after_min, bs.first_after_min, 60),
+                 COALESCE(es.second_after_min, bs.second_after_min, 1440)
+            INTO v_enabled, v_first, v_second
+            FROM (SELECT 1) one
+            LEFT JOIN public.event_checkout_reminder_settings es ON es.event_id = u.event_id
+            LEFT JOIN public.brand_checkout_reminder_settings bs ON bs.brand_id = u.brand_id;
+          IF v_enabled THEN
+            INSERT INTO public.unfinished_checkout_messages (unfinished_id, kind, channel, due_at)
+            VALUES (u.id, 'reminder_1', 'email', now() + make_interval(mins => v_first)),
+                   (u.id, 'reminder_2', 'email', now() + make_interval(mins => v_second))
+            ON CONFLICT ON CONSTRAINT ucm_one_reminder DO NOTHING;
+            v_booked := v_booked + 1;
+          END IF;
+        END IF;
+      END IF;
+      SET CONSTRAINTS ALL IMMEDIATE;
+    EXCEPTION WHEN others THEN
+      v_failed := v_failed + 1;
+      UPDATE public.unfinished_checkouts
+         SET last_error = left(SQLSTATE || ': ' || SQLERRM, 300)
+       WHERE id = r.id;
+    END;
+  END LOOP;
+
+  -- (3) S6 Work cards (D7-A): only with the switch on; one per unfinished person with a phone on
+  -- an event in a live Mingla-run campaign; tried at most once an hour per record.
+  IF v_flag THEN
+    FOR r IN
+      SELECT x.id FROM public.unfinished_checkouts x
+       WHERE x.status = 'unfinished' AND NOT x.is_test AND x.phone_e164 IS NOT NULL
+         AND x.work_card_id IS NULL
+         AND (x.work_card_tried_at IS NULL OR x.work_card_tried_at < now() - interval '1 hour')
+         AND EXISTS (SELECT 1 FROM public.unfinished_checkout_mingla_campaign(x.event_id))
+       ORDER BY x.unfinished_at, x.id
+       LIMIT 500
+       FOR UPDATE SKIP LOCKED
+    LOOP
+      BEGIN
+        -- An earlier row's SET CONSTRAINTS ALL IMMEDIATE lasts for the rest of the transaction;
+        -- ops_auto_card_upsert writes the card before its people, so this row's checks are
+        -- deferred again here and fired at the end of this row's own block.
+        SET CONSTRAINTS ALL DEFERRED;
+        v_res := public.unfinished_checkout_make_card(r.id);
+        SET CONSTRAINTS ALL IMMEDIATE;
+        IF v_res->>'status' IN ('added', 'kept') AND NULLIF(v_res->>'id', '') IS NOT NULL THEN
+          v_cards := v_cards + 1;
+        END IF;
+      EXCEPTION WHEN others THEN
+        v_failed := v_failed + 1;
+        UPDATE public.unfinished_checkouts
+           SET last_error = left('work_card: ' || SQLSTATE || ': ' || SQLERRM, 300),
+               work_card_tried_at = now()
+         WHERE id = r.id;
+      END;
+    END LOOP;
+  END IF;
+
+  -- (3b) S6: an open card closes itself when the record was paid (backup for the trigger), was
+  -- closed, or its event has started.
+  -- The records with an open card are found first (materialized), so the start is read only for them.
+  FOR r IN
+    WITH carded AS MATERIALIZED (
+      SELECT x.id, x.status FROM public.unfinished_checkouts x
+       WHERE x.work_card_id IS NOT NULL
+         AND EXISTS (SELECT 1 FROM public.ops_work_cards w
+                      WHERE w.id = x.work_card_id AND w.status <> 'done' AND w.archived_at IS NULL)
+       LIMIT 5000)
+    SELECT c.id, c.status FROM carded c
+     WHERE c.status IN ('paid', 'closed')
+        OR (c.status = 'unfinished' AND public.unfinished_checkout_occurrence_start(c.id) <= now())
+     LIMIT 500
+  LOOP
+    BEGIN
+      PERFORM public.unfinished_checkout_card_close(r.id,
+        CASE WHEN r.status = 'paid' THEN public.unfinished_checkout_recovered_words(r.id)
+             WHEN r.status = 'closed' THEN 'Closed: they can no longer buy for this event.'
+             ELSE 'Closed: the event has started.' END);
+      v_cards_closed := v_cards_closed + 1;
+      SET CONSTRAINTS ALL IMMEDIATE;
+    EXCEPTION WHEN others THEN
+      v_failed := v_failed + 1;
+      UPDATE public.unfinished_checkouts
+         SET last_error = left('work_card_close: ' || SQLSTATE || ': ' || SQLERRM, 300)
+       WHERE id = r.id;
+    END;
+  END LOOP;
+
+  -- (4) Backup paid match: an unfinished record whose order the trigger missed.
+  FOR r IN
+    SELECT x.id FROM public.unfinished_checkouts x
+     WHERE x.status = 'unfinished'
+       AND public.unfinished_checkout_paid_order_for(x.id) IS NOT NULL
+     LIMIT 500
+     FOR UPDATE SKIP LOCKED
+  LOOP
+    BEGIN
+      PERFORM public.unfinished_checkout_close_paid(public.unfinished_checkout_paid_order_for(r.id));
+      v_paid := v_paid + 1;
+      SET CONSTRAINTS ALL IMMEDIATE;
+    EXCEPTION WHEN others THEN
+      v_failed := v_failed + 1;
+      UPDATE public.unfinished_checkouts
+         SET last_error = left(SQLSTATE || ': ' || SQLERRM, 300)
+       WHERE id = r.id;
+    END;
+  END LOOP;
+
+  -- (5) Retention (D10): 90 days after the person left. Paid records keep only the order link.
+  WITH gone AS (
+    DELETE FROM public.unfinished_checkouts x
+     WHERE x.status <> 'paid'
+       AND coalesce(x.unfinished_at, x.last_activity_at) < now() - interval '90 days'
+    RETURNING 1)
+  SELECT count(*) INTO v_deleted FROM gone;
+  DELETE FROM public.unfinished_checkout_attempts x WHERE x.created_at < now() - interval '90 days';
+  WITH scrubbed AS (
+    UPDATE public.unfinished_checkouts x
+       SET name = NULL, email = NULL, phone_e164 = NULL, phone_country = NULL, cart = '{}'::jsonb,
+           attribution_click_id = NULL, fbp = NULL, fbc = NULL, ttp = NULL, scid = NULL,
+           client_tz = NULL, resume_token_hash = NULL, resume_expires_at = NULL,
+           scrubbed_at = now()
+     WHERE x.status = 'paid' AND x.scrubbed_at IS NULL
+       AND coalesce(x.unfinished_at, x.last_activity_at) < now() - interval '90 days'
+    RETURNING 1)
+  SELECT count(*) INTO v_scrubbed FROM scrubbed;
+
+  RETURN jsonb_build_object('unfinished', v_marked, 'paid', v_paid, 'tests', v_tests,
+    'booked', v_booked, 'cards', v_cards, 'cardsClosed', v_cards_closed, 'failed', v_failed,
+    'deleted', v_deleted, 'scrubbed', v_scrubbed);
+END;
+$fn$;
+
+-- Is this address off Mingla emails for the brand (global, the brand, or its account)?
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_email_unsubscribed(p_email text, p_brand_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+  SELECT p_email IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.marketing_unsubscribes mu
+     WHERE lower(mu.contact_email) = p_email AND mu.channel IN ('email','all')
+       AND (mu.scope = 'global' OR (mu.scope = 'brand' AND mu.brand_id = p_brand_id)
+            OR (mu.scope = 'account' AND mu.account_id IN (
+                  SELECT b.account_id FROM public.brands b WHERE b.id = p_brand_id))))
+$fn$;
+
+-- Admin › Payments › Checkout recovery: the stats and the per-event table for the period
+-- (records that became unfinished from p_from to p_to, default the last 7 days), with the host and country filters.
+-- Counts and amounts only: no person, no contact. Staff only.
+CREATE OR REPLACE FUNCTION public.admin_unfinished_checkouts_summary(
+  p_from timestamptz DEFAULT NULL, p_to timestamptz DEFAULT NULL,
+  p_brand_id uuid DEFAULT NULL, p_country text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_to timestamptz := COALESCE(p_to, now());
+  v_from timestamptz := COALESCE(p_from, COALESCE(p_to, now()) - interval '7 days');
+  v_country text := NULLIF(upper(btrim(COALESCE(p_country, ''))), '');
+  v_stats jsonb;
+  v_rows jsonb;
+BEGIN
+  IF NOT public.is_admin_user() THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  IF v_to <= v_from OR v_to - v_from > interval '366 days'
+     OR (v_country IS NOT NULL AND v_country !~ '^[A-Z]{2}$') THEN
+    RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
+  END IF;
+
+  WITH s AS (
+    SELECT u.id, u.event_id, u.brand_id, u.status, u.recovered, u.recovered_minor,
+           upper(u.currency::text) AS currency, u.traffic,
+           (u.email IS NOT NULL OR EXISTS (SELECT 1 FROM public.unfinished_checkout_messages m
+                                            WHERE m.unfinished_id = u.id AND m.kind IN ('reminder_1','reminder_2'))) AS has_email,
+           public.unfinished_checkout_email_unsubscribed(u.email, u.brand_id) AS unsubscribed
+      FROM public.unfinished_checkouts u
+      JOIN public.brands b ON b.id = u.brand_id
+     WHERE u.unfinished_at IS NOT NULL AND NOT u.is_test
+       AND u.unfinished_at >= v_from AND u.unfinished_at <= v_to
+       AND (p_brand_id IS NULL OR u.brand_id = p_brand_id)
+       AND (v_country IS NULL OR upper(b.payment_country) = v_country)
+  ), stats AS (
+    SELECT jsonb_build_object(
+             'leftCheckout', count(*),
+             'couldBeEmailed', count(*) FILTER (WHERE s.has_email),
+             'boughtAfterReminder', count(*) FILTER (WHERE s.recovered),
+             'paidLater', count(*) FILTER (WHERE s.status = 'paid'),
+             'unsubscribed', count(*) FILTER (WHERE s.unsubscribed),
+             'recovered', COALESCE((SELECT jsonb_agg(jsonb_build_object('currency', z.currency, 'minor', z.minor) ORDER BY z.currency)
+                                      FROM (SELECT s2.currency, sum(s2.recovered_minor)::bigint AS minor FROM s s2
+                                             WHERE s2.recovered GROUP BY s2.currency) z), '[]'::jsonb)) AS v
+      FROM s
+  ), per_event AS (
+    SELECT count(*) AS left_n, ev.title,
+           jsonb_build_object(
+             'eventId', s.event_id, 'eventTitle', ev.title, 'brandId', s.brand_id, 'brandName', b.name,
+             'country', upper(b.payment_country),
+             'leftCheckout', count(*),
+             'hasEmail', count(*) FILTER (WHERE s.has_email),
+             'paidLater', count(*) FILTER (WHERE s.status = 'paid'),
+             'boughtAfterReminder', count(*) FILTER (WHERE s.recovered),
+             'recoveredMinor', COALESCE(sum(s.recovered_minor) FILTER (WHERE s.recovered), 0),
+             'currency', COALESCE(max(s.currency), upper(ev.currency::text)),
+             'traffic', CASE WHEN bool_or(s.traffic = 'mingla_ad') THEN 'mingla_ad'
+                             WHEN bool_or(s.traffic = 'host_ad') THEN 'host_ad' ELSE 'none' END,
+             'trafficCounts', jsonb_build_object(
+               'minglaAd', count(*) FILTER (WHERE s.traffic = 'mingla_ad'),
+               'hostAd', count(*) FILTER (WHERE s.traffic = 'host_ad'),
+               'none', count(*) FILTER (WHERE s.traffic = 'none'))) AS row
+      FROM s
+      JOIN public.events ev ON ev.id = s.event_id
+      JOIN public.brands b ON b.id = s.brand_id
+     GROUP BY s.event_id, ev.title, ev.currency, s.brand_id, b.name, b.payment_country
+  )
+  SELECT (SELECT v FROM stats),
+         COALESCE((SELECT jsonb_agg(p.row ORDER BY p.left_n DESC, p.title) FROM (SELECT * FROM per_event ORDER BY left_n DESC, title LIMIT 500) p), '[]'::jsonb)
+    INTO v_stats, v_rows;
+
+  RETURN jsonb_build_object(
+    'from', v_from, 'to', v_to,
+    'flagOn', COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false),
+    'stats', v_stats,
+    'rows', v_rows,
+    -- Filter choices: every host and country that has had an unfinished checkout (kept 90 days).
+    'brands', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name) ORDER BY z.name)
+                          FROM (SELECT DISTINCT b.id, b.name FROM public.unfinished_checkouts u
+                                  JOIN public.brands b ON b.id = u.brand_id
+                                 WHERE u.unfinished_at IS NOT NULL AND NOT u.is_test) z), '[]'::jsonb),
+    'countries', COALESCE((SELECT jsonb_agg(z.c ORDER BY z.c)
+                             FROM (SELECT DISTINCT upper(b.payment_country) AS c FROM public.unfinished_checkouts u
+                                     JOIN public.brands b ON b.id = u.brand_id
+                                    WHERE u.unfinished_at IS NOT NULL AND NOT u.is_test
+                                      AND b.payment_country ~* '^[a-z]{2}$') z), '[]'::jsonb));
+END;
+$fn$;
+
+-- One event's people who left checkout, newest first (at most 200): the host's row shape (no
+-- contact, I-4928-HOST-NO-CONTACT) plus the outcome, the traffic and whether a Work card exists.
+CREATE OR REPLACE FUNCTION public.admin_unfinished_checkouts_people(p_event_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_ev record;
+BEGIN
+  IF NOT public.is_admin_user() THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  SELECT ev.id, ev.title, b.name AS brand_name INTO v_ev
+    FROM public.events ev JOIN public.brands b ON b.id = ev.brand_id WHERE ev.id = p_event_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002'; END IF;
+  RETURN jsonb_build_object(
+    'event', jsonb_build_object('id', v_ev.id, 'title', v_ev.title, 'brandName', v_ev.brand_name),
+    'rows', COALESCE((
+      SELECT jsonb_agg(public.unfinished_checkout_host_row(z.id) || jsonb_build_object(
+               'outcome', CASE WHEN z.status = 'unfinished' THEN 'waiting'
+                               WHEN z.status = 'paid' AND z.recovered THEN 'recovered'
+                               WHEN z.status = 'paid' THEN 'paid_later' ELSE 'closed' END,
+               'traffic', z.traffic,
+               'leftAt', z.unfinished_at,
+               'workCard', CASE WHEN w.id IS NOT NULL THEN jsonb_build_object(
+                              'id', w.id, 'number', w.number, 'open', w.status <> 'done' AND w.archived_at IS NULL) END)
+             ORDER BY z.unfinished_at DESC, z.id)
+        FROM (SELECT u.id, u.status, u.recovered, u.traffic, u.unfinished_at, u.work_card_id
+                FROM public.unfinished_checkouts u
+               WHERE u.event_id = p_event_id AND u.unfinished_at IS NOT NULL AND NOT u.is_test
+               ORDER BY u.unfinished_at DESC, u.id
+               LIMIT 200) z
+        LEFT JOIN public.ops_work_cards w ON w.id = z.work_card_id), '[]'::jsonb));
+END;
+$fn$;
+
+-- The Mingla-wide switch (SC-G2). Off = nothing saves, no reminder sends, no early start fires.
+-- Goes through admin_set_feature_flag: a reason is required and every change is logged
+-- (admin_audit_log, the staff member's email).
+CREATE OR REPLACE FUNCTION public.admin_checkout_recovery_set_enabled(p_on boolean, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+BEGIN
+  IF NOT public.is_admin_user() THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  RETURN public.admin_set_feature_flag('checkout_recovery', p_on, p_reason);
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.unfinished_checkout_money_words(bigint, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_traffic(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_mingla_campaign(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_recovered_words(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_card_close(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_make_card(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_card_on_paid() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkouts_sweep() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_email_unsubscribed(text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_unfinished_checkouts_summary(timestamptz, timestamptz, uuid, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_unfinished_checkouts_people(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_checkout_recovery_set_enabled(boolean, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_money_words(bigint, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_traffic(text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_mingla_campaign(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_recovered_words(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_card_close(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_make_card(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkouts_sweep() TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_email_unsubscribed(text, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.admin_unfinished_checkouts_summary(timestamptz, timestamptz, uuid, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_unfinished_checkouts_people(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_checkout_recovery_set_enabled(boolean, text) TO authenticated, service_role;
 
 COMMIT;

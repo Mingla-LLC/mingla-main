@@ -22759,6 +22759,8 @@
         "supabase/migrations/__tests__/issue_4912_explorer_activation.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_ad_start.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_ad_start.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4928_unfinished_admin.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4928_unfinished_admin.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.tester.pg17.test.sql",
@@ -29282,6 +29284,8 @@
         "supabase/migrations/__tests__/issue_4912_explorer_activation.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_ad_start.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_ad_start.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4928_unfinished_admin.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4928_unfinished_admin.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_checkouts.tester.pg17.test.sql",
@@ -56616,5 +56620,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "dbe6af89f2da69831afee4654af2001d03219935467429e0068f16c0b332d9ea"
+  "phase3eContractSha256": "c832ab4e5c7bcad64e0ef67396588836f4a65b901690018e67a3a56e3cd7323a"
 }

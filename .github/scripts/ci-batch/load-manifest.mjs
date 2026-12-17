@@ -675,7 +675,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4928: migration renamed 20290124004928 → 20290131004928 to sort after #4931's 20290130004931 (latest applied in production); re-sealed.
 // #4928 S4: the Message pg17 suite (issue_4928_unfinished_message.implementor.pg17.test.sql) registered beside the S1-S3 suites in the #1931 and #2117 inventories; re-sealed.
 // #4928 S5: the early checkout start pg17 suite (issue_4928_unfinished_ad_start.implementor.pg17.test.sql) registered beside the S1-S4 suites in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "47cf8c4662e5a30f831b9a021a60f5e64cccfccec687fd4fb78644df809ef1f4";
+// #4928 S6: the Admin pg17 suite (issue_4928_unfinished_admin.implementor.pg17.test.sql) registered beside the S1-S5 suites in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "92ce699d4c9ba95d6dd15ebedd51135778cddf73f59903f45fb60b789975eae3";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

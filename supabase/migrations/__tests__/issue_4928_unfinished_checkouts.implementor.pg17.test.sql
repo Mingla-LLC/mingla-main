@@ -169,7 +169,11 @@ DECLARE
                           -- S4: the Message composer's counts-only quote. Called as each rank, its
                           -- exact key list asserted and its answer checked for every seeded email
                           -- and phone in issue_4928_unfinished_message.implementor.pg17.test.sql (M-2).
-                          'biz_marketing_unfinished_quote_v1']::text[];
+                          'biz_marketing_unfinished_quote_v1',
+                          -- S6: Admin's Checkout recovery page, staff only (is_admin_user). Each is
+                          -- called as staff and as non-staff, and its answer checked for every seeded
+                          -- email and phone, in issue_4928_unfinished_admin.implementor.pg17.test.sql (AD-1, AD-7).
+                          'admin_unfinished_checkouts_summary', 'admin_unfinished_checkouts_people']::text[];
   v_bad text;
 BEGIN
   SELECT string_agg(p.proname, ', ') INTO v_bad

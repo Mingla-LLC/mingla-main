@@ -69,7 +69,7 @@ const MENU = [
   // [TEST-MOD #4420] Roadmap retired; the Feature guide is its own screen, last in the group.
   ["Communications", ["communications", "push", "announcements", "email", "blog", "links", "brand-groups", "website-pages", "feature-guide"]], // #4452 §7.2: + Brand groups; §7.0: + Website pages
   ["Business", ["people", "brands", "claims", "business-offerings"]], // #4711: + Venue claims
-  ["Money", ["mingla-money", "business-payments", "business-orders", "business-money-ledger", "refund-operations", "subscriptions", "pricing"]],
+  ["Money", ["mingla-money", "business-payments", "checkout-recovery", "business-orders", "business-money-ledger", "refund-operations", "subscriptions", "pricing"]],
   ["Explorer app", ["placepool"]],
   ["Growth", ["ad-engine"]],
   ["Company", ["admin", "careers", "data-room"]],
@@ -86,7 +86,7 @@ const LABELS = {
   forms: "Forms", "content-calendar": "Calendar", booking: "Booking", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads
   communications: "Overview", push: "Push", announcements: "Announcements", email: "Email", blog: "Blog", links: "Links page", "brand-groups": "Brand groups", "feature-guide": "Feature guide", "website-pages": "Website pages",
   people: "People", brands: "Brands", claims: "Venue claims", "business-offerings": "Offerings",
-  "mingla-money": "Mingla money", "business-payments": "Payments", "business-orders": "Orders", "business-money-ledger": "Money ledger",
+  "mingla-money": "Mingla money", "business-payments": "Payments", "checkout-recovery": "Checkout recovery", "business-orders": "Orders", "business-money-ledger": "Money ledger",
   "refund-operations": "Refund operations", subscriptions: "Subscriptions", pricing: "Pricing and limits",
   placepool: "Place pool",
   "ad-engine": "Ads",
@@ -157,7 +157,7 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // #4517: + Messages (menu entry under Dashboard; its top-bar button opens the same page).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(ids.length, 42); // [TEST-MOD #4847] S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations.
+    assert.equal(ids.length, 43); // [TEST-MOD #4847] S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations. [TEST-MOD #4928] S6: + Checkout recovery.
     // [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("the menu plus governed Ads deep links are the app's pages (the role Home aside)", () => {
@@ -444,6 +444,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
   const MIGRATED = [
     "AdEnginePage.jsx", "AdminPage.jsx", "AgentPage.jsx", "BetaLeadsPage.jsx", "BrandSitesPage.jsx", "BrandsConsolePage.jsx",
     "BusinessMoneyLedgerPage.jsx", "BusinessOrdersPage.jsx", "BusinessPaymentsPage.jsx", "CampaignBuilderPage.jsx",
+    "CheckoutRecoveryPage.jsx" /* [TEST-MOD #4928] S6 */,
     "CampaignsPage.jsx", "BookingSettingsPage.jsx" /* [TEST-MOD] #4820 */, "CareersPage.jsx", "ClaimsPage.jsx", /* [TEST-MOD #4677] SupportPage.jsx retired (Support lives in Work) */ "ContentCalendarPage.jsx", "DataRoomPage.jsx", /* [TEST-MOD #4794] DraftsPage.jsx retired (drafts are shown in chat) */ "EmailPage.jsx", "FormsPage.jsx", "WebsitePagesPage.jsx",
     // [TEST-MOD-APPROVED #3980] the Work board and Agent log draw the one header.
     "WorkBoardPage.jsx", "AgentLogPage.jsx",
@@ -517,7 +518,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 54); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
+    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
     // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4452: + Forms and Website pages; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4794: - Drafts
     assert.equal(FOLLOW_UP.length, 0);
   });
@@ -675,7 +676,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 54); // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
+    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
     // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4452: + Forms, Website pages; #4794: - Drafts
     for (const file of MIGRATED) {
       const without = pageReturns(file).filter((r) => !r.hasHeader);
