@@ -1120,7 +1120,7 @@ BEGIN
       SELECT * INTO c FROM public.crm_records r WHERE r.id = s.crm_record_id AND r.deleted_at IS NULL;
       v_pipe := CASE f.audience WHEN 'creator' THEN 'creators' ELSE 'hosts' END;
       IF c.id IS NOT NULL THEN
-        PERFORM public.flows_note(c.id, v_pipe, f.key, format('Stopped the flow ''%s'' at %s.', f.name, COALESCE(s.step_reached, 'the start')));
+        PERFORM public.flows_note(c.id, v_pipe, f.key, format('Stopped the flow ''%s'' at step %s.', f.name, COALESCE(public.flows_step_number(s.form_version_id, s.step_reached), 1)));  -- retest P3: the step number, never its id
         IF c.contact_rule IS NULL THEN
           PERFORM public.crm_4847_alert_raise(c.id, v_pipe, 'follow_up',
                     left(format('Follow up: stopped at step %s of %s', COALESCE(public.flows_step_number(s.form_version_id, s.step_reached), 1), f.name), 200),

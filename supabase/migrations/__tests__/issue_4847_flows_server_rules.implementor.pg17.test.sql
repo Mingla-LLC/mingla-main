@@ -26,6 +26,7 @@
 --   A-1  gbraid counts as a click for the ad subject; a grade made before the Lead's ad context is queued for HostQualifiedLead afterwards
 --   BN-1 final test P2-5: the business name typed in About you shows on the host card it makes; a name already on a
 --        matched card is never overwritten (fails on revert: drop the business_name fill in flows_card_for_response)
+--   Q5 (retest P3) the unfinished sweep's History note says "at step N", never the step id
 --   BN-2 retest P0-R1: two people with the same name and the same business but different emails both get a card
 --        (no name match), the second card says why its business was not filled in, and a booking made inside the
 --        second response links to that card (fails on revert: restore the unguarded business_name UPDATE)
@@ -420,6 +421,10 @@ BEGIN
     (SELECT count(*) FROM public.crm_alerts WHERE dedupe_key = 'follow_up:flow_stopped:' || v_sub)::text || '|' || (v_m = 0)::text, '1|true');
   PERFORM pg_temp.chk('Q5 the follow-up title names the step and the flow',
     (SELECT title FROM public.crm_alerts WHERE dedupe_key = 'follow_up:flow_stopped:' || v_sub), 'Follow up: stopped at step 2 of M52 Host qualify');  -- the person came back to About you (S-4): step 2 is next
+  -- Retest P3: the History note says the step number, never the step's id.
+  PERFORM pg_temp.chk('Q5 the History note names the step by number, not its id',
+    (SELECT string_agg(a.body, ' | ') FROM public.crm_activity a JOIN public.form_submissions x ON x.id = v_sub AND a.record_id = x.crm_record_id
+      WHERE a.body LIKE 'Stopped the flow%'), 'Stopped the flow ''M52 Host qualify'' at step 2.');
   INSERT INTO public.form_sessions (form_id, form_version_id, session_key, name, email, status, unfinished_at)
   VALUES (v_flow, v_fver, gen_random_uuid(), 'Tolu Bakare', 'tolu@harmattan-m52.org', 'unfinished', now()) RETURNING id INTO v_x;
   SELECT count(*) INTO v_n FROM public.crm_records;

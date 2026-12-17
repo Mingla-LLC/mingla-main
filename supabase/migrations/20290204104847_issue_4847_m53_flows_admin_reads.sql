@@ -5,6 +5,9 @@
 -- redefined (final test P2-1): crm_record_get also returns the card's grade.
 --   flows_answer_lines(version, answers)   (internal) a response's answers as {question, answer} words (final test P2-3)
 --   flows_did_not_book(...)                (internal) reached a Booking ending and did not book (final test P3)
+--   flows_response_state(...)              (internal) retest P2-A: a flow response that stopped partway is not finished
+--   flows_step_word(version, step)         (internal) retest P2-B: a step in words, never its id
+--   flows_icp_word(icp, choices)           (internal) retest P2-B: a host type in words, never its key
 --
 --   flows_read_gate()                  who may read: the Website area, or anyone who works the pipelines (CRM)
 --   flows_list(p_status)               the Flows list: made of, shows on, 7-day numbers, status (forms and flows both)
@@ -22,7 +25,8 @@
 --   DROP FUNCTION public.flows_leads_waiting(text), public.flows_card_tokens(uuid), public.flows_versions(uuid),
 --     public.flows_results(uuid, integer), public.flows_response_detail(uuid), public.flows_responses_list(jsonb, integer, integer),
 --     public.flows_list(text), public.flows_read_gate(), public.flows_answer_lines(uuid,jsonb),
---     public.flows_did_not_book(uuid,text,text,text); re-run crm_record_get from 20290115064847.
+--     public.flows_did_not_book(uuid,text,text,text), public.flows_response_state(uuid,text,text,text,timestamptz),
+--     public.flows_step_word(uuid,text), public.flows_icp_word(text,jsonb); re-run crm_record_get from 20290115064847.
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -87,6 +91,34 @@ $fn$;
 
 -- Responses. p_filters keys (all optional): status = all | finished | unfinished | no_card | phone_only,
 -- form_id, grade (A | B | C), entry_point, from, to (timestamps). Test responses never show.
+-- Retest P2-B: a host type ("What do you run?") in words: the step's own choice label, else the host type's label,
+-- else the key in plain words. Internal.
+CREATE FUNCTION public.flows_icp_word(p_icp text, p_choices jsonb) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT COALESCE(
+    (SELECT NULLIF(btrim(ch->>'label'), '') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_choices) = 'array' THEN p_choices ELSE '[]'::jsonb END) ch
+      WHERE ch->>'icp' = p_icp AND NULLIF(btrim(ch->>'label'), '') IS NOT NULL LIMIT 1),
+    (SELECT i.label FROM public.crm_icps i WHERE i.id = p_icp ORDER BY (i.pipeline = 'hosts') DESC, i.position LIMIT 1),
+    initcap(replace(p_icp, '_', ' ')))
+$$;
+
+-- Retest P2-B: a step in words for Path, the Timeline and History, read from the version the person answered: its own
+-- title, a page's heading, else what kind of step it is. Never the step's id. Internal.
+CREATE FUNCTION public.flows_step_word(p_version uuid, p_step text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT COALESCE((
+    SELECT COALESCE(NULLIF(btrim(st->>'title'), ''),
+                    (SELECT NULLIF(btrim(b->>'text'), '') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(st->'blocks') = 'array' THEN st->'blocks' ELSE '[]'::jsonb END) b
+                      WHERE b->>'type' = 'heading' LIMIT 1),
+                    CASE st->>'type' WHEN 'details' THEN 'About you' WHEN 'questions' THEN 'The questions' WHEN 'route' THEN 'Route'
+                                     WHEN 'booking' THEN 'The booking' WHEN 'page' THEN 'A page' WHEN 'handoff' THEN 'The hand-off' END)
+      FROM public.form_versions v,
+           jsonb_array_elements(CASE WHEN jsonb_typeof(v.definition->'steps') = 'array' THEN v.definition->'steps' ELSE '[]'::jsonb END) st
+     WHERE v.id = p_version AND st->>'id' = p_step LIMIT 1), 'A step no longer in the flow')
+$$;
+
 -- Final test P2-3: a response's answers in words: each question's own wording and the label of the answer chosen,
 -- read from the flow version the person answered (a graded step's question set through flows_public_questions, so no
 -- points or cut-offs). Contact fields are shown on their own; an answer the version does not describe is shown as its
@@ -125,6 +157,11 @@ BEGIN
                                WITH ORDINALITY t(k, n)) x));
         v_a := v_a - (v_q->>'key');
       END LOOP;
+      -- Retest P2-B: "What do you run?" in words, never "icp: events".
+      IF jsonb_typeof(v_a->'icp') = 'string' THEN
+        v_out := v_out || jsonb_build_object('question', 'What do you run?', 'answer', public.flows_icp_word(v_a->>'icp', v_s->'choices'));
+        v_a := v_a - 'icp';
+      END IF;
     ELSIF v_s->>'type' = 'details' AND jsonb_typeof(v_s->'form_fields') = 'array' THEN
       FOR v_q IN SELECT value FROM jsonb_array_elements(v_s->'form_fields') LOOP
         v_val := v_a->(v_q->>'key');
@@ -148,18 +185,21 @@ BEGIN
     -- What the version does not describe: its own key, as plain text.
     FOR v_e IN SELECT key, value FROM jsonb_each(v_a) LOOP
       CONTINUE WHEN jsonb_typeof(v_e.value) IN ('null', 'object');
-      v_out := v_out || jsonb_build_object('question', replace(v_e.key, '_', ' '),
+      v_out := v_out || jsonb_build_object('question', CASE v_e.key WHEN 'icp' THEN 'What do you run?' ELSE replace(v_e.key, '_', ' ') END,
         'answer', CASE WHEN jsonb_typeof(v_e.value) = 'array' THEN (SELECT string_agg(t, ', ') FROM jsonb_array_elements_text(v_e.value) t)
+                       WHEN v_e.key = 'icp' THEN public.flows_icp_word(v_e.value #>> '{}', NULL)
                        ELSE v_e.value #>> '{}' END);
     END LOOP;
   END LOOP;
   -- Steps the version does not have (an answer kept from an older version): plain text under the answer's own key.
   FOR v_e IN SELECT key, value FROM jsonb_each(p_answers) WHERE NOT (key = ANY (v_seen)) LOOP
     IF jsonb_typeof(v_e.value) = 'object' THEN
-      v_out := v_out || COALESCE((SELECT jsonb_agg(jsonb_build_object('question', replace(i.key, '_', ' '), 'answer', i.value))
+      v_out := v_out || COALESCE((SELECT jsonb_agg(jsonb_build_object('question', CASE i.key WHEN 'icp' THEN 'What do you run?' ELSE replace(i.key, '_', ' ') END,
+                                                                       'answer', CASE i.key WHEN 'icp' THEN public.flows_icp_word(i.value, NULL) ELSE i.value END))
                                     FROM jsonb_each_text(v_e.value) i WHERE i.value IS NOT NULL AND i.value !~ '^[\[{]'), '[]'::jsonb);
     ELSIF jsonb_typeof(v_e.value) <> 'null' THEN
-      v_out := v_out || jsonb_build_object('question', replace(v_e.key, '_', ' '), 'answer', v_e.value #>> '{}');
+      v_out := v_out || jsonb_build_object('question', CASE v_e.key WHEN 'icp' THEN 'What do you run?' ELSE replace(v_e.key, '_', ' ') END,
+                                           'answer', CASE v_e.key WHEN 'icp' THEN public.flows_icp_word(v_e.value #>> '{}', NULL) ELSE v_e.value #>> '{}' END);
     END IF;
   END LOOP;
   RETURN v_out;
@@ -167,7 +207,8 @@ END;
 $fn$;
 
 -- Final test P3: a finished response whose ending is a Booking step with no booking did not book (Admin says so,
--- never "Finished"). Internal.
+-- never "Finished"). Retest P2-A: callers pass the ending, else the step the person reached (a grade-A visitor who was
+-- shown the calendar and left has no ending, and step_reached is the Booking step). Internal.
 CREATE FUNCTION public.flows_did_not_book(p_version uuid, p_state text, p_ending text, p_booking_key text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -175,8 +216,25 @@ AS $$
     SELECT 1 FROM public.form_versions v, jsonb_array_elements(CASE WHEN jsonb_typeof(v.definition->'steps') = 'array' THEN v.definition->'steps' ELSE '[]'::jsonb END) st
      WHERE v.id = p_version AND st->>'id' = p_ending AND st->>'type' = 'booking')
 $$;
-REVOKE ALL ON FUNCTION public.flows_answer_lines(uuid, jsonb), public.flows_did_not_book(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.flows_answer_lines(uuid, jsonb), public.flows_did_not_book(uuid, text, text, text) TO service_role;
+
+-- Retest P2-A: a flow response is its submission from About you on, so the view calls it finished; one that reached no
+-- ending and made no booking stopped partway. It is "in_progress" for 30 minutes after its last step (the unfinished
+-- sweep's wait), then "stopped". Forms (and responses on a form version) keep their state. Internal.
+CREATE FUNCTION public.flows_response_state(p_version uuid, p_state text, p_ending text, p_booking_key text, p_last timestamptz) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p_state = 'finished' AND p_ending IS NULL AND p_booking_key IS NULL
+         AND COALESCE((SELECT v.definition->>'schema' = 'flow/1' FROM public.form_versions v WHERE v.id = p_version), false)
+      THEN CASE WHEN p_last > now() - interval '30 minutes' THEN 'in_progress' ELSE 'stopped' END
+    ELSE p_state END
+$$;
+REVOKE ALL ON FUNCTION public.flows_answer_lines(uuid, jsonb), public.flows_did_not_book(uuid, text, text, text),
+  public.flows_response_state(uuid, text, text, text, timestamptz), public.flows_step_word(uuid, text), public.flows_icp_word(text, jsonb)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.flows_answer_lines(uuid, jsonb), public.flows_did_not_book(uuid, text, text, text),
+  public.flows_response_state(uuid, text, text, text, timestamptz), public.flows_step_word(uuid, text), public.flows_icp_word(text, jsonb)
+  TO service_role;
 
 CREATE FUNCTION public.flows_responses_list(p_filters jsonb DEFAULT '{}'::jsonb, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
@@ -195,7 +253,9 @@ BEGIN
   v_from := NULLIF(p_filters->>'from', '')::timestamptz;
   v_to := NULLIF(p_filters->>'to', '')::timestamptz;
   WITH base AS (
-    SELECT r.*, f.name AS flow_name, s.flow_grade
+    -- Retest P2-A: eff_state is the response's real state (a flow stopped partway is not finished).
+    SELECT r.*, f.name AS flow_name, s.flow_grade,
+           public.flows_response_state(r.flow_version_id, r.state, r.ending, r.booking_key, r.last_activity_at) AS eff_state
       FROM public.flow_responses r
       JOIN public.forms f ON f.id = r.form_id
       LEFT JOIN public.form_submissions s ON s.id = r.submission_id
@@ -208,25 +268,25 @@ BEGIN
   ), sel AS (
     SELECT * FROM base b WHERE
           v_status = 'all'
-       OR (v_status = 'finished' AND b.state = 'finished')
-       OR (v_status = 'unfinished' AND b.state IN ('stopped','expired'))
+       OR (v_status = 'finished' AND b.eff_state = 'finished')
+       OR (v_status = 'unfinished' AND b.eff_state IN ('stopped','expired'))
        OR (v_status = 'no_card' AND b.state = 'finished' AND b.crm_record_id IS NULL)
        OR (v_status = 'phone_only' AND (b.email IS NULL OR b.email = '') AND b.phone_e164 IS NOT NULL)
   )
   SELECT
     (SELECT jsonb_build_object(
        'all', count(*),
-       'finished', count(*) FILTER (WHERE state = 'finished'),
-       'unfinished', count(*) FILTER (WHERE state IN ('stopped','expired')),
+       'finished', count(*) FILTER (WHERE eff_state = 'finished'),
+       'unfinished', count(*) FILTER (WHERE eff_state IN ('stopped','expired')),
        'no_card', count(*) FILTER (WHERE state = 'finished' AND crm_record_id IS NULL),
        'phone_only', count(*) FILTER (WHERE (email IS NULL OR email = '') AND phone_e164 IS NOT NULL)) FROM base),
     (SELECT count(*) FROM sel),
     (SELECT COALESCE(jsonb_agg(jsonb_build_object(
        'response_id', x.response_id, 'response_kind', x.response_kind, 'form_id', x.form_id, 'flow_name', x.flow_name,
-       'state', x.state, 'came_back', x.came_back, 'name', x.name, 'email', x.email, 'phone_e164', x.phone_e164,
+       'state', x.eff_state, 'came_back', x.came_back, 'name', x.name, 'email', x.email, 'phone_e164', x.phone_e164,
        'lead_label', x.lead_label, 'grade', x.flow_grade, 'entry_point', x.entry_point, 'step_reached', x.step_reached,
        'crm_record_id', x.crm_record_id, 'created_at', x.created_at, 'last_activity_at', x.last_activity_at,
-       'did_not_book', public.flows_did_not_book(x.flow_version_id, x.state, x.ending, x.booking_key)
+       'did_not_book', x.eff_state <> 'in_progress' AND public.flows_did_not_book(x.flow_version_id, x.state, COALESCE(x.ending, x.step_reached), x.booking_key)
      ) ORDER BY x.created_at DESC), '[]'::jsonb)
        FROM (SELECT * FROM sel ORDER BY created_at DESC LIMIT v_limit OFFSET v_offset) x)
   INTO v_counts, v_total, v_rows;
@@ -237,11 +297,14 @@ $fn$;
 CREATE FUNCTION public.flows_response_detail(p_response uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
-DECLARE r public.flow_responses; v_name text; v_grade text; v_ad jsonb; v_pipe text; v_tl jsonb;
+DECLARE r public.flow_responses; v_name text; v_grade text; v_ad jsonb; v_pipe text; v_tl jsonb; v_state text; v_dnb boolean;
 BEGIN
   PERFORM public.flows_read_gate();
   SELECT * INTO r FROM public.flow_responses x WHERE x.response_id = p_response;
   IF NOT FOUND THEN RAISE EXCEPTION 'response_not_found' USING ERRCODE = 'P0002'; END IF;
+  -- Retest P2-A: the real state, and Did not book for someone shown the calendar who left.
+  v_state := public.flows_response_state(r.flow_version_id, r.state, r.ending, r.booking_key, r.last_activity_at);
+  v_dnb := v_state <> 'in_progress' AND public.flows_did_not_book(r.flow_version_id, r.state, COALESCE(r.ending, r.step_reached), r.booking_key);
   SELECT f.name INTO v_name FROM public.forms f WHERE f.id = r.form_id;
   IF r.submission_id IS NOT NULL THEN
     SELECT s.flow_grade INTO v_grade FROM public.form_submissions s WHERE s.id = r.submission_id;
@@ -252,25 +315,28 @@ BEGIN
   END IF;
   v_tl := jsonb_build_array(jsonb_build_object('at', r.created_at, 'what', 'Started'));
   IF r.step_reached IS NOT NULL THEN
-    v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Reached ' || r.step_reached));
+    -- Retest P2-B: the step in words, never its id.
+    v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Reached ' || public.flows_step_word(r.flow_version_id, r.step_reached)));
   END IF;
-  IF public.flows_did_not_book(r.flow_version_id, r.state, r.ending, r.booking_key) THEN
-    v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.finished_at, 'what', 'Reached the booking and did not book'));
-  ELSIF r.state = 'finished' THEN
+  IF v_dnb THEN
+    v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Reached the booking and did not book'));
+  ELSIF v_state = 'finished' THEN
     v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.finished_at, 'what', 'Finished'));
-  ELSIF r.state IN ('stopped','expired') THEN
+  ELSIF v_state IN ('stopped','expired') THEN
     v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Left before finishing'));
   END IF;
   IF r.came_back THEN v_tl := v_tl || jsonb_build_array(jsonb_build_object('at', r.last_activity_at, 'what', 'Came back')); END IF;
   RETURN jsonb_build_object(
     'response_id', r.response_id, 'response_kind', r.response_kind, 'session_id', r.session_id, 'form_id', r.form_id, 'flow_name', v_name,
-    'state', r.state, 'came_back', r.came_back, 'name', r.name, 'email', r.email, 'phone_e164', r.phone_e164,
+    'state', v_state, 'came_back', r.came_back, 'name', r.name, 'email', r.email, 'phone_e164', r.phone_e164,
     'lead_label', r.lead_label, 'grade', v_grade, 'answers', COALESCE(r.answers, '{}'::jsonb), 'path', COALESCE(r.path, '[]'::jsonb),
+    'path_words', COALESCE((SELECT jsonb_agg(public.flows_step_word(r.flow_version_id, CASE WHEN jsonb_typeof(e) = 'string' THEN e #>> '{}' ELSE COALESCE(e->>'step', e->>'id') END) ORDER BY o)
+                              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.path) = 'array' THEN r.path ELSE '[]'::jsonb END) WITH ORDINALITY t(e, o)), '[]'::jsonb),
     'step_reached', r.step_reached, 'ending', r.ending, 'booking_key', r.booking_key, 'entry_point', r.entry_point,
     'utm_source', r.utm_source, 'utm_medium', r.utm_medium, 'utm_campaign', r.utm_campaign, 'click_source', r.click_source,
     'ad', v_ad, 'crm_record_id', r.crm_record_id, 'card_pipeline', v_pipe, 'created_at', r.created_at,
     'last_activity_at', r.last_activity_at, 'timeline', v_tl,
-    'did_not_book', public.flows_did_not_book(r.flow_version_id, r.state, r.ending, r.booking_key),
+    'did_not_book', v_dnb,
     'answer_lines', public.flows_answer_lines(r.flow_version_id, COALESCE(r.answers, '{}'::jsonb)));
 END;
 $fn$;

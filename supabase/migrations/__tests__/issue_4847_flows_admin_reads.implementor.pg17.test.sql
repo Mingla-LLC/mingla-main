@@ -16,6 +16,10 @@
 --        question set's own wording and labels, About you's business), never the stored keys
 --   DN-1 final test P3: a person who reached the Booking ending and never booked is "did_not_book" (list and detail)
 --   RG-1 final test P2-1: the card read (crm_record_get) carries the card's grade from crm_record_pipelines
+--   DN-2 retest P2-A: a grade-A visitor shown the calendar who left (no ending, step reached = the Booking step) is
+--        "did_not_book"; one who stopped at a question is Unfinished, not Finished (state, counts, the unfinished
+--        filter); within 30 minutes of the last step it is still going; a form's submission stays Finished
+--   PW-1 retest P2-B: the timeline and the path name steps in words; "What do you run?" is a label, never "icp"
 --
 -- FAILS-ON-REVERT: on the chain without M53 the suite fails at once (flows_list missing). Make
 -- flows_definition_problems SECURITY INVOKER again (M51/M52) and PB-1 fails (42501 for the editor). Drop answer_lines
@@ -69,11 +73,12 @@ BEGIN
   VALUES ('m53-old', 'M53 Archived flow', 'host', 'flow', v_def, 'archived', now(), 'up_for_grabs', v_web, v_web) RETURNING id INTO v_old;
 
   -- Two finished submissions (one with a grade and a card-less one, one test) and one unfinished session.
-  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed, entry_point, step_reached, flow_grade, utm_source)
-  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'tola@m53.example.org', 'Tola Bello', '{"city":"lagos"}', '/apply/m53-hosts', 'form_page', false, 'ad', 'done', 'A', 'meta')
+  -- [TEST-MOD #4847 retest P2-A] a finished flow response reached its ending (flows_step stamps it); one with no ending stopped partway.
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed, entry_point, step_reached, ending, flow_grade, utm_source)
+  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'tola@m53.example.org', 'Tola Bello', '{"city":"lagos"}', '/apply/m53-hosts', 'form_page', false, 'ad', 'done', 'done', 'A', 'meta')
   RETURNING id INTO v_s1;
-  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed, entry_point, step_reached, flow_grade)
-  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'chi@m53.example.org', 'Chi Obi', '{}', '/apply/m53-hosts', 'form_page', false, 'own_page', 'done', 'C');
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed, entry_point, step_reached, ending, flow_grade)
+  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'chi@m53.example.org', 'Chi Obi', '{}', '/apply/m53-hosts', 'form_page', false, 'own_page', 'done', 'done', 'C');
   INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed, is_test)
   VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'test@m53.example.org', '{}', '/apply/m53-hosts', 'form_page', false, true);
   INSERT INTO public.form_sessions (form_id, form_version_id, session_key, status, name, phone_e164, entry_point, step_reached)
@@ -267,6 +272,86 @@ BEGIN
   r := public.crm_record_get(v_card);
   PERFORM pg_temp.chk('RG-1 the card read carries its grade', format('%s|%s', r->'record'->>'grade', r->'record'->>'grade_source'), 'A|score');
   RESET ROLE;
+END
+$t$;
+
+-- DN-2 / PW-1 -----------------------------------------------------------------
+DO $t$
+DECLARE
+  v_web constant uuid := '48475300-0000-4000-a000-000000000001';
+  v_def jsonb; v_flow uuid; v_form uuid; v_ver uuid; v_fver uuid; v_left uuid; v_q uuid; v_now uuid; v_form_sub uuid; r jsonb; v_row jsonb;
+BEGIN
+  v_def := jsonb_build_object('schema', 'flow/1', 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb, 'tracking', '{}'::jsonb,
+    'steps', jsonb_build_array(
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'q_event_organizer', 'fields', '[{"key":"email"},{"key":"name"}]'::jsonb),
+      jsonb_build_object('id', 'q_event_organizer', 'type', 'questions', 'mode', 'plain', 'title', 'A few quick taps', 'next', 'book',
+        'choices', '[{"icp":"events","label":"Events and parties","questions":[]}]'::jsonb,
+        'questions', '[{"key":"size","wording":"How many guests?","type":"single","answers":[{"key":"s","label":"Under 50"}]}]'::jsonb),
+      jsonb_build_object('id', 'book', 'type', 'booking', 'calendar_key', 'host-demo'),
+      jsonb_build_object('id', 'start_free', 'type', 'page', 'blocks', '[{"type":"heading","text":"Start free today"}]'::jsonb)));
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('m53-dn2', 'M53 partway flow', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('d', 64), v_web, 'M53 DN-2 test') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+  -- Grade A, shown the calendar, left two hours ago: no ending, no booking.
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path, placement, ads_allowed,
+                                       step_reached, path, flow_grade, created_at, updated_at)
+  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'left@m53.example.org', 'Left Booking',
+          '{"q_event_organizer": {"icp": "events", "size": "s"}}'::jsonb, '/schedule', 'form_page', false,
+          'book', '["about_you","q_event_organizer","book"]'::jsonb, 'A', now() - interval '3 hours', now() - interval '2 hours') RETURNING id INTO v_left;
+  -- Stopped at the questions two hours ago.
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed,
+                                       step_reached, created_at, updated_at)
+  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'q@m53.example.org', '{"q_event_organizer": {"icp": "zz_nobody"}}'::jsonb, '/schedule', 'form_page', false,
+          'q_event_organizer', now() - interval '3 hours', now() - interval '2 hours') RETURNING id INTO v_q;
+  -- At the calendar right now.
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed,
+                                       step_reached, flow_grade, created_at, updated_at)
+  VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 'now@m53.example.org', '{}', '/schedule', 'form_page', false, 'book', 'A', now(), now()) RETURNING id INTO v_now;
+  -- A plain form's submission on a form version (no flow schema): Finished, as before.
+  INSERT INTO public.forms (key, name, audience, kind, draft, created_by, updated_by)
+  VALUES ('m53-dn2-form', 'M53 plain form', 'host', 'form', public.forms_default_definition('host', 'tool'), v_web, v_web) RETURNING id INTO v_form;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_form, 1, public.forms_default_definition('host', 'tool'), repeat('c', 64), v_web, 'M53 DN-2 form version') RETURNING id INTO v_fver;
+  INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed, created_at, updated_at)
+  VALUES (v_form, v_fver, 'host', gen_random_uuid(), 'form@m53.example.org', '{}', '/apply/x', 'form_page', false, now() - interval '3 hours', now() - interval '2 hours')
+  RETURNING id INTO v_form_sub;
+
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.as_user(v_web);
+  r := public.flows_response_detail(v_left);
+  PERFORM pg_temp.chk('DN-2 shown the calendar and left: did not book (detail)', r->>'did_not_book' || '|' || (r->>'state'), 'true|stopped');
+  PERFORM pg_temp.chk('DN-2 the timeline says so', ((r->'timeline')::text ~ 'Reached the booking and did not book')::text, 'true');
+  PERFORM pg_temp.chk('PW-1 the timeline names the step in words', ((r->'timeline')::text ~ '"Reached The booking"')::text || '|' || ((r->'timeline')::text ~ 'Reached book"')::text, 'true|false');
+  PERFORM pg_temp.chk('PW-1 the path is in words', (r->'path_words')::text, '["About you", "A few quick taps", "The booking"]');
+  PERFORM pg_temp.chk('PW-1 What do you run? is the step''s own label',
+    (SELECT string_agg(l->>'question' || '=' || (l->>'answer'), ' | ' ORDER BY o) FROM jsonb_array_elements(r->'answer_lines') WITH ORDINALITY t(l, o)),
+    'How many guests?=Under 50 | What do you run?=Events and parties');
+  PERFORM pg_temp.chk('PW-1 no "icp" anywhere in the lines', ((r->'answer_lines')::text ~* '"icp')::text, 'false');
+  r := public.flows_response_detail(v_q);
+  PERFORM pg_temp.chk('DN-2 stopped at a question: Unfinished, not did-not-book', (r->>'state') || '|' || (r->>'did_not_book'), 'stopped|false');
+  PERFORM pg_temp.chk('PW-1 an unknown host type in plain words', (SELECT l->>'answer' FROM jsonb_array_elements(r->'answer_lines') l WHERE l->>'question' = 'What do you run?'), 'Zz Nobody');
+  PERFORM pg_temp.chk('DN-2 the timeline says they left before finishing', ((r->'timeline')::text ~ 'Left before finishing')::text || '|' || ((r->'timeline')::text ~ '"Finished"')::text, 'true|false');
+  r := public.flows_response_detail(v_now);
+  PERFORM pg_temp.chk('DN-2 at the calendar right now: still going, not did-not-book yet', (r->>'state') || '|' || (r->>'did_not_book'), 'in_progress|false');
+  PERFORM pg_temp.chk('DN-2 a form''s submission stays Finished', public.flows_response_detail(v_form_sub)->>'state', 'finished');
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_flow));
+  PERFORM pg_temp.chk('DN-2 counts: none finished, two unfinished, one still going', format('%s|%s|%s', r->'counts'->>'all', r->'counts'->>'finished', r->'counts'->>'unfinished'), '3|0|2');
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'rows') x WHERE x->>'response_id' = v_left::text;
+  PERFORM pg_temp.chk('DN-2 the list row: stopped and did not book', (v_row->>'state') || '|' || (v_row->>'did_not_book'), 'stopped|true');
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_flow, 'status', 'unfinished'));
+  PERFORM pg_temp.chk('DN-2 the unfinished filter lists both who stopped',
+    (SELECT string_agg(x->>'email', ',' ORDER BY x->>'email') FROM jsonb_array_elements(r->'rows') x), 'left@m53.example.org,q@m53.example.org');
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_flow, 'status', 'finished'));
+  PERFORM pg_temp.chk('DN-2 the finished filter lists nobody who stopped', (r->>'total'), '0');
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_form, 'status', 'finished'));
+  PERFORM pg_temp.chk('DN-2 a form''s submission is still under Finished', (SELECT string_agg(x->>'email', ',') FROM jsonb_array_elements(r->'rows') x), 'form@m53.example.org');
+  RESET ROLE;
+  PERFORM pg_temp.chk('DN-2 the new helpers are internal',
+    (has_function_privilege('authenticated', 'public.flows_response_state(uuid,text,text,text,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.flows_step_word(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.flows_icp_word(text,jsonb)', 'EXECUTE'))::text, 'false');
 END
 $t$;
 
