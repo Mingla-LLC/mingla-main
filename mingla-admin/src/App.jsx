@@ -71,6 +71,8 @@ import { AdEnginePage } from "./pages/AdEnginePage";
 import { CampaignBuilderPage } from "./pages/CampaignBuilderPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
 import { RefundOperationsPage } from "./pages/RefundOperationsPage";
+// #4928 S6: Payments › Checkout recovery (#/checkout-recovery), staff only.
+import { CheckoutRecoveryPage } from "./pages/CheckoutRecoveryPage";
 import { WorkBoardPage } from "./pages/WorkBoardPage";
 import { AGENT_LOG_REDIRECT, AgentLogPage } from "./pages/AgentLogPage";
 // Issue #3802 (Wave 4) — connect your own agent (#/agent).
@@ -153,6 +155,7 @@ const PAGES = {
   // ── Money ── ORCH-1274 Business Money console; #4130 Mingla money (Wave 2a).
   "mingla-money": MinglaMoneyPage,
   "business-payments": BusinessPaymentsPage,
+  "checkout-recovery": CheckoutRecoveryPage,
   "business-orders": BusinessOrdersPage,
   "business-money-ledger": BusinessMoneyLedgerPage,
   "refund-operations": RefundOperationsPage,

@@ -51,6 +51,8 @@ import {
   LayoutTemplate,
   // #4711: Venue claims.
   MapPinCheck,
+  // #4928 S6: Checkout recovery.
+  ShoppingCart,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -104,6 +106,8 @@ const ICON_MAP = {
   Receipt,
   Landmark,
   RotateCcw,
+  // #4928 S6: Checkout recovery.
+  ShoppingCart,
   Repeat,
   Percent,
   Map: MapIcon,

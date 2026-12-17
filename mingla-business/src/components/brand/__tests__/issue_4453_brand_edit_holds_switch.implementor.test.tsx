@@ -63,6 +63,8 @@ jest.mock("../../ui/TopBar", () => ({ TopBar: mockLeaf("mock-topbar") }));
 jest.mock("../../ui/Input", () => ({ Input: mockLeaf("mock-input"), PHONE_COUNTRIES: [] }));
 jest.mock("../BrandAvatarPickerSheet", () => ({ BrandAvatarPickerSheet: mockLeaf("mock-avatar-sheet") }));
 jest.mock("../../ui/CoverPickerSheet", () => ({ CoverPickerSheet: mockLeaf("mock-cover-sheet") }));
+// [TEST-MOD #4928] the lazy "Checkout reminders" row is not under test here.
+jest.mock("../../checkoutReminders/CheckoutRemindersEntryRow", () => ({ __esModule: true, default: (): null => null }));
 jest.mock("../../theme/ThemeControlRow", () => ({ ThemeControlRow: mockLeaf("mock-theme-row") }));
 jest.mock("../../theme/ThemeSheet", () => ({ ThemeSheet: mockLeaf("mock-theme-sheet") }));
 jest.mock("../../auth/SignedInNotFoundNotice", () => ({ SignedInNotFoundNotice: mockLeaf("mock-not-found") }));

@@ -667,7 +667,16 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 call jobs: migration 20290123004847 (M49) registered after #4912's in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
 // #4847 M50 PressOne contacts: migration 20290123014847 and its pg17 suite registered after #4912 in the #1857, #1931 and #2117 inventories; re-sealed.
+// #4928 S1 unfinished checkouts: migration 20290201004928 and its pg17 suite registered after #4847 M50 / #4912 in the #1857, #1931 and #2117 inventories; skipped on the #1931 lane (references brand_discounts); re-sealed.
+// #4928 S1 rework: the tester's pg17 suite (issue_4928_unfinished_checkouts.tester.pg17.test.sql) registered beside the implementor suite in the #1857 and #2117 inventories; re-sealed.
+// #4928 S2 reminders: the S2 pg17 suite (issue_4928_unfinished_reminders.implementor.pg17.test.sql) registered beside the S1 suites in the #1931 and #2117 inventories; re-sealed.
+// #4928 S3 host: the host pg17 suite (issue_4928_unfinished_host.implementor.pg17.test.sql) registered beside the S1 and S2 suites in the #1931 and #2117 inventories; re-sealed.
 // #4931 brand guest media and host notifications: migrations 20290125004931 and 20290130004931 registered in the #1857, #1931 and #2117 inventories, 20290125004931 skipped by exact filename in the filtered pre-#1931 replay (it calls issue_4459_is_brand_guest_team, which only a skipped migration defines), and both pg17 suites and sidecars registered in #1931 and #2117; re-sealed.
+// #4928 S4: the Message pg17 suite (issue_4928_unfinished_message.implementor.pg17.test.sql) registered beside the S1-S3 suites in the #1931 and #2117 inventories; re-sealed.
+// #4928 S5: the early checkout start pg17 suite (issue_4928_unfinished_ad_start.implementor.pg17.test.sql) registered beside the S1-S4 suites in the #1931 and #2117 inventories; re-sealed.
+// #4928 S6: the Admin pg17 suite (issue_4928_unfinished_admin.implementor.pg17.test.sql) registered beside the S1-S5 suites in the #1931 and #2117 inventories; re-sealed.
+// #4931 guest roster speed: migration 20290131004931 registered in the #1857, #1931 and #2117 inventories and skipped by exact filename in both filtered pre-#1931 replays (it needs #4459 and #4894, which they skip).
+// #4928: migration renamed 20290131004928 → 20290201004928 to sort after #4931's 20290131004931 (latest applied in production); re-sealed.
 // #4847 M51 Flows foundation: migration 20290202104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed.
 // #4847 M52 Flows server rules: migration 20290203104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed.
 // #4847 M53 Flows admin reads: migration 20290204104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M52; re-sealed.
@@ -675,7 +684,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 M55 Flows S8 demo outcomes and touches: migration 20290206104847 and its pg17 suite registered after M54 (before M56, M57) in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M54; re-sealed.
 // #4847 Flows renumber: after merging origin/main 9fa233ecff (#4931 20290125004931 and 20290130004931 kept before the Flows rows), M51..M59 renamed from 20290124104847..20290201104847 to 20290202104847..20290210104847 (same order, after every migration on main); re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 whole-branch tester: registered the tester adversarial pg17 suite and its sidecar after the M52 server-rules suite in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "c2b0fb9c6fb62b72450c2be32aef8086c8042e79386caf599449e5cb09fbb4fa";
+// #4847 merge of origin/main ba0068a9d9 (#4944 #4928, #4941 #4931 20290131004931): main rows kept before the Flows rows (20290131004931, 20290201004928, then M51..M59 20290202104847..20290210104847); re-sealed.
+export const BOOTSTRAP_SHA256 = "9f60d8703563d47bcf578cd48e4c5af3f87aef3d30124cbc64fb7064a6a283c2";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

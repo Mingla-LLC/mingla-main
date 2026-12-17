@@ -912,6 +912,51 @@ jobs:
           npx jest --runInBand
           src/utils/__tests__/issue_1919_provider_neutral_paid_readiness.test.ts
           src/utils/__tests__/issue_1919_provider_neutral_paid_readiness.tester_adversarial.test.ts
+      - name: "Issue #4928: buyer checkout saves Your details as they type"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/hooks/__tests__/issue_4928_unfinished_save.implementor.test.ts
+          src/hooks/__tests__/issue_4928_unfinished_enable_race.implementor.test.tsx
+      - name: "Issue #4928: Finish booking reopens the saved cart and details"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand --runTestsByPath
+          'app/checkout/[eventId]/__tests__/issue_4928_resume.implementor.test.tsx'
+      - name: "Issue #4928: Checkout reminders settings (event and brand default, light and dark)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/components/checkoutReminders/__tests__/issue_4928_checkout_reminders_settings.implementor.test.tsx
+      - name: "Issue #4928: Checkout reminders entry rows (event edit and brand edit)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/components/event/__tests__/issue_4928_checkout_reminders_row.implementor.test.tsx
+          src/components/brand/__tests__/issue_4928_checkout_reminders_row.implementor.test.tsx
+      - name: "Issue #4928: Host Unfinished tile, page, person sheet and no-contact guard (light and dark)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/components/event/__tests__/issue_4928_unfinished_tile.implementor.test.tsx
+          src/components/unfinished/__tests__/issue_4928_unfinished_screen.implementor.test.tsx
+          src/components/unfinished/__tests__/issue_4928_unfinished_copy.implementor.test.ts
+          src/components/unfinished/__tests__/issue_4928_unfinished_no_contact.implementor.test.ts
+      - name: "Issue #4928: After reminder on recovered orders"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand --runTestsByPath
+          'app/event/[id]/orders/__tests__/issue_4928_after_reminder.implementor.test.tsx'
+      - name: "Issue #4928: Message and Message all (route, reachable count, locked composer, send and refusals)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/components/unfinished/__tests__/issue_4928_unfinished_message.implementor.test.tsx
+      - name: "Issue #4928: early checkout start (one InitiateCheckout per attempt, none again at payment, ads consent, test people)"
+        working-directory: mingla-business
+        run: >-
+          npx jest --runInBand
+          src/services/__tests__/issue_4928_early_checkout_start.implementor.test.ts
       - name: "Issue #1384: Business authoring and buyer rendering suite"
         working-directory: mingla-business
         run: |
@@ -1103,6 +1148,7 @@ jobs:
             src/payments/__tests__/issue_3859_paystack_recovery_terminal_truth.implementor.happy.test.ts \
             src/payments/__tests__/issue_3859_checkout_v2_client.implementor.happy.test.ts \
             src/payments/__tests__/issue_3859_native_checkout_terminal_flow.implementor.happy.test.ts \
+            src/payments/__tests__/issue_4928_unfinished_start.implementor.test.ts \
             src/payments/__tests__/*.tester_adversarial.test.ts \
             src/components/expandedCard/__tests__/issue_2265_*.test.ts \
             | sort -u)

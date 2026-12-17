@@ -350,6 +350,34 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "guests, notification routing for the new business.* types and the roster service. " +
       "Lazy-loading the header only to pass would make it pop in. The threshold is unchanged.",
   }),
+  Object.freeze({
+    issue: 4934,
+    pr: 4940,
+    headRef: "4934-checkout-updating-stuck",
+    common: 4_500,
+    expiresAfter: "2026-12-31",
+    approvedBy: "Seth, 2026-12-17",
+    reason:
+      "#4934: the checkout's \"Couldn't check the price.\" notice and its quote state (held total, " +
+      "deadline and retry, failure kinds) must render with no network fetch, because the failure " +
+      "they handle is the buyer being offline; a lazy chunk crashed checkout offline in test. " +
+      "Measured about +3.6 KB __common against the bundle baseline. The threshold is unchanged.",
+  }),
+  // #4944 (issue #4928): Seth approved in chat 2026-12-17 ("Approve allowance") a one-time
+  // 5,000 B movement allowance for the checkout recovery PR (+4,642 B measured).
+  Object.freeze({
+    issue: 4928,
+    pr: 4944,
+    headRef: "4928-checkout-recovery",
+    common: 5_000,
+    expiresAfter: "2027-01-07",
+    approvedBy: "Seth, 2026-12-17",
+    reason:
+      "#4928: checkout recovery. The Unfinished query keys, the Your details tab state, the " +
+      "waiting badge on the event tile and the reminder timing words load with the shared " +
+      "chunk; the save, resume, host and Message code already moved to on-intent chunks. " +
+      "Measured +4,642 B __common against main. The threshold is unchanged.",
+  }),
 ]);
 
 /**

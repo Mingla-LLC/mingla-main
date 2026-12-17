@@ -195,6 +195,9 @@ export const NAV_GROUPS = [
     items: [
       { id: "mingla-money",              label: "Mingla money",       icon: "Wallet" },
       { id: "business-payments",         label: "Payments",           icon: "CreditCard" },
+      // #4928 S6: Checkout recovery (unfinished checkouts across hosts), under Payments. Staff only
+      // (the admin_console default in lib/access.js; the server checks is_admin_user again).
+      { id: "checkout-recovery",         label: "Checkout recovery",  icon: "ShoppingCart" },
       { id: "business-orders",           label: "Orders",             icon: "Receipt" },
       { id: "business-money-ledger",     label: "Money ledger",       icon: "Landmark" },
       { id: "refund-operations",         label: "Refund operations",  icon: "RotateCcw" },

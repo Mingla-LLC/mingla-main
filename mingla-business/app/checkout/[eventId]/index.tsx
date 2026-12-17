@@ -30,7 +30,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
@@ -50,6 +50,11 @@ import {
 import type { LiveEvent } from "../../../src/store/liveEventStore";
 import type { TicketStub } from "../../../src/store/draftEventStore";
 import { usePublicEventById } from "../../../src/hooks/usePublicEvents";
+// #4928 S2 — Finish booking: a reminder's link reopens the saved cart and details. The service
+// loads only when a link is opened, so an ordinary cart step carries none of it.
+import type { UnfinishedResumeAnswer } from "../../../src/services/unfinishedResumeService";
+const loadUnfinishedCheckoutService = () =>
+  import("../../../src/services/unfinishedResumeService");
 import { useTicketLinkUnlock } from "../../../src/hooks/useTicketLinkUnlock";
 // issue #3314 — the organiser's "Hide remaining count" rule, and the query cache
 // the public event page filled with the social-proof payload that carries it.
@@ -59,6 +64,15 @@ import { resolveHideRemainingCount } from "@mingla/offering-rendering/remainingC
 // occurrence query here any more.
 import type { PublicEventOccurrence } from "../../../src/services/publicEventOccurrencesService";
 import { formatCurrency } from "../../../src/utils/currency";
+import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import {
   formatChosenDaysLabel,
   resolveChosenDaysLine,
@@ -173,8 +187,19 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     ticketLink?: string;
     // issue #3281 — add-ons picked on the public page (`ticketId:addOnId:qty,…`).
     addOns?: string;
+    // #4928 S2 — a reminder's Finish booking link, and the host's code it carries.
+    resume?: string;
+    code?: string;
   }>();
   const eventId = typeof params.eventId === "string" ? params.eventId : null;
+  // #4928 S2 — read once; the token then leaves the address bar so it is not kept in history or
+  // passed on by copy and paste. `?code=` is read only together with it.
+  const [resumeToken] = useState<string | null>(() =>
+    typeof params.resume === "string" && params.resume.length > 0 ? params.resume : null,
+  );
+  const [resumeCode] = useState<string | null>(() =>
+    resumeToken !== null && typeof params.code === "string" ? params.code : null,
+  );
   const ticketLinkToken =
     typeof params.ticketLink === "string" && params.ticketLink.length > 0
       ? params.ticketLink
@@ -288,8 +313,13 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     setLineQuantity,
     setEventDateId,
     setEventDateIds,
+    setBuyer,
+    setDiscountCode,
   } = useCart();
   const totals = useCartQuoteTotals();
+  // issue #4934 — the last good total stays on screen while a refresh runs.
+  const heldQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   // issue #3281 — a quote refused over an extra says which choice to change.
   const extrasRefusal =
     quoteStatus === "error"
@@ -322,6 +352,13 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
       ? freeParentAddOnsNote(lines, quote?.extrasTotalCents)
       : null;
   const [waitlistTicketId, setWaitlistTicketId] = useState<string | null>(null);
+  // #4928 S2 — the sold-out hand-off from a Finish booking link: name and email carried over.
+  const [resumeWaitlist, setResumeWaitlist] = useState<{
+    ticketId: string;
+    name: string;
+    email: string;
+    notice: string;
+  } | null>(null);
   const waitlistSheetOpened = useRef(false);
   if (waitlistTicketId !== null) waitlistSheetOpened.current = true;
   // #3281 / #4204 — this choice belongs only to the deferred ticket-selection
@@ -440,6 +477,120 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
       ? `You're attending ${dayCount} days. You'll get 1 pass that works on all of them.`
       : `You're attending ${dayCount} days. You'll get ${dayCount} passes, one per day.`;
   }, [dayCount, cartHasPaidLine, pricingMode]);
+
+  // #4928 S2 — Finish booking. The server answers with the saved ticket ids, quantities, dates,
+  // details and the host's code; prices and seats come from today's event and the cart's quote.
+  const [resumeAnswer, setResumeAnswer] = useState<UnfinishedResumeAnswer | "loading" | null>(
+    () => (resumeToken === null ? null : "loading"),
+  );
+  const [resumeApplied, setResumeApplied] = useState<boolean>(resumeToken === null);
+  const resumeService = useRef<Awaited<ReturnType<typeof loadUnfinishedCheckoutService>> | null>(
+    null,
+  );
+  // The token leaves the address bar through the router: expo-router keeps its own copy of the
+  // params and writes it back to the URL on its next update, so history.replaceState alone is
+  // undone (tester verdict 7788562772, P2-1). Run on arrival and again on every resume outcome.
+  const stripResumeParams = useCallback((): void => {
+    router.setParams({ resume: undefined, code: undefined } as never);
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+    }
+  }, [router]);
+  useEffect(() => {
+    if (resumeToken === null) return;
+    // #4928 S3 (carried P4): on arrival only the router strips the token. A history.replaceState
+    // here ran before the router's own update and was undone by it, so the address flipped
+    // token -> clean -> token -> clean. The outcome below strips both ways, after it settles.
+    router.setParams({ resume: undefined, code: undefined } as never);
+    let cancelled = false;
+    loadUnfinishedCheckoutService()
+      .then((service) => {
+        resumeService.current = service;
+        // A malformed token never reaches the server: it reads as expired.
+        return service.resumeUnfinished(resumeToken);
+      })
+      .then((answer) => {
+        if (!cancelled) setResumeAnswer(answer);
+      })
+      .catch(() => {
+        // A failed lookup opens the normal checkout, exactly like an expired link.
+        if (!cancelled) setResumeAnswer({ kind: "expired" });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Read once per arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeToken]);
+  useEffect(() => {
+    if (resumeApplied || resumeAnswer === null || resumeAnswer === "loading") return;
+    if (publicEventQuery.isLoading || publicEventQuery.isFetching) return;
+    const ev = publicEventQuery.data?.event ?? null;
+    const service = resumeService.current;
+    // Every outcome (restored, sold out, expired, tampered, another event's link) leaves no token.
+    stripResumeParams();
+    if (ev === null || eventId === null || service === null) {
+      setResumeApplied(true);
+      return;
+    }
+    const gate = resolveEventCheckoutLifecycleGate(
+      ev,
+      publicEventQuery.data?.terminalSource ?? { kind: "occurrences", value: null },
+    );
+    const plan = service.planResumeRestore({
+      answer: resumeAnswer,
+      routeEventId: eventId,
+      tickets: ev.tickets,
+      occurrenceIds: (publicEventQuery.data?.occurrences ?? []).map((o) => o.id),
+      salesOpen: gate.kind === "current",
+      codeParam: resumeCode,
+    });
+    setResumeApplied(true);
+    if (plan.kind === "waitlist") {
+      setResumeWaitlist({
+        ticketId: plan.ticketId,
+        name: plan.name,
+        email: plan.email,
+        notice: service.resumeSoldOutCopy(ev.name.trim().length > 0 ? ev.name : "This event"),
+      });
+      return;
+    }
+    if (plan.kind !== "restore") return;
+    setEventDateIds(plan.eventDateIds);
+    setEventDateId(plan.eventDateId);
+    for (const line of plan.lines) {
+      const ticket = ev.tickets.find((t) => t.id === line.ticketTypeId);
+      if (ticket === undefined) continue;
+      setLineQuantity({
+        ticketTypeId: ticket.id,
+        ticketName: ticket.name,
+        unitPrice: ticket.priceGbp ?? 0,
+        unitPriceAllIn: ticket.priceAllInGbp ?? ticket.priceGbp ?? 0,
+        currency: ticket.currency ?? ev.currency ?? "GBP",
+        isFree: ticket.isFree,
+        quantity: line.quantity,
+      });
+    }
+    setBuyer(plan.buyer);
+    if (plan.discountCode !== null) setDiscountCode(plan.discountCode);
+    service.rememberResumeWelcome(eventId, plan.firstName, plan.trimmed);
+    router.replace(`/checkout/${eventId}/buyer` as never);
+  }, [
+    eventId,
+    publicEventQuery.data,
+    publicEventQuery.isFetching,
+    publicEventQuery.isLoading,
+    resumeAnswer,
+    resumeApplied,
+    resumeCode,
+    router,
+    setBuyer,
+    setDiscountCode,
+    setEventDateId,
+    setEventDateIds,
+    setLineQuantity,
+    stripResumeParams,
+  ]);
 
   // META-ORCH-1187 LEG 2 — fire `web_checkout_started` once the buyer lands on
   // the cart and the event resolves (begin of the web purchase funnel). PostHog
@@ -603,7 +754,8 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
   if (
     publicEventQuery.isLoading ||
     publicEventQuery.isFetching ||
-    ticketLink.loading
+    ticketLink.loading ||
+    !resumeApplied
   ) {
     return (
       <View style={styles.host}>
@@ -701,6 +853,10 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
     );
   const waitlistTicket =
     visibleTickets.find((ticket) => ticket.id === waitlistTicketId) ?? null;
+  const resumeWaitlistTicket =
+    resumeWaitlist === null
+      ? null
+      : (visibleTickets.find((ticket) => ticket.id === resumeWaitlist.ticketId) ?? null);
 
   if (checkoutLifecycle.kind === "unavailable" && unavailableCopy !== null) {
     return (
@@ -819,6 +975,21 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
               {dayLine}
             </Text>
           </View>
+
+          {resumeWaitlistTicket !== null ? (
+            <View style={styles.resumeSoldOut} testID="issue-4928-resume-sold-out">
+              <Text style={styles.resumeSoldOutText} accessibilityLiveRegion="polite">
+                {resumeWaitlist?.notice}
+              </Text>
+              <Button
+                label="Join the waitlist"
+                onPress={() => setWaitlistTicketId(resumeWaitlistTicket.id)}
+                variant="secondary"
+                size="md"
+                fullWidth
+              />
+            </View>
+          ) : null}
 
           <Text style={styles.sectionLabel}>Select your tickets</Text>
 
@@ -1024,20 +1195,31 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
               </Text>
             </View>
           ) : null}
+          {/* issue #4934 — a failed price check says so, with Try again. */}
+          {quoteNoticeWanted ? (
+            <QuoteFailureNotice />
+          ) : null}
           <View style={styles.subtotalRow}>
             <Text style={styles.subtotalLabel}>Total</Text>
-            <Text style={styles.subtotalValue}>
+            <Text
+              style={styles.subtotalValue}
+              accessibilityLabel={
+                totals.isEmpty ? undefined : quoteTotalA11yLabel(quoteStatus, heldQuote)
+              }
+            >
               {/* #4420 — an empty cart totals zero in the event's currency
                   (a lone dash read as a bar). */}
               {totals.isEmpty
                 ? emptyTotalLabel
-                : totals.isPending
-                  ? "Updating…"
-                  : totals.isUnavailable
-                    ? "—"
-                    : totals.isFree
-                      ? "Free"
-                      : headlineAllIn}
+                : quoteTotalText(
+                    quoteStatus,
+                    heldQuote,
+                    totals.isFree ? "Free" : headlineAllIn,
+                    (held) =>
+                      held.buyerTotalCents === 0
+                        ? "Free"
+                        : formatCurrency(held.buyerTotalCents, held.currency, true),
+                  )}
             </Text>
           </View>
           <Button
@@ -1052,7 +1234,9 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
             accessibilityLabel={
               totals.isEmpty
                 ? "Add tickets above"
-                : quoteStatus !== "ready"
+                : quoteStatus === "error"
+                  ? "Price check failed"
+                  : quoteStatus !== "ready"
                   ? "Waiting for your latest total"
                   : totals.isFree
                     ? "Reserve free ticket"
@@ -1071,6 +1255,9 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
             ticket={waitlistTicket}
             onClose={() => setWaitlistTicketId(null)}
             currency={event.currency ?? null}
+            {...(resumeWaitlist !== null && waitlistTicket?.id === resumeWaitlist.ticketId
+              ? { initialName: resumeWaitlist.name, initialEmail: resumeWaitlist.email }
+              : {})}
           />
         </React.Suspense>
       ) : null}
@@ -1080,6 +1267,22 @@ export default function CheckoutTicketsScreen(): React.ReactElement {
 
 const styles = checkoutStyles(() => StyleSheet.create({
   hiddenOnWide: { display: "none" },
+  // #4928 S2 — "Back, but it's gone" (design §1): the warning wash, then the waitlist action.
+  resumeSoldOut: {
+    backgroundColor: color.warningTint,
+    borderColor: color.warningLine,
+    borderWidth: 1,
+    borderRadius: radiusTokens.md,
+    paddingHorizontal: space[3],
+    paddingVertical: space[3],
+    marginBottom: space[6],
+    gap: space[3],
+  },
+  resumeSoldOutText: {
+    color: color.warningText,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   extrasRefusal: {
     color: color.danger,
     fontSize: 14,

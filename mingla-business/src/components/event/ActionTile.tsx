@@ -30,6 +30,11 @@ export interface ActionTileProps {
   testID?: string;
   /** #4514: a tile that is still loading its chunk (a transient, labelled state). */
   disabled?: boolean;
+  /**
+   * #4928 S3: a count badge in the top-right corner, with an accent ring (the Unfinished tile's
+   * "{n} waiting"). Absent or 0: the tile looks exactly as before.
+   */
+  badge?: number;
   onPress: () => void;
 }
 
@@ -47,6 +52,7 @@ export const ActionTile: React.FC<ActionTileProps> = ({
   accessibilityLabel,
   testID,
   disabled = false,
+  badge = 0,
   onPress,
 }) => (
   <Pressable
@@ -63,7 +69,14 @@ export const ActionTile: React.FC<ActionTileProps> = ({
       pressed && styles.hostPressed,
     ]}
   >
-    <GlassCard variant="base" radius="lg" padding={space[3]} fillHeight contentStyle={styles.content}>
+    <GlassCard
+      variant="base"
+      radius="lg"
+      padding={space[3]}
+      fillHeight
+      contentStyle={styles.content}
+      style={badge > 0 ? styles.cardBadged : undefined}
+    >
       <View style={styles.iconWell}>
         <Icon name={icon} size={20} color={color.text1} />
       </View>
@@ -79,6 +92,17 @@ export const ActionTile: React.FC<ActionTileProps> = ({
         ) : null}
       </View>
     </GlassCard>
+    {badge > 0 ? (
+      <View
+        style={styles.badge}
+        pointerEvents="none"
+        testID={testID !== undefined ? `${testID}-badge` : undefined}
+      >
+        <Text style={styles.badgeText} numberOfLines={1}>
+          {badge > 99 ? "99+" : String(badge)}
+        </Text>
+      </View>
+    ) : null}
   </Pressable>
 );
 
@@ -124,6 +148,28 @@ const styles = StyleSheet.create({
   sub: {
     ...type.caption,
     color: color.text3,
+  },
+  cardBadged: {
+    borderWidth: 1,
+    borderColor: color.accentLine,
+    borderRadius: radius.lg,
+  },
+  badge: {
+    position: "absolute",
+    top: space[2],
+    right: space[2],
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: radius.full,
+    backgroundColor: color.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: {
+    ...type.caption,
+    fontWeight: "700",
+    color: color.onAccent,
   },
 });
 

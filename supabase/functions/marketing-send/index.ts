@@ -29,6 +29,7 @@
 import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logError } from "../_shared/structuredLog.ts";
+import { handleUnfinishedSendAction } from "./unfinishedMessageAction.ts";
 import {
   jsonResponse,
   serviceClient,
@@ -62,6 +63,7 @@ import {
   brandFollowPublicUrl,
   smsBlastBodyWithFollow,
 } from "../_shared/marketingBlastFollow.ts";
+import { brandCampaignSender } from "../_shared/email/brandCampaignSender.ts";
 import {
   generateTrackingId,
   signSmsUnsubscribeToken,
@@ -566,6 +568,15 @@ export async function handleMarketingSendRequest(
     if (raw.length > 0) body = JSON.parse(raw) as typeof body;
   } catch (_err) {
     return jsonResponse({ error: "invalid_json_body" }, 400);
+  }
+
+  // #4928 S4 — Message / Message all to unfinished checkouts: its own lane (a signed-in host; rank
+  // and switch checked in SQL). Every other action below is unchanged.
+  if (body.action === "send_unfinished_v1") {
+    return await handleUnfinishedSendAction(req, body, {
+      live: LIVE,
+      resendApiKey: RESEND_API_KEY,
+    });
   }
 
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -2023,10 +2034,13 @@ async function sendEmail(
   // #2485 — a reply must reach a human. The brand's own address when it has
   // one, otherwise Mingla support; never the unmonitored <slug>@usemingla.com
   // From alias, which has no mailbox and bounces.
-  const brandContactEmail = (brandRowTyped?.contact_email ?? "").trim();
-  const brandReplyTo = brandContactEmail.includes("@")
-    ? brandContactEmail
-    : FALLBACK_REPLY_TO;
+  // #4928: one copy of the brand sender, shared with the checkout reminders.
+  const brandSender = brandCampaignSender({
+    name: brandName,
+    slug: brandRowTyped?.slug ?? null,
+    contactEmail: brandRowTyped?.contact_email ?? null,
+  });
+  const brandReplyTo = brandSender.replyTo;
   const brandSlug: string | null = brandRowTyped?.slug ?? null;
   // Brand cover for the email header — only when it's a still image
   // (same video-skip rule as event cards; `.mov` URLs render broken in
@@ -2041,20 +2055,10 @@ async function sendEmail(
       : null;
 
   // Per-brand sender address on the dedicated campaign domain. Transactional
-  // mail remains isolated on the untracked apex domain.
-  // Display name is the actual brand name (Resend accepts the standard
-  // `Name <addr>` From header).
-  const brandEmailLocal = campaignSenderLocalPart(brandSlug ?? brandName);
-  if (brandEmailLocal.length === 0) {
-    throw new Error("campaign_sender_local_part_empty");
-  }
-  // The angle brackets here are RFC 5322 From-header syntax (`Name <addr>`),
-  // not HTML. Local aliases avoid the ORCH-0785-C `brand*` prefix heuristic
-  // which would otherwise (falsely) demand escapeHtml on a non-HTML string.
-  const fromDisplay = brandName;
-  const fromLocal = brandEmailLocal;
-  const brandFromHeader =
-    `${fromDisplay} <${fromLocal}@campaigns.usemingla.com>`;
+  // mail remains isolated on the untracked apex domain. #4928: built by
+  // brandCampaignSender (_shared/email/senders.ts), shared with the reminders.
+  const fromDisplay = brandSender.fromDisplay;
+  const brandFromHeader = brandSender.fromHeader;
 
   const embedded = await loadEmbeddedEvents(
     supabase,
@@ -2137,8 +2141,8 @@ async function sendEmail(
         subject,
         bodyHtml,
         fromDisplay,
-        fromAddress: `${fromLocal}@campaigns.usemingla.com`,
-        replyToIsBrand: brandContactEmail.includes("@"),
+        fromAddress: brandSender.fromAddress,
+        replyToIsBrand: brandSender.replyToIsBrand,
         headerImageUrl: brandHeaderImageUrl,
         followUrl: brandSlug !== null && brandSlug.length > 0
           ? brandFollowPublicUrl(brandSlug)
@@ -3670,13 +3674,6 @@ function buildEndsAtLabel(
   }
 }
 
-function campaignSenderLocalPart(input: string | null | undefined): string {
-  const raw = (input ?? "").toLowerCase().trim();
-  // Replace non-alphanumeric runs with nothing (collapses spaces, accents,
-  // and punctuation into a single tight slug).
-  const slug = raw.replace(/[^a-z0-9]+/g, "").slice(0, 32);
-  return slug;
-}
 
 /**
  * Resolves the origin used to build per-recipient unsubscribe URLs.

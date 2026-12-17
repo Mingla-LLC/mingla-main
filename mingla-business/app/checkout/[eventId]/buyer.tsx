@@ -32,6 +32,7 @@ import React, {
   useState,
 } from "react";
 import {
+  Animated,
   Linking,
   Platform,
   Pressable,
@@ -103,6 +104,18 @@ import {
 // verbatim disclosure copy + the §2 T&C sheet.
 import { recordConsent } from "../../../src/services/consentService";
 import {
+  useUnfinishedCheckoutSave,
+  type UnfinishedFieldStatus,
+} from "../../../src/hooks/useUnfinishedCheckoutSave";
+// #4928 S2 — the welcome-back banner after a Finish booking link restored this cart.
+import {
+  fireUnfinishedEarlyCheckoutStart,
+  forgetResumeWelcome,
+  readResumeWelcome,
+  resumeWelcomeCopy,
+  type UnfinishedSaveAnswer,
+} from "../../../src/services/unfinishedCheckoutService";
+import {
   CHECKOUT_MARKETING_NOTICE,
   PURCHASE_PRIVACY_URL,
   PURCHASE_TERMS_DISCLOSURE_TEXT,
@@ -122,7 +135,16 @@ import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { Icon } from "../../../src/components/ui/Icon";
 import { Input } from "../../../src/components/ui/Input";
 import { FieldErrorLine } from "../../../src/components/checkout/FieldErrorLine";
-import { useSteadyQuote } from "../../../src/components/checkout/useSteadyQuote";
+import {
+  quoteTotalA11yLabel,
+  quoteTotalText,
+  QUOTE_NOTICE_ROOM,
+  useQuoteFailureNoticeWanted,
+  useSteadyQuote,
+} from "../../../src/components/checkout/useSteadyQuote";
+// issue #4934 — STATIC on purpose: the notice is what an offline buyer sees,
+// so it can never depend on fetching a chunk (a lazy chunk failed offline).
+import QuoteFailureNotice from "../../../src/components/checkout/QuoteFailureNotice";
 import { useRevealedFieldErrors } from "../../../src/hooks/useRevealedFieldErrors";
 
 import {
@@ -137,6 +159,7 @@ import { withZoneName } from "../../../src/utils/offeringZoneClock";
 import { CheckoutHeader } from "../../../src/components/checkout/CheckoutHeader";
 import {
   isContinueDisabled,
+  shouldRetryQuoteOnDisabledTap,
   shouldShowConsentHintOnDisabledTap,
 } from "../../../src/components/checkout/checkoutConsentGate";
 
@@ -288,6 +311,46 @@ const validate = (
   };
 };
 
+/**
+ * #4928 — the "Saved" mark beside a field label once its value is saved for this checkout, or
+ * "Not saved yet" when a save failed (it retries in the background). Always a word, never colour
+ * only; a screen reader hears "{Field} saved" politely, once per field.
+ */
+const SavedTick = ({
+  status,
+  field,
+  testID,
+}: {
+  status: UnfinishedFieldStatus;
+  field: string;
+  testID: string;
+}): React.ReactElement | null => {
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (status === "idle") {
+      opacity.setValue(0);
+      return;
+    }
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: 200,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [opacity, status]);
+  if (status === "idle") return null;
+  const saved = status === "saved";
+  return (
+    <Animated.Text
+      style={[styles.savedTick, saved ? null : styles.savedTickPending, { opacity }]}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={saved ? `${field} saved` : `${field} not saved yet`}
+      testID={testID}
+    >
+      {saved ? "\u2713 Saved" : "Not saved yet"}
+    </Animated.Text>
+  );
+};
+
 export default function CheckoutBuyerScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -302,6 +365,12 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     typeof params.ticketLink === "string" && params.ticketLink.length > 0
       ? params.ticketLink
       : null;
+  // #4928 S2 — set by the cart step when a Finish booking link restored this cart.
+  const [resumeWelcome] = useState(() => readResumeWelcome(eventId));
+  // Shown once: going back to the cart and returning shows the normal step.
+  useEffect(() => {
+    forgetResumeWelcome(eventId);
+  }, [eventId]);
 
   const publicEventQuery = usePublicEventById(eventId);
   const stripWide = useCheckoutWideLayout();
@@ -339,6 +408,9 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     quoteStatus,
     quoteErrorCode,
     setBuyer,
+    // issue #4934 — Try again on a captured tap; the contact the quote sends.
+    retryQuote,
+    commitQuoteContact,
     recordResult,
     // Aliased: the free branch below declares its own `result` for the create
     // response, and the two are different things.
@@ -346,9 +418,11 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     eventDateId,
     eventDateIds,
     checkoutAttemptIdFor,
+    unfinishedKey,
   } = useCart();
   const totals = useCartQuoteTotals();
   const summaryQuote = useSteadyQuote(quote, quoteStatus);
+  const quoteNoticeWanted = useQuoteFailureNoticeWanted();
   const [submitting, setSubmitting] = useState<boolean>(false);
   /**
    * issue #2689 — SYNCHRONOUS re-entry guard, not a second copy of `submitting`.
@@ -431,6 +505,44 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
     splitExistingPhone(buyer.phone, resolveInitialCountry(buyer.phone, phoneStartCountryForCurrency(totals.currency))),
   );
 
+  // #4928 — save as they type (web, paid carts, no private ticket link, Mingla switch on).
+  // Only a valid value is ever handed over; the record starts on the first saved field.
+  const unfinished = useUnfinishedCheckoutSave({
+    eligible:
+      Platform.OS === "web" &&
+      ticketLinkToken === null &&
+      !totals.isEmpty &&
+      !totals.isPending &&
+      !totals.isUnavailable &&
+      !totals.isFree,
+    eventId,
+    unfinishedKey,
+    eventDateId,
+    eventDateIds,
+    lines,
+    phoneCountry,
+    // #4928 S5: the early checkout start (handleUnfinishedSaved, beside the submit handler).
+    // Called after a save returns, so the binding below is set by then.
+    onSaved: (answer, sent) => handleUnfinishedSaved(answer, sent.name, sent.email),
+  });
+  const unfinishedChange = unfinished.change;
+  const handleNameChange = useCallback(
+    (next: string): void => {
+      setBuyer({ name: next });
+      const trimmed = next.trim();
+      unfinishedChange("name", trimmed.length >= NAME_MIN_CHARS ? trimmed : null);
+    },
+    [setBuyer, unfinishedChange],
+  );
+  const handleEmailChange = useCallback(
+    (next: string): void => {
+      setBuyer({ email: next });
+      const trimmed = next.trim();
+      unfinishedChange("email", EMAIL_REGEX.test(trimmed) ? trimmed : null);
+    },
+    [setBuyer, unfinishedChange],
+  );
+
   const handlePhoneLocalChange = useCallback(
     (next: string): void => {
       setPhoneLocal(next);
@@ -438,8 +550,12 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       const dialCode = country?.dialCode ?? "+44";
       const composed = composeE164(dialCode, next);
       setBuyer({ phone: composed ?? "" });
+      unfinishedChange(
+        "phone",
+        composed !== null && isValidE164(composed) ? composed : null,
+      );
     },
-    [phoneCountry, setBuyer],
+    [phoneCountry, setBuyer, unfinishedChange],
   );
 
   const handlePhoneCountryChange = useCallback(
@@ -449,8 +565,12 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       const dialCode = country?.dialCode ?? "+44";
       const composed = composeE164(dialCode, phoneLocal);
       setBuyer({ phone: composed ?? "" });
+      unfinishedChange(
+        "phone",
+        composed !== null && isValidE164(composed) ? composed : null,
+      );
     },
-    [phoneLocal, setBuyer],
+    [phoneLocal, setBuyer, unfinishedChange],
   );
 
   // ----- Keyboard visibility (ORCH-1252) ---------------------------
@@ -481,13 +601,22 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
   );
   const {
     shows: showsFieldError,
-    blur: blurField,
+    blur: markFieldBlurred,
     revealAll: revealAllFieldErrors,
   } = useRevealedFieldErrors({
     name: fieldErrors.nameError !== null,
     email: fieldErrors.emailError !== null,
     phone: fieldErrors.phoneError !== null,
   });
+  // issue #4934 — leaving the email or phone field is when the price check may
+  // send it; typing never re-checks the price.
+  const blurField = useCallback(
+    (field: "name" | "email" | "phone"): void => {
+      markFieldBlurred(field);
+      if (field !== "name") commitQuoteContact();
+    },
+    [markFieldBlurred, commitQuoteContact],
+  );
   const visibleErrors = useMemo<{
     name: string | null;
     email: string | null;
@@ -568,6 +697,26 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       setConsentHintVisible(true);
     }
   }, [validation.isValid, termsAccepted, revealAllFieldErrors]);
+
+  // #4928 S5 (D8-C): the browser half of the early InitiateCheckout, once per cart attempt, when
+  // the save says so, ads are allowed and the person is not a test. Its eventID is the save's id,
+  // which the server's send also uses; the payment step then fires no second start.
+  const handleUnfinishedSaved = useCallback(
+    (answer: UnfinishedSaveAnswer, name: string | null, email: string | null): void => {
+      if (eventId === null) return;
+      fireUnfinishedEarlyCheckoutStart({
+        answer,
+        unfinishedKey,
+        eventId,
+        brandId: event?.brandId ?? brand?.id,
+        value: totals.subtotal,
+        currency: totals.currency,
+        name,
+        email,
+      });
+    },
+    [eventId, unfinishedKey, event?.brandId, brand?.id, totals.subtotal, totals.currency],
+  );
 
   const handleContinue = useCallback(async (
     // #4514 wave 5 — the Questions step's answers (undefined: no step shown).
@@ -935,6 +1084,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
   // #4514 wave 5 — Details › Questions: the same field and terms checks as
   // the final submit, then the step opens; without a form, submit as before.
   const handleDetailsContinue = useCallback((): void => {
+    commitQuoteContact();
     if (!hasFormStep) {
       void handleContinue();
       return;
@@ -946,7 +1096,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
       return;
     }
     setQuestionsOpen(true);
-  }, [hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
+  }, [commitQuoteContact, hasFormStep, handleContinue, revealAllFieldErrors, validation.isValid, termsAccepted]);
 
   const handleQuestionsContinue = useCallback(
     (answers: CheckoutBrandFormAnswers | null): void => {
@@ -1051,11 +1201,28 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: insets.bottom + 140 },
+          {
+            // issue #4934 — room for the failure notice in the bottom bar,
+            // so it never covers the last lines of the form.
+            paddingBottom:
+              insets.bottom + 140 + (quoteNoticeWanted ? QUOTE_NOTICE_ROOM : 0),
+          },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        {resumeWelcome !== null ? (
+          <View
+            style={styles.resumeWelcome}
+            testID="issue-4928-resume-welcome"
+            accessibilityLiveRegion="polite"
+          >
+            <Icon name="check" size={16} color={color.success} />
+            <Text style={styles.resumeWelcomeText}>
+              {resumeWelcomeCopy(resumeWelcome.firstName, resumeWelcome.trimmed === true)}
+            </Text>
+          </View>
+        ) : null}
         {/* #4420 wave 2 (§4.1) — phone: the offering this step belongs to. */}
         <CheckoutOfferingStrip
           wide={stripWide}
@@ -1122,14 +1289,22 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           <View style={styles.fieldLabelRow}>
             <Text style={styles.fieldLabel}>Full name</Text>
             <Text style={styles.required}>*</Text>
+            <SavedTick
+              status={unfinished.statuses.name}
+              field="Full name"
+              testID="checkout-buyer-name-saved"
+            />
           </View>
           <Input
             value={buyer.name}
-            onChangeText={(next) => setBuyer({ name: next })}
+            onChangeText={handleNameChange}
             variant="text"
             placeholder="Full name"
             accessibilityLabel="Full name, required"
-            onBlur={() => blurField("name")}
+            onBlur={() => {
+              blurField("name");
+              unfinished.blur("name");
+            }}
           />
           <FieldErrorLine
             message={visibleErrors.name}
@@ -1143,14 +1318,22 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           <View style={styles.fieldLabelRow}>
             <Text style={styles.fieldLabel}>Email</Text>
             <Text style={styles.required}>*</Text>
+            <SavedTick
+              status={unfinished.statuses.email}
+              field="Email"
+              testID="checkout-buyer-email-saved"
+            />
           </View>
           <Input
             value={buyer.email}
-            onChangeText={(next) => setBuyer({ email: next })}
+            onChangeText={handleEmailChange}
             variant="email"
             placeholder="Email"
             accessibilityLabel="Email address, required"
-            onBlur={() => blurField("email")}
+            onBlur={() => {
+              blurField("email");
+              unfinished.blur("email");
+            }}
           />
           <FieldErrorLine
             message={visibleErrors.email}
@@ -1164,13 +1347,21 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           <View style={styles.fieldLabelRow}>
             <Text style={styles.fieldLabel}>Mobile number</Text>
             <Text style={styles.required}>*</Text>
+            <SavedTick
+              status={unfinished.statuses.phone}
+              field="Mobile number"
+              testID="checkout-buyer-phone-saved"
+            />
           </View>
           <PhoneInput
             value={phoneLocal}
             countryCode={phoneCountry}
             onChangePhone={handlePhoneLocalChange}
             onChangeCountry={handlePhoneCountryChange}
-            onBlur={() => blurField("phone")}
+            onBlur={() => {
+              blurField("phone");
+              unfinished.blur("phone");
+            }}
             reserveErrorSpace
             error={visibleErrors.phone}
             disabled={false}
@@ -1311,16 +1502,28 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
           keyboardVisible ? styles.bottomBarHidden : null,
         ]}
       >
+        {quoteNoticeWanted ? (
+          <QuoteFailureNotice />
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>
             {BUYER_CLAIM_COPY.confirmTotalLabel}
           </Text>
-          <Text style={styles.totalValue}>
-            {quoteStatus !== "ready"
-              ? "Updating…"
-              : totals.isFree
+          <Text
+            style={styles.totalValue}
+            accessibilityLabel={quoteTotalA11yLabel(quoteStatus, summaryQuote)}
+          >
+            {quoteTotalText(
+              quoteStatus,
+              summaryQuote,
+              totals.isFree
                 ? BUYER_CLAIM_COPY.receipt.free
-                : formatCurrency(totals.allInTotal, totals.currency)}
+                : formatCurrency(totals.allInTotal, totals.currency),
+              (held) =>
+                held.buyerTotalCents === 0
+                  ? BUYER_CLAIM_COPY.receipt.free
+                  : formatCurrency(held.buyerTotalCents / 100, held.currency),
+            )}
           </Text>
         </View>
         {/* META-ORCH-1161 Sub-A.2 (DEC-186) — the Pay button stays VISUALLY
@@ -1331,7 +1534,23 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
             enabled, the inner Button claims the touch responder and its own
             onPress fires; the outer onPress is a no-op while enabled. */}
         <Pressable
-          onPress={continueDisabled ? showConsentHint : undefined}
+          onPress={
+            continueDisabled
+              ? (): void => {
+                  // issue #4934 (F-5) — only the price is missing and it failed.
+                  if (
+                    shouldRetryQuoteOnDisabledTap({
+                      fieldsValid: validation.isValid,
+                      termsAccepted,
+                      quoteStatus,
+                    })
+                  ) {
+                    retryQuote();
+                  }
+                  showConsentHint();
+                }
+              : undefined
+          }
           accessibilityRole="button"
           accessibilityLabel={continueLabel}
           accessibilityElementsHidden={false}
@@ -1476,6 +1695,35 @@ const styles = checkoutStyles(() => StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     color: color.danger,
+  },
+  // #4928 S2 — "Back from a reminder" (design §1): the success wash with a check.
+  resumeWelcome: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space[2],
+    backgroundColor: color.successTint,
+    borderColor: color.success,
+    borderWidth: 1,
+    borderRadius: radiusTokens.md,
+    paddingHorizontal: space[3],
+    paddingVertical: space[2] + 2,
+    marginBottom: space[4],
+  },
+  resumeWelcomeText: {
+    flex: 1,
+    color: color.successText,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  // #4928 — "Saved" / "Not saved yet" beside a field label.
+  savedTick: {
+    marginLeft: "auto",
+    fontSize: 12,
+    fontWeight: "500",
+    color: color.text2,
+  },
+  savedTickPending: {
+    fontWeight: "400",
   },
   errorText: {
     marginTop: 6,

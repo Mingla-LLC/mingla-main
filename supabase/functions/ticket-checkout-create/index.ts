@@ -202,6 +202,7 @@ import {
 import { doorPayReturnUrl } from "../_shared/doorPay.ts";
 // Issue #4624 item 5a — capped-discount holds cover the payment window.
 import { normaliseBasketLines } from "./basketLines.ts";
+import { linkUnfinishedCheckout } from "./unfinishedLink.ts";
 import {
   cappedDiscountPageEndsMs,
   discountPageExpiresAtSec,
@@ -3522,6 +3523,14 @@ export const createTicketCheckoutCreateHandler = (
     // #4238 W4-1 (D20): the finalize-time conversion reads this to keep a
     // native app purchase off the website ad lanes. Own fail-open write.
     await persistCheckoutSurface(supabase as never, checkoutSessionId, surface);
+    // #4928 S1: the buyer's unfinished checkout moves to the payment step. Fail-open no-op
+    // without an unfinishedKey.
+    await linkUnfinishedCheckout(
+      supabase as never,
+      body.unfinishedKey,
+      eventId,
+      checkoutSessionId,
+    );
     scheduleCheckoutAdStart(
       fireAdCheckoutStart(supabase as never, checkoutSessionId),
     );
