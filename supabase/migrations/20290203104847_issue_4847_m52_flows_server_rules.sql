@@ -352,6 +352,7 @@ DECLARE
   v_pipe text; v_other text; v_idents jsonb := '[]'::jsonb; v_hits jsonb; v_rec uuid; v_action text; v_first text;
   v_owner text; v_country text; v_fields jsonb; v_res jsonb; v_region uuid; v_name text; v_home text;
   v_label text; v_ctx jsonb; v_stage_pos integer; v_live_pos integer; v_ok boolean; v_due timestamptz := now() + interval '2 hours';
+  v_business text;
 BEGIN
   SELECT * INTO s FROM public.form_submissions WHERE id = p_submission FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'response_not_found' USING ERRCODE = 'P0002'; END IF;
@@ -428,6 +429,20 @@ BEGIN
     END IF;
   END IF;
   IF v_rec IS NULL THEN RAISE EXCEPTION 'flows_card: the pipeline did not take the card' USING ERRCODE = 'P0001'; END IF;
+  -- Final test P2-5: the business name typed in About you (business; a moved form's venue or brand) shows on a host
+  -- card. It fills an empty business name only; a name already on the card (typed by a person, or from a brand or
+  -- place) is never overwritten.
+  IF v_pipe = 'hosts' THEN
+    SELECT left(btrim(regexp_replace(a.v, '[[:cntrl:][:space:]]+', ' ', 'g')), 160) INTO v_business
+      FROM jsonb_each(CASE WHEN jsonb_typeof(s.answers) = 'object' THEN s.answers ELSE '{}'::jsonb END) st,
+           LATERAL (SELECT st.value->>k AS v, o FROM unnest(ARRAY['business','venue','brand']) WITH ORDINALITY u(k, o)) a
+     WHERE jsonb_typeof(st.value) = 'object' AND NULLIF(btrim(COALESCE(a.v, '')), '') IS NOT NULL
+     ORDER BY a.o LIMIT 1;
+    IF v_business IS NOT NULL THEN
+      UPDATE public.crm_records SET business_name = v_business, updated_by = 'flows@usemingla.com', updated_at = clock_timestamp()
+       WHERE id = v_rec AND NULLIF(btrim(COALESCE(business_name, '')), '') IS NULL;
+    END IF;
+  END IF;
   SELECT * INTO c FROM public.crm_records r WHERE r.id = v_rec;
 
   -- The other pipeline's card joins this pipeline (crm_record_pipeline_add's rule; the system is the actor).

@@ -24,6 +24,8 @@
 --   Q5   follow-up titles read "Follow up: stopped at step N of <flow>"
 --   SOC  a flow booking keeps the booker's social as a card identifier
 --   A-1  gbraid counts as a click for the ad subject; a grade made before the Lead's ad context is queued for HostQualifiedLead afterwards
+--   BN-1 final test P2-5: the business name typed in About you shows on the host card it makes; a name already on a
+--        matched card is never overwritten (fails on revert: drop the business_name fill in flows_card_for_response)
 --
 -- FAILS-ON-REVERT: on the chain without M52 the suite fails at once (flows_step missing). Proven by deleting single fix
 -- lines (see the S2 report on #4847): the identifier-first match (C-1, C-3), the history gate on the call triggers (H-1),
@@ -455,6 +457,30 @@ BEGIN
   PERFORM pg_temp.chk('grants: anon cannot run a step', has_function_privilege('anon', 'public.flows_step(jsonb)', 'EXECUTE')::text, 'false');
   PERFORM pg_temp.chk('grants: signed-in cannot run a step', has_function_privilege('authenticated', 'public.flows_step(jsonb)', 'EXECUTE')::text, 'false');
   PERFORM pg_temp.chk('grants: signed-in cannot make cards', has_function_privilege('authenticated', 'public.flows_card_for_response(uuid,uuid)', 'EXECUTE')::text, 'false');
+END
+$t$;
+
+-- BN-1 -------------------------------------------------------------------------
+DO $t$
+DECLARE
+  v_web constant uuid := '48475200-0000-4000-a000-000000000001';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_card uuid; v_k uuid := gen_random_uuid();
+BEGIN
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('m52-bn', 'M52 business name', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('f', 64), v_web, 'M52 BN test') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k, 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Kemi Adeyemi","email":"kemi@harmattan-bn.org"}'::jsonb, 'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_card FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi@harmattan-bn.org';
+  PERFORM pg_temp.chk('BN-1 the About you business name is on the new host card',
+    (SELECT c.business_name FROM public.crm_records c WHERE c.id = v_card), 'Harmattan Club');
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Kemi Adeyemi","email":"kemi@harmattan-bn.org"}'::jsonb, 'answers', '{"business":"Something Else"}'::jsonb, 'page_path', '/schedule'));
+  PERFORM pg_temp.chk('BN-1 a matched card keeps the name it has',
+    (SELECT c.business_name FROM public.crm_records c WHERE c.id = v_card), 'Harmattan Club');
 END
 $t$;
 
