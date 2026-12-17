@@ -48,6 +48,8 @@
 --      event starts (sweep). Staff-only (is_admin_user) admin_unfinished_checkouts_summary /
 --      admin_unfinished_checkouts_people (no contact) / admin_checkout_recovery_set_enabled (reason
 --      required, audited through admin_set_feature_flag). The switch stays OFF at apply.
+--  11. Feature Guide entry checkout-recovery (planned, switched off): new key only, never written
+--      over, no status above 'planned'. Idempotent: an existing key is left alone.
 --   5. Hosts no longer receive buyer contact for checkout sessions that never became an order:
 --      the brand-team read policy on ticket_checkout_sessions is limited to sessions with an
 --      order. Paid buyers stay visible to hosts through Orders, unchanged. Ships regardless of
@@ -59,6 +61,8 @@
 --         select jobname from cron.job where jobname = 'unfinished-checkouts-sweep';                 -- 1 row
 --
 -- ROLLBACK (manual):
+--   (11) DELETE FROM public.product_capabilities WHERE capability_key = 'checkout-recovery';
+--     (its product_truth_audit rows go with it or stay as history).
 --   (S6) DROP TRIGGER IF EXISTS unfinished_checkout_card_on_paid ON public.unfinished_checkouts;
 --     DROP FUNCTION IF EXISTS public.admin_unfinished_checkouts_summary(timestamptz, timestamptz, uuid, text),
 --     public.admin_unfinished_checkouts_people(uuid), public.admin_checkout_recovery_set_enabled(boolean, text),
@@ -3229,5 +3233,44 @@ GRANT EXECUTE ON FUNCTION public.unfinished_checkout_email_unsubscribed(text, uu
 GRANT EXECUTE ON FUNCTION public.admin_unfinished_checkouts_summary(timestamptz, timestamptz, uuid, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_unfinished_checkouts_people(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_checkout_recovery_set_enabled(boolean, text) TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 11. Feature Guide entry (checkout-recovery, planned)
+--
+--    A new key only: an existing checkout-recovery row is left exactly as it is. The status is
+--    'planned' because the switch is off Mingla-wide until legal sign-off; it turns Live only
+--    through a complete release record and live check.
+-- ---------------------------------------------------------------------------
+WITH added AS (
+  INSERT INTO public.product_capabilities(
+    capability_key, title, outcome_summary, who_can_use, surfaces, how_to,
+    limitations, support_wording, claimed_status, required_evidence_kinds, verification_due_at
+  )
+  SELECT g.capability_key, g.title, g.outcome_summary,
+         ARRAY(SELECT jsonb_array_elements_text(g.who_can_use)),
+         ARRAY(SELECT jsonb_array_elements_text(g.surfaces)),
+         g.how_to, g.limitations, g.support_wording, 'planned',
+         ARRAY['source', 'test', 'release_record', 'live_check'], NULL
+    FROM jsonb_to_recordset($guide4928$[
+      {
+        "capability_key": "checkout-recovery",
+        "title": "Checkout recovery: unfinished checkouts and reminders",
+        "outcome_summary": "When someone types their details at an event's checkout on the web and does not pay, Mingla keeps what they typed. They may get up to two reminder emails, at 1 hour and 24 hours, each with a Finish booking link that restores their cart. Hosts see who is still waiting on an Unfinished page for each event, and can Message them through Mingla. Also called: abandoned cart, abandoned checkout, cart recovery, reminder emails.",
+        "how_to": "1. Open an event in the Host app or on host.usemingla.com. Open the Unfinished tile. It shows only while at least one person is waiting.\n2. The Unfinished checkouts page lists each person as they typed their name, with their cart. Their contact shows as \"Hidden · Mingla sends\".\n3. Open a person, then press Message, to write to one person. Press \"Message all\" at the bottom to write to everyone still waiting. Both open Blast. Mingla picks the best way to reach each person.\n4. Press Stop reminders on a person to stop their automatic reminders.\n5. To change the reminder emails, open Checkout reminders in the event settings or the brand settings.\n6. People who pay leave the list. Orders marks people who paid after a reminder.\n7. Mingla staff: in Mingla Admin, open Checkout recovery for totals, the people list and the on/off switch. Staff also get a Work card for each waiting person with a phone number on an event in a live Mingla-run ad campaign.",
+        "limitations": "Switched off Mingla-wide until legal sign-off. Until then nothing is kept and no reminder is sent. Hosts never see a buyer's email or phone; only Mingla sends to them. People who unsubscribe, reply STOP or have already paid are left out, and a person who pays before a message sends is dropped. Each person gets at most two reminders, at most one host message per event in 24 hours, and a host Message counts toward the brand's Blast allowance and skips the next automatic reminder. Names show as typed, so they may be wrong or partial. Only marketing managers and above can read the page, and only event managers and above can stop reminders.",
+        "support_wording": "If you leave checkout before paying, you may get up to two reminder emails with a Finish booking link that restores your cart. You can unsubscribe from them. Hosts do not see your email or phone number. This is not turned on yet.",
+        "who_can_use": ["Brand owner", "Brand admin", "Event manager"],
+        "surfaces": ["Mingla Host iOS", "Mingla Host Android", "Mingla Host web", "Email", "Mingla Admin (admin.usemingla.com)"]
+      }
+    ]$guide4928$::jsonb) AS g(capability_key text, title text, outcome_summary text, how_to text, limitations text,
+                             support_wording text, who_can_use jsonb, surfaces jsonb)
+   WHERE NOT EXISTS (SELECT 1 FROM public.product_capabilities c WHERE c.capability_key = g.capability_key)
+  RETURNING id, revision, claimed_status
+)
+INSERT INTO public.product_truth_audit(action, capability_id, metadata)
+SELECT 'capability_saved', added.id,
+       jsonb_build_object('source', 'issue_4928_unfinished_checkouts', 'issue', 4928,
+                          'revision', added.revision, 'claimed_status', added.claimed_status, 'status_corrected', false)
+  FROM added;
 
 COMMIT;
