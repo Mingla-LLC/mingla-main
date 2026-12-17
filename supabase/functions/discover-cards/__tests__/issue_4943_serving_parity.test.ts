@@ -12,7 +12,12 @@
 //
 // The parity fixture (fixtures/issue_4943_parity.json) was captured from a local PostgreSQL 17
 // replay of every migration through 20290211004943 running the same fixture as
-// supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql.
+// supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql. The
+// public payload carries order only, so the captured cells were re-keyed with a stand-in
+// strictly increasing transform (3 * score^1.7 + 11) and a 120-floor flag; the legacy answers
+// are the captured ones. The pg17 suite proves parity with the real (non-public) transform.
+//
+// MINGLA-INVARIANT: I-4943-ORDER-ONLY-CLIENT | issue #4943 | the client orders and floors snapshot rows only by the order key and the 120 flag, takes signal scores from the server-side hydration read, and never serves a row whose score is missing or below the chip floor at hydration time.
 //
 // Run: deno test --allow-read --allow-env --no-check supabase/functions/discover-cards/__tests__/issue_4943_serving_parity.test.ts
 
@@ -146,6 +151,8 @@ Deno.test('P-2 rows in the filter currency are decided without a database call',
 Deno.test('P-3 a floor below the serving floor and a failing route are errors, not silent empties', async () => {
   const c = fixture.cases[0];
   await assertRejects(() => selectServableRows({ ...c, filterMin: 50 }, new CellCache({ fetch: cellFetch(fixture.cells) }), projectionDb()));
+  await assertRejects(() => selectServableRows({ ...c, filterMin: 100 }, new CellCache({ fetch: cellFetch(fixture.cells) }), projectionDb()),
+    undefined, undefined, 'a floor the order-only snapshot cannot answer falls back');
   const down = () => Promise.resolve(new Response('{}', { status: 502 }));
   await assertRejects(() => selectServableRows({ ...c }, new CellCache({ fetch: down }), projectionDb()));
 });
@@ -155,7 +162,7 @@ Deno.test('P-4 one fetch per (signal, cell) per request, canonical URL', async (
   const cache = new CellCache({ fetch: cellFetch(fixture.cells, seen) });
   const c = fixture.cases.find((x) => x.radiusM > 10_000)!;
   await selectServableRows({ ...c }, cache, projectionDb());
-  await selectServableRows({ ...c, filterMin: 150 }, cache, projectionDb());
+  await selectServableRows({ ...c, filterMin: c.filterMin === 80 ? 120 : 80 }, cache, projectionDb());
   assertEquals(seen.length, coverCells(c.lat, c.lng, c.radiusM).length);
   assertEquals(seen[0], placesUrl(SERVING_ORIGIN, c.signalId, coverCells(c.lat, c.lng, c.radiusM)[0]));
 });
@@ -176,10 +183,25 @@ function placeRow(id: string, extra: Record<string, unknown> = {}) {
 
 Deno.test('H-1 hydration keeps the legacy row shape, drops places taken down since the build, one read', async () => {
   let reads = 0;
+  const SCORES: Record<string, number> = { 'drinks|p1': 150, 'drinks|gone': 140, 'play|p1': 130, 'drinks|low': 100 };
   const db = {
     from(table: string) {
-      assertEquals(table, 'place_pool');
       reads += 1;
+      if (table === 'place_scores') {
+        return {
+          select: () => ({
+            in: (_c: string, ids: string[]) => ({
+              in: (_c2: string, sigs: string[]) => Promise.resolve({
+                data: Object.entries(SCORES)
+                  .map(([k, score]) => ({ signal_id: k.split('|')[0], place_id: k.split('|')[1], score, contributions: { c: 1 } }))
+                  .filter((r) => ids.includes(r.place_id) && sigs.includes(r.signal_id)),
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      assertEquals(table, 'place_pool');
       return {
         select: () => ({
           in: (_c: string, ids: string[]) => Promise.resolve({
@@ -190,14 +212,15 @@ Deno.test('H-1 hydration keeps the legacy row shape, drops places taken down sin
       };
     },
   };
-  const row = (id: string, score: number): CellRow => [id, 6.451, 3.4, score, 100, null, null, null, null];
+  const row = (id: string, key: number, p120: 0 | 1 = 1): CellRow => [id, 6.451, 3.4, key, 100, p120, null, null, null, null];
   const [a, b] = await hydrateServableRows(db, [
-    { signalId: 'drinks', rows: [row('p1', 150), row('gone', 140)] },
-    { signalId: 'play', rows: [row('p1', 130)] },
+    { signalId: 'drinks', filterMin: 120, rows: [row('p1', 9.5), row('gone', 9.1), row('low', 8.0), row('noscore', 7)] },
+    { signalId: 'play', filterMin: 80, rows: [row('p1', 3.3, 1)] },
   ]);
-  assertEquals(reads, 1);
-  assertEquals(a.map((r) => r.place_id), ['p1']);
-  assertEquals(a[0].signal_score, 150);
+  assertEquals(reads, 2, 'one place read and one score read for every chip together');
+  assertEquals(a.map((r) => r.place_id), ['p1'], 'taken down, lowered below the floor since the build, or unscored: not served');
+  assertEquals(a[0].signal_score, 150, 'the card score comes from the server-side read, not the public order key');
+  assertEquals(a[0].signal_contributions, { c: 1 });
   assertEquals(a[0].ai_reasoning, { reasoning: 'why', score_0_to_100: '87' });
   assertEquals(a[0].ai_score_raw, 87);
   assertEquals(b[0].ai_reasoning, null);
@@ -222,6 +245,7 @@ const DEFAULT_PLACES: Record<string, Array<[string, number, number | null, numbe
 function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string, number, number | null, number]>> = DEFAULT_PLACES, takenDown = new Set<string>()) {
   const calls: string[] = [];
   const placeReads: string[][] = [];
+  const scoreReads: string[][] = [];
   const all = new Map<string, Record<string, unknown>>();
   for (const [sig, places] of Object.entries(SIGNAL_PLACES)) {
     for (const [id, , reviews, dLat] of places) {
@@ -247,6 +271,7 @@ function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string
   const client = {
     calls,
     placeReads,
+    scoreReads,
     rpc(fn: string, args: Record<string, unknown> = {}) {
       calls.push(fn);
       if (fn === 'issue_1384_query_servable_places_by_signal') {
@@ -261,16 +286,25 @@ function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string
       const q: any = {
         select: () => q,
         eq: (c: string, v: unknown) => { filters[c] = v; return q; },
-        in: (_c: string, ids: string[]) => { filters.__in = ids; return q; },
+        in: (c: string, ids: string[]) => { filters[`in:${c}`] = ids; return q; },
         lt: () => q,
         maybeSingle: () => Promise.resolve(table === 'admin_config'
           ? { data: { value: filters.key === 'issue_4943_places_snapshot_pct' ? snapshotPct : 100 }, error: null }
           : { data: null, error: null }),
         then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => {
           if (table === 'place_pool') {
-            const ids = (filters.__in as string[]) ?? [];
+            const ids = (filters['in:id'] as string[]) ?? [];
             placeReads.push(ids);
             return Promise.resolve({ data: ids.map((id) => all.get(id)).filter(Boolean), error: null }).then(ok, bad);
+          }
+          if (table === 'place_scores') {
+            const ids = new Set((filters['in:place_id'] as string[]) ?? []);
+            const sigs = new Set((filters['in:signal_id'] as string[]) ?? []);
+            scoreReads.push([...ids]);
+            const data = Object.entries(SIGNAL_PLACES).flatMap(([sig, places]) => places
+              .filter(([id]) => ids.has(id) && sigs.has(sig))
+              .map(([id, score]) => ({ place_id: id, signal_id: sig, score, contributions: {} })));
+            return Promise.resolve({ data, error: null }).then(ok, bad);
           }
           return Promise.resolve({ data: [], error: null }).then(ok, bad);
         },
@@ -288,7 +322,7 @@ function snapshotCells(SIGNAL_PLACES = DEFAULT_PLACES): Record<string, CellRow[]
       if (score < 80) continue;
       for (const level of [0, 1] as const) {
         const key = `${sig}|${cellId(level, USER.lat + dLat, USER.lng)}`;
-        (cells[key] ??= []).push([id, USER.lat + dLat, USER.lng, score, reviews, null, null, null, null]);
+        (cells[key] ??= []).push([id, USER.lat + dLat, USER.lng, score * 2 + 5, reviews, score >= 120 ? 1 : 0, null, null, null, null]);
       }
     }
   }
@@ -336,6 +370,14 @@ async function deck(snapshotPct: number, travel: { mode: string; minutes: number
 
 const strip = (cards: any[]) => cards.map(({ _signal_contributions: _c, ...rest }) => rest);
 
+Deno.test('O-1 snapshot rows carry an order key and a floor flag, never a score', async () => {
+  const sample = Object.values(fixture.cells)[0][0];
+  assertEquals(sample.length, 10);
+  assert(sample[5] === 0 || sample[5] === 1);
+  const src = await Deno.readTextFile(new URL('../../_shared/servingClient.ts', import.meta.url));
+  assert(!/signal_score:\s*r\[3\]/.test(src), 'the card score never comes from the snapshot row');
+});
+
 for (const travel of [{ mode: 'walking', minutes: 30 }, { mode: 'driving', minutes: 60 }]) {
   Deno.test(`S-1 ${travel.mode}: snapshot cohort makes zero shared RPC calls and serves the legacy deck`, async () => {
     const legacy = await deck(0, travel, ['p2']);
@@ -350,6 +392,7 @@ for (const travel of [{ mode: 'walking', minutes: 30 }, { mode: 'driving', minut
     assert(legacy.body.cards.length > 0, 'the deck is not empty');
     assertEquals(strip(served.body.cards), strip(legacy.body.cards), 'same cards, same order, same fields');
     assertEquals(served.db.placeReads.length, 1, 'one place_pool read for hydration; enrichment is not repeated');
+    assertEquals(served.db.scoreReads.length, 1, 'one server-side score read for every chip together');
   });
 }
 

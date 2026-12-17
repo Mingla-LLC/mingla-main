@@ -93,7 +93,21 @@ module.exports = async function explorePlacesHandler(req, res) {
       send(res, 503, { error: "not_ready" }, null);
       return;
     }
-    send(res, 200, data, `cell:${signal}:${cell}`);
+    // The public payload carries order only: forward the known fields and the
+    // 10-field order-only rows, nothing else the database might add.
+    if (!data.rows.every((row) => Array.isArray(row) && row.length === 10)) {
+      send(res, 502, { error: "upstream_unavailable" }, null);
+      return;
+    }
+    send(res, 200, {
+      contract: data.contract,
+      signal: data.signal,
+      cell: data.cell,
+      state: data.state,
+      version: data.version ?? null,
+      builtAt: data.builtAt ?? null,
+      rows: data.rows,
+    }, `cell:${signal}:${cell}`);
   } catch {
     send(res, 502, { error: "upstream_unavailable" }, null);
   }

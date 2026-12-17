@@ -1,5 +1,6 @@
 // #4943 step 1 — gate G4 for the "near you" CDN route (api/explore/v1/places.js).
 //
+// MINGLA-INVARIANT: I-4943-B2 | issue #4943 | the public route forwards only contract, signal, cell, state, version, builtAt and 10-field order-only rows; any other field (a score, contributions) is dropped and a row of any other shape is a 502 that is never cached.
 // MINGLA-INVARIANT: I-4943-B1 | issue #4943 | a successful /api/explore/v1/places answer (a built or empty cell) is CDN-cacheable for everyone (cache-control public max-age=0, cdn-cache-control and vercel-cdn-cache-control "s-maxage=…, stale-while-revalidate=…" summing to at most 30 s, a vercel-cache-tag naming cell:<signal>:<cell>, vary on accept-encoding only) and never depends on cookies or authorization; bad requests, unknown signals, out-of-grid cells, extra query keys, unbuilt cells and upstream errors are no-store, and invalid input never reaches the database.
 //
 // FAILS-ON-REVERT: delete the route or its cache headers and G4-1/G4-2 red; let it read a
@@ -33,7 +34,7 @@ const mockRes = () => {
 
 const SNAPSHOT = {
   contract: 2, signal: "drinks", cell: "0:357:-787", state: "built", version: 41, builtAt: "2026-12-17T15:00:00Z",
-  rows: [["d1b5d1a0-0000-4000-a000-000000000001", 35.78, -78.64, 150, 20, "active", 1000, 4000, "USD"]],
+  rows: [["d1b5d1a0-0000-4000-a000-000000000001", 35.78, -78.64, 7812.441, 20, 1, "active", 1000, 4000, "USD"]],
 };
 
 const call = async (query, rpc = async () => SNAPSHOT, extra = {}) => {
@@ -135,4 +136,15 @@ test("G4-8 the route accepts exactly the signals the deck serves", () => {
   const routeSignals = [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort();
   assert.ok(deckSignals.length >= 10);
   assert.deepEqual(routeSignals, deckSignals);
+});
+
+test("G4-9 the public payload carries order only: extra fields are dropped and other row shapes refused", async () => {
+  const leaky = await call({ cell: "0:357:-787", signal: "drinks" }, async () => ({ ...SNAPSHOT, score: 150, contributions: { a: 1 } }));
+  assert.equal(leaky.res.statusCode, 200);
+  assert.deepEqual(Object.keys(JSON.parse(leaky.res.body)).sort(), ["builtAt", "cell", "contract", "rows", "signal", "state", "version"]);
+  const oldShape = await call({ cell: "0:357:-787", signal: "drinks" }, async () => ({
+    ...SNAPSHOT, rows: [["d1b5d1a0-0000-4000-a000-000000000001", 35.78, -78.64, 150, 20, "active", 1000, 4000, "USD"]],
+  }));
+  assert.equal(oldShape.res.statusCode, 502);
+  assert.equal(oldShape.res.headers["cache-control"], "no-store");
 });

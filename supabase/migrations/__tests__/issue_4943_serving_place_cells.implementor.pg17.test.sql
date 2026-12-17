@@ -4,6 +4,7 @@
 -- MINGLA-INVARIANT: I-4943-A2 | issue #4943 | a write to place_pool, place_scores or place_discovery_price_ranges only appends its (signal, cell) keys to serving_dirty_keys; no snapshot changes inside the writer's transaction; the builder applies it, bumps version only when the payload changed, and records a cell:<signal>:<cell> tag in serving_changes.
 -- MINGLA-INVARIANT: I-4943-A3 | issue #4943 | the snapshot read tells a built cell (possibly zero rows; a cell that empties keeps a zero-row snapshot) from an empty one (no row after the first full build) and from an unbuilt one (no row while the first full build is still running), so the deck never serves an unbuilt cell as empty; cell ids outside the grid bounds read as nothing.
 -- MINGLA-INVARIANT: I-4943-A4 | issue #4943 | the builder adds no every-minute cron slot: it rides the existing city_pipeline_tick job through an error-trapped wrapper that never aborts the host job, and an idle tick writes nothing.
+-- MINGLA-INVARIANT: I-4943-ORDER-ONLY | issue #4943 | the public snapshot payload carries order only: each row is [id, lat, lng, order key, review_count, 120-floor flag, price status, min, max, currency]; the order key ranks exactly like the score (strictly increasing) but is not the score nor an affine function of it; the anon-callable read returns no score field and does not read place_scores; the transform table is service-role only.
 -- MINGLA-INVARIANT: I-4943-G2 | issue #4943 | every function classified "shared" in docs/contracts/read-path-classification.json has no EXECUTE for anon or authenticated; the builder and queue are service-role only; the only anon-callable serving function is the primary-key snapshot read.
 --
 -- FAILS-ON-REVERT: without 20290211004943 every block fails (the tables, triggers,
@@ -117,6 +118,36 @@ SELECT public.t4943_ok(NOT EXISTS (
   'B-4 every row sits in the cell it is filed under');
 
 -- ---------------------------------------------------------------------------
+-- O. The public payload carries order only.
+-- ---------------------------------------------------------------------------
+CREATE TEMP TABLE t4943_okeys ON COMMIT DROP AS
+SELECT s.signal_id, (e->>0)::uuid AS id, jsonb_array_length(e) AS n, (e->>3)::numeric AS okey, (e->>5)::int AS p120, ps.score
+FROM public.serving_place_cells s
+CROSS JOIN jsonb_array_elements(s.payload) e
+JOIN public.place_scores ps ON ps.place_id = (e->>0)::uuid AND ps.signal_id = s.signal_id
+WHERE s.signal_id LIKE 't4943_%' AND s.cell_id LIKE '0:%';
+SELECT public.t4943_ok((SELECT count(*) FROM t4943_okeys) > 100 AND NOT EXISTS (SELECT 1 FROM t4943_okeys WHERE n <> 10),
+  'O-1 every row has the order-only shape (10 fields)');
+SELECT public.t4943_ok(NOT EXISTS (SELECT 1 FROM t4943_okeys WHERE okey = score),
+  'O-2 no row carries its score where the order key goes');
+SELECT public.t4943_ok(NOT EXISTS (SELECT 1 FROM t4943_okeys a JOIN t4943_okeys b ON a.signal_id = b.signal_id
+    WHERE (a.score < b.score AND a.okey >= b.okey) OR (a.score = b.score AND a.okey <> b.okey)),
+  'O-3 the order key ranks exactly like the score (strictly increasing)');
+SELECT public.t4943_ok((SELECT count(DISTINCT round((okey - k.b0) / NULLIF(score - k.s0, 0), 3))
+    FROM t4943_okeys, (SELECT okey AS b0, score AS s0 FROM t4943_okeys ORDER BY score LIMIT 1) k WHERE score <> k.s0) > 5,
+  'O-4 the order key is not an affine function of the score');
+SELECT public.t4943_ok(NOT EXISTS (SELECT 1 FROM t4943_okeys WHERE p120 <> CASE WHEN score >= 120 THEN 1 ELSE 0 END),
+  'O-5 the floor flag says exactly whether the score is at least 120');
+SELECT public.t4943_ok(
+  NOT (public.issue_4943_serving_place_cell('t4943_a', (SELECT cell_id FROM public.serving_place_cells WHERE signal_id = 't4943_a' ORDER BY cell_id LIMIT 1)) ?| ARRAY['score', 'scores', 'contributions'])
+  AND position('place_scores' IN pg_get_functiondef('public.issue_4943_serving_place_cell(text, text)'::regprocedure)) = 0
+  AND position('score' IN lower(pg_get_functiondef('public.issue_4943_serving_place_cell(text, text)'::regprocedure))) = 0
+  AND NOT has_table_privilege('anon', 'public.serving_order_transform', 'SELECT')
+  AND NOT has_table_privilege('authenticated', 'public.serving_order_transform', 'SELECT')
+  AND NOT has_function_privilege('anon', 'public.issue_4943_order_key(numeric)', 'EXECUTE'),
+  'O-6 the anon-callable read has no score field and never reads scores; the transform is service-role only');
+
+-- ---------------------------------------------------------------------------
 -- A. I-4943-A1 parity: snapshot + overlay == legacy RPC. 2 cities x 3 signals x
 -- 2 price filters x 2 radii (level 0 and level 1), with exclusions and a limit.
 -- The overlay mirrors supabase/functions/_shared/servingClient.ts.
@@ -145,17 +176,17 @@ CREATE FUNCTION pg_temp.t4943_overlay(p_signal text, p_min numeric, p_lat float8
   p_exclude uuid[], p_limit int, p_cur char(3), p_pmin bigint, p_pmax bigint, p_fx uuid)
 RETURNS uuid[] LANGUAGE sql AS $f$
   WITH rows AS (
-    SELECT (e->>0)::uuid id, (e->>1)::float8 lat, (e->>2)::float8 lng, (e->>3)::numeric score,
-           (e->>4)::int reviews
+    SELECT (e->>0)::uuid id, (e->>1)::float8 lat, (e->>2)::float8 lng, (e->>3)::numeric okey,
+           (e->>4)::int reviews, (e->>5)::int p120
     FROM pg_temp.t4943_cover(p_lat, p_lng, p_radius) c(cell)
     JOIN public.serving_place_cells s ON s.signal_id = p_signal AND s.cell_id = c.cell
     CROSS JOIN jsonb_array_elements(s.payload) e
   )
-  SELECT array_agg(r.id ORDER BY r.score DESC, r.reviews DESC NULLS LAST, r.id)
+  SELECT array_agg(r.id ORDER BY r.okey DESC, r.reviews DESC NULLS LAST, r.id)
   FROM (
     SELECT r.* FROM rows r
     CROSS JOIN LATERAL public.place_discovery_range_for_viewer(r.id, p_cur, p_fx) fp
-    WHERE r.score >= p_min
+    WHERE (p_min <= 80 OR r.p120 = 1)
       AND NOT (r.id = ANY(p_exclude))
       AND 6371000.0 * 2.0 * asin(sqrt(power(sin(radians(r.lat - p_lat) / 2.0), 2)
           + cos(radians(p_lat)) * cos(radians(r.lat)) * power(sin(radians(r.lng - p_lng) / 2.0), 2))) <= p_radius
@@ -164,7 +195,7 @@ RETURNS uuid[] LANGUAGE sql AS $f$
         AND (COALESCE(fp.display_max_minor, fp.source_max_minor) IS NULL
              OR COALESCE(fp.display_max_minor, fp.source_max_minor) >= COALESCE(p_pmin, 0))
         AND (p_pmax IS NULL OR COALESCE(fp.display_min_minor, fp.source_min_minor) <= p_pmax)))
-    ORDER BY r.score DESC, r.reviews DESC NULLS LAST, r.id
+    ORDER BY r.okey DESC, r.reviews DESC NULLS LAST, r.id
     LIMIT p_limit
   ) r;
 $f$;
@@ -262,7 +293,7 @@ SELECT public.issue_4943_build_serving(1000);
 SELECT public.t4943_ok(EXISTS (
   SELECT 1 FROM public.serving_place_cells s, jsonb_array_elements(s.payload) e
   WHERE s.signal_id = 't4943_a' AND (e->>0)::uuid = (SELECT id FROM t4943_place WHERE city = 'a' AND i = 6)
-    AND (e->>6)::bigint = 1 AND (e->>7)::bigint = 2),
+    AND (e->>7)::bigint = 1 AND (e->>8)::bigint = 2),
   'R-4b the rebuilt snapshot carries the new price');
 SELECT public.t4943_ok(NOT EXISTS (SELECT 1 FROM t4943_parity p WHERE p.legacy IS DISTINCT FROM pg_temp.t4943_overlay(
   p.sig, CASE p.sig WHEN 't4943_c' THEN 80 ELSE 120 END,

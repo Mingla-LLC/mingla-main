@@ -17,8 +17,13 @@
 --      per level dirty, and it only means more, narrower cells at high latitude.
 --   2. serving_place_cells(signal_id, cell_id): every servable place in that
 --      cell scoring at least the serving floor (80, the lowest chip floor) for
---      that signal, as a compact ordered index: [place id, lat, lng, score,
---      review_count, price status, source min, source max, source currency].
+--      that signal, as a compact ordered index: [place id, lat, lng, order key,
+--      review_count, passes the 120 floor (0/1), price status, source min,
+--      source max, source currency]. The public payload carries order only:
+--      the order key is a fixed, non-public, strictly increasing transform of
+--      the score (serving_order_transform), so it ranks places exactly like the
+--      score does without revealing score values. Real scores are read
+--      server-side by the deck for the few rows it keeps.
 --      Card fields are NOT copied: the deck already hydrates the few rows it
 --      keeps with one primary-key read, so the snapshot stays small enough to
 --      sit in a CDN (a dense 0.5-degree cell is a few hundred KB, not MB).
@@ -91,6 +96,34 @@ SET search_path = ''
 AS $function$ SELECT 80::numeric $function$;
 
 -- ── 2. Tables ────────────────────────────────────────────────────────────────
+
+-- The order-key transform: 200 unit segments with random positive slopes, so
+-- key(score) is strictly increasing but its values say nothing about scores.
+-- Service-role only. Not a credential; regenerating it only re-keys snapshots
+-- (follow with issue_4943_enqueue_all_place_cells()).
+CREATE TABLE public.serving_order_transform (
+  segment integer PRIMARY KEY CHECK (segment BETWEEN 0 AND 200),
+  base numeric NOT NULL,
+  slope numeric NOT NULL CHECK (slope > 0)
+);
+INSERT INTO public.serving_order_transform (segment, base, slope)
+SELECT seg, COALESCE(SUM(sl) OVER (ORDER BY seg ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0), sl
+FROM (SELECT seg, round((1 + random() * 99)::numeric, 6) AS sl FROM generate_series(0, 200) AS seg) t;
+ALTER TABLE public.serving_order_transform ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.serving_order_transform FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.serving_order_transform TO service_role;
+
+CREATE OR REPLACE FUNCTION public.issue_4943_order_key(p_score numeric)
+RETURNS numeric
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT round(t.base + t.slope * (p_score - t.segment), 6)
+  FROM public.serving_order_transform t
+  WHERE t.segment = LEAST(200, GREATEST(0, pg_catalog.floor(p_score)::integer));
+$function$;
 
 CREATE SEQUENCE public.serving_version_seq;
 
@@ -321,7 +354,8 @@ BEGIN
     ps.signal_id,
     pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_array(
-        pp.id, pp.lat, pp.lng, ps.score, pp.review_count,
+        pp.id, pp.lat, pp.lng, public.issue_4943_order_key(ps.score), pp.review_count,
+        CASE WHEN ps.score >= 120 THEN 1 ELSE 0 END,
         r.status, r.source_min_minor, r.source_max_minor, r.source_currency_code
       )
       ORDER BY ps.score DESC, pp.review_count DESC NULLS LAST, pp.id
@@ -574,6 +608,8 @@ GRANT EXECUTE ON FUNCTION public.issue_4943_enqueue_all_place_cells() TO service
 GRANT EXECUTE ON FUNCTION public.issue_4943_build_serving(integer, interval) TO service_role;
 
 REVOKE ALL ON FUNCTION public.issue_4943_cell_id_in_bounds(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_order_key(numeric) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4943_order_key(numeric) TO service_role;
 REVOKE ALL ON FUNCTION public.issue_4943_serving_place_cell(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.issue_4943_serving_place_cell(text, text) TO anon, authenticated, service_role;
 

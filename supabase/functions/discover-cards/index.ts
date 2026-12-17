@@ -2555,7 +2555,7 @@ async function servePlacesFromSnapshots<T extends { signalId: string; filterMin:
   let hydrated: Array<Array<Record<string, unknown>>> | null = null;
   let hydrateError: string | null = null;
   try {
-    hydrated = await hydrateServableRows(db, ok.map((s) => ({ signalId: s.task.signalId, rows: s.rows })));
+    hydrated = await hydrateServableRows(db, ok.map((s) => ({ signalId: s.task.signalId, filterMin: s.task.filterMin, rows: s.rows })));
   } catch (err) {
     hydrateError = (err as Error)?.message ?? 'hydration failed';
   }

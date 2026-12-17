@@ -1365,6 +1365,16 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
+    "place_scores": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "Server-side score read for the rows a deck keeps (by place id, <= deck size): the public snapshot carries order only, so card scores come from here.",
+      "pendingCallers": [
+        "supabase/functions/_shared/servingClient.ts"
+      ]
+    },
     "plan_cancel": {
       "kind": "rpc",
       "class": "unreviewed",

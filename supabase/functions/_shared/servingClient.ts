@@ -102,11 +102,19 @@ export function legacyDistanceM(lat: number, lng: number, placeLat: number, plac
   ));
 }
 
-/** One snapshot row: [id, lat, lng, score, review_count, status, min, max, currency]. */
+/**
+ * One snapshot row: [id, lat, lng, order key, review_count, passes 120 (0/1),
+ * price status, min, max, currency]. The public payload carries order only: the
+ * order key ranks exactly like the score (a non-public strictly increasing
+ * transform) but is not a score. Real scores are read server-side at hydration.
+ */
 export type CellRow = [
-  string, number, number, number, number | null,
+  string, number, number, number, number | null, 0 | 1,
   string | null, number | null, number | null, string | null,
 ];
+
+/** The chip floors the snapshot can answer: every row passes 80; `r[5]` says 120. */
+export const SERVABLE_FLOORS = [80, 120] as const;
 
 export interface CellSnapshot {
   contract: number;
@@ -227,7 +235,7 @@ function passesPrice(p: Projected, f: PriceFilter): boolean {
  */
 async function applyPriceFilter(rows: CellRow[], f: PriceFilter, db: any): Promise<CellRow[]> {
   if (f.currency === null) return rows;
-  const foreign = rows.filter((r) => r[5] === 'active' && r[8] !== f.currency).map((r) => r[0]);
+  const foreign = rows.filter((r) => r[6] === 'active' && r[9] !== f.currency).map((r) => r[0]);
   const projected = new Map<string, Projected>();
   if (foreign.length > 0) {
     const { data, error } = await db.rpc('place_discovery_ranges_for_viewer', {
@@ -246,9 +254,9 @@ async function applyPriceFilter(rows: CellRow[], f: PriceFilter, db: any): Promi
     }
   }
   return rows.filter((r) => {
-    if (r[5] !== 'active') return false;
-    if (r[8] === f.currency) {
-      return passesPrice({ status: r[5], currency: r[8], min: r[6], max: r[7] }, f);
+    if (r[6] !== 'active') return false;
+    if (r[9] === f.currency) {
+      return passesPrice({ status: r[6], currency: r[9], min: r[7], max: r[8] }, f);
     }
     const p = projected.get(r[0]);
     return p !== undefined && passesPrice(p, f);
@@ -262,16 +270,17 @@ export async function selectServableRows(
   db: any,
   overfetch = 0,
 ): Promise<CellRow[]> {
-  if (!(q.filterMin >= PLACE_CELL_SCORE_FLOOR)) {
-    throw new ServingError(`filter_min ${q.filterMin} is below the serving floor ${PLACE_CELL_SCORE_FLOOR}`);
+  if (!(SERVABLE_FLOORS as readonly number[]).includes(q.filterMin)) {
+    throw new ServingError(`filter_min ${q.filterMin} is not a floor the snapshot answers (${SERVABLE_FLOORS.join(', ')})`);
   }
+  const needs120 = q.filterMin === 120;
   const cells = coverCells(q.lat, q.lng, q.radiusM);
   const perCell = await Promise.all(cells.map((cell) => cache.rows(q.signalId, cell)));
   const exclude = new Set(q.exclude);
   const inRange: CellRow[] = [];
   for (const rows of perCell) {
     for (const r of rows) {
-      if (r[3] < q.filterMin) continue;
+      if (needs120 && r[5] !== 1) continue;
       if (exclude.has(r[0])) continue;
       if (!(legacyDistanceM(q.lat, q.lng, r[1], r[2]) <= q.radiusM)) continue;
       inRange.push(r);
@@ -306,24 +315,39 @@ function aiScoreRaw(slice: unknown): number | null {
 }
 
 /**
- * One primary-key read for every selected row of every chip, then the legacy
- * RPC's row shape. `signal_contributions` is the only legacy column not carried
- * (a debug field the app ignores); it is null on this path.
+ * One primary-key read of place_pool and one of place_scores (by place id) for
+ * every selected row of every chip, then the legacy RPC's row shape. Scores
+ * come from here, never from the public snapshot.
  */
 export async function hydrateServableRows(
   db: any,
-  selections: Array<{ signalId: string; rows: CellRow[] }>,
+  selections: Array<{ signalId: string; filterMin?: number; rows: CellRow[] }>,
 ): Promise<Array<Array<Record<string, unknown>>>> {
   const ids = [...new Set(selections.flatMap((s) => s.rows.map((r) => r[0])))];
   const byId = new Map<string, Record<string, unknown>>();
+  const scoreOf = new Map<string, { score: number; contributions: unknown }>();
   if (ids.length > 0) {
-    const { data, error } = await db.from('place_pool').select(HYDRATE_COLUMNS).in('id', ids);
-    if (error) throw new ServingError(`hydration failed: ${error.message ?? 'unknown'}`);
-    for (const p of Array.isArray(data) ? data : []) byId.set(p.id, p);
+    const signals = [...new Set(selections.map((s) => s.signalId))];
+    const [places, scores] = await Promise.all([
+      db.from('place_pool').select(HYDRATE_COLUMNS).in('id', ids),
+      db.from('place_scores').select('place_id, signal_id, score, contributions').in('place_id', ids).in('signal_id', signals),
+    ]);
+    if (places.error) throw new ServingError(`hydration failed: ${places.error.message ?? 'unknown'}`);
+    if (scores.error) throw new ServingError(`score read failed: ${scores.error.message ?? 'unknown'}`);
+    for (const p of Array.isArray(places.data) ? places.data : []) byId.set(p.id, p);
+    for (const sc of Array.isArray(scores.data) ? scores.data : []) {
+      const key = `${sc.signal_id}|${sc.place_id}`;
+      const score = Number(sc.score);
+      const prev = scoreOf.get(key);
+      if (!prev || score > prev.score) scoreOf.set(key, { score, contributions: sc.contributions ?? null });
+    }
   }
-  return selections.map(({ signalId, rows }) => rows.flatMap((r) => {
+  return selections.map(({ signalId, filterMin, rows }) => rows.flatMap((r) => {
     const p = byId.get(r[0]);
     if (!p || !placeIsServable(p)) return [];
+    const sc = scoreOf.get(`${signalId}|${r[0]}`);
+    // A score removed or lowered below the chip floor since the build is not served.
+    if (!sc || sc.score < (filterMin ?? PLACE_CELL_SCORE_FLOOR)) return [];
     const slice = (p.ai_signal_scores as Record<string, unknown> | null)?.[signalId] ?? null;
     return [{
       place_id: p.id,
@@ -344,8 +368,8 @@ export async function hydrateServableRows(
       types: p.types ?? null,
       primary_type: p.primary_type ?? null,
       generative_summary: p.generative_summary ?? null,
-      signal_score: r[3],
-      signal_contributions: null,
+      signal_score: sc.score,
+      signal_contributions: sc.contributions,
       ai_reasoning: slice,
       ai_score_raw: aiScoreRaw(slice),
       utc_offset_minutes: p.utc_offset_minutes ?? null,
