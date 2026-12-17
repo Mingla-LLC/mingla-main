@@ -458,11 +458,8 @@ describe("#2524 guard 4 — ceiling-locked", () => {
         // REPOINTED by issue #4934 [TEST-MOD-APPROVED #4934]: Seth raised
         // common brotli to 612,000 and eager brotli to 853,000 on 2026-12-17
         // (thresholds 600,000 and 828,000).
-        // REPOINTED by issue #4764 [TEST-MOD-APPROVED #4764]: Seth raised
-        // common raw to 2,995,000 and eager raw to 4,051,000 on 2026-12-17
-        // (thresholds 2,983,000 and 4,026,000).
-        common: { raw: 2_983_000, brotli: 600_000 },
-        eager: { raw: 4_026_000, brotli: 828_000 },
+        common: { raw: 2_975_000, brotli: 600_000 },
+        eager: { raw: 4_017_000, brotli: 828_000 },
       },
     );
   });
@@ -528,8 +525,7 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     // REPOINTED by issue #4736 [TEST-MOD-APPROVED #4736]: ceiling 2,977,000 on 2026-12-05.
     // REPOINTED by issue #3643 [TEST-MOD-APPROVED #3643]: ceiling 2,982,000 on 2026-12-06.
     // REPOINTED by issue #3493 [TEST-MOD-APPROVED #3493]: ceiling 2,987,000 on 2026-12-08.
-    // REPOINTED by issue #4764 [TEST-MOD-APPROVED #4764]: ceiling 2,995,000 on 2026-12-17.
-    assert.equal(CEILING.common.raw - measured.common.raw, 64_685);
+    assert.equal(CEILING.common.raw - measured.common.raw, 56_685);
     assert.ok(CEILING.common.raw - measured.common.raw >= REFUSAL_RUNWAY.common);
   });
 
@@ -554,7 +550,7 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     assert.deepEqual(derived.runway, JSON.parse(JSON.stringify(REFUSAL_RUNWAY)));
 
     const drifted = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8")
-      .replace("raw: 2_995_000", "raw: 3_000_000");
+      .replace("raw: 2_987_000", "raw: 3_000_000");
     assert.throws(() => assertCeilingMirrorMatchesBudgetSource(drifted), (error) =>
       error instanceof AutomergeError && error.code === "MIRROR_DRIFTED");
   });
@@ -591,13 +587,10 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     // On 2026-12-17 Seth moved __common brotli 607,000 -> 612,000 and eager
     // brotli 848,000 -> 853,000 after bot PR #4939 recorded 595,663 / 824,091 B.
     // [TEST-MOD-APPROVED #3643] [TEST-MOD-APPROVED #3493] [TEST-MOD-APPROVED #4934]
-    // On 2026-12-17 Seth moved __common raw 2,987,000 -> 2,995,000 and eager
-    // raw 4,042,000 -> 4,051,000 after bot PR #4945 measured main (#4944).
-    // [TEST-MOD-APPROVED #4764]
     const source = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8");
     assert.match(source, /const PR_DELTA_ALLOWANCE = \{ common: 12_000, eager: 25_000 \};/);
-    assert.match(source, /common: \{ raw: 2_995_000, brotli: 612_000 \}/);
-    assert.match(source, /eager: \{ raw: 4_051_000, brotli: 853_000 \}/);
+    assert.match(source, /common: \{ raw: 2_987_000, brotli: 612_000 \}/);
+    assert.match(source, /eager: \{ raw: 4_042_000, brotli: 853_000 \}/);
   });
 });
 
