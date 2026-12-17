@@ -16,8 +16,19 @@ function runtimeEnv(name: 'NEXT_PUBLIC_SUPABASE_URL' | 'NEXT_PUBLIC_SUPABASE_ANO
   return (env[name] ?? '').trim()
 }
 
+/**
+ * #4936 — the database these reads come from. Every cached read below is keyed
+ * by it, so an answer cached from one database (production, during
+ * `next build`) is never served by a server pointed at another (a build-time
+ * test's fixture, or none). Before this, the build's production staff-page
+ * index leaked into the #4137 sitemap test and failed the deploy.
+ */
+export function dataOrigin(): string {
+  return runtimeEnv('NEXT_PUBLIC_SUPABASE_URL').replace(/\/$/, '')
+}
+
 export async function rpc(name: string, args: Record<string, unknown>): Promise<unknown> {
-  const base = runtimeEnv('NEXT_PUBLIC_SUPABASE_URL').replace(/\/$/, '')
+  const base = dataOrigin()
   const key = runtimeEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY')
   if (!base || !key) return null
   const res = await fetch(`${base}/rest/v1/rpc/${name}`, {
@@ -36,11 +47,13 @@ function shaped(raw: unknown): SiteContent {
   return { pages: r.pages ?? {}, forms: r.forms ?? {}, form_pages: r.form_pages ?? {} }
 }
 
-const liveContent = unstable_cache(
-  async (): Promise<SiteContent> => shaped(await rpc('site_public_content', {})),
-  ['site-public-content-v1'],
+// #4936: `origin` only keys the entry (unstable_cache adds the arguments to the key).
+const cachedContent = unstable_cache(
+  async (_origin: string): Promise<SiteContent> => shaped(await rpc('site_public_content', {})),
+  ['site-public-content-v2'],
   { tags: [SITE_PAGES_CACHE_TAG], revalidate: false },
 )
+const liveContent = (): Promise<SiteContent> => cachedContent(dataOrigin())
 
 export function siteBlocksOn(): boolean {
   return (process.env.NEXT_PUBLIC_SITE_BLOCKS ?? 'on') !== 'off'

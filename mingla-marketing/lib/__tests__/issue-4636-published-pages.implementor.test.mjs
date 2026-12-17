@@ -61,7 +61,19 @@ test('one fetch per page, under its own cache tag; the preview reads only its ow
   assert.equal(tags.sitePageTag('p-0123456789ab'), 'site-page:p-0123456789ab')
   assert.throws(() => tags.sitePageTag('../x'))
   const src = read('lib/site-pages/published.ts')
-  assert.match(src, /rpc\('site_public_page', \{ p_page_key: key \}\), \['site-public-page-v1', key\], \{\s+tags: \[sitePageTag\(key\)\],/)
+  assert.match(src, /rpc\('site_public_page', \{ p_page_key: key \}\), \['site-public-page-v2', key\], \{\s+tags: \[sitePageTag\(key\)\],/)
+  // #4936: every cached site-pages read is keyed by the database it came from,
+  // so the answer cached during `next build` (production on Vercel) never
+  // reaches a build-time test server pointed at a fixture or at no database.
+  const contentSrc = read('lib/site-pages/content.ts')
+  assert.match(src, /\}\)\(dataOrigin\(\)\)\n\}/, '#4936: a page read is keyed by dataOrigin()')
+  assert.match(src, /const liveCustomIndex = \(\): Promise<unknown> => cachedCustomIndex\(dataOrigin\(\)\)/, '#4936: the staff page index is keyed by dataOrigin()')
+  assert.match(contentSrc, /const liveContent = \(\): Promise<SiteContent> => cachedContent\(dataOrigin\(\)\)/, '#4936: the site content is keyed by dataOrigin()')
+  for (const file of [src, contentSrc]) {
+    const caches = file.match(/unstable_cache\(/g)?.length ?? 0
+    const keyed = file.match(/unstable_cache\(\s*async \(_origin: string\)/g)?.length ?? 0
+    assert.equal(keyed, caches, '#4936: no site-pages unstable_cache without the origin argument')
+  }
   assert.match(src, /if \(preview\.pageKey !== key\) return null/)
   assert.doesNotMatch(read('lib/site-pages/content.ts'), /sections/, 'the #4452 whole-site read carries no block lists')
 })

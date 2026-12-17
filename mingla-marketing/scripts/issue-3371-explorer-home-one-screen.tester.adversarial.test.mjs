@@ -52,6 +52,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sitemapRowOwner } from './issue-4936-sitemap-ownership.mjs'
 
 const arg = (name, fallback = null) => {
   const hit = process.argv.find((value) => value.startsWith(`--${name}=`))
@@ -375,8 +376,12 @@ function seoFacts(html) {
 async function crawl(port) {
   const sitemapResponse = await request(port, '/sitemap.xml')
   check(sitemapResponse.status === 200, `/sitemap.xml returned ${sitemapResponse.status}`)
-  const sitemapPaths = [...sitemapResponse.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1]).pathname)
-  Object.assign(report.crawl, { sitemapCount: sitemapPaths.length, sitemapPaths })
+  const allSitemapPaths = [...sitemapResponse.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1]).pathname)
+  // #4936: crawl the rows the code owns. Blog posts and staff-made pages are
+  // whatever editors published (the production database on Vercel, none in
+  // CI); a link an editor writes must not fail the deploy of unrelated code.
+  const sitemapPaths = allSitemapPaths.filter((value) => sitemapRowOwner(value) === 'code')
+  Object.assign(report.crawl, { sitemapCount: sitemapPaths.length, sitemapPaths, dataRowsNotCrawled: allSitemapPaths.length - sitemapPaths.length })
   check(sitemapPaths.includes(DESTINATION), `sitemap does not list ${DESTINATION}`)
   check(!sitemapPaths.some((value) => isPathRef(value, RETIRED)), `sitemap lists ${RETIRED}`)
   check(!sitemapPaths.some((value) => isPathRef(value, UNSHIPPED)), `sitemap lists ${UNSHIPPED}`)
