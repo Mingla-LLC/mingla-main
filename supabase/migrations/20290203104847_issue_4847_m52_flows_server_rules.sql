@@ -438,9 +438,31 @@ BEGIN
            LATERAL (SELECT st.value->>k AS v, o FROM unnest(ARRAY['business','venue','brand']) WITH ORDINALITY u(k, o)) a
      WHERE jsonb_typeof(st.value) = 'object' AND NULLIF(btrim(COALESCE(a.v, '')), '') IS NOT NULL
      ORDER BY a.o LIMIT 1;
+    -- Retest P0-R1: two people may share a name. When another live card already holds this person's name with this
+    -- business (crm_records_live_name_key: pipeline, name, business), the fill would make that index refuse the
+    -- write and the response would lose its card. The match stays by email or phone (a name alone never matches),
+    -- so the response keeps the card found or made above, the business is not filled in, and History says so.
     IF v_business IS NOT NULL THEN
-      UPDATE public.crm_records SET business_name = v_business, updated_by = 'flows@usemingla.com', updated_at = clock_timestamp()
-       WHERE id = v_rec AND NULLIF(btrim(COALESCE(business_name, '')), '') IS NULL;
+      v_ok := false;
+      IF EXISTS (SELECT 1 FROM public.crm_records r WHERE r.id = v_rec AND r.pipeline = 'hosts'
+                    AND NULLIF(btrim(COALESCE(r.business_name, '')), '') IS NULL) THEN
+        IF NOT EXISTS (SELECT 1 FROM public.crm_records r JOIN public.crm_records o
+                          ON o.pipeline = r.pipeline AND o.name_key = r.name_key AND o.id <> r.id AND o.deleted_at IS NULL
+                         WHERE r.id = v_rec AND COALESCE(o.business_key, '') = COALESCE(public.crm_name_key(v_business), '')) THEN
+          BEGIN
+            UPDATE public.crm_records SET business_name = v_business, updated_by = 'flows@usemingla.com', updated_at = clock_timestamp()
+             WHERE id = v_rec AND NULLIF(btrim(COALESCE(business_name, '')), '') IS NULL;
+            v_ok := FOUND;
+          EXCEPTION WHEN unique_violation THEN
+            v_ok := false;   -- the same name and business were saved on another card at the same moment
+          END;
+        END IF;
+        IF NOT v_ok THEN
+          PERFORM public.flows_note(v_rec, v_pipe, f.key, left(format(
+            'Said their business is %s. Another card already has this name with that business, so it was not added here: it may be the same person.',
+            v_business), 4000));
+        END IF;
+      END IF;
     END IF;
   END IF;
   SELECT * INTO c FROM public.crm_records r WHERE r.id = v_rec;

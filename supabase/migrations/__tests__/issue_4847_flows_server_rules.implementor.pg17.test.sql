@@ -26,6 +26,9 @@
 --   A-1  gbraid counts as a click for the ad subject; a grade made before the Lead's ad context is queued for HostQualifiedLead afterwards
 --   BN-1 final test P2-5: the business name typed in About you shows on the host card it makes; a name already on a
 --        matched card is never overwritten (fails on revert: drop the business_name fill in flows_card_for_response)
+--   BN-2 retest P0-R1: two people with the same name and the same business but different emails both get a card
+--        (no name match), the second card says why its business was not filled in, and a booking made inside the
+--        second response links to that card (fails on revert: restore the unguarded business_name UPDATE)
 --
 -- FAILS-ON-REVERT: on the chain without M52 the suite fails at once (flows_step missing). Proven by deleting single fix
 -- lines (see the S2 report on #4847): the identifier-first match (C-1, C-3), the history gate on the call triggers (H-1),
@@ -481,6 +484,44 @@ BEGIN
     'contact', '{"name":"Kemi Adeyemi","email":"kemi@harmattan-bn.org"}'::jsonb, 'answers', '{"business":"Something Else"}'::jsonb, 'page_path', '/schedule'));
   PERFORM pg_temp.chk('BN-1 a matched card keeps the name it has',
     (SELECT c.business_name FROM public.crm_records c WHERE c.id = v_card), 'Harmattan Club');
+END
+$t$;
+
+-- BN-2 -------------------------------------------------------------------------
+DO $t$
+DECLARE
+  v_web constant uuid := '48475200-0000-4000-a000-000000000001';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_card1 uuid; v_card2 uuid; v_sub2 uuid; v_k2 uuid := gen_random_uuid();
+  v_cal text; v_bk uuid; r jsonb;
+BEGIN
+  SELECT b.key INTO v_cal FROM public.booking_scheduler_profiles b WHERE b.audience = 'host' ORDER BY b.key LIMIT 1;
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('m52-bn2', 'M52 same name', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('e', 64), v_web, 'M52 BN-2 test') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
+  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Ada Okafor","email":"ada.one@harmattan-bn2.org","phone_e164":"+2348030000101","phone_country":"NG"}'::jsonb,
+    'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.crm_record_id INTO v_card1 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.one@harmattan-bn2.org';
+  r := public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k2, 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Ada Okafor","email":"ada.two@harmattan-bn2.org","phone_e164":"+2348030000202","phone_country":"NG"}'::jsonb,
+    'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.id, s.crm_record_id INTO v_sub2, v_card2 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.two@harmattan-bn2.org';
+  PERFORM pg_temp.chk('BN-2 the first Ada Okafor has a card with the business',
+    (SELECT c.business_name FROM public.crm_records c WHERE c.id = v_card1), 'Harmattan Club');
+  PERFORM pg_temp.chk('BN-2 the second Ada Okafor (another email) is routed, not failed',
+    (SELECT routing_status FROM public.form_submissions WHERE id = v_sub2), 'routed');
+  PERFORM pg_temp.chk('BN-2 the second response has its own card (a name alone never matches)',
+    (v_card2 IS NOT NULL AND v_card2 <> v_card1)::text, 'true');
+  PERFORM pg_temp.chk('BN-2 History on the second card says the business was not filled in',
+    (SELECT count(*)::text FROM public.crm_activity a WHERE a.record_id = v_card2 AND a.body LIKE 'Said their business is Harmattan Club.%'), '1');
+  INSERT INTO public.book_call_leads (social_platform, social_url, icp, booking_key, audience, email, name, call_at, status, form_submission_id, scheduler_key)
+  VALUES ('instagram', 'https://instagram.com/m52bn2', 'events', 'm52-bk-bn2', 'host', 'ada.two@harmattan-bn2.org', 'Ada Okafor',
+          now() + interval '2 days', 'booked', v_sub2, v_cal) RETURNING id INTO v_bk;
+  PERFORM pg_temp.chk('BN-2 the booking inside the second response links that card',
+    COALESCE((SELECT record_id::text FROM public.crm_record_demos WHERE booking_id = v_bk), 'no card linked'), COALESCE(v_card2::text, 'the response has no card'));
 END
 $t$;
 
