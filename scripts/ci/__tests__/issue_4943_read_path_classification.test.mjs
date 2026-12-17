@@ -2,7 +2,7 @@
 //
 // MINGLA-INVARIANT: I-4943-G1 | issue #4943 | every Supabase read named in the Explorer app, the public web server and routes, discover-cards, discover-merged-events and the serving client is classified in docs/contracts/read-path-classification.json; a "shared" read is called only by its snapshot route or by the exact callers listed as pending for a named later step (a new caller fails, a removed caller must be removed from the list); the "near you" shared RPC is reachable only behind the snapshot cohort switch.
 //
-// FAILS-ON-REVERT: G1-3 fails on the pre-#4943 tree (discover-cards called the shared
+// FAILS-ON-REVERT: G1-3 fails on the pre-#4943 tree and on 33584188d1 (no per-chip fallback) (discover-cards called the shared
 // RPC with no snapshot path); G1-1 fails when a new .rpc()/.from() appears unclassified;
 // G1-6 fails if the pg17 G2 list and the contract drift apart.
 import test from "node:test";
@@ -19,17 +19,21 @@ test("G1-1..G1-2 every read is classified and every classification is live", () 
   assert.deepEqual(violations(contract, inv), []);
 });
 
-test("G1-3 the near-you shared RPC is reachable only behind the snapshot cohort switch", () => {
+test("G1-3 the near-you shared RPC is reachable only as the legacy path and per-chip fallback of the snapshot switch", () => {
   const entry = contract.reads.issue_1384_query_servable_places_by_signal;
   assert.equal(entry.class, "shared");
   assert.equal(entry.servedBy, "snapshot");
   assert.deepEqual(entry.pendingCallers, ["supabase/functions/discover-cards/index.ts"]);
   const src = readFileSync(join(REPO_ROOT, "supabase/functions/discover-cards/index.ts"), "utf8");
-  const guard = src.indexOf("const baseCalls = useSnapshots");
-  const legacy = src.indexOf("supabaseAdmin.rpc('issue_1384_query_servable_places_by_signal'");
-  assert.ok(guard > 0, "discover-cards has the snapshot branch");
-  assert.ok(legacy > guard && legacy - guard < 1200, "the legacy call is the else-branch of the snapshot switch");
   assert.equal(src.split("'issue_1384_query_servable_places_by_signal'").length - 1, 1, "exactly one legacy call site");
+  const def = src.indexOf("const legacyBase = (task: RpcTask) =>");
+  const call = src.indexOf("supabaseAdmin.rpc('issue_1384_query_servable_places_by_signal'");
+  const sw = src.indexOf("const baseCalls = useSnapshots");
+  assert.ok(def > 0 && call > def && call - def < 300, "the one call site is the legacyBase function");
+  assert.ok(sw > call, "the snapshot switch follows it");
+  const switchBlock = src.slice(sw, sw + 900);
+  assert.match(switchBlock, /servePlacesFromSnapshots\([\s\S]*legacyBase[\s\S]*\)\s*: Promise\.all\(rpcTasks\.map\(legacyBase\)\)/,
+    "snapshot cohort with legacyBase as its fallback; otherwise legacyBase for every chip");
   const client = readFileSync(join(REPO_ROOT, "supabase/functions/_shared/servingClient.ts"), "utf8");
   assert.doesNotMatch(client, /issue_1384_query_servable_places_by_signal'/, "the serving client never calls the shared RPC");
 });

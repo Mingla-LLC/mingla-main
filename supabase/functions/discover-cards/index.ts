@@ -11,6 +11,7 @@ import {
   CellCache,
   type CellRow,
   type FetchLike,
+  HYDRATION_OVERFETCH,
   hydrateServableRows,
   selectServableRows,
   type ServableQuery,
@@ -2405,6 +2406,8 @@ interface DiscoverCardsDependencies {
   adminClient?: any;
   /** #4943: the fetch used for the CDN snapshot routes (tests stub it). */
   servingFetch?: FetchLike;
+  /** #4943: the snapshot fetch timeout (tests shorten it). */
+  servingTimeoutMs?: number;
   nowMs?: () => number;
   /** #4490 W5: how long a hosted answer may trail the base calls (tests shorten it). */
   hostedGraceMs?: number;
@@ -2523,38 +2526,56 @@ async function handleVenueTypes(body: any, dependencies: DiscoverCardsDependenci
 
 // ── Main Handler ────────────────────────────────────────────────────────────
 // #4943 step 1: one answer per rpc task in the legacy `{ task, res }` shape, so
-// every step after the fetch is unchanged. A task whose snapshot read fails
-// reports an error exactly like a failed RPC (partial-failure tolerance).
+// every step after the fetch is unchanged. A chip whose snapshot cannot be used
+// (route error, timeout, unreadable body, a cell not built yet, or a failed
+// hydration read) is answered by the legacy RPC for that chip instead: the
+// person never gets an error deck or a silently missing category. Each such
+// fallback is logged as one counted `serving_fallback` line per request.
+type ServingAnswer<T> = { task: T; res: { data: any[] | null; error: { message: string } | null } };
+
 async function servePlacesFromSnapshots<T extends { signalId: string; filterMin: number }>(
   db: any,
   tasks: T[],
   q: Omit<ServableQuery, 'signalId' | 'filterMin'>,
-  servingFetch?: FetchLike,
-): Promise<Array<{ task: T; res: { data: any[] | null; error: { message: string } | null } }>> {
-  const cache = new CellCache({ fetch: servingFetch });
+  legacy: (task: T) => Promise<ServingAnswer<T>>,
+  serving: { fetch?: FetchLike; timeoutMs?: number } = {},
+): Promise<Array<ServingAnswer<T>>> {
+  const cache = new CellCache({ fetch: serving.fetch, timeoutMs: serving.timeoutMs });
   const selected = await Promise.all(tasks.map(async (task) => {
     try {
-      const rows = await selectServableRows({ ...q, signalId: task.signalId, filterMin: task.filterMin }, cache, db);
+      const rows = await selectServableRows(
+        { ...q, signalId: task.signalId, filterMin: task.filterMin }, cache, db, HYDRATION_OVERFETCH,
+      );
       return { task, rows, error: null as string | null };
     } catch (err) {
       return { task, rows: [] as CellRow[], error: (err as Error)?.message ?? 'serving failed' };
     }
   }));
   const ok = selected.filter((s) => s.error === null);
-  let hydrated: Array<Array<Record<string, unknown>>> = [];
+  let hydrated: Array<Array<Record<string, unknown>>> | null = null;
   let hydrateError: string | null = null;
   try {
     hydrated = await hydrateServableRows(db, ok.map((s) => ({ signalId: s.task.signalId, rows: s.rows })));
   } catch (err) {
     hydrateError = (err as Error)?.message ?? 'hydration failed';
   }
+  const fallbacks: string[] = [];
   let i = 0;
-  return selected.map((s) => {
-    if (s.error !== null) return { task: s.task, res: { data: null, error: { message: s.error } } };
-    const rows = hydrated[i++] ?? [];
-    if (hydrateError !== null) return { task: s.task, res: { data: null, error: { message: hydrateError } } };
-    return { task: s.task, res: { data: rows, error: null } };
-  });
+  const answers = await Promise.all(selected.map(async (s) => {
+    const reason = s.error ?? hydrateError;
+    const rows = s.error === null ? hydrated?.[i++] : undefined;
+    if (reason !== null || !rows) {
+      fallbacks.push(`${s.task.signalId}: ${String(reason).slice(0, 120)}`);
+      return legacy(s.task);
+    }
+    // Places taken down since the build were dropped by hydration; the
+    // over-fetched rows refill the chip to the same limit the legacy RPC used.
+    return { task: s.task, res: { data: rows.slice(0, q.limit), error: null } };
+  }));
+  if (fallbacks.length > 0) {
+    console.warn(`[discover-cards] serving_fallback count=${fallbacks.length} of=${tasks.length} reasons=${JSON.stringify(fallbacks.slice(0, 3))}`);
+  }
+  return answers;
 }
 
 export async function handleDiscoverCards(
@@ -3005,6 +3026,24 @@ export async function handleDiscoverCards(
     // per-person parts applied here; otherwise the legacy RPC, unchanged.
     const snapshotPct = await getAdminPct(supabaseAdmin, PLACES_SNAPSHOT_PCT_KEY);
     const useSnapshots = isInCohort(userId, snapshotPct);
+    // The legacy shared RPC, defined once: the whole path at pct 0, and the
+    // per-chip fallback when a snapshot cannot be used.
+    const legacyBase = (task: RpcTask) =>
+      Promise.resolve(
+        supabaseAdmin.rpc('issue_1384_query_servable_places_by_signal', {
+          p_signal_id: task.signalId,
+          p_filter_min: task.filterMin,
+          p_lat: location.lat,
+          p_lng: location.lng,
+          p_radius_m: radiusMeters,
+          p_exclude_place_ids: excludeCardIds,
+          p_limit: perChipRpcLimit,
+          p_price_filter_min_minor: priceFilterMinMinor,
+          p_price_filter_max_minor: priceFilterMaxMinor,
+          p_price_filter_currency: priceFilterCurrency,
+          p_fx_snapshot_id: fxSnapshotId,
+        }),
+      ).then((res: any) => ({ task, res }));
     const baseCalls = useSnapshots
       ? servePlacesFromSnapshots(supabaseAdmin, rpcTasks, {
         lat: location.lat,
@@ -3018,24 +3057,8 @@ export async function handleDiscoverCards(
           maxMinor: priceFilterMaxMinor,
           fxSnapshotId,
         },
-      }, dependencies.servingFetch)
-      : Promise.all(
-      rpcTasks.map((task) =>
-        supabaseAdmin.rpc('issue_1384_query_servable_places_by_signal', {
-          p_signal_id: task.signalId,
-          p_filter_min: task.filterMin,
-          p_lat: location.lat,
-          p_lng: location.lng,
-          p_radius_m: radiusMeters,
-          p_exclude_place_ids: excludeCardIds,
-          p_limit: perChipRpcLimit,
-          p_price_filter_min_minor: priceFilterMinMinor,
-          p_price_filter_max_minor: priceFilterMaxMinor,
-          p_price_filter_currency: priceFilterCurrency,
-          p_fx_snapshot_id: fxSnapshotId,
-        }).then((res: any) => ({ task, res })),
-      ),
-    );
+      }, legacyBase, { fetch: dependencies.servingFetch, timeoutMs: dependencies.servingTimeoutMs })
+      : Promise.all(rpcTasks.map(legacyBase));
     // #4490 W6b: each venue-type chip fetches its hosted venues (same radius,
     // exclusions and depth as a signal chip); every step after the fetch is
     // unchanged. These rows carry no __signalId (no "why we picked").

@@ -22,12 +22,25 @@
 // and against captured legacy output in discover-cards/__tests__/issue_4943_serving_parity.test.ts).
 
 export const SERVING_ORIGIN = 'https://host.usemingla.com';
+/** A snapshot fetch slower than this is abandoned and the chip falls back to the legacy RPC. */
+export const SERVING_FETCH_TIMEOUT_MS = 1500;
+/** Extra rows taken from the snapshot so a place taken down since the build never leaves the deck short. */
+export const HYDRATION_OVERFETCH = 10;
 export const PLACE_CELL_SCORE_FLOOR = 80;
 /** Radii up to this use level-0 cells (0.1 deg); larger radii use level 1 (0.5 deg). */
 export const LEVEL0_MAX_RADIUS_M = 10_000;
 
 const SIGNAL_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const CELL_RE = /^[01]:-?[0-9]{1,4}:-?[0-9]{1,4}$/;
+
+/** Mirrors SQL public.issue_4943_cell_id_in_bounds. */
+export function cellInBounds(cell: string): boolean {
+  if (!CELL_RE.test(cell)) return false;
+  const [level, la, lo] = cell.split(':').map(Number);
+  return level === 0
+    ? la >= -900 && la <= 900 && lo >= -1800 && lo <= 1800
+    : la >= -180 && la <= 180 && lo >= -360 && lo <= 360;
+}
 
 export function cellSize(level: 0 | 1): number {
   return level === 0 ? 0.1 : 0.5;
@@ -53,7 +66,8 @@ export function coverCells(lat: number, lng: number, radiusM: number): string[] 
   const maxAbsLat = Math.min(89.9, Math.max(Math.abs(latMin), Math.abs(latMax)));
   const dLng = radiusM / (110_000 * Math.cos((maxAbsLat * Math.PI) / 180));
   const segments: Array<[number, number]> = [];
-  if (dLng >= 180) {
+  // Within reach of a pole every longitude is close: cover them all.
+  if (dLng >= 180 || Math.max(Math.abs(latMin), Math.abs(latMax)) >= 89.9) {
     segments.push([-180, 180]);
   } else {
     const lo = lng - dLng;
@@ -98,6 +112,8 @@ export interface CellSnapshot {
   contract: number;
   signal: string;
   cell: string;
+  /** 'built' | 'empty' are answers; 'unbuilt' (never served by the route) is not. */
+  state: 'built' | 'empty' | 'unbuilt';
   version: number | null;
   builtAt: string | null;
   rows: CellRow[];
@@ -126,6 +142,7 @@ export interface ServableQuery {
 export interface ServingDeps {
   fetch?: FetchLike;
   origin?: string;
+  timeoutMs?: number;
   /** Service-role client (rpc + from), used for the FX projection and hydration only. */
   db: any;
 }
@@ -139,10 +156,10 @@ export function placesUrl(origin: string, signalId: string, cell: string): strin
 /** Fetches every cell once per (signal, cell) for one request. */
 export class CellCache {
   private readonly pending = new Map<string, Promise<CellRow[]>>();
-  constructor(private readonly deps: Pick<ServingDeps, 'fetch' | 'origin'>) {}
+  constructor(private readonly deps: Pick<ServingDeps, 'fetch' | 'origin' | 'timeoutMs'>) {}
 
   rows(signalId: string, cell: string): Promise<CellRow[]> {
-    if (!SIGNAL_RE.test(signalId) || !CELL_RE.test(cell)) {
+    if (!SIGNAL_RE.test(signalId) || !cellInBounds(cell)) {
       return Promise.reject(new ServingError(`invalid serving key ${signalId}/${cell}`));
     }
     const key = `${signalId}|${cell}`;
@@ -150,14 +167,26 @@ export class CellCache {
     if (!hit) {
       const doFetch = this.deps.fetch ?? fetch;
       const url = placesUrl(this.deps.origin ?? SERVING_ORIGIN, signalId, cell);
-      hit = doFetch(url, { headers: { accept: 'application/json' } }).then(async (res) => {
+      const timeoutMs = this.deps.timeoutMs ?? SERVING_FETCH_TIMEOUT_MS;
+      hit = (async () => {
+        let res: Response;
+        try {
+          res = await doFetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+        } catch (err) {
+          throw new ServingError(`serving fetch failed for ${signalId}/${cell}: ${(err as Error)?.name ?? 'error'}`);
+        }
         if (!res.ok) throw new ServingError(`serving ${res.status} for ${signalId}/${cell}`);
-        const body = await res.json() as CellSnapshot;
-        if (body?.contract !== 1 || !Array.isArray(body.rows)) {
-          throw new ServingError(`serving contract mismatch for ${signalId}/${cell}`);
+        let body: CellSnapshot;
+        try {
+          body = await res.json() as CellSnapshot;
+        } catch {
+          throw new ServingError(`serving body unreadable for ${signalId}/${cell}`);
+        }
+        if (body?.contract !== 2 || !Array.isArray(body.rows) || (body.state !== 'built' && body.state !== 'empty')) {
+          throw new ServingError(`serving snapshot not usable for ${signalId}/${cell} (state ${String(body?.state)})`);
         }
         return body.rows;
-      });
+      })();
       this.pending.set(key, hit);
     }
     return hit;
@@ -231,6 +260,7 @@ export async function selectServableRows(
   q: ServableQuery,
   cache: CellCache,
   db: any,
+  overfetch = 0,
 ): Promise<CellRow[]> {
   if (!(q.filterMin >= PLACE_CELL_SCORE_FLOOR)) {
     throw new ServingError(`filter_min ${q.filterMin} is below the serving floor ${PLACE_CELL_SCORE_FLOOR}`);
@@ -249,7 +279,7 @@ export async function selectServableRows(
   }
   const priced = await applyPriceFilter(inRange, q.price, db);
   priced.sort(compareRows);
-  return priced.slice(0, Math.max(0, q.limit));
+  return priced.slice(0, Math.max(0, q.limit) + Math.max(0, overfetch));
 }
 
 const HYDRATE_COLUMNS = [

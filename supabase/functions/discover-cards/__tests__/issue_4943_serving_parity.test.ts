@@ -3,6 +3,9 @@
 // MINGLA-INVARIANT: I-4943-A1-CLIENT | issue #4943 | servingClient.selectServableRows over the cell snapshots returns exactly the legacy issue_1384_query_servable_places_by_signal rows in the legacy order (24 captured pg17 cases: 2 cities x 3 signals x 2 price filters x 2 radii, with exclusions, a limit and a cross-currency price filter), and coverCells covers every point within the radius.
 // MINGLA-INVARIANT: I-4943-G1-DECK | issue #4943 | in the snapshot cohort a deck open makes zero calls to the shared RPC issue_1384_query_servable_places_by_signal, serves the same cards in the same order as the legacy path, and re-reads place_pool once at most; at pct 0 nothing changes.
 //
+// MINGLA-INVARIANT: I-4943-F1-FALLBACK | issue #4943 | in the snapshot cohort, a chip whose snapshot cannot be used (route 5xx, a cell not built yet, an unreadable body, a fetch slower than the timeout, or a failed hydration read) is answered by the legacy RPC for that chip, so the deck is the legacy deck: never an error deck, never a silently missing or empty category.
+// MINGLA-INVARIANT: I-4943-F5-TAKEDOWN | issue #4943 | a place taken down after the snapshot was built is never served, and the chip still returns as many places as the legacy RPC would (the snapshot is over-read before hydration and trimmed after).
+//
 // FAILS-ON-REVERT: S-1 fails on the pre-#4943 discover-cards (it always calls the shared RPC);
 // P-1 fails if the overlay's order, radius, floor, exclusion or price predicate drifts from the
 // legacy RPC; C-1..C-4 fail if the grid cover misses a cell.
@@ -49,7 +52,8 @@ function cellFetch(cells: Record<string, CellRow[]>, seen: string[] = []) {
     assertEquals(`${u.origin}${u.pathname}`, `${SERVING_ORIGIN}/api/explore/v1/places`);
     const key = `${u.searchParams.get('signal')}|${u.searchParams.get('cell')}`;
     return Promise.resolve(new Response(JSON.stringify({
-      contract: 1, signal: u.searchParams.get('signal'), cell: u.searchParams.get('cell'),
+      contract: 2, signal: u.searchParams.get('signal'), cell: u.searchParams.get('cell'),
+      state: cells[key] ? 'built' : 'empty',
       version: cells[key] ? 1 : null, builtAt: null, rows: cells[key] ?? [],
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
   };
@@ -100,6 +104,12 @@ Deno.test('C-3 the cover splits at the antimeridian', () => {
   const cover = coverCells(-17.7, 179.98, 8000);
   assert(cover.some((c) => c.endsWith(':1799')), 'east side');
   assert(cover.some((c) => c.endsWith(':-1800')), 'wrapped west side');
+});
+
+Deno.test('C-5 near a pole every longitude is covered', () => {
+  const cover = coverCells(89.95, 0, 15000);
+  const lngCols = new Set(cover.map((c) => c.split(':')[2]));
+  assertEquals(lngCols.size, 721, 'every level-1 longitude column from -360 to 360');
 });
 
 Deno.test('C-4 the cell id matches SQL issue_4943_cell_id (floor of IEEE division)', () => {
@@ -204,24 +214,25 @@ Deno.test('H-1 hydration keeps the legacy row shape, drops places taken down sin
 const USER = { lat: 6.45, lng: 3.4 };
 const ALL_DAY = { periods: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ open: { day, hour: 0, minute: 0 }, close: { day, hour: 23, minute: 59 } })) };
 // signal -> places (id, score, reviews, lat offset)
-const SIGNAL_PLACES: Record<string, Array<[string, number, number | null, number]>> = {
+const DEFAULT_PLACES: Record<string, Array<[string, number, number | null, number]>> = {
   drinks: [['d1', 190, 50, 0.001], ['d2', 180, null, 0.02], ['d3', 170, 900, -0.3], ['d4', 125, 10, 0.004], ['d5', 119, 99, 0.002]],
   play: [['p1', 200, 10, 0.01], ['p2', 150, 20, -0.05], ['d1', 140, 50, 0.001]],
 };
 
-function deckDb(snapshotPct: number) {
+function deckDb(snapshotPct: number, SIGNAL_PLACES: Record<string, Array<[string, number, number | null, number]>> = DEFAULT_PLACES, takenDown = new Set<string>()) {
   const calls: string[] = [];
   const placeReads: string[][] = [];
   const all = new Map<string, Record<string, unknown>>();
   for (const [sig, places] of Object.entries(SIGNAL_PLACES)) {
     for (const [id, , reviews, dLat] of places) {
-      all.set(id, { ...placeRow(id, { lat: USER.lat + dLat, lng: USER.lng, review_count: reviews, opening_hours: ALL_DAY }), sig });
+      all.set(id, { ...placeRow(id, { lat: USER.lat + dLat, lng: USER.lng, review_count: reviews, opening_hours: ALL_DAY, is_servable: !takenDown.has(id) }), sig });
     }
   }
-  const legacyRows = (sig: string, filterMin: number, exclude: string[]) =>
+  const legacyRows = (sig: string, filterMin: number, exclude: string[], limit: number) =>
     (SIGNAL_PLACES[sig] ?? [])
-      .filter(([id, score]) => score >= filterMin && !exclude.includes(id))
+      .filter(([id, score]) => score >= filterMin && !exclude.includes(id) && !takenDown.has(id))
       .sort((a, b) => b[1] - a[1] || (b[2] ?? -1) - (a[2] ?? -1))
+      .slice(0, limit)
       .map(([id, score]) => {
         const p = all.get(id)!;
         return {
@@ -239,7 +250,7 @@ function deckDb(snapshotPct: number) {
     rpc(fn: string, args: Record<string, unknown> = {}) {
       calls.push(fn);
       if (fn === 'issue_1384_query_servable_places_by_signal') {
-        return Promise.resolve({ data: legacyRows(String(args.p_signal_id), Number(args.p_filter_min), (args.p_exclude_place_ids as string[]) ?? []), error: null });
+        return Promise.resolve({ data: legacyRows(String(args.p_signal_id), Number(args.p_filter_min), (args.p_exclude_place_ids as string[]) ?? [], Number(args.p_limit)), error: null });
       }
       if (fn === 'get_effective_tier') return Promise.resolve({ data: 'free', error: null });
       if (fn === 'issue_1384_supported_currencies') return Promise.resolve({ data: [{ code: 'NGN', minor_unit_exponent: 2 }], error: null });
@@ -270,7 +281,7 @@ function deckDb(snapshotPct: number) {
   return client;
 }
 
-function snapshotCells(): Record<string, CellRow[]> {
+function snapshotCells(SIGNAL_PLACES = DEFAULT_PLACES): Record<string, CellRow[]> {
   const cells: Record<string, CellRow[]> = {};
   for (const [sig, places] of Object.entries(SIGNAL_PLACES)) {
     for (const [id, score, reviews, dLat] of places) {
@@ -289,20 +300,36 @@ function jwt(sub: string): string {
   return `${b64({ alg: 'none' })}.${b64({ sub })}.sig`;
 }
 
-async function deck(snapshotPct: number, travel: { mode: string; minutes: number }, exclude: string[] = []) {
+type DeckOpts = {
+  places?: Record<string, Array<[string, number, number | null, number]>>;
+  takenDown?: Set<string>;
+  fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  categories?: string[];
+  limit?: number;
+  timeoutMs?: number;
+};
+
+async function deck(snapshotPct: number, travel: { mode: string; minutes: number }, exclude: string[] = [], o: DeckOpts = {}) {
   resetVenueDeckFlagCacheForTests();
   resetAdminPctCacheForTests();
-  const db = deckDb(snapshotPct);
+  const places = o.places ?? DEFAULT_PLACES;
+  const db = deckDb(snapshotPct, places, o.takenDown);
   const seen: string[] = [];
   const req = new Request('https://example.test/functions/v1/discover-cards', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt('u-4943')}` },
     body: JSON.stringify({
-      categories: ['drinks_and_music', 'play'], location: USER, travelMode: travel.mode,
+      categories: o.categories ?? ['drinks_and_music', 'play'], location: USER, travelMode: travel.mode,
       travelConstraintValue: travel.minutes, dateOption: 'today', excludeCardIds: exclude,
+      ...(o.limit ? { limit: o.limit } : {}),
     }),
   });
-  const res = await handleDiscoverCards(req, { adminClient: db, servingFetch: cellFetch(snapshotCells(), seen) });
+  const base = cellFetch(snapshotCells(places), seen);
+  const res = await handleDiscoverCards(req, {
+    adminClient: db,
+    servingFetch: o.fetch ? (url: string, init?: RequestInit) => { seen.push(url); return o.fetch!(url, init); } : base,
+    servingTimeoutMs: o.timeoutMs,
+  });
   const body = await res.json();
   return { db, seen, body, status: res.status };
 }
@@ -325,3 +352,81 @@ for (const travel of [{ mode: 'walking', minutes: 30 }, { mode: 'driving', minut
     assertEquals(served.db.placeReads.length, 1, 'one place_pool read for hydration; enrichment is not repeated');
   });
 }
+
+// ── F: fallbacks and takedowns (rework after the tester's FAIL on 33584188d1) ──
+
+const DRIVE = { mode: 'driving', minutes: 60 };
+const legacyCalls = (d: { db: { calls: string[] } }) => d.db.calls.filter((c) => c === 'issue_1384_query_servable_places_by_signal').length;
+const status = (code: number, body: unknown = { error: 'x' }) => () =>
+  Promise.resolve(new Response(JSON.stringify(body), { status: code, headers: { 'content-type': 'application/json' } }));
+
+Deno.test('F1-a the route failing (502) serves the legacy deck, not an error deck', async () => {
+  const legacy = await deck(0, DRIVE, ['p2']);
+  const served = await deck(100, DRIVE, ['p2'], { fetch: status(502) });
+  assertEquals(served.status, 200);
+  assertEquals(legacyCalls(served), 2, 'each chip fell back to the legacy RPC');
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+});
+
+Deno.test('F1-b one chip failing falls back for that chip only; no category goes missing', async () => {
+  const legacy = await deck(0, DRIVE, ['p2']);
+  const good = cellFetch(snapshotCells());
+  const served = await deck(100, DRIVE, ['p2'], {
+    fetch: (url) => new URL(url).searchParams.get('signal') === 'play' ? status(500)() : good(url),
+  });
+  assertEquals(legacyCalls(served), 1, 'only the failing chip used the legacy RPC');
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+});
+
+Deno.test('F1-c an unreadable body falls back', async () => {
+  const legacy = await deck(0, DRIVE, ['p2']);
+  const served = await deck(100, DRIVE, ['p2'], { fetch: () => Promise.resolve(new Response('<html>oops', { status: 200 })) });
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+});
+
+Deno.test('F2 a cell not built yet (503, or state unbuilt) falls back instead of serving an empty deck', async () => {
+  const legacy = await deck(0, DRIVE, ['p2']);
+  assert(legacy.body.cards.length > 0);
+  const notReady = await deck(100, DRIVE, ['p2'], { fetch: status(503, { error: 'not_ready' }) });
+  assertEquals(strip(notReady.body.cards), strip(legacy.body.cards));
+  const unbuilt = await deck(100, DRIVE, ['p2'], {
+    fetch: (url) => {
+      const u = new URL(url);
+      return status(200, { contract: 2, signal: u.searchParams.get('signal'), cell: u.searchParams.get('cell'), state: 'unbuilt', version: null, builtAt: null, rows: [] })();
+    },
+  });
+  assertEquals(strip(unbuilt.body.cards), strip(legacy.body.cards));
+  assertEquals(legacyCalls(unbuilt), 2);
+});
+
+Deno.test('F6 a hung route is abandoned after the timeout and the chip falls back', async () => {
+  const legacy = await deck(0, DRIVE, ['p2']);
+  const hang = (_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(new Response('{}', { status: 200 })), 2000);
+    init?.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('timed out', 'TimeoutError')); });
+  });
+  const t0 = Date.now();
+  const served = await deck(100, DRIVE, ['p2'], { fetch: hang, timeoutMs: 100 });
+  assert(Date.now() - t0 < 1500, `the deck waited ${Date.now() - t0} ms for a hung route`);
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+});
+
+Deno.test('F6-b the default timeout is about 1.5 s', async () => {
+  const { SERVING_FETCH_TIMEOUT_MS } = await import('../../_shared/servingClient.ts');
+  assert(SERVING_FETCH_TIMEOUT_MS >= 1000 && SERVING_FETCH_TIMEOUT_MS <= 2000);
+});
+
+Deno.test('F5 a place taken down after the build is not served and the chip is not one short', async () => {
+  // 110 drinks places in range, limit 100: the chip's cap is 100.
+  const many: Record<string, Array<[string, number, number | null, number]>> = {
+    drinks: Array.from({ length: 110 }, (_, k) => [`m${String(k).padStart(3, '0')}`, 199 - k * 0.5, 1000 - k, 0.001 + k * 0.0001]),
+  };
+  const takenDown = new Set(['m003']);
+  const legacy = await deck(0, DRIVE, [], { places: many, takenDown, categories: ['drinks_and_music'], limit: 100 });
+  const served = await deck(100, DRIVE, [], { places: many, takenDown, categories: ['drinks_and_music'], limit: 100 });
+  assertEquals(legacy.body.cards.length, 100);
+  assertEquals(served.body.cards.length, 100, 'the chip still returns its full 100');
+  assertEquals(served.body.cards.some((c: any) => c.id === 'm003'), false, 'the taken-down place is never served');
+  assertEquals(strip(served.body.cards), strip(legacy.body.cards));
+  assertEquals(legacyCalls(served), 0);
+});

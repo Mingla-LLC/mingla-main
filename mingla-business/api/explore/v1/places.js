@@ -9,21 +9,42 @@
 // applies everything personal (radius, exclusions, price filter, limit) itself.
 //
 // CACHING (gate G4). A hit is shared by everyone: `cdn-cache-control:
-// s-maxage=60, stale-while-revalidate=60` and a `vercel-cache-tag` naming the
-// cell, so a CDN hit costs the database nothing. The window keeps a change
-// visible within the 1-2 minutes Seth approved on #4943 without a purge (the
-// tag is there for the event-driven purge of a later step). The handler never
-// reads cookies or authorization and varies only on encoding, so a cached copy
-// is valid for every viewer. Errors and bad requests are never cached.
+// s-maxage=20, stale-while-revalidate=10` and a `vercel-cache-tag` naming the
+// cell, so a CDN hit costs the database nothing. With the builder's one-minute
+// tick that keeps a rescore or price edit visible within the 1-2 minutes Seth
+// approved on #4943 without a purge (the tag is there for the event-driven
+// purge of a later step). The handler never reads cookies or authorization and
+// varies only on encoding, so a cached copy is valid for every viewer. Errors,
+// bad requests and cells not built yet are never cached; the deck answers
+// those chips from the legacy RPC.
+//
+// INPUT BOUNDS. Only the deck's known signals and in-grid cell ids are
+// accepted; anything else is a 400 before any database call.
 const { requestRpcJson } = require("../../../server/supabaseRpc");
 
 const firstQueryValue = (value) => (Array.isArray(value) ? value[0] : value);
 
-const SIGNAL = /^[a-z][a-z0-9_]{0,63}$/;
-const CELL = /^[01]:-?[0-9]{1,4}:-?[0-9]{1,4}$/;
+// The signals the deck serves (discover-cards CATEGORY_TO_SIGNAL; a test keeps
+// the two in step).
+const SIGNALS = new Set([
+  "brunch", "casual_food", "creative_arts", "drinks", "fine_dining", "icebreakers",
+  "lively", "movies", "nature", "play", "romantic", "scenic", "theatre",
+]);
+const CELL = /^([01]):(-?[0-9]{1,4}):(-?[0-9]{1,4})$/;
 const ALLOWED_PARAMS = new Set(["cell", "signal"]);
 
-const CDN_SHARED = "s-maxage=60, stale-while-revalidate=60";
+// Mirrors SQL public.issue_4943_cell_id_in_bounds.
+const cellInBounds = (cell) => {
+  const m = CELL.exec(cell);
+  if (!m) return false;
+  const la = Number(m[2]);
+  const lo = Number(m[3]);
+  return m[1] === "0"
+    ? la >= -900 && la <= 900 && lo >= -1800 && lo <= 1800
+    : la >= -180 && la <= 180 && lo >= -360 && lo <= 360;
+};
+
+const CDN_SHARED = "s-maxage=20, stale-while-revalidate=10";
 
 const send = (res, status, body, tag) => {
   res.statusCode = status;
@@ -52,8 +73,8 @@ module.exports = async function explorePlacesHandler(req, res) {
   const cell = firstQueryValue(query.cell);
   const signal = firstQueryValue(query.signal);
   // One canonical URL per snapshot: anything else would split the cache.
-  if (extra || typeof cell !== "string" || !CELL.test(cell) ||
-      typeof signal !== "string" || !SIGNAL.test(signal)) {
+  if (extra || typeof cell !== "string" || !cellInBounds(cell) ||
+      typeof signal !== "string" || !SIGNALS.has(signal)) {
     send(res, 400, { error: "bad_request" }, null);
     return;
   }
@@ -62,8 +83,14 @@ module.exports = async function explorePlacesHandler(req, res) {
       p_signal_id: signal,
       p_cell_id: cell,
     });
-    if (!data || data.contract !== 1 || !Array.isArray(data.rows)) {
+    if (!data || data.contract !== 2 || !Array.isArray(data.rows)) {
       send(res, 502, { error: "upstream_unavailable" }, null);
+      return;
+    }
+    if (data.state !== "built" && data.state !== "empty") {
+      // Not built yet: never cached, so the first request after the build
+      // gets the real snapshot.
+      send(res, 503, { error: "not_ready" }, null);
       return;
     }
     send(res, 200, data, `cell:${signal}:${cell}`);
