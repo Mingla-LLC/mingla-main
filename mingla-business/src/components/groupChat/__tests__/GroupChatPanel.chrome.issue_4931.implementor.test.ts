@@ -24,6 +24,13 @@ describe("GroupChatPanel chrome (#4931)", () => {
     expect(src).toMatch(/Header|Guest chat/);
   });
 
+  // #4931 retest: one hint line (the old "Replies are off" chip repeated it) and one ⋯ (the header
+  // ⋯ opened the same sheet as the mode bar's; the mode bar's is the only one in the embedded thread).
+  test("ADVERSARIAL: no Replies-are-off chip and exactly one ... button", () => {
+    expect(src).not.toMatch(/messages\.replies_off/);
+    expect(src.match(/onPress=\{\(\) => setModerationOpen\(true\)\}/g) ?? []).toHaveLength(1);
+  });
+
   test("composer: placeholder names the audience and send is a round 42pt paper circle", () => {
     expect(src).toMatch(/Message \$\{guestCount\}/);
     expect(src).toMatch(/Message everyone/);

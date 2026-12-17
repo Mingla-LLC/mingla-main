@@ -5,7 +5,6 @@ import { StyleSheet, View } from "react-native";
 import { ensureMessagesEnglish } from "../../src/components/groupChat/LazyGroupChatPanel";
 import { createRetryableLazyErrorBoundary } from "../../src/components/ui/RetryableLazyBoundary";
 import { color } from "../../src/constants/designSystem";
-import { PushOffBanner } from "../../src/components/notifications/PushOffBanner";
 
 /**
  * #4304 — the inbox screen (src/components/messages/BrandGroupInboxScreen.tsx)
@@ -27,8 +26,6 @@ const LazyBrandGroupInboxScreen = createRetryableLazyErrorBoundary<Record<string
 export default function MessagesIndexRoute(): React.ReactElement {
   return (
     <View style={styles.screen} testID="brand-groups-messages-route">
-      {/* #4931 §5.7 — "Notifications are off" with its fix. */}
-      <PushOffBanner testID="messages-push-off-banner" />
       <LazyBrandGroupInboxScreen />
     </View>
   );

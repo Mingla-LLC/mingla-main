@@ -41,6 +41,7 @@ const mockRosterCalls: RosterInput[] = [];
 const mockLoadMore = jest.fn(() => Promise.resolve());
 let mockRows: unknown[] = [];
 let mockSummaryLoaded = true;
+let mockSummaryGuests: number | undefined;
 let mockHasNextPage = false;
 jest.mock("../../../hooks/useGuestRosterList", () => ({
   useGuestRoster: (input: RosterInput) => {
@@ -51,7 +52,7 @@ jest.mock("../../../hooks/useGuestRosterList", () => ({
         summary: !mockSummaryLoaded ? undefined : {
           all: mockRows.length, notResponded: 0, confirmed: mockRows.length, needsAttention: 0,
           invited: 0, notSent: 0, sending: 0, inviteFailed: 0, watermark: 1,
-          days: { [DAY_1]: 3, [DAY_2]: 1 }, generatedAt: "2026-12-10T20:00:00Z",
+          guests: mockSummaryGuests, days: { [DAY_1]: 3, [DAY_2]: 1 }, generatedAt: "2026-12-10T20:00:00Z",
         },
         nextCursor: null, staleAfter: "2026-12-10T20:00:30Z", canBulkActions: false, canExport: true,
       },
@@ -145,6 +146,7 @@ const flat = (node: TestInstance): Record<string, unknown> => StyleSheet.flatten
 beforeEach(() => {
   mockRows = [baseRow, longRow];
   mockSummaryLoaded = true;
+  mockSummaryGuests = undefined;
   mockHasNextPage = false;
   mockRosterCalls.length = 0;
 });
@@ -196,6 +198,18 @@ describe("issue #4931 guest list behaviour", () => {
     for (const chip of chips) expect(String(chip.props.accessibilityLabel)).not.toMatch(/\d/);
     const [header] = r.root.findAll((n) => n.type === "ScreenHeaderProbe");
     expect(header.props.subtitle).toBeUndefined();
+  });
+
+  // #4931 retest: the subtitle counts people like the event's Guests tile (summary.guests, the
+  // #4830 rule), not rows; the sheet never repeats the party line ("1 active tickets").
+  test("ADVERSARIAL: subtitle counts people like the Guests tile; the sheet has no duplicate party line", async () => {
+    mockSummaryGuests = 11;
+    const r = await mount(<GuestRosterExperience {...baseProps} />);
+    const [header] = r.root.findAll((n) => n.type === "ScreenHeaderProbe");
+    expect(String(header.props.subtitle)).toMatch(/^11 /);
+    const [row] = r.root.findAll((n) => String(n.props.accessibilityLabel ?? "").startsWith("Maximilian") && typeof n.props.onPress === "function");
+    await act(async () => { (row.props.onPress as () => void)(); });
+    expect(r.root.findAll((n) => n.children.some((c) => typeof c === "string" && /active ticket/.test(c)))).toHaveLength(0);
   });
 
   test("Remove is the last control in the sheet and asks before removing", async () => {

@@ -95,15 +95,19 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
 
   return (
     <>
-      <TopBar
-        leftKind="back"
-        backIcon={leading === "close" ? "close" : "chevL"}
-        onBack={onLeadingPress}
-        titleAlign="left"
-        titleSlot={titleSlot}
-        rightSlot={rightSlot}
-        testID={testID}
-      />
+      {/* #4931 retest P3: the same 16pt side inset as the other Host screens'
+          top bars (Event, Home); the capsule never runs edge to edge. */}
+      <View style={styles.inset}>
+        <TopBar
+          leftKind="back"
+          backIcon={leading === "close" ? "close" : "chevL"}
+          onBack={onLeadingPress}
+          titleAlign="left"
+          titleSlot={titleSlot}
+          rightSlot={rightSlot}
+          testID={testID}
+        />
+      </View>
       {hasMenu ? (
         <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} snapPoint="half" testID="screen-header-menu">
           <View style={styles.menu}>
@@ -133,6 +137,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
 };
 
 const styles = StyleSheet.create({
+  inset: { paddingHorizontal: space[4] },
   titleBlock: { flexShrink: 1, flexGrow: 1, minWidth: 0 },
   title: { fontSize: 17, lineHeight: 22, fontWeight: "600", color: color.textStrong },
   subRow: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },

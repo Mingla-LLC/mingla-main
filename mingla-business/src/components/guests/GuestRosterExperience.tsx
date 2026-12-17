@@ -408,16 +408,16 @@ const GuestDetailSheet: React.FC<{
             </Text>
           </View>
         ))}
-        <Text style={styles.sectionTitle}>Party and admission</Text>
+        {/* #4931: party and check-in live in the facts card; only the RSVP state is left here. */}
         {row.rsvpStatus !== null ? (
-          <Text style={styles.detailBody}>
-            RSVP: {row.rsvpStatus.replaceAll("_", " ")}
-            {row.rsvpApprovalStatus !== null ? ` · ${row.rsvpApprovalStatus.replaceAll("_", " ")}` : ""}
-          </Text>
+          <>
+            <Text style={styles.sectionTitle}>Party and admission</Text>
+            <Text style={styles.detailBody}>
+              RSVP: {row.rsvpStatus.replaceAll("_", " ")}
+              {row.rsvpApprovalStatus !== null ? ` · ${row.rsvpApprovalStatus.replaceAll("_", " ")}` : ""}
+            </Text>
+          </>
         ) : null}
-        <Text style={styles.detailBody}>
-          {row.party.size} {row.party.size === 1 ? "person" : "people"} · {row.party.activeTickets} active tickets · {row.party.checkedIn} checked in
-        </Text>
         {isInviteeRow(row) ? (
           <InviteeActions row={row} disabled={actionsDisabled} pending={actionPending}
             onResend={(action, channels) => onPreviewAction(action, channels)} onRemove={onRemove}
@@ -771,7 +771,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         leading="close"
         onLeadingPress={onBack}
         title={headcount.title}
-        subtitle={query.isFetching ? "Refreshing…" : summary !== undefined ? `${summary.all} ${headcountForCount(summary.all)}` : undefined}
+        subtitle={query.isFetching ? "Refreshing…" : summary !== undefined ? `${summary.guests ?? summary.all} ${headcountForCount(summary.guests ?? summary.all)}` : undefined}
         live
         actions={[{ icon: "search", label: `Search ${headcount.plural}`, onPress: () => setSearchOpen((value) => !value), testID: "guest-roster-search" }]}
         menu={menuItems}

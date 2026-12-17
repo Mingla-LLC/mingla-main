@@ -667,12 +667,6 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         inverted
         data={invertedMessages}
         keyExtractor={(message) => message.id}
-        ListHeaderComponent={broadcastOnly ? (
-          <View style={styles.repliesOff} accessibilityRole="text">
-            <Icon name="shield" size={13} color={color.text3} />
-            <Text style={styles.repliesOffText}>{t("messages.replies_off")}</Text>
-          </View>
-        ) : null}
         ListEmptyComponent={guestCount === 0 ? (
           <View style={styles.emptyGuests} testID="brand-guests-empty">
             <View style={styles.emptyIcon}><Icon name="megaphone" size={26} color={color.text2} /></View>
@@ -979,14 +973,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
             {`${brandName} · ${guestCount === null ? "guests" : `${guestCount} ${guestCount === 1 ? "guest" : "guests"}`}`}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open moderation"
-          onPress={() => setModerationOpen(true)}
-          style={styles.iconButton}
-        >
-          <Icon name="moreH" size={18} color={color.text1} />
-        </Pressable>
+        {/* #4931: members and settings live behind the mode bar's one ⋯ (also the only one in the embedded thread). */}
       </View>
       {teamUnavailable ? (
         <View style={styles.teamUnavailable} testID="brand-guests-team-unavailable">
@@ -1096,8 +1083,6 @@ const styles = StyleSheet.create({
   sheetRowText: { flexShrink: 1, fontSize: 16, color: color.text1 },
   sheetRowDanger: { color: color.errorText },
   messagesGuests: { backgroundColor: color.canvas },
-  repliesOff: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, marginTop: space[4], paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.full, backgroundColor: color.fill.tile },
-  repliesOffText: { color: color.text3, fontSize: 13 },
   emptyGuests: { alignItems: "center", gap: space[2], paddingHorizontal: space[6], paddingVertical: space[7] },
   emptyIcon: { width: 64, height: 64, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.status },
   emptyTitle: { color: color.text1, fontSize: 17, fontWeight: "600" },
