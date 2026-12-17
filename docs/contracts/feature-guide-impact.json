@@ -7780,6 +7780,46 @@
       "paths": [
         "mingla-marketing/scripts/issue-4936-sitemap-ownership.mjs"
       ]
+    },
+    {
+      "capability_key": "events-group-chat",
+      "paths": [
+        "app-mobile/src/utils/brandGuestMedia.ts",
+        "mingla-business/src/components/groupChat/GuestChatGifSheet.tsx",
+        "mingla-business/src/components/groupChat/guestChatComposerModel.ts",
+        "mingla-business/src/hooks/useGuestChatMute.ts",
+        "mingla-business/src/hooks/useGuestChatTyping.ts",
+        "mingla-business/src/services/groupChatMediaService.ts",
+        "supabase/migrations/20290125004931_issue_4931_brand_guest_media_checkin.sql"
+      ]
+    },
+    {
+      "capability_key": "account-notification-settings",
+      "paths": [
+        "mingla-business/src/components/notifications/PushOffBanner.tsx",
+        "mingla-business/src/hooks/usePushHealth.ts",
+        "supabase/functions/_shared/hostSpellNotify.ts",
+        "supabase/migrations/20290130004931_issue_4931_host_notifications.sql"
+      ]
+    },
+    {
+      "capability_key": "events-guest-list",
+      "paths": [
+        "mingla-business/src/components/ui/ScreenHeader.tsx",
+        "mingla-business/src/utils/guestRosterPills.ts"
+      ]
+    },
+    {
+      "capability_key": "events-fees-and-tax",
+      "paths": [
+        "mingla-business/src/components/pricing/WhoCoversCostsSection.tsx"
+      ]
+    },
+    {
+      "capability_key": "checkout-tickets",
+      "paths": [
+        "supabase/functions/reconcile-stuck-checkouts/index.ts"
+      ]
     }
   ]
 }
