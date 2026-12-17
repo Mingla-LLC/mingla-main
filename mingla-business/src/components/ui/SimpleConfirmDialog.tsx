@@ -54,6 +54,7 @@ export function SimpleConfirmDialog({
   confirmLoading = false,
   testID,
 }: SimpleConfirmDialogProps): React.ReactElement {
+  const stack = Math.max(confirmLabel.length, cancelLabel.length) > 12;
   return (
     <Modal
       visible={visible}
