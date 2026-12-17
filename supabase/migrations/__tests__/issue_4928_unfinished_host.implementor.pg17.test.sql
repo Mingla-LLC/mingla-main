@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4928-HOST-UNFINISHED-READS | issue #4928 | The host's Unfinished reads (biz_unfinished_checkout_summary, biz_unfinished_checkouts_list, biz_event_recovered_order_ids) need marketing_manager or above on the event's brand and Stop reminders (biz_unfinished_checkout_stop) needs event_manager or above: scanners, other brands, signed-out callers and unknown events are refused; every answer is an explicit key list with no email, phone, contact or wa key and no contact value; only status 'unfinished', non-test people are listed, so a paid person leaves the list and the count at once; with the checkout_recovery flag off the list and the waiting count are empty.
 -- issue #4928 S3 — the host's Unfinished tile, page, person sheet and Orders' "After reminder"
--- (20290124004928_issue_4928_unfinished_checkouts.sql §3c). Run after the full migration chain on
+-- (20290131004928_issue_4928_unfinished_checkouts.sql §3c). Run after the full migration chain on
 -- PostgreSQL 17. The H-1 allowlist in issue_4928_unfinished_checkouts.implementor.pg17.test.sql
 -- names these four functions; this suite calls each one and checks its keys (I-4928-HOST-NO-CONTACT).
 --

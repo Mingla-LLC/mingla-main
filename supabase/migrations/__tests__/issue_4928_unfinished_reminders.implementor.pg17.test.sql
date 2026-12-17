@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4928-REMIND-SEND-ONCE | issue #4928 | A reminder is marked sent only by unfinished_checkout_begin_send, which refuses (and so nothing is sent) when the person has paid, the record is not waiting, reminders are stopped, the flag is off, the message is no longer scheduled or the address already had 2 reminders for the event or 4 in 7 days (counted under one lock per address, so concurrent or same-run sends cannot pass either cap); the Finish booking token is stored only as a sha256 on the message row.
 -- issue #4928 S2 — reminder emails, Finish booking tokens and the host's Checkout reminders
--- settings (20290124004928_issue_4928_unfinished_checkouts.sql). Run after the full migration
+-- settings (20290131004928_issue_4928_unfinished_checkouts.sql). Run after the full migration
 -- chain on PostgreSQL 17.
 --
 --   C-0  the category is registered (not transactional, email only); the remind cron is scheduled
