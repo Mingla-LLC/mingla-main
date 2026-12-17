@@ -13,7 +13,7 @@ import type { ProgramAudience } from '@/lib/booking-social'
 import { liveCityOptions } from '@/lib/schedule-cities'
 import { PROGRAM_CALL_COPY } from '@/lib/program-call-copy'
 import { flowPagesContent } from '@/lib/site-pages/content'
-import { FlowOwnPage } from '@/app/apply/[slug]/flow-page'
+import { LazyFlowOwnPage as FlowOwnPage } from '@/components/flows/lazy'
 import { type FlowFormLike } from '@/lib/flows/model'
 import { PROGRAM_FLOW_KEY, servedFlow } from '@/lib/flows/address'
 

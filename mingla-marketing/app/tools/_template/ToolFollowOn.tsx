@@ -34,14 +34,19 @@ export function ToolFollowOn({ tool, runId, token }: { tool: ReportTool; runId: 
     setBusy(false)
     setFailed(true)
   }
+  // #4847 retest P1-D: the block sits under the report's <article>, so it carries the report's own scope (.rp) and
+  // section frame (.rsec: 34px sides, 16px at phone width) for the offer card's styles, and Continue is the tools'
+  // one-line solid button (.tp-go), not the action bar's white .a1, which is only styled inside that bar.
   return (
-    <div data-tool-follow-on="">
-      <Offer title="Want a hand with the next step?" body="Answer a few quick questions and we will show you what to do next. Your details are already filled in.">
-        <button type="button" className="a1" disabled={busy} aria-busy={busy} onClick={() => void open()} style={{ whiteSpace: 'nowrap' }}>
-          {busy ? 'Opening…' : 'Continue'}
-        </button>
-      </Offer>
-      {failed ? <p role="alert" className="text-sm text-text-muted">That did not open. Try again in a moment.</p> : null}
-    </div>
+    <section className="rp" data-tool-follow-on="">
+      <div className="rsec" style={{ paddingTop: 0 }}>
+        <Offer title="Want a hand with the next step?" body="Answer a few quick questions and we will show you what to do next. Your details are already filled in.">
+          <button type="button" className="tp-go" disabled={busy} aria-busy={busy} onClick={() => void open()} style={{ whiteSpace: 'nowrap' }}>
+            {busy ? 'Opening…' : 'Continue'}
+          </button>
+        </Offer>
+        {failed ? <p role="alert" className="lede">That did not open. Try again in a moment.</p> : null}
+      </div>
+    </section>
   )
 }

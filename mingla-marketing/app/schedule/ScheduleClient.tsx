@@ -41,6 +41,7 @@ import { DAY_FULL, bookCall, fetchBookingCalendar, scheduleTokenFrom, type Booki
 import { BookingMonthPicker, dayKey, fDay, fromKey, lastPickerDay, monthOf, nextOpenAfter, zoneNameAt } from './BookingMonthPicker'
 import { marketingAdContext } from '@/lib/marketing-ad-context'
 import { sessionUtm } from '@/lib/forms/utm'
+import { takeFlowsOffCarry } from '@/lib/flows/carry'
 import {
   BOOKING_ICPS,
   CREATOR_MAKES,
@@ -280,6 +281,21 @@ export function ScheduleClient({
     if (pick && (!keep || monthOf(pick) !== monthOf(current ?? pick))) setMonth(monthOf(pick))
     setPhase('ready')
   }
+
+  // #4847 retest P3: sent here by a flow the server refused (?flows=off): what they typed in its About you is kept in
+  // this tab for a moment (never in the address); use it once, so nobody types their details twice.
+  useEffect(() => {
+    if (params.get('flows') !== 'off') return
+    let store: Storage | null = null
+    try { store = window.sessionStorage } catch { store = null }
+    const c = takeFlowsOffCarry(store, Date.now())
+    if (!c) return
+    if (c.name) setName((v) => v || c.name)
+    if (c.email) setEmail((v) => v || c.email)
+    if (c.phone) setPhone((v) => v || c.phone)
+    if (c.business) setVenue((v) => v || c.business)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     captureMarketing('tool_book_view', { audience, source, venue: venue || undefined, icp: presetIcp || undefined })

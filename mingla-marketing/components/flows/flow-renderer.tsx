@@ -30,7 +30,8 @@ import {
   type BookingStep, type DetailsStep, type FlowBlock, type FlowChoice, type FlowDefinition, type FlowEntry,
   type FlowFormLike, type HandoffStep, type HandoffTarget, type PageStep, type Placement, type PlaceholderValues, type QuestionsStep,
 } from '@/lib/flows/model'
-import { cleanToken, greetingFrom, isMasked, type PrefillCard } from '@/lib/flows/prefill'
+import { cleanToken, greetingFrom, isMasked, movedFieldsWithPrefill, type PrefillCard } from '@/lib/flows/prefill'
+import { keepFlowsOffCarry } from '@/lib/flows/carry'
 import { readSocial } from '@/lib/flows/social'
 import { fireFlowLeadOnce } from '@/lib/flows/tracking'
 import './flows.css'
@@ -475,14 +476,22 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     return false
   }, [flow])
 
-  const fail = (o: Extract<FlowOutcome, { ok: false }>) => {
+  const fail = (o: Extract<FlowOutcome, { ok: false }>, sent?: { contact?: { name?: string | null; email?: string | null; phone_e164?: string | null }; answers?: Answers }) => {
     formEvent('form_submit_failed', ctx, { reason: o.kind })
     // #4847 final test P1-2: Flows was switched off after this page was made. A flow with an old booking page sends
     // the visitor there (it works without Flows); a moved form asks for a reload (it comes back as the form). Never
     // a dead end.
     if (o.kind === 'form_closed' && !preview) {
       const to = flowClosedFallback(form.key)
-      if (to) { window.location.assign(to); return }
+      if (to) {
+        // #4847 retest P3: what they typed goes with them in this tab (lib/flows/carry.ts), never in the address.
+        let store: Storage | null = null
+        try { store = window.sessionStorage } catch { store = null }
+        const biz = typeof sent?.answers?.business === 'string' ? sent.answers.business : ''
+        keepFlowsOffCarry(store, { name: sent?.contact?.name ?? carried.name, email: sent?.contact?.email || carried.email, phone: sent?.contact?.phone_e164 ?? carried.phone, business: biz || carried.business }, Date.now())
+        window.location.assign(to)
+        return
+      }
       if (flow && isMovedForm(flow)) { setFailure(FLOW_FAILURE_COPY.form_changed); return }
     }
     setFailure(FLOW_FAILURE_COPY[o.kind])
@@ -511,7 +520,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     setSending(true)
     const o = await post(from, extra)
     setSending(false)
-    if (!o.ok) { fail(o); return }
+    if (!o.ok) { fail(o, extra); return }
     if (!land(from, o)) setFailure(FLOW_FAILURE_COPY.server)
     return o
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -588,12 +597,19 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
   if (moved) {
     const nextType = stepById(flow, moved.next ?? null)?.type
     const rf: RendererForm = {
-      id: form.id, key: form.key, version: form.version, audience: form.audience, fields: moved.form_fields as unknown as RendererForm['fields'],
+      // #4847 retest P1-E: a link's masked details show on the moved form's own fields, as on a flow's About you.
+      id: form.id, key: form.key, version: form.version, audience: form.audience, fields: movedFieldsWithPrefill(moved.form_fields as unknown as RendererForm['fields'], card),
       design: flow.design, slug: typeof form.slug === 'string' ? form.slug : null, preview,
       capture: moved.save_as_they_type ? { unfinished: true } : undefined,
     }
     body = (
       <div data-flow-step="details" data-moved-form="">
+        {card ? (
+          <p className="fl-from" role="status">
+            <span className="fl-chip" data-prefill-chip="">✓ {card.source_label}</span>{' '}
+            <button type="button" className="fk-link" data-not-you="" onClick={notYou}>Not you?</button>
+          </p>
+        ) : null}
         <FormRenderer form={rf} placement={placement} spotKey={spotKey} blockId={blockId}
           sendLabel={placement === 'form_page' ? (nextType === 'booking' ? 'Send and pick a time' : 'Send application') : (design.send || 'Send')}
           onDone={() => { if (preview) { const n = previewNext(step); setFromForm(true); if (n) setStepId(n); else setEnded(true) } }}

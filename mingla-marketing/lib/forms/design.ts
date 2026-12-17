@@ -126,3 +126,12 @@ export function scrimCss(b: Backdrop): string {
   const [r, g, bl, a] = SCRIM_RGBA[b]
   return `rgba(${r},${g},${bl},${a})`
 }
+
+/**
+ * #4847 retest (P1-E, P3): a look with nothing to show (no photo, no headline, no reasons). A flow or moved form whose
+ * design is empty (a host flow never borrows the Creators words) would otherwise draw an empty dark box beside its
+ * card; the page leaves the look out and the card stands alone.
+ */
+export function lookIsEmpty(design: Pick<FormDesign, 'photo_url' | 'head' | 'em' | 'reasons'>): boolean {
+  return !design.photo_url && design.head.trim() === '' && design.em.trim() === '' && design.reasons.every((r) => r.trim() === '')
+}

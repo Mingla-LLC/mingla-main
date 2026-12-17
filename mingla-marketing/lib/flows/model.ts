@@ -238,9 +238,33 @@ const OWN_SITE_HOSTS = ['usemingla.com', 'www.usemingla.com']
 export function siteRelative(href: string): string | null {
   try {
     const u = new URL(href)
-    return u.protocol === 'https:' && OWN_SITE_HOSTS.includes(u.hostname) ? `${u.pathname}${u.search}${u.hash}` : null
+    if (u.protocol !== 'https:' || !OWN_SITE_HOSTS.includes(u.hostname)) return null
+    // Always one leading slash: a path that starts with more slashes (or backslashes) stays on this site.
+    return `/${u.pathname.replace(/^[/\\]+/, '')}${u.search}${u.hash}`
   } catch {
     return null
+  }
+}
+
+/**
+ * #4847 retest P1-E: the words over a moved form's card and in its tab title. The form's own page words first, then
+ * its design title; a tool follow-up form (made for the free tools' report follow-on) says what its follow-on block
+ * said. Never the form's internal name ("Free tool follow-ups: Venue grader"); null when there are no words.
+ */
+export const TOOL_FOLLOW_ON_WORDS = Object.freeze({
+  h: 'Want a hand with the next step?',
+  lead: 'Answer a few quick questions and we will show you what to do next.',
+})
+const TOOL_FOLLOW_UP_KEY = /^tool-(?:venues|events|trips|experiences)-followups$/
+
+export function movedFormWords(form: { key: string; own_page?: Record<string, unknown> | null }, designTitle: string): { h: string | null; em: string | null; lead: string | null } {
+  const own = (form.own_page ?? {}) as Record<string, unknown>
+  const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null)
+  const tool = TOOL_FOLLOW_UP_KEY.test(form.key)
+  return {
+    h: text(own.h) ?? text(designTitle) ?? (tool ? TOOL_FOLLOW_ON_WORDS.h : null),
+    em: text(own.em),
+    lead: text(own.lead) ?? (tool ? TOOL_FOLLOW_ON_WORDS.lead : null),
   }
 }
 

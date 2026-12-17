@@ -15,7 +15,7 @@ import { SchedulerBlock } from '@/components/site-blocks/sections/scheduler-bloc
 import { publicNoindexMetadata } from '@/lib/search/metadata'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
 import { flowPagesContent } from '@/lib/site-pages/content'
-import { FlowOwnPage } from '@/app/apply/[slug]/flow-page'
+import { LazyFlowOwnPage as FlowOwnPage } from '@/components/flows/lazy'
 import { type FlowFormLike } from '@/lib/flows/model'
 import { SCHEDULE_FLOW_KEY, flowOffRequested, servedFlow } from '@/lib/flows/address'
 

@@ -109,7 +109,8 @@ test('S-2 a refused flow sends the visitor to the working old page, never a dead
   assert.equal(address.flowClosedFallback('locals-call'), '/schedule/locals?flows=off')
   assert.equal(address.flowClosedFallback('host-night'), null, 'a flow with no old page keeps its message')
   const r = read('components/flows/flow-renderer.tsx')
-  assert.match(r, /if \(o\.kind === 'form_closed' && !preview\) \{\n\s+const to = flowClosedFallback\(form\.key\)\n\s+if \(to\) \{ window\.location\.assign\(to\); return \}\n\s+if \(flow && isMovedForm\(flow\)\) \{ setFailure\(FLOW_FAILURE_COPY\.form_changed\); return \}/)
+  // [TEST-MOD #4847 retest P3] before the visitor is sent on, About you is kept for the old page (retest C-1).
+  assert.match(r, /if \(o\.kind === 'form_closed' && !preview\) \{\n\s+const to = flowClosedFallback\(form\.key\)\n\s+if \(to\) \{[\s\S]{0,700}?window\.location\.assign\(to\)\n\s+return\n\s+\}\n\s+if \(flow && isMovedForm\(flow\)\) \{ setFailure\(FLOW_FAILURE_COPY\.form_changed\); return \}/)
 })
 
 test('D-1 a host or locals flow never falls back to the Creators application words', () => {
@@ -134,7 +135,8 @@ test('D-2 the flow page never shows the internal name', () => {
   assert.doesNotMatch(page, /form\.name/, 'the flow page never reads the internal name')
   assert.match(page, /const heading = own\.h \?\? design\.title/)
   const apply = read('app/apply/[slug]/page.tsx')
-  assert.match(apply, /title: words \|\| \(flow \? designOf\(flow\.design, r\.form\.audience\)\.title \|\| undefined : r\.form\.name\)/)
+  // [TEST-MOD #4847 retest P3] a moved form's own words come before the flow design title (retest M-3).
+  assert.match(apply, /title: words \|\| movedWords\?\.h \|\| \(flow \? designOf\(flow\.design, r\.form\.audience\)\.title \|\| undefined : r\.form\.name\)/)
 })
 
 test('C-1 answer chips: up to 3 across while a word fits, a word never breaks', () => {

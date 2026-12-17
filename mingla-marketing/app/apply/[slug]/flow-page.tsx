@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react'
 import { FlowRenderer } from '@/components/flows/flow-renderer'
 import { FormLook } from '@/components/forms/form-look'
 import { VideoHeroCard } from '@/components/forms/video-hero-card'
-import { designOf } from '@/lib/forms/design'
+import { designOf, lookIsEmpty } from '@/lib/forms/design'
 import type { VideoHeroMedia } from '@/lib/forms/video-hero'
 import { designFor, fillPlaceholders, flowOf, type FlowEntry, type FlowFormLike, type PlaceholderValues } from '@/lib/flows/model'
 import type { PrefillCard } from '@/lib/flows/prefill'
@@ -28,13 +28,17 @@ export function FlowOwnPage({ form, media, terms }: { form: FlowFormLike; media:
   const fill = (t: string | undefined) => (t ? fillPlaceholders(t, facts, fallbacks) : '')
   const dark = (own.bg ?? 'night') !== 'paper'
   const bg = BG[own.bg ?? 'night'] ?? BG.night
+  // #4847 retest P3: a look with nothing in it (no photo, words or reasons) is left out, not drawn as an empty box.
+  const noLook = !media && lookIsEmpty(design)
   return (
     <section className="ap-sec" style={{ background: bg, color: dark ? '#fff' : '#111110' }}>
-      <div className="wrap ap-grid" data-video-hero={media ? '' : undefined} data-flow-page="">
-        <div className="ap-look">
-          <FormLook design={{ ...design, head: fill(design.head), em: fill(design.em), reasons: design.reasons.map(fill) }} />
-          {media ? <VideoHeroCard formId={form.id} formKey={form.key} hero={design.hero} media={media} head={design.head} em={design.em} /> : null}
-        </div>
+      <div className="wrap ap-grid" data-video-hero={media ? '' : undefined} data-no-look={noLook ? '' : undefined} data-flow-page="">
+        {noLook ? null : (
+          <div className="ap-look">
+            <FormLook design={{ ...design, head: fill(design.head), em: fill(design.em), reasons: design.reasons.map(fill) }} />
+            {media ? <VideoHeroCard formId={form.id} formKey={form.key} hero={design.hero} media={media} head={design.head} em={design.em} /> : null}
+          </div>
+        )}
         <div className="ap-card">
           <div className="ap-copy">
             {/* #4847 final test P1-3: the flow's own words; its internal name never shows to visitors. */}

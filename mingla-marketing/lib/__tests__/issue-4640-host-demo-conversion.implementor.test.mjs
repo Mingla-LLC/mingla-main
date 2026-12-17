@@ -55,7 +55,9 @@ test('#4640 a dedicated Host form page renders the approved photo column at the 
   const kitCss = read('components/forms/kit/kit.css')
   const css = read('components/forms/forms.css')
 
-  assert.match(page, /const design = designOf\(form\.design\)/)
+  // [TEST-MOD #4847 retest P1-E] a form moved to Flows reads its design with its audience (a host form never borrows
+  // the Creators words); a form still reads it as before. An empty moved look is left out (data-no-look).
+  assert.match(page, /const design = designOf\(form\.design, moved \? form\.audience : undefined\)/)
   assert.match(page, /<div className="ap-look">\s*<FormLook design=\{design\} \/>/)
   assert.match(page, /<div className="ap-card">\s*<div className="ap-copy">/)
   assert.match(kit, /design\.layout === 'page'[\s\S]*<FormLook design=\{design\} compact=\{phone\} \/>/)

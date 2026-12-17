@@ -46,3 +46,26 @@ export function greetingFrom(card: PrefillCard | null): string | null {
   const first = n.trim().split(/\s+/)[0]
   return first ? first : null
 }
+
+/** A form field as a moved form's own About you carries it (lib/forms/contract FormField, the parts read here). */
+export interface MovedFieldLike { key: string; type: string; required: boolean; placeholder?: string; help?: string }
+
+/**
+ * #4847 retest P1-E - a moved form's own fields, dressed with the masked card exactly as a flow's About you is: the
+ * phone and email say what the link holds and ask the person to type it to confirm, the name shows the masked name and
+ * is no longer required (the server fills it from the card). Nothing is filled in as a value: a masked value is never
+ * sent back as an answer. With no card the fields come back as they are.
+ */
+export function movedFieldsWithPrefill<F extends MovedFieldLike>(fields: readonly F[], card: PrefillCard | null): F[] {
+  if (!card) return fields.slice()
+  const hint = (v: string) => `On your link: ${v}. Type it to confirm.`
+  return fields.map((f) => {
+    const kind = f.type === 'phone' || f.key === 'whatsapp' || f.key === 'phone' ? 'phone'
+      : f.type === 'email' || f.key === 'email' ? 'email'
+      : f.type === 'name' || f.key === 'name' ? 'name' : null
+    if (kind === 'phone' && card.masked.phone) return { ...f, help: hint(card.masked.phone) }
+    if (kind === 'email' && card.masked.email) return { ...f, placeholder: card.masked.email, help: hint(card.masked.email) }
+    if (kind === 'name' && card.masked.name) return { ...f, placeholder: card.masked.name, required: false }
+    return f
+  })
+}
