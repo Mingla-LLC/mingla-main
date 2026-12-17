@@ -57,6 +57,7 @@
 --     public.unfinished_checkout_best_method(uuid, text[]), public.unfinished_checkout_reach(uuid),
 --     public.unfinished_checkout_recently_messaged(uuid), public.unfinished_checkout_host_message_window(),
 --     public.unfinished_checkout_budget_ok(uuid, text);
+--     Restore mkt_claim_campaigns from 20280405004273.
 --     Restore biz_assert_brand_blast_allowance_v1 and biz_brand_blast_usage_v1 from 20281230004656, then
 --     drop unfinished_checkout_host_sends_this_month(uuid, text) and unfinished_checkout_host_groups_this_week(uuid).
 --     Restore marketing_audiences_query_kind_valid and marketing_messages_recipient_present from
@@ -1856,6 +1857,42 @@ BEGIN
 END;
 $fn$;
 
+-- The Blast dispatcher's claim never takes a Message campaign (body as 20280405004273, the latest
+-- on main; 'unfinished_checkouts' added to the kinds that need a sealed execution, which a Message
+-- never has). Without it, a Message all still running after 10 minutes, or one the host left part
+-- way, would be reclaimed by the cron, its queued rows fenced as failed, and sent through the
+-- generic resolver (which refuses the kind, so the campaign would end failed).
+CREATE OR REPLACE FUNCTION public.mkt_claim_campaigns(p_limit integer DEFAULT 10,p_campaign_id uuid DEFAULT NULL)
+RETURNS TABLE(id uuid,account_id uuid,brand_id uuid,audience_id uuid,channel text,channel_payload jsonb,name text,scheduled_for timestamptz)
+LANGUAGE plpgsql SET search_path=public,pg_temp AS $function$
+DECLARE
+  -- 10 minutes: ~3x the observed ~196s death point (#2509).
+  v_stale interval := interval '10 minutes';
+BEGIN
+  -- A reclaimed run's in-flight row may already be with the provider, and only some
+  -- edge versions know to leave it. Fencing it here makes a repeat impossible from
+  -- any edge: at most once per recipient, in the same statement as the claim.
+  RETURN QUERY WITH picked AS MATERIALIZED (
+    SELECT c.id, c.status AS was FROM public.marketing_campaigns c
+    WHERE ((c.status='scheduled' AND c.scheduled_for<=now())
+           OR (c.status='sending' AND c.updated_at<now()-v_stale))
+      AND (p_campaign_id IS NULL OR c.id=p_campaign_id)
+      AND EXISTS(SELECT 1 FROM public.marketing_audiences a WHERE a.id=c.audience_id AND (
+        a.query_definition->>'kind' NOT IN('all_brand_people','manual_group','brand_followers','brand_circle_extended','combined_sources','unfinished_checkouts')
+        OR EXISTS(SELECT 1 FROM public.marketing_book_send_executions e WHERE e.campaign_id=c.id)))
+    ORDER BY c.scheduled_for ASC NULLS LAST LIMIT p_limit FOR UPDATE SKIP LOCKED
+  ), fenced AS (
+    UPDATE public.marketing_messages m SET status='failed',failure_reason='interrupted_send_unconfirmed'
+     WHERE m.campaign_id IN (SELECT p.id FROM picked p WHERE p.was='sending')
+       AND m.status='queued' AND m.provider_message_id IS NULL AND m.channel IN('email','sms')
+    RETURNING 1
+  )
+  UPDATE public.marketing_campaigns mc SET status='sending',updated_at=now()
+    FROM picked p WHERE mc.id=p.id
+  RETURNING mc.id,mc.account_id,mc.brand_id,mc.audience_id,mc.channel,mc.channel_payload,mc.name,mc.scheduled_for;
+END;
+$function$;
+
 -- Creates the Blast for a Message / Message all (service role: marketing-send, action
 -- send_unfinished_v1). One campaign per method left on, one campaign group whose id is the
 -- client request id. The same id again is a replay: it answers the existing group (with each
@@ -1894,6 +1931,13 @@ BEGIN
   IF NOT COALESCE((SELECT f.is_enabled FROM public.feature_flags f WHERE f.flag_key = 'checkout_recovery'), false) THEN
     RAISE EXCEPTION 'checkout_recovery_off' USING ERRCODE = '55000';
   END IF;
+  -- A Message the host left part way (nothing claimed for 15 minutes) is closed now, so it does
+  -- not read "Sending now" for ever. Its own replay continues no further.
+  PERFORM public.unfinished_checkout_message_finalize(c.id)
+     FROM public.marketing_campaigns c
+     JOIN public.marketing_audiences a ON a.id = c.audience_id
+    WHERE c.brand_id = v_brand AND c.status = 'sending' AND c.updated_at < now() - interval '15 minutes'
+      AND a.query_definition->>'kind' = 'unfinished_checkouts';
   v_replay := public.unfinished_checkout_message_replay(p_actor_id, v_brand, p_event_id, p_client_request_id);
   IF v_replay IS NOT NULL THEN RETURN v_replay; END IF;
 
@@ -2048,6 +2092,10 @@ DECLARE
 BEGIN
   SELECT * INTO c FROM public.marketing_campaigns WHERE id = p_campaign_id;
   IF NOT FOUND OR c.status <> 'sending' THEN RETURN jsonb_build_object('skipped', 'campaign_closed'); END IF;
+  -- Heartbeat: a campaign still being worked on is never taken for abandoned (prepare closes
+  -- Message campaigns left sending for 15 minutes).
+  UPDATE public.marketing_campaigns SET updated_at = now()
+   WHERE id = c.id AND updated_at < now() - interval '1 minute';
   IF c.channel = 'push' THEN
     IF p_token_hash IS NOT NULL THEN RAISE EXCEPTION 'unfinished_checkout_invalid' USING ERRCODE = '22023'; END IF;
   ELSIF p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$' THEN

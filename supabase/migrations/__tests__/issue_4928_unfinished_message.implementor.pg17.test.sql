@@ -29,6 +29,8 @@
 --        blastsThisWeek), the claim goes through biz_assert_brand_blast_allowance_v1 and holds the
 --        blast_cap:<brand>:<channel> advisory lock; over the cap nothing is claimed
 --   M-14 push carries no Finish booking token and extends no link
+--   M-16 the Blast cron's reclaim (mkt_claim_campaigns) never takes a Message campaign; a claim
+--        heartbeats its campaign; the next Message closes one the host left part way
 --   M-15 (after the transaction, committed fixture, two sessions over dblink) two prepares with
 --        the same request id at once: the second waits on the first, hits 23505 and is answered
 --        as a replay of the same group (no error, no second group)
@@ -37,7 +39,8 @@
 -- the ON CONFLICT claim dropped M-8 fails; with the reminder skip dropped M-7 fails; with a
 -- contact written to marketing_messages M-6 fails; with the reach filters dropped M-4 fails; with
 -- the window check dropped M-12 fails; with the allowance call dropped M-13 fails; with the
--- unique_violation handler dropped M-15 fails.
+-- unique_violation handler dropped M-15 fails; without 'unfinished_checkouts' in the claim's
+-- sealed kinds M-16 fails.
 -- contact written to marketing_messages M-6 fails; with the reach filters dropped M-4 fails.
 \set ON_ERROR_STOP on
 
@@ -625,6 +628,40 @@ BEGIN
 END
 $m10$;
 
+-- M-16 the Blast dispatcher never takes a Message campaign; a stale one is closed ------------------
+DO $m16$
+DECLARE v_n integer; v_at timestamptz; s jsonb;
+BEGIN
+  PERFORM public.unfinished_checkout_message_prepare(pg_temp.u('mm'), pg_temp.u('e1'), ARRAY[pg_temp.u('nia')],
+    pg_temp.u('g_stale'), jsonb_build_object('email', jsonb_build_object('subject', 'Still waiting', 'body', 'Hi {finish_link}')));
+  INSERT INTO public.marketing_messages(campaign_id, recipient_ref, channel, status)
+  VALUES (pg_temp.u('g_stale'), pg_temp.u('nia'), 'email', 'queued');
+  UPDATE public.marketing_campaigns SET updated_at = now() - interval '20 minutes' WHERE id = pg_temp.u('g_stale');
+  SELECT count(*) INTO v_n FROM public.mkt_claim_campaigns(10, pg_temp.u('g_stale'));
+  PERFORM pg_temp.ok(v_n = 0
+      AND (SELECT status FROM public.marketing_campaigns WHERE id = pg_temp.u('g_stale')) = 'sending'
+      AND (SELECT status FROM public.marketing_messages WHERE campaign_id = pg_temp.u('g_stale')) = 'queued',
+    'M-16 the Blast cron''s reclaim never takes a Message campaign, however long it has been sending');
+  SELECT count(*) INTO v_n FROM public.mkt_claim_campaigns(50, NULL) c
+   WHERE c.audience_id IN (SELECT a.id FROM public.marketing_audiences a WHERE a.query_definition->>'kind' = 'unfinished_checkouts');
+  PERFORM pg_temp.ok(v_n = 0, 'M-16 nor any other Message campaign');
+  -- Heartbeat: a claim on a campaign marks it as being worked on.
+  PERFORM public.unfinished_checkout_message_prepare(pg_temp.u('mm'), pg_temp.u('e1'), ARRAY[pg_temp.u('pia')],
+    pg_temp.u('g_hb'), jsonb_build_object('push', jsonb_build_object('title', '{event}', 'body', 'Tap to finish.')));
+  UPDATE public.marketing_campaigns SET updated_at = now() - interval '20 minutes' WHERE id = pg_temp.u('g_hb');
+  s := public.unfinished_checkout_message_begin(pg_temp.u('g_hb'), pg_temp.u('pia'), NULL);
+  SELECT updated_at INTO v_at FROM public.marketing_campaigns WHERE id = pg_temp.u('g_hb');
+  PERFORM pg_temp.ok(s->>'skipped' = 'recently_messaged' AND v_at > now() - interval '1 minute',
+    'M-16 a claim heartbeats its campaign (a send in progress is never taken for abandoned)');
+  -- The next Message on the brand closes one left sending for 15 minutes.
+  PERFORM public.unfinished_checkout_message_prepare(pg_temp.u('mm'), pg_temp.u('e1'), ARRAY[pg_temp.u('pat')],
+    pg_temp.u('g_next'), jsonb_build_object('sms', jsonb_build_object('body', 'Finish: {finish_link}')));
+  PERFORM pg_temp.ok((SELECT status FROM public.marketing_campaigns WHERE id = pg_temp.u('g_stale')) = 'cancelled'
+      AND (SELECT status FROM public.marketing_campaigns WHERE id = pg_temp.u('g_hb')) = 'sending',
+    'M-16 the next Message closes one left part way (cancelled: nobody reached), and not one in progress');
+END
+$m16$;
+
 -- M-11 carried: test checkouts never count as recovered ------------------------------------------
 DO $m11$
 BEGIN
@@ -677,8 +714,10 @@ BEGIN
 END
 $m15fix$;
 
-SELECT extensions.dblink_connect('m15a', format('dbname=%s user=supabase_admin host=127.0.0.1', current_database()));
-SELECT extensions.dblink_connect('m15b', format('dbname=%s user=supabase_admin host=127.0.0.1', current_database()));
+-- The second connections reuse this psql session's own password, as #4541's race does.
+\getenv m15_pw PGPASSWORD
+SELECT extensions.dblink_connect('m15a', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
+SELECT extensions.dblink_connect('m15b', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'m15_pw'));
 CREATE TEMP TABLE m15_sql AS SELECT format(
   'SELECT public.unfinished_checkout_message_prepare(%L, %L, NULL, %L, %L)::text',
   md5('m15:mm')::uuid, md5('m15:e')::uuid, md5('m15:group')::uuid,
