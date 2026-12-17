@@ -34,11 +34,13 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
     optedOut: opts.optedOut === true,
     userId: opts.userId === undefined ? "u-1" : opts.userId,
     rpcResult: { data: { claimed: true, days_since_install: 2 }, error: null } as unknown,
+    rpcHeaders: [] as Record<string, string>[],
     cities: { data: [] as unknown[], error: null } as unknown,
     failSetItem: false,
     launchCity: { status: "out_of_city" } as unknown,
     launchCalls: [] as unknown[][],
-    cityGeneration: 0,
+    sessionGeneration: 0,
+    captureOptions: [] as unknown[],
   };
   const fakes = {
     "@react-native-async-storage/async-storage": {
@@ -56,12 +58,33 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
     "./supabase": {
       supabase: {
         auth: {
-          getSession: async () => ({ data: { session: world.userId ? { user: { id: world.userId } } : null } }),
+          getSession: async () => {
+            await world.onGetSession?.();
+            return {
+              data: {
+                session: world.userId
+                  ? { user: { id: world.userId }, ...(world.noToken ? {} : { access_token: `tok-${world.userId}` }) }
+                  : null,
+              },
+            };
+          },
         },
-        rpc: async (...args: unknown[]) => {
+        // The query builder: setHeader, then awaited.
+        rpc: (...args: unknown[]) => {
           rpcCalls.push(args);
-          await Promise.resolve();
-          return typeof world.rpcResult === "function" ? world.rpcResult() : world.rpcResult;
+          const call = { headers: {} as Record<string, string> };
+          world.rpcHeaders.push(call.headers);
+          const builder = {
+            setHeader: (name: string, value: string) => {
+              call.headers[name] = value;
+              return builder;
+            },
+            then: (ok: (v: unknown) => unknown, fail?: (e: unknown) => unknown) =>
+              Promise.resolve()
+                .then(() => (typeof world.rpcResult === "function" ? world.rpcResult() : world.rpcResult))
+                .then(ok, fail),
+          };
+          return builder;
         },
         from: (table: string) => ({
           select: () => ({
@@ -75,12 +98,17 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
         }),
       },
     },
+    "../store/appStore": { useAppStore: { getState: () => ({ user: world.userId ? { id: world.userId } : null }) } },
     "./postHogService": {
       postHogService: {
         setPersonProperties: (...a: unknown[]) => posthog.props.push(a),
         capture: (...a: unknown[]) => posthog.events.push(a),
         registerCity: (...a: unknown[]) => posthog.events.push(["registerCity", ...a]),
-        cityGeneration: () => world.cityGeneration,
+        sessionGeneration: () => world.sessionGeneration,
+        captureWhenReady: (e: unknown, p: unknown, o: unknown) => {
+          posthog.events.push([e, p]);
+          world.captureOptions.push(o);
+        },
       },
     },
     "../hooks/useLaunchCityGate": {
@@ -319,7 +347,7 @@ Deno.test("G-8 an answer that lands after a sign-out registers nothing; the next
     return { status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] };
   };
   const before = funnel.noteCityFromPoint(6.45, 3.4);
-  world.cityGeneration += 1; // forgetCity: sign-out or account switch
+  world.sessionGeneration += 1; // forgetCity: sign-out or account switch
   release();
   assertEquals(await before, "Lagos");
   assertEquals(world.posthog.events, []);
@@ -358,8 +386,16 @@ Deno.test("A-1 a new claim captures `activated` once with its context and sets i
   const [name, props] = world.posthog.events[0];
   assertEquals(name, "activated");
   assertEquals(props, { activation_kind: "rsvp", days_since_install: 2, event_id: "e-1" });
-  assertEquals(world.posthog.props.length, 1);
-  assertEquals(Object.keys(world.posthog.props[0][1]).sort(), ["activated_at", "activation_kind"]);
+  // Sent only as this person, with their own event id and the claim's time;
+  // the person properties ride inside the event (never the shared queue).
+  assertEquals(world.posthog.props, []);
+  const opts = world.captureOptions[0] as {
+    uuid: string; timestamp: Date; distinctId: string; setOnce: Record<string, string>;
+  };
+  assertEquals(opts.uuid, logic.activationEventUuid("u-1"));
+  assertEquals(opts.distinctId, "u-1");
+  if (!(opts.timestamp instanceof Date)) throw new Error("timestamp must be a Date");
+  assertEquals(opts.setOnce, { activated_at: opts.timestamp.toISOString(), activation_kind: "rsvp" });
   // Every context field rides on the event.
   const other = await loadFunnel();
   other.funnel.claimActivation("reservation", { card_id: "c-1", brand_id: "b-1", venue_id: "v-1" });
@@ -367,6 +403,70 @@ Deno.test("A-1 a new claim captures `activated` once with its context and sets i
   assertEquals(other.world.posthog.events[0][1], {
     activation_kind: "reservation", days_since_install: 2, card_id: "c-1", brand_id: "b-1", venue_id: "v-1",
   });
+});
+
+Deno.test("A-1b a sign-out or account switch while the server answers sends nothing", async () => {
+  const { world, funnel } = await loadFunnel();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  world.rpcResult = async () => {
+    await gate;
+    return { data: { claimed: true, days_since_install: 1 }, error: null };
+  };
+  funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  world.sessionGeneration += 1; // forgetCity
+  release();
+  await settle();
+  assertEquals(world.rpcCalls.length, 1);
+  assertEquals(world.posthog.events, []);
+  assertEquals(world.posthog.props, []);
+  // A sign-out before the action's session read is caught too.
+  const early = await loadFunnel();
+  early.funnel.claimActivation("save", { card_id: "c1" });
+  early.world.sessionGeneration += 1;
+  await settle();
+  assertEquals(early.world.posthog.events, []);
+});
+
+Deno.test("A-1c the person signed in when the server answers is someone else: nothing is sent", async () => {
+  const { world, funnel } = await loadFunnel();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  world.rpcResult = async () => {
+    await gate;
+    return { data: { claimed: true, days_since_install: 1 }, error: null };
+  };
+  funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  world.userId = "u-2"; // B signed in before the session was bumped
+  release();
+  await settle();
+  assertEquals(world.posthog.events, []);
+  // The claim is the server's now: a later try answers already_activated and
+  // sends nothing (never replayed for anyone else).
+  world.userId = "u-1";
+  world.rpcResult = { data: { claimed: false, reason: "already_activated" }, error: null };
+  funnel.claimActivation("save", { card_id: "c2" });
+  await settle();
+  assertEquals(world.posthog.events, []);
+});
+
+Deno.test("G-9 a lookup started before a sign-out still registers for the person who asks again during it", async () => {
+  const { world, funnel } = await loadFunnel();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  world.launchCity = async () => {
+    await gate;
+    return { status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] };
+  };
+  const forA = funnel.noteCityFromPoint(6.45, 3.4);
+  world.sessionGeneration += 1; // A signs out; B is on the same point
+  const forB = funnel.noteCityFromPoint(6.45, 3.4);
+  release();
+  assertEquals(await Promise.all([forA, forB]), ["Lagos", "Lagos"]);
+  assertEquals(world.posthog.events, [["registerCity", "Lagos"]], "registered once, for B");
+  assertEquals(world.launchCalls.length, 1);
 });
 
 Deno.test("A-2 two quick saves make one server call and at most one event; later saves make none", async () => {
@@ -553,4 +653,124 @@ Deno.test("W-3 a FOUND city link is held for onboarding and reaches the sink; NO
   af.deepLinkCb()?.({ deepLinkStatus: "FOUND", isDeferred: false, data: { deep_link_value: "city", deep_link_sub1: "raleigh", link: "https://go.usemingla.com/d" } });
   assertEquals(af.g.__AF4912_LINK_CITIES, [["lagos", true], ["raleigh", false]]);
   assertEquals(af.sunk, [{ kind: "city", citySlug: "lagos" }, { kind: "city", citySlug: "raleigh" }]);
+});
+
+Deno.test("A-1d a sign-out while the session is read: no claim is made (it would use up whoever is signed in now)", async () => {
+  const { world, funnel } = await loadFunnel();
+  let reads = 0;
+  world.onGetSession = () => {
+    reads += 1;
+    world.sessionGeneration += 1; // A signs out, B signs in, while this runs
+    world.userId = "u-2";
+  };
+  funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(reads, 1);
+  assertEquals(world.rpcCalls.length, 0);
+  assertEquals(world.posthog.events, []);
+});
+Deno.test("PR-B9 a joined lookup does not register for a person who arrived after the asker (second sign-out mid-wait)", async () => {
+  const { world, funnel } = await loadFunnel();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  world.launchCity = async () => { await gate; return { status: "in_city", matchedCity: { id: "c1", name: "Lagos" }, liveCities: [] }; };
+  const forA = funnel.noteCityFromPoint(6.45, 3.4);
+  world.sessionGeneration += 1; // A signs out
+  const forB = funnel.noteCityFromPoint(6.45, 3.4); // B joins
+  world.sessionGeneration += 1; // B signs out; C signs in
+  release();
+  await Promise.all([forA, forB]);
+  assertEquals(world.posthog.events, [], "neither A's nor B's answer is C's city");
+});
+
+Deno.test("PR-B11 a joined lookup that is no longer the newest point registers nothing", async () => {
+  const { world, funnel } = await loadFunnel();
+  const gates = new Map<number, () => void>();
+  world.launchCity = (lat: number) => new Promise((resolve) => gates.set(lat, () =>
+    resolve({ status: "in_city", matchedCity: { id: lat < 10 ? "c1" : "c2", name: lat < 10 ? "Lagos" : "London" }, liveCities: [] })));
+  const forA = funnel.noteCityFromPoint(6.45, 3.4);
+  world.sessionGeneration += 1; // A signs out
+  const forB = funnel.noteCityFromPoint(6.45, 3.4); // B joins Lagos
+  const newer = funnel.noteCityFromPoint(51.5, -0.12); // B moves: London is newest
+  await settle();
+  gates.get(51.5)!();
+  await newer;
+  gates.get(6.45)!();
+  await Promise.all([forA, forB]);
+  const regs = world.posthog.events.filter((e) => e[0] === "registerCity").map((e) => e[1]);
+  assertEquals(regs, ["London"], "the stale joined answer never overwrites the newest city");
+});
+
+Deno.test("A-1e a claim bound to the session its person acted in: nothing for a later session or another person", async () => {
+  // A sign-out came while the caller awaited its own server call.
+  const stale = await loadFunnel();
+  const taken = stale.funnel.activationSession("u-1");
+  stale.world.sessionGeneration += 1;
+  stale.funnel.claimActivation("save", { card_id: "c1" }, taken);
+  await settle();
+  assertEquals(stale.world.rpcCalls.length, 0);
+  // Another person is signed in, in the same session (no cleanup seen yet).
+  const other = await loadFunnel();
+  const forA = other.funnel.activationSession("u-1");
+  other.world.userId = "u-2";
+  other.funnel.claimActivation("save", { card_id: "c1" }, forA);
+  await settle();
+  assertEquals(other.world.rpcCalls.length, 0);
+  // Still the same person and session: claimed and sent.
+  const same = await loadFunnel();
+  same.funnel.claimActivation("save", { card_id: "c1" }, same.funnel.activationSession("u-1"));
+  await settle();
+  assertEquals(same.world.rpcCalls.length, 1);
+  assertEquals(same.world.posthog.events.filter((e) => e[0] === "activated").length, 1);
+});
+
+Deno.test("L-9 a city link that matches nothing is reported only while the same person is signed in", async () => {
+  const { world, funnel } = await loadFunnel();
+  world.cities = { data: [], error: null };
+  assertEquals(await funnel.fetchLinkCity("paris", () => false), null);
+  assertEquals(world.posthog.events, [], "someone else signed in during the lookup");
+  assertEquals(await funnel.fetchLinkCity("paris", () => true), null);
+  assertEquals(world.posthog.events, [["link_city_unmatched", { link_slug: "paris", reason: "no_match" }]]);
+});
+
+Deno.test("A-1f a sign-out during the last session read sends nothing (cleanup runs before Supabase signs out)", async () => {
+  const { world, funnel } = await loadFunnel();
+  let reads = 0;
+  world.onGetSession = () => {
+    reads += 1;
+    if (reads === 2) world.sessionGeneration += 1; // the read still names u-1
+  };
+  funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(reads, 2);
+  assertEquals(world.rpcCalls.length, 1, "the server claimed");
+  assertEquals(world.posthog.events, [], "but nothing is sent for the person who left");
+});
+
+Deno.test("A-1g the session is taken for the person given, else whoever is signed in, else none", async () => {
+  const { world, funnel } = await loadFunnel();
+  world.sessionGeneration = 3;
+  assertEquals(funnel.activationSession("u-9"), { userId: "u-9", generation: 3 });
+  assertEquals(funnel.activationSession(), { userId: "u-1", generation: 3 });
+  world.userId = null;
+  assertEquals(funnel.activationSession(), null);
+  assertEquals(funnel.activationSession(""), null);
+});
+
+Deno.test("A-1h the claim is made with the validated person's own token, and not without one", async () => {
+  const { world, funnel } = await loadFunnel();
+  funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(world.rpcHeaders, [{ Authorization: "Bearer tok-u-1" }]);
+  // A session with no token: no claim (the client would pick its own).
+  const bare = await loadFunnel();
+  bare.world.noToken = true;
+  bare.funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(bare.world.rpcCalls.length, 0);
+  // And it is not settled: a later try with a token claims.
+  bare.world.noToken = false;
+  bare.funnel.claimActivation("save", { card_id: "c1" });
+  await settle();
+  assertEquals(bare.world.rpcCalls.length, 1);
 });

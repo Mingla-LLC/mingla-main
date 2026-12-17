@@ -1,7 +1,7 @@
 import { supabase } from "./supabase";
 import { ExpandedCardData } from "../types/expandedCardTypes";
 import { userActivityService } from "./userActivityService";
-import { claimActivationSafely } from "./activationClaim";
+import { activationSessionNow, claimActivationSafely } from "./activationClaim";
 
 export interface SavedCardRecord {
   id: string;
@@ -71,6 +71,8 @@ const normalizeRecord = (record: SavedCardRecord): SavedCardModel => {
 
 export const savedCardsService = {
   async saveCard(profileId: string, card: any, source?: "solo" | "collaboration") {
+    // #4912 — who is saving, taken before the write (see claimActivation).
+    const claimSession = activationSessionNow(profileId);
     // Use explicit source parameter if provided, otherwise fall back to card.source or "solo"
     // This ensures we always use the current mode, not a stale source from the card object
     const cardSource = source || card.source || "solo";
@@ -104,7 +106,7 @@ export const savedCardsService = {
     }
 
     // #4912 — a first save can be the person's activation.
-    claimActivationSafely("save", { card_id: typeof card.id === "string" ? card.id : null });
+    claimActivationSafely("save", { card_id: typeof card.id === "string" ? card.id : null }, claimSession);
 
     await userActivityService.recordActivity(profileId, {
       activity_type: "saved_card",

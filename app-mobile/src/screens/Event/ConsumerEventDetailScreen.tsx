@@ -235,7 +235,7 @@ import { useAppStore } from "../../store/appStore";
 // META-ORCH-1187 [Growth Analytics Hub] — purchase conversion capture (PostHog
 // runs alongside the existing analytics; no Mixpanel call exists at this site).
 import { postHogService } from "../../services/postHogService";
-import { claimActivationSafely } from "../../services/activationClaim";
+import { activationSessionNow, claimActivationSafely } from "../../services/activationClaim";
 import { captureExplorerSearchOutcome } from "../../services/searchOutcome";
 import { shareContent } from "../../services/contentShareAdapter";
 import { glass } from "../../constants/designSystem";
@@ -1307,6 +1307,8 @@ export default function ConsumerEventDetailScreen({
       guests: RsvpGuestPayload[];
     }): Promise<RsvpSubmitResult> => {
       if (seed === null) throw new Error("rsvp_not_open");
+      // #4912 — who is answering, taken before the RSVP is sent.
+      const claimSession = activationSessionNow();
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       let result: Awaited<ReturnType<typeof submitDeckRsvp>>;
       // #4764 — an invite carried here from the RSVP page's hand-off.
@@ -1377,7 +1379,7 @@ export default function ConsumerEventDetailScreen({
         approval: result.approvalStatus,
       });
       if (result.status === "going") {
-        claimActivationSafely("rsvp", { event_id: seed.eventId });
+        claimActivationSafely("rsvp", { event_id: seed.eventId }, claimSession);
       }
       if (result.credentials.length > 0) {
         postHogService.capture("rsvp_pass_viewed", { surface: "explorer_success" });
@@ -1444,6 +1446,8 @@ export default function ConsumerEventDetailScreen({
       // failure so the recovery affordance lands where the buyer was buying).
       // Every early return is `canceled`, which all callers treat as silent.
       if (checkoutInFlight) return { outcome: "canceled" };
+      // #4912 — who is buying, taken before checkout (see claimActivation).
+      const claimSession = activationSessionNow();
       if (seed === null) return { outcome: "canceled" };
       if (user === null) {
         toastManager.show("Please sign in to get tickets.", "warning");
@@ -1524,7 +1528,7 @@ export default function ConsumerEventDetailScreen({
           );
           // #4912 — a first ticket, paid or free (v2 answers provider
           // "free"), can be the person's activation.
-          claimActivationSafely("ticket", { event_id: seed.eventId });
+          claimActivationSafely("ticket", { event_id: seed.eventId }, claimSession);
         }
         void Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Success,

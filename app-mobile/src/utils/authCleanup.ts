@@ -70,6 +70,18 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
 
   const store = useAppStore.getState();
   store.clearUserData();
+  // #4912 — the PostHog city belongs to the person who chose it. On EVERY
+  // cleanup, account switches included (those skip the integrations block),
+  // or identify() would re-apply it to the next person. First, before any
+  // await: it also ends the analytics session, so an answer for this person
+  // that lands while the next one signs in is not sent for them.
+  try {
+    const { postHogService } =
+      require("../services/postHogService") as typeof import("../services/postHogService");
+    postHogService.forgetCity();
+  } catch (error) {
+    console.warn(`[AUTH_CLEANUP] PostHog city clear failed (${reason}):`, error);
+  }
   // #4347 wave 4: the deck card handed to a venue page belongs to this user.
   clearDeckVenueHandoff();
   // #4541: typed checkout answers and refusals (memory only) belong to this
@@ -178,17 +190,6 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
     clearAllHeldHandoffs();
   } catch (error) {
     console.warn(`[AUTH_CLEANUP] held payment hand-off clear failed (${reason}):`, error);
-  }
-
-  // #4912 — the PostHog city belongs to the person who chose it. On EVERY
-  // cleanup, account switches included (those skip the integrations block),
-  // or identify() would re-apply it to the next person.
-  try {
-    const { postHogService } =
-      require("../services/postHogService") as typeof import("../services/postHogService");
-    postHogService.forgetCity();
-  } catch (error) {
-    console.warn(`[AUTH_CLEANUP] PostHog city clear failed (${reason}):`, error);
   }
 
   try {
