@@ -130,6 +130,12 @@ begin
   perform pg_temp.chk('PARK', 'the sixth parks the card for 60 days', (select (parked_until - public.ops_today(null))::text || '|' || park_rounds::text from public.crm_record_pipelines
      where record_id = pg_temp.id('six') and pipeline = 'hosts'), '60|1');
   perform pg_temp.chk('PARK', 'never Lost', (select stage from public.crm_records where id = pg_temp.id('six')), 'contacted');
+  -- [TEST-MOD #4847 M55] six calls with no answer are six touches with no reply: "mark Lost?" is the next action, shown even
+  -- while parked (Seth's S8 rule; Lost only when a person confirms). With it snoozed, the schedule's own actions are as before.
+  perform pg_temp.chk('PARK', 'six touches with no reply: mark Lost? shows, even while parked',
+    (pg_temp.act('six')->>'action') || '|' || (pg_temp.act('six')->'meta'->>'parked'), 'suggest_lost|true');
+  update public.crm_record_pipelines set lost_suggest_from = 50 where record_id = pg_temp.id('six') and pipeline = 'hosts';
+  perform public.crm_next_action_sync(pg_temp.id('six'));
   perform pg_temp.chk('PARK', 'parked: no action, it comes back with one more round', (pg_temp.act('six')->>'action') || '|' || (pg_temp.act('six')->'meta'->>'one_more_round'), 'parked|true');
   update public.crm_record_pipelines set parked_until = public.ops_today(null) - 1 where record_id = pg_temp.id('six') and pipeline = 'hosts';
   perform public.crm_4847_park_returns();

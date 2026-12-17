@@ -1459,7 +1459,9 @@ begin
     'actor_email,actor_name,body,channel,direction,duration_seconds,from_stage,id,kind,message_ref,occurred_at,outcome,reply_class,stage_at,to_stage,via');
   perform pg_temp.t3802w_check('W1-11', 'record view: newest first, the dated reply last but one',
     (select string_agg(coalesce(a->>'body', a->>'reply_class'), ' < ' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'activity') with ordinality x(a, o)),
-    'clock skew < Sent the intro. < Added to the pipeline. < interested');
+    -- [TEST-MOD #4847 M55] a first touch moves New lead to Reaching out on its proof (Seth's S8 rule: contacted means any
+    -- channel), so the WhatsApp intro adds its stage move line after it.
+    'clock skew < On proof: a first touch (a WhatsApp message sent) < Sent the intro. < Added to the pipeline. < interested');
   -- [TEST-MOD-APPROVED #3802] 2026-10-15: Wave 6 appends one safe,
   -- read-only imports key to record details; the record/list shapes stay exact.
   perform pg_temp.t3802w_check('W1-11', 'record view: top-level keys',
