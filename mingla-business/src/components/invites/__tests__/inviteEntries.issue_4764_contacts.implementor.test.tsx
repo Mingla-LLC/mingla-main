@@ -30,6 +30,9 @@ jest.mock("expo-router", () => ({ useFocusEffect: jest.fn(), useRouter: () => ({
 jest.mock("../../../hooks/useGuestRosterList", () => ({ useGuestRoster: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("../../ui/IconChrome", () => ({ IconChrome: () => null }));
+// #4931: the guest roster now uses ScreenHeader, whose menu reaches the native sheet module
+// (it reads __DEV__, which this lane does not define). These tests never render the header.
+jest.mock("../../ui/ScreenHeader", () => ({ ScreenHeader: () => null }));
 jest.mock("../../ui/Button", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const R = require("react");
@@ -232,7 +235,7 @@ describe("invitee row actions (#4764)", () => {
     const onResend = jest.fn();
     const root = render(<InviteeActions row={row({})} disabled={false} pending={false} onResend={onResend}
       onRemove={jest.fn()} onTextFromMyPhone={jest.fn()} onCancel={jest.fn()} />);
-    expect(labels(root)).toEqual(["Resend by text", "Send by email", "Remove from guest list", "Cancel"]);
+    expect(labels(root)).toEqual(["Resend by text", "Send by email", "Cancel", "Remove from guest list"]);
     expect(texts(root)).toContain("Text from my phone");
     act(() => { (root.findAll((n) => n.props.label === "Resend by text")[0].props.onPress as () => void)(); });
     expect(onResend).toHaveBeenCalledWith("retry_delivery", ["sms"]);
@@ -246,7 +249,7 @@ describe("invitee row actions (#4764)", () => {
     const onResend = jest.fn();
     const root = render(<InviteeActions row={row({ contactLabel: "ada@example.com", primaryStatus: "not_responded", canRemind: true, canRetry: false })}
       disabled={false} pending={false} onResend={onResend} onRemove={jest.fn()} onCancel={jest.fn()} />);
-    expect(labels(root)).toEqual(["Resend", "Remove from guest list", "Cancel"]);
+    expect(labels(root)).toEqual(["Resend", "Cancel", "Remove from guest list"]);
     act(() => { (root.findAll((n) => n.props.label === "Resend")[0].props.onPress as () => void)(); });
     expect(onResend).toHaveBeenCalledWith("reminder");
   });

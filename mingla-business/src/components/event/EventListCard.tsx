@@ -393,9 +393,9 @@ const EventListCardBody: React.FC<EventListCardProps> = ({
 
 interface StatusPillProps {
   status: EventCardStatus;
-  /** issue #4677 C — reads "UPCOMING · NEXT DATE" between dates. */
+  /** issue #4677 C — reads "Upcoming · next date" between dates. */
   betweenDates?: boolean;
-  /** issue #3281 — every date is cancelled: never "UPCOMING". */
+  /** issue #3281 — every date is cancelled: never "Upcoming". */
   noLiveDates?: boolean;
 }
 
@@ -407,23 +407,21 @@ const StatusPill: React.FC<StatusPillProps> = ({
   if (status === "live") {
     return (
       <Pill variant="live" livePulse>
-        <Text style={styles.pillText}>LIVE</Text>
+        Live
       </Pill>
     );
   }
   if (status === "upcoming") {
     return (
       <Pill variant="accent">
-        <Text style={styles.pillText}>
-          {betweenDates ? "UPCOMING · NEXT DATE" : "UPCOMING"}
-        </Text>
+        {betweenDates ? "Upcoming · next date" : "Upcoming"}
       </Pill>
     );
   }
   if (status === "draft") {
     return (
       <Pill variant="draft">
-        <Text style={styles.pillText}>DRAFT</Text>
+        Draft
       </Pill>
     );
   }
@@ -432,7 +430,7 @@ const StatusPill: React.FC<StatusPillProps> = ({
   return (
     <View style={styles.pastPill}>
       <Text style={styles.pastPillText}>
-        {noLiveDates ? "DATES CANCELLED" : "ENDED"}
+        {noLiveDates ? "Dates cancelled" : "Ended"}
       </Text>
     </View>
   );
@@ -522,12 +520,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     marginBottom: 4,
   },
-  pillText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    color: color.text1,
-  },
+  // #4931 D4: the dot-less ended / cancelled label uses Pill's sentence-case 13/medium type.
   pastPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -539,9 +532,9 @@ const styles = StyleSheet.create({
     borderColor: color.line,
   },
   pastPillText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.2,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
     color: color.text3,
   },
   title: {

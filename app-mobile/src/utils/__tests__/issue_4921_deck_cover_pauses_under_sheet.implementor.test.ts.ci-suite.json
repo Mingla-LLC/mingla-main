@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/utils/__tests__/issue_4921_deck_cover_pauses_under_sheet.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4921-deck-cover-pauses-under-sheet",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

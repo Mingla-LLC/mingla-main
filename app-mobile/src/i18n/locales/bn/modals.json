@@ -41,7 +41,8 @@
     "go_forward": "সামনে যান"
   },
   "image_lightbox": {
-    "close_label": "ইমেজ ভিউয়ার বন্ধ করুন"
+    "close_label": "ইমেজ ভিউয়ার বন্ধ করুন",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "বোর্ডে যোগ করুন",

@@ -28,24 +28,24 @@ const party = (activeTickets: number, checkedIn: number) => ({
 
 describe("issue #3281 — roster row pills", () => {
   it("shows the door payment method, as the legacy door row did", () => {
-    expect(rosterPaymentPill({ paymentMethods: ["cash"] })).toBe("CASH");
-    expect(rosterPaymentPill({ paymentMethods: ["tap_to_pay"] })).toBe("TAP");
-    expect(rosterPaymentPill({ paymentMethods: ["manual", "pay_code"] })).toBe("MANUAL · PHONE");
+    expect(rosterPaymentPill({ paymentMethods: ["cash"] })).toBe("Cash");
+    expect(rosterPaymentPill({ paymentMethods: ["tap_to_pay"] })).toBe("Tap");
+    expect(rosterPaymentPill({ paymentMethods: ["manual", "pay_code"] })).toBe("Manual · Phone");
     expect(rosterPaymentPill({ paymentMethods: [] })).toBeNull();
     expect(rosterPaymentPill({})).toBeNull();
   });
 
   it("shows the legacy check-in pill from the server's counts", () => {
-    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 0) })?.label).toBe("NOT CHECKED IN");
-    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 2) })?.label).toBe("2 OF 3 CHECKED IN");
-    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 3) })?.label).toBe("ALL CHECKED IN");
+    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 0) })?.label).toBe("Not checked in");
+    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 2) })?.label).toBe("2 of 3 checked in");
+    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 3) })?.label).toBe("All checked in");
     // A door sale is checked in when it is sold: "CHECKED IN".
     expect(rosterCheckInPill({ rosterKey: "order:d", party: party(1, 1), paymentMethods: ["cash"] })?.label)
-      .toBe("CHECKED IN");
+      .toBe("Checked in");
     // No live ticket (an RSVP, a refund): no pill.
     expect(rosterCheckInPill({ rosterKey: "rsvp:r", party: party(0, 0) })).toBeNull();
     // A count above the live tickets never reads "4 OF 3".
-    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 4) })?.label).toBe("ALL CHECKED IN");
+    expect(rosterCheckInPill({ rosterKey: "person:a", party: party(3, 4) })?.label).toBe("All checked in");
   });
 
   it("keeps the legacy re-add sentence word for word", () => {

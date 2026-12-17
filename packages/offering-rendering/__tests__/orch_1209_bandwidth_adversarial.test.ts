@@ -167,7 +167,12 @@ describe("ORCH-1209 adversarial — native gate boundary (C)", () => {
       /const shouldPlay\s*=\s*autoplay\s*&&\s*playbackActive/,
     );
     // The play()/pause() effect keys on shouldPlay: false ⇒ pause, true ⇒ play.
-    expect(native).toMatch(/if\s*\(shouldPlay\)\s*\{[\s\S]*?player\.play\(\)/);
+    // issue #4921: the decision moved into coverVideoPlayback.ts; the effect hands
+    // shouldPlay to it and the controller plays on true and pauses on false.
+    expect(native).toMatch(/controller\.setShouldPlay\(shouldPlay\)/);
+    const controllerSrc = read(join(__dirname, "..", "coverVideoPlayback.ts"));
+    expect(controllerSrc).toMatch(/if \(next\) \{[\s\S]*?player\.play\(\)/);
+    expect(controllerSrc).toMatch(/player\.pause\(\)/);
     expect(native).toMatch(/player\.pause\(\)/);
   });
 

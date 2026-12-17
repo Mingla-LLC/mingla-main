@@ -672,7 +672,7 @@ const DoorSaleRowCard: React.FC<DoorSaleRowCardProps> = ({ sale, onPress }) => {
         </Text>
         <View style={styles.rowPills}>
           <Pill variant={pillSpec.variant}>{pillSpec.label}</Pill>
-          <Pill variant="info">CHECKED IN</Pill>
+          <Pill variant="info">Checked in</Pill>
         </View>
       </View>
     </Pressable>

@@ -214,6 +214,21 @@ jest.mock("../../../utils/platformImagePicker", () => ({
 // The moderation sheet pulls the Modal/Sheet stack and is not under test.
 jest.mock("../GroupChatModerationSheet", () => ({ GroupChatModerationSheet: () => null }));
 
+// #4931 wave 2: the panel listens for guests typing (a realtime channel) and wraps
+// each bubble in the Team chat gestures. This suite forces the ios/android
+// branches, so the `.native` gestures file would load react-native-gesture-handler's
+// TurboModule. Neither is the composer row whose clearance is measured here.
+jest.mock("../../../hooks/useGuestChatTyping", () => ({ useGuestChatTyping: () => [], guestTypingLine: () => null }));
+jest.mock("../../messages/BrandGroupBubbleGestures", () => ({
+  BrandGroupBubbleGestures: ({ children }: { children: unknown }) => children,
+}));
+// The GIF sheet (closed here) pulls expo-constants through the Giphy service,
+// whose native module this mocked react-native does not provide.
+jest.mock("../GuestChatGifSheet", () => ({ GuestChatGifSheet: () => null }));
+// The message menu and attach menu sheets (both closed here) pull the gesture
+// handler through SheetMobile; the composer row is outside them.
+jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));
+
 jest.mock("../../../hooks/useEventGroupChat", () => ({
   useEventGroupChat: () => ({
     conversation: { id: "c-1890", event_name: "FIFA Grill Night", is_broadcast_only: false },
@@ -362,12 +377,14 @@ function measure(id: string, os: string, version: number | string, keyboardHeigh
     // [TEST-MOD-APPROVED #4420] the Guest composer's placeholder names the audience
     // ("Message guests as <brand>" / "Broadcast as <brand>"); it is located by its
     // testID, and the placeholder must be the real i18n string, never a raw key.
+    // #4931: the composer now names who hears it ("Message everyone" when replies
+    // are open, "Message guests" / "Message N guests" when only the brand talks).
     const input = findWhere(
       root,
       (n) => n.props.testID === "brand-guests-input" && typeof n.props.placeholder === "string",
       'the Guest reply TextInput (testID "brand-guests-input")',
     );
-    if (!/^(Message guests as|Broadcast as) /.test(input.props.placeholder as string)) {
+    if (!/^Message (everyone|guests|\d+ guests?)$/.test(input.props.placeholder as string)) {
       throw new Error(`[#1890 C-5] reply field placeholder is "${String(input.props.placeholder)}", not the Guest composer's words.`);
     }
     const row = findComposerRow(input);

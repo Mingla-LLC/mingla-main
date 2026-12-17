@@ -37,20 +37,21 @@ export const eventDetailStatusLabel = (
   betweenDates = false,
   noLiveDates = false,
 ):
-  | "CANCELLED"
-  | "LIVE"
-  | "UPCOMING"
-  | "UPCOMING · NEXT DATE"
-  | "DATES CANCELLED"
-  | "ENDED" => {
-  if (cancelled) return "CANCELLED";
-  if (status === "live") return "LIVE";
+  | "Cancelled"
+  | "Live"
+  | "Upcoming"
+  | "Upcoming · next date"
+  | "Dates cancelled"
+  | "Ended" => {
+  // #4931 D4: status pills are sentence case (I-4931-PILL-SENTENCE-CASE).
+  if (cancelled) return "Cancelled";
+  if (status === "live") return "Live";
   // Before the status: the event buckets as past while every date is cancelled.
-  if (noLiveDates) return "DATES CANCELLED";
+  if (noLiveDates) return "Dates cancelled";
   if (status === "upcoming") {
-    return betweenDates ? "UPCOMING · NEXT DATE" : "UPCOMING";
+    return betweenDates ? "Upcoming · next date" : "Upcoming";
   }
-  return "ENDED";
+  return "Ended";
 };
 
 export const EventDetailHeroStatusPill: React.FC<
@@ -68,16 +69,14 @@ export const EventDetailHeroStatusPill: React.FC<
   if (status === "live") {
     return (
       <Pill variant="live" livePulse>
-        <Text style={styles.text}>LIVE</Text>
+        {eventDetailStatusLabel(status, false)}
       </Pill>
     );
   }
   if (status === "upcoming") {
     return (
       <Pill variant="accent">
-        <Text style={styles.text}>
-          {eventDetailStatusLabel(status, false, betweenDates)}
-        </Text>
+        {eventDetailStatusLabel(status, false, betweenDates)}
       </Pill>
     );
   }
@@ -92,12 +91,7 @@ export const EventDetailHeroStatusPill: React.FC<
 };
 
 const styles = StyleSheet.create({
-  text: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    color: color.text1,
-  },
+  // #4931 D4: the dot-less ended / cancelled label uses Pill's sentence-case 13/medium type.
   pastPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -109,9 +103,9 @@ const styles = StyleSheet.create({
     borderColor: color.line,
   },
   pastText: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1.2,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "500",
     color: color.text3,
   },
 });

@@ -24,6 +24,7 @@ import {
 import {
   fireBuyerOrderNotify,
   fireOrderFinalizeNotifications,
+  fireRefundProcessedNotification,
   storedHostNetCents,
 } from "./businessNotifyTriggers.ts";
 // ISSUE-865 WP-B — the single post-finalize ad-conversion hook (CAPI fan-out,
@@ -1432,56 +1433,17 @@ async function handleRefundEvent(
   // Recipients: owner + finance. Idempotent on refundId so webhook replays +
   // the refund.* event family (charge.refunded / refund.updated all hit this
   // handler) collapse to one row per recipient. Reads event title for the copy.
-  if (brandId) {
-    try {
-      const { data: refundOrder } = await supabase
-        .from("orders")
-        .select("event_id, currency, events(title)")
-        .eq("id", orderId)
-        .maybeSingle();
-      const eventId = (refundOrder?.event_id as string | null) ?? null;
-      const eventsJoin = refundOrder?.events as
-        | { title?: string }
-        | Array<{ title?: string }>
-        | null
-        | undefined;
-      const eventTitle = (Array.isArray(eventsJoin)
-        ? eventsJoin[0]?.title
-        : eventsJoin?.title) ??
-        "a recent order";
-      const refundCurrency = (refundOrder?.currency as string | null) ??
-        currency;
-      await notifyBrandManagers(supabase, {
-        brandId,
-        type: "business.refund_processed",
-        title: "Refund processed",
-        body: `${
-          formatMoneyCents(amountCents, refundCurrency)
-        } refunded for ${eventTitle}.`,
-        data: {
-          orderId,
-          refundId,
-          amountCents,
-          currency: refundCurrency,
-          eventId,
-        },
-        relatedId: orderId,
-        relatedType: "order",
-        idempotencyKey: `business.refund_processed:${refundId}`,
-        deepLink: eventId
-          ? `mingla-business://event/${eventId}`
-          : `mingla-business://payments`,
-        roles: ["brand_owner", "finance_manager"],
-      });
-    } catch (refundNotifyErr) {
-      console.warn(
-        "[stripe-webhook] business refund notify threw (non-fatal):",
-        refundNotifyErr instanceof Error
-          ? refundNotifyErr.message
-          : String(refundNotifyErr),
-      );
-    }
-  }
+  // #4931 F-3: the copy, roles (owner + finance) and key now live in
+  // fireRefundProcessedNotification, which Paystack refunds call too. It reads
+  // the listing's kind so the notice opens the right dashboard (F-5). Never
+  // throws; the key collapses replays to one row per recipient.
+  await fireRefundProcessedNotification(supabase as never, {
+    brandId,
+    orderId,
+    refundId,
+    amountCents,
+    currency,
+  });
 
   // META-ORCH-1161 §7.x — NET-NEW buyer refund PUSH + in-app (+ SMS per the
   // buyer_refund_issued seed) routed through notify-dispatch v2. This is the SINGLE

@@ -83,6 +83,11 @@ import { themeFontFace } from "./themeAccentStyle";
 import { useReduceMotionPreference } from "./useReduceMotionPreference";
 import { ThemeEntranceAnimation } from "./ThemeEntranceAnimation";
 import { CoverGalleryRow } from "./CoverGalleryRow";
+import {
+  buildOfferingHeroSequence,
+  heroGalleryItems,
+  type HeroStopMediaGroup,
+} from "./offeringHeroSequence";
 import { type ResolvedTheme } from "./designTokens";
 import { type TextSafeZone } from "./themeMotion";
 import { type ThemePalette } from "./themePalette";
@@ -218,6 +223,13 @@ export interface ParallaxCoverShellProps {
    * image and video covers.
    */
   galleryImages?: OfferingGalleryImage[];
+  /**
+   * issue #4921 — the experience's stop photos (or a trip's day photos), in the
+   * order offeringHeroSequence.ts defines. They follow the cover and the gallery
+   * in the hero sequence, so buyer web and Host's preview show the same row order
+   * as Explorer. Absent / [] ⇒ byte-identical to today.
+   */
+  heroStopMedia?: ReadonlyArray<HeroStopMediaGroup>;
   heroAccessibilitySubject?: string | null;
   coverMediaAlt?: string | null;
   /**
@@ -286,6 +298,7 @@ export const ParallaxCoverShell: React.FC<ParallaxCoverShellProps> = ({
   hideCloseOnWeb = false,
   coverAspectRatio = 4 / 5,
   galleryImages,
+  heroStopMedia,
   heroAccessibilitySubject = null,
   coverMediaAlt = null,
   coverPlaceholderLabel = null,
@@ -304,14 +317,18 @@ export const ParallaxCoverShell: React.FC<ParallaxCoverShellProps> = ({
   // beneath-cover row engage ONLY when there is at least one ADDITIONAL image
   // (sequence length > 1). Otherwise every path below renders BYTE-IDENTICALLY to
   // today (single cover — image OR video — no pager, no row).
-  const gallery = React.useMemo(
+  // #4921 — ONE owner builds the sequence (offeringHeroSequence.ts): cover, then
+  // gallery, then stop / day photos. Index 0 is the screen's own cover node.
+  const heroSequence = React.useMemo(
     () =>
-      (galleryImages ?? []).filter(
-        (g): g is OfferingGalleryImage =>
-          typeof g?.url === "string" && g.url.length > 0,
-      ),
-    [galleryImages],
+      buildOfferingHeroSequence({
+        cover: { url: coverMediaUrl, type: coverMediaType },
+        gallery: galleryImages,
+        stopMedia: heroStopMedia,
+      }),
+    [coverMediaUrl, coverMediaType, galleryImages, heroStopMedia],
   );
+  const gallery = React.useMemo(() => heroGalleryItems(heroSequence), [heroSequence]);
   const sequenceActive = gallery.length >= 1;
   // Single owner of the shown-item state: 0 = cover, i = gallery[i-1].
   const [activeIndex, setActiveIndex] = React.useState(0);
@@ -330,6 +347,10 @@ export const ParallaxCoverShell: React.FC<ParallaxCoverShellProps> = ({
     total: gallery.length + 1,
     description:
       activeSequenceItem === undefined ? coverMediaAlt : activeSequenceItem.alt,
+    stopNumber:
+      activeSequenceItem !== undefined && typeof activeSequenceItem.stopIndex === "number"
+        ? activeSequenceItem.stopIndex + 1
+        : null,
   });
 
   // Tap a row card → set the shown index. That's all — the deterministic render

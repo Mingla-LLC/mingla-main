@@ -41,7 +41,8 @@
     "go_forward": "Vai avanti"
   },
   "image_lightbox": {
-    "close_label": "Chiudi visualizzatore immagini"
+    "close_label": "Chiudi visualizzatore immagini",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "Aggiungi alla Bacheca",

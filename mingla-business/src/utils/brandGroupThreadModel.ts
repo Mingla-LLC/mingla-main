@@ -8,10 +8,11 @@
  * this file keeps the inbox, menu, reactions, typing and seen-by rules.
  */
 
-/** The six reactions the app offers (the database refuses any other). */
-export const BRAND_GROUP_REACTION_EMOJI = ["❤️", "👍", "😂", "😮", "😢", "🔥"] as const;
-export type BrandGroupReactionEmoji = (typeof BRAND_GROUP_REACTION_EMOJI)[number];
-export const BRAND_GROUP_HEART: BrandGroupReactionEmoji = "❤️";
+import { BRAND_GROUP_REACTION_EMOJI } from "./brandGroupReactions";
+
+/** The six reactions the app offers (the database refuses any other); defined in brandGroupReactions. */
+export { BRAND_GROUP_REACTION_EMOJI, BRAND_GROUP_HEART } from "./brandGroupReactions";
+export type { BrandGroupReactionEmoji } from "./brandGroupReactions";
 
 export interface BrandGroupClusterInput {
   id: string;

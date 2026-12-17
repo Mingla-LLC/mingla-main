@@ -666,10 +666,10 @@ function BlockSheet({
 const TONE_STYLE = {
   hire: StyleSheet.create({ box: { backgroundColor: color.paper, borderColor: color.paper }, text: { color: color.ink }, sub: { color: color.ink } }),
   hold: StyleSheet.create({ box: { backgroundColor: color.warningTint, borderColor: color.warning }, text: { color: color.warningText }, sub: { color: color.text2 } }),
-  event: StyleSheet.create({ box: { backgroundColor: color.infoTint, borderColor: color.info }, text: { color: color.infoText }, sub: { color: color.text2 } }),
+  event: StyleSheet.create({ box: { backgroundColor: color.fill.status, borderColor: color.lineStrong }, text: { color: color.infoText }, sub: { color: color.text2 } }),
   block: StyleSheet.create({ box: { backgroundColor: color.fill.tile, borderColor: color.line, borderStyle: "dashed" }, text: { color: color.text1 }, sub: { color: color.text3 } }),
   inside: StyleSheet.create({ box: { backgroundColor: color.fill.tile, borderColor: color.line, borderStyle: "dashed" }, text: { color: color.text2 }, sub: { color: color.text3 } }),
-  part: StyleSheet.create({ box: { backgroundColor: color.fill.quiet, borderColor: color.info, borderStyle: "dashed" }, text: { color: color.infoText }, sub: { color: color.text3 } }),
+  part: StyleSheet.create({ box: { backgroundColor: color.fill.quiet, borderColor: color.lineStrong, borderStyle: "dashed" }, text: { color: color.infoText }, sub: { color: color.text3 } }),
   group: StyleSheet.create({ box: { backgroundColor: color.fill.tile, borderColor: color.line }, text: { color: color.text1 }, sub: { color: color.text3 } }),
   request: StyleSheet.create({ box: { backgroundColor: color.fill.quiet, borderColor: color.line, borderStyle: "dotted" }, text: { color: color.text2 }, sub: { color: color.text3 } }),
 };

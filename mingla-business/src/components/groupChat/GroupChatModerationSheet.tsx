@@ -15,6 +15,11 @@ export interface GroupChatModerationSheetProps {
   loading: boolean;
   onToggleBroadcastOnly: (value: boolean) => void;
   onRemoveParticipant: (userId: string) => void;
+  /** #4931 N1: your own mute for this chat; null while it loads or if it failed. */
+  notificationsMuted?: boolean | null;
+  notificationsMuteSaving?: boolean;
+  notificationsMuteError?: string | null;
+  onToggleNotificationsMuted?: (value: boolean) => void;
 }
 
 export const GroupChatModerationSheet: React.FC<GroupChatModerationSheetProps> = ({
@@ -25,6 +30,10 @@ export const GroupChatModerationSheet: React.FC<GroupChatModerationSheetProps> =
   loading,
   onToggleBroadcastOnly,
   onRemoveParticipant,
+  notificationsMuted = null,
+  notificationsMuteSaving = false,
+  notificationsMuteError = null,
+  onToggleNotificationsMuted,
 }) => (
   <Sheet visible={visible} onClose={onClose} snapPoint="full">
     <View style={styles.host}>
@@ -48,7 +57,31 @@ export const GroupChatModerationSheet: React.FC<GroupChatModerationSheetProps> =
           />
         </View>
 
-        <Text style={styles.rowSub}>Your posts notify every guest. A guest message notifies you only when it tags or replies to you.</Text>
+        {onToggleNotificationsMuted ? (
+          <View style={styles.toggleRow} testID="group-chat-mute-row">
+            <View style={styles.toggleCopy}>
+              <Text style={styles.rowTitle}>Mute notifications</Text>
+              <Text style={styles.rowSub}>
+                {notificationsMuteError ?? "Only for you. A tag or a reply to you still notifies you."}
+              </Text>
+            </View>
+            {notificationsMuted === null && notificationsMuteError === null ? (
+              <ActivityIndicator color={color.text2} accessibilityLabel="Loading your notification setting" />
+            ) : (
+              <Switch
+                value={notificationsMuted === true}
+                disabled={notificationsMuted === null || notificationsMuteSaving}
+                onValueChange={onToggleNotificationsMuted}
+                accessibilityLabel="Mute notifications for this Guest chat"
+                testID="group-chat-mute-switch"
+                trackColor={{ false: color.fill.step, true: color.paper }}
+                thumbColor={notificationsMuted === true ? color.ink : color.text1}
+              />
+            )}
+          </View>
+        ) : null}
+
+        <Text style={styles.rowSub}>Your posts notify every guest. Guest messages notify your team unless you mute this chat.</Text>
         <Text style={styles.sectionLabel} testID="group-chat-moderation-count">All members · {participants.length}</Text>
         {loading ? <ActivityIndicator color={color.text2} /> : null}
         {participants.map((participant) => (

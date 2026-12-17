@@ -19,6 +19,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type AccessibilityRole,
   type DimensionValue,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -30,6 +31,14 @@ import { type ThemePalette } from "./themePalette";
 
 import { pickGalleryLayout } from "./galleryLayout";
 
+// issue #4921 F-2 — React Native Web does not map "imagebutton" to a role, so a
+// pressable photo tile was a role-less <div> to screen readers on buyer web. Web
+// gets "button"; native keeps "imagebutton".
+const PRESSABLE_IMAGE_TILE_ROLE = Platform.select<AccessibilityRole>({
+  web: "button",
+  default: "imagebutton",
+});
+
 export interface CountAwareGalleryItem {
   url: string;
   type: "image" | "video";
@@ -40,6 +49,13 @@ export interface CountAwareGalleryProps {
   palette: ThemePalette;
   variant?: "phone" | "desktop";
   accessibilityLabelPrefix?: string;
+  /**
+   * issue #4921 — opens a photo full screen. When set, each IMAGE tile is a
+   * Pressable (role imagebutton, "<prefix> <i>, image, opens full screen") that
+   * reports its index among the IMAGES only. Absent ⇒ every tile renders exactly
+   * as before. Video tiles are unchanged (they play and pause).
+   */
+  onImagePress?: (imageIndex: number) => void;
   testID?: string;
 }
 
@@ -67,6 +83,7 @@ export const CountAwareGallery: React.FC<CountAwareGalleryProps> = ({
   palette,
   variant = "phone",
   accessibilityLabelPrefix = "Media",
+  onImagePress,
   testID,
 }) => {
   // One-playing guard: the first video tile plays by default; tapping any video
@@ -117,6 +134,28 @@ export const CountAwareGallery: React.FC<CountAwareGalleryProps> = ({
             width="100%"
           />
           {!isActive ? <PlayBadge /> : null}
+        </Pressable>
+      );
+    }
+    if (onImagePress !== undefined) {
+      // issue #4921 — the picture opens full screen. imageIndex counts images only.
+      const imageIndex = items
+        .slice(0, index)
+        .filter((m) => m.type === "image").length;
+      return (
+        <Pressable
+          key={`item-${index}`}
+          onPress={() => onImagePress(imageIndex)}
+          accessibilityRole={PRESSABLE_IMAGE_TILE_ROLE}
+          accessibilityLabel={`${accessibilityLabelPrefix} ${index + 1}, image, opens full screen`}
+          style={({ pressed }) => [tileBase, pressed && styles.tilePressed]}
+        >
+          <OfferingRoutedImage
+            source={{ uri: item.url }}
+            style={styles.tileImage}
+            resizeMode="cover"
+            accessible={false}
+          />
         </Pressable>
       );
     }
@@ -182,6 +221,13 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     overflow: "hidden",
+  },
+  tilePressed: {
+    opacity: 0.85,
+  },
+  tileImage: {
+    width: "100%",
+    height: "100%",
   },
   splitRow: {
     flexDirection: "row",

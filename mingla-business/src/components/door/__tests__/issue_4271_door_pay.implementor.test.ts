@@ -112,11 +112,11 @@ describe("#4271 door sale payment list", () => {
       tap_to_pay: "Tap to Pay",
     });
     expect(PAYMENT_METHOD_PILLS).toEqual({
-      cash: "CASH",
-      manual: "MANUAL",
-      card_reader: "CARD",
-      pay_code: "PHONE",
-      tap_to_pay: "TAP",
+      cash: "Cash",
+      manual: "Manual",
+      card_reader: "Card",
+      pay_code: "Phone",
+      tap_to_pay: "Tap",
     });
   });
 

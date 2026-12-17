@@ -97,7 +97,12 @@ jest.mock("../../ui/IconChrome", () => ({ IconChrome: probe("IconChromeProbe") }
 jest.mock("../../ui/Input", () => ({ Input: probe("InputProbe") }));
 jest.mock("../../ui/Pill", () => ({ Pill: probe("PillProbe") }));
 jest.mock("../../ui/Button", () => ({ Button: probe("ButtonProbe") }));
-jest.mock("../../ui/GlassCard", () => ({ GlassCard: probe("GlassCardProbe") }));
+// #4931: the header is the shared ScreenHeader; the probe shows its title/subtitle and keeps its props.
+jest.mock("../../ui/ScreenHeader", () => ({
+  ScreenHeader: (props: { title: string; subtitle?: string }) =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("react").createElement("ScreenHeaderProbe", props, props.title, props.subtitle ?? ""),
+}));
 jest.mock("../../ui/Sheet", () => ({
   Sheet: (props: { visible: boolean; children: React.ReactNode }) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -156,14 +161,24 @@ describe("issue #3281 — server roster keeps the legacy screen", () => {
     const all = text(r.root);
     expect(all).toContain("Travelers");
     expect(all).not.toMatch(/(^|\s)Guests(\s|$)/);
+    const [header] = r.root.findAll((n) => n.type === "ScreenHeaderProbe");
+    expect(header.props.subtitle).toBe("2 travelers");
   });
 
-  test("P-2 payment and check-in pills", async () => {
+  test("P-2 payment and check-in pills (#4931: they live in the guest sheet, not the row)", async () => {
     const r = await mount(<GuestRosterExperience {...baseProps} />);
-    const pills = r.root.findAll((n) => n.type === "PillProbe").map((n) => text(n));
-    expect(pills).toContain("CASH");
-    expect(pills).toContain("CHECKED IN");
-    expect(pills).toContain("1 OF 2 CHECKED IN");
+    expect(r.root.findAll((n) => n.type === "PillProbe")).toHaveLength(0);
+    const openRow = async (name: string): Promise<void> => {
+      const [row] = r.root.findAll((n) => typeof n.props.accessibilityLabel === "string" && (n.props.accessibilityLabel as string).startsWith(name) && typeof n.props.onPress === "function");
+      await act(async () => { (row.props.onPress as () => void)(); });
+    };
+    await openRow("Walk-up");
+    let pills = r.root.findAll((n) => n.type === "PillProbe").map((n) => text(n));
+    expect(pills).toContain("Cash");
+    expect(pills).toContain("Checked in");
+    await openRow("Ada Guest");
+    pills = r.root.findAll((n) => n.type === "PillProbe").map((n) => text(n));
+    expect(pills).toContain("1 of 2 checked in");
   });
 
   test("P-3 the day row shows server counts and a tap filters the roster by day", async () => {
@@ -213,8 +228,10 @@ describe("issue #3281 — server roster keeps the legacy screen", () => {
     const r = await mount(
       <GuestRosterExperience {...baseProps} onExport={onExport} occurrences={occurrences} dayLabels={dayLabels} dayFilter={DAY_2} onSelectDay={jest.fn()} />,
     );
-    const [exportIcon] = r.root.findAll((n) => n.type === "IconChromeProbe" && n.props.accessibilityLabel === "Export current guest roster");
-    await act(async () => { (exportIcon.props.onPress as () => void)(); });
+    const [header] = r.root.findAll((n) => n.type === "ScreenHeaderProbe");
+    const exportItem = (header.props.menu as Array<{ key: string; onPress: () => void }>).find((item) => item.key === "export");
+    expect(exportItem).toBeDefined();
+    await act(async () => { exportItem?.onPress(); });
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ filter: "all", dayId: DAY_2 }));
   });
 

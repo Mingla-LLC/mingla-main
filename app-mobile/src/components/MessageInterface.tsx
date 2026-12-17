@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
+import { brandGuestAttachmentsAllowed, brandGuestViewOnceAllowed } from '../utils/brandGuestMedia';
 import {
   Text,
   View,
@@ -746,8 +747,11 @@ function MessageInterfaceInner({
     staleTime: 60_000,
   });
   const brandGuestMemberTotal = brandGuestMembers.data?.total ?? null;
-  // #4459 D3: Guest chats are text only in v1.
-  const attachmentsAllowed = allowAttachments && !brandGuest;
+  // #4931 D7: guests send photos, videos and GIFs in a brand Guest chat (this
+  // reverses #4459 D3); a removed guest has no composer media. View once never
+  // applies there.
+  const attachmentsAllowed = brandGuestAttachmentsAllowed(allowAttachments, brandGuest);
+  const viewOnceAllowed = brandGuestViewOnceAllowed(allowViewOnce, brandGuest);
   const audienceIsTrip = isTripChat;
   const audienceTitle = eventAudienceTitle;
   const audienceSubtitle = eventAudienceSubtitle;
@@ -1619,7 +1623,7 @@ function MessageInterfaceInner({
   const handleSendPickedMedia = () => {
     if (pendingMedia.length === 0 || !onSendMedia) return;
     const media = pendingMedia;
-    const viewOnce = allowViewOnce && attachViewOnce;
+    const viewOnce = viewOnceAllowed && attachViewOnce;
     sendCoordinator.requestSend({
       read: chatController.readText,
       allowEmpty: true,
@@ -3959,7 +3963,7 @@ function MessageInterfaceInner({
             items={pendingMedia}
             viewOnce={attachViewOnce}
             onToggleViewOnce={setAttachViewOnce}
-            allowViewOnce={allowViewOnce}
+            allowViewOnce={viewOnceAllowed}
             allowFiles={allowFiles}
             recipientName={isGroupChat ? null : cleanName(friend.name || friend.username || "")}
             picking={isPickingMedia}

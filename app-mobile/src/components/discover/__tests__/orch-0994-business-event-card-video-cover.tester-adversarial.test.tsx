@@ -33,10 +33,13 @@ function runOrch0994VideoCoverAdversarial() {
   // A-01: FALLBACK PRESERVED — the hue is forwarded so an event with no cover
   // (coverMediaUrl null) still gets EventCoverMedia's built-in colored band.
   // If `hue` were dropped, no-media events would render the package default
-  // hue (25) instead of the event's own coverHue — a silent visual regression.
+  // hue (25) instead of the event's own band colour — a silent visual regression.
+  // issue #4921: the colour now comes from the ONE placeholder owner
+  // (offeringCoverPlaceholder: hue from the offering id), not the feed's coverHue.
   assert.ok(
-    src.includes("hue={data.coverHue}"),
-    "EventCoverMedia must receive hue={data.coverHue} so the no-media fallback keeps the event's own band colour",
+    src.includes("hue={coverPlaceholder.hue}") &&
+      src.includes("offeringCoverPlaceholder(data.eventId, data.title)"),
+    "EventCoverMedia must receive the owner's hue so the no-media fallback keeps the event's own band colour",
   );
 
   // A-02: NO ORPHANED DEAD CODE — the local hue-band helper was removed (its

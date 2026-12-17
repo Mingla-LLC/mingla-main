@@ -4,8 +4,10 @@ import {
   BRAND_GUESTS_PUSH_CHUNK,
   brandChatSenderName,
   brandGuestsIdempotencyKey,
+  brandGuestsGuestRecipients,
   brandGuestsPushCopy,
-  brandGuestsRecipients,
+  brandGuestsTeamRecipients,
+  brandGuestsTeamSpellItem,
   chunked,
   messagePushData,
   pushMessageId,
@@ -15,6 +17,7 @@ import {
   unifiedMessageTitle,
   unsentBeforePush,
 } from "./messageKeys.ts";
+import { HOST_SPELL_COOLDOWN } from "../_shared/hostSpellNotify.ts";
 
 // Loose type alias for the Supabase admin client passed into helper functions. The strict
 // generic-defaulted SupabaseClient<unknown, never, ...> from ReturnType<typeof createClient>
@@ -223,7 +226,7 @@ async function handleBrandGuestsMessage(
   for (const row of (blocksResult.data ?? []) as { blocker_id: string; blocked_id: string }[]) {
     blocked.add(row.blocker_id === senderId ? row.blocked_id : row.blocker_id);
   }
-  const recipients = brandGuestsRecipients({
+  const recipientInput = {
     senderId,
     senderKind: message.sender_kind,
     replyToAuthorId,
@@ -234,13 +237,26 @@ async function handleBrandGuestsMessage(
       isTeam: team.has(row.user_id),
     })),
     blockedWithSender: blocked,
+  };
+  // #4931 F-1 + N1: guests keep the Explorer notice; the team hears about a
+  // guest's post in the Host app, grouped per chat (business.brand_guest_message).
+  const recipients = brandGuestsGuestRecipients(recipientInput);
+  const teamRecipients = brandGuestsTeamRecipients(recipientInput);
+  const preview = truncate(String(message.content ?? ""), 100);
+  const teamNotified = await enqueueBrandGuestsTeamNotices(adminClient, {
+    brandId: conv.brand_id,
+    conversationId: conv.id,
+    messageId: id,
+    senderName: message.sender_display_name_snapshot,
+    preview,
+    recipients: teamRecipients,
   });
-  if (recipients.length === 0) return { notified: 0 };
+  if (recipients.length === 0) return { notified: teamNotified };
 
   // #4630 (Q3, A1): the copy is per recipient. A guest sees "<Brand>"; a team
   // member (tagged or replied to) keeps "<Brand> Guests", as the Host app runs
-  // a Team and a Guests chat per brand.
-  const preview = truncate(String(message.content ?? ""), 100);
+  // a Team and a Guests chat per brand. (#4931: team members no longer get
+  // this Explorer notice; they get the Host one above.)
   const copyFor = (recipientId: string) => brandGuestsPushCopy({
     brandName: conv.name,
     senderKind: message.sender_kind,
@@ -269,7 +285,43 @@ async function handleBrandGuestsMessage(
       });
     }));
   }
-  return { notified: recipients.length };
+  return { notified: recipients.length + teamNotified };
+}
+
+/**
+ * #4931 F-1 + N1: one grouped Host notice per team member and chat. The spell
+ * (issue_4931_enqueue_host_spell) merges a busy chat into one row and waits
+ * out the 5-minute cooldown after each send. First name and a preview only.
+ */
+async function enqueueBrandGuestsTeamNotices(
+  adminClient: AdminSupabaseClient,
+  input: {
+    brandId: string;
+    conversationId: string;
+    messageId: string;
+    senderName: string | null | undefined;
+    preview: string;
+    recipients: readonly string[];
+  },
+): Promise<number> {
+  const item = brandGuestsTeamSpellItem(input);
+  let enqueued = 0;
+  for (const userId of input.recipients) {
+    const { error } = await adminClient.rpc("issue_4931_enqueue_host_spell", {
+      p_category: "business.brand_guest_message",
+      p_user: userId,
+      p_brand: input.brandId,
+      p_group_key: `brand_guests:${input.conversationId}`,
+      p_item: item,
+      p_cooldown: HOST_SPELL_COOLDOWN["business.brand_guest_message"],
+    });
+    if (error) {
+      console.warn("[notify-message] brand_guests team notice failed:", error.code ?? "error");
+      continue;
+    }
+    enqueued += 1;
+  }
+  return enqueued;
 }
 
 /**

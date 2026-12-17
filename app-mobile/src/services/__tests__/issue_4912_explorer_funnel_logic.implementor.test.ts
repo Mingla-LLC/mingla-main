@@ -62,7 +62,15 @@ Deno.test("I-2 an organic install only sets its status once (a later paid answer
 });
 
 Deno.test("I-3 paid without a media source still says paid; unknown statuses and junk set nothing", () => {
-  assertEquals(logic.installAttributionUpdate({ af_status: "Non-organic" })?.setOnce, { install_source: "unknown" });
+  // No media source: still paid, but `install_source` stays unset so a later
+  // answer that names it can set it once (never sealed as "unknown").
+  assertEquals(logic.installAttributionUpdate({ af_status: "Non-organic" }), { set: { install_af_status: "Non-organic" }, setOnce: {} });
+  // The campaign and time wait with it: the answer that names the source sets
+  // all three once, together (as record_install_attribution does).
+  assertEquals(
+    logic.installAttributionUpdate({ af_status: "Non-organic", campaign: "lagos_dec", install_time: "2026-12-01 10:00:00" }),
+    { set: { install_af_status: "Non-organic" }, setOnce: {} },
+  );
   for (const payload of [null, undefined, {}, { af_status: "" }, { af_status: "   " }, { af_status: "Retargeting" },
     { af_status: 7 }, { media_source: "Facebook Ads" }, "Organic"]) {
     assertEquals(logic.installAttributionUpdate(payload), null, `payload ${JSON.stringify(payload)}`);
@@ -154,4 +162,21 @@ Deno.test("C-3 the held link city lives 7 days; malformed or future-dated is dro
     assertEquals(logic.readHeldLinkCity(raw, now), null, `raw ${raw}`);
   }
   assertEquals(logic.LINK_CITY_KEY, "mingla_link_city");
+});
+
+Deno.test("U-1 the activated event id: a UUID, the same for one person, different between people", () => {
+  const a = logic.activationEventUuid("6f1c2a9e-0d3b-4c1e-9a77-1b2c3d4e5f60");
+  assertEquals(a, logic.activationEventUuid("6f1c2a9e-0d3b-4c1e-9a77-1b2c3d4e5f60"));
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a)) throw new Error(`not a UUID: ${a}`);
+  if (a === "6f1c2a9e-0d3b-4c1e-9a77-1b2c3d4e5f60") throw new Error("must not reuse the user id");
+  const ids = new Set(Array.from({ length: 500 }, (_, i) => logic.activationEventUuid(`user-${i}`)));
+  assertEquals(ids.size, 500, "distinct people, distinct ids");
+});
+
+Deno.test("U-2 the activated id is pinned, so a later change cannot split one person's events", () => {
+  // Changing these makes every resend after a release a new event in PostHog.
+  assertEquals(logic.activationEventUuid("u-1"), "5ba4fee4-37fb-535a-a1d9-21c4287b1c2e");
+  assertEquals(logic.activationEventUuid("6f1c2a9e-0000-4000-8000-000000000001"), "00d2e60f-e54f-52c9-9015-f7efef432c75");
+  const words = logic.activationEventUuid("u-1").replace(/-/g, "").match(/.{8}/g);
+  assertEquals(new Set(words).size, 4, "four different hash words");
 });

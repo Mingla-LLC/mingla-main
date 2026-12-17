@@ -9,7 +9,7 @@
 // Inside /site-preview/<token> the previewed page (and a nav / footer draft)
 // comes from the token for that request (previewSlot), never from the cache.
 import { unstable_cache } from 'next/cache'
-import { previewSlot, rpc, siteBlocksOn } from './content'
+import { dataOrigin, previewSlot, rpc, siteBlocksOn } from './content'
 import { customIndexFrom, type CustomIndexEntry } from './custom'
 import { SITE_SETTINGS_KEY } from './converted'
 import { usableSettings, type FooterSettings, type NavSettings } from './settings'
@@ -35,18 +35,23 @@ function shapedPage(key: string, raw: unknown, preview: boolean): PublishedPage 
   return { pageKey: key, sections, media, preview }
 }
 
-/** One page's live content, cached per page under its own tag. */
+/**
+ * One page's live content, cached per page under its own tag. #4936: keyed by
+ * the database too (dataOrigin), so a build-time test server pointed at a
+ * fixture or at no database never serves the build's production answer.
+ */
 function livePage(key: string): Promise<unknown> {
-  return unstable_cache(async () => rpc('site_public_page', { p_page_key: key }), ['site-public-page-v1', key], {
+  return unstable_cache(async (_origin: string) => rpc('site_public_page', { p_page_key: key }), ['site-public-page-v2', key], {
     tags: [sitePageTag(key)],
     revalidate: false,
-  })()
+  })(dataOrigin())
 }
 
-const liveCustomIndex = unstable_cache(async (): Promise<unknown> => rpc('site_public_custom_index', {}), ['site-public-custom-index-v1'], {
+const cachedCustomIndex = unstable_cache(async (_origin: string): Promise<unknown> => rpc('site_public_custom_index', {}), ['site-public-custom-index-v2'], {
   tags: [SITE_PAGES_CACHE_TAG],
   revalidate: false,
 })
+const liveCustomIndex = (): Promise<unknown> => cachedCustomIndex(dataOrigin())
 
 /** A page's published (or, in its preview, draft) block list; null when it has none. */
 export async function publishedPage(key: string): Promise<PublishedPage | null> {

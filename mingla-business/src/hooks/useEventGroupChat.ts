@@ -26,8 +26,13 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // #4931: only the first load shows the spinner. A later refresh (after a
+  // send, a reaction, an unsend or a realtime change) keeps the list on screen
+  // instead of swapping it for the spinner until two round trips finish.
+  const loadedRef = useRef(false);
+
   const refresh = useCallback(async () => {
-    setLoading(true);
+    if (!loadedRef.current) setLoading(true);
     try {
       const chatResult = brandId !== null
         ? await getBrandGuestChat(brandId)
@@ -44,6 +49,7 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
       if (messageResult.error) throw new Error(messageResult.error);
       setMessages(messageResult.messages);
       setError(null);
+      loadedRef.current = true;
     } catch (err) {
       const message = describeUserFacingError(err, { screen: "use_event_group_chat", fallback: "Failed to load group chat" });
       setError(message);
@@ -53,6 +59,8 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
   }, [brandId, eventId]);
 
   useEffect(() => {
+    // A different event or brand is a first load again.
+    loadedRef.current = false;
     void refresh();
   }, [refresh]);
 

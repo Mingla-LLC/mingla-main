@@ -322,6 +322,34 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "load on intent (+5,670 B __common measured against the bundle baseline). Splitting " +
       "cohesive modules only to pass is not allowed.",
   }),
+  Object.freeze({
+    issue: 4921,
+    pr: 4930,
+    headRef: "4921-explorer-sheet-cover-theme",
+    common: 12_500,
+    expiresAfter: "2026-12-30",
+    approvedBy: "Seth, 2026-12-16",
+    reason:
+      "#4921: the public offering page's cover now plays, loops and swipes through cover, " +
+      "gallery and stop photos on first paint (hero sequence, cover video playback, cover " +
+      "pager and their package exports). The photo viewer and the iOS-only cache clear " +
+      "already load on intent (+11,888 B __common measured locally against the bundle " +
+      "baseline). Splitting cohesive modules only to pass is not allowed.",
+  }),
+  Object.freeze({
+    issue: 4931,
+    pr: 4938,
+    headRef: "4931-host-guest-polish",
+    common: 8_000,
+    expiresAfter: "2026-12-31",
+    approvedBy: "Seth, 2026-12-17",
+    reason:
+      "Host guest screens, guest chat and host notifications (#4931): after moving forms, the " +
+      "notifications-off banner and chat reaction code behind on-intent chunks (+61,530 B down to " +
+      "+7,518 B), the shared chunk still gains the ScreenHeader used by the guest list and RSVP " +
+      "guests, notification routing for the new business.* types and the roster service. " +
+      "Lazy-loading the header only to pass would make it pop in. The threshold is unchanged.",
+  }),
 ]);
 
 /**

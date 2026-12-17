@@ -20,6 +20,7 @@ import {
 } from "../../utils/groupChatMedia";
 import { registerSignOutCleanup } from "../../utils/signOutCleanups";
 import { Icon } from "../ui/Icon";
+import { OfferingPhotoViewer } from "../media/LazyOfferingPhotoViewer";
 
 // Lives here (only the event chat panel imports it) so the signing code stays
 // out of the shared groupChatService chunk.
@@ -37,15 +38,19 @@ const peekGroupChatMediaUrl = media.peek;
 interface GroupChatMessageMediaProps {
   message: GroupChatMediaMessage & { file_name: string | null };
   mine: boolean;
+  /** #4931: long-press on the photo or video still opens the message sheet. */
+  onLongPress?: () => void;
 }
 
-export const GroupChatMessageMedia: React.FC<GroupChatMessageMediaProps> = ({ message, mine }) => {
+export const GroupChatMessageMedia: React.FC<GroupChatMessageMediaProps> = ({ message, mine, onLongPress }) => {
   const kind = groupChatMediaKind(message);
   const needsUrl = kind === "image" || kind === "video";
   const [url, setUrl] = useState<string | null>(() => (needsUrl ? peekGroupChatMediaUrl(message.file_url) : null));
   const [failed, setFailed] = useState(false);
   // A video that would not open says so inline (no silent failure) and stays tappable.
   const [openFailed, setOpenFailed] = useState(false);
+  // #4931: a tapped photo opens full screen in the shared photo viewer.
+  const [viewerOpen, setViewerOpen] = useState(false);
 
   useEffect(() => {
     if (!needsUrl) return;
@@ -109,6 +114,8 @@ export const GroupChatMessageMedia: React.FC<GroupChatMessageMediaProps> = ({ me
         accessibilityRole="button"
         accessibilityLabel={message.file_name ? `Play video ${message.file_name}` : "Play video"}
         accessibilityHint={openFailed ? "The video did not open. Tap to try again." : undefined}
+        onLongPress={onLongPress}
+        delayLongPress={350}
         onPress={() => {
           setOpenFailed(false);
           // A fresh link (the cached one is re-signed shortly before it expires).
@@ -131,12 +138,27 @@ export const GroupChatMessageMedia: React.FC<GroupChatMessageMediaProps> = ({ me
   }
 
   return (
-    <Image
-      source={{ uri: url }}
-      style={styles.image}
-      resizeMode="cover"
-      accessibilityLabel={message.file_name ?? "Attached image"}
-    />
+    <>
+      <Pressable
+        accessibilityRole="imagebutton"
+        accessibilityLabel="Open photo"
+        onPress={() => setViewerOpen(true)}
+        onLongPress={onLongPress}
+        delayLongPress={350}
+        testID="group-chat-photo"
+      >
+        <Image
+          source={{ uri: url }}
+          style={styles.image}
+          resizeMode="cover"
+          accessibilityLabel={message.file_name ?? "Attached image"}
+        />
+      </Pressable>
+      <OfferingPhotoViewer
+        request={viewerOpen ? { images: [url], index: 0, title: null } : null}
+        onClose={() => setViewerOpen(false)}
+      />
+    </>
   );
 };
 

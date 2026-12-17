@@ -104,6 +104,21 @@ jest.mock("../src/components/ui/Sheet", () => {
   const ReactLocal = require("react"); const { View } = require("react-native");
   return { Sheet: ({ visible, children }: { visible: boolean; children?: React.ReactNode }) => visible ? ReactLocal.createElement(View, null, children) : null };
 });
+type MockItem = { label: string; onPress: () => void; testID?: string };
+// #4931: the roster's header is the shared ScreenHeader (TopBar + a "..." Sheet),
+// which loads expo-router and react-native-gesture-handler. Its own chrome is not
+// under test here: the stub keeps the title, the icon actions and every "..." item
+// pressable by label, so the roster's actions are still driven through the header.
+jest.mock("../src/components/ui/ScreenHeader", () => {
+  const ReactLocal = require("react"); const { Pressable, Text, View } = require("react-native");
+  return {
+    ScreenHeader: ({ title, subtitle, actions = [], menu = [], testID }: { title: string; subtitle?: string; actions?: readonly MockItem[]; menu?: readonly MockItem[]; testID?: string }) =>
+      ReactLocal.createElement(View, { testID },
+        ReactLocal.createElement(Text, null, title),
+        subtitle !== undefined ? ReactLocal.createElement(Text, null, subtitle) : null,
+        ...[...actions, ...menu].map((item: MockItem) => ReactLocal.createElement(Pressable, { key: item.label, accessibilityLabel: item.label, onPress: item.onPress, testID: item.testID }, ReactLocal.createElement(Text, null, item.label)))),
+  };
+});
 
 import { GuestRosterExperience } from "../src/components/guests/GuestRosterExperience";
 

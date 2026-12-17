@@ -3976,6 +3976,32 @@ export const createTicketCheckoutCreateHandler = (
             pushErr instanceof Error ? pushErr.message : String(pushErr),
           );
         });
+
+        // #4931 N2 — the host's "Free ticket" notice (owner, admins and event
+        // managers; finance never, O4), grouped per listing in 10-minute
+        // spells (O3). The server decides who hears it and skips a door,
+        // comp or paid order. NOT AWAITED, like the two calls above; a failure
+        // is logged and never touches the buyer's ticket.
+        void Promise.resolve(
+          supabase.rpc("issue_4931_enqueue_free_ticket_notice", {
+            p_order_id: orderId,
+          }),
+        ).then(({ error: freeNoticeErr }) => {
+          if (freeNoticeErr) {
+            console.warn(
+              "[ticket-checkout-create] free ticket host notice failed (non-fatal)",
+              orderId,
+              freeNoticeErr.message,
+            );
+          }
+        }).catch((freeNoticeErr: unknown) => {
+          console.warn(
+            "[ticket-checkout-create] free ticket host notice threw (non-fatal)",
+            freeNoticeErr instanceof Error
+              ? freeNoticeErr.message
+              : String(freeNoticeErr),
+          );
+        });
       }
       // ISSUE-865 WP-B — ad-conversion CAPI send for the FREE-order path (its own
       // finalize; no webhook backup). FIRE-AND-FORGET (NOT awaited) so the buyer's
