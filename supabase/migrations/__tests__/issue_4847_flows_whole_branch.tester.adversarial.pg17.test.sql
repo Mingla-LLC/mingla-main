@@ -16,6 +16,10 @@
 --   NY-1  "Not you": a token previews only masked details, only for its own flow; Not you revokes it, after which the
 --         preview, Not you and mark-used all give nothing; a token for one flow cannot be revoked through another
 --   M59-1 a CRM member who is not admin, with no team lead set, cannot change the call schedule
+--   RT-1  both publish-check overloads (flows_definition_problems) are SECURITY DEFINER with an empty search_path
+--   RT-2  a signed-in CRM member who is not a Website editor gets no publish check (42501, 2 and 3 arguments)
+--   RT-3  a Website editor gets it (the live /schedule flow has nothing to fix); nobody signed in runs flows_answer_lines
+--   RT-4  a response's graded answers come back as question wording and answer label only: no keys, no points
 --
 -- Statement order: the switch is OFF for SD-1, SD-2, PJ-1, PJ-2 and URL-1 (as shipped), then turned on in this
 -- transaction only. Everything rolls back.
@@ -23,7 +27,7 @@
 -- FAILS-ON-REVERT: drop the REVOKE on any M51-M59 SECURITY DEFINER function (Supabase's default privileges then
 -- grant anon EXECUTE) and SD-1 fails; add "points" to flows_public_questions' projection and PJ-2 fails; remove the
 -- flows_in_use check from flows_session_save and OFF-1 fails; drop the form_id match from flows_public_not_you and
--- NY-1 fails.
+-- NY-1 fails. Remove the forms_can_edit guard from flows_definition_problems and RT-2 fails.
 BEGIN;
 SET LOCAL client_min_messages = warning;
 CREATE TEMP TABLE wb_results (seq serial, label text, ok boolean, detail text);
@@ -252,6 +256,67 @@ BEGIN
   PERFORM pg_temp.chk('NY-1 the revoke is audited as the visitor',
     EXISTS (SELECT 1 FROM public.flow_link_tokens t WHERE t.token_sha256 = encode(sha256(convert_to(v_tok, 'UTF8')), 'hex')
              AND t.revoked_by = 'visitor (Not you?)'), NULL);
+END
+$t$;
+
+-- RT-1..RT-4 (retest after rework, 17 Dec 2026): the publish check is definer now, so who may call it matters.
+DO $t$
+DECLARE
+  v_growth constant uuid := '48470000-7e57-4000-a000-0000000000c1';
+  v_web    constant uuid := '48470000-7e57-4000-a000-0000000000c2';
+  v_def jsonb; v_live jsonb; v_ver uuid; v_qstep jsonb; v_qs jsonb; v_ans jsonb := '{}'::jsonb; v_in jsonb := '{}'::jsonb;
+  v_lines jsonb; v_got2 text; v_got3 text; v_n int; v_bad text;
+BEGIN
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES
+    (v_growth, 'wb-growth@mingla-fixture.org', now()), (v_web, 'wb-web@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES
+    ('wb-growth@mingla-fixture.org', 'growth', 'active', now()), ('wb-web@mingla-fixture.org', 'website', 'active', now());
+  SELECT v.id, v.definition INTO v_ver, v_live FROM public.forms f JOIN public.form_versions v ON v.id = f.live_version_id
+   WHERE f.key = 'book-a-call-website';
+  v_def := COALESCE(v_live, public.flows_blank_definition());
+
+  -- RT-1: both overloads are SECURITY DEFINER with an empty search_path.
+  SELECT count(*) INTO v_n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'flows_definition_problems' AND p.prosecdef AND p.proconfig @> ARRAY['search_path=""'];
+  PERFORM pg_temp.chk('RT-1 both publish-check overloads are SECURITY DEFINER with search_path set', v_n = 2, 'got ' || v_n);
+
+  -- RT-2: a signed-in team member who works the pipelines but is not a Website editor is refused (2 and 3 arguments).
+  PERFORM set_config('request.jwt.claim.sub', v_growth::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_growth, 'role', 'authenticated', 'email', 'wb-growth@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_got2 := pg_temp.st(format('SELECT public.flows_definition_problems(%L::jsonb, true)', v_def));
+  v_got3 := pg_temp.st(format('SELECT public.flows_definition_problems(%L::jsonb, true, %L)', v_def, 'host'));
+  EXECUTE 'RESET ROLE';
+  PERFORM pg_temp.chk('RT-2 a CRM member who is not a Website editor gets no publish check (2 args)', v_got2 = '42501', 'got ' || v_got2);
+  PERFORM pg_temp.chk('RT-2 a CRM member who is not a Website editor gets no publish check (3 args)', v_got3 = '42501', 'got ' || v_got3);
+
+  -- RT-3: the Website editor gets an answer (an array) for the live /schedule flow, and it finds nothing to fix.
+  PERFORM set_config('request.jwt.claim.sub', v_web::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_web, 'role', 'authenticated', 'email', 'wb-web@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_got3 := (public.flows_definition_problems(v_def, true, 'host'))::text;
+  EXECUTE 'RESET ROLE';
+  PERFORM pg_temp.chk('RT-3 a Website editor gets the publish check for the /schedule flow', v_live IS NOT NULL AND v_got3 = '[]', 'got ' || COALESCE(v_got3, 'null'));
+  -- (ACL check, not a call: the local pg17 image crashes on a denied call, see SD-1)
+  PERFORM pg_temp.chk('RT-3 signed-in people cannot call the internal answer and did-not-book readers',
+    NOT has_function_privilege('authenticated', 'public.flows_answer_lines(uuid, jsonb)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.flows_did_not_book(uuid, text, text, text)', 'EXECUTE'), NULL);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+
+  -- RT-4: the answer lines for a graded question set carry each question's words and the chosen label, never points.
+  SELECT st INTO v_qstep FROM jsonb_array_elements(v_live->'steps') st WHERE st->>'type' = 'questions' AND st->>'mode' = 'graded' LIMIT 1;
+  v_qs := public.flows_public_questions(v_qstep->>'question_set_id', v_qstep->>'question_set_version');
+  SELECT jsonb_object_agg(q->>'key', q->'answers'->0->>'key') INTO v_ans FROM jsonb_array_elements(v_qs) q;
+  v_in := jsonb_build_object(v_qstep->>'id', v_ans);
+  v_lines := public.flows_answer_lines(v_ver, v_in);
+  SELECT string_agg(k, ',') INTO v_bad FROM pg_temp.jkeys(v_lines) AS k WHERE k NOT IN ('question', 'answer');
+  PERFORM pg_temp.chk('RT-4 one plain line per graded question, question and answer only',
+    jsonb_array_length(v_qs) > 0 AND jsonb_array_length(v_lines) = jsonb_array_length(v_qs) AND v_bad IS NULL, COALESCE(v_bad, v_lines::text));
+  PERFORM pg_temp.chk('RT-4 every line shows the answer label, never its key or points',
+    NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_lines) l, jsonb_array_elements(v_qs) q
+                 WHERE l->>'question' = q->>'wording' AND l->>'answer' IS DISTINCT FROM q->'answers'->0->>'label')
+    AND v_lines::text !~* '"points"|cutoff', v_lines::text);
 END
 $t$;
 
