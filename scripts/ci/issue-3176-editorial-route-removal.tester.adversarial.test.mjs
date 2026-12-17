@@ -6,6 +6,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { codeOwnedLocs } from '../../mingla-marketing/scripts/issue-4936-sitemap-ownership.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const MARKETING = path.join(ROOT, 'mingla-marketing')
@@ -96,7 +97,9 @@ async function runtimeContract() {
     }
     const sitemap = await request(port, '/sitemap.xml')
     assert.equal(sitemap.status, 200)
-    assert.doesNotMatch(sitemap.body, /editorial-standards/, 'sitemap still advertises the deleted page')
+    // #4936: the rows the code owns; a blog post or staff page an editor names
+    // "editorial-standards" is data, not the deleted coded route.
+    assert.doesNotMatch(codeOwnedLocs(sitemap.body).join('\n'), /editorial-standards/, 'sitemap still advertises the deleted page')
   } finally {
     server.kill('SIGTERM')
     await new Promise((resolve) => { server.once('exit', resolve); setTimeout(resolve, 1500) })
