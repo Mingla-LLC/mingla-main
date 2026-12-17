@@ -73,7 +73,8 @@ BEGIN
   LOOP
     v_n := v_n + 1;
     -- #4636 adds two anonymous reads for usemingla.com: one page's block list and the staff-made page index.
-    IF r.proname IN ('site_public_content', 'site_public_preview', 'site_public_page', 'site_public_custom_index') THEN
+    -- [TEST-MOD #4847 final gate 4 P2-F5-1] and one: a moved form's own entry of site_public_content, read for its switch-over.
+    IF r.proname IN ('site_public_content', 'site_public_preview', 'site_public_page', 'site_public_custom_index', 'site_public_form_now') THEN
       PERFORM pg_temp.t_assert(has_function_privilege('anon', r.oid, 'EXECUTE'), 'ADV-1 anon reads ' || r.proname);
     ELSE
       PERFORM pg_temp.t_assert(NOT has_function_privilege('anon', r.oid, 'EXECUTE'), 'ADV-1 anon cannot execute ' || r.proname);

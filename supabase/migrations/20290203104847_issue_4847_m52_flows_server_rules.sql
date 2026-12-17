@@ -77,7 +77,9 @@
 --   (20290114104847), crm_engine_book_move (20290115224847), crm_record_create_core (20290115084847) and the call triggers (20290114044847, 20290114134847,
 --   20290115224847); DROP the new columns (form_submissions source_detail, flow_grade, card_action, followed_up_at,
 --   ended_at; ad_match_contexts gbraid, wbraid) and restore crm_record_demos' link_source checks; first rename or delete
---   any twin card (crm_records.name_twin IS NOT NULL) whose name and business another live card holds, then recreate
+--   any twin card (crm_records.name_twin IS NOT NULL) whose name and business another live card holds, DROP TRIGGER
+--   crm_4847_zz_twin_key ON crm_records and FUNCTION crm_4847_twin_key(), restore crm_record_restore from
+--   20290115084847_issue_4847_m29_person_cards.sql, then recreate
 --   crm_records_live_name_key on (pipeline, name_key, COALESCE(business_key, '')) WHERE deleted_at IS NULL and DROP
 --   COLUMN crm_records.name_twin.
 
@@ -119,6 +121,26 @@ COMMENT ON COLUMN public.crm_records.name_twin IS
 DROP INDEX public.crm_records_live_name_key;
 CREATE UNIQUE INDEX crm_records_live_name_key
   ON public.crm_records (pipeline, name_key, COALESCE(business_key, ''), COALESCE(name_twin::text, '')) WHERE deleted_at IS NULL;
+
+-- Final gate 4 P3-F5-2: a twin is a twin of one name and business. Renamed (its person or its business), it is an
+-- ordinary card again: the mark is cleared, so the live-name key refuses a rename onto a name and business another live
+-- card holds (duplicate_name, through each writer's own unique_violation answer), exactly as for an ordinary card. Only
+-- twin rows run it (WHEN), and it runs after the person sync (name order), so a rename made by a contact change counts.
+CREATE FUNCTION public.crm_4847_twin_key() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+BEGIN
+  IF NEW.pipeline IS DISTINCT FROM OLD.pipeline
+     OR public.crm_name_key(NEW.name) IS DISTINCT FROM OLD.name_key
+     OR COALESCE(public.crm_name_key(NEW.business_name), '') IS DISTINCT FROM COALESCE(OLD.business_key, '') THEN
+    NEW.name_twin := NULL;
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.crm_4847_twin_key() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER crm_4847_zz_twin_key BEFORE UPDATE ON public.crm_records
+  FOR EACH ROW WHEN (OLD.name_twin IS NOT NULL) EXECUTE FUNCTION public.crm_4847_twin_key();
 
 ALTER TABLE public.crm_record_demos DROP CONSTRAINT crm_record_demos_link_source_check,
   ADD CONSTRAINT crm_record_demos_link_source_check
@@ -1273,11 +1295,16 @@ BEGIN
   END IF;
   -- #4847 M52 (final gate 3 P2-F4-4): a flow (or the unfinished-form sweep) that found a person's name (and business)
   -- on another live card asks for a twin: the card keeps the real name as its title and a hidden mark joins the
-  -- live-name key. Those two system callers only (the flows actor on a flow- channel; the sweep's system actor on the
-  -- system channel); for anyone else the key is left in place and refused as an unknown field, as before.
+  -- live-name key. These system callers only: the flows actor on a flow- channel; the sweep's system actor on the
+  -- system channel; (final gate 4 P3-F5-7) the tools actor on a tool- channel (tool_report_card) and the leads-into-cards
+  -- data move on its own lead-match channel (crm_4847_match_leads). No signed-in caller reaches any of them: a person's
+  -- via is NULL and an agent's is claude or codex (crm_ctx). For anyone else the key is left in place and refused as an
+  -- unknown field, as before.
   IF jsonb_typeof(p_fields) = 'object' AND p_fields ? 'name_twin'
      AND ((p_actor = 'flows@usemingla.com' AND COALESCE(p_via, '') LIKE 'flow-%')
-          OR (p_actor = 'system@usemingla.com' AND p_via = 'system')) THEN
+          OR (p_actor = 'system@usemingla.com' AND p_via = 'system')
+          OR (p_actor = 'tools@usemingla.com' AND COALESCE(p_via, '') LIKE 'tool-%')
+          OR p_via = 'lead-match') THEN
     IF p_fields->'name_twin' = 'true'::jsonb THEN v_twin := pg_catalog.gen_random_uuid(); END IF;
     p_fields := p_fields - 'name_twin';
   END IF;
@@ -1400,6 +1427,59 @@ $function$
 
 REVOKE EXECUTE ON FUNCTION public.crm_record_create_core(text, jsonb, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_record_create_core(text, jsonb, text, text) TO service_role;
+
+-- Copied from 20290115084847_issue_4847_m29_person_cards.sql (its latest file); #4847 M52 (final gate 4 P3-F5-5): the
+-- same-name pre-check is the live-name key itself, hidden twin mark included, so a deleted twin is restored (keeping its
+-- mark) while its namesake is live. Everything else is the M29 function unchanged.
+CREATE OR REPLACE FUNCTION public.crm_record_restore(p_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v       record;
+  v_rec   public.crm_records;
+  v_other public.crm_records;
+  v_label text;
+BEGIN
+  IF NOT public.is_admin_user() THEN
+    RAISE EXCEPTION 'forbidden: Only an owner or admin can restore a deleted record.' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v FROM public.crm_ctx();
+  SELECT * INTO v_rec FROM public.crm_records c WHERE c.id = p_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not_found: That record does not exist.' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_rec.deleted_at IS NULL THEN
+    RETURN jsonb_build_object('record', public.crm_record_json(v_rec), 'changed', false);
+  END IF;
+
+  v_label := public.crm_pipeline_def(v_rec.pipeline)->>'label';
+  SELECT * INTO v_other FROM public.crm_records c
+   WHERE c.pipeline = v_rec.pipeline AND c.deleted_at IS NULL AND c.name_key = v_rec.name_key AND COALESCE(c.business_key, '') = COALESCE(v_rec.business_key, '')
+     AND COALESCE(c.name_twin::text, '') = COALESCE(v_rec.name_twin::text, '');   -- #4847 M52: the live-name key, twin mark included
+  IF FOUND THEN
+    RAISE EXCEPTION '%', format('duplicate_name: "%s" is already in %s. Open it instead.', v_other.name, v_label)
+      USING ERRCODE = '22023', DETAIL = v_other.id::text;
+  END IF;
+
+  BEGIN
+    UPDATE public.crm_records
+       SET deleted_at = NULL, deleted_by = NULL, updated_by = v.actor_email, updated_at = clock_timestamp()
+     WHERE id = v_rec.id;
+  EXCEPTION WHEN unique_violation THEN
+    RAISE EXCEPTION '%', format('duplicate_name: "%s" is already in %s, or its beta lead was added again. Open the existing record instead.', v_rec.name, v_label)
+      USING ERRCODE = '22023';
+  END;
+  PERFORM public.crm_audit(v.actor_email, 'crm.record_restore', 'crm_record', v_rec.id::text,
+    jsonb_strip_nulls(jsonb_build_object('name', v_rec.name, 'pipeline', v_rec.pipeline, 'via', v.via)));
+
+  SELECT * INTO v_rec FROM public.crm_records c WHERE c.id = p_id;
+  RETURN jsonb_build_object('record', public.crm_record_json(v_rec), 'changed', true);
+END;
+$function$
+;
 
 -- Copied from 20290202104847_issue_4847_m51_flows_foundation.sql; #4847 M52: the problems it returns include the audience rules (Q1).
 CREATE OR REPLACE FUNCTION public.admin_flow_save_draft(p_form_id uuid, p_expected_rev integer, p_draft jsonb, p_reason text) RETURNS jsonb

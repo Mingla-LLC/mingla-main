@@ -6,6 +6,7 @@
 --   flows_answer_lines(version, answers)   (internal) a response's answers as {question, answer} words (final test P2-3)
 --   flows_did_not_book(...)                (internal) reached a Booking ending and did not book (final test P3)
 --   flows_response_state(...)              (internal) retest P2-A: a flow response that stopped partway is not finished
+--   flows_card_booking_since(card, since)  (internal) final gate 4: a demo booked on the response's card from any path
 --   flows_step_word(version, step)         (internal) retest P2-B: a step in words, never its id
 --   flows_icp_word(icp, choices)           (internal) retest P2-B: a host type in words, never its key
 --
@@ -26,6 +27,7 @@
 --     public.flows_results(uuid, integer), public.flows_response_detail(uuid), public.flows_responses_list(jsonb, integer, integer),
 --     public.flows_list(text), public.flows_read_gate(), public.flows_answer_lines(uuid,jsonb),
 --     public.flows_did_not_book(uuid,text,text,text), public.flows_response_state(uuid,text,text,text,timestamptz),
+--     public.flows_card_booking_since(uuid,timestamptz),
 --     public.flows_step_word(uuid,text), public.flows_icp_word(text,jsonb); re-run crm_record_get from 20290115064847.
 
 BEGIN;
@@ -229,6 +231,19 @@ AS $$
       THEN CASE WHEN p_last > now() - interval '30 minutes' THEN 'in_progress' ELSE 'stopped' END
     ELSE p_state END
 $$;
+-- Final gate 4 P3-F5-4: a booking from any path counts. A response with no booking of its own whose card got a demo
+-- booked from the moment the response began (a teammate's Book it for them, the person booking another way) is booked:
+-- this is that booking's key, which callers pass as the response's booking. Internal.
+CREATE FUNCTION public.flows_card_booking_since(p_card uuid, p_since timestamptz) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT k.booking_key FROM public.crm_record_demos d JOIN public.book_call_leads k ON k.id = d.booking_id
+   WHERE p_card IS NOT NULL AND d.record_id = p_card AND k.created_at >= p_since
+   ORDER BY k.created_at, k.id LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.flows_card_booking_since(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.flows_card_booking_since(uuid, timestamptz) TO service_role;
+
 REVOKE ALL ON FUNCTION public.flows_answer_lines(uuid, jsonb), public.flows_did_not_book(uuid, text, text, text),
   public.flows_response_state(uuid, text, text, text, timestamptz), public.flows_step_word(uuid, text), public.flows_icp_word(text, jsonb)
   FROM PUBLIC, anon, authenticated;
@@ -254,11 +269,13 @@ BEGIN
   v_to := NULLIF(p_filters->>'to', '')::timestamptz;
   WITH base AS (
     -- Retest P2-A: eff_state is the response's real state (a flow stopped partway is not finished).
-    SELECT r.*, f.name AS flow_name, s.flow_grade,
-           public.flows_response_state(r.flow_version_id, r.state, r.ending, r.booking_key, r.last_activity_at) AS eff_state
+    -- Final gate 4 P3-F5-4: eff_booking is the response's own booking, else a demo booked on its card since it began.
+    SELECT r.*, f.name AS flow_name, s.flow_grade, bk.eff_booking,
+           public.flows_response_state(r.flow_version_id, r.state, r.ending, bk.eff_booking, r.last_activity_at) AS eff_state
       FROM public.flow_responses r
       JOIN public.forms f ON f.id = r.form_id
       LEFT JOIN public.form_submissions s ON s.id = r.submission_id
+      CROSS JOIN LATERAL (SELECT COALESCE(r.booking_key, public.flows_card_booking_since(r.crm_record_id, r.created_at)) AS eff_booking) bk
      WHERE NOT r.is_test
        AND (v_form IS NULL OR r.form_id = v_form)
        AND (v_grade IS NULL OR s.flow_grade = v_grade)
@@ -286,7 +303,7 @@ BEGIN
        'state', x.eff_state, 'came_back', x.came_back, 'name', x.name, 'email', x.email, 'phone_e164', x.phone_e164,
        'lead_label', x.lead_label, 'grade', x.flow_grade, 'entry_point', x.entry_point, 'step_reached', x.step_reached,
        'crm_record_id', x.crm_record_id, 'created_at', x.created_at, 'last_activity_at', x.last_activity_at,
-       'did_not_book', x.eff_state <> 'in_progress' AND public.flows_did_not_book(x.flow_version_id, x.state, COALESCE(x.ending, x.step_reached), x.booking_key)
+       'did_not_book', x.eff_state <> 'in_progress' AND public.flows_did_not_book(x.flow_version_id, x.state, COALESCE(x.ending, x.step_reached), x.eff_booking)
      ) ORDER BY x.created_at DESC), '[]'::jsonb)
        FROM (SELECT * FROM sel ORDER BY created_at DESC LIMIT v_limit OFFSET v_offset) x)
   INTO v_counts, v_total, v_rows;
@@ -297,14 +314,16 @@ $fn$;
 CREATE FUNCTION public.flows_response_detail(p_response uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
-DECLARE r public.flow_responses; v_name text; v_grade text; v_ad jsonb; v_pipe text; v_tl jsonb; v_state text; v_dnb boolean;
+DECLARE r public.flow_responses; v_name text; v_grade text; v_ad jsonb; v_pipe text; v_tl jsonb; v_state text; v_dnb boolean; v_bk text;
 BEGIN
   PERFORM public.flows_read_gate();
   SELECT * INTO r FROM public.flow_responses x WHERE x.response_id = p_response;
   IF NOT FOUND THEN RAISE EXCEPTION 'response_not_found' USING ERRCODE = 'P0002'; END IF;
+  -- Final gate 4 P3-F5-4: the response's own booking, else a demo booked on its card since it began (any path).
+  v_bk := COALESCE(r.booking_key, public.flows_card_booking_since(r.crm_record_id, r.created_at));
   -- Retest P2-A: the real state, and Did not book for someone shown the calendar who left.
-  v_state := public.flows_response_state(r.flow_version_id, r.state, r.ending, r.booking_key, r.last_activity_at);
-  v_dnb := v_state <> 'in_progress' AND public.flows_did_not_book(r.flow_version_id, r.state, COALESCE(r.ending, r.step_reached), r.booking_key);
+  v_state := public.flows_response_state(r.flow_version_id, r.state, r.ending, v_bk, r.last_activity_at);
+  v_dnb := v_state <> 'in_progress' AND public.flows_did_not_book(r.flow_version_id, r.state, COALESCE(r.ending, r.step_reached), v_bk);
   SELECT f.name INTO v_name FROM public.forms f WHERE f.id = r.form_id;
   IF r.submission_id IS NOT NULL THEN
     SELECT s.flow_grade INTO v_grade FROM public.form_submissions s WHERE s.id = r.submission_id;

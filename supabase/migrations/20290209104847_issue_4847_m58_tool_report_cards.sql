@@ -33,6 +33,9 @@
 --   6. crm_duplicate_candidates (copied from 20290115084847_issue_4847_m29_person_cards.sql): the "Similar name"
 --      pairs skip cards whose source is 'free_tool' (they were matched by email and phone already). Shared
 --      email, phone and account pairs are unchanged.
+--   7. (final gate 4 P3-F5-7) A name clash makes a twin (the person's real name and business, the hidden mark) for a
+--      tool report, and for the leads-into-cards data move (crm_4847_match_leads, copied from M18), never "Name
+--      (contact)". A tool report attaches to another card only by email or phone, never by a name or title.
 --
 -- #3802: no crm_ function or table is added (new names are tool_*).
 --
@@ -56,7 +59,8 @@
 --   tool_follow_on_set(text, uuid, text), tool_cards_settings_get(), tool_cards_settings_set(boolean, text),
 --   tool_report_name(text), tool_report_link(public.tool_leads); DROP TABLE tool_report_cards, tool_follow_ons;
 --   DELETE FROM ops_settings WHERE key = 'tool_cards.next_action' (then the key CHECK may keep the name);
---   restore crm_duplicate_candidates from 20290115084847_issue_4847_m29_person_cards.sql.
+--   restore crm_duplicate_candidates from 20290115084847_issue_4847_m29_person_cards.sql and crm_4847_match_leads from
+--   20290114184847_issue_4847_m18_review_queue.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -224,9 +228,9 @@ BEGIN
       'owners', CASE WHEN v_owner IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_owner) END));
     v_res := public.crm_record_create_core('hosts', v_fields, 'tools@usemingla.com', left('tool-' || t.tool, 40));
     IF v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'name' THEN
-      -- A name clash is not a match (gap 2): a second card, its contact in brackets.
-      v_res := public.crm_record_create_core('hosts', (v_fields - 'business_name')
-                 || jsonb_build_object('name', left(format('%s (%s)', v_name, COALESCE(v_email, v_phone)), 160)),
+      -- A name clash is not a match (gap 2). Final gate 4 P3-F5-7: a second card titled by the person's own name and
+      -- business, with the hidden twin mark (as flows and the unfinished sweep do), never "Name (contact)".
+      v_res := public.crm_record_create_core('hosts', v_fields || jsonb_build_object('name_twin', true),
                  'tools@usemingla.com', left('tool-' || t.tool, 40));
     END IF;
     IF v_res->>'status' = 'created' THEN
@@ -236,7 +240,9 @@ BEGIN
       v_note := format('Came from %s%s: %s', v_tool, CASE WHEN v_business IS NOT NULL THEN format(' (%s)', v_business) ELSE '' END,
                        public.tool_report_link(t));
     ELSE
-      v_rec := NULLIF(v_res->'existing'->>'id', '')::uuid;   -- an identifier raced in: that card
+      -- Final gate 4: only an identifier (email or phone) that raced in attaches the report to another card; a name or
+      -- a title alone never does.
+      v_rec := CASE WHEN v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'identifier' THEN NULLIF(v_res->'existing'->>'id', '')::uuid END;
       IF v_rec IS NULL THEN RAISE EXCEPTION 'tool_report_card: the pipeline did not take the card' USING ERRCODE = 'P0001'; END IF;
       SELECT * INTO c FROM public.crm_records r WHERE r.id = v_rec;
       v_pipe := c.pipeline;
@@ -487,5 +493,78 @@ AS $$
   SELECT p.a_id, p.b_id, p.reason, p.rank, p.detail FROM pairs p
    WHERE NOT EXISTS (SELECT 1 FROM public.crm_duplicate_dismissals d WHERE d.a_id = p.a_id AND d.b_id = p.b_id)
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 8. Leads into cards: a name clash is a twin, never "Name (email)" (final gate 4 P3-F5-7)
+-- ---------------------------------------------------------------------------
+-- Copied from 20290114184847_issue_4847_m18_review_queue.sql (its latest file); #4847 M58: only the second
+-- crm_record_create_core call changes (the person's real name, name_twin, the lead-match channel). Grants are re-stated
+-- as M18 had them. Cards made before this migration keep their titles.
+CREATE OR REPLACE FUNCTION public.crm_4847_match_leads(p_dry_run boolean DEFAULT true) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v_actor text; v_run uuid; l public.leads; v_pipe text; v_m jsonb; v_n integer; v_res jsonb; v_rec uuid; v_name text; v_ids jsonb;
+        v_link integer := 0; v_make integer := 0; v_unclear integer := 0; v_list jsonb := '[]'::jsonb; v_seen integer := 0;
+BEGIN
+  v_actor := public.crm_4847_move_admin();
+  IF NOT COALESCE(p_dry_run, true) THEN
+    INSERT INTO public.crm_4847_move_runs (kind, counts, actor_email) VALUES ('leads', '{}'::jsonb, v_actor) RETURNING id INTO v_run;
+  END IF;
+  FOR l IN SELECT * FROM public.leads x WHERE x.crm_record_id IS NULL AND NOT x.is_test AND x.primary_label IN ('host','creator')
+            ORDER BY x.first_seen_at, x.id LOOP
+    v_seen := v_seen + 1;
+    v_pipe := CASE l.primary_label WHEN 'creator' THEN 'creators' ELSE 'hosts' END;
+    v_m := public.crm_identifier_matches(v_pipe, public.crm_4847_lead_idents(l.id), NULL);
+    v_n := jsonb_array_length(v_m);
+    IF v_n = 1 THEN
+      v_link := v_link + 1;
+      IF p_dry_run IS DISTINCT FROM false THEN CONTINUE; END IF;
+      v_rec := (v_m->0->'record'->>'id')::uuid;
+      UPDATE public.leads SET crm_record_id = v_rec, crm_pipeline = v_pipe, updated_at = now() WHERE id = l.id;
+      INSERT INTO public.crm_4847_move_items (run_id, action, record_id, lead_id) VALUES (v_run, 'lead_linked', v_rec, l.id);
+    ELSIF v_n = 0 THEN
+      v_make := v_make + 1;
+      IF p_dry_run IS DISTINCT FROM false THEN CONTINUE; END IF;
+      v_name := COALESCE(NULLIF(btrim(l.name), ''), split_part(l.email_key, '@', 1));
+      SELECT jsonb_agg(jsonb_build_object('kind', e->>'kind', 'value', e->>'value')) INTO v_ids
+        FROM jsonb_array_elements(public.crm_4847_lead_idents(l.id)) e;
+      v_res := public.crm_record_create_core(v_pipe, jsonb_build_object('name', v_name, 'source', 'inbound', 'channel', 'email',
+                 'contact', l.email_key, 'owners', '[]'::jsonb, 'identifiers', v_ids), v_actor, NULL);
+      IF v_res->>'status' = 'duplicate' AND v_res->>'reason' = 'name' THEN
+        -- #4847 M58 (final gate 4 P3-F5-7): a name clash makes the person's own card titled by their real name, with the
+        -- hidden twin mark (its own lead-match channel; crm_record_create_core allows the mark there), never "Name (email)".
+        v_res := public.crm_record_create_core(v_pipe, jsonb_build_object('name', v_name, 'source', 'inbound', 'channel', 'email',
+                   'contact', l.email_key, 'owners', '[]'::jsonb, 'identifiers', v_ids, 'name_twin', true), v_actor, 'lead-match');
+      END IF;
+      IF v_res->>'status' <> 'created' THEN
+        -- Taken another way (a match by name only): listed to link by hand.
+        v_make := v_make - 1; v_unclear := v_unclear + 1;
+        v_list := v_list || jsonb_build_array(jsonb_build_object('lead_id', l.id, 'name', l.name, 'pipeline', v_pipe,
+                     'why', 'A card with this name exists', 'matches', COALESCE(jsonb_build_array(v_res->'existing'), '[]'::jsonb)));
+        CONTINUE;
+      END IF;
+      v_rec := (v_res->'record'->>'id')::uuid;
+      UPDATE public.crm_records SET source_detail = jsonb_build_object('lead_id', l.id, 'data_move', '#4847') WHERE id = v_rec;
+      UPDATE public.leads SET crm_record_id = v_rec, crm_pipeline = v_pipe, updated_at = now() WHERE id = l.id;
+      INSERT INTO public.crm_4847_move_items (run_id, action, record_id, lead_id) VALUES (v_run, 'card_made', v_rec, l.id);
+    ELSE
+      v_unclear := v_unclear + 1;
+      v_list := v_list || jsonb_build_array(jsonb_build_object('lead_id', l.id, 'name', l.name, 'pipeline', v_pipe,
+                   'why', format('%s cards match', v_n),
+                   'matches', (SELECT jsonb_agg(jsonb_build_object('id', m->'record'->>'id', 'name', m->'record'->>'name')) FROM jsonb_array_elements(v_m) m)));
+    END IF;
+  END LOOP;
+  IF v_run IS NOT NULL THEN
+    UPDATE public.crm_4847_move_runs SET counts = jsonb_build_object('leads', v_seen, 'linked', v_link, 'cards_made', v_make, 'unclear', v_unclear)
+     WHERE id = v_run;
+    PERFORM public.crm_4847_audit(v_actor, 'crm.match_leads', 'crm_4847_move_run', v_run::text,
+      (SELECT counts FROM public.crm_4847_move_runs WHERE id = v_run), 'Data move: Leads into cards');
+  END IF;
+  RETURN jsonb_build_object('dry_run', p_dry_run IS DISTINCT FROM false, 'run_id', v_run, 'leads', v_seen, 'linked', v_link,
+                            'cards_made', v_make, 'unclear', v_unclear, 'to_link', v_list);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crm_4847_match_leads(boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.crm_4847_match_leads(boolean) TO authenticated, service_role;
 
 COMMIT;

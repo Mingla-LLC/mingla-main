@@ -23,6 +23,8 @@
 --      own submissions keep the form rules (lead source 'form', its booking, its unfinished sessions, no flow follow-up,
 --      no 30-day purge of its old sessions).
 --   5. /start 404: scheduler_qualify's grade C page goes to /host/get (Get Mingla Host), never /start.
+--   6. (final gate 4) site_public_form_now(key): one moved form's public entry, read now, for the site's switch-over
+--      only (anonymous, like site_public_content; one row).
 -- Idempotent and deterministic: flows_s6_migrate_forms() only touches kind 'form' rows, in created_at, id order; a second
 -- run changes nothing. Non-destructive: no row or column is deleted.
 --
@@ -40,6 +42,7 @@
 -- Rollback (manual, only with Seth's go; moved forms keep their form version live, so visitors are unaffected either way):
 --   restore the M52/M53/M54/M14 bodies of the replaced functions; UPDATE forms SET kind = 'form' needs the flows guard
 --   trigger disabled first (kind is one-way by design) and the draft restored from the form's live version definition;
+--   DROP FUNCTION site_public_form_now(text);
 --   DELETE FROM ops_settings WHERE key = 'flows_runtime_on'; DROP TABLE flows_form_moves; ALTER TABLE forms DROP COLUMN
 --   use_flow, flow_version_id, moved_at.
 BEGIN;
@@ -1420,6 +1423,37 @@ AS $$
           OR (f.kind = 'flow' AND NOT public.flows_in_use(f.id) AND f.moved_at IS NOT NULL AND lv.id IS NOT NULL
               AND lv.definition->>'schema' IS DISTINCT FROM 'flow/1'))
 $$;
+
+-- Final gate 4 P2-F5-1: one moved form's entry of the public projection, read now. The site reads it only when a
+-- visitor's Send on a moved form was refused because its flow is in use (the switch-over), never on a plain visit, and
+-- through a 5-second shared cache: one row, never the whole site. The same entry site_public_forms() gives for that form
+-- (the flow when it is in use, else the form with the moved mark); NULL for any key that is not a live moved form. It is
+-- the anonymous site_public_content's own data, sliced to one form, so it is readable by the same roles.
+CREATE OR REPLACE FUNCTION public.site_public_form_now(p_key text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT CASE
+           WHEN public.flows_in_use(f.id) THEN
+             CASE WHEN fv.id IS NOT NULL THEN
+               public.site_public_form(fv.definition) || jsonb_build_object(
+                 'id', f.id, 'key', f.key, 'name', f.name, 'version', fv.version, 'template', f.template,
+                 'slug', (SELECT s.slug FROM public.form_page_slugs s WHERE s.form_id = f.id AND s.is_current))
+               || jsonb_build_object('kind', 'flow', 'audience', f.audience, 'flow', public.flows_public_definition(fv.definition, f.audience))
+             END
+           WHEN lv.id IS NOT NULL AND lv.definition->>'schema' IS DISTINCT FROM 'flow/1' THEN
+             public.site_public_form(lv.definition) || jsonb_build_object(
+               'id', f.id, 'key', f.key, 'name', f.name, 'version', lv.version, 'template', f.template,
+               'slug', (SELECT s.slug FROM public.form_page_slugs s WHERE s.form_id = f.id AND s.is_current))
+             || jsonb_build_object('moved', true)
+         END
+    FROM public.forms f
+    LEFT JOIN public.form_versions lv ON lv.id = f.live_version_id
+    LEFT JOIN public.form_versions fv ON fv.id = public.flows_live_version(f.id)
+   WHERE f.key = p_key AND f.status = 'live' AND f.kind = 'flow' AND f.moved_at IS NOT NULL
+   LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.site_public_form_now(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.site_public_form_now(text) TO anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 9. Run the move

@@ -35,8 +35,9 @@
 --   RT3-6 the M56 "moved" mark is a lone boolean true, only on a moved flow served as its old form, and that entry is
 --         otherwise exactly the form's own projection (no moved_at, use_flow, flow version or scoring rides along)
 --   RT4-1 (final gate 4) only the flows actor on a flow- channel and the sweep's system actor on the system channel may set
---         the hidden twin mark (crm_records.name_twin); 17 other actor and channel pairs (agents via claude or codex, a person,
---         the forms and tools actors, letters case, a trailing space) are refused and write nothing
+--         the hidden twin mark (crm_records.name_twin), with the tools actor on a tool- channel and the lead-match data move
+--         (final gate 4); 20 other actor and channel pairs (agents via claude or codex, a person, the forms actor, the tools
+--         actor off its channel, letters case, a trailing space) are refused and write nothing
 --   RT4-2 a signed-in owner's crm_record_create and crm_record_update refuse the mark; direct reads and writes are closed
 --   RT4-3 with only a twin holding a name, a person adding the name again still gets the duplicate answer
 --   RT4-4 a moved form's name is optional only behind a live outreach link of this flow to a live card: forged, expired,
@@ -44,6 +45,14 @@
 --         the live link a typed name is still checked
 --   RT4-5 the running (M56) forms_session_make_card makes a twin and never brackets a contact
 --   RT4-6 no view, publication or other function reads name_twin; the card, list and duplicate-check json never carry it
+--   RT5-1 (final gate 4) a twin renamed (its person, or its name by any writer) onto a name and business another live card holds is
+--         refused (duplicate_name) exactly as an ordinary card is; renamed onto a free name it is an ordinary card
+--   RT5-2 a deleted twin is restored while its namesake is live, and keeps its hidden mark
+--   RT5-3 a tool report's name clash makes her own card (plain name, business, mark), paired as a possible duplicate
+--   RT5-4 a card titled "<name> (<their email>)" holding another email never receives a tool report (email or phone only)
+--   RT5-5 the leads-into-cards data move makes a twin titled by the plain name, never "Name (email)"
+--   RT5-6 site_public_form_now is exactly one moved form's entry of the public projection, and nothing for other keys
+--   RT5-7 Did not book is cleared (Finished) once a demo is booked on the response's card from any path
 --
 -- Statement order: the switch is OFF for SD-1, SD-2, PJ-1, PJ-2 and URL-1 (as shipped), then turned on in this
 -- transaction only. Everything rolls back.
@@ -549,7 +558,10 @@ BEGIN
   FOR p IN SELECT * FROM (VALUES ('flows@usemingla.com', 'claude'), ('flows@usemingla.com', 'codex'), ('flows@usemingla.com', 'system'),
                                  ('flows@usemingla.com', 'form-host-get'), ('flows@usemingla.com', 'tool-venues'), ('flows@usemingla.com', NULL),
                                  ('system@usemingla.com', 'claude'), ('system@usemingla.com', NULL), ('system@usemingla.com', 'flow-book-a-call-website'),
-                                 ('forms@usemingla.com', 'form-host-get'), ('tools@usemingla.com', 'tool-venues'), ('rt4-owner@mingla-fixture.org', NULL),
+                                 -- [TEST-MOD #4847 final gate 4 P3-F5-7] was ('tools@usemingla.com', 'tool-venues'): the tools actor on
+                                 -- its own tool- channel now makes twins (tool_report_card); on any other channel it is still refused.
+                                 ('forms@usemingla.com', 'form-host-get'), ('tools@usemingla.com', 'flow-x'), ('tools@usemingla.com', 'system'),
+                                 ('tools@usemingla.com', NULL), ('forms@usemingla.com', 'lead-matchx'), ('rt4-owner@mingla-fixture.org', NULL),
                                  ('rt4-owner@mingla-fixture.org', 'claude'), ('rt4-owner@mingla-fixture.org', 'flow-x'), ('FLOWS@usemingla.com', 'flow-x'),
                                  ('flows@usemingla.com ', 'flow-x'), ('System@usemingla.com', 'system')) AS t(actor, via) LOOP
     v_n := v_n + 1;
@@ -650,7 +662,10 @@ BEGIN
   -- and the card readers' json has no name_twin key.
   SELECT string_agg(pr.proname, ',' ORDER BY pr.proname) INTO v_x FROM pg_proc pr JOIN pg_namespace n ON n.oid = pr.pronamespace
    WHERE n.nspname = 'public' AND pr.prosrc ILIKE '%name_twin%'
-     AND pr.proname NOT IN ('crm_record_create_core', 'crm_duplicate_candidates', 'flows_card_for_response', 'forms_session_make_card');
+     -- [TEST-MOD #4847 final gate 4] was the first four names: the twin rename trigger (P3-F5-2), the restore pre-check
+     -- (P3-F5-5) and the two other twin makers (P3-F5-7) name the column too; none of them returns it.
+     AND pr.proname NOT IN ('crm_record_create_core', 'crm_duplicate_candidates', 'flows_card_for_response', 'forms_session_make_card',
+                            'crm_4847_twin_key', 'crm_record_restore', 'tool_report_card', 'crm_4847_match_leads');
   PERFORM pg_temp.chk('RT4-6 only the twin makers and the duplicate pairing name the column; no view reads it',
     v_x IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.view_column_usage WHERE table_name = 'crm_records' AND column_name = 'name_twin')
     AND NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE schemaname = 'public' AND tablename = 'crm_records'), v_x);
@@ -658,6 +673,193 @@ BEGIN
     NOT EXISTS (SELECT 1 FROM public.crm_records c WHERE c.id = v_tw
                 AND ('name_twin' IN (SELECT pg_temp.jkeys(public.crm_record_json(c))) OR 'name_twin' IN (SELECT pg_temp.jkeys(public.crm_record_lite_json(c)))))
     AND v_dup IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_temp.jkeys(v_dup) k WHERE k = 'name_twin'), left(v_dup::text, 200));
+END
+$t$;
+
+-- RT5-1..RT5-7 (final gate 4 fixes, 17 Dec 2026): twin rename and restore (M52), Did not book after any booking (M53),
+-- the one-form public read (M56), tool-report and leads-into-cards twins, and attach by email or phone only (M58).
+DO $t$
+DECLARE
+  v_owner constant uuid := '48470000-7e57-4000-a000-0000000005a1';
+  r jsonb; v_x text; v_a uuid; v_t uuid; v_t2 uuid; v_b uuid; v_tl uuid; v_tl2 uuid; v_card uuid; v_decoy uuid; v_plain uuid;
+  v_form uuid; v_entry jsonb; v_now jsonb;
+BEGIN
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_owner, 'rt5-owner@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('rt5-owner@mingla-fixture.org', 'owner', 'active', now()) ON CONFLICT DO NOTHING;
+  r := public.crm_record_create_core('hosts', '{"name":"Kemi Rt5","contact":"Kemi Rt5","business_name":"Harmattan Rt5","owners":[]}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+  v_a := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Kemi Rt5","contact":"Kemi Rt5","business_name":"Harmattan Rt5","name_twin":true,"owners":[]}'::jsonb, 'flows@usemingla.com', 'flow-rt5');
+  v_t := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Kemi Rt5","contact":"Kemi Rt5","business_name":"Harmattan Rt5","name_twin":true,"owners":[]}'::jsonb, 'flows@usemingla.com', 'flow-rt5');
+  v_t2 := (r->'record'->>'id')::uuid;
+  r := public.crm_record_create_core('hosts', '{"name":"Tolu Rt5","contact":"Tolu Rt5","business_name":"Harmattan Rt5","owners":[]}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+  v_b := (r->'record'->>'id')::uuid;
+  PERFORM pg_temp.eq('RT5-1 fixtures: two Kemi twins beside her card, and Tolu at the same business',
+    (SELECT count(*) FILTER (WHERE name_twin IS NOT NULL) || '/' || count(*) FROM public.crm_records WHERE id IN (v_a, v_t, v_t2, v_b)), '2/4');
+
+  -- RT5-1 (P3-F5-2): a twin renamed onto a name and business another live card holds is refused (duplicate_name), as an
+  -- ordinary card is; renamed onto a free name it keeps the new name and is an ordinary card (the mark cleared).
+  BEGIN
+    PERFORM public.crm_4847_set_person_core(v_t, '{"person":"Tolu Rt5"}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+    v_x := 'accepted';
+  EXCEPTION WHEN others THEN v_x := SQLSTATE || '|' || split_part(SQLERRM, ':', 1);
+  END;
+  BEGIN
+    PERFORM public.crm_4847_set_person_core(v_a, '{"person":"Tolu Rt5"}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+    v_x := v_x || '|' || 'accepted';
+  EXCEPTION WHEN others THEN v_x := v_x || '|' || SQLSTATE || '|' || split_part(SQLERRM, ':', 1);
+  END;
+  PERFORM pg_temp.eq('RT5-1 a twin renamed onto Tolu at the same business is refused exactly as an ordinary card is',
+    v_x || '|' || (SELECT name || ':' || (name_twin IS NOT NULL)::text FROM public.crm_records WHERE id = v_t)
+        || '|' || (SELECT count(*) FROM public.crm_records WHERE name_key = public.crm_name_key('Tolu Rt5') AND deleted_at IS NULL)::text,
+    '22023|duplicate_name|22023|duplicate_name|Kemi Rt5:true|1');
+  -- Any other writer that renames a card (crm_record_update's name, a data move) meets the same key: the table refuses it.
+  v_x := pg_temp.st(format($q$UPDATE public.crm_records SET name = 'Tolu Rt5', contact = 'Tolu Rt5' WHERE id = %L$q$, v_t2));
+  PERFORM pg_temp.eq('RT5-1 a twin renamed onto Tolu by any other writer is refused too (unique key)', v_x, '23505');
+  r := public.crm_4847_set_person_core(v_t, '{"person":"Kemi Rt5 Ade"}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+  PERFORM pg_temp.eq('RT5-1 a twin renamed onto a free name keeps it and is an ordinary card (mark cleared)',
+    (SELECT name || ':' || (name_twin IS NULL)::text FROM public.crm_records WHERE id = v_t), 'Kemi Rt5 Ade:true');
+  PERFORM pg_temp.eq('RT5-1 the cleared card follows the ordinary rule: a second Kemi Rt5 Ade at the same business is refused',
+    pg_temp.st(format($q$UPDATE public.crm_records SET name = 'Kemi Rt5 Ade', contact = 'Kemi Rt5 Ade' WHERE id = %L$q$, v_t2)), '23505');
+
+  -- RT5-2 (P3-F5-5): a deleted twin is restored while its namesake is live, and keeps its hidden mark.
+  UPDATE public.crm_records SET deleted_at = now(), deleted_by = 'rt5' WHERE id = v_t2;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated', 'email', 'rt5-owner@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    r := public.crm_record_restore(v_t2);
+    v_x := r->>'changed';
+  EXCEPTION WHEN others THEN v_x := SQLSTATE || '|' || SQLERRM;
+  END;
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.eq('RT5-2 a deleted twin is restored beside its live namesake and keeps its mark',
+    v_x || '|' || (SELECT (deleted_at IS NULL)::text || ':' || (name_twin IS NOT NULL)::text || ':' || name FROM public.crm_records WHERE id = v_t2)
+        || '|' || (SELECT (deleted_at IS NULL)::text FROM public.crm_records WHERE id = v_a), 'true|true:true:Kemi Rt5|true');
+
+  -- RT5-3 (P3-F5-7): a tool report whose person's name and business another card holds makes her own card, titled by the
+  -- plain name with its business and the hidden mark; never "name (email)", and never the namesake's card.
+  r := public.crm_record_create_core('hosts', '{"name":"femi.rt5","contact":"femi.rt5","business_name":"Lantern Rt5","owners":[],"identifiers":[{"kind":"email","value":"femi.other@harmattan-rt5.org"}]}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+  v_plain := (r->'record'->>'id')::uuid;
+  INSERT INTO public.tool_leads (tool, input, report, status, lane)
+  VALUES ('venues', '{"name":"Lantern Rt5","city":"Lagos","website":"https://lantern-rt5.org"}'::jsonb, '{"ok": true}'::jsonb, 'report_ready', 'web') RETURNING id INTO v_tl;
+  UPDATE public.tool_leads SET email = 'femi.rt5@lantern-rt5.org', status = 'gated_email', report_token = repeat('a', 32) WHERE id = v_tl;
+  SELECT d.crm_record_id INTO v_card FROM public.tool_report_cards d WHERE d.tool_lead_id = v_tl;
+  PERFORM pg_temp.eq('RT5-3 a tool report''s name clash makes her own card: plain name, its business, the hidden mark',
+    (SELECT d.action FROM public.tool_report_cards d WHERE d.tool_lead_id = v_tl) || '|' || (v_card <> v_plain)::text || '|'
+      || (SELECT c.name || '|' || COALESCE(c.business_name, '-') || '|' || (c.name_twin IS NOT NULL)::text FROM public.crm_records c WHERE c.id = v_card)
+      || '|' || (SELECT count(*) FROM public.crm_records c WHERE c.name LIKE 'femi.rt5 (%')::text,
+    'made|true|femi.rt5|Lantern Rt5|true|0');
+  PERFORM pg_temp.eq('RT5-3 staff see the pair as a possible duplicate',
+    (SELECT count(*)::text FROM public.crm_duplicate_candidates('hosts', v_card) d WHERE v_plain IN (d.a_id, d.b_id) AND d.reason = 'similar_name'), '1');
+
+  -- RT5-4 (suspected item, PRIVATE): a card whose title is exactly "<name> (<the reporter's email>)" but which holds another
+  -- email never receives the report: only an email or phone (or a card id carried by a valid token) attaches.
+  r := public.crm_record_create_core('hosts', '{"name":"ada.rt5","contact":"ada.rt5","business_name":"Lantern Rt5","owners":[],"identifiers":[{"kind":"email","value":"ada.owner@lantern-rt5.org"}]}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+  r := public.crm_record_create_core('hosts', '{"name":"ada.rt5 (ada.rt5@harmattan-rt5.org)","owners":[],"identifiers":[{"kind":"email","value":"decoy@harmattan-rt5.org"}]}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+  v_decoy := (r->'record'->>'id')::uuid;
+  INSERT INTO public.tool_leads (tool, input, report, status, lane)
+  VALUES ('venues', '{"name":"Lantern Rt5","city":"Lagos","website":"https://lantern-rt5.org"}'::jsonb, '{"ok": true}'::jsonb, 'report_ready', 'web') RETURNING id INTO v_tl2;
+  UPDATE public.tool_leads SET email = 'ada.rt5@harmattan-rt5.org', status = 'gated_email', report_token = repeat('b', 32) WHERE id = v_tl2;
+  PERFORM pg_temp.eq('RT5-4 a decoy titled "name (their email)" never gets the report, its History or its follow-on',
+    (SELECT d.action || '|' || (d.crm_record_id = v_decoy)::text FROM public.tool_report_cards d WHERE d.tool_lead_id = v_tl2)
+      || '|' || (SELECT count(*) FROM public.crm_activity a WHERE a.record_id = v_decoy AND a.actor_email = 'tools@usemingla.com')::text
+      || '|' || (SELECT count(*) FROM public.crm_record_identifiers i WHERE i.record_id = v_decoy AND i.value_key LIKE 'ada.rt5@%')::text,
+    'made|false|0|0');
+
+  -- RT5-5 (P3-F5-7): the leads-into-cards data move makes a twin titled by the plain name for a lead whose name a card holds.
+  r := public.crm_record_create_core('hosts', '{"name":"Bisi Rt5","contact":"Bisi Rt5","owners":[]}'::jsonb, 'rt5.seed@mingla-fixture.org', NULL);
+  INSERT INTO public.leads (email_key, name, primary_label, labels, sources, first_seen_at, last_seen_at)
+  VALUES ('bisi.rt5@lantern-rt5.org', 'Bisi Rt5', 'host', ARRAY['host'], ARRAY['form'], now(), now());
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated', 'email', 'rt5-owner@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    PERFORM public.crm_4847_match_leads(false);
+    v_x := 'ok';
+  EXCEPTION WHEN others THEN v_x := SQLSTATE || '|' || SQLERRM;
+  END;
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.eq('RT5-5 a lead whose name a card holds gets her own card: the plain name and the hidden mark, never "Name (email)"',
+    v_x || '|' || COALESCE((SELECT c.name || ':' || (c.name_twin IS NOT NULL)::text || ':' || (c.id <> (r->'record'->>'id')::uuid)::text
+                     FROM public.leads l JOIN public.crm_records c ON c.id = l.crm_record_id WHERE l.email_key = 'bisi.rt5@lantern-rt5.org'), 'no card')
+        || '|' || (SELECT count(*) FROM public.crm_records c WHERE c.name LIKE 'Bisi Rt5 (%')::text,
+    'ok|Bisi Rt5:true:true|0');
+
+  -- RT5-6 (P2-F5-1): the one-form read is exactly that form's entry of the public projection (served as the form while it
+  -- is not in use, as the flow once it is), one row, and nothing for any other key.
+  SELECT id INTO v_form FROM public.forms WHERE key = 'tool-venues-followups';
+  UPDATE public.forms SET use_flow = false WHERE id = v_form;
+  v_entry := public.site_public_forms()->(v_form::text);
+  v_now := public.site_public_form_now('tool-venues-followups');
+  PERFORM pg_temp.chk('RT5-6 not in use: the one-form read is the projection''s own form entry (moved mark)',
+    v_now IS NOT NULL AND v_now = v_entry AND v_now->>'moved' = 'true' AND v_now->>'kind' IS NULL, left(COALESCE(v_now::text, 'NULL'), 200));
+  UPDATE public.ops_settings SET value = '{"on": true}'::jsonb WHERE key = 'flows_runtime_on';
+  UPDATE public.forms SET use_flow = true WHERE id = v_form;
+  v_entry := public.site_public_forms()->(v_form::text);
+  v_now := public.site_public_form_now('tool-venues-followups');
+  PERFORM pg_temp.chk('RT5-6 in use: the one-form read is the projection''s flow entry',
+    v_now IS NOT NULL AND v_now = v_entry AND v_now->>'kind' = 'flow' AND NOT (v_now ? 'moved'), left(COALESCE(v_now::text, 'NULL'), 200));
+  UPDATE public.forms SET use_flow = false WHERE id = v_form;
+  PERFORM pg_temp.eq('RT5-6 nothing for a flow that was never a form, an unknown key or no key',
+    COALESCE(public.site_public_form_now('book-a-call-website')::text, 'null') || '|' || COALESCE(public.site_public_form_now('nope')::text, 'null')
+      || '|' || COALESCE(public.site_public_form_now(NULL)::text, 'null'), 'null|null|null');
+  PERFORM pg_temp.eq('RT5-6 readable as site_public_content is (anon, signed in), a security definer with an empty search_path',
+    has_function_privilege('anon', 'public.site_public_form_now(text)', 'EXECUTE')::text || '|'
+      || has_function_privilege('authenticated', 'public.site_public_form_now(text)', 'EXECUTE')::text || '|'
+      || (SELECT p.prosecdef::text || ':' || array_to_string(p.proconfig, ',') FROM pg_proc p WHERE p.oid = 'public.site_public_form_now(text)'::regprocedure),
+    'true|true|true:search_path=""');
+END
+$t$;
+
+-- RT5-7 (P3-F5-4): Did not book is cleared by a booking from any path (a teammate's Book it for them on the card).
+DO $t$
+DECLARE
+  v_web constant uuid := '48470000-7e57-4000-a000-0000000005d1';
+  v_def jsonb; v_flow uuid; v_ver uuid; v_left uuid; v_card uuid; v_bk uuid; r jsonb; v_before text;
+BEGIN
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"book","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"book","type":"booking","calendar_key":"host-demo"}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
+  VALUES ('wb-rt5-dnb', 'WB did not book', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
+  INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
+  VALUES (v_flow, 1, v_def, repeat('e', 64), v_web, 'WB RT5') RETURNING id INTO v_ver;
+  UPDATE public.forms SET status = 'live', live_version_id = v_ver, use_flow = true WHERE id = v_flow;
+  UPDATE public.ops_settings SET value = '{"on": true}'::jsonb WHERE key = 'flows_runtime_on';
+  r := public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+    'contact', '{"name":"Ngozi Rt5","email":"ngozi.rt5@harmattan-rt5.org","phone_e164":"+2348030005599","phone_country":"NG"}'::jsonb,
+    'answers', '{}'::jsonb, 'page_path', '/schedule'));
+  SELECT s.id INTO v_left FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ngozi.rt5@harmattan-rt5.org';
+  SELECT crm_record_id INTO v_card FROM public.form_submissions WHERE id = v_left;
+  UPDATE public.form_submissions SET step_reached = 'book', updated_at = now() - interval '2 hours', created_at = now() - interval '3 hours' WHERE id = v_left;
+  INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (v_web, 'wb-rt5-web@mingla-fixture.org', now()) ON CONFLICT DO NOTHING;
+  INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES ('wb-rt5-web@mingla-fixture.org', 'website', 'active', now());
+  PERFORM set_config('request.jwt.claim.sub', v_web::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_web, 'role', 'authenticated', 'email', 'wb-rt5-web@mingla-fixture.org')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  r := public.flows_response_detail(v_left);
+  v_before := (r->>'state') || '|' || (r->>'did_not_book');
+  EXECUTE 'RESET ROLE';
+  -- A teammate books the demo for her on her card (the booking and its link, as flows_staff_book_link writes them).
+  INSERT INTO public.book_call_leads (booking_key, audience, icp, name, email, venue, call_at, status, source, phone_e164)
+  VALUES ('gcal:wb-rt5-staff', 'host', 'events', 'Ngozi Rt5', 'ngozi.rt5@harmattan-rt5.org', 'Harmattan Rt5', now() + interval '3 days', 'booked', 'staff', '+2348030005599')
+  RETURNING id INTO v_bk;
+  INSERT INTO public.crm_record_demos (booking_id, record_id, link_source, linked_by, linked_via)
+  VALUES (v_bk, v_card, 'picked', 'wb-rt5-web@mingla-fixture.org', 'staff_book') ON CONFLICT (booking_id) DO UPDATE SET record_id = EXCLUDED.record_id;
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  r := public.flows_response_detail(v_left);
+  v_before := v_before || '/' || (r->>'state') || '|' || (r->>'did_not_book');
+  r := public.flows_responses_list(jsonb_build_object('form_id', v_flow, 'status', 'all'));
+  v_before := v_before || '/' || (SELECT (x->>'state') || '|' || (x->>'did_not_book') FROM jsonb_array_elements(r->'rows') x WHERE (x->>'response_id')::uuid = v_left)
+           || '/' || (r->'counts'->>'unfinished');
+  EXECUTE 'RESET ROLE';
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM pg_temp.eq('RT5-7 left at the calendar reads Did not book until a teammate books her demo on the card; then Finished, in the detail and the list',
+    v_before, 'stopped|true/finished|false/finished|false/0');
 END
 $t$;
 
