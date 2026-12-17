@@ -62,8 +62,20 @@ export interface AudienceQueryCombinedSources {
   brand_id: string;
   sources: ReadonlyArray<string>;
 }
+/**
+ * #4928 S4 — people still waiting on one event's checkout (Message / Message all). Never resolved
+ * into ResolvedContact rows: its campaigns send through marketing-send's own unfinished lane
+ * (biz_marketing_unfinished_send_audience_v1, contact on the service role only).
+ */
+export interface AudienceQueryUnfinishedCheckouts {
+  kind: "unfinished_checkouts";
+  brand_id: string;
+  event_id: string;
+  unfinished_ids: ReadonlyArray<string> | null;
+}
 export type AudienceQueryDefinition =
   | AudienceQueryBrandBuyers
+  | AudienceQueryUnfinishedCheckouts
   | AudienceQueryEventBuyers
   | AudienceQueryBrandFollowers
   | AudienceQueryBrandCircleExtended
@@ -386,6 +398,11 @@ export async function resolveAudience(
       ) throw new Error("combined_audience_invalid_response");
       return result as ResolveResult;
     }
+    case "unfinished_checkouts":
+      // #4928 S4 — never resolved here: a generic send would write the contact into
+      // marketing_messages. Its campaigns are sent by the send_unfinished_v1 lane only, so a
+      // stray claim fails closed and messages nobody.
+      throw new Error("unfinished_audience_uses_its_own_lane");
     default: {
       // Exhaustiveness sentinel — TS compile error if a new kind is added
       // without a case branch.

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/issue_4928_checkout_start_dedupe.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4928-checkout-start-dedupe",
+  "profile": "deno-2-unit"
+}

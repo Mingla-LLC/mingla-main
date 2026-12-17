@@ -120,6 +120,11 @@ interface ToastState {
   message: string;
 }
 
+// #4928 S2 — Checkout reminders entry row, on demand.
+const LazyCheckoutRemindersEntryRow = React.lazy(
+  () => import("../checkoutReminders/CheckoutRemindersEntryRow"),
+);
+
 /**
  * ORCH-1256 — the closed set of `?section=` deep-link targets on the brand
  * edit page (one per to-do-row destination). Each value maps to exactly one
@@ -620,6 +625,21 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
   // #4453 — unsaved edits hold a brand switch (the switcher says to save first).
   useUnsavedChangesGuard({ dirty: isDirty, onRequestLeave: handleBackPress });
 
+  // #4928 S2 — opening Checkout reminders leaves this form, so with unsaved edits it asks first
+  // through the same "Discard changes?" dialog; the Discard answer runs the held step.
+  const heldLeaveRef = useRef<(() => void) | null>(null);
+  const guardLeave = useCallback(
+    (proceed: () => void): void => {
+      if (!isDirty) {
+        proceed();
+        return;
+      }
+      heldLeaveRef.current = proceed;
+      setDiscardDialogVisible(true);
+    },
+    [isDirty],
+  );
+
   const handleDiscardConfirm = useCallback((): void => {
     setDiscardDialogVisible(false);
     onCancel();
@@ -628,6 +648,23 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
   const handleDiscardCancel = useCallback((): void => {
     setDiscardDialogVisible(false);
   }, []);
+
+  // The dialog's own answers: a held "Checkout reminders" step runs on Discard and is dropped on
+  // Keep editing; otherwise they are the plain handlers above.
+  const handleDialogConfirm = useCallback((): void => {
+    const held = heldLeaveRef.current;
+    heldLeaveRef.current = null;
+    if (held !== null) {
+      setDiscardDialogVisible(false);
+      held();
+      return;
+    }
+    handleDiscardConfirm();
+  }, [handleDiscardConfirm]);
+  const handleDialogClose = useCallback((): void => {
+    heldLeaveRef.current = null;
+    handleDiscardCancel();
+  }, [handleDiscardCancel]);
 
   // [TRANSITIONAL] brand-AVATAR photo upload — deferred to ORCH-0805-A.
   // ORCH-0807 — brand AVATAR picker sheet (Upload only). Replaces the
@@ -1026,6 +1063,19 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
             </Text>
           </View>
 
+          {/* #4928 S2 — the brand default for Checkout reminders (opens ?section=checkout-reminders). */}
+          <Text style={styles.sectionLabel}>CHECKOUT REMINDERS</Text>
+          <View style={styles.fieldsCol}>
+            <React.Suspense fallback={null}>
+              <LazyCheckoutRemindersEntryRow
+                brandId={brand.id}
+                eventId={null}
+                guard={guardLeave}
+                testID="brand-checkout-reminders-row"
+              />
+            </React.Suspense>
+          </View>
+
           {/* SECTION C — Contact */}
           <Text
             style={styles.sectionLabel}
@@ -1288,8 +1338,8 @@ export const BrandEditView: React.FC<BrandEditViewProps> = ({
 
       <ConfirmDialog
         visible={discardDialogVisible}
-        onClose={handleDiscardCancel}
-        onConfirm={handleDiscardConfirm}
+        onClose={handleDialogClose}
+        onConfirm={handleDialogConfirm}
         variant="simple"
         destructive
         title="Discard changes?"

@@ -31,6 +31,7 @@ import {
 } from "@mingla/offering-rendering/ticketCheckoutContract";
 import type { TicketQuote } from "@mingla/offering-rendering/discountQuote";
 import { getStoredReferralVisitorKey } from "./referralAttribution";
+import { earlyCheckoutStartFired } from "./unfinishedCheckoutTabState";
 
 type TicketCheckoutCreateLine = Omit<CartLine, "paymentPlanChoice"> & {
   paymentPlanChoice?: CartLine["paymentPlanChoice"];
@@ -44,6 +45,12 @@ export interface TicketCheckoutCreateInput {
   lines: TicketCheckoutCreateLine[];
   /** issue #3827 — bearer proof for hidden private-ticket tiers. */
   ticketLinkToken?: string;
+  /**
+   * #4928 — the cart attempt's unfinished-checkout key. The server links the new session to the
+   * buyer's unfinished record (payment step). Omitted when absent so every other request stays
+   * byte-identical.
+   */
+  unfinishedKey?: string;
   /**
    * issue #2150 — the buyer status token from THIS guest's earlier submit for
    * this event, when the browser still holds one.
@@ -1074,6 +1081,10 @@ export const createTicketCheckout = async (
       // the request stays byte-identical for non-ad traffic. The edge fn persists
       // it on ticket_checkout_sessions.attribution_click_id (WP-B threading).
       ...(clickId !== null ? { attribution_click_id: clickId } : {}),
+      // #4928 — forwarded only when present (paid web checkout without a private link).
+      ...(typeof input.unfinishedKey === "string" && input.unfinishedKey.length > 0
+        ? { unfinishedKey: input.unfinishedKey }
+        : {}),
       ...(matchData.fbp !== null ? { fbp: matchData.fbp } : {}),
       ...(matchData.fbc !== null ? { fbc: matchData.fbc } : {}),
       ...(matchData.scid !== null ? { scid: matchData.scid } : {}),
@@ -1124,7 +1135,11 @@ export const createTicketCheckout = async (
     totalCents?: number;
     currency?: string;
   };
-  if (checkoutResult.checkoutSessionId) {
+  // #4928 S5 (I-4928-ONE-CHECKOUT-START): skip if started early. When this cart attempt's early
+  // InitiateCheckout already fired in this tab (Your details, first valid email), the payment
+  // step fires no second browser start. The server pre-marks the channels it already sent.
+  const startedEarly = earlyCheckoutStartFired(input.unfinishedKey);
+  if (checkoutResult.checkoutSessionId && !startedEarly) {
     fireAdInitiateCheckout(checkoutResult.checkoutSessionId, {
       value:
         typeof checkoutResult.totalCents === "number"

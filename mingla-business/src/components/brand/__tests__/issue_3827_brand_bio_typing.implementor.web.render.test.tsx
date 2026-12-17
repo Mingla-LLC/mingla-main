@@ -155,6 +155,8 @@ jest.mock("../BrandAvatarPickerSheet", () => ({
 jest.mock("../../ui/CoverPickerSheet", () => ({
   CoverPickerSheet: mockLeaf("mock-cover-sheet"),
 }));
+// [TEST-MOD #4928] the lazy "Checkout reminders" row is not under test here.
+jest.mock("../../checkoutReminders/CheckoutRemindersEntryRow", () => ({ __esModule: true, default: (): null => null }));
 jest.mock("../../theme/ThemeControlRow", () => ({
   ThemeControlRow: mockLeaf("mock-theme-row"),
 }));

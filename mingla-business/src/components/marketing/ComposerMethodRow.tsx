@@ -37,6 +37,11 @@ export interface ComposerMethodRowProps {
   fallbackSentence?: string | null;
   /** Typing mode: tabs only, compact, no add chips or notes. */
   slim?: boolean;
+  /**
+   * #4928 S4: a tab's visible words when they differ from the method's name (the Message
+   * composer's "Push · free"). Screen readers still hear the method's name.
+   */
+  labels?: Partial<Record<MarketingChannelKind, string>>;
 }
 
 /** The methods shown as tabs and as add chips, in display order. Pure; for tests. */
@@ -59,6 +64,7 @@ export const ComposerMethodRow: React.FC<ComposerMethodRowProps> = ({
   unavailable = {},
   fallbackSentence = null,
   slim = false,
+  labels = {},
 }) => {
   const { on, addable } = methodRowModel(selected, unavailable);
   const canRemove = on.length > 1;
@@ -99,7 +105,7 @@ export const ComposerMethodRow: React.FC<ComposerMethodRowProps> = ({
               >
                 <View style={styles.dot} />
                 <Text style={[styles.tabLabel, isActive ? styles.tabLabelActive : null]} numberOfLines={1}>
-                  {CHANNEL_LABEL[kind]}
+                  {labels[kind] ?? CHANNEL_LABEL[kind]}
                 </Text>
                 {isActive && canRemove && !slim ? (
                   <Pressable

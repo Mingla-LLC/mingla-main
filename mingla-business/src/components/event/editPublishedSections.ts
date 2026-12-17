@@ -62,3 +62,10 @@ export const RSVP_SECTIONS: readonly SectionConfig[] = [
 export const sectionsForMode = (
   rsvpMode: boolean,
 ): readonly SectionConfig[] => (rsvpMode ? RSVP_SECTIONS : SECTIONS);
+
+/**
+ * #4928 S2 — where the "Checkout reminders" row sits: right after "Tickets" on a ticketed event
+ * (next to "Guest questions"). An RSVP has no checkout, so it has no row (null).
+ */
+export const checkoutRemindersAfterSection = (rsvpMode: boolean): SectionKey | null =>
+  rsvpMode ? null : "tickets";

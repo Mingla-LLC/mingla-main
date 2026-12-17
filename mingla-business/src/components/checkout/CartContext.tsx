@@ -724,6 +724,12 @@ export interface CartContextValue extends CartState {
   /** One private intake upload draft for this cart lifetime. */
   intakeUploadSessionId: string;
   /**
+   * #4928 — one key per cart attempt for the buyer's unfinished-checkout record. Sent with every
+   * Your details save and with the paid create, so the record moves to the payment step and
+   * closes when they pay. A new one after RESET.
+   */
+  unfinishedKey: string;
+  /**
    * ORCH-1138 Leg 3 — set/clear the chosen experience occurrence. Called by the
    * checkout-experience index's seed-from-route-param effect (the `eventDateId`
    * param the public /exp/ page threads when the buyer picked a slot). null on
@@ -755,6 +761,7 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
   const checkoutAttemptTrackerRef = useRef(createCheckoutAttemptTracker());
   const intakeUploadSessionRef = useRef(createCheckoutAttemptId());
+  const unfinishedKeyRef = useRef(createCheckoutAttemptId());
 
   const resetCheckoutAttempt = useCallback((): void => {
     checkoutAttemptTrackerRef.current.reset();
@@ -933,6 +940,7 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
   const reset = useCallback((): void => {
     resetCheckoutAttempt();
     intakeUploadSessionRef.current = createCheckoutAttemptId();
+    unfinishedKeyRef.current = createCheckoutAttemptId();
     dispatch({ type: "RESET" });
   }, [resetCheckoutAttempt]);
 
@@ -957,6 +965,7 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
       heldCheckoutAttempt,
       restoreCheckoutAttempt,
       intakeUploadSessionId: intakeUploadSessionRef.current,
+      unfinishedKey: unfinishedKeyRef.current,
       setEventDateId,
       setEventDateIds,
       setBookedStartAt,
