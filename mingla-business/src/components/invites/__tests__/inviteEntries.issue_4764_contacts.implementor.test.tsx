@@ -30,6 +30,9 @@ jest.mock("expo-router", () => ({ useFocusEffect: jest.fn(), useRouter: () => ({
 jest.mock("../../../hooks/useGuestRosterList", () => ({ useGuestRoster: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("../../ui/IconChrome", () => ({ IconChrome: () => null }));
+// #4931: the guest roster now uses ScreenHeader, whose menu reaches the native sheet module
+// (it reads __DEV__, which this lane does not define). These tests never render the header.
+jest.mock("../../ui/ScreenHeader", () => ({ ScreenHeader: () => null }));
 jest.mock("../../ui/Button", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const R = require("react");

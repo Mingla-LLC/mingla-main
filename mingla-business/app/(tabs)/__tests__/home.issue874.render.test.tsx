@@ -236,6 +236,11 @@ jest.mock("../../../src/components/ui/EventCoverMedia", () => ({
 jest.mock("../../../src/components/ui/GlassCard", () => ({
   GlassCard: "GlassCard",
 }));
+// #4931: Home shows the push-off banner, whose health hook reads AsyncStorage
+// (a native module this render lane does not mock). The banner has its own tests.
+jest.mock("../../../src/components/notifications/PushOffBanner", () => ({
+  PushOffBanner: "PushOffBanner",
+}));
 jest.mock("../../../src/components/ui/Icon", () => ({ Icon: "Icon" }));
 jest.mock("../../../src/components/ui/KpiTile", () => ({ KpiTile: "KpiTile" }));
 jest.mock("../../../src/components/ui/Pill", () => {

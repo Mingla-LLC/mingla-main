@@ -587,9 +587,10 @@ const RULES = [
     `(${INTERNAL_WORDING})`,
     "internal wording is never shown to a host"),
 
-  // E-k. A cancelled event says CANCELLED and keeps its date.
+  // E-k. A cancelled event says Cancelled and keeps its date.
   //      (issue_3645_cancelled_event_keeps_date_and_badge…)
-  has("Ek-pill-label", F.statusPill, 'if (cancelled) return "CANCELLED";',
+  //      #4931 D4 made every status pill sentence case, so the label is "Cancelled".
+  has("Ek-pill-label", F.statusPill, 'if (cancelled) return "Cancelled";',
     "a cancelled event is not an ended one"),
   // #4677 added a trailing `betweenDates` prop, so the pin stops after `cancelled = false`.
   ordered("Ek-pill-cancelled-first", F.statusPill, [
