@@ -41,7 +41,8 @@
     "go_forward": "ไปข้างหน้า"
   },
   "image_lightbox": {
-    "close_label": "ปิดตัวแสดงรูปภาพ"
+    "close_label": "ปิดตัวแสดงรูปภาพ",
+    "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
     "title": "เพิ่มในบอร์ด",

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/components/__tests__/issue_4921_image_lightbox_zoom_dismiss.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4921-image-lightbox-zoom-dismiss",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

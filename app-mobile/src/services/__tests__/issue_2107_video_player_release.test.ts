@@ -246,6 +246,20 @@ describe("#2107 every expo-video player owner registers for the restart release"
     const cover = fs.readFileSync(path.join(repoRoot, "packages/offering-rendering/EventCoverMedia.tsx"), "utf8");
     expect(cover).toContain("{!isVideoPlayerReleasedForReload(player) ? (\n        <VideoView");
     // Every effect / listener that calls the player checks first.
-    expect((cover.match(/isVideoPlayerReleasedForReload\(player\)/g) ?? []).length).toBeGreaterThanOrEqual(9);
+    // [TEST-MOD #4921] The play / pause / retry / readyToPlay calls moved into
+    // the one cover controller (coverVideoPlayback.ts). EventCoverMedia hands it
+    // the release check, and the controller checks it before every player call,
+    // so the direct checks left in the component dropped from 9 to 7.
+    expect((cover.match(/isVideoPlayerReleasedForReload\(player\)/g) ?? []).length).toBeGreaterThanOrEqual(7);
+    expect(cover).toContain("isReleased: () => isVideoPlayerReleasedForReload(player),");
+    const controller = fs.readFileSync(
+      path.join(repoRoot, "packages/offering-rendering/coverVideoPlayback.ts"),
+      "utf8",
+    );
+    expect(controller).toContain("const usable = (): boolean => mounted && !finalFailed && !isReleased();");
+    // Every native call in the controller sits behind usable() or the released
+    // check in the failure step (attach is only reached from those paths).
+    expect(controller).toContain("released: isReleased(),");
+    expect((controller.match(/if \(!usable\(\)/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
 });

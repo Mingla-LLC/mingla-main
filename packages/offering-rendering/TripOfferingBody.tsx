@@ -137,6 +137,11 @@ export interface TripOfferingBodyProps {
   state: TripOfferingState;
   callbacks: TripOfferingCallbacks;
   variant: "phone" | "desktop";
+  /**
+   * issue #4921 — a guest taps a day photo: the day (index in `data.days`) and the
+   * photo (index among that day's images). Absent ⇒ photos are not pressable.
+   */
+  onDayImagePress?: (dayIndex: number, imageIndex: number) => void;
   presentedByFollow?: React.ReactNode;
   /** #3682 — server count for the Presented-by card; unavailable stays hidden. */
   presentedByFollowerCount?: number | null;
@@ -207,6 +212,7 @@ export const TripOfferingBody: React.FC<TripOfferingBodyProps> = ({
   state,
   callbacks,
   variant,
+  onDayImagePress,
   presentedByFollow = undefined as React.ReactNode | undefined,
   presentedByFollowerCount = undefined as number | null | undefined,
   presentedByFollowerCountLoading = false,
@@ -647,6 +653,7 @@ export const TripOfferingBody: React.FC<TripOfferingBodyProps> = ({
             surface={surface}
             fontFamily={boldFamily}
             variant={variant}
+            onDayImagePress={onDayImagePress}
           />
         </View>
       ) : null}

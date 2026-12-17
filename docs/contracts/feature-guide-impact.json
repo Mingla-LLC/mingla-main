@@ -7736,6 +7736,44 @@
       "paths": [
         "packages/offering-rendering/waitlistTicket.ts"
       ]
+    },
+    {
+      "capability_key": "discover-place-details",
+      "paths": [
+        "app-mobile/src/components/ImageLightbox.tsx",
+        "app-mobile/src/components/discover/StayCard.tsx",
+        "app-mobile/src/components/discover/TripCard.tsx",
+        "app-mobile/src/components/imageLightboxMath.ts",
+        "app-mobile/src/components/offering/HeroSwipeSurface.tsx",
+        "app-mobile/src/hooks/eventSeedTheme.ts",
+        "app-mobile/src/hooks/useCoverPlaying.ts",
+        "app-mobile/src/utils/deckCoverPlayback.ts",
+        "app-mobile/src/utils/offeringCoverPlaceholder.ts",
+        "packages/offering-rendering/CoverGalleryPager.tsx",
+        "packages/offering-rendering/coverMediaPresentation.ts",
+        "packages/offering-rendering/coverVideoCache.ts",
+        "packages/offering-rendering/coverVideoFailureReport.ts",
+        "packages/offering-rendering/coverVideoPlayback.ts",
+        "packages/offering-rendering/heroMediaAccessibility.tsx",
+        "packages/offering-rendering/legacyVideoCacheCleanup.native.ts",
+        "packages/offering-rendering/legacyVideoCacheCleanup.ts",
+        "packages/offering-rendering/legacyVideoCacheCleanupCore.ts",
+        "packages/offering-rendering/offeringHeroSequence.ts",
+        "packages/offering-rendering/offeringPhotoViewer.ts",
+        "packages/offering-rendering/useCachedCoverVideoUri.native.ts",
+        "packages/offering-rendering/useCoverVideoSource.native.ts",
+        "packages/offering-rendering/useCoverVideoSource.ts"
+      ]
+    },
+    {
+      "capability_key": "experiences-create",
+      "paths": [
+        "mingla-business/src/components/media/LazyOfferingPhotoViewer.tsx",
+        "mingla-business/src/components/media/LazyOfferingPhotoViewer.web.tsx",
+        "mingla-business/src/components/media/OfferingPhotoViewer.tsx",
+        "mingla-business/src/utils/platformFileSystem.native.ts",
+        "mingla-business/src/utils/platformFileSystem.ts"
+      ]
     }
   ]
 }

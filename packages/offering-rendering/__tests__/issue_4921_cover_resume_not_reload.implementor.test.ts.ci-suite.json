@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "packages/offering-rendering/__tests__/issue_4921_cover_resume_not_reload.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4921-cover-resume-not-reload",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}

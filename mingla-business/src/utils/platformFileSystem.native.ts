@@ -68,3 +68,18 @@ export const createBinaryUploadTask = async (
     onProgress,
   );
 };
+
+// issue #4921 — the one-time clear of the OLD expo-video disk cache on iOS
+// (app/_layout.tsx hands this to startLegacyVideoCacheCleanup). It lives here,
+// behind the platform split, so expo-file-system never reaches the web boot
+// chunk. A missing cache directory is a failure the cleanup reports.
+export const deleteLegacyExpoVideoCacheAsync = async (): Promise<void> => {
+  const FileSystem = await import("expo-file-system/legacy");
+  const cacheDirectory = FileSystem.cacheDirectory;
+  if (cacheDirectory === null) {
+    throw new Error("no cache directory");
+  }
+  await FileSystem.deleteAsync(`${cacheDirectory}expo-video-cache`, {
+    idempotent: true,
+  });
+};

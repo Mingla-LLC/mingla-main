@@ -299,6 +299,11 @@ export interface ExperienceOfferingBodyProps {
    */
   formatStopTime?: (startTime: string | null) => string | null;
   /**
+   * issue #4921 — a guest taps a stop photo: the stop (index in `data.stops`) and
+   * the photo (index among that stop's images). Absent ⇒ photos are not pressable.
+   */
+  onStopImagePress?: (stopIndex: number, imageIndex: number) => void;
+  /**
    * The "Open daily (hours)" availability strip — a surface-owned node injected
    * beneath the brand chip (route resolves the hours window). null → omitted.
    */
@@ -383,6 +388,7 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
   presentedByFollowerCountLoading = false,
   presentedByFollowerCountLabels = undefined as FollowerCountLabels | undefined,
   formatStopTime,
+  onStopImagePress,
   availabilityBlock = null,
   stateBanner = null,
   dockedReserve,
@@ -830,6 +836,7 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
             fontFamily={boldFamily}
             variant={variant}
             formatStopTime={resolveStopTime}
+            onStopImagePress={onStopImagePress}
             stopMapUrl={(stop) =>
               buildStaticMapUrl({
                 lat: stop.lat,

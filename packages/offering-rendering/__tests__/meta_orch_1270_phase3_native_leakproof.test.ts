@@ -11,8 +11,10 @@
 //   LEAK B (grid autoplay off): BusinessEventCard + TripCard pass
 //     autoplay={false} playbackActive={false} → the discover grid draws the poster
 //     still and streams nothing until a card is opened.
-//   LEAK C (on-device cache): the native source carries expo-video's persistent
-//     useCaching flag, so a re-open replays from disk instead of re-downloading.
+//   LEAK C (on-device cache): was expo-video's persistent useCaching flag. issue
+//     #4921 turned the disk cache OFF (useCaching:false) — covers stream and are
+//     never saved to disk (I-4921-COVER-VIDEO-NO-DISK-CACHE). The source-defer
+//     (LEAK A) is unchanged; its latch moved into coverVideoPlayback.ts.
 //
 // The cache-source decision is a PURE function (coverVideoCache) and is imported +
 // run directly (real behavioural coverage). The component/card wiring is asserted
@@ -27,7 +29,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-  nativeCachedCoverSource,
+  nativeCoverSource,
   webCoverSource,
 } from "../coverVideoCache";
 
@@ -36,6 +38,7 @@ const repoRoot = join(pkgRoot, "..", "..");
 const read = (abs: string): string => readFileSync(abs, "utf8");
 
 const COVER = join(pkgRoot, "EventCoverMedia.tsx");
+const PLAYBACK = join(pkgRoot, "coverVideoPlayback.ts");
 const BUSINESS_CARD = join(
   repoRoot,
   "app-mobile/src/components/discover/BusinessEventCard.tsx",
@@ -62,27 +65,27 @@ const sliceBetween = (src: string, start: string, end: string): string => {
 };
 
 // ── LEAK C behavioural: cache-source decision (pure, run directly) ────────────
-describe("META-ORCH-1270 P3 — cache-source decision (LEAK C)", () => {
+describe("META-ORCH-1270 P3 — cover source decision (issue #4921: cache OFF)", () => {
   const BUNNY = "https://vz-abcd1234-xyz.b-cdn.net/guid-123/play_720p.mp4";
   const CLOUDINARY = "https://res.cloudinary.com/x/video/upload/v1/abc.mp4";
 
-  it("native: wraps the remote uri as a CACHED expo-video source (useCaching:true)", () => {
-    // [FAILS-ON-REVERT KEY] drop useCaching (or set it false) → Finding-C
-    // re-download returns → this deep-equal fails.
-    expect(nativeCachedCoverSource(BUNNY)).toEqual({
+  it("native: the source streams and is NEVER cached on disk (useCaching:false)", () => {
+    // [FAILS-ON-REVERT KEY] set useCaching back to true → the disk cache that
+    // issue #4921 removed returns → this deep-equal fails.
+    expect(nativeCoverSource(BUNNY)).toEqual({
       uri: BUNNY,
-      useCaching: true,
+      useCaching: false,
     });
-    expect(nativeCachedCoverSource(CLOUDINARY)).toEqual({
+    expect(nativeCoverSource(CLOUDINARY)).toEqual({
       uri: CLOUDINARY,
-      useCaching: true,
+      useCaching: false,
     });
   });
 
   it("native: a null / empty url yields NO source (nothing is fetched)", () => {
-    expect(nativeCachedCoverSource(null)).toBeNull();
-    expect(nativeCachedCoverSource(undefined)).toBeNull();
-    expect(nativeCachedCoverSource("")).toBeNull();
+    expect(nativeCoverSource(null)).toBeNull();
+    expect(nativeCoverSource(undefined)).toBeNull();
+    expect(nativeCoverSource("")).toBeNull();
   });
 
   it("web: passes the plain remote uri through (browser HTTP cache handles reuse)", () => {
@@ -110,20 +113,25 @@ describe("META-ORCH-1270 P3 — native source-defer (LEAK A)", () => {
     expect(native).not.toMatch(/useVideoPlayer\(\s*uri\b/);
   });
 
-  it("attaches the real source lazily via replaceAsync, latched by a sourcedRef", () => {
-    expect(native).toMatch(/const\s+source\s*=\s*useCachedCoverVideoUri\(uri\)/);
-    expect(native).toMatch(/const\s+sourcedRef\s*=\s*useRef\(false\)/);
-    expect(native).toMatch(/player\s*\n?\s*\.replaceAsync\(source\)/);
+  it("attaches the real source lazily via the controller's replaceAsync, latched once", () => {
+    expect(native).toMatch(/const\s+source\s*=\s*useCoverVideoSource\(uri\)/);
+    expect(native).toMatch(/createCoverVideoController\(/);
+    expect(native).toMatch(/getSource:\s*\(\)\s*=>\s*sourceRef\.current/);
+    expect(native).toMatch(/controller\.setShouldPlay\(shouldPlay\)/);
   });
 
   it("only attaches the source INSIDE the shouldPlay branch, once (not on mount)", () => {
-    const shouldPlayIdx = native.indexOf("if (shouldPlay) {");
-    const latchIdx = native.indexOf("sourcedRef.current = true");
-    const replaceIdx = native.search(/\.replaceAsync\(source\)/);
-    expect(shouldPlayIdx).toBeGreaterThan(0);
-    // The source is attached only after entering the shouldPlay branch AND after
-    // setting the once-only latch → an unsourced player streams nothing.
-    expect(latchIdx).toBeGreaterThan(shouldPlayIdx);
+    const ctl = stripComments(read(PLAYBACK));
+    const nextIdx = ctl.indexOf("if (next) {");
+    const attachCall = ctl.indexOf("else attach();", nextIdx);
+    const latchIdx = ctl.indexOf("sourced = true;");
+    const replaceIdx = ctl.search(/player\.replaceAsync\(getSource\(\)\)/);
+    expect(nextIdx).toBeGreaterThan(0);
+    // setShouldPlay(false) never reaches attach(); the latch is set before the
+    // replaceAsync, so an unsourced player streams nothing and a source is
+    // attached at most once per attempt.
+    expect(attachCall).toBeGreaterThan(nextIdx);
+    expect(latchIdx).toBeGreaterThan(0);
     expect(replaceIdx).toBeGreaterThan(latchIdx);
   });
 });

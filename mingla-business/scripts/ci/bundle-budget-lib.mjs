@@ -322,6 +322,20 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "load on intent (+5,670 B __common measured against the bundle baseline). Splitting " +
       "cohesive modules only to pass is not allowed.",
   }),
+  Object.freeze({
+    issue: 4921,
+    pr: 4930,
+    headRef: "4921-explorer-sheet-cover-theme",
+    common: 12_500,
+    expiresAfter: "2026-12-30",
+    approvedBy: "Seth, 2026-12-16",
+    reason:
+      "#4921: the public offering page's cover now plays, loops and swipes through cover, " +
+      "gallery and stop photos on first paint (hero sequence, cover video playback, cover " +
+      "pager and their package exports). The photo viewer and the iOS-only cache clear " +
+      "already load on intent (+11,888 B __common measured locally against the bundle " +
+      "baseline). Splitting cohesive modules only to pass is not allowed.",
+  }),
 ]);
 
 /**

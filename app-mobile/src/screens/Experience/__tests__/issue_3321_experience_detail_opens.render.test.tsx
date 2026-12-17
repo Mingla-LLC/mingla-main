@@ -115,6 +115,19 @@ jest.mock("@mingla/offering-rendering", () => {
     buildHeroMediaAccessibleLabel: jest.requireActual(
       "../../../../../packages/offering-rendering/heroMediaAccessibility",
     ).buildHeroMediaAccessibleLabel,
+    // issue #4921 — the REAL hero-sequence and photo-viewer owners (pure files).
+    buildOfferingHeroSequence: jest.requireActual(
+      "../../../../../packages/offering-rendering/offeringHeroSequence",
+    ).buildOfferingHeroSequence,
+    heroGalleryItems: jest.requireActual(
+      "../../../../../packages/offering-rendering/offeringHeroSequence",
+    ).heroGalleryItems,
+    heroPhotoViewerRequest: jest.requireActual(
+      "../../../../../packages/offering-rendering/offeringPhotoViewer",
+    ).heroPhotoViewerRequest,
+    stopPhotoViewerRequest: jest.requireActual(
+      "../../../../../packages/offering-rendering/offeringPhotoViewer",
+    ).stopPhotoViewerRequest,
     EventCoverMedia: (props: Row) =>
       React.createElement("mock-event-cover-media", props),
     // The real pager mounts `coverNode` as page zero; render it so the primary
@@ -146,7 +159,7 @@ jest.mock("@mingla/offering-rendering", () => {
   };
 });
 jest.mock("../../../hooks/useConsumerExperienceOfferingData", () => ({
-  buildExperienceOfferingDataFromSeed: () => ({ openDaily: false }),
+  buildExperienceOfferingDataFromSeed: () => ({ openDaily: false, stops: [] }),
   buildExperienceOfferingBrandFromSeed: () => ({}),
 }));
 jest.mock("../../../hooks/useConsumerExperienceDetail", () => ({
@@ -178,6 +191,10 @@ jest.mock("../../../hooks/queryKeys", () => ({
   socialProofKeys: { summary: (id: string) => ["socialProof", id] },
 }));
 jest.mock("../../../components/ui/Icon", () => ({ Icon: () => null }));
+// issue #4921 — gesture-handler / reanimated need a native runtime; the swipe
+// surface and the photo viewer are stubbed (their own suites cover them).
+jest.mock("../../../components/offering/HeroSwipeSurface", () => ({ HeroSwipeSurface: () => null }));
+jest.mock("../../../components/ImageLightbox", () => ({ ImageLightbox: () => null }));
 // #4111 Wave D — the organiser row's Follow + Message, stubbed like the
 // screen's other collaborators.
 jest.mock("../../../components/brandEnquiry/PresentedByFollowAndMessage", () => ({
