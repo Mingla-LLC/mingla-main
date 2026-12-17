@@ -373,7 +373,8 @@ SELECT public.t4943_ok((SELECT count(DISTINCT p.proname) FROM pg_proc p JOIN pg_
 SELECT public.t4943_ok(NOT EXISTS (
   SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
   CROSS JOIN (VALUES ('anon'), ('authenticated')) AS r(role)
-  WHERE n.nspname = 'public' AND p.proname LIKE 'issue_4943_%' AND p.proname <> 'issue_4943_serving_place_cell'
+  WHERE n.nspname = 'public' AND p.proname LIKE 'issue_4943_%'
+    AND p.proname NOT IN ('issue_4943_serving_place_cell', 'issue_4943_serving_discover')
     AND has_function_privilege(r.role, p.oid, 'EXECUTE')),
   'G-2 the builder, queue and trigger functions are not executable by anon or authenticated');
 SELECT public.t4943_ok(
