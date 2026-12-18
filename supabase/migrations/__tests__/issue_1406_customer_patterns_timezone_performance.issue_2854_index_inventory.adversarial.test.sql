@@ -178,8 +178,15 @@ BEGIN
   -- hash 08b137db6aca8637cbaba2d5aa286e72 -> 2241709009ca02e3a5616ef5de0fcfbb,
   -- measured on a PG17 full replay of the #4490 branch after merging 97a75873e2;
   -- dropping exactly that index measures 91 / 08b137db6aca8637cbaba2d5aa286e72 again.
-  IF v_index_count <> 92
-    OR v_index_fingerprint <> '2241709009ca02e3a5616ef5de0fcfbb'
+  -- [TEST-MOD-APPROVED #4943] 20290217004943_issue_4943_discover_city_snapshots
+  -- adds the Discover snapshot watermark indexes orders_updated_at_idx,
+  -- events_updated_at_idx and event_dates_updated_at_idx (plain btree on
+  -- updated_at; already applied to production). Count 92 -> 95,
+  -- hash 2241709009ca02e3a5616ef5de0fcfbb -> a5a1884814ba611abd4b105ed9a80e66,
+  -- measured on a PG17 full replay of main at 4670fdc36c; dropping exactly
+  -- those three indexes measures 92 / 2241709009ca02e3a5616ef5de0fcfbb again.
+  IF v_index_count <> 95
+    OR v_index_fingerprint <> 'a5a1884814ba611abd4b105ed9a80e66'
   THEN
     RAISE EXCEPTION
       'T-2 FAIL: complete business-index inventory drift count=% hash=%',
@@ -187,7 +194,7 @@ BEGIN
       v_index_fingerprint;
   END IF;
 
-  RAISE NOTICE 'T-2 PASS: complete business-index inventory is exactly 92 / 2241709009ca02e3a5616ef5de0fcfbb';
+  RAISE NOTICE 'T-2 PASS: complete business-index inventory is exactly 95 / a5a1884814ba611abd4b105ed9a80e66';
 END;
 $test$;
 
@@ -245,9 +252,12 @@ BEGIN
   -- index makes the terminal inventory 91; excluding #871 → 90.
   -- [TEST-MOD-APPROVED #4490] #4490's events_venue_id_idx makes the terminal
   -- inventory 92; excluding #871 → 91.
+  -- [TEST-MOD-APPROVED #4943] #4943's orders_updated_at_idx,
+  -- events_updated_at_idx and event_dates_updated_at_idx make the terminal
+  -- inventory 95; excluding #871 → 94 (measured on a PG17 full replay).
   -- Fingerprint is recomputed each run against the live projected set so a second
   -- post-#1406 index still fails the count check below.
-  IF v_projected_count <> 91
+  IF v_projected_count <> 94
   THEN
     RAISE EXCEPTION
       'T-3 FAIL: projected #1406 inventory drift count=% hash=%',
@@ -255,7 +265,7 @@ BEGIN
       v_projected_fingerprint;
   END IF;
 
-  RAISE NOTICE 'T-3 PASS: excluding only the #871 index reconstructs 91 rows (hash %)', v_projected_fingerprint;
+  RAISE NOTICE 'T-3 PASS: excluding only the #871 index reconstructs 94 rows (hash %)', v_projected_fingerprint;
 END;
 $test$;
 

@@ -177,6 +177,11 @@ const ALLOWLIST = new Map([
   // but is not SMS: every send sets From/To to whatsapp:+…, goes through whatsapp_send_check (24-hour
   // window, STOP, Do not contact) and the test send lock first, and never falls back to SMS.
   ["supabase/functions/_shared/twilioWhatsApp.ts", new Set(["twilio_messages"])],
+  // #4569: Nigerian sign-in codes. Like the Twilio Verify exemptions above, this is a sign-in code,
+  // not a message Mingla authors: one fixed template the operators registered, sent only to +234,
+  // only on Termii's DND channel, and only while public.otp_termii_sms_settings is enabled (its own
+  // kill switch). Every failure falls back to Twilio Verify. It never carries marketing or bookings.
+  ["supabase/functions/_shared/termiiOtpSms.ts", new Set(["termii_send"])],
 ]);
 
 // #1541 tester T-7 — TEST FIXTURES THAT LEGITIMATELY NAME A PROVIDER ENDPOINT.

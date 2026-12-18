@@ -18,6 +18,8 @@ import {
   type SendFailure,
 } from './classifySendFailure.ts'
 import { resolveDefaultOtpChannel } from './otpDefaultChannel.ts'
+import { trySendNgSmsOwnCode } from './ngSmsOwnCode.ts'
+import { termiiOtpConfigFromEnv, type TermiiOtpFailureReason } from '../_shared/termiiOtpSms.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -53,6 +55,30 @@ function reportSendFailure(failure: SendFailure, channel: AllowedChannel): void 
         twilio_code: twilioCode,
         channel,
         ...(loud ? { alert: 'account_or_configuration' } : {}),
+      },
+    },
+  )
+  const runtime = (globalThis as {
+    EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void }
+  }).EdgeRuntime
+  if (runtime?.waitUntil) runtime.waitUntil(report)
+}
+
+// #4569: a Termii own-code failure never fails the sign-in (Twilio Verify
+// sends instead), but it is never silent either. No code, number or user id.
+function reportTermiiOtpFailure(reason: TermiiOtpFailureReason, httpStatus: number | null): void {
+  const status = httpStatus === null ? 'none' : String(httpStatus)
+  console.error(`[send-otp] termii own code failed reason=${reason} http_status=${status} fallback=twilio_verify`)
+  const report = captureEdgeExceptionAsync(
+    new Error(`send-otp termii ${reason} ${status}`),
+    {
+      fn: 'send-otp',
+      tags: {
+        provider: 'termii',
+        failure_reason: reason,
+        http_status: status,
+        fallback: 'twilio_verify',
+        ...(httpStatus === 402 ? { alert: 'termii_wallet_empty' } : {}),
       },
     },
   )
@@ -224,6 +250,31 @@ serve(async (req) => {
         phone,
       )
       : requested
+
+    // #4569: a Nigerian text goes out as Mingla's own code on Termii's DND
+    // route once public.otp_termii_sms_settings is enabled. Any Termii trouble
+    // falls through to Twilio Verify below, unchanged.
+    const ngOwnCode = await trySendNgSmsOwnCode(channel, user.id, phone, {
+      client: serviceClient,
+      readSettings: () => serviceClient
+        .from('otp_termii_sms_settings')
+        .select('sender_id, channel, enabled')
+        .eq('id', true)
+        .maybeSingle(),
+      config: termiiOtpConfigFromEnv(),
+    }, reportTermiiOtpFailure)
+    if (ngOwnCode === 'sent') {
+      return new Response(JSON.stringify({ success: true, status: 'pending', channel }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    if (ngOwnCode === 'rate_limited') {
+      return new Response(JSON.stringify({ error: RATE_LIMITED_TEXT, code: 'rate_limited' }), {
+        status: 429,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     const accountSid = Deno.env.get('TWILIO_ACCOUNT_SID')!
     const authToken = Deno.env.get('TWILIO_AUTH_TOKEN')!

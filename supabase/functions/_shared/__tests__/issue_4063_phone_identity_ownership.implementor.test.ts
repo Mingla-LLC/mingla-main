@@ -85,8 +85,13 @@ Deno.test("#4063 send and verify OTP use the complete owner guard", () => {
     "https://verify.twilio.com/v2/Services/${serviceSid}/Verifications",
   );
   assert(sendGuard > 0 && sendGuard < sendTwilio);
+  // #4569: the Nigerian own-code text is a send too, so the guard comes first.
+  const sendOwnCode = send.indexOf("trySendNgSmsOwnCode(channel, user.id, phone");
+  assert(sendOwnCode > sendGuard && sendOwnCode < sendTwilio);
 
-  const approved = verify.indexOf("if (twilioData.status === 'approved')");
+  // #4569: approval can come from Mingla's own code or Twilio Verify; both
+  // reach the one `if (approved)` branch that re-checks owners before writing.
+  const approved = verify.indexOf("if (approved) {");
   const verifyGuard = verify.indexOf(
     "getPhoneIdentityOwners(serviceClient, phone)",
     approved,

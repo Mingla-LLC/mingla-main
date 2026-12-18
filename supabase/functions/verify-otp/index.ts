@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { seedReviewerAccount } from '../_shared/seedReviewerAccount.ts'
 import { normalizeOtpPhone } from '../_shared/otpPhone.ts'
+import { checkOwnOtp } from '../_shared/ownOtp.ts'
 import {
   conflictingPhoneOwners,
   getPhoneIdentityOwners,
@@ -134,45 +135,61 @@ serve(async (req) => {
       })
     }
 
-    const accountSid = Deno.env.get('TWILIO_ACCOUNT_SID')!
-    const authToken = Deno.env.get('TWILIO_AUTH_TOKEN')!
-    const serviceSid = Deno.env.get('TWILIO_VERIFY_SERVICE_SID')!
-
-    const twilioResponse = await fetch(
-      `https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`,
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Basic ' + btoa(`${accountSid}:${authToken}`),
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams({ To: phone, Code: code }),
-      }
+    const serviceClient = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     )
 
-    const twilioData = await twilioResponse.json()
+    // #4569: a code Mingla sent itself (a Nigerian text on Termii) is checked
+    // first. Any other code (a Twilio Verify text, call or WhatsApp code) goes
+    // to Verify exactly as before.
+    const ownCheck = await checkOwnOtp(serviceClient, user.id, phone, code)
+    let approved = ownCheck === 'approved'
 
-    if (!twilioResponse.ok) {
-      if (twilioResponse.status === 404 || twilioData?.code === 60200) {
-        return new Response(JSON.stringify({ error: 'Code expired. Request a new one.', code: 'code_expired' }), {
-          status: 410,
+    if (!approved) {
+      const accountSid = Deno.env.get('TWILIO_ACCOUNT_SID')!
+      const authToken = Deno.env.get('TWILIO_AUTH_TOKEN')!
+      const serviceSid = Deno.env.get('TWILIO_VERIFY_SERVICE_SID')!
+
+      const twilioResponse = await fetch(
+        `https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`,
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Basic ' + btoa(`${accountSid}:${authToken}`),
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({ To: phone, Code: code }),
+        }
+      )
+
+      const twilioData = await twilioResponse.json().catch(() => null)
+
+      if (!twilioResponse.ok) {
+        if (twilioResponse.status === 404 || twilioData?.code === 60200) {
+          // A live own code was waiting, so this is a wrong code, not an
+          // expired one.
+          if (ownCheck === 'wrong' || ownCheck === 'locked') {
+            return new Response(JSON.stringify({ error: 'Incorrect code' }), {
+              status: 400,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            })
+          }
+          return new Response(JSON.stringify({ error: 'Code expired. Request a new one.', code: 'code_expired' }), {
+            status: 410,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          })
+        }
+        console.error('Twilio verify error:', twilioData)
+        return new Response(JSON.stringify({ error: 'Verification failed. Try again.', code: 'verify_failed' }), {
+          status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         })
       }
-      console.error('Twilio verify error:', twilioData)
-      return new Response(JSON.stringify({ error: 'Verification failed. Try again.', code: 'verify_failed' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      approved = twilioData?.status === 'approved'
     }
 
-    if (twilioData.status === 'approved') {
-      // Save verified phone to profile using service role client
-      const serviceClient = createClient(
-        Deno.env.get('SUPABASE_URL') ?? '',
-        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-      )
-
+    if (approved) {
       // #4063 defense-in-depth: send-otp checked before sending the code, but
       // ownership may have changed while the user entered it. Re-check the
       // complete profile + verified-ledger + GoTrue authority set now.
