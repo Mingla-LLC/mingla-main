@@ -25,6 +25,7 @@ import { fetchPrefill, postFlow, postNotYou } from '@/lib/flows/browser'
 import { FLOW_FAILURE_COPY, type FlowOutcome } from '@/lib/flows/client'
 import { flowHandoff } from '@/lib/flows/handoff'
 import { flowClosedFallback } from '@/lib/flows/address'
+import { openExternal } from '@/lib/open-external'
 import {
   buttonTarget, detailFieldsOf, entryFor, entryKindFor, fillPlaceholders, firstNameOf, firstStep, flowOf, isMovedForm, movedFormStep, stepById, withoutPersonalParams,
   type BookingStep, type DetailsStep, type FlowBlock, type FlowChoice, type FlowDefinition, type FlowEntry,
@@ -632,7 +633,7 @@ export function FlowRenderer({ form, placement, spotKey, blockId, entryId, previ
     const h = flowHandoff(target, { platform: detectClientPlatform(), campaign: readLandingCampaign(isMarketingAdsOn()), token: tk, link: link ?? null })
     if (!h) { setFailure("That link isn't ready yet. Try again in a minute"); return }
     formEvent('next_step', ctx, { choice: target })
-    if (h.newTab) window.open(h.href, '_blank', 'noopener,noreferrer')
+    if (h.newTab) openExternal(h.href)
     else window.location.assign(h.href)
   }
 
