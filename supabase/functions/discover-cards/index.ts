@@ -7,6 +7,15 @@ import {
 // ORCH-0634: scoreCards / scorePoolCards / stableHash removed — signal_score
 // IS the match score now (no chip-match heuristic re-ranking on top).
 import { isInCohort } from '../_shared/signalScorer.ts';
+import {
+  CellCache,
+  type CellRow,
+  type FetchLike,
+  HYDRATION_OVERFETCH,
+  hydrateServableRows,
+  selectServableRows,
+  type ServableQuery,
+} from '../_shared/servingClient.ts';
 // ORCH-0634: multi-chip signal fan-out helper. Replaces the deprecated
 // card_pool pipeline as the singles serving source. See
 // Mingla_Artifacts/outputs/SPEC_ORCH-0634_SIGNAL_ONLY_SERVING_AND_INTERLEAVE.md.
@@ -77,7 +86,20 @@ const SIGNAL_PCT_CACHE = new Map<string, { value: number; expiresAt: number }>()
 const COHORT_CACHE_TTL_MS = 60_000;
 
 async function getSignalServingPct(supabase: any, signalId: string): Promise<number> {
-  const key = `signal_serving_${signalId}_pct`;
+  return getAdminPct(supabase, `signal_serving_${signalId}_pct`);
+}
+
+// #4943 step 1: the share of decks served from the CDN snapshots instead of the
+// shared RPC (admin_config 'issue_4943_places_snapshot_pct', absent = 0). Kept
+// at 0 until the builder's backfill is complete; 0 is also the rollback.
+const PLACES_SNAPSHOT_PCT_KEY = 'issue_4943_places_snapshot_pct';
+
+/** Tests only: forget cached admin_config percentages. */
+export function resetAdminPctCacheForTests(): void {
+  SIGNAL_PCT_CACHE.clear();
+}
+
+async function getAdminPct(supabase: any, key: string): Promise<number> {
   const cached = SIGNAL_PCT_CACHE.get(key);
   const now = Date.now();
   if (cached && now < cached.expiresAt) return cached.value;
@@ -875,7 +897,12 @@ function filterByDateTime(
  */
 async function enrichRowsWithPlaceFields(db: any, rows: any[]): Promise<void> {
   if (!Array.isArray(rows) || rows.length === 0) return;
-  const ids = [...new Set(rows.map((r) => r?.place_id).filter((id) => typeof id === 'string' && id.length > 0))];
+  // #4943: rows served from the snapshots were hydrated with these fields in
+  // the same primary-key read; never read them twice.
+  const ids = [...new Set(rows
+    .filter((r) => !(r && typeof r === 'object' && 'utc_offset_minutes' in r))
+    .map((r) => r?.place_id)
+    .filter((id) => typeof id === 'string' && id.length > 0))];
   if (ids.length === 0) return;
   try {
     const { data, error } = await db
@@ -2377,6 +2404,10 @@ interface DiscoveryFxContext {
 
 interface DiscoverCardsDependencies {
   adminClient?: any;
+  /** #4943: the fetch used for the CDN snapshot routes (tests stub it). */
+  servingFetch?: FetchLike;
+  /** #4943: the snapshot fetch timeout (tests shorten it). */
+  servingTimeoutMs?: number;
   nowMs?: () => number;
   /** #4490 W5: how long a hosted answer may trail the base calls (tests shorten it). */
   hostedGraceMs?: number;
@@ -2494,6 +2525,59 @@ async function handleVenueTypes(body: any, dependencies: DiscoverCardsDependenci
 }
 
 // ── Main Handler ────────────────────────────────────────────────────────────
+// #4943 step 1: one answer per rpc task in the legacy `{ task, res }` shape, so
+// every step after the fetch is unchanged. A chip whose snapshot cannot be used
+// (route error, timeout, unreadable body, a cell not built yet, or a failed
+// hydration read) is answered by the legacy RPC for that chip instead: the
+// person never gets an error deck or a silently missing category. Each such
+// fallback is logged as one counted `serving_fallback` line per request.
+type ServingAnswer<T> = { task: T; res: { data: any[] | null; error: { message: string } | null } };
+
+async function servePlacesFromSnapshots<T extends { signalId: string; filterMin: number }>(
+  db: any,
+  tasks: T[],
+  q: Omit<ServableQuery, 'signalId' | 'filterMin'>,
+  legacy: (task: T) => Promise<ServingAnswer<T>>,
+  serving: { fetch?: FetchLike; timeoutMs?: number } = {},
+): Promise<Array<ServingAnswer<T>>> {
+  const cache = new CellCache({ fetch: serving.fetch, timeoutMs: serving.timeoutMs });
+  const selected = await Promise.all(tasks.map(async (task) => {
+    try {
+      const rows = await selectServableRows(
+        { ...q, signalId: task.signalId, filterMin: task.filterMin }, cache, db, HYDRATION_OVERFETCH,
+      );
+      return { task, rows, error: null as string | null };
+    } catch (err) {
+      return { task, rows: [] as CellRow[], error: (err as Error)?.message ?? 'serving failed' };
+    }
+  }));
+  const ok = selected.filter((s) => s.error === null);
+  let hydrated: Array<Array<Record<string, unknown>>> | null = null;
+  let hydrateError: string | null = null;
+  try {
+    hydrated = await hydrateServableRows(db, ok.map((s) => ({ signalId: s.task.signalId, filterMin: s.task.filterMin, rows: s.rows })));
+  } catch (err) {
+    hydrateError = (err as Error)?.message ?? 'hydration failed';
+  }
+  const fallbacks: string[] = [];
+  let i = 0;
+  const answers = await Promise.all(selected.map(async (s) => {
+    const reason = s.error ?? hydrateError;
+    const rows = s.error === null ? hydrated?.[i++] : undefined;
+    if (reason !== null || !rows) {
+      fallbacks.push(`${s.task.signalId}: ${String(reason).slice(0, 120)}`);
+      return legacy(s.task);
+    }
+    // Places taken down since the build were dropped by hydration; the
+    // over-fetched rows refill the chip to the same limit the legacy RPC used.
+    return { task: s.task, res: { data: rows.slice(0, q.limit), error: null } };
+  }));
+  if (fallbacks.length > 0) {
+    console.warn(`[discover-cards] serving_fallback count=${fallbacks.length} of=${tasks.length} reasons=${JSON.stringify(fallbacks.slice(0, 3))}`);
+  }
+  return answers;
+}
+
 export async function handleDiscoverCards(
   req: Request,
   dependencies: DiscoverCardsDependencies = {},
@@ -2937,8 +3021,15 @@ export async function handleDiscoverCards(
         (err: unknown) => ({ data: null, error: { message: (err as Error)?.message ?? 'hosted call threw' } }),
       )
       : Promise.resolve({ data: [], error: null });
-    const baseCalls = Promise.all(
-      rpcTasks.map((task) =>
+    // #4943 step 1: in the snapshot cohort, every chip's base rows come from
+    // the CDN-served cell snapshots (zero shared SQL on a CDN hit) with the
+    // per-person parts applied here; otherwise the legacy RPC, unchanged.
+    const snapshotPct = await getAdminPct(supabaseAdmin, PLACES_SNAPSHOT_PCT_KEY);
+    const useSnapshots = isInCohort(userId, snapshotPct);
+    // The legacy shared RPC, defined once: the whole path at pct 0, and the
+    // per-chip fallback when a snapshot cannot be used.
+    const legacyBase = (task: RpcTask) =>
+      Promise.resolve(
         supabaseAdmin.rpc('issue_1384_query_servable_places_by_signal', {
           p_signal_id: task.signalId,
           p_filter_min: task.filterMin,
@@ -2951,9 +3042,23 @@ export async function handleDiscoverCards(
           p_price_filter_max_minor: priceFilterMaxMinor,
           p_price_filter_currency: priceFilterCurrency,
           p_fx_snapshot_id: fxSnapshotId,
-        }).then((res: any) => ({ task, res })),
-      ),
-    );
+        }),
+      ).then((res: any) => ({ task, res }));
+    const baseCalls = useSnapshots
+      ? servePlacesFromSnapshots(supabaseAdmin, rpcTasks, {
+        lat: location.lat,
+        lng: location.lng,
+        radiusM: radiusMeters,
+        exclude: excludeCardIds,
+        limit: perChipRpcLimit,
+        price: {
+          currency: priceFilterCurrency,
+          minMinor: priceFilterMinMinor,
+          maxMinor: priceFilterMaxMinor,
+          fxSnapshotId,
+        },
+      }, legacyBase, { fetch: dependencies.servingFetch, timeoutMs: dependencies.servingTimeoutMs })
+      : Promise.all(rpcTasks.map(legacyBase));
     // #4490 W6b: each venue-type chip fetches its hosted venues (same radius,
     // exclusions and depth as a signal chip); every step after the fetch is
     // unchanged. These rows carry no __signalId (no "why we picked").

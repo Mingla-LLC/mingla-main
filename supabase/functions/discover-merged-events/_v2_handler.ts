@@ -5,6 +5,21 @@ import { discoverPriceBandCatalog, discoverPriceBands, type DiscoverPriceBandSpe
 import { buildDiscoverV2Key } from "./_v2_key.ts";
 import { DISCOVER_KINDS, VENUE_TYPE_CHIP_KEYS, type DiscoverV2Request } from "./_v2_types.ts";
 import { collapseTicketmasterOccurrences, resolveTicketmasterPool, ticketmasterWindowIsCapped, type TicketmasterPool } from "./_v2_tm_pool.ts";
+import {
+  type DiscoverSnapshot,
+  type DiscoverWindows,
+  discoverContext,
+  discoverEventsFacets,
+  discoverEventsItems,
+  discoverKindFacets,
+  discoverKindItems,
+  discoverStaysFacets,
+  discoverStaysItems,
+  discoverVenuesFacets,
+  discoverVenuesItems,
+  fetchDiscoverSnapshot,
+  localizeDiscoverSnapshot,
+} from "../_shared/discoverSnapshot.ts";
 
 type RpcClient = {
   rpc: (name: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
@@ -211,11 +226,103 @@ export function shouldLoadTicketmaster(request: Pick<DiscoverV2Request, "op" | "
   return request.op === "facets" || request.filters.kind === "events";
 }
 
-export async function handleDiscoverV2(request: DiscoverV2Request, client: RpcClient, jsonError: ErrorResponse): Promise<Response> {
-  const requestedSize = request.size ?? 20;
+// #4943 step 1: the share of Discover requests answered from the per-city
+// snapshot (admin_config 'issue_4943_discover_snapshot_pct', absent = 0),
+// rolled out by city. 0 is the rollback.
+export const DISCOVER_SNAPSHOT_PCT_KEY = "issue_4943_discover_snapshot_pct";
+/** The Discover kinds answered from the snapshot. */
+export const SNAPSHOT_KINDS: readonly string[] = ["events", "experiences", "trips", "venues", "stays"];
+
+export interface DiscoverServingDeps {
+  fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  timeoutMs?: number;
+  /** Tests pin the clock to the moment the parity fixture was captured. */
+  now?: () => Date;
+}
+
+function cityBucket(key: string): number {
+  let h = 0;
+  for (let i = 0; i < key.length; i += 1) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0;
+  return Math.abs(h) % 100;
+}
+
+/**
+ * The snapshot for this request, or null (the legacy RPCs answer). The request
+ * names a city; when that is a Discover city, its snapshot is fetched (one CDN
+ * copy per city) and narrowed to the person's exact coordinates. The request
+ * itself is never changed. Anything that cannot be used (not a Discover city,
+ * beyond the city's reach, not built, a place on a radius edge) is logged as
+ * `serving_fallback` and the legacy path answers.
+ */
+async function loadDiscoverSnapshot(
+  request: DiscoverV2Request,
+  client: RpcClient,
+  deps: DiscoverServingDeps,
+): Promise<DiscoverSnapshot | null> {
+  if (!SNAPSHOT_KINDS.includes(request.filters.kind)) return null;
+  const name = request.anchor.name?.trim() ?? "";
+  const country = request.anchor.countryCode ? request.anchor.countryCode.toUpperCase() : "";
+  if (!name || name.length > 80 || !/^[A-Z]{2}$/.test(country)) return null;
+  let pct = 0;
+  try {
+    const { data } = await client.from("admin_config").select("value").eq("key", DISCOVER_SNAPSHOT_PCT_KEY).maybeSingle();
+    pct = data?.value != null ? Math.max(0, Math.min(100, Number(data.value))) : 0;
+  } catch {
+    pct = 0;
+  }
+  if (!(pct > 0) || cityBucket(`${name}|${country}`) >= pct) return null;
+  try {
+    const city = await fetchDiscoverSnapshot({ name, country }, {
+      fetch: deps.fetch,
+      timeoutMs: deps.timeoutMs,
+      now: deps.now ? () => deps.now!().getTime() : undefined,
+    });
+    return localizeDiscoverSnapshot(city, { name, lat: request.anchor.lat, lng: request.anchor.lng });
+  } catch (err) {
+    console.warn(`[discover-merged-events] serving_fallback reason=${String((err as Error)?.message ?? err).slice(0, 160)}`);
+    return null;
+  }
+}
+
+/** The three windows the Events snapshot engine needs, from the one SQL owner (no table reads). */
+async function discoverWindows(client: RpcClient, timezone: string, nowIso: string): Promise<DiscoverWindows | null> {
+  const ask = async (when: string) => {
+    const { data, error } = await client.rpc("discover_v2_window", { p_when: when, p_tz: timezone, p_now: nowIso });
+    return error || typeof data !== "string" ? null : data;
+  };
+  const [horizon, tomorrow, weekend, thisMonth, nextMonth] = await Promise.all([
+    ask("tm_horizon_120"), ask("tomorrow"), ask("weekend"), ask("this_month"), ask("next_month"),
+  ]);
+  return horizon && tomorrow && weekend && thisMonth && nextMonth
+    ? { tm_horizon_120: horizon, tomorrow, weekend, this_month: thisMonth, next_month: nextMonth }
+    : null;
+}
+
+/** Runs the snapshot answer; any doubt (SnapshotCannotAnswer, a missing window) uses the legacy RPC. */
+async function fromSnapshotOr<T>(label: string, snapshot: () => Promise<T | null>, legacy: () => Promise<T>): Promise<T> {
+  try {
+    const value = await snapshot();
+    if (value !== null) return value;
+  } catch (err) {
+    console.warn(`[discover-merged-events] serving_fallback ${label} reason=${String((err as Error)?.message ?? err).slice(0, 160)}`);
+  }
+  return legacy();
+}
+
+export async function handleDiscoverV2(
+  incoming: DiscoverV2Request,
+  client: RpcClient,
+  jsonError: ErrorResponse,
+  serving: DiscoverServingDeps = {},
+): Promise<Response> {
+  const requestedSize = incoming.size ?? 20;
   if (!Number.isInteger(requestedSize) || requestedSize < 1 || requestedSize > 50) return jsonError({ error: "invalid_page_size" }, 400);
+  const request = incoming;
+  const snap = await loadDiscoverSnapshot(request, client, serving);
   const cityNames = request.anchor.name?.trim() ? [request.anchor.name.trim()] : [];
-  const { data: contextData, error: contextError } = await client.rpc("discover_v2_city_context", { p_city_names: cityNames, p_lat: request.anchor.lat, p_lng: request.anchor.lng, p_radius_km: request.anchor.radiusKm, p_device_tz: request.deviceTz ?? "UTC" });
+  const { data: contextData, error: contextError } = snap
+    ? { data: discoverContext(snap, request.deviceTz ?? "UTC"), error: null }
+    : await client.rpc("discover_v2_city_context", { p_city_names: cityNames, p_lat: request.anchor.lat, p_lng: request.anchor.lng, p_radius_km: request.anchor.radiusKm, p_device_tz: request.deviceTz ?? "UTC" });
   if (contextError) return jsonError({ error: "db_error", detail: contextError.message }, 500);
   const context = (contextData ?? {}) as Record<string, unknown>;
   const timezone = typeof context.tz === "string" ? context.tz : (request.deviceTz ?? "UTC");
@@ -246,7 +353,25 @@ export async function handleDiscoverV2(request: DiscoverV2Request, client: RpcCl
   const shared = { p_city_names: cityNames, p_lat: request.anchor.lat, p_lng: request.anchor.lng, p_radius_km: request.anchor.radiusKm, p_tz: timezone, p_kind: request.filters.kind, p_filters: sqlFilters };
 
   if (request.op === "facets") {
-    const { data, error } = await client.rpc("discover_v2_facets", { ...shared, p_currency: currency });
+    const { data, error } = await fromSnapshotOr<{ data: unknown; error: { message?: string } | null }>(
+      "facets",
+      async () => {
+        if (!snap) return null;
+        const nowIso = (serving.now?.() ?? new Date()).toISOString();
+        const windows = await discoverWindows(client, timezone, nowIso);
+        if (!windows) return null;
+        const kind = request.filters.kind;
+        const args = { filters: sqlFilters, now: new Date(nowIso), windows, currency };
+        return {
+          data: kind === "events" ? discoverEventsFacets(snap, args)
+            : kind === "experiences" || kind === "trips" ? discoverKindFacets(snap, kind, args)
+            : kind === "venues" ? discoverVenuesFacets(snap, args)
+            : kind === "stays" ? discoverStaysFacets(snap, args) : null,
+          error: null,
+        };
+      },
+      async () => await client.rpc("discover_v2_facets", { ...shared, p_currency: currency }),
+    );
     if (error) return jsonError({ error: "db_error", detail: error.message }, 500);
     const result = (data ?? {}) as Record<string, unknown>;
     const kinds = (result.kinds ?? {}) as Record<string, { total?: number; available?: boolean }>;
@@ -264,7 +389,25 @@ export async function handleDiscoverV2(request: DiscoverV2Request, client: RpcCl
 
   const cursor = decodeCursor(request.cursor, key);
   if (!cursor) return jsonError({ error: "invalid_cursor" }, 400);
-  const { data, error } = await client.rpc("discover_v2_items", { ...shared, p_offset: cursor.m, p_limit: requestedSize });
+  const { data, error } = await fromSnapshotOr<{ data: unknown; error: { message?: string } | null }>(
+    "items",
+    async () => {
+      if (!snap) return null;
+      const nowIso = (serving.now?.() ?? new Date()).toISOString();
+      const windows = await discoverWindows(client, timezone, nowIso);
+      if (!windows) return null;
+      const kind = request.filters.kind;
+      const args = { filters: sqlFilters, now: new Date(nowIso), windows, offset: cursor.m, limit: requestedSize };
+      return {
+        data: kind === "events" ? discoverEventsItems(snap, args)
+          : kind === "experiences" || kind === "trips" ? discoverKindItems(snap, kind, args)
+          : kind === "venues" ? discoverVenuesItems(snap, args)
+          : kind === "stays" ? discoverStaysItems(snap, args) : null,
+        error: null,
+      };
+    },
+    async () => await client.rpc("discover_v2_items", { ...shared, p_offset: cursor.m, p_limit: requestedSize }),
+  );
   if (error) return jsonError({ error: "db_error", detail: error.message }, 500);
   const result = (data ?? {}) as Record<string, unknown>;
   const minglaItems = Array.isArray(result.items) ? result.items : (Array.isArray(data) ? data : []);
