@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4569-NG-SMS-TWILIO-BACKUP | issue #4569 | send-otp tries Termii only for channel 'sms' to a +234 number, before the Twilio Verify call; 'sent' answers the same 200 shape as Verify ({success:true,status:'pending',channel:'sms'}), 'rate_limited' answers the existing 429, and every other outcome reaches the unchanged Twilio Verify call with any Termii failure reported; verify-otp checks Mingla's own code first, keeps the reviewer bypass, and reports a wrong or locked own code as 'Incorrect code' (400), not expired, when Verify has nothing pending.
+// MINGLA-INVARIANT: I-4569-NG-SMS-TWILIO-BACKUP | issue #4569 | send-otp tries Termii only for channel 'sms' to a +234 number, before Twilio Verify; 'sent' returns Verify's 200 shape, 'rate_limited' the existing 429, and every other outcome reaches the unchanged Verify call; verify-otp checks Mingla's own code first, keeps the reviewer bypass, and answers a wrong or locked own code with 'Incorrect code' (400), not expired.
 /**
  * issue #4569 — send-otp's Nigerian text decision and the verify-otp order.
  *
