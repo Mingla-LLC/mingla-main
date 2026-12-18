@@ -87,11 +87,10 @@ export interface BusinessPulsePanelProps {
    */
   moneyAction?: React.ReactNode;
   /**
-   * #4389 — sales exist that the lifetime figure does not count yet (today's
-   * door sales). Lifetime revenue is the card payout ledger, so it excludes
-   * cash / paid-another-way sales and a card sale until it is processed. When
-   * true the panel never says "Your first sale will show here" and names
-   * the figure "From card sales".
+   * #4389 / #4928 — door sales were taken today. Lifetime revenue counts every
+   * paid sale (card, Tap to Pay, cash at the door) as soon as it is paid, so
+   * this only stops the panel saying "Your first sale will show here" in the
+   * moment before the figure re-reads after a first door sale.
    */
   hasOtherSales?: boolean;
 }
@@ -727,9 +726,7 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
             >
               {formatCurrencyRound(lifetime, currency, true)}
             </Text>
-            {hasOtherSales ? (
-              <Text style={styles.subline} testID="business-pulse-card-sales">From card sales</Text>
-            ) : lifetime === 0 ? (
+            {!hasOtherSales && lifetime === 0 ? (
               <Text style={styles.subline} testID="business-pulse-first-sale">Your first sale will show here</Text>
             ) : null}
             {otherCurrencies.map(([code, amount]) => (
