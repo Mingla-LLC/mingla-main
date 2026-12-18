@@ -1,7 +1,7 @@
 -- MINGLA-INVARIANT: I-4847-FLOW-RESPONSES-ARE-SUBMISSIONS | issue #4847 | flow_responses returns every form_submissions row once, with its own id and values, plus every session that never became a submission; no data moves.
 -- MINGLA-INVARIANT: I-4847-FLOW-ROUTE-HAS-OTHERWISE | issue #4847 | a flow version cannot be stored unless every Route ends with Otherwise, every way ends on an ending, grade conditions follow a graded step and Route has no stage action.
 -- MINGLA-INVARIANT: I-4847-FLOW-TOKEN-MASKED-ONLY | issue #4847 | flow_link_tokens keeps only a token hash, expires within 14 days, and is read only through the service-role masked preview; unknown, expired and revoked tokens read as nothing.
--- issue #4847 M51 (20290202104847_issue_4847_m51_flows_foundation.sql), Flows build stage S1. Run after the full chain on PostgreSQL 17.
+-- issue #4847 M51 (20290218104847_issue_4847_m51_flows_foundation.sql), Flows build stage S1. Run after the full chain on PostgreSQL 17.
 --
 --   G-1  grants: the token table and the Responses view have RLS / security_invoker and no anon or signed-in read; the preview is service role only
 --   G-2  anon is refused for real: reading the table or the view, writing a token

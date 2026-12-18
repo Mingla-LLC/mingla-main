@@ -213,7 +213,7 @@ describe("#4847 S4 Flows: the Route editor", () => {
 
 describe("#4847 S4 Flows: server checks in words, Responses, History, Next up", () => {
   it("F-6 every code the server can raise has words, and unknown ones still say something", () => {
-    const src = repo("supabase/migrations/20290202104847_issue_4847_m51_flows_foundation.sql") + repo("supabase/migrations/20290203104847_issue_4847_m52_flows_server_rules.sql");
+    const src = repo("supabase/migrations/20290218104847_issue_4847_m51_flows_foundation.sql") + repo("supabase/migrations/20290219104847_issue_4847_m52_flows_server_rules.sql");
     const codes = [...new Set([...src.matchAll(/'code', '([a-z_]+)'/g)].map((m) => m[1]))].filter((c) => c !== "bad_");
     for (const c of codes) assert.notEqual(problemWords(c), problemWords("zzz"), `no words for ${c}`);
     assert.equal(problemWords("zzz"), "Something in this flow is not valid yet.");
@@ -293,7 +293,7 @@ describe("#4847 S4 Flows: wiring", () => {
     assert.doesNotMatch(ads, /createGoogleConversion|Toggle|onChange|saveFlow|publish/);
   });
   it("F-7 M53 is read-only flows_* functions behind a gate, and adds no crm_ function or table", () => {
-    const sql = repo("supabase/migrations/20290204104847_issue_4847_m53_flows_admin_reads.sql").split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+    const sql = repo("supabase/migrations/20290220104847_issue_4847_m53_flows_admin_reads.sql").split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
     const fns = [...sql.matchAll(/CREATE FUNCTION public\.([a-z_0-9]+)/g)].map((m) => m[1]);
     assert.ok(fns.length >= 8);
     for (const f of fns) assert.match(f, /^flows_/);

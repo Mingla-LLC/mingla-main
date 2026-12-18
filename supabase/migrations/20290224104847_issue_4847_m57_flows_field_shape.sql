@@ -10,7 +10,7 @@
 -- Nothing else in the projection changes. No table, no grant, no setting; the function keeps its M54 grants (service_role only).
 BEGIN;
 
--- Copied from 20290207104847_issue_4847_m56_flows_migrate_forms.sql; #4847 M57: About you's fields in one shape (city kept, legacy plain keys and brand read).
+-- Copied from 20290223104847_issue_4847_m56_flows_migrate_forms.sql; #4847 M57: About you's fields in one shape (city kept, legacy plain keys and brand read).
 CREATE OR REPLACE FUNCTION public.flows_public_definition(p_def jsonb, p_audience text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$

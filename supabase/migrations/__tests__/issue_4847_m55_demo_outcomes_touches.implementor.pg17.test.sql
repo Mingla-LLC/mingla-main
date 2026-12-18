@@ -1,5 +1,5 @@
 -- Issue #4847 M55 (demo outcomes and every-channel touches, Flows build stage S8) -- implementor suite for
--- 20290206104847_issue_4847_m55_demo_outcomes_touches.sql on the replayed PG17 schema. Everything is rolled back.
+-- 20290222104847_issue_4847_m55_demo_outcomes_touches.sql on the replayed PG17 schema. Everything is rolled back.
 -- Fake people (example.test) and the demo brands' names only (Harmattan, Lantern).
 --
 -- MINGLA-INVARIANT: I-4847-EVERY-CHANNEL-TOUCH-ONCE | issue #4847 | an outbound call (live only), email or message counts as one touch; a hand-logged email within 2 hours of a logged email is the same send; history (before counting_since, back-filled or linked late) never counts.

@@ -20,7 +20,7 @@ import { DETAILS_KEYS, blankStep, detailKeys, normalizeDetailFields, previewDefF
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const REPO = path.resolve(ROOT, "../..");
-const m57 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290208104847_issue_4847_m57_flows_field_shape.sql"), "utf8");
+const m57 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290224104847_issue_4847_m57_flows_field_shape.sql"), "utf8");
 const serverKeys = [...m57.match(/WHERE r\.k IN \(([^)]*)\)/)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
 const siteModel = fs.readFileSync(path.join(REPO, "mingla-marketing/lib/flows/model.ts"), "utf8");
 const siteKeys = [...siteModel.match(/export const DETAILS_KEYS[^=]*= \[([^\]]*)\]/)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);

@@ -1,5 +1,5 @@
 -- MINGLA-INVARIANT: I-4847-CALL-SCHEDULE-NULL-REFUSES | issue #4847 | crm_call_schedule_set refuses anyone who is not the owner, an admin or the set team lead, including when no team lead is set (an unknown answer refuses).
--- issue #4847 M59 (20290210104847_issue_4847_m59_call_schedule_guard.sql). Run after the full chain on PostgreSQL 17.
+-- issue #4847 M59 (20290226104847_issue_4847_m59_call_schedule_guard.sql). Run after the full chain on PostgreSQL 17.
 --
 --   C-1  a CRM member who is not the owner or an admin, with no team lead set, is refused (42501)
 --   C-2  the same member, once set as the team lead, is allowed

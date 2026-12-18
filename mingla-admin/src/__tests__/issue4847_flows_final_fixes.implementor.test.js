@@ -55,19 +55,19 @@ describe("#4847 final test fixes (Admin)", () => {
     assert.equal(showsOnWords([], null), "Not on any page");
     assert.equal(showsOnWords(["own_page"]), "Own page");
     assert.match(read("pages/FlowsPage.jsx"), /showsOnWords\(f\.shows_on, f\.home_page\)/);
-    const m56 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290207104847_issue_4847_m56_flows_migrate_forms.sql"), "utf8");
+    const m56 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290223104847_issue_4847_m56_flows_migrate_forms.sql"), "utf8");
     assert.match(m56, /'home_page', CASE f\.key WHEN 'book-a-call-website' THEN '\/schedule'/);
   });
 
   it("O-1 an unowned card says no owner", () => {
     assert.match(read("components/work/NeedsOutcomeList.jsx"), /it\.owner_name \? ` · \$\{it\.owner_name\}` : " · no owner"/);
-    const m55 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290206104847_issue_4847_m55_demo_outcomes_touches.sql"), "utf8");
+    const m55 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290222104847_issue_4847_m55_demo_outcomes_touches.sql"), "utf8");
     assert.match(m55, /'owner_name', CASE WHEN o\.owner_email IS NULL THEN NULL ELSE public\.ops_name\(o\.owner_email\) END/);
   });
 
   it("G-1 the card's grade is on the card read", () => {
     assert.match(read("components/crm/RecordPanel.jsx"), /<GradeDisc grade=\{record\.grade\} \/>/);
-    const m53 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290204104847_issue_4847_m53_flows_admin_reads.sql"), "utf8");
+    const m53 = fs.readFileSync(path.join(REPO, "supabase/migrations/20290220104847_issue_4847_m53_flows_admin_reads.sql"), "utf8");
     assert.match(m53, /'record', public\.crm_record_json\(v_rec\) \|\| COALESCE\(\(SELECT jsonb_build_object\('grade', x\.grade, 'grade_source', x\.grade_source\)/);
   });
 
