@@ -677,8 +677,10 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4928 S6: the Admin pg17 suite (issue_4928_unfinished_admin.implementor.pg17.test.sql) registered beside the S1-S5 suites in the #1931 and #2117 inventories; re-sealed.
 // #4931 guest roster speed: migration 20290131004931 registered in the #1857, #1931 and #2117 inventories and skipped by exact filename in both filtered pre-#1931 replays (it needs #4459 and #4894, which they skip).
 // #4928: migration renamed 20290131004928 → 20290201004928 to sort after #4931's 20290131004931 (latest applied in production); re-sealed.
-// #4928 polish: migration 20290202004928 (Admin Unsubscribed uses the host rule) registered after 20290201004928 in the #1857, #1931 and #2117 inventories and skipped by exact filename on the #1931 lane beside it; its pg17 suite registered beside the S1-S6 suites in the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "4f558390b5ae8759fae8f0d4702b8cd4d0d8d0dffd3bc32f1b5c940e457081f3";
+// #4943 read architecture: migrations 20290211004943..20290217004943 registered in the #1857, #1931 and #2117 inventories and their five pg17 suites and sidecars in #1931 and #2117; the Discover snapshot migrations (freshness, trips_experiences, venues, stays, city_snapshots on the pre-#1931 lane; venues, stays, city_snapshots on the pre-#2117 lane) skipped by exact filename in the filtered replays (they need brand_discounts, venue_membership_*, discover_v2_radius_km, issue_4174_explorer_brand_visible); re-sealed.
+// #4943 interim chain: 20290212 (four-argument serving_discover, dropped by 20290217) skipped in the pre-#1931 replay, and 20290212 to 20290214 in the pre-#2117 replay, so no lane ends with the interim anon-executable function; re-sealed.
+// #4928 polish: migration 20290218004928 (Admin Unsubscribed uses the host rule) registered after 20290217104943 in the #1857, #1931 and #2117 inventories, skipped by the pre-#1931 replay with 20290201004928, and its pg17 suite and sidecar added to the two #1931 inventories.
+export const BOOTSTRAP_SHA256 = "eade17195fcf59f3c2cf22735d43088c5b1ce3651634ecd3c9db9ffd7ad5dcd6";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

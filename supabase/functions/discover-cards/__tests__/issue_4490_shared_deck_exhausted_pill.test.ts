@@ -72,7 +72,8 @@ function fakeDb(opts: {
       let updateRow: Record<string, unknown> | null = null;
       const c = opts.collab;
       const one = () => {
-        if (table === 'admin_config') return { data: { value: 100 }, error: null };
+        // [TEST-MOD #4943] the snapshot cohort key stays 0 here: these suites prove the legacy RPC path.
+        if (table === 'admin_config') return { data: { value: filters.key === 'issue_4943_places_snapshot_pct' ? 0 : 100 }, error: null };
         if (table === 'collaboration_sessions') return { data: { id: 's1', deck_version: 1, deck_params_hash: 'h' }, error: null };
         if (table === 'session_participants') return { data: { user_id: filters.user_id, current_position: c.positions.get(String(filters.user_id)) ?? 0 }, error: null };
         if (table === 'session_deck_cards') return { data: c.store.get(Number(filters.position)) ?? null, error: null };

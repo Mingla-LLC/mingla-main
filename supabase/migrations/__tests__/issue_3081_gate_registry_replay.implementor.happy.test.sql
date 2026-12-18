@@ -90,6 +90,7 @@ DECLARE
     'issue_4420_stop_place_id',  -- #4420: a hidden stop's map place id (deck).
     'issue_4420_stop_street',  -- #4420: a hidden stop's street (deck).
     'issue_4420_withhold_event_location',  -- #4420: the trigger that keeps a hidden event's exact location out of the theme.
+    'issue_4943_discover_point',  -- #4943: the Discover city snapshot's per-event point; a hidden address gets the coarse point.
     'links_page_week',  -- #4318: the /links week reader withholds addresses through the gate.
     'pg_brand_experiences_for_place',  -- #4420: the Explorer place sheet's experience stops.
     'pg_direct_event_checkout_bundle',
