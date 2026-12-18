@@ -290,6 +290,7 @@ describe("#4847 S4 Flows: wiring", () => {
   it("F-7 Ads and tracking switches nothing on (no write call in it)", () => {
     const tabs = read("components/flows/FlowTabs.jsx");
     const ads = tabs.slice(tabs.indexOf("export function AdsTab"), tabs.indexOf("// ── Preview"));
+    assert.ok(ads.length > 200, "AdsTab window collapsed - boundary comment gone");
     assert.doesNotMatch(ads, /createGoogleConversion|Toggle|onChange|saveFlow|publish/);
   });
   it("F-7 M53 is read-only flows_* functions behind a gate, and adds no crm_ function or table", () => {
