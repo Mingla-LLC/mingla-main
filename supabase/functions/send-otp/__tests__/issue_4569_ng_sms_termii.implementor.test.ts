@@ -1,8 +1,9 @@
-// MINGLA-INVARIANT: I-4569-NG-SMS-TWILIO-BACKUP | issue #4569 | send-otp tries Termii only for channel 'sms' to a +234 number, before Twilio Verify; 'sent' returns Verify's 200 shape, 'rate_limited' the existing 429, and every other outcome reaches the unchanged Verify call; verify-otp checks Mingla's own code first, keeps the reviewer bypass, and answers a wrong or locked own code with 'Incorrect code' (400), not expired.
+// MINGLA-INVARIANT: I-4569-NG-SMS-TWILIO-BACKUP | issue #4569 | send-otp tries Termii only for channel 'sms' to a real Nigerian mobile (+234, shared entry rules), before Twilio Verify; 'sent' returns Verify's 200 shape, 'rate_limited' the existing 429, and every other outcome reaches the unchanged Verify call; verify-otp checks Mingla's own code first, keeps the reviewer bypass, and answers a wrong or locked own code with 'Incorrect code' (400), not expired.
 /**
  * issue #4569 — send-otp's Nigerian text decision and the verify-otp order.
  *
- * FAILS-ON-REVERT: sending WhatsApp, calls or non-Nigerian texts to Termii,
+ * FAILS-ON-REVERT: sending WhatsApp, calls, non-Nigerian texts or a +234 number
+ * that is not a real Nigerian mobile to Termii,
  * letting a Termii failure fail the sign-in instead of falling to Twilio,
  * dropping the failure report, moving the Termii try after the Verify call,
  * or dropping the own-code check from verify-otp fails named rows.
@@ -71,6 +72,30 @@ for (const [label, channel, phone] of [
     const h = harness(ok);
     assertEquals(await trySendNgSmsOwnCode(channel, USER, phone, h.deps, h.report), "fall_through");
     assertEquals([h.probe.settingsReads, h.probe.rpc.length, h.probe.sends], [0, 0, 0]);
+  });
+}
+
+// #4569 (18 Dec): only a real Nigerian mobile takes Termii. A +234 number with a
+// digit too few or too many must reach Twilio, whose 60200 tells the app to ask
+// the person to check it; Termii could accept it and deliver nothing.
+for (const [label, phone] of [
+  ["one digit short", "+234803000000"],
+  ["one digit long", "+23480300000000"],
+  ["trunk zero kept, one short", "+2340803000000"],
+  ["not a mobile prefix", "+2341000000000"],
+] as const) {
+  Deno.test(`D-02b +234 ${label}: not a Nigerian mobile, so no Termii (Twilio judges it)`, async () => {
+    const h = harness(ok);
+    assertEquals(await trySendNgSmsOwnCode("sms", USER, phone, h.deps, h.report), "fall_through");
+    assertEquals([h.probe.settingsReads, h.probe.rpc.length, h.probe.sends], [0, 0, 0]);
+  });
+}
+
+for (const phone of ["+2347012345678", "+2347112345678", "+2348031234567", "+2348112345678", "+2349012345678", "+2349112345678"]) {
+  Deno.test(`D-02c ${phone.slice(0, 7)}…: a real Nigerian mobile takes Termii`, async () => {
+    const h = harness(ok);
+    assertEquals(await trySendNgSmsOwnCode("sms", USER, phone, h.deps, h.report), "sent");
+    assertEquals(h.probe.sends, 1);
   });
 }
 
