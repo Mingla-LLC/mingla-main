@@ -41,6 +41,7 @@ import { DAY_FULL, bookCall, fetchBookingCalendar, scheduleTokenFrom, type Booki
 import { BookingMonthPicker, dayKey, fDay, fromKey, lastPickerDay, monthOf, nextOpenAfter, zoneNameAt } from './BookingMonthPicker'
 import { marketingAdContext } from '@/lib/marketing-ad-context'
 import { sessionUtm } from '@/lib/forms/utm'
+import { takeFlowsOffCarry } from '@/lib/flows/carry'
 import {
   BOOKING_ICPS,
   CREATOR_MAKES,
@@ -153,6 +154,14 @@ export interface ScheduleClientProps {
   onBooked?: (booking: Confirmed) => void
   /** #4238: the form's business ICP (site_public_form after_submit.icp) for the booked nudge. */
   businessIcp?: string
+  /** #4847 S3: a flow's Booking step carries the details already given (never re-asked). Answers ride with the booking as qualify answers. */
+  carried?: { name?: string; email?: string; phone?: string; business?: string; icp?: string; social_platform?: string; social_handle?: string; answers?: Record<string, string> }
+  /** #4847 S3: the flow already asked its questions; the scheduler's own question step is skipped. */
+  skipQualify?: boolean
+  /** #4847 S3: open on the details form (the person pressed Change before). */
+  startEditing?: boolean
+  /** #4847 S3: show the summary as "Booking for <name>" with Change. */
+  bookingFor?: boolean
   /** @internal #4640 presentation adapter; the canonical scheduler still owns all behaviour. */
   embeddedState?: ComponentType<EmbeddedScheduleStateProps>
 }
@@ -169,6 +178,10 @@ export function ScheduleClient({
   onBooked,
   embeddedState,
   businessIcp,
+  carried,
+  skipQualify = false,
+  startEditing = false,
+  bookingFor = false,
 }: ScheduleClientProps = {}) {
   const EmbeddedState = embeddedState as ComponentType<EmbeddedScheduleStateProps>
   const params = useSearchParams()
@@ -189,11 +202,11 @@ export function ScheduleClient({
   const [phase, setPhase] = useState<Phase>('loading')
   // #4847 S19.14 to S19.17: a host answers the questions first; the answer says which
   // scheduler to show (their grade's) or, for C, the walkthrough. Never a grade.
-  const [qualify, setQualify] = useState<'asking' | 'walkthrough' | 'done'>(isHost && !scheduleFor ? 'asking' : 'done')
+  const [qualify, setQualify] = useState<'asking' | 'walkthrough' | 'done'>(isHost && !scheduleFor && !skipQualify ? 'asking' : 'done')
   const [slotKey, setSlotKey] = useState(schedulerKey)
   const [walkthroughUrl, setWalkthroughUrl] = useState('')
   const [talkKey, setTalkKey] = useState('')
-  const [qualifyAnswers, setQualifyAnswers] = useState<Record<string, string>>({})
+  const [qualifyAnswers, setQualifyAnswers] = useState<Record<string, string>>(carried?.answers ?? {})
   const [slots, setSlots] = useState<BookingSlot[]>([])
   const [durationMinutes, setDurationMinutes] = useState(20)
   // #4820: the window's end (null from an older function) and the shown month.
@@ -203,12 +216,12 @@ export function ScheduleClient({
   const selectedRef = useRef<string | null>(null)
   selectedRef.current = selectedDayKey
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null)
-  const [name, setName] = useState(params.get('name') ?? '')
-  const [email, setEmail] = useState(params.get('email') ?? '')
-  const [icp, setIcp] = useState<string>(presetIcp)
-  const [socialPlatform, setSocialPlatform] = useState<string>('instagram')
-  const [socialHandle, setSocialHandle] = useState('')
-  const [venue, setVenue] = useState((params.get('venue') ?? '').slice(0, 120))
+  const [name, setName] = useState(carried?.name ?? params.get('name') ?? '')
+  const [email, setEmail] = useState(carried?.email ?? params.get('email') ?? '')
+  const [icp, setIcp] = useState<string>(carried?.icp || presetIcp)
+  const [socialPlatform, setSocialPlatform] = useState<string>(carried?.social_platform || 'instagram')
+  const [socialHandle, setSocialHandle] = useState(carried?.social_handle ?? '')
+  const [venue, setVenue] = useState((carried?.business ?? params.get('venue') ?? '').slice(0, 120))
   const [website, setWebsite] = useState('')
   const [city, setCity] = useState(cityFallback ? SOMEWHERE_ELSE : '')
   const [cityOther, setCityOther] = useState('')
@@ -217,7 +230,7 @@ export function ScheduleClient({
   const [firstPlace, setFirstPlace] = useState('')
   // #4452 §4.6 / #4640: a phone required for every call, plus the optional,
   // unticked consent box (Q-A1-2).
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState(carried?.phone ?? '')
   const [phoneTouched, setPhoneTouched] = useState(false)
   const [phoneServer, setPhoneServer] = useState(false)
   const [consent, setConsent] = useState(false)
@@ -231,7 +244,14 @@ export function ScheduleClient({
   const [serverField, setServerField] = useState<Field | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null)
-  const [editingDetails, setEditingDetails] = useState(embedded && !initialHandoffToken)
+  // #4847 S3: a flow carries the details it already has; only a missing required one opens the form.
+  // #4847 S6: a flow's booking (bookingFor, with its response) carries name, email, phone and business; the host type
+  // may be left for the server to fill from the card's Books as, and the social is optional there.
+  const flowBooking = bookingFor && Boolean(formSubmissionId)
+  // #4847 final gate 3 P1-F4-2: a Creators or Locals booking always opens on its own questions (city, social, what
+  // they make), which About you never asks; the name, email, phone and social it carried are filled in.
+  const carriedComplete = Boolean(carried?.name && carried.email && carried.phone && (isHost ? (flowBooking ? carried.business : (carried.icp && carried.social_handle)) : false))
+  const [editingDetails, setEditingDetails] = useState(embedded && !initialHandoffToken && (!carried || !carriedComplete || startEditing))
   const [securityCheck, setSecurityCheck] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const securityRef = useRef<HTMLDivElement>(null)
@@ -263,6 +283,21 @@ export function ScheduleClient({
     if (pick && (!keep || monthOf(pick) !== monthOf(current ?? pick))) setMonth(monthOf(pick))
     setPhase('ready')
   }
+
+  // #4847 retest P3: sent here by a flow the server refused (?flows=off): what they typed in its About you is kept in
+  // this tab for a moment (never in the address); use it once, so nobody types their details twice.
+  useEffect(() => {
+    if (params.get('flows') !== 'off') return
+    let store: Storage | null = null
+    try { store = window.sessionStorage } catch { store = null }
+    const c = takeFlowsOffCarry(store, Date.now())
+    if (!c) return
+    if (c.name) setName((v) => v || c.name)
+    if (c.email) setEmail((v) => v || c.email)
+    if (c.phone) setPhone((v) => v || c.phone)
+    if (c.business) setVenue((v) => v || c.business)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     captureMarketing('tool_book_view', { audience, source, venue: venue || undefined, icp: presetIcp || undefined })
@@ -332,7 +367,7 @@ export function ScheduleClient({
   // typed when no live city could be read ("Somewhere else" when blank).
   const bookedCity = cityFallback ? cityOther.trim() || SOMEWHERE_ELSE : city
   const errors: Partial<Record<Field, string>> = isHost
-    ? bookingErrors({ name, email, icp, socialPlatform, socialHandle, venue, website })
+    ? flowBookingErrors(bookingErrors({ name, email, icp, socialPlatform, socialHandle, venue, website }), flowBooking, icp, socialHandle)
     : programBookingErrors({ audience, name, email, city: bookedCity, socialPlatform, socialHandle, makes, workUrl, firstPlace })
   const phoneOk = /^\s*\+/.test(phone) && /^[1-9]\d{6,14}$/.test(phone.replace(/\D/g, ''))
   const phoneMessage = (phoneTouched || phoneServer) && !phoneOk ? 'That number looks short. Start with your country code, like +234.' : undefined
@@ -410,6 +445,7 @@ export function ScheduleClient({
       ...(guestPayload(guests) ? { guest_emails: guestPayload(guests) } : {}),
       ...(isHost
         ? {
+            // #4847 S6: a flow booking may send an empty host type and social (the server fills the host type from Books as).
             icp,
             social_platform: socialPlatform,
             social_handle: socialHandle.trim(),
@@ -526,15 +562,27 @@ export function ScheduleClient({
       void load(true)
       return
     }
+    // #4847 final gate 3 P1-F4-2: a refused detail is never silent. An embedded booking shows its details (they may be
+    // folded away as the summary), marks the field the server named, says so, and moves focus to it.
+    const showRefused = (field: Field | 'phone') => {
+      if (embedded && !editingDetails) {
+        setSecurityCheck(false)
+        setEditingDetails(true)
+        setError('Check the detail marked below, then book.')
+        window.setTimeout(() => focusField(field), 0)
+      } else {
+        focusField(field)
+      }
+    }
     if (res.error === 'validation' && res.field === 'phone') {
       setPhoneServer(true)
-      focusField('phone')
+      showRefused('phone')
       return
     }
     if (res.error === 'validation' && res.field && (fieldOrder as readonly string[]).includes(res.field)) {
       const field = res.field as Field
       setServerField(field)
-      focusField(field)
+      showRefused(field)
       return
     }
     setError(res.error === 'network' && embedded ? 'No connection. Your time is held on this page. Try again.' : 'That didn’t go through. Try again, or email us.')
@@ -648,9 +696,11 @@ export function ScheduleClient({
     name,
     email,
     phone,
-    business: `${venue || 'Your business'}${hostTypeLabel ? ` · ${hostTypeLabel}` : ''}`,
+    // #4847 final gate 3 P1-F4-2: a Creators or Locals booking is about the person, not a business.
+    business: isHost ? `${venue || 'Your business'}${hostTypeLabel ? ` · ${hostTypeLabel}` : ''}` : [bookedCity === SOMEWHERE_ELSE ? '' : bookedCity, CREATOR_MAKES.find((m) => m.value === makes)?.label ?? ''].filter(Boolean).join(' · '),
     choice: includeSlot && selectedSlot ? `${compactDayFmt.format(new Date(selectedSlot))} · ${timeFmt.format(new Date(selectedSlot))}` : null,
     canEdit,
+    bookingFor,
     onEdit: canEdit ? () => { setSecurityCheck(false); setEditingDetails(true) } : undefined,
   })
   const embeddedSummary = (canEdit: boolean, includeSlot = false) => <EmbeddedState kind="summary" summary={embeddedSummaryData(canEdit, includeSlot)} />
@@ -737,7 +787,7 @@ export function ScheduleClient({
     panel = (
       <div data-pick="" className={embedded ? 'embedded-picker' : undefined}>
         {embedded ? (
-          <EmbeddedState kind="intro" editing={editingDetails} firstName={firstName} durationMinutes={durationMinutes} headingId={`${ids}-embedded-title`} headingRef={pickerRef} />
+          <EmbeddedState kind="intro" editing={editingDetails} firstName={firstName} durationMinutes={durationMinutes} headingId={`${ids}-embedded-title`} headingRef={pickerRef} audience={audience} />
         ) : null}
         {error ? <p role="alert" className="sched-error">{error}</p> : null}
         {embedded && !editingDetails && !securityCheck && !selectedSlot ? embeddedSummary(true) : null}
@@ -904,7 +954,7 @@ export function ScheduleClient({
               {phoneMessage ? <p className="err" role="alert">{phoneMessage}</p> : null}
             </div>
             {isHost ? (
-              embedded && icp && !errors.icp ? null : <div className="field full">
+              embedded && icp && !errors.icp && serverField !== 'icp' ? null : <div className="field full">
                 <label htmlFor={`${ids}-icp`}>
                   What do you run? <span className="req" aria-hidden="true">*</span>
                 </label>
@@ -973,7 +1023,7 @@ export function ScheduleClient({
                 {fieldError('city')}
               </div>
             )}
-            {!embedded || !socialHandle || Boolean(errors.social) ? <div className="field full">
+            {!embedded || !socialHandle || Boolean(errors.social) || serverField === 'social' ? <div className="field full">
               <label htmlFor={`${ids}-social`}>
                 {isHost ? 'Where can we see your business online?' : 'Your main social'} <span className="req" aria-hidden="true">*</span>
               </label>
@@ -1024,7 +1074,7 @@ export function ScheduleClient({
                     onChange={(e) => setVenue(e.target.value)}
                   />
                 </div>
-                {!embedded || Boolean(errors.website) ? <div className="field">
+                {!embedded || Boolean(errors.website) || serverField === 'website' ? <div className="field">
                   <label htmlFor={`${ids}-website`}>Website</label>
                   <input
                     id={`${ids}-website`}
@@ -1189,4 +1239,16 @@ export function ScheduleClient({
       </div>
     </section>
   )
+}
+
+/**
+ * #4847 S6: a flow's own booking (S4b) needs no host type (the server fills it from the card's Books as) and no social;
+ * when either is given it is still checked. Every other booking keeps every rule.
+ */
+export function flowBookingErrors<K extends string>(errors: Partial<Record<K, string>>, flowBooking: boolean, icp: string, socialHandle: string): Partial<Record<K, string>> {
+  if (!flowBooking) return errors
+  const out = { ...errors } as Record<string, string>
+  if (!icp) delete out.icp
+  if (!socialHandle.trim()) delete out.social
+  return out as Partial<Record<K, string>>
 }

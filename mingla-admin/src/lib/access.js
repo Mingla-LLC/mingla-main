@@ -105,6 +105,10 @@ export const PAGE_ADDITIONAL_AREAS = Object.freeze({
   // beta_leads read-only). Every write RPC checks forms_can_edit again; the
   // view-only state is drawn from the RPC's can_edit, never from here.
   forms: Object.freeze([AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS]),
+  // #4847 S4: Flows is Forms grown up; same access. Its tabs narrow it again
+  // (lib/flowsModel.js flowsTabsFor): question sets and host types are the CRM
+  // area (grading), Calendars are owners and admins (booking).
+  flows: Object.freeze([AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS]),
   "website-pages": Object.freeze([AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS]),
 });
 

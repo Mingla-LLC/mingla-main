@@ -27,6 +27,7 @@ BEGIN;
 DO $t$
 DECLARE
   v_f public.forms;
+  v_def jsonb;
   v_a public.form_automations;
   v_run uuid;
   v_run2 uuid;
@@ -43,16 +44,20 @@ BEGIN
     SELECT * INTO v_f FROM public.forms WHERE key = 'tool-' || v_tool || '-followups';
     PERFORM pg_temp.t_assert(FOUND AND v_f.status = 'live' AND v_f.template = 'tool' AND v_f.audience = 'host' AND v_f.live_version_id IS NOT NULL,
       'TF-1 ' || v_tool || ': the system form is live, template tool, audience host');
-    PERFORM pg_temp.t_assert((v_f.draft->'ads'->>'lead_on')::boolean IS FALSE AND v_f.draft->'ads'->>'goal' = 'none',
+    -- [TEST-MOD #4847 S6/M56] the system forms moved to Flows: visitors still get the FORM version (live_version_id)
+    -- until their flow is in use; the draft is now the flow, whose tracking keeps the Lead off too.
+    v_def := CASE WHEN v_f.moved_at IS NOT NULL THEN (SELECT v.definition FROM public.form_versions v WHERE v.id = v_f.live_version_id) ELSE v_f.draft END;
+    PERFORM pg_temp.t_assert((v_def->'ads'->>'lead_on')::boolean IS FALSE AND v_def->'ads'->>'goal' = 'none'
+        AND (v_f.moved_at IS NULL OR (v_f.draft->'tracking'->>'lead_on')::boolean IS FALSE),
       'TF-1 ' || v_tool || ': ads off and goal none (the tool lead never double-fires)');
-    PERFORM pg_temp.t_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(v_f.draft->'fields') x
+    PERFORM pg_temp.t_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(v_def->'fields') x
                                       WHERE x->>'type' = 'consent' AND x->>'label' = 'Also send me tips for hosts. Optional.'),
       'TF-1 ' || v_tool || ': the consent field carries the tool box text');
     SELECT * INTO v_a FROM public.form_automations WHERE form_id = v_f.id;
     PERFORM pg_temp.t_assert(v_a.enabled AND v_a.live_version = 1
       AND EXISTS (SELECT 1 FROM public.form_automation_versions WHERE form_id = v_f.id AND version = 1),
       'TF-1 ' || v_tool || ': the automation is live and on');
-    PERFORM pg_temp.t_assert((public.forms_validate_flow(v_a.draft, v_f.draft, false)->>'ok')::boolean,
+    PERFORM pg_temp.t_assert((public.forms_validate_flow(v_a.draft, v_def, false)->>'ok')::boolean,
       'TF-1 ' || v_tool || ': the flow validates');
     -- TF-2: the flow's kinds, the same walk the engine uses.
     PERFORM pg_temp.t_assert(public.forms_flow_has_follow_up(v_a.draft)

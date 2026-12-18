@@ -12,11 +12,34 @@ import { SitePage } from '@/components/site/site-page'
 import type { ProgramAudience } from '@/lib/booking-social'
 import { liveCityOptions } from '@/lib/schedule-cities'
 import { PROGRAM_CALL_COPY } from '@/lib/program-call-copy'
+import { flowPagesContent } from '@/lib/site-pages/content'
+import { LazyFlowOwnPage as FlowOwnPage } from '@/components/flows/lazy'
+import { type FlowFormLike } from '@/lib/flows/model'
+import { PROGRAM_FLOW_KEY, servedFlow } from '@/lib/flows/address'
 
-export async function ProgramCallPage({ audience }: { audience: ProgramAudience }) {
+/**
+ * #4847 S6: the flow switch for the program calls. While the flow with PROGRAM_FLOW_KEY[audience] is served, the page
+ * renders it. Final test P1-2: read from the short-lived flow pages content; `flowsOff` (?flows=off, sent by the flow
+ * when the server says it is no longer in use) shows the old page at once.
+ */
+const PROGRAM_TERMS: Record<ProgramAudience, { href: string; label: string }> = {
+  creator: { href: '/creator-agreement', label: 'Creator terms' },
+  local: { href: '/local-agreement', label: 'Local agreement' },
+}
+
+export async function ProgramCallPage({ audience, flowsOff = false }: { audience: ProgramAudience; flowsOff?: boolean }) {
   // Request time, never the build: the live list is the database's.
   await connection()
   const cities = await liveCityOptions()
+  const flowForm = flowsOff ? null : servedFlow(await flowPagesContent(), PROGRAM_FLOW_KEY[audience])
+  if (flowForm) {
+    return (
+      <SitePage surface="explorer">
+        {/* #4847 final gate 3 P1-F4-2: the booking step asks the city from the same live list as the old page. */}
+        <FlowOwnPage form={flowForm as unknown as FlowFormLike} media={null} terms={PROGRAM_TERMS[audience]} cities={cities} />
+      </SitePage>
+    )
+  }
   // The brand faces are applied by each route's page (#3548: a page owns its font emission).
   return (
     <SitePage surface="explorer">

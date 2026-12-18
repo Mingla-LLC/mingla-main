@@ -204,14 +204,17 @@ $t$;
 
 -- ───────────────────────────── CALLS ─────────────────────────────
 do $t$
-declare v jsonb; v_due uuid; v_parked uuid; v_lost uuid; v_live uuid; v_pool uuid; v_keys text;
+declare v jsonb; v_due uuid; v_parked uuid; v_lost uuid; v_live uuid; v_pool uuid; v_keys text; v_pool2 uuid;
 begin
   v_due := pg_temp.card('due', 'hosts', 'Lantern Calls Due P4', 'seth.p14847@test.local', '+234 000 400 0001');
   v_parked := pg_temp.card('parked', 'hosts', 'Lantern Calls Parked P4', 'seth.p14847@test.local');
   v_lost := pg_temp.card('lostc', 'hosts', 'Lantern Calls Lost P4', 'seth.p14847@test.local');
   v_pool := pg_temp.card('poolc', 'hosts', 'Lantern Calls Pool P4', 'seth.p14847@test.local');
   update public.crm_records set due_on = null where id = v_due;            -- no date means today
-  update public.crm_records set source = 'place_pool' where id = v_pool;
+  -- [TEST-MOD #4847 M55] a first call moves a New lead to Reaching out, so the called place pool card leaves the new
+  -- place pool section; a second, not yet called place pool card is the one that shows there.
+  v_pool2 := pg_temp.card('poolc2', 'hosts', 'Lantern Calls Pool Two P4', 'seth.p14847@test.local');
+  update public.crm_records set source = 'place_pool' where id in (v_pool, v_pool2);
   update public.crm_record_pipelines set parked_until = current_date + 30, parked_reason = 'P4' where record_id = v_parked and pipeline = 'hosts';
   update public.crm_records set stage = 'lost', stage_reason = 'Not now' where id = v_lost;
   insert into public.crm_activity (record_id, kind, actor_email, channel, direction, call_outcome, occurred_at, pipeline)
@@ -227,7 +230,9 @@ begin
     (select count(*) from jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') i
       where i->>'record_id' in (v_parked::text, v_lost::text, pg_temp.id('club')::text))::text, '0');
   perform pg_temp.chk('CALLS', 'a new place pool card has its own section',
-    (select count(*) from jsonb_array_elements(v->'sections'->1->'items') i where i->>'record_id' = v_pool::text)::text, '1');
+    (select count(*) from jsonb_array_elements(v->'sections'->1->'items') i where i->>'record_id' = v_pool2::text)::text, '1');
+  perform pg_temp.chk('CALLS', '[TEST-MOD #4847 M55] the called one moved to Reaching out on its first call',
+    (select stage from public.crm_records where id = v_pool), 'contacted');
   perform pg_temp.chk('CALLS', 'weekly progress counts my calls against my target', ((v->'week'->>'done')::integer >= 1 and (v->'week'->>'target') = '60')::text, 'true');
   v := pg_temp.person('tao', 'select public.crm_calls_list(''mine'', null, null)::text')::jsonb;
   perform pg_temp.chk('CALLS', 'Tao does not see Seth''s cards as his',

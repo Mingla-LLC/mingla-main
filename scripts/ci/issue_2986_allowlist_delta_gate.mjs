@@ -509,8 +509,53 @@ const expectedAfter4943 = (base) => {
     .replace(`${I4943_ANCHOR}\n`, `${I4943_ANCHOR}\n${I4943_BLOCK}\n`);
 };
 
+// #4847 — eighteenth binding amendment. Exactly ONE intended-public reader for
+// Flows: one live moved form's slice of the anonymous site_public_content
+// projection (wording and answer labels only), read by the public form route
+// only after a refused Send, through a 5-second shared cache. It sits directly
+// after the #4943 place-cell reader and advances the intended-public count by one.
+// Applied LAST, like #4943: a base that already carries it is first rewound.
+const I4847_OLD_HEADER = I4943_NEW_HEADER;
+const I4847_NEW_HEADER =
+  "# Signature count: 221 (intended-public 47, internally-gated 108, predicate/read-helper 63, PostGIS 3).";
+const I4847_ANCHOR = I4943_SIGNATURES[1];
+const I4847_SIGNATURES = ["site_public_form_now(p_key text)"];
+const I4847_BLOCK = [
+  "# #4847: one live moved form's entry of the public site_public_content projection (question wording and answer labels only, no points, grades, rules or owner); NULL for any key that is not a live moved form. Read only after a refused Send, through a 5-second shared cache.",
+  I4847_SIGNATURES[0],
+].join("\n");
+const I4847_NAMES = ["site_public_form_now("];
+const has4847Lookalike = (text) => I4847_NAMES.some((name) => text.includes(name)) || text.includes("# #4847");
+const rewind4847 = (base) => {
+  if (
+    I4847_SIGNATURES.every((signature) => countExactLine(base, signature) === 1) &&
+    base.includes(`${I4847_ANCHOR}\n${I4847_BLOCK}\n`) &&
+    countExactLine(base, I4847_NEW_HEADER) === 1
+  ) {
+    return base
+      .replace(`${I4847_ANCHOR}\n${I4847_BLOCK}\n`, `${I4847_ANCHOR}\n`)
+      .replace(I4847_NEW_HEADER, I4847_OLD_HEADER);
+  }
+  if (has4847Lookalike(base) || countExactLine(base, I4847_NEW_HEADER) !== 0) {
+    throw new Error("base contains a partial or lookalike #4847 moved-form reader");
+  }
+  return base;
+};
+const expectedAfter4847 = (base) => {
+  if (has4847Lookalike(base)) throw new Error("base contains a partial or lookalike #4847 moved-form reader");
+  if (countExactLine(base, I4847_OLD_HEADER) !== 1) {
+    throw new Error("base #4847 count-header anchor is absent or duplicated");
+  }
+  if (countExactLine(base, I4847_ANCHOR) !== 1) {
+    throw new Error("base #4847 insertion anchor is absent or duplicated");
+  }
+  return base
+    .replace(I4847_OLD_HEADER, I4847_NEW_HEADER)
+    .replace(`${I4847_ANCHOR}\n`, `${I4847_ANCHOR}\n${I4847_BLOCK}\n`);
+};
+
 // The count header every later amendment leaves in place.
-const CURRENT_HEADER = I4943_NEW_HEADER;
+const CURRENT_HEADER = I4847_NEW_HEADER;
 
 const countExactLine = (source, expected) => source.split(/\r?\n/).filter((line) => line.trim() === expected).length;
 
@@ -751,8 +796,8 @@ const expectedAfter4318Cities = (base) => {
 };
 
 export const expectedAllowlist = (input) => {
-  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(rewind4943(input)))));
-  return expectedAfter4943(expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
+  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(rewind4943(rewind4847(input))))));
+  return expectedAfter4847(expectedAfter4943(expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
     expectedAfter2829(
       expectedAfter3872Public(
         expectedAfter4111(
@@ -764,7 +809,7 @@ export const expectedAllowlist = (input) => {
         ),
       ),
     ),
-  ))))))));
+  )))))))));
 };
 
 export const validate = ({ baseAllowlist, currentAllowlist }) => {
@@ -777,7 +822,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
   }
   if (expected && currentAllowlist !== expected) {
     failures.push(
-      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers, and the #4943 serving readers",
+      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers, the #4943 serving readers, and the #4847 moved-form reader",
     );
   }
   for (const signature of [
@@ -800,6 +845,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
     I4490_SLOTS_NEXT,
     ...I4636_SIGNATURES,
     ...I4943_SIGNATURES,
+    ...I4847_SIGNATURES,
   ]) {
     if (countExactLine(currentAllowlist, signature) !== 1) failures.push(`signature must occur exactly once: ${signature}`);
   }
@@ -1026,6 +1072,15 @@ const runSelfTest = () => {
     ["#4943 lookalike overload", `${head}issue_4943_serving_place_cell(p_signal_id text, p_cell_id text, p_debug boolean)\n`, false],
     ["#4943 plus a forged neighbour", head.replace(`${I4943_BLOCK}\n`, `${I4943_BLOCK}\nforged_neighbour_function()\n`), false],
     ["#4943 count not corrected", head.replace(CURRENT_HEADER, I4943_OLD_HEADER), false],
+    // #4847 — the eighteenth amendment is exactly one reader and its comment.
+    ["#4847 block missing", head.replace(`${I4847_BLOCK}\n`, ""), false],
+    ["#4847 block missing, count kept", head.replace(`${I4847_BLOCK}\n`, "").replace(CURRENT_HEADER, I4847_OLD_HEADER), false],
+    ["#4847 moved-form reader dropped", head.replace(`\n${I4847_SIGNATURES[0]}\n`, "\n"), false],
+    ["#4847 comment substituted", head.replace("# #4847: one live moved form's entry", "# #4847: approved somehow"), false],
+    ["#4847 signature changed", head.replace(`\n${I4847_SIGNATURES[0]}\n`, "\nsite_public_form_now(p_id text)\n"), false],
+    ["#4847 lookalike overload", `${head}site_public_form_now(p_key text, p_draft boolean)\n`, false],
+    ["#4847 plus a forged neighbour", head.replace(`${I4847_BLOCK}\n`, `${I4847_BLOCK}\nforged_neighbour_function()\n`), false],
+    ["#4847 count not corrected", head.replace(CURRENT_HEADER, I4847_OLD_HEADER), false],
   ];
   for (const [name, candidate, shouldPass] of cases) {
     const passed = validate({ baseAllowlist: base, currentAllowlist: candidate }).length === 0;

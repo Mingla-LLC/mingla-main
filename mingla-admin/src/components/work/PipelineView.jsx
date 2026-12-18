@@ -15,6 +15,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useHashQuery } from "../../hooks/useHashQuery";
 import { useOpsPoll } from "../../hooks/useOpsWork";
+import { subscribeBoardChanged } from "../../lib/boardSignal";
 import { refreshStages, useCrmConfig } from "../../hooks/useCrmConfig";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { carryPanels } from "../../lib/workspacePanels";
@@ -25,7 +26,7 @@ import * as crm from "../../services/crmService";
 import { dueWords } from "../../lib/nextAction";
 import { ConversionView } from "./ConversionView";
 import { errorWords } from "../../lib/crmModel";
-import { filterRows, parseFilters, withFilters } from "../../lib/workFilters";
+import { filterRows, keepDecisionCards, parseFilters, withFilters } from "../../lib/workFilters";
 import { Chip, DueChip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SOURCE_WORDS, SourceChip, shortDate } from "./WorkKit";
 import { FilterBar } from "./FilterBar";
 import { StageSheet } from "./StageSheet";
@@ -101,6 +102,9 @@ export function PipelineView({ me }) {
   const pipeline = tab === "creators" ? "creators" : "hosts";
   const def = cfg.config?.pipelines?.[pipeline] || null;
   const board = useOpsPoll(() => crm.fetchBoard(pipeline), { key: `board|${pipeline}`, intervalMs: 60_000, enabled: tab !== "locals" && !program });
+  // #4847 retest P3: a card moved from its side panel (Book it for them) shows in its new column at once.
+  const refetchBoard = board.refetch;
+  useEffect(() => subscribeBoardChanged((p) => { if (p === pipeline) refetchBoard?.({ quiet: true }); }), [pipeline, refetchBoard]);
   // #4847 M41: each host card's next action (the same rule as the host card and Next up).
   const marks = useOpsPoll(() => crm.fetchNextActionsBoard(), { key: "next-actions-board", intervalMs: 60_000, enabled: pipeline === "hosts" && tab !== "locals" && !program });
   const markOf = (id) => (pipeline === "hosts" ? marks.data?.cards?.[id] || null : null);
@@ -119,7 +123,9 @@ export function PipelineView({ me }) {
   const icpLabel = useMemo(() => Object.fromEntries((def?.icps || []).map((i) => [i.id, i.label])), [def]);
   const allRows = useMemo(() => (board.data?.records || []).map((r) => ({ ...r, icp_label: icpLabel[r.icp] || "" })), [board.data, icpLabel]);
   const today = board.data?.today || "";
-  const rows = useMemo(() => filterRows(allRows, filters, { me, today }), [allRows, filters, me, today]);
+  // #4847 final gate 3 P3-F4-8: a parked card waiting on "mark Lost?" stays in view, so a person can reach it.
+  const keepParked = useMemo(() => (pipeline === "hosts" ? keepDecisionCards(marks.data?.cards) : null), [pipeline, marks.data]);
+  const rows = useMemo(() => filterRows(allRows, filters, { me, today, keepParked }), [allRows, filters, me, today, keepParked]);
   const stages = boardStages(def, filters.lost);
   const columns = stages.map((s) => ({ ...s, cards: rows.filter((r) => (r.column || r.stage) === s.id) }));
   const shownTotal = allRows.filter((r) => !r.parked_until && r.stage !== "lost" && r.stage !== "passed").length;

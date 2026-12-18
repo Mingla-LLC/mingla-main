@@ -5,7 +5,7 @@
 // are in the first HTML; only a form without one falls back on the client
 // (the in-tab handoff's ICP, then the ad's utm_content prefix).
 import type { Metadata } from 'next'
-import { notFound, permanentRedirect } from 'next/navigation'
+import { notFound, permanentRedirect, redirect } from 'next/navigation'
 import { resolveApplySlug } from '../resolve'
 import { SitePage } from '@/components/site/site-page'
 import { AppQr } from '@/components/site/app-qr'
@@ -24,6 +24,8 @@ export default async function ApplyBookedPage({ params }: { params: Promise<{ sl
   const r = await resolveApplySlug(slug)
   if (!r) notFound()
   if ('redirect' in r) permanentRedirect(`/apply/${r.redirect}/booked`)
+  // #4847 final test P0-2: a flow's key whose flow is not served opens its coded home page.
+  if ('page' in r) redirect(r.page)
   const type = typeFromIcp(r.form.after_submit?.icp)
   return (
     <SitePage surface="explorer">

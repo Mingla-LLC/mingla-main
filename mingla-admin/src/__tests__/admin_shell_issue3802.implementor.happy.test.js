@@ -63,7 +63,8 @@ const MENU = [
   // #4130 + #3872: the four Creator Program pages sit under Hosts and creators.
   // [TEST-MOD #4847] S1: Hosts and creators, Creators, Mingla Locals and Leads moved into Work › Pipeline (their
   // addresses redirect); Grading and Automations sit before Forms.
-  ["Outreach", ["grading", "automations", "forms", "program-gigs", "program-disputes", "content-calendar", "booking", "team-dashboard"]] /* [TEST-MOD] #4820: + Booking */, // #4452 §7.0: + Forms
+  // [TEST-MOD #4847] S4: Flows replaces Grading, Forms and Booking (their addresses redirect to Flows tabs).
+  ["Outreach", ["automations", "flows", "program-gigs", "program-disputes", "content-calendar", "team-dashboard"]] /* [TEST-MOD] #4820: + Booking */, // #4452 §7.0: + Forms
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work, support roles in Team and roles.
   // #4383: what we tell hosts and explorers, each its own screen.
   // [TEST-MOD #4420] Roadmap retired; the Feature guide is its own screen, last in the group.
@@ -82,8 +83,8 @@ const MENU = [
 const LABELS = {
   overview: "Dashboard", messages: "Messages", "work-board": "Work",
   // #4130 + #3872: the Creator Program pages keep their #3872 labels.
-  "program-gigs": "Gigs", "program-disputes": "Disputes", grading: "Grading", automations: "Automations", // [TEST-MOD #4847] S1
-  forms: "Forms", "content-calendar": "Calendar", booking: "Booking", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads
+  "program-gigs": "Gigs", "program-disputes": "Disputes", automations: "Automations", // [TEST-MOD #4847] S1
+  flows: "Flows", "content-calendar": "Calendar", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads; [TEST-MOD #4847] S4: Flows
   communications: "Overview", push: "Push", announcements: "Announcements", email: "Email", blog: "Blog", links: "Links page", "brand-groups": "Brand groups", "feature-guide": "Feature guide", "website-pages": "Website pages",
   people: "People", brands: "Brands", claims: "Venue claims", "business-offerings": "Offerings",
   "mingla-money": "Mingla money", "business-payments": "Payments", "checkout-recovery": "Checkout recovery", "business-orders": "Orders", "business-money-ledger": "Money ledger",
@@ -157,7 +158,7 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // #4517: + Messages (menu entry under Dashboard; its top-bar button opens the same page).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(ids.length, 43); // [TEST-MOD #4847] S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations. [TEST-MOD #4928] S6: + Checkout recovery.
+    assert.equal(ids.length, 41); // [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations. [TEST-MOD #4928] S6: + Checkout recovery.
     // [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("the menu plus governed Ads deep links are the app's pages (the role Home aside)", () => {
@@ -222,8 +223,10 @@ describe("#3802 S-3: who may open what did not move", () => {
     // alone again; an admin sees Careers, its own page, instead.
     // #4452 §7.0: Forms (after Leads) and Website pages (Communications) are open to whoever works the pipelines or beta leads, view-only for them.
     // [TEST-MOD #4847] S1: the boards and Leads are in Work › Pipeline; Grading and Automations are crm pages.
-    assert.deepEqual(ids(growth), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
-    assert.deepEqual(ids(partner), ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
+    // [TEST-MOD #4847] S4: Flows replaces Grading and Forms; it opens to the union of who could open them
+    // (Booking was owners and admins only), so growth and partner keep exactly one entry where they had two.
+    assert.deepEqual(ids(growth), ["home", "work-board", "automations", "flows", "content-calendar", "website-pages"]);
+    assert.deepEqual(ids(partner), ["home", "work-board", "automations", "flows", "content-calendar", "website-pages"]);
     assert.deepEqual(ids(owner), NAV_ITEMS.map((i) => i.id));
     assert.deepEqual(ids(admin), NAV_ITEMS.map((i) => i.id).filter((id) => id !== "admin"));
     assert.deepEqual(visibleNavGroups(NAV_GROUPS, owner).map((g) => g.label), MENU.map(([label]) => label));
@@ -445,7 +448,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     "AdEnginePage.jsx", "AdminPage.jsx", "AgentPage.jsx", "BetaLeadsPage.jsx", "BrandSitesPage.jsx", "BrandsConsolePage.jsx",
     "BusinessMoneyLedgerPage.jsx", "BusinessOrdersPage.jsx", "BusinessPaymentsPage.jsx", "CampaignBuilderPage.jsx",
     "CheckoutRecoveryPage.jsx" /* [TEST-MOD #4928] S6 */,
-    "CampaignsPage.jsx", "BookingSettingsPage.jsx" /* [TEST-MOD] #4820 */, "CareersPage.jsx", "ClaimsPage.jsx", /* [TEST-MOD #4677] SupportPage.jsx retired (Support lives in Work) */ "ContentCalendarPage.jsx", "DataRoomPage.jsx", /* [TEST-MOD #4794] DraftsPage.jsx retired (drafts are shown in chat) */ "EmailPage.jsx", "FormsPage.jsx", "WebsitePagesPage.jsx",
+    "CampaignsPage.jsx", "BookingSettingsPage.jsx" /* [TEST-MOD] #4820 */, "CareersPage.jsx", "ClaimsPage.jsx", /* [TEST-MOD #4677] SupportPage.jsx retired (Support lives in Work) */ "ContentCalendarPage.jsx", "DataRoomPage.jsx", /* [TEST-MOD #4794] DraftsPage.jsx retired (drafts are shown in chat) */ "EmailPage.jsx", "FlowsPage.jsx" /* [TEST-MOD #4847] S4: Flows replaces FormsPage.jsx */, "WebsitePagesPage.jsx",
     // [TEST-MOD-APPROVED #3980] the Work board and Agent log draw the one header.
     "WorkBoardPage.jsx", "AgentLogPage.jsx",
     "GuidePage.jsx", "LaunchCitiesPage.jsx", "OfferingsConsolePage.jsx", "OverviewPage.jsx", "PeopleConsolePage.jsx", 
@@ -611,7 +614,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
   // Hosts and Creators: the two exported pages each draw the one board page.
   // #4130 Wave 6: SupportPage and CommunityPage hand their page id to the
   // shared frame, SupportCommunityConsole, which draws every state.
-  const VIEWS = { "FormsPage.jsx": ["FormsList"] /* #4452: the list; the builder draws its own PageHeader */, "BrandSitesPage.jsx": ["BrandSitesList", "BrandSiteDetail"], "PipelinePage.jsx": [], /* [TEST-MOD #4420] SupportPage.jsx draws its own states */ "ProgramCreatorsPage.jsx": ["CreatorBoard", "CreatorRecord"] }; // #4402: the board and the full-page creator record each draw the header.
+  const VIEWS = { /* [TEST-MOD #4847] S4: FormsPage.jsx is now FlowsPage.jsx, whose one return draws the header */ "BrandSitesPage.jsx": ["BrandSitesList", "BrandSiteDetail"], "PipelinePage.jsx": [], /* [TEST-MOD #4420] SupportPage.jsx draws its own states */ "ProgramCreatorsPage.jsx": ["CreatorBoard", "CreatorRecord"] }; // #4402: the board and the full-page creator record each draw the header.
 
   function pageReturns(file) {
     const names = VIEWS[file] ?? [null];
@@ -665,6 +668,10 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
     // each draw their own header.
     "PeoplePage.jsx": 1,
     "BrandsPage.jsx": 2,
+    // [TEST-MOD #4847] S4: an opened flow is handed to FlowBuilder, which draws
+    // its own PageHeader (title and a way back) in every state; as FormsPage's
+    // builder did, whose list was the only view walked here before.
+    "FlowsPage.jsx": 1,
   };
 
   it("every state of every migrated page draws the page header", () => {

@@ -16,6 +16,7 @@ import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
 import { followUpLine, lastRunWords, scheduleTimeline, stepSetting } from "../../lib/nextAction";
 import { Box, Chip, FOCUS, LateSkeleton, OwnerAvatar, ReasonSheet, ScreenError } from "./WorkKit";
+import { TouchRulesSection } from "./TouchRulesSection";
 
 function Switch({ on, label, onClick, disabled }) {
   return (
@@ -185,6 +186,8 @@ export function CallScheduleSection() {
           </select>
         </label>
       </ReasonSheet>
+      {/* #4847 S8 (M55): the touch rules (suggest Lost after, snooze, automatic reply senders) sit under the schedule. */}
+      <TouchRulesSection />
     </div>
   );
 }

@@ -933,7 +933,18 @@ export function phase3dContractDigest(manifest) {
 // #4943 interim chain: 20290212 (four-argument serving_discover, dropped by 20290217) skipped in the pre-#1931 replay, and 20290212 to 20290214 in the pre-#2117 replay, so no lane ends with the interim anon-executable function; re-sealed.
 // #4569 Nigerian sign-in texts on Termii: migration 20290218004569 (otp_own_codes, otp_termii_sms_settings; needs only auth.users) registered in the #1857, #1931 and #2117 replay inventories, and its pg17 suite and sidecar in #1931 and #2117; re-sealed.
 // #4943 brand reach queue: migration 20290218004943 registered in the #1857, #1931 and #2117 inventories and its pg17 suite and sidecar in #1931 and #2117; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "59454a9eacc90f36710972af40d6808b349b595b548131e071f54341bf2e0664";
+// #4847 M51 Flows foundation: migration 20290218104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4847 M52 Flows server rules: migration 20290219104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4847 M53 Flows admin reads: migration 20290220104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered replays like M52; re-sealed.
+// #4847 M54 Flows follow-ons (S4b): migration 20290221104847 and its pg17 suite registered after M53 in the #1857, #1931 and #2117 inventories, skipped in the filtered replays like M53; re-sealed.
+// #4847 M55 Flows S8 demo outcomes and touches: migration 20290222104847 and its pg17 suite registered after M54 (before M56, M57) in the #1857, #1931 and #2117 inventories, skipped in the filtered replays like M54; re-sealed.
+// #4847 Flows renumber: after merging origin/main 9fa233ecff (#4931 20290125004931 and 20290130004931 kept before the Flows rows), M51..M59 renamed from 20290124104847..20290201104847 to 20290218104847..20290226104847 (same order, after every migration on main); re-sealed. MANIFEST.json phase3eContractSha256 matches.
+// #4847 whole-branch tester: registered the tester adversarial pg17 suite and its sidecar after the M52 server-rules suite in the #1931 and #2117 inventories; re-sealed.
+// #4847 merge of origin/main ba0068a9d9 (#4944 #4928, #4941 #4931 20290131004931): main rows kept before the Flows rows (20290131004931, 20290201004928, then M51..M59 20290218104847..20290226104847); re-sealed.
+// #4847 merge of origin/main 8c86e577e3 (#4949 #4943 20290211004943..20290217104943, #4946, #4947, #4948): main's suites, inventory rows and filtered-replay skips kept beside the Flows rows; re-sealed.
+// #4847 Flows renumber 2: M51..M59 renamed to 20290218104847..20290226104847 (same order and slugs) to sort after #4943's 20290217104943 (latest applied in production); re-sealed.
+// #4847 merge of origin/main 11cf4f8ea3 (#4953 #4569 20290218004569, #4955 #4943 20290218004943): main's rows kept before the Flows rows, which stay last (20290218104847..20290226104847); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "d108c169c95b71f080ef3131824b6dc1aaf613949cb7c5d6d948670b1a4efe12";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

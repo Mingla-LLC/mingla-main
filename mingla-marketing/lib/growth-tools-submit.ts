@@ -9,6 +9,7 @@
 // design: RLS denies anon writes and the edge fns write via the service role.
 // The edge fns re-validate everything; this transport only shapes the calls.
 
+import { readFollowOnAnswer } from './tool-follow-on'
 import { visitorRegion } from './visitor-region'
 import { postGrowthTools, type GrowthToolsError } from './growth-tools-transport'
 import { fireBrowserHostLead, leadEventIdFrom, marketingAdContext } from './marketing-ad-context'
@@ -313,6 +314,21 @@ export async function fetchFullReport(
       : undefined
   if (!report || typeof report.venue !== 'object') return { ok: false, error: 'server' }
   return { ok: true, report }
+}
+
+/**
+ * #4847 S10: the follow-on flow this tool offers after its report. Asked only with the emailed report token, so the
+ * link is for the person whose email it is. `issue: false` answers whether there is one; `issue: true` makes the
+ * card's link (a relative /apply path with its token). Anything unexpected is "none".
+ */
+export async function fetchToolFollowOn(
+  run_id: string,
+  token: string,
+  issue: boolean,
+): Promise<{ available: boolean; url: string | null }> {
+  const result = await postGrowthTools('growth-tools-report', { action: 'follow_on', run_id, token, issue })
+  if (!result.ok) return { available: false, url: null }
+  return readFollowOnAnswer(result.body)
 }
 
 /** Available call slots on seth@usemingla.com's calendar. */

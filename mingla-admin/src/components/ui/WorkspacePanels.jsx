@@ -20,6 +20,8 @@ import { MessagesBody } from "../messages/MessagesBody";
 import { TeamChats } from "../messages/TeamChats";
 import { useMessages } from "../../hooks/useMessages";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
+import { useAuth } from "../../context/AuthContext";
+import { firstRefusedPanel, flowPanelAllowed } from "../../lib/flowsModel";
 import { ONE_PANEL_BELOW_PX, PHONE_BELOW_PX, WORKSPACE_KIND_WORDS, panelKey, positionWords } from "../../lib/workspacePanels";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--a-acc)] focus-visible:ring-offset-2";
@@ -42,8 +44,8 @@ function PlainPanel({ title, onClose, back, children }) {
       className="flex h-full w-full flex-col bg-[var(--a-panel)] outline-none">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b-[1.5px] border-[var(--a-rule)] px-3">
         {back && (
-          <button type="button" onClick={back.onClick} className={`inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-[13px] font-semibold ${FOCUS}`}>
-            <ChevronLeft aria-hidden="true" className="h-4 w-4" />{back.label}
+          <button type="button" onClick={back.onClick} title={back.label} className={`inline-flex min-h-11 min-w-0 max-w-[60%] items-center gap-1 whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold ${FOCUS}`}>
+            <ChevronLeft aria-hidden="true" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{back.label}</span>
           </button>
         )}
         <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--a-ink)]">{title}</h2>
@@ -118,6 +120,11 @@ export function WorkspacePanels() {
   const titles = useRef(new Map());
   const [, setTick] = useState(0);
   const count = ws.panels.length;
+  // #4820: a panel this person may not open (flowpanel:calendars for anyone but owners and admins),
+  // reached by an address or stored panel state, is never drawn and is closed once access is known.
+  const { access } = useAuth();
+  const refused = firstRefusedPanel(ws.panels, access);
+  useEffect(() => { if (refused >= 0) ws.close(refused); }, [refused, ws.panels.map(panelKey).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // An already-open panel scrolls into view and flashes (S14.2).
   useEffect(() => {
@@ -177,6 +184,7 @@ export function WorkspacePanels() {
   const titleOf = (p) => titles.current.get(panelKey(p)) || WORKSPACE_KIND_WORDS[p.kind] || "Panel";
 
   const panelNode = (p, i) => {
+    if (!flowPanelAllowed(p, access)) return null;
     const focused = i === ws.focus;
     const links = { openSide: (side) => ws.open(side, { from: i }), openFrom: (_slot, side) => ws.open(side, { from: i }) };
     return (
@@ -221,7 +229,7 @@ export function WorkspacePanels() {
   }
   return (
     <>
-      {ws.panels.map((p, i) => (p.collapsed
+      {ws.panels.map((p, i) => (!flowPanelAllowed(p, access) ? null : p.collapsed
         ? <Spine key={panelKey(p)} panel={p} title={titleOf(p)} onOpen={() => ws.toggle(i)} />
         : panelNode(p, i)))}
     </>

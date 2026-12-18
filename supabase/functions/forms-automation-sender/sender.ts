@@ -51,6 +51,19 @@ import {
   withAliases,
 } from "../_shared/mergeTokens.ts";
 
+/**
+ * #4847 S2 (gap 19): Do not contact and Warm intro only stop every automation email but a form's own
+ * confirmation (the transactional "we got it" email) and team alerts. Booking confirmations and reminders are not
+ * automations and keep going.
+ */
+export function contactRuleStops(g: GateSend): boolean {
+  const rule = g.card?.contact_rule ?? null;
+  if (rule !== "do_not_contact" && rule !== "warm_intro_only") return false;
+  if (g.email_kind === "team_alert") return false;
+  if (g.email_kind === "confirmation" && (g.automation?.origin ?? "form") === "form") return false;
+  return true;
+}
+
 /** #4847 M6: the card a card run is about, and its main owner (the sender). */
 export interface GateCard {
   id: string | null;
@@ -67,6 +80,8 @@ export interface GateCard {
   stage: string | null;
   owner_email: string | null;
   owner_name: string | null;
+  /** #4847 S2 (gap 19): the card's contact rule (do_not_contact | warm_intro_only), from automation_4847_card. */
+  contact_rule?: string | null;
   /**
    * #4847 M44: the token values worked out by the database (crm_4847_card_tokens): first_name, name, business_name,
    * brand_name, city, sender_first_name, sender_name. Absent on the preview's sample card (worked out here then).
@@ -613,6 +628,12 @@ export async function runSender(
       const g = await deps.db.gate(c.id);
       if (g.action !== "send") {
         out.skipped += 1;
+        continue;
+      }
+      if (contactRuleStops(g)) {
+        await deps.db.finish(c.id, "failed", "contact_rule", null);
+        out.skipped += 1;
+        log(`[forms-automation-sender] stopped send=${c.id} reason=contact_rule`);
         continue;
       }
       const email = await renderFormEmail(g, deps);

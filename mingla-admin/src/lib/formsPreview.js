@@ -37,5 +37,7 @@ export function previewForm(form, def) {
     design: def?.design || {},
     slug: def?.own_page?.on ? def.own_page.slug || null : null,
     preview: true,
+    // #4847 final gate 4 P3-F5-6: a moved form is drawn as its own page, with its own words.
+    ...(def?.moved ? { moved: true, own_page: def.words || {} } : {}),
   };
 }

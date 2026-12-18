@@ -33,16 +33,20 @@ export const WORKSPACE_KINDS = Object.freeze([
   "setup",
   // #4847 M38: one email thread on a card (id = any email in it).
   "email-thread",
+  // #4847 S4: Flows side panels. flowpanel ids are words (host-types, new-host-type, calendars, automations);
+  // qset is a question set (id = its rubric); response is one Flows response; flowauto is one flow's automations (id = the flow).
+  "flowpanel", "qset", "response", "flowauto", "callgrade",
 ]);
 
 /** Kinds whose id is a word, not a uuid. */
-const WORD_IDS = Object.freeze({ inbox: Object.freeze(["all"]) });
+const WORD_IDS = Object.freeze({ inbox: Object.freeze(["all"]), flowpanel: Object.freeze(["host-types", "new-host-type", "calendars"]) });
 
 /** The words of a kind (the spine, Back, the panel bar). */
 export const WORKSPACE_KIND_WORDS = Object.freeze({
   host: "Host", creator: "Creator", card: "Work card", thread: "Thread", content: "Post", event: "Event",
   expected: "Promised event", brand: "Brand", offering: "Offering", request: "Request", inbox: "Messages", chat: "Chat", local: "Local", call: "Call",
   library: "Library", file: "File", setup: "Setup review", "email-thread": "Email thread",
+  flowpanel: "Flows panel", qset: "Question set", response: "Response", flowauto: "Automations", callgrade: "Grade on a call",
 });
 
 /** Panel width at 900px and up (S14.4). */

@@ -14,6 +14,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   handleFormsRequest,
+  servedKind,
   type LiveForm,
   PER_FORM_10MIN,
   type SubmitDb,
@@ -27,7 +28,7 @@ export function restSubmitDb(supabase: Client): SubmitDb {
     adClient: supabase,
     async loadForm(formId: string): Promise<LiveForm | null> {
       const { data, error } = await supabase.from("forms")
-        .select("id,key,audience,status,template,live_version_id").eq(
+        .select("id,key,kind,audience,status,template,live_version_id").eq(
           "id",
           formId,
         ).maybeSingle();
@@ -43,9 +44,17 @@ export function restSubmitDb(supabase: Client): SubmitDb {
         version = v?.version ?? null;
         definition = v?.definition ?? null;
       }
+      // #4847 S6: a form moved to Flows is answered as the form until its flow is in use (flows_submit_mode).
+      let mode: unknown = "form";
+      if (data.kind === "flow") {
+        const { data: m, error: me } = await supabase.rpc("flows_submit_mode", { p_form_id: data.id });
+        if (me) throw new Error("mode_read_failed");
+        mode = m;
+      }
       return {
         id: data.id,
         key: data.key,
+        kind: servedKind(data.kind, mode),
         audience: data.audience,
         status: data.status,
         template: data.template,
@@ -106,6 +115,41 @@ export function restSubmitDb(supabase: Client): SubmitDb {
           `[forms-submit] lead_event_write_failed sub=${submissionId}`,
         );
       }
+    },
+    // #4847 S2: flows (flows_step / flows_session_save / flows_qualified_lead_queue, service role).
+    async flowStep(payload: Record<string, unknown>) {
+      const { data, error } = await supabase.rpc("flows_step", { p: payload });
+      // #4847 final gate 3: the SQL DETAIL names a refused field ("validation: name"); the page marks that field.
+      if (error) {
+        throw new Error(String(error.message ?? "flow_failed") + (typeof error.details === "string" && error.details ? `: ${error.details}` : ""));
+      }
+      return (data ?? {}) as Record<string, unknown>;
+    },
+    // #4847 S4b: masked prefill and "Not you?" (flows_public_preview / flows_public_not_you, service role).
+    async flowPreview(formId: string, token: string) {
+      const { data, error } = await supabase.rpc("flows_public_preview", { p_form_id: formId, p_token: token });
+      if (error) throw new Error("flow_preview_failed");
+      return data && typeof data === "object" ? data as Record<string, unknown> : null;
+    },
+    async flowNotYou(formId: string, token: string) {
+      const { data, error } = await supabase.rpc("flows_public_not_you", { p_form_id: formId, p_token: token });
+      if (error) throw new Error("flow_not_you_failed");
+      return data === true;
+    },
+    async flowSave(payload: Record<string, unknown>) {
+      const { data, error } = await supabase.rpc("flows_session_save", { p: payload });
+      if (error) throw new Error(String(error.message ?? "flow_save_failed"));
+      return (data ?? {}) as Record<string, unknown>;
+    },
+    async queueQualified(submissionId: string) {
+      const { error } = await supabase.rpc("flows_qualified_lead_queue", { p_submission: submissionId });
+      if (error) throw new Error("qualified_queue_failed");
+    },
+    // #4847 S10: a tool follow-on sends no second Lead in a day (tool_follow_on_lead_ok, service role).
+    async toolLeadOk(submissionId: string) {
+      const { data, error } = await supabase.rpc("tool_follow_on_lead_ok", { p_submission: submissionId });
+      if (error) throw new Error("tool_lead_check_failed");
+      return data !== false;
     },
     async saveSession(payload: Record<string, unknown>) {
       const { data, error } = await supabase.rpc("forms_session_save", {

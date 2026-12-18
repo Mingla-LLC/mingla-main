@@ -69,7 +69,6 @@ import { resolveRuntimeString } from "../_shared/runtimeConfig.ts";
 // suites can assert on the rendered strings without touching Google or Resend.
 import {
   buildAttendees,
-  buildEventDescription,
   buildNotifyRecipients,
   originLabel,
   parseBookingGuests,
@@ -77,14 +76,16 @@ import {
 } from "./bookingDetails.ts";
 import {
   AUDIENCE_CALL_LABELS,
+  adminBookingUrl,
   type BookingContext,
-  buildBookingDescription,
+  buildInviteDescription,
   buildEventSummary,
   buildPrivateProperties,
   CREATOR_MAKES_LABELS,
   ICP_LABELS,
   parseBookingContext,
   parseBookingExtras,
+  parseIcp,
   parseTimeZone,
   SOCIAL_LABELS,
 } from "./bookingContext.ts";
@@ -949,7 +950,8 @@ export async function sendBookingEmails(input: {
   // 2) Notification to Seth — reply-to is the lead so a reply reaches them.
   // #4339 §6 — their social (a working profile link) and website come FIRST, so
   // the team can open them before the call.
-  const socialLabel = SOCIAL_LABELS[input.context.social.platform];
+  const social = input.context.social;
+  const socialLabel = social ? SOCIAL_LABELS[social.platform] : "Social";
   // #4339 calls: the second link is the website (Host) or their best work
   // (Creator); a Local has only the social.
   const second = input.context.audience === "host"
@@ -962,11 +964,13 @@ export async function sendBookingEmails(input: {
     }
     : null;
   const contextLinks = [
-    `<a href="${
-      escapeHtml(input.context.social.url)
-    }" style="color:${BRAND_ORANGE_BUTTON};font-weight:600;">${
-      escapeHtml(socialLabel)
-    }: ${escapeHtml(input.context.social.display)}</a>`,
+    social
+      ? `<a href="${
+        escapeHtml(social.url)
+      }" style="color:${BRAND_ORANGE_BUTTON};font-weight:600;">${
+        escapeHtml(socialLabel)
+      }: ${escapeHtml(social.display)}</a>`
+      : "No social given",
     second === null
       ? ""
       : second.url
@@ -1038,7 +1042,7 @@ export async function sendBookingEmails(input: {
     (host
       ? `New Mingla call booked.\n\n`
       : `New Mingla ${callLabel} booked.\n\n`) +
-    `Social: ${input.context.social.url} (${socialLabel})\n` +
+    (social ? `Social: ${social.url} (${socialLabel})\n` : "Social: none given\n") +
     (second === null
       ? ""
       : `${second.label}: ${second.url ?? "none given"}\n`) +
@@ -1283,6 +1287,7 @@ async function handleBook(
     eventExists: boolean;
   } | null = null,
   handoffConfig: SchedulerConfig = {},
+  staff: StaffBooking | null = null,
 ): Promise<Response> {
   // #4743: the day's cap hold, from the cap check until the Google event
   // exists. Released on every path that ends before the event (failBeforeEvent
@@ -1342,7 +1347,8 @@ async function handleBook(
   const scheduleToken = hostOnly ? parseScheduleToken(body.for) : null;
   // Optional, and never trusted from the client: the page's own 40-char cap is
   // re-applied server-side. An absent `source` renders the shared-link origin.
-  const source = sanitizeLine(body.source, 40);
+  // #4847 S4b: a staff booking's source is always "staff" (no ad event is ever sent for it).
+  const source = staff ? "staff" : sanitizeLine(body.source, 40);
   const startMs = Date.parse(start);
   if (
     !Number.isFinite(startMs) || name.length < 2 || !EMAIL_RE.test(email) ||
@@ -1352,7 +1358,28 @@ async function handleBook(
   }
   // #4339 §6 — what they run and their main social are required; website is
   // optional but must be a real address when given.
-  const parsedContext = parseBookingContext(body);
+  // #4847 S4b: a flow booking (its response id names a flow response) may leave the social out, and the
+  // host type's "Books as" fills a missing booking host type; a staff booking may leave the social out too.
+  let socialOptional = staff !== null;
+  let contextBody = body;
+  if (
+    !staff && hostOnly && typeof body.form_submission_id === "string" &&
+    UUID_RE.test(body.form_submission_id)
+  ) {
+    const carry = await serviceRpc("flows_booking_carry", {
+      p_submission: body.form_submission_id,
+    });
+    const c = carry.ok && carry.data && typeof carry.data === "object"
+      ? carry.data as { is_flow?: unknown; books_as?: unknown }
+      : null;
+    if (c?.is_flow === true) {
+      socialOptional = true;
+      if (parseIcp(body.icp) === null && parseIcp(c.books_as) !== null) {
+        contextBody = { ...body, icp: c.books_as };
+      }
+    }
+  }
+  const parsedContext = parseBookingContext(contextBody, { socialOptional });
   if (!parsedContext.ok) {
     return await failBeforeEvent(
       json({ error: "validation", field: parsedContext.field }, 400),
@@ -1365,7 +1392,9 @@ async function handleBook(
     );
   }
   // #4452 §4.6: phone (required for Creators and Locals), UTM, click source, form link, consent.
-  const parsedExtras = parseBookingExtras(body, context.audience);
+  const parsedExtras = parseBookingExtras(body, context.audience, {
+    phoneOptional: staff !== null,
+  });
   if (!parsedExtras.ok) {
     return await failBeforeEvent(
       json({ error: "validation", field: parsedExtras.field }, 400),
@@ -1498,10 +1527,12 @@ async function handleBook(
         },
         body: JSON.stringify({
           summary: buildEventSummary(context, name, venue),
-          description: buildBookingDescription(
-            context,
-            buildEventDescription({ name, email, venue, reportUrl, source }),
-          ),
+          // #4847 S2: only name, business, the call link and the Admin link (never an answer as free text).
+          description: buildInviteDescription({
+            name,
+            venue,
+            adminUrl: adminBookingUrl(context.audience, extras.formSubmissionId ?? null),
+          }),
           extendedProperties: {
             private: {
               ...buildPrivateProperties(context, source),
@@ -1646,8 +1677,9 @@ async function handleBook(
     // #4452 §4.6 (was #4238 W3-3 host-only): every audience's booking is a
     // labelled Lead (unless the form already fired it) and a call_booked goal.
     // The ad context is read for every audience now. Never fails the booking.
+    // #4847 S4b: a staff booking never sends an ad event (no Lead, no Schedule): it was not an ad visit.
     const ad = parseHostAdContext(body.ad, req);
-    const conversions = leadWrite === "written"
+    const conversions = leadWrite === "written" && !staff
       ? await recordBookingConversions(
         leadRow.booking_key,
         context.audience,
@@ -1657,6 +1689,21 @@ async function handleBook(
       )
       : { leadEventId: null, goalEventId: null };
     const leadEventId = conversions.leadEventId;
+    // #4847 S4b: a staff booking links itself to the card with the staff member's own session
+    // (CRM role checked again in SQL), which moves the card to Demo booked on the linked-demo proof.
+    const staffLink = staff && leadWrite === "written"
+      ? await userRpc(staff.bearer, "flows_staff_book_link", {
+        p_record_id: staff.recordId,
+        p_booking_key: leadRow.booking_key,
+      })
+      : null;
+    if (staff && !staffLink?.ok) {
+      console.error(
+        "[growth-tools-book] STAFF BOOKING NOT LINKED; 1 booking",
+        leadRow.booking_key,
+        "waits on Needs linking",
+      );
+    }
 
     // Confirmation to the booker + notification to Seth. Best-effort and awaited
     // so the sends complete before the isolate is frozen; never fails the booking.
@@ -1682,6 +1729,7 @@ async function handleBook(
       start: new Date(startMs).toISOString(),
       lead_event_id: leadEventId,
       goal_event_id: conversions.goalEventId,
+      ...(staff ? { linked: staffLink?.ok === true } : {}),
       // #4820 G-9: how many guests were invited; never the addresses. The
       // teammate is never named to the booker.
       guests: guests.length,
@@ -1695,6 +1743,157 @@ function capConfig(): { supabaseUrl?: string; serviceKey?: string } {
     supabaseUrl: Deno.env.get("SUPABASE_URL"),
     serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
   };
+}
+
+/** #4847 S4b: a staff member booking a demo for a card, from Admin. */
+export interface StaffBooking {
+  recordId: string;
+  bearer: string;
+}
+
+/** The bearer token on a request, or "" (the service key itself never counts as a person). */
+function bearerOf(req: Request, serviceKey: string): string {
+  const bearer = (req.headers.get("authorization") ?? "").replace(
+    /^Bearer\s+/i,
+    "",
+  ).trim();
+  return bearer && bearer !== serviceKey ? bearer : "";
+}
+
+/** The signed-in user behind a bearer token (Supabase Auth checks the JWT), or "". */
+async function userIdOf(bearer: string): Promise<string> {
+  const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!bearer || !base || !key) return "";
+  try {
+    const res = await fetch(`${base}/auth/v1/user`, {
+      headers: { apikey: key, Authorization: `Bearer ${bearer}` },
+      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return "";
+    }
+    const user = await res.json().catch(() => null) as { id?: unknown } | null;
+    return typeof user?.id === "string" ? user.id : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * #4847 S4b: an RPC run AS the signed-in staff member (their JWT is the Authorization), so the
+ * database checks their role (crm_ctx) and records them as the actor. Never the service role.
+ */
+async function userRpc(
+  bearer: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number; data: unknown }> {
+  const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!base || !key || !bearer) return { ok: false, status: 0, data: null };
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${bearer}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, status: res.status, data: null };
+    }
+    return { ok: true, status: res.status, data: await res.json().catch(() => null) };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+/** #4847 S4b: why a staff booking was refused, in words Admin shows as they are. */
+export const STAFF_BOOK_REFUSALS: Readonly<Record<string, string>> = {
+  do_not_contact: "This card is Do not contact, so no demo can be booked for them.",
+  no_email: "This card has no email, so the invite has nowhere to go. Add their email first.",
+  not_found: "That card is no longer here.",
+  not_host: "Only a Hosts card can have a demo booked for it.",
+  slot_taken: "That time was just taken. Pick another time.",
+};
+
+/**
+ * #4847 S4b: POST {action:"staff_book", record_id, start, time_zone?} with a staff member's Admin
+ * session. The card's name, email, phone and business carry over (read by the database as that
+ * staff member, never from the browser). The same slot rules, calendar event, safe invite and
+ * confirmation as a public booking; the source is "staff", so no ad event fires; the booking is
+ * linked to the card, which moves to Demo booked on the linked-demo proof.
+ */
+async function handleStaffBook(
+  req: Request,
+  body: Record<string, unknown>,
+  config: SchedulerConfig,
+): Promise<Response> {
+  const serviceKey = config.serviceKey ?? "";
+  const bearer = bearerOf(req, serviceKey);
+  if (!bearer || !(await userIdOf(bearer))) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  const recordId = typeof body.record_id === "string" && UUID_RE.test(body.record_id)
+    ? body.record_id
+    : null;
+  if (!recordId || typeof body.start !== "string") {
+    return json({ error: "validation" }, 400);
+  }
+  const prep = await userRpc(bearer, "flows_staff_book_prepare", {
+    p_record_id: recordId,
+  });
+  if (!prep.ok) {
+    return prep.status === 401 || prep.status === 403
+      ? json({ error: "forbidden" }, 403)
+      : json({ error: "server" }, 500);
+  }
+  const card = prep.data && typeof prep.data === "object"
+    ? prep.data as Record<string, unknown>
+    : {};
+  if (card.ok !== true) {
+    const why = typeof card.error === "string" && card.error in STAFF_BOOK_REFUSALS
+      ? card.error
+      : "not_found";
+    return json({ error: why, message: STAFF_BOOK_REFUSALS[why] }, 409);
+  }
+  const key = schedulerKey(undefined, "host");
+  const loaded = await loadSchedulerProfileResult(key, config);
+  if (loaded.status === "disabled") return json({ error: "booking_closed" }, 503);
+  const profile = loaded.status === "ok"
+    ? loaded.profile
+    : legacySchedulerProfile(key, config);
+  if (!profile) return json({ error: "booking_unconfigured" }, 503);
+  const token = await getAccessToken();
+  if (!token) return json({ error: "booking_unconfigured" }, 503);
+  const bookBody: Record<string, unknown> = {
+    action: "book",
+    audience: "host",
+    start: body.start,
+    name: card.name,
+    email: card.email,
+    venue: card.business ?? "",
+    icp: parseIcp(card.icp) ?? "other",
+    ...(typeof card.phone === "string" && card.phone ? { phone: card.phone } : {}),
+    ...(typeof card.social_platform === "string" && typeof card.social_handle === "string"
+      ? { social_platform: card.social_platform, social_handle: card.social_handle }
+      : {}),
+    time_zone: body.time_zone ?? card.time_zone ?? null,
+  };
+  const res = await handleBook(token, bookBody, req, profile, null, config, {
+    recordId,
+    bearer,
+  });
+  if (res.status === 409) {
+    return json({ error: "slot_taken", message: STAFF_BOOK_REFUSALS.slot_taken }, 409);
+  }
+  return res;
 }
 
 /**
@@ -1893,6 +2092,10 @@ export async function handler(req: Request): Promise<Response> {
     defaultCalendarId: CALENDAR_ID,
   };
   const requestedKey = schedulerKey(body.scheduler_key, body.audience);
+  // #4847 S4b: a staff member books a demo for a card (their own Admin session, checked server-side).
+  if (body.action === "staff_book") {
+    return await handleStaffBook(req, body, profileConfig);
+  }
   // #4820: an owner or admin checking whether Mingla can read calendars.
   if (body.action === "probe_calendars") {
     return await handleProbeCalendars(req, body, requestedKey, profileConfig);

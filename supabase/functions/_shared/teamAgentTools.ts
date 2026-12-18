@@ -1592,6 +1592,15 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_card_phone_search: { excluded: "the phone search is the Link to a card picker on a person's screen (#4847 M47)" },
   crm_review_confirm_unchanged: { excluded: "only a person confirms Needs review cards, with a reason (Q25) (#4847 M47)" },
   work_next_up: { excluded: "Next up is a person's screen; agents read cards through find_records and my_day (#4847 P4)" },
+  // #4847 M55/M58: touches, demo outcomes and the free-tool card setting. Flows is switched off and staff-only;
+  // agent tools for these come later, so each is a person's screen or decision for now.
+  touches_card: { excluded: "the card's touch line is for people on the card; agents read activity through get_record (#4847 M55)" },
+  touches_lost_decide: { excluded: "only a person confirms or dismisses the six-touch \"mark Lost?\", with a reason (#4847 M55)" },
+  demo_outcome_needing: { excluded: "Needs an outcome is a person's list; the person who took the demo sets its outcome (#4847 M55)" },
+  touches_rules_get: { excluded: "Work › Settings › Touches is for people (#4847 M55)" },
+  touches_rules_set: { excluded: "only an owner, admin or the team lead changes the touch rules, with a reason (#4847 M55)" },
+  tool_cards_settings_get: { excluded: "Work › Settings › free-tool cards is for people (#4847 M58)" },
+  tool_cards_settings_set: { excluded: "only an owner or admin switches the Review tool lead task, with a reason (#4847 M58)" },
 };
 
 /** Roles that are offered the owner-and-admin tools. */

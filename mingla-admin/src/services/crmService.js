@@ -359,6 +359,23 @@ export function clearAlert(alertId, reason) {
 export function setDemoOutcome(bookingId, outcome, reason) {
   return call(() => supabase.rpc("crm_demo_set_outcome", { p_booking: bookingId, p_outcome: outcome, p_reason: reason }));
 }
+// #4847 S8 (M55): touches and demo outcomes. The card's touch line, the six-touch "mark Lost?" (confirm or dismiss),
+// Needs an outcome (mine or team), and Work › Settings › Touches. Each server function checks the person again.
+export function fetchTouches(recordId) {
+  return call(() => supabase.rpc("touches_card", { p_record: recordId }));
+}
+export function decideLostSuggestion(recordId, decision, reason = null) {
+  return call(() => supabase.rpc("touches_lost_decide", { p_record: recordId, p_decision: decision, p_reason: reason }));
+}
+export function fetchDemosNeedingOutcome(scope = "mine") {
+  return call(() => supabase.rpc("demo_outcome_needing", { p_scope: scope }));
+}
+export function fetchTouchRules() {
+  return call(() => supabase.rpc("touches_rules_get"));
+}
+export function setTouchRules(patch, reason) {
+  return call(() => supabase.rpc("touches_rules_set", { p_patch: patch, p_reason: reason }));
+}
 // #4847 M41/M42: the next-action engine. One next action per open host card (the Next line, Next up,
 // the Pipeline marks), push to a new time with a reason, hand to someone, the call schedule, conversion.
 export function fetchNextAction(recordId) {
@@ -378,6 +395,13 @@ export function fetchCallSchedule() {
 }
 export function setCallSchedule(patch, reason = null) {
   return call(() => supabase.rpc("crm_call_schedule_set", { p_patch: patch, p_reason: reason }));
+}
+// #4847 S10: Work › Settings: the "Review tool lead" task for new free-tool cards (off by default; owner or admin, with a reason).
+export function fetchToolCardsSettings() {
+  return call(() => supabase.rpc("tool_cards_settings_get"));
+}
+export function setToolCardsNextAction(on, reason) {
+  return call(() => supabase.rpc("tool_cards_settings_set", { p_on: on, p_reason: reason }));
 }
 export function fetchConversion(days) {
   return call(() => supabase.rpc("crm_conversion", { p_days: days }));
@@ -422,8 +446,8 @@ export function similarIcps(pipeline, text) {
 export function gradeCard(recordId, pipeline) {
   return call(() => supabase.rpc("grading_card_get", { p_record: recordId, p_pipeline: pipeline }));
 }
-export function saveAnswers(recordId, pipeline, answers) {
-  return call(() => supabase.rpc("grading_answers_save", { p_record: recordId, p_pipeline: pipeline, p_answers: answers, p_source: "panel", p_dates: null }));
+export function saveAnswers(recordId, pipeline, answers, source = "panel") {
+  return call(() => supabase.rpc("grading_answers_save", { p_record: recordId, p_pipeline: pipeline, p_answers: answers, p_source: source, p_dates: null }));
 }
 export function gradeByHand(recordId, pipeline, grade, reason) {
   return call(() => supabase.rpc("crm_record_set_grade_by_hand", { p_record: recordId, p_pipeline: pipeline, p_grade: grade, p_reason: reason }));

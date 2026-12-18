@@ -50,6 +50,8 @@ import { postGrowthTools } from '@/lib/growth-tools-transport'
 import { visitorRegion } from '@/lib/visitor-region'
 import { EmbeddedScheduleIsland as ScheduleClient } from '@/components/forms/embedded-schedule-island'
 import { QualifierBlock, type QualifierFormField, type QualifierValue } from './qualifier-block'
+import { takeEarlySubmit } from '@/lib/flows/early-submit'
+import { refusedFieldKey, refusedFieldMessage, type StepProblem } from '@/lib/flows/refused'
 import './forms.css'
 
 export interface RendererForm {
@@ -92,7 +94,7 @@ function fieldError(def: FormDefinition, answers: Answers, key: string): { code:
   return { code: e.code, message: errorMessage(type, e.code, fix ? fix.slice(fix.lastIndexOf('@') + 1) : undefined), fix }
 }
 
-interface FieldProps {
+export interface FieldProps {
   field: FormField
   def: FormDefinition
   answers: React.MutableRefObject<Answers>
@@ -101,9 +103,11 @@ interface FieldProps {
   phoneCountryHint: string | null
   /** #4238: the server kept this contact answer. */
   saved?: boolean
+  /** #4847 final gate 3: the server refused this answer (its words); shown until the answer changes. */
+  serverError?: string | null
 }
 
-function FieldShell({ field, error, children, id, saved = false }: { field: FormField; error: string | null; children: React.ReactNode; id: string; saved?: boolean }) {
+export function FieldShell({ field, error, children, id, saved = false }: { field: FormField; error: string | null; children: React.ReactNode; id: string; saved?: boolean }) {
   return (
     <div className={`fk-field${error ? ' fk-bad' : ''}`} data-field={field.key}>
       {field.type !== 'consent' ? (
@@ -132,11 +136,25 @@ function useFieldError(props: FieldProps) {
   const [touched, setTouched] = useState(false)
   const [, bump] = useState(0)
   const show = touched || props.showErrors
-  const err = show ? fieldError(props.def, props.answers.current, props.field.key) : null
+  const err = (show ? fieldError(props.def, props.answers.current, props.field.key) : null)
+    ?? (props.serverError ? { code: 'server', message: props.serverError } as { code: string; message: string; fix?: string } : null)
   return { err, touch: () => setTouched(true), refresh: () => bump((n) => n + 1) }
 }
 
-function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'long' }) {
+/**
+ * #4847 retest 2 P3-4: a value typed into a field before the page's code arrived. React keeps what the person typed in
+ * the box while it hydrates but the field's own state is still empty, so the next render would wipe it. On mount the
+ * typed value is taken in, as if it had just been typed.
+ */
+export function useTypedBeforeHydration(ref: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>, value: string, take: (typed: string) => void): void {
+  useEffect(() => {
+    const typed = ref.current?.value ?? ''
+    if (typed !== '' && typed !== value) take(typed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+}
+
+export function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'long' }) {
   const { field } = props
   const id = `fk-${field.key}`
   const [value, setValue] = useState(() => String(props.answers.current[field.key] ?? ''))
@@ -148,7 +166,10 @@ function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'lon
     props.onValue(field.key, next, false)
     refresh()
   }
+  const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  useTypedBeforeHydration(box, value, set)
   const common = {
+    ref: box,
     id,
     value,
     'aria-invalid': err ? true : undefined,
@@ -184,7 +205,7 @@ function TextField(props: FieldProps & { kind: 'name' | 'email' | 'short' | 'lon
   )
 }
 
-function PhoneField(props: FieldProps) {
+export function PhoneField(props: FieldProps) {
   const { field } = props
   const id = `fk-${field.key}`
   const initial = props.answers.current[field.key] as { country?: string; number?: string } | undefined
@@ -192,6 +213,7 @@ function PhoneField(props: FieldProps) {
   const [manual, setManual] = useState(false)
   const [number, setNumber] = useState(initial?.number ?? '')
   const [open, setOpen] = useState(false)
+  const box = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
   const { err, touch, refresh } = useFieldError(props)
   const country = countryByIso(iso) ?? countryByIso('NG')!
@@ -208,6 +230,12 @@ function PhoneField(props: FieldProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.phoneCountryHint])
+  // #4847 retest 2 P3-4: a number typed before the page's code arrived is kept.
+  useTypedBeforeHydration(box, number, (typed) => {
+    const v = /^\s*\+/.test(typed) ? typed : fmtPhone(typed)
+    setNumber(v)
+    push(iso, v)
+  })
   const list = matchCountries(q)
   return (
     <FieldShell field={field} error={err?.message ?? null} id={id} saved={props.saved}>
@@ -216,6 +244,7 @@ function PhoneField(props: FieldProps) {
           <span aria-hidden="true">{country.flag}</span> {country.dial}
         </button>
         <input
+          ref={box}
           id={id}
           className="fk-input"
           type="tel"
@@ -481,9 +510,25 @@ export interface FormRendererProps {
   sendLabel?: string
   onDone?: (outcome: Extract<SubmitOutcome, { ok: true }>, firstName: string | null, booking?: BookingBasics | null) => void
   onDirty?: (dirty: boolean) => void
+  /**
+   * #4847 S6: a form moved to Flows, answered as a flow's About you step. The same fields, words, order, design and
+   * checks; the answers go to the flow (forms-submit action "flow") instead of the form path. Returns null when the
+   * flow took them, or the words to show when it did not.
+   */
+  onSubmitAnswers?: (answers: Answers, contact: FlowStepContact) => Promise<StepProblem>
+  /** #4847 S6: "save as they type" for a moved form, through the flow (op "save"). */
+  onSaveContact?: (contact: FlowStepContact) => Promise<boolean>
+  /**
+   * #4847 final gate 4 P2-F5-1: the server refused Send because this form now runs as its flow (the switch-over). True
+   * when the page is reopening as the flow (the answers stay saved here), false to show the failure line instead.
+   */
+  onSwitchedToFlow?: () => boolean
 }
 
-export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'Send', onDone, onDirty }: FormRendererProps) {
+/** #4847 S6: the contact a moved form's answers carry, read with the form's own rules. */
+export interface FlowStepContact { name: string | null; email: string; phone_e164: string | null; phone_country: string | null; first_name: string | null; consent?: boolean; consent_text?: string }
+
+export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'Send', onDone, onDirty, onSubmitAnswers, onSaveContact, onSwitchedToFlow }: FormRendererProps) {
   const def = useMemo<FormDefinition>(() => ({
     v: 1, audience: form.audience, fields: form.fields, ads: { lead_on: true, goal: 'none' }, routing: { card: { on: false } }, after_submit: form.after_submit,
   }), [form])
@@ -494,6 +539,8 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const [schedulerHandoff, setSchedulerHandoff] = useState<StoredSchedulerHandoff | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [errorCount, setErrorCount] = useState(0)
+  // #4847 final gate 3: answers the server refused, by field key (cleared when that answer changes).
+  const [serverErrors, setServerErrors] = useState<Readonly<Record<string, string>>>({})
   const [resume, setResume] = useState<Answers | null>(null)
   const [cityCountry, setCityCountry] = useState<string | null>(null)
   const [firstName, setFirstName] = useState<string | null>(null)
@@ -555,6 +602,16 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       send: () => {
         if ((honeypot.current?.value ?? '') !== '') return
         if (isPrivateFormPage(window.location.pathname, window.location.search)) return
+        if (onSaveContact) {
+          // #4847 S6: a moved form saves its contact through the flow; the same ticks for what was kept.
+          const r = validateAnswers(def, answers.current, localToday())
+          const email = typeof r.email === 'string' ? r.email : ''
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !r.phone_e164) return
+          const keys = form.fields.filter((f) => (f.type === 'email' && email) || (f.type === 'phone' && r.phone_e164) || (f.type === 'name' && r.name)).map((f) => f.key)
+          void onSaveContact({ name: r.name ?? null, email, phone_e164: r.phone_e164 ?? null, phone_country: r.phone_country ?? null, first_name: r.first_name ?? null })
+            .then((ok) => { if (live && ok) setSavedKeys((prev) => (keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys]))) })
+          return
+        }
         const sent = unfinishedAnswers(form.fields, answers.current)
         let zone: string | undefined
         try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { zone = undefined }
@@ -573,7 +630,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     })
     saver.current = s
     return () => { live = false; s.cancel(); if (saver.current === s) saver.current = null }
-  }, [saveOn, form, placement, contactKeys])
+  }, [saveOn, form, placement, contactKeys, onSaveContact, def])
 
   useEffect(() => {
     // #4238: on a form's own page the key is shared with the video hero (lib/forms/page-visit.ts).
@@ -612,6 +669,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const onValue = useCallback((key: string, value: unknown, structural: boolean) => {
     if (value === null || value === undefined || value === '') delete answers.current[key]
     else answers.current[key] = value
+    setServerErrors((prev) => { if (!(key in prev)) return prev; const n = { ...prev }; delete n[key]; return n })
     if (!started.current) {
       started.current = true
       formEvent('form_started', ctx, { first_field: key })
@@ -657,6 +715,34 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
     setFailure(null)
     const visible: Answers = {}
     for (const f of form.fields) if (isVisible(f, form.fields, answers.current) && f.key in answers.current) visible[f.key] = answers.current[f.key]
+    if (onSubmitAnswers) {
+      // #4847 S6: the flow takes the answers (its server decides the next step and sends the one Lead).
+      const problem = await onSubmitAnswers(visible, { name: res.name ?? null, email: typeof res.email === 'string' ? res.email : '', phone_e164: res.phone_e164 ?? null, phone_country: res.phone_country ?? null, first_name: res.first_name ?? null,
+        consent: res.consent === true, consent_text: form.fields.find((f) => f.type === 'consent')?.label })
+      if (problem === null) {
+        setServerErrors({})
+        saver.current?.cancel()
+        clearDraft(form.id)
+        formEvent('form_submitted', ctx, { deduped: false })
+        setState('done')
+        return
+      }
+      setState('idle')
+      if (typeof problem === 'string') { setFailure(problem); return }
+      // #4847 final gate 3: the server refused one answer: mark that field and go to it (never a summary with nothing marked).
+      const key = refusedFieldKey(form.fields, problem.field)
+      if (!key) { setFailure(problem.message); return }
+      const f = form.fields.find((x) => x.key === key)
+      setServerErrors({ [key]: refusedFieldMessage(f, answers.current[key]) })
+      setShowErrors(true)
+      setErrorCount(1)
+      const shown = form.fields.filter((x) => isVisible(x, form.fields, answers.current))
+      const at = shown.findIndex((x) => x.key === key)
+      if (at >= 0) setStep(at)
+      formEvent('form_error', ctx, { fields: key, count: 1, source: 'server' })
+      window.requestAnimationFrame(() => document.getElementById(`fk-${key}`)?.focus())
+      return
+    }
     const outcome = await postForm(submitBody({
       idempotencyKey: idem.current, formId: form.id, version: form.version, answers: visible, placement,
       spotKey, blockId, openedAt: openedAt.current, honeypot: honeypot.current?.value ?? '',
@@ -693,6 +779,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
       onDone?.(outcome, res.first_name, bookingFromAnswers(form.fields, visible, form.audience))
       return
     }
+    if (outcome.switched && onSwitchedToFlow?.()) return
     setState('idle')
     setFailure(FAILURE_COPY[outcome.kind])
     if (outcome.kind === 'validation' || outcome.kind === 'form_changed') formEvent('form_error', ctx, { fields: '', count: 1, source: 'server' })
@@ -707,6 +794,13 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const shownFields = stepMode ? visibleFields.slice(at, at + 1) : visibleFields
   const lastStep = !stepMode || at >= visibleFields.length - 1
   const progress = Math.round(((at + 1) / Math.max(visibleFields.length, 1)) * 100)
+  // #4847 retest 2 P3-4: a tap held while this code was on its way (a lazily loaded moved form) goes on now.
+  useEffect(() => {
+    if (!takeEarlySubmit(rootRef.current)) return
+    if (lastStep) void send()
+    else next()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const next = () => {
     const f = visibleFields[at]
     const err = f ? validateAnswers(def, answers.current, localToday()).errors.find((e) => e.key === f.key) : null
@@ -781,7 +875,8 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
   const noticeKey = saveOn ? [...shownFields].reverse().find((f) => contactKeys.has(f.key))?.key ?? null : null
 
   return (
-    <form ref={rootRef} className="fk-form" noValidate onBlur={saveOn ? () => saver.current?.flush() : undefined} onSubmit={(e) => { e.preventDefault(); if (lastStep) void send(); else next() }} data-columns={String(design.columns)} data-steps={stepMode ? `${at + 1}/${visibleFields.length}` : undefined}>
+    // #4847 retest 2 P3-4: method="dialog": a submit before the page's code arrives never reloads the page.
+    <form ref={rootRef} method="dialog" className="fk-form" noValidate onBlur={saveOn ? () => saver.current?.flush() : undefined} onSubmit={(e) => { e.preventDefault(); if (lastStep) void send(); else next() }} data-columns={String(design.columns)} data-steps={stepMode ? `${at + 1}/${visibleFields.length}` : undefined}>
       {resume ? (
         <div className="fk-resume" role="status">
           <p>Pick up where you left off{firstName || typeof resume.name === 'string' ? `, ${String(resume.name ?? firstName).split(' ')[0]}` : ''}?</p>
@@ -807,7 +902,7 @@ export function FormRenderer({ form, placement, spotKey, blockId, sendLabel = 'S
           </div>
         ) : null}
         {shownFields.map((f) => {
-          const p: FieldProps = { field: f, def, answers, showErrors, onValue, phoneCountryHint: cityCountry, saved: savedKeys.has(f.key) }
+          const p: FieldProps = { field: f, def, answers, showErrors, onValue, phoneCountryHint: cityCountry, saved: savedKeys.has(f.key), serverError: serverErrors[f.key] ?? null }
           const el = fieldElement(f, p)
           // #4238: the notice sits under the last contact field shown.
           return f.key === noticeKey ? (

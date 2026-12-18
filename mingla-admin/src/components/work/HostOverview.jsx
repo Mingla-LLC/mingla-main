@@ -335,7 +335,7 @@ export function ReviewUndoButton({ recordId, pipeline, name, oldLabel = "", onDo
   );
 }
 
-const HISTORY_FILTERS = [["all", "All"], ["calls_messages", "Calls and messages"], ["changes", "Changes"], ["emails", "Emails"], ["automations", "Automations"]];
+const HISTORY_FILTERS = [["all", "All"], ["calls_messages", "Calls and messages"], ["changes", "Changes"], ["emails", "Emails"], ["automations", "Automations"], ["flows", "Flows"]];
 
 export function HistorySection({ recordId, tick, embedded = false, onOpenSide = null }) {
   const [filter, setFilter] = useState("all");

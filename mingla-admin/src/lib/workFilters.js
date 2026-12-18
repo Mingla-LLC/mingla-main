@@ -71,11 +71,12 @@ function overdue(row, today) {
  * value in that filter's picker). Parked and Lost cards are hidden unless their
  * switch is on (S3.11, S3.12).
  */
-export function filterRows(rows, filters, { me = "", today = "", skip = null } = {}) {
+export function filterRows(rows, filters, { me = "", today = "", skip = null, keepParked = null } = {}) {
   const needle = String(filters?.q || "").trim().toLowerCase();
   return (Array.isArray(rows) ? rows : []).filter((r) => {
     if (!r) return false;
-    if (skip !== "parked" && !filters?.parked && r.parked_until) return false;
+    // #4847 final gate 3 P3-F4-8: a parked card waiting on a person's decision (keepParked: "mark Lost?") stays in view.
+    if (skip !== "parked" && !filters?.parked && r.parked_until && !(keepParked && keepParked(r))) return false;
     if (skip !== "lost" && !filters?.lost && (r.stage === "lost" || r.stage === "passed")) return false;
     if (skip !== "overdue" && filters?.overdue && !overdue(r, today)) return false;
     if (needle && !`${r.name || ""} ${r.city || ""}`.toLowerCase().includes(needle)) return false;
@@ -101,4 +102,9 @@ export function valueCounts(rows, filters, field, opts = {}) {
 /** "9 of 14 cards" (S18.11). */
 export function resultWords(shown, total, noun = "cards") {
   return `${shown} of ${total} ${noun}`;
+}
+
+/** #4847 final gate 3 P3-F4-8: a parked host card whose next action is "mark Lost?" stays on the board until a person decides. */
+export function keepDecisionCards(marks) {
+  return (r) => marks?.[r?.id]?.action === "suggest_lost";
 }

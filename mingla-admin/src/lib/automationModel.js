@@ -11,9 +11,16 @@ export const STARTS = Object.freeze([
   { id: "stage_entered", label: "Stage entered" },
   { id: "grade_set", label: "Grade set" },
   { id: "call_outcome", label: "Call outcome" },
+  { id: "demo_outcome", label: "Demo outcome" },
   { id: "form_submitted", label: "Form sent" },
   { id: "booking", label: "Booking" },
 ]);
+
+/** #4847 S8: the starts a person can pick for a card automation (the rest are made elsewhere). */
+export const EDITABLE_STARTS = Object.freeze(["stage_entered", "grade_set", "call_outcome", "demo_outcome"]);
+
+/** #4847 S8 (M55): a demo outcome starts an automation (Held and yes, Held and not now, No-show). */
+export const DEMO_OUTCOMES = Object.freeze([["yes", "Held and yes"], ["not_now", "Held and not now"], ["no_show", "No-show"]]);
 
 export const OUTCOMES = Object.freeze([
   ["demo_booked", "Demo booked"], ["spoke_follow_up", "Spoke, follow up"], ["call_back", "Call back"],
@@ -45,6 +52,7 @@ export function startsWords(a, stageLabel = (p, s) => s) {
   if (t.kind === "grade_set") return `Graded ${t.grade}`;
   if (t.kind === "call_outcome") return `Call outcome: ${(OUTCOMES.find(([id]) => id === t.outcome) || [null, t.outcome])[1]}`;
   if (t.kind === "call_round") return "A call round with no answer (Call schedule)";
+  if (t.kind === "demo_outcome") return `Demo outcome: ${(DEMO_OUTCOMES.find(([id]) => id === t.outcome) || [null, t.outcome])[1]}`;
   if (a?.form_id || t.kind === "form_submitted") return "A form is sent";
   return t.kind || "Not set";
 }
@@ -85,6 +93,7 @@ export function blankAutomation(kind = "stage_entered", at = null) {
   const pipeline = at?.pipeline === "creators" ? "creators" : "hosts";
   const trigger = kind === "grade_set" ? { kind, grade: "A" }
     : kind === "call_outcome" ? { kind, outcome: "spoke_follow_up" }
+    : kind === "demo_outcome" ? { kind, pipeline: "hosts", outcome: "no_show" }
     : { kind: "stage_entered", pipeline: at?.stage ? pipeline : "hosts", stage: at?.stage || "contacted" };
   return { id: null, name: "", origin: kind === "grade_set" ? "grading" : "pipeline", trigger, filters: {}, stops: { booked: true, replied: true, unsub: true, stage: true }, flow: { v: 1, steps: [] }, draft_rev: 0 };
 }

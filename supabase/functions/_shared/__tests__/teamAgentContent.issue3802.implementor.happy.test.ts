@@ -201,10 +201,11 @@ Deno.test("#3802 Wave 2: route, CRM access, RPC boundary and responsive controls
   // [TEST-MOD #4847] S1: Leads moved into Work › Pipeline; Grading and Automations lead the group, then
   // Forms, Gigs and Disputes, then the Calendar.
   assertEquals(outreach.map((item: { id: string }) => item.id).slice(0, calendarAt),
-    ["grading", "automations", "forms", "program-gigs", "program-disputes"]);
-  // [TEST-MOD] #4820: Outreach › Booking sits right after Calendar.
-  assertEquals(outreach[calendarAt + 1]?.id, "booking");
-  assertEquals(outreach[calendarAt + 2]?.id, "team-dashboard");
+  // [TEST-MOD #4847] S4: Flows replaces Forms; Grading and Booking are Flows tabs, so
+  // Automations leads the group and Team dashboard follows the Calendar directly.
+    ["automations", "flows", "program-gigs", "program-disputes"]);
+  assertEquals(outreach[calendarAt + 1]?.id, "team-dashboard");
+  assertEquals(outreach.length, calendarAt + 2);
   assertEquals(
     [...SERVICE.matchAll(/call\("(content_calendar_[a-z_]+)"/g)].map((match) =>
       match[1]

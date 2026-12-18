@@ -59,10 +59,10 @@ export function PageHeader({ title, description, meta, actions, back, tabs, titl
         <button
           type="button"
           onClick={back.onClick}
-          className="-ml-1 inline-flex w-fit items-center gap-1.5 rounded-md px-1 py-0.5 text-[13px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors duration-150 cursor-pointer"
+          title={back.label} className="-ml-1 inline-flex w-fit max-w-full items-center gap-1.5 whitespace-nowrap rounded-md px-1 py-0.5 text-[13px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors duration-150 cursor-pointer"
         >
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          {back.label}
+          <span className="min-w-0 truncate">{back.label}</span>
         </button>
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">

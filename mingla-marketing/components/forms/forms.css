@@ -283,3 +283,5 @@
 /* #4847 U10: the qualifier block — one question after another, the same answer cards as a single choice. */
 :is([data-landing], :root) .fk-qualifier { display: grid; gap: 18px; }
 :is([data-landing], :root) .fk-q { display: grid; gap: 8px; }
+/* #4847 retest (P1-E, P3): a flow or moved form with an empty look shows its card alone, centred. */
+:is([data-landing], :root) .ap-grid[data-no-look] { grid-template-columns: minmax(0, 640px); justify-content: center; }

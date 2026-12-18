@@ -34,7 +34,7 @@ import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
 import { CARD_BRANCH_MAX_DEPTH, CARD_BRANCH_ON, CARD_FROM_OPTIONS, CARD_STEP_TYPES, STOP_RULES, TASK_VERBS, TEAM_TO, WAIT_UNITS, cardBranchLine, insertStep, moveStepInList, newCardBranch, newStep, removeStep, updateStep } from "../lib/flowModel";
-import { CARD_TOKENS, OUTCOMES, STARTS, blankAutomation, emailStepsOf, isRetiredSystem, isRoundEmails, madeIn, roundEmailsState, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
+import { CARD_TOKENS, DEMO_OUTCOMES, EDITABLE_STARTS, OUTCOMES, STARTS, blankAutomation, isRetiredSystem, isRoundEmails, madeIn, roundEmailsState, sendsHealth, startsCounts, startsGroup, startsOnStage, startsWords, statusOf } from "../lib/automationModel";
 import { Box, Chip, FOCUS, LateSkeleton, ReasonSheet, ScreenError } from "../components/work/WorkKit";
 import { ChannelsHealth } from "../components/work/ChannelsHealth";
 
@@ -105,7 +105,7 @@ function AllTab({ list, rows, starts, onStarts, onOpen, stageAt = null, onClearS
             {s.label} <span className="tabular-nums">{list.loading ? "–" : counts[s.id]}</span>
           </button>
         ))}
-        <button type="button" data-new-automation="" onClick={() => onOpen(`new${starts && ["stage_entered", "grade_set", "call_outcome"].includes(starts) ? "" : ""}`)} className={`${INK_BTN} ml-auto`}>+ New automation</button>
+        <button type="button" data-new-automation="" onClick={() => onOpen(`new${starts && EDITABLE_STARTS.includes(starts) ? "" : ""}`)} className={`${INK_BTN} ml-auto`}>+ New automation</button>
       </div>
       {stageAt && (
         <p data-stage-filter={`${stageAt.pipeline}:${stageAt.stage}`} className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] text-[var(--a-text2)]">
@@ -119,7 +119,7 @@ function AllTab({ list, rows, starts, onStarts, onOpen, stageAt = null, onClearS
         <div data-automations-empty="" className="flex flex-col items-start gap-2 rounded-[10px] border-[1.5px] border-dashed border-[var(--a-line)] p-5">
           <p className="text-[14px] text-[var(--a-ink)]">Nothing starts on {startsLabel ? (stageAt ? startsLabel : startsLabel.toLowerCase()) : "anything"} yet.</p>
           <span className="flex flex-wrap gap-2">
-            {["stage_entered", "grade_set", "call_outcome"].includes(starts) && <button type="button" onClick={() => onOpen("new")} className={INK_BTN}>+ New automation</button>}
+            {EDITABLE_STARTS.includes(starts) && <button type="button" onClick={() => onOpen("new")} className={INK_BTN}>+ New automation</button>}
             {starts && <button type="button" onClick={() => onStarts("")} className={LINE_BTN}>Clear filter</button>}
           </span>
         </div>
@@ -178,7 +178,6 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
     setSel(step.id);
   };
   const move = (sid, by) => setDraft((d) => ({ ...d, flow: moveStepInList(d.flow, sid, by) }));
-  const selected = steps.find((s) => s.id === sel) || null;
   const canSave = draft.name.trim().length > 0 && steps.length > 0;
   const rounds = isRoundEmails(draft);   // #4847 M43: the call schedule's follow-up emails
   const roundState = rounds ? roundEmailsState({ ...row, status: draft.status ?? row?.status, on: draft.enabled, live_version: row?.live_version ?? (draft.versions?.[0]?.version ?? null) }) : null;
@@ -213,7 +212,7 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
               <input data-automation-name="" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} className={INPUT} placeholder="What we need" />
             </label>
             <span className="flex flex-wrap gap-1.5">
-              {STARTS.slice(0, 3).map((s) => <button key={s.id} type="button" data-trigger={s.id} aria-pressed={draft.trigger?.kind === s.id} onClick={() => setTrigger(blankAutomation(s.id).trigger)} className={PILL(draft.trigger?.kind === s.id)}>{s.label}</button>)}
+              {STARTS.filter((x) => EDITABLE_STARTS.includes(x.id)).map((s) => <button key={s.id} type="button" data-trigger={s.id} aria-pressed={draft.trigger?.kind === s.id} onClick={() => setTrigger(blankAutomation(s.id).trigger)} className={PILL(draft.trigger?.kind === s.id)}>{s.label}</button>)}
             </span>
             {draft.trigger?.kind === "stage_entered" && (
               <span className="flex flex-wrap gap-2">
@@ -225,6 +224,9 @@ function AutomationEditor({ id, row, startKind, startAt = null, onClose, onSaved
             )}
             {draft.trigger?.kind === "grade_set" && (
               <span className="flex gap-1.5">{["A", "B", "C"].map((g) => <button key={g} type="button" aria-pressed={draft.trigger.grade === g} onClick={() => setTrigger({ ...draft.trigger, grade: g })} className={PILL(draft.trigger.grade === g)}>Graded {g}</button>)}</span>
+            )}
+            {draft.trigger?.kind === "demo_outcome" && (
+              <select aria-label="Demo outcome" data-trigger-demo-outcome="" value={draft.trigger.outcome} onChange={(e) => setTrigger({ ...draft.trigger, pipeline: "hosts", outcome: e.target.value })} className={INPUT}>{DEMO_OUTCOMES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             )}
             {draft.trigger?.kind === "call_outcome" && (
               <select aria-label="Call outcome" value={draft.trigger.outcome} onChange={(e) => setTrigger({ ...draft.trigger, outcome: e.target.value })} className={INPUT}>{OUTCOMES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>

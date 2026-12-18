@@ -236,7 +236,7 @@ import * as A from "../lib/access.js";
 import { NAV_GROUPS } from "../lib/constants.js";
 
 describe("#4636 fix 1", () => {
-  it("the website role signs in and sees only Website pages and Forms (the server's areas decide)", () => {
+  it("the website role signs in and sees only Website pages and Flows (S4: Flows replaced Forms; the server's areas decide)", () => {
     const raw = { email: "web@example.org", role: "website", status: "active", areas: ["role_home", "website"] };
     const access = A.normalizeAccess(raw);
     assert.ok(access, "the server's answer for the website role is accepted (no bounce to sign-in)");
@@ -245,7 +245,7 @@ describe("#4636 fix 1", () => {
     assert.equal(A.homePageFor(access), "website-pages", "it lands on Website pages");
     assert.equal(A.canOpenPage(access, "home"), false, "not the pipelines Home it cannot read");
     const visible = A.visibleNavGroups(NAV_GROUPS, access).flatMap((g) => g.items.map((i) => i.id));
-    assert.deepEqual([...visible].sort(), ["forms", "website-pages"].filter((id) => visible.includes(id)).sort());
+    assert.deepEqual([...visible].sort(), ["flows", "website-pages"].filter((id) => visible.includes(id)).sort());
     assert.ok(visible.includes("website-pages"));
     for (const id of ["overview", "hosts", "creators", "beta-leads", "users", "admin", "email", "blog", "work-board", "agent"]) {
       assert.equal(A.canOpenPage(access, id), false, id);

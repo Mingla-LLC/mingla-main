@@ -408,6 +408,35 @@ async function handleAppRead(
   }, 200);
 }
 
+/**
+ * #4847 S10: the flow a free tool offers after its report (tool_follow_on_link). Only while Flows is on, the flow is
+ * live and in use, and the person's card has no contact rule. `issue` makes the card's link token (14 days; masked
+ * prefill and "Not you?" on the flow page); without it, only whether there is one. Never a card id, a name or an email.
+ * A failed read offers nothing.
+ */
+export async function readFollowOn(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  runId: string,
+  issue: boolean,
+): Promise<{ available: true; url?: string } | null> {
+  try {
+    const { data, error } = await supabase.rpc("tool_follow_on_link", { p_tool_lead: runId, p_issue: issue });
+    if (error || !data || typeof data !== "object") return null;
+    const d = data as Record<string, unknown>;
+    if (d.available !== true || typeof d.flow_key !== "string" || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(d.flow_key)) return null;
+    if (!issue) return { available: true };
+    if (typeof d.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(d.token)) return null;
+    return {
+      available: true,
+      url: `/apply/${encodeURIComponent(d.flow_key)}?t=${encodeURIComponent(d.token)}&ep=tool_report`,
+    };
+  } catch (err) {
+    console.error("[growth-tools-report] follow-on read failed", err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -471,6 +500,10 @@ export async function handler(req: Request): Promise<Response> {
     }
     if (report === null || typeof report !== "object") {
       return json({ error: "not_found" }, 404);
+    }
+    // #4847 S10: the follow-on from this tool, only after the emailed token is checked (the email is the person's).
+    if (body.action === "follow_on") {
+      return json({ follow_on: await readFollowOn(supabase, runId as string, body.issue === true) });
     }
     return json({ report });
   } catch (err) {

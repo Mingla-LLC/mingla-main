@@ -25,9 +25,9 @@ const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
 const id = (n) => `48470000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 describe("#4847 SC-2 the menu and the old links", () => {
-  it("Outreach shows Grading and Automations, not Hosts and creators, Creators, Mingla Locals or Leads", () => {
+  it("Outreach shows Automations and Flows (S4: Flows replaced Forms, Grading and Booking), not Hosts and creators, Creators, Mingla Locals or Leads", () => {
     const outreach = NAV_GROUPS.find((g) => g.label === "Outreach").items.map((i) => i.id);
-    assert.deepEqual(outreach.slice(0, 3), ["grading", "automations", "forms"]);
+    assert.deepEqual(outreach.slice(0, 2), ["automations", "flows"]);
     for (const gone of ["outreach", "program-creators", "program-locals", "inbound"]) assert.equal(NAV_ITEMS.some((i) => i.id === gone), false, gone);
   });
   it("each old link lands on Work › Pipeline with the right tab or filter", () => {

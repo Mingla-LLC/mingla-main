@@ -29,7 +29,8 @@ describe("#4847 U7 the Automations page", () => {
     { id: "4", system: "booking_reminder_24h", trigger: { kind: "booking" } },
   ];
   it("U7-1 what starts it, with counts", () => {
-    assert.deepEqual(startsCounts(rows), { stage_entered: 1, grade_set: 1, call_outcome: 0, form_submitted: 1, booking: 1 });
+    // [TEST-MOD #4847 S8] M55 adds the Demo outcome group (every group is listed, even at 0).
+    assert.deepEqual(startsCounts(rows), { stage_entered: 1, grade_set: 1, call_outcome: 0, demo_outcome: 0, form_submitted: 1, booking: 1 });
     assert.equal(startsGroup(rows[3]), "booking");
     assert.equal(startsWords(rows[0], (p, s) => (s === "setup" ? "Setting up" : s)), "Hosts enters Setting up");
     assert.equal(startsWords(rows[1]), "Graded C");

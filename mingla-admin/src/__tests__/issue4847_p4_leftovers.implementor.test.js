@@ -71,6 +71,6 @@ describe("#4847 P5 the P4 leftovers", () => {
     const tab = read("components/forms/OwnPageTab.jsx");
     assert.match(tab, /data-copy-form-link=""/);
     assert.match(tab, /data-copy-tagged-link=""/);
-    assert.match(read("pages/FormsPage.jsx"), /<CopyFormLink slug=\{f\.own_page\} \/>/);
+    assert.match(read("pages/FlowsPage.jsx"), /<CopyFormLink slug=\{f\.key\} \/>/);   // #4847 S6: the list is Flows
   });
 });

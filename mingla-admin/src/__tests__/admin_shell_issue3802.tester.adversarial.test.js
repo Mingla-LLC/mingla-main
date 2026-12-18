@@ -199,7 +199,9 @@ describe("#3802 TA-2: the menu, for every combination of areas", () => {
       // [TEST-MOD-APPROVED #3802] Content Calendar deliberately shares CRM access with the pipeline pages.
       // [TEST-MOD-APPROVED #3980] the Work board and Agent log are pipeline pages too.
       // [TEST-MOD #4847] S1: the boards and Leads moved into Work › Pipeline; Grading, Automations, Work settings and Review are crm pages.
-      for (const id of ALL_IDS.filter((x) => !["work-board", "grading", "automations", "work-settings", "work-review", "content-calendar", "forms", "website-pages"].includes(x))) {
+      // [TEST-MOD #4847] S4: Flows replaces Grading and Forms and opens to the union of who could open them
+      // (never wider: Booking, owners and admins only, is its Calendars tab and stays theirs, lib/flowsModel.js).
+      for (const id of ALL_IDS.filter((x) => !["work-board", "grading", "automations", "work-settings", "work-review", "content-calendar", "forms", "flows", "website-pages"].includes(x))) {
         assert.equal(canOpenPage(who, id), false, `${role} must not open ${id}`);
       }
     }

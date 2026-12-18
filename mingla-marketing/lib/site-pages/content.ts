@@ -8,7 +8,7 @@
 import { mergePreview } from './preview'
 import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
-import { EMPTY_CONTENT, type SiteContent } from './model'
+import { EMPTY_CONTENT, type PublicForm, type SiteContent } from './model'
 import { SITE_PAGES_CACHE_TAG } from './tags'
 
 function runtimeEnv(name: 'NEXT_PUBLIC_SUPABASE_URL' | 'NEXT_PUBLIC_SUPABASE_ANON_KEY'): string {
@@ -55,6 +55,19 @@ const cachedContent = unstable_cache(
 )
 const liveContent = (): Promise<SiteContent> => cachedContent(dataOrigin())
 
+/**
+ * #4847 final test P1-2: the pages that choose between a flow and their old page (/apply/<slug>, /schedule,
+ * /schedule/creators, /schedule/locals) read the same content under a short life, so switching Flows on or off (done
+ * in the database; nothing calls the revalidate route) reaches them within this many seconds. Every other page keeps
+ * the long cache above.
+ */
+export const FLOW_PAGES_REVALIDATE_SECONDS = 30
+const cachedFlowPagesContent = unstable_cache(
+  async (_origin: string): Promise<SiteContent> => shaped(await rpc('site_public_content', {})),
+  ['site-public-content-flow-pages-v1'],
+  { tags: [SITE_PAGES_CACHE_TAG], revalidate: FLOW_PAGES_REVALIDATE_SECONDS },
+)
+
 export function siteBlocksOn(): boolean {
   return (process.env.NEXT_PUBLIC_SITE_BLOCKS ?? 'on') !== 'off'
 }
@@ -90,6 +103,53 @@ export async function siteContent(): Promise<SiteContent> {
     return EMPTY_CONTENT
   }
 }
+
+/** #4847 final test P1-2: the content for a page that chooses between a flow and its old page (see above). */
+export async function flowPagesContent(): Promise<SiteContent> {
+  const preview = previewSlot().value
+  if (preview) return preview
+  if (!siteBlocksOn()) return EMPTY_CONTENT
+  try {
+    return await cachedFlowPagesContent(dataOrigin())
+  } catch {
+    console.error('[site-pages] content unavailable; pages render as designed')
+    return EMPTY_CONTENT
+  }
+}
+
+/**
+ * #4847 final gate 4 P2-F5-1: how long one moved form's fresh entry is shared by every request (seconds). The site reads
+ * it only for the switch-over (a visitor whose Send on a moved form was refused because its flow is in use now comes
+ * back with ?switched=1), so at most one database read per moved form in each window, whatever the traffic.
+ */
+export const MOVED_FORM_NOW_SECONDS = 5
+
+// The slot (a 5-second window number) is part of the key, so an entry is never served after its window: a new window
+// is a new read, and nobody waits on a stale answer. A failed read is kept for its window too (null): a visitor cannot
+// turn errors into extra reads.
+const cachedMovedFormNow = unstable_cache(
+  async (_origin: string, key: string, _slot: number): Promise<PublicForm | null> => {
+    try {
+      const raw = await rpc('site_public_form_now', { p_key: key })
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as PublicForm) : null
+    } catch {
+      console.error('[site-pages] the moved form could not be read now; the cached page is used')
+      return null
+    }
+  },
+  ['site-public-form-now-v1'],
+  { tags: [SITE_PAGES_CACHE_TAG], revalidate: MOVED_FORM_NOW_SECONDS * 2 },
+)
+
+/**
+ * One moved form's public entry as the server serves it now (the flow once it is in use, else the form), or null. One
+ * row (site_public_form_now), shared for MOVED_FORM_NOW_SECONDS, and read once per request (generateMetadata and the
+ * page share it).
+ */
+export const movedFormNow = cache(async (key: string): Promise<PublicForm | null> => {
+  if (previewSlot().value || !siteBlocksOn() || !key) return null
+  return cachedMovedFormNow(dataOrigin(), key, Math.floor(Date.now() / (MOVED_FORM_NOW_SECONDS * 1000)))
+})
 
 export async function sitePreview(token: string): Promise<(PreviewValue & { expiresAt: string }) | null> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null

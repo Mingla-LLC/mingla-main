@@ -9,7 +9,7 @@
 // A row that just closed by itself fades out with "Closed: call logged" for 4 seconds.
 // Team › Overdue is the stand-up view: grouped by person, most overdue first, with Talk through
 // (one row at a time, big) and the three real answers: Do it, Push to… (asks why), Hand to….
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mail, MessageCircle } from "lucide-react";
 import { useNextUp, announceNextUpChange } from "../../hooks/useNextUp";
 import { byDay, closedRows, dueWords, leadToldWords, overdueSplit, standupGroups, verbWords } from "../../lib/nextAction";
@@ -17,9 +17,14 @@ import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { usePeopleDirectory } from "../../hooks/usePeopleDirectory";
 import { useToast } from "../../context/ToastContext";
 import * as crm from "../../services/crmService";
+import { leadsWaiting } from "../../services/flowsService";
+import { useServerRead } from "../../hooks/useServerRead";
 import { errorWords } from "../../lib/crmModel";
 import { Popover } from "../ops/Popover";
 import { Box, Chip, FOCUS, GradeDisc, LateSkeleton, NoOwner, OwnerAvatar, ReasonSheet, ScreenError, SourceChip } from "./WorkKit";
+import { DemoOutcomeSheet } from "./DemoOutcomeSheet";
+import { LostSuggestionSheet } from "./LostSuggestionSheet";
+import { NeedsOutcomeList } from "./NeedsOutcomeList";
 import { TranscriptToggle } from "./CallRow";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { PersonName } from "../crm/PersonName";
@@ -237,13 +242,24 @@ export function NextUpView({ me }) {
   const [busy, setBusy] = useState("");
   const [outcomeFor, setOutcomeFor] = useState(null);
   const [demoFor, setDemoFor] = useState(null);
-  const [demoOutcome, setDemoOutcome] = useState("yes");
+  const [lostFor, setLostFor] = useState(null);
+  // #4847 S8: Needs an outcome (past demos with no outcome) shows instead of the boxes while it is on.
+  const [needsOutcome, setNeedsOutcome] = useState(asked.get("box") === "needs_outcome");
   const [pushFor, setPushFor] = useState(null);
   const [handFor, setHandFor] = useState(null);
   const [schedule, setSchedule] = useState(null);
   const seen = useRef({});
   const [, setFadeTick] = useState(0);
-  const boxes = read.data?.boxes || read.data?.sections || [];
+  const allBoxes = read.data?.boxes || read.data?.sections || [];
+  // #4847 S4: "Leads waiting" is pinned above everything: A-lead and follow-up alerts on cards that came in through a flow, sorted by due.
+  const waiting = useServerRead(useCallback(() => leadsWaiting(scope === "team" ? "team" : "mine"), [scope]));
+  const waitingItems = waiting.data?.items || [];
+  // An alert shown in Leads waiting is not shown again below it.
+  const boxes = useMemo(() => {
+    const ids = new Set(waitingItems.map((w) => w.alert_id).filter(Boolean));
+    if (!ids.size) return allBoxes;
+    return allBoxes.map((b) => { const items = (b.items || []).filter((it) => !ids.has(it.alert_id)); return { ...b, items, count: Math.max(0, (b.count ?? items.length) - ((b.items || []).length - items.length)) }; });
+  }, [allBoxes, waitingItems]);
   const today = read.data?.today || "";
   const zone = read.data?.time_zone || "Africa/Lagos";
   const team = useMemo(() => (people.people || []).filter((p) => !p.invited && p.email !== me), [people.people, me]);
@@ -278,7 +294,8 @@ export function NextUpView({ me }) {
       finally { setBusy(""); }
       return;
     }
-    if (verb === "set_outcome" && (item.meta?.booking_id || item.booking_id)) { setDemoOutcome("yes"); setDemoFor(item); return; }
+    if (verb === "set_outcome" && (item.meta?.booking_id || item.booking_id)) { setDemoFor(item); return; }
+    if (verb === "suggest_lost" && item.record_id) { setLostFor(item); return; }
     if (verb === "call" && item.kind !== "work_card") { openItem(item); setOutcomeFor(item); return; }
     if (verb === "review_setup") { openItem(item); ws.open({ kind: "setup", id: item.record_id }); return; }
     // Decision B: one click opens the setup request already filled in; the owner checks the preview and sends.
@@ -308,6 +325,8 @@ export function NextUpView({ me }) {
           <button type="button" data-standup-toggle="" aria-pressed={standup} onClick={() => setStandup((s) => !s)}
             className={`h-9 rounded-lg px-3 text-[13px] font-semibold ${standup ? INK_BTN : LINE_BTN} ${FOCUS}`}>Overdue · stand-up</button>
         )}
+        <button type="button" data-needs-outcome-toggle="" aria-pressed={needsOutcome} onClick={() => setNeedsOutcome((v) => !v)}
+          className={`h-9 rounded-lg px-3 text-[13px] font-semibold ${needsOutcome ? INK_BTN : LINE_BTN} ${FOCUS}`}>Needs an outcome</button>
         {today && <span data-date-line="" className="ml-auto text-[13px] text-[var(--a-text2)]">{new Date(`${today}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}{zone ? ` · ${zone}` : ""}</span>}
       </div>
       {cfg && !cfg.on && cfg.off_at && (
@@ -321,12 +340,21 @@ export function NextUpView({ me }) {
           Tasks are off: every card shows its next action here, but no Work cards are made and the team lead is not told. <a className="font-semibold text-[var(--a-ink)] underline" href="#/work-settings?tab=calls">Call schedule settings</a>
         </p>
       )}
-      {read.loading ? <LateSkeleton rows={6} label="Loading Next up" /> : read.error ? (
+      {needsOutcome ? (
+        <NeedsOutcomeList scope={owner || scope === "team" ? "team" : "mine"} zone={zone} onOpen={openItem} />
+      ) : read.loading ? <LateSkeleton rows={6} label="Loading Next up" /> : read.error ? (
         <ScreenError title="Couldn’t load Next up" error={read.error} onRetry={read.refetch} />
       ) : standup && !owner && scope === "team" ? (
         <Standup items={overdueItems} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} onPush={setPushFor} onHand={setHandFor} />
       ) : (
         <div className="grid min-w-0 gap-4 min-[1200px]:grid-cols-2">
+          {waitingItems.length > 0 && (
+            <div className="min-[1200px]:col-span-2" data-leads-waiting="">
+              <Box id="next-leads-waiting" title="Leads waiting" count={waitingItems.length}>
+                {waitingItems.map((item, i) => <Row key={`${item.alert_id}:${i}`} item={item} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />)}
+              </Box>
+            </div>
+          )}
           {boxes.map((s) => (
             <Box key={s.key} id={`next-${s.key}`} title={s.key === "soon" ? "Coming up · next 5 working days" : s.title} count={s.count}>
               {s.key === "today" && fading.map((c) => (
@@ -369,19 +397,11 @@ export function NextUpView({ me }) {
       <OutcomeSheet open={!!outcomeFor} row={outcomeFor} onClose={() => setOutcomeFor(null)} onLogged={refresh} onOpenCard={openItem} />
       <PushSheet item={pushFor} onClose={() => setPushFor(null)} onDone={done} />
       <HandSheet item={handFor} team={everyone} onClose={() => setHandFor(null)} onDone={done} />
-      <ReasonSheet open={!!demoFor} title={demoFor ? `How the demo went · ${demoFor.name}` : ""} saveLabel="Save"
-        intro="Held moves the card to Demo held and makes “Send setup request”. They did not come: back to Reaching out with a rebook task."
-        onCancel={() => setDemoFor(null)}
-        onSave={async (reason) => {
-          try { await crm.setDemoOutcome(demoFor.meta?.booking_id || demoFor.booking_id, demoOutcome, reason); setDemoFor(null); refresh(); addToast({ variant: "success", title: "Outcome set" }); return ""; }
-          catch (e) { return errorWords(e); }
-        }}>
-        <div role="radiogroup" aria-label="Outcome" className="flex flex-col gap-2">
-          {[["yes", "Held: they want to go ahead"], ["not_now", "Held: not now"], ["no_show", "They did not come"], ["rescheduled", "Moved to another time"]].map(([v, w]) => (
-            <label key={v} className="flex min-h-11 items-center gap-2 text-[14px]"><input type="radio" name="demo-outcome" checked={demoOutcome === v} onChange={() => setDemoOutcome(v)} />{w}</label>
-          ))}
-        </div>
-      </ReasonSheet>
+      {/* #4847 S8: how the demo went (three choices, an optional note) and the six-touch "mark Lost?". */}
+      <DemoOutcomeSheet open={!!demoFor} bookingId={demoFor?.meta?.booking_id || demoFor?.booking_id} name={demoFor?.name || ""} onClose={() => setDemoFor(null)}
+        onSaved={(w) => { setDemoFor(null); refresh(); addToast({ variant: "success", title: `Outcome set: ${w}` }); }} />
+      <LostSuggestionSheet open={!!lostFor} recordId={lostFor?.record_id} name={lostFor?.name || ""} meta={lostFor?.meta} onClose={() => setLostFor(null)}
+        onDone={(w) => { setLostFor(null); refresh(); addToast({ variant: "success", title: w }); }} />
     </div>
   );
 }

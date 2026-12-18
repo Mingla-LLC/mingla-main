@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import { fetchPricingReport, type PricingReport } from '@/lib/growth-tools-submit'
 import { PricingReportView } from '../PricingReportView'
 import { ReportLinkInvalid, ReportLoading } from '../../_template/ReportShell'
+import { ToolFollowOn } from '../../_template/ToolFollowOn'
 
 type State =
   | { phase: 'loading' }
@@ -38,5 +39,11 @@ export function PricingReportPageClient() {
     return <ReportLinkInvalid tool="experiences" back="Back to the audit" body="Audit links are private and can expire. Run the audit again to get a fresh one emailed to you." />
   }
 
-  return <PricingReportView report={state.report} runId={state.runId} />
+  return (
+    <>
+      <PricingReportView report={state.report} runId={state.runId} />
+      {/* #4847 S10: the tool's follow-on flow, when one is offered. */}
+      <ToolFollowOn tool="experiences" runId={state.runId} token={token} />
+    </>
+  )
 }

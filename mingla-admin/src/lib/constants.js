@@ -145,17 +145,14 @@ export const NAV_GROUPS = [
       // is its Needs linking filter), and their old addresses redirect there
       // (lib/adminRoutes.js). Grading and Automations sit before Forms: every
       // door into the pipeline goes through them.
-      { id: "grading",                   label: "Grading",            icon: "ListChecks" },
       { id: "automations",               label: "Automations",        icon: "Workflow" },
-      // #4452 §7.0: Forms (a New tag for 14 days: NAV_NEW_UNTIL).
-      { id: "forms",                     label: "Forms",              icon: "FileText" },
+      // #4847 S4: Flows replaces Forms; Grading and Booking are Flows tabs now
+      // (their old addresses redirect: lib/adminRoutes.js).
+      { id: "flows",                     label: "Flows",              icon: "FileText" },
       // #4130 + #3872: Gigs and Disputes stay pages for now (S1.4, Q11).
       { id: "program-gigs",              label: "Gigs",               icon: "Clapperboard" },
       { id: "program-disputes",          label: "Disputes",           icon: "Scale" },
       { id: "content-calendar",          label: "Calendar",           icon: "CalendarClock" },
-      // #4820: Booking (when people can book a call, who takes it), right
-      // after Calendar. Owners and admins only (lib/access.js OWNER_ADMIN_PAGES).
-      { id: "booking",                   label: "Booking",            icon: "CalendarCog" },
       { id: "team-dashboard",            label: "Team dashboard",     icon: "BarChart3" },
     ],
   },
@@ -303,4 +300,4 @@ export const TABLE_CATEGORIES = [
 
 // #4452 §7.0: pages that wear a "New" tag in the menu until this date (14 days
 // after they ship). Kept apart from NAV_GROUPS, whose items are id, label and icon only.
-export const NAV_NEW_UNTIL = Object.freeze({ forms: "2026-12-07", "website-pages": "2026-12-07" });
+export const NAV_NEW_UNTIL = Object.freeze({ flows: "2027-01-06", forms: "2026-12-07", "website-pages": "2026-12-07" });

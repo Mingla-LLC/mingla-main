@@ -50,6 +50,9 @@ export interface HostAdContext {
    * be uploaded once leads carry one. Never kept with ads off.
    */
   gclid?: string | null;
+  /** #4847 S2: Google's app-campaign click ids (iOS gbraid, web-to-app wbraid), kept like gclid. Never with ads off. */
+  gbraid?: string | null;
+  wbraid?: string | null;
   trackingOptOut: boolean;
   pageUrl: string | null;
   clientIpAddress: string | null;
@@ -101,6 +104,8 @@ export function parseHostAdContext(
     ttp: optOut ? null : bounded(body.ttp, 500),
     scid: optOut ? null : bounded(body.scid, 500),
     gclid: optOut ? null : (() => { const g = bounded(body.gclid, 200); return g && GCLID_RE.test(g) ? g : null; })(),
+    gbraid: optOut ? null : (() => { const g = bounded(body.gbraid, 200); return g && GCLID_RE.test(g) ? g : null; })(),
+    wbraid: optOut ? null : (() => { const g = bounded(body.wbraid, 200); return g && GCLID_RE.test(g) ? g : null; })(),
     trackingOptOut: optOut,
     pageUrl: boundedPageUrl(body.page_url),
     clientIpAddress: optOut ? null : (forwarded ? forwarded.slice(0, 100) : null),
@@ -140,6 +145,8 @@ export async function upsertAdMatchContext(
     ttp: ad?.ttp ?? null,
     scid: ad?.scid ?? null,
     gclid: ad?.gclid ?? null,
+    gbraid: ad?.gbraid ?? null,
+    wbraid: ad?.wbraid ?? null,
     client_ip: ad?.clientIpAddress ?? null,
     client_user_agent: ad?.clientUserAgent ?? null,
     ad_tracking_opt_out: ad?.trackingOptOut === true,
@@ -151,7 +158,7 @@ export async function upsertAdMatchContext(
     const { data: existing, error: readError } = await supabase
       .from("ad_match_contexts")
       .select(
-        "id,click_id,fbp,fbc,ttp,scid,gclid,surface,ad_tracking_opt_out,install_attribution",
+        "id,click_id,fbp,fbc,ttp,scid,gclid,gbraid,wbraid,surface,ad_tracking_opt_out,install_attribution",
       )
       .eq("subject_type", input.subjectType)
       .eq("subject_id", input.subjectId)
@@ -178,11 +185,13 @@ export async function upsertAdMatchContext(
         ttp: null,
         scid: null,
         gclid: null,
+        gbraid: null,
+        wbraid: null,
         client_ip: null,
         client_user_agent: null,
       });
     } else if (!row.ad_tracking_opt_out && prior.ad_tracking_opt_out !== true) {
-      for (const key of ["click_id", "fbp", "fbc", "ttp", "scid", "gclid"] as const) {
+      for (const key of ["click_id", "fbp", "fbc", "ttp", "scid", "gclid", "gbraid", "wbraid"] as const) {
         if (!prior[key] && row[key]) patch[key] = row[key];
       }
       if (Object.keys(patch).length > 0 && input.surface === "web") {
@@ -397,7 +406,14 @@ export async function recordLabelledLead(
  */
 export async function recordCallBooked(
   supabase: SupabaseClient,
-  input: { label: LeadLabel; bookingId: string; source?: string | null; contact: LeadContact },
+  input: {
+    label: LeadLabel;
+    bookingId: string;
+    source?: string | null;
+    contact: LeadContact;
+    /** #4847 S2: the subject whose stored click the call is credited to (a flow response: form:<id>). Default the booking. */
+    creditSubjectId?: string | null;
+  },
   deps: FireAdConversionDeps = {},
 ): Promise<string | null> {
   const kind = CALL_KIND_FOR_LABEL[input.label];
@@ -413,7 +429,7 @@ export async function recordCallBooked(
       kind,
       eventId,
       subjectType: "lead",
-      subjectId: input.bookingId,
+      subjectId: input.creditSubjectId || input.bookingId,
       leadSource: input.source ?? null,
     }, deps),
   );

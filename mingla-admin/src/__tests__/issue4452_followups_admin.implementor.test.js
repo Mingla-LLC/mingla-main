@@ -120,7 +120,7 @@ describe("#4452 follow-up B4 StatCard icon circle", () => {
     assert.match(h.trendOnly(), /\+2/);
   });
   it("the Forms KPIs and the Communications overview pass icons", () => {
-    for (const rel of ["pages/FormsPage.jsx", "components/forms/ResultsTab.jsx", "components/forms/AutomationsTab.jsx", "pages/communications/CommunicationsOverviewPage.jsx"]) {
+    for (const rel of ["pages/FlowsPage.jsx", "components/forms/ResultsTab.jsx", "components/forms/AutomationsTab.jsx", "pages/communications/CommunicationsOverviewPage.jsx"]) {
       const src = read(rel);
       const cards = src.match(/<StatCard\b[^>]*>/g) || [];
       assert.ok(cards.length >= 2, rel);
