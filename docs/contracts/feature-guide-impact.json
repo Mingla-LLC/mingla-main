@@ -5981,7 +5981,8 @@
         "mingla-business/src/components/people/PersonComparisonCard.tsx",
         "mingla-business/src/components/people/PersonDetailSections.tsx",
         "mingla-business/src/components/people/PersonDetailView.tsx",
-        "mingla-business/src/components/people/PersonMaintenanceFlow.tsx"
+        "mingla-business/src/components/people/PersonMaintenanceFlow.tsx",
+        "supabase/migrations/20290218004943_issue_4943_brand_reach_queue.sql"
       ]
     },
     {
@@ -6756,6 +6757,16 @@
       "capability_key": "account-explorer-onboarding",
       "paths": [
         "app-mobile/src/components/onboarding/OnboardingLoader.tsx"
+      ]
+    },
+    {
+      "capability_key": "account-explorer-onboarding",
+      "paths": [
+        "supabase/functions/_shared/ownOtp.ts",
+        "supabase/functions/_shared/termiiOtpSms.ts",
+        "supabase/functions/send-otp/function-policy.issue-4569.patch.json",
+        "supabase/functions/send-otp/ngSmsOwnCode.ts",
+        "supabase/migrations/20290218004569_issue_4569_ng_sms_own_codes.sql"
       ]
     },
     {

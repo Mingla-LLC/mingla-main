@@ -24,6 +24,11 @@ export function brandGuestViewOnceAllowed(allowViewOnce: boolean, brandGuest: ob
   return allowViewOnce && !brandGuest;
 }
 
+/** Files stay off in a brand Guest chat (the send would refuse them). */
+export function brandGuestFilesAllowed(allowFiles: boolean, brandGuest: object | null | undefined): boolean {
+  return allowFiles && !brandGuest;
+}
+
 /** A photo, video or GIF already stored at `<conversationId>/<uuid>.<ext>` in message-attachments. */
 export interface BrandGuestMediaArgs {
   type: 'image' | 'video';

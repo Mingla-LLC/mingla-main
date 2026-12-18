@@ -2,6 +2,7 @@ import React from "react";
 import { Text, StyleSheet } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { SafeScreen } from "../../../src/components/ui/SafeScreen";
+import { TopBar } from "../../../src/components/ui/TopBar";
 import { RetryableLazyErrorBoundary } from "../../../src/components/ui/RetryableLazyBoundary";
 import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { color, type, space } from "../../../src/constants/designSystem";
@@ -37,6 +38,9 @@ export default function ContactImportRoute(): React.ReactElement {
   }, [navigation, returnToPeople]);
   return (
     <SafeScreen edges={["top"]} style={s.host}>
+      {/* #4764: the only way out on iOS. The flow's own importing guard still
+          intercepts this while an import is running. */}
+      <TopBar leftKind="back" onBack={returnToPeople} rightSlot={null} />
       {brand && validRoute ? (
         <RetryableLazyErrorBoundary
           loader={loadContactImportFlow}

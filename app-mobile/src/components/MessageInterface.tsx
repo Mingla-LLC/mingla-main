@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
-import { brandGuestAttachmentsAllowed, brandGuestViewOnceAllowed } from '../utils/brandGuestMedia';
+import { brandGuestAttachmentsAllowed, brandGuestFilesAllowed, brandGuestViewOnceAllowed } from '../utils/brandGuestMedia';
 import {
   Text,
   View,
@@ -748,10 +748,11 @@ function MessageInterfaceInner({
   });
   const brandGuestMemberTotal = brandGuestMembers.data?.total ?? null;
   // #4931 D7: guests send photos, videos and GIFs in a brand Guest chat (this
-  // reverses #4459 D3); a removed guest has no composer media. View once never
-  // applies there.
+  // reverses #4459 D3); a removed guest has no composer media. View once and
+  // files never apply there (the send refuses them).
   const attachmentsAllowed = brandGuestAttachmentsAllowed(allowAttachments, brandGuest);
   const viewOnceAllowed = brandGuestViewOnceAllowed(allowViewOnce, brandGuest);
+  const filesAllowed = brandGuestFilesAllowed(allowFiles, brandGuest);
   const audienceIsTrip = isTripChat;
   const audienceTitle = eventAudienceTitle;
   const audienceSubtitle = eventAudienceSubtitle;
@@ -3964,7 +3965,7 @@ function MessageInterfaceInner({
             viewOnce={attachViewOnce}
             onToggleViewOnce={setAttachViewOnce}
             allowViewOnce={viewOnceAllowed}
-            allowFiles={allowFiles}
+            allowFiles={filesAllowed}
             recipientName={isGroupChat ? null : cleanName(friend.name || friend.username || "")}
             picking={isPickingMedia}
             onCamera={() => void handlePickCamera()}

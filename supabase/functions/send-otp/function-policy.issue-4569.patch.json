@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4569",
+  "target": {
+    "kind": "function",
+    "name": "send-otp"
+  },
+  "basePolicySha256": "bd0f3a025b37ee1b498ee5b7d9f9cde6db3a36d80e43c777ee2ef499f12d0ebc",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "required_top_level",
+      "name": "TERMII_API_KEY",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "8ec0d75b6aa44119fe837c4dbb8c7fb8891be6be3eb0935db5eac6679ad95363",
+  "reason": "Issue #4569 Nigerian sign-in texts: send-otp sends a +234 text code as Mingla's own code on Termii's DND route through _shared/termiiOtpSms.ts, which reads the existing TERMII_API_KEY production secret (no new secret). The base URL resolves through _shared/runtimeConfig.ts exactly as the booking sender does. A missing key is reported and the code goes through Twilio Verify instead."
+}
