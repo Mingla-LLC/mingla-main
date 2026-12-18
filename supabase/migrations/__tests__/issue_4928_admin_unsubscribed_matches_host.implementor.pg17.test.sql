@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4928-UNSUBSCRIBED-ONE-RULE | issue #4928 | A person who left checkout counts as unsubscribed exactly when they left an email or phone and unfinished_checkout_reach is empty (every contact unsubscribed, STOP or suppressed). public.unfinished_checkout_unsubscribed owns the rule; the host row status, the Message quote's unsubscribed and Admin's Unsubscribed stat all call it, so Admin and the host page always agree.
 -- issue #4928 polish — Admin's "Unsubscribed" matches the host page
--- (20290218004928_issue_4928_admin_unsubscribed_matches_host.sql).
+-- (20290218014928_issue_4928_admin_unsubscribed_matches_host.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 --
 --   UM-0  objects: the helper is SECURITY DEFINER with a pinned search_path, executable by neither
@@ -14,7 +14,7 @@
 --         Unsubscribed stat says 2 (before this migration Admin said 2 for the wrong people: Ada and
 --         Ken, and missed Sam)
 --
--- Fails on revert: without 20290218004928 the helper is missing (UM-0 fails); with only the old
+-- Fails on revert: without 20290218014928 the helper is missing (UM-0 fails); with only the old
 -- Admin summary (email unsubscribes only) the four-person total happens to be 2 as well (Ada and
 -- Ken), so UM-1 also narrows the period to one person: Sam alone reads 0 and Ken alone reads 1
 -- under the old rule, and both checks fail.
