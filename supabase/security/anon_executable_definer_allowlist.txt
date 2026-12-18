@@ -56,7 +56,7 @@ site_public_page(p_page_key text)
 # #4636: the address, redirect, menu and SEO fields of live and taken-down staff-made pages, for the catch-all route, sitemap and menu; never a draft, a staff id or an unpublished body.
 site_public_custom_index()
 # #4943: the public Explore discover result for one place name and country; allowlisted public fields and an order key only, no scores, takedowns re-checked, called by the public CDN route with the anon key.
-issue_4943_serving_discover(p_name text, p_country text, p_lat double precision, p_lng double precision)
+issue_4943_serving_discover(p_name text, p_country text)
 # #4943: one public place-cell serving payload; allowlisted public fields and an order key only, no scores, takedowns re-checked, called by the public CDN route with the anon key.
 issue_4943_serving_place_cell(p_signal_id text, p_cell_id text)
 check_username_availability(check_username text)

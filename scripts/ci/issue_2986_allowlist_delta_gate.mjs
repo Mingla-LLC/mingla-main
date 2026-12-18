@@ -470,7 +470,7 @@ const I4943_NEW_HEADER =
   "# Signature count: 220 (intended-public 46, internally-gated 108, predicate/read-helper 63, PostGIS 3).";
 const I4943_ANCHOR = I4636_SIGNATURES[1];
 const I4943_SIGNATURES = [
-  "issue_4943_serving_discover(p_name text, p_country text, p_lat double precision, p_lng double precision)",
+  "issue_4943_serving_discover(p_name text, p_country text)",
   "issue_4943_serving_place_cell(p_signal_id text, p_cell_id text)",
 ];
 const I4943_BLOCK = [

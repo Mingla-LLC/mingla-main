@@ -18238,6 +18238,7 @@
         "supabase/migrations/20290215004943_issue_4943_discover_venues.sql",
         "supabase/migrations/20290216004943_issue_4943_discover_stays.sql",
         "supabase/migrations/20290217004943_issue_4943_discover_city_snapshots.sql",
+        "supabase/migrations/20290217104943_issue_4943_register_discover_point_gate_carrier.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20417,6 +20418,7 @@
         "supabase/migrations/20290215004943_issue_4943_discover_venues.sql",
         "supabase/migrations/20290216004943_issue_4943_discover_stays.sql",
         "supabase/migrations/20290217004943_issue_4943_discover_city_snapshots.sql",
+        "supabase/migrations/20290217104943_issue_4943_register_discover_point_gate_carrier.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -26962,6 +26964,7 @@
         "supabase/migrations/20290215004943_issue_4943_discover_venues.sql",
         "supabase/migrations/20290216004943_issue_4943_discover_stays.sql",
         "supabase/migrations/20290217004943_issue_4943_discover_city_snapshots.sql",
+        "supabase/migrations/20290217104943_issue_4943_register_discover_point_gate_carrier.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -56668,5 +56671,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "53fe244a37035f65bc11f6cd12f0df5cb819ddbff7a1ec098faffd235af26b62"
+  "phase3eContractSha256": "577e616bacc21f5c7eee392e9408ea1a8c08a04c9db3e220ebd4968671b4e5ce"
 }
