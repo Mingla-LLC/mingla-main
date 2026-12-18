@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4928-RECENT-METRICS-MATCH-HUB | issue #4928 | biz_hydrate_recent_entities.metrics carries the same figures the Hub card shows for each item: events use buildEventSalesSummary's rules (paid and partly refunded orders; sold = line quantity less succeeded refunded quantity, guest-list comps excluded; guest list = live comp tickets by admits; finite capacity, null for day-limited tickets; revenue = total less refunded in the event currency), RSVPs approved going plus plus-ones, experiences and trips aggregatePaidOrdersByEvent (paid orders, line quantity, total); venues and drafts null.
 -- issue #4928 — Home Recent tiles show sales like the Hub cards
--- (20290218044928_issue_4928_recent_metrics.sql).
+-- (20290227044928_issue_4928_recent_metrics.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 --
 --   RM-0  objects: same signature, SECURITY DEFINER, grants (authenticated, service_role; not anon)
@@ -19,7 +19,7 @@
 --   RM-5  draft event and venue -> metrics null; every existing field is still returned
 --   RM-6  a stranger is still refused (recent_brand_forbidden)
 --
--- Fails on revert: without 20290218044928 the items carry no `metrics` key (RM-1..RM-5 fail).
+-- Fails on revert: without 20290227044928 the items carry no `metrics` key (RM-1..RM-5 fail).
 \set ON_ERROR_STOP on
 
 CREATE FUNCTION pg_temp.ok(p_ok boolean, p_msg text) RETURNS void LANGUAGE plpgsql AS $$

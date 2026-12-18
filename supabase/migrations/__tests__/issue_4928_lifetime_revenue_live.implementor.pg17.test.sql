@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4928-LIFETIME-REVENUE-LIVE | issue #4928 | Host Home's lifetime revenue (brand_get_payout_screen.lifetime_sales_cents) is public.brand_lifetime_sales: every paid sale the brand has made on Mingla (any payment method, door cash and Tap to Pay included, every lane), net of refunds, per upper-case currency, read straight from the sale sources with no 24-hour wait, fee-snapshot or payout-cutover filter, so the figure does not change when the payout sweep files a sale.
 -- issue #4928 — Host lifetime revenue counts every sale as it happens
--- (20290218024928_issue_4928_lifetime_revenue_live.sql).
+-- (20290227024928_issue_4928_lifetime_revenue_live.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 --
 --   LR-0  objects: the helper is SECURITY DEFINER with a pinned search_path, executable by neither
@@ -19,7 +19,7 @@
 --   LR-4  a stranger and another brand's owner are refused the payout screen (42501), and
 --         authenticated cannot call the helper directly
 --
--- Fails on revert: without 20290218024928 the helper is missing (LR-0) and the payout screen's
+-- Fails on revert: without 20290227024928 the helper is missing (LR-0) and the payout screen's
 -- lifetime is the ledger sum, which reads {} before the ledger row and {NGN: 10500} after it
 -- (LR-3 fails both times).
 \set ON_ERROR_STOP on

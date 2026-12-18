@@ -23,7 +23,7 @@
 --     sales_count, gross_cents, refunded_cents, disputed_cents, mingla_fee_cents, net_cents,
 --     first_sold_at, last_sold_at, expected_at = last_sold_at + 1 day,
 --     late = now() > first_sold_at + 48 h, fee_known}.
---   * brand_get_payout_screen (re-created from 20290218024928 byte for byte apart from the marked
+--   * brand_get_payout_screen (re-created from 20290227024928 byte for byte apart from the marked
 --     #4928 blocks) adds waiting_sales (helper rows in the screen currency), waiting_cents, folds
 --     waiting_cents into coming_to_you_cents (installed apps show the right number with no update),
 --     and adds money_map for the screen currency:
@@ -43,7 +43,7 @@
 -- Same signature, SECURITY DEFINER, search_path and grants. The helper is internal (service_role).
 --
 -- Rollback: re-run the brand_get_payout_screen block from
--- 20290218024928_issue_4928_lifetime_revenue_live.sql, then
+-- 20290227024928_issue_4928_lifetime_revenue_live.sql, then
 -- DROP FUNCTION public.brand_unfiled_payout_sales(uuid).
 
 BEGIN;

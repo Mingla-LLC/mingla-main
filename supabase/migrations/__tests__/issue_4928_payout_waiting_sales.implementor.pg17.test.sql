@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4928-MONEY-MAP-RECONCILES | issue #4928 | brand_get_payout_screen.money_map accounts for every sale in the screen currency: paid_to_bank + on_its_way + waiting + kept_by_you + paid_directly + refunded + mingla_fee + bank_costs - refunded = brand_lifetime_sales[CURRENCY] (what Home shows), with other_cents = 0 for ordinary sales (only disputes, partner shares and refund debts land in other_cents); and coming_to_you_cents = filed-unpaid net + waiting net.
 -- issue #4928 — Host Payments shows money from the moment it is sold
--- (20290218034928_issue_4928_payout_waiting_sales.sql).
+-- (20290227034928_issue_4928_payout_waiting_sales.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 --
 --   WS-0  objects: the helper is SECURITY DEFINER with a pinned search_path, service_role only; the
@@ -22,7 +22,7 @@
 --         authenticated cannot call the helper
 --   WS-8  plan: the orders read starts from the brand's events (no sequential scan on orders)
 --
--- Fails on revert: without 20290218034928 the helper is missing (WS-0) and the payout screen has no
+-- Fails on revert: without 20290227034928 the helper is missing (WS-0) and the payout screen has no
 -- waiting_sales / money_map and coming_to_you_cents reads 105,050 instead of 323,800 (WS-4).
 \set ON_ERROR_STOP on
 
