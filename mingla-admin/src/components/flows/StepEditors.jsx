@@ -182,12 +182,13 @@ export function RouteEditor({ step, draft, onStep, canEdit }) {
   );
 }
 
-export function BookingEditor({ step, onPatch, canEdit, calendars, openSide }) {
+/** canCalendars: #4820 canOpenCalendars (owners and admins); without it there is no Calendars button. */
+export function BookingEditor({ step, onPatch, canEdit, calendars, openSide, canCalendars = false }) {
   const carry = step.carry_over || {};
   const set = (k, v) => onPatch({ carry_over: { ...carry, [k]: v } });
   return (
     <div className="grid gap-4" data-step-editor="booking">
-      <Panel title="Calendar" action={<Button size="sm" variant="secondary" onClick={() => openSide("flowpanel", "calendars")}>Calendars</Button>}>
+      <Panel title="Calendar" action={canCalendars ? <Button size="sm" variant="secondary" onClick={() => openSide("flowpanel", "calendars")}>Calendars</Button> : null}>
         <Select label="Shared calendar" value={step.calendar_key || ""} disabled={!canEdit} onChange={(e) => onPatch({ calendar_key: e.target.value || null })}
           options={[{ value: "", label: "Pick a calendar" }, ...calendars.map((c) => ({ value: c.key, label: `${c.name}${c.duration_minutes ? ` · ${c.duration_minutes} min` : ""}` }))]} />
         <p className="mt-2 text-sm text-[var(--color-text-secondary)]">One calendar per audience, shared by every flow that books it, so two flows never double-book a person.</p>
@@ -265,7 +266,7 @@ export function HandoffEditor({ step, onPatch, canEdit }) {
 }
 
 /** The editor for the step that is open. */
-export function StepEditor({ step, draft, audience, onPatch, onStep, canEdit, choices, openSide, problems }) {
+export function StepEditor({ step, draft, audience, onPatch, onStep, canEdit, choices, openSide, canCalendars = false, problems }) {
   if (!step) return null;
   return (
     <div className="grid gap-4" data-step-editor-wrap={step.type}>
@@ -273,7 +274,7 @@ export function StepEditor({ step, draft, audience, onPatch, onStep, canEdit, ch
       {step.type === "details" && <DetailsEditor step={step} onPatch={onPatch} canEdit={canEdit} audience={audience} />}
       {step.type === "questions" && <QuestionsEditor step={step} onPatch={onPatch} canEdit={canEdit} questionSets={choices.questionSets} openSide={openSide} />}
       {step.type === "route" && <RouteEditor step={step} draft={draft} onStep={onStep} canEdit={canEdit} />}
-      {step.type === "booking" && <BookingEditor step={step} onPatch={onPatch} canEdit={canEdit} calendars={choices.calendars} openSide={openSide} />}
+      {step.type === "booking" && <BookingEditor step={step} onPatch={onPatch} canEdit={canEdit} calendars={choices.calendars} openSide={openSide} canCalendars={canCalendars} />}
       {step.type === "page" && <PageEditor step={step} onPatch={onPatch} canEdit={canEdit} />}
       {step.type === "handoff" && <HandoffEditor step={step} onPatch={onPatch} canEdit={canEdit} />}
     </div>

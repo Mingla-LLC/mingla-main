@@ -18,13 +18,14 @@ import { Button } from "../ui/Button";
 import { LoadError } from "../ui/LoadError";
 import { Skeleton } from "../ui/Skeleton";
 import { EmbeddedPageContext } from "../layout/embeddedPage";
+import { useAuth } from "../../context/AuthContext";
 import { GradingSection } from "../../pages/GradingPage";
 import { BookingCards } from "../../pages/BookingSettingsPage";
 import { AutomationsTab } from "../forms/AutomationsTab";
 import { ReadOnlyHint } from "../forms/formsUi";
 import { useServerRead } from "../../hooks/useServerRead";
 import { kindsOf, normalizeStops } from "../../lib/flowModel";
-import { detailKeys } from "../../lib/flowsModel";
+import { detailKeys, flowPanelAllowed } from "../../lib/flowsModel";
 import { formsErrorWords, getAutomation, getForm, getSchedulerProfiles } from "../../services/formsService";
 import { ResponsePanel } from "./ResponsePanel";
 
@@ -99,6 +100,9 @@ function flowPanelTitle(side) {
 }
 
 export function FlowSidePanel({ side, onClose, onOpenSide = null }) {
+  // #4820: flowpanel:calendars is owners and admins only; anyone else gets nothing (not an error panel).
+  const { access } = useAuth();
+  if (!flowPanelAllowed(side, access)) return null;
   const title = flowPanelTitle(side);
   let body = null;
   if (side.kind === "qset") body = <GradingInPanel tab="rubrics" rubricId={side.id} />;

@@ -20,10 +20,11 @@ import { Tabs } from "../ui/Tabs";
 import { LoadError } from "../ui/LoadError";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../../context/ToastContext";
+import { useAuth } from "../../context/AuthContext";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { autosaveReducer, CONFLICT_COPY } from "../../lib/formsModel";
 import {
-  FLOW_BUILDER_TABS, STEP_TYPES, STEP_TYPE_LIST, addStep, describeProblems, moveStep, previewDefFromFlow, removeStep, stepLabel, stepSummary, updateStep,
+  FLOW_BUILDER_TABS, STEP_TYPES, STEP_TYPE_LIST, addStep, canOpenCalendars, describeProblems, moveStep, previewDefFromFlow, removeStep, stepLabel, stepSummary, updateStep,
 } from "../../lib/flowsModel";
 import * as crm from "../../services/crmService";
 import { getSchedulerProfiles } from "../../services/formsService";
@@ -123,6 +124,9 @@ function PhonePreview({ form, draft, step }) {
 export function FlowBuilder({ flowId, tab, onTab, onBack, initialStep = null }) {
   const { addToast } = useToast();
   const panels = useWorkspacePanels();
+  // #4820: Calendars (booking settings) are owners and admins only.
+  const { access } = useAuth();
+  const canCalendars = canOpenCalendars(access);
   const choices = useChoices();
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState(null);
@@ -247,12 +251,12 @@ export function FlowBuilder({ flowId, tab, onTab, onBack, initialStep = null }) 
                 onAdd={(type) => { const r = addStep(draft, type, step?.id); if (r.id) { edit(r.draft); setSelected(r.id); } else addToast({ variant: "warning", title: "A flow can have up to 40 steps." }); }} />
               <div className="grid gap-2" data-panel-buttons="">
                 <Button variant="secondary" onClick={() => openSide("flowpanel", "host-types")}>Host types</Button>
-                <Button variant="secondary" onClick={() => openSide("flowpanel", "calendars")}>Calendars</Button>
+                {canCalendars && <Button variant="secondary" onClick={() => openSide("flowpanel", "calendars")}>Calendars</Button>}
                 <Button variant="secondary" onClick={() => openSide("flowpanel", "new-host-type")}>New host type</Button>
               </div>
             </div>
             <div className="min-w-0">
-              <StepEditor step={step} draft={draft} audience={form.audience} canEdit={canEdit} choices={choices} openSide={openSide} problems={problemsByStep[step?.id]}
+              <StepEditor step={step} draft={draft} audience={form.audience} canEdit={canEdit} choices={choices} openSide={openSide} canCalendars={canCalendars} problems={problemsByStep[step?.id]}
                 onPatch={(patch) => edit(updateStep(draft, step.id, patch))}
                 onStep={(next) => edit({ ...draft, steps: draft.steps.map((x) => (x.id === step.id ? next : x)) })} />
             </div>

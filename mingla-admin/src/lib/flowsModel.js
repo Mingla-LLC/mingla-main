@@ -113,11 +113,30 @@ export function bookingRedirectHash(hash) {
 // ── Who may open what (the server checks again) ─────────────────────────────
 // Flows are the Website area (like Forms); question sets and host types are the
 // CRM area (like Grading); Calendars are owners and admins (like Booking).
+// #4820 rule: the calendars (booking settings) are owners and admins only. One
+// check for the Calendars tab, the #/booking redirect's target, every Calendars
+// button in the builder and the flowpanel:calendars panel.
+export function canOpenCalendars(access) {
+  return canOpenPage(access, "booking");
+}
+
+/** Whether a workspace panel may be drawn for this person (flowpanel:calendars follows canOpenCalendars). */
+export function flowPanelAllowed(panel, access) {
+  if (panel && panel.kind === "flowpanel" && panel.id === "calendars") return canOpenCalendars(access);
+  return true;
+}
+
+/** The first open panel this person may not see (to close it), or -1. Nothing is closed before access is known. */
+export function firstRefusedPanel(panels, access) {
+  if (!access || !Array.isArray(panels)) return -1;
+  return panels.findIndex((p) => !flowPanelAllowed(p, access));
+}
+
 export function flowsTabsFor(access) {
   if (!access) return [];
   const forms = canOpenPage(access, "forms");
   const grading = canOpenPage(access, "grading");
-  const booking = canOpenPage(access, "booking");
+  const booking = canOpenCalendars(access);
   return FLOWS_TABS.filter((t) => {
     if (t.id === "host-types" || t.id === "question-sets") return grading;
     if (t.id === "calendars") return booking;

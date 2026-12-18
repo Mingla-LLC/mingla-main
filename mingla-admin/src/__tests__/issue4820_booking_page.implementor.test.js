@@ -1,12 +1,12 @@
 // Issue #4820 — Admin › Outreach › Booking (spec update 3 §C and update 4;
 // T-R10, SC-20, SC-36, SC-39; addendum 2's admin checks).
 //
-//   NAV     Booking sits right after Calendar in Outreach with the CalendarCog
-//           icon, which the menu's icon registry knows.
+//   NAV     [TEST-MOD #4847 S4] Booking is Flows › Calendars (no menu entry);
+//           #/booking redirects there.
 //   ACCESS  canOpenPage(…, "booking") is true for an active owner or admin
 //           and false for a Founding partner (who also holds admin_console),
 //           a growth teammate, a website teammate and a signed-out reader;
-//           the menu shows it to owner and admin only.
+//           the Flows › Calendars tab shows to owner and admin only.
 //   LINKS   ⌘K lists "Booking" for an owner (pages come from the menu); the
 //           Calendar Week bar, the Month row (Show: Calls) and the Demos
 //           banner link to #/booking only when canOpenPage(…, "booking").
@@ -29,6 +29,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NAV_GROUPS, NAV_ITEMS } from "../lib/constants.js";
 import { OWNER_ADMIN_PAGES, canOpenPage, visibleNavGroups } from "../lib/access.js";
+import { FLOWS_TABS, flowsTabsFor } from "../lib/flowsModel.js";
+import { redirectHash } from "../lib/adminRoutes.js";
 import {
   SERVER_FIELD, allTeammatesUnreadable, capLine, changedSettings, draftErrors, draftFrom, hoursSummary, lastChangedLine,
   minuteLabel, schedulerPath, settingsFrom, teammateStatus,
@@ -53,15 +55,15 @@ const HOST = {
 };
 
 describe("#4820 NAV", () => {
-  it("Booking is right after Calendar in Outreach, with an icon the menu knows", () => {
+  // [TEST-MOD #4847 S4] Booking left the menu: it is Flows › Calendars, and #/booking redirects there.
+  it("Booking is Flows › Calendars: no menu entry of its own, #/booking redirects to the Calendars tab", () => {
     const outreach = NAV_GROUPS.find((g) => g.label === "Outreach").items.map((i) => i.id);
-    assert.equal(outreach[outreach.indexOf("content-calendar") + 1], "booking");
-    const item = NAV_ITEMS.find((i) => i.id === "booking");
-    assert.deepEqual([item.label, item.icon], ["Booking", "CalendarCog"]);
-    const sidebar = read("components/layout/Sidebar.jsx");
-    assert.match(sidebar, /import \{[\s\S]*\bCalendarCog,[\s\S]*\} from "lucide-react"/);
-    assert.equal((sidebar.match(/\bCalendarCog,/g) || []).length, 2, "imported and in ICON_MAP");
-    assert.match(read("App.jsx"), /booking: BookingSettingsPage,/);
+    assert.ok(outreach.includes("flows"), "Flows is in Outreach");
+    assert.equal(NAV_ITEMS.some((i) => i.id === "booking"), false, "no Booking menu entry");
+    assert.equal(FLOWS_TABS.find((t) => t.id === "calendars")?.id, "calendars");
+    assert.equal(redirectHash("#/booking"), "#/flows?tab=calendars");
+    assert.match(read("pages/FlowsPage.jsx"), /\{tab === "calendars" && <BookingCards \/>\}/);
+    assert.match(read("pages/BookingSettingsPage.jsx"), /export function BookingCards\(\)/);
     assert.ok(!/"booking"|booking:/.test(read("lib/systemPages.js")), "Settings is unchanged: no booking section");
   });
 });
@@ -76,9 +78,13 @@ describe("#4820 ACCESS (T-R10, SC-20)", () => {
     }
     assert.equal(canOpenPage(PARTNER, "content-calendar"), true, "the partner still opens Calendar");
   });
-  it("the menu shows Booking to owners and admins only", () => {
-    const has = (a) => visibleNavGroups(NAV_GROUPS, a).some((g) => g.items.some((i) => i.id === "booking"));
-    assert.deepEqual([has(OWNER), has(ADMIN), has(PARTNER), has(GROWTH)], [true, true, false, false]);
+  // [TEST-MOD #4847 S4] the menu entry became the Flows › Calendars tab; who sees it is unchanged.
+  it("the Calendars tab (Booking) shows to owners and admins only, and no menu entry is left for anyone", () => {
+    const has = (a) => flowsTabsFor(a).some((t) => t.id === "calendars");
+    assert.deepEqual([has(OWNER), has(ADMIN), has(PARTNER), has(GROWTH), has(WEBSITE), has(null)], [true, true, false, false, false, false]);
+    for (const a of [OWNER, ADMIN, PARTNER, GROWTH, WEBSITE]) {
+      assert.equal(visibleNavGroups(NAV_GROUPS, a).some((g) => g.items.some((i) => i.id === "booking")), false, a.role);
+    }
   });
 });
 

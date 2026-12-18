@@ -7,22 +7,26 @@
 //   F-5  the Route editor: Otherwise last and undeletable, no stage action, dead ends found
 //   F-6  the server's checks in words; responses filters; compare; leads waiting goes first
 //   F-7  wiring: menu, page map, panel kinds, card actions, History filter, Next up, score locked off, M53 shape
+//   F-8  #4820 rule on every Calendars entry point: no button and no flowpanel:calendars panel for a CRM,
+//        Website or Beta-leads teammate or a Founding partner; owners and admins keep both
 //
 // Run: node --test src/__tests__/issue4847_flows_admin.implementor.test.js (from mingla-admin).
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   FLOWS_TABS, FLOW_BUILDER_TABS, FLOW_STARTS, STEP_TYPE_LIST, addAction, addPath, addStep, bookingRedirectHash, compareDefinitions, deadEnds, describeProblems,
-  flowsHash, flowsRoute, flowsTabsFor, formsRedirectHash, gradingRedirectHash, madeOfWords, moveStep, movePath, normalizeRoute, outreachUrl, problemWords,
+  canOpenCalendars, firstRefusedPanel, flowPanelAllowed, flowsHash, flowsRoute, flowsTabsFor, formsRedirectHash, gradingRedirectHash, madeOfWords, moveStep, movePath, normalizeRoute, outreachUrl, problemWords,
   removePath, removeStep, responseFiltersFromParams, responsesParams, responsesQuery, routePaths, startDefinition, updateStep, withLeadsWaiting, workLinkRedirectHash,
 } from "../lib/flowsModel.js";
 import { redirectHash } from "../lib/adminRoutes.js";
 import { NAV_GROUPS } from "../lib/constants.js";
 import { PANEL_NARROW_PX } from "../lib/panelStack.js";
 import { WORKSPACE_KINDS, parsePanels } from "../lib/workspacePanels.js";
+import { canOpenPage } from "../lib/access.js";
+import { buildHarness } from "./support/issue4452Harness.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -301,5 +305,98 @@ describe("#4847 S4 Flows: wiring", () => {
     assert.doesNotMatch(sql, /CREATE TABLE|ALTER TABLE|INSERT INTO public|UPDATE public|DELETE FROM public|DROP /);
     assert.match(sql, /FROM PUBLIC, anon/);
     assert.equal((sql.match(/flows_read_gate\(\)/g) || []).length >= 6, true);
+  });
+});
+
+// F-8: #4820 says booking settings are owners and admins only. Flows must not
+// add a side door: the builder's Calendars buttons and the flowpanel:calendars
+// panel use the one check behind the Calendars tab (canOpenPage(…, "booking")).
+const admin = { ...owner, role: "admin" };
+const betaLeads = { status: "active", role: "beta_leads", areas: ["beta_leads"] };
+const crmOnly = { status: "active", role: "growth", areas: ["crm"] };
+const REFUSED = { crm: crmOnly, growth, website, betaLeads, partner };
+const ALLOWED = { owner, admin };
+const CAL = { kind: "flowpanel", id: "calendars" };
+const BOOKING_STEP = { id: "s1", type: "booking", calendar_key: null, carry_over: {} };
+
+
+let ui;
+describe("#4847 F-8 Flows Calendars follow the #4820 owner and admin rule", () => {
+  before(async () => {
+    ui = await buildHarness(`
+  import { renderToStaticMarkup as r } from "react-dom/server";
+  import { BookingEditor, StepEditor } from "../../components/flows/StepEditors.jsx";
+  import { FlowSidePanel } from "../../components/flows/FlowPanels.jsx";
+  import { setAccess } from "../../context/AuthContext";
+  const noop = () => {};
+  export const booking = (canCalendars) => r(<BookingEditor step={${JSON.stringify(BOOKING_STEP)}} onPatch={noop} canEdit calendars={[]} openSide={noop} canCalendars={canCalendars} />);
+  export const bookingDefault = () => r(<BookingEditor step={${JSON.stringify(BOOKING_STEP)}} onPatch={noop} canEdit calendars={[]} openSide={noop} />);
+  export const stepEditor = (canCalendars) => r(<StepEditor step={${JSON.stringify(BOOKING_STEP)}} draft={{ steps: [${JSON.stringify(BOOKING_STEP)}] }} audience="host" onPatch={noop} onStep={noop} canEdit choices={{ calendars: [], questionSets: [] }} openSide={noop} canCalendars={canCalendars} />);
+  export const panel = (access) => { setAccess(access); return r(<FlowSidePanel side={{ kind: "flowpanel", id: "calendars" }} onClose={noop} />); };
+  `, {
+      name: "issue4847-calendars-rule",
+      stubs: {
+        "context/AuthContext": "let a = null; export const setAccess = (x) => { a = x; }; export const useAuth = () => ({ access: a });",
+        "pages/GradingPage": "export const GradingSection = () => null;",
+        "pages/BookingSettingsPage": "export const BookingCards = () => <div data-booking-cards-stub=\"\" />;",
+        "forms/AutomationsTab": "export const AutomationsTab = () => null;",
+        "/ResponsePanel": "export const ResponsePanel = () => null;",
+        "services/formsService": "export const formsErrorWords = () => 'x'; export const getAutomation = () => new Promise(() => {}); export const getForm = () => new Promise(() => {}); export const getSchedulerProfiles = () => new Promise(() => {});",
+      },
+    });
+  });
+  it("F-8 the one check is #4820's: canOpenCalendars is canOpenPage(…, \"booking\") and drives the Calendars tab", () => {
+    for (const a of [...Object.values(REFUSED), ...Object.values(ALLOWED), null]) {
+      assert.equal(canOpenCalendars(a), canOpenPage(a, "booking"), JSON.stringify(a));
+      assert.equal(flowsTabsFor(a).some((t) => t.id === "calendars"), canOpenCalendars(a), JSON.stringify(a));
+    }
+    assert.match(read("lib/flowsModel.js"), /export function canOpenCalendars\(access\) \{\n  return canOpenPage\(access, "booking"\);\n\}/);
+    assert.match(read("lib/flowsModel.js"), /const booking = canOpenCalendars\(access\);/);
+  });
+  it("F-8 a CRM, Website or Beta-leads teammate and a Founding partner cannot open flowpanel:calendars; owners and admins can", () => {
+    for (const [k, a] of Object.entries(REFUSED)) {
+      assert.equal(canOpenCalendars(a), false, k);
+      assert.equal(flowPanelAllowed(CAL, a), false, k);
+      assert.equal(firstRefusedPanel([{ kind: "flowpanel", id: "host-types" }, CAL], a), 1, k);
+      assert.equal(ui.panel(a), "", `${k}: nothing is drawn, not an error panel`);
+    }
+    for (const [k, a] of Object.entries(ALLOWED)) {
+      assert.equal(flowPanelAllowed(CAL, a), true, k);
+      assert.equal(firstRefusedPanel([CAL], a), -1, k);
+      assert.match(ui.panel(a), /data-flow-calendars-panel/, k);
+    }
+    // Other panels are untouched, and nothing is closed before access is known.
+    assert.equal(flowPanelAllowed({ kind: "flowpanel", id: "host-types" }, growth), true);
+    assert.equal(firstRefusedPanel([CAL], null), -1);
+  });
+  it("F-8 the Booking step shows its Calendars button only with canCalendars, and it is off by default", () => {
+    assert.match(ui.booking(true), />Calendars</);
+    assert.doesNotMatch(ui.booking(false), />Calendars</);
+    assert.doesNotMatch(ui.bookingDefault(), />Calendars</);
+    assert.match(ui.stepEditor(true), />Calendars</);
+    assert.doesNotMatch(ui.stepEditor(false), />Calendars</);
+  });
+  it("F-8 wiring: the builder, the step editor and the workspace panels all read canOpenCalendars", () => {
+    const b = read("components/flows/FlowBuilder.jsx");
+    assert.match(b, /const canCalendars = canOpenCalendars\(access\);/);
+    assert.match(b, /\{canCalendars && <Button variant="secondary" onClick=\{\(\) => openSide\("flowpanel", "calendars"\)\}>Calendars<\/Button>\}/);
+    assert.match(b, /canCalendars=\{canCalendars\}/);
+    assert.equal((b.match(/openSide\("flowpanel", "calendars"\)/g) || []).length, 1, "one Calendars button in the builder, guarded");
+    const e = read("components/flows/StepEditors.jsx");
+    assert.equal((e.match(/openSide\("flowpanel", "calendars"\)/g) || []).length, 1);
+    assert.match(e, /action=\{canCalendars \? <Button[^\n]*openSide\("flowpanel", "calendars"\)[^\n]*: null\}/);
+    assert.match(e, /calendars=\{choices\.calendars\} openSide=\{openSide\} canCalendars=\{canCalendars\}/);
+    const w = read("components/ui/WorkspacePanels.jsx");
+    assert.match(w, /const refused = firstRefusedPanel\(ws\.panels, access\);/);
+    assert.match(w, /if \(refused >= 0\) ws\.close\(refused\);/);
+    assert.match(w, /if \(!flowPanelAllowed\(p, access\)\) return null;/);
+    assert.match(w, /!flowPanelAllowed\(p, access\) \? null : p\.collapsed/);
+    assert.match(read("components/flows/FlowPanels.jsx"), /if \(!flowPanelAllowed\(side, access\)\) return null;/);
+    // No other file opens the calendars panel.
+    const opener = /openSide\("flowpanel", "calendars"\)|kind: "flowpanel", id: "calendars"/;
+    const walk = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) =>
+      d.isDirectory() ? (d.name === "__tests__" ? [] : walk(path.join(dir, d.name))) : /\.(jsx?|tsx?)$/.test(d.name) ? [path.join(dir, d.name)] : []);
+    const hits = walk(".").filter((f) => opener.test(read(f))).sort();
+    assert.deepEqual(hits, ["components/flows/FlowBuilder.jsx", "components/flows/StepEditors.jsx"]);
   });
 });
