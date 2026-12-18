@@ -11,7 +11,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { unfinishedComposeHref } from "../../../../src/hooks/marketing/unfinishedComposeHref";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useHostTheme } from "../../../../src/hooks/useHostTheme";
+import { useHostShellTheme } from "../../../../src/hooks/useHostTheme";
 import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
 import { useCurrentBrandRole } from "../../../../src/hooks/useCurrentBrandRole";
 // The rank checks come from the shared keys file: the page's hooks ride in its own chunk.
@@ -31,7 +31,7 @@ const LazyUnfinishedCheckoutsScreen = React.lazy(() =>
 export default function EventUnfinishedCheckoutsRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const theme = useHostTheme();
+  const theme = useHostShellTheme();
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const id = Array.isArray(params.id) ? (params.id[0] ?? null) : (params.id ?? null);
   const routeEvent = useManagedEventRoute(id);

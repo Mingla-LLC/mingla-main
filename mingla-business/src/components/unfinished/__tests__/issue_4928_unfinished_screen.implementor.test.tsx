@@ -116,7 +116,7 @@ jest.mock("react-native", () => {
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StyleSheet } from "react-native";
-import { DARK_THEME, LIGHT_THEME } from "../../../hooks/useHostTheme";
+import { DARK_THEME } from "../../../hooks/useHostTheme";
 import { UnfinishedCheckoutsScreen } from "../UnfinishedCheckoutsScreen";
 
 const minsAgo = (m: number): string => new Date(Date.now() - m * 60_000).toISOString();
@@ -234,7 +234,9 @@ describe("#4928 S3 — Unfinished checkouts page", () => {
   test.each(["dark", "light"] as const)("P1 the list and the recovered card (%s)", async (which) => {
     scheme = which;
     const t = await mount();
-    const theme = which === "light" ? LIGHT_THEME : DARK_THEME;
+    // #4928 polish: the page sits among dark event pages, so a light-mode device still paints
+    // dark. FAILS-ON-REVERT: back to useHostTheme() and the light case reads paper.
+    const theme = DARK_THEME;
     expect(bg(t.root.findAllByProps({ testID: "unfinished-screen" })[0])).toBe(theme.canvas);
     const text = allText(t);
     expect(text).toContain("Unfinished checkouts");
@@ -358,7 +360,7 @@ describe("#4928 S3 — the person sheet", () => {
     const t = await mount();
     await press(t, `unfinished-row-${KEN}`);
     const sheet = t.root.findAllByProps({ testID: "sheet-open" })[0];
-    expect(bg(sheet)).toBe((which === "light" ? LIGHT_THEME : DARK_THEME).field);
+    expect(bg(sheet)).toBe(DARK_THEME.field);
     const text = textOf(sheet);
     expect(text).toContain("Ken Example");
     expect(text).toContain("Left 40 min ago, at Your details");

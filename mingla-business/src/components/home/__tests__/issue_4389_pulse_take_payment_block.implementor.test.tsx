@@ -4,13 +4,13 @@
  *   - The money header is only "TOTAL LIFETIME REVENUE ›" (no pill in it).
  *   - Take a payment is a full-width button at the BOTTOM of the money panel,
  *     after the "At the door today" line, 50pt tall, icon before the label.
- *   - Lifetime revenue is the card payout ledger (cash / paid another way,
- *     and a card sale until it is processed, are not in it). With door sales
- *     today the panel never says "Your first sale will show here"; it names
- *     the figure "From card sales" instead, so it never contradicts itself.
+ *   - With door sales today the panel never says "Your first sale will show
+ *     here". #4928: lifetime revenue counts every paid sale (card, Tap to Pay,
+ *     cash at the door) as it happens, so the old "From card sales" label is
+ *     gone; it would now be false.
  *
  * FAILS ON REVERT: the button back in the header → T1; the first-sale line
- * shown next to door sales → T2.
+ * shown next to door sales, or "From card sales" back → T2.
  */
 /* eslint-disable @typescript-eslint/no-require-imports, import/first */
 import { afterEach, describe, expect, jest, test } from "@jest/globals";
@@ -119,7 +119,8 @@ describe("#4389 HT — Take a payment, full width at the bottom of the money pan
   test("T2: with door sales today the panel never says 'Your first sale will show here'", () => {
     const withSales = render(true);
     expect(byId(withSales, "business-pulse-first-sale")).toHaveLength(0);
-    expect(byId(withSales, "business-pulse-card-sales")).toHaveLength(1);
+    expect(byId(withSales, "business-pulse-card-sales")).toHaveLength(0);
+    expect(withSales.findAll((n) => n.type === Text && n.props.children === "From card sales")).toHaveLength(0);
     TestRenderer.act(() => tree?.unmount());
     tree = null;
     const none = render(false);

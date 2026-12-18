@@ -944,7 +944,12 @@ export function phase3dContractDigest(manifest) {
 // #4847 merge of origin/main 8c86e577e3 (#4949 #4943 20290211004943..20290217104943, #4946, #4947, #4948): main's suites, inventory rows and filtered-replay skips kept beside the Flows rows; re-sealed.
 // #4847 Flows renumber 2: M51..M59 renamed to 20290218104847..20290226104847 (same order and slugs) to sort after #4943's 20290217104943 (latest applied in production); re-sealed.
 // #4847 merge of origin/main 11cf4f8ea3 (#4953 #4569 20290218004569, #4955 #4943 20290218004943): main's rows kept before the Flows rows, which stay last (20290218104847..20290226104847); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "d108c169c95b71f080ef3131824b6dc1aaf613949cb7c5d6d948670b1a4efe12";
+// #4928 polish: migration 20290227014928 (Admin Unsubscribed uses the host rule) registered after 20290217104943 in the #1857, #1931 and #2117 inventories, skipped by the pre-#1931 replay with 20290201004928, and its pg17 suite and sidecar added to the two #1931 inventories.
+// #4928 lifetime revenue: migration 20290227024928 (Host lifetime revenue counts every sale as it happens) registered after 20290227014928 in the #1857, #1931 and #2117 inventories, skipped by the pre-#1931 replay with 20290227014928, and its pg17 suite and sidecar added to the two #1931 inventories; re-sealed.
+// #4928 waiting sales and recent metrics: migrations 20290227034928 (Payments counts sales not yet filed) and 20290227044928 (Recent tiles carry Hub metrics) registered after 20290227024928 in the #1857, #1931 and #2117 inventories, skipped by the pre-#1931 replay with 20290227024928, and their pg17 suites and sidecars added to the two #1931 inventories; re-sealed.
+// #4928 renumber: after Flows #4957 (M51..M59 20290218104847..20290226104847, applied in production) the four #4928 migrations moved from 20290218014928..20290218044928 to 20290227014928..20290227044928 and now follow M59 in the #1857, #1931 and #2117 inventories; same pre-#1931 replay skips; re-sealed.
+// #4928 payout screen guard: issue_4928_payout_screen_reemit_hunks (structural test, sidecar, hunks) registered before the 20290227034928 pg17 suite in the #1931 and #2117 inventories; #3645 honest-states latest-definition check now skips only those guarded #4928 re-emits; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "52bf577fb246143e4121b9b27b2ed680f1bc6ab923923ff8aadd4fd94f6feb6a";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

@@ -5,7 +5,7 @@
  *  - mode "event": one event's reminders, timings and the second reminder's code;
  *  - mode "brand": the brand default every new event follows (no code: codes are per event).
  *
- * Light and dark follow the device through `useHostTheme` (the Host redesign's theme owner).
+ * Colours follow `useHostShellTheme` (dark, like the Edit brand sections around it).
  * Every change saves at once; a refused save puts the last stored value back with a toast.
  * Preview the emails is not offered in this slice (it needs a render endpoint).
  */
@@ -13,7 +13,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { radius, space, type } from "../../constants/designSystem";
-import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
+import { useHostShellTheme, type HostTheme } from "../../hooks/useHostTheme";
 import {
   useCheckoutReminderSettings,
   useSaveCheckoutReminderSettings,
@@ -68,7 +68,7 @@ export const CheckoutRemindersSettings: React.FC<CheckoutRemindersSettingsProps>
   brandName,
   onBack,
 }) => {
-  const theme = useHostTheme();
+  const theme = useHostShellTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   const scopeEventId = mode === "event" ? eventId : null;
   const query = useCheckoutReminderSettings(brandId, scopeEventId);

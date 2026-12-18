@@ -65,6 +65,7 @@ import {
 
 import {
   EventListCard,
+  isHubEventCardType,
   type EventCardStatus,
 } from "../../../src/components/event/EventListCard";
 import { DraftSelectBar } from "../../../src/components/offering/DraftSelectBar";
@@ -287,19 +288,25 @@ export default function EventsTab(): React.ReactElement {
   const liveEventEntries = useMemo<
     { event: LiveEvent; status: EventCardStatus }[]
   >(() => {
-    return liveEvents.map((e) => ({ event: e, status: deriveCardStatus(e) }));
+    // #4928 — only rows the card can draw (events and RSVPs). An experience
+    // or trip row would render an empty cell and inflate the "All" count.
+    return liveEvents
+      .filter((e) =>
+        isHubEventCardType((e as { event_type?: string }).event_type),
+      )
+      .map((e) => ({ event: e, status: deriveCardStatus(e) }));
   }, [liveEvents]);
 
   const counts = useMemo<Record<EventFilter, number>>(() => {
     const c: Record<EventFilter, number> = {
-      all: liveEvents.length + drafts.length,
+      all: liveEventEntries.length + drafts.length,
       live: liveEventEntries.filter((e) => e.status === "live").length,
       upcoming: liveEventEntries.filter((e) => e.status === "upcoming").length,
       draft: drafts.length,
       past: liveEventEntries.filter((e) => e.status === "past").length,
     };
     return c;
-  }, [liveEvents.length, drafts.length, liveEventEntries]);
+  }, [drafts.length, liveEventEntries]);
 
   // Default filter: Upcoming (Q-9-12); fallback chain.
   const defaultFilter = useMemo<EventFilter>((): EventFilter => {
@@ -882,6 +889,7 @@ export default function EventsTab(): React.ReactElement {
                 return (
                   <View
                     key={item.key}
+                    testID="hub-events-cell"
                     style={isWideDesktop ? styles.desktopListCell : undefined}
                   >
                     <EventListCard
@@ -1257,11 +1265,15 @@ const styles = StyleSheet.create({
   desktopListGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
+    // #4928 — every cell in a row stretches to the tallest card.
+    alignItems: "stretch",
     gap: 0,
     marginHorizontal: -space[1],
   },
   desktopListCell: {
     width: `${100 / DESKTOP_HUB_GRID_COLUMNS}%`,
+    // #4928 — the card host fills the cell so a row of mixed cards is level.
+    alignItems: "stretch",
     paddingHorizontal: space[1],
     marginBottom: space[2],
   },

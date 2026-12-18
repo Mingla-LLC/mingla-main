@@ -4,7 +4,7 @@
  * Only people who have not paid are listed; the moment someone pays they leave this page (the
  * server lists status 'unfinished' only). The top card totals what came back after reminders.
  * Phone: the recovered card, a Name search and rows. Host web (wide desktop): four stat cards and
- * the Person · Cart · Left · Status table. Light and dark follow `useHostTheme`.
+ * the Person · Cart · Left · Status table. Colours follow `useHostShellTheme` (dark, like the event pages around it).
  *
  * Contact is never shown or read here (D6-B, I-4928-HOST-NO-CONTACT): each row reads
  * "Contact hidden", and Mingla sends. S4: a sticky "Message all {n}" (only people still waiting)
@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { radius, space, type } from "../../constants/designSystem";
-import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
+import { useHostShellTheme, type HostTheme } from "../../hooks/useHostTheme";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import {
   useStopUnfinishedReminders,
@@ -70,7 +70,7 @@ export const UnfinishedCheckoutsScreen: React.FC<UnfinishedCheckoutsScreenProps>
   onOpenSettings,
   onMessage,
 }) => {
-  const theme = useHostTheme();
+  const theme = useHostShellTheme();
   const palette = useMemo(() => unfinishedPalette(theme), [theme]);
   const styles = useMemo(() => makeStyles(theme, palette), [theme, palette]);
   const { isWideDesktop } = useResponsiveLayout();

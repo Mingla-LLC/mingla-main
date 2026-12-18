@@ -17,6 +17,9 @@ export function useBrandPayoutScreen(
   return useQuery({
     queryKey: brandPayoutScreenKey(brandId ?? "none"),
     enabled: isAuthReady && user !== null && brandId !== null,
+    // #4928 — Home's lifetime revenue and Payments re-read when the app comes
+    // back to the foreground (stale only, so a recent read is not repeated).
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       // Keep the native Supabase/AsyncStorage graph behind the authenticated
       // query boundary. Screens may import this hook during headless render or

@@ -20,6 +20,7 @@ import {
   HONEST_PAYOUT_REEMITS,
   TARGET,
 } from "./issue_3645_honest_payout_states_reemit_hunks.ts";
+import { PAYOUT_SCREEN_REEMITS } from "./issue_4928_payout_screen_reemit_hunks.ts";
 
 const DIR = "supabase/migrations";
 const TARGET_FILE = TARGET.slice(DIR.length + 1);
@@ -83,11 +84,24 @@ Deno.test("#3645 honest states: the classifier is dropped and re-created with on
   );
 });
 
+/**
+ * Later re-emits that carry these bodies forward under their own hunk guard.
+ * #4928: brand_get_payout_screen, chained from TARGET, proved by
+ * issue_4928_payout_screen_reemit_hunks.structural.test.ts.
+ */
+const GUARDED_LATER: ReadonlyArray<{ fn: string; file: string; source: string }> =
+  PAYOUT_SCREEN_REEMITS.map((r) => ({ fn: r.fn, file: r.target.slice(DIR.length + 1), source: r.source }));
+
+Deno.test("#3645 honest states: the #4928 guard chains from this target", () => {
+  assertEquals(GUARDED_LATER[0]?.source, TARGET);
+});
+
 Deno.test("#3645 honest states: the target is still the latest definition of what it defines", () => {
   const mine = [...definitions(Deno.readTextFileSync(TARGET)).keys()];
   for (const file of files().filter((f) => f > TARGET_FILE)) {
     const later = definitions(Deno.readTextFileSync(`${DIR}/${file}`));
     for (const name of mine) {
+      if (GUARDED_LATER.some((g) => g.fn === name && g.file === file)) continue;
       assert(
         !later.has(name),
         `${file} redefines ${name}; declare its hunks against ${TARGET} in its own guard and update this test`,

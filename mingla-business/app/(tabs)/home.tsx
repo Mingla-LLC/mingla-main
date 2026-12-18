@@ -770,7 +770,8 @@ export default function HomeTab(): React.ReactElement {
     setToast({ visible: true, message: BRAND_SETUP_SHARED_COPY.k1.toast });
     router.setParams({ toast: undefined } as never);
   }, [params.toast, router]);
-  // Lifetime revenue is the card payout ledger; door sales today may not be in it.
+  // #4928: lifetime revenue counts door sales (cash, Tap to Pay) as soon as they are paid; this
+  // only keeps "Your first sale will show here" away while the figure re-reads.
   const hasDoorSalesToday = doorToday.count > 0;
   // #4389 HT — full width at the bottom of the money panel (never the header).
   const takePaymentButton = showTakePayment && homeBrandId !== null ? (

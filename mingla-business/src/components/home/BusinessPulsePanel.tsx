@@ -58,7 +58,8 @@ import {
   visibleDelta,
   visitsConversionLines,
 } from "../../utils/trafficAnalyticsMath";
-import { formatClearDate, isProviderHold, waitingForBankCents } from "../../utils/payoutScreen";
+import { formatClearDate, isProviderHold, waitingForBankCents,
+  waitingPayoutStatus } from "../../utils/payoutScreen";
 import { tripToLiveEvent } from "../../utils/tripToLiveEvent";
 import { GlassCard } from "../ui/GlassCard";
 import { Skeleton } from "../ui/Skeleton";
@@ -87,11 +88,10 @@ export interface BusinessPulsePanelProps {
    */
   moneyAction?: React.ReactNode;
   /**
-   * #4389 — sales exist that the lifetime figure does not count yet (today's
-   * door sales). Lifetime revenue is the card payout ledger, so it excludes
-   * cash / paid-another-way sales and a card sale until it is processed. When
-   * true the panel never says "Your first sale will show here" and names
-   * the figure "From card sales".
+   * #4389 / #4928 — door sales were taken today. Lifetime revenue counts every
+   * paid sale (card, Tap to Pay, cash at the door) as soon as it is paid, so
+   * this only stops the panel saying "Your first sale will show here" in the
+   * moment before the figure re-reads after a first door sale.
    */
   hasOtherSales?: boolean;
 }
@@ -646,13 +646,13 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
               : nextPayout?.hostState === "couldnt_send"
                 ? "Couldn’t send · check bank details"
                 : nextPayout === null
-                  ? ""
+                  ? waitingPayoutStatus(payoutData?.waitingSales ?? []) ?? ""
                   : `Next payout ${payoutDate(nextPayout.dueAt)}`;
   // #4736 — no bank yet: the card shows the SAME waiting total as the to-do
   // and Payments ("Waiting for your bank"), not a second "Coming to you".
   const waitingForBank = nextPayout?.hostState === "waiting_for_bank";
   const coming = waitingForBank
-    ? waitingForBankCents(payoutData?.releases ?? [])
+    ? waitingForBankCents(payoutData?.releases ?? []) + (payoutData?.waitingCents ?? 0)
     : payoutData?.comingToYouCents ?? 0;
   const comingLabel = waitingForBank ? "Waiting for your bank" : "Coming to you";
   const paidMonth = payoutData?.paidThisMonthCents ?? 0;
@@ -727,9 +727,7 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
             >
               {formatCurrencyRound(lifetime, currency, true)}
             </Text>
-            {hasOtherSales ? (
-              <Text style={styles.subline} testID="business-pulse-card-sales">From card sales</Text>
-            ) : lifetime === 0 ? (
+            {!hasOtherSales && lifetime === 0 ? (
               <Text style={styles.subline} testID="business-pulse-first-sale">Your first sale will show here</Text>
             ) : null}
             {otherCurrencies.map(([code, amount]) => (

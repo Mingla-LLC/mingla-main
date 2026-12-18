@@ -14,7 +14,7 @@ import React, { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { radius, space, type } from "../../constants/designSystem";
-import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
+import { useHostShellTheme, type HostTheme } from "../../hooks/useHostTheme";
 import type { UnfinishedPerson } from "../../services/unfinishedHostService";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Sheet } from "../ui/Sheet";
@@ -52,7 +52,7 @@ export const UnfinishedPersonSheet: React.FC<UnfinishedPersonSheetProps> = ({
   nowMs,
   onMessage,
 }) => {
-  const theme = useHostTheme();
+  const theme = useHostShellTheme();
   const palette = useMemo(() => unfinishedPalette(theme), [theme]);
   const styles = useMemo(() => makeStyles(theme, palette), [theme, palette]);
   const stopShown = person !== null && canStop && person.status !== "stopped";

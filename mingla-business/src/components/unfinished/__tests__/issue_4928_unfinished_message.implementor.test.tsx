@@ -549,4 +549,23 @@ describe("#4928 S4 rework — the S4 test findings", () => {
     expect(flat.alignSelf).toBe("center");
     expect(flat.maxWidth).toBe(480);
   });
+
+  // #4928 polish: the Review card's two buttons are the same width (Keep editing used to stretch
+  // past Send now), and the sticky bar's button sits in the same 720 column as the steps above it.
+  // FAILS-ON-REVERT: give Keep editing alignSelf "stretch" again, or drop the sticky bar's column.
+  test("P3-5 Review: Send now and Keep editing share one width; the sticky bar shares the column", async () => {
+    const flatOf = (n: Node | undefined): Record<string, unknown> => {
+      const raw = n === undefined ? [] : typeof n.props.style === "function" ? n.props.style({ pressed: false }) : n.props.style;
+      return Object.assign({}, ...([raw].flat(4).filter(Boolean) as Record<string, unknown>[]));
+    };
+    const t = await mount(composer());
+    const sticky = flatOf(t.root.findAllByProps({ testID: "unfinished-composer-sticky" })[0]);
+    expect(sticky.maxWidth).toBe(720);
+    expect(sticky.alignSelf).toBe("center");
+    await press(t, "unfinished-composer-review-button");
+    const send = flatOf(pressable(t, "unfinished-composer-send"));
+    const keep = flatOf(pressable(t, "unfinished-composer-keep-editing"));
+    for (const k of ["alignSelf", "maxWidth", "width"]) expect([k, keep[k]]).toEqual([k, send[k]]);
+    expect(send.maxWidth).toBe(480);
+  });
 });
