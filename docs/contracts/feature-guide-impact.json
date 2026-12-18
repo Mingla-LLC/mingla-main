@@ -7902,6 +7902,28 @@
         "supabase/functions/unfinished-checkout/handler.ts",
         "supabase/functions/unfinished-checkout/index.ts"
       ]
+    },
+    {
+      "capability_key": "discover-events",
+      "paths": [
+        "mingla-business/api/explore/v1/discover.js",
+        "supabase/functions/_shared/discoverSnapshot.ts",
+        "supabase/migrations/20290212004943_issue_4943_serving_discover.sql",
+        "supabase/migrations/20290213004943_issue_4943_discover_freshness.sql",
+        "supabase/migrations/20290214004943_issue_4943_discover_trips_experiences.sql",
+        "supabase/migrations/20290215004943_issue_4943_discover_venues.sql",
+        "supabase/migrations/20290216004943_issue_4943_discover_stays.sql",
+        "supabase/migrations/20290217004943_issue_4943_discover_city_snapshots.sql",
+        "supabase/migrations/20290217104943_issue_4943_register_discover_point_gate_carrier.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-swipe-deck",
+      "paths": [
+        "mingla-business/api/explore/v1/places.js",
+        "supabase/functions/_shared/servingClient.ts",
+        "supabase/migrations/20290211004943_issue_4943_serving_place_cells.sql"
+      ]
     }
   ]
 }

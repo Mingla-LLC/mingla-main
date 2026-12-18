@@ -378,6 +378,19 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "chunk; the save, resume, host and Message code already moved to on-intent chunks. " +
       "Measured +4,642 B __common against main. The threshold is unchanged.",
   }),
+  Object.freeze({
+    issue: 4764,
+    pr: 4947,
+    headRef: "4764-boot-ceiling-1217",
+    common: 5_000,
+    expiresAfter: "2026-12-31",
+    approvedBy: "Seth, 2026-12-17",
+    reason:
+      "#4764: raw hard-ceiling correction. Main's unrecorded growth from #4944 (+4,586 B " +
+      "__common) is the whole measured movement; this PR changes only CI limits and no app " +
+      "code, and the size record (#4945) cannot merge until the ceiling rises. The threshold " +
+      "is unchanged.",
+  }),
 ]);
 
 /**

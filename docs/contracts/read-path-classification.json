@@ -1,0 +1,1756 @@
+{
+  "schemaVersion": 1,
+  "issue": "#4943",
+  "scopes": [
+    {
+      "id": "explorer_app",
+      "path": "app-mobile/src"
+    },
+    {
+      "id": "public_web_server",
+      "path": "mingla-business/server"
+    },
+    {
+      "id": "public_web_routes",
+      "path": "mingla-business/api"
+    },
+    {
+      "id": "edge_discover_cards",
+      "path": "supabase/functions/discover-cards"
+    },
+    {
+      "id": "edge_discover_merged_events",
+      "path": "supabase/functions/discover-merged-events"
+    },
+    {
+      "id": "edge_serving_client",
+      "path": "supabase/functions/_shared/servingClient.ts"
+    },
+    {
+      "id": "edge_discover_snapshot",
+      "path": "supabase/functions/_shared/discoverSnapshot.ts"
+    }
+  ],
+  "reads": {
+    "accept_friend_request_atomic": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "accept_pair_request_atomic": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "accept_session_with_prefs": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "ad_pixel_public_config": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "pendingCallers": [
+        "mingla-business/api/ad-pixel-config.js"
+      ]
+    },
+    "add_friend_to_session": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "add_group_members": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "admin_config": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "Rollout switches; cached 60 s per edge isolate.",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts",
+        "supabase/functions/discover-merged-events/_v2_handler.ts"
+      ]
+    },
+    "appsflyer_devices": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "archived_holidays": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "avatars": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "backfill_user_activity_history": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "biz_brand_follow_set_channel_v1": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "biz_set_show_me_as_going": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "blocked_users": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_card_message_reads": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_card_messages": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_card_rsvps": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_collaborators": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_experiences": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_message_reactions": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_message_reads": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_messages": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_participant_presence": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_saved_cards": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_user_swipe_states": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "board_votes": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "boards": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_covers": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_enquiries": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_enquiry_get_thread": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_enquiry_guest_reply": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_enquiry_my_plans": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_enquiry_public_profile": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_enquiry_report": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_enquiry_send": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_follow_channel_prefs": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_follows": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_form_my_response": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_form_report_capability": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_forms_my_pending": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_guest_brand_reactions": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brand_team_members": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "brands": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "business_public_brands_view": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "business_public_events_view": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "calculate_user_vibes": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "calendar_entries": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "channel_suppressions": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "check_session_creation_allowed": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "claim_brand_enquiries_for_user": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "claim_brand_subscriptions_for_user": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "claim_explorer_activation": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "claim_friend_share_link": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "collaboration_invites": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "collaboration_sessions": {
+      "kind": "table",
+      "class": "per_user"
+    },
+    "conversation_participant_lifecycle": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "conversation_participants": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "conversation_presence": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "conversations": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "create_group_chat": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "creator_media_jobs": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "creator_profiles": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "custom_holidays": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "decide_group_join_request": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "direct_message_reactions": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "discover_city_watch": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "discover_city_watch_subscribe": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "discover_city_watch_unsubscribe": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "discover_merged_events_cache": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_distributed-cache.ts",
+        "supabase/functions/discover-merged-events/_v2_tm_pool.ts"
+      ]
+    },
+    "discover_v2_city_context": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "snapshot",
+      "builderOnly": true,
+      "pendingStep": "legacy fallback behind admin_config issue_4943_discover_snapshot_pct (and for kinds other than events); delete once 100% is proven",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_handler.ts"
+      ],
+      "note": "Events, facets and city context are served from serving_discover_snapshots via _shared/discoverSnapshot.ts (I-4943-DISCOVER-A1)."
+    },
+    "discover_v2_claim_tm_budget": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_tm_pool.ts"
+      ]
+    },
+    "discover_v2_facets": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "snapshot",
+      "builderOnly": true,
+      "pendingStep": "legacy fallback behind admin_config issue_4943_discover_snapshot_pct (and for kinds other than events); delete once 100% is proven",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_handler.ts"
+      ],
+      "note": "Events, facets and city context are served from serving_discover_snapshots via _shared/discoverSnapshot.ts (I-4943-DISCOVER-A1)."
+    },
+    "discover_v2_facets_exact": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "builderOnly": true,
+      "sqlOnly": true,
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "note": "Called inside discover_v2_facets.",
+      "pendingCallers": []
+    },
+    "discover_v2_items": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "snapshot",
+      "builderOnly": true,
+      "pendingStep": "legacy fallback behind admin_config issue_4943_discover_snapshot_pct (and for kinds other than events); delete once 100% is proven",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_handler.ts"
+      ],
+      "note": "Events pages are served from serving_discover_snapshots; the other kinds still use this RPC."
+    },
+    "discover_v2_option_count": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "builderOnly": true,
+      "sqlOnly": true,
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "note": "Called inside discover_v2_facets_exact (the N+1 loop).",
+      "pendingCallers": []
+    },
+    "discover_v2_tm_budget_available": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_tm_pool.ts"
+      ]
+    },
+    "discover_v2_window": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_handler.ts"
+      ]
+    },
+    "end_dm_collab": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "event_dates": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "events": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "events_with_master_date_view": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "fetch_user_going_rsvps": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "fetch_user_rsvp_party_passes": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "friend_requests": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "friends": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "fx_latest_servable_snapshot": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "fx_rate_snapshots": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "get_brand_follower_count": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_brand_follower_counts": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_effective_tier": {
+      "kind": "rpc",
+      "class": "per_user"
+    },
+    "get_my_profile": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_or_create_direct_conversation": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_or_create_friend_share_link": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_or_create_group_link": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_user_circle": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_user_frequent_locations": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_user_monthly_stats": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "get_user_timeline": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "group_join_requests": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "group_link_preview": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "has_block_between": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "has_recent_report": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "hide_messages_for_me": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "increment_place_engagement": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "is_blocked_by": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_1384_query_servable_places_by_signal": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "snapshot",
+      "builderOnly": true,
+      "pendingStep": "legacy branch kept behind admin_config issue_4943_places_snapshot_pct for rollout and rollback; delete the branch once 100% is proven",
+      "note": "Replaced on the request path by serving_place_cells via servingClient (I-4943-A1).",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "issue_1384_supported_currencies": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "pendingCallers": [
+        "app-mobile/src/services/publicVenueService.ts",
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "issue_2009_event_discovery_generation": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_v2_handler.ts",
+        "supabase/functions/discover-merged-events/index.ts"
+      ]
+    },
+    "issue_3281_my_rsvp_add_ons": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_3682_explorer_friends_reach_v1": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_3682_set_brand_circle_exit_v1": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_3682_set_friends_reach_v1": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_3872_my_earnings_summary": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_3969_friend_profile": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_3969_pair_partner_details": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_3969_resolve_person": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4114_chat_media_quota": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4382_create_customer_ticket": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4382_register_support_attachment": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4382_ticket_product_stage": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4459_dismiss_removed_brand_guest_chat": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4459_leave_brand_guest_chat": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4459_list_brand_guest_members": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4459_my_brand_guest_status": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4459_my_removed_brand_guest_chats": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4459_rejoin_brand_guest_chat": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4459_send_brand_guest_message": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4490_flag_on": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "Feature switch; cached 60 s per edge isolate.",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/hostedLead.ts"
+      ]
+    },
+    "issue_4490_hosted_places_by_venue_type": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "issue_4490_hosted_places_by_venue_type_intersection": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "Per collaboration session (participants' circles)."
+    },
+    "issue_4490_hosted_servable_places": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "issue_4490_hosted_servable_places_intersection": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "Per collaboration session (participants' circles)."
+    },
+    "issue_4490_hosted_venue_types_near": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "issue_4630_my_brand_chat_activity": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4630_my_brand_chat_summary": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "issue_4943_serving_discover": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "snapshot_read",
+      "note": "The read of a prebuilt per-city Discover snapshot; called only by the CDN route on a cache miss.",
+      "allowedCallers": [
+        "mingla-business/api/explore/v1/discover.js"
+      ]
+    },
+    "issue_4943_serving_place_cell": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "snapshot_read",
+      "note": "The primary-key read of a prebuilt public cell snapshot; called only by the CDN route on a cache miss.",
+      "allowedCallers": [
+        "mingla-business/api/explore/v1/places.js"
+      ]
+    },
+    "join_group_by_link": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "leave_group_conversation": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "link_requests": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "list_connection_conversation_access": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "list_content_share_recipients": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "list_public_search_sitemap": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "pendingCallers": [
+        "mingla-business/api/sitemap.js"
+      ]
+    },
+    "local_reviews": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "message_media_views": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "message_reads": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "messages": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "muted_users": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "notification_categories": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "notification_channel_prefs": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "notification_preferences": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "notifications": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "orders": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pair_requests": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pairings": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "peer_list_event_guests": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pending_invites": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pending_pair_invites": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pending_session_invites": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_aggregate_collab_prefs": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "Per collaboration session."
+    },
+    "pg_brand_can_collect": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "pendingCallers": [
+        "app-mobile/src/hooks/useConsumerTripDetail.ts",
+        "mingla-business/server/buyGateAnswers.js"
+      ]
+    },
+    "pg_brand_experiences_for_place": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_brands_can_collect": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_deck_venue_facts": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_direct_event_checkout_bundle": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "note": "Already behind a 5 s CDN route for the web; the app still calls it directly.",
+      "pendingCallers": [
+        "app-mobile/src/hooks/useBrandBySlug.ts",
+        "app-mobile/src/hooks/usePublicEventBySlug.ts",
+        "mingla-business/api/event-calendar.js",
+        "mingla-business/api/event-checkout-bundle.js",
+        "mingla-business/server/socialPreview.js"
+      ]
+    },
+    "pg_discover_business_events": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_business-query.ts"
+      ]
+    },
+    "pg_eligible_experiences_for_deck": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "pendingCallers": [
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "pg_experience_slot_availability": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_claim_identifiers": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_event_guest_pack": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_experience_stops": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_order_ticket_states": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_purchase_share_flags": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_shared_purchases": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_source_refund_summaries": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_my_stay_reservation_groups": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_brand_upcoming": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_event_tier_pricing": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_experience_by_slug": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "pendingCallers": [
+        "app-mobile/src/hooks/useConsumerExperienceDetail.ts",
+        "mingla-business/api/experience-checkout-bundle.js"
+      ]
+    },
+    "pg_public_experiences_by_brand": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_menu_item_sales": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_menu_modifiers": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_rsvp_by_slug": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "pendingCallers": [
+        "app-mobile/src/hooks/usePublicRsvpBySlug.ts",
+        "app-mobile/src/services/publicEventSeedService.ts",
+        "app-mobile/src/services/rsvpDeckService.ts",
+        "mingla-business/api/event-calendar.js",
+        "mingla-business/api/rsvp-event-bundle.js"
+      ]
+    },
+    "pg_public_social_proof": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_stay_details": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_stays_discover": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_ticket_checkout_access_state": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "note": "Stays live by design (only when the buyer taps Buy).",
+      "pendingCallers": [
+        "mingla-business/server/buyGateAnswers.js"
+      ]
+    },
+    "pg_public_trip_by_slug": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "pendingCallers": [
+        "app-mobile/src/hooks/useConsumerTripDetail.ts",
+        "mingla-business/api/trip-checkout-bundle.js"
+      ]
+    },
+    "pg_public_trip_guide": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_trips_by_brand": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_venue_ordering_state": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_public_venue_page": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_published_trips_public": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_release_discover_cache_build_lock": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_distributed-cache.ts"
+      ]
+    },
+    "pg_ticket_offer_to_friend": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_ticket_take_back": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_try_discover_cache_build_lock": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 1b: Discover snapshots (serving_discover_city) and /api/explore/v1/discover",
+      "pendingCallers": [
+        "supabase/functions/discover-merged-events/_distributed-cache.ts"
+      ]
+    },
+    "pg_venue_available_slots": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "pg_venue_reservable_for_place": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "place_discovery_range_for_viewer": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "place_discovery_ranges_for_viewer": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "Bounded per-viewer price projection (FX), by place id; on the snapshot path only for candidates priced in another currency.",
+      "pendingCallers": [
+        "supabase/functions/_shared/servingClient.ts",
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "place_pool": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "Primary-key hydration of the rows a deck keeps (<= deck size); never a scan on the snapshot path.",
+      "pendingCallers": [
+        "app-mobile/src/services/localProgramService.ts",
+        "supabase/functions/_shared/servingClient.ts",
+        "supabase/functions/discover-cards/index.ts"
+      ]
+    },
+    "place_reviews": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "place_scores": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "Server-side score read for the rows a deck keeps (by place id, <= deck size): the public snapshot carries order only, so card scores come from here.",
+      "pendingCallers": [
+        "supabase/functions/_shared/servingClient.ts"
+      ]
+    },
+    "plan_cancel": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "plan_lock": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "preferences": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "profiles": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "public_menus_view": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "query_servable_places_by_signal_intersection": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "Per collaboration session (participants' circles)."
+    },
+    "recalculate_user_level": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "recommendation_history": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "record_engagement": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "record_install_attribution": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "referral_credits": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "remove_friend_atomic": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "remove_group_member": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "remove_participant_prefs": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "reservations": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "reset_friend_share_link": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "reset_group_link": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "resolve_content_share_native_card": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "resolve_native_content_card_snapshots": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "resolve_public_search_document": {
+      "kind": "rpc",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "step 2: public pages cached at the CDN, hydration embedded",
+      "pendingCallers": [
+        "mingla-business/server/publicSearchDocument.js"
+      ]
+    },
+    "rpc_admin_lock_and_schedule_card": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "rpc_post_collab_dead_end_banner": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "rpc_record_swipe_and_check_match": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "saved_card": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "search_plan_places": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "seeding_cities": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "send_content_share_message": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "session_curated_cache": {
+      "kind": "table",
+      "class": "per_user"
+    },
+    "session_deck_cards": {
+      "kind": "table",
+      "class": "per_user"
+    },
+    "session_deck_versions": {
+      "kind": "table",
+      "class": "per_user"
+    },
+    "session_participants": {
+      "kind": "table",
+      "class": "per_user"
+    },
+    "set_conversation_lifecycle": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "set_conversation_list_state": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "set_group_admin": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "set_group_link_approval": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "set_marketing_suppression": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "share_history": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "smart_notifications": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "social_posts": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "start_dm_collab": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "subscriptions": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "support_attachments": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "support_tickets": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "ticket_types": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "tickets": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "trip_intake_schemas": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "unhide_messages_for_me": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "unpair_atomic": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "unsend_messages": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "upsert_participant_prefs": {
+      "kind": "rpc",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_activity": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_activity_history": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_interactions": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_levels": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_location_history": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_preference_learning": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_reports": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_timeline": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_vibes": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "user_visits": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "venue_public_view": {
+      "kind": "table",
+      "class": "unreviewed",
+      "classifyInStep": 3,
+      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    }
+  }
+}
