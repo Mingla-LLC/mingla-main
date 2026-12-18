@@ -7,6 +7,7 @@
 import {
   BRAND_REACTION_USER_ID,
   brandGuestAttachmentsAllowed,
+  brandGuestFilesAllowed,
   brandGuestMediaFor,
   brandGuestMediaRpcArgs,
   brandGuestViewOnceAllowed,
@@ -32,6 +33,16 @@ describe('#4931 D7 attachments in a brand Guest chat', () => {
     expect(source).toContain('brandGuestAttachmentsAllowed(allowAttachments, brandGuest)');
     expect(source).toContain('const viewOnce = viewOnceAllowed && attachViewOnce;');
     expect(source).not.toContain('allowAttachments && !brandGuest;');
+  });
+  it('never offers File in a brand Guest chat, so a guest cannot pick one the send refuses (adversarial)', () => {
+    expect(brandGuestFilesAllowed(true, { removed: false })).toBe(false);
+    expect(brandGuestFilesAllowed(true, {})).toBe(false);
+    expect(brandGuestFilesAllowed(true, null)).toBe(true);
+    expect(brandGuestFilesAllowed(false, null)).toBe(false);
+    const source = fs.readFileSync(path.join(__dirname, '../../components/MessageInterface.tsx'), 'utf8');
+    expect(source).toContain('const filesAllowed = brandGuestFilesAllowed(allowFiles, brandGuest);');
+    expect(source).toContain('allowFiles={filesAllowed}');
+    expect(source).not.toContain('allowFiles={allowFiles}');
   });
 });
 
