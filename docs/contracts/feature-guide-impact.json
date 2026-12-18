@@ -5981,7 +5981,8 @@
         "mingla-business/src/components/people/PersonComparisonCard.tsx",
         "mingla-business/src/components/people/PersonDetailSections.tsx",
         "mingla-business/src/components/people/PersonDetailView.tsx",
-        "mingla-business/src/components/people/PersonMaintenanceFlow.tsx"
+        "mingla-business/src/components/people/PersonMaintenanceFlow.tsx",
+        "supabase/migrations/20290218004943_issue_4943_brand_reach_queue.sql"
       ]
     },
     {
