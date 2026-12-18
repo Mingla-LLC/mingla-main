@@ -929,6 +929,8 @@ export function phase3dContractDigest(manifest) {
 // #4928 S6: the Admin pg17 suite (issue_4928_unfinished_admin.implementor.pg17.test.sql) registered beside the S1-S5 suites in the #1931 and #2117 inventories; re-sealed.
 // #4931 guest roster speed: 20290131004931 registered in the #1857, #1931 and #2117 inventories and skipped by exact filename in both filtered pre-#1931 replays.
 // #4928: migration renamed 20290131004928 → 20290201004928 to sort after #4931's 20290131004931 (latest applied in production); re-sealed.
+// #4943 read architecture: migrations 20290211004943..20290217004943 registered in the #1857, #1931 and #2117 inventories and their five pg17 suites and sidecars in #1931 and #2117; the Discover snapshot migrations (freshness, trips_experiences, venues, stays, city_snapshots on the pre-#1931 lane; venues, stays, city_snapshots on the pre-#2117 lane) skipped by exact filename in the filtered replays (they need brand_discounts, venue_membership_*, discover_v2_radius_km, issue_4174_explorer_brand_visible); re-sealed.
+// #4943 interim chain: 20290212 (four-argument serving_discover, dropped by 20290217) skipped in the pre-#1931 replay, and 20290212 to 20290214 in the pre-#2117 replay, so no lane ends with the interim anon-executable function; re-sealed.
 // #4847 M51 Flows foundation: migration 20290202104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 M52 Flows server rules: migration 20290203104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 M53 Flows admin reads: migration 20290204104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered replays like M52; re-sealed.
@@ -937,7 +939,8 @@ export function phase3dContractDigest(manifest) {
 // #4847 Flows renumber: after merging origin/main 9fa233ecff (#4931 20290125004931 and 20290130004931 kept before the Flows rows), M51..M59 renamed from 20290124104847..20290201104847 to 20290202104847..20290210104847 (same order, after every migration on main); re-sealed. MANIFEST.json phase3eContractSha256 matches.
 // #4847 whole-branch tester: registered the tester adversarial pg17 suite and its sidecar after the M52 server-rules suite in the #1931 and #2117 inventories; re-sealed.
 // #4847 merge of origin/main ba0068a9d9 (#4944 #4928, #4941 #4931 20290131004931): main rows kept before the Flows rows (20290131004931, 20290201004928, then M51..M59 20290202104847..20290210104847); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "9cad552cf8cea4952aebdf8705105020c3fb3610d084641e8fd2f9f44805a061";
+// #4847 merge of origin/main 8c86e577e3 (#4949 #4943 20290211004943..20290217104943, #4946, #4947, #4948): main's suites, inventory rows and filtered-replay skips kept beside the Flows rows; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "92ce3b3a42a69cc6d5916eb650683d41bd0566a5f212f525a4df0fda58794f7d";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
