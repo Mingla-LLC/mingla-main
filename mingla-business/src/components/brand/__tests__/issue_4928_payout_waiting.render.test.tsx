@@ -107,7 +107,8 @@ const group = (patch: Partial<WaitingSaleGroupDTO>): WaitingSaleGroupDTO => ({
   netCents: 21_010_000,
   firstSoldAt: iso(-20 * HOUR),
   lastSoldAt: iso(-20 * HOUR),
-  expectedAt: iso(4 * HOUR),
+  // Already due (not late) so it reads "today" at any hour and in any time zone.
+  expectedAt: iso(-HOUR),
   late: false,
   feeKnown: true,
   ...patch,
