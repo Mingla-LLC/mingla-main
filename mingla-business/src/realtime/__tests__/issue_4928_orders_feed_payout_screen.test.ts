@@ -52,6 +52,7 @@ jest.mock("../../diagnostics/sentry", () => ({ captureException: () => undefined
 import { emitOrderChange, resetRealtime } from "./issue4888Harness";
 import { useBrand, useBrands } from "../../hooks/useBrands";
 import { brandKeys } from "../../hooks/brandKeys";
+import { businessRecentKeys } from "../../services/businessRecentKeys";
 import { queryClient as appQueryClient } from "../../config/queryClient";
 import { __resetOrdersFeedsForTests, ORDERS_FEED_FLUSH_MS } from "../ordersFeed";
 
@@ -69,7 +70,7 @@ const tick = async (ms: number): Promise<void> => {
   });
 };
 
-const runs = { mine: 0, other: 0, nested: 0 };
+const runs = { mine: 0, other: 0, nested: 0, recent: 0, recentOther: 0 };
 
 const makeClient = (): InstanceType<typeof QueryClient> => {
   const client = new QueryClient({ defaultOptions: appQueryClient.getDefaultOptions() });
@@ -77,6 +78,9 @@ const makeClient = (): InstanceType<typeof QueryClient> => {
     [brandKeys.payoutScreen(BRAND), () => { runs.mine++; }],
     [brandKeys.payoutScreen(OTHER), () => { runs.other++; }],
     [[...brandKeys.payoutScreen(BRAND), "nested"], () => { runs.nested++; }],
+    // #4928 PS-4 — Home > Recent pages (hydrated tiles carry each item's sales).
+    [businessRecentKeys.page(ACC, BRAND, 1, "c"), () => { runs.recent++; }],
+    [businessRecentKeys.page(ACC, OTHER, 1, "c"), () => { runs.recentOther++; }],
   ] as const) {
     new QueryObserver(client, {
       queryKey: [...key],
@@ -97,6 +101,8 @@ beforeEach(() => {
   runs.mine = 0;
   runs.other = 0;
   runs.nested = 0;
+  runs.recent = 0;
+  runs.recentOther = 0;
 });
 
 afterEach(() => {
@@ -123,6 +129,8 @@ describe("#4928 an order change refreshes the brand's lifetime revenue", () => {
     expect(runs.mine - base.mine).toBe(1); // PS-1
     expect(runs.other - base.other).toBe(0); // PS-2
     expect(runs.nested - base.nested).toBe(0); // PS-3
+    expect(runs.recent - base.recent).toBe(1); // PS-4 the touched brand's Recent pages
+    expect(runs.recentOther - base.recentOther).toBe(0); // PS-4 not another brand's
 
     await TestRenderer.act(async () => tree.unmount());
     client.clear();

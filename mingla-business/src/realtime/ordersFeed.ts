@@ -31,6 +31,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { brandKeys } from "../hooks/brandKeys";
+import { businessRecentKeys } from "../services/businessRecentKeys";
 import { reportNonFatal } from "../diagnostics/reportNonFatal";
 
 /** At most one flush per this window per account (SC-2). */
@@ -149,6 +150,14 @@ const flush = (entry: FeedEntry): void => {
       // sale the moment it is paid, so an order change refreshes it too.
       void qc.invalidateQueries(
         { queryKey: brandKeys.payoutScreen(brandId), exact: true },
+        { cancelRefetch: false },
+      );
+    }
+    for (const brandId of brandIds) {
+      // #4928 — Home > Recent tiles carry each item's sales; refresh the
+      // touched brand's pages (prefix match covers every page and cursor).
+      void qc.invalidateQueries(
+        { queryKey: businessRecentKeys.pages(entry.accountId, brandId) },
         { cancelRefetch: false },
       );
     }
