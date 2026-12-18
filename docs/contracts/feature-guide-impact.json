@@ -2278,7 +2278,10 @@
         "mingla-business/src/services/screenTracking.ts",
         "mingla-business/src/components/brandContact/PinnedBottomBar.tsx",
         "mingla-business/src/components/brandContact/PinnedBottomBar.web.tsx",
-        "packages/offering-rendering/priceFromLabel.ts"
+        "packages/offering-rendering/priceFromLabel.ts",
+        "mingla-business/src/store/businessRecentStoreCore.ts",
+        "mingla-business/src/store/businessRecentTypes.ts",
+        "supabase/migrations/20290218044928_issue_4928_recent_metrics.sql"
       ]
     },
     {
@@ -3717,7 +3720,13 @@
         "supabase/migrations/20280707424430_issue_4430_gig_money_and_notices.sql",
         "supabase/migrations/20281119003645_issue_3645_payout_claim_snapshots.sql",
         "supabase/migrations/20281208013645_issue_3645_honest_payout_states.sql",
-        "supabase/functions/payout-release-sweep/index.ts"
+        "supabase/functions/payout-release-sweep/index.ts",
+        "mingla-business/src/hooks/useBrandPayoutScreen.ts",
+        "mingla-business/src/hooks/useOfferingPayoutMoney.ts",
+        "mingla-business/src/utils/minglaFeeTaken.ts",
+        "mingla-business/src/realtime/ordersFeed.ts",
+        "supabase/migrations/20290218024928_issue_4928_lifetime_revenue_live.sql",
+        "supabase/migrations/20290218034928_issue_4928_payout_waiting_sales.sql"
       ]
     },
     {
@@ -7911,7 +7920,8 @@
         "supabase/functions/unfinished-checkout-remind/remind.ts",
         "supabase/functions/unfinished-checkout/function-policy.json",
         "supabase/functions/unfinished-checkout/handler.ts",
-        "supabase/functions/unfinished-checkout/index.ts"
+        "supabase/functions/unfinished-checkout/index.ts",
+        "supabase/migrations/20290218014928_issue_4928_admin_unsubscribed_matches_host.sql"
       ]
     },
     {
