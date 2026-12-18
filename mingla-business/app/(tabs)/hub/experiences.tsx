@@ -46,7 +46,7 @@ import {
   space,
   type,
 } from "../../../src/constants/designSystem";
-import { DESKTOP_HUB_GRID_COLUMNS } from "../../../src/constants/desktopLayout";
+import { useHubGridColumns } from "../../../src/hooks/useHubGridColumns";
 import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { useDraftMultiSelect } from "../../../src/hooks/useDraftMultiSelect";
 import { useDiscardOfferingDrafts } from "../../../src/hooks/useDiscardOfferingDrafts";
@@ -135,6 +135,7 @@ export default function HubExperiencesRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { isWideDesktop } = useResponsiveLayout();
+  const hubGrid = useHubGridColumns();
   const currentBrand = useCurrentBrand();
   const experiencesQuery = useExperiencesByBrand(currentBrand?.id ?? null);
 
@@ -366,6 +367,7 @@ export default function HubExperiencesRoute(): React.ReactElement {
               </Text>
             ) : null}
             <View
+              onLayout={isWideDesktop ? hubGrid.onLayout : undefined}
               style={[styles.list, isWideDesktop && styles.desktopListGrid]}
             >
               {filteredExperiences.map((exp) => {
@@ -374,7 +376,11 @@ export default function HubExperiencesRoute(): React.ReactElement {
                 return (
                   <View
                     key={exp.id}
-                    style={isWideDesktop ? styles.desktopListCell : undefined}
+                    style={
+                      isWideDesktop
+                        ? [styles.desktopListCell, { width: hubGrid.cellWidth }]
+                        : undefined
+                    }
                   >
                     <ExperienceListCard
                       experience={exp}
@@ -597,7 +603,6 @@ const styles = StyleSheet.create({
     marginHorizontal: -space[1],
   },
   desktopListCell: {
-    width: `${100 / DESKTOP_HUB_GRID_COLUMNS}%`,
     paddingHorizontal: space[1],
     marginBottom: space[2],
   },

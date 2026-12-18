@@ -35,6 +35,19 @@ export const DESKTOP_TOP_INSET = 16;
 export const DESKTOP_HUB_GRID_COLUMNS = 4;
 
 /**
+ * #4928 — the narrowest a Hub card may be drawn. DESKTOP_HUB_GRID_COLUMNS is
+ * the maximum; the grid uses fewer columns when the content area is narrow.
+ */
+export const DESKTOP_HUB_CARD_MIN_WIDTH = 320;
+
+// MINGLA-INVARIANT: I-4928-HUB-GRID-FITS-WIDTH | issue #4928 | Hub desktop grids never draw a card narrower than DESKTOP_HUB_CARD_MIN_WIDTH; columns = clamp(floor(width / min), 1, 4).
+export function hubGridColumns(containerWidth: number): number {
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) return 1;
+  const fit = Math.floor(containerWidth / DESKTOP_HUB_CARD_MIN_WIDTH);
+  return Math.min(DESKTOP_HUB_GRID_COLUMNS, Math.max(1, fit));
+}
+
+/**
  * Desktop wizard rail gives creation flows a navigable left pane while the
  * form stays in a readable column. #4420: the clickable step list is 280 wide
  * (kit `--size-step-list`) and the form column is 720 (was 260 / 1120).
