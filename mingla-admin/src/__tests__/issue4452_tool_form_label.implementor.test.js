@@ -48,6 +48,8 @@ export const table = (p) => r(<FlowsTable onEdit={() => {}} onDuplicate={() => {
       "services/leadsService": "export const listLeads = () => new Promise(() => {}); export const exportLeads = async () => ({}); export const createLeadSelection = async () => ({}); export const getLead = () => new Promise(() => {}); export const linkLeadToCard = async () => ({}); export const stopFormEmails = async () => ({});",
       // [TEST-MOD #4847 S4] Flows draws Grading (useCrmConfig reads fetchConfig).
       "services/crmService": "export const createRecord = async () => ({}); export const newRequestKey = () => 'k'; export const fetchConfig = () => new Promise(() => {});",
+      // [TEST-MOD #4847] FlowsPage reads AuthContext, whose lib/supabase creates the client on import (needs native WebSocket, absent on Node 20).
+      "lib/supabase": "export const supabase = { auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) }, rpc: () => new Promise(() => {}), from: () => ({}), functions: { invoke: () => new Promise(() => {}) } }; export const SUPABASE_URL = 'https://example.supabase.co'; export const SUPABASE_ANON_KEY = 'x'; export const invokeWithRefresh = () => new Promise(() => {}); export const isSessionExpiredError = () => false; export const SESSION_EXPIRED_MESSAGE = 'x';",
     },
   });
 });
