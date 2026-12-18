@@ -62,15 +62,19 @@ describe("ORCH-0865 — EventListCard defensive event_type filter (adversarial s
     // (EventListCard.tsx:104). Trip/experience are still rejected. Assertion
     // strength preserved (both the undefined pass-through and the event/rsvp
     // allow-list are pinned).
+    // #4928 — the allow-list moved into the shared predicate isHubEventCardType
+    // (the Hub grid filters with the same rule); the guard calls it, and the
+    // predicate still passes undefined/null through and allows only event/rsvp.
+    expect(src).toMatch(/if\s*\(!isHubEventCardType\(eventType\)\)/);
     expect(src).toMatch(
-      /if\s*\(eventType\s*!==\s*undefined\s*&&\s*eventType\s*!==\s*"event"\s*&&\s*eventType\s*!==\s*"rsvp"\)/,
+      /eventType\s*===\s*undefined\s*\|\|\s*eventType\s*===\s*null\s*\|\|\s*eventType\s*===\s*"event"\s*\|\|\s*eventType\s*===\s*"rsvp"/,
     );
     expect(src).toMatch(/return\s+null\s*;/);
   });
 
   test("FILTER IS BEFORE EXPENSIVE WORK — must short-circuit before useMemo/useEventOrders so trip rows don't trigger network calls", () => {
     const src = eventListCardSource();
-    const filterIdx = src.indexOf("eventType !== undefined && eventType !== \"event\"");
+    const filterIdx = src.indexOf("if (!isHubEventCardType(eventType))");
     const firstUseMemoIdx = src.indexOf("useMemo<string>");
     const useEventOrdersIdx = src.indexOf("useEventOrders(");
     expect(filterIdx).toBeGreaterThan(-1);
