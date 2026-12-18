@@ -52,6 +52,8 @@ Deno.test("additional page exceptions stay one-to-one with server capabilities",
     "feature-guide": [SUPPORT_OPERATIONS_AREA],
     forms: [AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS],
     "website-pages": [AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS],
+    // [TEST-MOD #4847] Flows is Forms grown up: exactly Forms' areas, never a Support area.
+    flows: [AREA.WEBSITE, AREA.CRM, AREA.BETA_LEADS],
     // [TEST-MOD #4677] Support lives in Work: the Support area opens Work for its Support panel.
     "work-board": [SUPPORT_OPERATIONS_AREA],
   });
@@ -62,6 +64,8 @@ Deno.test("additional page exceptions stay one-to-one with server capabilities",
   }
   // #4383: Support staff open the Links page, as they opened its tab.
   assertEquals(canOpenPage(candidate, "links"), true);
+  // #4847: Support and Community staff do not open Flows (it needs Website, CRM or Beta leads).
+  assertEquals(canOpenPage(candidate, "flows"), false);
   // #4255 W4: Notifications is the Messages page now.
   assertEquals(canOpenPage(access(TEAM_NOTIFICATIONS_AREA), "messages"), true);
   assertEquals(canOpenPage(access(TEAM_NOTIFICATIONS_AREA), "data-room"), false);

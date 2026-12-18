@@ -832,6 +832,7 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "crm_team_pulse",
       "crm_upload_link_create",
       "crm_winback",
+      "demo_outcome_needing",  // [TEST-MOD #4847 M55/M58] touches, demo outcomes and free-tool card settings (person-only; Flows is off)
       "gmail_sync_admin",
       "grading_answers_save",
       "grading_card_get",
@@ -852,6 +853,12 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "team_agent_keys_overview",
       "team_agent_my_activity",
       "team_agent_setup_create",
+      "tool_cards_settings_get",  // [TEST-MOD #4847 M55/M58] touches, demo outcomes and free-tool card settings (person-only; Flows is off)
+      "tool_cards_settings_set",  // [TEST-MOD #4847 M55/M58] touches, demo outcomes and free-tool card settings (person-only; Flows is off)
+      "touches_card",  // [TEST-MOD #4847 M55/M58] touches, demo outcomes and free-tool card settings (person-only; Flows is off)
+      "touches_lost_decide",  // [TEST-MOD #4847 M55/M58] touches, demo outcomes and free-tool card settings (person-only; Flows is off)
+      "touches_rules_get",  // [TEST-MOD #4847 M55/M58] touches, demo outcomes and free-tool card settings (person-only; Flows is off)
+      "touches_rules_set",  // [TEST-MOD #4847 M55/M58] touches, demo outcomes and free-tool card settings (person-only; Flows is off)
       "whatsapp_inbox",
       "whatsapp_ringing_for_me",
       "whatsapp_templates_list",

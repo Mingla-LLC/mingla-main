@@ -75,7 +75,8 @@ Deno.test("#3980 W3 D-11: the Pipeline menu is Needs you, Work and Calendar toge
   assertEquals(outreach?.items.map((i: { id: string; label: string }) => `${i.id}:${i.label}`), [
     // #4130 + #3872: the Creator Program pages sit under Hosts and creators.
     // [TEST-MOD #4847] S1: the boards and Leads are Work › Pipeline; Grading and Automations come first.
-    "grading:Grading", "automations:Automations", "forms:Forms", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "booking:Booking" /* [TEST-MOD] #4820 */, "team-dashboard:Team dashboard",
+    // [TEST-MOD #4847] S4: Flows replaces Forms; Grading and Booking are Flows tabs now.
+    "automations:Automations", "flows:Flows", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "team-dashboard:Team dashboard",
   ]);
   // The page id stays, open to the pipelines, and lands on the tab.
   assertEquals(PAGE_AREA_OVERRIDES["agent-log"], "crm");

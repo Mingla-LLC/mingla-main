@@ -55,14 +55,13 @@ Deno.test("#3980 the Pipeline menu: To review, Work board, Agent log, Calendar, 
     outreach?.items.map((i: { id: string; label: string; icon: string }) => `${i.id}:${i.label}:${i.icon}`),
     [
     // [TEST-MOD #4847] S1: Hosts and creators, Creators, Mingla Locals and Leads moved into Work › Pipeline.
-      "grading:Grading:ListChecks",
+      // [TEST-MOD #4847] S4: Flows replaces Forms; Grading and Booking left the
+      // menu to become Flows tabs (their old addresses redirect).
       "automations:Automations:Workflow",
-      "forms:Forms:FileText",
+      "flows:Flows:FileText",
       "program-gigs:Gigs:Clapperboard",
       "program-disputes:Disputes:Scale",
       "content-calendar:Calendar:CalendarClock",
-      // [TEST-MOD] #4820: Outreach › Booking, right after Calendar.
-      "booking:Booking:CalendarCog",
       "team-dashboard:Team dashboard:BarChart3",
     ],
   );
