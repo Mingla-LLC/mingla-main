@@ -51,6 +51,7 @@ import {
   withActiveDateFirst,
 } from "../../../src/utils/eventLifecycle";
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
+import { minglaFeeTakenCents } from "../../../src/utils/minglaFeeTaken";
 import { summarizeEventMoney } from "../../../src/utils/moneySummary";
 import { eventPublicUrl } from "../../../src/constants/publicUrls";
 
@@ -713,24 +714,12 @@ export default function EventDetailScreen(): React.ReactElement {
     event?.id ?? null,
     event?.currency ?? brand?.defaultCurrency ?? null,
   );
-  // ORCH-1006 Surface 5 — total the brand covered (absorbed VAT + fees) on
-  // completed online orders, from orders.pricing_breakdown.absorbed. Legacy
-  // orders (NULL breakdown) contribute nothing; the line omits when 0.
+  // #4928 Decision 5 — the money card names what Mingla actually took (the
+  // 4.5% application fee on each order), not pricing_breakdown.absorbed, which
+  // also counted VAT the host never paid Mingla. Omitted when 0.
   const coveredGbp = useMemo<number>(() => {
     if (event === null) return 0;
-    const cents = allOrderEntries
-      .filter(
-        (o) =>
-          o.eventId === event.id &&
-          (o.status === "paid" || o.status === "refunded_partial"),
-      )
-      .reduce((sum, o) => {
-        const a = o.absorbedCostsCents;
-        return a === undefined
-          ? sum
-          : sum + a.taxCents + a.miglaFeeCents + a.serviceFeeCents;
-      }, 0);
-    return cents / 100;
+    return minglaFeeTakenCents(allOrderEntries, event.id) / 100;
   }, [allOrderEntries, event]);
   const doorRevenue = moneySummary.doorRevenue;
   // #962 N1 — DISPLAY currency, severed from moneySummary.expectedCurrency

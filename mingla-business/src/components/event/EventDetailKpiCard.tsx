@@ -42,7 +42,8 @@ export interface EventDetailKpiCardProps {
   /** #3645 PR10 — held / sending money for this offering (major units). */
   onItsWayGbp?: number | null;
   /**
-   * ORCH-1006 — total the BRAND covered (absorbed VAT + fees) across this
+   * #4928 — Mingla's fee actually taken on this event's orders (was ORCH-1006
+   * absorbed VAT + fees, which overstated it). Formerly: total covered across this
    * offering's orders, major units. Null/0/undefined → the line is omitted
    * (don't show "You covered £0.00"). Surface 5.
    */
@@ -131,8 +132,7 @@ export const EventDetailKpiCard: React.FC<EventDetailKpiCardProps> = ({
       </View>
       {showCovered && code !== null ? (
         <Text style={styles.coveredLine}>
-          You covered {formatCurrency(coveredGbp as number, code)} in VAT &
-          fees
+          Mingla’s 4.5% fee: {formatCurrency(coveredGbp as number, code)}
         </Text>
       ) : null}
       {readStatus === "error" && onRetry !== undefined ? (
