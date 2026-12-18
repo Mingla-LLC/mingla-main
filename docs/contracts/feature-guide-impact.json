@@ -8021,6 +8021,12 @@
         "supabase/functions/growth-tools-report/index.ts",
         "supabase/migrations/20290225104847_issue_4847_m58_tool_report_cards.sql"
       ]
+    },
+    {
+      "capability_key": "staff-my-agent",
+      "paths": [
+        "supabase/functions/_shared/teamAgentTools.ts"
+      ]
     }
   ]
 }
