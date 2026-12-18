@@ -85,7 +85,9 @@ BEGIN
            updated_by = EXCLUDED.updated_by, updated_at = now();
     IF to_regnamespace('cron') IS NOT NULL THEN
       IF NOT (v_after->>'on')::boolean THEN
-        PERFORM cron.unschedule(j.jobid) FROM cron.job j WHERE j.jobname = 'issue_4571_crm_cadence_sweep';
+        IF EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'issue_4571_crm_cadence_sweep') THEN
+          PERFORM cron.unschedule('issue_4571_crm_cadence_sweep');
+        END IF;
       ELSIF NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'issue_4571_crm_cadence_sweep') THEN
         PERFORM cron.schedule('issue_4571_crm_cadence_sweep', '0 20 * * 1-5', 'SELECT public.crm_cadence_sweep_cron()');
       END IF;
