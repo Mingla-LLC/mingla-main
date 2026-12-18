@@ -1,5 +1,7 @@
-// #4928 waiting sales — rendered Host Payments states (waiting group, money map,
-// hero fallbacks) under the RN preset.
+// #4928 — rendered Host surfaces under the RN preset: Payments waiting-sales
+// states, Home > Recent tiles and the Hub > Events grid. Every
+// issue_4928_*.render.test.tsx in src/ and app/ runs here; the CI descriptor
+// next to issue_4928_payout_waiting.render.test.tsx registers this command.
 const path = require("path");
 
 const businessRoot = path.resolve(__dirname, "../../../..");
@@ -15,7 +17,8 @@ module.exports = {
     ],
   },
   testMatch: [
-    "**/src/components/brand/__tests__/issue_4928_payout_waiting.render.test.tsx",
+    "**/src/**/__tests__/issue_4928_*.render.test.tsx",
+    "**/app/**/__tests__/issue_4928_*.render.test.tsx",
   ],
   transformIgnorePatterns: [
     "node_modules/(?!(jest-)?react-native|@react-native|@react-native-community|test-renderer|react-clone-referenced-element|@react-native-async-storage|expo|@expo|react-native-safe-area-context|react-native-reanimated|react-native-svg)",
