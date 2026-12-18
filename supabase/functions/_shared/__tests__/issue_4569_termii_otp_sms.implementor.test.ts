@@ -58,7 +58,7 @@ function fakeClient(
 const ISSUED = {
   issue_own_otp: { data: { result: "issued", id: "c0de0000-0000-4000-a000-000000000001" }, error: null },
 };
-const ENABLED = { sender_id: "OE-Alert", channel: "dnd", enabled: true };
+const ENABLED = { sender_id: "OE Alert", channel: "dnd", enabled: true };
 
 type FetchCall = { url: string; body: Record<string, unknown> };
 
@@ -149,11 +149,11 @@ Deno.test("T-04 hashOtpCode: hex sha256 of user:phone:code, bound to all three",
 Deno.test("T-05 the text is exactly the wording Termii approved, only the digits swapped", () => {
   assertEquals(
     TERMII_OTP_MESSAGE_TEMPLATE,
-    "Your Mingla verification code is {code}. It expires in 10 minutes. Do not share it with anyone.",
+    "Your Mingla Authentication code is {code}. It expires in 10 minutes. Do not share it with anyone.",
   );
   assertEquals(
     termiiOtpMessage("042917"),
-    "Your Mingla verification code is 042917. It expires in 10 minutes. Do not share it with anyone.",
+    "Your Mingla Authentication code is 042917. It expires in 10 minutes. Do not share it with anyone.",
   );
 });
 
@@ -171,8 +171,8 @@ Deno.test("T-06 enabled row + Nigerian number: one DND send, hash only to the da
   assertEquals(net.calls[0].body, {
     api_key: "test-termii-key",
     to: "2348030000000",
-    from: "OE-Alert",
-    sms: "Your Mingla verification code is 042917. It expires in 10 minutes. Do not share it with anyone.",
+    from: "OE Alert",
+    sms: "Your Mingla Authentication code is 042917. It expires in 10 minutes. Do not share it with anyone.",
     type: "plain",
     channel: "dnd",
   });
@@ -233,7 +233,7 @@ Deno.test("T-09 no answer within the timeout: aborted, failed termii_timeout, co
 for (const [label, settings] of [
   ["no row", null],
   ["disabled row", { ...ENABLED, enabled: false }],
-  ["row with enabled missing", { sender_id: "OE-Alert", channel: "dnd" }],
+  ["row with enabled missing", { sender_id: "OE Alert", channel: "dnd" }],
 ] as const) {
   Deno.test(`T-10 ${label}: not_configured, no code issued, nothing sent`, async () => {
     const db = fakeClient(ISSUED);

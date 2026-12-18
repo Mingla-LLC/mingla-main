@@ -56,11 +56,11 @@ export function isTermiiOtpDestination(phone: string): boolean {
 }
 
 /**
- * The wording Termii approved for the "OE-Alert" DND sender (18 Dec 2026).
+ * The wording Termii registered for the "OE Alert" DND sender, as delivered on a handset (18 Dec 2026).
  * Telcos may block anything that strays from it: only the six digits change.
  */
 export const TERMII_OTP_MESSAGE_TEMPLATE =
-  "Your Mingla verification code is {code}. It expires in 10 minutes. Do not share it with anyone.";
+  "Your Mingla Authentication code is {code}. It expires in 10 minutes. Do not share it with anyone.";
 
 export function termiiOtpMessage(code: string): string {
   return TERMII_OTP_MESSAGE_TEMPLATE.replace("{code}", code);

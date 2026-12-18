@@ -2,7 +2,7 @@
  * #4569: send-otp's decision for Nigerian text codes.
  *
  * A text to a +234 number goes out as Mingla's own code on Termii's DND route
- * (sender "OE-Alert", from public.otp_termii_sms_settings) when that row is
+ * (sender "OE Alert", from public.otp_termii_sms_settings) when that row is
  * enabled. Anything else — another country, WhatsApp, a call, no or disabled
  * row, or any Termii failure — returns 'fall_through' and send-otp calls
  * Twilio Verify unchanged. A failure is reported (no code, no number).

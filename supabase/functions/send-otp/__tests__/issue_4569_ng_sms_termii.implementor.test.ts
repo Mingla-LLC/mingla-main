@@ -40,7 +40,7 @@ function harness(termii: () => Promise<Response>): { deps: TermiiOtpDeps; probe:
       },
       readSettings: () => {
         probe.settingsReads++;
-        return Promise.resolve({ data: { sender_id: "OE-Alert", channel: "dnd", enabled: true }, error: null });
+        return Promise.resolve({ data: { sender_id: "OE Alert", channel: "dnd", enabled: true }, error: null });
       },
       config: { apiKey: "test-termii-key", baseUrl: "https://termii.example.test" },
       generate: () => "123456",
@@ -89,7 +89,7 @@ Deno.test("D-04 Termii network error: falls through and is reported", async () =
 
 Deno.test("D-05 disabled row: falls through quietly (switched off is not a failure)", async () => {
   const h = harness(ok);
-  h.deps.readSettings = () => Promise.resolve({ data: { sender_id: "OE-Alert", channel: "dnd", enabled: false }, error: null });
+  h.deps.readSettings = () => Promise.resolve({ data: { sender_id: "OE Alert", channel: "dnd", enabled: false }, error: null });
   assertEquals(await trySendNgSmsOwnCode("sms", USER, NG, h.deps, h.report), "fall_through");
   assertEquals([h.probe.sends, h.probe.reports.length], [0, 0]);
 });
