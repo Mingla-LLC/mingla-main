@@ -697,7 +697,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4928 waiting sales and recent metrics: migrations 20290227034928 (Payments counts sales not yet filed) and 20290227044928 (Recent tiles carry Hub metrics) registered after 20290227024928 in the #1857, #1931 and #2117 inventories, skipped by the pre-#1931 replay with 20290227024928, and their pg17 suites and sidecars added to the two #1931 inventories; re-sealed.
 // #4928 renumber: after Flows #4957 (M51..M59 20290218104847..20290226104847, applied in production) the four #4928 migrations moved from 20290218014928..20290218044928 to 20290227014928..20290227044928 and now follow M59 in the #1857, #1931 and #2117 inventories; same pre-#1931 replay skips; re-sealed.
 // #4928 payout screen guard: issue_4928_payout_screen_reemit_hunks (structural test, sidecar, hunks) registered before the 20290227034928 pg17 suite in the #1931 and #2117 inventories; #3645 honest-states latest-definition check now skips only those guarded #4928 re-emits; re-sealed.
-export const BOOTSTRAP_SHA256 = "8e67599c3753f2a611f5e286fffbda9d3692c9d75db1e0f533dc60da91f61ce6";
+// #4943 checkout lock modes: migration 20290228004943 registered in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays, which skip the 20280313003281 create_session it re-emits) and its two pg17 suites, their sidecars and the pre-#4943 body fixture in #1931 and #2117; re-sealed.
+export const BOOTSTRAP_SHA256 = "518a3d77bd3304d2ffcd763981bf87f6b120f55b40c27fece4c6fb98e327e551";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
