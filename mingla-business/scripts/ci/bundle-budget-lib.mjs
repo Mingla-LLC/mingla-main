@@ -391,6 +391,20 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "code, and the size record (#4945) cannot merge until the ceiling rises. The threshold " +
       "is unchanged.",
   }),
+  // #4952 (issue #4928): Seth approved in chat 2026-12-18 ("Approve allowance") a one-time
+  // 3,000 B movement allowance for the checkout recovery polish PR (+2,372 B measured).
+  Object.freeze({
+    issue: 4928,
+    pr: 4952,
+    headRef: "4928-checkout-recovery-polish",
+    common: 3_000,
+    expiresAfter: "2027-01-08",
+    approvedBy: "Seth, 2026-12-18",
+    reason:
+      "#4928 polish: Home's lifetime revenue and Coming to you status line, the Recent tile " +
+      "sales figures and the shared payout-screen parsing load with Home, which is on the boot " +
+      "path. Measured +2,372 B __common against main. The threshold is unchanged.",
+  }),
 ]);
 
 /**
