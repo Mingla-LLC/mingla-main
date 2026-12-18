@@ -7945,6 +7945,98 @@
         "supabase/functions/_shared/servingClient.ts",
         "supabase/migrations/20290211004943_issue_4943_serving_place_cells.sql"
       ]
+    },
+    {
+      "capability_key": "staff-crm",
+      "paths": [
+        "mingla-admin/src/components/crm/DemoOutcomeControl.jsx",
+        "mingla-admin/src/components/flows/CallGradePanel.jsx",
+        "mingla-admin/src/components/flows/CardFlowActions.jsx",
+        "mingla-admin/src/components/flows/FlowBuilder.jsx",
+        "mingla-admin/src/components/flows/FlowPanels.jsx",
+        "mingla-admin/src/components/flows/FlowTabs.jsx",
+        "mingla-admin/src/components/flows/ResponsePanel.jsx",
+        "mingla-admin/src/components/flows/ResponsesTab.jsx",
+        "mingla-admin/src/components/flows/StepEditors.jsx",
+        "mingla-admin/src/components/flows/ToolFollowOnPicker.jsx",
+        "mingla-admin/src/lib/automationModel.js",
+        "mingla-admin/src/lib/flowsModel.js",
+        "mingla-admin/src/pages/AutomationsPage.jsx",
+        "mingla-admin/src/pages/BookingSettingsPage.jsx",
+        "mingla-admin/src/pages/FlowsPage.jsx",
+        "mingla-admin/src/pages/GradingPage.jsx",
+        "mingla-admin/src/services/flowsService.js",
+        "mingla-marketing/app/apply/[slug]/flow-page.tsx",
+        "mingla-marketing/app/apply/[slug]/moved-form-client.tsx",
+        "mingla-marketing/components/flows/flow-renderer.tsx",
+        "mingla-marketing/components/flows/flows.css",
+        "mingla-marketing/components/flows/lazy.tsx",
+        "mingla-marketing/components/forms/qualifier-block.tsx",
+        "mingla-marketing/lib/flows/address.ts",
+        "mingla-marketing/lib/flows/browser.ts",
+        "mingla-marketing/lib/flows/carry.ts",
+        "mingla-marketing/lib/flows/client.ts",
+        "mingla-marketing/lib/flows/early-submit.ts",
+        "mingla-marketing/lib/flows/handoff.ts",
+        "mingla-marketing/lib/flows/model.ts",
+        "mingla-marketing/lib/flows/prefill.ts",
+        "mingla-marketing/lib/flows/refused.ts",
+        "mingla-marketing/lib/flows/social.ts",
+        "mingla-marketing/lib/flows/tracking.ts",
+        "supabase/functions/gmail-sync/handler.ts",
+        "supabase/migrations/20290218104847_issue_4847_m51_flows_foundation.sql",
+        "supabase/migrations/20290219104847_issue_4847_m52_flows_server_rules.sql",
+        "supabase/migrations/20290220104847_issue_4847_m53_flows_admin_reads.sql",
+        "supabase/migrations/20290221104847_issue_4847_m54_flows_followons.sql",
+        "supabase/migrations/20290223104847_issue_4847_m56_flows_migrate_forms.sql",
+        "supabase/migrations/20290224104847_issue_4847_m57_flows_field_shape.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-work-board",
+      "paths": [
+        "mingla-admin/src/components/ui/WorkspacePanels.jsx",
+        "mingla-admin/src/components/work/CallScheduleSection.jsx",
+        "mingla-admin/src/components/work/DemoOutcomeSheet.jsx",
+        "mingla-admin/src/components/work/HostOverview.jsx",
+        "mingla-admin/src/components/work/LostSuggestionSheet.jsx",
+        "mingla-admin/src/components/work/NeedsOutcomeList.jsx",
+        "mingla-admin/src/components/work/NextLine.jsx",
+        "mingla-admin/src/components/work/NextUp.jsx",
+        "mingla-admin/src/components/work/PipelineView.jsx",
+        "mingla-admin/src/components/work/ToolCardsSetting.jsx",
+        "mingla-admin/src/components/work/TouchRulesSection.jsx",
+        "mingla-admin/src/components/work/TouchesLine.jsx",
+        "mingla-admin/src/lib/boardSignal.js",
+        "mingla-admin/src/lib/nextAction.js",
+        "mingla-admin/src/lib/touchesModel.js",
+        "mingla-admin/src/lib/workFilters.js",
+        "mingla-admin/src/lib/workspacePanels.js",
+        "mingla-admin/src/pages/WorkSettingsPage.jsx",
+        "supabase/migrations/20290222104847_issue_4847_m55_demo_outcomes_touches.sql",
+        "supabase/migrations/20290226104847_issue_4847_m59_call_schedule_guard.sql"
+      ]
+    },
+    {
+      "capability_key": "web-book-a-call",
+      "paths": [
+        "mingla-marketing/app/schedule/QualifyStep.tsx"
+      ]
+    },
+    {
+      "capability_key": "web-free-tools",
+      "paths": [
+        "mingla-marketing/app/tools/_template/ToolFollowOn.tsx",
+        "mingla-marketing/lib/tool-follow-on.ts",
+        "supabase/functions/growth-tools-report/index.ts",
+        "supabase/migrations/20290225104847_issue_4847_m58_tool_report_cards.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-my-agent",
+      "paths": [
+        "supabase/functions/_shared/teamAgentTools.ts"
+      ]
     }
   ]
 }

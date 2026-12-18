@@ -244,9 +244,6 @@ export function parseSocial(
 }
 
 /** Characters that never belong in a one-line answer (they could break the invite text). */
-/** A script or file link is never kept, even as typed text (mirrors booking-social.ts). */
-const UNSAFE_SCHEME = /^(javascript|data|vbscript|file):/i;
-const ANSWER_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/;
 
 /** A web search for what was typed, kept within the 300-character link limit. */
 export function socialLookupUrl(
@@ -268,33 +265,46 @@ export function socialLookupUrl(
 }
 
 /**
- * #4238: the booker's main social as the booking accepts it. A link or handle
- * we can read becomes its profile link (parseSocial); anything else that is
- * not empty is kept as typed, with a search link, so a real lead is never
- * refused over how they wrote their page. Null only when empty, over-long,
- * multi-line, a script or file link, or on an unknown platform.
+ * #4847 S2: the booker's main social as the booking accepts it: a handle (@name) or a profile/website URL only
+ * (parseSocial). Free text is refused on the server (a host once typed a password here and it reached the
+ * calendar invite through a search link). Null when it is not a handle or a URL.
  */
 export function parseSocialAnswer(
   platformRaw: unknown,
   handleRaw: unknown,
 ): BookingSocial | null {
-  const read = parseSocial(platformRaw, handleRaw);
-  if (read !== null) return read;
-  const platform = parseSocialPlatform(platformRaw);
-  if (platform === null || typeof handleRaw !== "string") return null;
-  const value = handleRaw.trim();
-  if (
-    value === "" || value.length > MAX_SOCIAL_INPUT ||
-    ANSWER_CONTROL_CHARS.test(value) || UNSAFE_SCHEME.test(value)
-  ) {
-    return null;
-  }
-  return {
-    platform,
-    display: value,
-    url: socialLookupUrl(platform, value),
-    lookup: true,
-  };
+  return parseSocial(platformRaw, handleRaw);
+}
+
+/**
+ * #4847 S2: the calendar invite carries only the person's name, their business, the call link (the Google Meet on the
+ * invite) and the booking's place in Admin. No answer is ever copied into it as free text: names are single
+ * sanitized lines (the caller passes sanitizeLine output), and every other answer stays on the booking row.
+ */
+export function buildInviteDescription(input: {
+  name: string;
+  venue: string;
+  adminUrl: string;
+}): string {
+  return [
+    "Mingla call",
+    `Name: ${input.name}`,
+    input.venue ? `Business: ${input.venue}` : "",
+    "Join with the Google Meet link on this invite.",
+    `In Mingla Admin: ${input.adminUrl}`,
+  ].filter(Boolean).join("\n");
+}
+
+/** The booking's place in Admin: its flow or form response when it has one, else the pipeline's Demos. */
+export function adminBookingUrl(
+  audience: "host" | "creator" | "local",
+  formSubmissionId: string | null,
+): string {
+  const tab = audience === "creator" ? "creators" : audience === "local" ? "locals" : "hosts";
+  const base = `https://admin.usemingla.com/#/work-board?view=pipeline&tab=${tab}`;
+  return formSubmissionId && /^[0-9a-f-]{36}$/.test(formSubmissionId)
+    ? `${base}&response=${formSubmissionId}`
+    : `${base}&demos=1`;
 }
 
 export type WebsiteResult = { ok: true; url: string | null } | { ok: false };
@@ -391,7 +401,8 @@ export function parseTimeZone(raw: unknown): string | null {
 export interface HostBookingContext {
   audience: "host";
   icp: BookingIcp;
-  social: BookingSocial;
+  /** #4847 S4b: null only for a flow booking or a staff booking (the social is optional there). */
+  social: BookingSocial | null;
   website: string | null;
 }
 
@@ -432,17 +443,25 @@ export type BookingContextResult =
 /** Validates the booking's audience and that audience's own fields from a request body. */
 export function parseBookingContext(
   body: Record<string, unknown>,
+  opts: { socialOptional?: boolean } = {},
 ): BookingContextResult {
   const audience = parseAudience(body.audience);
   if (audience === null) return { ok: false, field: "audience" };
   if (audience === "host") {
     const icp = parseIcp(body.icp);
     if (icp === null) return { ok: false, field: "icp" };
-    const social = parseSocialAnswer(body.social_platform, body.social_handle);
-    if (social === null) return { ok: false, field: "social" };
+    // #4847 S4b: a flow booking or a staff booking may come with no social at all (an
+    // empty handle); a social that IS given must still be a handle or a link.
+    const socialGiven = !(opts.socialOptional === true &&
+      (body.social_handle === undefined || body.social_handle === null ||
+        (typeof body.social_handle === "string" && body.social_handle.trim() === "")));
+    const social = socialGiven
+      ? parseSocialAnswer(body.social_platform, body.social_handle)
+      : null;
+    if (socialGiven && social === null) return { ok: false, field: "social" };
     const website = parseWebsite(
       body.website ??
-        (social.platform === "website" && !social.lookup
+        (social?.platform === "website" && !social.lookup
           ? social.url
           : undefined),
     );
@@ -498,11 +517,12 @@ export function buildEventSummary(
  * validated above, so none can carry a line break.
  */
 export function buildContextLines(context: BookingContext): string[] {
-  const social = context.social.platform === "website"
-    ? `Website: ${context.social.url}`
-    : `Social: ${context.social.url} (${
-      SOCIAL_LABELS[context.social.platform]
-    })`;
+  const sc = context.social;
+  const social = sc === null
+    ? "Social: none given"
+    : sc.platform === "website"
+    ? `Website: ${sc.url}`
+    : `Social: ${sc.url} (${SOCIAL_LABELS[sc.platform]})`;
   if (context.audience === "creator") {
     return [
       social,
@@ -518,7 +538,7 @@ export function buildContextLines(context: BookingContext): string[] {
       `First place: ${context.firstPlace ?? "none given"}`,
     ];
   }
-  if (context.social.platform === "website") {
+  if (sc?.platform === "website") {
     return [social, `Runs: ${ICP_LABELS[context.icp]}`];
   }
   return [
@@ -550,8 +570,8 @@ export function buildPrivateProperties(
       mingla_city: context.city,
       mingla_creator_makes: context.makes,
       mingla_work_url: context.workUrl ?? "",
-      mingla_social_platform: context.social.platform,
-      mingla_social_url: context.social.url,
+      mingla_social_platform: context.social?.platform ?? "",
+      mingla_social_url: context.social?.url ?? "",
       mingla_source: source,
     };
   }
@@ -560,16 +580,16 @@ export function buildPrivateProperties(
       mingla_audience: "local",
       mingla_city: context.city,
       mingla_first_place: context.firstPlace ?? "",
-      mingla_social_platform: context.social.platform,
-      mingla_social_url: context.social.url,
+      mingla_social_platform: context.social?.platform ?? "",
+      mingla_social_url: context.social?.url ?? "",
       mingla_source: source,
     };
   }
   // Host: exactly the #4339 §6 properties (unchanged).
   return {
     mingla_icp: context.icp,
-    mingla_social_platform: context.social.platform,
-    mingla_social_url: context.social.url,
+    mingla_social_platform: context.social?.platform ?? "",
+    mingla_social_url: context.social?.url ?? "",
     mingla_website: context.website ?? "",
     mingla_source: source,
   };
@@ -630,11 +650,15 @@ function boundedText(v: unknown, max: number): string | null {
 export function parseBookingExtras(
   body: Record<string, unknown>,
   audience: BookingAudience,
+  opts: { phoneOptional?: boolean } = {},
 ): BookingExtrasResult {
   const hasPhone = body.phone !== undefined && body.phone !== null &&
     body.phone !== "";
   const phone = hasPhone ? parseBookingPhone(body.phone) : null;
-  if (!phone) return { ok: false, field: "phone" };
+  // #4847 S4b: a staff booking carries the card's phone when it has one; a phone that is given must be real.
+  if (!phone && !(opts.phoneOptional === true && !hasPhone)) {
+    return { ok: false, field: "phone" };
+  }
   const u = body.utm && typeof body.utm === "object" && !Array.isArray(body.utm)
     ? body.utm as Record<string, unknown>
     : {};

@@ -32,9 +32,10 @@ before(async () => {
   h = await buildHarness(`
 import { renderToStaticMarkup as r } from "react-dom/server";
 import * as M from "../../lib/formsModel.js";
-import { FormsTable } from "../../pages/FormsPage.jsx";
+import { FlowsTable } from "../../pages/FlowsPage.jsx";
 export { M };
-export const table = (p) => r(<FormsTable onEdit={() => {}} onDuplicate={() => {}} onArchive={() => {}} {...p} />);
+// #4847 S6: Forms is gone (FormsPage.jsx deleted); the list is Flows, and a tool form (moved or not) keeps its badge there.
+export const table = (p) => r(<FlowsTable onEdit={() => {}} onDuplicate={() => {}} onArchive={() => {}} {...p} />);
 `, {
     name: "issue4452-toolform",
     stubs: {
@@ -45,7 +46,10 @@ export const table = (p) => r(<FormsTable onEdit={() => {}} onDuplicate={() => {
       "services/videoHeroService": "export const heroCms = { mediaList: () => new Promise(() => {}) }; export const HERO_SUPABASE_URL = 'https://example.supabase.co'; export const formVideoReport = () => new Promise(() => {});",
       "services/websitePagesService": "export const revalidatePages = async () => true; export const formPlacements = () => new Promise(() => {});",
       "services/leadsService": "export const listLeads = () => new Promise(() => {}); export const exportLeads = async () => ({}); export const createLeadSelection = async () => ({}); export const getLead = () => new Promise(() => {}); export const linkLeadToCard = async () => ({}); export const stopFormEmails = async () => ({});",
-      "services/crmService": "export const createRecord = async () => ({}); export const newRequestKey = () => 'k';",
+      // [TEST-MOD #4847 S4] Flows draws Grading (useCrmConfig reads fetchConfig).
+      "services/crmService": "export const createRecord = async () => ({}); export const newRequestKey = () => 'k'; export const fetchConfig = () => new Promise(() => {});",
+      // [TEST-MOD #4847] FlowsPage reads AuthContext, whose lib/supabase creates the client on import (needs native WebSocket, absent on Node 20).
+      "lib/supabase": "export const supabase = { auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) }, rpc: () => new Promise(() => {}), from: () => ({}), functions: { invoke: () => new Promise(() => {}) } }; export const SUPABASE_URL = 'https://example.supabase.co'; export const SUPABASE_ANON_KEY = 'x'; export const invokeWithRefresh = () => new Promise(() => {}); export const isSessionExpiredError = () => false; export const SESSION_EXPIRED_MESSAGE = 'x';",
     },
   });
 });

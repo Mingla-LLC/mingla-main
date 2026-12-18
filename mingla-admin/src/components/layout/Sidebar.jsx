@@ -9,7 +9,6 @@ import {
   Building2,
   CalendarDays,
   CalendarClock,
-  CalendarCog,
   Wallet,
   CreditCard,
   Receipt,
@@ -34,7 +33,6 @@ import {
   Clapperboard,
   Scale,
   // #4847 S1.9: Grading and Automations.
-  ListChecks,
   Workflow,
   BrainCircuit,
   KeyRound,
@@ -92,13 +90,11 @@ const ICON_MAP = {
   Home,
   LayoutDashboard,
   SquareKanban,
-  // #4130 + #3872: Gigs, Disputes. #4847: Grading, Automations.
+  // #4130 + #3872: Gigs, Disputes. #4847: Automations (Grading and Booking are Flows tabs now).
   Clapperboard,
   Scale,
-  ListChecks,
   Workflow,
   CalendarClock,
-  CalendarCog,
   BarChart3,
   MessageSquare,
   MessageSquareText,

@@ -55,7 +55,8 @@ const MENU = [
   ["Home", ["overview:Dashboard", "messages:Messages", "work-board:Work"]],
   // #4130 + #3872: the Creator Program pages sit right under Hosts and creators.
   // [TEST-MOD #4847] S1: Hosts and creators, Creators, Mingla Locals and Leads live in Work › Pipeline now.
-  ["Outreach", ["grading:Grading", "automations:Automations", "forms:Forms", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "booking:Booking", "team-dashboard:Team dashboard"]] /* [TEST-MOD] #4820 */,
+  // [TEST-MOD #4847] S4: Flows replaces Grading, Forms and Booking (their addresses open Flows tabs).
+  ["Outreach", ["automations:Automations", "flows:Flows", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "team-dashboard:Team dashboard"]] /* [TEST-MOD] #4820 */,
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
   // #4383: what we tell hosts and explorers, each its own screen.
   ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "feature-guide:Feature guide"]], // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
@@ -126,7 +127,7 @@ describe("#4130 W0-1: the menu is the approved sidebar", () => {
     // #4255 W4: - Notifications (Messages is in the top bar).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(NAV_ITEMS.length, 43); // [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] S1: - 4 boards and lists, + Grading, + Automations.
+    assert.equal(NAV_ITEMS.length, 41); // [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - 4 boards and lists, + Grading, + Automations.
     // [TEST-MOD] #4820: + Booking; // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("Needs you, My agent and Guide are not menu entries; My agent and Guide keep their pages in the header", () => {
@@ -272,8 +273,23 @@ describe("#4130 W0-4: access is the union of the replaced pages, never wider", (
     const ids = visibleNavGroups(NAV_GROUPS, growth).flatMap((g) => g.items.map((i) => i.id));
     // #4452 §7.0: Forms (after Leads) and Website pages (Communications) are open to whoever works the pipelines or beta leads, view-only for them.
     // [TEST-MOD #4847] S1: the boards and Leads are Work › Pipeline; Grading and Automations are crm pages.
-    assert.deepEqual(ids, ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
+    // [TEST-MOD #4847] S4: Flows (the union of Grading and Forms, never wider) in place of the two.
+    assert.deepEqual(ids, ["home", "work-board", "automations", "flows", "content-calendar", "website-pages"]);
     assert.deepEqual(visibleNavGroups(NAV_GROUPS, owner).flatMap((g) => g.items.map((i) => i.id)), NAV_ITEMS.map((i) => i.id));
+  });
+  // #4847 S4: Flows replaced Grading, Forms and Booking, so it opens to exactly
+  // whoever could open any of the three (the union, never wider), for every
+  // combination of the server's areas and every role.
+  it("Flows opens to exactly the union of Grading, Forms and Booking", () => {
+    const areas = ["admin_console", "team_manage", "role_home", "crm", "beta_leads", "email_drafts", "website"];
+    for (const role of ["owner", "admin", "growth", "partner", "website"]) {
+      for (let mask = 0; mask < 1 << areas.length; mask += 1) {
+        const who = { email: "x@example.test", role, status: "active", areas: areas.filter((_, i) => mask & (1 << i)) };
+        const union = ["grading", "forms", "booking"].some((id) => canOpenPage(who, id));
+        assert.equal(canOpenPage(who, "flows"), union, `${role} ${who.areas.join(",")}`);
+      }
+    }
+    assert.equal(canOpenPage({ email: "x@example.test", role: "growth", status: "invited", areas: ["crm"] }, "flows"), false);
   });
 });
 

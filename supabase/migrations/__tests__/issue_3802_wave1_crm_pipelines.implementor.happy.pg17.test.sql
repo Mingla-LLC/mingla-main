@@ -541,7 +541,7 @@ begin
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'sources') with ordinality x(s, o))
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'reply_classes') with ordinality x(s, o))
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'agreements') with ordinality x(s, o)),
-    'email,whatsapp,instagram_dm,tiktok_dm,phone,in_person|place_pool,instagram,tiktok,referral,event,inbound,winback,booking,ad,free_tool,unfinished_form,outreach,host_app,scheduler|interested,question,not_now,wrong_contact|none,sent,signed');  -- [TEST-MOD #4847] the spec'd value
+    'email,whatsapp,instagram_dm,tiktok_dm,phone,in_person|place_pool,instagram,tiktok,referral,event,inbound,winback,booking,ad,free_tool,unfinished_form,outreach,host_app,scheduler,website,call,agent,qr,flow|interested,question,not_now,wrong_contact|none,sent,signed');  -- [TEST-MOD #4847] the spec'd value; Flows M51 adds the website, call, agent, qr and flow sources (gap 15)
   perform pg_temp.t3802w_check('W1-1', 'config: regions list live cities first',
     (select string_agg((s->>'name') || '=' || (s->>'is_live'), ',' order by o)
        from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'regions') with ordinality x(s, o)
@@ -570,7 +570,8 @@ begin
     -- #4571 W4: a host carries demo_gate and next_demo.
     -- #4571 W6: archive state, merged_into, suggest_replied and cadence.
     -- [TEST-MOD #4847 M29] a host card is a person: business, business_name and person_known.
-    'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,business,business_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,person_known,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at');
+    -- [TEST-MOD #4847 Flows final test P2-1] the card read carries its grade and grade_source (crm_record_pipelines).
+    'agreement,archived_at,archived_by,archived_reason,beta_lead_id,brand_id,brand_name,business,business_name,cadence,channel,contact,contact_rule,contact_rule_at,contact_rule_by,contact_rule_reason,created_at,created_by,demo_gate,due_on,followers,grade,grade_source,icp,id,identifiers,last_touch,last_touch_at,merged_into,name,next_action,next_demo,open_work,owners,person_known,pipeline,place_name,place_pool_id,rate,region_id,source,stage,stage_reason,suggest_replied,touch_count,updated_at,watchers,went_live_at');
 end;
 $w1$;
 
@@ -1459,7 +1460,9 @@ begin
     'actor_email,actor_name,body,channel,direction,duration_seconds,from_stage,id,kind,message_ref,occurred_at,outcome,reply_class,stage_at,to_stage,via');
   perform pg_temp.t3802w_check('W1-11', 'record view: newest first, the dated reply last but one',
     (select string_agg(coalesce(a->>'body', a->>'reply_class'), ' < ' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'activity') with ordinality x(a, o)),
-    'clock skew < Sent the intro. < Added to the pipeline. < interested');
+    -- [TEST-MOD #4847 M55] a first touch moves New lead to Reaching out on its proof (Seth's S8 rule: contacted means any
+    -- channel), so the WhatsApp intro adds its stage move line after it.
+    'clock skew < On proof: a first touch (a WhatsApp message sent) < Sent the intro. < Added to the pipeline. < interested');
   -- [TEST-MOD-APPROVED #3802] 2026-10-15: Wave 6 appends one safe,
   -- read-only imports key to record details; the record/list shapes stay exact.
   perform pg_temp.t3802w_check('W1-11', 'record view: top-level keys',
@@ -2020,17 +2023,20 @@ begin
       -- service-role only and log every change to crm_activity.
       -- #4571 W3: setting people or a follower count stamps the record's updated_at.
       -- [TEST-MOD #4847 M29] crm_record_update's field writer is crm_4847_record_update_fields; the person is set by crm_4847_set_person_core; the one-off conversion is crm_4847_person_cards_convert.
+      -- [TEST-MOD #4847 Flows] M52-M58: a flow response makes or matches a card (flows_card_for_response, flows_step: owners,
+      -- History notes via flows_note, a returning person's stage), a flow booking links its demo and the booker's social
+      -- (flows_booking_link), Book it for them links the demo (flows_staff_book_link), a tool report makes a card (tool_report_card).
       -- [TEST-MOD #4847] M41/M43 the next action engine moves a card when a booking moves it (crm_engine_move) and a
       -- person can undo that (crm_booking_move_undo); M42 the call schedule sets a card's due day (crm_call_schedule_plan).
-      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_cadence_sweep,public.crm_call_schedule_plan,public.crm_call_undo,public.crm_engine_move,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
-      ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
+      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_cadence_sweep,public.crm_call_schedule_plan,public.crm_call_undo,public.crm_engine_move,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.flows_card_for_response,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due,public.tool_report_card'),
+      ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge,public.flows_card_for_response,public.flows_step'),  -- #4571 W3
       ('crm_record_watchers', 'public.crm_record_merge,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
-      ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge'),  -- #4571 W4
+      ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge,public.flows_booking_link,public.flows_staff_book_link'),  -- #4571 W4
       -- #4571 W2: crm_record_log marks a wrong number bad.
       -- #4571 W3: crm_identifier_set_followers writes a handle's follower count.
       -- [TEST-MOD #4847 M29] crm_record_update's field writer is crm_4847_record_update_fields.
       -- [TEST-MOD #4847 M47] linking a WhatsApp chat to a card saves its number on the card.
-      ('crm_record_identifiers', 'public.crm_4847_record_update_fields,public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge,public.whatsapp_thread_link'),
+      ('crm_record_identifiers', 'public.crm_4847_record_update_fields,public.crm_identifier_set_followers,public.crm_record_create_core,public.crm_record_log,public.crm_record_merge,public.crm_record_unmerge,public.flows_booking_link,public.whatsapp_thread_link'),
       -- #4571 W4: a demo link or unlink writes a note on the card.
       -- [TEST-MOD #4238] the unfinished-forms sweep (service role, pg_cron) notes on a matching pipeline record
       -- that the person started a form and stopped (spec #4238 §6, approved by Seth 30 Nov 2026).
@@ -2038,7 +2044,7 @@ begin
       -- [TEST-MOD #4847 M29] setting a card's person writes one History line (crm_4847_set_person_core); so does the one-off conversion (crm_4847_person_cards_convert).
       -- [TEST-MOD #4847] M41/M43 the next action engine's History lines (crm_engine_history), its booking moves and
       -- their undo (crm_engine_move, crm_booking_move_undo); M30 a Host library note (host_library_note).
-      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_person_cards_convert,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_duplicate_dismiss,public.crm_duplicate_undismiss,public.crm_engine_history,public.crm_engine_move,public.crm_links_add_core,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_link_remove,public.crm_record_link_set_main,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.host_library_note,public.ops_brand_autolink_one,public.ops_work_demo_outcome,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
+      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_person_cards_convert,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_duplicate_dismiss,public.crm_duplicate_undismiss,public.crm_engine_history,public.crm_engine_move,public.crm_links_add_core,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_link_remove,public.crm_record_link_set_main,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.flows_card_for_response,public.flows_note,public.flows_staff_book_link,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.host_library_note,public.ops_brand_autolink_one,public.ops_work_demo_outcome,public.tool_report_card,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
       ('crm_request_keys',  'public.crm_reconcile_live,public.crm_request_claim,public.crm_request_finish')
     ) as v(tbl, want)
   loop
@@ -2061,7 +2067,7 @@ begin
     -- #4452: the automation "move stage" step (forms_move_stage) is the one new stage writer.
     -- [TEST-MOD #4847] M43: a booked demo moves its card to Demo booked (crm_engine_move); a person can undo that
     -- (crm_booking_move_undo), and undoing a merge sends the kept card back (crm_record_unmerge).
-    'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_booking_move_undo,public.crm_engine_move,public.crm_reconcile_live,public.crm_record_move_stage,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.forms_move_stage');  -- [TEST-MOD #4847] the spec'd value
+    'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_apply_brand_link,public.crm_booking_move_undo,public.crm_engine_move,public.crm_reconcile_live,public.crm_record_move_stage,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.flows_card_for_response,public.forms_move_stage');  -- [TEST-MOD #4847] the spec'd value; Flows M52: a returning Lost person is back at the first stage (flows_card_for_response)
   -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend, so one Undo function is left.
   perform pg_temp.t3802w_check('W1-12', 'only the exact Undo function removes a log line',
     (select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname)
@@ -2089,7 +2095,7 @@ begin
       where c.contype = 'f'
         and (c.conrelid::regclass::text like 'crm\_%') <> (c.confrelid::regclass::text like 'crm\_%')
         -- #4571 W4: a demo link points at its book_call_leads booking (INVARIANT crm-booking-one-card).
-        and c.conname <> 'crm_record_demos_booking_id_fkey'), '15');  -- [TEST-MOD #4847] the spec'd value
+        and c.conname <> 'crm_record_demos_booking_id_fkey'), '17');  -- [TEST-MOD #4847] the spec'd value; Flows M51 flow_link_tokens and M58 tool_report_cards (to crm_records)
   -- [TEST-MOD #4847] 6 to 15: M30 to M43 add host_files, setup_applies, host_upload_links, host_file_shares, the two
   -- host_library_import_folders keys and ops_work_cards.engine_record_id (all to crm_records), crm_upload_tokens.pack_id
   -- (to setup_packs) and crm_booking_moves.booking_id (to book_call_leads).

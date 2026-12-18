@@ -68,9 +68,9 @@ export interface BookingLeadRow {
   creator_makes: string | null;
   work_url: string | null;
   first_place: string | null;
-  social_platform: string;
-  social_handle: string;
-  social_url: string;
+  social_platform: string | null;
+  social_handle: string | null;
+  social_url: string | null;
   website: string | null;
   call_at: string;
   booker_time_zone: string | null;
@@ -148,9 +148,12 @@ export function buildBookingLead(input: BookingLeadInput): BookingLeadRow {
     creator_makes: context.audience === "creator" ? context.makes : null,
     work_url: context.audience === "creator" ? context.workUrl : null,
     first_place: context.audience === "local" ? context.firstPlace : null,
-    social_platform: context.social.platform,
-    social_handle: context.social.display,
-    social_url: context.social.url.replace(/^http:\/\//i, "https://"),
+    // #4847 S4b: a flow or staff booking may have no social (the columns allow null from M54).
+    social_platform: context.social?.platform ?? null,
+    social_handle: context.social?.display ?? null,
+    social_url: context.social
+      ? context.social.url.replace(/^http:\/\//i, "https://")
+      : null,
     website: context.audience === "host" ? context.website : null,
     call_at: new Date(input.startMs).toISOString(),
     booker_time_zone: input.timeZone ?? null,

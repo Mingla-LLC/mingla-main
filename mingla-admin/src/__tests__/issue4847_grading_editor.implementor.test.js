@@ -92,7 +92,8 @@ describe("#4847 U6 the Grading editor", () => {
   });
 
   it("G-5 the page: a reason on every save, version n+1, anyone edits, seven tabs, the grade builder", () => {
-    assert.match(PAGE, /<ReasonSheet open=\{saving\} title=\{`Save \$\{name\} as version \$\{nextVersion\}`\}/);
+    // #4847 S4b: the save is "Save for all" (it says who it reaches); "Save as a copy" is the other way to save.
+    assert.match(PAGE, /<ReasonSheet open=\{saving\} title=\{`Save \$\{name\} for all as version \$\{nextVersion\}`\}/);
     assert.match(PAGE, /crm\.saveRubric\(row\.pipeline, row\.icp, savePayload\(draft\), reason\)/);
     assert.doesNotMatch(PAGE, /Seth and Aaron|canEditRubric|only two/i, "Q15 / answer 2: no named-editor gate");
     for (const tab of ["ICPs", "Rubrics", "Question bank", "Not graded yet", "Every door", "Unfinished forms", "How grades did"]) {

@@ -17,7 +17,6 @@ import { applyRouteFallback, pageTitle, resolveRoute } from "./lib/access";
 import { isRetiredPageId, redirectFallback, redirectHash } from "./lib/adminRoutes";
 import { carryPanels } from "./lib/workspacePanels";
 // #4130 Wave 4a: Hosts and creators and Inbound leads are built pages now.
-import { GradingPage } from "./pages/GradingPage";
 import { AutomationsPage } from "./pages/AutomationsPage";
 import { WorkSettingsPage } from "./pages/WorkSettingsPage";
 import { WorkReviewPage } from "./pages/WorkReviewPage";
@@ -47,7 +46,7 @@ import { EmailPage } from "./pages/EmailPage";
 import { BlogPage } from "./pages/communications/BlogPage";
 import { LinksPage } from "./pages/communications/LinksPage";
 import { BrandGroupsPage } from "./pages/communications/BrandGroupsPage";
-import { FormsPage } from "./pages/FormsPage";
+import { FlowsPage } from "./pages/FlowsPage";
 import { WebsitePagesPage } from "./pages/WebsitePagesPage";
 // ORCH-1273 — Business offerings console (READ-ONLY): Offerings
 // (#/business-offerings). Detail views deep-link via ?offeringId=. Venues now
@@ -85,7 +84,6 @@ import { CompanyToolsPage } from "./pages/CompanyToolsPage";
 import { keepConnectRequest, parseConnectHash } from "./services/minglaConnectorService";
 import { GuidePage } from "./pages/GuidePage";
 import { ContentCalendarPage } from "./pages/ContentCalendarPage";
-import { BookingSettingsPage } from "./pages/BookingSettingsPage";
 // #4255 W4: Messages replaced Notifications (#/notifications redirects).
 import { MessagesPage } from "./pages/MessagesPage";
 import { DataRoomPage } from "./pages/DataRoomPage";
@@ -116,7 +114,6 @@ const PAGES = {
   // ── Outreach ── #4847 S1: Hosts and creators, Creators, Mingla Locals and
   // Leads live in Work › Pipeline (their addresses redirect, lib/adminRoutes.js).
   // Grading and Automations are Outreach pages; Work › Settings opens from Work.
-  grading: GradingPage,
   automations: AutomationsPage,
   "work-settings": WorkSettingsPage,
   // #4847 S41: Work › Review (the data move), opened from Work.
@@ -126,7 +123,6 @@ const PAGES = {
   "program-disputes": ProgramDisputesPage,
   "content-calendar": ContentCalendarPage,
   // #4820: Outreach › Booking (owners and admins only, lib/access.js).
-  booking: BookingSettingsPage,
   "team-dashboard": TeamDashboardPage,
   // ── Support ── #4677: retired. Support lives in Work (the Support panel)
   // and support roles in Team and roles; #/support, #/community and
@@ -145,7 +141,8 @@ const PAGES = {
   // #4452 §7.2: Brand groups left Community for its own screen.
   "brand-groups": BrandGroupsPage,
   // #4452 §7.0
-  forms: FormsPage,
+  // #4847 S4: Flows replaces Forms; #/forms, #/grading and #/booking redirect here (lib/adminRoutes.js).
+  flows: FlowsPage,
   "website-pages": WebsitePagesPage,
   // ── Business ── #4130 Wave 3: People replaces Users + People; Brands holds
   // Brand Sites, Venues and Venue claims inside each brand.

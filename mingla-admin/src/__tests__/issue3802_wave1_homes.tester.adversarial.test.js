@@ -296,6 +296,8 @@ describe("#3802 TA-3: access for every combination of areas", () => {
       // [TEST-MOD #4847] S1: Leads and Hosts and creators are Work › Pipeline (its Needs linking filter), which opens with crm.
       assert.equal(canOpenPage(p, "work-board"), areas.includes("crm"), areas.join(","));
       assert.equal(canOpenPage(p, "grading"), areas.includes("crm"), areas.join(","));
+      // [TEST-MOD #4847] S4: Flows (Grading, Forms and Booking in one page) opens to the union of the three.
+      assert.equal(canOpenPage(p, "flows"), ["admin_console", "crm", "beta_leads", "website"].some((a) => areas.includes(a)), areas.join(","));
     }
   });
 
@@ -307,7 +309,8 @@ describe("#3802 TA-3: access for every combination of areas", () => {
     // #4130: Work, Hosts and creators, Calendar; My agent and Guide are in the header.
     // #4452 §7.0: Forms and Website pages, view-only, for whoever works the pipelines or beta leads.
     // [TEST-MOD #4847] S1: the boards are Work › Pipeline; Grading and Automations are crm pages.
-    assert.deepEqual(ids, ["home", "work-board", "grading", "automations", "forms", "content-calendar", "website-pages"]);
+    // [TEST-MOD #4847] S4: Flows replaces Grading and Forms (the union of who could open them, never wider).
+    assert.deepEqual(ids, ["home", "work-board", "automations", "flows", "content-calendar", "website-pages"]);
     const known = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
     // #4130: Beta leads is a tab of Inbound leads (#/beta-leads redirects there).
     assert.deepEqual(resolveRoute("team-dashboard", p, known), { pageId: "home", denied: true, requestedId: "team-dashboard" });
@@ -320,7 +323,8 @@ describe("#3802 TA-3: access for every combination of areas", () => {
     // #4130: Beta leads is a tab of Inbound leads.
     // #4452 §7.0: + Forms and Website pages (view-only).
     // [TEST-MOD #4847] S1: Leads is Work › Pipeline's Needs linking filter, so a beta-leads-only person sees Forms and Website pages.
-    assert.deepEqual(ids, ["home", "forms", "website-pages"]);
+    // [TEST-MOD #4847] S4: Flows in place of Forms (beta leads could open Forms, view-only; Grading stays crm inside it).
+    assert.deepEqual(ids, ["home", "flows", "website-pages"]);
   });
 
   it("someone invited, removed or of unknown status opens nothing, whatever areas they are said to hold", () => {

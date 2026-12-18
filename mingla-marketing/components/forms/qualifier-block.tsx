@@ -14,7 +14,7 @@ export interface QualifierChoice {
 export type QualifierFormField = FormField & { qualifier?: { choices?: QualifierChoice[] } }
 export interface QualifierValue { icp?: string | null; answers?: Record<string, string> }
 
-function CardChoices({ id, labelledBy, options, value, onPick, testKey }: {
+export function CardChoices({ id, labelledBy, options, value, onPick, testKey }: {
   id?: string; labelledBy: string; options: Array<{ key: string; label: string }>; value: string | null; onPick: (key: string) => void; testKey: string
 }) {
   return (

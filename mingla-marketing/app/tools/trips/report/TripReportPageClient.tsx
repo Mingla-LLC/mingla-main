@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import { fetchTripReport, type TripReport } from '@/lib/growth-tools-submit'
 import { TripReportView } from '../TripReportView'
 import { ReportLinkInvalid, ReportLoading } from '../../_template/ReportShell'
+import { ToolFollowOn } from '../../_template/ToolFollowOn'
 
 type State =
   | { phase: 'loading' }
@@ -38,5 +39,11 @@ export function TripReportPageClient() {
     return <ReportLinkInvalid tool="trips" back="Back to the quoter" body="Quote links are private and can expire. Run the quoter again to get a fresh quote emailed to you." />
   }
 
-  return <TripReportView report={state.report} runId={state.runId} />
+  return (
+    <>
+      <TripReportView report={state.report} runId={state.runId} />
+      {/* #4847 S10: the tool's follow-on flow, when one is offered. */}
+      <ToolFollowOn tool="trips" runId={state.runId} token={token} />
+    </>
+  )
 }

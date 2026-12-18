@@ -18,7 +18,8 @@
     "IcpLandingPage": "the host-type template (its sections are listed on the template entry)",
     "HomePage": "the home component (its sections are listed on its entry)",
     "HostPage": "the For hosts component (its sections are listed on its entry)",
-    "MinglaEntityGraph": "JSON-LD only"
+    "MinglaEntityGraph": "JSON-LD only",
+    "FlowOwnPage": "#4847 S3: the served /schedule flow, drawn only while that flow is switched on; otherwise the page renders the coded sections after it, unchanged"
   },
   "pages": [
     {
@@ -120,7 +121,7 @@
       "sections": ["SitePage", "block:pageHero", "frame:programme", "block:steps", "block:openRoles"]
     },
     { "key": "tools", "path": "/tools", "source": "app/tools/page.tsx", "sections": ["SitePage", "block:pageHero", "block:toolCards"] },
-    { "key": "schedule", "path": "/schedule", "source": "app/schedule/page.tsx", "sections": ["SitePage", "block:scheduler", "Spot"] },
+    { "key": "schedule", "path": "/schedule", "source": "app/schedule/page.tsx", "sections": ["SitePage", "FlowOwnPage", "Spot", "SitePage", "block:scheduler", "Spot"] },
     { "key": "blog", "path": "/blog", "source": "app/blog/page.tsx", "sections": ["SitePage", "block:blogStories"] },
     { "key": "home-route", "path": "/", "source": "app/(explorer)/page.tsx", "sections": ["MinglaEntityGraph", "PublishedOr", "HomePage"] },
     { "key": "host-route", "path": "/host", "source": "app/host/page.tsx", "sections": ["PublishedOr", "HostPage"] }

@@ -77,10 +77,21 @@ export function safePhotoUrl(v: unknown): string | null {
   return /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/site-media\/[A-Za-z0-9/_.%-]+\.(jpe?g|png|webp)$/i.test(v) ? v : null
 }
 
-export function designOf(raw: unknown): FormDesign {
+/**
+ * #4847 final test P1-3: the words a design falls back to. The defaults above are a Creators application; a flow for
+ * hosts or locals never borrows them: its unset head, title, reasons and small print stay empty (no invented copy).
+ * Forms (no audience given) keep the defaults exactly, as the Admin builder's mirror does.
+ */
+function copyDefaults(audience: string | null | undefined): FormDesign {
+  if (audience === undefined || audience === null || audience === 'creator') return DEFAULTS
+  return { ...DEFAULTS, title: '', head: '', em: '', reasons: [], small: '' }
+}
+
+export function designOf(raw: unknown, audience?: string | null): FormDesign {
   const d = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const base = copyDefaults(audience)
   const text = (k: keyof typeof DESIGN_LIMITS & keyof FormDesign, max: number): string =>
-    typeof d[k] === 'string' ? (d[k] as string).slice(0, max) : (DEFAULTS[k] as string)
+    typeof d[k] === 'string' ? (d[k] as string).slice(0, max) : (base[k] as string)
   const pos = typeof d.text_pos === 'string' ? (d.text_pos === 'centre' ? 'centre-centre' : d.text_pos) : 'centre-centre'
   const [row, col] = pos.split('-') as [Row, Col]
   const reasons = Array.isArray(d.reasons)
@@ -88,16 +99,16 @@ export function designOf(raw: unknown): FormDesign {
         const r = (d.reasons as unknown[])[i]
         return typeof r === 'string' ? r.slice(0, DESIGN_LIMITS.reason) : ''
       })
-    : DEFAULTS.reasons.slice()
+    : base.reasons.slice()
   return {
-    layout: (['centre', 'side', 'inline', 'page'] as const).includes(d.layout as Layout) ? (d.layout as Layout) : DEFAULTS.layout,
+    layout: (['centre', 'side', 'inline', 'page'] as const).includes(d.layout as Layout) ? (d.layout as Layout) : base.layout,
     photo_url: safePhotoUrl(d.photo_url),
     row: ROWS.includes(row) && COLS.includes(col) ? row : 'centre',
     col: ROWS.includes(row) && COLS.includes(col) ? col : 'centre',
-    align: COLS.includes(d.align as Col) ? (d.align as Col) : DEFAULTS.align,
-    text_color: typeof d.text_color === 'string' && /^#[0-9a-f]{6}$/i.test(d.text_color) ? d.text_color : DEFAULTS.text_color,
-    backdrop: Object.hasOwn(SCRIM_RGBA, d.backdrop as string) ? (d.backdrop as Backdrop) : DEFAULTS.backdrop,
-    tick: Object.hasOwn(TICK_HEX, d.tick as string) ? (d.tick as Tick) : DEFAULTS.tick,
+    align: COLS.includes(d.align as Col) ? (d.align as Col) : base.align,
+    text_color: typeof d.text_color === 'string' && /^#[0-9a-f]{6}$/i.test(d.text_color) ? d.text_color : base.text_color,
+    backdrop: Object.hasOwn(SCRIM_RGBA, d.backdrop as string) ? (d.backdrop as Backdrop) : base.backdrop,
+    tick: Object.hasOwn(TICK_HEX, d.tick as string) ? (d.tick as Tick) : base.tick,
     title: text('title', DESIGN_LIMITS.title),
     head: text('head', DESIGN_LIMITS.head),
     em: text('em', DESIGN_LIMITS.em),
@@ -114,4 +125,13 @@ export function designOf(raw: unknown): FormDesign {
 export function scrimCss(b: Backdrop): string {
   const [r, g, bl, a] = SCRIM_RGBA[b]
   return `rgba(${r},${g},${bl},${a})`
+}
+
+/**
+ * #4847 retest (P1-E, P3): a look with nothing to show (no photo, no headline, no reasons). A flow or moved form whose
+ * design is empty (a host flow never borrows the Creators words) would otherwise draw an empty dark box beside its
+ * card; the page leaves the look out and the card stands alone.
+ */
+export function lookIsEmpty(design: Pick<FormDesign, 'photo_url' | 'head' | 'em' | 'reasons'>): boolean {
+  return !design.photo_url && design.head.trim() === '' && design.em.trim() === '' && design.reasons.every((r) => r.trim() === '')
 }

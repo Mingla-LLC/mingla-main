@@ -773,3 +773,13 @@ export function qualifierPatch(mode, icps) {
   if (mode === "fixed") return { mode: "fixed", icp: icps?.[0]?.id || "" };
   return { mode: "ask", icp: undefined };
 }
+
+/**
+ * #4847 final gate 3 P3-F4-7: the Unfinished tab's "Finished" figure. On the Forms page it is the forms' finished
+ * sessions this week; under Flows › Responses it is the responses' own Finished count (finishedCount, the same number
+ * as the Finished chip), "—" while that count loads, so one page never shows two different Finished numbers.
+ */
+export function finishedFigure(stats, finishedCount) {
+  if (finishedCount === undefined) return stats?.finished_7d ?? 0;
+  return Number.isFinite(finishedCount) ? finishedCount : "—";
+}

@@ -76,6 +76,8 @@ export const MARKETING_EVENT_NAMES = [
   'call_button_clicked',
   'form_resumed',
   'tool_followup_shown',
+  // #4847 S10: the tool report's "Want a hand with the next step?" follow-on button (app/tools/_template/ToolFollowOn.tsx)
+  'tool_follow_on_click',
 ] as const
 
 export type MarketingEventName = (typeof MARKETING_EVENT_NAMES)[number]

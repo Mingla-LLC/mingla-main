@@ -12,12 +12,40 @@ import { createRoot } from 'react-dom/client'
 import { PopupDialog } from '../popup-dialog'
 import { FormRenderer, type RendererForm } from '../form-renderer'
 import { FormLook } from '../form-look'
-import { designOf } from '@/lib/forms/design'
+import { designOf, lookIsEmpty } from '@/lib/forms/design'
+import { movedFormWords } from '@/lib/flows/model'
 
 type Device = 'desktop' | 'phone' | 'visitor'
 interface PreviewForm extends RendererForm {
   name: string
   own_page?: { h?: string; em?: string; lead?: string }
+  /** #4847 final gate 4 P3-F5-6: a form moved to Flows (the Flows builder's preview): drawn as its /apply page is. */
+  moved?: boolean
+}
+
+/**
+ * #4847 final gate 4 P3-F5-6: a moved form's preview is its own page as visitors see it (app/apply/[slug]/page.tsx):
+ * its own words (movedFormWords: own page, its design title, a tool follow-up's words), never the Creators defaults or
+ * its internal name, and its look left out when empty.
+ */
+export function MovedStage({ form, phone, done, onDone }: { form: PreviewForm; phone: boolean; done: boolean; onDone: (id: string, first: string | null) => void }) {
+  const design = designOf(form.design, form.audience)
+  const words = movedFormWords(form, design.title)
+  const noLook = lookIsEmpty(design)
+  return (
+    <div className={`kit-page kit-page${phone ? ' kit-phone' : ''}`} data-kit-moved="">
+      <div className="kit-card">
+        {noLook ? null : <FormLook design={design} compact={phone} />}
+        <div className="kit-card-form">
+          {words.h ? <h2 className="pu-title">{words.h} {words.em ? <em>{words.em}</em> : null}</h2> : null}
+          {words.lead ? <p className="fk-help">{words.lead}</p> : null}
+          {done ? <p className="fk-help">Sent (preview: nothing was submitted).</p> : (
+            <FormRenderer form={form} placement="form_page" sendLabel={design.send} onDone={(o, first) => onDone(o.submissionId, first)} />
+          )}
+        </div>
+      </div>
+    </div>
+  )
 }
 interface KitMessage { type: 'mingla-forms-kit'; form: PreviewForm; device: Device }
 
@@ -30,6 +58,9 @@ function Stage({ msg }: { msg: KitMessage }) {
   const own = form.own_page ?? {}
   const phone = msg.device === 'phone'
   useEffect(() => { setDone(null); setClosed(false) }, [msg.device, design.layout])
+  if (form.moved === true) {
+    return <MovedStage form={form} phone={phone} done={done !== null} onDone={(id, first) => setDone({ id, first })} />
+  }
   if (closed) {
     return <div className="kit-closed"><p>The visitor closed it.</p><button type="button" className="fk-send" onClick={() => { setClosed(false); setDone(null) }}>Show it again</button></div>
   }

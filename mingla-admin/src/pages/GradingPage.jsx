@@ -15,7 +15,7 @@
 // The address keeps the tab and the rubric (#/grading?tab=rubrics&rubric=
 // hosts:restaurant_bar), which is how a form's qualifier block opens "Edit in
 // Grading" (S20.3).
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useHashQuery } from "../hooks/useHashQuery";
@@ -26,6 +26,8 @@ import { useWorkspacePanels } from "../hooks/useWorkspacePanels";
 import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { getSchedulerProfiles, listFormSessions } from "../services/formsService";
+import { copyQuestionSet, hostTypesBooksAs, questionSetReach, setBooksAs } from "../services/flowsService";
+import { BOOKING_ICPS, cardsWord } from "../lib/flowsModel";
 import { errorWords } from "../lib/crmModel";
 import { GRADES, draftChanged, draftFromVersion, draftProblems, gradeSentence, maxScore, moveItem, savePayload, scoreDraft } from "../lib/gradingModel";
 import { Box, Chip, FOCUS, GradeDisc, LateSkeleton, ReasonSheet, ScreenError, SOURCE_WORDS } from "../components/work/WorkKit";
@@ -63,10 +65,6 @@ export function GradingPage() {
     for (const [k, v] of Object.entries(patch)) { if (v == null || v === "") q.delete(k); else q.set(k, v); }
     setSearch(q.toString(), { replace: true });
   };
-  const rubrics = useRubrics();
-  const questions = useOpsPoll(() => crm.fetchQuestions(), { key: "grading|bank", intervalMs: 300_000 });
-  const cfg = useCrmConfig();
-  const failures = useFailures(rubrics.error);
   return (
     <div className="flex min-w-0 flex-col gap-4" data-grading-page="">
       <PageHeader title="Grading" description="One rubric per ICP. A lead graded on a form, on the scheduler, on a call or by the connector means the same thing." />
@@ -76,10 +74,29 @@ export function GradingPage() {
             className={`min-h-11 shrink-0 whitespace-nowrap px-3 text-[14px] font-semibold ${tab === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "text-[var(--a-text2)]"} ${FOCUS}`}>{label}</button>
         ))}
       </div>
+      <GradingSection tab={tab} params={params} set={set} />
+    </div>
+  );
+}
+
+
+/**
+ * #4847 S4: the body of one Grading tab, so Flows can show the same screens
+ * (Host types = icps, Question sets = rubrics + bank, Results = doors and
+ * outcomes) and a side panel can show one question set (`rubricId`).
+ */
+export function GradingSection({ tab, params, set, rubricId = "" }) {
+  const rubrics = useRubrics();
+  const questions = useOpsPoll(() => crm.fetchQuestions(), { key: "grading|bank", intervalMs: 300_000 });
+  const cfg = useCrmConfig();
+  const failures = useFailures(rubrics.error);
+  const byId = rubricId ? rubrics.rows.find((r) => r.rubric?.id === rubricId || r.rubric?.live?.rubric_id === rubricId) : null;
+  return (
+    <>
       {rubrics.loading ? <LateSkeleton rows={5} label="Loading the rubrics" /> : rubrics.error ? (
         <ScreenError title="Grading didn’t load. Nothing saved is lost." error={rubrics.error} onRetry={() => { failures.bump(); rubrics.refetch(); }} />
       ) : tab === "rubrics" ? (
-        <RubricsTab rows={rubrics.rows} bank={Array.isArray(questions.data) ? questions.data : []} picked={params.get("rubric") || ""}
+        <RubricsTab rows={rubrics.rows} bank={Array.isArray(questions.data) ? questions.data : []} picked={byId ? keyOf(byId) : (params.get("rubric") || "")}
           onPick={(key) => set({ rubric: key })} onSaved={() => { rubrics.refetch(); questions.refetch({ quiet: true }); }} team={cfg.config?.team || []} />
       ) : tab === "bank" ? (
         <BankTab bank={Array.isArray(questions.data) ? questions.data : []} loading={questions.loading} error={questions.error} onChanged={() => { questions.refetch({ quiet: true }); rubrics.refetch(); }} />
@@ -95,7 +112,7 @@ export function GradingPage() {
         <UnfinishedFormsTab />
       )}
       {failures.count >= 3 && <p role="status" className="text-[13px] text-[var(--a-text2)]">Engineering has been told.</p>}
-    </div>
+    </>
   );
 }
 
@@ -126,7 +143,7 @@ function RubricsTab({ rows, bank, picked, onPick, onSaved, team }) {
           <button key={keyOf(r)} type="button" data-rubric-pick={keyOf(r)} aria-current={current && keyOf(r) === keyOf(current) ? "true" : undefined} onClick={() => onPick(keyOf(r))}
             className={`flex min-h-11 w-full min-w-0 flex-col items-start justify-center px-3 py-1.5 text-left ${current && keyOf(r) === keyOf(current) ? "bg-[var(--a-well)]" : "hover:bg-[var(--a-well)]"} ${FOCUS}`}>
             <span className="break-words text-[13.5px] font-semibold leading-5 text-[var(--a-ink)]">{r.pipeline === "creators" ? `Creators: ${r.label}` : r.label}</span>
-            <span className="text-[12px] leading-4 text-[var(--a-text2)]">{r.cards ?? 0} cards · {r.pipeline} · {r.rubric?.live ? `v${r.rubric.live.version}` : "no rubric yet"}</span>
+            <span className="text-[12px] leading-4 text-[var(--a-text2)]">{cardsWord(r.cards)} · {r.pipeline} · {r.rubric?.live ? `v${r.rubric.live.version}` : "no rubric yet"}</span>
           </button>
         ))}
       </Box>
@@ -144,8 +161,18 @@ function RubricEditor({ row, rows, bank, lists, onSaved }) {
   const original = useMemo(() => draftFromVersion(live), [live]);
   const [draft, setDraft] = useState(original);
   const [saving, setSaving] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyName, setCopyName] = useState("");
+  const [reach, setReach] = useState(null);
   const [adding, setAdding] = useState(false);
   const [trial, setTrial] = useState({});
+  // #4847 S4b: Save for all says who it reaches (cards graded by this set, flows that ask it).
+  useEffect(() => {
+    if (!saving) return undefined;
+    let gone = false;
+    questionSetReach(row.pipeline, row.icp).then((r) => { if (!gone) setReach(r); }).catch(() => { if (!gone) setReach({ failed: true }); });
+    return () => { gone = true; };
+  }, [saving, row.pipeline, row.icp]);
   const changed = draftChanged(draft, original) || (!live && draft.questions.length > 0);
   const problems = draftProblems(draft);
   const result = scoreDraft(draft, trial);
@@ -184,7 +211,8 @@ function RubricEditor({ row, rows, bank, lists, onSaved }) {
         <span className="text-[var(--a-text2)]">Used on forms, the scheduler, calls and the connector. Saving makes version {nextVersion}; cards graded before keep theirs.</span>
         <span className="ml-auto flex shrink-0 gap-2">
           {changed && <button type="button" className={LINE_BTN} onClick={() => setDraft(original)}>Undo changes</button>}
-          <button type="button" data-save-rubric="" className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`} disabled={!changed || problems.length > 0} onClick={() => setSaving(true)}>Save as v{nextVersion}…</button>
+          {live && <button type="button" data-save-copy="" className={LINE_BTN} disabled={problems.length > 0} onClick={() => { setCopyName(`${row.label} (copy)`.slice(0, 60)); setCopying(true); }}>Save as a copy…</button>}
+          <button type="button" data-save-rubric="" className={`${BTN} bg-[var(--a-acc)] text-[var(--a-ink)]`} disabled={!changed || problems.length > 0} onClick={() => { setReach(null); setSaving(true); }}>Save as v{nextVersion}…</button>
         </span>
       </div>
       {changed && problems.length > 0 && <ul role="alert" className="list-disc pl-5 text-[13px] text-[var(--a-due)]">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
@@ -275,7 +303,24 @@ function RubricEditor({ row, rows, bank, lists, onSaved }) {
         </Box>
       )}
 
-      <ReasonSheet open={saving} title={`Save ${name} as version ${nextVersion}`} saveLabel={`Save v${nextVersion}`}
+      <ReasonSheet open={copying} title={`Save ${name} as a copy`} saveLabel="Save the copy" extraValid={copyName.trim().length > 0}
+        intro="The copy is a new host type with these questions. This set and the cards and flows that use it do not change."
+        onCancel={() => setCopying(false)}
+        onSave={async (reason) => {
+          try {
+            const res = await copyQuestionSet(row.pipeline, row.icp, copyName.trim(), reason, changed ? savePayload(draft) : null);
+            setCopying(false);
+            addToast({ variant: "success", title: `Saved as ${res?.label || copyName.trim()}`, description: changed ? "Your changes went to the copy. This set is unchanged." : "Open it from Host types." });
+            onSaved();
+            return "";
+          } catch (e) { return errorWords(e); }
+        }}>
+        <label className="flex flex-col gap-1 text-[13px] font-semibold">Name of the copy
+          <input data-copy-name="" value={copyName} maxLength={60} onChange={(e) => setCopyName(e.target.value)} className={INPUT} />
+        </label>
+      </ReasonSheet>
+
+      <ReasonSheet open={saving} title={`Save ${name} for all as version ${nextVersion}`} saveLabel="Save for all"
         intro="New grades use it. Cards graded before keep the version they were graded on."
         onCancel={() => setSaving(false)}
         onSave={async (reason) => {
@@ -286,7 +331,12 @@ function RubricEditor({ row, rows, bank, lists, onSaved }) {
             onSaved();
             return "";
           } catch (e) { return errorWords(e); }
-        }} />
+        }}>
+        <p role="status" data-save-reach="" className="text-[13px] text-[var(--a-text2)]">
+          {reach === null ? "Counting who this reaches…" : reach.failed ? "Couldn't count who this reaches. It still saves for every card and flow that uses it."
+            : `This changes it for ${reach.cards} ${reach.cards === 1 ? "card" : "cards"} and ${reach.flows} ${reach.flows === 1 ? "flow" : "flows"} that use it.`}
+        </p>
+      </ReasonSheet>
     </section>
   );
 }
@@ -387,7 +437,7 @@ function GradeActions({ draft, setDraft, lists, name }) {
                 )}
                 {kind === "page" && (
                   <span className="flex gap-1.5">
-                    <input aria-label={`Page for grade ${g}`} value={a.dest.url || ""} placeholder="https://usemingla.com/start" onChange={(e) => setG(g, { ...a, dest: { kind, url: e.target.value.trim() } })} className={`${INPUT} min-w-0 flex-1`} />
+                    <input aria-label={`Page for grade ${g}`} value={a.dest.url || ""} placeholder="https://usemingla.com/host/get" onChange={(e) => setG(g, { ...a, dest: { kind, url: e.target.value.trim() } })} className={`${INPUT} min-w-0 flex-1`} />
                     {/^https:\/\//.test(a.dest.url || "") && <a href={a.dest.url} target="_blank" rel="noreferrer" className={LINE_BTN}>Check link</a>}
                   </span>
                 )}
@@ -526,7 +576,10 @@ function IcpsTab({ rows, onChanged, onOpenRubric }) {
     const t = setTimeout(() => { crm.similarIcps(sheet.pipeline, label.trim()).then((r) => setSimilar(Array.isArray(r) ? r : r?.matches || [])).catch(() => setSimilar([])); }, 300);
     return () => clearTimeout(t);
   }, [sheet, label]);
-  const open = (s) => { setSheet(s); setLabel(s.label || ""); setCopyFrom(""); setMoveTo(""); };
+  const [booksAs, setBooksAsPick] = useState("");
+  const books = useServerRead(useCallback(() => hostTypesBooksAs("hosts"), []));
+  const open = (s) => { setSheet(s); setLabel(s.label || ""); setCopyFrom(""); setMoveTo(""); setBooksAsPick(s.books_as || ""); };
+  const bookWord = (v) => BOOKING_ICPS.find((b) => b.value === v)?.label;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {PIPES.map(([pipeline, words]) => {
@@ -536,8 +589,10 @@ function IcpsTab({ rows, onChanged, onOpenRubric }) {
             {list.map((r) => (
               <div key={r.icp} data-icp-row={`${pipeline}:${r.icp}`} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2">
                 <span className="min-w-0 flex-1"><b className="break-words text-[14px] text-[var(--a-ink)]">{r.label}</b> <span className="font-mono text-[12px] text-[var(--a-text2)]">{r.icp}</span>
-                  <span className="block text-[12.5px] text-[var(--a-text2)]">{r.cards ?? 0} cards · {r.graded ?? 0} graded · {r.rubric?.live ? `rubric v${r.rubric.live.version}` : "no rubric yet"}</span></span>
+                  <span className="block text-[12.5px] text-[var(--a-text2)]">{cardsWord(r.cards)} · {r.graded ?? 0} graded · {r.rubric?.live ? `rubric v${r.rubric.live.version}` : "no rubric yet"}</span>
+                  {pipeline === "hosts" && books.data && <span data-books-as={r.icp} className="block text-[12.5px] text-[var(--a-text2)]">Books as: {bookWord(books.data?.[r.icp]) || "asks them"}</span>}</span>
                 <button type="button" className={LINE_BTN} onClick={() => onOpenRubric(`${pipeline}:${r.icp}`)}>Rubric</button>
+                {pipeline === "hosts" && <button type="button" data-books-as-edit={r.icp} className={LINE_BTN} disabled={!books.data} onClick={() => open({ kind: "books_as", pipeline, id: r.icp, label: r.label, books_as: books.data?.[r.icp] || "" })}>Books as</button>}
                 <button type="button" className={LINE_BTN} onClick={() => open({ kind: "rename", pipeline, id: r.icp, label: r.label })}>Rename</button>
                 <button type="button" className={LINE_BTN} onClick={() => open({ kind: "retire", pipeline, id: r.icp, label: r.label })}>Retire</button>
               </div>
@@ -545,20 +600,30 @@ function IcpsTab({ rows, onChanged, onOpenRubric }) {
           </Box>
         );
       })}
-      <ReasonSheet open={!!sheet} title={sheet?.kind === "add" ? `New ${sheet.pipeline === "creators" ? "creator" : "host"} ICP` : sheet?.kind === "rename" ? `Rename ${sheet?.label}` : `Retire ${sheet?.label}`}
-        saveLabel={sheet?.kind === "add" ? "Add ICP" : sheet?.kind === "rename" ? "Rename" : "Retire"}
-        extraValid={sheet?.kind === "retire" ? true : label.trim().length > 0}
-        intro={sheet?.kind === "retire" ? "Its cards move to the ICP you pick. A form or the scheduler still using it stops the retire and says which." : ""}
+      <ReasonSheet open={!!sheet} title={sheet?.kind === "add" ? `New ${sheet.pipeline === "creators" ? "creator" : "host"} ICP` : sheet?.kind === "rename" ? `Rename ${sheet?.label}` : sheet?.kind === "books_as" ? `What ${sheet?.label} books as` : `Retire ${sheet?.label}`}
+        saveLabel={sheet?.kind === "add" ? "Add ICP" : sheet?.kind === "rename" ? "Rename" : sheet?.kind === "books_as" ? "Save" : "Retire"}
+        extraValid={sheet?.kind === "retire" || sheet?.kind === "books_as" ? true : label.trim().length > 0}
+        intro={sheet?.kind === "retire" ? "Its cards move to the ICP you pick. A form or the scheduler still using it stops the retire and says which."
+          : sheet?.kind === "books_as" ? "A flow booking from this host type is booked as this, so the scheduler doesn't ask what they run." : ""}
         onCancel={() => setSheet(null)}
         onSave={async (reason) => {
           try {
             if (sheet.kind === "add") await crm.icpAdd(sheet.pipeline, label.trim(), copyFrom, reason);
             else if (sheet.kind === "rename") await crm.icpRename(sheet.pipeline, sheet.id, label.trim(), reason);
+            else if (sheet.kind === "books_as") { await setBooksAs(sheet.pipeline, sheet.id, booksAs, reason); books.retry(); }
             else await crm.icpRetire(sheet.pipeline, sheet.id, moveTo, reason);
             setSheet(null); onChanged(); return "";
           } catch (e) { return errorWords(e); }
         }}>
-        {sheet && sheet.kind !== "retire" && (
+        {sheet?.kind === "books_as" && (
+          <label className="flex flex-col gap-1 text-[13px] font-semibold">Books as
+            <select data-books-as-pick="" value={booksAs} onChange={(e) => setBooksAsPick(e.target.value)} className={INPUT}>
+              <option value="">Ask them on the booking page</option>
+              {BOOKING_ICPS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+            </select>
+          </label>
+        )}
+        {sheet && sheet.kind !== "retire" && sheet.kind !== "books_as" && (
           <label className="flex flex-col gap-1 text-[13px] font-semibold">Name
             <input data-icp-label="" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} className={INPUT} />
           </label>

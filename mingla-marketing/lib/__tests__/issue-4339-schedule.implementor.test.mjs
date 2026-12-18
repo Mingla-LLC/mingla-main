@@ -76,22 +76,23 @@ test('required and optional fields', () => {
   assert.deepEqual(social.bookingErrors(ok), {})
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, icp: '' })), ['icp'])
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, socialHandle: '' })), ['social'])
-  // #4238: a name the booker typed is kept as typed (the team looks it up), never refused.
-  assert.deepEqual(social.bookingErrors({ ...ok, socialHandle: 'blue note' }), {})
-  assert.deepEqual(social.bookingErrors({ ...ok, socialHandle: 'blue-note' }), {})
-  assert.deepEqual(social.bookingErrors({ ...ok, socialPlatform: 'website', socialHandle: 'Blue Note Lagos' }), {})
+  // #4847 S3: free text is refused with a clear line (the server refuses it too); a handle or a link passes.
+  assert.equal(social.bookingErrors({ ...ok, socialHandle: 'blue note' }).social, 'Use your @name or paste your link.')
+  assert.equal(social.bookingErrors({ ...ok, socialHandle: 'blue-note' }).social, 'Use your @name or paste your link.')
+  assert.equal(social.bookingErrors({ ...ok, socialPlatform: 'website', socialHandle: 'Blue Note Lagos' }).social, 'Use a web address, like yourplace.com.')
+  assert.deepEqual(social.bookingErrors({ ...ok, socialHandle: '@blue.note' }), {})
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, socialHandle: 'x'.repeat(301) })), ['social'])
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, socialPlatform: 'website', socialHandle: 'javascript:alert(1)' })), ['social'])
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, website: 'not a site' })), ['website'])
   assert.deepEqual(social.bookingErrors({ ...ok, website: 'bluenote.com', venue: 'Blue Note' }), {}, 'venue and website are optional')
   assert.deepEqual(Object.keys(social.bookingErrors({ ...ok, name: 'A', email: 'x' })), ['name', 'email'])
-  assert.equal(social.bookingErrors({ ...ok, socialPlatform: 'tiktok', socialHandle: '' }).social, 'Add your Instagram, website or page name.')
+  assert.equal(social.bookingErrors({ ...ok, socialPlatform: 'tiktok', socialHandle: '' }).social, 'Add your @name or a link.')
 })
 
 test('the page sends the new fields and the #3601 source through bookCall, and reads ?icp', () => {
   const client = code(read('app/schedule/ScheduleClient.tsx'))
   assert.match(client, /const presetIcp = icpFromParam\(params\.get\('icp'\)\)/)
-  assert.match(client, /useState<string>\(presetIcp\)/)
+  assert.match(client, /useState<string>\(carried\?\.icp \|\| presetIcp\)/)
   for (const field of ['icp,', 'social_platform: socialPlatform,', 'social_handle: socialHandle.trim\\(\\),', "website: website.trim\\(\\) \\|\\| undefined,", 'source,', "venue: venue.trim\\(\\) \\|\\| undefined,", 'report_url: reportUrl \\|\\| undefined,']) {
     assert.match(client, new RegExp(`const bookingInput:[\\s\\S]*= \\{[\\s\\S]*${field}[\\s\\S]*\\}\\s+let res = await bookCall\\(bookingInput\\)`), `bookCall carries ${field}`)
   }
@@ -167,7 +168,7 @@ test('built + Chrome: the whole booking flow at 375 px, growth-tools-book stubbe
     await page.until(`!!document.querySelector('[data-schedule-form]')`, 'details did not open')
     assert.equal(await page.evaluate(`document.querySelector('[data-field="icp"]').value`), 'hotels', '?icp preselects')
     assert.equal(await page.evaluate(`[...document.querySelectorAll('[data-schedule-form] input')].find(i=>i.placeholder==='Optional').value`), 'Blue Note', '?venue prefills')
-    // A missing handle is caught before anything is sent (#4238: any typed name is accepted).
+    // A missing handle is caught before anything is sent.
     await page.evaluate(typeExpr('[data-field="name"]', 'Ada Lovelace'))
     await page.evaluate(typeExpr('[data-field="email"]', 'ada@bluenote.com'))
     await page.evaluate(typeExpr('[data-field="phone"]', '+2348012345678'))

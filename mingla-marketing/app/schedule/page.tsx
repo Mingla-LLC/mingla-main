@@ -14,6 +14,18 @@ import { Spot } from '@/components/site-blocks/spot'
 import { SchedulerBlock } from '@/components/site-blocks/sections/scheduler-block'
 import { publicNoindexMetadata } from '@/lib/search/metadata'
 import { landingMono, landingSans, landingSerif } from '@/app/site-fonts'
+import { flowPagesContent } from '@/lib/site-pages/content'
+import { LazyFlowOwnPage as FlowOwnPage } from '@/components/flows/lazy'
+import { type FlowFormLike } from '@/lib/flows/model'
+import { SCHEDULE_FLOW_KEY, flowOffRequested, servedFlow } from '@/lib/flows/address'
+
+/**
+ * #4847 S3: the flow switch. While the /schedule flow (SCHEDULE_FLOW_KEY) is served, /schedule renders it
+ * (About you, questions, Route on the server, the scheduler for grade A, a real page for B and C). Otherwise the
+ * page below is exactly what it was.
+ * #4847 final test P1-2: the switch is read from the short-lived flow pages content (seconds, not until the next
+ * publish), and ?flows=off (sent by the flow when the server says it is no longer in use) shows the page below at once.
+ */
 
 export const metadata = publicNoindexMetadata('/schedule', {
   title: 'Book a call with Mingla',
@@ -22,7 +34,18 @@ export const metadata = publicNoindexMetadata('/schedule', {
 
 export const dynamic = 'force-dynamic'
 
-export default function SchedulePage() {
+export default async function SchedulePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+  const flowForm = flowOffRequested(searchParams ? await searchParams : null) ? null : servedFlow(await flowPagesContent(), SCHEDULE_FLOW_KEY)
+  if (flowForm) {
+    return (
+      <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
+        <SitePage surface="host">
+          <FlowOwnPage form={flowForm as unknown as FlowFormLike} media={null} terms={{ href: '/organiser-terms', label: 'Organiser terms' }} />
+          <Spot page="schedule" id="before-footer" />
+        </SitePage>
+      </div>
+    )
+  }
   return (
     <div className={`${landingSerif.variable} ${landingSans.variable} ${landingMono.variable}`}>
       <SitePage surface="host">

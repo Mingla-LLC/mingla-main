@@ -4,18 +4,22 @@
 // does the action (its own verb: Send setup, Call, Log the demo; ink, never orange). Park stays beside it.
 // Overdue adds the due-orange edge and "Overdue 1 day" (never colour alone). Under the line: what closes
 // it, whether the team lead was told, and Push… (a new time with a reason; an Auto task is never deleted).
-// Parked: "Parked until 11 Feb · then one more round" and Unpark. No owner: "Assign it", Pick up, Assign.
+// Parked: "Parked until 11 Feb · then one more round" and Unpark (and Mark Lost? when six touches made it due: final
+// gate 4 P3-F5-3). No owner: "Assign it", Pick up, Assign.
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock, Flag, PauseCircle } from "lucide-react";
 import * as crm from "../../services/crmService";
 import { errorWords } from "../../lib/crmModel";
-import { dueWords, leadToldWords, verbWords } from "../../lib/nextAction";
+import { dueWords, leadToldWords, parkedActions, verbWords } from "../../lib/nextAction";
 import { NEXT_UP_CHANGED, announceNextUpChange } from "../../hooks/useNextUp";
 import { useToast } from "../../context/ToastContext";
 import { askSetupSend } from "../../services/setupService";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
-import { Chip, FOCUS, NoOwner, OwnerAvatar, ReasonSheet, shortDate } from "./WorkKit";
+import { Chip, FOCUS, NoOwner, OwnerAvatar, shortDate } from "./WorkKit";
 import { PushSheet } from "./NextUp";
+import { DemoOutcomeSheet } from "./DemoOutcomeSheet";
+import { LostSuggestionSheet } from "./LostSuggestionSheet";
+import { TouchesLine } from "./TouchesLine";
 
 const INK = "bg-[var(--a-ink)] text-[var(--a-panel)]";
 
@@ -41,7 +45,7 @@ export function NextLine({ record, here, onLog, onPark, onUnpark, tick = 0 }) {
   const next = useNextAction(record.id, tick);
   const [push, setPush] = useState(null);
   const [demoFor, setDemoFor] = useState(false);
-  const [outcome, setOutcome] = useState("yes");
+  const [lostFor, setLostFor] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const n = next.data;
@@ -52,13 +56,16 @@ export function NextLine({ record, here, onLog, onPark, onUnpark, tick = 0 }) {
   if (!n?.action) return null;
 
   const parked = n.action === "parked" || !!here?.parked_until;
+  // #4847 final gate 4 P3-F5-3: a parked card waiting on "mark Lost?" offers the decision here too (as Next up does).
+  const lostDue = parkedActions(n).includes("suggest_lost");
   const noOwner = n.action === "assign";
   const due = dueWords(n.due, now, n.zone);
   const told = leadToldWords(n.lead_told, now, n.zone);
   const doIt = async () => {
     const v = n.verb;
     if (v === "send_setup") { askSetupSend(record.id); return; }
-    if (v === "set_outcome" && n.meta?.booking_id) { setOutcome("yes"); setDemoFor(true); return; }
+    if (v === "set_outcome" && n.meta?.booking_id) { setDemoFor(true); return; }
+    if (v === "suggest_lost") { setLostFor(true); return; }
     if (v === "review_setup") { ws.open({ kind: "setup", id: record.id }); return; }
     if (v === "confirm_demo" && n.card_id) { ws.open({ kind: "card", id: n.card_id }); return; }
     if (v === "pick_up") {
@@ -83,7 +90,13 @@ export function NextLine({ record, here, onLog, onPark, onUnpark, tick = 0 }) {
         {!parked && (n.owner ? <OwnerAvatar owner={n.owner} /> : n.action !== "none" ? <NoOwner /> : null)}
         {n.auto && !parked && n.action !== "none" && <Chip data-auto="">Auto</Chip>}
         {parked
-          ? <button type="button" onClick={onUnpark} className={`h-8 shrink-0 whitespace-nowrap rounded-lg ${INK} px-3 text-[12.5px] font-semibold max-sm:h-11 ${FOCUS}`}>Unpark</button>
+          ? <>
+              {lostDue && (
+                <button type="button" data-next-do="suggest_lost" onClick={() => setLostFor(true)}
+                  className={`h-8 shrink-0 whitespace-nowrap rounded-lg ${INK} px-3 text-[12.5px] font-semibold max-sm:h-11 ${FOCUS}`}>{verbWords("suggest_lost")}</button>
+              )}
+              <button type="button" onClick={onUnpark} className={`h-8 shrink-0 whitespace-nowrap ${lostDue ? "rounded-md px-2.5 underline-offset-2 hover:underline" : `rounded-lg ${INK} px-3`} text-[12.5px] font-semibold max-sm:h-11 ${FOCUS}`}>Unpark</button>
+            </>
           : <>
               {n.action !== "none" && <button type="button" onClick={onPark} className={`h-8 shrink-0 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-semibold underline-offset-2 hover:underline ${FOCUS}`}>Park</button>}
               {n.action !== "none" && (
@@ -104,20 +117,13 @@ export function NextLine({ record, here, onLog, onPark, onUnpark, tick = 0 }) {
           <button type="button" data-next-push="" onClick={() => setPush({ ...n, record_id: record.id })} className={`h-7 shrink-0 rounded-md px-2 text-[12px] font-semibold text-[var(--a-ink)] underline-offset-2 hover:underline ${FOCUS}`}>Push…</button>
         )}
       </p>
+      <TouchesLine recordId={record.id} tick={tick} zone={n.zone || "Africa/Lagos"} />
       <PushSheet item={push} onClose={() => setPush(null)} onDone={(w) => { setPush(null); changed(); addToast({ variant: "success", title: w }); }} />
-      <ReasonSheet open={demoFor} title={`How the demo went · ${record.name}`} saveLabel="Save"
-        intro="Held moves the card to Demo held and makes “Send setup request”. They did not come: back to Reaching out with a rebook task."
-        onCancel={() => setDemoFor(false)}
-        onSave={async (reason) => {
-          try { await crm.setDemoOutcome(n.meta.booking_id, outcome, reason); setDemoFor(false); changed(); addToast({ variant: "success", title: "Outcome set" }); return ""; }
-          catch (e) { return errorWords(e); }
-        }}>
-        <div role="radiogroup" aria-label="Outcome" className="flex flex-col gap-2">
-          {[["yes", "Held: they want to go ahead"], ["not_now", "Held: not now"], ["no_show", "They did not come"], ["rescheduled", "Moved to another time"]].map(([v, w]) => (
-            <label key={v} className="flex min-h-11 items-center gap-2 text-[14px]"><input type="radio" name="card-demo-outcome" checked={outcome === v} onChange={() => setOutcome(v)} />{w}</label>
-          ))}
-        </div>
-      </ReasonSheet>
+      {/* #4847 S8: how the demo went (three choices, an optional note) and the six-touch "mark Lost?". */}
+      <DemoOutcomeSheet open={demoFor} bookingId={n.meta?.booking_id} name={record.name} onClose={() => setDemoFor(false)}
+        onSaved={(w) => { setDemoFor(false); changed(); addToast({ variant: "success", title: `Outcome set: ${w}` }); }} />
+      <LostSuggestionSheet open={lostFor} recordId={record.id} name={record.name} meta={n.meta} onClose={() => setLostFor(false)}
+        onDone={(w) => { setLostFor(false); changed(); addToast({ variant: "success", title: w }); }} />
     </>
   );
 }

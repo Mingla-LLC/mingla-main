@@ -71,7 +71,9 @@ test('one fetch per page, under its own cache tag; the preview reads only its ow
   assert.match(contentSrc, /const liveContent = \(\): Promise<SiteContent> => cachedContent\(dataOrigin\(\)\)/, '#4936: the site content is keyed by dataOrigin()')
   for (const file of [src, contentSrc]) {
     const caches = file.match(/unstable_cache\(/g)?.length ?? 0
-    const keyed = file.match(/unstable_cache\(\s*async \(_origin: string\)/g)?.length ?? 0
+    // [TEST-MOD #4847 final gate 4 P2-F5-1] was `async \(_origin: string\)`: the one-form read is keyed by the origin first,
+    // then its form key and 5-second window.
+    const keyed = file.match(/unstable_cache\(\s*async \(_origin: string[,)]/g)?.length ?? 0
     assert.equal(keyed, caches, '#4936: no site-pages unstable_cache without the origin argument')
   }
   assert.match(src, /if \(preview\.pageKey !== key\) return null/)

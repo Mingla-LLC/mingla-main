@@ -56,7 +56,6 @@ before(async () => {
 import { renderToStaticMarkup as r } from "react-dom/server";
 import * as M from "../../lib/formsModel.js";
 import * as F from "../../lib/flowModel.js";
-import { FormsTable } from "../../pages/FormsPage.jsx";
 import { PublishTab } from "../../components/forms/PublishTab.jsx";
 import { DesignTab } from "../../components/forms/DesignTab.jsx";
 import { FieldsTab } from "../../components/forms/FieldsTab.jsx";
@@ -64,7 +63,6 @@ import { GoogleConversionsCardView } from "../../components/forms/GoogleConversi
 import { FlowList } from "../../components/forms/AutomationsTab.jsx";
 import { kitSrcDoc, previewForm } from "../../lib/formsPreview.js";
 export { M, F, kitSrcDoc, previewForm };
-export const table = (p) => r(<FormsTable onEdit={() => {}} onDuplicate={() => {}} onArchive={() => {}} {...p} />);
 export const publish = (p) => r(<PublishTab flush={async () => {}} reload={async () => {}} meta={{ versions: 2 }} rev={3} dirty={false} {...p} />);
 export const design = (p) => r(<DesignTab edit={() => {}} {...p} />);
 export const fields = (p) => r(<FieldsTab edit={() => {}} {...p} />);
@@ -113,25 +111,13 @@ const FLOW = () => ({
 describe("#4452 T-7.3 the Forms list", () => {
   it("the status segments map to admin_forms_list's p_status", () => {
     assert.deepEqual(h.M.STATUS_FILTERS.map((s) => [s.label, s.status]), [["All", null], ["Live", "live"], ["Drafts", "draft"], ["Archived", "archived"]]);
-    assert.match(readSrc("pages/FormsPage.jsx"), /const load = useCallback\(\(\) => listForms\(status\), \[status\]\);/);
   });
   it("Duplicate and Archive say exactly what the design says", () => {
     assert.equal(h.M.DUPLICATED_TOAST, "Duplicated as a draft. It is not on any page yet.");
     assert.equal(h.M.ARCHIVED_TOAST, "Archived and taken off every page. Answers stay.");
     assert.equal(h.M.archiveQuestion("Creators"), "Archive 'Creators'? It is taken off every page and its emails stop. Answers stay.");
-    assert.match(readSrc("pages/FormsPage.jsx"), /await archiveForm\(archiving\.id\)/, "archive only after the confirm dialog");
-  });
-  it("rows show status, label, where it shows, 7 days and goes to; an empty filter says Nothing here.", () => {
-    const html = h.table({ canEdit: true, rows: [{ id: "f1", name: "Creators", status: "live", live_version: 3, audience: "creator", fields: 7, placements: [{ page_key: "creators", spot: "after-steps", type: "form" }], subs_7d: 12, goes_to: "Leads" }] });
-    assert.match(html, /Live v3/);
-    assert.match(html, /data-label-pill="creator"[^>]*>Creator lead</);
-    assert.match(html, /creators · after the steps/);
-    assert.match(html, />12</);
-    assert.match(html, />Leads</);
-    assert.match(html, /7 questions/);
-    const empty = h.table({ canEdit: true, rows: [] });
-    assert.match(empty, /Nothing here\./);
-    assert.match(empty, /Archived forms keep their answers\./);
+    // #4847 S6: the list is Flows (FormsPage.jsx deleted); archive still waits for the confirm dialog.
+    assert.match(readSrc("pages/FlowsPage.jsx"), /await archiveForm\(archiving\.id\)/, "archive only after the confirm dialog");
   });
   it("Book-a-call forms say they use the Book-a-call emails", () => {
     assert.equal(h.M.formSubLine({ template: "book_call_extra", fields: 3 }), "Uses Book-a-call emails");
@@ -384,7 +370,6 @@ describe("#4452 A1-T-6 Submissions are the Leads list with the form filter", () 
     assert.match(src, /const fixed = \{ form_id: form\.id \};/);
     assert.match(src, /<LeadsList [^\n]*fixed=\{fixed\}/);
     assert.match(src, /#\/inbound\?form=\$\{form\.id\}/, "Open in Leads");
-    assert.match(readSrc("pages/FormsPage.jsx"), /<LeadsList [^\n]*fixed=\{\{ sources: \["form"\] \}\}/);
   });
 });
 
@@ -399,7 +384,8 @@ describe("#4452 T-7.8 Google conversions", () => {
     assert.match(readSrc("services/formsService.js"), /fn\("admin-ad-google-provision-conversion", \{ lane: "consumer", kind \}\)/);
   });
   it("only admins see it", () => {
-    assert.match(readSrc("pages/FormsPage.jsx"), /\{data\?\.is_admin && <GoogleConversionsCard \/>\}/);
+    // #4847 S6: the card moved with the list to Flows (flows_list says is_admin).
+    assert.match(readSrc("pages/FlowsPage.jsx"), /\{read\.data\?\.is_admin && <GoogleConversionsCard \/>\}/);
   });
 });
 
@@ -555,26 +541,11 @@ describe("#4452 B27 archive and unarchive refresh the public site", () => {
   it("the callers use the refreshed flag; the false 'within a minute' copy is gone", () => {
     assert.doesNotMatch(readSrc("components/forms/PublishTab.jsx"), /within a minute/);
     assert.match(readSrc("components/forms/PublishTab.jsx"), /siteRefreshWarning/);
-    assert.match(readSrc("pages/FormsPage.jsx"), /const \{ refreshed \} = await archiveForm/);
+    assert.match(readSrc("pages/FlowsPage.jsx"), /const \{ refreshed \} = await archiveForm/);
   });
 });
 
-describe("#4452 B28 an archived form can be unarchived", () => {
-  it("the list shows Unarchive on archived rows only, and Archive on the others", () => {
-    const rows = [{ id: "a", name: "Old", status: "archived", subs_7d: 0 }, { id: "b", name: "Cur", status: "live", live_version: 1, subs_7d: 0 }];
-    const html = h.table({ rows, canEdit: true, onUnarchive: () => {} });
-    assert.match(html, /aria-label="Unarchive Old"/);
-    assert.doesNotMatch(html, /aria-label="Unarchive Cur"/);
-    assert.doesNotMatch(html, /aria-label="Archive Old"/);
-    assert.match(html, /aria-label="Archive Cur"/);
-  });
-  it("the list confirms, goes through unarchiveForm, and says it comes back as a draft", () => {
-    const src = readSrc("pages/FormsPage.jsx");
-    assert.match(src, /const \{ refreshed \} = await unarchiveForm\(unarchiving\.id\)/);
-    assert.match(src, /title="Unarchive this form\?"/);
-    assert.match(h.M.UNARCHIVED_TOAST, /as a draft/);
-    assert.match(h.M.unarchiveQuestion("X"), /comes back as a draft/);
-  });
+describe("#4452 B28 an archived form can be unarchived (the list moved to Flows in #4847 S6; the builder banner keeps Unarchive)", () => {
   it("the builder banner has an Unarchive button wired to unarchiveForm and no longer points at a missing list action", () => {
     const src = readSrc("components/forms/FormBuilder.jsx");
     assert.match(src, /data-archived-banner/);

@@ -25,7 +25,7 @@ export const SAMPLE_ANSWERS: Record<string, unknown> = {
 export interface AdminDeps {
   canEdit: () => Promise<boolean>;
   callerEmail: () => Promise<string | null>;
-  loadForm: (formId: string) => Promise<{ id: string; key: string; name: string; audience: "host" | "creator" | "local"; draft: Record<string, unknown>; flow: Record<string, unknown> | null; live_version_id: string | null; automation_live: number | null } | null>;
+  loadForm: (formId: string) => Promise<{ id: string; key: string; name: string; audience: "host" | "creator" | "local"; draft: Record<string, unknown>; kind?: "form" | "flow"; flow: Record<string, unknown> | null; live_version_id: string | null; automation_live: number | null } | null>;
   sendEmail: (email: { from: string; to: string[]; replyTo: string; subject: string; html: string; text: string; headers: Record<string, string> }) => Promise<boolean>;
   markTested: (formId: string) => Promise<void>;
   startTestFlow: (formId: string, email: string) => Promise<string | null>;
@@ -156,6 +156,10 @@ async function handleAdminPost(req: Request, deps: AdminDeps): Promise<Response>
   }
 
   if (body.action === "test_flow") {
+    // #4847 S2: a flow is tested step by step on its own page (Send me a test: an is_test response), not with a form's sample answers.
+    if (form.kind === "flow") {
+      return Response.json({ error: "use_flow_test", message: "Test a flow from its page with Send me a test." }, { status: 409 });
+    }
     if (!form.live_version_id || !form.automation_live) {
       return Response.json({ error: "publish_first", message: "Publish the form and its emails first." }, { status: 409 });
     }

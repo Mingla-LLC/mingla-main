@@ -54,6 +54,8 @@ export interface PublicForm {
   audience: 'host' | 'creator' | 'local'
   template?: string | null
   slug?: string | null
+  /** #4847 retest 2 P3-3: a form moved to Flows, still served as the form (site_public_forms). */
+  moved?: boolean
   fields: unknown[]
   design?: Record<string, unknown>
   own_page?: Record<string, unknown>
@@ -66,6 +68,9 @@ export interface PublicForm {
     icp?: 'events' | 'trips' | 'experiences' | 'restaurants' | 'hotels' | 'art' | 'play' | 'other'
   }
   preview?: boolean
+  /** #4847 S3: a flow's published steps (flow/1), with a graded step's wording and answer labels, never points or a grade. */
+  kind?: 'form' | 'flow'
+  flow?: unknown
 }
 
 export interface SiteContent {

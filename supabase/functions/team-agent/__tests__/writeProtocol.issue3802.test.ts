@@ -255,6 +255,23 @@ test("#3802 WP-2: with the key from the exchange an agent connects, checks, adds
     ["0"],
   );
 
+  // [TEST-MOD #4847 M55] a first touch now moves New lead to Reaching out by
+  // itself (S8). This test moves the card itself, so the card goes back to New
+  // lead first through the review-restore switch M55's own suite uses (the
+  // same TEST-MOD as the wave 4 SQL fixture), and the system's stage line goes.
+  // The move, the stale-stage refusal and the actor checks in WP-3 still prove
+  // what they proved before.
+  await s.sql(
+    "begin; select set_config('mingla.crm4847_review_restore', 'on', true); update public.crm_records set stage = 'prospect' where id = :'id'; select set_config('mingla.crm4847_review_restore', '', true); delete from public.crm_activity where record_id = :'id' and kind = 'stage_move' and actor_email is null; commit;",
+    { id: made.tour },
+  );
+  assert.deepEqual(
+    await s.sql("select stage from public.crm_records where id = :'id'", {
+      id: made.tour,
+    }),
+    ["prospect"],
+  );
+
   const moved = out(
     await call(key, "move_stage", {
       moves: [

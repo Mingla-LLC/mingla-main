@@ -17,7 +17,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDateTime, timeAgo } from "../../lib/formatters";
-import { SESSION_BADGES, TIMELINE_WORDS, answerWords, sessionCardFields, sessionProgress, whatsappHref } from "../../lib/formsModel";
+import { SESSION_BADGES, TIMELINE_WORDS, answerWords, finishedFigure, sessionCardFields, sessionProgress, whatsappHref } from "../../lib/formsModel";
 import { formsErrorWords, getFormSession, linkFormSessionRecord } from "../../services/formsService";
 import { createRecord, newRequestKey } from "../../services/crmService";
 
@@ -178,8 +178,12 @@ function SessionDrawer({ id, onClose, onChanged }) {
   );
 }
 
-/** sessions = the useServerRead of listFormSessions() the Forms page already holds (its count is the tab's). */
-export function UnfinishedTab({ sessions, forms }) {
+/**
+ * sessions = the useServerRead of listFormSessions() the Forms page already holds (its count is the tab's).
+ * #4847 final gate 3 P3-F4-7: under Flows › Responses the "Finished" figure is the responses' own Finished count (the
+ * same number as its Finished chip, finishedCount), so the page never shows two different Finished numbers.
+ */
+export function UnfinishedTab({ sessions, forms, finishedCount }) {
   const [formId, setFormId] = useState("");
   const [open, setOpen] = useState(null);
   const data = sessions.data;
@@ -191,7 +195,7 @@ export function UnfinishedTab({ sessions, forms }) {
         {sessions.status === "loading" ? [0, 1, 2, 3].map((i) => <Skeleton key={i} height={128} rounded="16px" />) : (
           <>
             <StatCard icon={Hourglass} label="Started this week" value={stats.started_7d ?? 0} />
-            <StatCard icon={CheckCircle2} label="Finished" value={stats.finished_7d ?? 0} />
+            <StatCard icon={CheckCircle2} label="Finished" value={finishedFigure(stats, finishedCount)} />
             <StatCard icon={UserRoundX} label="Left with name + number" value={stats.left_with_contact_7d ?? 0} />
             <StatCard icon={PhoneCall} label="Came back and finished" value={stats.came_back_7d ?? 0} />
           </>

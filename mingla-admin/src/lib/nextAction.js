@@ -8,7 +8,7 @@
 /** The one button on a row or the Next line: the action's own verb. */
 export const VERB_WORDS = Object.freeze({
   call: "Call", grade: "Grade", reply: "Reply", whatsapp: "Reply", send_setup: "Send setup", set_outcome: "Log the demo",
-  confirm_demo: "Confirm", review_setup: "Review", pick_up: "Pick up", ask_again: "Ask again", unpark: "Unpark",
+  confirm_demo: "Confirm", review_setup: "Review", suggest_lost: "Mark Lost?", pick_up: "Pick up", ask_again: "Ask again", unpark: "Unpark",
   follow_up: "Open", open: "Open", pick_icp: "Pick ICP",
 });
 export function verbWords(verb) {
@@ -177,4 +177,12 @@ export function followUpLine(fu) {
   if (n(fu.held) > 0) bits.push(`${n(fu.held)} held for a blank`);
   return { state: "on", chip: `On · v${fu.live_version}`, tone: "live", href, button: "Open",
     words: `After a round's call with no answer, round n's email goes from the card owner's Gmail in working hours. ${bits.join(" · ")}.` };
+}
+
+/**
+ * #4847 final gate 4 P3-F5-3: the buttons a parked card's Next line offers. A card parked by the schedule whose six
+ * touches made "mark Lost?" due offers that decision too (as Next up does), then Unpark; any other parked card, Unpark.
+ */
+export function parkedActions(n) {
+  return n?.action === "suggest_lost" || n?.verb === "suggest_lost" ? ["suggest_lost", "unpark"] : ["unpark"];
 }

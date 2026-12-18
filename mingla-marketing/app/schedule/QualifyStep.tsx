@@ -85,7 +85,7 @@ export function Walkthrough({ url, onTalk }: { url: string; onTalk: () => void }
       <p className="muted">It shows how hosts sell tickets and take bookings on Mingla. You can start free today.</p>
       <div className="slots" role="group" style={ONE_PER_ROW}>
         <a className="btn ink" href={url} data-walkthrough-link="">Watch the walkthrough</a>
-        <a className="btn" href="https://usemingla.com/start">Start free</a>
+        <a className="btn" href="https://usemingla.com/host/get">Start free</a>
       </div>
       <button type="button" className="btn ghost" data-talk-anyway="" onClick={onTalk}>Talk to someone anyway (15 minutes)</button>
     </section>

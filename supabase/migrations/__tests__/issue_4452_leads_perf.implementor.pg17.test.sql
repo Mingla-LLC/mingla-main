@@ -95,7 +95,7 @@ BEGIN
       'labels', (SELECT jsonb_object_agg(k, (SELECT count(*) FROM public.leads_filtered_ids((v_nf - 'labels') || jsonb_build_object('labels', jsonb_build_array(k)))))
                    FROM unnest(ARRAY['host','creator','local','explorer']) k),
       'sources', (SELECT jsonb_object_agg(k, (SELECT count(*) FROM public.leads_filtered_ids((v_nf - 'sources') || jsonb_build_object('sources', jsonb_build_array(k)))))
-                   FROM unnest(ARRAY['form','book_a_call','tool','beta']) k),
+                   FROM unnest(ARRAY['form','book_a_call','tool','beta','flow']) k),  -- #4847 M52: Leads count flow responses
       'test_hidden', CASE WHEN v_nf ? 'show_test' THEN 0 ELSE
         (SELECT count(*) FROM public.leads_filtered_ids(v_nf || '{"show_test":true}'::jsonb)) - (SELECT count(*) FROM public.leads_filtered_ids(v_nf)) END);
     PERFORM pg_temp.p_assert((v->>'total')::bigint = (v_exp->>'total')::bigint AND v->'facets'->'labels' = v_exp->'labels'

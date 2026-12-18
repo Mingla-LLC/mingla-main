@@ -10,8 +10,8 @@
 //     ICPs plus "Something else"). `?icp=<slug>` from a landing page preselects it.
 //   - Main social: platform + handle. A leading @ is stripped, no spaces, only
 //     the characters that platform allows; a pasted full profile URL is kept,
-//     but only from that platform's own domain. #4238: anything else that is
-//     not empty is still accepted, kept as typed (socialAnswerError).
+//     but only from that platform's own domain. #4847: anything else (free text)
+//     is refused with a clear line (socialAnswerError), as the server does.
 //   - Website: optional; a public http(s) address when given.
 //
 // React-free and pure, so node's type stripping can run it in the tests.
@@ -116,21 +116,23 @@ export function socialProfileUrl(platform: string, raw: string): string | null {
   return RULES[platform].handle.test(handle) ? RULES[platform].profile(handle) : null
 }
 
-/**
- * #4238: the main social is accepted whenever something was typed. A link or
- * handle we can read becomes its profile link; anything else ("Sirocco Lagos")
- * is kept as typed and the team looks it up (the server's parseSocialAnswer).
- * Returns the problem, or null.
- */
-/** A script or file link is never kept, even as typed text. */
+/** A script or file link is never kept. */
 const UNSAFE_SCHEME = /^(javascript|data|vbscript|file):/i
 
+/**
+ * #4847 S3: the main social is a handle (@name) or a link, the same rule the server applies
+ * (growth-tools-book parseSocialAnswer = parseSocial). Free text ("Sirocco Lagos") is refused here
+ * with a clear line, never silently. Returns the problem, or null when the server will accept it.
+ */
+export const SOCIAL_HELP = 'Use your @name or paste your link.'
 export function socialAnswerError(platform: string, raw: string): string | null {
   const value = raw.trim()
-  if (!isSocialPlatform(platform) || value === '') return 'Add your Instagram, website or page name.'
-  if (value.length > MAX_SOCIAL_INPUT) return 'That’s too long. Paste just the link or the name.'
+  if (!isSocialPlatform(platform) || value === '') return 'Add your @name or a link.'
+  if (value.length > MAX_SOCIAL_INPUT) return 'That’s too long. Paste just the link or the @name.'
   if (/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/.test(value)) return 'Keep it to one line.'
-  if (UNSAFE_SCHEME.test(value)) return platform === 'website' ? 'Use a web address, like yourplace.com.' : 'Type your page name or paste its link.'
+  if (UNSAFE_SCHEME.test(value) || socialProfileUrl(platform, value) === null) {
+    return platform === 'website' ? 'Use a web address, like yourplace.com.' : SOCIAL_HELP
+  }
   return null
 }
 
