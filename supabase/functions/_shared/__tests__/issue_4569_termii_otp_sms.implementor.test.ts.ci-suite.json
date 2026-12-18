@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_4569_termii_otp_sms.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4569-termii-otp-sms",
+  "profile": "deno-2-unit"
+}

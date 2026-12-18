@@ -955,8 +955,17 @@ BEGIN
   -- hash 08b137db6aca8637cbaba2d5aa286e72 -> 2241709009ca02e3a5616ef5de0fcfbb,
   -- measured on a PG17 full replay of the #4490 branch after merging 97a75873e2;
   -- dropping exactly that index measures 91 / 08b137db6aca8637cbaba2d5aa286e72 again.
-  IF v_index_count <> 92
-    OR v_index_fingerprint <> '2241709009ca02e3a5616ef5de0fcfbb'
+  -- [TEST-MOD-APPROVED #4943] 20290217004943_issue_4943_discover_city_snapshots
+  -- adds the Discover snapshot watermark indexes orders_updated_at_idx,
+  -- events_updated_at_idx and event_dates_updated_at_idx (plain btree on
+  -- updated_at; already applied to production). Count 92 -> 95,
+  -- hash 2241709009ca02e3a5616ef5de0fcfbb -> a5a1884814ba611abd4b105ed9a80e66,
+  -- measured by main's CI batch on 8c86e577e3 (run 50280294156) and on a local
+  -- PG17 full replay; dropping exactly those three indexes measures
+  -- 92 / 2241709009ca02e3a5616ef5de0fcfbb again. The seven fingerprinted
+  -- functions are unchanged by #4943 (function_mismatch=<NULL>).
+  IF v_index_count <> 95
+    OR v_index_fingerprint <> 'a5a1884814ba611abd4b105ed9a80e66'
     OR v_function_mismatch IS NOT NULL
   THEN
     RAISE EXCEPTION
