@@ -931,8 +931,8 @@ export function phase3dContractDigest(manifest) {
 // #4928: migration renamed 20290131004928 → 20290201004928 to sort after #4931's 20290131004931 (latest applied in production); re-sealed.
 // #4943 read architecture: migrations 20290211004943..20290217004943 registered in the #1857, #1931 and #2117 inventories and their five pg17 suites and sidecars in #1931 and #2117; the Discover snapshot migrations (freshness, trips_experiences, venues, stays, city_snapshots on the pre-#1931 lane; venues, stays, city_snapshots on the pre-#2117 lane) skipped by exact filename in the filtered replays (they need brand_discounts, venue_membership_*, discover_v2_radius_km, issue_4174_explorer_brand_visible); re-sealed.
 // #4943 interim chain: 20290212 (four-argument serving_discover, dropped by 20290217) skipped in the pre-#1931 replay, and 20290212 to 20290214 in the pre-#2117 replay, so no lane ends with the interim anon-executable function; re-sealed.
-// #4569 Nigerian sign-in texts on Termii: migration 20290218004569 (otp_own_codes, otp_termii_sms_settings; needs only auth.users) registered in the #1857, #1931 and #2117 replay inventories; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "4fe5038e6cdc45b9c36fd0b02e564cd52c9e3e426e77ad4f6897615a21409c95";
+// #4569 Nigerian sign-in texts on Termii: migration 20290218004569 (otp_own_codes, otp_termii_sms_settings; needs only auth.users) registered in the #1857, #1931 and #2117 replay inventories, and its pg17 suite and sidecar in #1931 and #2117; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "3d19713a554346acd02922605d43f78b31ef748913a7f1a752a6bd2cdfa6dfa5";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
