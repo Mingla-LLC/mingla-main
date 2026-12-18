@@ -929,7 +929,8 @@ export function phase3dContractDigest(manifest) {
 // #4928 S6: the Admin pg17 suite (issue_4928_unfinished_admin.implementor.pg17.test.sql) registered beside the S1-S5 suites in the #1931 and #2117 inventories; re-sealed.
 // #4931 guest roster speed: 20290131004931 registered in the #1857, #1931 and #2117 inventories and skipped by exact filename in both filtered pre-#1931 replays.
 // #4928: migration renamed 20290131004928 → 20290201004928 to sort after #4931's 20290131004931 (latest applied in production); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "7e2d09629c747cbb9b4a1479f8d59d6fb2111337bd7466cba35d675b7f63764a";
+// #4943 read architecture: migrations 20290211004943..20290217004943 registered in the #1857, #1931 and #2117 inventories and their five pg17 suites and sidecars in #1931 and #2117; the Discover snapshot migrations (freshness, trips_experiences, venues, stays, city_snapshots on the pre-#1931 lane; venues, stays, city_snapshots on the pre-#2117 lane) skipped by exact filename in the filtered replays (they need brand_discounts, venue_membership_*, discover_v2_radius_km, issue_4174_explorer_brand_visible); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "53fe244a37035f65bc11f6cd12f0df5cb819ddbff7a1ec098faffd235af26b62";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

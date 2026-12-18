@@ -1,6 +1,6 @@
 -- #4943 step 1 Discover Venues snapshot (20290215004943): executable PostgreSQL 17 proof. BEGIN ... ROLLBACK.
 --
--- MINGLA-INVARIANT: I-4943-DISCOVER-VENUES | issue #4943 | with VENUE_DISCOVER on, the city snapshot's venues are every venue issue_4490_discover_venue_candidates can list for a place within reach of the centre (before its Stays exclusion, which the edge applies), each with its place facts, whether it is a stay with live rooms, and the card facts issue_4490_venue_card_facts gives at build time; the snapshot is valid only until the next moment those facts can change with the clock (an event at a listed venue starting or ending, the venue's next 05:00, a pending membership leaving its two-day window); an event at a listed venue queues the city wherever the event is; with VENUE_DISCOVER off the snapshot has no venues.
+-- MINGLA-INVARIANT: I-4943-DISCOVER-VENUES | issue #4943 | with VENUE_DISCOVER on, the city snapshot lists every venue issue_4490_discover_venue_candidates can list within reach of the centre, each with its place facts, whether it is a stay with live rooms, and the card facts issue_4490_venue_card_facts gives at build time, valid only until those facts can next change with the clock; an event at a listed venue queues the city; with VENUE_DISCOVER off the snapshot has no venues.
 --
 -- FAILS-ON-REVERT: without 20290215004943 the snapshot has no venues section and every block fails;
 -- on 6f55ae4278 V-1/V-2 fail (per-anchor venues after the exclusion, no place facts).

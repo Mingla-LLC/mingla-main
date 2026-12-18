@@ -34,7 +34,7 @@
 // table reads). A question the snapshot cannot answer exactly throws
 // SnapshotCannotAnswer, and the caller uses the legacy RPC for that request.
 //
-// MINGLA-INVARIANT: I-4943-DISCOVER-A1 | issue #4943 | for the same place, time zone, filters, currency and moment, discoverEventsFacets / discoverEventsItems / discoverContext (and the other kinds) over localizeDiscoverSnapshot(city snapshot built at that moment, place) return the discover_v2_facets / discover_v2_items / discover_v2_city_context answers byte for byte (proven against pg17 in discover-merged-events/__tests__/issue_4943_discover_snapshot_parity.test.ts).
+// Invariant I-4943-DISCOVER-A1 (parity with the discover_v2_* answers) is declared in discover-merged-events/__tests__/issue_4943_discover_snapshot_parity.test.ts.
 
 export const DISCOVER_SNAPSHOT_CONTRACT = 2;
 

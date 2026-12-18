@@ -1,6 +1,6 @@
 // #4943 step 1: Discover Venues from the per-city snapshot, narrowed to the person's place.
 //
-// MINGLA-INVARIANT: I-4943-DISCOVER-VENUES-PARITY | issue #4943 | for the W6a venue fixture (restaurants, clubs one with an event live tonight, a paused play venue, stays, an internal brand, a club 40 km out and a far venue), discoverVenuesFacets / discoverVenuesItems over localizeDiscoverSnapshot(city snapshot, place) return the discover_v2_facets('venues') answer and both discover_v2_items('venues') pages byte for byte for 5 venue-type filters at four places (centre, off-grid, 33 km north, 39 km south), the Events facets there (whose kinds block counts venues) and the city context match too; a stay venue the person's Stays list is left out as issue_4490_discover_venue_candidates does.
+// MINGLA-INVARIANT: I-4943-DISCOVER-VENUES-PARITY | issue #4943 | for the W6a venue fixture (restaurants, clubs, a paused play venue, stays, an internal brand, a club 40 km out and a far venue), discoverVenuesFacets / discoverVenuesItems over localizeDiscoverSnapshot return the discover_v2_facets and both discover_v2_items venues pages byte for byte for 5 venue-type filters at four places, the Events facets and city context match too, and a stay venue in the person's Stays list is left out as issue_4490_discover_venue_candidates does.
 //
 // FAILS-ON-REVERT: V-1..V-3 fail without the venues engine or localizeDiscoverSnapshot, or if the
 // type filter, chip order, ordering (live now, on-today start, newest), place scope or card shape

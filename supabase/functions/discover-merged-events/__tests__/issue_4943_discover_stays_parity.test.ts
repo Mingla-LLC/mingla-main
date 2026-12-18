@@ -1,6 +1,6 @@
 // #4943 step 1: Discover Stays computed in the edge function from snapshot inputs.
 //
-// MINGLA-INVARIANT: I-4943-DISCOVER-STAYS-PARITY | issue #4943 | from the published stay answers (per room row: bookable yes/no for 1-8 guests with no check-in, tonight, tomorrow and the weekend, computed by discover_v2_stay_room_available at build), discoverStaysFacets / discoverStaysItems return discover_v2_facets('stays') and both discover_v2_items('stays') pages byte for byte for 9 guest / check-in / property-kind cases across two venue time zones (Africa/Lagos, Pacific/Auckland); a snapshot built while a hold blocks rooms answers as the legacy did then, and the snapshot rebuilt after the hold expired answers as the legacy does after.
+// MINGLA-INVARIANT: I-4943-DISCOVER-STAYS-PARITY | issue #4943 | from the published stay answers (per room row: bookable for 1-8 guests with no check-in, tonight, tomorrow and the weekend, computed at build), discoverStaysFacets / discoverStaysItems return the discover_v2_facets and both discover_v2_items stays pages byte for byte for 9 guest / check-in / property-kind cases across two venue time zones; a snapshot built while a hold blocks rooms answers as the legacy did then, and once rebuilt after the hold expired as the legacy does after.
 //
 // FAILS-ON-REVERT: S-1..S-3 fail without the stays engine or if the guest, property-kind, price,
 // cover or ordering rules drift; S-4 fails if the engine reads anything but the published answers.

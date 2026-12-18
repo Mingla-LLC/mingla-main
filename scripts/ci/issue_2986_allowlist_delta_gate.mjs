@@ -459,8 +459,58 @@ const expectedAfter4636 = (base) => {
     .replace(`${I4636_ANCHOR}\n`, `${I4636_ANCHOR}\n${I4636_BLOCK}\n`);
 };
 
+// #4943 — seventeenth binding amendment. Exactly TWO intended-public readers for
+// the public read architecture: the per-place serving cell and the discover
+// result, both called with the anon key by the public CDN routes
+// (mingla-business/api/explore/v1/{places,discover}.js). They sit directly after
+// the #4636 index reader and advance the intended-public count by two.
+// Applied LAST, like #4636: a base that already carries it is first rewound.
+const I4943_OLD_HEADER = I4636_NEW_HEADER;
+const I4943_NEW_HEADER =
+  "# Signature count: 220 (intended-public 46, internally-gated 108, predicate/read-helper 63, PostGIS 3).";
+const I4943_ANCHOR = I4636_SIGNATURES[1];
+const I4943_SIGNATURES = [
+  "issue_4943_serving_discover(p_name text, p_country text, p_lat double precision, p_lng double precision)",
+  "issue_4943_serving_place_cell(p_signal_id text, p_cell_id text)",
+];
+const I4943_BLOCK = [
+  "# #4943: the public Explore discover result for one place name and country; allowlisted public fields and an order key only, no scores, takedowns re-checked, called by the public CDN route with the anon key.",
+  I4943_SIGNATURES[0],
+  "# #4943: one public place-cell serving payload; allowlisted public fields and an order key only, no scores, takedowns re-checked, called by the public CDN route with the anon key.",
+  I4943_SIGNATURES[1],
+].join("\n");
+const I4943_NAMES = ["issue_4943_serving_discover(", "issue_4943_serving_place_cell("];
+const has4943Lookalike = (text) => I4943_NAMES.some((name) => text.includes(name)) || text.includes("# #4943");
+const rewind4943 = (base) => {
+  if (
+    I4943_SIGNATURES.every((signature) => countExactLine(base, signature) === 1) &&
+    base.includes(`${I4943_ANCHOR}\n${I4943_BLOCK}\n`) &&
+    countExactLine(base, I4943_NEW_HEADER) === 1
+  ) {
+    return base
+      .replace(`${I4943_ANCHOR}\n${I4943_BLOCK}\n`, `${I4943_ANCHOR}\n`)
+      .replace(I4943_NEW_HEADER, I4943_OLD_HEADER);
+  }
+  if (has4943Lookalike(base) || countExactLine(base, I4943_NEW_HEADER) !== 0) {
+    throw new Error("base contains a partial or lookalike #4943 serving reader");
+  }
+  return base;
+};
+const expectedAfter4943 = (base) => {
+  if (has4943Lookalike(base)) throw new Error("base contains a partial or lookalike #4943 serving reader");
+  if (countExactLine(base, I4943_OLD_HEADER) !== 1) {
+    throw new Error("base #4943 count-header anchor is absent or duplicated");
+  }
+  if (countExactLine(base, I4943_ANCHOR) !== 1) {
+    throw new Error("base #4943 insertion anchor is absent or duplicated");
+  }
+  return base
+    .replace(I4943_OLD_HEADER, I4943_NEW_HEADER)
+    .replace(`${I4943_ANCHOR}\n`, `${I4943_ANCHOR}\n${I4943_BLOCK}\n`);
+};
+
 // The count header every later amendment leaves in place.
-const CURRENT_HEADER = I4636_NEW_HEADER;
+const CURRENT_HEADER = I4943_NEW_HEADER;
 
 const countExactLine = (source, expected) => source.split(/\r?\n/).filter((line) => line.trim() === expected).length;
 
@@ -701,8 +751,8 @@ const expectedAfter4318Cities = (base) => {
 };
 
 export const expectedAllowlist = (input) => {
-  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(input))));
-  return expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
+  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(rewind4943(input)))));
+  return expectedAfter4943(expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
     expectedAfter2829(
       expectedAfter3872Public(
         expectedAfter4111(
@@ -714,7 +764,7 @@ export const expectedAllowlist = (input) => {
         ),
       ),
     ),
-  )))))));
+  ))))))));
 };
 
 export const validate = ({ baseAllowlist, currentAllowlist }) => {
@@ -727,7 +777,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
   }
   if (expected && currentAllowlist !== expected) {
     failures.push(
-      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers",
+      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers, and the #4943 serving readers",
     );
   }
   for (const signature of [
@@ -749,6 +799,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
     ...I4490_SIGNATURES,
     I4490_SLOTS_NEXT,
     ...I4636_SIGNATURES,
+    ...I4943_SIGNATURES,
   ]) {
     if (countExactLine(currentAllowlist, signature) !== 1) failures.push(`signature must occur exactly once: ${signature}`);
   }
@@ -966,6 +1017,15 @@ const runSelfTest = () => {
     ["#4636 moved away from its anchor", head.replace(`${I4636_BLOCK}\n`, "").replace("place_discovery_range_for_viewer(p_place_pool_id uuid)\n", `place_discovery_range_for_viewer(p_place_pool_id uuid)\n${I4636_BLOCK}\n`), false],
     ["#4636 plus a forged neighbour", head.replace(`${I4636_BLOCK}\n`, `${I4636_BLOCK}\nforged_neighbour_function()\n`), false],
     ["#4636 count not corrected", head.replace(CURRENT_HEADER, I4636_OLD_HEADER), false],
+    // #4943 — the seventeenth amendment is exactly two readers and their comments.
+    ["#4943 block missing", head.replace(`${I4943_BLOCK}\n`, ""), false],
+    ["#4943 block missing, count kept", head.replace(`${I4943_BLOCK}\n`, "").replace(CURRENT_HEADER, I4943_OLD_HEADER), false],
+    ["#4943 discover reader dropped", head.replace(`\n${I4943_SIGNATURES[0]}\n`, "\n"), false],
+    ["#4943 comment substituted", head.replace("# #4943: the public Explore discover result", "# #4943: approved somehow"), false],
+    ["#4943 signature changed", head.replace(`\n${I4943_SIGNATURES[1]}\n`, "\nissue_4943_serving_place_cell(p_id text)\n"), false],
+    ["#4943 lookalike overload", `${head}issue_4943_serving_place_cell(p_signal_id text, p_cell_id text, p_debug boolean)\n`, false],
+    ["#4943 plus a forged neighbour", head.replace(`${I4943_BLOCK}\n`, `${I4943_BLOCK}\nforged_neighbour_function()\n`), false],
+    ["#4943 count not corrected", head.replace(CURRENT_HEADER, I4943_OLD_HEADER), false],
   ];
   for (const [name, candidate, shouldPass] of cases) {
     const passed = validate({ baseAllowlist: base, currentAllowlist: candidate }).length === 0;

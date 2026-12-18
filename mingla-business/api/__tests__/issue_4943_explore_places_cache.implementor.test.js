@@ -1,7 +1,7 @@
 // #4943 step 1 — gate G4 for the "near you" CDN route (api/explore/v1/places.js).
 //
 // MINGLA-INVARIANT: I-4943-B2 | issue #4943 | the public route forwards only contract, signal, cell, state, version, builtAt and 10-field order-only rows; any other field (a score, contributions) is dropped and a row of any other shape is a 502 that is never cached.
-// MINGLA-INVARIANT: I-4943-B1 | issue #4943 | a successful /api/explore/v1/places answer (a built or empty cell) is CDN-cacheable for everyone (cache-control public max-age=0, cdn-cache-control and vercel-cdn-cache-control "s-maxage=…, stale-while-revalidate=…" summing to at most 30 s, a vercel-cache-tag naming cell:<signal>:<cell>, vary on accept-encoding only) and never depends on cookies or authorization; bad requests, unknown signals, out-of-grid cells, extra query keys, unbuilt cells and upstream errors are no-store, and invalid input never reaches the database.
+// MINGLA-INVARIANT: I-4943-B1 | issue #4943 | a successful /api/explore/v1/places answer (a built or empty cell) is CDN-cacheable for everyone (public max-age=0, s-maxage plus stale-while-revalidate summing to at most 30 s, a vercel-cache-tag naming cell:<signal>:<cell>, vary on accept-encoding only) and never depends on cookies or authorization; bad requests, unknown signals, unbuilt cells and upstream errors are no-store, and invalid input never reaches the database.
 //
 // FAILS-ON-REVERT: delete the route or its cache headers and G4-1/G4-2 red; let it read a
 // cookie or accept an extra query key and G4-3/G4-4 red; cache an error and G4-5 reds.

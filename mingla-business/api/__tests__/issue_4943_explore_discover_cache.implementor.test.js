@@ -1,6 +1,6 @@
 // #4943 step 1 — gate G4 for the Discover CDN route (api/explore/v1/discover.js).
 //
-// MINGLA-INVARIANT: I-4943-B3 | issue #4943 | a built Discover city snapshot from /api/explore/v1/discover?country=&name= is CDN-cacheable for everyone (cache-control public max-age=0; cdn-cache-control and vercel-cdn-cache-control "s-maxage=…, stale-while-revalidate=…" summing to at most 30 s; a vercel-cache-tag naming the city; vary on accept-encoding only) unless it expires within 30 s; it never depends on cookies or authorization; the route takes no coordinates (one cache entry per city); a name that is not a Discover city is a 404 cached for a minute; an unbuilt or expired city is an uncached 503, bad input an uncached 400 with no database call, and only the documented fields are forwarded, every field the edge engine reads included.
+// MINGLA-INVARIANT: I-4943-B3 | issue #4943 | a built Discover city snapshot from /api/explore/v1/discover?country=&name= is CDN-cacheable for everyone (public max-age=0, s-maxage plus stale-while-revalidate summing to at most 30 s, a vercel-cache-tag naming the city, vary on accept-encoding only) unless it expires within 30 s, and never depends on cookies; a non-city name is a 404 cached a minute; an unbuilt or expired city is an uncached 503, bad input an uncached 400 with no database call.
 //
 // FAILS-ON-REVERT: delete the route and every test reds; drop a header, an input bound or the
 // field projection and the matching test reds. G4D-1/G4D-5/G4D-11 fail on 6f55ae4278 (it took

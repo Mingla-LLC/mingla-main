@@ -16,10 +16,7 @@
 // place_pool (the deck already made that read for phone/offset fields), which
 // also re-checks servability so a takedown never waits for a rebuild.
 //
-// MINGLA-INVARIANT: I-4943-A1 | issue #4943 | for the same inputs, the rows this
-// client returns are the legacy RPC's rows in the legacy order (proven against
-// pg17 in supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql
-// and against captured legacy output in discover-cards/__tests__/issue_4943_serving_parity.test.ts).
+// Invariant I-4943-A1 (rows equal the legacy RPC's rows in the legacy order) is declared in supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql.
 
 export const SERVING_ORIGIN = 'https://host.usemingla.com';
 /** A snapshot fetch slower than this is abandoned and the chip falls back to the legacy RPC. */
