@@ -4,8 +4,8 @@
 //
 // The shape is the flow/1 snapshot S1 stores (steps, design, entry_points, tracking). The public
 // projection (site_public_content) carries it on the form as `flow`, with a graded step's
-// question wording and answer labels but NEVER points, cut-offs or a grade (I-4847-FLOW-NO-SCORE-
-// TO-VISITOR). The grade and Route are decided on the server; this file never computes either.
+// question wording and answer labels but NEVER points, cut-offs or a grade
+// (I-4847-FLOW-NO-SCORE-TO-VISITOR). The grade and Route are decided on the server; this file never computes either.
 
 export const ENTRY_KINDS = [
   'own_page', 'website_block', 'popup', 'outreach_link', 'ad', 'qr', 'tool_report', 'host_app', 'call', 'agent',
