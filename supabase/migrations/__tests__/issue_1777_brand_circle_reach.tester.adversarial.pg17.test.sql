@@ -114,6 +114,11 @@ BEGIN
   SELECT snapshot_version INTO v_snapshot FROM public.brand_reach_refresh_state WHERE brand_id='1777a000-1000-4000-8000-000000000001';
   DELETE FROM public.brand_follows WHERE brand_id='1777a000-1000-4000-8000-000000000001' AND user_id='1777a000-0000-4000-8000-000000000004';
   INSERT INTO public.brand_follows(user_id,brand_id) VALUES('1777a000-0000-4000-8000-000000000004','1777a000-1000-4000-8000-000000000001');
+  -- [TEST-MOD #4943] The source trigger now queues the brand instead of bumping
+  -- snapshot_version inside the follow transaction; the refresh batch drains
+  -- the queue (the cron runs it every minute). Drain here so the stale-cursor
+  -- assertion below reads the bumped version. No assertion changed.
+  PERFORM public.issue_4943_drain_brand_reach_queue(5000);
   BEGIN PERFORM public.get_brand_circle_reach('1777a000-1000-4000-8000-000000000001','follower',v_cursor,1); RAISE EXCEPTION 'A-DB-4 FAIL: stale cursor accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%circle_cursor_stale%' THEN RAISE; END IF; END;
   BEGIN PERFORM public.get_brand_circle_reach('1777a000-1000-4000-8000-000000000002','all',NULL,1); RAISE EXCEPTION 'A-DB-4 FAIL: other-brand read accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%circle_forbidden%' THEN RAISE; END IF; END;
 END;

@@ -5,7 +5,8 @@
  * proves the claim decision on real PostgreSQL. This file guards the surface
  * AROUND it, where the defect class is different and SQL cannot see it: the
  * ledger is only a possession proof if the ONLY thing that writes it is a
- * Twilio `approved`, and only if its failure is not swallowed the way the
+ * Twilio `approved` (or, since #4569, Mingla's own code approved by
+ * check_own_otp), and only if its failure is not swallowed the way the
  * GoTrue sync's failure was.
  *
  * FAILS-ON-REVERT: deleting the recordVerifiedPhone call, moving it above the
@@ -29,11 +30,21 @@ const MIGRATION = read(
 );
 
 Deno.test("#2269 the possession proof is written only after Twilio approves", () => {
-  const approvedIndex = FN.indexOf("if (twilioData.status === 'approved')");
+  // #4569: approval now comes from exactly two places — Mingla's own code
+  // (check_own_otp said 'approved') or Twilio Verify's `approved` — and
+  // nothing else may set it.
+  const approvedIndex = FN.indexOf("if (approved) {");
   const recordIndex = FN.indexOf(
     "recordVerifiedPhone(serviceClient, user.id, phone)",
   );
-  assert(approvedIndex > 0, "the Twilio approval branch is gone");
+  assert(approvedIndex > 0, "the approval branch is gone");
+  assertEquals(
+    FN.match(/\bapproved = /g),
+    ["approved = ", "approved = "],
+    "approval is set somewhere other than the own-code check and Twilio",
+  );
+  assertStringIncludes(FN, "let approved = ownCheck === 'approved'");
+  assertStringIncludes(FN, "approved = twilioData?.status === 'approved'");
   assert(
     recordIndex > approvedIndex,
     "the ledger is written outside/before the Twilio approval branch",

@@ -679,6 +679,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4928: migration renamed 20290131004928 → 20290201004928 to sort after #4931's 20290131004931 (latest applied in production); re-sealed.
 // #4943 read architecture: migrations 20290211004943..20290217004943 registered in the #1857, #1931 and #2117 inventories and their five pg17 suites and sidecars in #1931 and #2117; the Discover snapshot migrations (freshness, trips_experiences, venues, stays, city_snapshots on the pre-#1931 lane; venues, stays, city_snapshots on the pre-#2117 lane) skipped by exact filename in the filtered replays (they need brand_discounts, venue_membership_*, discover_v2_radius_km, issue_4174_explorer_brand_visible); re-sealed.
 // #4943 interim chain: 20290212 (four-argument serving_discover, dropped by 20290217) skipped in the pre-#1931 replay, and 20290212 to 20290214 in the pre-#2117 replay, so no lane ends with the interim anon-executable function; re-sealed.
+// #4569 Nigerian sign-in texts on Termii: migration 20290218004569 (otp_own_codes, otp_termii_sms_settings; needs only auth.users) registered in the #1857, #1931 and #2117 replay inventories, and its pg17 suite and sidecar in #1931 and #2117; re-sealed.
+// #4943 brand reach queue: migration 20290218004943 registered in the #1857, #1931 and #2117 inventories and its pg17 suite and sidecar in #1931 and #2117; re-sealed.
 // #4847 M51 Flows foundation: migration 20290218104847 and its pg17 suite registered after M50 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M50; re-sealed.
 // #4847 M52 Flows server rules: migration 20290219104847 and its pg17 suite registered after M51 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M51; re-sealed.
 // #4847 M53 Flows admin reads: migration 20290220104847 and its pg17 suite registered after M52 in the #1857, #1931 and #2117 inventories, skipped in the filtered pre-#1931 and pre-#2117 replays like M52; re-sealed.
@@ -689,7 +691,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 merge of origin/main ba0068a9d9 (#4944 #4928, #4941 #4931 20290131004931): main rows kept before the Flows rows (20290131004931, 20290201004928, then M51..M59 20290218104847..20290226104847); re-sealed.
 // #4847 merge of origin/main 8c86e577e3 (#4949 #4943 20290211004943..20290217104943, #4946, #4947, #4948): main's suites, inventory rows and filtered-replay skips kept beside the Flows rows; re-sealed.
 // #4847 Flows renumber 2: M51..M59 renamed to 20290218104847..20290226104847 (same order and slugs) to sort after #4943's 20290217104943 (latest applied in production); re-sealed.
-export const BOOTSTRAP_SHA256 = "3d40363b1c0a97dc6f87c690831bfdb990c4f507b6c8a441bec6ec600c0a4d82";
+// #4847 merge of origin/main 11cf4f8ea3 (#4953 #4569 20290218004569, #4955 #4943 20290218004943): main's rows kept before the Flows rows, which stay last (20290218104847..20290226104847); re-sealed.
+export const BOOTSTRAP_SHA256 = "0655ede468aa4861088be7a688e0ce4f5f35ed93b5065eeae4ca3e49d49cab35";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
