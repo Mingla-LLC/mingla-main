@@ -1035,7 +1035,7 @@ export function servedKind(kind: unknown, mode: unknown): "form" | "flow" {
 
 // #4847 S2: flows. One step at a time; Route, the card, the grade, the ending and
 // the hand-off token are all decided on the server (flows_step). The visitor gets
-// the next step and never a grade or a score (I-4847-FLOW-NO-SCORE-TO-VISITOR).
+// the next step and never a grade or a score (I-4847-FLOW-STEP-ANSWER-NO-SCORE).
 // One Lead per response (gap 16), when About you is finished, keyed on the
 // response (subject form:<response id>); a later step never sends another.
 // ---------------------------------------------------------------------------

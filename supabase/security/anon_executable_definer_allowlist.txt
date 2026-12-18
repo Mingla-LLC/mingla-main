@@ -55,6 +55,8 @@ pg_deck_venue_facts(p_place_ids uuid[])
 site_public_page(p_page_key text)
 # #4636: the address, redirect, menu and SEO fields of live and taken-down staff-made pages, for the catch-all route, sitemap and menu; never a draft, a staff id or an unpublished body.
 site_public_custom_index()
+# #4847: one live moved form's entry of the public site_public_content projection (question wording and answer labels only, no points, grades, rules or owner); NULL for any key that is not a live moved form. Read only after a refused Send, through a 5-second shared cache.
+site_public_form_now(p_key text)
 # #4943: the public Explore discover result for one place name and country; allowlisted public fields and an order key only, no scores, takedowns re-checked, called by the public CDN route with the anon key.
 issue_4943_serving_discover(p_name text, p_country text)
 # #4943: one public place-cell serving payload; allowlisted public fields and an order key only, no scores, takedowns re-checked, called by the public CDN route with the anon key.

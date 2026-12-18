@@ -1,7 +1,7 @@
 // #4847 S2 (Flows, server rules): the edge side. Hermetic: the real forms-submit handler over an in-memory SubmitDb
 // (flows_step faked), the real recordLabelledLead into the in-memory ad tables, the real sender rule and the real
 // growth-tools-book booking conversions over the fake ad backend.
-// MINGLA-INVARIANT: I-4847-FLOW-NO-SCORE-TO-VISITOR | issue #4847 | a flow step answer carries only the response id, the next step, the ending, the hand-off token and the Lead id; never a grade, a score or a question set result, even when the server row has them.
+// MINGLA-INVARIANT: I-4847-FLOW-STEP-ANSWER-NO-SCORE | issue #4847 | a flow step answer carries only the response id, the next step, the ending, the hand-off token and the Lead id; never a grade, a score or a question set result, even when the server row has them.
 // MINGLA-INVARIANT: I-4847-FLOW-ONE-LEAD-PER-RESPONSE | issue #4847 | a flow sends one Lead per response, keyed form:<response id>, when About you is finished; later steps and the booking step send no second Lead.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import type { ConversionSendInput, SenderResult } from "../_shared/adConversionFire.ts";
