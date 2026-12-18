@@ -58,7 +58,8 @@ import {
   visibleDelta,
   visitsConversionLines,
 } from "../../utils/trafficAnalyticsMath";
-import { formatClearDate, isProviderHold, waitingForBankCents } from "../../utils/payoutScreen";
+import { formatClearDate, isProviderHold, waitingForBankCents,
+  waitingPayoutStatus } from "../../utils/payoutScreen";
 import { tripToLiveEvent } from "../../utils/tripToLiveEvent";
 import { GlassCard } from "../ui/GlassCard";
 import { Skeleton } from "../ui/Skeleton";
@@ -645,13 +646,13 @@ export const BusinessPulsePanel: React.FC<BusinessPulsePanelProps> = ({
               : nextPayout?.hostState === "couldnt_send"
                 ? "Couldn’t send · check bank details"
                 : nextPayout === null
-                  ? ""
+                  ? waitingPayoutStatus(payoutData?.waitingSales ?? []) ?? ""
                   : `Next payout ${payoutDate(nextPayout.dueAt)}`;
   // #4736 — no bank yet: the card shows the SAME waiting total as the to-do
   // and Payments ("Waiting for your bank"), not a second "Coming to you".
   const waitingForBank = nextPayout?.hostState === "waiting_for_bank";
   const coming = waitingForBank
-    ? waitingForBankCents(payoutData?.releases ?? [])
+    ? waitingForBankCents(payoutData?.releases ?? []) + (payoutData?.waitingCents ?? 0)
     : payoutData?.comingToYouCents ?? 0;
   const comingLabel = waitingForBank ? "Waiting for your bank" : "Coming to you";
   const paidMonth = payoutData?.paidThisMonthCents ?? 0;
