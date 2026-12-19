@@ -372,6 +372,8 @@ function peopleDb(rows: Row[], extra: Record<string, Row[]> = {}) {
       admin_text_campaign_create: (params) => {
         const campaign = params.p_campaign as Row;
         const recipients = params.p_recipients as Row[];
+        const prior = db.tables.admin_email_log.find((r) => r.client_key && r.client_key === campaign.client_key);
+        if (prior) return { id: prior.id, status: prior.status, recipient_count: 0, held: 0, pair_id: prior.pair_id ?? null, replayed: true };
         const id = crypto.randomUUID();
         db.tables.admin_email_log.push({ id, channel: "text", ...campaign });
         created.push({ campaign, recipients });
@@ -388,12 +390,12 @@ Deno.test("#4959 T-R5 a non-admin teammate can estimate but never send or schedu
   const estimate = await handleTextAction("text_estimate", { audience: { mode: "everyone" }, textBody: BODY }, ctx);
   assertEquals(estimate?.status, 200);
   for (const channel of ["text", "both"]) {
-    const result = await handleTextAction("create_campaign", { channel, audience: { mode: "everyone" }, textBody: BODY, confirmedCount: 1 }, ctx);
+    const result = await handleTextAction("create_campaign", { clientKey: "key-0001-4959-abcd", channel, audience: { mode: "everyone" }, textBody: BODY, confirmedCount: 1 }, ctx);
     assertEquals(result?.status, 403, channel);
     assertEquals((result?.json as Row).error, "text_admin_only");
   }
   assertEquals(created.length, 0);
-  assertEquals(await handleTextAction("create_campaign", { audience: { mode: "everyone" } }, ctx), null, "an email create is not a text action");
+  assertEquals(await handleTextAction("create_campaign", { clientKey: "key-0002-4959-abcd", audience: { mode: "everyone" } }, ctx), null, "an email create is not a text action");
 });
 
 Deno.test("#4959 T-R5 the estimate equals what create stores; the count tick is checked (SC-2, I-4959-COUNT-TICK)", async () => {
@@ -407,11 +409,11 @@ Deno.test("#4959 T-R5 the estimate equals what create stores; the count tick is 
   assertEquals(estimate.cost_tick, false);
   assertEquals((estimate.cost as Row).subtotals, [{ currency: "NGN", minor: 500 }, { currency: "USD", minor: 1 }]);
   assertEquals((estimate.sends_as as Row[]).map((r) => `${r.country}:${r.via}:${r.opt_out}`), ["NG:Termii:link", "US:Toll-free number:stop"]);
-  const noTick = await handleTextAction("create_campaign", { channel: "text", audience: { mode: "everyone" }, textBody: BODY }, ctx);
+  const noTick = await handleTextAction("create_campaign", { clientKey: "key-0003-4959-abcd", channel: "text", audience: { mode: "everyone" }, textBody: BODY }, ctx);
   assertEquals((noTick?.json as Row).error, "count_confirmation_required");
-  const stale = await handleTextAction("create_campaign", { channel: "text", audience: { mode: "everyone" }, textBody: BODY, confirmedCount: 3 }, ctx);
+  const stale = await handleTextAction("create_campaign", { clientKey: "key-0004-4959-abcd", channel: "text", audience: { mode: "everyone" }, textBody: BODY, confirmedCount: 3 }, ctx);
   assertEquals(stale?.status, 409);
-  const ok = await handleTextAction("create_campaign", { channel: "text", audience: { mode: "everyone" }, textBody: BODY, confirmedCount: 2 }, ctx);
+  const ok = await handleTextAction("create_campaign", { clientKey: "key-0005-4959-abcd", channel: "text", audience: { mode: "everyone" }, textBody: BODY, confirmedCount: 2 }, ctx);
   assertEquals(ok?.status, 201);
   assertEquals(created.length, 1);
   assertEquals(created[0].recipients.length, estimate.can_text);
@@ -424,7 +426,7 @@ Deno.test("#4959 T-R5 the estimate equals what create stores; the count tick is 
 Deno.test("#4959 T-R5 a forged route or sender in the request is ignored (I-ADMIN-TEXT-ROUTE-FROM-SWITCHES)", async () => {
   const { db, created } = peopleDb([person({ phone_e164: "+12125550123" })]);
   const { ctx } = ctxFor(db);
-  await handleTextAction("create_campaign", {
+  await handleTextAction("create_campaign", { clientKey: "key-0006-4959-abcd",
     channel: "text", audience: { mode: "everyone" }, textBody: BODY, confirmedCount: 1,
     route: "marketing", marketingRoute: "marketing", messagingServiceSid: "MG" + "b".repeat(32), sender: "Someone",
   }, ctx);
@@ -441,18 +443,18 @@ Deno.test("#4959 T-R5 the cost tick is needed at $25 or more and the server refu
   const estimate = (await handleTextAction("text_estimate", { audience: { mode: "people", people: {} }, textBody: long }, ctx))?.json as Row;
   assertEquals(estimate.max_segments, 2);
   assertEquals(estimate.cost_tick, true);
-  const without = await handleTextAction("create_campaign", { channel: "text", audience: { mode: "people", people: {} }, textBody: long }, ctx);
+  const without = await handleTextAction("create_campaign", { clientKey: "key-0007-4959-abcd", channel: "text", audience: { mode: "people", people: {} }, textBody: long }, ctx);
   assertEquals((without?.json as Row).error, "cost_confirmation_required");
   assertEquals(without?.status, 400);
   const usd = (estimate.cost as Row).usd_minor as number;
-  const withTick = await handleTextAction("create_campaign", {
+  const withTick = await handleTextAction("create_campaign", { clientKey: "key-0008-4959-abcd",
     channel: "text", audience: { mode: "people", people: {} }, textBody: long, confirmedCostUsdMinor: usd, confirmedCurrencies: ["USD"],
   }, ctx);
   assertEquals(withTick?.status, 201);
   assertEquals(created.length, 1);
   const tooLong = await handleTextAction("text_estimate", { audience: { mode: "people", people: {} }, textBody: "Mingla: " + "a".repeat(470) }, ctx);
   assertEquals((tooLong?.json as Row).too_long, true);
-  const refused = await handleTextAction("create_campaign", { channel: "text", audience: { mode: "people", people: {} }, textBody: "Mingla: " + "a".repeat(470), confirmedCostUsdMinor: 0, confirmedCurrencies: ["USD"] }, ctx);
+  const refused = await handleTextAction("create_campaign", { clientKey: "key-0009-4959-abcd", channel: "text", audience: { mode: "people", people: {} }, textBody: "Mingla: " + "a".repeat(470), confirmedCostUsdMinor: 0, confirmedCurrencies: ["USD"] }, ctx);
   assertEquals((refused?.json as Row).error, "text_too_long");
 });
 
@@ -464,7 +466,7 @@ Deno.test("#4959 T-R5 Both: two rows share one pair id; a failed email leaves no
       return Promise.resolve({ id: "email-1", status: "queued" });
     },
   });
-  const both = await handleTextAction("create_campaign", { channel: "both", audience: { mode: "people", people: {} }, textBody: BODY, subject: "s" }, ctx);
+  const both = await handleTextAction("create_campaign", { clientKey: "key-0010-4959-abcd", channel: "both", audience: { mode: "people", people: {} }, textBody: BODY, subject: "s" }, ctx);
   assertEquals(both?.status, 201);
   const pair = created[0].campaign.pair_id;
   assert(typeof pair === "string" && pair.length === 36);
@@ -474,7 +476,7 @@ Deno.test("#4959 T-R5 Both: two rows share one pair id; a failed email leaves no
 
   const failing = peopleDb([person({})]);
   const { ctx: ctx2 } = ctxFor(failing.db, { createEmailCampaign: () => Promise.reject(new Error("email_subject_invalid")) });
-  const failed = await handleTextAction("create_campaign", { channel: "both", audience: { mode: "people", people: {} }, textBody: BODY }, ctx2);
+  const failed = await handleTextAction("create_campaign", { clientKey: "key-0011-4959-abcd", channel: "both", audience: { mode: "people", people: {} }, textBody: BODY }, ctx2);
   assertEquals(failed?.status, 400);
   assertEquals(failing.db.tables.admin_email_log.filter((r) => r.channel === "text").length, 0, "the draft text was removed");
 });
@@ -494,13 +496,15 @@ function drainDb(deliveries: Row[], campaign: Row = {}) {
     tables: {
       admin_email_log: [{ id: "c1", channel: "text", status: "sending", text_body: BODY, started_at: "2026-12-19T00:00:00Z", ...campaign }],
       admin_text_recipient_deliveries: deliveries.map((d, i) => ({
-        id: `d${i + 1}`, campaign_id: "c1", status: "pending", attempts: 0, next_attempt_at: "2026-12-19T00:00:00Z",
+        id: `d${i + 1}`, person_key: `u:${i + 1}`, campaign_id: "c1", status: "pending", attempts: 0, next_attempt_at: "2026-12-19T00:00:00Z",
         personalization: { first_name: "Ada" }, country: "NG", route: "termii", optout_code: `code000${i + 1}`, segments: 1, ...d,
       })),
       channel_suppressions: [],
       marketing_unsubscribes: [],
     },
     rpc: {
+      // People's consent now (D6): 'yes' unless the test says otherwise.
+      admin_people_directory: () => db.tables.admin_text_recipient_deliveries.map((r) => ({ person_key: r.person_key, marketing_consent: (r as Row).consent_now ?? "yes" })),
       // The real claim's rules (migration 20290307004959): due rows that are pending/retrying under 3 tries, or held.
       claim_admin_text_delivery_batch: () => {
         const now = Date.now();
@@ -672,4 +676,61 @@ Deno.test("#4959 T-R10 the fetch observer passes SMS calls through untouched and
   assertEquals(takeObservation("+12125550123"), { kind: "threw", message: "connection reset by peer" });
   await observed("https://example.org/other", { method: "POST", body: "To=%2B2348030000009" });
   assertEquals(takeObservation("+2348030000009"), null, "other calls are not observed");
+});
+
+// ─── D5: one client key, one campaign ──────────────────────────────────────
+Deno.test("#4959 T-R11 a repeated create with the same key returns the first campaign; no key, no create (D5)", async () => {
+  const { db, created } = peopleDb([person({})]);
+  let emails = 0;
+  const { ctx } = ctxFor(db, {
+    createEmailCampaign: () => {
+      emails += 1;
+      db.tables.admin_email_log.push({ id: `email-${emails}`, channel: "email", status: "queued" });
+      return Promise.resolve({ id: `email-${emails}`, status: "queued" });
+    },
+  });
+  const body = { channel: "both", clientKey: "c0ffee00-4959-4959-4959-000000000001", audience: { mode: "people", people: {} }, textBody: BODY, subject: "s" };
+  const first = await handleTextAction("create_campaign", body, ctx);
+  const again = await handleTextAction("create_campaign", body, ctx);
+  const third = await handleTextAction("create_campaign", body, ctx);
+  assertEquals(first?.status, 201);
+  const a = (first?.json as Row).campaign as Row;
+  const b = (again?.json as Row).campaign as Row;
+  assertEquals(b.id, a.id, "the same campaign comes back");
+  assertEquals(b.replayed, true);
+  assertEquals(((third?.json as Row).campaign as Row).id, a.id);
+  assertEquals(created.length, 1, "one text campaign");
+  assertEquals(emails, 1, "one email campaign");
+  assertEquals((b.email as Row).id, "email-1");
+  const keyless = await handleTextAction("create_campaign", { ...body, clientKey: undefined }, ctx);
+  assertEquals((keyless?.json as Row).error, "text_client_key_required");
+  assertEquals(created.length, 1);
+});
+
+// ─── D6: consent and opt-outs read again at send ───────────────────────────
+Deno.test("#4959 T-R12 a held or scheduled person who withdrew consent, opted out or whose country was switched off is not texted (D6)", async () => {
+  const db = drainDb([
+    { recipient_phone: "+2348030000001", status: "held", held_until: "2026-12-19T07:00:00.000Z", consent_now: "no" },
+    { recipient_phone: "+2348030000002", consent_now: "unsubscribed" },
+    { recipient_phone: "+2348030000003" },
+    { recipient_phone: "+2348030000004" },
+    { recipient_phone: "+447700900123", country: "GB", route: "marketing" },
+  ]);
+  db.tables.channel_suppressions.push({ contact: "+2348030000004", channel: "sms", scope: "all", reason: "stop_keyword" });
+  const out = sender();
+  const noGb = switches({ NG: "termii", US: "toll_free" });
+  await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, ctxFor(db, { send: out.send, loadSwitches: () => Promise.resolve(noGb) }).ctx.deps);
+  assertEquals(out.calls.map((c) => c.to), ["+2348030000003"]);
+  assertEquals(db.tables.admin_text_recipient_deliveries.map((r) => `${r.status}:${r.failed_reason ?? ""}`), [
+    "skipped_opt_out:consent_withdrawn", "skipped_opt_out:consent_withdrawn", "accepted:", "skipped_opt_out:", "skipped_switch_off:country_switched_off",
+  ]);
+});
+
+Deno.test("#4959 T-R13 if consent can't be read, nothing in the batch is texted", async () => {
+  const db = drainDb([{ recipient_phone: "+2348030000001" }]);
+  const out = sender();
+  const result = await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, ctxFor(db, { send: out.send, readConsent: () => Promise.reject(new Error("consent_read_failed:timeout")) }).ctx.deps);
+  assertEquals((result as Row).error, "consent_check_failed");
+  assertEquals(out.calls.length, 0);
+  assertEquals(db.tables.admin_text_recipient_deliveries[0].status, "pending", "released for the next run");
 });

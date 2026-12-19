@@ -99,6 +99,8 @@ export interface TextDeps {
   loadRates?: (db: Db) => Promise<SmsRateV1[]>;
   fx?: (db: Db) => SmsFxConverter;
   newCode?: () => string;
+  /** D6: person_key → marketing_consent now (tests inject; production reads People). */
+  readConsent?: (db: Db, personKeys: string[]) => Promise<Map<string, string>>;
 }
 
 export interface TextActionContext {
@@ -155,6 +157,22 @@ export async function loadTextRows(db: Db, audience: AudienceDefinition): Promis
     if (page.length < PAGE) break;
   }
   return rows;
+}
+
+/** D6: each person's marketing consent in People right now, by person_key. Throws when People can't be read. */
+export async function readConsentNow(db: Db, personKeys: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const keys = [...new Set(personKeys)];
+  for (let i = 0; i < keys.length; i += 100) {
+    const { data, error } = await db.rpc("admin_people_directory")
+      .select("person_key,marketing_consent")
+      .in("person_key", keys.slice(i, i + 100));
+    if (error) throw new Error(`consent_read_failed:${error.message}`);
+    for (const row of (data ?? []) as Array<{ person_key?: string | null; marketing_consent?: string | null }>) {
+      if (row.person_key) out.set(row.person_key, String(row.marketing_consent ?? ""));
+    }
+  }
+  return out;
 }
 
 /** Numbers and accounts opted out of marketing texts (channel 'sms', scope marketing or all; SC-3). */
@@ -340,6 +358,12 @@ export async function createTextCampaign(ctx: TextActionContext, raw: Record<str
   const { supabase: db, deps } = ctx;
   if (!(await deps.isAdminCaller(ctx.userClient))) throw new TextError("text_admin_only");
   const channel = raw.channel === "both" ? "both" : "text";
+  // D5: one reviewed send carries one client key; the same key again returns the first campaign, never a second.
+  const clientKey = typeof raw.clientKey === "string" ? raw.clientKey.trim() : "";
+  if (!/^[A-Za-z0-9-]{8,100}$/.test(clientKey)) throw new TextError("text_client_key_required");
+  const prior = await db.from("admin_email_log").select("id,status,recipient_count,held_count,pair_id").eq("client_key", clientKey).maybeSingle();
+  if (prior.error) throw new Error(`text_campaign_read_failed:${prior.error.message}`);
+  if (prior.data) return await replayedCampaign(db, prior.data);
   const now = nowOf(deps);
   const plan = await buildTextPlan(ctx, raw);
   if (plan.reach.maxSegments > TEXT_MAX_SEGMENTS) {
@@ -385,6 +409,7 @@ export async function createTextCampaign(ctx: TextActionContext, raw: Record<str
     scheduled_for: scheduledFor?.toISOString() ?? null,
     timezone,
     sent_by: ctx.user.id,
+    client_key: clientKey,
   };
   const rows = recipients.map((r) => ({
     person_key: r.person_key,
@@ -400,6 +425,9 @@ export async function createTextCampaign(ctx: TextActionContext, raw: Record<str
   }));
   const { data: created, error } = await db.rpc("admin_text_campaign_create", { p_campaign: campaign, p_recipients: rows });
   if (error || !created?.id) throw new Error(`text_campaign_create_failed:${error?.message ?? "unknown"}`);
+  if (created.replayed === true) {
+    return await replayedCampaign(db, { id: created.id, status: created.status, recipient_count: created.recipient_count, held_count: created.held, pair_id: created.pair_id });
+  }
   const textId = String(created.id);
   let email: { id: string; will_receive?: number; status?: string } | null = null;
   if (channel === "both") {
@@ -426,6 +454,25 @@ export async function createTextCampaign(ctx: TextActionContext, raw: Record<str
     pair_id: pairId,
     email,
     cost: { subtotals: plan.subtotals, usd_minor: plan.usdMinor },
+  };
+}
+
+/** D5: the campaign a repeated request already made (and its email, for "Both"). Nothing new is created. */
+async function replayedCampaign(db: Db, row: { id: unknown; status?: unknown; recipient_count?: unknown; held_count?: unknown; pair_id?: unknown }) {
+  let email: { id: string; status?: string } | null = null;
+  if (typeof row.pair_id === "string" && row.pair_id) {
+    const { data } = await db.from("admin_email_log").select("id,status").eq("pair_id", row.pair_id).neq("id", row.id).maybeSingle();
+    if (data) email = { id: String(data.id), status: String(data.status ?? "") };
+  }
+  return {
+    id: String(row.id),
+    channel: "text",
+    status: String(row.status ?? ""),
+    recipient_count: Number(row.recipient_count ?? 0),
+    held: Number(row.held_count ?? 0),
+    pair_id: typeof row.pair_id === "string" ? row.pair_id : null,
+    email,
+    replayed: true,
   };
 }
 
@@ -503,6 +550,15 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
   };
   try {
     const suppressions = await loadTextSuppressions(db);
+    // D6: consent is read again right before the batch (a held or scheduled row can wait hours): only a person
+    // whose marketing consent is still 'yes' in People is texted. If it can't be read, nothing in this batch goes.
+    let consentNow: Map<string, string>;
+    try {
+      consentNow = await (deps.readConsent ?? readConsentNow)(db, claimed.map((row) => String(row.person_key ?? "")).filter(Boolean));
+    } catch (error) {
+      console.error("[admin-send-email] text: consent check failed; batch released", error);
+      return { campaign_id: campaign.id, ok: false, retry: true, error: "consent_check_failed" };
+    }
     // People who reached the goal since the campaign was made are skipped right before their batch (as email).
     let goalReached = new Set<string>();
     const goal = deps.campaignGoal(campaign.audience);
@@ -524,6 +580,10 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
       const country = String(row.country);
       const personalization = (row.personalization ?? {}) as { first_name?: string | null; email?: string | null };
       const profileId = typeof row.profile_id === "string" ? row.profile_id : null;
+      if (consentNow.get(String(row.person_key ?? "")) !== "yes") {
+        await updateRow(db, row.id, { status: "skipped_opt_out", failed_reason: "consent_withdrawn" });
+        continue;
+      }
       if (suppressions.phones.has(phone) || (profileId !== null && suppressions.userIds.has(profileId))) {
         await updateRow(db, row.id, { status: "skipped_opt_out", failed_reason: null });
         continue;
